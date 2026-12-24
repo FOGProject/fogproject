@@ -37,6 +37,8 @@ The REST router resolves a permission per route and had no such fallback.
 - Row 70 is closed. Both documents describe the `GET /bandwidth/{dev}` body.
 - Rows 68, 69 and 71 are marked v2. They change a v1 body, and v1 is frozen
   since 1.7.2 (ADR 0050).
+- `wimIndex`, `wimAppliedBytes`, `wimGeneration` and `wimEditionID` of a task
+  (#3593) are never sent and are server-owned: REST cannot read or set them.
 
 **What stays open, and why:**
 

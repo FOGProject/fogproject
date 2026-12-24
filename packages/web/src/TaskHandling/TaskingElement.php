@@ -18,6 +18,7 @@ use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskLog;
 use FOG\Router\Route;
+use FOG\Util\WimEdition;
 
 /**
  * The tasking element base class.
@@ -164,6 +165,9 @@ abstract class TaskingElement extends FOGBase
                 $this->Image = $this
                     ->Task
                     ->getImage();
+                // The texts of the deploy policy at the check-in then name
+                // the edition of the task (#3571).
+                WimEdition::shownImage($this->Task);
                 $getter = 'enablednodes';
                 if (!count($this->StorageGroup->get($getter) ?: [])) {
                     $getter = 'allnodes';

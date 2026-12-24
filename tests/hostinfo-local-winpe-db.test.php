@@ -23,7 +23,10 @@
  *     that fails: no token, and the task keeps its node;
  *   - FOS with and without taskinfo=1, and WinPE with taskinfo=1, keep the
  *     recorded node and write nothing else to the task;
- *   - boot.php and hostinfo.php record the same node for the same task.
+ *   - boot.php and hostinfo.php record the same node for the same task;
+ *   - two editions and the image that holds their file (#3571) get the same
+ *     file, each with its own index and size, and the name of the edition.
+ *     After a change of the file, both refuse the task of an edition.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS) and php-cgi; skips
  * without them. The database is fog_named_<pid>, made by
@@ -458,5 +461,57 @@ foreach ([
         && '9' === ($reply['fields']['fogtaskid'] ?? '')
     );
 }
+
+// --- the editions of one WIM file (#3571) --------------------------------------
+$pdo->exec("UPDATE images SET imageGeneration = 4, imageWimAppliedBytes = 1000, imageDesc = 'the owner' WHERE imageID = 1");
+$pdo->exec('UPDATE imageManifestFiles SET imfGeneration = 4 WHERE imfImageID = 1');
+$pdo->exec(
+    'INSERT INTO images (imageID, imageName, imageDesc, imagePath, imageTypeID, imagePartitionTypeID, imageOSID, imageEngine, imageEnabled, '
+    . 'imageGeneration, imageWimIndex, imageWimAppliedBytes, imageWimSourceID) VALUES '
+    . "(3, 'Pro', 'the pro one', 'wim-edition-03', 1, 1, 9, 'wim', 1, 4, 3, 20000000000, 1),"
+    . "(6, 'Edu', 'the edu one', 'wim-edition-06', 1, 1, 9, 'wim', 1, 4, 6, 30000000000, 1)"
+);
+$files = [];
+foreach ([
+    'the owner' => ['', ['1', '1000', 'wim', 'the owner']],
+    'one edition' => ['taskWimIndex = 3, taskWimAppliedBytes = 20000000000, taskWimEditionID = 3', ['3', '20000000000', 'Pro', 'the pro one']],
+    'another edition' => ['taskWimIndex = 6, taskWimAppliedBytes = 30000000000, taskWimEditionID = 6', ['6', '30000000000', 'Edu', 'the edu one']],
+    'a deleted edition' => ['taskWimIndex = 6, taskWimAppliedBytes = 30000000000, taskWimEditionID = NULL', ['6', '30000000000', '', '']],
+] as $label => [$set, $want]) {
+    $reset();
+    $pdo->exec('UPDATE hosts SET hostImage = ' . ['the owner' => 1, 'one edition' => 3, 'another edition' => 6, 'a deleted edition' => 6][$label]);
+    if ('' !== $set) {
+        $pdo->exec("UPDATE tasks SET $set, taskWimGeneration = 4 WHERE taskID = 9");
+    }
+    $menu = $request(['mac' => MAC, 'arch' => 'x86_64', 'platform' => 'efi'], '', 'boot');
+    $reply = $hostinfo($winpe);
+    $got = [];
+    foreach (['wimindex', 'wimappliedbytes', 'imagename', 'imagedesc'] as $field) {
+        $got[] = $reply['fields'][$field] ?? null;
+    }
+    $t->check("$label: its own index, size and name: " . json_encode($got) . $reply['text'], $want === $got);
+    $t->check("$label: the boot menu starts WinPE", false !== strpos($menu['body'], 'ipxe/wimboot'));
+    $t->check("$label: the content token", $minted($reply, 'fogcontent', 'taskReadTokenHash', '192.0.2.11'));
+    $files[] = [$reply['fields']['img'] ?? null, $reply['fields']['imgid'] ?? null, $reply['fields']['imagepath'] ?? null, $reply['fields']['imageosid'] ?? null];
+}
+$t->check('the tasks read one file: ' . json_encode($files), ['wim', '1'] === array_slice($files[0], 0, 2) && [$files[0]] === array_values(array_unique($files, SORT_REGULAR)));
+// The file changes after the task was made.
+$changed = 'The WIM file changed after this task was created. Create the task again.';
+$edit = static function () use ($pdo, $reset): void {
+    $reset();
+    $pdo->exec('UPDATE tasks SET taskWimIndex = 6, taskWimAppliedBytes = 30000000000, taskWimEditionID = 6, taskWimGeneration = 4 WHERE taskID = 9');
+    $pdo->exec('UPDATE images SET imageGeneration = 5 WHERE imageID = 1');
+};
+$edit();
+$refused('the file of an edition changed', $changed, $hostinfo($winpe));
+// A boot menu chose the node of this one, before the change.
+$edit();
+$refused('the file changed after the boot menu', $changed, $hostinfo($winpe + ['taskinfo' => '1']));
+$edit();
+$menu = $request(['mac' => MAC, 'arch' => 'x86_64', 'platform' => 'efi'], '', 'boot');
+$t->check('the boot menu refuses it too', false === strpos($menu['body'], 'ipxe/wimboot') && false !== strpos($menu['body'], $changed));
+$pdo->exec('UPDATE tasks SET taskWimIndex = 0, taskWimAppliedBytes = 0, taskWimEditionID = NULL, taskWimGeneration = 0 WHERE taskID = 9');
+$reply = $hostinfo($winpe);
+$t->check('a task of the image itself takes the changed file: ' . $reply['text'], '1' === ($reply['fields']['wimindex'] ?? null));
 
 $t->finish();

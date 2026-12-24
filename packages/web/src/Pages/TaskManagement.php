@@ -41,6 +41,7 @@ use FOG\Managers\TaskTypeManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\WimEdition;
 
 /**
  * Displays tasks to the user.
@@ -2086,7 +2087,7 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `hosts`
             ON `tasks`.`taskHostID` = `hosts`.`hostID`
             LEFT OUTER JOIN `images`
-            ON `tasks`.`taskImageID` = `images`.`imageID`
+            ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . "
             LEFT OUTER JOIN `nfsGroupMembers`
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
@@ -2103,7 +2104,7 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `hosts`
             ON `tasks`.`taskHostID` = `hosts`.`hostID`
             LEFT OUTER JOIN `images`
-            ON `tasks`.`taskImageID` = `images`.`imageID`
+            ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . "
             LEFT OUTER JOIN `nfsGroupMembers`
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
@@ -2118,7 +2119,7 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `hosts`
             ON `tasks`.`taskHostID` = `hosts`.`hostID`
             LEFT OUTER JOIN `images`
-            ON `tasks`.`taskImageID` = `images`.`imageID`
+            ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . "
             LEFT OUTER JOIN `nfsGroupMembers`
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
@@ -2223,7 +2224,7 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `hosts`
             ON `tasks`.`taskHostID` = `hosts`.`hostID`
             LEFT OUTER JOIN `images`
-            ON `tasks`.`taskImageID` = `images`.`imageID`
+            ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . "
             LEFT OUTER JOIN `nfsGroupMembers`
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
@@ -2240,7 +2241,7 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `hosts`
             ON `tasks`.`taskHostID` = `hosts`.`hostID`
             LEFT OUTER JOIN `images`
-            ON `tasks`.`taskImageID` = `images`.`imageID`
+            ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . "
             LEFT OUTER JOIN `nfsGroupMembers`
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
@@ -2255,7 +2256,7 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `hosts`
             ON `tasks`.`taskHostID` = `hosts`.`hostID`
             LEFT OUTER JOIN `images`
-            ON `tasks`.`taskImageID` = `images`.`imageID`
+            ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . "
             LEFT OUTER JOIN `nfsGroupMembers`
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
@@ -2320,12 +2321,15 @@ class TaskManagement extends FOGPage
                 || 'readTokenHash' === $common
                 || 'reportTokenHash' === $common
                 || 'uploadTokenHash' === $common
+                // The edition of a WIM file (#3571): no person reads them.
+                || array_key_exists($common, WimEdition::TASK_FIELDS)
             ) {
                 unset($real);
                 continue;
             }
             $columns[] = [
-                'db' => $real,
+                // The joined image, which is the edition of a task of one.
+                'db' => 'imageID' === $common ? 'imageID' : $real,
                 'dt' => $common
             ];
             unset($real);

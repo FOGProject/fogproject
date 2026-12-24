@@ -16,9 +16,11 @@ namespace FOG\Util;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\Architecture;
 use FOG\Items\Image;
+use FOG\Items\TaskType;
 use FOG\Managers\ImageManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Router\HTTPResponseCodes;
@@ -35,7 +37,12 @@ use FOG\Router\HTTPResponseCodes;
  * can have another Windows edition at the same number, so an admin must choose
  * the index again.
  *
- * A refusal is an \Exception with code 404, 409 or 400, as in WimImport.
+ * A task of an edition names the owner in `imageID`, and keeps the index, its
+ * size and the generation of the file (forTask()). What a person sees of that
+ * task is the edition (shownImage()).
+ *
+ * A refusal is an \Exception with code 404, 409 or 400, as in WimImport. A
+ * refusal of a task is a DeployRefused with code 400.
  *
  * @category WimEdition
  * @package  FOGProject
@@ -86,6 +93,33 @@ class WimEdition extends FOGBase
         'allowRemotePull',
         'archiveKeep'
     ];
+    /**
+     * The fields of a task that keep its edition, and what they hold on every
+     * other task.
+     *
+     * @var array
+     */
+    const TASK_FIELDS = [
+        'wimIndex' => 0,
+        'wimAppliedBytes' => 0,
+        'wimGeneration' => 0,
+        'wimEditionID' => null
+    ];
+    /**
+     * shownImageID() for a query on `tasks`.
+     *
+     * @var string
+     */
+    const SHOWN_IMAGE_SQL = 'IF(`tasks`.`taskWimIndex` > 0, `tasks`.`taskWimEditionID`, `tasks`.`taskImageID`)';
+
+    /**
+     * The name of the edition that stands in for the image that holds its
+     * file: image ID => name. A service handles many tasks in one process, so
+     * a task that is not of an edition removes the name again.
+     *
+     * @var string[]
+     */
+    private static $_shown = [];
 
     /**
      * Does this image use the WIM file of another image?
@@ -99,18 +133,204 @@ class WimEdition extends FOGBase
         return (int)$Image->get('wimSourceID') > 0;
     }
     /**
-     * Why FOG runs no task with an edition.
+     * Why an edition cannot be used where FOG needs an image with files.
      *
      * @param object $Image The edition.
      *
      * @return string
      */
-    public static function taskRefusal($Image): string
+    public static function filesRefusal($Image): string
     {
         return sprintf(
-            _('Image %s uses the WIM file of another image. FOG cannot run a task with it yet.'),
+            _('Image %s uses the WIM file of another image, so only a unicast deploy can use it.'),
             (string)$Image->get('name')
         );
+    }
+    /**
+     * What a unicast deploy of an image puts in its task.
+     *
+     * The task names the image that holds the files, so the readers of the
+     * path, the generation, the storage groups and the verification need no
+     * edition rule. A text for a person names the edition: shownImage() and
+     * shownName().
+     *
+     * @param Image $Image The image that a person picked.
+     *
+     * @throws DeployRefused code 400, when an edition cannot be deployed
+     *
+     * @return array 'image', the image that holds the files, and TASK_FIELDS
+     */
+    public static function forTask(Image $Image): array
+    {
+        if (!self::isEdition($Image)) {
+            unset(self::$_shown[(int)$Image->get('id')]);
+            return ['image' => $Image] + self::TASK_FIELDS;
+        }
+        $name = (string)$Image->get('name');
+        if (!$Image->get('isEnabled')) {
+            throw self::_refuseTask(_('Image is not enabled'));
+        }
+        $Owner = new Image((int)$Image->get('wimSourceID'));
+        if (!$Owner->isValid() || !$Owner->get('isEnabled')) {
+            throw self::_refuseTask(
+                sprintf(_('The image that holds the WIM file of %s is missing or not enabled.'), $name)
+            );
+        }
+        if (!self::_hasFile($Owner)) {
+            throw self::_refuseTask(
+                sprintf(_('The image that holds the WIM file of %s has no imported file.'), $name)
+            );
+        }
+        // An index of 0 would make a task of the owner.
+        if ((int)$Image->get('wimIndex') < 1
+            || (int)$Image->get('generation') !== (int)$Owner->get('generation')
+        ) {
+            throw self::_refuseTask(
+                sprintf(
+                    _('The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image.'),
+                    $name
+                )
+            );
+        }
+        self::$_shown[(int)$Owner->get('id')] = $name;
+        return [
+            'image' => $Owner,
+            'wimIndex' => (int)$Image->get('wimIndex'),
+            'wimAppliedBytes' => (int)$Image->get('wimAppliedBytes'),
+            'wimGeneration' => (int)$Owner->get('generation'),
+            'wimEditionID' => (int)$Image->get('id')
+        ];
+    }
+    /**
+     * Why a stored task of an edition cannot run.
+     *
+     * @param object $Task  The task.
+     * @param object $Image The image of the task, which holds the file.
+     *
+     * @return string empty when it can, and for every other task
+     */
+    public static function taskRefusal($Task, $Image): string
+    {
+        if (!self::isTask($Task)) {
+            return '';
+        }
+        // The texts after this one name the edition.
+        self::shownImage($Task);
+        if (self::_hasFile($Image)
+            && (int)$Image->get('generation') === (int)$Task->get('wimGeneration')
+        ) {
+            return '';
+        }
+        return _('The WIM file changed after this task was created. Create the task again.');
+    }
+    /**
+     * Is this a task of an edition?
+     *
+     * Not wimEditionID: the foreign key clears that one when the edition is
+     * deleted.
+     *
+     * @param object $Task The task.
+     *
+     * @return bool
+     */
+    public static function isTask($Task): bool
+    {
+        return (int)$Task->get('wimIndex') > 0;
+    }
+    /**
+     * Refuses a type that a task of an edition cannot have.
+     *
+     * Its imageID names the image that holds the file, so a capture would
+     * overwrite that file.
+     *
+     * @param object   $Task     The task.
+     * @param TaskType $TaskType The type that it would get.
+     *
+     * @throws DeployRefused code 400
+     *
+     * @return void
+     */
+    public static function assertTaskType($Task, TaskType $TaskType): void
+    {
+        if (self::isTask($Task) && !self::isUnicastDeploy($TaskType)) {
+            throw self::_refuseTask(
+                sprintf(
+                    _('This task deploys one edition of a WIM file. Its type cannot change to %s.'),
+                    (string)$TaskType->get('name')
+                )
+            );
+        }
+    }
+    /**
+     * Can a task of this type apply an edition?
+     *
+     * @param TaskType $TaskType The type.
+     *
+     * @return bool
+     */
+    public static function isUnicastDeploy(TaskType $TaskType): bool
+    {
+        return $TaskType->isDeploy() && !$TaskType->isMulticast();
+    }
+    /**
+     * The image that a person sees for a task.
+     *
+     * Never the image that holds the file: the user may not be allowed to see
+     * it. It is not valid when the edition is deleted.
+     *
+     * @param object $Task The task.
+     *
+     * @return object an Image
+     */
+    public static function shownImage($Task)
+    {
+        $imageID = (int)$Task->get('imageID');
+        if (!self::isTask($Task)) {
+            unset(self::$_shown[$imageID]);
+            return $Task->getImage();
+        }
+        $Image = new Image((int)$Task->get('wimEditionID'));
+        self::$_shown[$imageID] = (string)$Image->get('name');
+        return $Image;
+    }
+    /**
+     * The ID of shownImage(), as the task holds it.
+     *
+     * @param object $Task The task.
+     *
+     * @return mixed NULL when the edition is deleted
+     */
+    public static function shownImageID($Task)
+    {
+        return $Task->get(self::isTask($Task) ? 'wimEditionID' : 'imageID');
+    }
+    /**
+     * The name of an image for a text that a person reads.
+     *
+     * The deploy policy and the storage rules know only the image that holds
+     * the files. This gives the name that forTask() or shownImage() put in its
+     * place, empty when the edition is deleted.
+     *
+     * @param int         $imageID The image that holds the files.
+     * @param string|null $name    Its own name, when the caller has it.
+     *
+     * @return string
+     */
+    public static function shownName(int $imageID, ?string $name = null): string
+    {
+        return self::$_shown[$imageID] ?? $name ?? (string)(new Image($imageID))->get('name');
+    }
+    /**
+     * Does this image hold an imported WIM file?
+     *
+     * @param object $Image The image.
+     *
+     * @return bool
+     */
+    private static function _hasFile($Image): bool
+    {
+        return ImagingEngine::WIM === $Image->get('engine')
+            && (int)$Image->get('wimAppliedBytes') > 0;
     }
     /**
      * Is the index of this edition chosen from the file that the owner has now?
@@ -240,22 +460,37 @@ class WimEdition extends FOGBase
     public static function requirePageMayGive(int $imageID): void
     {
         Authorization::requirePageObjectScope('image', $imageID);
-        Authorization::requirePageObjectScopeMass('image', self::scopeImageIDs([$imageID]));
+        self::requirePageMayDeploy([$imageID]);
     }
     /**
-     * May the user give this image to a host?
+     * Ends a page request that would deploy an edition out of scope.
+     *
+     * An edition and its owner must both be in scope. An image that is not an
+     * edition is not checked here.
+     *
+     * @param int[] $imageIDs The images of the hosts, or the picked one.
+     *
+     * @return void
+     */
+    public static function requirePageMayDeploy(array $imageIDs): void
+    {
+        Authorization::requirePageObjectScopeMass('image', self::scopeImageIDs($imageIDs));
+    }
+    /**
+     * May the user give this image to a host, or deploy it?
      *
      * Only the rule for an edition: its owner must be in scope too. An image
      * that is not an edition gives true, so the caller keeps its own check.
      *
-     * @param int $imageID The image.
+     * @param int      $imageID The image.
+     * @param int|null $userID  The user to ask as. Null is the acting user.
      *
      * @return bool
      */
-    public static function mayGive(int $imageID): bool
+    public static function mayGive(int $imageID, ?int $userID = null): bool
     {
         foreach (self::scopeImageIDs([$imageID]) as $id) {
-            if (!Authorization::objectInScope('image', $id)) {
+            if (!Authorization::objectInScope('image', $id, $userID)) {
                 return false;
             }
         }
@@ -599,6 +834,17 @@ class WimEdition extends FOGBase
     private static function _missing(): \Exception
     {
         return new \Exception(_('No such image.'), HTTPResponseCodes::HTTP_NOT_FOUND);
+    }
+    /**
+     * A refusal of a task.
+     *
+     * @param string $text The text for the user.
+     *
+     * @return DeployRefused
+     */
+    private static function _refuseTask(string $text): DeployRefused
+    {
+        return new DeployRefused($text, HTTPResponseCodes::HTTP_BAD_REQUEST);
     }
     /**
      * A refusal: the images or the file are not ready.

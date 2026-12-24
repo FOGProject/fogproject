@@ -21,6 +21,7 @@ use FOG\Router\Route;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
 use FOG\Webhook\Outbox;
 
 /**
@@ -121,7 +122,17 @@ class Task extends TaskType
         // follows a deploy. 0 before the firmware step and on every other
         // task. Server-owned: only TaskQueue::checkIn() and
         // FirmwareAfterDeploy::mark() set it.
-        'firmwareStage' => 'taskFirmwareStage'
+        'firmwareStage' => 'taskFirmwareStage',
+        // The edition that a unicast deploy applies (#3571, WimEdition).
+        // imageID names the image that holds the WIM file. wimIndex above 0
+        // is the test for such a task: it stays when the edition is deleted,
+        // and wimEditionID becomes NULL then. wimAppliedBytes is the size of
+        // that index, and wimGeneration the generation of the file when the
+        // task was made. Server-owned, and in no API reply.
+        'wimIndex' => 'taskWimIndex',
+        'wimAppliedBytes' => 'taskWimAppliedBytes',
+        'wimGeneration' => 'taskWimGeneration',
+        'wimEditionID' => 'taskWimEditionID'
     ];
     /**
      * Fields save() writes on a new task only (#2551).
@@ -896,7 +907,21 @@ class Task extends TaskType
         return parent::isValid() && $this->_hasHostOrToken();
     }
     /**
+     * Makes this a task of its own image again, not of an edition (#3571).
+     *
+     * @return void
+     */
+    public function clearEdition(): void
+    {
+        foreach (WimEdition::TASK_FIELDS as $field => $none) {
+            $this->set($field, $none);
+        }
+    }
+    /**
      * Stores the task, refusing one with neither a host nor a boot token.
+     *
+     * A stored task of an edition stays a unicast deploy, or gets another
+     * image (#3571).
      *
      * @return bool|object
      */
@@ -912,6 +937,17 @@ class Task extends TaskType
                 )
             );
             return false;
+        }
+        if ((int)$this->get('id') > 0) {
+            // Another image is another task: it uses the index of that image.
+            if (isset($this->dirty['imageID'])
+                && (int)$this->get('imageID') !== (int)($this->original['imageID'] ?? 0)
+            ) {
+                $this->clearEdition();
+            }
+            if (isset($this->dirty['typeID'])) {
+                WimEdition::assertTaskType($this, new TaskType($this->get('typeID')));
+            }
         }
         if ((int)$this->get('id') < 1
             || isset($this->dirty['typeID'])

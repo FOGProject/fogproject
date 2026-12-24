@@ -110,7 +110,7 @@ $t->check('the route reads the field for a group only', 1 === preg_match('/\$cla
 $t->check('the route takes a boolean and refuses anything else with 400', 1 === preg_match('/FILTER_VALIDATE_BOOLEAN,\s+FILTER_NULL_ON_FAILURE\s+\);\s+if \(null === \$splitByStorageGroup\) \{\s+throw RouteProblem::caught\(\s+new \\\\Exception\(\s+_\(\'[^\']+\'\),\s+HTTPResponseCodes::HTTP_BAD_REQUEST/', $task));
 $t->check('the route checks it outside the try, before the task type is read', 0 < (int)strpos($task, 'FILTER_NULL_ON_FAILURE') && (int)strpos($task, 'FILTER_NULL_ON_FAILURE') < (int)strpos($task, "RouteRead::indiv(\$scope, 'tasktype'") && (int)strpos($task, "RouteRead::indiv(\$scope, 'tasktype'") < (int)strpos($task, 'try {', (int)strpos($task, "RouteRead::indiv(\$scope, 'tasktype'")));
 $t->check('the route hands the value to a group only', 1 === preg_match('/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;[^}]*\$packageArgs\[\] = &\$leftOut;\s*\$packageArgs\[\] = \$splitByStorageGroup;[^}]*\}/', $task));
-$t->check('the route answers the split as 400', 1 === preg_match('/catch \(MulticastSplitRequired \$e\) \{.*?HTTPResponseCodes::HTTP_BAD_REQUEST\s+\);\s+\} catch \(\\\\Exception \$e\)/s', $task));
+$t->check('the route answers the split as 400', 1 === preg_match('/catch \(MulticastSplitRequired \$e\) \{.*?HTTPResponseCodes::HTTP_BAD_REQUEST\s+\);\s+\} catch \(ImageProtected \$e\)/s', $task));
 $t->check('the answer names the groups and the field, in one msgid', 1 === preg_match('/sprintf\(\s*\/\*[^*]*\*\/\s*_\(\'%s Send splitByStorageGroup as true[^\']*\'\),\s*\$e->getMessage\(\)\s*\)/', $task));
 $t->check('the route still never answers 409 for a task', false === strpos($task, 'HTTP_CONFLICT'));
 

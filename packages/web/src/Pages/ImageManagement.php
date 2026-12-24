@@ -1350,8 +1350,7 @@ class ImageManagement extends FOGPage
             ),
             self::makeLabel($labelClass, 'wim-source', _('WIM File')) =>
                 '<p class="form-control-plaintext" id="wim-source">'
-                . \Initiator::e($uses) . '<br/>'
-                . _('FOG cannot run a task with this image yet.')
+                . \Initiator::e($uses)
                 . '</p>',
             self::makeLabel($labelClass, 'isProtected', _('Image Protected')) => $checkbox(
                 'imageprotected-input',
@@ -2016,9 +2015,6 @@ class ImageManagement extends FOGPage
         }
         if ($mayCreate) {
             echo '<div class="mt-3">';
-            echo '<p>';
-            echo _('FOG cannot run a task with these images yet. You can make them now and deploy them after a later update.');
-            echo '</p>';
             echo self::makeLabel('form-label', 'image-wim-name', _('Name of the new image'));
             echo self::makeInput(
                 'form-control',
