@@ -708,6 +708,18 @@ foreach ($refusals as $label => list($engine, $row, $text)) {
 $pass();
 $t->check('WIM: a refused auto link does not ask again at the same generation', ['list'] === $kinds() && 'failed' === $link()['riState']);
 
+// A daemon that stopped before the move leaves the link in pulling.
+list($engine, $row, $text) = $refusals['an index of 0'];
+$localWim($engine);
+$world->imageRow = $row;
+$pdo->exec("UPDATE remoteImages SET riState = 'pulling', riPullGeneration = 2");
+$pass();
+$l = $link();
+$t->check(
+    'WIM, pulling: a refused link is failed too, and no file is asked (' . json_encode([$l['riState'], $kinds()]) . ')',
+    'failed' === $l['riState'] && $text === $l['riMessage'] && ['list', 'grant'] === $kinds() && $gen1 === rpfLive($root . '/win11')
+);
+
 // A half-moved image keeps its state: its folder holds files of two generations.
 foreach (['an index of 0', 'an unknown engine', 'a WIM row for a local Partclone image'] as $label) {
     list($engine, $row, $text) = $refusals[$label];

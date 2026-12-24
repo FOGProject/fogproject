@@ -43,15 +43,15 @@ Amended 2026-12-23 (#3089): D10 has the export that a later sync of hosts and
 groups reads.
 
 Amended 2026-12-24 (#3577): a WIM image can be offered for remote pull. A
-transfer token reaches the same images as before, plus the WIM images whose
-owner turned **Allow remote pull** on. Nothing else widens. The permission
+transfer token reaches the same images as before, plus the WIM images that have
+the **Allow remote pull** box ticked. Nothing else widens. The permission
 (`imagetransfer.pull`), the object scope, the box, the token lifetime and the
 checks of `service/content.php` do not change. One check is added, and it only
-narrows: a caller that does not name the engine `wim` gets no WIM image (D3).
+narrows. A caller that does not name the engine `wim` gets no WIM image (D3).
 The box belongs to the image row, and the files belong to the folder. A pull of
-a ticked image gives the whole `image.wim`, with every index in it, also when
-an unticked image uses the same folder. A ticked Partclone image on that folder
-needs no `engines` value. This is how shared folders work today.
+a ticked image gives the whole `image.wim`, with every index in it. That is
+also true when an unticked image uses the same folder. A ticked Partclone image
+on that folder needs no `engines` value. This is how shared folders work today.
 
 ## Context
 
@@ -324,6 +324,8 @@ manifest comparison is what catches a changed file.
 |---|---|
 | A local image already has the same name, and no `remoteImages` row links it | Refused at pick time: Conflict. The admin renames one of the two. |
 | A reference (an OS, an image type) does not exist locally | Refused at pick time: Conflict, with the missing name. |
+| The source sent an unknown imaging engine, or WIM values that this server cannot use (#3577) | Refused at pick time: nothing is created. On a later pull, no file moves and the state is `failed`. A half-moved image stays `moving`. |
+| The source image has another imaging engine than the local image (#3577) | No file moves and the state is `failed`. A half-moved image stays `moving`. The admin picks the image again. |
 | The linked image has a new local generation, or a manifest that differs from the one pulled | The pull stops: Conflict. The admin either unlinks the image, which keeps it as a local image, or accepts the source's copy, which replaces it. |
 | The source no longer offers the image (404, 403, or 409) | The local image stays as it is. State: Gone at source. Nothing is deleted. If this happens during a pull, the image stays disabled (D9). |
 | An image with no `remoteImages` row | The pull never reads, writes or removes it. |
@@ -585,6 +587,11 @@ the grant, and the puller must check it. If the puller skips the check, the
 node is trusted for integrity and no error shows. The build's test serves a
 manifest whose hash differs from the grant and expects the image to fail.
 
+**The engine handshake, and its silent failure (#3577).** The puller sends
+`engines` with every list and grant request. If it does not send `wim`, the
+list has no WIM image and no error shows. The build's tests check the query of
+each request.
+
 ## Trust-check hunks this design adds
 
 | Function | What now passes that did not before |
@@ -595,6 +602,8 @@ manifest whose hash differs from the grant and expects the image to fail.
 | `ContentToken::nodeOffer()` | The offer checks, now reachable with no task. `_offer()` keeps its task checks first. |
 | The puller's request code | A source's certificate, when it matches the pin the admin confirmed. |
 | The **Allow remote pull** box (list, grant, `transferAllowed`) | Narrows: an image without the box is refused. Nothing new passes. |
+| `Image::save()` (amended 2026-12-24, #3577) | A WIM image can have the **Allow remote pull** box ticked. Before, the save refused it. |
+| `RouteImages::imageTransferList()` and `imageTransferGrant()` (amended 2026-12-24, #3577) | Narrows: a WIM image needs `wim` in `engines`. Nothing new passes. |
 | The image save path (UI and API), amended 2026-12-14 | Nothing new passes. It now refuses `isEnabled = 1` on a linked image while `riState` is `moving` or `riLastSuccess` is NULL. |
 | `Authorization` registry, `remoteserver` node, with its sub map (amended 2026-12-14) | A new node, deny by default and seeded to no role. `*` holders have it. A user needs it for every sub of the Remote FOG Servers page. The maintainer approved it on 2026-12-14 ("yes, add the remoteserver permission"). |
 | `RemoteServerManagement::pick()` (amended 2026-12-14) | Narrows: Pick needs `image.create` as well as `remoteserver.edit`. Approved with the node on 2026-12-14. |
