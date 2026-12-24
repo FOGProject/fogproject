@@ -174,7 +174,7 @@ class UpdateInformation
      * GitHub's ahead count is the number of commits in the native base..head range.
      *
      * @param callable $fetch HTTPS text lookup
-     * @param string   $base  Release base or master
+     * @param string   $base  Release tag or fixed base commit
      * @param string   $head  Channel branch
      *
      * @return array{ahead_by: int, behind_by: int}|null
