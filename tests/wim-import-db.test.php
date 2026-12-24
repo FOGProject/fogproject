@@ -346,6 +346,71 @@ $t->check(
     'import() adds the bits that are missing, and no other: ' . json_encode($got),
     is_array($got) && 0755 === (fileperms($folder) & 07777) && 0604 === (fileperms($file) & 07777)
 );
+$log = (string)file_get_contents("$root.log");
+$t->check(
+    'the log has the node, the path and the old mode of each change',
+    false !== strpos($log, "storage node node1: the mode of $folder changes from 750 to 755")
+        && false !== strpos($log, "storage node node1: the mode of $file changes from 600 to 604")
+);
+
+// The first verification after the import, through the real service.
+$verify = static function () use ($pdo, $root) {
+    clearstatcache();
+    // A request of the same second as the pass stays for the next one.
+    $pdo->exec('UPDATE `imageVerifications` SET `ivRequestedAt` = NOW() - INTERVAL 1 MINUTE');
+    $service =(new \ReflectionClass(\FOG\Service\ImageVerify::class))->newInstanceWithoutConstructor();
+    $method = new \ReflectionMethod(\FOG\Service\ImageVerify::class, '_verifyImage');
+    if (PHP_VERSION_ID < 80100) {
+        $method->setAccessible(true);
+    }
+    $method->invoke(
+        $service,
+        (object)['id' => 1, 'name' => 'node1', 'ftppath' => $root, 'isMaster' => 1, 'storagegroupID' => 1],
+        1,
+        true
+    );
+    $result = $pdo->query(
+        'SELECT `ivState`, `ivMessage`, `ivRequested` FROM `imageVerifications` WHERE `ivImageID` = 1 AND `ivNodeID` = 1'
+    )->fetch(\PDO::FETCH_NUM);
+    $result[] = (int)$pdo->query('SELECT COUNT(*) FROM `imageManifestFiles` WHERE `imfImageID` = 1')->fetchColumn();
+    return $result;
+};
+$wimChanged = 'image.wim changed after it was imported, so this image cannot be deployed. Import the file again.';
+$hourAgo = time() - 3600;
+$seed();
+touch($file, $hourAgo);
+$import(2);
+$got = $verify();
+$t->check('the file of the import is verified: ' . json_encode($got), 'verified' === $got[0] && 1 === $got[3]);
+touch($file, $hourAgo - 60);
+$got = $verify();
+$t->check('a later look asks the manifest, not the time: ' . json_encode($got), 'verified' === $got[0] && 1 === $got[3]);
+foreach ([
+    'another file of the same size' => static function () use ($file, $hourAgo) {
+        touch($file, $hourAgo + 60);
+    },
+    'a file of another size with the same time' => static function () use ($file, $editions, $hourAgo) {
+        file_put_contents($file, wimFile(array_reverse($editions)) . 'x');
+        touch($file, $hourAgo);
+    },
+    // As the import stored it before this check.
+    'an import with no file on record' => static function () {
+        (new ImageArchiveManager())->recordCaptureSettings(new Image(1));
+    },
+] as $what => $change) {
+    $seed();
+    touch($file, $hourAgo);
+    $import(2);
+    $change();
+    $got = $verify();
+    $t->check(
+        "$what gets no manifest, and the image says why: " . json_encode($got),
+        ['notverified', $wimChanged, 0] === [$got[0], $got[1], $got[3]] && 0 === (int)$got[2]
+    );
+    $import(2);
+    $got = $verify();
+    $t->check("$what: a new import makes it right: " . json_encode($got), 'verified' === $got[0] && 1 === $got[3]);
+}
 
 // ------------------------------------------------------- 2. each refusal
 
@@ -359,6 +424,7 @@ $notFile = '409 %s is not a regular file. Copy the file itself, not a link.';
 $changed = '409 image.wim changed while FOG read it. Wait until the copy is done, then try again.';
 $noAccess = '409 The web server on the storage node cannot read %s. Give read access to others (chmod o+r on the file, o+rx on the folder).';
 $badName = '409 The folder has a name that a WIM deploy cannot read: %s. Move it out of the folder.';
+$notRegular = '409 The folder has an entry that is not a regular file: %s. Move it out of the folder.';
 $sql = static function ($statement) use ($pdo) {
     return static function () use ($pdo, $statement) {
         $pdo->exec($statement);
@@ -428,6 +494,12 @@ $cases = [
     }, $both],
     'a name with a space' => [sprintf($badName, 'install notes.txt'), $add('install notes.txt'), $both],
     'a name that ends in .part' => [sprintf($badName, 'image.wim.part'), $add('image.wim.part'), $both],
+    'a subfolder' => [sprintf($notRegular, 'drivers'), static function () use ($folder) {
+        mkdir("$folder/drivers");
+    }, $both],
+    'a link beside the file' => [sprintf($notRegular, 'notes.txt'), static function () use ($folder, $file) {
+        symlink($file, "$folder/notes.txt");
+    }, $both],
     'a folder that the web server cannot read' => [sprintf($noAccess, $folder), static function () use ($folder) {
         chmod($folder, 0700);
         WidSsh::$fail = 'chmod';
@@ -643,6 +715,11 @@ $t->check(
     'a capture lands and sets the values back to 1 and 0: ' . json_encode([$said, $row()]),
     'captured' === @file_get_contents($file) && [1, 0, 6, 'win11'] === $row()
 );
+$stored = json_decode((string)$pdo->query('SELECT `imageCaptureSettings` FROM `images` WHERE `imageID` = 1')->fetchColumn(), true);
+$t->check(
+    'the capture has settings of its own, and not the file of the import: ' . json_encode($stored),
+    6 === ($stored['generation'] ?? null) && !isset($stored['wimFile'])
+);
 
 // Another path: [engine, applied bytes, generation, a manifest at it, the
 // generation after it].
@@ -678,6 +755,45 @@ foreach ([
 $seed();
 (new Image(1))->set('path', 'WIN11')->save();
 $t->check('another letter case is another path', [1, 0, 5, 'WIN11'] === $row());
+
+// A task that runs reads the old folder: its disk is erased by then.
+$inUse = '409 This image has an active task. Wait for it or cancel it, then change the path again.';
+$task = static function ($state, $imageID = 1) use ($pdo) {
+    $pdo->exec(
+        'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`)'
+        . " VALUES (1, 't', 2, $state, 1, $imageID)"
+    );
+};
+$move = static function ($path = 'moved') use ($ask) {
+    return $ask(static function () use ($path) {
+        return (new Image(1))->set('description', 'mine')->set('path', $path)->save() instanceof Image;
+    });
+};
+foreach ([1, 2, 3] as $state) {
+    $seed();
+    $task($state);
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['image.view', 'image.edit']]);
+    \FOG\Auth\SiteScope::forgetCaches();
+    $before = $world();
+    $got = $move();
+    $t->check("a task in state $state refuses another path: " . json_encode($got), $inUse === $got && $before === $world());
+    $t->check("a task in state $state: the same path saves", true === $move('win11') && [1, 0, 4, 'win11'] === $row());
+}
+$seed();
+$task(3);
+$pdo->exec('DELETE FROM `imageManifestFiles`');
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 0 WHERE `imageID` = 1');
+$t->check('a WIM image with no files yet refuses it too', $inUse === $move() && [1, 0, 0, 'win11'] === $row());
+foreach ([
+    'a task that is complete' => [4, 1, 'wim', 5],
+    'a task of another image' => [3, 2, 'wim', 5],
+    'a task of a Partclone image' => [3, 1, 'partclone', 4],
+] as $what => list($state, $imageID, $engine, $want)) {
+    $seed();
+    $task($state, $imageID);
+    $pdo->exec("UPDATE `images` SET `imageEngine` = '$engine' WHERE `imageID` = 1");
+    $t->check("$what does not", true === $move() && [1, 0, $want, 'moved'] === $row());
+}
 
 // A restore takes the values of its own generation, not of the image now.
 $seed();
@@ -913,6 +1029,49 @@ $t->check(
     $got[0] < 400 && $isRow([2, 20000000000, 7, 'win11/'])
         && 'mine' === $pdo->query('SELECT `imageDesc` FROM `images` WHERE `imageID` = 1')->fetchColumn()
 );
+// Every writer of a path says why an active task refuses it.
+$why = substr($inUse, 4);
+$seed();
+$task(3);
+$before = $world();
+$got = $general(['path' => 'moved'], static function () {
+});
+$t->check('the page shows the reason: ' . json_encode($got), $got[0] >= 400 && $why === $got[1] && $before === $world());
+$got = $general(['description' => 'mine'], static function () {
+});
+$t->check('the page saves the rest with the same path: ' . json_encode($got), $got[0] < 400 && [1, 0, 4, 'win11'] === $row());
+foreach ([
+    'unversioned' => ['PUT', '/fog/image/1'],
+    'v1' => ['PATCH', '/fog/api/v1/image/1'],
+    'v2' => ['PATCH', '/fog/api/v2/images/1'],
+] as $api => list($method, $uri)) {
+    $seed();
+    $task(3);
+    $before = $world();
+    list($status, $body) = $http($method, $uri, '{"path": "moved"}');
+    $t->check(
+        "$api answers 409 with the reason: " . json_encode([$status, $body]),
+        409 === $status && false !== strpos((string)json_encode($body), $why) && $before === $world()
+    );
+    list($status, $body) = $http($method, $uri, '{"description": "mine", "path": "win11"}');
+    $t->check("$api saves the same path: " . json_encode([$status, $body]), 200 === $status && [1, 0, 4, 'win11'] === $row());
+}
+// An import of rows makes new images only, so it cannot move this one.
+$seed();
+$task(3);
+$before = $world();
+$new = ['name' => 'Win11 Pro', 'path' => 'moved', 'osID' => 1, 'imageTypeID' => 1, 'imagePartitionTypeID' => 1, 'engine' => 'wim'];
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+foreach ([
+    'CSV' => [implode(',', array_keys($new)) . "\n" . implode(',', $new) . "\n", false],
+    'JSON' => [json_encode([$new]), true],
+] as $what => list($text, $isJson)) {
+    list(, $answer) = \FOG\Router\Route::importExportPage('image', 'import')->importText($text, $isJson);
+    $t->check(
+        "a $what row with the name of the image changes nothing: " . json_encode($answer),
+        $before === $world() && false !== strpos((string)json_encode($answer), 'already exists')
+    );
+}
 // A database error of such a save is a failed save, as for any other one.
 $seed();
 $Image = (new Image(1))->set('path', 'moved');

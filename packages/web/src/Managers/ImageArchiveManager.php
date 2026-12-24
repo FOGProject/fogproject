@@ -225,21 +225,54 @@ class ImageArchiveManager extends FOGManagerController
     /**
      * Record the settings after a successful capture generation save.
      *
-     * @param Image $image The captured image.
+     * @param Image      $image   The captured image.
+     * @param array|null $wimFile ['size', 'mtime'] of an imported WIM file
+     *                            (#3574). A capture gives none, which removes
+     *                            those of an import before it.
      *
      * @return void
      */
-    public function recordCaptureSettings($image): void
+    public function recordCaptureSettings($image, ?array $wimFile = null): void
     {
         $generation = (int)$image->get('generation');
+        $snapshot = ['generation' => $generation, 'settings' => self::captureSettings($image)];
+        if (null !== $wimFile) {
+            // Beside the settings, not in them: an archive keeps those, and
+            // its files have another mtime.
+            $snapshot['wimFile'] = $wimFile;
+        }
         self::$DB->link()->prepare(
             'UPDATE `images` SET `imageCaptureSettings` = ?'
             . ' WHERE `imageID` = ? AND `imageGeneration` = ?'
         )->execute([
-            json_encode(['generation' => $generation, 'settings' => self::captureSettings($image)], JSON_THROW_ON_ERROR),
+            json_encode($snapshot, JSON_THROW_ON_ERROR),
             (int)$image->get('id'),
             $generation,
         ]);
+    }
+
+    /**
+     * The image.wim that the import of this generation read (#3574).
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The generation of the import.
+     *
+     * @return int[] ['size', 'mtime']; [] when none is on record for it
+     */
+    public function importedWimFile(int $imageID, int $generation): array
+    {
+        $query = self::$DB->link()->prepare('SELECT `imageCaptureSettings` FROM `images` WHERE `imageID` = ?');
+        $query->execute([$imageID]);
+        $raw = $query->fetchColumn();
+        $query->closeCursor();
+        $snapshot = is_string($raw) ? json_decode($raw, true) : null;
+        $file = is_array($snapshot) && $generation === ($snapshot['generation'] ?? null)
+            ? ($snapshot['wimFile'] ?? null)
+            : null;
+        if (!is_array($file) || !is_int($file['size'] ?? null) || !is_int($file['mtime'] ?? null)) {
+            return [];
+        }
+        return ['size' => $file['size'], 'mtime' => $file['mtime']];
     }
 
     /**

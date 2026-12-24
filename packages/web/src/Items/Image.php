@@ -385,6 +385,26 @@ class Image extends FOGController
         }));
     }
     /**
+     * Is a task of this image queued or in progress?
+     *
+     * Not through Route: a site scope would hide the task of a host that the
+     * user cannot see.
+     *
+     * @return bool
+     */
+    public function hasActiveTask(): bool
+    {
+        $states = array_merge(self::getQueuedStates(), [self::getProgressState()]);
+        $tasks = self::$DB->link()->prepare(
+            'SELECT 1 FROM `tasks` WHERE `taskImageID` = ? AND `taskStateID` IN ('
+            . implode(',', array_fill(0, count($states), '?')) . ') LIMIT 1'
+        );
+        $tasks->execute(array_merge([(int)$this->get('id')], $states));
+        $active = $tasks->fetchColumn();
+        $tasks->closeCursor();
+        return false !== $active;
+    }
+    /**
      * Raises the generation of a WIM image that gets another path (#3574).
      *
      * A verified copy belongs to the files of the old folder. With the
@@ -401,6 +421,11 @@ class Image extends FOGController
      * commit after this image was loaded, and its index must not stay with
      * the new path. Call it in the transaction of the save.
      *
+     * A task that runs now reads the old folder, and gets a 404 from the new
+     * generation after its disk is erased. So an active task refuses the path.
+     *
+     * @throws \Exception code 409 when a task of this image is active
+     *
      * @return void
      */
     private function _leaveWimFolder(): void
@@ -414,6 +439,12 @@ class Image extends FOGController
         $query->closeCursor();
         if (!$stored) {
             return;
+        }
+        if ($this->hasActiveTask()) {
+            throw new \Exception(
+                _('This image has an active task. Wait for it or cancel it, then change the path again.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
         }
         // save() writes only what differs from the row as it was loaded, and
         // from what an edit page showed. No user edits these three, so what

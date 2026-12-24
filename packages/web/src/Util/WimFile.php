@@ -43,6 +43,13 @@ final class WimFile
      */
     const XML_MAX_BYTES = 8388608;
     /**
+     * The most images that are read. Each one is an array of its own, so a
+     * crafted list of small ones could use up the memory of the request.
+     *
+     * @var int
+     */
+    const MAX_IMAGES = 1000;
+    /**
      * The version of a normal and of a solid file.
      */
     const VERSION_NORMAL = 0x10d00;
@@ -165,7 +172,8 @@ final class WimFile
      * @param string $xml   The XML data as UTF-8.
      * @param int    $count The image count of the header.
      *
-     * @throws \Exception 409 when the indexes are not 1 to $count, each once
+     * @throws \Exception 409 when the indexes are not 1 to $count, each once,
+     *                    or there are more than MAX_IMAGES
      *
      * @return array[]
      */
@@ -176,6 +184,16 @@ final class WimFile
         $editions = [];
         $at = 0;
         while (false !== ($start = strpos($xml, $open, $at))) {
+            // The list decides, not the count in the header: both come from
+            // the file, and only the list uses memory.
+            if (count($editions) >= self::MAX_IMAGES) {
+                throw self::_refuse(
+                    sprintf(
+                        _('image.wim has more than %d images, and FOG reads no more than that. Export the edition you need to a file of its own.'),
+                        self::MAX_IMAGES
+                    )
+                );
+            }
             $start += strlen($open);
             $quote = strpos($xml, '">', $start);
             $end = false === $quote ? false : strpos($xml, $close, $quote);

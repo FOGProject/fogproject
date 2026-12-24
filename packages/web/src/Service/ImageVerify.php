@@ -28,6 +28,7 @@ use FOG\Util\ImageSource;
 use FOG\Util\StoragePaths;
 use FOG\Util\SyncPathRules;
 use FOG\Util\Timer;
+use FOG\Util\WimImport;
 
 /**
  * Image verification service for images (#2429).
@@ -475,12 +476,21 @@ class ImageVerify extends FOGService
      *                                            recorded and not compared
      *                                            (Image::insideFolder(),
      *                                            #3549).
+     * @param array|null               $imported  ['size', 'mtime'] of the
+     *                                            image.wim that the import of
+     *                                            this generation read (#3574);
+     *                                            [] when none is on record,
+     *                                            null for an image with no
+     *                                            imported file. The first
+     *                                            manifest is made only from
+     *                                            that same file.
      *
      * @return array state, failures (the compare() list), message; readAt
      *               (the oldest file read time, Verified only); built => true
      *               when this pass wrote the manifest (Verified or Failed
-     *               only); and superseded => true when the image changed
-     *               generation
+     *               only); superseded => true when the image changed
+     *               generation; and final => true when a later look cannot
+     *               give another result by itself
      */
     public static function verifyFolder(
         $nodeID,
@@ -493,7 +503,8 @@ class ImageVerify extends FOGService
         $manifests,
         $isCurrent = null,
         $baseline = false,
-        array $nested = []
+        array $nested = [],
+        ?array $imported = null
     ) {
         $realRoot = realpath((string)$root);
         $realFolder = realpath((string)$folder);
@@ -531,6 +542,8 @@ class ImageVerify extends FOGService
         // The datetime each file was last read. The oldest is when the copy
         // was last read in full, which the validity period counts from.
         $hashedAts = [];
+        // The image.wim that was hashed, to compare with $imported.
+        $wimFile = null;
         // Read once for the folder: the rate of this verification.
         $readLimit = self::_readLimit();
         foreach ($paths as $rel => $abs) {
@@ -551,6 +564,9 @@ class ImageVerify extends FOGService
                 'size' => $hash['size'],
                 'sha256' => $hash['sha256']
             ];
+            if (WimImport::FILE === (string)$rel) {
+                $wimFile = ['size' => (int)$hash['size'], 'mtime' => (int)$hash['mtime']];
+            }
             if (!empty($hash['hashedAt'])) {
                 $hashedAts[] = (string)$hash['hashedAt'];
             }
@@ -614,6 +630,22 @@ class ImageVerify extends FOGService
                     'failures' => [],
                     'message' => '',
                     'superseded' => true
+                ];
+            }
+            // The index and the applied size are of the file that the import
+            // read (#3574). A manifest of another file would let a deploy
+            // apply that index of it, after the disk is erased. Only the
+            // first manifest asks: later passes compare the SHA-256. Both
+            // times are whole seconds of the clock of this node, whatever
+            // its time zone is. An import with no file on record, from
+            // before this check, counts as changed: a new import costs less
+            // than a wrong index.
+            if (null !== $imported && $imported !== $wimFile) {
+                return [
+                    'state' => ImageIntegrity::NOT_VERIFIED,
+                    'final' => true,
+                    'failures' => [],
+                    'message' => _('image.wim changed after it was imported, so this image cannot be deployed. Import the file again.')
                 ];
             }
             $manifests->replace($imageID, $generation, $actual);
@@ -3372,7 +3404,10 @@ class ImageVerify extends FOGService
                             array_column(
                                 Image::foldersInside((string)$Image->get('path'), $imageID),
                                 'below'
-                            )
+                            ),
+                            WimImport::importedIndex($Image) > 0
+                                ? (new ImageArchiveManager())->importedWimFile($imageID, $generation)
+                                : null
                         );
                     } finally {
                         // A storage node reports the hashes of one image
@@ -3489,6 +3524,7 @@ class ImageVerify extends FOGService
      * @param bool          $tick          True from the 60 second look.
      * @param string        $nodeName      The node's name, for the audit rows.
      * @param array         $nested        See verifyFolder().
+     * @param array|null    $imported      See verifyFolder().
      *
      * @return bool True when a row was written
      */
@@ -3505,7 +3541,8 @@ class ImageVerify extends FOGService
         $isCurrent,
         $tick,
         $nodeName,
-        array $nested = []
+        array $nested = [],
+        ?array $imported = null
     ) {
         // The clock of the database, taken before the flag is read: a
         // request that arrives later than this keeps its flag (R6).
@@ -3535,7 +3572,8 @@ class ImageVerify extends FOGService
                 $manifests,
                 $isCurrent,
                 ImageIntegrity::REQUESTED === $flag,
-                $nested
+                $nested,
+                $imported
             );
         }
         // The manifest was written, whatever becomes of the result below, so

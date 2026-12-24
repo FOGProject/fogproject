@@ -3925,6 +3925,7 @@ class OpenAPI extends FOGBase
                             self::_nameTaken() . self::_macOwned($class, true)
                             . self::_nodeAddressTaken($class)
                             . self::_stateEnded($class)
+                            . self::_wimPathInUse($class)
                             . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
@@ -6148,6 +6149,24 @@ class OpenAPI extends FOGBase
             . 'multicast session of the task.');
     }
     /**
+     * The sentence an edit adds for the path of a WIM image (#3574). It
+     * starts with a space, to follow the text before it, and is empty for
+     * any other class. Image::save() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _wimPathInUse($class)
+    {
+        if ('image' !== $class) {
+            return '';
+        }
+        return ' ' . _('Another `path` for a wim image that has an active '
+            . 'task answers this too, and nothing is written. The same '
+            . '`path` is not refused.');
+    }
+    /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no
      * leading space.
      *
@@ -7791,7 +7810,9 @@ class OpenAPI extends FOGBase
                         . 'generation of the image. The image can be deployed '
                         . 'after the FOGImageVerify service has verified the '
                         . 'storage node, so read '
-                        . '`GET /image/{id}/integrity` for the result. Needs '
+                        . '`GET /image/{id}/integrity` for the result. When '
+                        . 'image.wim changes before that, the image stays not '
+                        . 'verified and needs a new import. Needs '
                         . 'image.edit.'),
                     [
                         '202' => [

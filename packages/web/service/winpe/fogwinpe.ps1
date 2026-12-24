@@ -1625,17 +1625,39 @@ function Get-FogContentFileUrl {
 
 <#
 .SYNOPSIS
-Stops the task when the node cannot send a file. It reads one byte.
+The size of the whole file that an answer to a one-byte request names: the
+total of Content-Range in a 206, Content-Length in a 200. -1 means that the
+answer does not say (#3574).
+#>
+function Get-FogAnswerFileSize {
+    param([int]$Code, [string]$ContentRange, [long]$ContentLength)
+    if (206 -eq $Code -and $ContentRange -match '\A\s*bytes\s+[0-9]+-[0-9]+/([0-9]{1,18})\s*\z') {
+        return [long]$Matches[1]
+    }
+    if (200 -eq $Code -and $ContentLength -ge 0) {
+        return $ContentLength
+    }
+    return [long]-1
+}
+
+<#
+.SYNOPSIS
+Stops the task when the node cannot send a file, or has it with another size
+than the manifest. It reads one byte.
 .DESCRIPTION
 The deploy calls it just before it clears the disk. The manifest says that
-the node has the file, not that its web server can read it now (#3574).
+the node has the file, not that its web server can read it now, nor that it
+is still the same file (#3574). An answer with no size does not stop the
+deploy: Save-FogContentFile checks the size and the SHA-256 after the
+download.
 #>
 function Assert-FogContentFile {
-    param([string]$Name)
+    param([string]$Name, [long]$Size)
     $url = Get-FogContentFileUrl $Name
     for ($try = 1; ; $try++) {
         $code = 0
         $read = $false
+        $total = [long]-1
         $why = 'the answer was empty'
         $req = New-FogRequest $url 'GET' ([string]$script:FogInfo['fogcontentpin']) 60
         $req.Headers['Authorization'] = 'Bearer ' + $script:FogInfo['fogcontenttoken']
@@ -1644,6 +1666,11 @@ function Assert-FogContentFile {
             $resp = $req.GetResponse()
             $code = [int]$resp.StatusCode
             $read = $resp.GetResponseStream().ReadByte() -ge 0
+            try {
+                $total = Get-FogAnswerFileSize $code ([string]$resp.Headers['Content-Range']) $resp.ContentLength
+            } catch {
+                $total = [long]-1
+            }
         } catch [Net.WebException] {
             $why = $_.Exception.Message
             if ($null -ne $_.Exception.Response) {
@@ -1658,7 +1685,14 @@ function Assert-FogContentFile {
         if (0 -ne $code -and @(200, 206) -notcontains $code) {
             Stop-FogTask "The storage node cannot send $Name (HTTP $code). The disk was not changed."
         }
-        if ($read) { return }
+        if ($read) {
+            if ($total -lt 0) {
+                Write-FogLog "  The storage node did not say the size of $Name; it is checked after the download."
+            } elseif ($total -ne $Size) {
+                Stop-FogTask "$Name on the storage node has $total bytes, and the manifest says $Size. The disk was not changed."
+            }
+            return
+        }
         try { Assert-FogPinSeen $req } catch { Stop-FogTask "$($_.Exception.Message) The disk was not changed." }
         if ($try -ge 3) {
             Stop-FogTask "Could not read $Name from the storage node. The disk was not changed."
@@ -1881,7 +1915,7 @@ function Invoke-FogDeploy {
         }
     }
     Wait-FogDebug
-    Assert-FogContentFile 'image.wim'
+    Assert-FogContentFile 'image.wim' ([long]$files['image.wim'].Size)
     # Re-read the disk just before clean: a disk that appeared or changed
     # since the choice stops the deploy.
     $again = $null

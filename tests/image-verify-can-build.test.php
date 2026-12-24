@@ -44,7 +44,8 @@ eval(
     . 'class Image {'
     . '  public function __construct($id) { }'
     . '  public function isValid() { return true; }'
-    . '  public function get($f) { return ["name" => "img7", "generation" => 3, "path" => "img7"][$f] ?? ""; }'
+    . '  public static $applied = 0;'
+    . '  public function get($f) { return ["name" => "img7", "generation" => 3, "path" => "img7", "applied" => self::$applied][$f] ?? ""; }'
     // The folders of other images it passes on (#3549).
     . '  public static $throw = false;'
     . '  public static function foldersInside($path, $id) {'
@@ -63,6 +64,9 @@ eval(
     . 'class ImageVerificationManager { }'
     . 'class ApiArchiveWrites { const E_UNAVAILABLE = 5001; }'
     . 'class ImageManifestFileManager { }'
+    // The file that an import read (#3574).
+    . 'class WimImport { public static function importedIndex($Image) { return $Image->get("applied") > 0 ? 2 : 0; } }'
+    . 'class ImageArchiveManager { public function importedWimFile($id, $gen) { return 7 === $id && 3 === $gen ? ["size" => 5, "mtime" => 6] : []; } }'
     . 'class Probe {'
     . '  public static $canBuild = null; public static $folder = "/f";'
     . '  public static $throw = null; public static $log = "";'
@@ -75,8 +79,8 @@ eval(
     . '  public static function archiveWrites(array $ids) {'
     . '    return new class { public function manifests($id) { return new ImageManifestFileManager(); } };'
     . '  }'
-    . '  public static function serveImage($v, $m, $node, $image, $name, $gen, $folder, $root, $canBuild, $isCurrent = null, $tick = false, $nodeName = "", array $nested = []) { if (self::$throw) { throw self::$throw; } self::$canBuild = $canBuild; self::$nested = $nested; return null; }'
-    . '  public static $nested = null;'
+    . '  public static function serveImage($v, $m, $node, $image, $name, $gen, $folder, $root, $canBuild, $isCurrent = null, $tick = false, $nodeName = "", array $nested = [], $imported = false) { if (self::$throw) { throw self::$throw; } self::$canBuild = $canBuild; self::$nested = $nested; self::$imported = $imported; return null; }'
+    . '  public static $nested = null; public static $imported = false;'
     . FogTestHarness::liftMethod($verify, '_verifyImage')
     . '}'
 );
@@ -117,6 +121,11 @@ $t->check('4b: no flag: the master of another group does not', false === canBuil
 $t->check('5: an image path that is not valid never builds', false === canBuildFor(1, 1, null));
 canBuildFor(1, 1);
 $t->check('5b: the folders of other images in it are passed on (#3549)', ['win11'] === \FOGTest\Probe::$nested);
+$t->check('5b2: an image with no imported WIM file passes on no file', null === \FOGTest\Probe::$imported);
+\FOGTest\Image::$applied = 9;
+canBuildFor(1, 1);
+$t->check('5b3: an imported one passes on the file of its import (#3574)', ['size' => 5, 'mtime' => 6] === \FOGTest\Probe::$imported);
+\FOGTest\Image::$applied = 0;
 \FOGTest\Image::$throw = true;
 $t->check(
     '5c: they cannot be read: the image gets no result, and the log says why',

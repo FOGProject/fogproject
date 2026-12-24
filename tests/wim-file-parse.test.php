@@ -77,6 +77,16 @@ for ($i = 1; $i <= 12; $i++) {
 }
 list($got) = $parse(wimFile($many));
 $t->check('twelve editions keep their numbers', range(1, 12) === array_column((array)$got, 'index'));
+for (; $i <= 1001; $i++) {
+    $many[] = wimImage($i, "E$i");
+}
+list($got, $why) = $parse(wimFile(array_slice($many, 0, 1000)));
+$t->check("a thousand editions are read$why", 1000 === count((array)$got));
+$tooMany = '409 image.wim has more than 1000 images, and FOG reads no more than that. Export the edition you need to a file of its own.';
+foreach ([1001 => 'the right count', 1 => 'a count of 1'] as $count => $what) {
+    list($got, $why) = $parse(wimFile($many, ['count' => $count]));
+    $t->check("1001 editions with $what in the header are refused: $why", null === $got && $tooMany === $why);
+}
 $t->check('no XML extension in the parser', 0 === preg_match('/simplexml|\bDOM|XMLReader|xml_parser/', (string)file_get_contents(
     dirname(__DIR__) . '/packages/web/src/Util/WimFile.php'
 )));

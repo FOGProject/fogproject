@@ -370,17 +370,7 @@ class WimImport extends FOGBase
                 );
             }
         }
-        // Not through Route: a site scope would hide the task of a host that
-        // the user cannot see.
-        $states = array_merge(self::getQueuedStates(), [self::getProgressState()]);
-        $tasks = self::$DB->link()->prepare(
-            'SELECT 1 FROM `tasks` WHERE `taskImageID` = ? AND `taskStateID` IN ('
-            . implode(',', array_fill(0, count($states), '?')) . ') LIMIT 1'
-        );
-        $tasks->execute(array_merge([$imageID], $states));
-        $active = $tasks->fetchColumn();
-        $tasks->closeCursor();
-        if (false !== $active) {
+        if ($Image->hasActiveTask()) {
             throw self::_refuse(_('This image has an active task. Wait for it or cancel it, then import again.'));
         }
     }
@@ -413,7 +403,7 @@ class WimImport extends FOGBase
             if ($bytes < (int)$found['file']['size']) {
                 throw self::_unreadable($Node, "no size of $folder");
             }
-            return self::_store($Image, $Node, $folder, $edition, $bytes);
+            return self::_store($Image, $Node, $folder, $edition, $bytes, $found['file']);
         } catch (\Throwable $e) {
             self::_putBack($Node, $modes);
             throw $e;
@@ -429,6 +419,7 @@ class WimImport extends FOGBase
      * @param string      $folder  The folder of the file.
      * @param array       $edition The row of WimFile::parse().
      * @param int         $bytes   The size of the folder.
+     * @param array       $file    The stat of the file that was read.
      *
      * @throws \Throwable
      *
@@ -439,13 +430,14 @@ class WimImport extends FOGBase
         StorageNode $Node,
         string $folder,
         array $edition,
-        int $bytes
+        int $bytes,
+        array $file
     ): array {
         $imageID = (int)$Image->get('id');
         $generation = (int)$Image->get('generation') + 1;
         $archID = '' === $edition['arch'] ? 0 : (int)Architecture::idFromName($edition['arch']);
         self::$DB->transaction(
-            static function () use ($Image, $Node, $folder, $edition, $bytes, $imageID, $generation, $archID) {
+            static function () use ($Image, $Node, $folder, $edition, $bytes, $file, $imageID, $generation, $archID) {
                 // An edit of the image takes no folder lock. With another
                 // path or generation, this index is not of its file.
                 $row = self::$DB->link()->prepare(
@@ -470,7 +462,11 @@ class WimImport extends FOGBase
                 if (!$saved) {
                     throw new \RuntimeException('WIM import: the image was not saved');
                 }
-                (new ImageArchiveManager())->recordCaptureSettings($Image);
+                // ImageVerify builds the manifest only from this same file.
+                (new ImageArchiveManager())->recordCaptureSettings(
+                    $Image,
+                    ['size' => (int)$file['size'], 'mtime' => (int)$file['mtime']]
+                );
                 (new ImageManifestFileManager())->purgeOlder($imageID, $generation);
                 // Always, not only under the settings that a capture asks:
                 // without a manifest of this generation, no deploy can run.
@@ -561,6 +557,17 @@ class WimImport extends FOGBase
                     )
                 );
             }
+            // The manifest names the files in a subfolder too, and the script
+            // stops on them. An entry that is gone by now is no problem.
+            $stat = self::_stat($Node, $folder . '/' . $name);
+            if (null !== $stat && self::TYPE_FILE !== ($stat['mode'] & self::TYPE_MASK)) {
+                throw self::_refuse(
+                    sprintf(
+                        _('The folder has an entry that is not a regular file: %s. Move it out of the folder.'),
+                        ImageVerify::shownName($name)
+                    )
+                );
+            }
         }
         return $found;
     }
@@ -589,6 +596,17 @@ class WimImport extends FOGBase
         }
         $mode = $stat['mode'] & ~self::TYPE_MASK;
         $modes[$path] = $mode;
+        // Before the change: a process that is killed after it puts nothing
+        // back, and this line then says what the mode was.
+        self::logFault(
+            sprintf(
+                'WIM import: storage node %s: the mode of %s changes from %o to %o',
+                $Node->get('name'),
+                $path,
+                $mode,
+                $mode | $bits
+            )
+        );
         self::$FOGSSH->sftp_chmod($path, $mode | $bits);
         $now = self::_stat($Node, $path);
         if (null === $now) {

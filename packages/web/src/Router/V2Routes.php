@@ -235,7 +235,7 @@ final class V2Routes extends FOGBase
         ],
         '/images/{id}/actions/import-wim' => [
             'class' => 'image', 'route' => 'imagewimimport', 'op' => 'importWim',
-            'why' => 'It reads the applied size and the architecture from the file, so a write of the fields would not do. The image can deploy after a storage node has verified the file. The answer is a 409 when the file or the image is not ready.',
+            'why' => 'It reads the applied size and the architecture from the file, so a write of the fields would not do. The image can deploy after a storage node has verified the file. When the file changes before that, the image needs a new import. The answer is a 409 when the file or the image is not ready.',
         ],
         '/plugins/{id}/actions/install' => [
             'class' => 'plugin', 'route' => 'pluginInstall', 'op' => 'install',
