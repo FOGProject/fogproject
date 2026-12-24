@@ -1544,9 +1544,7 @@ class NetworkManagement extends FOGPage
             _('MAC or DUID'),
             _('Client hostname'),
             _('Expires'),
-            _('FOG host'),
-            _('Reserve'),
-            _('Create host')
+            _('FOG host')
         ];
         $this->attributes = [
             [],
@@ -1555,16 +1553,33 @@ class NetworkManagement extends FOGPage
             [],
             [],
             [],
-            [],
-            [],
             []
         ];
-        // The toggle and the labels the script prints. Create host is shown
-        // only to a user who may create a host.
-        $tools = '<div id="leaseTools" data-can-create-host="'
-            . (Authorization::can('host.create') ? 1 : 0)
-            . '" data-create-label="' . \Initiator::e(_('Create host'))
-            . '" data-imported-label="' . \Initiator::e(_('imported'))
+        // The actions on one selected lease, below the rows (rule R2): the
+        // reservation form and the host create page each take one lease, so
+        // the grid selects one row. Reserve selected is the primary and sits
+        // rightmost. Each button is there only for a user who may do it, and
+        // the script keeps it off until a lease it applies to is selected.
+        list($canEdit) = $this->_reservationsAccess();
+        $buttons = '';
+        if ($canEdit) {
+            $buttons .= self::makeButton(
+                'leaseReserve',
+                _('Reserve selected'),
+                'btn btn-primary float-end',
+                ' type="button" disabled="disabled"'
+            );
+        }
+        if (Authorization::can('host.create')) {
+            $buttons .= self::makeButton(
+                'leaseCreateHost',
+                _('Create host from selected'),
+                'btn btn-secondary float-end',
+                ' type="button" disabled="disabled"'
+            );
+        }
+        // The toggle and the labels the script prints.
+        $tools = '<div id="leaseTools" data-imported-label="' . \Initiator::e(_('imported'))
             . '" class="form-check mb-3">'
             . '<input type="checkbox" class="form-check-input" '
             . 'id="leaseNoHost"> <label class="form-check-label" '
@@ -1597,7 +1612,7 @@ class NetworkManagement extends FOGPage
             . $this->process(
                 12,
                 'dataTable',
-                '',
+                $buttons,
                 'display table table-bordered table-striped'
             )
             . '<p><a href="' . \Initiator::e(
@@ -1607,9 +1622,8 @@ class NetworkManagement extends FOGPage
             ) . '</a></p>'
         );
         // Not the Reservations card: only the form modal, so the Reserve
-        // button on a lease row can open it here. The reservation script
+        // button below the leases can open it here. The reservation script
         // (fog.network.netreservations.js) is loaded on this page for it.
-        list($canEdit) = $this->_reservationsAccess();
         $modals = $this->_reservationModals($canEdit);
         echo $this->_reservationsWrap($canEdit, $modals['form']);
     }
@@ -1861,7 +1875,7 @@ class NetworkManagement extends FOGPage
                 $body .= self::makeButton(
                     'reservationGroup',
                     _('Reserve a group'),
-                    'btn btn-secondary float-end me-2',
+                    'btn btn-secondary float-end',
                     'type="button"'
                 );
             }
@@ -2071,10 +2085,8 @@ class NetworkManagement extends FOGPage
      */
     private function _reservationsWrap($canEdit, $inner)
     {
-        $e = ['Initiator', 'e'];
         return '<div id="reservations" data-can-edit="' . ($canEdit ? 1 : 0)
-            . '" data-reserve-label="' . $e(_('Reserve')) . '">'
-            . $inner . '</div>';
+            . '">' . $inner . '</div>';
     }
     /**
      * The Reservations page: the card with its table, the Add button and
@@ -2856,9 +2868,9 @@ class NetworkManagement extends FOGPage
         $e = ['Initiator', 'e'];
         $modals = ['form' => '', 'delete' => ''];
         if ($canEdit) {
-            $field = function ($name, $control, $help = '') use ($e) {
+            $field = function ($name, $control, $help = '', $row = '') use ($e) {
                 return '<div class="mb-3" id="' . $e('dnsrecord-group-' . $name)
-                    . '"><label class="form-label" id="'
+                    . '"' . $row . '><label class="form-label" id="'
                     . $e('dnsrecord-label-' . $name) . '" for="'
                     . $e('dnsrecord-' . $name) . '">'
                     . $e($this->_netDnsRecordLabel($name)) . '</label>'
@@ -2901,7 +2913,16 @@ class NetworkManagement extends FOGPage
                     'value',
                     '<input type="text" class="form-control" name="value"'
                     . ' id="dnsrecord-value" maxlength="253"'
-                    . ' spellcheck="false"/>',
+                    . ' spellcheck="false"'
+                    // A host needs one address of the two; the others need
+                    // their value.
+                    . self::fieldWhen(
+                        [],
+                        [
+                            ['dnsrecord-type' => ['cname', 'forward']],
+                            ['dnsrecord-type' => 'host', 'dnsrecord-value6' => '']
+                        ]
+                    ) . '/>',
                     _('An alias points at a host record of this page, or at '
                         . 'the name of the FOG server.')
                 )
@@ -2909,8 +2930,19 @@ class NetworkManagement extends FOGPage
                     'value6',
                     '<input type="text" class="form-control" name="value6"'
                     . ' id="dnsrecord-value6" maxlength="45"'
-                    . ' spellcheck="false"/>',
-                    _('A host needs an IPv4 address, an IPv6 address, or both.')
+                    . ' spellcheck="false"'
+                    . self::fieldWhen(
+                        [],
+                        ['dnsrecord-type' => 'host', 'dnsrecord-value' => '']
+                    ) . '/>',
+                    _('A host needs an IPv4 address, an IPv6 address, or both.'),
+                    // Only a host has an IPv6 address. The server refuses one
+                    // on the other types, so it does not post there.
+                    self::fieldWhen(
+                        ['dnsrecord-type' => 'host'],
+                        [],
+                        ['dnsrecord-type' => 'host']
+                    )
                 )
                 . '</form>';
             $modals['form'] = self::makeModal(
@@ -3260,6 +3292,23 @@ class NetworkManagement extends FOGPage
             case 'site_source_both':
                 return _('Choose site storage nodes or a storage group, not '
                     . 'both.');
+            case 'site_needs_nodes':
+                return _('A site with no network needs site storage nodes or '
+                    . 'a storage group.');
+            case 'profile_no_network':
+                return _('A site with no network cannot have a registration '
+                    . 'profile.');
+            case 'profile_bound':
+                return _('This scope has a registration profile. Save it with '
+                    . 'no registration profile first, then clear the '
+                    . 'network.');
+            case 'menu_limit':
+                return _('Menu entries are limited to this network. Remove it '
+                    . 'from those entries first, then clear it here.');
+            case 'range_no_network':
+                return _('This scope has an address range, so it cannot lose '
+                    . 'its network. To make it a site with no network, delete '
+                    . 'it and add it again.');
         }
         return $this->_netSettingsError($code);
     }
@@ -3530,6 +3579,7 @@ class NetworkManagement extends FOGPage
             }
             $state = '&mdash;';
             $noRange = NetworkScopes::isSiteOnly($r);
+            $hasNetwork = NetworkScopes::hasNetwork($r);
             // A disabled row is not written, so it has no state to show. A
             // row with no range is a site: it hands out nothing.
             if ($noRange) {
@@ -3549,7 +3599,7 @@ class NetworkManagement extends FOGPage
                 . ' data-family="' . $e($r['family']) . '"'
                 . ' data-interface="' . $e($r['interface']) . '"'
                 . ' data-network="' . $e($r['network']) . '"'
-                . ' data-prefix="' . (int)$r['prefix'] . '"'
+                . ' data-prefix="' . ($hasNetwork ? (int)$r['prefix'] : '') . '"'
                 . ' data-rangestart="' . $e($r['rangeStart']) . '"'
                 . ' data-rangeend="' . $e($r['rangeEnd']) . '"'
                 . ' data-router="' . $e($r['router']) . '"'
@@ -3577,7 +3627,9 @@ class NetworkManagement extends FOGPage
                 . '<td>' . ('' === $r['interface']
                     ? '&mdash;'
                     : $e($r['interface'])) . '</td>'
-                . '<td>' . $e($r['network'] . '/' . $r['prefix']) . '</td>'
+                . '<td>' . ($hasNetwork
+                    ? $e($r['network'] . '/' . $r['prefix'])
+                    : $e(_('No network'))) . '</td>'
                 . '<td>' . ($noRange
                     ? '&mdash;'
                     : $e($r['rangeStart'] . ' - ' . $r['rangeEnd']))
@@ -4017,7 +4069,8 @@ class NetworkManagement extends FOGPage
      * The "Site storage nodes" cell of a scope row: the names of the explicit
      * list, else "Storage group NAME:" and the names of its enabled nodes
      * (or "no enabled nodes"), else "Automatic: " and the names of the nodes
-     * whose address is inside the network, else an em dash.
+     * whose address is inside the network, else an em dash. A site with no
+     * network that names neither has the warning "No storage nodes".
      *
      * @param array $scope     a NetworkScopeManager row
      * @param array $nodes     _storageNodes(): id => name, group, address
@@ -4060,6 +4113,12 @@ class NetworkManagement extends FOGPage
             ) . ' ' . ('' === $groupNodes
                 ? $e(_('no enabled nodes'))
                 : $groupNodes);
+        }
+        // Its last node or its group was deleted, and no node can be inside a
+        // network it does not have (#3688). Its hosts use FOG's normal choice.
+        if (!NetworkScopes::hasNetwork($scope)) {
+            return '<span class="badge text-bg-warning">'
+                . $e(_('No storage nodes')) . '</span>';
         }
         $auto = $names(NetworkScopes::siteNodeIDs($scope, $addresses));
         return '' === $auto
@@ -4244,8 +4303,18 @@ class NetworkManagement extends FOGPage
                 . ' id="scope-interface">' . $options . '</select>',
                 '',
                 ' id="scope-interface-row"'
+                . self::fieldWhen(['scope-kind' => 'direct'])
             ))
-            . $field('network', $text('network', 45))
+            . $field(
+                'network',
+                $text('network', 45),
+                // Only a scope with no DHCP data may have no network (#3688).
+                $siteOnly
+                    ? _('Leave empty for a site that hosts are pinned to by hand.')
+                    : _('For a site that hosts are pinned to by hand, leave the '
+                        . 'network, prefix, range, router, DNS servers and '
+                        . 'lease time empty.')
+            )
             . $field('prefix', $text('prefix', 2))
             . ($siteOnly ? '' : $field('rangeStart', $text('rangeStart', 45))
                 . $field('rangeEnd', $text('rangeEnd', 45))
@@ -4254,6 +4323,7 @@ class NetworkManagement extends FOGPage
                     $text('router', 15),
                     '',
                     ' id="scope-router-row"'
+                    . self::fieldWhen(['scope-family' => 'v4'])
                 )
                 . $field('dns', $text('dns', 255))
                 . $field('leaseTime', $text('leaseTime', 7)))
@@ -4414,8 +4484,7 @@ class NetworkManagement extends FOGPage
                     ]
                 );
             }
-            $what = $row['name'] . ' ' . $row['network'] . '/'
-                . $row['prefix'];
+            $what = NetworkScopes::label($row);
             if ('delete' === $action) {
                 $manager->remove($id);
                 $audit('netscope.deleted', $id, $what);
@@ -4486,7 +4555,10 @@ class NetworkManagement extends FOGPage
         foreach ($fields as $field) {
             $input[$field] = $read($field);
         }
-        if ($siteOnly) {
+        // A server that manages DHCP saves a form with no address data the
+        // same way: a site with no network (#3688).
+        $asSite = $siteOnly || NetworkScopes::asksNoNetwork($input);
+        if ($asSite) {
             // A new scope is a site with no DHCP data. An edit keeps the
             // DHCP data and the enabled flag of the stored row.
             $result = NetworkScopes::siteSave($input, $others, $stored);
@@ -4543,9 +4615,15 @@ class NetworkManagement extends FOGPage
             // it on: absent, "on", "0" and an array all store 0.
             'bootFiles' => '1' === $read('bootFiles')
         ];
+        // The rules of a site with no network (#3688). A refused row has no
+        // network either, so they run only on a row that passed. edit() refuses
+        // to clear the network of a menu limit.
+        if ([] === $errors) {
+            $errors = NetworkScopes::noNetworkErrors($values, $stored);
+        }
         // A site-only scope is always stored disabled: it hands out nothing.
         // An edit has no enabled value, so the stored flag stays.
-        if ($siteOnly && 'add' === $action) {
+        if ($asSite && 'add' === $action) {
             $values['enabled'] = false;
         }
         if ([] === $errors) {
@@ -4560,6 +4638,13 @@ class NetworkManagement extends FOGPage
                     // The group was deleted after the form was read: the
                     // foreign key refused it, and nothing was written.
                     $errors['storageGroupID'] = 'invalid';
+                } elseif ($ex instanceof \InvalidArgumentException
+                    && isset(NetworkScopes::CLEAR_REFUSALS[$ex->getMessage()])
+                ) {
+                    // The network is in use, as edit() saw on the locked
+                    // rows (#3688).
+                    $errors[NetworkScopes::CLEAR_REFUSALS[$ex->getMessage()]]
+                        = $ex->getMessage();
                 } else {
                     // Two saves at once: the unique key refuses the second,
                     // and nothing is overwritten.
@@ -4592,8 +4677,7 @@ class NetworkManagement extends FOGPage
         $audit(
             'add' === $action ? 'netscope.added' : 'netscope.changed',
             $id,
-            $values['name'] . ' ' . $values['network'] . '/'
-            . $values['prefix'] . ' boot files '
+            NetworkScopes::label($values) . ' boot files '
             . ($values['bootFiles'] ? 'on' : 'off') . ' site group '
             . (null === $values['storageGroupID']
                 ? 'none'
@@ -6386,6 +6470,9 @@ class NetworkManagement extends FOGPage
             case 'vlan_exists':
                 return _('This VLAN exists or is in flight. The import never '
                     . 'changes a VLAN.');
+            case 'no_network':
+                return _('This scope has no network, so it cannot limit a '
+                    . 'menu entry.');
         }
         if ('*' === $field && 'unknown_key' === $code) {
             return _('The file has a field that this version does not know.');
@@ -6648,22 +6735,111 @@ class NetworkManagement extends FOGPage
         return (string)$key;
     }
     /**
+     * When a Network Settings field applies, and when it must be filled.
+     *
+     * The rules follow NetworkSettings::validate(). Every field still posts,
+     * because the server wants each editable key. A field that holds a value
+     * the server may refuse stays on the screen, so its error can be seen and
+     * the value cleared.
+     *
+     * @param string $key  the field
+     * @param array  $keys the keys this engine lets the form edit
+     *
+     * @return string attribute text, '' for a field with no rule
+     */
+    private function _netSettingsWhen($key, array $keys)
+    {
+        $set = ['not' => ['']];
+        $show = [];
+        $require = [];
+        switch ($key) {
+            case 'DHCP6_range_start':
+            case 'DHCP6_range_end':
+                $other = 'DHCP6_range_start' === $key
+                    ? 'DHCP6_range_end'
+                    : 'DHCP6_range_start';
+                $require = [
+                    [$other => $set],
+                    ['DHCP6_slaac' => ['yes']],
+                    ['DHCP6_boot_only' => ['yes']]
+                ];
+                break;
+            case 'DHCP6_ra':
+                $show = [
+                    ['DHCP6_range_start' => $set, 'DHCP6_range_end' => $set],
+                    ['DHCP6_stateless' => ['yes']],
+                    ['DHCP6_ra' => $set]
+                ];
+                $require = [['DHCP6_slaac' => ['yes']]];
+                break;
+            case 'DHCP6_slaac':
+                $show = [
+                    [
+                        'DHCP6_stateless' => [''],
+                        'DHCP6_range_start' => $set,
+                        'DHCP6_ra' => $set
+                    ],
+                    ['DHCP6_slaac' => ['yes']]
+                ];
+                break;
+            case 'DHCP6_boot_only':
+                $show = [
+                    ['DHCP6_stateless' => [''], 'DHCP6_range_start' => $set],
+                    ['DHCP6_boot_only' => ['yes']]
+                ];
+                break;
+            case 'DHCP6_stateless':
+                $show = [
+                    ['DHCP6_range_start' => [''], 'DHCP6_range_end' => ['']],
+                    ['DHCP6_stateless' => ['yes']]
+                ];
+                break;
+            case 'DHCP_dnsmasq_domain':
+                $show = [
+                    ['DHCP_dnsmasq_dns' => ['yes']],
+                    ['DHCP_dnsmasq_domain' => $set]
+                ];
+                break;
+        }
+        // A rule with a controller that is not on the page does nothing. A
+        // field this engine does not have counts as empty.
+        $onPage = function (array $sets) use ($keys) {
+            $out = [];
+            foreach ($sets as $all) {
+                $rule = [];
+                foreach ($all as $name => $accept) {
+                    if (in_array($name, $keys, true)) {
+                        $rule['ns-' . $name] = $accept;
+                    } elseif ([''] !== $accept) {
+                        continue 2;
+                    }
+                }
+                if ($rule) {
+                    $out[] = $rule;
+                }
+            }
+            return $out;
+        };
+        return self::fieldWhen($onPage($show), $onPage($require));
+    }
+    /**
      * One form row of the Network Settings page.
      *
      * @param string $key      the key
      * @param string $value    what the field shows
      * @param string $error    the translated error, '' for none
      * @param bool   $disabled whether the field is disabled
+     * @param string $rules    the attribute text from _netSettingsWhen()
      *
      * @return string the row
      */
-    private function _netSettingsRow($key, $value, $error, $disabled)
+    private function _netSettingsRow($key, $value, $error, $disabled, $rules = '')
     {
         $type = NetworkSettings::FIELDS[$key];
         $id = 'ns-' . $key;
         $attrs = ' class="form-control' . ('' !== $error ? ' is-invalid' : '')
             . '" name="' . \Initiator::e($key) . '" id="' . \Initiator::e($id)
-            . '"' . ($disabled ? ' disabled' : '');
+            . '"' . ($disabled ? ' disabled' : '') . $rules;
         if (isset(NetworkSettings::ENUMS[$type])) {
             // The values come from the validator's list; this only names
             // them. A value with no label here shows as itself.
@@ -6787,7 +6963,8 @@ class NetworkManagement extends FOGPage
                     isset($errors[$key])
                         ? $this->_netSettingsError($errors[$key])
                         : '',
-                    $disabled || !$maySave
+                    $disabled || !$maySave,
+                    $this->_netSettingsWhen($key, $keys)
                 );
             }
             // The id is what js/fog/network/fog.network.netsettings.js submits.

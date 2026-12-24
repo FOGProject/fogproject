@@ -62,18 +62,20 @@ function jquery(page, answer) {
         return el;
     };
     $.escapeHtml = String;
+    $.fn = {dataTable: {render: {text: () => String}}};
     $.map = (list, fn) => list.map((v, i) => fn(v, i));
     $.each = (list, fn) => list.forEach((v, i) => fn(i, v));
     $.trim = (v) => String(v).trim();
     $.registerGeneralTab = () => {};
+    $.registerPlaceholderWarning = () => {};
     $.registerReloadToggle = () => { seen.toggle = true; };
     $.ajax = (opts) => { if (opts.success) { opts.success(answer); } };
     return {$, seen};
 }
 function run(file, page, answer) {
     const {$, seen} = jquery(page, answer);
-    new Function('$', 'jQuery', 'Common', 'Pace', 'bootbox', read(file))(
-        $, $, {node: 'x', id: 1}, {track: (fn) => fn(), ignore: (fn) => fn()}, {}
+    new Function('$', 'jQuery', 'Common', 'Pace', 'bootbox', 'window', read(file))(
+        $, $, {node: 'x', id: 1}, {track: (fn) => fn(), ignore: (fn) => fn()}, {}, {}
     );
     return seen;
 }
@@ -87,47 +89,31 @@ for (const may of [true, false]) {
     const who = may ? 'with the right' : 'without the right';
     const shows = (html, mark) => may === html.includes(mark);
 
-    let seen = run('hardwaremodel/fog.hardwaremodel.edit.js',
-        {'#hardwaremodel-rules': {'data-model': '1', 'data-may-deleterule': flag}});
-    check('rule Remove ' + who,
-        shows(row(seen.grids['#hardwaremodel-rules-table'], {id: 1}), 'hardwaremodel-rule-remove'));
-
-    seen = run('hardwaremodel/fog.hardwaremodel.unassigned.js',
-        {'#hardwaremodel-unassigned': {'data-may-addrule': flag}});
-    check('Create rule ' + who,
-        shows(row(seen.grids['#hardwaremodel-unassigned-table'], {id: 1}), 'hardwaremodel-create-rule'));
-
-    // Each right alone, so one control cannot follow the right of another.
-    for (const [sub, mark] of [
-        ['deletemanufacturer', 'hardwaremanufacturer-delete'],
-        ['editmanufacturer', 'hardwaremanufacturer-rename'],
-        ['addalias', 'hardwaremanufacturer-alias"'],
-        ['deletealias', 'hardwaremanufacturer-alias-remove'],
+    // The page draws the actions of these grids below the rows, and leaves out
+    // the ones the user may not post. The script must still build its grid
+    // without them, and a row holds no control either way.
+    for (const [file, root, grid, buttons] of [
+        ['hardwaremodel/fog.hardwaremodel.edit.js', {'#hardwaremodel-rules': {'data-model': '1'}},
+            '#hardwaremodel-rules-table', ['#hardwaremodel-rule-add', '#hardwaremodel-rule-remove']],
+        ['hardwaremodel/fog.hardwaremodel.unassigned.js', {'#hardwaremodel-unassigned': {}},
+            '#hardwaremodel-unassigned-table', ['#hardwaremodel-create-rule']],
+        ['kernels/fog.kernels.kernel.js', {'#fos-update-channel': {}}, '#dataTable', ['#download-send']],
+        ['kernels/fog.kernels.initrd.js', {'#fos-update-channel': {}}, '#dataTable', ['#download-send']],
     ]) {
-        const attrs = {};
-        for (const other of ['deletemanufacturer', 'editmanufacturer', 'addalias', 'deletealias']) {
-            attrs['data-may-' + other] = (other === sub) === may ? '1' : '';
+        const page = Object.assign({}, root);
+        if (may) {
+            buttons.forEach((id) => { page[id] = {}; });
         }
-        seen = run('hardwaremodel/fog.hardwaremodel.manufacturers.js',
-            {'#hardwaremanufacturer-list': attrs});
-        const html = row(seen.grids['#hardwaremanufacturer-table'],
-            {id: 1, name: 'Dell', aliases: [{id: 2, alias: 'DELL'}]});
-        check('manufacturers ' + sub + ' ' + who, shows(html, mark));
-        check('manufacturers ' + sub + ' ' + who + ': the alias shows', html.includes('DELL'));
+        const built = run(file, page, {data: [{}]}).grids[grid];
+        check(file + ' ' + who + ': the grid is built', !!built);
+        check(file + ' ' + who + ': no button in a row',
+            !!built && !row(built, {id: 1}).includes('<button'));
     }
 
-    for (const role of ['kernel', 'initrd']) {
-        seen = run('kernels/fog.kernels.' + role + '.js',
-            may ? {'#download-send': {}} : {}, {data: [{}]});
-        check(role + ' row Download ' + who,
-            shows(row(seen.grids['#dataTable'], {}), 'fog-row-download'));
-    }
-
-    seen = run('plugin/fog.plugin.list.js', may ? {'#update': {}} : {});
-    check('plugin Update available ' + who, shows(
-        seen.grids['#dataTable'].columnDefs[0].render('p', 'display', {id: 1, needsupdate: 1}),
-        'plugin-update-btn'
-    ));
+    // Update available is a badge, so everyone sees it.
+    let seen = run('plugin/fog.plugin.list.js', may ? {'#update': {}} : {});
+    const badge = seen.grids['#dataTable'].columnDefs[0].render('p', 'display', {id: 1, needsupdate: 1});
+    check('plugin Update available ' + who, badge.includes('badge') && !badge.includes('<button'));
 
     const states = JSON.stringify({pinNew: 'n', pinChanged: 'c', needsToken: 't', ready: 'r'});
     for (const [state, mark] of [['n', 'remoteserver-confirm-pin'], ['c', 'remoteserver-pin-input'],
@@ -142,6 +128,11 @@ for (const may of [true, false]) {
     seen = run('remoteserver/fog.remoteserver.list.js',
         {'#remoteserver-cards': {'data-states': states, 'data-may-delete': flag}}, {data: [{id: 1, state: 'r'}]});
     check('remote server Delete ' + who, shows(seen.html['#remoteserver-cards'], 'remoteserver-delete'));
+    // Pull firmware follows the answer of the list (canPullFirmware).
+    seen = run('remoteserver/fog.remoteserver.list.js',
+        {'#remoteserver-cards': {'data-states': states}}, {data: [{id: 1, state: 'r', canPullFirmware: may}]});
+    check('remote server Pull firmware ' + who,
+        shows(seen.html['#remoteserver-cards'], 'remoteserver-pull-firmware'));
     // The image rows and the group rows are drawn after a click, by functions
     // of the same script.
     const remote = read('remoteserver/fog.remoteserver.list.js');
@@ -262,24 +253,21 @@ for (const [file, slug] of [['role/fog.role.edit.js', 'role-site'], ['usergroup/
     }
 }
 
-// "Run this task again" shows only for a row whose type the page lists.
+// "Run this task again" is on only for a row whose type the page lists.
 {
-    const recent = read('task/fog.task.list.js').match(/  function buildRecent\(pane\) \{[\s\S]*?\n  \}\n/)[0];
+    const recent = read('task/fog.task.list.js').match(/  function recentRunTarget\(row\) \{[\s\S]*?\n  \}\n/)[0];
     for (const [label, page, want] of [
         ['the deploy type only', {'#recent-run-config': {'data-types': '1'}}, [true, false, false]],
         ['no host task right', {'#recent-run-config': {'data-types': ''}}, [false, false, false]],
         ['every right', {'#recent-run-config': {'data-types': '1,2,8'}}, [true, true, true]],
         ['no list on the page', {}, [false, false, false]],
     ]) {
-        const {$, seen} = jquery(page);
-        new Function('$', 'Common', recent + 'buildRecent({});')($, {node: 'x'});
-        const grid = seen.grids['#recent-tasks-table'];
-        const link = grid.columnDefs.find((d) => d.targets === 6).render;
+        const {$} = jquery(page);
+        const target = new Function('$', recent + 'return recentRunTarget;')($);
         // The grid sends the type as text or as a number.
-        const got = ['1', 2, '8'].map((typeID) =>
-            link(1, 'display', {hostid: 1, typeID}).includes('taskitem'));
+        const got = ['1', 2, '8'].map((typeID) => target({hostid: 1, typeID}) !== null);
         check('run again, ' + label, JSON.stringify(got) === JSON.stringify(want));
-        check('run again, ' + label + ': seven columns', grid.columns.length === 7);
+        check('run again, ' + label + ': no host, no run', target({hostid: null, typeID: '1'}) === null);
     }
 }
 
@@ -292,7 +280,7 @@ for (const [label, page, want] of [
     const {$, seen} = jquery(page);
     const scope = (sel) => ({find: (inner) => $(inner)});
     Object.assign(scope, $);
-    new Function('$', bind + 'bindPaneButtons({id: "active"});')(scope);
+    new Function('$', bind + 'bindPaneButtons({id: "active", table: {on: function() {}}});')(scope);
     check('task pane with ' + label, seen.toggle === want);
 }
 

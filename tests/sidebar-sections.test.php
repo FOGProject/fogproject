@@ -196,9 +196,11 @@ $t->check(
     in_array('Inventory', $shown, true)
     && [] === array_intersect(
         $shown,
-        ['Imaging', 'Infrastructure', 'Administration', 'Plugins']
+        ['Imaging', 'Infrastructure', 'Plugins']
     )
 );
+$t->check('a host viewer can reach Recently Deleted from Administration',
+    in_array('Administration', $shown, true) && false !== strpos($hostOnly, 'node=recyclebin'));
 $empty = false;
 foreach (array_slice(preg_split('#<li class="nav-header">[^<]*</li>#', $hostOnly), 1) as $chunk) {
     $empty = $empty || false === strpos($chunk, 'node=');

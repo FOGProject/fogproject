@@ -18,11 +18,11 @@
         opts = {andFile: 1};
     });
 
-    // The "Snapin File (exists)" selector. Its row stays hidden while the
-    // storage node holds no snapin files, as the page drew it before.
+    // The "Snapin File (exists)" selector. Its rule hides the row while the
+    // storage node holds no snapin files, so a refresh states the new count.
     var snapinFileSelector = $('#snapinfileexist'),
         snapinFileSelectorShow = function(count) {
-            snapinFileSelector.closest('.row').toggleClass('d-none', count < 1);
+            $('#snapinfilecount').attr('data-value', count).trigger('change');
         },
         snapinFileSelectorUpdate = function() {
             var url = '../management/index.php?node='
@@ -36,8 +36,6 @@
             }, 'json');
         };
 
-    snapinFileSelectorShow(snapinFileSelector.find('option[value!=""]').length);
-
     $.registerGeneralTab({
         nameInputSel: '#snapin',
         formSel: '#snapin-general-form',
@@ -49,17 +47,16 @@
             // A saved upload is now on the storage node and is this snapin's
             // file. Clear the file input so the next Update does not send it
             // again, then re-read the list so the new file shows as selected.
-            $('#snapinfile').val('');
+            $('#snapinfile').val('').trigger('change');
             $('#snapin-general-form .filedisp').val('');
             snapinFileSelectorUpdate();
         }
     });
 
     // Shared command-builder UI (fog.common.js), scoped to the general form so
-    // it cannot reach the association tables below. Edit form has .packhide
-    // elements and wires packTypes.
+    // it cannot reach the association tables below. Edit form wires packTypes.
     $('#snapin-general-form')
-        .initSnapinCommandUI({packHide: true, wirePackTypes: true});
+        .initSnapinCommandUI({wirePackTypes: true});
     // ASSOCIATIONS
     // ---------------------------------------------------------------
     // HOST TAB

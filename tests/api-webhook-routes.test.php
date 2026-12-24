@@ -36,6 +36,8 @@
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
  *
+ * FOG_TEST_SERIAL: forces a race on a server-wide GET_LOCK
+ *
  * Usage: FOG_TEST_DSN=... php tests/api-webhook-routes.test.php
  * Exit status 0 = pass, 1 = fail.
  *
@@ -316,7 +318,7 @@ foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $status) {
             'a client-set owner' => [['url' => $endpointUrl, 'ownerID' => 2], 'validation.unknown_field', 'ownerID'],
             'a paused create' => [['url' => $endpointUrl, 'paused' => true], 'validation.unknown_field', 'paused'],
             'a missing url' => [['name' => 'x'], 'validation.required', 'url'],
-            'an event that is not offered' => [['url' => $endpointUrl, 'events' => ['host.created']], 'validation.invalid', 'events'],
+            'an event that is not offered' => [['url' => $endpointUrl, 'events' => ['host.rebooted']], 'validation.invalid', 'events'],
             'events that are not a list' => [['url' => $endpointUrl, 'events' => 'task.failed'], 'validation.invalid', 'events'],
             'enabled that is not a boolean' => [['url' => $endpointUrl, 'enabled' => 'yes'], 'validation.invalid', 'enabled'],
         ] as $name => $case
@@ -339,6 +341,24 @@ foreach (['PATCH', 'PUT'] as $verb) {
 $r = $req('PATCH', '/fog/webhook/' . $id1, ['enabled' => true, 'events' => []]);
 $t->check('an unversioned edit is 200 and an empty list is all events', 200 === $r['status'] && [] === ($json($r)['events'] ?? null) && 1 === $json($r)['enabled']);
 $t->check('an empty edit changes nothing and is 200', 200 === $req('PATCH', "/fog/api/v1/webhook/$id1", new \stdClass())['status']);
+// The body version (ADR 0051) is a field of v2 and of the page. These two
+// APIs make a v1 webhook, and neither show the field, nor take it, nor
+// change it.
+$version = static function () use ($row, $id1) {
+    return $row("SELECT `wepApiVersion` FROM `webhookEndpoints` WHERE `wepID` = $id1")['wepApiVersion'];
+};
+$t->check('a webhook made here is v1', 'v1' === $version());
+$pdo->exec("UPDATE `webhookEndpoints` SET `wepApiVersion` = 'v2' WHERE `wepID` = $id1");
+foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $status) {
+    foreach (['POST' => 'webhook', 'PUT' => "webhook/$id1", 'PATCH' => "webhook/$id1"] as $verb => $path) {
+        $r = $req($verb, $prefix . $path, ['url' => $endpointUrl, 'apiVersion' => 'v1']);
+        $b = $json($r);
+        $t->check("{$prefix} $verb with apiVersion is $status validation.unknown_field (got {$r['status']} {$r['body']})", $status === $r['status'] && 'validation.unknown_field' === ($b['code'] ?? '') && 'apiVersion' === ($b['errors'][0]['field'] ?? ''));
+    }
+    $r = $req('PUT', $prefix . "webhook/$id1", ['name' => 'kept']);
+    $t->check("{$prefix} PUT keeps the version and does not show it", 200 === $r['status'] && 'v2' === $version() && false === strpos($r['body'], 'apiVersion'));
+    $t->check("{$prefix} no GET shows it", false === strpos($req('GET', $prefix . "webhook/$id1")['body'] . $req('GET', $prefix . 'webhook')['body'], 'apiVersion'));
+}
 $pdo->exec("UPDATE `webhookEndpoints` SET `wepPaused` = 1, `wepDeadCount` = 50 WHERE `wepID` = $id1");
 $r = $req('PATCH', "/fog/api/v1/webhook/$id1", ['paused' => true]);
 $t->check('paused true is refused: only the sender pauses', 422 === $r['status'] && 'paused' === ($json($r)['errors'][0]['field'] ?? ''));
@@ -530,6 +550,29 @@ $dl->execute([$theirEvent, $theirs, 'dead', 6]);
 $theirDelivery = (int)$pdo->lastInsertId();
 $dl->execute([$theirEvent, $mine, 'dead', 6]);
 $myDelivery = (int)$pdo->lastInsertId();
+
+// A rotation while another request has the lock. The lock is held through each
+// request, so a hidden id that waited for it would answer 503, not 404. The
+// ids are high ones: a lock name is the same on every database of a server.
+$busy = [];
+foreach ([1, 2] as $owner) {
+    $busy[$owner] = 1000000 + 10 * getmypid() + $owner;
+    $pdo->exec("INSERT INTO `webhookEndpoints` (`wepID`, `wepOwnerID`, `wepName`, `wepURL`, `wepEvents`, `wepSecretHash`, `wepSecretEnc`) VALUES ({$busy[$owner]}, $owner, 'busy', '$endpointUrl', '[]', 'h', 'e')");
+    $pdo->query("SELECT GET_LOCK('fog_etag_webhookEndpoints_{$busy[$owner]}', 5)")->fetchAll();
+}
+foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
+    $r = $req('POST', $prefix . "webhook/{$busy[2]}/rotate", null, 1, $all);
+    $miss = $req('POST', $prefix . 'webhook/987654/rotate', null, 1, $all);
+    $t->check("{$prefix} rotate of a hidden endpoint does not wait for its lock (got {$r['status']} {$r['body']})", 404 === $r['status'] && 'webhook.not_found' === $code($r));
+    $t->check("{$prefix} and reads as a real miss", 404 === $miss['status'] && array_keys($json($r)) === array_keys($json($miss)) && ($json($r)['detail'] ?? 1) === ($json($miss)['detail'] ?? 2));
+    $r = $req('POST', $prefix . "webhook/{$busy[1]}/rotate", null, 1, $all);
+    $t->check("{$prefix} rotate of a busy endpoint is 503 server.busy (got {$r['status']} {$r['body']})", 503 === $r['status'] && 'server.busy' === $code($r) && '1' === ($r['headers']['retry-after'] ?? ''));
+}
+$t->check('and no secret changed', 2 === $count("SELECT COUNT(*) FROM `webhookEndpoints` WHERE `wepName` = 'busy' AND `wepSecretEnc` = 'e'"));
+foreach ($busy as $id) {
+    $pdo->query("SELECT RELEASE_LOCK('fog_etag_webhookEndpoints_$id')")->fetchAll();
+}
+$pdo->exec("DELETE FROM `webhookEndpoints` WHERE `wepName` = 'busy'");
 
 // Visibility: user 1 holds all four permissions and owns $mine, not $theirs.
 foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
