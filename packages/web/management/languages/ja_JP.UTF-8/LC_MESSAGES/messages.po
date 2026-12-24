@@ -8286,7 +8286,7 @@ msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy R
 msgstr ""
 
 #, php-format
-msgid "Image %s: no longer eligible, pull stopped"
+msgid "Image %s: no longer eligible or changed on this server, pull stopped"
 msgstr ""
 
 #, php-format
@@ -21669,6 +21669,9 @@ msgid "Waiting for the FOG server to cache this package"
 msgstr ""
 
 msgid "Waiting to be chunked (full size)"
+msgstr ""
+
+msgid "Waiting: a capture is writing the files of this image"
 msgstr ""
 
 msgid "Waiting: a task uses this image"
