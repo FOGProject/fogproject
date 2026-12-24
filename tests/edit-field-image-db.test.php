@@ -60,6 +60,7 @@ const EFI_KEY = [
     'isEnabled' => 'isEnabled',
     'toReplicate' => 'toReplicate',
     'allowRemotePull' => 'allowRemotePull',
+    'cleanBootEntries' => 'cleanBootEntries',
     'archiveKeep' => 'archiveKeep',
 ];
 // The opt-outs: input name => the columns a change may write. The delete

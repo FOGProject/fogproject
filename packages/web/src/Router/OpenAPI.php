@@ -3446,6 +3446,16 @@ class OpenAPI extends FOGBase
                         . 'uses a changed value. A partclone image ignores '
                         . 'it.'
                 ],
+                'cleanbootentries' => [
+                    'description' => 'Whether FOS removes dead UEFI boot '
+                        . 'entries after a deploy of this image (1) or not '
+                        . '(0). An entry is dead when this deploy removed its '
+                        . 'partition, or when its boot file is missing from '
+                        . 'the disk. An entry that an earlier deploy left '
+                        . 'stays. An image created without it uses 0. A wim '
+                        . 'image and a deploy of only some partitions ignore '
+                        . 'it.'
+                ],
                 // Route::$serverOwnedFields marks both readOnly (#3574).
                 'wimindex' => [
                     'description' => 'The index of the WIM file that a '

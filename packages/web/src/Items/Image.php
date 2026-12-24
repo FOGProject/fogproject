@@ -115,6 +115,10 @@ class Image extends FOGController
         // The DISM /Compress level of a WIM capture (#3384): one of
         // ImagingEngine::WIM_COMPRESS_LEVELS. A Partclone image ignores it.
         'wimCompress' => 'imageWimCompress',
+        // Whether FOS removes dead UEFI boot entries after a deploy (#3567).
+        // Only 1 is on, and a WIM image ignores it. A new field goes after it,
+        // so no grid column position moves.
+        'cleanBootEntries' => 'imageCleanBootEntries',
         // #3574: the index and the applied size of an imported WIM file.
         // wimAppliedBytes 0 means a FOG capture. WimImport writes both, so
         // Route::$serverOwnedFields refuses them from a client.

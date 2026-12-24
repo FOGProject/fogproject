@@ -1928,23 +1928,27 @@ class Group extends FOGController
                 _('A host marked slow is not one of the hosts to task')
             );
         }
+        $imagingTypes = $TaskType->isImagingTask;
         // A host is skipped when it holds an active task, unless every such
-        // task is one to replace (canceled later, past the checks).
-        $busy = [];
-        foreach (Route::getIds(
-            'task',
-            self::activeTaskFilter($hostids, $TaskType->initIDs),
-            ['id', 'hostID']
-        ) as $active) {
-            if (!in_array((int)$active['id'], $replaceTaskIDs, true)) {
-                $busy[] = $active['hostID'];
+        // task is one to replace (canceled later, past the checks). Imaging
+        // types only: the other arms task every member, so a Wake-Up of a
+        // group whose members all hold a task must not be refused (#3583).
+        if ($imagingTypes) {
+            $busy = [];
+            foreach (Route::getIds(
+                'task',
+                self::activeTaskFilter($hostids, $TaskType->initIDs),
+                ['id', 'hostID']
+            ) as $active) {
+                if (!in_array((int)$active['id'], $replaceTaskIDs, true)) {
+                    $busy[] = $active['hostID'];
+                }
+            }
+            $hostids = array_diff($hostids, $busy);
+            if (count($hostids ?: []) < 1) {
+                throw new \Exception(_('No hosts available to task'));
             }
         }
-        $hostids = array_diff($hostids, $busy);
-        if (count($hostids ?: []) < 1) {
-            throw new \Exception(_('No hosts available to task'));
-        }
-        $imagingTypes = $TaskType->isImagingTask;
         // A host with a queued snapin task is not excluded above, because its
         // task type is not an init type. Refuse a capture over its snapins
         // unless the caller asked to cancel them (forum 18325). The refusal
