@@ -1108,6 +1108,7 @@ class Route extends FOGBase
         'groupbundleassociation',
         'bundleassociation',
         'hardwaremodelbundleassociation',
+        'hardwaremodelimageassociation',
         'storagegroup',
         'storagenode',
         'syncpath',

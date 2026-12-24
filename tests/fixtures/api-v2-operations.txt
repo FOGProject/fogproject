@@ -12,6 +12,7 @@ DELETE /groups/{id} Group_Delete
 DELETE /hardware-manufacturer-aliases/{id} HardwareManufacturerAlias_Delete
 DELETE /hardware-manufacturers/{id} HardwareManufacturer_Delete
 DELETE /hardware-model-bundle-associations/{id} HardwareModelBundleAssociation_Delete
+DELETE /hardware-model-image-associations/{id} HardwareModelImageAssociation_Delete
 DELETE /hardware-model-rules/{id} HardwareModelRule_Delete
 DELETE /hardware-models/{id} HardwareModel_Delete
 DELETE /hook-events/{id} HookEvent_Delete
@@ -88,6 +89,8 @@ GET /hardware-manufacturers HardwareManufacturer_List
 GET /hardware-manufacturers/{id} HardwareManufacturer_Get
 GET /hardware-model-bundle-associations HardwareModelBundleAssociation_List
 GET /hardware-model-bundle-associations/{id} HardwareModelBundleAssociation_Get
+GET /hardware-model-image-associations HardwareModelImageAssociation_List
+GET /hardware-model-image-associations/{id} HardwareModelImageAssociation_Get
 GET /hardware-model-rules HardwareModelRule_List
 GET /hardware-model-rules/{id} HardwareModelRule_Get
 GET /hardware-models HardwareModel_List
@@ -236,6 +239,7 @@ PATCH /groups/{id} Group_Patch
 PATCH /hardware-manufacturer-aliases/{id} HardwareManufacturerAlias_Patch
 PATCH /hardware-manufacturers/{id} HardwareManufacturer_Patch
 PATCH /hardware-model-bundle-associations/{id} HardwareModelBundleAssociation_Patch
+PATCH /hardware-model-image-associations/{id} HardwareModelImageAssociation_Patch
 PATCH /hardware-model-rules/{id} HardwareModelRule_Patch
 PATCH /hardware-models/{id} HardwareModel_Patch
 PATCH /hook-events/{id} HookEvent_Patch
@@ -310,6 +314,7 @@ POST /groups/{id}/tasks Group_StartTask
 POST /hardware-manufacturer-aliases HardwareManufacturerAlias_Create
 POST /hardware-manufacturers HardwareManufacturer_Create
 POST /hardware-model-bundle-associations HardwareModelBundleAssociation_Create
+POST /hardware-model-image-associations HardwareModelImageAssociation_Create
 POST /hardware-model-rules HardwareModelRule_Create
 POST /hardware-models HardwareModel_Create
 POST /hook-events HookEvent_Create
@@ -383,6 +388,7 @@ PUT /groups/{id} Group_Replace
 PUT /hardware-manufacturer-aliases/{id} HardwareManufacturerAlias_Replace
 PUT /hardware-manufacturers/{id} HardwareManufacturer_Replace
 PUT /hardware-model-bundle-associations/{id} HardwareModelBundleAssociation_Replace
+PUT /hardware-model-image-associations/{id} HardwareModelImageAssociation_Replace
 PUT /hardware-model-rules/{id} HardwareModelRule_Replace
 PUT /hardware-models/{id} HardwareModel_Replace
 PUT /hook-events/{id} HookEvent_Replace

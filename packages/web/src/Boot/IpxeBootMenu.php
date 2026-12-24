@@ -22,6 +22,7 @@ use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Architecture;
 use FOG\Items\BootPin;
+use FOG\Items\HardwareModel;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Inventory;
@@ -50,6 +51,9 @@ use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
+use FOG\Util\HardwareCatalogJson;
+use FOG\Util\HardwareModelAssignment;
+use FOG\Util\HardwareModelMatcher;
 use FOG\Util\PxeMenuOrder;
 use FOG\Util\WinpeStore;
 use FOG\Util\ImagingEngine;
@@ -271,6 +275,27 @@ class IpxeBootMenu extends BootMenuBase
      * @var array|null
      */
     private $_pinRow = null;
+    /**
+     * Why falseTasking() last refused, for the audit row of a deploy by
+     * hardware model (#3584).
+     *
+     * @var string
+     */
+    private $_refusedReason = '';
+    /**
+     * While true, falseTasking() refuses when BootToken::issue() gives no
+     * token. Only the deploy by hardware model sets it (#3584).
+     *
+     * @var bool
+     */
+    private $_requireToken = false;
+    /**
+     * While true, _filterMenus() keeps fog.deploymodel, so the request gate
+     * of deployModel() does not judge the images (#3584).
+     *
+     * @var bool
+     */
+    private $_keepDeployModel = false;
     /**
      * Everything that varies with the booting machine's architecture.
      *
@@ -1328,6 +1353,10 @@ class IpxeBootMenu extends BootMenuBase
             // Ahead of the unregistered branch: an unregistered machine can
             // enroll the key too, it just has no host record to write.
             $this->sbEnroll();
+        } elseif (self::hasRequestParam('deploymodel')) {
+            // Deploy by hardware model (#3584). Posted with no login, and
+            // only served to an unregistered or pending machine.
+            $this->deployModel();
         } elseif (self::hasRequestParam('menuitem')) {
             // A submenu (#2254). Ahead of the unregistered branch, so a host
             // with no record can open one too: what it may see is decided in
@@ -1817,6 +1846,7 @@ class IpxeBootMenu extends BootMenuBase
     protected function _printDeployRefused($reason)
     {
         // First: with FOG_NO_MENU on, printDefault() ends the request.
+        $this->_refusedReason = (string)$reason;
         $this->_endPinRow(Audit::DENIED, $reason);
         $this->_say(
             'deployrefused',
@@ -3454,6 +3484,7 @@ class IpxeBootMenu extends BootMenuBase
         } catch (\Exception $e) {
             // The message can name a node or session; strip iPXE syntax so
             // it stays one echo line, as the deploy error paths do.
+            $this->_refusedReason = (string)$e->getMessage();
             $this->_endPinRow(Audit::DENIED, $e->getMessage());
             $this->_say('mcfamilyfail', ['echo ' . self::_setSafe($e->getMessage())], 15);
             return false;
@@ -3503,6 +3534,10 @@ class IpxeBootMenu extends BootMenuBase
         // One address, not the merged list: FOS parses /proc/cmdline with
         // `eval "export ${var}"` (funcs.sh), so a '|'-joined value would be
         // read as a pipeline rather than as a value.
+        //
+        // The pending filter can drop every address. The task then takes the
+        // first one the machine sent: a task with no address is one that no
+        // later request of FOS can find, and FOS waits in line forever.
         $mac = self::$Host->isValid()
             ? (string) self::$Host->get('mac')
             : (string) (self::$requestMacs[0] ?? self::$postedMacs[0] ?? '');
@@ -3526,6 +3561,11 @@ class IpxeBootMenu extends BootMenuBase
         );
         if ($mc && null === $fogtoken) {
             $this->_sessFail(_('Failed to join the multicast session'), Audit::FAILED);
+            return false;
+        }
+        // A deploy with no login never boots without a token (#3584).
+        if ($this->_requireToken && null === $fogtoken) {
+            $this->_printDeployRefused(_('The deploy task could not be saved.'));
             return false;
         }
         $this->_endPinRow(Audit::ALLOWED, 'joined by host');
@@ -3626,6 +3666,309 @@ class IpxeBootMenu extends BootMenuBase
         }
         $this->_printTasking($kernelArgsArray);
         return true;
+    }
+    /**
+     * Deploys the image of the hardware model of this machine (#3584).
+     *
+     * No login. Only an unregistered or pending machine is served: a
+     * registered one is refused here even when it posts the request without
+     * the menu entry. The model is matched from the SMBIOS strings the machine
+     * posts, and the image must be an enabled image of that model. The pick
+     * from a list posts the strings and the image id again, and both are
+     * checked again: the posted id alone is never trusted. The task is the
+     * hostless task of falseTasking(), so no host row is written.
+     *
+     * @return void
+     */
+    public function deployModel()
+    {
+        if (self::getSetting('FOG_NO_MENU')) {
+            $this->noMenu();
+        }
+        // The gates must not hide the entry because the last image is gone:
+        // the machine then reads that sentence below, not "must register".
+        $this->_keepDeployModel = true;
+        if ($this->_refuseNotVisible('fog.deploymodel')
+            || $this->_refuseUnregistered('fog.deploymodel')
+        ) {
+            $this->_keepDeployModel = false;
+            return;
+        }
+        // _refuseUnregistered() lets a registered host pass.
+        if (self::_isRegisteredMachine()) {
+            $this->_keepDeployModel = false;
+            $this->_say(
+                'deploymodelregistered',
+                [
+                    'echo ' . self::_setSafe(
+                        _('Deploy by Hardware Model is for a computer that is not registered.')
+                    )
+                ]
+            );
+            return;
+        }
+        $refused = $this->_refuseMenuPassword('fog.deploymodel');
+        $this->_keepDeployModel = false;
+        if ($refused) {
+            return;
+        }
+        // IpxeForm: iPXE sends "+" unescaped. The strings are whatever the
+        // machine says, so their length is capped.
+        $read = function ($key) {
+            $value = IpxeForm::param($key, '');
+            return is_string($value) ? substr($value, 0, 255) : '';
+        };
+        $manufacturer = $read('manufacturer');
+        $sources = [
+            'sysproduct' => $read('product'),
+            'sysversion' => $read('sysversion'),
+            'mbproductname' => $read('mbproductname')
+        ];
+        // What the audit row says the machine reported.
+        $reported = [];
+        foreach (['manufacturer' => $manufacturer] + $sources as $name => $value) {
+            $reported[] = $name . '="'
+                . substr((string)preg_replace('/[^\x20-\x7E]/', '?', $value), 0, 64)
+                . '"';
+        }
+        $reported = implode(' ', $reported);
+        if (!self::$postedMacs) {
+            $this->_refuseModelDeploy(
+                _('This computer sent no valid network address.'),
+                0,
+                '',
+                $reported
+            );
+            return;
+        }
+        // The pending filter can drop every address. The task still needs one.
+        if (!self::$requestMacs) {
+            self::$requestMacs = self::$postedMacs;
+        }
+        try {
+            if (!self::_hasModelImages()) {
+                $this->_refuseModelDeploy(
+                    _('No hardware model has an enabled image.'),
+                    0,
+                    '',
+                    $reported
+                );
+                return;
+            }
+            $match = HardwareModelMatcher::match(
+                $manufacturer,
+                $sources,
+                HardwareModelAssignment::catalog()
+            );
+            $modelID = (int)$match['modelID'];
+            $reason = $match['reason'];
+            if (HardwareModelMatcher::MATCHED !== $reason) {
+                $sentences = [
+                    HardwareModelMatcher::BLANK => _('This computer reports no hardware model strings.'),
+                    HardwareModelMatcher::AMBIGUOUS => _('More than one hardware model matches this computer.')
+                ];
+                $this->_refuseModelDeploy(
+                    $sentences[$reason] ?? _('No hardware model matches this computer.'),
+                    0,
+                    '',
+                    $reported
+                );
+                return;
+            }
+            $model = new HardwareModel($modelID);
+            $modelName = (string)$model->get('name');
+            $images = [];
+            foreach (
+                HardwareCatalogJson::rows(
+                    'SELECT `imageID`, `imageName` '
+                    . 'FROM `hardwareModelImageAssoc` '
+                    . 'INNER JOIN `images` ON `imageID` = `hmiaImageID` '
+                    . 'WHERE `hmiaModelID` = ? AND `imageEnabled` = 1 '
+                    . 'ORDER BY `imageName`',
+                    [$modelID]
+                ) as $row
+            ) {
+                $images[(int)$row['imageID']] = (string)$row['imageName'];
+            }
+            if (!$images) {
+                $this->_refuseModelDeploy(
+                    _('The hardware model of this computer has no enabled image.'),
+                    $modelID,
+                    $modelName,
+                    $reported
+                );
+                return;
+            }
+            $picked = IpxeForm::param('imageID', '');
+            if ('' !== $picked) {
+                if (!is_string($picked)
+                    || !ctype_digit($picked)
+                    || !isset($images[(int)$picked])
+                ) {
+                    $this->_refuseModelDeploy(
+                        _('That image is not one of the images of this hardware model.'),
+                        $modelID,
+                        $modelName,
+                        $reported
+                    );
+                    return;
+                }
+                $imageID = (int)$picked;
+            } elseif (1 === count($images)) {
+                $imageID = (int)key($images);
+            } else {
+                $this->_printModelImages($images);
+                return;
+            }
+            $this->_refusedReason = '';
+            $this->_requireToken = true;
+            try {
+                $started = $this->falseTasking(
+                    false,
+                    new Image($imageID),
+                    Audit::MACHINE_ACTOR
+                );
+            } finally {
+                $this->_requireToken = false;
+            }
+            $this->_auditModelDeploy(
+                $started ? Audit::MODEL_DEPLOY_STARTED : Audit::MODEL_DEPLOY_REFUSED,
+                $started ? Audit::ALLOWED : Audit::DENIED,
+                'image',
+                $imageID,
+                $modelName . ': ' . $images[$imageID],
+                ($started
+                    ? 'deploy by hardware model started;'
+                    : 'deploy by hardware model refused: ' . $this->_refusedReason . ';')
+                . ' model ' . $modelID . ' (' . $modelName . '), image '
+                . $imageID . ' (' . $images[$imageID] . '); ' . $reported
+            );
+        } catch (\Throwable $e) {
+            $this->_auditModelDeploy(
+                Audit::MODEL_DEPLOY_REFUSED,
+                DeployRefused::isRefusal($e) ? Audit::DENIED : Audit::FAILED,
+                'hardwaremodel',
+                0,
+                '',
+                'deploy by hardware model failed: ' . $e->getMessage() . '; '
+                . $reported
+            );
+            $this->_sessError($e);
+        }
+    }
+    /**
+     * Says why a deploy by hardware model was refused, and records it.
+     *
+     * @param string $sentence  the plain sentence the machine shows
+     * @param int    $modelID   the matched model, 0 for none
+     * @param string $modelName its name
+     * @param string $reported  the strings the machine reported
+     *
+     * @return void
+     */
+    private function _refuseModelDeploy($sentence, $modelID, $modelName, $reported)
+    {
+        $this->_auditModelDeploy(
+            Audit::MODEL_DEPLOY_REFUSED,
+            Audit::DENIED,
+            'hardwaremodel',
+            $modelID,
+            $modelName,
+            'deploy by hardware model refused: ' . $sentence . ' ' . $reported
+        );
+        $this->_say('deploymodelrefused', ['echo ' . self::_setSafe($sentence)]);
+    }
+    /**
+     * Writes the audit row of a deploy by hardware model.
+     *
+     * No credential was presented, so the row names the machine actor and no
+     * permission.
+     *
+     * @param string $type        the Audit type
+     * @param string $outcome     the Audit outcome
+     * @param string $subjectType image or hardwaremodel
+     * @param int    $subjectID   its id, 0 for none
+     * @param string $label       the names of the model and the image
+     * @param string $text        what happened
+     *
+     * @return void
+     */
+    private function _auditModelDeploy($type, $outcome, $subjectType, $subjectID, $label, $text)
+    {
+        $mac = (string)(self::$requestMacs[0] ?? '');
+        Audit::record(
+            [
+                'type' => $type,
+                'subjectType' => $subjectType,
+                'subjectID' => (int)$subjectID,
+                'subjectLabel' => substr($label, 0, 255),
+                'outcome' => $outcome,
+                'affectedCount' => Audit::ALLOWED === $outcome ? 1 : 0,
+                'renderable' => 1,
+                'text' => $text . ('' === $mac ? '' : ' mac ' . $mac),
+                'createdBy' => Audit::MACHINE_ACTOR,
+                'authSource' => Audit::SOURCE_ANONYMOUS
+            ]
+        );
+    }
+    /**
+     * The list of the images of a model, when it has more than one.
+     *
+     * A pick posts the image id and the SMBIOS strings again.
+     *
+     * @param array $images image id => image name
+     *
+     * @return void
+     */
+    private function _printModelImages(array $images)
+    {
+        $Send['ImageListing'] = [
+            'goto MENU',
+            ':MENU',
+            'menu',
+        ];
+        foreach ($images as $id => $name) {
+            $Send['ImageListing'][] = sprintf(
+                'item img%d %s (%d)',
+                $id,
+                self::_setSafe($name),
+                $id
+            );
+        }
+        $Send['ImageListing'][] = 'item return Return to menu';
+        // Escape returns to the menu, never into the first image below.
+        $Send['ImageListing'][] = 'choose target && goto ${target} || goto return';
+        foreach ($images as $id => $name) {
+            $Send[sprintf('pathofimage%d', $id)] = array_merge(
+                [
+                    sprintf(':img%d', $id),
+                    sprintf('set imageID %d', $id),
+                ],
+                $this->_chainParams(
+                    [
+                        'param deploymodel 1',
+                        'param imageID ${imageID}',
+                        'param sysversion ${smbios/1.6.0}',
+                        'param mbproductname ${smbios/2.5.0}',
+                    ],
+                    false
+                ),
+                // Never on into the next image.
+                ['goto bootme']
+            );
+        }
+        $Send['returnmenu'] = array_merge(
+            [':return'],
+            $this->_chainParams([], false)
+        );
+        // Both labels: a chain with a menu password jumps to :bootlogin.
+        $Send['bootmefunc'] = [
+            ':bootme',
+            ':bootlogin',
+            $this->_bootChain(true),
+            'goto MENU',
+        ];
+        $this->_parseMe($Send);
     }
     /**
      * Prints the image list for the ipxe menu
@@ -4633,10 +4976,9 @@ class IpxeBootMenu extends BootMenuBase
             true
         );
         $node = null !== $scope ? $scope[1] : self::$Host->resolveStorageTarget($image, $type, false, $generation)['node'];
-        // The retry looks the task up by the MACs of its request, which the
-        // MAC filter has already been through. A filtered boot NIC would queue
-        // a task that no retry can find.
-        $macs = array_map('strtolower', array_map('strval', (array)self::$requestMacs));
+        // Prefer an address the MAC filter keeps. When it drops every one,
+        // take what the machine sent: the retry looks the task up by that.
+        $macs = array_map('strtolower', array_map('strval', self::$requestMacs ?: self::$postedMacs));
         $mac = self::_postedMac();
         if (!in_array($mac, $macs, true)) {
             $mac = (string)(reset($macs) ?: '');
@@ -4673,7 +5015,7 @@ class IpxeBootMenu extends BootMenuBase
             ) {
                 throw new DeployRefused(_('The archived boot task is no longer available for this client'));
             }
-            $task = BootToken::taskFor((array)self::$requestMacs, $token);
+            $task = BootToken::taskFor(self::$postedMacs, $token);
             if (!$task->isValid() || !ArchiveUnicast::selected($task)) {
                 throw new DeployRefused(_('The archived boot task is no longer available for this client'));
             }
@@ -5018,15 +5360,16 @@ class IpxeBootMenu extends BootMenuBase
             }
             $params = $withPass;
             // An item that asks for a login (its script holds a `login`
-            // line) or for a boot PIN (`read bootpin`) chains to the main
-            // server on a storage node, so the account or the PIN is
-            // checked and the tasking is made there (#2988).
+            // line) or for a boot PIN (`read bootpin`), or that posts
+            // deploymodel (it makes a tasking), chains to the main server on
+            // a storage node, so the account or the PIN is checked and the
+            // tasking is made there (#2988).
             // Match the command anywhere on a line (`login || goto MENU`)
             // and an item that reads or passes the account or PIN itself.
             $toMain = $this->_loginToMain()
                 && (bool)preg_grep(
                     '/(^|[\s;|&])login(\s|$)|\bread\s+bootpin\b'
-                    . '|\bparam\s+(username|password|bootpin|menupass\d+)\b/',
+                    . '|\bparam\s+(username|password|bootpin|menupass\d+|deploymodel)\b/',
                     (array)$params
                 );
             $params = trim(implode("\n", (array)$params));
@@ -5431,6 +5774,18 @@ class IpxeBootMenu extends BootMenuBase
         if (!self::_arch()['memtest']) {
             $hide[] = 'fog.memtest';
         }
+        // Deploy by hardware model (#3584): only where there is an image to
+        // deploy, and never for a registered host. Asked only when the entry
+        // is among the rows.
+        foreach ((array)$Menus as $Menu) {
+            if (!$this->_keepDeployModel
+                && 'fog.deploymodel' === $Menu->name
+                && !self::_modelImagesOffered()
+            ) {
+                $hide[] = 'fog.deploymodel';
+                break;
+            }
+        }
         /**
          * A WinPE entry (#2914) is hidden when its media cannot boot: the
          * row is gone, or a file is missing (!isComplete()). Without this an
@@ -5471,6 +5826,87 @@ class IpxeBootMenu extends BootMenuBase
                 }
             )
         );
+    }
+
+    /**
+     * Whether this machine can be offered Deploy by Hardware Model (#3584):
+     * some model holds an enabled image, and the machine is not registered.
+     *
+     * @return bool
+     */
+    private static function _modelImagesOffered(): bool
+    {
+        return self::_hasModelImages() && !self::_isRegisteredMachine();
+    }
+
+    /**
+     * Whether any hardware model holds an enabled image (#3584).
+     *
+     * @return bool
+     */
+    private static function _hasModelImages(): bool
+    {
+        return 0 < (int)self::$DB->query(
+            'SELECT COUNT(*) AS `c` FROM `hardwareModelImageAssoc` '
+            . 'INNER JOIN `images` ON `imageID` = `hmiaImageID` '
+            . 'WHERE `imageEnabled` = 1'
+        )->fetch()->get('c');
+    }
+
+    /**
+     * Whether the machine of this request is a registered one (#3584).
+     *
+     * The menu filter and deployModel() both ask here, so what is shown and
+     * what is allowed cannot differ. A pending host is not registered. A
+     * machine is registered when:
+     *  - the request resolved to a host;
+     *  - the firmware is read and names a host, in `log` mode too;
+     *  - a posted address belongs to a host, whatever the flags of the
+     *    address are. One exception: the firmware is read and its serial is
+     *    not the serial of that host. Another machine then uses the address,
+     *    such as a shared USB adapter.
+     *
+     * @return bool
+     */
+    private static function _isRegisteredMachine(): bool
+    {
+        if (self::$Host->isValid() && !self::$Host->get('pending')) {
+            return true;
+        }
+        $ids = self::_requestedIdentity();
+        $firmware = in_array(
+            strtolower(trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))),
+            SmbiosIdentity::MODES,
+            true
+        );
+        // resolveHostBySmbios() never answers a pending host.
+        if ($firmware
+            && strlen(implode('', $ids))
+            && HostManager::resolveHostBySmbios($ids)
+        ) {
+            return true;
+        }
+        if (!self::$postedMacs) {
+            return false;
+        }
+        $hostIDs = Route::getIds(
+            'macaddressassociation',
+            ['mac' => self::$postedMacs],
+            'hostID'
+        );
+        foreach (array_unique(array_map('intval', (array)$hostIDs)) as $hostID) {
+            $Host = new Host($hostID);
+            if (!$Host->isValid() || $Host->get('pending')) {
+                continue;
+            }
+            if ($firmware
+                && null !== MachineIdentity::serialClash($hostID, $ids)
+            ) {
+                continue;
+            }
+            return true;
+        }
+        return false;
     }
 
     /**

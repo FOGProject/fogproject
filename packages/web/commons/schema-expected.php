@@ -613,6 +613,14 @@ return [
                 'hmbaOSID' => 'mediumint(9) DEFAULT NULL',
             ],
         ],
+        'hardwareModelImageAssoc' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelImageAssoc` ( `hmiaID` int(11) NOT NULL AUTO_INCREMENT, `hmiaModelID` int(11) NOT NULL, `hmiaImageID` int(11) NOT NULL, PRIMARY KEY (`hmiaID`), UNIQUE KEY `hmiaModelImage` (`hmiaModelID`,`hmiaImageID`), KEY `hmiaImageID` (`hmiaImageID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hmiaID' => 'int(11) NOT NULL',
+                'hmiaModelID' => 'int(11) NOT NULL',
+                'hmiaImageID' => 'int(11) NOT NULL',
+            ],
+        ],
         'hardwareModelRules' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelRules` ( `hwrID` int(11) NOT NULL AUTO_INCREMENT, `hwrModelID` int(11) NOT NULL, `hwrManufacturerID` int(11) NOT NULL, `hwrSource` varchar(20) NOT NULL, `hwrMode` varchar(10) NOT NULL, `hwrPattern` varchar(250) NOT NULL, PRIMARY KEY (`hwrID`), UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`), KEY `hwrModelID` (`hwrModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
