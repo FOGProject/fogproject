@@ -1321,15 +1321,8 @@ msgstr "無効にした項目は管理対象から外れますが、パッケー
 msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
-msgid "A dmi field must be set!"
-msgstr "DMI フィールドを設定する必要があります！"
-
 msgid "A domain already exists with this name!"
 msgstr "この名前のドメインは既に存在します！"
-
-#, php-format
-msgid "A domain has letters, digits, and single dots or hyphens between them, and at most %d characters"
-msgstr ""
 
 msgid "A field is missing or out of range. The reason names it."
 msgstr ""
@@ -1625,7 +1618,7 @@ msgstr ""
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
 msgstr ""
 
-msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it does so only while two or more LDAP servers have a domain."
+msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it reserves nothing."
 msgstr ""
 
 #, fuzzy
@@ -2364,9 +2357,6 @@ msgstr "ブロードキャストの追加に失敗しました！"
 #, fuzzy
 msgid "Add bundle failed!"
 msgstr "モジュールの追加に失敗しました！"
-
-msgid "Add capone failed!"
-msgstr "Capone の追加に失敗しました！"
 
 msgid "Add domain failed!"
 msgstr "ドメインの追加に失敗しました！"
@@ -3130,13 +3120,6 @@ msgstr "毎年"
 #, fuzzy
 msgid "Another DHCP server"
 msgstr "有効な %s 名を入力してください"
-
-msgid "Another LDAP server has a domain. With a domain here too, people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
-#, fuzzy
-msgid "Another LDAP server has this domain already"
-msgstr "この名前のロールは既に存在します！"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
@@ -4465,30 +4448,6 @@ msgstr "書き込めません"
 msgid "Capability"
 msgstr "機能"
 
-msgid "Capone"
-msgstr "Capone"
-
-msgid "Capone Create Fail"
-msgstr "Capone の作成に失敗しました"
-
-msgid "Capone Create Success"
-msgstr "Capone を作成しました"
-
-msgid "Capone Deploy"
-msgstr "Capone 展開"
-
-msgid "Capone Management"
-msgstr "Capone 管理"
-
-msgid "Capone Update Fail"
-msgstr "Capone の更新に失敗しました"
-
-msgid "Capone Update Success"
-msgstr "Capone を更新しました"
-
-msgid "Capone added!"
-msgstr "Capone を追加しました！"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4504,15 +4463,6 @@ msgstr "削除 "
 #, fuzzy
 msgid "Capone rules"
 msgstr "ルールを作成しますか？"
-
-msgid "Capone schema"
-msgstr "Capone スキーマ"
-
-msgid "Capone update failed!"
-msgstr "Capone の更新に失敗しました！"
-
-msgid "Capone updated!"
-msgstr "Capone を更新しました！"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -5699,9 +5649,6 @@ msgstr "新しいブロードキャストを作成"
 msgid "Create New Bundle"
 msgstr "新しいモジュールを作成"
 
-msgid "Create New Capone"
-msgstr "新しい Capone を作成"
-
 msgid "Create New Domain"
 msgstr "新しいドメインを作成"
 
@@ -6078,9 +6025,6 @@ msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
 msgstr ""
-
-msgid "DMI Field"
-msgstr "DMI フィールド"
 
 msgid "DNF Log"
 msgstr "DNF ログ"
@@ -6894,12 +6838,6 @@ msgstr ""
 msgid "Edit"
 msgstr "編集"
 
-msgid "Edit Capone"
-msgstr "Capone を編集"
-
-msgid "Edit Capone ID"
-msgstr "Capone ID を編集"
-
 #, fuzzy
 msgid "Edit MAC Address"
 msgstr "MAC アドレス"
@@ -6928,12 +6866,6 @@ msgstr "また、サーバーへの負荷も大幅に軽減されます"
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr "選択した %d 台のホストを編集中です。変更を指定しなかったフィールドは、そのまま維持されます。"
-
-msgid "Editing Capone ID"
-msgstr "Capone ID を編集中"
-
-msgid "Editing Global Capone Settings"
-msgstr "Capone の全体設定を編集"
 
 msgid "Editing Global LDAP Settings"
 msgstr "LDAP の全体設定を編集"
@@ -7289,9 +7221,6 @@ msgstr "%s をエクスポート"
 msgid "Export Broadcasts"
 msgstr "ブロードキャストをエクスポート"
 
-msgid "Export Capones"
-msgstr "Capone をエクスポート"
-
 msgid "Export Complete"
 msgstr "エクスポートが完了しました"
 
@@ -7551,6 +7480,9 @@ msgstr "チャンネル"
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
+msgid "FOG could not set the domain of every LDAP server now."
+msgstr ""
+
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
 msgstr ""
 
@@ -7655,6 +7587,14 @@ msgid "FOG sends all email through this command. It is sendmail_path in php.ini.
 msgstr ""
 
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
+
+#. translators: %s is a list of server names, each with its domain
+#, fuzzy, php-format
+msgid "FOG set the domain of these LDAP servers: %s."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+msgid "FOG sets the domain from the search base when you save."
 msgstr ""
 
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
@@ -8376,6 +8316,10 @@ msgstr "アクセス"
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
+
+#, fuzzy
+msgid "Full build number"
+msgstr "シリアル番号"
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr "この方法と、USB メモリを使わずに PXE ブートメニューから直接登録する方法についての詳しい手順は、Secure Boot ガイドを参照してください:"
@@ -10049,9 +9993,6 @@ msgstr "ブロードキャストをインポート"
 msgid "Import CSV or JSON"
 msgstr "CSV をインポート"
 
-msgid "Import Capones"
-msgstr "Capone をインポート"
-
 msgid "Import Database"
 msgstr "データベースをインポート"
 
@@ -10841,9 +10782,6 @@ msgstr "キーは文字列またはインデックスで指定してください
 msgid "Key must be an array of keys or a string."
 msgstr "キーはキーの配列または文字列で指定してください。"
 
-msgid "Key to match"
-msgstr "照合するキー"
-
 msgid "Keys cached"
 msgstr "キャッシュ済みキー"
 
@@ -10948,11 +10886,6 @@ msgstr "LDAP サーバーを更新しました！"
 
 msgid "LDAP Servers"
 msgstr "LDAP サーバー"
-
-#. translators: %d is a number of accounts
-#, php-format
-msgid "LDAP accounts that are not linked to a directory entry yet: %d. These people must sign in with the domain. FOG refuses them if another LDAP server has, or may have, a person with the same username."
-msgstr ""
 
 msgid "Label"
 msgstr ""
@@ -11351,10 +11284,6 @@ msgstr "すべてのホストを一覧表示"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "すべてのモジュールを一覧表示"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "すべてのスナップインを一覧表示"
 
 #, fuzzy
 msgid "List All Domains"
@@ -13363,16 +13292,6 @@ msgstr "使用可能な MAC アドレスがありません"
 msgid "No viable storage groups found"
 msgstr "使用可能なストレージグループが見つかりません"
 
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can sign in through these LDAP servers, because they have no domain and other servers do: %s."
-msgstr ""
-
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can then sign in through these LDAP servers, because they have no domain: %s."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
 msgstr "%3$s 上の %2$s の %1$s: %4$s"
@@ -13427,6 +13346,9 @@ msgid "None of the selected hosts can be retried."
 msgstr "追加するホストが選択されていません"
 
 msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
+msgstr ""
+
+msgid "None yet. FOG sets it when somebody opens the sign-in page."
 msgstr ""
 
 #, fuzzy
@@ -13512,6 +13434,10 @@ msgstr "未確認です。この証明書の登録用に MokManager が開かれ
 #, fuzzy
 msgid "Not converted:"
 msgstr "未記録"
+
+#, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
 
 #, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
@@ -13813,6 +13739,10 @@ msgstr "期限切れによる削除対象はありません"
 #, fuzzy
 msgid "Nothing to check against"
 msgstr "期限切れによる削除対象はありません"
+
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
 
 msgid "Nothing to do on Storage Node Named"
 msgstr "指定されたストレージノードで実行する処理はありません"
@@ -14351,9 +14281,6 @@ msgid "Optional. Leave empty to derive it from the type and address above. Examp
 msgstr "任意。空欄の場合は、上で指定した種類とアドレスから自動生成します。例:"
 
 msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
-msgstr ""
-
-msgid "Optional. People add it to their name to sign in here, for example kim@example.com. When two or more servers have a domain, only servers with a domain are used."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
@@ -15665,9 +15592,6 @@ msgstr "再起動"
 
 #, fuzzy
 msgid "Reboot After Deploy"
-msgstr "展開後に再起動"
-
-msgid "Reboot after deploy"
 msgstr "展開後に再起動"
 
 msgid "Reboot and Run Again"
@@ -17104,9 +17028,6 @@ msgstr "検索 DN"
 
 msgid "Search DN did not return any results"
 msgstr "検索 DN から結果が返されませんでした"
-
-msgid "Search Key"
-msgstr "検索キー"
 
 msgid "Search Method"
 msgstr "検索方法"
@@ -19953,9 +19874,6 @@ msgstr "レコードを書き込めませんでした。"
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
 msgstr ""
 
-msgid "The account stays reserved, and nobody can get this link back, because this LDAP server has no domain and other servers do. The account keeps its roles and its API tokens."
-msgstr ""
-
 #, fuzzy
 msgid "The address is no longer kept for this client."
 msgstr "以下の項目は旧クライアントでのみ使用されます。"
@@ -20390,6 +20308,10 @@ msgstr "アーカイブを読み取れませんでした。"
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
+
+#, fuzzy
+msgid "The database did not store the change. Try again."
+msgstr "アーカイブを読み取れませんでした。"
 
 #, fuzzy
 msgid "The database refused a read. Nothing was restored."
@@ -20959,9 +20881,6 @@ msgstr "インポート済みのルート CA 証明書を削除しました。"
 #, fuzzy
 msgid "The image OS does not exist."
 msgstr "ファイルが存在しません"
-
-msgid "The image associated does not have a valid OS!"
-msgstr "関連付けられたイメージに有効な OS が設定されていません！"
 
 msgid "The image changed during the check, so no result is written"
 msgstr ""
@@ -24098,9 +24017,6 @@ msgstr "その名前は長すぎます"
 msgid "This version is the same as the text in the editor."
 msgstr "このサーバーの証明書に記載されているホスト名です。"
 
-msgid "This version of FOG cannot use a domain. Update FOG first, or clear the domain"
-msgstr ""
-
 #, fuzzy
 msgid "This version of FOG has no network scopes."
 msgstr "ファイルが存在しません"
@@ -24352,9 +24268,6 @@ msgstr ""
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
 msgstr ""
 
-msgid "Two or more servers now have a domain, so people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr "上のガイドには 2 つの登録方法が記載されています。上記のキットを使用する Live USB 方式と、クライアントを PXE ブートして「Enroll Secure Boot Key」を選択する方式です。後者では MOK.der がネットワークから自動取得されるため、USB メモリは不要です。"
 
@@ -24536,12 +24449,6 @@ msgstr "保護された項目を削除できません"
 
 msgid "Unable to set LDAP role mapping."
 msgstr "LDAP のロールマッピングを設定できません。"
-
-msgid "Unable to set action field"
-msgstr "操作フィールドを設定できません"
-
-msgid "Unable to set dmi field"
-msgstr "dmi フィールドを設定できません"
 
 msgid "Unable to set ldap ports."
 msgstr "LDAP ポートを設定できません。"
@@ -25887,12 +25794,6 @@ msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: up
 msgstr ""
 
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
-msgstr ""
-
-msgid "With this change no administrator could sign in to FOG any more, because two or more LDAP servers would have a domain. First create a local administrator, or give a domain to the server that an administrator signs in with."
-msgstr ""
-
-msgid "With this change you could not sign in to FOG any more, because two or more LDAP servers would have a domain. Sign out and in again, so that FOG links your account to your LDAP server. Then give that server a domain first. If FOG still refuses, use a local administrator account."
 msgstr ""
 
 msgid "Within 30 days"
@@ -27695,6 +27596,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "<p>Version 1.5.5"
 #~ msgstr "<p>バージョン 1.5.5"
 
+#~ msgid "A dmi field must be set!"
+#~ msgstr "DMI フィールドを設定する必要があります！"
+
 #~ msgid "A filter must be specified"
 #~ msgstr "フィルターを指定してください"
 
@@ -27785,6 +27689,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Add any custom text you would like"
 #~ msgstr "任意のカスタムテキストを入力してください"
 
+#~ msgid "Add capone failed!"
+#~ msgstr "Capone の追加に失敗しました！"
+
 #, php-format
 #~ msgid "Add new role"
 #~ msgstr "新しいロールを追加"
@@ -27848,6 +27755,10 @@ msgstr[0] "数値ではありません"
 #, fuzzy
 #~ msgid "An image was created."
 #~ msgstr "割り当てられたイメージは保護されています"
+
+#, fuzzy
+#~ msgid "Another LDAP server has this domain already"
+#~ msgstr "この名前のロールは既に存在します！"
 
 #~ msgid "Applications"
 #~ msgstr "アプリケーション"
@@ -27932,6 +27843,39 @@ msgstr[0] "数値ではありません"
 #~ msgid "Cannot view from browser"
 #~ msgstr "ブラウザーから表示できません"
 
+#~ msgid "Capone"
+#~ msgstr "Capone"
+
+#~ msgid "Capone Create Fail"
+#~ msgstr "Capone の作成に失敗しました"
+
+#~ msgid "Capone Create Success"
+#~ msgstr "Capone を作成しました"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "Capone 展開"
+
+#~ msgid "Capone Management"
+#~ msgstr "Capone 管理"
+
+#~ msgid "Capone Update Fail"
+#~ msgstr "Capone の更新に失敗しました"
+
+#~ msgid "Capone Update Success"
+#~ msgstr "Capone を更新しました"
+
+#~ msgid "Capone added!"
+#~ msgstr "Capone を追加しました！"
+
+#~ msgid "Capone schema"
+#~ msgstr "Capone スキーマ"
+
+#~ msgid "Capone update failed!"
+#~ msgstr "Capone の更新に失敗しました！"
+
+#~ msgid "Capone updated!"
+#~ msgstr "Capone を更新しました！"
+
 #~ msgid "Channel not found"
 #~ msgstr "チャンネルが見つかりません"
 
@@ -28004,6 +27948,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Could not read snapin file"
 #~ msgstr "スナップインファイルを読み取れませんでした"
 
+#~ msgid "Create New Capone"
+#~ msgstr "新しい Capone を作成"
+
 #, fuzzy
 #~ msgid "Create host"
 #~ msgstr "新しいホストを作成"
@@ -28022,6 +27969,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Currently imported"
 #~ msgstr "現在インポート済み"
+
+#~ msgid "DMI Field"
+#~ msgstr "DMI フィールド"
 
 #~ msgid "DMI Key"
 #~ msgstr "DMI キー"
@@ -28110,6 +28060,12 @@ msgstr[0] "数値ではありません"
 #~ msgid "ESC is defaulted"
 #~ msgstr "ESC が既定です"
 
+#~ msgid "Edit Capone"
+#~ msgstr "Capone を編集"
+
+#~ msgid "Edit Capone ID"
+#~ msgstr "Capone ID を編集"
+
 #~ msgid "Edit Image"
 #~ msgstr "イメージを編集"
 
@@ -28122,6 +28078,12 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Editable"
 #~ msgstr "編集可能"
+
+#~ msgid "Editing Capone ID"
+#~ msgstr "Capone ID を編集中"
+
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Capone の全体設定を編集"
 
 #, fuzzy
 #~ msgid "Effective Software"
@@ -28207,6 +28169,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Export CSV"
 #~ msgstr "CSV をエクスポート"
+
+#~ msgid "Export Capones"
+#~ msgstr "Capone をエクスポート"
 
 #~ msgid "Export Checksums"
 #~ msgstr "チェックサムをエクスポート"
@@ -28733,6 +28698,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Import CSV?"
 #~ msgstr "CSV をインポートしますか？"
 
+#~ msgid "Import Capones"
+#~ msgstr "Capone をインポート"
+
 #~ msgid "Import Configuration"
 #~ msgstr "構成をインポート"
 
@@ -28868,6 +28836,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Key must be a string"
 #~ msgstr "キーは文字列で指定してください"
 
+#~ msgid "Key to match"
+#~ msgstr "照合するキー"
+
 #~ msgid "Kill"
 #~ msgstr "強制終了"
 
@@ -28907,6 +28878,10 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "List"
 #~ msgstr "一覧"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "すべてのスナップインを一覧表示"
 
 #, php-format
 #~ msgid "List all roles"
@@ -29411,6 +29386,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "RESOURCES"
 #~ msgstr "リソース"
 
+#~ msgid "Reboot after deploy"
+#~ msgstr "展開後に再起動"
+
 #~ msgid "Rebranding element has been successfully updated!"
 #~ msgstr "ブランド表示の設定を更新しました！"
 
@@ -29543,6 +29521,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Screen Width"
 #~ msgstr "画面の幅（ピクセル）"
+
+#~ msgid "Search Key"
+#~ msgstr "検索キー"
 
 #~ msgid "Search pattern"
 #~ msgstr "検索パターン"
@@ -29817,6 +29798,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "この証明書が識別するホストと、このサーバーが提供する機能。"
 
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "関連付けられたイメージに有効な OS が設定されていません！"
+
 #~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 #~ msgstr "これらの値を適用するオブジェクトの一覧です。空の一覧または一覧の省略はどのオブジェクトにも一致せず、何も編集されません。"
 
@@ -29979,6 +29963,12 @@ msgstr[0] "数値ではありません"
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
 #~ msgstr "ネストされたグループの階層数を設定できません。"
+
+#~ msgid "Unable to set action field"
+#~ msgstr "操作フィールドを設定できません"
+
+#~ msgid "Unable to set dmi field"
+#~ msgstr "dmi フィールドを設定できません"
 
 #~ msgid "Unable to set user filter."
 #~ msgstr "ユーザーフィルターを設定できません。"

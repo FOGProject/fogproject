@@ -1380,16 +1380,8 @@ msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
 #, fuzzy
-msgid "A dmi field must be set!"
-msgstr "Campo chiave deve essere una stringa"
-
-#, fuzzy
 msgid "A domain already exists with this name!"
 msgstr "Esiste già un snapin con questo nome!"
-
-#, php-format
-msgid "A domain has letters, digits, and single dots or hyphens between them, and at most %d characters"
-msgstr ""
 
 msgid "A field is missing or out of range. The reason names it."
 msgstr ""
@@ -1691,7 +1683,7 @@ msgstr ""
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
 msgstr ""
 
-msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it does so only while two or more LDAP servers have a domain."
+msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it reserves nothing."
 msgstr ""
 
 #, fuzzy
@@ -2469,10 +2461,6 @@ msgstr "Aggiunta broadcast non riuscita!"
 #, fuzzy
 msgid "Add bundle failed!"
 msgstr "Aggiunta utente fallita!"
-
-#, fuzzy
-msgid "Add capone failed!"
-msgstr "Aggiunta posizione non riuscita!"
 
 #, fuzzy
 msgid "Add domain failed!"
@@ -3281,13 +3269,6 @@ msgstr "Annualmente"
 #, fuzzy
 msgid "Another DHCP server"
 msgstr "Si prega di inserire un nome host valido"
-
-msgid "Another LDAP server has a domain. With a domain here too, people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
-#, fuzzy
-msgid "Another LDAP server has this domain already"
-msgstr "Un nome host con questo nome esiste già"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
@@ -4669,37 +4650,6 @@ msgstr "Record non trovato"
 msgid "Capability"
 msgstr ""
 
-#, fuzzy
-msgid "Capone"
-msgstr "Capone Deploy"
-
-#, fuzzy
-msgid "Capone Create Fail"
-msgstr "Creazione Snapin fallita"
-
-#, fuzzy
-msgid "Capone Create Success"
-msgstr "Creazione Snapin completata"
-
-msgid "Capone Deploy"
-msgstr "Capone Deploy"
-
-#, fuzzy
-msgid "Capone Management"
-msgstr "Gestione Snapin"
-
-#, fuzzy
-msgid "Capone Update Fail"
-msgstr "Aggiornamento Snapin fallito"
-
-#, fuzzy
-msgid "Capone Update Success"
-msgstr "Modifica Snapin riuscita"
-
-#, fuzzy
-msgid "Capone added!"
-msgstr "Snapin aggiunto!"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4715,18 +4665,6 @@ msgstr "Rimozione fallita"
 #, fuzzy
 msgid "Capone rules"
 msgstr "Crea nuovo %s"
-
-#, fuzzy
-msgid "Capone schema"
-msgstr "sedi"
-
-#, fuzzy
-msgid "Capone update failed!"
-msgstr "Aggiornamento Snapin fallito!"
-
-#, fuzzy
-msgid "Capone updated!"
-msgstr "Snap-in aggiornato!"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -5964,10 +5902,6 @@ msgid "Create New Bundle"
 msgstr "Crea nuovo %s"
 
 #, fuzzy
-msgid "Create New Capone"
-msgstr "Crea nuovo snapin"
-
-#, fuzzy
 msgid "Create New Domain"
 msgstr "Crea nuova posizione"
 
@@ -6370,9 +6304,6 @@ msgid "DHCPv6 range end (IPv6)"
 msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
-msgstr ""
-
-msgid "DMI Field"
 msgstr ""
 
 msgid "DNF Log"
@@ -7255,14 +7186,6 @@ msgid "Edit"
 msgstr "Modifica"
 
 #, fuzzy
-msgid "Edit Capone"
-msgstr "Export Snapins"
-
-#, fuzzy
-msgid "Edit Capone ID"
-msgstr "Export Snapins"
-
-#, fuzzy
 msgid "Edit MAC Address"
 msgstr "Indirizzo MAC"
 
@@ -7292,14 +7215,6 @@ msgstr "Non ci sono gruppi su questo server"
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr ""
-
-#, fuzzy
-msgid "Editing Capone ID"
-msgstr "Impostazioni modulo del gruppo"
-
-#, fuzzy
-msgid "Editing Global Capone Settings"
-msgstr "Impostazioni modulo del gruppo"
 
 #, fuzzy
 msgid "Editing Global LDAP Settings"
@@ -7668,10 +7583,6 @@ msgstr "Esportare"
 msgid "Export Broadcasts"
 msgstr "Host Export"
 
-#, fuzzy
-msgid "Export Capones"
-msgstr "Export Snapins"
-
 msgid "Export Complete"
 msgstr "Esportazione Completata"
 
@@ -7946,6 +7857,9 @@ msgstr "nocciolo"
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
+msgid "FOG could not set the domain of every LDAP server now."
+msgstr ""
+
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
 msgstr ""
 
@@ -8049,6 +7963,14 @@ msgid "FOG sends all email through this command. It is sendmail_path in php.ini.
 msgstr ""
 
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
+
+#. translators: %s is a list of server names, each with its domain
+#, fuzzy, php-format
+msgid "FOG set the domain of these LDAP servers: %s."
+msgstr "fallito il salvataggio"
+
+msgid "FOG sets the domain from the search base when you save."
 msgstr ""
 
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
@@ -8809,6 +8731,10 @@ msgstr "Accesso"
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
+
+#, fuzzy
+msgid "Full build number"
+msgstr "Numero di serie"
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr ""
@@ -10615,10 +10541,6 @@ msgstr "Importa Host"
 msgid "Import CSV or JSON"
 msgstr "Importa CSV"
 
-#, fuzzy
-msgid "Import Capones"
-msgstr "Importa Snapins"
-
 msgid "Import Database"
 msgstr "Importa database"
 
@@ -11464,10 +11386,6 @@ msgstr "Chiave deve essere una stringa o un indice"
 msgid "Key must be an array of keys or a string."
 msgstr "Chiave deve essere un array o una stringa."
 
-#, fuzzy
-msgid "Key to match"
-msgstr "I file non corrispondono"
-
 msgid "Keys cached"
 msgstr ""
 
@@ -11592,11 +11510,6 @@ msgstr "LDAP Server modificato!"
 
 msgid "LDAP Servers"
 msgstr "LDAP Servers"
-
-#. translators: %d is a number of accounts
-#, php-format
-msgid "LDAP accounts that are not linked to a directory entry yet: %d. These people must sign in with the domain. FOG refuses them if another LDAP server has, or may have, a person with the same username."
-msgstr ""
 
 msgid "Label"
 msgstr ""
@@ -12003,10 +11916,6 @@ msgstr "Elencare tutti Hosts"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "Elencare tutti %s"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "Elencare tutti Snapins"
 
 #, fuzzy
 msgid "List All Domains"
@@ -14127,16 +14036,6 @@ msgstr "Nessun MAC valido da usare"
 msgid "No viable storage groups found"
 msgstr "Nessun gruppo di storage disponibile trovato"
 
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can sign in through these LDAP servers, because they have no domain and other servers do: %s."
-msgstr ""
-
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can then sign in through these LDAP servers, because they have no domain: %s."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
 msgstr "Non sincronizzazione gli Snapin"
@@ -14194,6 +14093,9 @@ msgid "None of the selected hosts can be retried."
 msgstr "Nessun host disponibile per task"
 
 msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
+msgstr ""
+
+msgid "None yet. FOG sets it when somebody opens the sign-in page."
 msgstr ""
 
 #, fuzzy
@@ -14280,6 +14182,10 @@ msgstr ""
 #, fuzzy
 msgid "Not converted:"
 msgstr "Consigliato"
+
+#, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
 
 #, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
@@ -14585,6 +14491,10 @@ msgstr "Nome Storage Node"
 #, fuzzy
 msgid "Nothing to check against"
 msgstr "Nome Storage Node"
+
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
 
 #, fuzzy
 msgid "Nothing to do on Storage Node Named"
@@ -15146,9 +15056,6 @@ msgid "Optional. Leave empty to derive it from the type and address above. Examp
 msgstr ""
 
 msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
-msgstr ""
-
-msgid "Optional. People add it to their name to sign in here, for example kim@example.com. When two or more servers have a domain, only servers with a domain are used."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
@@ -16559,10 +16466,6 @@ msgstr "Riavvio"
 
 #, fuzzy
 msgid "Reboot After Deploy"
-msgstr "è stato completato"
-
-#, fuzzy
-msgid "Reboot after deploy"
 msgstr "è stato completato"
 
 msgid "Reboot and Run Again"
@@ -18050,10 +17953,6 @@ msgstr "Search DN"
 
 msgid "Search DN did not return any results"
 msgstr "Ricerca DN non ha restituito alcun risultato"
-
-#, fuzzy
-msgid "Search Key"
-msgstr "Ricerca"
 
 msgid "Search Method"
 msgstr "Metodo di ricerca"
@@ -21079,9 +20978,6 @@ msgstr "Impossibile leggere il file temporaneo"
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
 msgstr ""
 
-msgid "The account stays reserved, and nobody can get this link back, because this LDAP server has no domain and other servers do. The account keeps its roles and its API tokens."
-msgstr ""
-
 msgid "The address is no longer kept for this client."
 msgstr ""
 
@@ -21518,6 +21414,10 @@ msgstr "Impossibile leggere il file temporaneo"
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
+
+#, fuzzy
+msgid "The database did not store the change. Try again."
+msgstr "Impossibile leggere il file temporaneo"
 
 #, fuzzy
 msgid "The database refused a read. Nothing was restored."
@@ -22089,10 +21989,6 @@ msgstr "Impossibile leggere il file temporaneo"
 #, fuzzy
 msgid "The image OS does not exist."
 msgstr "Metodo non esiste"
-
-#, fuzzy
-msgid "The image associated does not have a valid OS!"
-msgstr "Il nodo di archiviazione gruppi di archiviazione associato non è valido"
 
 msgid "The image changed during the check, so no result is written"
 msgstr ""
@@ -25220,9 +25116,6 @@ msgstr ""
 msgid "This version is the same as the text in the editor."
 msgstr ""
 
-msgid "This version of FOG cannot use a domain. Update FOG first, or clear the domain"
-msgstr ""
-
 #, fuzzy
 msgid "This version of FOG has no network scopes."
 msgstr "Metodo non esiste"
@@ -25484,9 +25377,6 @@ msgstr ""
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
 msgstr ""
 
-msgid "Two or more servers now have a domain, so people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr ""
 
@@ -25677,14 +25567,6 @@ msgstr "Impossibile aggiornare compito"
 
 #, fuzzy
 msgid "Unable to set LDAP role mapping."
-msgstr "Impossibile aprire il file per la lettura"
-
-#, fuzzy
-msgid "Unable to set action field"
-msgstr "Impossibile contattare il server"
-
-#, fuzzy
-msgid "Unable to set dmi field"
 msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
@@ -27099,12 +26981,6 @@ msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: up
 msgstr ""
 
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
-msgstr ""
-
-msgid "With this change no administrator could sign in to FOG any more, because two or more LDAP servers would have a domain. First create a local administrator, or give a domain to the server that an administrator signs in with."
-msgstr ""
-
-msgid "With this change you could not sign in to FOG any more, because two or more LDAP servers would have a domain. Sign out and in again, so that FOG links your account to your LDAP server. Then give that server a domain first. If FOG still refuses, use a local administrator account."
 msgstr ""
 
 msgid "Within 30 days"
@@ -28952,6 +28828,10 @@ msgstr[1] "Non è un numero"
 #~ msgstr "%s è richiesto"
 
 #, fuzzy
+#~ msgid "A dmi field must be set!"
+#~ msgstr "Campo chiave deve essere una stringa"
+
+#, fuzzy
 #~ msgid "A filter must be specified"
 #~ msgstr "deve essere specificato"
 
@@ -29083,6 +28963,10 @@ msgstr[1] "Non è un numero"
 #~ msgid "Add accesscontrol failed!"
 #~ msgstr "Aggiunta posizione non riuscita!"
 
+#, fuzzy
+#~ msgid "Add capone failed!"
+#~ msgstr "Aggiunta posizione non riuscita!"
+
 #~ msgid "Advanced"
 #~ msgstr "Avanzate"
 
@@ -29115,6 +28999,10 @@ msgstr[1] "Non è un numero"
 #~ msgid "An image was created."
 #~ msgstr "L'immagine assegnata è protetta"
 
+#, fuzzy
+#~ msgid "Another LDAP server has this domain already"
+#~ msgstr "Un nome host con questo nome esiste già"
+
 #~ msgid "Applications"
 #~ msgstr "Applicazioni"
 
@@ -29140,6 +29028,49 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Impossibile connettersi al server ftp"
+
+#, fuzzy
+#~ msgid "Capone"
+#~ msgstr "Capone Deploy"
+
+#, fuzzy
+#~ msgid "Capone Create Fail"
+#~ msgstr "Creazione Snapin fallita"
+
+#, fuzzy
+#~ msgid "Capone Create Success"
+#~ msgstr "Creazione Snapin completata"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "Capone Deploy"
+
+#, fuzzy
+#~ msgid "Capone Management"
+#~ msgstr "Gestione Snapin"
+
+#, fuzzy
+#~ msgid "Capone Update Fail"
+#~ msgstr "Aggiornamento Snapin fallito"
+
+#, fuzzy
+#~ msgid "Capone Update Success"
+#~ msgstr "Modifica Snapin riuscita"
+
+#, fuzzy
+#~ msgid "Capone added!"
+#~ msgstr "Snapin aggiunto!"
+
+#, fuzzy
+#~ msgid "Capone schema"
+#~ msgstr "sedi"
+
+#, fuzzy
+#~ msgid "Capone update failed!"
+#~ msgstr "Aggiornamento Snapin fallito!"
+
+#, fuzzy
+#~ msgid "Capone updated!"
+#~ msgstr "Snap-in aggiornato!"
 
 #, fuzzy
 #~ msgid "Channel not found"
@@ -29171,6 +29102,10 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "Could not read snapin file"
 #~ msgstr "Impossibile leggere il file snapin"
+
+#, fuzzy
+#~ msgid "Create New Capone"
+#~ msgstr "Crea nuovo snapin"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -29223,8 +29158,24 @@ msgstr[1] "Non è un numero"
 #~ msgstr "dominio Nome utente"
 
 #, fuzzy
+#~ msgid "Edit Capone"
+#~ msgstr "Export Snapins"
+
+#, fuzzy
+#~ msgid "Edit Capone ID"
+#~ msgstr "Export Snapins"
+
+#, fuzzy
 #~ msgid "Edit MAC Address Description"
 #~ msgstr "Descrizione Sito"
+
+#, fuzzy
+#~ msgid "Editing Capone ID"
+#~ msgstr "Impostazioni modulo del gruppo"
+
+#, fuzzy
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Impostazioni modulo del gruppo"
 
 #, fuzzy
 #~ msgid "Effective Software"
@@ -29251,6 +29202,10 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "Event and data are not set"
 #~ msgstr "Event e data non sono impostati"
+
+#, fuzzy
+#~ msgid "Export Capones"
+#~ msgstr "Export Snapins"
 
 #~ msgid "Export Configuration"
 #~ msgstr "Esporta configurazione"
@@ -29569,6 +29524,10 @@ msgstr[1] "Non è un numero"
 #~ msgid "Imaging History"
 #~ msgstr "Host Imaging Storia"
 
+#, fuzzy
+#~ msgid "Import Capones"
+#~ msgstr "Importa Snapins"
+
 #~ msgid "Import Configuration"
 #~ msgstr "Importa configurazione"
 
@@ -29635,6 +29594,10 @@ msgstr[1] "Non è un numero"
 #~ msgid "Kernels present on disk"
 #~ msgstr "versioni del kernel"
 
+#, fuzzy
+#~ msgid "Key to match"
+#~ msgstr "I file non corrispondono"
+
 #~ msgid "Kill"
 #~ msgstr "Uccidere"
 
@@ -29662,6 +29625,10 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "List"
 #~ msgstr "Elenca"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "Elencare tutti Snapins"
 
 #, fuzzy
 #~ msgid "Login accepted"
@@ -29819,6 +29786,10 @@ msgstr[1] "Non è un numero"
 #~ msgstr "Gruppo primario"
 
 #, fuzzy
+#~ msgid "Reboot after deploy"
+#~ msgstr "è stato completato"
+
+#, fuzzy
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "Cancellare i file"
 
@@ -29903,6 +29874,10 @@ msgstr[1] "Non è un numero"
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Predefinito: frequenza aggiornamento"
+
+#, fuzzy
+#~ msgid "Search Key"
+#~ msgstr "Ricerca"
 
 #~ msgid "Server Shell"
 #~ msgstr "Server Shell"
@@ -30040,6 +30015,10 @@ msgstr[1] "Non è un numero"
 #~ msgstr "Non ci sono gruppi su questo server"
 
 #, fuzzy
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "Il nodo di archiviazione gruppi di archiviazione associato non è valido"
+
+#, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "Nessun FOGPage Classe trovato per questo nodo"
 
@@ -30109,6 +30088,14 @@ msgstr[1] "Non è un numero"
 
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
+#~ msgstr "Impossibile aprire il file per la lettura"
+
+#, fuzzy
+#~ msgid "Unable to set action field"
+#~ msgstr "Impossibile contattare il server"
+
+#, fuzzy
+#~ msgid "Unable to set dmi field"
 #~ msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
