@@ -421,6 +421,34 @@ else
 fi
 retiredpluginsstripped=""
 
+# --- 18. location and ou, retired in 1.9 (#3688) ----------------------------
+reset_old_tree
+old_plugins="${DB_backup_path}/fog_web_${version}.BACKUP/lib/plugins"
+mkdir -p "$old_plugins/location" "$old_plugins/ou" \
+    "${webdirsrc}/lib/plugins/location" "${webdirsrc}/lib/plugins/ou"
+_stripRetiredPlugins
+if [[ -d $old_plugins/location && -d $old_plugins/ou && -z $retiredpluginsstripped ]]; then
+    ok "location and ou are left alone while this release bundles them"
+else
+    bad "a bundled location or ou was stripped: '$retiredpluginsstripped'"
+fi
+rmdir "${webdirsrc}/lib/plugins/location" "${webdirsrc}/lib/plugins/ou"
+_stripRetiredPlugins
+out="$(_warnUnrecognizedPlugins)"
+if [[ ! -d $old_plugins/location && ! -d $old_plugins/ou
+    && $out == *"DHCP Scopes page"* && $out == *"Organizational Unit"* ]]; then
+    ok "once they are not bundled, each is stripped and gets its own advice"
+else
+    bad "location or ou was not handled as retired, got: $out"
+fi
+if [[ $out == *"the database update converts its locations"* \
+    && $out == *"the database update writes its OUs"* ]]; then
+    ok "both notices say when the data is converted"
+else
+    bad "a notice does not say what happens to the data, got: $out"
+fi
+retiredpluginsstripped=""
+
 echo
 echo "  $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]] || exit 1

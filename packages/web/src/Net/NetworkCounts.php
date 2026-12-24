@@ -45,6 +45,9 @@ final class NetworkCounts
      *                           optionally rangeStart and rangeEnd. The order
      *                           is the order a tie is decided in.
      *
+     * @param array $pins        host ID => the scope it is pinned to, only the
+     *                           hosts the user may see
+     *
      * @return array key => hosts, leases, tasks (ints), and pool, size and
      *               percent. pool is the number of distinct active leases in
      *               the range, null when the row has no valid range. size and
@@ -56,7 +59,8 @@ final class NetworkCounts
         array $taskHostIDs,
         array $leases4,
         array $leases6,
-        array $networks
+        array $networks,
+        array $pins = []
     ): array {
         $out = [];
         $rows = [];
@@ -89,6 +93,22 @@ final class NetworkCounts
         foreach ($taskHostIDs as $id) {
             if (isset($hostKey[(int)$id])) {
                 $out[$hostKey[(int)$id]]['tasks']++;
+            }
+        }
+        // A site with no network holds no address, so its hosts are the pinned
+        // ones (#3688). Such a host also counts in the network it is on.
+        $tasks = array_count_values(array_map('intval', $taskHostIDs));
+        $siteOnly = [];
+        foreach ($rows as $row) {
+            if (!NetworkScopes::hasNetwork($row)) {
+                $siteOnly[$row['key']] = true;
+            }
+        }
+        foreach ($pins as $id => $scopeID) {
+            $key = 'scope' . (int)$scopeID;
+            if (isset($siteOnly[$key])) {
+                $out[$key]['hosts']++;
+                $out[$key]['tasks'] += $tasks[(int)$id] ?? 0;
             }
         }
         $seen = [];
@@ -177,10 +197,6 @@ final class NetworkCounts
             ];
         }
         foreach ($scopes as $r) {
-            // A site with no network holds no address to count (#3688).
-            if (!NetworkScopes::hasNetwork($r)) {
-                continue;
-            }
             $rows[] = [
                 'key' => 'scope' . (int)$r['id'],
                 'network' => $r['network'],

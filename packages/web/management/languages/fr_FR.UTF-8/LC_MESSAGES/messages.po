@@ -63,6 +63,36 @@ msgstr ""
 msgid "\"%1$s\": A rule with a manufacturer matches this value too: %2$s. It wins for the machines of that manufacturer, so set the images of that model by hand."
 msgstr ""
 
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Directory Groups manages this host, so it keeps the OU \"%2$s\". The OU plugin gave it \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s is the name of an OU, %3$s is its DN
+#, php-format
+msgid "\"%1$s\": It does not get the OU \"%2$s\" (DN \"%3$s\"), because that OU has no name or no DN."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts scopes
+#, php-format
+msgid "\"%1$s\": It has no hosts, and FOG has %2$d scopes, the most that the DHCP Scopes page can manage."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts hosts
+#, php-format
+msgid "\"%1$s\": It has no storage node and no storage group that exist. Its %2$d host(s) do not get a site from it."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Its own OU was \"%2$s\", but the OU plugin won over it. It is now \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are sites
+#, php-format
+msgid "\"%1$s\": Its site was \"%2$s\", but Location won over it. Its site is now \"%3$s\"."
+msgstr ""
+
 #. translators: %1$s is a Capone key, %2$s the value of a rule
 #, php-format
 msgid "\"%1$s\": The database treats this value as equal to the rule \"%2$s\", so it cannot have its own rule. A computer that reports it does not match that rule."
@@ -140,6 +170,11 @@ msgstr "%1$s de %2$s sur %3$s : %4$s"
 msgid "%1$d of %2$d complete"
 msgstr "n'a pas pu être terminé"
 
+#. translators: %1$d and %2$d count locations, %3$d counts hosts
+#, php-format
+msgid "%1$d of %2$d location(s) converted to sites with no network. %3$d host(s) are pinned to them."
+msgstr ""
+
 #, php-format
 msgid "%1$d scope(s) created. They are disabled. %2$d host(s) were taken out of their location, so the scope now decides for them. %3$d host(s) outside the new scopes were pinned to their site."
 msgstr ""
@@ -204,6 +239,10 @@ msgstr ""
 #, php-format
 msgid "%1$s (the %2$s plugin is not installed)"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s (the %2$s plugin is retired)"
+msgstr "%1$s (ID %2$s) a été supprimé"
 
 #, php-format
 msgid "%1$s (the global setting is stricter)"
@@ -491,6 +530,11 @@ msgstr "%d hôtes se voient attribuer une image qu'ils ne peuvent pas exécuter.
 
 #, php-format
 msgid "%d host(s) could not leave their location, so Location still decides for them."
+msgstr ""
+
+#. translators: %d counts hosts
+#, php-format
+msgid "%d host(s) have the OU of the OU plugin as their own Organizational Unit."
 msgstr ""
 
 #. translators: %d is a host count
@@ -7300,10 +7344,6 @@ msgstr "hôte Lieu"
 msgid "Export LDAP Servers"
 msgstr "Exporter les serveurs LDAP"
 
-#, fuzzy
-msgid "Export Location"
-msgstr "Exporter les emplacements"
-
 msgid "Export Locations"
 msgstr "Exporter les emplacements"
 
@@ -7499,12 +7539,6 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
-msgid "FOG cannot run a task with these images yet. You can make them now and deploy them after a later update."
-msgstr ""
-
-msgid "FOG cannot run a task with this image yet."
-msgstr ""
-
 msgid "FOG cannot store this subject."
 msgstr ""
 
@@ -7560,6 +7594,11 @@ msgstr "%s n'a pas pu être supprimé."
 msgid "FOG found no link to remove. Load the page again."
 msgstr "%s n'a pas pu être supprimé."
 
+#. translators: %1$d and %2$d count scopes
+#, php-format
+msgid "FOG has %1$d scopes. The DHCP Scopes page shows only the first %2$d, and it saves no scope until you delete some. Every host still uses its site."
+msgstr ""
+
 #, fuzzy
 msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr "%s n'existe pas. Veuillez relancer le programme d'installation de FOG."
@@ -7592,9 +7631,6 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
-msgstr ""
-
-msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -9655,7 +9691,7 @@ msgid "Image %s uses the WIM file of another image, so it cannot have a storage 
 msgstr ""
 
 #, php-format
-msgid "Image %s uses the WIM file of another image. FOG cannot run a task with it yet."
+msgid "Image %s uses the WIM file of another image, so only a unicast deploy can use it."
 msgstr ""
 
 #, php-format
@@ -10054,10 +10090,6 @@ msgstr "Importer les images"
 #, fuzzy
 msgid "Import LDAP"
 msgstr "hôte Lieu"
-
-#, fuzzy
-msgid "Import Location"
-msgstr "Importer les emplacements"
 
 msgid "Import Locations"
 msgstr "Importer les emplacements"
@@ -11773,7 +11805,7 @@ msgstr "Définir par défaut"
 msgid "Make primary"
 msgstr "Définir comme principal"
 
-msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, and FOG cannot run a task with it yet. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
+msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, so only a unicast deploy can use it. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
 msgstr ""
 
 msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
@@ -13897,6 +13929,10 @@ msgstr "OU ajouté !"
 
 msgid "OU is a plugin that allows you to predefine OU's and associate with hosts."
 msgstr "OU est un plugin qui vous permet de prédéfinir des unités organisationnelles (OU) et de les associer à des hôtes."
+
+#, fuzzy
+msgid "OU plugin"
+msgstr "Téléverser un plugin"
 
 msgid "OU update failed!"
 msgstr "La mise à jour de l'OU a échoué !"
@@ -19752,6 +19788,10 @@ msgstr "L’archive ne s’est pas extraite comme prévu."
 msgid "The LDAP server or the link was removed."
 msgstr "qui est vide"
 
+#, fuzzy
+msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr "Le plugin est installé et son schéma est à jour."
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -19763,6 +19803,10 @@ msgstr ""
 
 msgid "The OS the snapin runs on. Empty means any OS."
 msgstr ""
+
+#, fuzzy
+msgid "The OU plugin was not installed and active, so no OU was converted."
+msgstr "Le plugin est installé et son schéma est à jour."
 
 msgid "The PHP sockets extension is required to ping hosts"
 msgstr "L'extension PHP sockets est nécessaire pour effectuer un ping sur les hôtes."
@@ -19843,6 +19887,14 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The URL points at this server (%s)"
 msgstr "Il n'y a pas de %s sur ce serveur"
+
+#, php-format
+msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
+msgstr ""
+
+#, fuzzy
+msgid "The WIM file changed after this task was created. Create the task again."
+msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
 
 #, fuzzy
 msgid "The WIM file changed while FOG read it. Try again."
@@ -20780,6 +20832,9 @@ msgstr ""
 msgid "The hosts changed. Reload the page and try again."
 msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
 
+msgid "The hosts that are pinned to this scope lose the pin. If FOG serves the network of the scope, it stops after the next service pass."
+msgstr ""
+
 #. translators: %1$d is a number of storage
 #. groups, %2$s the groups and their host counts
 #, php-format
@@ -21031,6 +21086,14 @@ msgstr "Le groupe de stockage attribué à l’image n’est pas valide."
 
 #, fuzzy, php-format
 msgid "The image that holds the WIM file of %s has no imported file."
+msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
+
+#, fuzzy, php-format
+msgid "The image that holds the WIM file of %s is missing or not enabled."
+msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
+
+#, fuzzy
+msgid "The image that was deployed, also when it uses the WIM file of another image."
 msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 
 #, fuzzy
@@ -21855,6 +21918,14 @@ msgstr "La recherche de cibles est indisponible."
 
 msgid "The plugin system is disabled"
 msgstr "Le système de plugins est désactivé"
+
+#, fuzzy
+msgid "The plugin system was turned off, so no OU was converted."
+msgstr "Le plugin est installé et son schéma est à jour."
+
+#, fuzzy
+msgid "The plugin system was turned off, so no location was converted."
+msgstr "Le plugin est installé et son schéma est à jour."
 
 msgid "The plugin system was turned off, so no rule was converted."
 msgstr ""
@@ -23974,6 +24045,10 @@ msgid "This subnet overlaps another VLAN of FOG."
 msgstr "qu’occupe cette image sur le serveur."
 
 msgid "This table then shows a past link. Remove it too to release the account."
+msgstr ""
+
+#, php-format
+msgid "This task deploys one edition of a WIM file. Its type cannot change to %s."
 msgstr ""
 
 msgid "This task is a Partclone image; it boots FOS, not WinPE."
@@ -27509,6 +27584,12 @@ msgstr "Cette fonctionnalité a été supprimée dans FOG 1.6. Désormais, un gr
 msgid "was retired in FOG 1.9. \"Deploy by Hardware Model\" on the boot menu replaces it: put images on a hardware model. The upgrade to FOG 1.9 converts the rules of an active Capone, and the Audit Log says what it did not convert."
 msgstr ""
 
+msgid "was retired in FOG 1.9. A site on the DHCP Scopes page replaces it: give the site its storage nodes, and choose the site on the host. The upgrade to FOG 1.9 converts the locations of an active Location plugin, and the Audit Log says what it did not convert."
+msgstr ""
+
+msgid "was retired in FOG 1.9. The Organizational Unit of the host replaces it, and Directory Groups can set it for you. The upgrade to FOG 1.9 writes the OUs of an active OU plugin into its hosts."
+msgstr ""
+
 msgid "webhook attempt"
 msgstr ""
 
@@ -27972,6 +28053,10 @@ msgstr[1] "Problème"
 #~ msgstr "hôte Lieu"
 
 #, fuzzy
+#~ msgid "Export Location"
+#~ msgstr "Exporter les emplacements"
+
+#, fuzzy
 #~ msgid "Export Rules"
 #~ msgstr "Réussi"
 
@@ -28302,6 +28387,10 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Import LDAP Settings"
 #~ msgstr "hôte Lieu"
+
+#, fuzzy
+#~ msgid "Import Location"
+#~ msgstr "Importer les emplacements"
 
 #, fuzzy
 #~ msgid "Import Reports"
