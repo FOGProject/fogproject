@@ -117,8 +117,10 @@ class Task extends TaskType
         // firmwareFirst (#3147). Never '1' without that flag. Server-owned.
         'firmwareBySetting' => 'taskFirmwareBySetting',
         // FirmwareApproval::STAGE_* of a multicast deploy with firmwareFirst
-        // (#3147), 0 before the firmware step and on every other task.
-        // Server-owned: only TaskQueue::checkIn() sets it.
+        // (#3147), or STAGE_AFTER_DEPLOY on the Firmware Update task that
+        // follows a deploy. 0 before the firmware step and on every other
+        // task. Server-owned: only TaskQueue::checkIn() and
+        // FirmwareAfterDeploy::mark() set it.
         'firmwareStage' => 'taskFirmwareStage'
     ];
     /**

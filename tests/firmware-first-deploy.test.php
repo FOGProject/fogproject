@@ -144,6 +144,17 @@ namespace {
         'required' === ($hf['fwapproval'] ?? null) && '' !== ($hf['fwdecisions'] ?? '')
             && !array_key_exists('fwfirst', $kv) && !array_key_exists('fwfirst', $hf)
     );
+    // fwafter=1: FOS does not wait for a key after an update that follows a deploy.
+    $after = (string)FirmwareApproval::STAGE_AFTER_DEPLOY;
+    foreach ([
+        'a Firmware Update that follows a deploy sends fwafter=1 (#3147)' => [$fwUpdate, $after, '1'],
+        'a Firmware Update that a person started does not' => [$fwUpdate, '0', null],
+        'and no deploy does' => [PARITY_DEPLOY, $after, null]
+    ] as $name => list($type, $stage, $want)) {
+        list($kv, $hf, $out) = $render($type, ['firmwareStage' => $stage]);
+        $t->check($name, [] !== $kv && $want === ($kv['fwafter'] ?? null) && $want === ($hf['fwafter'] ?? null));
+    }
+    $t->check('BootMenuBase::TASK_KEYS lists fwafter', in_array('fwafter', taskKeysFrom($out), true));
     list($kv, $hf) = $render(PARITY_CAPTURE, ['firmwareFirst' => '1']);
     $t->check('a flag on a Capture sends no fwfirst and no approval', !array_key_exists('fwfirst', $kv) && !array_key_exists('fwfirst', $hf) && '' === ($hf['fwapproval'] ?? null));
     list($kv, $hf) = $render(

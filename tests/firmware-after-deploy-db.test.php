@@ -38,6 +38,7 @@ require __DIR__ . '/lib/directory-db-connect.php';
 require __DIR__ . '/lib/no-rand-wait.php';
 
 use FOG\Items\Host;
+use FOG\Items\ScheduledTask;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Util\FirmwareAfterDeploy;
@@ -198,6 +199,10 @@ $scheduled = static function ($id) use ($rows) {
 $warnings = static function ($id) use ($rows) {
     return $rows("SELECT logText FROM taskLog WHERE taskID = " . (1000 + $id) . " AND logType = 'warning'");
 };
+$follows = static function ($id) use ($rows) {
+    $got = $rows("SELECT taskID FROM tasks WHERE taskHostID = $id AND taskTypeID = 30");
+    return 1 === count($got) && FirmwareApproval::isAfterDeploy(new Task((int)$got[0][0]));
+};
 $sameBoot = ['X-FOG-Shutdown' => '0', 'X-FOG-Next' => 'firmware'];
 
 // ------------------------------------------------------------- it may start now
@@ -216,6 +221,7 @@ foreach ([1 => 'Deploy', 8 => 'Multicast', 17 => 'Deploy - No Snapins'] as $type
     );
     $t->check("$name: FOS runs it before the final action" . $say($headers), $sameBoot == $headers);
     $t->check("$name: nothing is scheduled", [] === $scheduled($id));
+    $t->check("$name: FOS does not wait for a key at its end", $follows($id));
     $state = (int)$rows('SELECT taskStateID FROM tasks WHERE taskID = ' . (1000 + $id))[0][0];
     $t->check("$name: the deploy stays complete", 4 === $state);
 }
@@ -262,6 +268,25 @@ $t->check(
 $other->exec('UPDATE tasks SET taskStateID = 3 WHERE taskID = ' . (1000 + $id));
 $checkout($id);
 $t->check('a second deploy adds no second schedule', 1 === count($scheduled($id)));
+// The scheduler marks the task it makes from that schedule.
+$t->check(
+    'closed window: the scheduler knows the schedule as one that a deploy made',
+    FirmwareAfterDeploy::madeSchedule(
+        new ScheduledTask((int)$rows("SELECT stID FROM scheduledTasks WHERE stGroupHostID = $id")[0][0])
+    )
+);
+$other->exec("INSERT INTO tasks (taskName, taskHostID, taskStateID, taskTypeID) VALUES ('from the schedule', $id, 1, 30)");
+$t->check('a firmware task that a person started waits for a key', !$follows($id));
+FirmwareAfterDeploy::mark($id);
+$t->check('a marked one does not', $follows($id));
+$t->check(
+    'the scheduler asks and marks',
+    1 === preg_match(
+        '/FirmwareAfterDeploy::madeSchedule\(\$Task\)\) \{\s*FirmwareAfterDeploy::mark\(\(int\)\$Item->get\(\'id\'\)\);/',
+        (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Service/TaskScheduler.php')
+    )
+);
+$other->exec("UPDATE tasks SET taskStateID = 4 WHERE taskHostID = $id AND taskTypeID = 30");
 
 $set('after', '', '1');
 $other->exec('UPDATE tasks SET taskStateID = 4');
@@ -323,6 +348,12 @@ $person($id, $soon = time() + 600);
 $again($id);
 $got = $warnings($id);
 $t->check('a person\'s earlier schedule replaces this one' . $say($names($id)), ['mine'] === $names($id));
+$made = static function ($id) use ($rows) {
+    return FirmwareAfterDeploy::madeSchedule(
+        new ScheduledTask((int)$rows("SELECT stID FROM scheduledTasks WHERE stGroupHostID = $id")[0][0])
+    );
+};
+$t->check('the scheduler does not take it for one that a deploy made', !$made($id));
 $t->check(
     'and the task log names its time' . $say($got),
     false !== strpos(end($got)[0], (new \DateTimeImmutable('@' . $soon))->setTimezone(new \DateTimeZone($zone))->format('Y-m-d H:i'))
