@@ -3189,11 +3189,11 @@ class IpxeBootMenu extends BootMenuBase
      * The disk-select mode of a boot-menu Deploy Image for a registered
      * host (#2640).
      *
-     * 2 (FOS asks for the target disk when several qualify) when
-     * FOG_DISKSELECT_CONSOLE is on, the image is not a multiple-disk (mpa)
-     * image, and the host has no Host Primary Disk. A Host Primary Disk is
-     * an explicit admin choice and wins; FOS also skips the menu then.
-     * Otherwise 0.
+     * 2 (FOS or the WinPE script asks for the target disk when several
+     * qualify) when FOG_DISKSELECT_CONSOLE is on, the image is not a
+     * multiple-disk (mpa) image, and the host has no Host Primary Disk. A
+     * Host Primary Disk is an explicit admin choice and wins; FOS and the
+     * WinPE script also skip the menu then. Otherwise 0.
      *
      * @param Image $Image the image the task deploys
      *
@@ -3543,7 +3543,7 @@ class IpxeBootMenu extends BootMenuBase
                 'active' => !empty($mcastrdv)
             ],
             [
-                'value' => "capone=1",
+                'value' => "hostless=1",
                 // A pending host has a row but cannot check in as a host, so
                 // it images as an unregistered one.
                 'active' => !self::$Host
@@ -4695,7 +4695,7 @@ class IpxeBootMenu extends BootMenuBase
                 $args[] = 'fdrive=' . $device;
             }
             $args[] = 'mac=' . $task->get('mac');
-            $args[] = 'capone=1';
+            $args[] = 'hostless=1';
             $args[] = 'fogtoken=' . $token;
             TaskBootArm::arm((int)$task->get('id'), (string)self::$remoteaddr, true, (string)$task->get('mac'));
             $this->_kernel = str_replace($this->_storage, '', $this->_kernel);

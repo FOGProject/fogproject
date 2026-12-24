@@ -1555,9 +1555,10 @@ abstract class BootMenuBase extends FOGBase
                 'value' => 'bitlockerbypass=1',
                 'active' => $Task->get('bypassbitlocker') > 0
             ],
-            // #2419: FOS shows a target-disk menu on a Deploy that sets this.
-            // Mode 2, the boot-menu Deploy Image (#2640), sends multi: FOS
-            // asks only when several disks qualify. An older FOS ignores it.
+            // #2419: FOS or the WinPE script (#3575) shows a target-disk menu
+            // on a Deploy that sets this. Mode 2, the boot-menu Deploy Image
+            // (#2640), sends multi: it asks only when several disks qualify.
+            // An older FOS ignores it.
             [
                 'value' => 'diskselect='
                     . (2 === (int)$Task->get('diskselect') ? 'multi' : '1'),
