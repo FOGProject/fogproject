@@ -37,6 +37,18 @@ namespace FOG\Items {
         return !empty($GLOBALS['sameWorkMatch'])
             || \password_verify((string)$password, (string)$hash);
     }
+
+    /**
+     * Gives the hashes checked since the last call, and starts again.
+     *
+     * @return string[]
+     */
+    function takeCheckedHashes()
+    {
+        $hashes = $GLOBALS['sameWorkHashes'] ?? [];
+        $GLOBALS['sameWorkHashes'] = [];
+        return $hashes;
+    }
 }
 
 namespace {
@@ -100,14 +112,18 @@ namespace {
      * @return array the return value, the hashes checked, the audit inserts
      */
     $signIn = static function ($name, $password) use ($db) {
-        $GLOBALS['sameWorkHashes'] = [];
+        \FOG\Items\takeCheckedHashes();
         $db->log = [];
         $result = (new User())->passwordValidate($name, $password);
         $audits = preg_grep('/^\s*INSERT\b.*`auditLog`/s', $db->log);
-        return [$result, $GLOBALS['sameWorkHashes'], count($audits)];
+        return [$result, \FOG\Items\takeCheckedHashes(), count($audits)];
     };
 
-    // label, name, password, accepted, checks, audit rows
+    /**
+     * Label, name, password, accepted, checks, audit rows.
+     *
+     * @var array<int, array{string, string, string, bool, int, int}> $cases
+     */
     $cases = [
         ['a wrong local password', 'local', 'wrong', false, 1, 1],
         ['a right local password', 'local', 'right', true, 1, 0],
