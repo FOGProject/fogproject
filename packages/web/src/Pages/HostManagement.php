@@ -8483,6 +8483,33 @@ class HostManagement extends FOGPage
     }
 
     /**
+     * The label a picker shows for a stored value.
+     *
+     * Read from the rendered control, so each kind of picker is covered and
+     * none can show one name in its list and another in its hint.
+     *
+     * @param string $control the HTML of the value control
+     * @param string $value   the stored value
+     *
+     * @return string the label, or the value when the control has none for it
+     */
+    private static function massEditLabel($control, $value)
+    {
+        preg_match_all(
+            '/<option\b[^>]*\bvalue="([^"]*)"[^>]*>(.*?)<\/option>/s',
+            (string)$control,
+            $options,
+            PREG_SET_ORDER
+        );
+        foreach ($options as $option) {
+            if (html_entity_decode($option[1], ENT_QUOTES, 'UTF-8') === (string)$value) {
+                return trim(html_entity_decode($option[2], ENT_QUOTES, 'UTF-8'));
+            }
+        }
+        return (string)$value;
+    }
+
+    /**
      * What the selection currently holds, per field, ready to render.
      *
      * Mixed values are SHOWN, never resolved (ADR 0038 decision 11): forty
@@ -8514,6 +8541,17 @@ class HostManagement extends FOGPage
                 $shared[$key]['value'] = self::toDisplayStored(
                     $shared[$key]['value']
                 )->format('Y-m-d H:i:s');
+            }
+            // A picker stores an id or a code and shows a name. The hint says
+            // what the picker beside it says, not "2" for an image.
+            if (empty($spec['secret'])
+                && !empty($shared[$key]['uniform'])
+                && '' !== $shared[$key]['value']
+            ) {
+                $shared[$key]['value'] = self::massEditLabel(
+                    $this->massEditValueControl($key, $spec),
+                    $shared[$key]['value']
+                );
             }
             // A credential reports agreement and not the value. Both
             // secrets here match Redaction::CREDENTIAL_PATTERN, and a form
