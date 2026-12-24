@@ -112,9 +112,14 @@ $t->check(
 );
 $t->check('no other field of any host changed', $hostsBefore === $rig->hostsWithout('hostADOU'));
 $t->check(
-    'the report has the count and the replaced value',
-    $rig->says('2 host(s)', '"h1": Its own OU was "OU=own1"', 'now "OU=Lab,DC=example,DC=com"')
-    && 'allowed' === $rig->report()[1] && 2 === (int)$rig->report()[2]
+    'the report has the count, the replaced value and the link that did not convert',
+    $rig->says(
+        '2 host(s)',
+        '"h1": Its own OU was "OU=own1"',
+        'now "OU=Lab,DC=example,DC=com"',
+        'Not converted: "h3": It does not get the OU "No DN"'
+    )
+    && 'partial' === $rig->report()[1] && 2 === (int)$rig->report()[2]
 );
 $t->check('the plugins row is gone', 0 === $rig->count("`plugins` WHERE `pName` = 'ou'"));
 $t->check('no foreign key is left', 0 === $rig->foreignKeys('ou', 'ouAssoc'));
@@ -145,6 +150,17 @@ $err = $rig->runStep();
 $t->check(
     'the last valid link wins: ' . (string)$err . json_encode($rig->ous()),
     [1 => 'OU=A', 2 => 'OU=B', 3 => 'OU=A', 4 => 'OU=own4'] === $rig->ous()
+);
+$t->check(
+    'the report names the link to an OU with no DN and the one with no name',
+    $rig->says('"h2": It does not get the OU "No DN" (DN "")', '"h3": It does not get the OU "" (DN "OU=noname")')
+    && 'partial' === $rig->report()[1]
+);
+$rig->install([1 => ['A', 'OU=A']], [[1, 1]], [1], true);
+$err = $rig->runStep();
+$t->check(
+    'with nothing left out, the report is not partial: ' . (string)$err,
+    null === $err && 'allowed' === $rig->report()[1]
 );
 
 // ---------------------------------------------------------------------------

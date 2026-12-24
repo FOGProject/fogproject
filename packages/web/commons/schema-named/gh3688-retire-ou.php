@@ -11,8 +11,8 @@
 // host's own here. An old table can link a host to several OUs. OUChangeItems
 // then walked Route::getList('ouassociation'), which has no name column and so
 // is in the order of oaID, and each valid OU replaced the one before it. So the
-// last link to an OU with a name and a DN wins. An OU with no DN was not valid,
-// and it changes nothing here.
+// last link to an OU with a name and a DN wins. An OU with no name or no DN was
+// not valid: a link to it changes nothing here, and the report names it.
 //
 // A host in the core group of a directory group keeps its OU: Directory Groups
 // writes that one. Only `hostADOU` changes. It is a longtext, so each DN fits.
@@ -36,6 +36,7 @@ return [
                     'gmHostID'
                 );
             }
+            $report = ['text' => '', 'count' => 0, 'missed' => [], 'notes' => []];
             $winners = [];
             if (\FOG\Db\PluginRetirement::hasTables('ouAssoc')) {
                 foreach (
@@ -46,10 +47,17 @@ return [
                 ) {
                     if ('' !== trim((string)$row['ouName']) && '' !== trim((string)$row['ouDN'])) {
                         $winners[$row['hostID']] = $row;
+                        continue;
                     }
+                    $report['missed'][] = sprintf(
+                        /* translators: %1$s is a host, %2$s is the name of an OU, %3$s is its DN */
+                        _('"%1$s": It does not get the OU "%2$s" (DN "%3$s"), because that OU has no name or no DN.'),
+                        $row['hostName'],
+                        $row['ouName'],
+                        $row['ouDN']
+                    );
                 }
             }
-            $report = ['text' => '', 'count' => 0, 'missed' => [], 'notes' => []];
             $byDN = [];
             foreach ($winners as $hostID => $row) {
                 $differs = $row['hostADOU'] !== $row['ouDN'];
@@ -106,12 +114,8 @@ return [
                 );
             },
             static function () {
-                return \FOG\Db\PluginRetirement::dropForeignKeys('ouAssoc', 'ou');
-            },
-            // The role grants, as an uninstall removes them
-            // (Authorization::purgePermissions()).
-            "DELETE FROM `rolePermissions` WHERE `rpName` = 'ou'"
-            . " OR `rpName` LIKE 'ou.%'"
+                return \FOG\Db\PluginRetirement::removeLeftovers('ou', 'ouAssoc', 'ou');
+            }
         ];
     },
 ];

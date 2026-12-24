@@ -194,12 +194,8 @@ return [
                 );
             },
             static function () {
-                return \FOG\Db\PluginRetirement::dropForeignKeys('locationAssoc', 'location');
-            },
-            // The role grants, as an uninstall removes them
-            // (Authorization::purgePermissions()).
-            "DELETE FROM `rolePermissions` WHERE `rpName` = 'location'"
-            . " OR `rpName` LIKE 'location.%'"
+                return \FOG\Db\PluginRetirement::removeLeftovers('location', 'locationAssoc', 'location');
+            }
         ];
     },
 ];

@@ -19083,8 +19083,9 @@ retiredplugins="accesscontrol persistentgroups capone location ou"
 # The removal itself is old behavior and is right: 1.6 replaces these plugins
 # with core, their registration rows are deleted by schema steps (307 for
 # accesscontrol, 402 for persistentgroups, gh3584-retire-capone for capone,
-# gh3688-retire-location for location and gh3688-retire-ou for ou), and --oldcopy restoring their PHP into a 1.6 tree would lay a retired plugin
-# back down beside the core that retired it.
+# gh3688-retire-location for location and gh3688-retire-ou for ou), and
+# --oldcopy restoring their PHP into a 1.6 tree would lay a retired plugin back
+# down beside the core that retired it.
 #
 # What was missing is the record. This runs inside the backup step, which is
 # BEFORE _warnUnrecognizedPlugins scans that same backup -- so by the time

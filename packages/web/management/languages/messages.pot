@@ -64,6 +64,11 @@ msgstr ""
 msgid "\"%1$s\": Directory Groups manages this host, so it keeps the OU \"%2$s\". The OU plugin gave it \"%3$s\"."
 msgstr ""
 
+#. translators: %1$s is a host, %2$s is the name of an OU, %3$s is its DN
+#, php-format
+msgid "\"%1$s\": It does not get the OU \"%2$s\" (DN \"%3$s\"), because that OU has no name or no DN."
+msgstr ""
+
 #. translators: %1$s is a location, %2$d counts scopes
 #, php-format
 msgid "\"%1$s\": It has no hosts, and FOG has %2$d scopes, the most that the DHCP Scopes page can manage."

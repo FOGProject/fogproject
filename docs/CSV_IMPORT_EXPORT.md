@@ -358,10 +358,11 @@ import and export, without patching core:
   primed simply falls back to the per‑row `get` path, so listening is purely an
   optimization.
 
-The Location plugin (`addlocationimport.hook.php`) is the reference
-implementation, registering a single‑valued `location` type for hosts. The
-Site plugin (`addsiteimport.hook.php`) follows the same pattern for a host's
-`site`. Both also listen for `EXPORT_ASSOCIATIONS_PRIME` to batch their label.
+No plugin that FOG bundles registers a type now. The reference implementation is
+core's own `site` entry for hosts, in `FOGPage::getAssociationConfig()`
+(`src/Base/FOGPage.php`). It is a single‑valued type, and a plugin adds the same
+array from its `IMPORT_ASSOCIATIONS` hook. Its `bulkclass`, `parentkey` and
+`childkey` batch the label, so it needs no `EXPORT_ASSOCIATIONS_PRIME` listener.
 
 ### Export performance
 

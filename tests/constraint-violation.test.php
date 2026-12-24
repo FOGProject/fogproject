@@ -44,10 +44,11 @@ FogTestHarness::boot('constraint-violation');
 
 $t = new FogChecks();
 
-// MariaDB's own wording, verbatim from the lab server (11.8.8) refusing to
-// delete storage group 1, with the names of the storage node relationship.
-// Kept whole rather than trimmed: the parser has to work on what the server
-// actually sends, and the newline and the backticks are part of that.
+// The wording of MariaDB 11.8.8 when it refuses to delete a storage group. Not
+// verbatim: the lab server refused for a table of the retired Location plugin,
+// and the table, key and column names here are those of the storage node
+// relationship. The rest is what the server sent. Kept whole rather than
+// trimmed: the parser has to work on that, and the backticks are part of it.
 $refusal = 'SQLSTATE[23000]: Integrity constraint violation: 1451 Cannot'
     . ' delete or update a parent row: a foreign key constraint fails'
     . ' (`fog`.`nfsGroupMembers`, CONSTRAINT `fk_nfsGroupMembers_ngmGroupID`'

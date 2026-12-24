@@ -19,9 +19,13 @@ use FOG\Base\FOGBase;
 /**
  * What the schema steps that retire a plugin have in common (#3688).
  *
+ * The plugin's code can be gone when a step runs, so a step reads the plugin's
+ * tables with SQL.
+ *
  * The rules are the ones of commons/schema-named/gh3584-retire-capone.php,
- * which came first and has its own copy. The plugin's code can be gone when
- * the step runs, so a step reads the plugin's tables with SQL.
+ * which came first and keeps its own copy. That step already ran on Beta
+ * servers, so it stays as it ran: a change to it would reach only the servers
+ * that did not run it yet, and the two would differ.
  *
  * @category PluginRetirement
  * @package  FOGProject
@@ -157,17 +161,25 @@ class PluginRetirement extends FOGBase
         return true;
     }
     /**
-     * Drops every foreign key of the tables that a retired plugin leaves, so
-     * a leftover row never blocks a delete in core and never goes with one.
-     * The keys are read from information_schema, so their names do not matter.
+     * Removes what a retired plugin leaves in core.
      *
-     * @param string ...$tables the tables; one that does not exist has no key
+     * Every foreign key of its tables goes, so a leftover row never blocks a
+     * delete in core and never goes with one. The keys are read from
+     * information_schema, so their names do not matter. The role grants go as
+     * an uninstall removes them (Authorization::purgePermissions()).
+     *
+     * @param string $plugin    the plugin, which is its permission node
+     * @param string ...$tables its tables; one that does not exist has no key
      *
      * @return true|string true, or the error
      */
-    public static function dropForeignKeys(string ...$tables)
+    public static function removeLeftovers(string $plugin, string ...$tables)
     {
         try {
+            self::run(
+                'DELETE FROM `rolePermissions` WHERE `rpName` = ? OR `rpName` LIKE ?',
+                [$plugin, "$plugin.%"]
+            );
             foreach ($tables as $table) {
                 $keys = self::rows(
                     'SELECT `CONSTRAINT_NAME` AS `n` FROM information_schema.TABLE_CONSTRAINTS'
