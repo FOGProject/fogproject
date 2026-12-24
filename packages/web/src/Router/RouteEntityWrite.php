@@ -679,7 +679,6 @@ final class RouteEntityWrite extends FOGBase
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
-        self::_normalizeExplicitNone($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
         // Before any field is set (#2295).
@@ -1177,8 +1176,11 @@ final class RouteEntityWrite extends FOGBase
     /**
      * Turns the null of a RouteFieldPolicy::EXPLICIT_NONE field into 0.
      *
-     * The field loops skip a null, as if the body left the field out. Here a
-     * null is an answer, and the model reads the 0 the same way.
+     * For a create only. The create loop skips a null, as if the body left the
+     * field out, and the field is required. Here a null is an answer, and the
+     * model reads the 0 the same way. An edit ignores a null, as it does for
+     * every field: only 0 changes the row. v2 is the exception, and
+     * V2Entity sends the 0 itself.
      *
      * @param string $classname the class being written
      * @param object $vars      the decoded request body
@@ -3619,7 +3621,8 @@ final class RouteEntityWrite extends FOGBase
     /**
      * Refuses a create that leaves a required column null.
      *
-     * Required is $databaseFieldsRequired and createReferenceFields().
+     * Required is $databaseFieldsRequired, createReferenceFields() and
+     * RouteFieldPolicy::EXPLICIT_NONE.
      *
      * create() calls it at two points. When _applyCreateFields() refused a
      * field, it runs straight after the field loop, before the checks on the

@@ -245,18 +245,22 @@ $call = static function ($method, $path, $body = null) use ($db, $legacy) {
 };
 // v1 and v2 answer 422 for a bad field.
 foreach (['' => 'hardwaremodelrule', 'v1' => 'api/v1/hardwaremodelrule', 'v2' => 'api/v2/hardware-model-rules'] as $version => $path) {
+    $refused = '' === $version ? 400 : 422;
     $bad = $rule(['pattern' => 'ANY BAD']);
     unset($bad['manufacturerID']);
     foreach (['no' => $bad, 'an empty' => ['manufacturerID' => ''] + $bad] as $label => $body) {
         $r = $call('POST', $path, $body);
         $t->check(
             "$version create with $label manufacturerID is refused as a required field, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
-            ('' === $version ? 400 : 422) === $r['status'] && $before === $rows()
+            $refused === $r['status'] && $before === $rows()
         );
     }
     foreach (['a negative id' => -1, 'a word' => 'abc', 'a boolean' => false, 'true' => true, 'a fraction' => 1.5, 'an id of nothing' => 99999] as $label => $value) {
         $r = $call('POST', $path, $rule(['manufacturerID' => $value, 'pattern' => 'ANY BAD']));
-        $t->check("$version create with $label as manufacturerID is refused, got " . $r['status'], in_array($r['status'], [400, 422], true) && $before === $rows());
+        // v1 answers 422 only for an id that names nothing. A value that is no
+        // id is the 400 of assertWholeIds() or of the model.
+        $status = 'v1' === $version && 99999 !== $value ? 400 : $refused;
+        $t->check("$version create with $label as manufacturerID is $status, got " . $r['status'], $status === $r['status'] && $before === $rows());
     }
     foreach (['0' => 0, 'null' => null] as $label => $value) {
         $pattern = "ANY $version $label";
@@ -293,11 +297,41 @@ foreach (['' => 'hardwaremodelrule', 'v1' => 'api/v1/hardwaremodelrule', 'v2' =>
         $r = $call($verb, "$path/$id", ['mode' => 'prefix']);
         $t->check("$version an edit of the mode keeps the manufacturer, got " . $r['status'], $ok($r) && $lenovo === (int)$makerOf($id));
         $r = $call($verb, "$path/$id", ['manufacturerID' => '']);
-        $t->check("$version an edit to '' is refused, got " . $r['status'], in_array($r['status'], [400, 422], true) && $lenovo === (int)$makerOf($id));
-        $r = $call($verb, "$path/$id", ['manufacturerID' => $value]);
-        $t->check("$version an edit to $label makes it a rule of any, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r) && null === $makerOf($id));
+        // On v1 the model refuses it, with its own 400.
+        $status = 'v2' === $version ? 422 : 400;
+        $t->check("$version an edit to '' is $status, got " . $r['status'], $status === $r['status'] && $lenovo === (int)$makerOf($id));
+        // A null in an edit is no answer on the two old prefixes, as for
+        // every field. On v2 it is any manufacturer, as 0 is.
+        $any = null !== $value || 'v2' === $version;
+        $ways = ['' => [$verb, "$path/$id", []]];
+        if ('v2' === $version) {
+            $ways[' by PUT'] = ['PUT', "$path/$id", ['pattern' => $pattern] + $body];
+        } else {
+            $ways[' by PATCH'] = ['PATCH', "$path/$id", []];
+            $ways[' by /join'] = ['PUT', "$path/join", ['ids' => [$id]]];
+        }
+        foreach ($ways as $way => list($method, $to, $more)) {
+            $pdo->exec("UPDATE `hardwareModelRules` SET `hwrManufacturerID` = $lenovo WHERE `hwrID` = $id");
+            $r = $call($method, $to, ['manufacturerID' => $value] + $more);
+            $t->check(
+                "$version an edit$way to $label " . ($any ? 'makes it a rule of any' : 'keeps the manufacturer')
+                    . ', got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
+                $ok($r) && $any === (null === $makerOf($id)) && ($any || $lenovo === (int)$makerOf($id))
+            );
+        }
         $pdo->exec("DELETE FROM `hardwareModelRules` WHERE `hwrID` = $id");
     }
+}
+// A cursor needs a sort column that is never null.
+foreach (['hardwaremodelrule' => 400, 'api/v1/hardwaremodelrule' => 422] as $path => $status) {
+    $r = $call('GET', "$path?sort=manufacturerID&cursor=");
+    $t->check(
+        "GET $path with a cursor sorted by manufacturerID is $status and names it, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
+        $status === $r['status'] && 'validation.invalid' === ($r['json']['code'] ?? null)
+            && false !== strpos($r['body'], 'manufacturerID')
+    );
+    $r = $call('GET', "$path?sort=manufacturerID");
+    $t->check("GET $path sorted by manufacturerID with no cursor works, got " . $r['status'], $ok($r));
 }
 // UNIQUE lets NULL repeat, so the model refuses the second rule itself.
 $r = $call('POST', 'hardwaremodelrule', $rule(['manufacturerID' => 0, 'source' => 'caseasset', 'pattern' => 'TAG-1']));

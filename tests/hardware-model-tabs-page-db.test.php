@@ -175,6 +175,20 @@ $t->check(
         && false !== strpos($html, 'data-source-sysserial="Serial number"')
         && false !== strpos($html, 'data-source-caseasset="Asset tag"')
 );
+// The warning on a placeholder starts hidden and carries the whole list, as
+// the matcher compares it. Both rule forms have it.
+$warns = static function (string $page, string $prefix): bool {
+    if (1 !== preg_match('/<p class="form-text text-warning d-none" id="' . $prefix . '-placeholder" data-values="([^"]*)"/', $page, $m)) {
+        return false;
+    }
+    $values = json_decode(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8'), true);
+
+    return is_array($values)
+        && count(\FOG\Base\SmbiosIdentity::PLACEHOLDERS) === count($values)
+        && in_array('TO BE FILLED BY O.E.M.', $values, true)
+        && in_array('N/A', $values, true);
+};
+$t->check('rules: the form carries the placeholder warning, hidden', $warns($html, 'hwm-rule'));
 $anyPost = ['modelID' => 1, 'manufacturerID' => '0', 'source' => 'sysserial', 'mode' => 'exact', 'pattern' => 'any 1'];
 foreach (['an empty manufacturer' => ['manufacturerID' => ''], 'no manufacturer' => ['manufacturerID' => null]] as $label => $over) {
     $post = array_filter(array_merge($anyPost, $over), static function ($value) {
@@ -286,5 +300,6 @@ $t->check(
     'unassigned: the rule modal is still on the page',
     false !== strpos($html, 'id="hardwaremodel-unassigned-modal"') && false !== strpos($html, 'id="hwm-new-pattern"')
 );
+$t->check('unassigned: the rule modal carries the placeholder warning, hidden', $warns($html, 'hwm-new'));
 
 $t->finish();
