@@ -73,6 +73,14 @@ class System
         if (!defined('FOG_CHANNEL')) {
             define('FOG_CHANNEL', 'Stable');
         }
+        // The installed commit and its Unix time. Only the generated file
+        // knows them, so a source archive or a shallow clone has neither.
+        if (!defined('FOG_COMMIT')) {
+            define('FOG_COMMIT', '');
+        }
+        if (!defined('FOG_COMMIT_TIME')) {
+            define('FOG_COMMIT_TIME', '');
+        }
         // FROZEN at 570 (#2894). This is the positional cutoff: the number of
         // steps in commons/schema.php, and no step is added there on any
         // branch. A later step is a named step in commons/schema-named.php,

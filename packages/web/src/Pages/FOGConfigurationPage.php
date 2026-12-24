@@ -197,6 +197,25 @@ class FOGConfigurationPage extends FOGPage
         // End Main Grouping
         echo '</div>';
     }
+
+    /**
+     * The date and commit of the installed build, for a bug report.
+     *
+     * @return string Empty for an install from a source archive or a shallow clone
+     */
+    private function _installedCommit()
+    {
+        $commit = (string)FOG_COMMIT;
+        $time = (string)FOG_COMMIT_TIME;
+        if (!preg_match('/\A[0-9a-f]{40}\z/', $commit) || !ctype_digit($time)) {
+            return '';
+        }
+        return ' &middot; ' . gmdate('Y-m-d', (int)$time)
+            . ' &middot; ' . _('Commit')
+            . ' <a href="https://github.com/FOGProject/fogproject/commit/' . $commit
+            . '" target="_blank" rel="noopener noreferrer"><code>' . substr($commit, 0, 10) . '</code></a>';
+    }
+
     /**
      * The installed FOG version and the asynchronous channel summary.
      *
@@ -205,7 +224,7 @@ class FOGConfigurationPage extends FOGPage
     private function _localVersionPanel()
     {
         return '<p><strong>' . _('Installed FOG version') . '</strong> '
-            . \Initiator::e(FOG_VERSION) . '</p>'
+            . \Initiator::e(FOG_VERSION) . $this->_installedCommit() . '</p>'
             . '<div id="fog-update-information" aria-live="polite">'
             . '<p class="fog-update-loading">' . _('Checking available versions…') . '</p>'
             . '<p class="fog-update-unavailable d-none">' . _('Available versions could not be loaded.') . '</p>'
