@@ -107,7 +107,7 @@ $t->check(
     )
 );
 $t->check(
-    'the next window is known wherever the system names its zone, or none',
+    'the next window is known on this system',
     (is_file('/etc/localtime') && !is_link('/etc/localtime')) || 1 === preg_match('/ to 20\d\d-/', $shown['Next window'])
 );
 $t->check('the last run, as a time', 1 === preg_match('/^2026-12-23 .*9:12/', $shown['Last run']));

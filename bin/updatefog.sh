@@ -310,6 +310,7 @@ updateStepTexts() {
 updateStepLines() {
     local LC_ALL=C line text texts results
     local -A fixed=()
+    # Scripts only: bin/error_logs holds raw output, which must not add a text.
     while IFS= read -r text; do
         text=${text#dots*[\"\']}
         fixed["${text%?}"]=1
@@ -680,6 +681,7 @@ if [[ -z $autoYes ]]; then
 fi
 
 if [[ -n $updateScreen ]]; then
+    # The pipe is a subshell, so $updatePrevCommit stays unset here.
     gitUpdateToBranch "$branch" | tee -a "$updateScreen"
     gitStatus=${PIPESTATUS[0]}
 else
