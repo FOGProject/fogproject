@@ -498,17 +498,18 @@ $t->check('copyMenuScopes(): the copy is limited to the same scopes, and the cou
 $t->check('copyMenuScopes(): an entry with no rows copies none, and answers 0', 0 === $mgr->copyMenuScopes(99, 14) && [] === $mgr->menuScopeIDs(14));
 $t->check('menuCounts(): the entries limited to each scope, in one read', [$sA => 2, $sB => 1] === $mgr->menuCounts());
 // The Networks column of the iPXE menu grid: one statement for a page.
-$route = new \ReflectionClass('FOG\Router\Route');
+$route = new \ReflectionClass('FOG\Router\RouteRead');
+$scope = new \FOG\Router\ReadScope();
 $prime = $route->getMethod('_primeMenuNetworks');
 $prime->setAccessible(true);
 $cell = $route->getMethod('_menuNetworks');
 $cell->setAccessible(true);
 $mgr->setMenuScopes(12, [$sA, $sB]);
-$prime->invoke(null, [11, 12, 13, 14]);
+$prime->invoke(null, $scope, [11, 12, 13, 14]);
 $t->check(
     'the menu grid column names the scopes of each entry, by name',
-    ['Staff', 'Student'] === $cell->invoke(null, ['pxeID' => 12]) && ['Staff'] === $cell->invoke(null, ['pxeID' => 13])
-    && [] === $cell->invoke(null, ['pxeID' => 14]) && ['Staff'] === $cell->invoke(null, ['pxeID' => 11])
+    ['Staff', 'Student'] === $cell->invoke(null, $scope, ['pxeID' => 12]) && ['Staff'] === $cell->invoke(null, $scope, ['pxeID' => 13])
+    && [] === $cell->invoke(null, $scope, ['pxeID' => 14]) && ['Staff'] === $cell->invoke(null, $scope, ['pxeID' => 11])
 );
 // A read that fails is null, not [] (a missing table is the one exception).
 $pdo->exec('RENAME TABLE `pxeMenuScopes` TO `pxeMenuScopesHold`');

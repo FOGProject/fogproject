@@ -260,7 +260,7 @@ foreach ($map as $rel) {
  *   was created by the release that constrains it, so the only one with no
  *   orphan sweep before it.
  * Groups 'location', 'ou', 'directorygroups', 'windowskey', 'ldap', 'oidc',
- *   'capone' and 'subnetgroup' -- the plugin tables, each applied by a step appended to
+ *   and 'subnetgroup' -- the plugin tables, each applied by a step appended to
  *   that plugin's own schema() in the fog-plugins repo, not by a core step.
  */
 $expected = [
@@ -316,6 +316,10 @@ $expected = [
     'images.imageOSID',
     'images.imageTypeID',
     'images.imagePartitionTypeID',
+    // The image that holds the WIM file of an edition (named step
+    // gh3571-wim-editions, #3571). `config` and RESTRICT: an edition without
+    // its owner has no file.
+    'images.imageWimSourceID',
     'scheduledTasks.stTaskTypeID',
     'scheduledTasks.stImageID',
     'fileDeleteQueue.fdqStorageGroupID',
@@ -368,6 +372,11 @@ $expected = [
     'groupSoftwareAssoc.gswaSoftwareID',
     'softwareStatus.sstHostID',
     'softwareStatus.sstSoftwareID',
+    'installedSoftwareMappings.ismSoftwareID',
+    'storageNodePaths.snpNodeID',
+    'imageOnNode.ionImageID',
+    'imageOnNode.ionNodeID',
+    'imageOnNode.ionPathID',
     'softwareCache.scSoftwareID',
     // Group 10 -- modules, the third declarative grant. Same CASCADE
     // reasoning as group 9.
@@ -451,6 +460,7 @@ $expected = [
     // to its image and to the node that holds the archive.
     'imageArchive.iaImageID',
     'imageArchive.iaNodeID',
+    'imageDeploySources.idsArchiveID',
     // The snapins a software entry runs (schema 559, #2793). config, SET
     // NULL: the entry stays when a snapin is deleted.
     'software.swInstallSnapinID',
@@ -465,7 +475,9 @@ $expected = [
     // server's storage group is config, SET NULL: the server stays, with none.
     'remoteImages.riRemoteServerID',
     'remoteImages.riLocalImageID',
+    'remoteApplyPeers.rapRemoteID',
     'remoteServers.rsStorageGroupID',
+    'remoteServers.rsPeerApprovalTokenID',
     // A restore request of the archive tier (schema 564, #2331). satellite,
     // CASCADE: a row belongs to the image it came from and to the image it
     // made.
@@ -485,6 +497,19 @@ $expected = [
     'hardwareModelRules.hwrModelID',
     'hardwareModelRules.hwrManufacturerID',
     'hosts.hostHardwareModelID',
+    // A hardware model grants bundles (named step gh3178-model-bundle-grants,
+    // #3178). A grant goes with its model or its bundle (`junction`,
+    // CASCADE); the OS it names is `config` RESTRICT.
+    'hardwareModelBundleAssoc.hmbaModelID',
+    'hardwareModelBundleAssoc.hmbaBundleID',
+    'hardwareModelBundleAssoc.hmbaOSID',
+    // The images of a hardware model (named step gh3584-hardware-model-images,
+    // #3584). A row goes with its model or its image (`junction`, CASCADE).
+    'hardwareModelImageAssoc.hmiaModelID',
+    'hardwareModelImageAssoc.hmiaImageID',
+    // A file delete that Recently Deleted holds (named step
+    // gh3158-held-file-deletes, #3158). SET NULL: the entry going releases it.
+    'fileDeleteQueue.fdqHoldDoID',
     'hosts.hostSiteScopeID',
     // The site of a multicast session (#3535). SET NULL: the session stays,
     // for all sites.
@@ -585,9 +610,6 @@ $expected = [
     'oidcGroupUserGroupAssoc.ogugGroupID',
     'oidcGroupUserGroupAssoc.ogugUserGroupID',
     'oidcUserGrant.ougUserID',
-    // Group 'capone'
-    'capone.cImageID',
-    'capone.cOSID',
     // Group 'subnetgroup'
     'subnetgroup.sgGroupID',
 ];
@@ -614,7 +636,6 @@ $corePlugins = [
     'windowskey',
     'ldap',
     'oidc',
-    'capone',
     'subnetgroup',
 ];
 foreach ($map as $rel) {

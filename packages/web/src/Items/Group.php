@@ -13,8 +13,11 @@
 
 namespace FOG\Items;
 
+use FOG\Exception\DeployRefused;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Agent\WakeRelay;
 use FOG\Assign\Resolver;
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
@@ -34,7 +37,9 @@ use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * Main class for group objects.
@@ -125,11 +130,8 @@ class Group extends FOGController
         // which the request's group scope can narrow, so this is the check
         // that holds for the page delete whatever that scope drops.
         self::assertDeleteInScope([$this->get('id')]);
-        // Funnel cleanup through the single cascade authority (the group case in
-        // Route::deletemass removes groupassociation rows and fires
-        // DELETEMASS_API for plugins). deletemass also deletes the group row; the
-        // trailing parent::destroy() is a harmless no-op preserving the history.
-        Route::deletemass('group', ['id' => $this->get('id')]);
+        // FOGController::destroy() deletes through Route::deletemass(), which
+        // removes the group, its cascade and fires DELETEMASS_API (#3158).
         return parent::destroy($field);
     }
     /**
@@ -169,14 +171,16 @@ class Group extends FOGController
         if (count(array_diff($members, array_map('intval', (array)$scope))) < 1) {
             return;
         }
-        throw new \Exception(
-            _(
-                'This group has hosts outside your sites. Deleting it removes '
-                . 'its grants from every member, so you cannot delete this '
-                . 'group. Ask an administrator.'
-            ),
-            \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN
+        $why = _(
+            'This group has hosts outside your sites. Deleting it removes '
+            . 'its grants from every member, so you cannot delete this '
+            . 'group. Ask an administrator.'
         );
+        // The router does not mark a 403, so the request's row would read
+        // allowed. A denial inside the delete transaction is saved again
+        // after the rollback (#3158).
+        Audit::markOutcome(Audit::DENIED, $why);
+        throw new \Exception($why, \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN);
     }
     /**
      * Saves the group elements.
@@ -290,7 +294,7 @@ class Group extends FOGController
     /**
      * Refuses the write when the group holds a member outside the scope.
      *
-     * The code is 403, which Route::_sendCaught() sends as the HTTP status.
+     * The code is 403, which RouteProblem::caught() sends as the HTTP status.
      * The pages show the message in their normal error JSON.
      *
      * @param string $message why the write is refused
@@ -314,7 +318,7 @@ class Group extends FOGController
      * The one message for a printer, snapin, software, module or bundle
      * grant, so
      * the REST arms that act on the group before the grant call (see
-     * Route::_assertGroupGrantInScope()) say the same thing.
+     * RouteEntityWrite::_assertGroupGrantInScope()) say the same thing.
      *
      * @throws \Exception code 403 when hasMembersOutsideScope()
      *
@@ -1249,15 +1253,19 @@ class Group extends FOGController
      * @param Image  $Image    The image.
      * @param object $TaskType The task type, as Route::getItem('tasktype')
      *                         returns it.
+     * @param int|null $generation The archived generation, or null for
+     *                         Current.
+     * @param int    $family   The IP family: 0 Auto, 4 or 6. Read for an
+     *                         archived generation only.
      *
      * @throws \Exception When a host's group is not valid, lacks the image or
      *                    has no master node.
      *
      * @return array One entry for each group, by group id: group
-     *               (StorageGroup), node (its master StorageNode) and
-     *               hostIDs.
+     *               (StorageGroup), node (its master StorageNode, or the
+     *               node that holds the archived generation) and hostIDs.
      */
-    private function _multicastBuckets(array $hostIDs, $Image, $TaskType)
+    private function _multicastBuckets(array $hostIDs, $Image, $TaskType, ?int $generation = null, int $family = 0)
     {
         // The shortcut rule: when nothing listens on HOST_NEW_SETTINGS, the
         // target depends only on the image, so one resolution serves every host.
@@ -1265,24 +1273,39 @@ class Group extends FOGController
         $shared = null;
         $targets = [];
         $groupByHost = [];
+        $archiveNodes = null === $generation ? []
+            : (new ImageArchiveManager())->deploymentNodeIDs((int)$Image->get('id'), $generation);
         foreach ($hostIDs as $hostID) {
             // A copy for each host: the hook receives the type by reference.
             $type = $TaskType;
             if (!$listening) {
                 if (null === $shared) {
                     $shared = (new Host())
-                        ->resolveStorageTarget($Image, $type, true);
+                        ->resolveStorageTarget($Image, $type, true, null, null !== $generation);
                 }
                 $target = $shared;
             } else {
                 $Host = new Host($hostID);
                 try {
-                    $target = $Host->resolveStorageTarget($Image, $type, true);
+                    $target = $Host->resolveStorageTarget($Image, $type, true, null, null !== $generation);
                 } catch (\Exception $e) {
                     throw new \Exception(
                         sprintf('%s: %s', $Host->get('name'), $e->getMessage()),
                         (int)$e->getCode()
                     );
+                }
+            }
+            if (null !== $generation) {
+                $host = new Host($hostID);
+                $site = MulticastSession::archiveSiteTarget($Image, $host, $target['node'], $family, $archiveNodes);
+                if ($site) {
+                    $target = ['group' => $site[0], 'node' => $site[1]];
+                }
+                if (!in_array((int)$target['node']->get('id'), $archiveNodes, true)) {
+                    throw new DeployRefused(sprintf(
+                        _('%s: the archive generation is unavailable on the multicast sender'),
+                        $host->get('name')
+                    ));
                 }
             }
             $groupID = (int)$target['group']->get('id');
@@ -1685,6 +1708,73 @@ class Group extends FOGController
         return $conflicts;
     }
     /**
+     * Refuse a group task when any host's task would be refused.
+     *
+     * Each task row carries the picked image, or else its own host's image,
+     * and insertBatch() skips Task::save(). So every distinct pair of image
+     * and host state is judged here, by the same rule a single host gets
+     * (ImagingEngine::taskRefusal()). A WIM image needs a registered host,
+     * so a pending member refuses a group task that would give it a WIM
+     * image (#3029 U5). A scheduled group task asks the same (#3029 U5). With
+     * no host, the picked image is judged for a registered host.
+     *
+     * @param array  $hostIDs       the hosts the task rows are for
+     * @param object $TaskType      the tasktype getter's object or a TaskType
+     * @param int    $chosenImageID the picked image, 0 for each host's own
+     * @param bool   $firmwareFirst whether the deploy updates firmware first
+     *
+     * @return void
+     */
+    public static function assertTaskImagesAllowed(
+        array $hostIDs,
+        $TaskType,
+        int $chosenImageID,
+        bool $firmwareFirst = false
+    ): void {
+        $typeID = (int)($TaskType instanceof TaskType
+            ? $TaskType->get('id') : $TaskType->id);
+        $multicast = (bool)($TaskType instanceof TaskType
+            ? $TaskType->isMulticast() : $TaskType->isMulticast);
+        // The firmware-first flag is stored for a Deploy only.
+        $firmwareFirst = $firmwareFirst && TaskType::DEPLOY === $typeID;
+        if (count($hostIDs) < 1) {
+            // No host to judge, but a picked image can be one that no host
+            // may run (#3592). A host that joins later can be registered.
+            if ($chosenImageID > 0) {
+                ImagingEngine::assertTaskAllowed(
+                    new Image($chosenImageID),
+                    $typeID,
+                    $multicast,
+                    true,
+                    $firmwareFirst
+                );
+            }
+            return;
+        }
+        $seen = [];
+        foreach ((array)Route::getIds(
+            'host',
+            ['id' => $hostIDs],
+            ['id', 'imageID', 'pending']
+        ) as $row) {
+            $imageID = $chosenImageID > 0
+                ? $chosenImageID : (int)($row['imageID'] ?? 0);
+            $registered = !($row['pending'] ?? 0);
+            $key = $imageID . ':' . (int)$registered;
+            if ($imageID < 1 || isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            ImagingEngine::assertTaskAllowed(
+                new Image($imageID),
+                $typeID,
+                $multicast,
+                $registered,
+                $firmwareFirst
+            );
+        }
+    }
+    /**
      * Creates image packages for all hosts associated.
      *
      * @param object $TaskType      the tasktype getter's object, as
@@ -1764,6 +1854,9 @@ class Group extends FOGController
      *                                images (#2457). Stored '0' for every
      *                                other type. The caller checks the
      *                                tasktype.30 permission.
+     * @param int|null $archiveGeneration the archived generation a multicast
+     *                                sends, or null for Current. Any other
+     *                                task type refuses it.
      *
      * @throws \FOG\Exception\MulticastSplitRequired When the hosts span
      *                                storage groups and the split is not
@@ -1800,8 +1893,12 @@ class Group extends FOGController
         $splitByStorageGroup = false,
         $speedSplit = 'keep',
         array $slowHostIDs = [],
-        $firmwareFirst = false
+        $firmwareFirst = false,
+        ?int $archiveGeneration = null
     ) {
+        if (null !== $archiveGeneration && (!$TaskType->isMulticast || $archiveGeneration < 0)) {
+            throw new DeployRefused(_('Select a valid archived generation for multicast'));
+        }
         if (!in_array($speedSplit, ['ask', 'keep', 'apply', 'auto'], true)) {
             throw new \Exception(_('Invalid choice for the slow hosts'));
         }
@@ -1897,6 +1994,18 @@ class Group extends FOGController
             if (!$Image->isValid()) {
                 throw new \Exception(_('Image is not valid'));
             }
+            // With no image picked, every task row gets its own host's image
+            // and insertBatch() skips Task::save(), so the lowest image above
+            // is not the only one the rows carry. Judge each host's image
+            // now, before anything is canceled or written.
+            if (null === $archiveGeneration) {
+                self::assertTaskImagesAllowed(
+                    $hostids,
+                    $TaskType,
+                    $chosenImageID,
+                    (bool)$firmwareFirst
+                );
+            }
             if (!$Image->get('isEnabled')) {
                 throw new \Exception(_('Image is not enabled'));
             }
@@ -1918,8 +2027,33 @@ class Group extends FOGController
                 $buckets = $this->_multicastBuckets(
                     array_values($hostids),
                     $Image,
-                    $TaskType
+                    $TaskType,
+                    $archiveGeneration,
+                    (int)$family
                 );
+                // Each host against the generation's own architecture, before
+                // anything is canceled or written. Current has no such check
+                // in a group deploy.
+                if (null !== $archiveGeneration) {
+                    foreach ($buckets as $bucket) {
+                        foreach ($bucket['hostIDs'] as $hostID) {
+                            $Host = new Host($hostID);
+                            try {
+                                $Host->assertCanRunGeneration(
+                                    $Image,
+                                    $archiveGeneration,
+                                    (int)$bucket['node']->get('id')
+                                );
+                            } catch (DeployRefused $e) {
+                                throw new DeployRefused(
+                                    sprintf('%s: %s', $Host->get('name'), $e->getMessage()),
+                                    (int)$e->getCode(),
+                                    $e
+                                );
+                            }
+                        }
+                    }
+                }
                 if (count($buckets) > 1 && !$splitByStorageGroup) {
                     $summary = self::_bucketSummary($buckets);
                     throw new MulticastSplitRequired(
@@ -1980,7 +2114,7 @@ class Group extends FOGController
                 // cannot take one between the two.
                 $remaining = [];
                 $stat = ['sessions' => []];
-                MulticastSession::withPortLock(function () use (
+                $createSessions = function () use (
                     $planned,
                     $buckets,
                     $TaskType,
@@ -1996,6 +2130,7 @@ class Group extends FOGController
                     $passreset,
                     $family,
                     $imageBytes,
+                    $archiveGeneration,
                     &$hostids,
                     &$dropped,
                     &$remaining,
@@ -2079,7 +2214,8 @@ class Group extends FOGController
                                     $bucketHosts,
                                     $imageBytes
                                 ),
-                                MulticastSession::siteForHosts($bucketHosts, $hostSites)
+                                MulticastSession::siteForHosts($bucketHosts, $hostSites),
+                                $archiveGeneration
                             );
                             $stat['sessions'][] = [
                                 'sessionID' => $made['sessionID'],
@@ -2090,6 +2226,16 @@ class Group extends FOGController
                                 'slow' => 'slow' === $kind
                             ];
                         }
+                    }
+                };
+                MulticastSession::withPortLock(static function () use ($archiveGeneration, $createSessions, &$hostids): void {
+                    if (null === $archiveGeneration) {
+                        $createSessions();
+                    } else {
+                        self::$DB->transaction(static function () use ($createSessions, &$hostids): void {
+                            Host::lockRows($hostids);
+                            $createSessions();
+                        });
                     }
                 });
                 $this->_createSnapinTasking(
@@ -2182,14 +2328,26 @@ class Group extends FOGController
                     'isDebug',
                     'passreset',
                     'NFSLastMemberID',
-                    'firmwareFirst'
+                    'firmwareFirst',
+                    'firmwareBySetting'
                 ];
-                // #2457: only a type 1 Deploy keeps the flag.
-                $fwFirst = ($firmwareFirst && TaskType::DEPLOY == $TaskType->id)
-                    ? 1
-                    : 0;
+                // #2457: only a type 1 Deploy keeps the flag. #3147: the
+                // global setting can add it, by image: image id => flags.
+                $fwFirst = [];
                 $batchTask = [];
                 for ($i = 0; $i < $hostCount; ++$i) {
+                    // A picked image (#2213) goes on every row; otherwise
+                    // each row keeps its host's own image as before.
+                    $rowImageID = (int)($chosenImageID > 0
+                        ? $chosenImageID
+                        : ($imageMap[$hostIDs[$i]] ?? 0));
+                    $fwFirst[$rowImageID] = $fwFirst[$rowImageID]
+                        ?? FirmwareApproval::flagsFor(
+                            (bool)$firmwareFirst,
+                            (int)$TaskType->id,
+                            $rowImageID,
+                            (bool)$debug
+                        );
                     $batchTask[] = [
                         $taskName,
                         $username,
@@ -2200,16 +2358,13 @@ class Group extends FOGController
                         $StorageNode->getStorageGroup()->get('id'),
                         $StorageNode->get('id'),
                         $wol,
-                        // A picked image (#2213) goes on every row; otherwise
-                        // each row keeps its host's own image as before.
-                        $chosenImageID > 0
-                            ? $chosenImageID
-                            : ($imageMap[$hostIDs[$i]] ?? 0),
+                        $rowImageID,
                         $shutdown,
                         $debug,
                         $passreset,
                         $StorageNode->get('id'),
-                        $fwFirst
+                        $fwFirst[$rowImageID]['firmwareFirst'],
+                        $fwFirst[$rowImageID]['firmwareBySetting']
                     ];
                 }
                 if (count($batchTask ?: []) > 0) {

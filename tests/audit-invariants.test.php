@@ -42,6 +42,8 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $web = $root . '/packages/web';
 chdir($root);
@@ -84,7 +86,7 @@ $controller = (string) @file_get_contents(
     $web . '/src/Base/FOGController.php'
 );
 $audit = (string) @file_get_contents($web . '/src/Audit/Audit.php');
-$route = (string) @file_get_contents($web . '/src/Router/Route.php');
+$route = fogRouteSource();
 
 foreach ([$controller, $audit, $route] as $needed) {
     if ('' === $needed) {
@@ -373,9 +375,7 @@ if (false !== strpos($progress, 'Audit::record')) {
  * That is the same mistake as 58483d6 -- reading the property rather than
  * the accessor -- one class along.
  */
-$route = (string) @file_get_contents(
-    $root . '/packages/web/src/Router/Route.php'
-);
+$route = fogRouteSource();
 $redaction = (string) @file_get_contents(
     $root . '/packages/web/src/Auth/Redaction.php'
 );
@@ -503,7 +503,9 @@ foreach ([
 ] as $path => $sig) {
     // methodBody() answers null for a method it cannot find: '' here.
     $body = (string) methodBody(
-        (string) @file_get_contents($root . '/' . $path),
+        'packages/web/src/Router/Route.php' === $path
+            ? fogRouteSource()
+            : (string) @file_get_contents($root . '/' . $path),
         $sig
     );
     $checks++;
@@ -594,11 +596,19 @@ foreach ([
     ['packages/web/src/Router/Route.php', 'public static function imageGenerationUpdate(', 'updateAuditRow', '_generationRequest('],
     ['packages/web/src/Router/Route.php', 'public static function imageRestore(', 'restoreAuditRow', '_generationRequest('],
     ['packages/web/src/Router/Route.php', 'public static function imageGenerationDelete(', 'deleteAuditRow', '_generationRequest('],
+    // The import of a WIM file (#3574), with the same row at both.
+    ['packages/web/src/Pages/ImageManagement.php', 'public function importwimPost(', 'WimImport::auditRow('],
+    ['packages/web/src/Router/Route.php', 'public static function imageWimImport(', 'WimImport::auditRow('],
+    // A new edition of a WIM file (#3571), with the same row at both.
+    ['packages/web/src/Pages/ImageManagement.php', 'public function createwimeditionPost(', 'WimEdition::auditRow('],
+    ['packages/web/src/Router/Route.php', 'public static function imageWimEdition(', 'WimEdition::auditRow('],
 ] as $entry) {
     list($path, $sig, $row) = $entry;
     $recorder = isset($entry[3]) ? $entry[3] : 'Audit::record(';
     $body = (string) methodBody(
-        (string) @file_get_contents($root . '/' . $path),
+        'packages/web/src/Router/Route.php' === $path
+            ? fogRouteSource()
+            : (string) @file_get_contents($root . '/' . $path),
         $sig
     );
     $end = strpos($body, "\n    }\n");
@@ -614,12 +624,12 @@ foreach ([
         || false === strpos($body, $row)
     ) {
         $failures[] = "$path $sig does not record its request: it must call "
-            . $recorder . ' with ImageGenerations::' . $row . '. A restore, '
-            . 'delete or update an administrator asked for would leave no row.';
+            . $recorder . ' with ' . $row . '. A restore, a delete, an update '
+            . 'or an import that an administrator asked for would leave no row.';
     }
 }
 $helper = (string) methodBody(
-    (string) @file_get_contents($root . '/packages/web/src/Router/Route.php'),
+    fogRouteSource(),
     'private static function _generationRequest('
 );
 $helperEnd = strpos($helper, "\n    }\n");

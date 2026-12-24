@@ -1381,45 +1381,28 @@ $.hideModal = function(modal) {
   $m.modal('hide');
 };
 // The permission grid of an API token or OAuth client form
-// (TokenIssueForm::scopeMatrix()). A row's All box ticks and disables the
-// row's other cells; the Administrator box disables the whole grid. A cell
-// the server drew disabled (data-locked) stays disabled.
-$.syncScopeMatrix = function(wrap) {
-  var $wrap = $(wrap),
-    admin = $wrap.find('.scope-admin').is(':checked');
-  $wrap.find('tbody tr').each(function() {
-    var $all = $(this).find('.scope-all'),
-      rowAll = $all.is(':checked');
-    $(this).find('.scope-box').each(function() {
-      var $box = $(this);
-      if ($box.data('locked')) {
-        return;
-      }
-      $box.prop('disabled', admin || ($box[0] !== $all[0] && rowAll));
-    });
-  });
-};
+// (TokenIssueForm::scopeMatrix()). A row's All box ticks the row's other
+// cells. Which cells an All box or the Administrator box disables is a rule
+// on each cell (fog.conditional.fields.js). A cell the server drew disabled
+// (data-locked) stays disabled.
 // Every ticked, enabled cell: the scopes to post. A disabled cell under an
 // All box or the Administrator box is left out, since the box covers it.
 $.scopeMatrixValues = function(wrap) {
   return $(wrap).find('input[type="checkbox"]:checked:not(:disabled)')
     .map(function() { return this.value; }).get();
 };
-// Untick every cell and enable what an All box disabled.
+// Untick every cell. The change lets the cell rules enable what an All box
+// disabled.
 $.resetScopeMatrix = function(wrap) {
   $(wrap).find('input[type="checkbox"]').prop('checked', false);
-  $.syncScopeMatrix(wrap);
+  $(wrap).trigger('change');
 };
 $(document).off('change.scopeMatrix').on(
   'change.scopeMatrix',
-  '.scope-matrix-wrap .scope-all, .scope-matrix-wrap .scope-admin',
+  '.scope-matrix-wrap .scope-all',
   function() {
-    var $wrap = $(this).closest('.scope-matrix-wrap');
-    if ($(this).hasClass('scope-all')) {
-      $(this).closest('tr').find('.scope-box').not(this)
-        .not('[data-locked]').prop('checked', this.checked);
-    }
-    $.syncScopeMatrix($wrap);
+    $(this).closest('tr').find('.scope-box').not(this)
+      .not('[data-locked]').prop('checked', this.checked);
   }
 );
 // A group task skips member hosts that already hold an active task. The
@@ -1789,27 +1772,118 @@ $.clearSpeedSplitAnswer = function(form) {
   $('input[name="speedSplit"],input[name="slowHosts[]"]', form).remove();
 };
 /**
+ * Fills the image generation select of a multicast form from the image the
+ * form has selected, and again on every image change. The options come from
+ * ImageManagement::multicastGenerationSelect(). A form with no generation
+ * select or no image select, such as a unicast group deploy, is left alone.
+ */
+$.bindMulticastGeneration = function(form) {
+    var generation = form.find('[data-multicast-generations]'),
+        image = form.find('[name="image"]');
+    if (!generation.length || !image.length) {
+        return;
+    }
+    var catalog = generation.data('multicast-generations'),
+        current = generation.find('option[value="current"]').text();
+    image.on('change', function() {
+        generation.empty().append(new Option(current, 'current', true, true));
+        $.each(catalog[image.val()] || {}, function(value, choice) {
+            var option = new Option(choice.label, value);
+            option.disabled = choice.disabled;
+            generation.append(option);
+        });
+        generation.trigger('change');
+    }).trigger('change');
+};
+/**
+ * The schedule fields of a create-task form (host, group, host list, Tasks
+ * page). A rule on each field (FOGPageRender, fog.conditional.fields.js) says
+ * when it shows, is required and is enabled. This does the rest.
+ *
+ * @param {jQuery} form the create-task form, after its markup is in the page
+ */
+$.wireTaskSchedule = function(form) {
+    var minutes = $('#cronMin', form),
+        hours = $('#cronHour', form),
+        dom = $('#cronDom', form),
+        month = $('#cronMonth', form),
+        dow = $('#cronDow', form),
+        cron = $('.fogcron', form);
+    // A debug task runs now.
+    $('#checkdebug', form).on('change', function() {
+        if (this.checked) {
+            $('#instant', form).prop('checked', true).trigger('change');
+        }
+    });
+    $('#delayed', form).on('change', function() {
+        // The input must be on the screen before the picker opens on it.
+        FogConditionalFields.apply();
+        $('#delayedinput', form).datetimepicker('show');
+    });
+    $('#delayedinput', form).datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
+    // The form of a set has no schedule fields, and the cron plugin throws
+    // when nothing matched.
+    if (cron.length) {
+        cron.cron({
+            initial: '* * * * *',
+            onChange: function() {
+                var vals = $(this).cron('value').split(' ');
+                minutes.val(vals[0]);
+                hours.val(vals[1]);
+                dom.val(vals[2]);
+                month.val(vals[3]);
+                dow.val(vals[4]);
+            }
+        });
+    }
+};
+/**
+ * The group task form URL. One group is the form of its edit page. Two or more
+ * are the same form for the set, which names them in groupIDs.
+ *
+ * The form is a GET, so the ids ride in the request line, and Apache refuses a
+ * line over 8190 bytes. Above the cap (PRESELECT_ID_CAP in fog.host.list.js)
+ * only the count goes: the form preselects no image. The post names every id.
+ *
+ * @param {Array} ids  the group ids
+ * @param {*}     type the task type id
+ */
+$.groupTaskFormUrl = function(ids, type) {
+    var cap = 200;
+    if (ids.length === 1) {
+        return '?node=group&sub=deploy&id=' + encodeURIComponent(ids[0])
+            + '&type=' + encodeURIComponent(type);
+    }
+    return '?node=group&sub=deployMulti&type=' + encodeURIComponent(type)
+        + (ids.length > cap
+            ? '&count=' + ids.length
+            : '&groupIDs=' + encodeURIComponent(ids.join(',')));
+};
+/**
  * Opens the group task form for a Deploy or Multi-Cast quick-task button
  * (data-open-form). The edit page's info card and the Groups Overview pane
- * both bind their buttons to this, so the URL is built in one place.
+ * both bind their buttons to this.
  */
 $.openGroupQuickTask = function(btn) {
     btn = $(btn);
     $.openGroupTaskForm(
         btn.text().trim(),
-        '?node=group&sub=deploy&id=' + encodeURIComponent(btn.data('id'))
-        + '&type=' + encodeURIComponent(btn.data('type'))
+        $.groupTaskFormUrl([btn.data('id')], btn.data('type'))
     );
 };
 // The one loader for the group task form. The group edit page (the Tasks tab
-// links and the info card's Deploy and Multi-Cast buttons) and Groups ->
-// Overview (the pane's Deploy and Multi-Cast) both open it, so the image
-// picker, schedule fields and conflict handling live in one place. The page
-// prints #task-modal (GroupManagement::_groupTaskModal()).
+// links and the info card's Deploy and Multi-Cast buttons), the group list and
+// Groups -> Overview (the pane's Deploy and Multi-Cast) all open it, so the
+// image picker, schedule fields and conflict handling live in one place. The
+// page prints #task-modal (GroupManagement::_groupTaskModal()).
+//
+// A created tasking triggers fog:groupTasked on #task-modal.
 //
 // taskName  the title shown after "Create new tasking".
-// url       the ?node=group&sub=deploy&id=N&type=T form fetch.
-$.openGroupTaskForm = function(taskName, url) {
+// url       the form fetch, see $.groupTaskFormUrl().
+// groupIDs  for a set only: the ids to post, comma separated. They are added
+//           to the form, so a 409 re-post keeps them.
+$.openGroupTaskForm = function(taskName, url, groupIDs) {
   var taskModal = $('#task-modal');
   // Show Modal loading
   $('.task-name').text('Loading...');
@@ -1842,44 +1916,15 @@ $.openGroupTaskForm = function(taskName, url) {
         $('.task-name').text(taskName);
         // END: Hide modal loading
 
-        var groupDeployForm = '#group-deploy-form',
-          minutes = $('#cronMin', $(groupDeployForm)),
-          hours = $('#cronHour', $(groupDeployForm)),
-          dom = $('#cronDom', $(groupDeployForm)),
-          month = $('#cronMonth', $(groupDeployForm)),
-          dow = $('#cronDow', $(groupDeployForm));
+        var groupDeployForm = '#group-deploy-form';
+        if (groupIDs) {
+          $('<input type="hidden" name="groupIDs">').val(groupIDs)
+            .appendTo($(groupDeployForm));
+        }
+        $.bindMulticastGeneration($(groupDeployForm));
         Common.iCheck('#task-form-holder input');
+        $.wireTaskSchedule($(groupDeployForm));
 
-        $('#checkdebug').on('change', function(e) {
-          if (!this.checked) {
-            return;
-          }
-          $('.hideFromDebug,.delayedinput,.croninput').addClass('d-none');
-          $('.instant').prop('checked', true).trigger('change');
-        }).on('change', function(e) {
-          if (this.checked) {
-            return;
-          }
-          $('.hideFromDebug').removeClass('d-none');
-        });
-        $('input[name="scheduleType"]').on('change', function(e) {
-          // A scheduled task cannot carry Update firmware first.
-          $('#firmwarefirst', $(groupDeployForm)).prop('disabled', this.value !== 'instant');
-          switch (this.value) {
-            case 'instant':
-              $('.delayedinput,.croninput').addClass('d-none');
-              break;
-            case 'single':
-              $('.delayedinput').removeClass('d-none');
-              $('.croninput').addClass('d-none');
-              $('#delayedinput').datetimepicker('show');
-              break;
-            case 'cron':
-              $('.delayedinput').addClass('d-none');
-              $('.croninput').removeClass('d-none');
-              break;
-          }
-        });
         $('#tasking-send').on('click', function(e) {
           e.stopImmediatePropagation();
           // processForm hands the callback the jqXHR on a
@@ -1940,6 +1985,7 @@ $.openGroupTaskForm = function(taskName, url) {
                 return;
               }
               $.hideModal(taskModal);
+              taskModal.trigger('fog:groupTasked');
             });
           };
           send();
@@ -1948,18 +1994,6 @@ $.openGroupTaskForm = function(taskName, url) {
         taskModal.off('hide.bs.modal.fogGroupTaskForm').on('hide.bs.modal.fogGroupTaskForm', function(e) {
           $(groupDeployForm).remove();
           $('#task-form-holder').empty();
-        });
-        $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
-        $('.fogcron').cron({
-          initial: '* * * * *',
-          onChange: function() {
-            var vals = $(this).cron('value').split(' ');
-            minutes.val(vals[0]);
-            hours.val(vals[1]);
-            dom.val(vals[2]);
-            month.val(vals[3]);
-            dow.val(vals[4]);
-          }
         });
       },
       error: function(jqXHR, textStatus, errorThrown) {
@@ -2213,6 +2247,13 @@ $.deleteSelected = function(table, cb, opts) {
   if (!opts.confirmed) {
     $.confirmDelete(numItems, function(err) {
       if (err) {
+        // The dialog also closes after a confirmed delete, or while its
+        // request runs. The request tells the page the result, so this close
+        // is not a failure, and it does not turn the buttons on again (#3529).
+        if (opts.confirmed) {
+          $(opts.modal || deleteConfirmModal).removeData('fogReenableOnHide');
+          return;
+        }
         if (cb && typeof(cb) === 'function') {
           cb(err);
         }
@@ -2278,11 +2319,51 @@ $.deleteSelected = function(table, cb, opts) {
  *   columnDefs  {Array}  optional per-column defs (omit to leave unset)
  *   order       {Array}  optional initial sort (DataTables default if omitted)
  *   rowId       {String} optional row-id source column (usually 'id')
+ *   url         {String} optional url the rows are fetched from, for a page
+ *                        that serves its grid from a sub of its own; default
+ *                        is this node's sub=list
+ *   noun        {String} optional word for the confirm button of Delete
+ *                        selected, for a node whose name reads badly
+ *                        ("hardwaremanufacturers"); default is the node
+ *
+ * Options below were added for the pages that rebuilt this skeleton by hand
+ * (grid consistency, #3203). Each is optional, and a caller that passes none
+ * of them behaves exactly as before.
+ *   type         {String}   ajax method of the row request; default 'post'
+ *   serverSide   {Boolean}  false for a grid that holds every row in the
+ *                           browser (client-side search, sort and paging);
+ *                           default true. The ?search= deep link is applied
+ *                           to server-side grids only, as it always was.
+ *   createModal  {Boolean}  false for a page with no create modal (no
+ *                           #createnew, #send or #create-form): the create
+ *                           wiring is skipped. Default true.
+ *   deleteButton {String}   selector of the "Delete selected" button, for a
+ *                           page whose id is not #deleteSelected (default
+ *                           '#deleteSelected')
+ *   deleteOpts   {Object}   options handed to $.deleteSelected: url, modal,
+ *                           confirmSel, node. noun above still applies when
+ *                           this does not set one.
+ *   reloadAfterDelete {Boolean} re-request the rows after a delete, for a
+ *                           grid fed by ajax whose cache would otherwise keep
+ *                           the deleted rows; default false
+ *   onSelect     {Function} onSelect(selected, table), called after the
+ *                           delete button is toggled, for the page's other
+ *                           selection-driven buttons. Also called when a
+ *                           delete finishes: with an empty selection after a
+ *                           success, with the still-selected rows after a
+ *                           refusal.
+ *   processTarget {String}  field selector given to processForm, for a create
+ *                           form that must only send its visible inputs
+ *   tableOpts    {Object}   any other registerTable option (createdRow,
+ *                           extraButtons, select, ...). The keys this
+ *                           function sets itself win over the same key here.
  * @return {DataTable}
  */
 $.registerListPage = function(opts) {
   opts = opts || {};
-  var deleteSelected = $('#deleteSelected'),
+  var deleteSelected = $(opts.deleteButton || '#deleteSelected'),
+    withCreate = opts.createModal !== false,
+    serverSide = opts.serverSide !== false,
     createnewBtn = $('#createnew'),
     createnewModal = $('#createnewModal'),
     createForm = $('#create-form'),
@@ -2293,15 +2374,17 @@ $.registerListPage = function(opts) {
   }
   disableButtons(true);
 
-  var tableOpts = {
+  var tableOpts = $.extend({}, opts.tableOpts || {}, {
     columns: opts.columns,
     processing: true,
-    serverSide: true,
+    serverSide: serverSide,
     ajax: {
-      url: '../management/index.php?node=' + Common.node + '&sub=list',
-      type: 'post'
+      url: opts.url !== undefined ?
+        opts.url :
+        '../management/index.php?node=' + Common.node + '&sub=list',
+      type: opts.type || 'post'
     }
-  };
+  });
   if (opts.order !== undefined) {
     tableOpts.order = opts.order;
   }
@@ -2314,42 +2397,64 @@ $.registerListPage = function(opts) {
 
   var table = $('#dataTable').registerTable(function(selected) {
     disableButtons(selected.count() == 0);
+    if (typeof opts.onSelect === 'function') {
+      opts.onSelect(selected, table);
+    }
   }, tableOpts);
 
-  if (Common.search && Common.search.length > 0) {
+  if (serverSide && Common.search && Common.search.length > 0) {
     table.search(Common.search).draw();
   }
 
-  createnewModal.registerModal(Common.createModalShow, Common.createModalHide);
-  createnewBtn.on('click', function(e) {
-    e.preventDefault();
-    createnewModal.modal('show');
-  });
-  createnewSendBtn.on('click', function(e) {
-    e.preventDefault();
-    // One request per click; re-enabled when the request completes.
-    if (createnewSendBtn.prop('disabled')) {
-      return;
-    }
-    createnewSendBtn.prop('disabled', true);
-    createForm.processForm(function(err) {
-      createnewSendBtn.prop('disabled', false);
-      if (err) {
+  if (withCreate) {
+    createnewModal.registerModal(
+      Common.createModalShow,
+      Common.createModalHide
+    );
+    createnewBtn.on('click', function(e) {
+      e.preventDefault();
+      createnewModal.modal('show');
+    });
+    createnewSendBtn.on('click', function(e) {
+      e.preventDefault();
+      // One request per click; re-enabled when the request completes.
+      if (createnewSendBtn.prop('disabled')) {
         return;
       }
-      table.draw(false);
-      $.hideModal(createnewModal);
+      createnewSendBtn.prop('disabled', true);
+      createForm.processForm(function(err) {
+        createnewSendBtn.prop('disabled', false);
+        if (err) {
+          return;
+        }
+        table.draw(false);
+        $.hideModal(createnewModal);
+      }, opts.processTarget);
     });
-  });
+  }
   deleteSelected.on('click', function() {
     disableButtons(true);
+    var deleteOpts = $.extend({}, opts.deleteOpts || {});
+    if (opts.noun && deleteOpts.noun === undefined) {
+      deleteOpts.noun = opts.noun;
+    }
     $.deleteSelected(table, function(err) {
+      // A grid fed by ajax holds a cache that still has the deleted rows.
+      if (opts.reloadAfterDelete) {
+        table.ajax.reload(null, false);
+      }
       // if we couldn't delete the items, re-enable the buttons
       // as the rows still exist and are selected.
       if (err) {
         disableButtons(false);
       }
-    });
+      // The page's other selection buttons follow too: after a delete the
+      // rows are gone and nothing is selected; after a refusal the same rows
+      // are still selected.
+      if (typeof opts.onSelect === 'function') {
+        opts.onSelect(err ? table.rows({selected: true}) : table.rows([]), table);
+      }
+    }, $.isEmptyObject(deleteOpts) ? undefined : deleteOpts);
   });
 
   return table;
@@ -2364,7 +2469,7 @@ $.registerListPage = function(opts) {
 //
 // opts.formSel          - required; the general <form> selector.
 // opts.nameInputSel     - the name field whose value drives the title refresh.
-//                         Omit for pages with no renameable title (e.g. capone)
+//                         Omit for pages with no renameable title
 //                         to skip all rename/title handling.
 // opts.sendBtn          - save button   (default '#general-send').
 // opts.deleteBtn        - delete button (default '#general-delete').
@@ -2961,6 +3066,131 @@ $.registerOrderList = function(opts) {
   load();
   return {load: load};
 };
+// Puts `prefix` on the ids and label targets of a form fetched into another
+// page, names the form `prefix` + 'realform', and records the prefix on it.
+// name is what the POST reads and does not change.
+function prefixFormIds(form, prefix) {
+  form.attr({
+    'id': prefix + 'realform',
+    'data-id-prefix': prefix
+  });
+  form.find('[id]').each(function() {
+    var el = $(this),
+      oldId = el.attr('id'),
+      newId = prefix + oldId;
+    form.find('label[for="' + oldId + '"]').attr('for', newId);
+    el.attr('id', newId);
+    // A boot-file picker names the input it writes into by its id.
+    form.find('[data-target="' + oldId + '"]').attr('data-target', newId);
+  });
+}
+// The create session dialog of the image list, the image edit page and the
+// Tasks tab (ImageManagement::sessionCreateDialog()). Returns open(image,
+// label), which fetches the form each time, so the images and generations are
+// current. image is the id to choose, or nothing; label is its picker text,
+// used for a disabled image, which the form does not offer: it is added, so
+// that the server's refusal shows. onCreated runs after a session is made.
+$.registerSessionCreate = function(onCreated) {
+  var modal = $('#session-create-modal'),
+    holder = $('#session-create-holder'),
+    confirmBtn = $('#session-create-confirm'),
+    // Bumped on every open and close, so a late reply draws nothing.
+    seq = 0;
+
+  modal.on('hidden.bs.modal', function() {
+    seq++;
+    holder.empty();
+  });
+  confirmBtn.on('click', function(e) {
+    e.preventDefault();
+    var form = holder.find('form'),
+      mine = seq;
+    if (!form.length) {
+      return;
+    }
+    confirmBtn.prop('disabled', true);
+    form.processForm(function(err) {
+      // A late answer leaves a dialog that was opened since alone.
+      if (mine === seq) {
+        confirmBtn.prop('disabled', false);
+        if (!err) {
+          $.hideModal(modal);
+        }
+      }
+      if (err) {
+        return;
+      }
+      if (typeof onCreated === 'function') {
+        onCreated();
+      }
+    });
+  });
+
+  return function(image, label) {
+    var mine = ++seq,
+      failed = function() {
+        holder.setLoading(false);
+        $.notify('Error', 'Could not load the create form.', 'error');
+      };
+    holder.empty();
+    confirmBtn.prop('disabled', true);
+    modal.modal('show');
+    holder.setLoading(true);
+    $.get(
+      '../management/index.php?node=image&sub=sessionCreateModal',
+      function(html) {
+        if (mine !== seq) {
+          return;
+        }
+        var form = $('<div/>').html(html).find('#session-create-form');
+        if (!form.length) {
+          failed();
+          return;
+        }
+        holder.setLoading(false);
+        prefixFormIds(form, 'mcast-');
+        holder.html(form);
+        Common.iCheck();
+        var select = form.find('[name="image"]');
+        select.select2({width: '100%', dropdownParent: modal});
+        if (image) {
+          if (!select.find('option[value="' + parseInt(image, 10) + '"]').length) {
+            select.append(new Option(label, image));
+          }
+          select.val(String(image)).trigger('change');
+        }
+        // Binds and fills the generations of the chosen image.
+        $.bindMulticastGeneration(form);
+        form.on('submit', function(ev) {
+          ev.preventDefault();
+        });
+        confirmBtn.prop('disabled', false);
+      }
+    ).fail(function() {
+      if (mine === seq) {
+        failed();
+      }
+    });
+  };
+};
+// "API Only Account" hides and disables the password fields: that is the rule
+// on each field (fog.conditional.fields.js). What the rule does not do is
+// clear them, so that re-ticking the box cannot bring back a half-typed
+// password, or leave an error against a row nobody can see.
+//
+// Here and not in the user page's own script: the create-and-associate modal
+// shows the same form on other pages. The fields are matched by name, which
+// the modal's id prefix does not change.
+$(document).on('change', 'input[name="apionly"]', function() {
+  if (!$(this).is(':checked')) {
+    return;
+  }
+  $(this).closest('form').find('[name="password"], [name="password_name"]')
+    .val('')
+    .removeClass('is-invalid')
+    // validateForm() inserts the message directly after the input.
+    .next('span.invalid-feedback').remove();
+});
 // -----------------------------------------------------------------------
 // wireCreateModal(slug, opts) - the machinery behind the "Create New X" button
 // and modal that renderAssocCreate() adds to a tab, so the thing being
@@ -3050,16 +3280,14 @@ function wireCreateModal(slug, opts) {
         // life of the page, so its ids can collide -- the group form's
         // kernel/init/dev are also host fields -- and a duplicate id silently
         // steals the host page's own selectors. Only id/for are rewritten;
-        // name is what the POST reads and must not change.
-        form.attr('id', slug + '-create-realform');
-        form.find('[id]').each(function() {
-          var el = $(this),
-            oldId = el.attr('id'),
-            newId = slug + '-create-' + oldId;
-          form.find('label[for="' + oldId + '"]').attr('for', newId);
-          el.attr('id', newId);
-        });
+        // name is what the POST reads and must not change. The form carries
+        // the prefix, so a data-show-when rule still finds its controller
+        // (fog.conditional.fields.js).
+        prefixFormIds(form, slug + '-create-');
         holder.html(form);
+        if (window.FogConditionalFields) {
+          window.FogConditionalFields.apply();
+        }
         // Before the keypress/focus wiring below, because an initializer can
         // change which fields are even visible -- the printer one hides every
         // type section but the selected one -- and focusing a hidden field or
@@ -3178,6 +3406,15 @@ $.registerCreateAndAssociate = function(slug, table, opts) {
 // The server draws the card (FOGPageRender::renderSoftwareGrid) and answers
 // the rows (getSoftwareGrid). Every string rides on a data attribute of
 // #{slug}-i18n, because this script cannot call _().
+//
+// Why this grid is not built by $.fn.registerTable (rule R1 of the grid
+// consistency plan, exemption D9): its rows are ordered by hand. RowReorder
+// writes the dragged position into each row and redraws, so the table sorts
+// on that one field (orderFixed) and offers no header sort, search, paging or
+// column menu to fight it. The move handles and arrows are ordering handles,
+// not actions, so they are exempt from R2 too. The actions on the rows are
+// not: the Action select edits a field, and removing is Remove selected under
+// the rows, which asks once for every checked row.
 //
 // Nothing is written until Save. A change is a field on the row's data object:
 //   st      the Action the row will have: '' (inherit), 'present', 'absent'
@@ -3485,29 +3722,10 @@ $.registerSoftwareGrid = function(opts) {
       }
     });
   }
-  columns.push({
-    data: null,
-    defaultContent: '',
-    render: function(d, type, r) {
-      if (type !== 'display' || !canEdit || !r.linked || r.unlink) {
-        return '';
-      }
-      var html = '<button type="button" '
-        + 'class="btn btn-danger btn-sm float-start me-1 sw-remove">'
-        + $.escapeHtml(i18n.remove) + '</button>';
-      // A removed package keeps its link only to show the result. Offer to
-      // drop the link itself. The SAVED state decides (not an unsaved edit),
-      // and the status stays 'removed' only until the agent's next report:
-      // SoftwareSet::report() then overwrites it with 'converged'.
-      if (isHost && r.state === 'absent'
-        && (r.status === 'removed' || r.status === 'converged')) {
-        html += '<button type="button" '
-          + 'class="btn btn-outline-secondary btn-sm sw-remove-link">'
-          + $.escapeHtml(i18n.removeLink) + '</button>';
-      }
-      return html;
-    }
-  });
+  // No row-action column (R2 of the grid consistency plan): Remove selected
+  // under the rows is the one way to remove, for one row or many. A removed
+  // package that only keeps its link to show the result is dropped the same
+  // way, by answering "Stop managing".
 
   dt = grid.DataTable({
     data: [],
@@ -3697,14 +3915,6 @@ $.registerSoftwareGrid = function(opts) {
       redrawRow(tr);
     });
 
-    grid.on('click', '.sw-remove-link', function() {
-      var tr = $(this).closest('tr');
-      dt.row(tr).data().unlink = true;
-      dt.row(tr).data().sel = false;
-      redrawRow(tr);
-      updateBulk();
-    });
-
     grid.on('change', 'input.sw-sel', function() {
       dt.row($(this).closest('tr')).data().sel = this.checked;
       updateBulk();
@@ -3718,9 +3928,8 @@ $.registerSoftwareGrid = function(opts) {
       moveRow(dt.row($(this).closest('tr')).data(), 1);
     });
 
-    // Remove asks what should happen: uninstall, or stop managing. It asks
-    // for one row, or for every checked row, and the answer applies to all
-    // of them.
+    // Remove selected asks what should happen: uninstall, or stop managing.
+    // It asks about every checked row, and the answer applies to all of them.
     function askRemove(rows) {
       var names = $.map(rows, function(r) {
         return r.name;
@@ -3734,12 +3943,16 @@ $.registerSoftwareGrid = function(opts) {
         fill(i18n.removeText, {name: names.join(', ')})
         + (exclusive ? ' ' + i18n.removeExclusive : '')
       );
-      $('#' + slug + '-remove-stop').toggle(!exclusive);
+      // A package the host already removed has nothing left to uninstall, so
+      // dropping its link is still offered on an Exclusive host (the old
+      // Remove link button's rule).
+      var allGone = rows.length > 0 && rows.every(function(r) {
+        return 'absent' === r.state
+          && ('removed' === r.status || 'converged' === r.status);
+      });
+      $('#' + slug + '-remove-stop').toggle(!exclusive || allGone);
       removeModal.modal('show');
     }
-    grid.on('click', '.sw-remove', function() {
-      askRemove([dt.row($(this).closest('tr')).data()]);
-    });
     removeSelBtn.on('click', function() {
       var rows = [];
       dt.rows({order: 'applied'}).data().each(function(r) {
@@ -3953,6 +4166,32 @@ $.registerSelectTab = function(opts) {
       send: sendBtn
     });
   }
+};
+// $.registerPlaceholderWarning(prefix) - warn about a hardware model rule on a
+// value firmware ships when nobody set the field (#3584).
+//
+// For the rule form of HardwareModelManagement::_ruleFields(), on the Rules tab
+// and in the Create rule dialog. #{prefix}-placeholder holds the text and, in
+// data-values, the known placeholders in the form the matcher compares: ends
+// trimmed, one space, upper case. Only the serial number and the asset tag are
+// checked. It is a warning: the rule still saves.
+//
+// Returns a function that checks again, for a caller that fills the form
+// itself: .val() fires no event.
+$.registerPlaceholderWarning = function(prefix) {
+  var warning = $('#' + prefix + '-placeholder'),
+    source = $('#' + prefix + '-source'),
+    pattern = $('#' + prefix + '-pattern'),
+    values = JSON.parse(warning.attr('data-values') || '[]');
+  function show() {
+    var value = String(pattern.val() || '').replace(/\s+/g, ' ').trim().toUpperCase(),
+      hit = ['sysserial', 'caseasset'].indexOf(source.val()) !== -1
+        && values.indexOf(value) !== -1;
+    warning.toggleClass('d-none', !hit);
+  }
+  source.on('change', show);
+  pattern.on('input change', show);
+  return show;
 };
 // $.registerReloadToggle(btn, opts) - wire the single pause/resume auto-refresh
 // button emitted by FOGPage::makeReloadToggle().
@@ -4581,6 +4820,38 @@ $.getSelectedIds = function(table) {
   var rows = table.rows({selected: true});
   return rows.ids().toArray();
 };
+
+$.registerPeerOriginConfirmation = function(table) {
+  var button = $('#confirmExportOrigin');
+  if (!button.length) {
+    return;
+  }
+  var sending = false;
+  function refresh() {
+    button.prop('disabled', sending || !$.getSelectedIds(table).length);
+  }
+  table.on('select.dt deselect.dt draw.dt', refresh);
+  button.on('click', function(e) {
+    e.preventDefault();
+    var ids = $.getSelectedIds(table);
+    if (sending || !ids.length) {
+      return;
+    }
+    sending = true;
+    refresh();
+    $.apiCall('post', '../management/index.php?node=' + Common.node + '&sub=confirmorigin', {
+      ids: ids
+    }, function(err) {
+      sending = false;
+      if (!err) {
+        table.rows({selected: true}).deselect();
+        table.ajax.reload(null, false);
+      }
+      refresh();
+    });
+  });
+  refresh();
+};
 // $.registerMassEdit(opts) - wire a button to the host mass edit modal.
 //
 // Shared by the host list (the ticked rows) and the group page (the group's
@@ -4631,26 +4902,6 @@ $.registerMassEdit = function(opts) {
           }
 
           var form = $('#host-massedit-form');
-
-          // A value control is inert until its action says SET. The
-          // disabled state is the form SAYING the three states out loud --
-          // without it the boxes all look live and "leave alone" reads as
-          // "I forgot to fill this in".
-          function applyActionState() {
-            var action = $(this),
-              key = action.data('massedit-key'),
-              enable = action.val() === 'set',
-              // Exact name, plus the composite's parts. A ^= on
-              // 'value[key]' alone would also catch 'value[keyOther]',
-              // which is a bug waiting for the first pair of keys that
-              // share a prefix.
-              sel = '[name="value[' + key + ']"],'
-                + '[name^="value[' + key + ']["]';
-            $(sel, form).prop('disabled', !enable);
-          }
-          $('.massedit-action', form)
-            .on('change', applyActionState)
-            .each(applyActionState);
 
           send.removeClass('d-none').off('click').on('click', function(e) {
             e.stopImmediatePropagation();
@@ -4775,7 +5026,10 @@ function fogToastContainer() {
   return el;
 }
 
-$.notify = function(title, body, type) {
+//
+// `stay` keeps the toast until the user closes it, for a note that is too long
+// to read before the countdown ends.
+$.notify = function(title, body, type, stay) {
   type = TOAST_TYPES[type] ? type : 'success';
   // De-dupe identical, still-visible notices. Repeated identical actions
   // (clicking a button several times, or several genuine updates in a row)
@@ -4830,6 +5084,9 @@ $.notify = function(title, body, type) {
 
   var el = document.createElement('div');
   el.className = 'toast fog-toast';
+  // Bootstrap's toast is part transparent, so the page behind it runs through
+  // the text. Inline for the same reason as the closer filter below.
+  el.style.setProperty('--bs-toast-bg', 'var(--bs-body-bg)');
   el.setAttribute('role', urgent ? 'alert' : 'status');
   el.setAttribute('aria-live', urgent ? 'assertive' : 'polite');
   el.setAttribute('aria-atomic', 'true');
@@ -4878,6 +5135,9 @@ $.notify = function(title, body, type) {
   // and still collapses other whitespace. Inline for the same reason as the
   // closer filter above.
   bodyEl.style.whiteSpace = 'pre-line';
+  // A note taller than the window scrolls, so its end can always be read.
+  bodyEl.style.maxHeight = '60vh';
+  bodyEl.style.overflowY = 'auto';
 
   el.appendChild(header);
   el.appendChild(bodyEl);
@@ -4903,7 +5163,7 @@ $.notify = function(title, body, type) {
     el.remove();
   });
 
-  var toast = new bootstrap.Toast(el, {delay: TOAST_DELAY});
+  var toast = new bootstrap.Toast(el, {delay: TOAST_DELAY, autohide: !stay});
   active[key] = {toast: toast, el: el, titleEl: titleEl, count: 1};
   toast.show();
   return toast;
@@ -5087,47 +5347,22 @@ $.validateForm = function(form, input) {
 // inside the form it belongs to. That includes the [type=file] probe in
 // updateCmdStore, which would otherwise find a file input anywhere on the page.
 //
-// The two SUBMITTED selects are matched by [name], which survives the modal's id
+// The SUBMITTED select is matched by [name], which survives the modal's id
 // namespacing because name is what the POST reads and is deliberately never
-// rewritten. Two traps here, both found the hard way:
-//   - snapinpack's name is 'packtype', which does NOT match its id.
-//   - packTypes has no name at all -- it is a UI-only control driving rw/rwa and
-//     is never submitted -- so it is matched on an id suffix, which resolves
-//     whether or not the id has been namespaced.
+// rewritten. packTypes has no name at all -- it is a UI-only control driving
+// rw/rwa and is never submitted -- so it is matched on an id suffix, which
+// resolves whether or not the id has been namespaced. Which fields show for
+// each Snapin Type is a rule on the field (fog.conditional.fields.js).
 //
-// opts.packHide      - also toggle .packhide with the template class (edit form
-//                      only; add / list-create have no .packhide elements).
-// opts.wirePackTypes - wire the packTypes -> rw/rwa handler. Note the snapin
-//                      LIST page's create modal does not pass this even though
-//                      _addFields() does render packTypes there, so its "Snapin
-//                      Pack Template" select goes unwired. Left as-is rather
-//                      than changed on the way past.
+// opts.wirePackTypes - wire the packTypes -> rw/rwa handler. Every caller sets
+//                      it.
 $.fn.initSnapinCommandUI = function(opts) {
   opts = opts || {};
   var root = this,
     ACTION_VAL = -1,
-    snapinpack = root.find('[name="packtype"]'),
     argTypes = root.find('[name="argTypes"]'),
     packTypes = root.find('[id$="packTypes"]');
 
-  function packchanger(packval) {
-    switch (packval) {
-      case '0':
-        root.find('.packnotemplate').removeClass('d-none');
-        root.find('.packtemplate').addClass('d-none');
-        if (opts.packHide) {
-          root.find('.packhide').addClass('d-none');
-        }
-        break;
-      case '1':
-        root.find('.packnotemplate').addClass('d-none');
-        root.find('.packtemplate').removeClass('d-none');
-        if (opts.packHide) {
-          root.find('.packhide').removeClass('d-none');
-        }
-        break;
-    }
-  }
   function updateCmdStore() {
     if (typeof root.find('.cmdlet3').val() === 'undefined') {
       return;
@@ -5164,12 +5399,6 @@ $.fn.initSnapinCommandUI = function(opts) {
       ACTION_VAL = action;
     }
   };
-  // Make sure selectors are select2 friendly
-  packchanger(snapinpack.val());
-  // Make the change when the snapin pack selector changes.
-  snapinpack.on('change', function() {
-    packchanger($(this).val());
-  });
   argTypes.on('change', function() {
     var option = $('option:selected', this),
       value = option.attr('value'),
@@ -5222,9 +5451,10 @@ $.fn.initSnapinCommandUI = function(opts) {
  * lookup would find nothing. Matching on [name] instead survives that rename,
  * because `name` is what the POST reads and is deliberately never rewritten.
  *
- * Everything else here was already class-based (.printer-type-section,
- * .printerport-input and friends), and classes are untouched by namespacing;
- * scoping them to the root just stops one form reaching into another.
+ * Everything else here was already class-based (.printerport-input and
+ * friends), and classes are untouched by namespacing; scoping them to the root
+ * just stops one form reaching into another. Which type's section shows is a
+ * rule on the section (fog.conditional.fields.js).
  *
  * @param {Object} opts optional: {node} the node to ask for printer info,
  *                      default 'printer'. The old copies used Common.node,
@@ -5246,16 +5476,6 @@ $.fn.initPrinterFormUI = function(opts) {
     return this;
   }
 
-  // Show only the selected type's section. Hidden sections are disabled so
-  // their inputs stay out of the submitted FormData and out of validation.
-  function showType(type) {
-    root.find('.printer-type-section').each(function() {
-      var section = $(this),
-        match = section.hasClass(type);
-      section.toggleClass('d-none', !match);
-      section.find(':input').prop('disabled', !match);
-    });
-  }
   // Copy an existing printer's settings in. Each value is written to every type
   // section's matching input by class; only the visible one is submitted. Name
   // and description are left for the admin to fill in.
@@ -5283,23 +5503,19 @@ $.fn.initPrinterFormUI = function(opts) {
         });
         if (matched !== null) {
           printertype.val(matched).trigger('change');
-        } else {
-          showType(wanted);
         }
       }
     );
   }
 
-  // || '' because a select with no selection returns null, and the previous
-  // copies called .toLowerCase() on it unguarded.
-  showType((printertype.val() || '').toLowerCase());
-  printertype.on('change', function(e) {
-    e.preventDefault();
-    showType((printertype.val() || '').toLowerCase());
-  });
   printercopy.on('change', function() {
     copyFromExisting($(this).val());
   });
+  // The type sections follow their rules at once: a create modal focuses a
+  // visible field next.
+  if (window.FogConditionalFields) {
+    window.FogConditionalFields.apply();
+  }
   return this;
 };
 /**
@@ -5343,6 +5559,10 @@ $.fn.mirror = function(selector, regex, replace) {
 $.fn.processForm = function(cb, input) {
   if (undefined === input) {
     input = ':input';
+  }
+  // A conditional field's rules may still be waiting for their frame.
+  if (window.FogConditionalFields) {
+    window.FogConditionalFields.flush();
   }
   var form = $(this),
     opts = new FormData(form[0]),
@@ -5510,6 +5730,12 @@ $.fn.registerModal = function(onOpen, onClose, opts) {
       // recorded before the lock. Re-enabling it here would undo that, and
       // bring back the Printer's hidden sections after a cancel (#2769).
       if ($(this).data('fogPriorDisabled') !== undefined) {
+        return;
+      }
+      // A conditional field: fog.conditional.fields.js decides its state, and
+      // would take this change for the page's own. A cell the server locked
+      // would then stay enabled.
+      if ($(this).data('fogDisabled') !== undefined) {
         return;
       }
       newlyDisabled.push(this);
@@ -6545,8 +6771,79 @@ function fogHoldEarlyDraw(table) {
   return table;
 }
 
+// Build optional host asset columns from server-rendered headers. The server
+// also uses these keys to allowlist the fields it can fetch for the grid.
+function fogHostAssetColumns(table, opts) {
+  var headers = table.find('thead th[data-host-asset]');
+  var keys = table.find('thead th[data-host-asset], thead th[data-host-asset-existing]').map(function() {
+    return $(this).attr('data-host-asset') || $(this).attr('data-host-asset-existing');
+  }).get();
+  if (!keys.length) {
+    return;
+  }
+  var baseCount = opts.columns.length;
+  opts.columns = opts.columns.concat(headers.map(function() {
+    return {
+      data: $(this).attr('data-host-asset'),
+      visible: false,
+      defaultContent: '',
+      searchBuilderTitle: $(this).text(),
+      render: $.fn.dataTable.render.text()
+    };
+  }).get());
+
+  var load = opts.stateLoadParams;
+  opts.stateLoadParams = function(settings, state) {
+    // Keep layouts saved before the optional columns were appended.
+    if (state.columns && state.columns.length === baseCount) {
+      headers.each(function(index) {
+        state.columns.push({visible: false});
+        if (state.colReorder) {
+          state.colReorder.push(baseCount + index);
+        }
+      });
+    }
+    if (load) {
+      return load.apply(this, arguments);
+    }
+  };
+
+  table.off('.fogHostAssets')
+    .on('preXhr.dt.fogHostAssets', function(e, settings, request) {
+      var api = new $.fn.dataTable.Api(settings);
+      (request.columns || []).forEach(function(column, index) {
+        if (keys.indexOf(column.data) !== -1) {
+          column.globalSearch = api.column(index).visible();
+        }
+      });
+    })
+    .on('column-visibility.dt.fogHostAssets', function(e, settings, index) {
+      var api = new $.fn.dataTable.Api(settings);
+      if (keys.indexOf(api.column(index).dataSrc()) !== -1) {
+        // Fetch newly shown values, and reevaluate the current search. That
+        // search can match fewer rows now, so it goes back to the first page.
+        api.draw(api.search() !== '');
+      }
+    })
+    // The server leaves a hidden column out of the query, and so out of
+    // _searchtypes. The Filter panel holds only the columns of that map: a
+    // saved filter on a hidden column would lose its rule and list every
+    // host. Bound before the handler in registerTable() that reads the map.
+    .on('xhr.dt.fogHostAssets', function(e, settings, json) {
+      if (!json || !json._searchtypes) {
+        return;
+      }
+      keys.forEach(function(key) {
+        if (!(key in json._searchtypes)) {
+          json._searchtypes[key] = 'string';
+        }
+      });
+    });
+}
+
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
+  fogHostAssetColumns($(this), opts);
 
   // Idempotent; every grid calls this and only the first does any work.
   fogMemoizeResponsiveMeasure();
@@ -7476,6 +7773,11 @@ $.fn.setContainerDisable = function(disabled) {
     el.prop('disabled', el.data('fogPriorDisabled'));
     el.removeData('fogPriorDisabled').removeData('fogLockDepth');
   });
+  // An unlock with no record enables everything, so the conditional fields'
+  // rules take their controls back.
+  if (!disabled && window.FogConditionalFields) {
+    window.FogConditionalFields.apply();
+  }
 };
 $.fn.setLoading = function(loading) {
   if(loading !== false) {
@@ -7500,6 +7802,13 @@ $.fn.validateForm = function(input) {
     isError = false,
     form = $(this);
   form.find(input).each(function(i, e) {
+    // A disabled field does not post, so it cannot be invalid. processForm()
+    // locks the form first: then the state before the lock counts.
+    var prior = $(e).data('fogPriorDisabled');
+    if (prior === undefined ? $(e).prop('disabled') : prior) {
+      $(e).removeClass('is-invalid').next('span.invalid-feedback').remove();
+      return;
+    }
     var isValid = true,
       invalidReason = undefined,
       // Grab the parent form-group, as we will need it to visually mark
@@ -7764,11 +8073,24 @@ function reinitialize() {
               // this page refreshes after a write. The API token pane calls
               // table.ajax.reload() instead, but that is a DataTable and
               // this pane deliberately is not.
+              //
+              // The hash brings the page back to this tab (#3529).
+              var pane = $('.fog-bootfile-keep').closest('.tab-pane').attr('id');
+              if (pane) {
+                history.replaceState(history.state, '', '#' + pane);
+              }
               location.reload();
             }
           }
       );
     };
+
+    // After a reload by post(): show the Local files tab again, once.
+    var $pane = $('.fog-bootfile-keep').closest('.tab-pane');
+    if ($pane.length && location.hash === '#' + $pane.attr('id')) {
+      $('a[data-bs-toggle="tab"][href="' + location.hash + '"]').tab('show');
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
 
     $(document)
       .off('click.fogBootFileAct')
@@ -8972,6 +9294,19 @@ function clearAllIntervals(){
     doPageLoad(target, targetElement);
   });
 
+  // The address of the page that answered, without contentOnly, when it is
+  // another node or sub than the one asked for. Else null.
+  function redirectedPage(asked, answered){
+    if(!answered) return null;
+    var from = new URL(asked, window.location.href),
+      to = new URL(answered);
+    if(['node', 'sub'].every(function(key){
+      return (from.searchParams.get(key) || '') === (to.searchParams.get(key) || '');
+    })) return null;
+    to.searchParams.delete('contentOnly');
+    return to.pathname + to.search;
+  }
+
   function doPageLoad(targetPage, targetElement, shouldPushState){
     if (undefined === shouldPushState) {
       shouldPushState = true;
@@ -9000,8 +9335,13 @@ function clearAllIntervals(){
     });
 
     // Load the page asynchronously.
+    var native;
     $.ajax(targetPage, {
       method: 'GET',
+      xhr: function() {
+        native = $.ajaxSettings.xhr();
+        return native;
+      },
       headers: {
         // Stop FOG backend trying to helpful.
         // (We want HTML, not JSON.)
@@ -9015,7 +9355,14 @@ function clearAllIntervals(){
       // Set new page information
       var pageTitle = req.getResponseHeader('X-FOG-PageTitle');
       if(pageTitle !== null) document.title = decodeURIComponent(pageTitle);
-      if(shouldPushState) history.pushState({ target: targetPage }, document.title, targetPage);
+      // The page's scripts read node and sub from the address, so after a
+      // redirect the address is the page that answered.
+      var landed = redirectedPage(targetPage, native && native.responseURL);
+      if(shouldPushState) {
+        history.pushState({ target: landed || targetPage }, document.title, landed || targetPage);
+      } else if(landed) {
+        history.replaceState({ target: landed }, document.title, landed);
+      }
 
       // Reinitialize, render and display the new page.
       reinitialize();
@@ -9275,3 +9622,62 @@ $.groupMemberCount = function(element, count, groupId, suffix, filter) {
     suffix: suffix
   });
 };
+
+// Sticky card actions: mark a card's action row while it is pinned to the
+// bottom of the window. The pinning itself is CSS (fog-default-ui.scss,
+// "Sticky card actions"); this only adds .fog-stuck, which draws the edge
+// between the pinned row and the content scrolling under it.
+//
+// An IntersectionObserver, not a scroll listener. Its root is the window less
+// its bottom pixel: a row pinned at bottom:0 then always has 1px outside the
+// root, so it reads as not fully visible, while a row resting at its normal
+// place inside the window reads as fully visible. Thresholds 0 and 1 report
+// both edges: a row coming into view already pinned, and a row coming to rest.
+// Pages and tabs arrive by AJAX, so a MutationObserver picks up new rows; the
+// scan is batched to one per frame, as DataTables redraws mutate a lot.
+(function() {
+  if (!window.IntersectionObserver || !window.MutationObserver) {
+    return;
+  }
+  var SEL = '.app-main .card-footer, .app-main .btn-actionbox';
+  var watched = new Set();
+  var io = new IntersectionObserver(function(entries) {
+    entries.forEach(function(entry) {
+      var el = entry.target;
+      var root = entry.rootBounds;
+      var rect = entry.boundingClientRect;
+      // Only a row the CSS made sticky can be pinned: a modal-only footer,
+      // or a row whose open modal set it static, is never marked.
+      var stuck = !!root
+        && entry.intersectionRatio < 1
+        && rect.top < root.bottom
+        && rect.bottom > root.bottom
+        && 'sticky' === window.getComputedStyle(el).position;
+      el.classList.toggle('fog-stuck', stuck);
+    });
+  }, {rootMargin: '0px 0px -1px 0px', threshold: [0, 1]});
+  var queued = false;
+  function scan() {
+    queued = false;
+    watched.forEach(function(el) {
+      if (!el.isConnected) {
+        io.unobserve(el);
+        watched.delete(el);
+      }
+    });
+    document.querySelectorAll(SEL).forEach(function(el) {
+      if (!watched.has(el) && !el.closest('.modal')) {
+        watched.add(el);
+        io.observe(el);
+      }
+    });
+  }
+  function queue() {
+    if (!queued) {
+      queued = true;
+      window.requestAnimationFrame(scan);
+    }
+  }
+  new MutationObserver(queue).observe(document.documentElement, {childList: true, subtree: true});
+  queue();
+})();
