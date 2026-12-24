@@ -2090,6 +2090,27 @@ trait FOGPageRender
     }
 
     /**
+     * Adds the schedule rule to the image generation select of a create-task
+     * form (#3385). Only a task that starts now can use an archived
+     * generation. A generation other than Current stays on the screen and
+     * posts, so the server refuses it on a scheduled task.
+     *
+     * @param string $select The select, from selectForm().
+     *
+     * @return string
+     */
+    protected static function generationWhen(string $select): string
+    {
+        return str_replace(
+            '<select ',
+            '<select' . self::fieldWhen([
+                ['instant' => ['checked']],
+                ['archiveGeneration' => ['not' => ['current', '']]]
+            ]) . ' ',
+            $select
+        );
+    }
+    /**
      * The multicast IP family a create-task form asked for (#2152).
      *
      * 0 is Auto, 4 is IPv4, 6 is IPv6. Only a multicast task has a family;

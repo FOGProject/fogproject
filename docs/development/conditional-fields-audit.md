@@ -6,7 +6,7 @@ marked `yes` in the last column uses the shared rule of `conditional-fields.md`.
 A later change that converts a page updates its rows here.
 
 The audit reads core as it is on `working-1.9` at `79e5c9fa73`, and fog-plugins
-at `3093455c40`, both from 2026-12-22. It lists 168 core fields and 24
+at `3093455c40`, both from 2026-12-22. It lists 169 core fields and 24
 plugin fields.
 
 ## Method
@@ -114,6 +114,7 @@ What the columns mean:
 | fogproject | Task create form (host, group, host list, Tasks page) | `diskselect` | scheduleType = instant (refused otherwise); also shown while it is checked | no | no | yes |
 | fogproject | Task create form (host, group, host list, Tasks page) | `firmwarefirst` | scheduleType = instant (disabled otherwise, and refused by the server) | no | no | yes |
 | fogproject | Task create form (host, group, host list, Tasks page) | `mcastFamily` | scheduleType = instant (non-auto refused otherwise); also shown while it is not Auto | no | no | yes |
+| fogproject | Task create form (host, group, host list, Tasks page) | `archiveGeneration` | scheduleType = instant (an archived generation is refused otherwise); also shown while it is not Current | no | no | yes |
 | fogproject | Tasks page, multicast Boot PIN modal | `boot-pin-amount` | boot-pin-expires-at empty (disabled when set) | no | no | yes |
 | fogproject | Tasks page, multicast Boot PIN modal | `boot-pin-unit` | boot-pin-expires-at empty (disabled when set) | no | no | yes |
 | fogproject | iPXE menu add / edit | `keysequence` | hotkey checked | no | no | yes |
@@ -266,10 +267,6 @@ subnetgroup, taskstateedit, tasktypeedit, windowskey, wolbroadcast.
   node password after the first save.
 - A field that the task type requires (`account`, `image`, the single snapin).
   The button that opens the form picks the type.
-- The image generation on the create-task form. A scheduled task cannot use an
-  archived generation, but the field has no rule on purpose. The server refuses
-  the choice and must continue to. A hidden or disabled field would drop the
-  choice, and the task would deploy the current image in its place.
 - The on-demand and the scheduled power action. They are separate forms.
 - The log file, the log device and the sleep time of a service. The service
   reads them while it is turned off.

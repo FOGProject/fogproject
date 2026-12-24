@@ -4045,7 +4045,7 @@ class GroupManagement extends FOGPage
 
             if ($TaskType->isMulticast()) {
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
-                    = ImageManagement::multicastGenerationSelect();
+                    = self::generationWhen(ImageManagement::multicastGenerationSelect());
             }
 
             // $buttons is echoed below, after the rendered fields. It was

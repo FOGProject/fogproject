@@ -10652,7 +10652,7 @@ class HostManagement extends FOGPage
                 );
             } elseif ($TaskType->isDeploy() && '' !== $defaultID && Authorization::objectInScope('image', $defaultID)) {
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
-                    = self::selectForm('archiveGeneration', self::archiveChoices($defaultID), 'current', true)
+                    = self::generationWhen(self::selectForm('archiveGeneration', self::archiveChoices($defaultID), 'current', true))
                     . '<input type="hidden" name="archiveImageID" value="' . (int)$defaultID . '">';
             }
 
@@ -11111,7 +11111,7 @@ class HostManagement extends FOGPage
             // reads the disk through the same FOS path.
             if ($TaskType->isDeploy) {
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
-                    = ($TaskType->isMulticast
+                    = self::generationWhen($TaskType->isMulticast
                         ? self::multicastArchiveSelect((int)$image->get('id'))
                         : self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true))
                     . '<input type="hidden" name="archiveImageID" value="' . (int)$image->get('id') . '">';

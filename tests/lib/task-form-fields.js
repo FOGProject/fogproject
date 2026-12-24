@@ -102,9 +102,8 @@ const isNeeded = (p, id) => p.need(id);
         !p.shown('firmwarefirst') && p.el('firmwarefirst').disabled
         && !p.sent().has('firmwarefirst'));
     check('later: an unticked disk choice hides', !p.shown('diskselect'));
-    check('later: the image generation stays, and takes clicks',
-        p.shown('archiveGeneration') && !p.el('archiveGeneration').disabled
-        && p.sent().has('archiveGeneration'));
+    check('later: a Current image generation hides',
+        !p.shown('archiveGeneration'));
     check('later: an empty start time is not valid', p.valid() === false);
 
     p.click('cron');
@@ -186,6 +185,31 @@ const isNeeded = (p, id) => p.need(id);
     p.set('mcastFamily', '0');
     check('family: back to Auto, it hides', !p.shown('mcastFamily'));
 
+    // ----- image generation: only a task that starts now can use an archive
+    for (const name of ['deploy', 'multicast']) {
+        p = await page(forms[name], true);
+        const select = p.el('archiveGeneration');
+        select.add(new p.w.Option('Archive 0', 'archive:0'));
+        check(name + ' generation: shown for an instant task',
+            p.shown('archiveGeneration'));
+        p.click('cron');
+        check(name + ' generation: Current hides on a cron task',
+            !p.shown('archiveGeneration'));
+        p.click('instant');
+        p.set('archiveGeneration', 'archive:0');
+        p.click('delayed');
+        check(name + ' generation: an archived one stays on the screen and posts',
+            p.shown('archiveGeneration') && !select.disabled
+            && p.sent().get('archiveGeneration') === 'archive:0');
+        p.set('archiveGeneration', 'current');
+        check(name + ' generation: back to Current, it hides',
+            !p.shown('archiveGeneration'));
+        p.set('archiveGeneration', '');
+        check(name + ' generation: the empty option hides too',
+            select.value === '' && select.selectedIndex >= 0
+            && !p.shown('archiveGeneration'));
+    }
+
     // ----- no schedule fields: the host list's form runs no page script
     p = await page(forms.many, false);
     check('many hosts: firmware first is shown and enabled',
@@ -195,6 +219,14 @@ const isNeeded = (p, id) => p.need(id);
     check('many hosts: Debug Task hides Shutdown', !p.shown('shutdown'));
     p.click('checkdebug');
     check('many hosts: unticked, Shutdown is back', p.shown('shutdown'));
+
+    // The several-host form shows the generation when the hosts share an image.
+    // The same helper writes its rule, so take the row from the deploy form.
+    p = await page(forms.deploy, false);
+    const row = p.el('archiveGeneration').closest('.row.mb-3').outerHTML;
+    p = await page(forms.many.replace('</form>', row + '</form>'), false);
+    check('many hosts: the image generation is shown',
+        p.shown('archiveGeneration') && p.sent().has('archiveGeneration'));
 
     p = await page(forms.manymulticast, false);
     check('many hosts: the multicast family is shown', p.shown('mcastFamily'));
