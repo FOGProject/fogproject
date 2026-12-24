@@ -267,7 +267,7 @@ class ProcessLogin extends FOGPage
             . '<span class="far fa-eye"></span></button>';
         echo '</div>';
         if ($directory) {
-            echo self::domainSelect($domains);
+            echo self::_domainSelect($domains);
         }
         echo '<div class="row align-items-center">';
         echo '<div class="col-7">';
@@ -362,7 +362,7 @@ class ProcessLogin extends FOGPage
      *
      * @return string
      */
-    private static function domainSelect(array $domains)
+    private static function _domainSelect(array $domains)
     {
         $options = count($domains) < 2
             ? ''
@@ -447,7 +447,7 @@ class ProcessLogin extends FOGPage
                 . ' href="' . \Initiator::e($url) . '">'
                 . ('' === $icon
                     ? ''
-                    : '<span class="' . \Initiator::e($icon) . ' me-2"></span>')
+                    : '<span class="' . \Initiator::e($icon) . ' me-2" aria-hidden="true"></span>')
                 . \Initiator::e($label)
                 . '</a>';
         }
@@ -455,7 +455,7 @@ class ProcessLogin extends FOGPage
             array_unshift(
                 $buttons,
                 '<a class="btn btn-outline-secondary w-100 mb-2" href="../management/login.php?directory=1">'
-                    . '<span class="fas fa-address-book me-2"></span>'
+                    . '<span class="fas fa-address-book me-2" aria-hidden="true"></span>'
                     . \Initiator::e(_('Directory sign-in'))
                     . '</a>'
             );

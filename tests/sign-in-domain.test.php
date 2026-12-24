@@ -5,9 +5,9 @@
  * WHAT A CHOICE MEANS. A person who chooses a domain means the account of that
  * directory. So a local account with the same name never answers, whatever the
  * password is: only a plugin that vouches for an account of a directory does.
- * A person who chooses "This FOG server" means a local account: a plugin can
- * refuse the sign-in then, and cannot vouch for it.
- * With no choice, a sign-in is what it was before the list.
+ * The page for local accounts means a local account: a plugin can refuse the
+ * sign-in then, and cannot vouch for it. A caller without a choice (iPXE, FOS,
+ * the API, a form while no plugin gives a domain) signs in as before.
  *
  * WHAT IS CHECKED.
  *  - passwordValidate() for each kind of choice: the answer, whether the
@@ -263,7 +263,7 @@ namespace {
     $is('a disabled account stays refused', [0, 1, 0, 1], $signIn('off', 'vouch', 'example1'));
 
     /*
-     * This FOG server.
+     * The page for local accounts.
      */
     foreach ([':local', ':LOCAL', ' :local '] as $local) {
         $is("'$local' and the right password", [10, 1, 1, 0], $signIn('kim', 'right', $local));
@@ -339,7 +339,7 @@ namespace {
         return [$user->isValid(), array_column($asked, 'domain')];
     };
     $is('attemptLogin() hands the domain on', [false, ['example1']], $attempt('right', false, 'example1'));
-    $is('attemptLogin() hands :local on', [false, [':local']],$attempt('wrong', false, ':local'));
+    $is('attemptLogin() hands :local on', [false, [':local']], $attempt('wrong', false, ':local'));
     $is('attemptLogin() without a domain', [false, ['']], $attempt('wrong'));
 
     /*

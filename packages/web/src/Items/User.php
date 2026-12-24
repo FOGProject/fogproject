@@ -48,10 +48,11 @@ class User extends FOGController
      */
     const SIGN_IN_KEEPS_ACCOUNT = true;
     /**
-     * The choice "This FOG server" on the sign-in form.
+     * The sign-in page for local accounts, in place of a domain.
      *
      * USER_LOGGING_IN fires with it, so a plugin can still refuse the sign-in.
-     * A directory plugin must not ask its directory then. The colon keeps it apart from every domain: SIGN_IN_DOMAIN refuses it.
+     * A directory plugin must not ask its directory then. The colon keeps it
+     * apart from every domain: SIGN_IN_DOMAIN refuses it.
      *
      * @var string
      */
@@ -613,10 +614,10 @@ class User extends FOGController
      * @param string            $password the password to test
      * @param bool              $remember Are we remembering user?
      * @param string|false|null $domain   the domain that the person chose on
-     *                                    the sign-in form, SIGN_IN_LOCAL for
-     *                                    this FOG server, null or '' for no
-     *                                    choice. false, as every other value,
-     *                                    is refused
+     *                                    the directory page, SIGN_IN_LOCAL for
+     *                                    the page for local accounts, null or
+     *                                    '' without such pages. false, as every
+     *                                    other value, is refused
      *
      * @return bool
      */
