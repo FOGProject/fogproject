@@ -319,7 +319,7 @@ $before = $tree();
 $got = ckoCheckout($b, 1);
 $t->check(
     "a landing that gets no lock in time says why ($got)",
-    false !== strpos($got, 'Another capture is still replacing the files in ')
+    false !== strpos($got, 'Another capture or a remote pull is still replacing the files in ')
         && false !== strpos($got, 'on storage node node1. This upload is kept')
 );
 $t->check('and it moves and deletes nothing', $before === $tree());
