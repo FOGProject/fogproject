@@ -143,8 +143,9 @@ class ImageManagement extends FOGPage
      *
      * A WIM image (#3029) has no image type, partition, Image Manager or
      * compression, and cannot be offered for remote pull. FOS never deploys
-     * it, so it has no boot entry cleanup (#3567). WIM Compression (#3384) is
-     * only for a WIM image. A hidden field still posts its value.
+     * it, so it has no boot entry cleanup (#3567). WIM Compression (#3384)
+     * and the recovery partition option (#3578) are only for a WIM image. A
+     * hidden field still posts its value.
      *
      * @param string $engine ImagingEngine::PARTCLONE or ImagingEngine::WIM
      *
