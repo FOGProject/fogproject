@@ -10331,27 +10331,16 @@ class HostManagement extends FOGPage
             'btn btn-success'
         );
 
-        $modal = self::makeModal(
-            'queueTaskModal',
-            '<h4 class="card-title">'
-            . _('Queue task on selected hosts')
-            . '<span class="queue-task-name"></span></h4>',
+        $modal = self::queueTaskModal(
+            _('Queue task on selected hosts')
+            . '<span class="queue-task-name"></span>',
             '<div id="queue-task-picker">' . $accordion . '</div>'
             . '<div id="queue-task-form-holder"></div>',
             self::makeButton(
-                'queueTaskClose',
-                _('Cancel'),
-                'btn btn-outline-secondary float-start',
-                'data-bs-dismiss="modal"'
-            )
-            . self::makeButton(
                 'queueTaskSend',
                 _('Create'),
                 'btn btn-primary float-end d-none'
-            ),
-            '',
-            'success',
-            'modal-lg'
+            )
         );
 
         return [
@@ -10541,50 +10530,11 @@ class HostManagement extends FOGPage
     private function _quickTaskItems()
     {
         // ?node=host&sub=deployMulti resolves to host.task
-        // (Authorization::_subToAction maps the 'deploy' prefix), so a user
-        // without it would be shown three buttons that can only be refused.
-        if (!Authorization::can('host.task')) {
-            return '';
-        }
-
-        $items = '';
-        $types = [TaskType::DEPLOY, TaskType::CAPTURE, TaskType::MULTICAST];
-        foreach ($types as $typeId) {
-            $TaskType = new TaskType($typeId);
-            // A server whose taskTypes row was deleted simply loses that
-            // button, the same way the accordion loses the entry.
-            if (!$TaskType->isValid()) {
-                continue;
-            }
-            // Nor a type the role may not start (GH-1878).
-            if (!Authorization::canTaskType($typeId)) {
-                continue;
-            }
-            // get(), not ->prop. These are FOGController instances built
-            // by getClass(); the class has no __get, so a property read
-            // answers null and the button label comes out blank -- which is
-            // exactly what the first cut of this did. The accordion above
-            // reads properties because ITS objects come from
-            // Route::getList(), which hands back plain decoded objects.
-            // Outline green, not solid. These sit touching Queue Task (solid
-            // btn-success) in one btn-group, and four touching solid greens
-            // read as one wide button. Outline keeps them in the tasking
-            // color family while each one-click task reads as its own
-            // button. Queue Task stays solid: gray would put it against the
-            // gray Edit groups beside it, the case its own comment avoids.
-            $items .= self::makeButton(
-                'quicktask-' . (int)$TaskType->get('id'),
-                '<i class="fas fa-' . \Initiator::e($TaskType->get('icon'))
-                . '"></i> ' . \Initiator::e($TaskType->get('name')),
-                'btn btn-outline-success quicktask',
-                ' type="button" disabled="disabled"'
-                . ' data-type="' . (int)$TaskType->get('id') . '"'
-                . ' data-access="' . \Initiator::e($TaskType->get('access'))
-                . '" data-name="' . \Initiator::e($TaskType->get('name')) . '"'
-            );
-        }
-
-        return $items;
+        // (Authorization::_subToAction maps the 'deploy' prefix).
+        return self::quickTaskButtons(
+            'host.task',
+            [TaskType::DEPLOY, TaskType::CAPTURE, TaskType::MULTICAST]
+        );
     }
     /**
      * The task options form for an ad-hoc selection of hosts.

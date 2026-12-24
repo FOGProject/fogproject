@@ -1717,6 +1717,93 @@ trait FOGPageRender
     }
 
     /**
+     * The one-click task buttons of a list, for the actionbox below the rows.
+     *
+     * The host list and the group list both use it. Every button starts
+     * disabled; the list's script enables it for the ticked rows.
+     *
+     * @param string $permission what the create behind the buttons needs,
+     *                           'host.task' or 'group.task'
+     * @param int[]  $typeIds    TaskType ids, in the order they should appear
+     *
+     * @return string '' when the user may not task
+     */
+    protected static function quickTaskButtons($permission, array $typeIds)
+    {
+        // A user without it would be shown buttons that can only be refused.
+        if (!Authorization::can($permission)) {
+            return '';
+        }
+
+        $items = '';
+        foreach ($typeIds as $typeId) {
+            $TaskType = new TaskType($typeId);
+            // A server whose taskTypes row was deleted simply loses that
+            // button, the same way the accordion loses the entry.
+            if (!$TaskType->isValid()) {
+                continue;
+            }
+            // Nor a type the role may not start (GH-1878).
+            if (!Authorization::canTaskType($typeId)) {
+                continue;
+            }
+            // get(), not ->prop. These are FOGController instances built
+            // by getClass(); the class has no __get, so a property read
+            // answers null and the button label comes out blank -- which is
+            // exactly what the first cut of this did. The accordion above
+            // reads properties because ITS objects come from
+            // Route::getList(), which hands back plain decoded objects.
+            // Outline green, not solid. These sit touching Queue Task (solid
+            // btn-success) in one btn-group, and four touching solid greens
+            // read as one wide button. Outline keeps them in the tasking
+            // color family while each one-click task reads as its own
+            // button. Queue Task stays solid: gray would put it against the
+            // gray Edit groups beside it, the case its own comment avoids.
+            $items .= self::makeButton(
+                'quicktask-' . (int)$TaskType->get('id'),
+                '<i class="fas fa-' . \Initiator::e($TaskType->get('icon'))
+                . '"></i> ' . \Initiator::e($TaskType->get('name')),
+                'btn btn-outline-success quicktask',
+                ' type="button" disabled="disabled"'
+                . ' data-type="' . (int)$TaskType->get('id') . '"'
+                . ' data-access="' . \Initiator::e($TaskType->get('access'))
+                . '" data-name="' . \Initiator::e($TaskType->get('name')) . '"'
+            );
+        }
+
+        return $items;
+    }
+
+    /**
+     * The Queue Task modal of a list: the title, the body and a Cancel button.
+     *
+     * @param string $title  the heading, already translated
+     * @param string $body   the task picker, and whatever follows it
+     * @param string $commit a button beside Cancel, for a list that submits
+     *                       from this modal
+     *
+     * @return string
+     */
+    protected static function queueTaskModal($title, $body, $commit = '')
+    {
+        return self::makeModal(
+            'queueTaskModal',
+            '<h4 class="card-title">' . $title . '</h4>',
+            $body,
+            self::makeButton(
+                'queueTaskClose',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . $commit,
+            '',
+            'success',
+            'modal-lg'
+        );
+    }
+
+    /**
      * Builds the task-option form fields shared by every create-task form:
      * the snapin picker, the password-reset account, and the abort/bitlocker/
      * shutdown/wake/debug checkboxes. The caller adds scheduleTypeFields()
