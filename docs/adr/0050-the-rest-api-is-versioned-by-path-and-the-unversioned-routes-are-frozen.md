@@ -1031,7 +1031,7 @@ shapes. The build fixed these points.
 - **Filter operands (P3-8).** A v1 filter operand on a datetime column needs
   a zone, for `=` and `IN` as well as for the operators. A naive operand is
   422. An empty datetime operand is 422. A `date` column takes `YYYY-MM-DD`.
-- **Idempotency.** On v1 the request fingerprint carries the version. A key
+- **Idempotency.** On v1 and v2 the request fingerprint carries the version. A key
   reused across the unversioned prefix and v1 is 422
   `idempotency.key_reused`. An unversioned key keeps its old fingerprint. A
   replay of a create rebuilds `Location`.

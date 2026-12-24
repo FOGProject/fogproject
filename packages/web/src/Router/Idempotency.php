@@ -20,14 +20,16 @@ use FOG\Webhook\SecretBox;
 /**
  * Makes a retried POST safe.
  *
- * Two routes read the header: the generic create, `POST /{class}`, and the
- * task create, `POST /{class}/{id}/task`. Route::create() and Route::task()
- * call begin() first. Every other POST ignores the header.
+ * WHO READS THE HEADER. On v1 and the unversioned routes: the generic create
+ * and the task create, which call begin() first, and the routes of
+ * Route::IDEMPOTENT_POST_ROUTES, for which the dispatcher does. The routes of
+ * Route::IDEMPOTENT_POST_EXCLUDED ignore it. On v2: every POST (V2Router).
  *
  * FLOW
  *  1. No header: nothing happens. A header that is empty, longer than 255
  *     characters or not printable ASCII answers 400 `idempotency.key_invalid`.
- *  2. The request hash is sha256(METHOD "\n" logical path "\n" raw body).
+ *  2. The request hash is sha256(METHOD "\n" logical path "\n" raw body), with
+ *     "v1\n" or "v2\n" in front on a versioned request.
  *  3. INSERT IGNORE one row for (user, key) with a NULL status. If it was
  *     inserted this request owns the key and runs. finish() is called from
  *     Route::sendResponse(), the one place every answer leaves through, and
@@ -143,13 +145,15 @@ class Idempotency extends FOGBase
      *
      * @param string $method The HTTP method.
      * @param string $path   The logical request path (ADR 0050), so the
-     *                       versioned and unversioned spellings are one.
+     *                       v1 and unversioned spellings are one. A v2 path
+     *                       keeps its prefix.
      * @param string $body   The raw request body.
-     * @param string $v1Base For a v1 request, the URL of its class
+     * @param string $v1Base For a v1 or v2 request, the URL of its class
      *                       collection (no trailing slash); null otherwise.
-     *                       It marks the request as v1 in the fingerprint, so
-     *                       a key reused across the prefixes is a mismatch,
-     *                       and it rebuilds Location when a 201 is replayed.
+     *                       It rebuilds Location when a 201 is replayed. Such
+     *                       a request also carries its version in the
+     *                       fingerprint, so a key reused across the prefixes
+     *                       is a mismatch.
      * @param bool   $sealed Whether the answer holds a secret.
      *
      * @return void
@@ -171,11 +175,11 @@ class Idempotency extends FOGBase
             );
         }
         $user = (int)self::$FOGUser->get('id');
-        // Only a v1 request carries its version in the fingerprint, so the
-        // unversioned fingerprints are the ones stored before v1 existed.
+        // Only a versioned request carries its version in the fingerprint, so
+        // the unversioned fingerprints are the ones stored before v1 existed.
         $hash = hash(
             'sha256',
-            (null === $v1Base ? '' : "v1\n") . $method . "\n" . $path . "\n" . $body
+            (ApiVersion::isV2() ? "v2\n" : (null === $v1Base ? '' : "v1\n")) . $method . "\n" . $path . "\n" . $body
         );
         if ($sealed) {
             if (null === SecretBox::key()) {

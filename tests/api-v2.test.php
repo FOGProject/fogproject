@@ -788,6 +788,10 @@ $t->check(
     && ($first['headers']['location'] ?? 'a') === ($again['headers']['location'] ?? 'b')
     && 1 === (int)$one("SELECT COUNT(*) FROM `groups` WHERE `groupName` = 'v2 idempotent'")
 );
+$t->check(
+    'the stored hash names version 2',
+    hash('sha256', "v2\nPOST\n/fog/api/v2/groups\n" . json_encode(['name' => 'v2 idempotent'])) === $pdo->query("SELECT `ikRequestHash` FROM `apiIdempotencyKeys` WHERE `ikKey` = 'v2-key-1'")->fetchColumn()
+);
 $refused('the same key for another body', $call('POST', '/groups', ['name' => 'other'], $key), 422, 'idempotency.key_reused');
 $refused('the same key on v2 and another path', $call('POST', '/printers', ['name' => 'v2 idempotent'], $key), 422, 'idempotency.key_reused');
 
