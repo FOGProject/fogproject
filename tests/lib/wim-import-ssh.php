@@ -65,15 +65,19 @@ class WidSsh extends FOGSSH
             $run();
         }
         self::$reads++;
-        // Read 1 is the header, read 2 the XML data.
-        return 'read ' . self::$reads === self::$fail ? $path . '.gone' : $path;
+        // Read 1 is the header, read 2 the XML data. A file that is closed to
+        // the user fails to open, and the session goes on.
+        self::$dropped = self::$dropped || 'read ' . self::$reads === self::$fail;
+        return self::$dropped || 'open' === self::$fail ? $path . '.gone' : $path;
     }
     public function __call($func, $args)
     {
         clearstatcache();
         switch ($func) {
             case 'sftp_lstat':
-                $dead = self::$dropped || 'lstat' === self::$fail || ('lstat after' === self::$fail && self::$reads > 0);
+                $dead = self::$dropped || 'lstat' === self::$fail || ('lstat after' === self::$fail && self::$reads > 0)
+                    // A folder with no x bit: its names are read, no more.
+                    || ('stat file' === self::$fail && 'image.wim' === basename($args[0]));
                 return $dead ? false : @lstat($args[0]);
             case 'sftp_mkdir':
                 return @mkdir($args[0], $args[1] ?? 0777, $args[2] ?? false);
@@ -99,7 +103,8 @@ class WidSsh extends FOGSSH
     }
     public function listDir($path)
     {
-        return 'list' === self::$fail ? null : array_values(array_diff(scandir($path), ['.', '..']));
+        self::$dropped = self::$dropped || 'list' === self::$fail;
+        return self::$dropped || 'list closed' === self::$fail ? null : array_values(array_diff(scandir($path), ['.', '..']));
     }
     public function size($path)
     {

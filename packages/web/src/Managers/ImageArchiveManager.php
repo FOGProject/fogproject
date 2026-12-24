@@ -321,31 +321,15 @@ class ImageArchiveManager extends FOGManagerController
     }
 
     /**
-     * Is this a WIM file that FOG has no settings for (#3619)?
-     *
-     * A FOG capture of a WIM has an image.json beside its image.wim. A folder
-     * without one has the file of an import, and with no settings on record
-     * its index is lost: a deploy would use index 1 of it. Settings that are
-     * missing alone say nothing: a capture of an older release has none.
-     *
-     * @param bool  $recorded Are the settings of the generation on record?
-     * @param array $files    The files of the generation, relative path => any.
-     *
-     * @return bool
-     */
-    public static function unknownWim(bool $recorded, array $files): bool
-    {
-        return !$recorded && isset($files[WimImport::FILE]) && !isset($files[WimImport::CAPTURE_FILE]);
-    }
-
-    /**
      * Why the checksums of an archived generation may not let a deploy use it
      * (#3619).
      *
      * The rule of the first verification (ImageVerify::verifyFolder()): the
      * size and the time of an imported file must be those that the import
      * read, and an import with no file on record counts as changed. Its index
-     * is then not of this file. The second rule is unknownWim().
+     * is then not of this file. The second rule is WimImport::isUnknown(): an
+     * import can have lost its settings. Settings that are missing alone say
+     * nothing, because a capture of an older release has none.
      *
      * @param int   $imageID    The image.
      * @param int   $generation The archived generation.
@@ -361,7 +345,8 @@ class ImageArchiveManager extends FOGManagerController
     public function whyNotDeployable(int $imageID, int $generation, array $files, bool $proven = false): string
     {
         $query = self::$DB->link()->prepare(
-            'SELECT `iaCaptureSettings` FROM `imageArchive` WHERE `iaImageID` = ? AND `iaGeneration` = ?'
+            'SELECT `iaCaptureSettings`, `imageEngine` FROM `imageArchive`'
+            . ' LEFT JOIN `images` ON `imageID` = `iaImageID` WHERE `iaImageID` = ? AND `iaGeneration` = ?'
         );
         $query->execute([$imageID, $generation]);
         $row = $query->fetch(\PDO::FETCH_NUM);
@@ -370,10 +355,11 @@ class ImageArchiveManager extends FOGManagerController
             throw new \RuntimeException('The archived generation is gone');
         }
         $settings = json_decode((string)$row[0], true);
-        if (self::unknownWim(is_array($settings), $files)) {
+        $appliedBytes = is_array($settings) ? (int)($settings['wimAppliedBytes'] ?? 0) : 0;
+        if (WimImport::isUnknown((string)$row[1], $appliedBytes, $files)) {
             return WimImport::unknownText();
         }
-        if ($proven || !is_array($settings) || (int)($settings['wimAppliedBytes'] ?? 0) < 1) {
+        if ($proven || $appliedBytes < 1) {
             return '';
         }
         $file = $settings['wimFile'] ?? [];

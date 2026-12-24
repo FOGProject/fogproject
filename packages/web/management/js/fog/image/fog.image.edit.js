@@ -24,6 +24,12 @@
         deleteOpts: function() {
             $('#andFile').trigger('change');
             return opts;
+        },
+        // Another path clears the import of a WIM file.
+        onSuccess: function(data) {
+            if (data && data.wimFile) {
+                wimPlace(data.wimFile);
+            }
         }
     });
 
@@ -489,8 +495,31 @@
         wimTable.toggleClass('d-none', html === '').find('tbody').html(html);
     }
 
+    // Shows where the file goes, or why it can go nowhere, and the index in
+    // use. The list of editions is of the old folder, so another one clears it.
+    function wimPlace(place) {
+        var error = place.error || '',
+            folder = $('#image-wim-place code');
+        if (folder.text() !== place.folder) {
+            renderWim({});
+            wimImport.prop('disabled', true);
+        }
+        folder.text(place.folder);
+        $('#image-wim-place strong').text(place.nodeName);
+        $('#image-wim-place').toggleClass('d-none', error !== '');
+        $('#image-wim-no-place').text(error).toggleClass('d-none', error === '');
+        wimStatus(place.index);
+    }
+
+    // The reason of a refusal stays until the next call: the toast closes
+    // before a command in it can be copied.
+    function wimError(text) {
+        $('#image-wim-error').text(text).toggleClass('d-none', text === '');
+    }
+
     // Posts to one sub. Both buttons stay disabled while it runs.
     function wimCall(sub, data, done) {
+        wimError('');
         wimRead.add(wimImport).prop('disabled', true);
         $.apiCall(
             'post',
@@ -498,6 +527,9 @@
             // NOT "id", for the reason the boot PIN request gives above.
             $.extend({imageid: Common.id}, data),
             function(err, answer) {
+                if (err && answer) {
+                    wimError(answer.error || '');
+                }
                 done(err || !answer ? null : answer);
                 wimRead.prop('disabled', false);
                 wimImport.prop('disabled', !wimSelected());
@@ -512,10 +544,10 @@
         e.preventDefault();
         // A read that fails clears the list: it is of another file.
         wimCall('readwim', {}, function(answer) {
-            renderWim(answer || {});
             if (answer) {
-                wimStatus(answer.index);
+                wimPlace(answer);
             }
+            renderWim(answer || {});
         });
     });
     wimImport.on('click', function(e) {

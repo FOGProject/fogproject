@@ -212,13 +212,30 @@ class WimImport extends FOGBase
         return _('image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again.');
     }
     /**
-     * Why a WIM file with no image.json and no settings gets no checksums.
+     * Does a WIM image have a file that FOG did not capture or import (#3619)?
+     *
+     * A FOG capture always has an image.json beside its image.wim. Without
+     * one and with no import on record, a deploy would use index 1 of a file
+     * that nobody checked.
+     *
+     * @param string $engine       The engine of the image.
+     * @param int    $appliedBytes Its wimAppliedBytes, 0 for no import.
+     * @param array  $files        Its files, relative path => any.
+     *
+     * @return bool
+     */
+    public static function isUnknown(string $engine, int $appliedBytes, array $files): bool
+    {
+        return ImagingEngine::WIM === $engine && $appliedBytes < 1 && !isset($files[self::CAPTURE_FILE]);
+    }
+    /**
+     * Why such a file gets no checksums.
      *
      * @return string
      */
     public static function unknownText(): string
     {
-        return _('FOG has no record of the import of this image.wim, so it does not know which index to deploy. This image cannot be deployed until you import the file.');
+        return _('FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab.');
     }
     /**
      * The audit row of an import, one shape for the page and the API.
@@ -559,10 +576,19 @@ class WimImport extends FOGBase
     {
         $path = $folder . '/' . self::FILE;
         $found = [];
-        $types = ['folder' => [$folder, self::TYPE_FOLDER], 'file' => [$path, self::TYPE_FILE]];
-        foreach ($types as $key => list($item, $type)) {
+        $types = [
+            'folder' => [$folder, self::TYPE_FOLDER, _('%s is a link, or not a folder. Copy the folder itself, not a link.')],
+            'file' => [$path, self::TYPE_FILE, _('%s is not a regular file. Copy the file itself, not a link.')]
+        ];
+        foreach ($types as $key => list($item, $type, $wrong)) {
             $stat = self::_stat($Node, $item);
             if (null === $stat) {
+                // A folder that is closed to FOG hides the file in it.
+                if (isset($found['folder'])
+                    && in_array(self::FILE, self::_names($Node, $folder), true)
+                ) {
+                    throw self::_closed($Node, $folder, "no stat of $item");
+                }
                 throw self::_refuse(
                     sprintf(
                         _('There is no image.wim in %1$s on the storage node %2$s. Copy the file there with that name.'),
@@ -572,18 +598,11 @@ class WimImport extends FOGBase
                 );
             }
             if ($type !== ($stat['mode'] & self::TYPE_MASK)) {
-                throw self::_refuse(
-                    sprintf(_('%s is not a regular file. Copy the file itself, not a link.'), $item)
-                );
+                throw self::_refuse(sprintf($wrong, $item));
             }
             $found[$key] = $stat;
         }
-        $names = self::_ssh($Node, static function () use ($folder) {
-            return self::$FOGSSH->listDir($folder);
-        });
-        if (null === $names) {
-            throw self::_unreadable($Node, "no list of $folder");
-        }
+        $names = self::_names($Node, $folder);
         // The WinPE script stops on a name that the content endpoint cannot
         // send (Get-FogManifestFiles).
         foreach ($names as $name) {
@@ -721,9 +740,11 @@ class WimImport extends FOGBase
         $path = $folder . '/' . self::FILE;
         $editions = WimFile::parse(
             static function (int $offset, int $length) use ($Node, $path) {
-                return self::_ssh($Node, static function () use ($path, $offset, $length) {
+                try {
                     return self::$FOGSSH->readRange($path, $offset, $length);
-                });
+                } catch (\Exception $e) {
+                    throw self::_closed($Node, $path, $e->getMessage());
+                }
             },
             (int)$before['size']
         );
@@ -825,6 +846,53 @@ class WimImport extends FOGBase
         return self::_refuse(
             sprintf(
                 _('The storage node %s could not be read over SSH. Nothing was changed.'),
+                (string)$Node->get('name')
+            )
+        );
+    }
+    /**
+     * The names in the folder.
+     *
+     * @param StorageNode $Node   The node.
+     * @param string      $folder The folder.
+     *
+     * @throws \Exception
+     *
+     * @return string[]
+     */
+    private static function _names(StorageNode $Node, string $folder): array
+    {
+        $names = self::_ssh($Node, static function () use ($folder) {
+            return self::$FOGSSH->listDir($folder);
+        });
+        if (null === $names) {
+            throw self::_closed($Node, $folder, "no list of $folder");
+        }
+        return $names;
+    }
+    /**
+     * The refusal of a path that is there, and that FOG cannot open.
+     *
+     * A dead session fails in the same way, so the stat asks for that first.
+     *
+     * @param StorageNode $Node The node.
+     * @param string      $path The path.
+     * @param string      $why  What failed.
+     *
+     * @throws \Exception when the node does not answer
+     *
+     * @return \Exception
+     */
+    private static function _closed(StorageNode $Node, string $path, string $why): \Exception
+    {
+        if (null === self::_stat($Node, $path)) {
+            return self::_unreadable($Node, $why);
+        }
+        self::logFault(sprintf('WIM import: storage node %s: %s', $Node->get('name'), $why));
+        return self::_refuse(
+            sprintf(
+                _('FOG cannot open %1$s on the storage node %2$s. Give the FOG user of that node read access to it.'),
+                $path,
                 (string)$Node->get('name')
             )
         );

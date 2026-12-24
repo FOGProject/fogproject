@@ -457,14 +457,16 @@ class Image extends FOGController
     {
         $query = self::$DB->link()->prepare(
             'SELECT `imageGeneration` AS `generation`, `imageWimIndex` AS `wimIndex`,'
-            . ' `imageWimAppliedBytes` AS `wimAppliedBytes` FROM `images` WHERE `imageID` = ? FOR UPDATE'
+            . ' `imageWimAppliedBytes` AS `wimAppliedBytes`, `imagePath` AS `path` FROM `images` WHERE `imageID` = ? FOR UPDATE'
         );
         $query->execute([(int)$this->get('id')]);
         $stored = $query->fetch(\PDO::FETCH_ASSOC);
         $query->closeCursor();
-        if (!$stored) {
+        // A slash at an end names no other folder (ImageVerify::imageFolder()).
+        if (!$stored || trim((string)$stored['path'], '/') === trim((string)$this->get('path'), '/')) {
             return;
         }
+        unset($stored['path']);
         if ($this->hasActiveTask(true)) {
             throw new \Exception(
                 _('This image has an active task. Wait for it or cancel it, then change the path again.'),

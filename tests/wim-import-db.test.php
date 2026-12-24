@@ -457,6 +457,7 @@ $noNode = '409 The storage group with the newest copy of this image has no enabl
 $badPath = '409 The path of this image is not a folder inside the image store. Correct the path first.';
 $noFile = "409 There is no image.wim in $folder on the storage node node1. Copy the file there with that name.";
 $notFile = '409 %s is not a regular file. Copy the file itself, not a link.';
+$closed = '409 FOG cannot open %s on the storage node node1. Give the FOG user of that node read access to it.';
 $changed = '409 image.wim changed while FOG read it. Wait until the copy is done, then try again.';
 $noAccess = '409 The web server on the storage node cannot read %s. Give read access to others (chmod o+r on the file, o+rx on the folder).';
 $badName = '409 The folder has a name that a WIM deploy cannot read: %s. Move it out of the folder.';
@@ -524,10 +525,17 @@ $cases = [
         unlink($file);
         mkdir($file);
     }, $both],
-    'a folder that is a link' => [sprintf($notFile, $folder), static function () use ($folder, $root) {
-        rename($folder, "$root/real");
-        symlink("$root/real", $folder);
-    }, $both],
+    'a file that FOG cannot open' => [sprintf($closed, $file), $fail('open'), $both],
+    'a folder whose names FOG cannot read' => [sprintf($closed, $folder), $fail('list closed'), $both],
+    'a folder that hides its file from FOG' => [sprintf($closed, $folder), $fail('stat file'), $both],
+    'a folder that is a link' => [
+        "409 $folder is a link, or not a folder. Copy the folder itself, not a link.",
+        static function () use ($folder, $root) {
+            rename($folder, "$root/real");
+            symlink("$root/real", $folder);
+        },
+        $both
+    ],
     'a name with a space' => [sprintf($badName, 'install notes.txt'), $add('install notes.txt'), $both],
     'a name that ends in .part' => [sprintf($badName, 'image.wim.part'), $add('image.wim.part'), $both],
     'a subfolder' => [sprintf($notRegular, 'drivers'), static function () use ($folder) {
@@ -733,6 +741,7 @@ $capture = static function ($imageID = 1) use ($pdo, $root) {
     );
     mkdir("$root/dev/aabbccddee01", 0777, true);
     file_put_contents("$root/dev/aabbccddee01/image.wim", 'captured');
+    file_put_contents("$root/dev/aabbccddee01/image.json", '{}');
     FogTestHarness::setStatic('FOGBase', 'Host', new Host(1));
     $_POST['mac'] = 'aa:bb:cc:dd:ee:01';
     $task = new Task(1);
@@ -795,6 +804,17 @@ foreach ([
 $seed();
 (new Image(1))->set('path', 'WIN11')->save();
 $t->check('another letter case is another path', [1, 0, 5, 'WIN11'] === $row());
+// A slash at an end names the same folder (#3619).
+foreach (['win11/', '/win11', '//win11//'] as $same) {
+    $seed();
+    $import(2);
+    $before = $row();
+    (new Image(1))->set('path', $same)->save();
+    $got = $row();
+    $t->check("the path $same keeps the import: " . json_encode($got), array_merge(array_slice($before, 0, 3), [$same]) === $got);
+    (new Image(1))->set('path', 'win11')->save();
+    $t->check("the path $same: and back", $before === $row());
+}
 
 // A task that runs reads the old folder: its disk is erased by then.
 $inUse = '409 This image has an active task. Wait for it or cancel it, then change the path again.';
@@ -913,6 +933,9 @@ foreach ([
         $pdo->exec('UPDATE `images` SET `imageGeneration` = 4 WHERE `imageID` = 1');
         $import(2);
     } else {
+        // A capture of a WIM has this file too.
+        file_put_contents("$folder/image.json", '{}');
+        touch("$folder/image.json", $hourAgo);
         (new ImageArchiveManager())->recordCaptureSettings(new Image(1));
     }
     $change();
@@ -942,7 +965,7 @@ foreach ([
     $said = (string)@file_get_contents($verifyLog);
     $t->check(
         "$what: the archive pass " . ($good ? 'records the checksums' : 'records nothing, and says why') . ': ' . $said,
-        $good ? 1 === $recorded(1, 5) : 0 === $recorded(1, 5) && false !== strpos($said, $wimChanged)
+        $good ? count($held) === $recorded(1, 5) : 0 === $recorded(1, 5) && false !== strpos($said, $wimChanged)
     );
 
     // The restore, up to the image that it enables. With and without the
@@ -980,7 +1003,7 @@ foreach ([
         )->fetch(\PDO::FETCH_NUM);
         $t->check(
             "$what: the restore ($checked) is done" . ($good ? '' : ', and says why it has no checksums') . ': ' . json_encode($done),
-            ['done', $good ? '' : $wimChanged, 1] === [$done[0], $done[1], (int)$done[2]] && ($good ? 1 : 0) === $recorded($new, 0)
+            ['done', $good ? '' : $wimChanged, 1] === [$done[0], $done[1], (int)$done[2]] && ($good ? count($held) : 0) === $recorded($new, 0)
         );
         mkdir("$root/$done[3]");
         foreach ($held as $name => $bytes) {
@@ -991,7 +1014,7 @@ foreach ([
         $t->check(
             "$what: Image Verify " . ($good ? 'verifies the restored image' : 'leaves the restored image not verified') . ': ' . json_encode($got),
             $good
-                ? 'verified' === $got[0] && 1 === $got[3] && [1] === DeployPolicy::verifiedNodeIDs($new, [1])
+                ? 'verified' === $got[0] && count($held) === $got[3] && [1] === DeployPolicy::verifiedNodeIDs($new, [1])
                 : 'notverified' === $got[0] && 0 === $got[3] && [] === DeployPolicy::verifiedNodeIDs($new, [1])
         );
         $pdo->exec("DELETE FROM `images` WHERE `imageID` = $new");
@@ -1000,7 +1023,7 @@ foreach ([
 
 // Archives with no settings on record. The file of an import has no
 // image.json, so its lost index shows; a capture of FOG has one.
-$wimUnknown = 'FOG has no record of the import of this image.wim, so it does not know which index to deploy. This image cannot be deployed until you import the file.';
+$wimUnknown = 'FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab.';
 $contents = static function ($dir) {
     $found = [];
     foreach (array_diff(scandir($dir), ['.', '..']) as $name) {
@@ -1165,13 +1188,55 @@ foreach ([
     $kept = $pdo->query("SELECT `imageCaptureSettings` FROM `images` WHERE `imageID` = $restored[0]")->fetchColumn();
     $t->check("a $what restore records no settings, so no unknown architecture: " . json_encode($kept), null === $kept);
 }
-// The file of an import under another path: the index is gone with the path.
+// A WIM file with no import and no image.json is no FOG capture. $verify() is
+// what a click on Verify asks for.
+$noImport = static function ($what, $folder) use ($t, $pdo, $verify, $wimUnknown, $capture, $archiveOne) {
+    $request = static function () use ($pdo) {
+        $pdo->exec("REPLACE INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivGeneration`, `ivState`, `ivRequested`) VALUES (1, 1, 0, 'notverified', 1)");
+    };
+    $refused = static function (array $got) use ($wimUnknown) {
+        return ['notverified', $wimUnknown] === [$got[0], $got[1]] && [] === DeployPolicy::verifiedNodeIDs(1, [1]);
+    };
+    $pdo->exec('DELETE FROM `imageManifestFiles` WHERE `imfImageID` = 1');
+    $request();
+    $got = $verify();
+    $t->check("$what is not verified, and no deploy can use it: " . json_encode($got), $refused($got) && 0 === $got[3]);
+    // A manifest that an older release made of the same file.
+    $generation = (int)(new Image(1))->get('generation');
+    (new ImageManifestFileManager())->replace(1, $generation, ['image.wim' => [
+        'size' => filesize("$folder/image.wim"), 'sha256' => hash_file('sha256', "$folder/image.wim")
+    ]]);
+    $request();
+    $got = $verify();
+    $t->check("$what, with an older manifest of it, is not either: " . json_encode($got), $refused($got));
+    // The settings are on record with no import, and that changes nothing.
+    $pdo->exec('DELETE FROM `imageManifestFiles` WHERE `imfImageID` = 1');
+    (new ImageArchiveManager())->recordCaptureSettings(new Image(1));
+    $capture();
+    $got = $archiveOne(1, $generation);
+    $t->check(
+        "$what gets no checksums from the archive: " . json_encode($got),
+        true === $got[0] && is_string($got[1]) && 0 === $got[2] && false !== strpos($got[3], $wimUnknown)
+    );
+};
 $start();
 $import(2);
-(new Image(1))->set('path', 'moved')->save();
+$verify();
 rename($folder, "$root/moved");
-$got = $verify();
-$t->check('an import that moved to another path is not verified as a capture: ' . json_encode($got), ['notverified', $wimUnknown] === [$got[0], $got[1]]);
+(new Image(1))->set('path', 'moved')->save();
+$noImport('an import that got another path', "$root/moved");
+$start();
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 0 WHERE `imageID` = 1');
+$noImport('a file that was copied to a new image', $folder);
+// A capture that lost its image.json has failed, and says which file.
+$start();
+file_put_contents("$folder/image.json", '{}');
+touch("$folder/image.json", $hourAgo);
+$pdo->exec('DELETE FROM `imageManifestFiles` WHERE `imfImageID` = 1');
+$got = [$verify()[0]];
+unlink("$folder/image.json");
+$got[] = $verify()[0];
+$t->check('a capture that lost its image.json is failed: ' . json_encode($got), ['verified', 'failed'] === $got);
 FogTestHarness::setStatic('FOGBase', '_settingsCache', $settingsCache);
 
 // A task that is made while the save runs (#3619), on two connections. The
@@ -1499,6 +1564,35 @@ $t->check(
     'a new path on a page from before the import clears the import: ' . json_encode([$got, $row()]),
     $got[0] < 400 && $isRow([1, 0, 6, 'moved'])
 );
+// The answer of a save has what the WIM File tab shows (#3619).
+$shows = static function () {
+    return json_decode((string)$GLOBALS['efd_last_body'], true)['wimFile'] ?? null;
+};
+$t->check(
+    'the save says the new folder, and that no file is imported: ' . json_encode($shows()),
+    ['folder' => "$root/moved", 'nodeName' => 'node1', 'error' => '', 'index' => 0] === $shows()
+);
+$seed();
+$import(2);
+$general(['path' => 'win11/'], static function () {
+});
+$t->check(
+    'a slash at the end of the path: the page keeps the folder and the index: ' . json_encode($shows()),
+    ['folder' => $folder, 'nodeName' => 'node1', 'error' => '', 'index' => 2] === $shows() && $isRow([2, 20000000000, 5, 'win11/'])
+);
+$seed();
+$general(['path' => 'moved'], static function () use ($pdo) {
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0'");
+});
+$t->check(
+    'or why there is no folder: ' . json_encode($shows()),
+    ['folder' => '', 'nodeName' => '', 'error' => substr($noNode, 4), 'index' => 0] === $shows()
+);
+$seed();
+$pdo->exec("UPDATE `images` SET `imageEngine` = 'partclone' WHERE `imageID` = 1");
+$general(['description' => 'mine'], static function () {
+});
+$t->check('a Partclone image has no such answer', null === $shows());
 $seed();
 $got = $general(['description' => 'mine'], static function () use ($import) {
     (new Image(1))->set('path', 'WIN11')->save();
