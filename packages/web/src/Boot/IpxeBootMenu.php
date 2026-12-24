@@ -3189,11 +3189,11 @@ class IpxeBootMenu extends BootMenuBase
      * The disk-select mode of a boot-menu Deploy Image for a registered
      * host (#2640).
      *
-     * 2 (FOS asks for the target disk when several qualify) when
-     * FOG_DISKSELECT_CONSOLE is on, the image is not a multiple-disk (mpa)
-     * image, and the host has no Host Primary Disk. A Host Primary Disk is
-     * an explicit admin choice and wins; FOS also skips the menu then.
-     * Otherwise 0.
+     * 2 (FOS or the WinPE script asks for the target disk when several
+     * qualify) when FOG_DISKSELECT_CONSOLE is on, the image is not a
+     * multiple-disk (mpa) image, and the host has no Host Primary Disk. A
+     * Host Primary Disk is an explicit admin choice and wins; FOS and the
+     * WinPE script also skip the menu then. Otherwise 0.
      *
      * @param Image $Image the image the task deploys
      *

@@ -162,7 +162,8 @@ final class ImagingEngine
      * the FOG WinPE script, which finds its task by the MAC of a registered
      * host, as FOS does (#3029 U5). So a WIM task is created only when the
      * boot menu can boot it: a unicast deploy or capture of a registered
-     * host, with no target-disk menu and no firmware-first step. The boot
+     * host, with no firmware-first step. The WinPE script asks for the target
+     * disk itself (#3575), so a disk menu is no reason to refuse. The boot
      * menu asks this too (BootMenuBase::_winpeTaskRefusal()), so a task
      * stored by any path is refused at boot with the same text.
      * The first failing test, in that order, is the answer.
@@ -172,7 +173,6 @@ final class ImagingEngine
      * @param bool  $multicast      Whether the task is multicast
      * @param bool  $registeredHost A registered, approved host, not a
      *                              hostless or boot PIN task
-     * @param int   $diskSelect     The target-disk menu mode, 0 for none
      * @param bool  $firmwareFirst  Whether the deploy updates firmware first
      *
      * @return string An empty string when the task can be created
@@ -182,7 +182,6 @@ final class ImagingEngine
         int $typeID,
         bool $multicast,
         bool $registeredHost,
-        int $diskSelect = 0,
         bool $firmwareFirst = false
     ): string {
         if (!is_object($image) || self::WIM !== $image->get('engine')) {
@@ -201,9 +200,6 @@ final class ImagingEngine
         if (!$registeredHost) {
             return _('A WIM task needs a registered host.');
         }
-        if ($diskSelect > 0) {
-            return _('WIM tasks do not support choosing the target disk at the client; set the Host Primary Disk to a serial or WWN.');
-        }
         if ($firmwareFirst) {
             return _('WIM tasks do not support firmware-first deploys.');
         }
@@ -217,9 +213,9 @@ final class ImagingEngine
      *
      * A hostless or boot PIN task, a pending host, or another host's task:
      * the WinPE script finds its task by the MAC of a registered host, as
-     * FOS does. The type, host, target-disk and firmware-first tests are the
-     * creation rule, taskRefusal() (#3029 U5), so a task stored by any path
-     * is refused here with the same text.
+     * FOS does. The type, host and firmware-first tests are the creation
+     * rule, taskRefusal() (#3029 U5), so a task stored by any path is refused
+     * here with the same text.
      *
      * @param object $Task     the task
      * @param object $TaskType its type
@@ -239,7 +235,6 @@ final class ImagingEngine
                 && !$Host->get('pending')
                 && $hostID === (int)$Task->get('hostID')
                 && '' === trim((string)$Task->get('tokenHash')),
-            (int)$Task->get('diskselect'),
             (bool)$Task->get('firmwareFirst')
         );
         if ('' !== $reason) {
@@ -258,7 +253,6 @@ final class ImagingEngine
      * @param int   $typeID         The task type id
      * @param bool  $multicast      Whether the task is multicast
      * @param bool  $registeredHost A registered, approved host
-     * @param int   $diskSelect     The target-disk menu mode, 0 for none
      * @param bool  $firmwareFirst  Whether the deploy updates firmware first
      *
      * @return void
@@ -268,7 +262,6 @@ final class ImagingEngine
         int $typeID,
         bool $multicast,
         bool $registeredHost,
-        int $diskSelect = 0,
         bool $firmwareFirst = false
     ): void {
         $reason = self::taskRefusal(
@@ -276,7 +269,6 @@ final class ImagingEngine
             $typeID,
             $multicast,
             $registeredHost,
-            $diskSelect,
             $firmwareFirst
         );
         if ('' !== $reason) {
