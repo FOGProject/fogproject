@@ -70,6 +70,7 @@ function wrap(list) {
     prop: (name) => list[0] ? list[0][name] : undefined,
     attr: (name) => list[0] && list[0].attrs ? list[0].attrs[name] : undefined,
     val: () => list[0] ? list[0].value : undefined,
+    data: () => undefined,
     // The vendored inputmask: no mask on the element -> $input.val().
     inputmask: () => w.val(),
     hasClass: () => false,

@@ -262,6 +262,35 @@ function page(body) {
     check('modal: a boot-file picker names the renamed input',
         p.el('s-create-kernel-picker').getAttribute('data-target') === 's-create-kernel');
 
+    // ----- A cell the server locked, and a modal opened by an answer
+    // The one-time token modal opens from an AJAX answer, with no click. What
+    // re-enables a stuck opener on close must leave a ruled control alone.
+    p = page('<button id="opener" disabled></button>'
+        + '<form><input type="checkbox" id="all">'
+        + '<input type="checkbox" id="locked" disabled'
+        + ' data-enable-when="{&quot;all&quot;:[&quot;unchecked&quot;]}">'
+        + '<input type="checkbox" id="free"'
+        + ' data-enable-when="{&quot;all&quot;:[&quot;unchecked&quot;]}"></form>'
+        + '<div class="modal" id="once"></div>');
+    await p.settle();
+    p.$('#once').trigger('show.bs.modal').trigger('hidden.bs.modal');
+    p.tick('all', true);
+    p.tick('all', false);
+    check('modal: a cell the server locked stays locked after another modal closes',
+        p.el('locked').disabled);
+    check('modal: a free cell and a stuck opener are enabled',
+        !p.el('free').disabled && !p.el('opener').disabled);
+
+    // ----- The validator and a disabled field
+    p = page('<form id="f"><input id="off" disabled beRegexTo="^.{8,}$" value="">'
+        + '<input id="on" beRegexTo="^.{8,}$" value="longenough"></form>');
+    check('validate: a disabled field, which does not post, is not checked',
+        p.$('#f').validateForm() === true);
+    p.el('on').value = 'short';
+    p.$('#f').setContainerDisable(true);
+    check('validate: a field that only the submit lock disabled still is',
+        p.$('#f').validateForm() === false);
+
     process.exit(failed ? 1 : 0);
 })().catch(e => {
     console.log('FAIL: ' + (e && e.stack || e));

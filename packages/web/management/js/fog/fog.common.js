@@ -5609,6 +5609,12 @@ $.fn.registerModal = function(onOpen, onClose, opts) {
       if ($(this).data('fogPriorDisabled') !== undefined) {
         return;
       }
+      // A conditional field: fog.conditional.fields.js decides its state, and
+      // would take this change for the page's own. A cell the server locked
+      // would then stay enabled.
+      if ($(this).data('fogDisabled') !== undefined) {
+        return;
+      }
       newlyDisabled.push(this);
     });
     $.data(modal, 'fogReenableOnHide', newlyDisabled);
@@ -7602,6 +7608,13 @@ $.fn.validateForm = function(input) {
     isError = false,
     form = $(this);
   form.find(input).each(function(i, e) {
+    // A disabled field does not post, so it cannot be invalid. processForm()
+    // locks the form first: then the state before the lock counts.
+    var prior = $(e).data('fogPriorDisabled');
+    if (prior === undefined ? $(e).prop('disabled') : prior) {
+      $(e).removeClass('is-invalid').next('span.invalid-feedback').remove();
+      return;
+    }
     var isValid = true,
       invalidReason = undefined,
       // Grab the parent form-group, as we will need it to visually mark
