@@ -27,6 +27,7 @@ use FOG\Managers\SnapinManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\UploadLimit;
 
 /**
  * Snapin management page
@@ -493,6 +494,8 @@ class SnapinManagement extends FOGPage
                 $labelClass,
                 'snapinfile',
                 _('Snapin File')
+                . '<br/>(' . _('Max Size') . ': '
+                . UploadLimit::maxFileSize() . ')'
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -1087,6 +1090,8 @@ class SnapinManagement extends FOGPage
                 $labelClass,
                 'snapinfile',
                 _('Snapin File')
+                . '<br/>(' . _('Max Size') . ': '
+                . UploadLimit::maxFileSize() . ')'
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
