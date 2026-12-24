@@ -228,6 +228,11 @@ const TABLE = [
     // the REST routes and the image page. It extends only FOGBase, which no
     // RULES ancestry rule places. Util: no entity, no page.
     'ImageGenerations' => 'Util',
+    // Import of an existing WIM file (#3574): the header parser, the lock on
+    // an image folder, and the import. All static, no page, no row.
+    'ImageFolderLock' => 'Util',
+    'WimFile' => 'Util',
+    'WimImport' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,
     // no parent, so no RULES ancestry rule places it. Util: both
     // UserManagement and FOGConfigurationPage draw it, and neither owns it.

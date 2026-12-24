@@ -411,6 +411,8 @@ class ImageGenerations extends FOGBase
             );
         }
         $groups = array_values(array_map('intval', (array)$Image->get('storagegroups')));
+        list($wimIndex, $wimAppliedBytes) = (new ImageArchiveManager())
+            ->generationWim($imageID, (int)$generation, (int)$row['nodeID']);
         $New = (new Image())
             ->set('name', $name)
             ->set('description', $Image->get('description'))
@@ -419,6 +421,8 @@ class ImageGenerations extends FOGBase
             ->set('imageTypeID', $Image->get('imageTypeID'))
             ->set('engine', $Image->get('engine') ?: ImagingEngine::PARTCLONE)
             ->set('wimCompress', $Image->get('wimCompress') ?: ImagingEngine::WIM_COMPRESS_DEFAULT)
+            ->set('wimIndex', $wimIndex)
+            ->set('wimAppliedBytes', $wimAppliedBytes)
             ->set('imagePartitionTypeID', $Image->get('imagePartitionTypeID'))
             ->set('compress', $Image->get('compress'))
             ->set('format', $Image->get('format'))

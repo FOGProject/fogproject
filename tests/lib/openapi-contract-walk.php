@@ -113,6 +113,8 @@ const CFW_SKIP = [
     'POST /{class}/{id}/install' => 'Plugin install: plugin file operations and a schema change (side-effects.md).',
     'POST /{class}/{id}/pin' => 'Boot pin: needs a live boot session and a node (side-effects.md).',
     'POST /{class}/{id}/verify' => 'Image verification: a job for a storage node daemon (side-effects.md).',
+    'GET /{class}/{id}/wim' => 'Reads image.wim over SSH on a storage node. tests/wim-import-routes.test.php covers it.',
+    'POST /{class}/{id}/wim' => 'Reads image.wim over SSH on a storage node. tests/wim-import-routes.test.php covers it.',
     'GET /{class}/{id}/integrity' => 'Reads the image files on a storage node (side-effects.md).',
     'POST /webhook/{id}/test' => 'Outbound HTTP through Webhook/Transport.php (side-effects.md).',
     'POST /webhook/delivery/{id}/redeliver' => 'Needs a dead delivery and sends outbound HTTP (side-effects.md).',
@@ -200,8 +202,8 @@ const CFW_RFC_ERROR_BODY = [
 ];
 const CFW_RFC_ERROR_COUNT = 1;
 /** The expanded skip counts. They may only go down: lower one with its entry. */
-const CFW_SKIP_COUNT = 37;
-const CFW_SKIP_COUNT_UNVERSIONED = 37;
+const CFW_SKIP_COUNT = 39;
+const CFW_SKIP_COUNT_UNVERSIONED = 39;
 
 // ---- the document, converted once and registered once.
 FogTestHarness::boot($cfg['name']);

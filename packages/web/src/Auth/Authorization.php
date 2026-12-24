@@ -471,6 +471,11 @@ class Authorization extends FOGBase
             // it makes every storage node rehash the image's files, which is
             // an action on the image and not a read.
             'verifyimage' => 'image.edit',
+            // The WIM File tab (#3574). POST only, anchored on the base
+            // method. image.edit for the read too: it opens an SSH session to
+            // the storage node.
+            'readwim' => 'image.edit',
+            'importwim' => 'image.edit',
             // The archive tier (#2331, S3). POST only, each anchored on the
             // base method like verifyimage. Listing is reading the image;
             // restoring makes a new image; deleting removes history.
@@ -781,6 +786,10 @@ class Authorization extends FOGBase
         // the image; asking the nodes to verify it is editing it.
         'imageintegrity' => 'image.view',
         'imageverify' => 'image.edit',
+        // A WIM file in the image's folder (#3574). The read opens an SSH
+        // session to the storage node, so it needs the edit permission too.
+        'imagewim' => 'image.edit',
+        'imagewimimport' => 'image.edit',
         // The archive tier (#2331, S3): list, restore as a new image, delete.
         'imagegenerations' => 'image.view',
         'imagerestore' => 'image.create',

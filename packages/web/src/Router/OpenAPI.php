@@ -3455,6 +3455,19 @@ class OpenAPI extends FOGBase
                         . 'stays. An image created without it uses 0. A wim '
                         . 'image and a deploy of only some partitions ignore '
                         . 'it.'
+                ],
+                // Route::$serverOwnedFields marks both readOnly (#3574).
+                'wimindex' => [
+                    'description' => 'The index of the WIM file that a '
+                        . 'deploy applies. Read-only: an import '
+                        . '(`POST /image/{id}/wim`) sets it. A FOG capture '
+                        . 'has index 1.'
+                ],
+                'wimappliedbytes' => [
+                    'description' => 'The size on the disk of the imported '
+                        . 'index, in bytes. Read-only: an import '
+                        . '(`POST /image/{id}/wim`) sets it. 0 means that '
+                        . 'the image has no imported WIM file.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
@@ -3922,6 +3935,7 @@ class OpenAPI extends FOGBase
                             self::_nameTaken() . self::_macOwned($class, true)
                             . self::_nodeAddressTaken($class)
                             . self::_stateEnded($class)
+                            . self::_wimPathInUse($class)
                             . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
@@ -4646,6 +4660,8 @@ class OpenAPI extends FOGBase
             'imagepin' => 'IssuePin',
             'imageintegrity' => 'GetIntegrity',
             'imageverify' => 'Verify',
+            'imagewim' => 'GetWim',
+            'imagewimimport' => 'ImportWim',
             'imagegenerations' => 'ListGenerations',
             'imagerestore' => 'RestoreGeneration',
             'imagegenerationdelete' => 'DeleteGeneration',
@@ -4720,6 +4736,8 @@ class OpenAPI extends FOGBase
             'imagepin' => 'Image',
             'imageintegrity' => 'Image',
             'imageverify' => 'Image',
+            'imagewim' => 'Image',
+            'imagewimimport' => 'Image',
             'imagegenerations' => 'Image',
             'imagerestore' => 'Image',
             'imagegenerationdelete' => 'Image',
@@ -6157,6 +6175,24 @@ class OpenAPI extends FOGBase
         return $text . ' ' . _('Create a new task instead. An edit to canceled '
             . 'changes the task only: it does not end the snapin job or the '
             . 'multicast session of the task.');
+    }
+    /**
+     * The sentence an edit adds for the path of a WIM image (#3574). It
+     * starts with a space, to follow the text before it, and is empty for
+     * any other class. Image::save() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _wimPathInUse($class)
+    {
+        if ('image' !== $class) {
+            return '';
+        }
+        return ' ' . _('Another `path` for a wim image that has an active '
+            . 'task answers this too, and nothing is written. The same '
+            . '`path` is not refused.');
     }
     /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no
@@ -7746,6 +7782,98 @@ class OpenAPI extends FOGBase
                         '404' => ['description' => _('No such image.')]
                     ],
                     [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/wim' => [
+                'get' => self::_op(
+                    '',
+                    'imagewim',
+                    _('List the editions of an imported WIM file'),
+                    _('Reads the image.wim in the folder of the image, on the '
+                        . 'master storage node of the group that holds the '
+                        . 'newest copy. It changes nothing. `index` is the '
+                        . 'index that the image deploys, or 0 when it has no '
+                        . 'imported file. An edition with a `refusal` cannot '
+                        . 'be imported. Needs image.edit, because it opens an '
+                        . 'SSH session to the storage node.'),
+                    [
+                        '200' => [
+                            'description' => _('The file and its editions.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'folder' => ['type' => 'string'],
+                                    'nodeName' => ['type' => 'string'],
+                                    'fileBytes' => ['type' => 'integer'],
+                                    'index' => ['type' => 'integer'],
+                                    'editions' => [
+                                        'type' => 'array',
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'index' => ['type' => 'integer'],
+                                                'name' => ['type' => 'string'],
+                                                'edition' => ['type' => 'string'],
+                                                'arch' => ['type' => 'string'],
+                                                'appliedBytes' => ['type' => 'integer'],
+                                                'refusal' => ['type' => 'string']
+                                            ]
+                                        ]
+                                    ]
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The image is not a WIM image, or the file cannot be used.')
+                    ),
+                    [self::_idParameter()]
+                ),
+                'post' => self::_op(
+                    '',
+                    'imagewimimport',
+                    _('Import one index of a WIM file'),
+                    _('Stores the index that a deploy applies, its applied '
+                        . 'size and its architecture, and raises the '
+                        . 'generation of the image. The image can be deployed '
+                        . 'after the FOGImageVerify service has verified the '
+                        . 'storage node, so read '
+                        . '`GET /image/{id}/integrity` for the result. When '
+                        . 'image.wim changes before that, the image stays not '
+                        . 'verified and needs a new import. Needs '
+                        . 'image.edit.'),
+                    [
+                        '202' => [
+                            'description' => _('Imported. The storage node is due for a verification.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'index' => ['type' => 'integer'],
+                                    'name' => ['type' => 'string'],
+                                    'appliedBytes' => ['type' => 'integer'],
+                                    'generation' => ['type' => 'integer']
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The file cannot be used, or another image, a task or a capture uses the folder.')
+                    ),
+                    [self::_idParameter()],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['index'],
+                            'properties' => [
+                                'index' => [
+                                    'type' => 'integer',
+                                    'minimum' => 1,
+                                    'description' => _('An index of the file, from `GET /image/{id}/wim`.')
+                                ]
+                            ]
+                        ]]]
+                    ]
                 )
             ],
             '/image/{id}/generations' => [

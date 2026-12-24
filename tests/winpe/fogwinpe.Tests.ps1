@@ -471,6 +471,24 @@ Check 'integrity (fails open): a short file stops' ((Get-FogFileRefusal 'image.w
 Check 'integrity (fails open): a file the manifest does not list stops' ('' -ne (Get-FogFileRefusal 'image.wim' $null 3 $hexA))
 Check 'sha256: the empty string' ('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' -eq (Get-FogSha256Hex ([byte[]]@())))
 
+# ----- an imported WIM file (#3574)
+
+$b = Manifest @(@{ path = 'image.wim'; size = 7; sha256 = $hexA })
+$r = Test-FogManifest $b (Get-FogSha256Hex $b) $true
+Check 'imported: a manifest with image.wim only is used' ('' -eq $r.Error -and 7 -eq $r.Files['image.wim'].Size)
+$b = Manifest @(@{ path = 'image.json'; size = 7; sha256 = $hexA })
+Check 'imported: a manifest with no image.wim stops' ((Test-FogManifest $b (Get-FogSha256Hex $b) $true).Error -like '*no image.wim*')
+Check 'index: a missing hostinfo key (an older server) is 1' (1 -eq (Get-FogWimIndex (@{})['wimindex']))
+Check 'index: 1, 3 and 9999 are used' (1 -eq (Get-FogWimIndex '1') -and 3 -eq (Get-FogWimIndex '3') -and 9999 -eq (Get-FogWimIndex '9999'))
+foreach ($bad in '0', '01', '-1', '1;x', '10000', ' 1', "1`n", '1.0', 'x') {
+    Check "index (edge): $(ConvertTo-Json $bad) is refused" (0 -eq (Get-FogWimIndex $bad))
+}
+Check 'imported: a missing hostinfo key, or 0, is a capture' (0 -eq (Get-FogImportedBytes (@{})['wimappliedbytes']) -and 0 -eq (Get-FogImportedBytes '0'))
+Check 'imported: 18 digits are used' (999999999999999999 -eq (Get-FogImportedBytes '999999999999999999'))
+foreach ($bad in '01', '-1', '1;x', '1000000000000000000', "5`n", '1.5', 'x') {
+    Check "imported (edge): $(ConvertTo-Json $bad) is refused" (-1 -eq (Get-FogImportedBytes $bad))
+}
+
 # ----- the capture's compression level (#3384)
 
 foreach ($level in 'none', 'fast', 'max') {
@@ -622,6 +640,126 @@ foreach ($value in 'none', '') {
     $listener.Stop()
     Check "Get-FogAnswer: X-FOG-Task '$value'" ('no' -ceq $answer.Body -and $value -ceq $answer.Task)
 }
+
+# ----- one byte of image.wim before the disk is cleared (#3574)
+
+# From here on, the script's own functions are replaced. Keep this part last.
+function Stop-FogTask { param([string]$Message) throw "STOP $Message" }
+$script:Logged = ''
+function Write-FogLog { param([string]$Message) $script:Logged += $Message }
+function Start-Sleep { param([int]$Seconds) }
+function New-FogRequest {
+    param([string]$Url, [string]$Method, [string]$Pin, [int]$TimeoutSec)
+    $script:AskedUrl = $Url
+    $request = [Net.WebRequest]::Create($script:FakeNode)
+    $request.Timeout = 10000
+    return $request
+}
+$script:FogInfo = @{ fogcontenturl = 'https://node/content.php'; imgid = '14'; fogcontentpin = 'p'; fogcontenttoken = 'tok' }
+# The manifest says 6000000000 bytes, unless the case has a Size.
+$range = "206 Partial Content`r`nContent-Length: 1`r`nContent-Range: "
+$otherSize = 'STOP image.wim on the storage node has {0} bytes, and the manifest says 6000000000. The disk was not changed.'
+$cases = @(
+    @{ Name = 'a 206 with the size of the manifest passes, over 4 GB'; Reply = "${range}bytes 0-0/6000000000`r`n`r`nM"; Want = ''; Asks = 1 }
+    @{ Name = 'a 206 with another size stops at once'; Reply = "${range}bytes 0-0/6000000001`r`n`r`nM"; Want = ($otherSize -f 6000000001); Asks = 1 }
+    # 6000000000 less 2^32: the same number in 32 bits.
+    @{ Name = 'a 206 with a size that is equal in 32 bits stops'; Reply = "${range}bytes 0-0/1705032704`r`n`r`nM"; Want = ($otherSize -f 1705032704); Asks = 1 }
+    @{ Name = 'a 200 with another size stops at once'; Reply = "200 OK`r`nContent-Length: 99999999`r`n`r`nM"; Want = ($otherSize -f 99999999); Asks = 1 }
+    @{ Name = 'a 206 with no total passes'; Reply = "${range}bytes 0-0/*`r`n`r`nM"; Want = ''; Asks = 1; Unknown = $true }
+    @{ Name = 'a 206 with a Content-Range that is no range passes'; Reply = "${range}x`r`n`r`nM"; Want = ''; Asks = 1; Unknown = $true }
+    @{ Name = 'a 200 with no Content-Length passes'; Reply = "200 OK`r`nConnection: close`r`n`r`nM"; Want = ''; Asks = 1; Unknown = $true }
+    @{ Name = 'a 206 with no Content-Range passes'; Reply = "206 Partial Content`r`nContent-Length: 1`r`n`r`nM"; Want = ''; Asks = 1; Unknown = $true }
+    @{ Name = 'a 200 passes, and the rest is not read'; Reply = "200 OK`r`nContent-Length: 99999999`r`n`r`nM"; Want = ''; Asks = 1; Size = 99999999 }
+    @{ Name = 'a 403 stops at once'; Reply = "403 Forbidden`r`nContent-Length: 0`r`n`r`n"; Want = 'STOP The storage node cannot send image.wim (HTTP 403). The disk was not changed.'; Asks = 1 }
+    @{ Name = 'a 500 stops at once'; Reply = "500 Error`r`nContent-Length: 0`r`n`r`n"; Want = 'STOP The storage node cannot send image.wim (HTTP 500). The disk was not changed.'; Asks = 1 }
+    @{ Name = 'an empty 200 is tried 3 times'; Reply = "200 OK`r`nContent-Length: 0`r`n`r`n"; Want = 'STOP Could not read image.wim from the storage node. The disk was not changed.'; Asks = 3 }
+    @{ Name = 'a dropped connection is tried 3 times'; Reply = ''; Want = 'STOP Could not read image.wim from the storage node. The disk was not changed.'; Asks = 3 }
+)
+foreach ($case in $cases) {
+    $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $script:FakeNode = "http://127.0.0.1:$($listener.LocalEndpoint.Port)/"
+    $server = Start-ThreadJob -ArgumentList $listener, $case.Reply, $case.Asks -ScriptBlock {
+        param($listener, $reply, $asks)
+        for ($i = 0; $i -lt $asks; $i++) {
+            $client = $listener.AcceptTcpClient()
+            $stream = $client.GetStream()
+            $buffer = New-Object byte[] 4096
+            [Text.Encoding]::ASCII.GetString($buffer, 0, $stream.Read($buffer, 0, 4096))
+            if ('' -ne $reply) {
+                $bytes = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $reply")
+                $stream.Write($bytes, 0, $bytes.Length)
+            }
+            $client.Close()
+        }
+    }
+    $got = ''
+    $script:Logged = ''
+    $size = if ($case.ContainsKey('Size')) { $case.Size } else { 6000000000 }
+    try { Assert-FogContentFile 'image.wim' $size } catch { $got = $_.Exception.Message }
+    $null = Wait-Job $server -Timeout 10
+    $asked = @(Receive-Job $server)
+    Remove-Job $server -Force
+    $listener.Stop()
+    Check "first byte: $($case.Name) ($got)" ($case.Want -ceq $got -and $case.Asks -eq $asked.Count)
+    Check "first byte: $($case.Name): the log says it when the size is not known" ($case.ContainsKey('Unknown') -eq ($script:Logged -like '*did not say the size of image.wim*'))
+    Check 'first byte: it asks for byte 0 only, with the token' ($asked[0] -match '(?m)^Range: bytes=0-0' -and $asked[0] -match '(?m)^Authorization: Bearer tok')
+}
+Check 'first byte: the URL is the one of the download' ('https://node/content.php?op=file&imageid=14&path=image.wim' -ceq $script:AskedUrl)
+
+# ----- the whole deploy, with every outside call replaced (#3574)
+
+$script:Calls = @()
+$script:ManifestFiles = @{}
+function Get-FogManifestFiles { param([bool]$Imported) $script:Calls += "manifest $Imported"; return $script:ManifestFiles }
+function Save-FogContentFile { param([string]$Name, [hashtable]$Want, [string]$Path, [switch]$Progress) $script:Calls += "save $Name" }
+function Get-FogFirmware { return 'UEFI' }
+function Get-Disk { param([int]$Number) return @{ Number = 0; Size = 1TB } }
+function Select-FogDisk { param($Disks, [string]$Wanted) return @{ Error = ''; Disk = @{ Number = 0; Size = 1TB; FriendlyName = 'd'; BusType = 'NVMe' } } }
+function Wait-FogDebug { }
+function Assert-FogContentFile { param([string]$Name, [long]$Size) $script:Calls += "first byte $Name of $Size $script:FogDiskChanged" }
+function Test-FogSameDisk { param($A, $B) return $true }
+function Invoke-FogDiskpart { param($Text, [string]$What) $script:Calls += $What }
+function Send-FogProgress { param([long]$Done, [long]$Total, [long]$Partition, [switch]$Force) }
+function Invoke-FogDism { param([string[]]$Arguments, [long]$Total, [long]$PartitionBytes, [string]$What) $script:Calls += "dism $($Arguments -join ' ') of $Total" }
+function Invoke-FogNative { param([string]$File, [string[]]$Arguments) $global:LASTEXITCODE = 0 }
+
+function Deploy {
+    param([hashtable]$Info)
+    $script:FogInfo = $Info
+    $script:FogDiskChanged = $false
+    $script:Calls = @()
+    try { Invoke-FogDeploy } catch { $script:Calls += $_.Exception.Message }
+}
+$script:ManifestFiles = @{ 'image.wim' = @{ Size = 500; Sha256 = $hexA } }
+Deploy @{ wimindex = '3'; wimappliedbytes = '9000' }
+Check "deploy: an imported file needs no image.json, and dism gets its index and size ($($script:Calls -join ' | '))" (
+    'manifest True | first byte image.wim of 500 False | partition the disk | save image.wim | dism /Apply-Image /ImageFile:T:\image.wim /Index:3 /ApplyDir:W:\ of 9000 | remove the staging partition' -ceq ($script:Calls -join ' | '))
+# On this system X:\fog-image.json is the name of a file in the current folder.
+$work = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($work)
+$before = [Environment]::CurrentDirectory
+[Environment]::CurrentDirectory = $work
+[IO.File]::WriteAllText('X:\fog-image.json', '{"format":1,"wim_bytes":500,"applied_bytes":7000}')
+$script:ManifestFiles['image.json'] = @{ Size = 1; Sha256 = $hexA }
+$captured = 'manifest False | save image.json | first byte image.wim of 500 False | partition the disk | save image.wim | dism /Apply-Image /ImageFile:T:\image.wim /Index:1 /ApplyDir:W:\ of 7000 | remove the staging partition'
+Deploy @{}
+Check "deploy: a captured image from an older server reads image.json and has index 1 ($($script:Calls -join ' | '))" ($captured -ceq ($script:Calls -join ' | '))
+Deploy @{ wimindex = '1' }
+Check 'deploy: a captured image is as before' ($captured -ceq ($script:Calls -join ' | '))
+Deploy @{ wimindex = '3' }
+Check 'deploy: with no applied size, the index is 1' ($captured -ceq ($script:Calls -join ' | '))
+[Environment]::CurrentDirectory = $before
+Remove-Item -LiteralPath $work -Recurse -Force
+foreach ($bad in @{ wimindex = '0'; wimappliedbytes = '9000' }, @{ wimindex = '3'; wimappliedbytes = '-1' }, @{ wimindex = '1;x' }) {
+    Deploy $bad
+    Check "deploy: $($bad | ConvertTo-Json -Compress) stops before anything" (
+        'STOP The server sent WIM values that the script does not read; the disk was not changed.' -ceq ($script:Calls -join ' | '))
+}
+$deployText = (Get-Command Invoke-FogDeploy).Definition
+$asserted = $deployText.IndexOf("Assert-FogContentFile 'image.wim'")
+Check 'deploy: the first byte is read before the disk is marked as changed' (
+    $asserted -gt 0 -and $asserted -lt $deployText.IndexOf('$script:FogDiskChanged = $true'))
 
 Write-Output ''
 if ($script:Fails -gt 0) {
