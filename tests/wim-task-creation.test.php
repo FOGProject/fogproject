@@ -346,9 +346,11 @@ foreach ($hostCases as [$label, $hostID, $typeID, $ds, $ff, $expect]) {
             false, 0, 0, false, 'auto', 0, 0, $ds, $ff
         );
     });
+    // Compared here: inside the branch phpstan gives $ds no type.
+    $stored = $ds === wimTaskValue('taskDiskSelect');
     if ('' === $expect) {
         $t->check("host: $label creates a task (got '$error')", '' === $error && in_array('tasks', $wrote, true));
-        $t->check("host: $label stores disk mode $ds", $ds === wimTaskValue('taskDiskSelect'));
+        $t->check("host: $label stores disk mode $ds", $stored);
     } else {
         $t->check("host: $label is refused by name (got '$error')", $expect === $error);
         $t->check("host: $label writes nothing", [] === $wrote);
