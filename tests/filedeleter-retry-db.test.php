@@ -20,7 +20,12 @@
  *  - (i) the copies that captures kept beside the image go with it (#3494);
  *  - (j) an image folder that holds the folder of another image stays (#3531);
  *  - (k) so does one that holds a kept copy of an image that still exists, at
- *    any depth, and one that cannot be read is retried.
+ *    any depth, and one that cannot be read is retried;
+ *  - (l) a row that a stopped service left in progress is finished by the
+ *    next pass (#3651);
+ *  - (m) but not while Recently Deleted holds it;
+ *  - (n) a complete or canceled row is not put back in the queue;
+ *  - (o) a disabled service changes no row.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -398,5 +403,70 @@ $t->check(
     '(k) a folder that cannot be read stays, and is retried',
     [] === $ssh->deleted && '1' === fdrState($pdo) && false !== strpos($text, 'The folder /images/img1/sub cannot be read.')
 );
+$ssh->folders = [];
+
+// (l) the service died while it deleted the files of the row (#3651). The
+// stub throws an \Error at the first delete, which the pass does not catch.
+fdrSeed($pdo);
+$ssh->during = function () {
+    throw new \Error('the service died');
+};
+$died = false;
+try {
+    fdrRun($ssh, $log);
+} catch (\Error $e) {
+    $died = 'the service died' === $e->getMessage();
+}
+$ssh->during = null;
+$t->check('(l) a pass that dies leaves the row in progress (' . fdrState($pdo) . ')', $died && '3' === fdrState($pdo));
+fdrRun($ssh, $log);
+$t->check(
+    '(l) the next pass deletes the files on every node (' . json_encode($ssh->deleted) . ')',
+    ['10.9.0.1 /images/img1', '10.9.0.2 /images/img1'] === $ssh->deleted
+);
+$t->check('(l) and completes the row (' . fdrState($pdo) . ')', '4' === fdrState($pdo));
+// A node that refuses the delete of such a row keeps it queued, as in (a).
+fdrSeed($pdo);
+$pdo->exec('UPDATE `fileDeleteQueue` SET `fdqState` = 3');
+$ssh->failDelete = ['10.9.0.2'];
+fdrRun($ssh, $log);
+$t->check('(l) a node that still holds the file keeps the row queued', '1' === fdrState($pdo) && [2] === fdrNodes($pdo));
+$ssh->failDelete = [];
+fdrRun($ssh, $log);
+$t->check('(l) and the retry completes it', '4' === fdrState($pdo) && [] === fdrNodes($pdo));
+
+// (m) Recently Deleted holds a row that was left in progress: nothing is
+// deleted. When the entry goes, the files go.
+fdrSeed($pdo);
+$pdo->exec(
+    'INSERT INTO `deletedObjects` (`doID`, `doType`, `doObjectID`, `doName`, `doDeletedAt`, `doSnapshot`)'
+    . " VALUES (7, 'image', 1, 'held', '2000-01-01 00:00:00', '{}')"
+);
+$pdo->exec('UPDATE `fileDeleteQueue` SET `fdqState` = 3, `fdqHoldDoID` = 7');
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(m) a held row left in progress deletes nothing, and the log says it waits (' . fdrState($pdo) . ')',
+    [] === $ssh->deleted && '1' === fdrState($pdo) && false !== strpos($text, '1 item waits while')
+);
+$pdo->exec('UPDATE `fileDeleteQueue` SET `fdqHoldDoID` = NULL');
+$pdo->exec('DELETE FROM `deletedObjects`');
+fdrRun($ssh, $log);
+$t->check('(m) released, its files go', 2 === count($ssh->deleted) && '4' === fdrState($pdo));
+
+// (n) a row that is complete or canceled is not put back.
+foreach (['complete' => '4', 'canceled' => '5'] as $what => $state) {
+    fdrSeed($pdo);
+    $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqState` = $state");
+    fdrRun($ssh, $log);
+    $t->check("(n) a $what row stays $what", [] === $ssh->deleted && $state === fdrState($pdo));
+}
+
+// (o) with the service disabled, a pass changes no row.
+fdrSeed($pdo);
+$pdo->exec('UPDATE `fileDeleteQueue` SET `fdqState` = 3');
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = '0' WHERE `settingKey` = 'FILEDELETEQUEUEGLOBALENABLED'");
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+fdrRun($ssh, $log);
+$t->check('(o) a disabled service leaves the row as it is', [] === $ssh->deleted && '3' === fdrState($pdo));
 
 $t->finish();

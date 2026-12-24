@@ -335,6 +335,15 @@ class FileDeleter extends FOGService
             if (self::$_schedOn < 1) {
                 throw new \Exception(_(' * File delete queue is globally disabled'));
             }
+            // Only this service puts a row in progress, one at a time, and it
+            // runs on the main server only. So a row in progress here is left
+            // from a pass that stopped in the middle. Back to queued, or
+            // claim() refuses it on every pass (#3651).
+            (new FileDeleteQueueManager())->update(
+                ['stateID' => self::getProgressState()],
+                '',
+                ['stateID' => self::getQueuedState()]
+            );
             // asValue(), not getList(): the count below comes off the
             // envelope, so the envelope has to survive. What this buys is the
             // other half -- a failure raises instead of ending the daemon.
