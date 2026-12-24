@@ -129,4 +129,6 @@ $t->check('release restores local export eligibility without changing the relate
 $t->check('bind and release are audited against the existing host',
     2 === (int)$pdo->query("SELECT COUNT(*) FROM auditChange WHERE acSubjectID=11 AND acField='remoteBinding'")->fetchColumn());
 $t->check('another release is rejected', $rejects(static fn() => RemoteApply::releaseHost(9, 11, $pair), 409));
+$t->check('evidence from before release cannot bind the host again',
+    $rejects(static fn() => $bind($review['review'], true), 409) && 'local' === $ownership());
 $t->finish();

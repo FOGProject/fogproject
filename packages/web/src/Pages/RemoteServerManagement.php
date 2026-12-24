@@ -2522,19 +2522,33 @@ class RemoteServerManagement extends FOGPage
     public function bindexistinghostPost()
     {
         static::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
         $title = _('Bind existing host');
         try {
             $remote = (int)self::requestParam('id', 0);
             $source = (int)self::requestParam('source', 0);
             $host = self::_bindingDestination();
             $review = (string)self::requestParam('review', '');
+            $selection = [$remote, $source, $host, (int)self::$FOGUser->get('id')];
+            $evidence = '';
+            if ('' !== $review) {
+                $preview = $_SESSION['FOG_HOST_BINDING_PREVIEW'] ?? [];
+                if ($selection !== ($preview['selection'] ?? null) || time() >= ($preview['expires'] ?? 0)
+                    || $review !== ($preview['ref'] ?? null)
+                ) {
+                    throw new \RuntimeException(_('Compare the hosts again before binding.'), 409);
+                }
+                $evidence = $preview['evidence'];
+                unset($_SESSION['FOG_HOST_BINDING_PREVIEW']);
+            }
             $expected = RemoteApply::expected($remote);
             $row = self::_serverRow($remote);
             if ($source < 1 || '' === $expected || 1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
                 throw new \RuntimeException(_('Apply a verified export from this pairing before binding a host.'), 409);
             }
             set_time_limit(0);
-            if (session_status() === PHP_SESSION_ACTIVE) {
+            if ('' !== $review && session_status() === PHP_SESSION_ACTIVE) {
                 session_write_close();
             }
             $token = self::_readyToken($row);
@@ -2542,12 +2556,16 @@ class RemoteServerManagement extends FOGPage
                 return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX);
             }, $expected);
             $comparison = RemoteApply::existingHost($remote, $snapshot, $source, $host, self::_applyPairLock($remote, $row),
-                $review, '1' === (string)self::requestParam('acknowledged', ''));
+                $evidence, '1' === (string)self::requestParam('acknowledged', ''));
             if ('' === $review) {
+                $ref = bin2hex(random_bytes(16));
+                $_SESSION['FOG_HOST_BINDING_PREVIEW'] = [
+                    'selection' => $selection, 'expires' => time() + 600, 'ref' => $ref, 'evidence' => $comparison['review'],
+                ];
+                $comparison['review'] = $ref;
                 static::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode([
                     'comparison' => $comparison, 'msg' => _('Review both hosts before binding.'), 'title' => $title,
                 ], JSON_INVALID_UTF8_SUBSTITUTE));
-                return;
             }
             self::_sendDone(_('Host bound.'), $title);
         } catch (\Exception $e) {
@@ -2565,6 +2583,7 @@ class RemoteServerManagement extends FOGPage
     public function releaseboundhostPost()
     {
         static::checkAuthAndCSRF();
+        header('Content-Type: application/json');
         $title = _('Release host binding');
         try {
             $host = self::_bindingDestination();

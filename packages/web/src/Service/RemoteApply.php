@@ -259,18 +259,20 @@ final class RemoteApply extends FOGBase
                 }
             }
             [$comparison, $shared] = self::hostEvidence($snapshot['collections'], $source, $host, $row['name'], $local['hostName']);
+            $lastChange = self::query("SELECT MAX(acID) FROM auditChange
+                WHERE acSubjectType='host' AND acSubjectID=? AND acField='remoteBinding'", [$host])->fetchColumn();
             $comparison['review'] = hash('sha256', json_encode(
-                [$remote, $server, $pin, $source, $host, $comparison, $shared],
+                [$remote, $server, $pin, $source, $host, $lastChange, $comparison, $shared],
                 JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE
             ));
             if ('' === $review) {
                 return $comparison;
             }
-            if (!hash_equals($comparison['review'], $review) || ($comparison['warning'] && !$acknowledged)) {
-                throw new \RuntimeException(_('Review the two hosts again and acknowledge any identity warning.'), 409);
-            }
             if ($bound && 'imported' === $local['hostExportOrigin']) {
                 return $comparison;
+            }
+            if (!hash_equals($comparison['review'], $review) || ($comparison['warning'] && !$acknowledged)) {
+                throw new \RuntimeException(_('Review the two hosts again and acknowledge any identity warning.'), 409);
             }
             foreach ($shared as $sourceMac => [$localMac, $from, $to]) {
                 $macBinding = self::binding($server, 'macaddressassociation', $sourceMac);
