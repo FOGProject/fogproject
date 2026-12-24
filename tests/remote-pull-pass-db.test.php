@@ -367,6 +367,21 @@ $t->check(
     'a picked image that was captured before its first pull: conflict, and the local files stay',
     'conflict' === $link()['riState'] && $gen1 === rpfLive($root . '/win11')
 );
+// An imported WIM file on a picked image is local content too (#3577).
+$clearStaging();
+$reset();
+$pdo->exec("UPDATE remoteImages SET riState = 'new', riRemoteGeneration = NULL, riLocalGeneration = NULL, riManifestSha256 = NULL, riLastSuccess = NULL");
+$pdo->exec("UPDATE images SET imageEngine = 'wim', imageWimIndex = 1, imageWimAppliedBytes = 7, imageGeneration = 1 WHERE imageID = 10");
+file_put_contents($root . '/win11/image.wim', 'IMPORTED');
+$world->imageRow = ['engine' => 'wim', 'wimCompress' => 'fast', 'wimIndex' => '1', 'wimAppliedBytes' => '9'];
+$pass();
+$t->check(
+    'a picked image with an imported WIM file: conflict at the first pull, and the file stays',
+    'conflict' === $link()['riState'] && ['list'] === $kinds() && 'IMPORTED' === file_get_contents($root . '/win11/image.wim')
+);
+$world->imageRow = [];
+unlink($root . '/win11/image.wim');
+$pdo->exec("UPDATE images SET imageEngine = 'partclone', imageWimAppliedBytes = 0 WHERE imageID = 10");
 $pdo->exec("UPDATE remoteImages SET riState = 'idle', riLocalGeneration = 1, riManifestSha256 = '$sha1', riPullRequested = 1");
 RpfSource::$taskHook = function () {
     return true;

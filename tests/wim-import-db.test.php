@@ -724,6 +724,21 @@ $t->check('an import holds the lock of the image, so a pull on another node wait
 $t->check('and frees it', $lockImage());
 $unlockImage();
 
+// A picked image that never pulled has no generation on its link. An imported
+// file is local content, so the first pull must not replace it (#3577).
+$seed();
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 0 WHERE `imageID` = 1');
+$link = ['riLastSuccess' => null, 'riLocalGeneration' => null];
+$generationNow = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT `imageGeneration` FROM `images` WHERE `imageID` = 1')->fetchColumn();
+};
+$t->check('a picked image with no file is no conflict', null === \FOG\Service\RemotePull::conflict($link, $generationNow(), null));
+$import();
+$t->check(
+    'after a real import, the first pull is a conflict',
+    1 === $generationNow() && null !== \FOG\Service\RemotePull::conflict($link, $generationNow(), null)
+);
+
 // The path changes while the import waits for the lock.
 $seed();
 $proc = proc_open(
