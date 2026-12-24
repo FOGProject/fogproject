@@ -284,6 +284,10 @@ final class NetworkOverview
     /**
      * The DHCP Scopes card.
      *
+     * A site-only scope is stored as a pending relay scope, but it has no
+     * range and no DHCP service reads it. So it is counted on its own, and its
+     * state never flags.
+     *
      * @param array $in the input of cards()
      *
      * @return array the card
@@ -294,26 +298,45 @@ final class NetworkOverview
             return self::_card('netscopes', null, 'none', [], self::_ok());
         }
         $rows = (array)$in['scopes'];
+        $dhcp = self::_dhcpRows($rows);
         $relay = self::_relayCount($rows);
         return self::_card(
             'netscopes',
             count($rows),
             'kinds',
-            [$relay, count($rows) - $relay],
-            self::_rowsFlag($rows)
+            [$relay, count($dhcp) - $relay, count($rows) - count($dhcp)],
+            self::_rowsFlag($dhcp)
         );
     }
     /**
-     * How many scopes are relay scopes.
+     * The scopes that have DHCP data: not the site-only ones.
      *
-     * @param array $rows each with a kind
+     * @param array $rows each with a rangeStart and a rangeEnd
+     *
+     * @return array
+     */
+    private static function _dhcpRows(array $rows): array
+    {
+        return array_values(
+            array_filter(
+                $rows,
+                function ($row) {
+                    return !NetworkScopes::isSiteOnly((array)$row);
+                }
+            )
+        );
+    }
+    /**
+     * How many scopes are relay scopes. A site-only scope is not one.
+     *
+     * @param array $rows each with a kind, a rangeStart and a rangeEnd
      *
      * @return int
      */
     private static function _relayCount(array $rows): int
     {
         $n = 0;
-        foreach ($rows as $row) {
+        foreach (self::_dhcpRows($rows) as $row) {
             if ('relay' === (string)($row['kind'] ?? '')) {
                 $n++;
             }
