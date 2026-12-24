@@ -13,7 +13,9 @@
 namespace FOG\Service;
 
 use FOG\Base\FOGBase;
+use FOG\Items\Image;
 use FOG\Items\RemoteImage;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentEndpoint;
@@ -203,6 +205,9 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 'headers' => []
             ];
         }
+        // RemotePull::imageRefusal() checked the image row of the first
+        // grant, so a renewal must not replace it (#3577).
+        $grant['image'] = $this->_grant['image'];
         $this->_grant = $grant;
         return null;
     }
@@ -369,7 +374,9 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 $manifests->purgeOlder($imageID, $local);
                 RemotePull::set('images', 'imageID', $imageID, ['imageGeneration' => $local]);
                 // The source's own architecture, sector size, size and
-                // capture time follow its new generation (#3050).
+                // capture time follow its new generation (#3050), and so do
+                // the compression, the index and the applied size of a WIM
+                // image (#3577).
                 $meta = [];
                 foreach (RemotePull::imageMetadata((array)($this->_grant['image'] ?? [])) as $key => $value) {
                     $meta[RemotePull::IMAGE_METADATA[$key]] = $value;
@@ -380,6 +387,10 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 if ([] !== $meta) {
                     RemotePull::set('images', 'imageID', $imageID, $meta);
                 }
+                // A capture that replaces this generation archives it with
+                // these settings. Without them, a restore gets index 1 and
+                // applied size 0 (#3577).
+                (new ImageArchiveManager())->recordCaptureSettings(new Image($imageID));
                 // The files landed on the master of the group the server is
                 // set to pull into. When that is not the image's primary
                 // group, it holds the newest copy, and replication copies

@@ -315,6 +315,32 @@ foreach ([['fast', 'fast', true], ['none', 'none', true], ['lzms', 'max', false]
     );
 }
 
+// A WIM image can be offered for remote pull (#3577). The form shows the box,
+// and a save with it on writes only that column.
+efiSeed($pdo, true);
+$pdo->exec("UPDATE `images` SET `imageEngine` = 'wim' WHERE `imageID` = 1");
+$before = efdRow($pdo, 'images', 'imageID');
+$rows = [];
+$box = null;
+foreach (efdForms(efdParse(efdRender(EfiPage::class, 'image')), 'image') as list($tab, $form)) {
+    if ('image-general' === $tab) {
+        $rows = efdElements($form);
+    }
+}
+foreach ($rows as $r) {
+    if ('allowRemotePull' === $r['name']) {
+        $box = $r['el'];
+    }
+}
+$t->check('a WIM image: the box shows for every engine', null !== $box && !$box->hasAttribute('data-show-when'));
+list($status, $error) = efdPost(EfiPage::class, 'image', 'image-general', ['allowRemotePull' => 'on'] + efdDefaults($rows));
+$after = efdRow($pdo, 'images', 'imageID');
+$t->check(
+    "general save: a WIM image with Allow remote pull on is stored (got status $status, $error)",
+    202 === $status && 1 === (int)$after['imageAllowRemotePull']
+    && ['imageAllowRemotePull'] === efdChangedColumns($before, $after)
+);
+
 // A missing required field is a 400 that names the field, and nothing is
 // written (#3495). The general tab first, then the create page. A name or a
 // path is missing when it is absent or blank; a select also when it is 0.
@@ -443,6 +469,14 @@ list($status, $error) = efiAdd($new);
 $t->check(
     "create: a complete post still saves (got status $status, $error)",
     201 === $status && 2 === $count()
+);
+efiSeed($pdo, true);
+list($status, $error) = efiAdd(['engine' => 'wim', 'wimCompress' => 'max', 'allowRemotePull' => 'on'] + $new);
+$t->check(
+    "create: a WIM image with Allow remote pull on is stored (got status $status, $error)",
+    201 === $status && ['wim', 1] === $pdo->query(
+        "SELECT `imageEngine`, `imageAllowRemotePull` + 0 FROM `images` WHERE `imageName` = 'efnew'"
+    )->fetch(\PDO::FETCH_NUM)
 );
 
 $t->finish();

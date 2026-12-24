@@ -25,7 +25,10 @@
  *  - the folder of another local image inside the pulled one stays as it is,
  *    and the new local manifest does not name its files (#3549);
  *  - Image::save() refuses isEnabled = 1 while the link is moving and before
- *    the first pull ever finished (decision 7).
+ *    the first pull ever finished (decision 7);
+ *  - a WIM image (#3577): a new generation sets the compression, the index and
+ *    the applied size, never the engine; a row with a bad value or another
+ *    engine moves no file; a renewed grant does not replace the checked row.
  *
  * Needs FOG_TEST_DSN; skips without it.
  *
@@ -618,6 +621,131 @@ $t->check(
     'an older source sends an architecture id: it is skipped, and the keys it lacks leave the fields alone',
     null === $m['imageArchID'] && null === $m['imageSectorSize'] && '' === $m['imageSize'] && '2020-01-01 00:00:00' === $m['imageDateTime']
 );
+
+// ---------------------------------------------------------------------------
+// #3577: a WIM image. The compression, the index and the applied size follow
+// the source's new generation, and the engine never changes.
+// ---------------------------------------------------------------------------
+$wimRow = ['engine' => 'wim', 'wimCompress' => 'fast', 'wimIndex' => '6', 'wimAppliedBytes' => '20000000000'];
+$wim = function () use ($pdo): array {
+    return array_map('strval', rpfRow(
+        $pdo,
+        'SELECT imageEngine, imageWimCompress, imageWimIndex, imageWimAppliedBytes, imageGeneration, imageEnabled FROM images WHERE imageID = 10'
+    ));
+};
+// The local copy at generation 1, as an earlier pull left it: index 2.
+$localWim = function (string $engine = 'wim') use ($pdo, $restoreLocal, $clearStaging, $reset, $world, $gen2) {
+    $restoreLocal();
+    $clearStaging();
+    $reset();
+    $pdo->exec(
+        "UPDATE images SET imageEngine = '$engine', imageWimCompress = 'max', imageWimIndex = 2, imageWimAppliedBytes = 7, "
+        . 'imageCaptureSettings = NULL WHERE imageID = 10'
+    );
+    $world->generation = 2;
+    $world->files = $gen2;
+};
+$captured = function (int $generation): array {
+    $json = (new \FOG\Managers\ImageArchiveManager())->capturedSettings(10, $generation);
+    $all = null === $json ? [] : (array)json_decode($json, true);
+    return [$all['engine'] ?? null, $all['wimIndex'] ?? null, $all['wimAppliedBytes'] ?? null];
+};
+$localWim();
+$world->imageRow = $wimRow;
+$pass();
+$t->check(
+    'WIM: a new generation sets the compression, the index and the applied size, and keeps the engine (' . json_encode($wim()) . ')',
+    ['wim', 'fast', '6', '20000000000', '2', '1'] === array_values($wim()) && 'idle' === $link()['riState']
+);
+$t->check(
+    'WIM: the list and the grant of a pass name the engines this server can pull',
+    ['engines=partclone,wim', 'engines=partclone,wim'] === $world->queries
+);
+$t->check(
+    'WIM: the new generation records its settings, so a restore of it gets the pulled index and size (' . json_encode($captured(2)) . ')',
+    ['wim', 6, 20000000000] === $captured(2)
+);
+// The source imports again, now index 1 of a FOG capture.
+$world->generation = 3;
+$world->files = $gen1;
+$world->imageRow = ['wimCompress' => 'none', 'wimIndex' => 1, 'wimAppliedBytes' => 0] + $wimRow;
+$pass();
+$t->check(
+    'WIM: the next generation of the source changes the three values again (' . json_encode($wim()) . ')',
+    ['wim', 'none', '1', '0', '3', '1'] === array_values($wim()) && ['wim', 1, 0] === $captured(3) && 'idle' === $link()['riState']
+);
+
+// A row that cannot be used moves no file.
+$unknownEngine = 'The source sent an imaging engine that this server does not know.';
+$otherEngine = 'The source image uses another imaging engine than the local image. Pick the image again.';
+$badWim = 'The source sent WIM settings that this server cannot use.';
+$refusals = [
+    'an index of 0' => ['wim', ['wimIndex' => '0'] + $wimRow, $badWim],
+    'no applied size' => ['wim', array_diff_key($wimRow, ['wimAppliedBytes' => 0]), $badWim],
+    'an unknown compression' => ['wim', ['wimCompress' => 'recovery'] + $wimRow, $badWim],
+    'an unknown engine' => ['wim', ['engine' => 'dism'] + $wimRow, $unknownEngine],
+    'a Partclone row for a local WIM image' => ['wim', ['engine' => 'partclone'], $otherEngine],
+    'a row without an engine for a local WIM image' => ['wim', [], $otherEngine],
+    'a WIM row for a local Partclone image' => ['partclone', $wimRow, $otherEngine],
+];
+foreach ($refusals as $label => list($engine, $row, $text)) {
+    $localWim($engine);
+    $world->imageRow = $row;
+    $pdo->exec('UPDATE remoteImages SET riPullRequested = 1, riLastAttempt = NULL');
+    $pass();
+    $l = $link();
+    $t->check(
+        "WIM, $label: the link is failed at the grant's generation, with the text (" . $l['riMessage'] . ')',
+        'failed' === $l['riState'] && $text === $l['riMessage'] && 2 === (int)$l['riPullGeneration']
+        && 0 === (int)$l['riPullRequested'] && null !== $l['riLastAttempt'] && 1 === (int)$l['riRemoteGeneration']
+    );
+    $t->check(
+        "WIM, $label: no manifest and no file is asked, and the local copy stays as it is",
+        ['list', 'grant'] === $kinds() && $gen1 === rpfLive($root . '/win11')
+        && [$engine, 'max', '2', '7', '1', '1'] === array_values($wim())
+    );
+}
+$pass();
+$t->check('WIM: a refused auto link does not ask again at the same generation', ['list'] === $kinds() && 'failed' === $link()['riState']);
+
+// A half-moved image keeps its state: its folder holds files of two generations.
+foreach (['an index of 0', 'an unknown engine', 'a WIM row for a local Partclone image'] as $label) {
+    list($engine, $row, $text) = $refusals[$label];
+    $localWim($engine);
+    $world->imageRow = $row;
+    $pdo->exec("UPDATE remoteImages SET riState = 'moving', riPullGeneration = 9, riPullRequested = 1");
+    $pdo->exec('UPDATE images SET imageEnabled = 0 WHERE imageID = 10');
+    $pass();
+    $l = $link();
+    $t->check(
+        "WIM, moving, $label: the link stays moving, only the message is written, and no file is asked",
+        'moving' === $l['riState'] && $text === $l['riMessage'] && 9 === (int)$l['riPullGeneration'] && 1 === (int)$l['riPullRequested']
+        && ['list', 'grant'] === $kinds() && $gen1 === rpfLive($root . '/win11') && '0' === $wim()['imageEnabled']
+    );
+}
+
+// The token ends during the pull, and the renewed grant holds another image
+// row. The row of the first grant was checked, so its values are written.
+$localWim();
+$world->imageRow = $wimRow;
+$renewed = new \ArrayObject(['done' => false]);
+$world->onRequest = function ($kind) use ($world, $renewed) {
+    if ('file' === $kind && !$renewed['done']) {
+        $renewed['done'] = true;
+        $world->token = 'ended';
+        $world->imageRow = ['engine' => 'partclone', 'wimCompress' => 'none', 'wimAppliedBytes' => '5'];
+    }
+};
+$pass();
+$world->onRequest = null;
+$t->check(
+    'WIM: a renewed grant does not replace the checked image row (' . json_encode($wim()) . ')',
+    2 === count(array_keys($kinds(), 'grant', true)) && 'idle' === $link()['riState'] && $gen2 === rpfLive($root . '/win11')
+    && ['wim', 'fast', '6', '20000000000', '2', '1'] === array_values($wim()) && ['wim', 6, 20000000000] === $captured(2)
+);
+$t->check('WIM: the renewal names the engines too', array_fill(0, 3, 'engines=partclone,wim') === $world->queries);
+$world->imageRow = [];
+$localWim('partclone');
 
 // ---------------------------------------------------------------------------
 // The folder of another local image inside the pulled one (#3549).

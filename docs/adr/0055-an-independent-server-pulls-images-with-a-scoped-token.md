@@ -42,6 +42,17 @@ Build changes against the text below:
 Amended 2026-12-23 (#3089): D10 has the export that a later sync of hosts and
 groups reads.
 
+Amended 2026-12-24 (#3577): a WIM image can be offered for remote pull. A
+transfer token reaches the same images as before, plus the WIM images whose
+owner turned **Allow remote pull** on. Nothing else widens. The permission
+(`imagetransfer.pull`), the object scope, the box, the token lifetime and the
+checks of `service/content.php` do not change. One check is added, and it only
+narrows: a caller that does not name the engine `wim` gets no WIM image (D3).
+The box belongs to the image row, and the files belong to the folder. A pull of
+a ticked image gives the whole `image.wim`, with every index in it, also when
+an unticked image uses the same folder. A ticked Partclone image on that folder
+needs no `engines` value. This is how shared folders work today.
+
 ## Context
 
 ADR 0046 step 3 reads: "A pull from an independent server. This is
@@ -131,10 +142,16 @@ requirement in #2497.
 
 Both need `imagetransfer.pull`.
 
-| Route | Answer |
-|---|---|
-| `GET /api/v1/imagetransfer` | The images that the caller may pull: id, name, current generation, total size, and `transferable`. An image is transferable when at least one node holds a verified copy of its current generation and can serve it (D3a). A transferable image can also include `createdTime`, its recorded UTC capture time in `YYYY-MM-DD HH:MM:SS`. |
-| `POST /api/v1/imagetransfer/{id}` | A transfer grant for one image (D4). `201 Created`, because it writes a token row. |
+| Route | Query | Answer |
+|---|---|---|
+| `GET /api/v1/imagetransfer` | `engines`, optional | The images that the caller may pull: id, name, current generation, total size, and `transferable`. An image is transferable when at least one node holds a verified copy of its current generation and can serve it (D3a). A transferable image can also include `createdTime`, its recorded UTC capture time in `YYYY-MM-DD HH:MM:SS`. |
+| `POST /api/v1/imagetransfer/{id}` | `engines`, optional | A transfer grant for one image (D4). `201 Created`, because it writes a token row. |
+
+`engines` names the imaging engines that the caller can pull, joined with
+commas: `engines=partclone,wim` (#3577). Only the exact name `wim` has an
+effect. Without it, the list leaves out every WIM image, and the grant of one
+answers 409. So a puller from before #3577 cannot store a WIM image as a
+Partclone image. A Partclone image never needs the parameter.
 
 **The grant route takes a Bearer API token only.** A session, basic auth or
 the legacy token pair answers 401 with `auth.bearer_required` and
@@ -146,7 +163,7 @@ token on every request (D4).
 
 | Field | Meaning |
 |---|---|
-| `image` | The image's definition, in the shape that `GET /image/export` emits for one row. References go by name. The puller ignores its `path` (D7). |
+| `image` | The image's definition, in the shape that `GET /image/export` emits for one row. References go by name. The puller ignores its `path` (D7). It also has `wimIndex` and `wimAppliedBytes`, which the export leaves out (#3577). |
 | `generation` | The generation that the grant reads. |
 | `manifest` | The SHA-256 of the manifest body that the node serves for that generation. |
 | `url`, `pin` | The chosen node's content URL and TLS pin. |
@@ -162,6 +179,7 @@ The response carries `Cache-Control: no-store`.
 | 404 | the standard not-found code | No such image, an image without the **Allow remote pull** box, or an image outside the caller's object scope (only a plugin scopes images; see D2). The three are not told apart. |
 | 409 | `imagetransfer.not_verified` | No node holds a verified copy of the current generation. |
 | 409 | `imagetransfer.no_serving_node` | A verified copy exists, but no node that holds it has `serveHttps` and a pin. |
+| 409 | `imagetransfer.engine_unsupported` | The image is a WIM image, and `engines` does not name `wim`. No token row is written. |
 
 There is no fallback to another transport.
 

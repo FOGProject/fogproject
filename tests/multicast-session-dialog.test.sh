@@ -204,7 +204,6 @@ const list = newPage('http://localhost/fog/management/index.php?node=image&sub=l
   + '<button id="quicktask-8" class="quicktask" type="button" disabled>Multi-Cast</button>'
   + '</div></div>');
 list.$.fn.slider = function() { return this; };
-list.$.fn.initImageFormUI = function() { return this; };
 list.$.fn.mirror = function() { return this; };
 const listTable = {
   rows: function() {
