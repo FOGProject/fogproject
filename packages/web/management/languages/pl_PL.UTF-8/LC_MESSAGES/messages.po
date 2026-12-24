@@ -10363,6 +10363,7 @@ msgstr "Zgodny z aktualnym certyfikatem tego serwera"
 msgid "Max Clients"
 msgstr "Maksymalna liczba klientów"
 
+#, fuzzy
 msgid "Max Size"
 msgstr "Maksymalny rozmiar"
 
@@ -17888,6 +17889,10 @@ msgid "The file could not be deleted."
 msgstr "Nie udało się rozpakować archiwum."
 
 #, php-format
+msgid "The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini."
+msgstr ""
+
+#, php-format
 msgid "The file for %s is not the right kind of file. Its first bytes do not match."
 msgstr ""
 
@@ -17902,6 +17907,10 @@ msgstr "Agent korzysta z protokołu nieobsługiwanego przez ten serwer."
 #, fuzzy
 msgid "The file has no rows to import."
 msgstr "Element nie jest aktywnym wpisem tego komputera."
+
+#, fuzzy, php-format
+msgid "The file is larger than the %1$s limit for a database import."
+msgstr "Archiwum przekracza limit %s."
 
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
@@ -19638,6 +19647,13 @@ msgstr "Przesyłany plik nie dotarł."
 msgid "The upload failed (error %s). It may be larger than post_max_size, currently %s."
 msgstr "Przesyłanie nie powiodło się (błąd %s). Plik może przekraczać post_max_size, obecnie %s."
 
+msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
+msgstr ""
+
+#, php-format
+msgid "The upload is larger than this server accepts (%1$s). Raise post_max_size and upload_max_filesize in php.ini."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The upload of %s failed. The file may be larger than the server accepts."
 msgstr "Zgłoszona lista oprogramowania jest większa, niż serwer akceptuje."
@@ -21302,6 +21318,10 @@ msgstr "Zaktualizowano do nowszej wersji"
 msgid "Upload"
 msgstr "Prześlij"
 
+#, fuzzy
+msgid "Upload Failed"
+msgstr "Pobieranie nie powiodło się"
+
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr "Prześlij certyfikat i jego klucz albo jeden plik PKCS#12 zawierający oba"
 
@@ -21322,9 +21342,6 @@ msgstr "Prześlij pliki pakietu do grupy magazynu"
 
 msgid "Upload the certificate your CA issued from the request"
 msgstr "Prześlij certyfikat wystawiony przez CA na podstawie żądania"
-
-msgid "Uploaded file too large."
-msgstr "Przesłany plik jest zbyt duży."
 
 msgid "Uptime"
 msgstr "Czas pracy"
@@ -24259,6 +24276,9 @@ msgstr[2] "Problem"
 
 #~ msgid "Upload Reports"
 #~ msgstr "Prześlij raporty"
+
+#~ msgid "Uploaded file too large."
+#~ msgstr "Przesłany plik jest zbyt duży."
 
 #~ msgid "Use extreme caution with this setting"
 #~ msgstr "Zachowaj szczególną ostrożność przy tym ustawieniu"

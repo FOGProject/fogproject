@@ -16766,6 +16766,10 @@ msgid "The file could not be deleted."
 msgstr ""
 
 #, php-format
+msgid "The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini."
+msgstr ""
+
+#, php-format
 msgid "The file for %s is not the right kind of file. Its first bytes do not match."
 msgstr ""
 
@@ -16777,6 +16781,10 @@ msgid "The file has a field that this version does not know."
 msgstr ""
 
 msgid "The file has no rows to import."
+msgstr ""
+
+#, php-format
+msgid "The file is larger than the %1$s limit for a database import."
 msgstr ""
 
 #, php-format
@@ -18362,6 +18370,13 @@ msgstr ""
 msgid "The upload failed (error %s). It may be larger than post_max_size, currently %s."
 msgstr ""
 
+msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
+msgstr ""
+
+#, php-format
+msgid "The upload is larger than this server accepts (%1$s). Raise post_max_size and upload_max_filesize in php.ini."
+msgstr ""
+
 #, php-format
 msgid "The upload of %s failed. The file may be larger than the server accepts."
 msgstr ""
@@ -19894,6 +19909,9 @@ msgstr ""
 msgid "Upload"
 msgstr ""
 
+msgid "Upload Failed"
+msgstr ""
+
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr ""
 
@@ -19913,9 +19931,6 @@ msgid "Upload snapin files to a storage group"
 msgstr ""
 
 msgid "Upload the certificate your CA issued from the request"
-msgstr ""
-
-msgid "Uploaded file too large."
 msgstr ""
 
 msgid "Uptime"
