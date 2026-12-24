@@ -4488,6 +4488,10 @@ msgid "Command"
 msgstr "Comando"
 
 #, fuzzy
+msgid "Commit"
+msgstr "Comando"
+
+#, fuzzy
 msgid "Common name"
 msgstr "dominio Nome utente"
 
@@ -9467,6 +9471,10 @@ msgstr "plugin installati"
 
 #, fuzzy
 msgid "Installed Date"
+msgstr "plugin installati"
+
+#, fuzzy
+msgid "Installed FOG version"
 msgstr "plugin installati"
 
 msgid "Installed Plugins"

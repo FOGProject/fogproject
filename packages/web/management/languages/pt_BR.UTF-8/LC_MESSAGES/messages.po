@@ -4529,6 +4529,10 @@ msgid "Command"
 msgstr "Snapin Command"
 
 #, fuzzy
+msgid "Commit"
+msgstr "Snapin Command"
+
+#, fuzzy
 msgid "Common name"
 msgstr "domínio usuário"
 
@@ -9577,6 +9581,10 @@ msgstr "Plugins instalados"
 
 #, fuzzy
 msgid "Installed Date"
+msgstr "Plugins instalados"
+
+#, fuzzy
+msgid "Installed FOG version"
 msgstr "Plugins instalados"
 
 msgid "Installed Plugins"
