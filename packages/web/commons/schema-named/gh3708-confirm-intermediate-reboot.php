@@ -6,10 +6,10 @@ return [
     'run' => function (): array {
         return [
             "UPDATE globalSettings SET settingDesc = "
-            . "'Require technician confirmation before an intermediate reboot "
-            . "for Secure Boot enrollment, firmware updates, or firmware "
-            . "preparation before deployment. Scheduled and group tasks wait "
-            . "at each affected computer. Requires compatible FOS.' "
+            . "'Require confirmation before intermediate Secure Boot and "
+            . "firmware reboots on every computer. Scheduled and group tasks "
+            . "wait at each affected client. If registration confirmation was "
+            . "already enabled, firmware tasks now wait too.' "
             . "WHERE settingKey = 'FOG_REGISTRATION_SB_CONFIRM_REBOOT'",
         ];
     },
