@@ -6749,8 +6749,64 @@ function fogHoldEarlyDraw(table) {
   return table;
 }
 
+// Build optional host asset columns from server-rendered headers. The server
+// also uses these keys to allowlist the fields it can fetch for the grid.
+function fogHostAssetColumns(table, opts) {
+  var headers = table.find('thead th[data-host-asset]');
+  var keys = table.find('thead th[data-host-asset], thead th[data-host-asset-existing]').map(function() {
+    return $(this).attr('data-host-asset') || $(this).attr('data-host-asset-existing');
+  }).get();
+  if (!keys.length) {
+    return;
+  }
+  var baseCount = opts.columns.length;
+  opts.columns = opts.columns.concat(headers.map(function() {
+    return {
+      data: $(this).attr('data-host-asset'),
+      visible: false,
+      defaultContent: '',
+      searchBuilderTitle: $(this).text(),
+      render: $.fn.dataTable.render.text()
+    };
+  }).get());
+
+  var load = opts.stateLoadParams;
+  opts.stateLoadParams = function(settings, state) {
+    // Keep layouts saved before the optional columns were appended.
+    if (state.columns && state.columns.length === baseCount) {
+      headers.each(function(index) {
+        state.columns.push({visible: false});
+        if (state.colReorder) {
+          state.colReorder.push(baseCount + index);
+        }
+      });
+    }
+    if (load) {
+      return load.apply(this, arguments);
+    }
+  };
+
+  table.off('.fogHostAssets')
+    .on('preXhr.dt.fogHostAssets', function(e, settings, request) {
+      var api = new $.fn.dataTable.Api(settings);
+      (request.columns || []).forEach(function(column, index) {
+        if (keys.indexOf(column.data) !== -1) {
+          column.globalSearch = api.column(index).visible();
+        }
+      });
+    })
+    .on('column-visibility.dt.fogHostAssets', function(e, settings, index) {
+      var api = new $.fn.dataTable.Api(settings);
+      if (keys.indexOf(api.column(index).dataSrc()) !== -1) {
+        // Fetch newly shown values, and reevaluate the current search.
+        api.draw(false);
+      }
+    });
+}
+
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
+  fogHostAssetColumns($(this), opts);
 
   // Idempotent; every grid calls this and only the first does any work.
   fogMemoizeResponsiveMeasure();

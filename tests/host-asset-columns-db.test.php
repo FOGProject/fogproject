@@ -12,7 +12,11 @@ if (!getenv('FOG_TEST_DSN')) {
     exit(0);
 }
 
+use FOG\Items\Group;
+use FOG\Pages\FirmwareManagement;
+use FOG\Pages\GroupManagement;
 use FOG\Pages\HostManagement;
+use FOG\Pages\TaskManagement;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/edit-field-db.php';
@@ -26,7 +30,35 @@ if (getenv('ASSET_GRID_DB')) {
     if ('1' === getenv('ASSET_GRID_SITE')) {
         FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['host.view', 'host.export']]);
     }
-    if ('export' === getenv('ASSET_GRID_CASE')) {
+    if ('1' === getenv('ASSET_GRID_NO_HOST_VIEW')) {
+        FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['task.view', 'group.view']]);
+    }
+    $kind = getenv('ASSET_GRID_CASE');
+    $taskMethods = [
+        'active' => 'getActiveTasks',
+        'recent' => 'getRecentTasks',
+        'scheduled' => 'getScheduledTasks',
+    ];
+    if (isset($taskMethods[$kind])) {
+        $page = (new \ReflectionClass(TaskManagement::class))->newInstanceWithoutConstructor();
+        $page->{$taskMethods[$kind]}();
+        exit(0);
+    }
+    if ($kind === 'pending') {
+        (new \ReflectionClass(HostManagement::class))->newInstanceWithoutConstructor()->getPendingList();
+    }
+    if ($kind === 'firmware') {
+        (new \ReflectionClass(FirmwareManagement::class))->newInstanceWithoutConstructor()->getHostDeviceList();
+    }
+    if ($kind === 'association') {
+        $page = (new \ReflectionClass(GroupManagement::class))->newInstanceWithoutConstructor();
+        $obj = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'obj');
+        $obj->setAccessible(true);
+        $obj->setValue($page, new Group(1));
+        $page->getHostsList();
+        exit(0);
+    }
+    if ('export' === $kind) {
         (new HostManagement())->exportAll();
     }
     Route::listemGrid('Host');
@@ -63,12 +95,29 @@ $pdo->exec(
     'INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (1, 1), (1, 2), (1, 3), (2, 4)'
 );
 
+$pdo->exec("UPDATE `hosts` SET `hostPending` = '1'");
+$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'scheduled group')");
+$pdo->exec('INSERT INTO `groupMembers` (`gmGroupID`, `gmHostID`) VALUES (1, 1)');
+$pdo->exec("INSERT INTO `scheduledTasks`
+    (`stID`, `stType`, `stTaskTypeID`, `stGroupHostID`, `stIsGroup`)
+    VALUES (1, 'c', 1, 1, '0'), (2, 'c', 1, 2, '0'), (3, 'c', 1, 1, '1')");
+$pdo->exec("INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskTypeID`, `taskStateID`)
+    VALUES (1, 1, 1, 1), (2, 2, 1, 1), (3, 1, 1, 4), (4, 2, 1, 4)");
+$pdo->exec("INSERT INTO `hostFirmware` (`hfHostID`, `hfDeviceID`, `hfName`)
+    VALUES (1, 'bios', 'System BIOS'), (2, 'bios', 'System BIOS'), (3, 'tpm', 'TPM')");
+$pdo->exec("INSERT INTO `firmwareOffer` (`foHostID`, `foDeviceID`, `foVersion`, `foGuids`)
+    VALUES (1, 'bios', '1.2', CONCAT(' guid-1 ', CHAR(13), CHAR(10), 'GUID-2 ')),
+        (1, 'bios', '1.3', 'guid-1')");
+$pdo->exec("INSERT INTO `firmwareDecision` (`fdGuid`, `fdVersion`, `fdState`)
+    VALUES ('guid-1', '1.2', 'approved'), ('guid-2', '1.2', 'excluded'),
+        ('guid-1', '1.3', 'approved')");
+
 $t = new FogChecks();
 $keys = ['mainlink', 'hardwareModel', 'otherTag1', 'otherTag2'];
 $requestColumns = array_map(static function ($key) {
-    return ['data' => $key, 'searchable' => 'true', 'orderable' => 'true', 'search' => ['value' => '']];
+    return ['data' => $key, 'globalSearch' => 'true', 'searchable' => 'true', 'orderable' => 'true', 'search' => ['value' => '']];
 }, $keys);
-$call = static function (array $request, bool $scoped = false, string $kind = 'grid') use ($database, $requestColumns) {
+$call = static function (array $request, bool $scoped = false, string $kind = 'grid', bool $withoutHostView = false) use ($database, $requestColumns) {
     return problemCgi(
         __FILE__,
         $kind,
@@ -76,6 +125,7 @@ $call = static function (array $request, bool $scoped = false, string $kind = 'g
             'ASSET_GRID_DB' => $database,
             'ASSET_GRID_CASE' => $kind,
             'ASSET_GRID_SITE' => $scoped ? '1' : '',
+            'ASSET_GRID_NO_HOST_VIEW' => $withoutHostView ? '1' : '',
             'REQUEST_METHOD' => 'POST',
             'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
         ]),
@@ -159,6 +209,70 @@ $t->check('site scope applies before paging and to both counts', $ids($scoped) =
 $t->check('another site tag cannot match the restricted filter', $ids($grid([
     'searchBuilder' => ['logic' => 'AND', 'criteria' => [$condition('otherTag2', '=', 'remote-only')]],
 ], true)) === []);
+
+$t->check('disabled asset columns are absent from row values and search metadata',
+    !isset($grid(['columns' => $hidden])['_searchtypes']['hardwareModel']));
+
+$baseKeys = [
+    'pending' => 'name',
+    'active' => 'hostname',
+    'recent' => 'hostname',
+    'scheduled' => 'hostLink',
+    'association' => 'mainLink',
+    'firmware' => 'host',
+];
+foreach ($baseKeys as $kind => $baseKey) {
+    $visibleColumns = $requestColumns;
+    $visibleColumns[0]['data'] = $baseKey;
+    $hiddenColumns = $hidden;
+    $hiddenColumns[0]['data'] = $baseKey;
+    $search = ['search' => ['value' => 'INV-0057'], 'length' => 1, 'typegroup' => 'all'];
+    $response = $call($search + ['columns' => $visibleColumns], false, $kind);
+    $payload = json_decode($response['body'], true);
+    $t->check("$kind matches an asset tag before applying the page length",
+        $response['status'] === 200 && ($payload['recordsFiltered'] ?? null) === 1
+        && ($payload['data'][0]['otherTag1'] ?? '') === 'INV-0057');
+    $payload = json_decode($call($search + ['columns' => $hiddenColumns], false, $kind)['body'], true);
+    $t->check("$kind global search excludes the hidden asset columns",
+        isset($payload['data']) && $payload['data'] === []);
+
+    if ($kind === 'pending' || $kind === 'firmware') {
+        continue;
+    }
+    $payload = json_decode($call(['columns' => $visibleColumns], false, $kind, true)['body'], true);
+    $t->check("$kind emits no asset columns without host.view",
+        isset($payload['data'][0]) && !array_key_exists('otherTag1', $payload['data'][0]));
+    $payload = json_decode($call($search + ['columns' => $visibleColumns], false, $kind, true)['body'], true);
+    $t->check("$kind cannot be searched by a forged asset column without host.view",
+        isset($payload['data']) && $payload['data'] === []);
+}
+
+$pdo->exec('RENAME TABLE hardwareModels TO disabledModels, inventory TO disabledInventory');
+try {
+    foreach (['grid', 'pending', 'active', 'recent', 'scheduled', 'association'] as $kind) {
+        $response = $call(['columns' => $hidden], false, $kind);
+        $payload = json_decode($response['body'], true);
+        $t->check("$kind runs without either asset table when all optional columns are hidden",
+            $response['status'] === 200 && !empty($payload['data']));
+    }
+} finally {
+    $pdo->exec('RENAME TABLE disabledModels TO hardwareModels, disabledInventory TO inventory');
+}
+
+$scheduled = json_decode($call([], false, 'scheduled')['body'], true);
+$scheduledRows = array_column($scheduled['data'] ?? [], null, 'id');
+$t->check('group schedule does not resolve a host with the same id',
+    isset($scheduledRows[3]) && array_key_exists('otherTag1', $scheduledRows[3])
+    && $scheduledRows[3]['otherTag1'] === null && $scheduledRows[1]['otherTag1'] === 'INV-0042');
+
+$offered = ['offeredOnly' => 'true', 'order' => [['column' => 2, 'dir' => 'asc']], 'length' => 1];
+$firmwareFirst = json_decode($call($offered, false, 'firmware')['body'], true);
+$firmwareNext = json_decode($call(['start' => 1] + $offered, false, 'firmware')['body'], true);
+$t->check('firmware keeps both releases when sorting and paging on a tied tag',
+    ($firmwareFirst['recordsFiltered'] ?? null) === 2
+    && ($firmwareFirst['recordsTotal'] ?? null) === 4
+    && ($firmwareFirst['data'][0]['decision'] ?? null) === 'excluded'
+    && ($firmwareNext['data'][0]['decision'] ?? null) === 'approved');
 
 $response = $call(['search' => ['value' => '0042']], true, 'export');
 $csv = fopen('php://temp', 'w+b');
