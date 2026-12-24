@@ -8,7 +8,7 @@ node - packages/web/management/js/fog/remoteserver/fog.remoteserver.list.js <<'J
 const source = require('fs').readFileSync(process.argv[2], 'utf8');
 const start = source.indexOf('  function bindingSection(s) {');
 const body = source.slice(start, source.indexOf('\n  }\n', start) + 4);
-if (start < 0 || !/stateSection\(s\) \+ scheduleSection\(s\) \+ bindingSection\(s\)/.test(source)) {
+if (start < 0 || !/stateSection\(s\) \+ bindingSection\(s\)/.test(source)) {
     console.log('FAIL: every card must draw the Host binding part');
     process.exit(1);
 }

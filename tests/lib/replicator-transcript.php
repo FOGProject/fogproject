@@ -293,16 +293,6 @@ abstract class FOGService
     // The real FOGService declares this; FOGReplicator sets it per pass.
     protected $transferLogPath = '';
     /**
-     * Not the main server, so serviceRun() starts no scheduled Apply worker
-     * (#3089). The passes under test do not depend on it.
-     *
-     * @return bool
-     */
-    public static function isMainServer()
-    {
-        return false;
-    }
-    /**
      * The cycle times are written directly: this is the main server.
      *
      * @return bool
