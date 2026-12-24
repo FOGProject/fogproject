@@ -181,6 +181,22 @@ expect "full dev-branch clone owned by another user" \
 expect "shallow dev-branch clone owned by another user" \
     "$(as_root_on_alices_clone "$tmp/shallow-dev-offline")" "1.6.1 1 releases/latest"
 
+# 4b. git refuses the clone and nothing can run as its owner (#3660). The old
+# version.php is gone then, so .git/HEAD says that this is not a release.
+printf "<?php\ndefine('FOG_VERSION', '1.6.1.2');\n" > "$tmp/full-dev/packages/web/commons/version.php"
+git_refuses() {
+    (
+        git() { return 128; }
+        mkdir -p "$tmp/nogit"
+        printf '#!/bin/sh\nexit 128\n' > "$tmp/nogit/git"
+        chmod +x "$tmp/nogit/git"
+        PATH="$tmp/nogit:$PATH"
+        chain "$@"
+    )
+}
+expect "full dev-branch clone that git refuses" \
+    "$(git_refuses "$tmp/full-dev")" "1.6.1 1 releases/latest"
+
 # 5. Release trees keep the FOS release of their tag: a shallow clone of
 # master (the release pin), a shallow clone of the release tag (detached HEAD),
 # and a source tarball with no .git.

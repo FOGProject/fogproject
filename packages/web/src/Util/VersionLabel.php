@@ -32,7 +32,6 @@ namespace FOG\Util;
  */
 class VersionLabel
 {
-    private const NUMBERED = '([0-9]+\.[0-9]+\.[0-9]+)(?:\.[0-9]+|-(beta|feature)\.[0-9]+)';
     private const COMMIT_URL = 'https://github.com/FOGProject/fogproject/commit/';
 
     /**
@@ -48,7 +47,7 @@ class VersionLabel
      */
     public static function label(string $version, string $channel): string
     {
-        if (!preg_match('/\A' . self::NUMBERED . '\z/', $version, $parts)) {
+        if (!preg_match('/\A([0-9]+\.[0-9]+\.[0-9]+)(?:\.[0-9]+|-(beta|feature)\.[0-9]+)\z/', $version, $parts)) {
             return $version;
         }
         $name = isset($parts[2]) ? ucfirst($parts[2]) : $channel;
@@ -102,23 +101,5 @@ class VersionLabel
     public static function installedHtml(): string
     {
         return self::html(FOG_VERSION, FOG_CHANNEL, (string)FOG_COMMIT, (string)FOG_COMMIT_TIME);
-    }
-
-    /**
-     * Text from fogproject.org with the build numbers taken out.
-     *
-     * @param string $text The reply of the version service
-     *
-     * @return string
-     */
-    public static function withoutBuilds(string $text): string
-    {
-        return (string)preg_replace_callback(
-            '/\b' . self::NUMBERED . '\b/',
-            static function ($match) {
-                return self::label($match[0], '');
-            },
-            $text
-        );
     }
 }

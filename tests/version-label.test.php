@@ -50,11 +50,6 @@ $check('the link', strpos($html, 'fogproject/commit/' . $commit . '"') !== false
 $check('no build number', strpos($html, '879') === false, true);
 $check('an unfilled archive placeholder', VersionLabel::html('1.8.1', 'Stable', '$Format:%H$', '$Format:%ct$'), '1.8.1');
 $check('a hostile node', VersionLabel::html('<b>', '', '"><script>', '1'), '&lt;b&gt;');
-$check(
-    'the version service reply',
-    VersionLabel::withoutBuilds('<p>Latest dev-branch version is 1.8.1.879</p><p>beta 1.9.0-beta.4672</p>'),
-    '<p>Latest dev-branch version is 1.8.1</p><p>beta 1.9.0-Beta</p>'
-);
 
 if ($failed) {
     exit(1);
