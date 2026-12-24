@@ -620,10 +620,10 @@ return [
     // nothing to sweep.
     ['child' => 'remoteImages', 'column' => 'riRemoteServerID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 20],
     ['child' => 'remoteImages', 'column' => 'riLocalImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 20],
-    // The server ID a pairing recorded on its first apply (#3089). It means
-    // nothing without the pairing, and a row left behind would refuse the same
-    // server when it is paired again. The table is new: nothing to sweep.
-    ['child' => 'remoteApplyPeers', 'column' => 'rapRemoteID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 20],
+    // The server ID and the pin a pairing recorded on its first apply (#3089).
+    // The row stays without the pairing: it is what a later pairing with the
+    // same server ID is compared with. The table is new: nothing to sweep.
+    ['child' => 'remoteApplyPeers', 'column' => 'rapRemoteID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 20],
     ['child' => 'remoteServers', 'column' => 'rsStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 20],
     // A restore request of the archive tier (schema 564, #2331). `satellite`
     // and CASCADE on both: a request means nothing once the image it came

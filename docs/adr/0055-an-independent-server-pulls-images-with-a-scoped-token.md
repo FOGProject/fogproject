@@ -512,7 +512,10 @@ the same thing, and it is not:
   `FOG_UUID` would cut it off from its archive.
 
 The server ID identifies and does not authenticate. Trust stays with the
-confirmed pin and the token (D5).
+confirmed pin and the token (D5). So Apply source export keeps the pin with the
+server ID, also after the pairing is deleted. Another certificate with a known
+server ID gets the bindings of that ID only after an explicit confirmation, as
+SSH does for a changed host key.
 
 ### Out of scope
 

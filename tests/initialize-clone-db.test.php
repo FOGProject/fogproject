@@ -66,7 +66,7 @@ $pdo->exec(
 );
 $pdo->exec("INSERT INTO remoteImages (riRemoteServerID, riRemoteImageID, riLocalImageID, riAuto, riPullRequested)"
     . " VALUES (1, 7, 9, 1, 1)");
-$pdo->exec("INSERT INTO remoteApplyPeers VALUES (1, '" . str_repeat('c', 32) . "')");
+$pdo->exec("INSERT INTO remoteApplyPeers (rapServerID, rapRemoteID) VALUES ('" . str_repeat('c', 32) . "', 1)");
 $pdo->exec("INSERT INTO remoteApplyObjects VALUES ('" . str_repeat('c', 32) . "', 'host', 7, 2, '{}', '{}', 0)");
 
 $checksums = static function () use ($pdo): array {

@@ -66,9 +66,9 @@ require_once __DIR__ . '/lib/remote-server-page-classes.php';
 $source = str_repeat('b', 32);
 $pdo->prepare('INSERT INTO peerExportIdentity VALUES (1, ?)')->execute([str_repeat('a', 32)]);
 $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (2, 'limited', 'x')");
-$pair = static function (int $id) use ($pdo): void {
+$pair = static function (int $id, string $key = 'A') use ($pdo): void {
     $pdo->prepare('INSERT INTO remoteServers (rsID, rsName, rsURL, rsPin, rsTokenCipher) VALUES (?, ?, ?, ?, ?)')
-        ->execute([$id, 'peer', 'https://src.example.test/fog', str_repeat('A', 43) . '=', RemoteSecret::encrypt('test-token')]);
+        ->execute([$id, 'peer', 'https://src.example.test/fog', str_repeat($key, 43) . '=', RemoteSecret::encrypt('test-token')]);
 };
 $wire = array_fill_keys(array_keys(V2PeerExport::KEYS), []);
 $wire['group'] = [['id' => 5, 'name' => 'from-source']];
@@ -121,7 +121,7 @@ $t->check("an administrator applies the export ($status) " . json_encode($body),
     202 === $status && ['from-source'] === array_values($first) && $source === RemoteApply::expected(1));
 
 [$status] = $call('deleteserverPost', ['id' => 1, 'confirmdel' => 1]);
-$t->check("deleting the pairing deletes its server ID and keeps the bindings ($status)",
+$t->check("deleting the pairing frees its server ID and keeps the bindings ($status)",
     202 === $status && '' === RemoteApply::expected(1)
     && 1 === (int)$pdo->query('SELECT COUNT(*) FROM remoteApplyObjects')->fetchColumn());
 $pair(2);
@@ -134,4 +134,45 @@ $t->check("the same server can be paired again and finds its objects ($status) "
     202 === $status && [array_key_first($first) => 'renamed'] === $groups() && $source === RemoteApply::expected(2));
 $t->check('the report shows both references of a pending membership',
     1 === count(preg_grep('/9 .*5 .*' . $source . '.*77 .*' . str_repeat('c', 32) . '/', $body['details'] ?? [])));
+
+// Another certificate that claims the same server ID.
+$recorded = static function () use ($pdo, $source): string {
+    return substr((string)$pdo->query("SELECT rapPin FROM remoteApplyPeers WHERE rapServerID = '$source'")->fetchColumn(), 0, 1);
+};
+$audited = static function () use ($pdo): int {
+    return (int)$pdo->query("SELECT COUNT(*) FROM auditLog WHERE alText LIKE 'confirmed a new certificate for server ID $source%'")->fetchColumn();
+};
+$call('deleteserverPost', ['id' => 2, 'confirmdel' => 1]);
+$pair(3, 'B');
+$wire['group'][0]['name'] = 'other-cert';
+[$status, $body] = $call('applyexportPost', ['id' => 3]);
+$t->check("another certificate is refused with the server ID to confirm, and nothing is written ($status)",
+    409 === $status && $source === ($body['confirmserver'] ?? null) && false !== strpos($body['error'] ?? '', 'another certificate')
+    && ['renamed'] === array_values($groups()) && 'A' === $recorded() && '' === RemoteApply::expected(3));
+$as(2, ['remoteserver.view', 'group.create', 'group.edit']);
+[$status] = $call('applyexportPost', ['id' => 3, 'confirmserver' => $source]);
+$t->check("a viewer cannot confirm it ($status)", 403 === $status && 'A' === $recorded());
+$as(1, []);
+$before = $audited();
+FogTestHarness::setStatic('Audit', '_current', null);
+\FOG\Audit\Audit::record(['type' => 'test.confirm', 'subjectType' => 'remoteserver', 'subjectID' => 3]);
+[$status] = $call('applyexportPost', ['id' => 3, 'confirmserver' => $source]);
+$t->check("an administrator confirms it: applied, recorded and in the audit log ($status)",
+    202 === $status && ['other-cert'] === array_values($groups()) && 'B' === $recorded() && 0 === $before && 1 === $audited());
+
+// A pin that is confirmed anew on the pairing answers the question too. A new address does not.
+$key = static function (string $key): string {
+    return str_repeat($key, 43) . '=';
+};
+$pdo->exec("UPDATE remoteServers SET rsPendingPin = '" . $key('C') . "' WHERE rsID = 3");
+[$status] = $call('confirmpinPost', ['id' => 3, 'pin' => $key('C')]);
+[$again] = $call('applyexportPost', ['id' => 3]);
+$t->check("a new certificate confirmed on the pairing asks no second time ($status, $again)",
+    202 === $status && 202 === $again && 'C' === $recorded());
+$pdo->exec("UPDATE remoteServers SET rsPin = '', rsPendingPin = '" . $key('D') . "' WHERE rsID = 3");
+$call('confirmpinPost', ['id' => 3, 'pin' => $key('D')]);
+$pdo->exec("UPDATE remoteServers SET rsPendingPin = '" . $key('E') . "' WHERE rsID = 3");
+$call('confirmpinPost', ['id' => 3, 'pin' => $key('E')]);
+[$status] = $call('applyexportPost', ['id' => 3]);
+$t->check("the first pin of a new address leaves the question open ($status)", 409 === $status && 'C' === $recorded());
 $t->finish();

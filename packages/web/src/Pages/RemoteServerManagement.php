@@ -912,6 +912,13 @@ class RemoteServerManagement extends FOGPage
                 self::_clearPeerApproval($server, $row);
             }
             self::_save($server);
+            // A new certificate at the same address answers the question of
+            // Apply too. A new address does not: it has no old pin, so the
+            // recorded one stays and Apply asks.
+            if ('' !== (string)$row['rsPin']) {
+                self::$DB->link()->prepare('UPDATE `remoteApplyPeers` SET `rapPin` = ? WHERE `rapRemoteID` = ? AND `rapPin` = ?')
+                    ->execute([$pending, (int)$row['rsID'], (string)$row['rsPin']]);
+            }
             Audit::identify('remoteserver', (int)$row['rsID'], (string)$row['rsName']);
             Audit::markOutcome(Audit::ALLOWED, 'confirmed the pin');
             self::_sendDone(_('Pin confirmed.'), _('Pin Confirm Success'));
@@ -1366,11 +1373,11 @@ class RemoteServerManagement extends FOGPage
                             );
                         }
                     }
-                    // The recorded server ID goes with the pairing, so the
-                    // same server can be paired again. remoteApplyObjects
-                    // is keyed by that server ID and stays: the new pairing
-                    // finds the objects it applied before.
-                    self::$DB->link()->prepare('DELETE FROM `remoteApplyPeers` WHERE `rapRemoteID` = ?')
+                    // The recorded server ID and its pin stay without a
+                    // pairing, as remoteApplyObjects does. The same server
+                    // can be paired again and finds its objects. A server
+                    // with another pin has to be confirmed first.
+                    self::$DB->link()->prepare('UPDATE `remoteApplyPeers` SET `rapRemoteID` = NULL WHERE `rapRemoteID` = ?')
                         ->execute([(int)$row['rsID']]);
                     if (!(new RemoteServer((int)$row['rsID']))->destroy()) {
                         throw new \Exception(
@@ -2490,15 +2497,30 @@ class RemoteServerManagement extends FOGPage
             $snapshot = RemoteApply::fetch(static function (string $path) use ($row, $token): string {
                 return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX);
             }, RemoteApply::expected($id));
-            $result = RemoteApply::apply($id, $snapshot, $site, static function () use ($id, $row): void {
+            $result = RemoteApply::apply($id, $snapshot, $site, static function () use ($id, $row): string {
                 $current = self::_serverRow($id, true);
                 foreach (['rsURL', 'rsPin', 'rsPendingPin', 'rsTokenCipher', 'rsEnabled'] as $field) {
                     if ($row[$field] !== $current[$field]) {
                         throw new \RuntimeException(_('The remote pairing changed during the pull.'), 409);
                     }
                 }
-            });
+                return (string)$current['rsPin'];
+            }, (string)self::requestParam('confirmserver', ''));
             Audit::identify('remoteserver', $id, (string)$row['rsName']);
+            if (isset($result['confirm'])) {
+                Audit::markOutcome(Audit::FAILED, 'the certificate is not the one recorded for server ID ' . $result['confirm']);
+                static::jsonSend(HTTPResponseCodes::HTTP_CONFLICT, (string)json_encode([
+                    'error' => sprintf(
+                        _('Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here.'),
+                        $result['confirm']
+                    ),
+                    'title' => $title, 'confirmserver' => $result['confirm'],
+                ]));
+                return;
+            }
+            if ($result['confirmed']) {
+                Audit::markOutcome(Audit::ALLOWED, 'confirmed a new certificate for server ID ' . $snapshot['serverId']);
+            }
             $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
             foreach ($result['conflicts'] as $item) {
                 $source = $snapshot['collections'][$item['type']][$item['id']] ?? [];

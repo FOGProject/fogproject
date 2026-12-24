@@ -540,24 +540,31 @@
     });
   });
 
-  root.on('click', '.remoteserver-apply-export', function() {
-    var btn = $(this), card = btn.closest('.remoteserver-card');
-    if (!window.confirm(t('confirm-apply-export'))) {
-      return;
-    }
+  // confirmServer is the server ID that the user accepts with its new certificate.
+  function applyExport(btn, confirmServer) {
+    var card = btn.closest('.remoteserver-card');
     btn.prop('disabled', true);
     var result = card.find('.remoteserver-apply-result').empty();
     post('applyexport', {
       id: card.data('id'),
-      site: card.find('.remoteserver-apply-site').val() || ''
+      site: card.find('.remoteserver-apply-site').val() || '',
+      confirmserver: confirmServer
     }, function(err, response) {
       btn.prop('disabled', false);
       if (!err) {
         $.each(response.details || [], function(i, line) {
           $('<li>').text(line).appendTo(result);
         });
+      } else if (!confirmServer && response && response.confirmserver && window.confirm(response.error)) {
+        applyExport(btn, response.confirmserver);
       }
     });
+  }
+
+  root.on('click', '.remoteserver-apply-export', function() {
+    if (window.confirm(t('confirm-apply-export'))) {
+      applyExport($(this), '');
+    }
   });
 
   root.on('click', '.remoteserver-delete', function() {

@@ -64,9 +64,13 @@ $read = static function (string $path) use (&$wire, $source): string {
     return (string)json_encode(['version' => 1, 'serverId' => $source, 'data' => $rows,
         'page' => ['returned' => count($rows), 'total' => count($rows), 'nextCursor' => null]]);
 };
-$apply = static function () use ($read): array {
+$pin = 'pin-1';
+$lock = static function () use (&$pin): string {
+    return $pin;
+};
+$apply = static function () use ($read, $lock): array {
     $snapshot = RemoteApply::fetch($read, RemoteApply::expected(3));
-    return RemoteApply::apply(3, $snapshot, 0, static function (): void {});
+    return RemoteApply::apply(3, $snapshot, 0, $lock);
 };
 $first = $apply();
 $id = (int)$pdo->query("SELECT hostID FROM hosts WHERE hostName='source-host' AND hostExportOrigin='imported'")->fetchColumn();
@@ -113,7 +117,7 @@ try {
     RemoteApply::apply(4, ['serverId' => $newPeer, 'collections' => [
         'host' => [], 'group' => [91 => ['name' => 'not-in-site']], 'inventory' => [],
         'macaddressassociation' => [], 'groupassociation' => [],
-    ]], 20, static function (): void {});
+    ]], 20, $lock);
     $t->check('a refused site leaves both the object and the pairing unbound', false);
 } catch (\Exception $e) {
     $t->check('a refused site leaves both the object and the pairing unbound',
@@ -129,6 +133,10 @@ $reader = static function (string $source, array $rows, int $limit = 100): calla
     return static function (string $path) use ($source, $rows, $limit): string {
         [$collection, $query] = explode('?', substr($path, strlen('/api/v2')), 2);
         parse_str($query, $args);
+        foreach ($rows as &$sorted) {
+            usort($sorted, static fn (array $a, array $b): int => $a['id'] <=> $b['id']);
+        }
+        unset($sorted);
         foreach (array_keys($rows) as $type) {
             if (V2PeerExport::pathOf($type) === $collection) {
                 $from = (int)($args['cursor'] ?? 0);
@@ -141,12 +149,13 @@ $reader = static function (string $source, array $rows, int $limit = 100): calla
         throw new \RuntimeException('unknown path');
     };
 };
-$pull = static function (int $pairing, string $source, array $rows, int $site = 0, int $limit = 100) use ($reader): array {
+$pull = static function (int $pairing, string $source, array $rows, int $site = 0, int $limit = 100, string $confirm = '') use ($reader, $lock): array {
     return RemoteApply::apply(
         $pairing,
         RemoteApply::fetch($reader($source, $rows, $limit), RemoteApply::expected($pairing)),
         $site,
-        static function (): void {}
+        $lock,
+        $confirm
     );
 };
 $refusal = static function (callable $work): int {
@@ -326,14 +335,14 @@ $t->check('an export of more than one page is read whole', '5' === $one("SELECT 
 unset($rows['host'][4], $rows['macaddressassociation'][4]);
 $marks = "SELECT COUNT(*) FROM remoteApplyObjects WHERE raoServerID='$paged' AND raoMissing=1";
 $cut = $reader($paged, $rows, 2);
-$code = $refusal(static function () use ($cut, $paged): void {
+$code = $refusal(static function () use ($cut, $paged, $lock): void {
     $snapshot = RemoteApply::fetch(static function (string $path) use ($cut): string {
         if (false !== strpos($path, 'cursor=2')) {
             throw new \RuntimeException('cut', 599);
         }
         return $cut($path);
     }, $paged);
-    RemoteApply::apply(14, $snapshot, 0, static function (): void {});
+    RemoteApply::apply(14, $snapshot, 0, $lock);
 });
 $t->check('a read that stops half way marks nothing', 599 === $code && '0' === $one($marks));
 $pull(14, $paged, $rows, 0, 2);
@@ -389,6 +398,142 @@ $pull(16, $scoped, $both);
 $t->check('a user of the catch-all site creates without a site and updates a host of any site',
     false === $siteOf('two-sites') && false !== $one("SELECT hostID FROM hosts WHERE hostName='two-sites'")
     && '10' === $siteOf('catch-all-edit'));
+$as(['*']);
+
+// An object that was deleted and added again at the source has a new ID.
+$fieldsOf = static function (array $report): array {
+    return array_map(static function (array $item): array {
+        return [$item['type'], $item['id'], $item['fields']];
+    }, $report['conflicts']);
+};
+$re = str_repeat('4', 32);
+$boundTo = static function (string $type, int $id) use ($one, $re) {
+    return $one("SELECT raoLocalID FROM remoteApplyObjects WHERE raoServerID='$re' AND raoType='$type' AND raoSourceID=$id");
+};
+$report1 = static function (int $id, int $day, string $serial) use ($inventory): array {
+    return ['id' => $id, 'hostId' => 1, 'sysSerial' => $serial, 'collectedAt' => "2026-04-0{$day}T10:00:00Z"] + $inventory;
+};
+$rows = [
+    'host' => [['id' => 1, 'name' => 're-host']], 'group' => [['id' => 2, 'name' => 're-group']],
+    'macaddressassociation' => [$mac(3, 1, '02:00:00:00:70:01'), $mac(4, 1, '02:00:00:00:70:02', false),
+        $mac(5, 1, '02:00:00:00:70:03', false)],
+    'inventory' => [$report1(5, 1, 'a')], 'groupassociation' => [$edge(6, $re, [$re, 2], [$re, 1])],
+];
+$pull(20, $re, $rows);
+$was = [$boundTo('host', 1), $boundTo('group', 2), $boundTo('macaddressassociation', 4), $boundTo('inventory', 5),
+    $boundTo('groupassociation', 6)];
+$rows['inventory'] = [$report1(7, 2, 'b')];
+$rows['groupassociation'][0]['id'] = 16;
+$rows['macaddressassociation'][1]['id'] = 14;
+$rows['macaddressassociation'][2]['mac'] = '02:00:00:00:70:33';
+$report = $pull(20, $re, $rows);
+$t->check('a new source ID for the same inventory, MAC and membership moves the binding: ' . json_encode($report),
+    [] === $report['conflicts'] && [] === $report['missing']
+    && array_slice($was, 2) === [$boundTo('macaddressassociation', 14), $boundTo('inventory', 7), $boundTo('groupassociation', 16)]
+    && false === $boundTo('inventory', 5) && 'b' === $one("SELECT iSysserial FROM inventory WHERE iID={$was[3]}")
+    && '02:00:00:00:70:33' === $one('SELECT hmMAC FROM hostMAC WHERE hmID=' . $boundTo('macaddressassociation', 5)));
+$rows['inventory'][] = $report1(8, 3, 'c');
+$rows['macaddressassociation'][1]['mac'] = '02:00:00:00:70:22';
+$rows['macaddressassociation'][] = $mac(15, 1, '02:00:00:00:70:02', false);
+$rows['groupassociation'][] = $edge(17, $re, [$re, 2], [$re, 1]);
+$report = $pull(20, $re, $rows);
+$t->check('when the old ID is still in the export, only that row is a conflict: ' . json_encode($report['conflicts']), [
+    ['macaddressassociation', 15, ['mac']], ['inventory', 8, ['binding']], ['groupassociation', 17, ['binding']],
+] === $fieldsOf($report) && '02:00:00:00:70:22' === $one("SELECT hmMAC FROM hostMAC WHERE hmID={$was[2]}")
+    && 'b' === $one("SELECT iSysserial FROM inventory WHERE iID={$was[3]}"));
+$rows = [
+    'host' => [['id' => 31, 'name' => 're-host-2']], 'group' => [['id' => 32, 'name' => 're-group']],
+    'macaddressassociation' => [$mac(33, 31, '02:00:00:00:70:01')],
+    'groupassociation' => [$edge(36, $re, [$re, 32], [$re, 31])],
+] + $empty;
+$report = $pull(20, $re, $rows);
+$t->check('a host with the same primary MAC and a group with the same name move too: ' . json_encode($report['conflicts']),
+    [] === $report['conflicts'] && 0 === $report['created'] && [$was[0], $was[1]] === [$boundTo('host', 31), $boundTo('group', 32)]
+    && $was[4] === $boundTo('groupassociation', 36) && 're-host-2' === $one("SELECT hostName FROM hosts WHERE hostID={$was[0]}"));
+$rows['host'][] = ['id' => 41, 'name' => 're-host-2'];
+$rows['macaddressassociation'][] = $mac(43, 41, '02:00:00:00:70:41');
+$rows['host'][0]['id'] = 51;
+$rows['macaddressassociation'][0] = $mac(53, 51, '02:00:00:00:70:51');
+$report = $pull(20, $re, $rows);
+$t->check('a host with the old name and another MAC is another machine',
+    [['host', 41, ['name']], ['host', 51, ['name']]] === $fieldsOf($report) && $was[0] === $boundTo('host', 31));
+
+// The bindings of a server ID belong to its certificate.
+$rows = ['group' => [['id' => 1, 'name' => 'pinned']]] + $empty;
+$pinned = str_repeat('3', 32);
+$pull(21, $pinned, $rows);
+$pdo->exec('UPDATE remoteApplyPeers SET rapRemoteID = NULL WHERE rapRemoteID = 21');
+$pull(22, $pinned, $rows);
+$t->check('the same pin gets the bindings back with no question', $pinned === RemoteApply::expected(22));
+$pdo->exec('UPDATE remoteApplyPeers SET rapRemoteID = NULL WHERE rapRemoteID = 22');
+$rows['group'][0]['name'] = 'taken-over';
+$state = static function () use ($pdo): string {
+    return json_encode([$pdo->query('SELECT * FROM `groups`')->fetchAll(), $pdo->query('SELECT * FROM remoteApplyPeers')->fetchAll(),
+        $pdo->query('SELECT * FROM remoteApplyObjects')->fetchAll()]);
+};
+$held = $state();
+foreach (['pin-2', ''] as $pin) {
+    $t->check("another or no pin ('$pin') writes nothing and asks", ['confirm' => $pinned] === $pull(23, $pinned, $rows) && $held === $state());
+}
+$pin = 'pin-2';
+$t->check('a confirmation of another server ID is no answer', ['confirm' => $pinned] === $pull(23, $pinned, $rows, 0, 100, $re) && $held === $state());
+$report = $pull(23, $pinned, $rows, 0, 100, $pinned);
+$t->check('the confirmation applies and stores the new pin', true === $report['confirmed'] && 1 === $report['updated']
+    && 'pin-2' === $one("SELECT rapPin FROM remoteApplyPeers WHERE rapServerID='$pinned'")
+    && false === $pull(23, $pinned, $rows)['confirmed']);
+$pin = 'pin-1';
+
+// The MAC filter of this server, on each new or changed MAC.
+$filter = str_repeat('2', 32);
+$rows = ['host' => [['id' => 1, 'name' => 'filter-host']], 'macaddressassociation' => [$mac(1, 1, '02:00:00:00:80:01'),
+    $mac(2, 1, '0a:00:00:00:80:02', false)]] + $empty;
+$pdo->exec("REPLACE INTO globalSettings (settingKey,settingDesc,settingValue,settingCategory) VALUES ('FOG_QUICKREG_PENDING_MAC_FILTER','','0a:00','x')");
+\FOG\Base\FOGBase::clearSettingsCache('FOG_QUICKREG_PENDING_MAC_FILTER');
+$macsOf = static function () use ($pdo): array {
+    return $pdo->query("SELECT hmMAC FROM hostMAC JOIN hosts ON hostID=hmHostID WHERE hostName='filter-host' ORDER BY hmID")
+        ->fetchAll(\PDO::FETCH_COLUMN);
+};
+$report = $pull(24, $filter, $rows);
+$t->check('a filtered additional MAC is a conflict: ' . json_encode($report['conflicts']),
+    [['macaddressassociation', 2, ['mac']]] === $fieldsOf($report) && ['02:00:00:00:80:01'] === $macsOf());
+$rows['macaddressassociation'] = [$mac(1, 1, '0a:00:00:00:80:01'), $mac(3, 1, '02:00:00:00:80:03', false)];
+$report = $pull(24, $filter, $rows);
+$t->check('and so is a primary MAC that changes to a filtered one, while the others are applied',
+    [['macaddressassociation', 1, ['mac']]] === $fieldsOf($report) && ['02:00:00:00:80:01', '02:00:00:00:80:03'] === $macsOf());
+$pdo->exec("UPDATE globalSettings SET settingValue='' WHERE settingKey='FOG_QUICKREG_PENDING_MAC_FILTER'");
+\FOG\Base\FOGBase::clearSettingsCache('FOG_QUICKREG_PENDING_MAC_FILTER');
+
+// The report does not name an object that the caller may not see. User 1 is in site 20 only.
+$hide = str_repeat('1', 32);
+$rows = ['host' => [['id' => 1, 'name' => 'hidden']], 'group' => [['id' => 2, 'name' => 'hidden-group']],
+    'macaddressassociation' => [$mac(1, 1, '02:00:00:00:90:01')], 'groupassociation' => [$edge(1, $hide, [$hide, 2], [$hide, 1])]] + $empty;
+$pull(25, $hide, $rows, 10);
+$bad = $rows;
+$bad['host'][0]['name'] = 'not good';
+$bad['group'][0]['name'] = ' x';
+$bad['macaddressassociation'] = [$mac(1, 1, 'no-mac'), $mac(9, 1, 'no-mac')];
+$bad['inventory'] = [['id' => 1, 'hostId' => 1, 'collectedAt' => 'never'] + $inventory];
+$bad['groupassociation'] = [];
+$pdo->exec('DELETE FROM siteUserMembers');
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (20,1)');
+$as($all);
+$report = $pull(25, $hide, $bad);
+$t->check('a bad record of a hidden object is not in the report: ' . json_encode($report['conflicts']), [] === $report['conflicts']);
+$pdo->exec("UPDATE hosts SET hostExportOrigin='local' WHERE hostName='hidden'");
+$pdo->exec("UPDATE `groups` SET groupExportOrigin='local' WHERE groupName='hidden-group'");
+$report = $pull(25, $hide, $rows);
+$t->check('nor is a changed origin or a pending membership of one: ' . json_encode($report),
+    [] === $report['conflicts'] && [] === $report['pending']);
+$as(['*']);
+$report = $pull(25, $hide, $rows);
+$t->check('and a user with full access sees all of them', [['group', 2, ['binding']], ['host', 1, ['binding']]] === $fieldsOf($report)
+    && [1] === array_column($report['pending'], 'id'));
+$as($all);
+$mine = str_repeat('0', 31) . '1';
+$report = $pull(26, $mine, ['host' => [['id' => 1, 'name' => 'mine']], 'macaddressassociation' => [$mac(1, 1, '02:00:00:00:90:02')],
+    'inventory' => [['id' => 1, 'hostId' => 1, 'collectedAt' => 'never'] + $inventory]] + $empty);
+$report = $pull(26, $mine, ['host' => [['id' => 1, 'name' => 'mine too']], 'macaddressassociation' => [$mac(1, 1, '02:00:00:00:90:02')]] + $empty);
+$t->check('a user sees the conflicts of a host in their own site', [['host', 1, ['name']]] === $fieldsOf($report));
 $as(['*']);
 
 foreach ([false, true] as $wrongIdentity) {
