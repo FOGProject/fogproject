@@ -3287,6 +3287,19 @@ class NetworkManagement extends FOGPage
             case 'site_source_both':
                 return _('Choose site storage nodes or a storage group, not '
                     . 'both.');
+            case 'site_needs_nodes':
+                return _('A site with no network needs site storage nodes or '
+                    . 'a storage group.');
+            case 'profile_no_network':
+                return _('A site with no network cannot have a registration '
+                    . 'profile.');
+            case 'profile_bound':
+                return _('This scope has a registration profile. Save it with '
+                    . 'no registration profile first, then clear the '
+                    . 'network.');
+            case 'menu_limit':
+                return _('Menu entries are limited to this network. Remove it '
+                    . 'from those entries first, then clear it here.');
         }
         return $this->_netSettingsError($code);
     }
@@ -3557,6 +3570,7 @@ class NetworkManagement extends FOGPage
             }
             $state = '&mdash;';
             $noRange = NetworkScopes::isSiteOnly($r);
+            $hasNetwork = NetworkScopes::hasNetwork($r);
             // A disabled row is not written, so it has no state to show. A
             // row with no range is a site: it hands out nothing.
             if ($noRange) {
@@ -3576,7 +3590,7 @@ class NetworkManagement extends FOGPage
                 . ' data-family="' . $e($r['family']) . '"'
                 . ' data-interface="' . $e($r['interface']) . '"'
                 . ' data-network="' . $e($r['network']) . '"'
-                . ' data-prefix="' . (int)$r['prefix'] . '"'
+                . ' data-prefix="' . ($hasNetwork ? (int)$r['prefix'] : '') . '"'
                 . ' data-rangestart="' . $e($r['rangeStart']) . '"'
                 . ' data-rangeend="' . $e($r['rangeEnd']) . '"'
                 . ' data-router="' . $e($r['router']) . '"'
@@ -3604,7 +3618,9 @@ class NetworkManagement extends FOGPage
                 . '<td>' . ('' === $r['interface']
                     ? '&mdash;'
                     : $e($r['interface'])) . '</td>'
-                . '<td>' . $e($r['network'] . '/' . $r['prefix']) . '</td>'
+                . '<td>' . ($hasNetwork
+                    ? $e($r['network'] . '/' . $r['prefix'])
+                    : $e(_('No network'))) . '</td>'
                 . '<td>' . ($noRange
                     ? '&mdash;'
                     : $e($r['rangeStart'] . ' - ' . $r['rangeEnd']))
@@ -4273,7 +4289,14 @@ class NetworkManagement extends FOGPage
                 ' id="scope-interface-row"'
                 . self::fieldWhen(['scope-kind' => 'direct'])
             ))
-            . $field('network', $text('network', 45))
+            . $field(
+                'network',
+                $text('network', 45),
+                // Only a scope with no DHCP data may have no network (#3688).
+                $siteOnly
+                    ? _('Leave empty for a site that hosts are pinned to by hand.')
+                    : ''
+            )
             . $field('prefix', $text('prefix', 2))
             . ($siteOnly ? '' : $field('rangeStart', $text('rangeStart', 45))
                 . $field('rangeEnd', $text('rangeEnd', 45))
@@ -4443,8 +4466,7 @@ class NetworkManagement extends FOGPage
                     ]
                 );
             }
-            $what = $row['name'] . ' ' . $row['network'] . '/'
-                . $row['prefix'];
+            $what = NetworkScopes::label($row);
             if ('delete' === $action) {
                 $manager->remove($id);
                 $audit('netscope.deleted', $id, $what);
@@ -4572,6 +4594,16 @@ class NetworkManagement extends FOGPage
             // it on: absent, "on", "0" and an array all store 0.
             'bootFiles' => '1' === $read('bootFiles')
         ];
+        // The rules of a site with no network (#3688). A refused row has no
+        // network either, so they run only on a row that passed.
+        if ([] === $errors) {
+            $errors = NetworkScopes::noNetworkErrors(
+                $values,
+                $stored,
+                null !== $stored && !NetworkScopes::hasNetwork($values)
+                && $manager->isMenuLimit($id)
+            );
+        }
         // A site-only scope is always stored disabled: it hands out nothing.
         // An edit has no enabled value, so the stored flag stays.
         if ($siteOnly && 'add' === $action) {
@@ -4621,8 +4653,7 @@ class NetworkManagement extends FOGPage
         $audit(
             'add' === $action ? 'netscope.added' : 'netscope.changed',
             $id,
-            $values['name'] . ' ' . $values['network'] . '/'
-            . $values['prefix'] . ' boot files '
+            NetworkScopes::label($values) . ' boot files '
             . ($values['bootFiles'] ? 'on' : 'off') . ' site group '
             . (null === $values['storageGroupID']
                 ? 'none'
@@ -6415,6 +6446,9 @@ class NetworkManagement extends FOGPage
             case 'vlan_exists':
                 return _('This VLAN exists or is in flight. The import never '
                     . 'changes a VLAN.');
+            case 'no_network':
+                return _('This scope has no network, so it cannot limit a '
+                    . 'menu entry.');
         }
         if ('*' === $field && 'unknown_key' === $code) {
             return _('The file has a field that this version does not know.');

@@ -55,6 +55,8 @@ class BinWorld
     public $passwords = [];
     /** @var int[] the networkScopes ids that exist */
     public $networks = [];
+    /** @var int[] the ids in $networks whose scope has no network (#3688) */
+    public $noNetwork = [];
     /** @var array uId => uName */
     public $users = [];
     /** @var array doID => deletedObjects row */
@@ -209,11 +211,14 @@ $db->responder = function ($sql, $p) use ($world, $db) {
         }
         return [];
     }
-    if (0 === strpos($flat, 'SELECT `nsID` FROM `networkScopes`')) {
+    if (0 === strpos($flat, 'SELECT `nsID`,`nsNetwork` FROM `networkScopes`')) {
         $out = [];
         foreach ($p as $v) {
             if (in_array((int)$v, $world->networks, true)) {
-                $out[] = ['nsID' => (int)$v];
+                $out[] = [
+                    'nsID' => (int)$v,
+                    'nsNetwork' => in_array((int)$v, $world->noNetwork, true) ? null : '10.0.' . (int)$v . '.0'
+                ];
             }
         }
         return $out;
@@ -289,6 +294,7 @@ function binReset()
     $world->limits = [[11, 1], [11, 2]];
     $world->passwords = [11 => ['$2y$10$hashhashhash', 5, '2026-11-01 10:00:00']];
     $world->networks = [1, 2, 3];
+    $world->noNetwork = [];
     $world->users = [5 => 'ann'];
     $world->bin = [];
     $world->lastDoID = 0;
@@ -567,6 +573,9 @@ $refusal('missing WinPE media', function ($w) {
 $refusal('missing network', function ($w) {
     $w->networks = [1, 3];
 }, 'network(s) 2 no longer exist');
+$refusal('a limit whose scope has no network now (#3688)', function ($w) {
+    $w->noNetwork = [2];
+}, 'scope(s) 2 have no network');
 
 // The default rule.
 binReset();

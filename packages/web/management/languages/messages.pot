@@ -117,6 +117,12 @@ msgid_plural "%1$d hosts already had a task and were left out: %2$s."
 msgstr[0] ""
 msgstr[1] ""
 
+#, php-format
+msgid "%1$d image uses the WIM file of image %2$s. Delete it first."
+msgid_plural "%1$d images use the WIM file of image %2$s. Delete them first."
+msgstr[0] ""
+msgstr[1] ""
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -501,6 +507,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
+msgid "%d image outside your scope uses this file too."
+msgid_plural "%d images outside your scope use this file too."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d item waits while its image or snapin is in Recently Deleted."
 msgid_plural "%d items wait while their image or snapin is in Recently Deleted."
 msgstr[0] ""
@@ -738,6 +750,10 @@ msgstr ""
 
 #, php-format
 msgid "%s (master node, disabled)"
+msgstr ""
+
+#, php-format
+msgid "%s (no network)"
 msgstr ""
 
 #, php-format
@@ -1269,6 +1285,10 @@ msgid "A capture of a protected image also answers 400. Nothing was created."
 msgstr ""
 
 msgid "A capture of this image is still landing. Try again when it is done."
+msgstr ""
+
+#, php-format
+msgid "A capture, a WIM import or a remote pull is changing the files of the image %s. Try again."
 msgstr ""
 
 msgid "A client ID is required"
@@ -1816,6 +1836,15 @@ msgid "A signing request for %s is ready to download. Have your CA sign it, then
 msgstr ""
 
 msgid "A site already exists with this name!"
+msgstr ""
+
+msgid "A site with no network cannot have a registration profile."
+msgstr ""
+
+msgid "A site with no network cannot limit a menu entry. Remove it from the networks."
+msgstr ""
+
+msgid "A site with no network needs site storage nodes or a storage group."
 msgstr ""
 
 msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
@@ -2483,6 +2512,9 @@ msgstr ""
 msgid "After a deploy of the whole image, FOS removes a UEFI boot entry when this deploy removed its partition, or when its boot file is missing from the disk. It keeps every other entry, such as one that an earlier deploy left. It does nothing on a computer that starts in BIOS mode."
 msgstr ""
 
+msgid "After an import, choose the edition of each of these images again."
+msgstr ""
+
 msgid "After every deploy"
 msgstr ""
 
@@ -3002,10 +3034,6 @@ msgstr ""
 
 #, php-format
 msgid "Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
-msgstr ""
-
-#, php-format
-msgid "Another capture or import is changing the folder %s. Try again."
 msgstr ""
 
 msgid "Another change is not finished. Wait for it, then try again."
@@ -4540,6 +4568,9 @@ msgstr ""
 msgid "Choose site storage nodes or a storage group, not both."
 msgstr ""
 
+msgid "Choose the edition again"
+msgstr ""
+
 msgid "Choose the networks from the list."
 msgstr ""
 
@@ -4721,6 +4752,9 @@ msgstr ""
 msgid "Click Here"
 msgstr ""
 
+msgid "Click Read file, then select an edition."
+msgstr ""
+
 msgid "Client Authentication Failures"
 msgstr ""
 
@@ -4812,6 +4846,9 @@ msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
+msgstr ""
+
+msgid "Commit"
 msgstr ""
 
 msgid "Common name"
@@ -7000,6 +7037,12 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
+msgid "FOG cannot run a task with these images yet. You can make them now and deploy them after a later update."
+msgstr ""
+
+msgid "FOG cannot run a task with this image yet."
+msgstr ""
+
 msgid "FOG cannot store this subject."
 msgstr ""
 
@@ -8965,6 +9008,10 @@ msgid "Image %s has no verified copy on any storage node (policy Require Verifie
 msgstr ""
 
 #, php-format
+msgid "Image %s is pulled from another FOG server, so it cannot use the WIM file of another image."
+msgstr ""
+
+#, php-format
 msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
 msgstr ""
 
@@ -8977,11 +9024,31 @@ msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy R
 msgstr ""
 
 #, php-format
+msgid "Image %s uses the WIM file of another image, so it cannot be pulled from another FOG server."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image, so it cannot have a storage group."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image. FOG cannot run a task with it yet."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image. Only its name, description, Enabled and Protected can change."
+msgstr ""
+
+#, php-format
 msgid "Image %s: no longer eligible or changed on this server, pull stopped"
 msgstr ""
 
 #, php-format
 msgid "Image %s: not replaced, a task uses it or it changed on this server"
+msgstr ""
+
+#, php-format
+msgid "Image %s: not replaced, its folder holds files that no pull put there"
 msgstr ""
 
 #, php-format
@@ -9175,6 +9242,9 @@ msgid "Image replication is on. FOGSyncReplicator pulls on its next pass."
 msgstr ""
 
 msgid "Image replication is turned off."
+msgstr ""
+
+msgid "Image skipped: it needs a FOG login that may use this image and the image that holds its WIM file."
 msgstr ""
 
 msgid "Image to deploy"
@@ -9471,7 +9541,15 @@ msgid "Index"
 msgstr ""
 
 #, php-format
+msgid "Index %1$d of the pulled image.wim has an applied size of %2$d bytes, but the source says %3$d. Nothing was changed."
+msgstr ""
+
+#, php-format
 msgid "Index %d has no Windows installation that FOG can deploy."
+msgstr ""
+
+#, php-format
+msgid "Index %d is for another processor architecture than this image."
 msgstr ""
 
 msgid "Index available"
@@ -10334,6 +10412,9 @@ msgstr ""
 msgid "Leave blank to keep the current password"
 msgstr ""
 
+msgid "Leave empty for a site that hosts are pinned to by hand."
+msgstr ""
+
 msgid "Leave empty or enter 0 for unlimited image pulls."
 msgstr ""
 
@@ -10921,10 +11002,16 @@ msgstr ""
 msgid "Make and model"
 msgstr ""
 
+msgid "Make another image from a WIM file"
+msgstr ""
+
 msgid "Make default"
 msgstr ""
 
 msgid "Make primary"
+msgstr ""
+
+msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, and FOG cannot run a task with it yet. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
 msgstr ""
 
 msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
@@ -11135,6 +11222,9 @@ msgid "Menu added!"
 msgstr ""
 
 msgid "Menu cloned!"
+msgstr ""
+
+msgid "Menu entries are limited to this network. Remove it from those entries first, then clear it here."
 msgstr ""
 
 msgid "Menu limits"
@@ -11416,6 +11506,9 @@ msgstr ""
 msgid "Name for the new kernel"
 msgstr ""
 
+msgid "Name of the new image"
+msgstr ""
+
 msgid "Name of the new script"
 msgstr ""
 
@@ -11555,6 +11648,9 @@ msgid "New Address"
 msgstr ""
 
 msgid "New image"
+msgstr ""
+
+msgid "New image from this edition"
 msgstr ""
 
 msgid "New key must be a string"
@@ -11933,6 +12029,9 @@ msgid "No more addresses"
 msgstr ""
 
 msgid "No need to sync"
+msgstr ""
+
+msgid "No network"
 msgstr ""
 
 msgid "No network discovery yet. Run the Network Discovery task."
@@ -12572,6 +12671,10 @@ msgid "Not restored: restore its parent menu %1$s first (%2$s)."
 msgstr ""
 
 #, php-format
+msgid "Not restored: scope(s) %1$s have no network (%2$s)."
+msgstr ""
+
+#, php-format
 msgid "Not restored: the %s plugin that owns this item is not installed."
 msgstr ""
 
@@ -12580,6 +12683,9 @@ msgid "Not restored: the WinPE media of %s no longer exists."
 msgstr ""
 
 msgid "Not restored: the boot menu entry of the profile could not be made."
+msgstr ""
+
+msgid "Not restored: the image that holds its WIM file no longer exists or is outside your scope."
 msgstr ""
 
 msgid "Not restored: the saved id or a saved unique value is already in use."
@@ -18294,6 +18400,9 @@ msgstr ""
 msgid "The URL points at this server (%s)"
 msgstr ""
 
+msgid "The WIM file changed while FOG read it. Try again."
+msgstr ""
+
 msgid "The WinPE media does not exist."
 msgstr ""
 
@@ -19209,6 +19318,10 @@ msgstr ""
 msgid "The ids of the task. Nothing else is sent."
 msgstr ""
 
+#, php-format
+msgid "The image %s changed during the import. Nothing was imported. Try again."
+msgstr ""
+
 msgid "The image OS does not exist."
 msgstr ""
 
@@ -19221,7 +19334,7 @@ msgstr ""
 msgid "The image could not be unlinked."
 msgstr ""
 
-msgid "The image definition, in the shape GET /image/export gives one row. References go by name."
+msgid "The image definition, in the shape GET /image/export gives one row. References go by name. It also has `wimIndex` and `wimAppliedBytes`, which the export leaves out."
 msgstr ""
 
 msgid "The image does not exist."
@@ -19231,6 +19344,9 @@ msgid "The image file on this node is a symlink, and a symlink is not copied."
 msgstr ""
 
 msgid "The image folder cannot be read on this node."
+msgstr ""
+
+msgid "The image folder holds files that no pull put there. Accept the source copy to replace them."
 msgstr ""
 
 msgid "The image folder holds no files."
@@ -19326,6 +19442,10 @@ msgstr ""
 msgid "The image storage group assigned is not valid"
 msgstr ""
 
+#, php-format
+msgid "The image that holds the WIM file of %s has no imported file."
+msgstr ""
+
 msgid "The image verification schedule is due"
 msgstr ""
 
@@ -19345,6 +19465,9 @@ msgid "The images."
 msgstr ""
 
 msgid "The imaging engine cannot change after an image is created."
+msgstr ""
+
+msgid "The imaging engines the caller can pull, joined with commas. Only the exact name `wim` has an effect: without it, the list leaves out every WIM image and the grant of one answers 409. A Partclone image needs no value."
 msgstr ""
 
 msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
@@ -19697,6 +19820,9 @@ msgstr ""
 msgid "The name is not allowed for a user name."
 msgstr ""
 
+msgid "The name is used, or the file is not the one that was imported and verified."
+msgstr ""
+
 msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
 msgstr ""
 
@@ -19729,6 +19855,9 @@ msgid "The name of the external DHCP server."
 msgstr ""
 
 msgid "The name of the machine itself. The server renames the host to it only when FOG_AGENT_NAME_FROM_CLIENT is on, Hostname Changer and AD join are off for the host, and the request comes from the host directory seat."
+msgstr ""
+
+msgid "The name of the new image."
 msgstr ""
 
 #, php-format
@@ -19767,6 +19896,9 @@ msgid "The new image or the restore request could not be saved. Nothing is left 
 msgstr ""
 
 msgid "The new image or the source image is gone"
+msgstr ""
+
+msgid "The new image."
 msgstr ""
 
 #, php-format
@@ -20137,6 +20269,17 @@ msgid "The pull from the remote server %1$s stopped: %2$s"
 msgstr ""
 
 msgid "The pull starts at the next pass."
+msgstr ""
+
+#, php-format
+msgid "The pulled image.wim cannot be used: %s"
+msgstr ""
+
+#, php-format
+msgid "The pulled image.wim has no index %d. Nothing was changed."
+msgstr ""
+
+msgid "The pulling server did not name the imaging engine of this image"
 msgstr ""
 
 msgid "The record could not be written."
@@ -20695,6 +20838,9 @@ msgstr ""
 msgid "The source has no verified copy of this image now."
 msgstr ""
 
+msgid "The source image uses another imaging engine than the local image. Pick the image again."
+msgstr ""
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -20718,7 +20864,13 @@ msgstr ""
 msgid "The source returned an invalid or incomplete export."
 msgstr ""
 
+msgid "The source sent WIM settings that this server cannot use."
+msgstr ""
+
 msgid "The source sent a grant that cannot be used."
+msgstr ""
+
+msgid "The source sent an imaging engine that this server does not know."
 msgstr ""
 
 msgid "The source sent an invalid settings response."
@@ -21485,8 +21637,14 @@ msgstr ""
 msgid "This image stays disabled until its first pull finishes, and while its files move."
 msgstr ""
 
+msgid "This image uses an imaging engine that the pulling server did not name."
+msgstr ""
+
 #, php-format
 msgid "This image uses index %d of the imported file."
+msgstr ""
+
+msgid "This image uses the WIM file of another image. Create the edition from that image."
 msgstr ""
 
 msgid "This installation process may take a few minutes"
@@ -21769,7 +21927,13 @@ msgstr ""
 msgid "This scope does not exist."
 msgstr ""
 
+msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
+msgstr ""
+
+msgid "This scope has no network, so it cannot limit a menu entry."
 msgstr ""
 
 msgid "This scope is disabled. Enable it on the DHCP Scopes page."
@@ -22846,6 +23010,9 @@ msgstr ""
 msgid "Use the server default (now: %s)"
 msgstr ""
 
+msgid "Use this edition"
+msgstr ""
+
 msgid "Use this only to move users to another FOG server. The hashes are not the passwords, but anyone who holds the file can try to crack them offline. API tokens are never exported; issue new ones on the other server."
 msgstr ""
 
@@ -23017,6 +23184,13 @@ msgstr ""
 msgid "Uses left"
 msgstr ""
 
+msgid "Uses the WIM file of another image."
+msgstr ""
+
+#, php-format
+msgid "Uses the WIM file of image %s."
+msgstr ""
+
 msgid "Using the group match function"
 msgstr ""
 
@@ -23141,9 +23315,6 @@ msgstr ""
 msgid "WIM deploy needs a verified copy of the image on the storage node %s."
 msgstr ""
 
-msgid "WIM images cannot be offered for remote pull yet."
-msgstr ""
-
 msgid "WIM images do not support multicast."
 msgstr ""
 
@@ -23240,7 +23411,7 @@ msgstr ""
 msgid "Waiting to be chunked (full size)"
 msgstr ""
 
-msgid "Waiting: a capture is writing the files of this image"
+msgid "Waiting: a capture, a WIM import or a remote pull is writing the files of this image"
 msgstr ""
 
 msgid "Waiting: a task uses this image"
@@ -23947,7 +24118,7 @@ msgstr ""
 msgid "`hosts` is sent and is not a list: a string, a number, true or an object answers `validation.invalid`, with `hosts` in `errors`. Nothing is written, and no group is created. `null`, `false`, `\"\"`, `0`, `\"0\"` and `[]` are a no-op."
 msgstr ""
 
-msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin."
+msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin. `imagetransfer.engine_unsupported`: the image is a WIM image and `engines` does not name `wim`."
 msgstr ""
 
 msgid "`names` is sent and is not a list of strings: a string, a number, true, an object, or a list with an element that is not a string answers `validation.invalid`, with `names` in `errors`. Nothing is written, and no group is created."
@@ -24457,6 +24628,9 @@ msgid "image.wim is not a WIM file."
 msgstr ""
 
 msgid "image.wim is not complete. Wait until the copy is done, or copy it again."
+msgstr ""
+
+msgid "image.wim is not the file that was imported and verified. Import it and wait for the verification."
 msgstr ""
 
 msgid "imageID (with hosts)"

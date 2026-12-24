@@ -181,8 +181,9 @@ class NetworkProfiles
                     'vlan' => $r['vlan'],
                     'kind' => $r['kind'],
                     'interface' => $r['interface'],
-                    'network' => $r['network'],
-                    'prefix' => $r['prefix'],
+                    // null in both: a site with no network (#3688).
+                    'network' => NetworkScopes::hasNetwork($r) ? $r['network'] : null,
+                    'prefix' => NetworkScopes::hasNetwork($r) ? $r['prefix'] : null,
                     'rangeStart' => $r['rangeStart'],
                     'rangeEnd' => $r['rangeEnd'],
                     'router' => $r['router'],
@@ -792,8 +793,13 @@ class NetworkProfiles
         array &$work
     ): array {
         $label = function ($one) {
-            return self::_pick($one, 'name') . ' '
-                . self::_pick($one, 'network') . '/' . self::_pick($one, 'prefix');
+            return NetworkScopes::label(
+                [
+                    'name' => self::_pick($one, 'name'),
+                    'network' => self::_pick($one, 'network'),
+                    'prefix' => self::_pick($one, 'prefix')
+                ]
+            );
         };
         if (empty($can['scopes'])) {
             return self::_refuseAll($objects, $label, 'permission');
@@ -809,6 +815,11 @@ class NetworkProfiles
             NetworkScopes::FIELDS,
             ['enabled', 'regProfile', 'storageNodes', 'storageGroup', 'bootFiles']
         );
+        // The scopes that a menu entry is limited to, as keys.
+        $limiting = [];
+        foreach ((array)($state['menuPairs'] ?? []) as $p) {
+            $limiting[(int)$p['scopeID']] = true;
+        }
         $items = [];
         $seen = [];
         $planned = 0;
@@ -951,15 +962,38 @@ class NetworkProfiles
                 );
             }
             $errors = $errors + $result['errors'];
-            if ([] !== $errors) {
-                $items[] = self::_item('refused', $label($obj), [], self::_errors($errors));
-                continue;
-            }
             $values = $result['values'] + [
                 'regProfileID' => $regId,
                 'storageNodeIDs' => $nodeIds,
                 'storageGroupID' => $groupId
             ];
+            // The rules of a site with no network (#3688), under the names
+            // the document uses.
+            if ([] === $errors && !NetworkScopes::hasNetwork($values)) {
+                // Only a scope with no range may have no network.
+                if (!self::_missingOrEmpty($obj, 'rangeStart')
+                    || !self::_missingOrEmpty($obj, 'rangeEnd')
+                ) {
+                    $errors['network'] = 'missing';
+                }
+                $names = [
+                    'regProfileID' => 'regProfile',
+                    'storageNodeIDs' => 'storageNodes'
+                ];
+                $refused = NetworkScopes::noNetworkErrors(
+                    $values,
+                    $matched,
+                    null !== $matched && NetworkScopes::hasNetwork($matched)
+                    && isset($limiting[(int)$matched['id']])
+                );
+                foreach ($refused as $field => $code) {
+                    $errors[$names[$field] ?? $field] = $code;
+                }
+            }
+            if ([] !== $errors) {
+                $items[] = self::_item('refused', $label($obj), [], self::_errors($errors));
+                continue;
+            }
             // Only a document that says it carries the switch. The manager
             // treats a missing key as keep (edit) or off (add).
             if (null !== $bootFiles) {
@@ -995,6 +1029,9 @@ class NetworkProfiles
             foreach (NetworkScopes::FIELDS as $key) {
                 $new[$key] = $values[$key];
             }
+            // No network shows an empty prefix, not 0.
+            $old['prefix'] = $old['prefix'] ?: '';
+            $new['prefix'] = $new['prefix'] ?: '';
             $old['regProfile'] = null === $matched['regProfileID']
                 ? ''
                 : (string)($profiles[(int)$matched['regProfileID']] ?? '');
@@ -1266,6 +1303,10 @@ class NetworkProfiles
                 foreach ($work['scopes'] as $row) {
                     if (0 === strcasecmp($row['name'], $scopeName)) {
                         $scopeId = (int)$row['id'];
+                        // No client is in it, so it limits nothing (#3688).
+                        if (!NetworkScopes::hasNetwork($row)) {
+                            $errors['scope'] = 'no_network';
+                        }
                         break;
                     }
                 }

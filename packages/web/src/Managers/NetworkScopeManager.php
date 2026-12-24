@@ -72,7 +72,8 @@ class NetworkScopeManager extends NetworkRowManager
      * @param array $groupNodes the enabled nodes of the row's storage group
      *
      * @return array id, name, description, vlan (null for none), kind,
-     *               interface, network, prefix, rangeStart, rangeEnd, router,
+     *               interface, network ('' for none), prefix (0 for none),
+     *               rangeStart, rangeEnd, router,
      *               dns, leaseTime (null for none), enabled, state, message,
      *               updatedAt (null for none), regProfileID (null for none),
      *               family (v4 or v6), bootFiles (bool: serve the FOS kernel
@@ -172,6 +173,28 @@ class NetworkScopeManager extends NetworkRowManager
         }
     }
     /**
+     * Refuses a row with no network that may not have none (#3688): one with
+     * no site nodes, a registration profile or an address range. The page
+     * and the profile import say why first; this is the second wall.
+     *
+     * @param array $values the row of a write
+     *
+     * @throws \InvalidArgumentException when it may not
+     *
+     * @return void
+     */
+    private function _mayHaveNoNetwork(array $values)
+    {
+        if (NetworkScopes::hasNetwork($values)) {
+            return;
+        }
+        if ([] !== NetworkScopes::noNetworkErrors($values)
+            || !NetworkScopes::isSiteOnly($values)
+        ) {
+            throw new \InvalidArgumentException('this scope needs a network');
+        }
+    }
+    /**
      * The explicit site storage nodes of scopes, in one query.
      *
      * @param array $ids the scope ids
@@ -238,8 +261,9 @@ class NetworkScopeManager extends NetworkRowManager
             null === $values['vlan'] ? null : (int)$values['vlan'],
             (string)$values['kind'],
             (string)$values['interface'],
-            (string)$values['network'],
-            (int)$values['prefix'],
+            // No network is NULL in both, so the unique key allows many.
+            NetworkScopes::hasNetwork($values) ? (string)$values['network'] : null,
+            NetworkScopes::hasNetwork($values) ? (int)$values['prefix'] : null,
             (string)$values['rangeStart'],
             (string)$values['rangeEnd'],
             (string)$values['router'],
@@ -286,7 +310,8 @@ class NetworkScopeManager extends NetworkRowManager
      * @param string $now    the storage-zone datetime; only a test passes it
      *
      * @throws \InvalidArgumentException when the row names a node list and a
-     *                                   storage group; nothing is written
+     *                                   storage group, or has no network and
+     *                                   needs one; nothing is written
      * @throws \PDOException             when a key refuses the row; a deleted
      *                                   group is 1452 (missingGroup())
      *
@@ -295,6 +320,7 @@ class NetworkScopeManager extends NetworkRowManager
     public function add(array $values, $userId, $now = null)
     {
         $this->_oneSource($values);
+        $this->_mayHaveNoNetwork($values);
         $now = null === $now ? self::storageNow() : (string)$now;
         $db = self::$DB->link();
         // One transaction: the row and its site nodes commit or fail
@@ -320,8 +346,10 @@ class NetworkScopeManager extends NetworkRowManager
                             // A site-only scope (no DHCP data) is stored
                             // disabled in the same statement, so the daemon
                             // never reads it enabled. A row that says
-                            // nothing is enabled, as the column default is.
-                            ($values['enabled'] ?? true) ? 1 : 0
+                            // nothing is enabled, as the column default is. A
+                            // row with no network is never enabled (#3688).
+                            NetworkScopes::hasNetwork($values)
+                            && ($values['enabled'] ?? true) ? 1 : 0
                         ]
                     )
                 );
@@ -349,7 +377,9 @@ class NetworkScopeManager extends NetworkRowManager
      * @param string $now    the storage-zone datetime; only a test passes it
      *
      * @throws \InvalidArgumentException when the row names a node list and a
-     *                                   storage group; nothing is written
+     *                                   storage group, has no network and
+     *                                   needs one, or clears the network of a
+     *                                   menu limit; nothing is written
      * @throws \PDOException             when a key refuses the row; a name or
      *                                   subnet another row holds, or a deleted
      *                                   group (missingGroup())
@@ -359,6 +389,10 @@ class NetworkScopeManager extends NetworkRowManager
     public function edit($id, array $values, $now = null)
     {
         $this->_oneSource($values);
+        $this->_mayHaveNoNetwork($values);
+        if (!NetworkScopes::hasNetwork($values) && $this->isMenuLimit($id)) {
+            throw new \InvalidArgumentException('a menu entry is limited to this network');
+        }
         $now = null === $now ? self::storageNow() : (string)$now;
         // One transaction: the UPDATE comes first, so a name or subnet the
         // unique key refuses leaves the old site nodes in place.
@@ -442,7 +476,12 @@ class NetworkScopeManager extends NetworkRowManager
      */
     public function enabled()
     {
-        return $this->_select('WHERE `nsEnabled` = 1', NetworkScopes::MAX_SCOPES);
+        // A site with no network is stored disabled. The second test keeps it
+        // from the DHCP file whatever its flag says (#3688).
+        return $this->_select(
+            'WHERE `nsEnabled` = 1 AND `nsNetwork` IS NOT NULL',
+            NetworkScopes::MAX_SCOPES
+        );
     }
     /**
      * The scopes that name a registration profile, enabled or not. A
@@ -463,7 +502,9 @@ class NetworkScopeManager extends NetworkRowManager
      * scopes or not: the limit is about the network, as bound() is.
      *
      * The rows are bounded by the entries times the scopes, so there is no
-     * LIMIT: a cut list would show an entry that lost its row everywhere.
+     * LIMIT: a cut list would show an entry that lost its row everywhere. For
+     * the same reason a scope with no network stays in the list, with a null
+     * network that no address matches: its entry is hidden (#3688).
      *
      * @return array|null each menuID, network and prefix; [] when no entry
      *                    is limited, and also before step 498 made the
@@ -486,6 +527,30 @@ class NetworkScopeManager extends NetworkRowManager
             return null;
         }
         return (array)$result->get();
+    }
+    /**
+     * Whether a menu entry is limited to the network of a scope, so that the
+     * network may not be cleared (#3688).
+     *
+     * @param int $id the scope id
+     *
+     * @return bool true also when the read failed; false for a scope that has
+     *              no network already
+     */
+    public function isMenuLimit($id)
+    {
+        $result = self::$DB->query(
+            'SELECT `pmsScopeID` FROM `pxeMenuScopes` '
+            . 'INNER JOIN `networkScopes` ON `nsID` = `pmsScopeID` '
+            . 'WHERE `pmsScopeID` = :scope AND `nsNetwork` IS NOT NULL LIMIT 1',
+            [],
+            [':scope' => (int)$id]
+        );
+        if (false !== $result->error) {
+            return true;
+        }
+        $result = $result->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+        return false !== $result->error || [] !== (array)$result->get();
     }
     /**
      * How many menu entries are limited to each scope, in one query.

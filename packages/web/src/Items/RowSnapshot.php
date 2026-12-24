@@ -867,7 +867,10 @@ class RowSnapshot extends FOGBase
                 if (self::_holds($restored[$affected['table']] ?? [], $key, $item['id'])) {
                     continue;
                 }
+                // A scope with no network can not have a registration profile
+                // (#3688). Its network was cleared after the delete.
                 if (!is_array($current) || null !== $current[$column]
+                    || ('nsRegProfileID' === $column && null === $current['nsNetwork'])
                     || !self::_visible($affected['table'], $item['id'])
                 ) {
                     $report['notRepointed']++;

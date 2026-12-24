@@ -1147,11 +1147,22 @@ class IpxeManagement extends FOGPage
     {
         $options = '';
         foreach ((new NetworkScopeManager())->listing() as $scope) {
+            $isSelected = in_array((int)$scope['id'], $selected, true);
+            $name = $scope['name'];
+            if (!NetworkScopes::hasNetwork($scope)) {
+                // No client is in it, so it is not a choice. A stored one
+                // stays in the list: without it, a save would post no
+                // networks and show the entry on every network (#3688).
+                if (!$isSelected) {
+                    continue;
+                }
+                $name = sprintf(_('%s (no network)'), $name);
+            }
             $options .= sprintf(
                 '<option value="%d"%s>%s</option>',
                 (int)$scope['id'],
-                in_array((int)$scope['id'], $selected, true) ? ' selected' : '',
-                \Initiator::e($scope['name'])
+                $isSelected ? ' selected' : '',
+                \Initiator::e($name)
             );
         }
         $help = null === $owner
@@ -1188,20 +1199,22 @@ class IpxeManagement extends FOGPage
      *
      * @param PXEMenuOptions $item the stored entry
      *
-     * @throws \Exception when a scope id is not a scope, or the form changes
-     *                    the networks of a managed entry
+     * @throws \Exception when a scope id is not a scope or has no network, or
+     *                    the form changes the networks of a managed entry
      *
      * @return int[]|null the scope ids to store, null for no change
      */
     private static function _postedNetworks(PXEMenuOptions $item)
     {
         $manager = new NetworkScopeManager();
-        $existing = array_map(
-            function ($scope) {
-                return (int)$scope['id'];
-            },
-            $manager->listing()
-        );
+        $existing = [];
+        $noNetwork = [];
+        foreach ($manager->listing() as $scope) {
+            $existing[] = (int)$scope['id'];
+            if (!NetworkScopes::hasNetwork($scope)) {
+                $noNetwork[] = (int)$scope['id'];
+            }
+        }
         // null when absent, false when it is not an array.
         $raw = filter_input(
             INPUT_POST,
@@ -1227,6 +1240,11 @@ class IpxeManagement extends FOGPage
         }
         if ('' !== $posted['error']) {
             throw new \Exception(_('Choose the networks from the list.'));
+        }
+        if ([] !== array_intersect($posted['ids'], $noNetwork)) {
+            throw new \Exception(
+                _('A site with no network cannot limit a menu entry. Remove it from the networks.')
+            );
         }
         return $posted['ids'];
     }
