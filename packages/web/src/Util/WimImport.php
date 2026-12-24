@@ -194,7 +194,7 @@ class WimImport extends FOGBase
             $Image = self::_image($imageID);
             $Node = self::_node($imageID);
             if ($nodeID !== (int)$Node->get('id') || $folder !== self::_folder($Image, $Node)) {
-                throw self::_busy($Image);
+                throw self::_changed($Image);
             }
             self::_checkFree($Image, $Node, $folder);
             return self::_import($Image, $Node, $folder, $index, $fileId);
@@ -555,7 +555,7 @@ class WimImport extends FOGBase
                     || (string)$Image->get('path') !== (string)$stored[0]
                     || $generation !== (int)$stored[1] + 1
                 ) {
-                    throw self::_busy($Image);
+                    throw self::_changed($Image);
                 }
                 // Again: a task can have come while the file was read (#3619).
                 self::_checkTasks($Image, true);
@@ -960,6 +960,23 @@ class WimImport extends FOGBase
         return self::_refuse(
             sprintf(
                 _('A capture, a WIM import or a remote pull is changing the files of the image %s. Try again.'),
+                (string)$Image->get('name')
+            )
+        );
+    }
+    /**
+     * The refusal of an image whose path, node or generation changed after
+     * the import read it. No writer has to be active: an edit does it too.
+     *
+     * @param Image $Image The image.
+     *
+     * @return \Exception
+     */
+    private static function _changed(Image $Image): \Exception
+    {
+        return self::_refuse(
+            sprintf(
+                _('The image %s changed during the import. Nothing was imported. Try again.'),
                 (string)$Image->get('name')
             )
         );

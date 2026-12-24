@@ -648,6 +648,7 @@ $t->check('an image with the same path on a group of another node does not count
 // ------------------------------------------------------- 3. two at once
 
 $busy = '409 A capture, a WIM import or a remote pull is changing the files of the image Win11 Pro. Try again.';
+$changed = '409 The image Win11 Pro changed during the import. Nothing was imported. Try again.';
 foreach ([1, 2, 3] as $state) {
     $seed();
     $pdo->exec(
@@ -752,7 +753,7 @@ array_map('fclose', $pipes);
 proc_close($proc);
 $t->check(
     'a path that changes during the wait refuses, and nothing is imported: ' . json_encode([$got, $row()]),
-    $busy === $got && [1, 0, 4, 'other'] === $row() && 0 === WidSsh::$connects
+    $changed === $got && [1, 0, 4, 'other'] === $row() && 0 === WidSsh::$connects
 );
 // And while the file is read: an edit of the image takes no folder lock.
 $seed();
@@ -760,7 +761,7 @@ WidSsh::$onRead = $sql("UPDATE `images` SET `imagePath` = 'other' WHERE `imageID
 $got = $import();
 $t->check(
     'a path that changes during the read refuses, and the new path stays: ' . json_encode([$got, $row()]),
-    $busy === $got && [1, 0, 4, 'other'] === $row()
+    $changed === $got && [1, 0, 4, 'other'] === $row()
 );
 
 // The other order: an edit that loaded the image before the import, and
