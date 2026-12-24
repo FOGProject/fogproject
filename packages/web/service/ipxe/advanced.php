@@ -128,9 +128,9 @@ if (FOGCore::getSetting('FOG_ADVANCED_MENU_LOGIN')) {
     if (!LoginRateLimit::locked($ip)) {
         $signedIn = FOGCore::authenticateOnly($user, $pass)->isValid();
         if ($signedIn) {
-            LoginRateLimit::clear($ip);
+            LoginRateLimit::clear($ip, $user);
         } else {
-            LoginRateLimit::recordBad($ip);
+            LoginRateLimit::recordBad($ip, $user);
         }
     }
     if (!$signedIn) {

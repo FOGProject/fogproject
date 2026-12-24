@@ -4653,9 +4653,9 @@ class IpxeBootMenu extends BootMenuBase
         if (!LoginRateLimit::locked($ip)) {
             $tmpUser = self::authenticateOnly($username, $password);
             if ($tmpUser->isValid()) {
-                LoginRateLimit::clear($ip);
+                LoginRateLimit::clear($ip, (string)$username);
             } elseif ('' !== (string)$username || '' !== (string)$password) {
-                LoginRateLimit::recordBad($ip);
+                LoginRateLimit::recordBad($ip, (string)$username);
             }
         }
         if (null !== $tmpUser && $tmpUser->isValid()) {

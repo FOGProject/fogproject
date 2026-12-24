@@ -344,6 +344,14 @@ foreach (['boot menu' => $menu, 'advanced menu' => $advanced] as $label => $sign
     $same("$label: a right password clears", 0, $locks());
 
     $reset();
+    foreach (range(1, 4) as $i) {
+        $sign('alice', 'wrong');
+    }
+    $sign('robert', 'right');
+    $sign('alice', 'wrong');
+    $t->check("$label: a right password of another name clears nothing", !$ok($sign('alice', 'right')));
+
+    $reset();
     foreach (range(1, 6) as $i) {
         $sign('', '');
     }

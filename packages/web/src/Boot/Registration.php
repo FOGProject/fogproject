@@ -913,9 +913,9 @@ class Registration extends FOGBase
                 self::$_registrant = (new User())
                     ->authenticate($username, $password);
                 if (self::$_registrant->isValid()) {
-                    LoginRateLimit::clear($remoteIP);
+                    LoginRateLimit::clear($remoteIP, (string)$username);
                 } else {
-                    LoginRateLimit::recordBad($remoteIP);
+                    LoginRateLimit::recordBad($remoteIP, (string)$username);
                 }
             }
         }

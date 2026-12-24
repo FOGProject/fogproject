@@ -2086,10 +2086,10 @@ class LoginRateLimit
     {
         return false;
     }
-    public static function recordBad($ip)
+    public static function recordBad($ip, $name)
     {
     }
-    public static function clear($ip)
+    public static function clear($ip, $name)
     {
     }
 }
