@@ -11955,10 +11955,6 @@ msgid "No data found"
 msgstr "Extraviado"
 
 #, fuzzy
-msgid "No data returned"
-msgstr "No se obtuvieron datos"
-
-#, fuzzy
 msgid "No data to insert"
 msgstr "No se obtuvieron datos"
 
@@ -26115,6 +26111,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "No API tokens have been issued."
 #~ msgstr "unidad no válida pasó"
+
+#, fuzzy
+#~ msgid "No data returned"
+#~ msgstr "No se obtuvieron datos"
 
 #, fuzzy
 #~ msgid "No directory group feeds this user group."

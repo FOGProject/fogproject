@@ -10993,9 +10993,6 @@ msgstr "未記録"
 msgid "No data found"
 msgstr "データが見つかりません"
 
-msgid "No data returned"
-msgstr "データが返されませんでした"
-
 msgid "No data to insert"
 msgstr "挿入するデータがありません"
 
@@ -25130,6 +25127,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "No connection available"
 #~ msgstr "利用可能な接続がありません"
+
+#~ msgid "No data returned"
+#~ msgstr "データが返されませんでした"
 
 #~ msgid "No directories defined to be cleaned up"
 #~ msgstr "クリーンアップ対象のディレクトリが定義されていません"

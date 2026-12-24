@@ -11883,9 +11883,6 @@ msgstr ""
 msgid "No data found"
 msgstr "Não encontrado"
 
-msgid "No data returned"
-msgstr "Não há dados retornados"
-
 #, fuzzy
 msgid "No data to insert"
 msgstr "Não há dados retornados"
@@ -26020,6 +26017,9 @@ msgstr[1] "Não é um número"
 
 #~ msgid "No Host found for MAC Address"
 #~ msgstr "Não foi encontrada para o endereço MAC do Host"
+
+#~ msgid "No data returned"
+#~ msgstr "Não há dados retornados"
 
 #, fuzzy
 #~ msgid "No directory group feeds this user group."
