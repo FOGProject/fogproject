@@ -35,6 +35,7 @@ use FOG\Util\DebugSshKeys;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\VersionLabel;
 
 /**
  * The FOG Configuration Page display.
@@ -171,14 +172,17 @@ class FOGConfigurationPage extends FOGPage
         $renderNodes = ob_get_clean();
 
         // Main Grouping
-        echo '<div id="fogversion">';
+        echo '<div id="fogversion" data-commit-label="' . \Initiator::e(_('Commit')) . '">';
 
         // FOG Version Information. fog.about.home.js adds the version check
         // via the .placehere hook (it reads the vers attribute).
         echo $this->_box(
             $this->title,
             '<p><strong>' . _('Installed FOG version') . '</strong> '
-            . \Initiator::e(FOG_VERSION) . $this->_installedCommit() . '</p>',
+            . VersionLabel::installedHtml() . '</p>'
+            // The one place that shows the number: advisories name a fixed build by it.
+            . '<p class="text-body-secondary">' . _('Full build number') . ' '
+            . \Initiator::e(FOG_VERSION) . '</p>',
             [
                 'bodyClass' => 'placehere',
                 'bodyAttrs' => 'vers="' . FOG_VERSION . '"'
@@ -195,24 +199,6 @@ class FOGConfigurationPage extends FOGPage
 
         // End Main Grouping
         echo '</div>';
-    }
-
-    /**
-     * The date and commit of the installed build, for a bug report.
-     *
-     * @return string Empty for an install from a source archive or a shallow clone
-     */
-    private function _installedCommit()
-    {
-        $commit = (string)FOG_COMMIT;
-        $time = (string)FOG_COMMIT_TIME;
-        if (!preg_match('/\A[0-9a-f]{40}\z/', $commit) || !ctype_digit($time)) {
-            return '';
-        }
-        return ' &middot; ' . gmdate('Y-m-d', (int)$time)
-            . ' &middot; ' . _('Commit')
-            . ' <a href="https://github.com/FOGProject/fogproject/commit/' . $commit
-            . '" target="_blank" rel="noopener noreferrer"><code>' . substr($commit, 0, 10) . '</code></a>';
     }
     /**
      * Ask the PKI helper a question, as root, through sudo.
