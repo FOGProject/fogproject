@@ -2460,7 +2460,7 @@ $.registerListPage = function(opts) {
 //
 // opts.formSel          - required; the general <form> selector.
 // opts.nameInputSel     - the name field whose value drives the title refresh.
-//                         Omit for pages with no renameable title (e.g. capone)
+//                         Omit for pages with no renameable title
 //                         to skip all rename/title handling.
 // opts.sendBtn          - save button   (default '#general-send').
 // opts.deleteBtn        - delete button (default '#general-delete').

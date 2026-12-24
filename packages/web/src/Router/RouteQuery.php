@@ -1453,8 +1453,7 @@ final class RouteQuery extends FOGBase
      * instead of in the builder keeps the feature and removes the trap.
      *
      * _buildSql() still switches to LIKE when a value contains '%', so a
-     * caller that genuinely wants a pattern (the capone plugin looks up
-     * 'FOG_PLUGIN_CAPONE_%') passes one and is unaffected.
+     * caller that genuinely wants a pattern passes one and is unaffected.
      *
      * @param array $whereItems the parsed filters
      *
