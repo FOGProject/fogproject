@@ -500,6 +500,8 @@
         $('#image-wim-status').text(
             index ? String(wimI18n.uses || '').replace('%d', index) : (wimI18n.none || '')
         );
+        // A new image needs an imported file.
+        $('.image-wim-imported').toggleClass('d-none', !index);
     }
 
     function renderWim(data) {
