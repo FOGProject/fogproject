@@ -1066,12 +1066,15 @@ class Image extends FOGController
      * for as long as it is there, whatever its path is now. A name with no ID
      * goes by the path.
      *
-     * @param string $folder  the folder the delete would remove
-     * @param int    $groupId the node's group
-     * @param string $ip      the node's address
-     * @param string $path    the node's image path (ftppath)
-     * @param bool   $kept    false to ask only for the folders themselves,
-     *                        not for the copies kept beside them
+     * @param string $folder        the folder the delete would remove
+     * @param int    $groupId       the node's group
+     * @param string $ip            the node's address
+     * @param string $path          the node's image path (ftppath)
+     * @param bool   $kept          false to ask only for the folders
+     *                              themselves, not for the copies kept beside
+     *                              them
+     * @param int    $exceptImageID an image that does not count, 0 for none.
+     *                              Every other image still does
      *
      * @throws \Exception when the read fails, so the caller refuses
      *
@@ -1083,11 +1086,12 @@ class Image extends FOGController
         int $groupId,
         string $ip,
         string $path,
-        bool $kept = true
+        bool $kept = true,
+        int $exceptImageID = 0
     ): ?array {
         $folder = StorageNode::plainPath($folder);
         $copy = $kept ? self::keptName($folder, (string)substr($folder, 0, (int)strripos($folder, self::ASIDE))) : null;
-        if ($copy && $copy['image'] > 0) {
+        if ($copy && $copy['image'] > 0 && $copy['image'] !== $exceptImageID) {
             $owner = self::$DB->link()->prepare('SELECT `imageName` FROM `images` WHERE `imageID` = ?');
             $owner->execute([$copy['image']]);
             $name = $owner->fetchColumn();
@@ -1096,6 +1100,10 @@ class Image extends FOGController
             }
         }
         foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
+            // Skipped here, not in the answer: another image can be behind it.
+            if ($row['id'] === $exceptImageID) {
+                continue;
+            }
             if (0 === strpos($row['path'] . '/', $folder . '/')
                 || ($copy && $copy['image'] < 1 && null !== self::keptName($folder, $row['path']))
             ) {

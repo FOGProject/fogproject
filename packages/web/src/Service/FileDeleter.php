@@ -207,13 +207,19 @@ class FileDeleter extends FOGService
      * @param string $deleteFile     the absolute path of the image folder
      * @param array  $binNeeds       what the items in Recently Deleted need, as
      *                               the main check read it in this pass
+     * @param int    $exceptImageID  an image whose own copies go too, 0 for none
      *
      * @return array{result: string, text: string, retry: bool}|null the first
      *         one that is still there or cannot be told: the row stays queued.
      *         null when there is none
      */
-    private static function _deleteKept(int $storagegroupID, $StorageNode, $deleteFile, array &$binNeeds): ?array
-    {
+    private static function _deleteKept(
+        int $storagegroupID,
+        $StorageNode,
+        $deleteFile,
+        array &$binNeeds,
+        int $exceptImageID
+    ): ?array {
         $deleteFile = rtrim($deleteFile, '/');
         $slash = (int)strrpos($deleteFile, '/');
         $parent = substr($deleteFile, 0, $slash);
@@ -243,7 +249,9 @@ class FileDeleter extends FOGService
                 substr($copy, strlen($root)),
                 $storagegroupID,
                 (string)$StorageNode->ip,
-                (string)$StorageNode->ftppath
+                (string)$StorageNode->ftppath,
+                true,
+                $exceptImageID
             ];
             try {
                 $other = Image::folderUsedAt(...$where);
@@ -306,17 +314,19 @@ class FileDeleter extends FOGService
      * Says why an image folder must stay: it holds a kept copy of an image
      * that still exists (Image::keptCopyInside(), #3531).
      *
-     * @param object $StorageNode the node, with the SSH session open
-     * @param string $queued      the path of the queue row
-     * @param string $deleteFile  the full path of the folder
+     * @param object $StorageNode   the node, with the SSH session open
+     * @param string $queued        the path of the queue row
+     * @param string $deleteFile    the full path of the folder
+     * @param int    $exceptImageID an image whose own copies do not count, 0
+     *                              for none
      *
      * @return array|null ['text' => the log line, 'retry' => bool, true when
      *                    the folder could not be read]; null to delete it
      */
-    private static function _copyInside($StorageNode, $queued, $deleteFile)
+    private static function _copyInside($StorageNode, $queued, $deleteFile, int $exceptImageID)
     {
         try {
-            $copy = Image::keptCopyInside(self::$FOGSSH, $deleteFile);
+            $copy = Image::keptCopyInside(self::$FOGSSH, $deleteFile, $exceptImageID);
         } catch (\Throwable $e) {
             // Fail closed: no check, no delete.
             return [
@@ -543,6 +553,10 @@ class FileDeleter extends FOGService
      * @param object $StorageNode    the node, a row of the storagenode list
      * @param array  $binNeeds       what the items in Recently Deleted need;
      *                               pass the same array for each call of a pass
+     * @param int    $exceptImageID  an image that does not count as a user of
+     *                               the folder, and whose own kept copies go
+     *                               with it. For a live image that loses its
+     *                               files. 0 for none
      *
      * @return array{result: string, text: string, retry: bool}
      *         result: DELETED or GONE (it was not there) only when nothing is
@@ -555,7 +569,8 @@ class FileDeleter extends FOGService
         string $path,
         int $storagegroupID,
         $StorageNode,
-        array &$binNeeds
+        array &$binNeeds,
+        int $exceptImageID = 0
     ): array {
         switch ($pathtype) {
             case 'Image':
@@ -594,7 +609,7 @@ class FileDeleter extends FOGService
         // object id, so every row counts as another one. The row
         // is still completed: skipping is the answer.
         $isSnapin = 'snapin' === strtolower($pathtype);
-        $live = static function () use ($isSnapin, $queued, $storagegroupID, $StorageNode) {
+        $live = static function () use ($isSnapin, $queued, $storagegroupID, $StorageNode, $exceptImageID) {
             return $isSnapin
                 ? Snapin::fileNamedByOtherAt(
                     $queued,
@@ -607,7 +622,9 @@ class FileDeleter extends FOGService
                     $queued,
                     $storagegroupID,
                     (string)$StorageNode->ip,
-                    (string)$StorageNode->ftppath
+                    (string)$StorageNode->ftppath,
+                    true,
+                    $exceptImageID
                 );
         };
         try {
@@ -720,7 +737,7 @@ class FileDeleter extends FOGService
                     $deleteFile
                 );
             } elseif (!$isSnapin
-                && null !== ($inside = self::_copyInside($StorageNode, $queued, $deleteFile))
+                && null !== ($inside = self::_copyInside($StorageNode, $queued, $deleteFile, $exceptImageID))
             ) {
                 $outcome = self::_outcome(
                     $inside['retry'] ? self::FAILED : self::USED,
@@ -775,12 +792,15 @@ class FileDeleter extends FOGService
                     $deleteFile
                 );
             }
-            $kept = $isSnapin ? null : self::_deleteKept($storagegroupID, $StorageNode, $deleteFile, $binNeeds);
+            $stays = in_array($outcome['result'], [self::USED, self::FAILED], true);
+            // The image of $exceptImageID is live: while its folder stays, so
+            // do its kept copies.
+            $kept = $isSnapin || ($stays && $exceptImageID > 0)
+                ? null
+                : self::_deleteKept($storagegroupID, $StorageNode, $deleteFile, $binNeeds, $exceptImageID);
             if (null !== $kept) {
                 // The folder's own reason comes first, when it has one.
-                $outcome = in_array($outcome['result'], [self::USED, self::FAILED], true)
-                    ? ['retry' => true] + $outcome
-                    : $kept;
+                $outcome = $stays ? ['retry' => true] + $outcome : $kept;
             }
             self::$FOGSSH->disconnect();
         } catch (\Throwable $e) {
