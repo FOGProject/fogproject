@@ -16,6 +16,7 @@
 
 namespace FOG\Router;
 
+use FOG\Auth\Authorization;
 use FOG\Auth\Redaction;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
@@ -32,6 +33,12 @@ use FOG\Db\SchemaReconciler;
  */
 final class RouteFieldPolicy extends FOGBase
 {
+    /**
+     * Fields with the ID of another row of the same class, which a reply
+     * holds only for a user with that row in scope (#3571). A request may not
+     * filter, search or sort on one: the rows it finds would tell the ID.
+     */
+    const SCOPED_FIELDS = ['image' => ['wimSourceID']];
     /**
      * Memoized union of the core tiers (Route::$sensitiveFields and the
      * tiers beside it) and what plugins declare through
@@ -192,7 +199,8 @@ final class RouteFieldPolicy extends FOGBase
      * two lists that must agree are two lists that will not. Plugin secrets
      * declared through API_SENSITIVE_FIELDS are included by construction --
      * sensitiveFieldMap() fires that event -- so a plugin gets this
-     * protection without knowing the rule exists.
+     * protection without knowing the rule exists. SCOPED_FIELDS are in it
+     * too. The emitter keeps those, or makes them null.
      *
      * Both tiers, deliberately. 'always' is never returned at all; 'fields'
      * is returned on a direct single-entity GET and stripped everywhere
@@ -218,7 +226,8 @@ final class RouteFieldPolicy extends FOGBase
             array_unique(
                 array_merge(
                     (array)($map['always'][$classname] ?? []),
-                    (array)($map['fields'][$classname] ?? [])
+                    (array)($map['fields'][$classname] ?? []),
+                    self::SCOPED_FIELDS[$classname] ?? []
                 )
             )
         );
@@ -781,6 +790,12 @@ final class RouteFieldPolicy extends FOGBase
      * Removes decrypted secrets from a related/list object so they are only
      * ever exposed on a direct single-entity GET.
      *
+     * The value of a scoped field becomes null when the user may not see the
+     * row that it names. Every API reply with whole rows comes through here:
+     * stripEntity() for v1 and the unversioned API, and V2Entity::rows().
+     * RouteRead::ids() and a page grid that reads the columns itself do not,
+     * so they refuse or skip unfilterableFields().
+     *
      * @param string $classname The class the data belongs to.
      * @param mixed  $data      The serialized object (assoc array).
      *
@@ -801,6 +816,13 @@ final class RouteFieldPolicy extends FOGBase
         }
         foreach ($fields as $field) {
             unset($data[$field]);
+        }
+        foreach (self::SCOPED_FIELDS[$classname] ?? [] as $field) {
+            if (!array_key_exists($field, $data)) {
+                continue;
+            }
+            $id = (int)$data[$field];
+            $data[$field] = $id > 0 && Authorization::objectInScope($classname, $id) ? $id : null;
         }
         if ('setting' === $classname) {
             $data = self::maskSensitiveSetting($data);

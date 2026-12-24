@@ -6,7 +6,7 @@
 # WHY THIS FILE EXISTS AT ALL
 #
 # FOG_VERSION ends in a commit count (`git rev-list <release tag>..HEAD
-# --count` on dev-branch, `master..HEAD` on the other count-based branches).
+# --count` on dev-branch, `<1.6.0 commit>..HEAD` on working-*).
 # It is a property of the commit graph, and every attempt to keep a copy of it in a TRACKED file has
 # failed the same way: the value differs per branch, it lives on one line, and
 # so any two branches open at once conflict on it. Worse, the quantity is
@@ -123,6 +123,11 @@ case "$version$channel" in
     *\'*) exit 0 ;;
 esac
 
+# The exact commit, for a bug report: the count orders builds, and this says
+# which code one is. Both are empty when git cannot answer.
+commit=$(git rev-parse --verify --quiet HEAD) || commit=""
+commit_time=$(git log -1 --format=%ct HEAD 2>/dev/null) || commit_time=""
+
 # Written in the same `define('FOG_VERSION', '...');` shape that
 # src/Base/System.php uses, deliberately: bin/installfog.sh,
 # bin/updatefog.sh and lib/common/utils.sh all read the version by awking
@@ -142,5 +147,7 @@ cat > "$tmp" <<PHP
 
 define('FOG_VERSION', '$version');
 define('FOG_CHANNEL', '$channel');
+define('FOG_COMMIT', '$commit');
+define('FOG_COMMIT_TIME', '$commit_time');
 PHP
 mv -f "$tmp" "$out"

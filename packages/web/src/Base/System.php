@@ -45,8 +45,8 @@ class System
         // must not be in the merge surface.
         //
         // It was tracked until GH-1513, and that is what made a busy
-        // afternoon unworkable. FOG_VERSION is `git rev-list master..HEAD
-        // --count`, so it differs per branch while living on one line: any
+        // afternoon unworkable. FOG_VERSION ends in a commit
+        // count, so it differs per branch while living on one line: any
         // two branches open at once conflicted on it. The quantity is also
         // self-perturbing -- bringing a branch up to date adds a commit,
         // which moves the count, which earns another rewrite, which has to be
@@ -72,6 +72,14 @@ class System
         }
         if (!defined('FOG_CHANNEL')) {
             define('FOG_CHANNEL', 'Stable');
+        }
+        // The installed commit and its Unix time. Only the generated file
+        // knows them, so a source archive or a shallow clone has neither.
+        if (!defined('FOG_COMMIT')) {
+            define('FOG_COMMIT', '');
+        }
+        if (!defined('FOG_COMMIT_TIME')) {
+            define('FOG_COMMIT_TIME', '');
         }
         // FROZEN at 570 (#2894). This is the positional cutoff: the number of
         // steps in commons/schema.php, and no step is added there on any

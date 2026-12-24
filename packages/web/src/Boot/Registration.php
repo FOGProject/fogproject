@@ -20,6 +20,7 @@ use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\DuplicateKey;
+use FOG\Items\BootPin;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Inventory;
@@ -31,6 +32,7 @@ use FOG\Managers\HostManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
+use FOG\Util\WimEdition;
 
 /**
  * Performs host registration
@@ -694,6 +696,10 @@ class Registration extends FOGBase
                 $imageid :
                 0
             );
+            $imageRefused = !self::_registrantMayUseImage((int)$imageid);
+            if ($imageRefused) {
+                $imageid = 0;
+            }
             $primaryuser = filter_var($stripped['primaryuser'] ?? '');
             $other1 = filter_var($stripped['other1'] ?? '');
             $other2 = filter_var($stripped['other2'] ?? '');
@@ -827,6 +833,11 @@ class Registration extends FOGBase
                 echo _('Domain join skipped: it needs a FOG login that may create hosts.')
                     . ' ';
             }
+            if ($imageRefused) {
+                echo _(
+                    'Image skipped: it needs a FOG login that may use this image and the image that holds its WIM file.'
+                ) . ' ';
+            }
             try {
                 if (!$doimage) {
                     throw new \Exception(
@@ -889,6 +900,34 @@ class Registration extends FOGBase
             return false;
         }
         return $registrant->can('host.create');
+    }
+    /**
+     * Whether the registering operator may give the new host this image.
+     *
+     * Only an image that uses the WIM file of another image needs a FOG
+     * login (#3571): its account must see both images. The login is not read
+     * for any other image.
+     *
+     * @param int $imageID The image, or 0 for none.
+     *
+     * @return bool
+     */
+    private static function _registrantMayUseImage($imageID)
+    {
+        $imageIDs = WimEdition::scopeImageIDs([$imageID]);
+        if (count($imageIDs) < 1) {
+            return true;
+        }
+        $registrant = self::_registrant();
+        if (!$registrant->isValid()) {
+            return false;
+        }
+        foreach ($imageIDs as $id) {
+            if (!BootPin::imageInScope($id, (int)$registrant->get('id'))) {
+                return false;
+            }
+        }
+        return true;
     }
     /**
      * The account of the posted FOG login. The typed name does not say it:

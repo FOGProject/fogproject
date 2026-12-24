@@ -132,11 +132,17 @@ class ScheduledTask extends FOGController
         // image (Group::createImagePackage()); a host task and a group
         // capture take each host's own image.
         if ($this->isGroupBased()) {
-            Group::assertTaskImagesAllowed(
-                array_map('intval', (array)$this->getGroup()->get('hosts')),
-                $type,
-                $type->isDeploy() ? (int)$this->get('imageID') : 0
-            );
+            $hostIDs = array_map('intval', (array)$this->getGroup()->get('hosts'));
+            // A stored schedule of a group with no hosts can be older than
+            // the check of its image (#3592). An edit of its name or its
+            // time is still saved.
+            if ($hostIDs || $this->_taskChanged()) {
+                Group::assertTaskImagesAllowed(
+                    $hostIDs,
+                    $type,
+                    $type->isDeploy() ? (int)$this->get('imageID') : 0
+                );
+            }
         } else {
             $Host = $this->getHost();
             ImagingEngine::assertTaskAllowed(
@@ -147,6 +153,25 @@ class ScheduledTask extends FOGController
             );
         }
         return parent::save();
+    }
+    /**
+     * Does this save make a new schedule, or change what the schedule runs?
+     *
+     * @return bool
+     */
+    private function _taskChanged(): bool
+    {
+        // The flags are read as bool elsewhere: 'y' is on, but (int)'y' is 0.
+        foreach (['imageID' => 'intval', 'taskTypeID' => 'intval', 'hostID' => 'intval',
+            'isGroupTask' => 'boolval', 'isActive' => 'boolval'] as $field => $read
+        ) {
+            if (!array_key_exists($field, $this->original)
+                || $read($this->original[$field]) !== $read($this->get($field))
+            ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

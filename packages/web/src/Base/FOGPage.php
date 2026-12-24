@@ -41,6 +41,7 @@ use FOG\Router\Route;
 use FOG\Router\RouteEntityDelete;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\PeerExportOrigin;
+use FOG\Util\WimEdition;
 
 /**
  * Presents many defaults for the pages and is
@@ -7224,6 +7225,14 @@ abstract class FOGPage extends FOGBase
                                     [$raw],
                                     $fkUnresolved
                                 );
+                                // An edition whose owner is out of scope is
+                                // an unresolved name too (#3571).
+                                if ('Host' === $this->childClass
+                                    && 'imageID' === $field
+                                    && !WimEdition::mayGive($fkIds[0] ?? 0)
+                                ) {
+                                    $fkIds = [];
+                                }
                                 if (count($fkIds) > 0) {
                                     $Item->set($field, $fkIds[0]);
                                 } else {

@@ -255,6 +255,32 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         return [] !== $rows;
     }
     /**
+     * Only a link that may replace the local files goes over them (#3647).
+     *
+     * @return bool
+     */
+    public function keepsLocalFiles(): bool
+    {
+        return !RemotePull::mayReplace($this->_link);
+    }
+    /**
+     * Files were put in the folder before the first pull: a Conflict.
+     *
+     * @return void
+     */
+    public function foundLocalFiles(): void
+    {
+        RemotePull::set(
+            'remoteImages',
+            'riID',
+            (int)$this->_link['riID'],
+            [
+                'riState' => RemoteImage::STATE_CONFLICT,
+                'riMessage' => RemotePull::occupiedReason()
+            ]
+        );
+    }
+    /**
      * The index and the applied size of the grant's image row, for a WIM
      * image (#3577). The source says them, so the pulled file is checked for
      * them.

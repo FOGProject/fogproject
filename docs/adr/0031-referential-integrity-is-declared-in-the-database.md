@@ -16,7 +16,7 @@ one until #3584 retired that plugin) -- are declared in
 core's map and applied by a step in each plugin's own `schema()` in
 `FOGProject/fog-plugins`.
 
-**217 of the map's 254 relationships are declared.** The other 37 are not
+**218 of the map's 255 relationships are declared.** The other 37 are not
 pending work: they carry action `none`, which the map's docblock defines as a
 decision rather than an omission. Twenty-four are audit rows, which MUST NOT
 constrain the thing they record (ADR 0021, `schema.php` step 341); thirteen are

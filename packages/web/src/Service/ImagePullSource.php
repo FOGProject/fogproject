@@ -57,6 +57,20 @@ interface ImagePullSource
     public function eligible(): bool;
 
     /**
+     * Whether a file that is in the image folder already stops the pull.
+     *
+     * @return bool true: the pull changes nothing and calls foundLocalFiles()
+     */
+    public function keepsLocalFiles(): bool;
+
+    /**
+     * Records that the pull stopped for files in the image folder.
+     *
+     * @return void
+     */
+    public function foundLocalFiles(): void;
+
+    /**
      * The edition that the pulled image.wim must hold (#3577). The child reads
      * the file before the move and refuses the pull without it.
      *

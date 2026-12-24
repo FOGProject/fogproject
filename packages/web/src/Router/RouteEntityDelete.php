@@ -45,6 +45,7 @@ use FOG\Managers\SnapinJobManager;
 use FOG\Managers\TaskManager;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\WebLogo;
+use FOG\Util\WimEdition;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -1128,6 +1129,9 @@ final class RouteEntityDelete extends FOGBase
             'group' => [Group::class, 'assertDeleteInScope'],
             'image' => static function (array $ids) {
                 self::assertNoneProtected('image', $ids);
+                // An image that holds the WIM file of others stays (#3571).
+                // The foreign key refuses it too, with no count.
+                WimEdition::assertNoEditions($ids);
                 // A bounded caller cannot delete an image that a host
                 // outside their sites uses (#3299): the cascade clears
                 // hostImage on every host and cancels its tasks and boot

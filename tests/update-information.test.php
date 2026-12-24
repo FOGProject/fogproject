@@ -49,7 +49,7 @@ $channelFixture = static function (array $overrides = []): callable {
         '/compare/1.8.1...dev-branch?per_page=1' => '{"ahead_by":85,"behind_by":0}',
         '/compare/master...dev-branch?per_page=1' => '{"ahead_by":91,"behind_by":0}',
         '/git/matching-refs/heads/working-' => '[{"ref":"refs/heads/working-1.10"},{"ref":"refs/heads/working-1.9"}]',
-        '/compare/master...working-1.10?per_page=1' => '{"ahead_by":122,"behind_by":3}',
+        '/compare/' . UpdateInformation::BETA_BASE . '...working-1.10?per_page=1' => '{"ahead_by":122,"behind_by":3}',
     ];
     return static function (string $url) use ($responses): ?string {
         foreach ($responses as $suffix => $response) {
@@ -67,6 +67,13 @@ $t->check(
         'Patches' => '1.8.1.85',
         'Beta' => '1.10.0-beta.122',
     ]
+);
+$t->check(
+    'the Beta count starts at the same commit as fog-version.sh (#3648)',
+    strpos(
+        (string)file_get_contents(dirname(__DIR__) . '/.githooks/lib/fog-version.sh'),
+        "\nbeta_base=" . UpdateInformation::BETA_BASE . "\n"
+    ) !== false
 );
 $t->check(
     'does not use a release from another branch as Stable',

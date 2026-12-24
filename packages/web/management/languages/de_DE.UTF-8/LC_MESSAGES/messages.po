@@ -577,6 +577,12 @@ msgid_plural "%d related rows were not kept, because no declared key ties them t
 msgstr[0] "%d zugehöriger Datensatz wurde nicht übernommen, weil ihn kein deklarierter Schlüssel mit dem Eintrag verknüpft."
 msgstr[1] "%d zugehörige Datensätze wurden nicht übernommen, weil sie kein deklarierter Schlüssel mit dem Eintrag verknüpft."
 
+#, fuzzy, php-format
+msgid "%d related row was not restored, because its plugin is not installed now."
+msgid_plural "%d related rows were not restored, because their plugin is not installed now."
+msgstr[0] "%d zugehöriger Datensatz wurde nicht übernommen, weil ihn kein deklarierter Schlüssel mit dem Eintrag verknüpft."
+msgstr[1] "%d zugehörige Datensätze wurden nicht übernommen, weil sie kein deklarierter Schlüssel mit dem Eintrag verknüpft."
+
 #, php-format
 msgid "%d row of agent-reported data was left out. The agent sends it again."
 msgid_plural "%d rows of agent-reported data were left out. The agent sends them again."

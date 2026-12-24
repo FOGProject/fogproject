@@ -92,6 +92,12 @@ else
         [ -n "$got" ] || bad "the generated file carries no FOG_VERSION the installer's awk can read."
         got=$(awk -F\' /"define\('FOG_CHANNEL'[,](.*)"/'{print $4}' "$gfile" | tr -d '[[:space:]]')
         [ -n "$got" ] || bad "the generated file carries no FOG_CHANNEL."
+        got=$(awk -F\' "/define\('FOG_COMMIT'[,]/{print \$4; exit}" "$gfile")
+        want=$(git -C "$(dirname "$gfile")" rev-parse HEAD)
+        [ "$got" = "$want" ] || bad "the generated file names commit '$got', not HEAD '$want'."
+        got=$(awk -F\' "/define\('FOG_COMMIT_TIME'[,]/{print \$4; exit}" "$gfile")
+        want=$(git -C "$(dirname "$gfile")" log -1 --format=%ct)
+        [ "$got" = "$want" ] || bad "the generated file carries commit time '$got', not '$want'."
         php -l "$gfile" >/dev/null 2>&1 || bad "the generated file is not valid PHP."
 
         # The generated value must not be the FALLBACK value.
