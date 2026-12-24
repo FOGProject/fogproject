@@ -624,10 +624,10 @@ class FileDeleter extends FOGService
                                 $deleteFile
                             );
                         } elseif (!$isSnapin
-                            && null !== ($held = $this->_copyInside($StorageNode, $queued, $deleteFile))
+                            && null !== ($inside = $this->_copyInside($StorageNode, $queued, $deleteFile))
                         ) {
-                            self::outall($held['text']);
-                            $unfinished = $unfinished || $held['retry'];
+                            self::outall($inside['text']);
+                            $unfinished = $unfinished || $inside['retry'];
                         } elseif (!self::$FOGSSH->delete($deleteFile)) {
                             // This branch was unreachable until FOGSSH::delete()
                             // started answering with a bool: it returned $this,
