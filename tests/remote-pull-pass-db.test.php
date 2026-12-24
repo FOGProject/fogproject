@@ -28,7 +28,8 @@
  *    the first pull ever finished (decision 7);
  *  - a WIM image (#3577): a new generation sets the compression, the index and
  *    the applied size, never the engine; a row with a bad value or another
- *    engine moves no file; a renewed grant does not replace the checked row.
+ *    engine moves no file; a renewed grant does not replace the checked row;
+ *    an edition of the image (#3571) stops being current.
  *
  * Needs FOG_TEST_DSN; skips without it.
  *
@@ -52,6 +53,7 @@ if (!getenv('FOG_TEST_DSN')) {
 require_once __DIR__ . '/lib/remote-pull-fixture.php';
 require_once __DIR__ . '/lib/wim-file.php';
 
+use FOG\Items\Image;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\WimImport;
@@ -840,7 +842,23 @@ $captured = function (int $generation): array {
 };
 $localWim();
 $world->imageRow = $wimRow;
+// Image 11 is an edition of image 10, chosen from the file at generation 1
+// (#3571). As after an import, the pull does not touch it, and it stops being
+// current: index 2 of the new file can be another Windows edition.
+$pdo->exec(
+    'INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID, imageOSID, imageGeneration, '
+    . "imageEngine, imageWimIndex, imageWimAppliedBytes, imageWimSourceID) VALUES (11, 'edition', 'wim-edition-00000000000000b1', "
+    . "1, 1, 1, 1, 'wim', 2, 8, 10)"
+);
+$edition = function () use ($pdo): array {
+    return rpfRow($pdo, 'SELECT * FROM images WHERE imageID = 11');
+};
+$editionBefore = $edition();
+$t->check('WIM: an edition of the local image is current before the pull', 2 === WimImport::importedIndex(new Image(11)));
 $pass();
+$t->check('WIM: the pull does not write to the edition', $editionBefore === $edition());
+$t->check('WIM: after the pull, the edition is not current', 0 === WimImport::importedIndex(new Image(11)));
+$pdo->exec('DELETE FROM images WHERE imageID = 11');
 $t->check(
     'WIM: a new generation sets the compression, the index and the applied size, and keeps the engine (' . json_encode($wim()) . ')',
     ['wim', 'fast', '6', '20000000000', '2', '1'] === array_values($wim()) && 'idle' === $link()['riState']

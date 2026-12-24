@@ -580,6 +580,21 @@ class Image extends FOGController
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
+        // A pull writes files to the folder of its image, and an edition has
+        // none. RemoteImage::save() refuses the other order.
+        if ((int)$this->get('id') > 0
+            && WimEdition::isEdition($this)
+            && $this->_changedFields(['wimSourceID'])
+            && null !== (new RemoteImageManager())->linkOf((int)$this->get('id'))
+        ) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('Image %s is pulled from another FOG server, so it cannot use the WIM file of another image.'),
+                    (string)$this->get('name')
+                ),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
         if ($this->isDirty('storagegroups') && self::positiveIntIds($this->get('storagegroups'))) {
             WimEdition::assertNoStorageGroup([$this->get('id')]);
         }

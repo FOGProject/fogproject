@@ -326,6 +326,30 @@ class WimEdition extends FOGBase
         );
     }
     /**
+     * Refuses an edition as the local image of a remote pull link.
+     *
+     * A pull writes files to the folder of its image, and an edition has none.
+     *
+     * @param int $imageID The image that would get the link.
+     *
+     * @throws \InvalidArgumentException code 400
+     *
+     * @return void
+     */
+    public static function assertNotPulled(int $imageID): void
+    {
+        $Image = new Image($imageID);
+        if (self::isEdition($Image)) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('Image %s uses the WIM file of another image, so it cannot be pulled from another FOG server.'),
+                    (string)$Image->get('name')
+                ),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
      * Why an image cannot have this name. A used name is not checked here.
      *
      * @param string $name The name.

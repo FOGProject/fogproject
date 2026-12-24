@@ -682,7 +682,8 @@ final class RouteImages extends FOGBase
      * fragment GET /image/list applies (Authorization::scopedObjectWhere()).
      * Core does not scope images by site; a plugin's listener can narrow
      * them (ADR 0055, D2). A WIM image is left out for a caller that does not
-     * name that engine (_transferKnowsWim()).
+     * name that engine (_transferKnowsWim()). An edition is never listed: it
+     * has no files of its own (#3571).
      *
      * @return array
      */
@@ -692,7 +693,7 @@ final class RouteImages extends FOGBase
         // Only an image whose Allow remote pull box is ticked is listed, in
         // the query. The scope is the fragment GET /image/list applies; it
         // folds in a plugin's API_SCOPE_WHERE and API_SCOPE_IDS.
-        $where = ' WHERE `imageAllowRemotePull` = 1';
+        $where = ' WHERE `imageAllowRemotePull` = 1 AND `imageWimSourceID` IS NULL';
         if (!self::_transferKnowsWim()) {
             $where .= " AND `imageEngine` <> 'wim'";
         }
@@ -772,11 +773,12 @@ final class RouteImages extends FOGBase
         $id = (int)$id;
         $image = ContentToken::rows(
             'SELECT `imageGeneration`, `imageEngine`, `imageWimIndex`, `imageWimAppliedBytes` '
-            . 'FROM `images` WHERE `imageID` = :id AND `imageAllowRemotePull` = 1',
+            . 'FROM `images` WHERE `imageID` = :id AND `imageAllowRemotePull` = 1 '
+            . 'AND `imageWimSourceID` IS NULL',
             [':id' => $id]
         )[0] ?? null;
-        // A missing image, one without the Allow remote pull box and one
-        // outside the caller's scope answer alike.
+        // A missing image, one without the Allow remote pull box, an edition
+        // (#3571) and one outside the caller's scope answer alike.
         if (null === $image || !Authorization::objectInScope('image', $id)) {
             throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,

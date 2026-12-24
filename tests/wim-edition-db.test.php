@@ -12,7 +12,8 @@
  *     changed.
  *  3. A new import, a capture or a new path on the owner makes the edition
  *     not current. A choice makes it current again, after an import only.
- *  4. The fixed fields of an edition: model, page and API.
+ *  4. The fixed fields of an edition: model, page and API. An edition is not
+ *     the local image of a remote pull link.
  *  5. An edition gets no storage group row, by any writer or any reader.
  *  6. The deletes of an owner and of an edition.
  *  7. A restore from Recently Deleted.
@@ -56,6 +57,7 @@ use FOG\Audit\StorageStats;
 use FOG\Items\Image;
 use FOG\Items\ImageAssociation;
 use FOG\Items\RecycleBin;
+use FOG\Items\RemoteImage;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Router\Route;
@@ -356,7 +358,8 @@ $ways = [
     },
     // What the landing of a capture does (tests/wim-import-db.test.php).
     'a capture' => $sql('UPDATE `images` SET `imageGeneration` = 5, `imageWimIndex` = 1, `imageWimAppliedBytes` = 0 WHERE `imageID` = 1'),
-    'a remote pull' => $sql('UPDATE `images` SET `imageGeneration` = 5, `imageWimIndex` = 1, `imageWimAppliedBytes` = 0 WHERE `imageID` = 1'),
+    // The real pull is in tests/remote-pull-pass-db.test.php.
+    'a remote pull of a captured image' => $sql('UPDATE `images` SET `imageGeneration` = 5, `imageWimIndex` = 1, `imageWimAppliedBytes` = 0 WHERE `imageID` = 1'),
 ];
 foreach ($ways as $what => $change) {
     $seed();
@@ -422,6 +425,38 @@ $t->check(
     'saved' === $got && 'Renamed|d|0|1' === $one("SELECT CONCAT_WS('|', `imageName`, `imageDesc`, `imageEnabled`, `imageProtect`) FROM `images` WHERE `imageID` = 2")
         && [1, 2, 20000000000, 4] === $row(2)
 );
+// An edition has no files, so it is never the local image of a pull link.
+$seed();
+$pdo->exec('DELETE FROM `remoteServers`');
+$pdo->exec("INSERT INTO `remoteServers` (`rsID`, `rsName`, `rsURL`) VALUES (1, 'src', 'https://src.example.test/fog')");
+$linkTo = static function ($imageID) {
+    return wedAsk(static function () use ($imageID) {
+        return (new RemoteImage())->set('remoteServerID', 1)->set('remoteImageID', 40 + $imageID)
+            ->set('localImageID', $imageID)->save() ? 'saved' : 'not saved';
+    });
+};
+$toEdition = static function () {
+    return wedAsk(static function () {
+        return (new Image(4))->set('wimSourceID', 1)->save() ? 'saved' : 'not saved';
+    });
+};
+$got = $linkTo(2);
+$t->check(
+    'an edition gets no pull link: ' . json_encode($got),
+    '400 Image Win11 Pro uses the WIM file of another image, so it cannot be pulled from another FOG server.' === $got
+        && '0' === $one('SELECT COUNT(*) FROM `remoteImages`')
+);
+$t->check('its owner can have one', 'saved' === $linkTo(1));
+$t->check('another WIM image can have one', 'saved' === $linkTo(4));
+$got = $toEdition();
+$t->check(
+    'an image with a pull link does not become an edition: ' . json_encode($got),
+    '400 Image Captured is pulled from another FOG server, so it cannot use the WIM file of another image.' === $got
+        && 0 === $row(4)[0]
+);
+$pdo->exec('DELETE FROM `remoteServers`');
+$pdo->exec('DELETE FROM `remoteImages`');
+$t->check('without the link, that save is not refused', 'saved' === $toEdition() && 1 === $row(4)[0]);
 $http = static function ($method, $uri, $body = '', array $env = []) use ($database) {
     $env += ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
     $r = wsafeRequest(__FILE__, $database, $method, $uri, '' === $body ? '' : (string)json_encode($body), $env, false);
