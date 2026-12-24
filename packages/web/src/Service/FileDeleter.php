@@ -467,6 +467,8 @@ class FileDeleter extends FOGService
                                 $e->getMessage()
                             )
                         );
+                        // The row is tried again (#3158).
+                        $unfinished = true;
                         continue;
                     }
                     if (null !== $other) {
