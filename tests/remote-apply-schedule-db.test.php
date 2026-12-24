@@ -10,6 +10,7 @@
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGCore;
+use FOG\Db\DatabaseManager;
 use FOG\Items\User;
 use FOG\Router\V2PeerExport;
 use FOG\Service\RemoteApply;
@@ -24,6 +25,7 @@ FogTestHarness::boot('remote-apply-schedule-db');
 $db = wsafeSetup();
 $pdo = wsafePdo($db);
 apiRouteBindRealDb($db);
+DatabaseManager::getLink()->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
 FogTestHarness::setStatic('FOGBase', 'FOGCore', new FOGCore());
 $t = new FogChecks();
 $pdo->exec("INSERT INTO roles (rID,rName) VALUES (1,'Operator')");

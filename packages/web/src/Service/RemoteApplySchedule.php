@@ -59,13 +59,17 @@ final class RemoteApplySchedule extends FOGBase
         $name = 'fog-apply:' . sha1($database . '/' . $key);
         $get = $pdo->prepare('SELECT GET_LOCK(?,0)');
         $get->execute([$name]);
-        if (1 !== (int)$get->fetchColumn()) {
+        $acquired = 1 === (int)$get->fetchColumn();
+        $get->closeCursor();
+        if (!$acquired) {
             throw new \RuntimeException(_('An Apply is already running.'), 423);
         }
         $held = static function () use ($pdo, $name): void {
             $check = $pdo->prepare('SELECT IS_USED_LOCK(?) = CONNECTION_ID()');
             $check->execute([$name]);
-            if ($pdo !== self::$DB->link() || 1 !== (int)$check->fetchColumn()) {
+            $owned = 1 === (int)$check->fetchColumn();
+            $check->closeCursor();
+            if (!$owned || $pdo !== self::$DB->link()) {
                 throw new \RuntimeException(_('The Apply lock was lost.'), 503);
             }
         };
@@ -75,6 +79,7 @@ final class RemoteApplySchedule extends FOGBase
             try {
                 $release = $pdo->prepare('SELECT RELEASE_LOCK(?)');
                 $release->execute([$name]);
+                $release->closeCursor();
             } catch (\PDOException $error) {
                 // A disconnected session has already released its lock.
             }
