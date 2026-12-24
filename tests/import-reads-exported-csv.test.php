@@ -219,7 +219,7 @@ if (getenv('FOG_TEST_DSN')) {
     // A headerless file from before the engine column: every field in order
     // up to archiveKeep, then the associations cell, and no engine cell.
     $imageKeys = array_keys((new \ReflectionClass(\FOG\Items\Image::class))->getDefaultProperties()['databaseFields']);
-    $imageKeys = array_values(array_diff($imageKeys, ['id', 'engine', 'wimCompress', 'cleanBootEntries', 'wimIndex', 'wimAppliedBytes']));
+    $imageKeys = array_values(array_diff($imageKeys, ['id', 'engine', 'wimCompress', 'cleanBootEntries', 'wimIndex', 'wimAppliedBytes', 'wimRecovery']));
     $old = array_fill_keys($imageKeys, '');
     $old['name'] = 'impeng4';
     $old['path'] = '/images/impeng4';
@@ -252,6 +252,21 @@ if (getenv('FOG_TEST_DSN')) {
         $t->check(
             "a wimCompress cell of '$cell' imports as " . json_encode($want) . ', got ' . json_encode($r),
             $want === $r
+        );
+    }
+    // The recovery partition option (#3578): a blank cell is off, and a value
+    // that is not 0 or 1 fails the row.
+    foreach (['' => '0', '1' => '1', 'yes' => null] as $cell => $want) {
+        $name = 'imprec' . $cell;
+        $r = $importImage(
+            'name,path,osID,imageTypeID,engine,wimRecovery',
+            "$name,/images/$name,1,1,wim,$cell",
+            $name,
+            'imageWimRecovery'
+        );
+        $t->check(
+            "a wimRecovery cell of '$cell' imports as " . json_encode($want) . ', got ' . json_encode($r),
+            $want === (null === $r ? null : (string)$r)
         );
     }
     // The boot entry cleanup (#3567): a blank cell is off, and so is a file

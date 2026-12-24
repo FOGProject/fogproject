@@ -175,4 +175,121 @@ $pdo->exec("UPDATE remoteServers SET rsPendingPin = '" . $key('E') . "' WHERE rs
 $call('confirmpinPost', ['id' => 3, 'pin' => $key('E')]);
 [$status] = $call('applyexportPost', ['id' => 3]);
 $t->check("the first pin of a new address leaves the question open ($status)", 409 === $status && 'C' === $recorded());
+
+// Bind and release one existing host. What the bind writes is in remote-host-binding-db.test.php.
+$call('deleteserverPost', ['id' => 3, 'confirmdel' => 1]);
+$pair(4, 'C');
+$wire['groupassociation'] = [];
+[$status, $body] = $call('applyexportPost', ['id' => 4]);
+$t->check("the pairing for the binding is ready ($status) " . json_encode($body), $source === RemoteApply::expected(4));
+$pdo->exec("INSERT INTO hosts (hostID, hostName, hostExportOrigin) VALUES (11, 'existing', 'local'), (12, 'second', 'local')");
+$pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES
+    (11, '02:00:00:00:12:01', 1, 0), (12, '02:00:00:00:12:02', 1, 0)");
+$wire['host'] = [['id' => 31, 'name' => 'source-host'], ['id' => 32, 'name' => 'source-second']];
+$wire['macaddressassociation'] = [
+    ['id' => 41, 'hostId' => 31, 'mac' => '02:00:00:00:12:01', 'primary' => true, 'pending' => false],
+    ['id' => 42, 'hostId' => 32, 'mac' => '02:00:00:00:12:02', 'primary' => true, 'pending' => false],
+];
+$asked = static function () use (&$requests): int {
+    return $requests;
+};
+$active = static function (): bool {
+    return PHP_SESSION_ACTIVE === session_status();
+};
+$bound = static function () use ($pdo): array {
+    return array_map('intval', $pdo->query("SELECT raoLocalID FROM remoteApplyObjects WHERE raoType = 'host'")->fetchAll(\PDO::FETCH_COLUMN));
+};
+$one = ['id' => 4, 'source' => 31, 'host' => 11];
+$compare = static function () use ($call, $one): string {
+    [$status, $body] = $call('bindexistinghostPost', $one);
+    return 200 === $status ? (string)$body['comparison']['review'] : '';
+};
+$confirm = static function (string $review, array $change = []) use ($call, $one): int {
+    return $call('bindexistinghostPost', array_merge($one, ['review' => $review], $change))[0];
+};
+foreach ([['remoteserver.view', 'remoteserver.edit'], ['remoteserver.view', 'host.view', 'host.edit']] as $perms) {
+    $as(2, $perms);
+    $requests = 0;
+    [$status] = $call('bindexistinghostPost', $one);
+    [$release] = $call('releaseboundhostPost', ['id' => 4, 'host' => 11, 'confirmed' => 1]);
+    $t->check('bind and release are refused before a request with only ' . implode(', ', $perms) . " ($status, $release)",
+        403 === $status && 403 === $release && 0 === $asked());
+}
+$as(1, []);
+$pdo->exec('UPDATE remoteServers SET rsEnabled = 0 WHERE rsID = 4');
+$requests = 0;
+[$status] = $call('bindexistinghostPost', $one);
+$t->check("a pairing that is turned off cannot bind ($status)", 409 === $status && 0 === $asked());
+$pdo->exec('UPDATE remoteServers SET rsEnabled = 1 WHERE rsID = 4');
+$t->check('a review that this session did not make is refused', 409 === $confirm(str_repeat('0', 32)) && [] === $bound());
+$compare();
+$t->check('a wrong reference is refused while a review is open', 409 === $confirm(str_repeat('0', 32)) && [] === $bound());
+foreach ([
+    'another local host' => ['host' => 12], 'another source host' => ['source' => 32], 'another server' => ['id' => 5],
+] as $what => $change) {
+    $review = $compare();
+    $t->check("a review is refused for $what", '' !== $review && 409 === $confirm($review, $change) && [] === $bound());
+}
+[$status] = $call('bindexistinghostPost', ['source' => ''] + $one);
+$t->check("an empty source host is refused as such ($status)", 400 === $status);
+$review = $compare();
+$as(2, ['remoteserver.view', 'remoteserver.edit', 'host.view', 'host.edit']);
+$t->check('a review is refused for another user', 409 === $confirm($review) && [] === $bound());
+$as(1, []);
+$review = $compare();
+$_SESSION['FOG_HOST_BINDING_PREVIEW']['expires'] = time();
+$t->check('a review expires', 409 === $confirm($review) && [] === $bound());
+$review = $compare();
+$pdo->exec("UPDATE hosts SET hostName = 'renamed' WHERE hostID = 11");
+$t->check('a review is refused when the host changed, and it works once only',
+    409 === $confirm($review) && !isset($_SESSION['FOG_HOST_BINDING_PREVIEW']) && [] === $bound());
+$review = $compare();
+$fetch = ImagePull::$fetcher;
+ImagePull::$fetcher = static function (...$arguments) use ($fetch, $pdo) {
+    $pdo->exec("UPDATE remoteServers SET rsPendingPin = 'changed' WHERE rsID = 4");
+    return $fetch(...$arguments);
+};
+$t->check('a pairing that changes during the read cannot bind', 409 === $confirm($review) && [] === $bound());
+ImagePull::$fetcher = $fetch;
+$pdo->exec("UPDATE remoteServers SET rsPendingPin = '' WHERE rsID = 4");
+// A long read must not hold the session, or every other page of this user waits.
+$sessions = sys_get_temp_dir() . '/fog-rap-sess-' . getmypid();
+mkdir($sessions, 0700);
+ini_set('session.use_strict_mode', '1');
+session_save_path($sessions);
+@session_start(['use_cookies' => 0, 'cache_limiter' => '']);
+$started = $active();
+$held = false;
+ImagePull::$fetcher = static function (...$arguments) use ($fetch, $active, &$held) {
+    $held = $held || $active();
+    return $fetch(...$arguments);
+};
+$review = $compare();
+$t->check('the comparison does not hold the session during the read, and keeps its review',
+    $started && !$held && $active() && '' !== $review && $review === ($_SESSION['FOG_HOST_BINDING_PREVIEW']['ref'] ?? ''));
+ImagePull::$fetcher = $fetch;
+ImagePull::$fetcher = static function (...$arguments) use ($fetch) {
+    @unlink(session_save_path() . '/sess_' . session_id());
+    return $fetch(...$arguments);
+};
+[$status] = $call('bindexistinghostPost', $one);
+$t->check("a sign-out during the read leaves no session behind ($status)", 409 === $status && !$active());
+ImagePull::$fetcher = $fetch;
+@session_start(['use_cookies' => 0, 'cache_limiter' => '']);
+$review = $compare();
+$status = $confirm($review);
+@session_start(['use_cookies' => 0, 'cache_limiter' => '']);
+$t->check('a review that was used is gone from the stored session', !isset($_SESSION['FOG_HOST_BINDING_PREVIEW']));
+session_destroy();
+array_map('unlink', glob($sessions . '/sess_*') ?: []);
+rmdir($sessions);
+$t->check("a reviewed host is bound ($status)", 202 === $status && [11] === $bound());
+[$status] = $call('releaseboundhostPost', ['id' => 4, 'host' => 11]);
+$t->check("a release needs the confirmation ($status)", 400 === $status && [11] === $bound());
+[$status] = $call('releaseboundhostPost', ['id' => 0, 'host' => 11, 'confirmed' => 1]);
+$t->check("a release without a pairing is refused while the pairing exists ($status)", 409 === $status && [11] === $bound());
+// Release does not contact the source, so a certificate that changed there must not block it.
+$pdo->exec("UPDATE remoteServers SET rsPendingPin = 'changed', rsTokenCipher = '' WHERE rsID = 4");
+[$status] = $call('releaseboundhostPost', ['id' => 4, 'host' => 11, 'confirmed' => 1]);
+$t->check("a confirmed release removes the binding ($status)", 202 === $status && [] === $bound());
 $t->finish();
