@@ -12646,6 +12646,12 @@ msgstr ""
 msgid "Pushbullet Token"
 msgstr ""
 
+msgid "Pushbullet did not accept the token"
+msgstr ""
+
+msgid "Pushbullet did not answer"
+msgstr ""
+
 msgid "Put the group and its hosts in site"
 msgstr ""
 
@@ -16121,6 +16127,9 @@ msgid "The JSON file has no rows to import."
 msgstr ""
 
 msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr ""
+
+msgid "The LDAP server did not answer"
 msgstr ""
 
 msgid "The MSZIP data does not inflate to its stated size"

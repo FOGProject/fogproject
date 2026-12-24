@@ -13493,6 +13493,14 @@ msgid "Pushbullet Token"
 msgstr "Pushbullet トークン"
 
 #, fuzzy
+msgid "Pushbullet did not accept the token"
+msgstr "トークンを発行できませんでした！"
+
+#, fuzzy
+msgid "Pushbullet did not answer"
+msgstr "Pushbullet アカウント"
+
+#, fuzzy
 msgid "Put the group and its hosts in site"
 msgstr "このモジュールには設定可能な項目がありません。"
 
@@ -17259,6 +17267,10 @@ msgstr ""
 #, fuzzy
 msgid "The Kerberos realm list must be 255 characters or fewer"
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy
+msgid "The LDAP server did not answer"
+msgstr "アーカイブを想定どおりに展開できませんでした。"
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
