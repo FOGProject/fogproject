@@ -68,6 +68,11 @@ msgstr ""
 msgid "\"%1$s\": The database treats this value as equal to the rule \"%2$s\", so it cannot have its own rule. A computer that reports it does not match that rule."
 msgstr ""
 
+#. translators: %s is the rejected address
+#, php-format
+msgid "\"%s\" is not a host name or an IP address"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "\"%s\" is not a valid Kerberos realm name"
 msgstr "%s n'est pas une adresse IP ou une plage CIDR valide."
@@ -825,6 +830,10 @@ msgid "%s images"
 msgstr "%s images"
 
 #, php-format
+msgid "%s is a link, or not a folder. Copy the folder itself, not a link."
+msgstr ""
+
+#, php-format
 msgid "%s is in use as %s. Point that at another file first."
 msgstr "%s est déjà utilisé comme %s. Faites d’abord pointer cet élément vers un autre fichier."
 
@@ -1339,6 +1348,10 @@ msgstr "Un champ DMI doit être défini !"
 msgid "A domain already exists with this name!"
 msgstr "Un domaine existe déjà sous ce nom !"
 
+#, php-format
+msgid "A domain has letters, digits, and single dots or hyphens between them, and at most %d characters"
+msgstr ""
+
 msgid "A field is missing or out of range. The reason names it."
 msgstr ""
 
@@ -1631,6 +1644,9 @@ msgid "A password that is shorter than FOG_USER_MINPASSLENGTH, or that does not 
 msgstr ""
 
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
+msgstr ""
+
+msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it does so only while two or more LDAP servers have a domain."
 msgstr ""
 
 #, fuzzy
@@ -2898,6 +2914,10 @@ msgstr ""
 msgid "An LDAP server already exists with this name!"
 msgstr "Un serveur LDAP existe déjà sous ce nom !"
 
+#, fuzzy
+msgid "An LDAP server needs at least one address"
+msgstr "Un serveur LDAP existe déjà sous ce nom !"
+
 msgid "An OAuth 2.0 error (RFC 6749 section 5.2). Only the token endpoint sends it."
 msgstr ""
 
@@ -3112,6 +3132,13 @@ msgstr "Annuellement"
 msgid "Another DHCP server"
 msgstr "Saisissez un nom %s valide"
 
+msgid "Another LDAP server has a domain. With a domain here too, people sign in with their name and the domain, for example kim@example.com."
+msgstr ""
+
+#, fuzzy
+msgid "Another LDAP server has this domain already"
+msgstr "Un rôle portant ce nom existe déjà !"
+
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
 
@@ -3119,7 +3146,7 @@ msgid "Another `path` for a wim image that has an active task answers this too, 
 msgstr ""
 
 #, php-format
-msgid "Another capture is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
+msgid "Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
 msgstr ""
 
 #, fuzzy, php-format
@@ -3247,6 +3274,9 @@ msgstr "Applique un ensemble de valeurs de champs à chaque objet nommé dans `i
 #, fuzzy
 msgid "Applies to CSV files only; a JSON file names its own columns. Tick if the file's first row names the columns. Header rows are auto-detected even when unticked; leave the file header-less to import by column order."
 msgstr "Cochez cette case si la première ligne du fichier nomme les colonnes. Les lignes d'en-tête sont détectées automatiquement même si elles ne sont pas cochées ; laissez le fichier sans en-tête pour une importation par ordre de colonnes."
+
+msgid "Applies to Deploy by Hardware Model on the boot menu only, not to the tasks of registered hosts."
+msgstr ""
 
 msgid "Applies to LDAP servers that have group matching disabled. On those servers FOG cannot tell an administrator from any other account, so every user who can authenticate against the directory receives this role."
 msgstr "Cela s'applique aux serveurs LDAP dont la correspondance de groupes est désactivée. Sur ces serveurs, FOG ne peut pas distinguer un administrateur d'un autre compte ; par conséquent, tout utilisateur pouvant s'authentifier auprès de l'annuaire se voit attribuer ce rôle."
@@ -4484,7 +4514,7 @@ msgstr "La mise à jour de Capone a échoué !"
 msgid "Capone updated!"
 msgstr "Capone a été mis à jour !"
 
-msgid "Capone was set to shut the machine down after the deploy. Deploy by Hardware Model does not do that."
+msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
 
 msgid "Capture"
@@ -7456,6 +7486,10 @@ msgstr "Informations sur la version de FOG"
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "qu’occupe cette image sur le serveur."
 
+#, php-format
+msgid "FOG cannot open %1$s on the storage node %2$s. Give the FOG user of that node read access to it."
+msgstr ""
+
 msgid "FOG cannot read the list of editions in image.wim."
 msgstr ""
 
@@ -7467,7 +7501,16 @@ msgstr "Impossible d'enregistrer les cibles autorisées"
 msgid "FOG cannot record the file name %s, so it cannot verify this image. Rename or remove the file, and verify again."
 msgstr ""
 
+msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
+msgstr ""
+
 msgid "FOG cannot store this subject."
+msgstr ""
+
+msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
+msgstr ""
+
+msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -7497,6 +7540,14 @@ msgstr ""
 
 msgid "FOG does not serve DNS on this server. Turn on \"FOG DNS (dnsmasq)\" in the Network Settings, and DNS records work."
 msgstr ""
+
+#, fuzzy
+msgid "FOG found no LDAP server to delete. Load the page again."
+msgstr "%s n'a pas pu être supprimé."
+
+#, fuzzy
+msgid "FOG found no link to remove. Load the page again."
+msgstr "%s n'a pas pu être supprimé."
 
 #, fuzzy
 msgid "FOG has no network settings for this server. Re-run the installer."
@@ -8147,6 +8198,9 @@ msgstr "Pour une inscription via une clé USB live, copiez les trois fichiers su
 
 msgid "For a network/SMB share use its path, e.g."
 msgstr "Pour un partage réseau/SMB, indiquez son chemin, par exemple"
+
+msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
+msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
 msgstr "Pour les comptes de service et les intégrations automatisées, le jeton est associé aux rôles de l'utilisateur et le journal d'audit indique que vous l'avez émis pour lui."
@@ -9362,6 +9416,9 @@ msgstr "Identifiant du groupe de stockage dont le maître reçoit le fichier."
 msgid "Idempotency-Key is not read on this route, because the replay store would keep the secret."
 msgstr ""
 
+msgid "Identifies the file that was read. Send it with the import. Do not parse it."
+msgstr ""
+
 msgid "Identity"
 msgstr "Identité"
 
@@ -9416,6 +9473,9 @@ msgid "If the served certificate carries no name the netboot URL could use, the 
 msgstr "Si le certificat fourni ne contient aucun nom utilisable par l'URL de démarrage réseau, l'installation s'arrête et affiche les noms disponibles, au lieu de créer un fichier default.ipxe qui ne peut pas démarrer. Réémettez le certificat avec le nom souhaité ou rétablissez l'URL HTTP."
 
 msgid "If the source uses sites, put the token's user in a site that holds the groups to pull. A user in no site sees none."
+msgstr ""
+
+msgid "If this table shows other links, remove them too."
 msgstr ""
 
 msgid "If you are looking to configure settings for a specific host"
@@ -9557,15 +9617,15 @@ msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy R
 msgstr ""
 
 #, php-format
-msgid "Image %s: no longer eligible, pull stopped"
+msgid "Image %s: no longer eligible or changed on this server, pull stopped"
+msgstr ""
+
+#, php-format
+msgid "Image %s: not replaced, a task uses it or it changed on this server"
 msgstr ""
 
 #, php-format
 msgid "Image %s: pull paused, continues next cycle"
-msgstr ""
-
-#, php-format
-msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 #, fuzzy
@@ -10803,6 +10863,11 @@ msgstr "Serveur LDAP mis à jour !"
 msgid "LDAP Servers"
 msgstr "Serveurs LDAP"
 
+#. translators: %d is a number of accounts
+#, php-format
+msgid "LDAP accounts that are not linked to a directory entry yet: %d. These people must sign in with the domain. FOG refuses them if another LDAP server has, or may have, a person with the same username."
+msgstr ""
+
 msgid "Label"
 msgstr ""
 
@@ -11154,6 +11219,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Linked On"
+msgstr "Lister tous les logiciels"
+
+#, fuzzy
+msgid "Linked or Removed On"
 msgstr "Lister tous les logiciels"
 
 msgid "Linux"
@@ -13154,6 +13223,16 @@ msgstr "Aucune adresse MAC utilisable"
 msgid "No viable storage groups found"
 msgstr "Aucun groupe de stockage viable trouvé"
 
+#. translators: %s is a list of server names
+#, php-format
+msgid "Nobody can sign in through these LDAP servers, because they have no domain and other servers do: %s."
+msgstr ""
+
+#. translators: %s is a list of server names
+#, php-format
+msgid "Nobody can then sign in through these LDAP servers, because they have no domain: %s."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
 msgstr "%1$s de %2$s sur %3$s : %4$s"
@@ -13894,6 +13973,9 @@ msgstr "Un filtre enregistré."
 msgid "Online"
 msgstr "En ligne"
 
+msgid "Only FOG itself records a link that was removed."
+msgstr ""
+
 msgid "Only `macs` is checked, for every id in the body. A MAC can be given to one host only, so more than one id with `macs` answers `resource.duplicate`, as does a MAC that another host owns. Nothing is written."
 msgstr ""
 
@@ -14120,6 +14202,9 @@ msgid "Optional. Leave empty to derive it from the type and address above. Examp
 msgstr "Facultatif. Laissez ce champ vide pour que la valeur soit déduite du type et de l'adresse ci-dessus. Exemples :"
 
 msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
+msgstr ""
+
+msgid "Optional. People add it to their name to sign in here, for example kim@example.com. When two or more servers have a domain, only servers with a domain are used."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
@@ -14363,6 +14448,14 @@ msgstr "Il doit comporter entre 3 et 50 caractères."
 
 msgid "Password reset requires a user account"
 msgstr "La réinitialisation du mot de passe nécessite un compte utilisateur."
+
+#. translators: %s is a domain, such as example.com
+#, fuzzy, php-format
+msgid "Past link, domain %s"
+msgstr "Lister tous les snapins"
+
+msgid "Past link, no domain"
+msgstr ""
 
 msgid "Paste the token on this card again and click Save token and test."
 msgstr ""
@@ -15832,6 +15925,10 @@ msgstr "Suppression de %1$d associations et lignes satellites dont l'enregistrem
 #, php-format
 msgid "Removed %1$d host(s) from %2$d group(s)."
 msgstr "%1$d hôte(s) retiré(s) de %2$d groupe(s)."
+
+#, fuzzy
+msgid "Removed On"
+msgstr "Supprimé"
 
 #. translators: %1$d row count, %2$s group name,
 #. %3$s per-table breakdown
@@ -17675,6 +17772,14 @@ msgstr ""
 
 msgid "Shut Down"
 msgstr "Éteindre"
+
+#, fuzzy
+msgid "Shut down after deploy"
+msgstr "Arrêt après déploiement"
+
+#, fuzzy
+msgid "Shut down after deploy must be 0 or 1."
+msgstr "Arrêt après déploiement"
 
 #, fuzzy, php-format
 msgid "Shut down all %d hosts in this group?"
@@ -19534,6 +19639,10 @@ msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
 msgid "The LDAP server did not answer"
 msgstr "L’archive ne s’est pas extraite comme prévu."
 
+#, fuzzy
+msgid "The LDAP server or the link was removed."
+msgstr "qui est vide"
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -19640,6 +19749,9 @@ msgstr ""
 msgid "The X-Request-Id the request sent, echoed when it was valid."
 msgstr ""
 
+msgid "The `fileId` of the `GET /image/{id}/wim` answer. Recommended: the import is then refused with 409 when the folder or the file changed after the read."
+msgstr ""
+
 #, fuzzy
 msgid "The access token."
 msgstr "Jeton d'accès"
@@ -19658,6 +19770,12 @@ msgstr "Le compte sur le nœud lui-même, utilisé par FOG pour se connecter via
 #, fuzzy
 msgid "The account sign-in sources could not be read, so this change is refused."
 msgstr "Le compte rendu n'a pas pu être établi."
+
+msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
+msgstr ""
+
+msgid "The account stays reserved, and nobody can get this link back, because this LDAP server has no domain and other servers do. The account keeps its roles and its API tokens."
+msgstr ""
 
 #, fuzzy
 msgid "The address is no longer kept for this client."
@@ -20425,6 +20543,10 @@ msgstr ""
 msgid "The folder of image %1$s contains the folder of image %2$s, so this capture would remove the files of %2$s. Nothing was moved or deleted. Change the image path of %1$s to a folder of its own."
 msgstr ""
 
+#, fuzzy
+msgid "The folder or the file changed after Read file. Click Read file again, then select the index."
+msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
+
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
 
@@ -20789,6 +20911,10 @@ msgstr "Calcul de la taille de l'image pour"
 msgid "The image verification schedule is not valid and is off"
 msgstr "L'image n'est pas activée."
 
+#, fuzzy
+msgid "The image.json of this image cannot be read on this node."
+msgstr "Le fichier est illisible."
+
 msgid "The images of a hardware model deploy to every machine of the model, in every site. You cannot change them. Ask an administrator."
 msgstr ""
 
@@ -20967,6 +21093,10 @@ msgstr "L'hôte n'existe plus."
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
+#, fuzzy
+msgid "The list of LDAP server addresses must be 255 characters or fewer"
+msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
+
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr "Identité SMBIOS et MAC courante, signalée par fog-agent."
 
@@ -20983,6 +21113,9 @@ msgid "The local copy was changed since the last pull. Accept the source copy to
 msgstr ""
 
 msgid "The local domain needs FOG DNS to be on."
+msgstr ""
+
+msgid "The local image was captured before its first pull. Accept the source copy to replace it."
 msgstr ""
 
 msgid "The local mail server accepted the email. Check the inbox. If it does not arrive, read the mail server log, for example: journalctl -u postfix"
@@ -23457,6 +23590,9 @@ msgstr "Ce module ne comporte aucun paramètre à configurer."
 msgid "This release has no matching kernel."
 msgstr ""
 
+msgid "This releases the account. After that, the next person who signs in with this username can get this account, with its roles. The API tokens of the account stay valid."
+msgstr ""
+
 #, fuzzy
 msgid "This reservation does not exist."
 msgstr "Le fichier n'existe pas."
@@ -23649,6 +23785,9 @@ msgstr "qu’occupe cette image sur le serveur."
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "qu’occupe cette image sur le serveur."
 
+msgid "This table then shows a past link. Remove it too to release the account."
+msgstr ""
+
 msgid "This task is a Partclone image; it boots FOS, not WinPE."
 msgstr ""
 
@@ -23707,6 +23846,9 @@ msgstr "Ce nom est trop long."
 #, fuzzy
 msgid "This version is the same as the text in the editor."
 msgstr "Le nom d'hôte de ce serveur, tel qu'il est indiqué dans son certificat."
+
+msgid "This version of FOG cannot use a domain. Update FOG first, or clear the domain"
+msgstr ""
 
 #, fuzzy
 msgid "This version of FOG has no network scopes."
@@ -23953,6 +24095,9 @@ msgid "Turning this on stops every script that signs in to the API with a user n
 msgstr ""
 
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
+msgstr ""
+
+msgid "Two or more servers now have a domain, so people sign in with their name and the domain, for example kim@example.com."
 msgstr ""
 
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
@@ -25070,6 +25215,9 @@ msgstr ""
 msgid "Waiting to be chunked (full size)"
 msgstr ""
 
+msgid "Waiting: a capture is writing the files of this image"
+msgstr ""
+
 msgid "Waiting: a task uses this image"
 msgstr ""
 
@@ -25457,6 +25605,12 @@ msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: up
 msgstr ""
 
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
+msgstr ""
+
+msgid "With this change no administrator could sign in to FOG any more, because two or more LDAP servers would have a domain. First create a local administrator, or give a domain to the server that an administrator signs in with."
+msgstr ""
+
+msgid "With this change you could not sign in to FOG any more, because two or more LDAP servers would have a domain. Sign out and in again, so that FOG links your account to your LDAP server. Then give that server a domain first. If FOG still refuses, use a local administrator account."
 msgstr ""
 
 msgid "Within 30 days"
@@ -26174,6 +26328,9 @@ msgstr "Échec depuis"
 
 msgid "file to"
 msgstr "fichier à"
+
+msgid "fileId must be the text that the read of the file gave."
+msgstr ""
 
 msgid "files in the manifest"
 msgstr "fichiers dans le manifeste"
