@@ -12,6 +12,8 @@
  * - If-None-Match answers 304;
  * - PUT of the object as it was read changes nothing;
  * - PATCH with a stale If-Match answers 412, and with an unknown field 422;
+ * - the `etag` field of the body is the ETag header. A PUT and a PATCH with it
+ *   in If-Match pass, and the same tag made weak answers 412;
  * - DELETE, then 404, then POST of the same values.
  *
  * Every operation that can carry a body and has none in the document refuses
@@ -316,6 +318,9 @@ $reads = static function ($base, $class) use ($send, $names, $note, $doc) {
     if ('' === $tag || 304 !== $same['status']) {
         $note("$one: If-None-Match answered " . $same['status']);
     }
+    if ($tag !== ($get['array']['etag'] ?? null)) {
+        $note("$one: the etag field is not the ETag header");
+    }
     $some = yield from $send('GET', $one, $id, '?fields=id');
     if (['id' => $id] !== $some['array']) {
         $note("$one: fields=id answered more");
@@ -336,8 +341,10 @@ $keeps = static function ($base, $class, array $verbs) use ($send, $note, $valid
             $note("$one: the document refuses the object as a PUT body: " . implode('; ', $problems));
         }
         $put = yield from $send('PUT', $one, $id, '', $row, ['HTTP_IF_MATCH' => $tag]);
-        $kept = array_diff_key($row, V2W_REWRITES[$base] ?? []);
-        if (200 !== $put['status'] || array_diff_key($put['array'], V2W_REWRITES[$base] ?? []) !== $kept) {
+        // A rewritten field changes the tag too.
+        $rewrites = isset(V2W_REWRITES[$base]) ? V2W_REWRITES[$base] + ['etag' => ''] : [];
+        $kept = array_diff_key($row, $rewrites);
+        if (200 !== $put['status'] || array_diff_key($put['array'], $rewrites) !== $kept) {
             $note("$one: a PUT of what was read is not a no-op: " . $put['status'] . ' '
                 . (200 === $put['status']
                     ? json_encode(array_diff_assoc(array_map('json_encode', $put['array']), array_map('json_encode', $row)))
@@ -345,6 +352,17 @@ $keeps = static function ($base, $class, array $verbs) use ($send, $note, $valid
         }
         if (!isset(V2W_REWRITES[$base]) && $tag !== ($put['headers']['etag'] ?? '')) {
             $note("$one: a PUT of what was read changed the tag");
+        }
+        if (($put['headers']['etag'] ?? '') !== ($put['array']['etag'] ?? null)) {
+            $note("$one: the etag field of a PUT is not its ETag header");
+        }
+        // The strong compare of If-Match, with the tag of the body.
+        $current = (string)($put['array']['etag'] ?? '');
+        foreach ([[$current, 200], ['W/' . $current, 412], [substr($current, 0, -1) . '-gzip"', 412]] as list($sent, $wanted)) {
+            $checked = yield from $send('PATCH', $one, $id, '', new \stdClass(), ['HTTP_IF_MATCH' => $sent]);
+            if ($wanted !== $checked['status']) {
+                $note("$one: a PATCH with If-Match $sent answered " . $checked['status'] . ", not $wanted");
+            }
         }
         yield from $send('PUT', $one, $id, '', new \stdClass());
         yield from $send('PATCH', $one, $id, '', ['noSuchField' => 1]);
@@ -526,7 +544,11 @@ $secrets = static function () use ($send, $note, $pdo) {
         $note('a rotation answered no secret');
     }
     $keyed = yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', null, ['HTTP_IDEMPOTENCY_KEY' => 'walk-key-0001']);
-    $answered('a rotation with a key', $keyed, 422);
+    $answered('a rotation with a key', $keyed, 200);
+    $again = yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', null, ['HTTP_IDEMPOTENCY_KEY' => 'walk-key-0001']);
+    if ($keyed['body'] !== $again['body'] || 'true' !== ($again['headers']['idempotent-replayed'] ?? '')) {
+        $note('a rotation with the same key is not a replay');
+    }
     $pdo->exec("UPDATE `images` SET `imageEnabled` = '1' WHERE `imageID` = 1");
     $pin = yield from $send('POST', '/boot-pins', 0, '', ['imageId' => 1, 'minutes' => 5]);
     $answered('a boot PIN', $pin, 201);

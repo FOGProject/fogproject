@@ -29,6 +29,13 @@ section 6. See the next section.
 Amended 2026-12-23 (#3089): v2 has a read-only export for Remote FOG peers.
 See "The Remote FOG export" below.
 
+Amended 2026-12-24, v2: `If-Match` compares strongly and each
+body holds its `etag`; a POST that answers a secret takes an
+`Idempotency-Key`; every text and enum field sorts, and the cursor is signed;
+the document names the OAuth scopes. v1 and v2: every 401 has a
+`WWW-Authenticate` header, and the rate limit counts a user or an OAuth
+client, not a token. Each is described where the rule stands.
+
 Amended 2026-12-24 (#3584): the hardware model rule changes in the
 unversioned document and in the v1 document. The `source` list gains
 `sysserial` and `caseasset`, so a rule can answer either on both prefixes.
@@ -169,10 +176,17 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
 - **A secret is in one answer, once.** The schema of that answer is
   `<Noun>Issued`. The schema of the object never has the secret. The answer has
   `Cache-Control: no-store`.
-- **No `Idempotency-Key` where the answer is a secret.** `V2Routes` marks the
-  four operations. The router refuses the key with a 422
-  `idempotency.key_refused` before the replay store is read, and the document
-  does not list the header.
+- **An `Idempotency-Key` works, and the stored answer is sealed.** Amended
+  2026-12-24. Before, the router refused the key with a 422, so a lost answer
+  had no safe retry. `V2Routes` marks the four operations. The store keeps
+  their answer encrypted by `SecretBox`, whose key file is not in the
+  database, for the same 24 hours.
+  - The same secret goes only to the same caller: the request hash also covers
+    the OAuth client id or the user id, and the scope list of the token.
+    Another client of the same user gets the 422 `idempotency.key_reused`.
+  - A server with no key file answers 503 before the operation runs. An answer
+    that cannot be sealed is not stored.
+  - v1 still ignores the header on its routes that answer a secret.
 - **A secret has the `password` format in the document**, in the answer that
   gives it and in the request that takes it. A client knows to hide it.
 - **No `If-Match` where no `GET` gives the tag.** A boot PIN and an agent
@@ -180,7 +194,8 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
   header with a 422 `request.if_match_refused` and deletes nothing. The
   document does not list the header or a 412. To ignore the header would let a
   delete look checked.
-- **An answer that is lost** cannot be asked for again:
+- **An answer that is lost** can be asked for again with the same
+  `Idempotency-Key`. A request that had no key cannot:
 
   | Operation | What to do |
   |---|---|
@@ -381,13 +396,16 @@ Each rule breaks a v1 client, so none of them can go into v1.
 |---|---|
 | Lists | Cursor pages only. `limit` is 100 by default and 1000 at most. A larger `limit` is a 422, not a silent cut. `start` and `length` do not exist |
 | List body | `{"data": [...], "page": {"limit", "returned", "total", "nextCursor", "prevCursor"}, "links": {"next", "prev"}}` |
-| Order | By `id`, unless `sort` says otherwise. A cursor needs a column that is never null and is not a text or enum type, so only those fields can be sorted |
+| Order | By `id`, unless `sort` says otherwise. A cursor needs a value that is never null, so a number or a date that can be null cannot be sorted. Amended 2026-12-24: every text and enum field can. A null one sorts as an empty text, a long text by its first 100 characters, so the cursor stays small, and an enum by its text and not by its position |
+| Cursor | Opaque, and signed with a key of the server (amended 2026-12-24). It belongs to one class, filter, sort and `fields`: another query answers 422, because the old one skipped rows without a word. The limit can change between pages. The v1 cursor is frozen and not signed |
 | Credentials | A `fog_` API token, or a token from OAuth client credentials, as `Authorization: Bearer`. No password, no `fog-api-token` pair, no session cookie |
 | Paths | One path for each operation. Plural nouns in kebab-case (`/storage-groups`). Filter, sort and fields are in the query, never in the path |
 | Methods | `PUT` replaces the whole object. `PATCH` changes the named fields. `DELETE` answers 204, or 202 when a service does the work later |
 | Unknown input | An unknown body field, query parameter, filter, sort or `fields` name is a 422. A read-only field in a body is a 422, unless a `PUT` or `PATCH` sends the value the object already has |
-| `Idempotency-Key` | Read on every POST that changes state. The one exception is a POST that answers a secret: the replay store keeps the body for 24 hours, so a secret must not enter it. A key sent there is a 422 and nothing is written. v1 ignores it |
-| `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` and `If-Match` work as on v1. The v2 tag also covers the lists of related ids, because they are in the body. For a service class it covers the computed values too |
+| `Idempotency-Key` | Read on every POST that changes state. The replay store keeps the answer for 24 hours. An answer that holds a secret is stored encrypted, and only the same caller gets it again. v1 ignores the header there |
+| `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` works as on v1. The v2 tag also covers the lists of related ids, because they are in the body. For a service class it covers the computed values too. `If-Match` compares strongly, see **The entity tag in the body** |
+| 401 | Has `WWW-Authenticate: Bearer`, with `error="invalid_token"` when a token was sent and refused (RFC 6750 section 3). Amended 2026-12-24: v1 sends it too, because a new header is additive. The unversioned routes send it for an expired token only, as before. `/oauth/token` keeps the `Basic` challenge of RFC 6749 |
+| Rate limit | One limit for each caller, not for each token: an OAuth client by its client id, and a user for all its personal tokens, the legacy headers and basic auth. Amended 2026-12-24, for every prefix. Before, each Bearer token had its own limit, so one client with 100 live tokens had 100 times the limit |
 | Errors | RFC 9457 with `code` and `errors[]`. The legacy `error` key does not exist |
 | Request id | `FOG-Request-Id` on every answer. An inbound `traceparent` or `X-Request-Id` is echoed as on v1 |
 
@@ -432,6 +450,34 @@ and a hidden row reads as one that does not exist.
 
 **Explicit `null`.** `null` clears a nullable field. v1 ignores it. On any other
 field, a password or a list included, `null` is a 422 before any other check.
+
+### The entity tag in the body
+
+Decided by the maintainer on 2026-12-24. It replaces, for v2 only, the
+2026-12-21 rule (#3238) that `If-Match` takes a tag a web server altered.
+
+| | v1 and the unversioned routes | v2 |
+|---|---|---|
+| `If-Match` | `W/"x"`, `"x-gzip"` and `"x-br"` match `"x"`. Frozen | Strong comparison (RFC 9110 section 13.1.1): only `"x"` matches |
+| `If-None-Match` | Weak comparison | Weak comparison, as the RFC says |
+| `etag` in the body | None | On every object that has a `GET`, list rows included |
+
+The installer turns compression on for JSON. nginx then makes the ETag header
+weak (`W/"x"`), and Apache's `mod_deflate` puts `-gzip` inside the quotes.
+Neither passes a strong comparison. So the body holds the same strong tag in
+`etag` (Google AIP-154), and a client sends that value in `If-Match`. No web
+server changes a body.
+
+- Compression stays on. The body field works through it, and to turn it off
+  would make every large list slower for a problem that is solved.
+- `etag` in the body of a `PUT` or a `PATCH` works as an `If-Match`: an old
+  one is a 412. So a client that sends back what it read is safe with no
+  header.
+- A boot PIN, an agent token and an agent enrollment have no `etag`, because no `GET` gives their
+  tag.
+- The tag is read before the row it is shown with. A change between the two
+  gives an old tag, and a write with it is refused. The other order would hide
+  the change.
 
 ### Names
 
@@ -527,6 +573,13 @@ route table.
   shape. That is correct for v2: a nested read has no row-owner boundary on v1
   either. The site boundary of a site class still applies, because it comes from
   the acting user.
+- **The document names the scopes.** Added 2026-12-24. The `oauth2` scheme lists
+  every scope a client can hold, and each operation names the ones it needs in
+  its `security`. An operation that needs a permission no client can hold
+  (ADR 0054 D3) names the personal token only. A boot PIN, a task
+  start and a write of a task or a scheduled task also need the scope of the
+  task type. It depends on the body, so the text of the operation says it, and
+  not its `security`.
 - **The document is generated.** `V2OpenAPI` builds it from the route table,
   the models and the column types. No v2 path or entity schema is written by
   hand. The one exception is a computed value whose column does not say its
@@ -1000,7 +1053,7 @@ shapes. The build fixed these points.
 - **Filter operands (P3-8).** A v1 filter operand on a datetime column needs
   a zone, for `=` and `IN` as well as for the operators. A naive operand is
   422. An empty datetime operand is 422. A `date` column takes `YYYY-MM-DD`.
-- **Idempotency.** On v1 the request fingerprint carries the version. A key
+- **Idempotency.** On v1 and v2 the request fingerprint carries the version. A key
   reused across the unversioned prefix and v1 is 422
   `idempotency.key_reused`. An unversioned key keeps its old fingerprint. A
   replay of a create rebuilds `Location`.

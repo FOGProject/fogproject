@@ -126,6 +126,7 @@ final class V2PeerExport extends FOGBase
                 'filter' => [],
                 'sort' => [],
                 'cursor' => $cursor,
+                'bind' => 'peer export',
                 'limit' => $limit,
                 'columns' => $columns,
                 'where' => $membership ? self::membershipWhere() : self::OWNERSHIP[$class],

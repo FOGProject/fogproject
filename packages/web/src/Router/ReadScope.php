@@ -247,7 +247,8 @@ final class ReadScope
      * The list a v2 handler asks for, or null when the request's own query
      * says it (ADR 0050). Keys: `filter` (model key => value, or a map of
      * operators), `sort` (as RouteQuery::_requestSort() answers), `cursor`
-     * and `limit`. The rows then carry the model's own columns only.
+     * and `limit`. `bind` is what the cursor belongs to, besides the class and
+     * the sort (RouteQuery::_cursorSeal()). The rows then carry the model's own columns only.
      *
      * @var array|null
      */

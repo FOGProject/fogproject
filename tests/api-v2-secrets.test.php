@@ -15,7 +15,8 @@
  *  - The audit rows are the ones v1 writes.
  *  - A secret is in one answer. The whole database, the log and every later
  *    read are searched for its text.
- *  - An Idempotency-Key on such a request is a 422, and nothing is written.
+ *  - An Idempotency-Key on such a request gives the same secret again, to the
+ *    same caller only, and the stored answer is encrypted.
  *  - The lists: no secret column, the rules of every v2 list, the site
  *    boundary and the total.
  *
@@ -376,19 +377,52 @@ $secrets = [
     'token' => ['POST', '/agent-tokens', ['name' => 'site', 'expiresTime' => $rfc], 201, 'agentEnrollToken', '/^[0-9a-f]{48}$/', ['/agent-tokens']],
 ];
 $made = [];
-foreach ($secrets as $label => list($method, $path, $body, $status, $table, $form, $reads)) {
+$token = $pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`, `atClientID`) VALUES (?, ?, ?, 1, ?, ?)');
+$token->execute([1, 'scoped', hash('sha256', 'fog_v2_scoped'), '["*","agent.enroll"]', null]);
+$token->execute([2, 'two', hash('sha256', 'fog_v2_two'), null, null]);
+foreach ($secrets as $label => list($method, $path, $body, $status, $table, $form)) {
     $key = strtok($label, ' ');
-    $rows = (int)$one("SELECT COUNT(*) FROM `$table`");
     $state = json_encode($pdo->query("SELECT * FROM `$table` ORDER BY 1")->fetchAll(\PDO::FETCH_ASSOC));
-    foreach (['a key' => 'v2-secret-key', 'a blank key' => ' '] as $what => $header) {
-        $r = $v2($method, $path, $body, ['HTTP_IDEMPOTENCY_KEY' => $header]);
-        $refused("$path with $what", $r, 422, 'idempotency.key_refused');
-    }
+    // No key file: the answer could not be sealed, so nothing runs.
+    $keyed = ['HTTP_IDEMPOTENCY_KEY' => 'v2-secret-key'];
+    $refused("$path with a blank key", $v2($method, $path, $body, ['HTTP_IDEMPOTENCY_KEY' => ' ']), 400, 'idempotency.key_invalid');
+    $refused("$path with a key and no key file", $v2($method, $path, $body, $keyed + ['CFW_PKI' => $work . '/base']), 503, 'server.unavailable');
     $t->check(
-        "$path with a key writes nothing",
+        "$path wrote nothing for the two",
         $state === json_encode($pdo->query("SELECT * FROM `$table` ORDER BY 1")->fetchAll(\PDO::FETCH_ASSOC))
         && 0 === (int)$one('SELECT COUNT(*) FROM `apiIdempotencyKeys`')
     );
+    // The same request with the same key is one run, and the same secret.
+    $rows = (int)$one("SELECT COUNT(*) FROM `$table`");
+    $first = $v2($method, $path, $body, $keyed);
+    $again = $v2($method, $path, $body, $keyed);
+    $plain = (string)($first['json'][$key] ?? '');
+    $t->check("$path with a key answers $status: " . $first['status'] . ' ' . $first['code'], $status === $first['status'] && 1 === preg_match($form, $plain));
+    $t->check(
+        "$path again is the same answer: " . $again['status'] . ' ' . $again['code'],
+        $status === $again['status'] && $first['body'] === $again['body']
+        && !isset($first['headers']['idempotent-replayed']) && 'true' === ($again['headers']['idempotent-replayed'] ?? '')
+        && 'no-store' === ($again['headers']['cache-control'] ?? '')
+        && ($first['headers']['location'] ?? '') === ($again['headers']['location'] ?? '')
+    );
+    $t->check("$path ran once", $rows + (int)(201 === $status) === (int)$one("SELECT COUNT(*) FROM `$table`"));
+    $stored = (string)$one('SELECT `ikBody` FROM `apiIdempotencyKeys`');
+    $t->check("$path stores the answer encrypted", 1 === preg_match('/^[0-9a-f]{32}\|[0-9a-f]+$/', $stored) && [] === $holds($plain));
+    // Another caller has the key and the request, and not the secret.
+    $r = $v2($method, $path, $body, $keyed + ['HTTP_AUTHORIZATION' => 'Bearer fog_v2_scoped']);
+    $refused("$path for a token of that user with other scopes", $r, 422, 'idempotency.key_reused');
+    $refused("$path with another body", $v2($method, $path, ['x' => 1] + (array)$body, $keyed), 422, 'idempotency.key_reused');
+    $r = $v2($method, $path, $body, $keyed + ['HTTP_AUTHORIZATION' => 'Bearer fog_v2_two']);
+    $t->check("$path for another user never holds the secret: " . $r['status'], '' !== $plain && false === strpos($r['body'], $plain) && !isset($r['headers']['idempotent-replayed']));
+    file_put_contents($work . '/pki/secrets/webhook.key', str_repeat('cd', 32));
+    $r = $v2($method, $path, $body, $keyed);
+    file_put_contents($work . '/pki/secrets/webhook.key', str_repeat('ab', 32));
+    $refused("$path after the key file changed", $r, 503, 'server.unavailable');
+    $pdo->exec('DELETE FROM `apiIdempotencyKeys`');
+    $reset();
+}
+foreach ($secrets as $label => list($method, $path, $body, $status, $table, $form, $reads)) {
+    $key = strtok($label, ' ');
     $r = $v2($method, $path, $body);
     $made[$label] = $r;
     $plain = (string)($r['json'][$key] ?? '');
@@ -411,6 +445,24 @@ foreach ($secrets as $label => list($method, $path, $body, $status, $table, $for
     $r = $v2($method, $path, ['nope' => $plain] + (array)$body);
     $t->check("a problem does not repeat a value sent to $path", 422 === $r['status'] && false === strpos($r['body'], $plain) && [] === $holds($plain));
 }
+// Two OAuth clients of one user share the row of a key, and no secret.
+// A client runs as an API-only user, so user 2 is one here.
+$pdo->exec('UPDATE `users` SET `uAPIOnly` = 1 WHERE `uId` = 2');
+foreach ([971, 972] as $client) {
+    $pdo->exec("INSERT INTO `oauthClients` (`ocID`, `ocClientID`, `ocSecretHash`, `ocUserID`, `ocName`, `ocScopes`) VALUES ($client, 'c$client', 'x', 2, 'c$client', '[\"*\"]')");
+    $token->execute([2, 'c' . $client, hash('sha256', 'fog_v2_c' . $client), '["task.*","tasktype.*"]', $client]);
+    $token->execute([2, 'd' . $client, hash('sha256', 'fog_v2_d' . $client), '["task.*","tasktype.*"]', $client]);
+}
+$as = static function ($name) use ($v2) {
+    return $v2('POST', '/boot-pins', ['imageId' => 950], ['HTTP_IDEMPOTENCY_KEY' => 'v2-clients', 'HTTP_AUTHORIZATION' => 'Bearer fog_v2_' . $name]);
+};
+$first = $as('c971');
+$t->check('a client gets a PIN: ' . $first['status'] . ' ' . $first['code'], 201 === $first['status']);
+$t->check('a new token of that client gets the same one', $first['body'] === $as('d971')['body']);
+$refused('another client of the same user does not', $as('c972'), 422, 'idempotency.key_reused');
+$pdo->exec('DELETE FROM `apiIdempotencyKeys`');
+$pdo->exec('UPDATE `users` SET `uAPIOnly` = 0 WHERE `uId` = 2');
+
 // Webhook 802 still has it, and 801 keeps it as the old secret.
 $where = $holds('canary-wenc');
 sort($where);
@@ -435,6 +487,13 @@ foreach (
 }
 $r = $v2('POST', '/webhooks/801/actions/rotate-secret');
 $t->check('a rotation keeps the old secret for a day', null !== ($r['json']['prevSecretExpires'] ?? null) && !isset($r['json']['prevSecretEnc']));
+// A stored secret is not sent again to a caller who lost the webhook since.
+$key = ['HTTP_IDEMPOTENCY_KEY' => 'v2-lost-802'];
+$first = $v2('POST', '/webhooks/802/actions/rotate-secret', null, $key);
+$again = $v2('POST', '/webhooks/802/actions/rotate-secret', null, $key);
+$t->check('a rotation is replayed while the caller sees the webhook', 200 === $first['status'] && $first['body'] === $again['body']);
+$refused('and not after that', $v2('POST', '/webhooks/802/actions/rotate-secret', null, $key + $perms('webhook.edit')), 404, 'webhook.not_found');
+$pdo->exec('DELETE FROM `apiIdempotencyKeys`');
 // It takes no field, so each one is unknown (ADR 0050).
 $rotate = '/webhooks/801/actions/rotate-secret';
 $stored = $one('SELECT `wepSecretEnc` FROM `webhookEndpoints` WHERE `wepID` = 801');

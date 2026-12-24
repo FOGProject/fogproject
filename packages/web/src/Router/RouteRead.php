@@ -590,7 +590,8 @@ final class RouteRead extends FOGBase
                     $querySort,
                     (string)$cursorRaw,
                     $pass_vars,
-                    $opBindings
+                    $opBindings,
+                    null === $v2List ? null : serialize([$classname, $v2List['bind'] ?? null])
                 );
                 $querySort = $cursorPlan['sort'];
                 $pass_vars = $cursorPlan['passVars'];

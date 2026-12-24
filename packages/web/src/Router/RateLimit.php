@@ -29,10 +29,18 @@ use FOG\Base\FOGBase;
  * (RouteAuth::_presentedIdentities()), so a failure counts against an address AND
  * the credential or user name that failed.
  *
- * The principal id is the first 32 hex characters of the stored hash of a
- * Bearer token (a token's own row id would cost a second lookup), and the
- * user id for the legacy fog-api-token plus fog-user-token headers and for
- * basic auth. The IP is REMOTE_ADDR only (User::requestAddress()). A
+ * The principal id names the caller and not the credential, on every prefix:
+ *
+ * | Credential                                              | Principal id  |
+ * |---------------------------------------------------------|---------------|
+ * | a Bearer token that an OAuth client got                 | c:<client id> |
+ * | a personal Bearer token, fog-api-token plus             | u:<user id>   |
+ * | fog-user-token, basic auth                              |               |
+ *
+ * So a second token gives no second limit. A key for each token would let one
+ * OAuth client with OAuthToken::MAX_LIVE_TOKENS tokens make that many times
+ * the requests. An OAuth client does not share the bucket of the user it acts
+ * as. The IP is REMOTE_ADDR only (User::requestAddress()). A
  * forwarded-for header is never read, because a caller could write it.
  *
  * FLEET MODEL. The limiter lives in Route::__construct(), and
@@ -457,7 +465,7 @@ class RateLimit extends FOGBase
      *
      * Called after the credential tests bound the acting user.
      *
-     * @param string $principal The bucket id: b:<token hash> or u:<user id>.
+     * @param string $principal The bucket id: c:<client id> or u:<user id>.
      *
      * @return void
      */

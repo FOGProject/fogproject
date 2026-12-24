@@ -106,9 +106,9 @@ $call = static function ($method, $path, $body = null, array $env = []) use ($db
 
 $row = ['id' => 1, 'name' => 'a', 'hostId' => 1, 'on' => true, 'when' => '2026-12-01T00:00:00Z', 'ratio' => 1.5, 'madeBy' => 'fog'];
 $r = $call('GET', '/ext/widgets/1');
-$t->check('one object is typed and has no secret: ' . $r['body'], $row === $r['json']);
+$t->check('one object is typed and has no secret: ' . $r['body'], $row === array_diff_key($r['json'], ['etag' => 1]) && $r['json']['etag'] === $r['headers']['etag']);
 $r = $call('GET', '/ext/widgets');
-$t->check('so is a list', $row === ($r['json']['data'][0] ?? null) && 2 === $r['json']['page']['total']);
+$t->check('so is a list', $row === array_diff_key((array)($r['json']['data'][0] ?? []), ['etag' => 1]) && isset($r['json']['data'][0]['etag']) && 2 === $r['json']['page']['total']);
 $t->check('a filter on the secret is a 422', 422 === $call('GET', '/ext/widgets?filter[secret]=TOPSECRET')['status']);
 $r = $call('PUT', '/ext/widgets/1', ['ratio' => 1.75] + $row);
 $t->check('a PUT works', 200 === $r['status'] && 1.75 === $r['json']['ratio']);
