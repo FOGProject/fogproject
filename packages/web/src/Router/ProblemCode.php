@@ -21,7 +21,7 @@ use FOG\Base\FOGBase;
  * A code is `<area>.<condition>` in lowercase snake case. A client branches
  * on the code, never on the title or the detail, because both are translated.
  * Core codes come from core(). An entity code, `<class>.not_found`, is built
- * from the route class and is not listed. A plugin adds codes through the
+ * from the route class, or from the v2 noun on `/api/v2`, and is not listed. A plugin adds codes through the
  * `API_PROBLEM_CODES` hook, inside its own `plugin.<name>.` namespace.
  *
  * @category ProblemCode
@@ -40,6 +40,11 @@ class ProblemCode extends FOGBase
      * Objects the API names in a 404 that are not in Route::$validClasses.
      */
     const EXTRA_ENTITIES = ['bootpin', 'webhook', 'imagetransfer'];
+    /**
+     * The service classes that only v2 names in a 404. v1 answers one of its
+     * own codes there, and keeps it.
+     */
+    const V2_ENTITIES = ['agentenrolltoken', 'agentenrollment'];
     /**
      * The core codes, built once: code => [default status, translated title].
      *
@@ -82,6 +87,9 @@ class ProblemCode extends FOGBase
                 // rate limits. The server.busy code is a 503 that carries
                 // Retry-After: the object lock was not free in time.
                 'request.precondition_failed' => [412, _('The object changed since you read it')],
+                // The object has no ETag to compare (ADR 0050). Only v2
+                // answers it.
+                'request.if_match_refused' => [422, _('This operation takes no If-Match')],
                 'idempotency.key_invalid' => [400, _('The Idempotency-Key header is not valid')],
                 'idempotency.key_reused' => [422, _('The Idempotency-Key was used for a different request')],
                 'idempotency.in_progress' => [409, _('A request with this Idempotency-Key is still running')],
@@ -96,6 +104,9 @@ class ProblemCode extends FOGBase
                 // 0055, D3). A session, basic auth or the legacy pair
                 // cannot name the token that minted the grant.
                 'auth.bearer_required' => [401, _('This route needs a Bearer API token')],
+                // FOG_API_REFUSE_LEGACY_AUTH is on (#3216): Basic auth and
+                // the fog-api-token/fog-user-token pair are refused.
+                'auth.legacy_refused' => [401, _('Basic auth and the legacy token headers are turned off')],
                 'auth.forbidden' => [403, _('Forbidden')],
                 'auth.csrf_invalid' => [403, _('The CSRF token is not valid')],
                 'auth.out_of_scope' => [403, _('The object is outside your scope')],
@@ -117,9 +128,11 @@ class ProblemCode extends FOGBase
                 'webhook.key_unavailable' => [503, _('The webhook signing key is not available')],
                 // The image transfer grant (ADR 0055, D3). No node holds a
                 // verified copy of the current generation, or one does but
-                // none can serve it over HTTPS.
+                // none can serve it over HTTPS. Or the image is a WIM image
+                // and the caller did not name that engine (#3577).
                 'imagetransfer.not_verified' => [409, _('No server holds a verified copy of this image')],
                 'imagetransfer.no_serving_node' => [409, _('No server that holds this image can serve it over HTTPS')],
+                'imagetransfer.engine_unsupported' => [409, _('The pulling server did not name the imaging engine of this image')],
             ];
         }
 
@@ -135,11 +148,64 @@ class ProblemCode extends FOGBase
     public static function isEntity($class)
     {
         return '' !== $class
-            && (in_array($class, (array)Route::$validClasses, true)
-                || in_array($class, self::EXTRA_ENTITIES, true));
+            && (in_array($class, self::entities(), true)
+            || (ApiVersion::isV2() && in_array($class, self::V2_ENTITIES, true)));
     }
     /**
-     * Whether $code is an entity not-found code, `<class>.not_found`.
+     * Every class that has a `<class>.not_found` code on v1.
+     *
+     * @return array
+     */
+    public static function entities()
+    {
+        return array_merge(
+            (array)Route::$validClasses,
+            self::EXTRA_ENTITIES,
+            array_diff(array_keys(V2Routes::SERVICES), self::V2_ENTITIES)
+        );
+    }
+    /**
+     * The not-found code of every class. v2 names a class by its noun
+     * (V2Routes::codeName()), and has no route for the entities that only v1
+     * names.
+     *
+     * @param bool $v2 Whether for v2.
+     *
+     * @return array
+     */
+    private static function _notFoundCodes($v2)
+    {
+        $names = $v2
+            ? array_map([V2Routes::class, 'codeName'], array_merge((array)Route::$validClasses, array_keys(V2Routes::SERVICES)))
+            : self::entities();
+
+        return array_map(
+            static function ($name) {
+                return $name . '.not_found';
+            },
+            $names
+        );
+    }
+    /**
+     * Every code this server can answer, the plugin codes included, sorted.
+     *
+     * Problem::build() replaces a code that is not one of these.
+     *
+     * @param bool $v2 Whether on v2.
+     *
+     * @return array
+     */
+    public static function all($v2 = false)
+    {
+        $codes = array_merge(array_keys(self::core() + self::_pluginCodes()), self::_notFoundCodes($v2));
+        $codes = array_values(array_unique($codes));
+        sort($codes);
+
+        return $codes;
+    }
+    /**
+     * Whether $code is an entity not-found code of the version the request is
+     * on, `<class>.not_found`.
      *
      * @param string $code The code to test.
      *
@@ -149,6 +215,9 @@ class ProblemCode extends FOGBase
     {
         if ('.not_found' !== substr($code, -10)) {
             return false;
+        }
+        if (ApiVersion::isV2()) {
+            return in_array($code, self::_notFoundCodes(true), true);
         }
 
         return self::isEntity(substr($code, 0, -10));

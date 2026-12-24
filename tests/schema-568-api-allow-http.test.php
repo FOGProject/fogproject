@@ -27,6 +27,7 @@
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/schema-step-text.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('schema-568-api-allow-http');
 $t = new FogChecks();
@@ -96,7 +97,7 @@ $t->check(
     false !== strpos($save, '0 === (int)$prefix')
 );
 
-$route = (string)file_get_contents($web . '/src/Router/Route.php');
+$route = fogRouteSource();
 $t->check(
     'Route reads both keys',
     false !== strpos($route, "'FOG_API_ALLOW_HTTP',")

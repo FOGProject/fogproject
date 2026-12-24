@@ -2,6 +2,9 @@
 /**
  * A retired plugin cannot be uploaded, installed or activated.
  *
+ * persistentgroups (ADR 0038) and capone (#3584) are retired. Each has its
+ * own reason.
+ *
  * ADR 0038 decision 14 retired persistentgroups by dropping its trigger and
  * its row (schema step 404). The ADR also named the one hole the drop alone
  * leaves: the external plugin root is never touched by the installer, so an
@@ -67,6 +70,30 @@ $t->check(
     $reason === Plugin::retirementReason('PersistentGroups')
     && $reason === Plugin::retirementReason(' persistentgroups ')
 );
+$capone = Plugin::retirementReason('capone');
+$t->check(
+    'capone is retired, and the reason names what replaced it',
+    false !== strpos($capone, 'FOG 1.9')
+    && false !== strpos($capone, 'Deploy by Hardware Model')
+    && false !== strpos($capone, 'hardware model.')
+);
+$t->check(
+    'the reason says that only an active Capone is converted, and where the report is',
+    false !== strpos($capone, 'converts the rules of an active Capone')
+    && false !== strpos($capone, 'Audit Log')
+);
+$t->check(
+    'persistentgroups keeps its own reason',
+    $reason !== $capone
+    && false !== strpos($reason, 'FOG 1.6')
+    && false === strpos($reason, 'Hardware Model')
+);
+foreach (Plugin::RETIRED as $name) {
+    $t->check(
+        "$name has a reason",
+        '' !== (string)Plugin::retirementReason($name)
+    );
+}
 $t->check(
     'a plugin that is not retired has no reason',
     '' === Plugin::retirementReason('location')
@@ -74,13 +101,13 @@ $t->check(
 );
 
 // -------------------------------------------------------------------------
-// 1. activationBlockers(), against two rows: one retired, one merely missing.
+// 1. activationBlockers(), against three rows: two retired, one merely missing.
 // -------------------------------------------------------------------------
-$db->pdo->rowCount = 2;
+$db->pdo->rowCount = 3;
 $db->pdo->rowFactory = function (array $columns, $n) {
     $row = FogFakePdo::defaultRow($columns, $n);
     $row['pID'] = $n;
-    $row['pName'] = 1 === $n ? 'PersistentGroups' : 'helloworld';
+    $row['pName'] = [1 => 'PersistentGroups', 2 => 'helloworld', 3 => 'Capone'][$n];
     $row['pState'] = 0;
     $row['pInstalled'] = 0;
     // Neither has code on disk. For the retired one that must not be the
@@ -89,7 +116,7 @@ $db->pdo->rowFactory = function (array $columns, $n) {
     $row['pLocation'] = '/nonexistent/' . strtolower($row['pName']);
     return $row;
 };
-$blockers = Plugin::activationBlockers([1, 2]);
+$blockers = Plugin::activationBlockers([1, 2, 3]);
 $db->pdo->rowFactory = null;
 
 $t->check(
@@ -100,6 +127,10 @@ $t->check(
     'and the reason is the retirement, not the missing code',
     isset($blockers['persistentgroups'])
     && $blockers['persistentgroups'] === $reason
+);
+$t->check(
+    'capone is blocked with its own reason',
+    isset($blockers['capone']) && $blockers['capone'] === $capone
 );
 $t->check(
     'a non-retired plugin with no code is still refused for that reason (control)',
@@ -143,6 +174,15 @@ $t->check(
     )
 );
 
+// The list says it on the row, before anyone tries Activate. The reason holds
+// double quotes, so the tooltip must go through the helper that escapes them.
+$js = (string)file_get_contents($web . '/management/js/fog/plugin/fog.plugin.list.js');
+$t->check(
+    'the plugin list sends the reason, and the badge escapes it',
+    false !== strpos($page, '$row->retired = Plugin::retirementReason((string)$row->name);')
+    && false !== strpos($js, "\$.escapeHtml(row.name + ' ' + row.retired)")
+);
+
 // -------------------------------------------------------------------------
 // 3. The upload path, against a real archive.
 // -------------------------------------------------------------------------
@@ -156,6 +196,9 @@ $t->check(
  */
 function buildArchive($dir, $name)
 {
+    // One directory per archive. The walk below goes through "<name>/..", so
+    // it would also take in an archive built earlier in a shared directory.
+    $dir .= '/in-' . $name;
     $tree = $dir . '/' . $name . '/config';
     @mkdir($tree, 0700, true);
     file_put_contents(
@@ -184,6 +227,11 @@ $t->check(
     isset($result['error'])
     && false !== strpos($result['error'], 'persistentgroups')
     && false !== stripos($result['error'], 'retired')
+);
+$result = Plugin::stageArchive(buildArchive($scratch, 'capone'), 'capone.tar.gz');
+$t->check(
+    'uploading capone is refused with its reason',
+    isset($result['error']) && 'capone ' . $capone === $result['error']
 );
 // The control: the same archive under a non-retired name must get PAST the
 // retirement check. Whatever it fails on next, it must not be this.

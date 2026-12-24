@@ -12,7 +12,7 @@
  *   - the caller's own membership of another site's user group can be read,
  *     and a write of it is that same 404 (#3414);
  *   - a row on the caller's host that names a task of another site, or a task
- *     that is gone, is that same 404 for a write;
+ *     that is gone, is that same 404 for a write, on API v2 too;
  *   - the answer of an update lists the related rows that a GET lists;
  *   - a row of the caller's site and a caller with full access work as before.
  *
@@ -197,6 +197,15 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
     $t->check("$prefix an administrator can write each row: " . $r['status'], 200 === $r['status'] && false !== strpos((string)$r['body'], 'canary-off'));
     $before = $rows();
 }
+// API v2 reads with the rule of a read, and writes with the rule of a write.
+foreach ([941 => 'a task of another site', 942 => 'a task that is gone'] as $id => $what) {
+    foreach (['GET' => 200, 'PATCH' => 404, 'DELETE' => 404] as $verb => $status) {
+        $r = wsafeRequest(__FILE__, $db, $verb, "/fog/api/v2/node-failures/$id", 'PATCH' === $verb ? '{}' : '', $scoped + ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER], false);
+        $t->check("API v2 $verb of a row that names $what is $status: " . $r['status'] . ' ' . $r['body'], $status === $r['status']);
+    }
+}
+$left = (int)$pdo->query('SELECT COUNT(*) FROM `nfsFailures` WHERE `nfID` IN (941, 942)')->fetchColumn();
+$t->check("API v2 left both rows, got $left", 2 === $left);
 $r = wsafeRequest(__FILE__, $db, 'DELETE', '/fog/api/v1/groupassociation/911', '', $scoped);
 $t->check('a site user can delete a row of the site: ' . $r['status'], $r['status'] < 300 && 0 === (int)$pdo->query('SELECT COUNT(*) FROM `groupMembers` WHERE `gmID` = 911')->fetchColumn());
 

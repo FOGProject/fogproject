@@ -271,11 +271,13 @@ foreach (['/fog' => 400, '/fog/api/v1' => 422] as $base => $missing) {
 }
 
 // --- the route: only the protected refusal of a group is a 400 ------------------
-$source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+$source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/RouteTasking.php');
 $source = (string)substr($source, (int)strpos($source, 'public static function task('));
 $source = (string)substr($source, (int)strpos($source, '} catch (ImageProtected $e) {'));
 $generic = (int)strpos($source, '} catch (\Exception $e) {');
 $source = (string)substr($source, $generic, (int)strpos($source, 'The ids of the tasks a task create made') - $generic);
+// The refusals of an archived generation are the exception, and only those.
+$source = (string)preg_replace('/if \(null !== \$generation\s+&& .*?\n            \}\n/s', '', $source, 1);
 $t->check(
     'any other exception of a group task stays a 500, also one with code 400',
     false !== strpos($source, 'HTTP_INTERNAL_SERVER_ERROR') && false === strpos($source, 'HTTP_BAD_REQUEST')

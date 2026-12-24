@@ -15,8 +15,10 @@ namespace FOG\Service;
 
 use FOG\Items\FileDeleteQueue;
 use FOG\Items\Image;
+use FOG\Items\RecycleBin;
 use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
+use FOG\Managers\FileDeleteQueueManager;
 use FOG\Router\Route;
 
 /**
@@ -193,11 +195,13 @@ class FileDeleter extends FOGService
      * @param object $filedelete  the queue row
      * @param object $StorageNode the node; the session to it is open
      * @param string $deleteFile  the absolute path of the image folder
+     * @param array  $binNeeds    what the items in Recently Deleted need, as
+     *                            the main check read it in this pass
      *
      * @return bool false when one is still there or that cannot be told: the
      *              row stays queued
      */
-    private function _deleteKept($filedelete, $StorageNode, $deleteFile)
+    private function _deleteKept($filedelete, $StorageNode, $deleteFile, array &$binNeeds)
     {
         $deleteFile = rtrim($deleteFile, '/');
         $slash = (int)strrpos($deleteFile, '/');
@@ -223,13 +227,20 @@ class FileDeleter extends FOGService
                 continue;
             }
             $copy = $parent . '/' . $name;
+            $where = [
+                substr($copy, strlen($root)),
+                (int)$filedelete->storagegroupID,
+                (string)$StorageNode->ip,
+                (string)$StorageNode->ftppath
+            ];
             try {
-                $other = Image::folderUsedAt(
-                    substr($copy, strlen($root)),
-                    (int)$filedelete->storagegroupID,
-                    (string)$StorageNode->ip,
-                    (string)$StorageNode->ftppath
-                );
+                $other = Image::folderUsedAt(...$where);
+                $binned = null;
+                if (null === $other) {
+                    $binned = RecycleBin::itemNeedingAt('image', $where[0], $where[1], $where[2], $where[3], $binNeeds);
+                    // Again: a restore between the two reads is in neither.
+                    $other = $binned ?? Image::folderUsedAt(...$where);
+                }
             } catch (\Throwable $e) {
                 // Fail closed: no check, no delete.
                 self::outall(
@@ -246,13 +257,17 @@ class FileDeleter extends FOGService
             if (null !== $other) {
                 self::outall(
                     sprintf(
-                        _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.'),
+                        null !== $binned
+                            ? _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) in Recently Deleted still needs it.')
+                            : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.'),
                         $copy,
                         $StorageNode->name,
                         $other['name'],
                         $other['id']
                     )
                 );
+                // As for the image folder itself: tried again (#3158).
+                $done = $done && null === $binned;
                 continue;
             }
             $gone = self::$FOGSSH->delete($copy);
@@ -320,6 +335,15 @@ class FileDeleter extends FOGService
             if (self::$_schedOn < 1) {
                 throw new \Exception(_(' * File delete queue is globally disabled'));
             }
+            // This service claims one row at a time, on the main server only.
+            // So a row in progress here is left from a pass that stopped in
+            // the middle. Back to queued, or claim() refuses it on every pass
+            // (#3651).
+            (new FileDeleteQueueManager())->update(
+                ['stateID' => self::getProgressState()],
+                '',
+                ['stateID' => self::getQueuedState()]
+            );
             // asValue(), not getList(): the count below comes off the
             // envelope, so the envelope has to survive. What this buys is the
             // other half -- a failure raises instead of ending the daemon.
@@ -339,23 +363,45 @@ class FileDeleter extends FOGService
                 )
             );
             unset($taskCount);
+            // A row that Recently Deleted holds waits for its entry to go
+            // (#3158): a restore cancels it, a purge or the retention sweep
+            // releases it. When the hold cannot be read, nothing is deleted
+            // this cycle (fails closed).
+            $queue = new FileDeleteQueueManager();
+            try {
+                $held = $queue->heldIDs(array_column((array)$filedeletes->data, 'id'));
+            } catch (\Throwable $e) {
+                throw new \Exception(
+                    sprintf(
+                        ' * %s: %s',
+                        _('Nothing deleted: cannot read which items Recently Deleted holds'),
+                        $e->getMessage()
+                    )
+                );
+            }
+            if ($held) {
+                self::outall(
+                    sprintf(
+                        ' * %s',
+                        sprintf(
+                            ngettext(
+                                '%d item waits while its image or snapin is in Recently Deleted.',
+                                '%d items wait while their image or snapin is in Recently Deleted.',
+                                count($held)
+                            ),
+                            count($held)
+                        )
+                    )
+                );
+            }
             $currTime = time();
-            $open = array_map(
-                'intval',
-                array_merge((array)self::getQueuedStates(), [self::getProgressState()])
-            );
+            // What the items in Recently Deleted need, read once per pass.
+            $binNeeds = [];
             foreach ($filedeletes->data as $filedelete) {
-                // The list was read once, before the first delete. A row that
-                // was removed, canceled or finished since is left alone: its
-                // save would throw and end the pass (#3489), and its file is
-                // no longer to be deleted.
-                $Queued = new FileDeleteQueue($filedelete->id);
-                if (!$Queued->isValid()
-                    || !in_array((int)$Queued->get('stateID'), $open, true)
-                ) {
+                if (isset($held[(int)$filedelete->id])) {
                     continue;
                 }
-                $stored = (string)$Queued->get('createdTime');
+                $stored = (string)(new FileDeleteQueue($filedelete->id))->get('createdTime');
                 $createdTime = self::_queuedAt($stored, (string)$filedelete->createdTime);
                 $timediff = $currTime - $createdTime->getTimestamp();
                 $toRunTime = self::$zzz - $timediff;
@@ -377,6 +423,24 @@ class FileDeleter extends FOGService
                     );
                     continue;
                 }
+                // The claim is one statement: a row that was held, canceled
+                // or taken since the list was read is not deleted.
+                try {
+                    $claimed = $queue->claim((int)$filedelete->id);
+                } catch (\Throwable $e) {
+                    self::outall(
+                        sprintf(
+                            ' * %s: %s: %s',
+                            _('Not deleting, cannot read whether Recently Deleted holds it'),
+                            $filedelete->path,
+                            $e->getMessage()
+                        )
+                    );
+                    continue;
+                }
+                if (!$claimed) {
+                    continue;
+                }
                 self::outall(
                     sprintf(
                         "%s.\n\t - %s: %s\n\t - %s: %s\n\t - %s: %s",
@@ -389,9 +453,6 @@ class FileDeleter extends FOGService
                         $filedelete->createdTime
                     )
                 );
-                $Task = $Queued
-                    ->set('stateID', self::getProgressState())
-                    ->save();
                 $StorageNodes = Route::getList(
                     'storagenode',
                     [
@@ -440,8 +501,8 @@ class FileDeleter extends FOGService
                     // object id, so every row counts as another one. The row
                     // is still completed below: skipping is the answer.
                     $isSnapin = 'snapin' === strtolower((string)$filedelete->pathtype);
-                    try {
-                        $other = $isSnapin
+                    $live = static function () use ($isSnapin, $queued, $filedelete, $StorageNode) {
+                        return $isSnapin
                             ? Snapin::fileNamedByOtherAt(
                                 $queued,
                                 0,
@@ -455,6 +516,20 @@ class FileDeleter extends FOGService
                                 (string)$StorageNode->ip,
                                 (string)$StorageNode->ftppath
                             );
+                    };
+                    try {
+                        $other = $live();
+                        // One in Recently Deleted may need the files too.
+                        $binned = null !== $other ? null : RecycleBin::itemNeedingAt(
+                            $isSnapin ? 'snapin' : 'image',
+                            $queued,
+                            (int)$filedelete->storagegroupID,
+                            (string)$StorageNode->ip,
+                            (string)($isSnapin ? $StorageNode->snapinpath : $StorageNode->ftppath),
+                            $binNeeds
+                        );
+                        // Again: a restore between the two reads is in neither.
+                        $other = $other ?? $binned ?? $live();
                     } catch (\Throwable $e) {
                         // Fail closed: no check, no delete.
                         self::outall(
@@ -468,6 +543,23 @@ class FileDeleter extends FOGService
                             )
                         );
                         // The row is tried again (#3158).
+                        $unfinished = true;
+                        continue;
+                    }
+                    if (null !== $binned) {
+                        self::outall(
+                            sprintf(
+                                $isSnapin
+                                    ? _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) in Recently Deleted still needs it.')
+                                    : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) in Recently Deleted still needs it.'),
+                                $queued,
+                                $StorageNode->name,
+                                $binned['name'],
+                                $binned['id']
+                            )
+                        );
+                        // The row waits: a purge of that entry lets it
+                        // delete, and a restore ends it.
                         $unfinished = true;
                         continue;
                     }
@@ -581,7 +673,7 @@ class FileDeleter extends FOGService
                                 $deleteFile
                             );
                         }
-                        if (!$isSnapin && !$this->_deleteKept($filedelete, $StorageNode, $deleteFile)) {
+                        if (!$isSnapin && !$this->_deleteKept($filedelete, $StorageNode, $deleteFile, $binNeeds)) {
                             $unfinished = true;
                         }
                         if (!self::$FOGSSH->disconnect()) {
@@ -607,29 +699,26 @@ class FileDeleter extends FOGService
                         $unfinished = true;
                     }
                 }
-                // The deletes take time. A row removed meanwhile stays gone, and
-                // one canceled meanwhile does not go back to the queue.
-                $Now = new FileDeleteQueue($filedelete->id);
-                if (!$Now->isValid()
-                    || ($unfinished && (int)$Now->get('stateID') !== (int)self::getProgressState())
-                ) {
-                    continue;
-                }
                 if ($unfinished) {
                     // The next cycle retries. A node already cleaned answers
                     // "Nothing to do".
                     self::outall(
                         _(' * Kept in the queue: at least one storage node still holds the file.')
                     );
-                    $Task
-                        ->set('stateID', self::getQueuedState())
-                        ->save();
+                    // Written as a new manager, not $queue, so the write
+                    // scan in node-side-code-writes-nothing sees it.
+                    (new FileDeleteQueueManager())->update(
+                        // One canceled during its own delete stays canceled.
+                        ['id' => [(int)$filedelete->id], 'stateID' => self::getProgressState()],
+                        '',
+                        ['stateID' => self::getQueuedState()]
+                    );
                     continue;
                 }
-                $Task
-                    ->set('completedTime', self::storageNow())
-                    ->set('stateID', self::getCompleteState())
-                    ->save();
+                // The state only, not a save(): save() refuses a row with an
+                // unsafe path, and that refusal ended the whole pass, so no
+                // row after it was ever deleted.
+                $queue->complete([(int)$filedelete->id]);
             }
         } catch (\Exception $e) {
             self::outall($e->getMessage());
