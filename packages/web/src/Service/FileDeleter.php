@@ -335,6 +335,15 @@ class FileDeleter extends FOGService
             if (self::$_schedOn < 1) {
                 throw new \Exception(_(' * File delete queue is globally disabled'));
             }
+            // This service claims one row at a time, on the main server only.
+            // So a row in progress here is left from a pass that stopped in
+            // the middle. Back to queued, or claim() refuses it on every pass
+            // (#3651).
+            (new FileDeleteQueueManager())->update(
+                ['stateID' => self::getProgressState()],
+                '',
+                ['stateID' => self::getQueuedState()]
+            );
             // asValue(), not getList(): the count below comes off the
             // envelope, so the envelope has to survive. What this buys is the
             // other half -- a failure raises instead of ending the daemon.
@@ -580,94 +589,114 @@ class FileDeleter extends FOGService
                     $port = StorageNode::resolveSshPort(
                         $StorageNode->sshport ?? 0
                     );
-                    if (!self::$FOGSSH->connect('', $port)) {
-                        self::outall(
-                            sprintf(
-                                "%s: %s.\n\t - %s.",
-                                _('Failed to SSH to Storage Node Named'),
-                                $StorageNode->name,
-                                _('Will retry on the next cycle')
-                            )
-                        );
-                        $unfinished = true;
-                        continue;
-                    } elseif (self::$FOGSSH->isGone($deleteFile)) {
-                        // isGone(), not exists(): exists() follows a link, so
-                        // a dangling one read as absent and was never removed
-                        // (#2613). A dropped session is not "gone" either: the
-                        // delete below fails, and the row is retried (#3494).
-                        self::outall(
-                            sprintf(
-                                "%s: %s.\n\t - %s: %s.\n\t - %s.",
-                                _('Nothing to do on Storage Node Named'),
-                                $StorageNode->name,
-                                _('File Path did not exist, but should have been'),
-                                $deleteFile,
-                                _('Skipping as there is nothing to do')
-                            )
-                        );
-                        // The file is gone on this node: so are its hashes.
-                        // A snapin is keyed by the realpath of snapinpath, so
-                        // a symlinked snapinpath keeps its rows (out of scope).
-                        FileHashCache::forgetUnder(
-                            $StorageNode->id,
-                            $deleteFile
-                        );
-                    } elseif (!$isSnapin
-                        && null !== ($held = $this->_copyInside($StorageNode, $queued, $deleteFile))
-                    ) {
-                        self::outall($held['text']);
-                        $unfinished = $unfinished || $held['retry'];
-                    } elseif (!self::$FOGSSH->delete($deleteFile)) {
-                        // This branch was unreachable until FOGSSH::delete()
-                        // started answering with a bool: it returned $this,
-                        // which is always truthy, so every failed removal was
-                        // reported below as a successful one and the path was
-                        // dequeued regardless.
-                        self::outall(
-                            sprintf(
-                                "%s: %s.\n\t -  %s: %s.\n\t - %s.",
-                                _('Failed to remove File Path from Storage Node Named'),
-                                $StorageNode->name,
-                                _('File Path to delete was'),
-                                $deleteFile,
-                                _('Will retry on the next cycle')
-                            )
-                        );
-                        // delete() could not prove it gone, and it is not
-                        // seen either. This can stay so (a parent folder that
-                        // cannot be listed), so an admin must be able to tell
-                        // it from a refused delete and cancel the row (#3494).
-                        if (false === @self::$FOGSSH->sftp_lstat($deleteFile)) {
+                    try {
+                        if (!self::$FOGSSH->connect('', $port)) {
                             self::outall(
                                 sprintf(
-                                    "\t - %s: %s.",
-                                    _('Cannot tell whether the path is gone'),
+                                    "%s: %s.\n\t - %s.",
+                                    _('Failed to SSH to Storage Node Named'),
+                                    $StorageNode->name,
+                                    _('Will retry on the next cycle')
+                                )
+                            );
+                            $unfinished = true;
+                            continue;
+                        } elseif (self::$FOGSSH->isGone($deleteFile)) {
+                            // isGone(), not exists(): exists() follows a link, so
+                            // a dangling one read as absent and was never removed
+                            // (#2613). A dropped session is not "gone" either: the
+                            // delete below fails, and the row is retried (#3494).
+                            self::outall(
+                                sprintf(
+                                    "%s: %s.\n\t - %s: %s.\n\t - %s.",
+                                    _('Nothing to do on Storage Node Named'),
+                                    $StorageNode->name,
+                                    _('File Path did not exist, but should have been'),
+                                    $deleteFile,
+                                    _('Skipping as there is nothing to do')
+                                )
+                            );
+                            // The file is gone on this node: so are its hashes.
+                            // A snapin is keyed by the realpath of snapinpath, so
+                            // a symlinked snapinpath keeps its rows (out of scope).
+                            FileHashCache::forgetUnder(
+                                $StorageNode->id,
+                                $deleteFile
+                            );
+                        } elseif (!$isSnapin
+                            && null !== ($inside = $this->_copyInside($StorageNode, $queued, $deleteFile))
+                        ) {
+                            self::outall($inside['text']);
+                            $unfinished = $unfinished || $inside['retry'];
+                        } elseif (!self::$FOGSSH->delete($deleteFile)) {
+                            // This branch was unreachable until FOGSSH::delete()
+                            // started answering with a bool: it returned $this,
+                            // which is always truthy, so every failed removal was
+                            // reported below as a successful one and the path was
+                            // dequeued regardless.
+                            self::outall(
+                                sprintf(
+                                    "%s: %s.\n\t -  %s: %s.\n\t - %s.",
+                                    _('Failed to remove File Path from Storage Node Named'),
+                                    $StorageNode->name,
+                                    _('File Path to delete was'),
+                                    $deleteFile,
+                                    _('Will retry on the next cycle')
+                                )
+                            );
+                            // delete() could not prove it gone, and it is not
+                            // seen either. This can stay so (a parent folder that
+                            // cannot be listed), so an admin must be able to tell
+                            // it from a refused delete and cancel the row (#3494).
+                            if (false === @self::$FOGSSH->sftp_lstat($deleteFile)) {
+                                self::outall(
+                                    sprintf(
+                                        "\t - %s: %s.",
+                                        _('Cannot tell whether the path is gone'),
+                                        $deleteFile
+                                    )
+                                );
+                            }
+                            $unfinished = true;
+                        } else {
+                            self::outall(
+                                sprintf(
+                                    "%s: %s.\n\t - %s: %s.",
+                                    _('File Path successfully removed from Storage Node Named'),
+                                    $StorageNode->name,
+                                    _('File Path removed was'),
                                     $deleteFile
                                 )
                             );
+                            FileHashCache::forgetUnder(
+                                $StorageNode->id,
+                                $deleteFile
+                            );
                         }
-                        $unfinished = true;
-                    } else {
+                        if (!$isSnapin && !$this->_deleteKept($filedelete, $StorageNode, $deleteFile, $binNeeds)) {
+                            $unfinished = true;
+                        }
+                        if (!self::$FOGSSH->disconnect()) {
+                            continue;
+                        }
+                    } catch (\Throwable $e) {
+                        // One node that fails (SSH answers, SFTP does not)
+                        // must not end the pass: the next pass takes this row
+                        // first again, so no row after it would ever be done
+                        // (#3651).
                         self::outall(
                             sprintf(
-                                "%s: %s.\n\t - %s: %s.",
-                                _('File Path successfully removed from Storage Node Named'),
+                                "%s: %s.\n\t - %s\n\t - %s.",
+                                _('Failed to remove File Path from Storage Node Named'),
                                 $StorageNode->name,
-                                _('File Path removed was'),
-                                $deleteFile
+                                $e->getMessage(),
+                                _('Will retry on the next cycle')
                             )
                         );
-                        FileHashCache::forgetUnder(
-                            $StorageNode->id,
-                            $deleteFile
-                        );
-                    }
-                    if (!$isSnapin && !$this->_deleteKept($filedelete, $StorageNode, $deleteFile, $binNeeds)) {
+                        // Close the session, or the next node would get the
+                        // SFTP handle of this one.
+                        self::$FOGSSH->disconnect();
                         $unfinished = true;
-                    }
-                    if (!self::$FOGSSH->disconnect()) {
-                        continue;
                     }
                 }
                 if ($unfinished) {
