@@ -650,37 +650,7 @@ class Image extends FOGController
                     400
                 );
             }
-            // <ftppath>/.chunks holds the chunk index of every image on a
-            // node (#2487). An image there would mix its files with it.
-            if (ImageChunker::CHUNK_DIR === explode('/', trim($path, '/'))[0]) {
-                throw new \InvalidArgumentException(
-                    _('The image path .chunks is reserved for the chunk index'),
-                    400
-                );
-            }
-            // <ftppath>/.fog-pull holds the temporary files of an HTTPS
-            // pull (ADR 0046, step 2). An image there would have its files
-            // removed by the pull's own clean-up.
-            if (ImagePull::PULL_DIR === explode('/', trim($path, '/'))[0]) {
-                throw new \InvalidArgumentException(
-                    _('The image path .fog-pull is reserved for image replication'),
-                    400
-                );
-            }
-            // A capture keeps replaced copies beside the image folder, and a
-            // capture or a delete of that image can delete them (#3494).
-            foreach (explode('/', $path) as $folder) {
-                $aside = strripos($folder, self::ASIDE);
-                if (false !== $aside && null !== self::keptName($folder, substr($folder, 0, $aside))) {
-                    throw new \InvalidArgumentException(
-                        sprintf(
-                            _('The image path %s has a folder name that FOG gives to replaced copies of an image. Use a path without .movetmp.'),
-                            $path
-                        ),
-                        400
-                    );
-                }
-            }
+            self::assertNotReserved($path);
             // The longest name of such a copy must fit in the same folder.
             $room = self::FOLDER_BYTES
                 - strlen(self::ASIDE . '.img2147483647.gen4294967295.999' . ImageArchiveStore::DROP);
@@ -908,6 +878,51 @@ class Image extends FOGController
                         HTTPResponseCodes::HTTP_BAD_REQUEST
                     );
                 }
+            }
+        }
+    }
+    /**
+     * Refuses a path in a folder that FOG keeps for itself. save() asks it of
+     * a new path, and FileDeleter::deleteOnNode() before a delete (#3643).
+     *
+     * @param string $path the image path
+     * @param bool   $kept false to allow the names that keptName() knows
+     *
+     * @throws \InvalidArgumentException when the path is reserved
+     *
+     * @return void
+     */
+    public static function assertNotReserved(string $path, bool $kept = true): void
+    {
+        // <ftppath>/.chunks holds the chunk index of every image on a
+        // node (#2487). An image there would mix its files with it.
+        if (ImageChunker::CHUNK_DIR === explode('/', trim($path, '/'))[0]) {
+            throw new \InvalidArgumentException(
+                _('The image path .chunks is reserved for the chunk index'),
+                400
+            );
+        }
+        // <ftppath>/.fog-pull holds the temporary files of an HTTPS
+        // pull (ADR 0046, step 2). An image there would have its files
+        // removed by the pull's own clean-up.
+        if (ImagePull::PULL_DIR === explode('/', trim($path, '/'))[0]) {
+            throw new \InvalidArgumentException(
+                _('The image path .fog-pull is reserved for image replication'),
+                400
+            );
+        }
+        // A capture keeps replaced copies beside the image folder, and a
+        // capture or a delete of that image can delete them (#3494).
+        foreach ($kept ? explode('/', $path) : [] as $folder) {
+            $aside = strripos($folder, self::ASIDE);
+            if (false !== $aside && null !== self::keptName($folder, substr($folder, 0, $aside))) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('The image path %s has a folder name that FOG gives to replaced copies of an image. Use a path without .movetmp.'),
+                        $path
+                    ),
+                    400
+                );
             }
         }
     }

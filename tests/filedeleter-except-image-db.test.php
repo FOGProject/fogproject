@@ -60,8 +60,16 @@ class FdeSsh
     {
         return $this->tree[$path] ?? null;
     }
+    /** @var array each path that a delete was tried on in this run */
+    public $tried = [];
+    /** @var string a path whose delete throws */
+    public $breaks = '';
     public function delete($path)
     {
+        $this->tried[] = $path;
+        if ($path === $this->breaks) {
+            throw new \Exception('session lost');
+        }
         if (in_array($path, $this->refuse, true)) {
             return false;
         }
@@ -118,8 +126,9 @@ $seed = static function (array $images) use ($pdo, $ssh) {
     $ssh->connects = 0;
     $ssh->up = true;
 };
-$run = static function ($path = 'img5', $except = 5, $type = 'Image') use ($node, $log) {
+$run = static function ($path = 'img5', $except = 5, $type = 'Image') use ($node, $log, $ssh) {
     file_put_contents($log, '');
+    $ssh->tried = [];
     $binNeeds = [];
     $out = FileDeleter::deleteOnNode($type, $path, 1, $node, $binNeeds, $except);
     $out['log'] = (string)file_get_contents($log);
@@ -133,6 +142,8 @@ $check = static function ($label, array $out, $result, array $deleted, $says = '
         $label . ' (' . json_encode([$out, $ssh->deleted]) . ')',
         $result === $out['result'] && $deleted === $ssh->deleted
             && false !== strpos($out['text'], $says) && false !== strpos($out['log'], $out['text'])
+            // On every answer: true when a delete was tried, whatever came of it.
+            && ([] !== $ssh->tried) === ($out['touched'] ?? null)
     );
 };
 /** Puts an image in Recently Deleted, with its path and its group. */
@@ -266,5 +277,101 @@ $seed([5 => 'img5']);
 $bin(9, 'img5');
 $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{}'");
 $check('an entry of Recently Deleted cannot be read: failed, nothing deleted', $run(), FileDeleter::FAILED, [], 'cannot be read');
+
+// 'touched' when the answer is no success, and a delete was tried.
+$seed([5 => 'img5']);
+$ssh->breaks = '/images/img5';
+$out = $run();
+$check('the session is lost in the delete: failed, and files can be gone', $out, FileDeleter::FAILED, [], 'session lost');
+$t->check('that answer says touched', $out['touched']);
+$ssh->breaks = '/images/img5.movetmp.img5.gen1';
+$ssh->tree['/images'] = ['img5', 'img5.movetmp.img5.gen1'];
+$out = $run();
+$check('the session is lost at a kept copy: failed, and the folder is gone', $out, FileDeleter::FAILED, ['/images/img5'], 'session lost');
+$t->check('that answer says touched too', $out['touched']);
+$ssh->breaks = '';
+
+// A path that would be one from the root of the disk of the node: an unknown
+// type, or a node with no folder. Nothing asks the node.
+foreach (['IMAGE', 'Snapins', ''] as $type) {
+    $seed([]);
+    $ssh->tree = ['/' => ['etc'], '/etc' => []];
+    $out = $run('etc', 0, $type);
+    $check("the type '$type' is refused", $out, FileDeleter::FAILED, [], 'unsafe');
+    $t->check("the type '$type': no retry, no connection", false === $out['retry'] && 0 === $ssh->connects);
+}
+foreach (['Image' => 'ftppath', 'Snapin' => 'snapinpath'] as $type => $field) {
+    $was = $node->$field;
+    foreach (['', '/', '//', '/./'] as $folder) {
+        $seed([]);
+        $ssh->tree = ['/' => ['etc'], '/etc' => [], $folder . '/etc' => []];
+        $node->$field = $folder;
+        $out = $run('etc', 0, $type);
+        $check("$type: a node with the folder '$folder' is refused", $out, FileDeleter::FAILED, [], 'unsafe');
+        $t->check("$type, '$folder': no retry, no connection", false === $out['retry'] && 0 === $ssh->connects);
+    }
+    $node->$field = $was;
+}
+
+// The folders that FOG keeps for itself.
+$node->ftppath = '/images';
+foreach (['.chunks', '.chunks/fog-x/archive', '.CHUNKS/index', '.fog-pull', '.fog-pull/x', '.Fog-Pull'] as $path) {
+    foreach ([0, 5] as $except) {
+        $seed([5 => 'img5']);
+        $ssh->tree["/images/$path"] = [];
+        $out = $run($path, $except);
+        $check("$path is refused, with the ID $except", $out, FileDeleter::FAILED, [], 'unsafe');
+        $t->check("$path, $except: no retry, no connection", false === $out['retry'] && 0 === $ssh->connects);
+    }
+}
+foreach (['img5.movetmp', 'img5.movetmp.img5.gen1', 'lab/img5.MOVETMP.drop', 'img5.movetmp/x'] as $path) {
+    $seed([5 => $path]);
+    $ssh->tree["/images/$path"] = [];
+    $out = $run($path);
+    $check("$path is refused as the folder of a live image", $out, FileDeleter::FAILED, [], 'unsafe');
+    $t->check("$path: no retry, no connection", false === $out['retry'] && 0 === $ssh->connects);
+    // A user with full access can queue it, and so can the delete of an old
+    // image with such a path.
+    $seed([]);
+    $ssh->tree["/images/$path"] = [];
+    $check("$path goes for the queue", $run($path, 0), FileDeleter::DELETED, ["/images/$path"]);
+}
+foreach (['.chunksx', 'win/.chunks', 'img5.movetmpx'] as $path) {
+    $seed([5 => $path]);
+    $ssh->tree["/images/$path"] = [];
+    $check("$path is no reserved path", $run($path), FileDeleter::DELETED, ["/images/$path"]);
+}
+$seed([]);
+$ssh->tree = ['/opt/fog/snapins/.chunks' => []];
+$check('a snapin file has no reserved names', $run('.chunks', 0, 'Snapin'), FileDeleter::DELETED, ['/opt/fog/snapins/.chunks']);
+
+// The queue: a refused row is complete, and a row of a kept copy is done.
+$pdo->exec("INSERT INTO `globalSettings` (`settingKey`, `settingValue`) VALUES ('FILEDELETEQUEUEGLOBALENABLED', '1')");
+FogTestHarness::setStatic('FOGService', 'zzz', 0);
+$seed([]);
+$ssh->tree = ['/' => ['etc'], '/etc' => []];
+$rows = ['etc' => 'IMAGE', '.chunks/fog-x' => 'Image', 'img5.movetmp.img5.gen1' => 'Image', 'after' => 'Image'];
+foreach ($rows as $path => $type) {
+    $ssh->tree["/images/$path"] = [];
+    $pdo->prepare(
+        'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`, `fdqCreateBy`, `fdqState`, `fdqPathType`)'
+        . " VALUES (?, 1, '2000-01-01 00:00:00', 'tester', 1, ?)"
+    )->execute([$path, $type]);
+}
+file_put_contents($log, '');
+$pass = new \ReflectionMethod(FileDeleter::class, '_commonOutput');
+if (PHP_VERSION_ID < 80100) {
+    $pass->setAccessible(true);
+}
+$pass->invoke((new \ReflectionClass(FileDeleter::class))->newInstanceWithoutConstructor());
+$t->check(
+    'the queue deletes the kept copy and the next row, and nothing else (' . json_encode($ssh->deleted) . ')',
+    ['/images/img5.movetmp.img5.gen1', '/images/after'] === $ssh->deleted
+);
+$t->check(
+    'every row is complete, and the log names two as unsafe',
+    count($rows) === (int)$pdo->query('SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqState` = 4')->fetchColumn()
+        && 2 === substr_count((string)file_get_contents($log), 'Skipping unsafe queued delete path')
+);
 
 $t->finish();

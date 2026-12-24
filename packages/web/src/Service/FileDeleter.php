@@ -208,8 +208,9 @@ class FileDeleter extends FOGService
      * @param array  $binNeeds       what the items in Recently Deleted need, as
      *                               the main check read it in this pass
      * @param int    $exceptImageID  an image whose own copies go too, 0 for none
+     * @param bool   $touched        set to true before the first delete
      *
-     * @return array{result: string, text: string, retry: bool}|null the first
+     * @return array{result: string, text: string, retry: bool, touched: bool}|null the first
      *         one that is still there or cannot be told: the row stays queued.
      *         null when there is none
      */
@@ -218,7 +219,8 @@ class FileDeleter extends FOGService
         $StorageNode,
         $deleteFile,
         array &$binNeeds,
-        int $exceptImageID
+        int $exceptImageID,
+        bool &$touched
     ): ?array {
         $deleteFile = rtrim($deleteFile, '/');
         $slash = (int)strrpos($deleteFile, '/');
@@ -294,7 +296,7 @@ class FileDeleter extends FOGService
                 $left = $left ?? (null !== $binned ? $outcome : null);
                 continue;
             }
-            $gone = self::$FOGSSH->delete($copy);
+            $gone = self::_delete($copy, $touched);
             $outcome = self::_outcome(
                 $gone ? self::DELETED : self::FAILED,
                 sprintf(
@@ -532,12 +534,27 @@ class FileDeleter extends FOGService
      * @param string $text   the log line
      * @param bool   $retry  whether a later pass must try again
      *
-     * @return array{result: string, text: string, retry: bool}
+     * @return array{result: string, text: string, retry: bool, touched: bool}
+     *         touched is false: deleteOnNode() sets it at its end
      */
     private static function _outcome(string $result, string $text, bool $retry): array
     {
         self::outall($text);
-        return ['result' => $result, 'text' => $text, 'retry' => $retry];
+        return ['result' => $result, 'text' => $text, 'retry' => $retry, 'touched' => false];
+    }
+    /**
+     * Deletes a path on the node of the open session, and notes first that it
+     * did: a delete that fails or throws can have removed a part.
+     *
+     * @param string $path    the absolute path
+     * @param bool   $touched set to true
+     *
+     * @return bool what FOGSSH::delete() says
+     */
+    private static function _delete(string $path, bool &$touched): bool
+    {
+        $touched = true;
+        return (bool)self::$FOGSSH->delete($path);
     }
     /**
      * Deletes an image folder or a snapin file on one node, when nothing else
@@ -546,6 +563,16 @@ class FileDeleter extends FOGService
      *
      * It needs no queue row and no running service. The caller decides which
      * node, and what the answer means for its own work.
+     *
+     * USED and FAILED can come after a delete: a folder that went only in
+     * part, or a kept copy that stays when the folder is gone. Read 'touched'
+     * to know whether files can be missing.
+     *
+     * It takes no lock. A caller that deletes the files of a live image must
+     * hold StorageNode::lockImageFiles() for the whole call.
+     *
+     * It uses the shared $FOGSSH: a session that the caller has open there is
+     * replaced, and it is closed when this returns.
      *
      * @param string $pathtype       Image or Snapin
      * @param string $path           the path, relative to the node's folder
@@ -558,11 +585,13 @@ class FileDeleter extends FOGService
      *                               with it. For a live image that loses its
      *                               files. 0 for none
      *
-     * @return array{result: string, text: string, retry: bool}
+     * @return array{result: string, text: string, retry: bool, touched: bool}
      *         result: DELETED or GONE (it was not there) only when nothing is
      *         left to delete; USED or FAILED otherwise.
      *         text: the log line, which says why.
      *         retry: true when the queue must try the row again.
+     *         touched: true from just before the first delete of anything on
+     *         the node, so data can be gone whatever the result is.
      */
     public static function deleteOnNode(
         string $pathtype,
@@ -581,9 +610,11 @@ class FileDeleter extends FOGService
             case 'snapin':
                 $filepath = $StorageNode->snapinpath;
                 break;
+            default:
+                $filepath = '';
         }
         $filepath = rtrim(
-            $filepath,
+            (string)$filepath,
             DS
         );
         $queued = str_replace('\\', '/', trim($path));
@@ -597,10 +628,26 @@ class FileDeleter extends FOGService
         // Ordinary dotted names (pkg.tar.gz) are unaffected
         // -- the component must be only dots and bounded
         // by '/' or the string ends.
-        if ($queued === ''
+        // With no folder of the node, or with '/', the path would
+        // be one from the root of its disk (#3643). An unknown
+        // type has no folder.
+        $unsafe = $queued === ''
             || preg_match('#^/#', $queued)
             || preg_match('#(^|/)\\.\\.?(/|$)#', $queued)
-        ) {
+            || [] === StorageNode::pathParts($filepath);
+        $isSnapin = 'snapin' === strtolower($pathtype);
+        if (!$unsafe && !$isSnapin) {
+            try {
+                // plainPath(): the disk of a node can ignore letter case.
+                // A queue row can name a kept copy: a user with full access
+                // can queue one, and an old image can have such a path. The
+                // folder of a live image cannot be one.
+                Image::assertNotReserved(StorageNode::plainPath($queued), $exceptImageID > 0);
+            } catch (\InvalidArgumentException $e) {
+                $unsafe = true;
+            }
+        }
+        if ($unsafe) {
             return self::_outcome(self::FAILED, _('Skipping unsafe queued delete path'), false);
         }
         // Another snapin may name this file on this node (#2949),
@@ -608,7 +655,6 @@ class FileDeleter extends FOGService
         // leave that one with no file. The queue row carries no
         // object id, so every row counts as another one. The row
         // is still completed: skipping is the answer.
-        $isSnapin = 'snapin' === strtolower($pathtype);
         $live = static function () use ($isSnapin, $queued, $storagegroupID, $StorageNode, $exceptImageID) {
             return $isSnapin
                 ? Snapin::fileNamedByOtherAt(
@@ -700,6 +746,7 @@ class FileDeleter extends FOGService
         $port = StorageNode::resolveSshPort(
             $StorageNode->sshport ?? 0
         );
+        $touched = false;
         try {
             if (!self::$FOGSSH->connect('', $port)) {
                 return self::_outcome(
@@ -744,7 +791,7 @@ class FileDeleter extends FOGService
                     $inside['text'],
                     $inside['retry']
                 );
-            } elseif (!self::$FOGSSH->delete($deleteFile)) {
+            } elseif (!self::_delete($deleteFile, $touched)) {
                 // This branch was unreachable until FOGSSH::delete()
                 // started answering with a bool: it returned $this,
                 // which is always truthy, so every failed removal was
@@ -797,7 +844,7 @@ class FileDeleter extends FOGService
             // do its kept copies.
             $kept = $isSnapin || ($stays && $exceptImageID > 0)
                 ? null
-                : self::_deleteKept($storagegroupID, $StorageNode, $deleteFile, $binNeeds, $exceptImageID);
+                : self::_deleteKept($storagegroupID, $StorageNode, $deleteFile, $binNeeds, $exceptImageID, $touched);
             if (null !== $kept) {
                 // The folder's own reason comes first, when it has one.
                 $outcome = $stays ? ['retry' => true] + $outcome : $kept;
@@ -823,6 +870,7 @@ class FileDeleter extends FOGService
             // SFTP handle of this one.
             self::$FOGSSH->disconnect();
         }
+        $outcome['touched'] = $touched;
         return $outcome;
     }
     /**
