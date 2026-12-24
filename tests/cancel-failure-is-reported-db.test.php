@@ -97,7 +97,8 @@ function cfrSeed(\PDO $pdo)
         'tasks', 'multicastSessions', 'multicastSessionsAssoc', 'snapinJobs',
         'snapinTasks', 'hosts', 'groups', 'groupMembers', 'images', 'taskLog',
         'webhookEvents', 'taskTypes', 'imageGroupAssoc', 'nfsGroups',
-        'nfsGroupMembers', 'snapins', 'snapinAssoc', 'imageTypes'
+        'nfsGroupMembers', 'snapins', 'snapinAssoc', 'imageTypes',
+        'scheduledTasks', 'fileDeleteQueue'
     ] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
@@ -122,7 +123,9 @@ function cfrSeed(\PDO $pdo)
         'multicastSessions (msID, msState, msNFSGroupID, msSessClients)' => '(1, 1, 1, 2), (3, 1, 1, 0)',
         'multicastSessionsAssoc (msID, tID)' => '(1, 3), (1, 7)',
         'snapinJobs (sjID, sjHostID, sjStateID)' => '(3, 2, 1), (5, 5, 1)',
-        'snapinTasks (stID, stJobID, stState, stSnapinID)' => '(3, 3, 1, 1), (5, 5, 1, 1)'
+        'snapinTasks (stID, stJobID, stState, stSnapinID)' => '(3, 3, 1, 1), (5, 5, 1, 1)',
+        'scheduledTasks (stID, stName, stType, stTaskTypeID, stIsGroup, stGroupHostID)' => "(1, 'cfr', 'C', 1, '0', 1)",
+        'fileDeleteQueue (fdqID, fdqPathName, fdqPathType, fdqStorageGroupID, fdqState)' => "(1, 'cfr-old', 'Image', 1, 1)"
     ];
     foreach ($rows as $into => $values) {
         $pdo->exec("INSERT INTO $into VALUES $values");
@@ -262,6 +265,8 @@ $sql = [
     'session' => 'SELECT msState FROM multicastSessions WHERE msID = ',
     'clients' => 'SELECT msSessClients FROM multicastSessions WHERE msID = ',
     'job' => 'SELECT sjStateID FROM snapinJobs WHERE sjID = ',
+    'scheduled' => 'SELECT COUNT(*) FROM scheduledTasks WHERE stID = ',
+    'deletion' => 'SELECT fdqState FROM fileDeleteQueue WHERE fdqID = ',
     'newtasks' => 'SELECT COUNT(*) FROM tasks WHERE taskID > 9 AND taskHostID = ',
 ];
 $refuse = [
@@ -431,23 +436,27 @@ foreach (['activePost' => ['task', [1]], 'activemulticastPost' => ['task', [3]],
 }
 
 // No cancelconfirm field: nothing is canceled, and the answer says so (#3629).
+// The same request with the field cancels the row.
 foreach ([
-    'activePost' => ['task', [1]],
-    'activemulticastPost' => ['task', [1]],
-    'activesnapinsPost' => ['task', [3]],
-    'activescheduledPost' => ['task', [1]],
-    'activescheduleddelsPost' => ['task', [1]],
-    'sessionCancel' => ['image', [1]]
-] as $method => list($node, $ids)) {
-    cfrSeed($pdo);
-    $open = ['task 1' => 1, 'task 3' => 1, 'task 6' => 1, 'session 1' => 1, 'job 3' => 1];
-    list($status, $error, $out) = cfrRun($database, [$node, $method, $ids, true]);
-    $got = $read($open);
-    $t->check(
-        "$method: with no cancelconfirm it is a 400 with a message, and nothing is canceled ($status, $error) "
-            . json_encode($got) . ' [' . substr($out, 0, 600) . ']',
-        400 === $status && false !== strpos($error, 'Nothing was canceled') && $open === $got
-    );
+    'activePost' => ['task', 1, ['task 1' => 1], ['task 1' => 5]],
+    'activemulticastPost' => ['task', 1, ['session 1' => 1], ['session 1' => 5]],
+    'activesnapinsPost' => ['task', 3, ['job 3' => 1], ['job 3' => 5]],
+    'activescheduledPost' => ['task', 1, ['scheduled 1' => 1], ['scheduled 1' => 0]],
+    'activescheduleddelsPost' => ['task', 1, ['deletion 1' => 1], ['deletion 1' => 5]],
+    'sessionCancel' => ['image', 1, ['session 1' => 1], ['session 1' => 5]]
+] as $method => list($node, $id, $open, $canceled)) {
+    foreach ([true, false] as $noConfirm) {
+        cfrSeed($pdo);
+        list($status, $error, $out) = cfrRun($database, [$node, $method, [$id], $noConfirm]);
+        $got = $read($open);
+        $t->check(
+            $method . ($noConfirm ? ': no cancelconfirm is a 400 that says nothing was canceled' : ': with cancelconfirm it cancels')
+                . " ($status, $error) " . json_encode($got) . ' [' . substr($out, 0, 600) . ']',
+            $noConfirm
+                ? 400 === $status && false !== strpos($error, 'Nothing was canceled') && $open === $got
+                : $status < 400 && '' === $error && $canceled === $got
+        );
+    }
 }
 
 $t->finish();
