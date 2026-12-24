@@ -271,8 +271,9 @@ branchToChannel() {
 #
 # A root-side systemd timer runs `updatefog.sh --unattended`. Data flows from
 # root to the web only: the installer writes /etc/fog/update.conf and the unit
-# files, the run writes /var/lib/fog/update-status.json, and nothing the web can
-# write is ever read by the timer. update.conf is never read from the database.
+# files, the run writes update-status.json and update-log.txt in /var/lib/fog,
+# and nothing the web can write is ever read by the timer. update.conf is never
+# read from the database.
 # ---------------------------------------------------------------------------
 autoUpdateConfFile="${autoUpdateConfFile:-/etc/fog/update.conf}"
 autoUpdateUnitDir="${autoUpdateUnitDir:-/etc/systemd/system}"

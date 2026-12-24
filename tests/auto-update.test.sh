@@ -7,6 +7,9 @@
 #      value outside the channel allowlist is refused
 #   3. updatefog.sh --unattended reads only update.conf, and writes the status
 #      file on success, failure and skip
+#   4. the update log, which every user of the server can read, holds only step
+#      lines and the updater's own messages (#3667). The whole script runs for
+#      this, against a local origin and a stub installer
 #
 # The code under test is extracted from bin/installfog.sh, bin/updatefog.sh and
 # lib/common/functions.sh and evaluated here, not copied. No root, no systemd,
@@ -275,6 +278,173 @@ runstatus 'updateResult=skipped; updateDetail="2 imaging task(s) active"; exit 0
 is "$(field result)" "skipped" "status: skip is recorded"
 is "$(field detail)" "2 imaging task(s) active" "status: skip reason"
 python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$status" 2>/dev/null && ok "status file is valid JSON" || bad "status file is not valid JSON"
+
+echo "== the last successful update =="
+
+# $1: the owner the previous file must have. Prints the two fields after a
+# failed run that found the previous file $status.
+carry() {
+    ( eval "$body"
+      updateStatusFile="$status" updateLogFile="$WORK/var/update-log.txt" error_log="$WORK/log" updateOwner="$1"
+      writeUpdateStatus failure "exit status 1" 1.0.0 ) >/dev/null 2>&1 || echo "status not written"
+    echo "[$(field last_success_ended)] [$(field last_success_version)]"
+}
+prev() { printf '{\n  "ended": "2026-12-20T03:10:00Z",\n  "version_after": "%s",\n  "result": "%s",\n%s  "log": "x"\n}\n' "$1" "$2" "$3" > "$status"; }
+seeded=$'  "last_success_ended": "2026-12-19T03:10:00Z",\n  "last_success_version": "1.9.0-beta.7",\n'
+me=$(id -u)
+prev 1.9.0-beta.8 failure "$seeded"
+is "$(carry "$me")" "[2026-12-19T03:10:00Z] [1.9.0-beta.7]" "a failure carries the last success over"
+is "$(carry "$me")" "[2026-12-19T03:10:00Z] [1.9.0-beta.7]" "and so does the failure after it"
+prev 1.9.0-beta.8 success ""
+is "$(carry "$me")" "[2026-12-20T03:10:00Z] [1.9.0-beta.8]" "a success from before these fields is carried over"
+prev 1.9.0-beta.8 failure "$seeded"
+is "$(carry "$((me + 4242))")" "[] []" "a previous file root does not own is not carried over"
+prev 1.9.0-beta.8 failure "$seeded"
+mv "$status" "$WORK/real.json" && ln -s "$WORK/real.json" "$status"
+is "$(carry "$me")" "[] []" "a symbolic link is not carried over"
+rm -f "$status"
+is "$(carry "$me")" "[] []" "a missing file gives empty values, and the status is written"
+head -c 4096 /dev/urandom > "$status"
+is "$(carry "$me")" "[] []" "a damaged file gives empty values, and the status is written"
+prev x failure $'  "last_success_ended": "yesterday",\n  "last_success_version": "<b>1</b>",\n'
+is "$(carry "$me")" "[] []" "a value this script does not write is not carried over"
+
+echo "== step lines =="
+
+# Lines through the real filter, with the real source as the installer that ran.
+steps() { ( eval "$body"; FOG_git_path="$REPO"; updateStepLines ); }
+# Every dots call an update can print goes through the real dots(). A variable
+# is expanded from the samples below. One with no sample expands to nothing and
+# fails here, so a new variable gets a review before it reaches the log. The two
+# that must never pass hold a marker.
+SVC_user=MARKER currentwebhost=MARKER
+branch=working-1.9 ipxeVer=v2.0.0-fog.8 pluginsVer=v1.6.37 zone=web backend=firewalld
+x=php8.3-fpm want=php8.3-ssh2 label="PHP CLI" toInstall="a b c" sslenabled=" (Forced SSL)"
+serviceItem=FOGScheduler.service retired=FOGSnapinReplicator WEB_server_engine=nginx
+servicelogs=/opt/fog/log fqdn=fog.example.com short=fog nodeRegName=node-2
+serverIpWas=10.0.0.1 NET_fog_server_ip=fd00::5
+passed=0 dropped=0 wrong=""
+rendered="$WORK/steps.in"
+while IFS= read -r call; do
+    eval "set -- php8.3-gd; $call" >> "$rendered"
+    echo OK >> "$rendered"
+done < <(grep -hoE "(^|[^a-zA-Z_])dots +(\"[^\"]*\"|'[^']*')" "$REPO"/lib/common/{functions,update,utils,config}.sh "$INSTALLER" | sed 's/^[^d]//')
+steps < "$rendered" > "$WORK/steps.out"
+while IFS= read -r line; do
+    if grep -qxF -- "$line" "$WORK/steps.out"; then
+        [[ $line == *MARKER* ]] && wrong+="passed: $line; " || passed=$((passed + 1))
+    else
+        [[ $line == *MARKER* ]] && dropped=$((dropped + 1)) || wrong+="dropped: $line; "
+    fi
+done < "$rendered"
+[[ -z $wrong && $passed -gt 150 ]] && ok "every reviewed step text passes ($passed)" || bad "$passed passed, wrong: $wrong"
+is "$dropped" "5" "the texts with the service account name or a database value do not"
+is "$(printf ' * Updating Database%s\n' "....Failed! (s3cret here)" | steps)" " * Updating Database....Failed!" "a note after the result is cut"
+is "$(printf ' * Checking PHP CLI extensions%s\n' "....Missing: pcntl ssh2" "....Missing: /etc/x" "....Missing: a=b" | steps)" " * Checking PHP CLI extensions....Missing: pcntl ssh2" "missing PHP extensions are named, and nothing else passes there"
+
+mkdir -p "$WORK/co/bin/error_logs" "$WORK/co/lib"
+echo 'dots "Fixed text"' > "$WORK/co/lib/a.sh"
+echo 'dots "hunter2 text"' > "$WORK/co/bin/error_logs/raw.log"
+is "$(printf ' * %s....OK\n' "Fixed text" "hunter2 text" "Checking out dev-branch.....hunter2" \
+    | ( eval "$body"; FOG_git_path="$WORK/co"; updateStepLines ))" " * Fixed text....OK" "a raw log adds no text to the allowlist, and padding hides no word"
+
+echo "== updatefog.sh --unattended, the whole script =="
+
+origin="$WORK/origin" co="$WORK/box" fogdir="$WORK/fogdir"
+ulog="$WORK/e2e/update-log.txt"
+mkdir -p "$fogdir" "$WORK/e2e" "$WORK/e2etmp"
+git init -q -b dev-branch "$origin"
+git -C "$origin" config user.email t@example.invalid
+git -C "$origin" config user.name t
+git -C "$origin" config commit.gpgsign false
+mkdir -p "$origin/bin" "$origin/lib/common" "$origin/packages/web/src/Base"
+cp "$REPO"/lib/common/{functions,update,repoowner}.sh "$origin/lib/common/"
+# The real config.sh links systemd units on the host.
+echo 'FOG_git_path="$(cd "$workingdir/.." && pwd)"' > "$origin/lib/common/config.sh"
+printf 'error_logs/\n' > "$origin/.gitignore"
+sed -e 's/^if \[\[ ! \$EUID -eq 0 \]\]; then$/if false; then/' \
+    -e "s#^updateConfFile=.*#updateConfFile=$WORK/update.conf#" \
+    -e "s#^updateStatusFile=.*#updateStatusFile=$WORK/e2e/update-status.json#" \
+    -e "s#^updateLogFile=.*#updateLogFile=$ulog#" \
+    -e "s#^updateOwner=0#updateOwner=$me#" \
+    -e "s#uid=\"\${2:-0}\"#uid=\"\${2:-$me}\"#" "$UPDATER" > "$origin/bin/updatefog.sh"
+printf "FOG_os_name='Test'\nsqlclient='%s/bin/fakesql'\n" "$WORK" > "$fogdir/.fogsettings"
+# $1: the version, $2: the stub installer's end. It prints what an installer
+# prints: steps, and the output of tools.
+release() {
+    echo "define('FOG_VERSION', '$1');" > "$origin/packages/web/src/Base/System.php"
+    {
+        echo '. ../lib/common/functions.sh >/dev/null 2>&1'
+        echo 'exitFail=1 error_log=/dev/null'
+        echo 'echo "   Management Password: hunter2"'
+        echo 'dots "Backing up database"; echo Done'
+        echo 'echo " * Database password hunter2.....OK"'
+        echo 'echo " * mysql -u fog -phunter2"'
+        echo 'dots "Updating Database"; printf "line one\nhunter2 line two\nOK\n"'
+        echo 'user=MARKER; dots "Setting up $user password"; echo OK'
+        echo 'printf " * \033[31mhunter2\033[0m....OK\n * Restarting\007....\033[32mOK\033[0m\n"'
+        echo 'dots "Restoring customizations"; echo "Skipped (hunter2)"'
+        echo "$2"
+    } > "$origin/bin/installfog.sh"
+    git -C "$origin" add -A
+    git -C "$origin" commit -q -m "$1"
+}
+e2e() {
+    ( cd "$co/bin" && unset FOG_UPDATE_RELAUNCHED FOG_UPDATE_ORIGIN FOG_UPDATE_COPY \
+        && FAKE_SQL="${FAKE_SQL:-0}" fogprogramdir="$fogdir" TMPDIR="$WORK/e2etmp" bash updatefog.sh --unattended ) > "$WORK/e2e.out" 2>&1
+    echo $?
+}
+status="$WORK/e2e/update-status.json"
+conf "channel=patches" "fos_channel=release" "enabled=1"
+release 1.8.1.1 'exit 0'
+git clone -q "$origin" "$co"
+release 1.8.1.2 'exit 0'
+is "$(e2e)" "0" "a successful run exits 0"
+is "$(field result) $(field version_before) $(field version_after)" "success 1.8.1.1 1.8.1.2" "the status names the success"
+is "$(field last_success_ended)|$(field last_success_version)" "$(field ended)|1.8.1.2" "a success is the last success"
+[[ -n $(field ended) ]] && ok "with an end time" || bad "no end time"
+is "$(sed 's/\.\.\.*/../; s/started .*/started/' "$ulog")" " * Unattended update started
+ * Channel patches (dev-branch), installed version 1.8.1.1
+ * Fetching FOG (dev-branch)..OK
+ * Checking out dev-branch..OK
+ * Fast-forwarding to origin/dev-branch..OK
+ * The installer on dev-branch does not support --fos-channel yet.
+ * Backing up database..Done
+ * Restoring customizations..Skipped
+ * Update completed successfully.
+Result: success. FOG 1.8.1.1 -> 1.8.1.2." "the log holds the step lines and the updater's messages, and nothing else"
+grep -q 'hunter2' "$co/bin/error_logs/fog_update_error.log" && ok "the raw log has the rest" || bad "the stub installer printed no secret, so nothing was proved"
+is "$(stat -c %a "$ulog") $(stat -c %a "$co/bin/error_logs/fog_update_error.log")" "644 600" "everybody can read the update log, and only its owner the raw log"
+is "$(ls -A "$WORK/e2e" "$WORK/e2etmp" | grep -v '^$\|:$' | tr '\n' ' ')" "update-log.txt update-status.json " "no temporary file is left"
+last=$(field ended)
+
+release 1.8.1.3 'dots "Restarting"; errorStat 1; exit 4'
+is "$(e2e)" "4" "a failed run exits with the installer's status"
+is "$(field result) $(field last_success_ended) $(field last_success_version)" "failure $last 1.8.1.2" "a failure keeps the last success"
+is "$(tail -n 1 "$ulog")" "Result: failure (exit status 4). Full log, for root: $co/bin/error_logs/fog_update_error.log" "the last line names the raw log"
+grep -q 'hunter2' "$ulog" && bad "a secret is in the log of a failure" || ok "the log of a failure holds no secret"
+
+mv "$origin" "$origin.gone"
+is "$(e2e)" "1" "a failed fetch fails the run"
+is "$(sed 's/\.\.\.*/../' "$ulog" | sed -n 3,4p)" " * Fetching FOG (dev-branch)..Failed!
+ * Git update failed -- nothing was installed." "and the installer does not run"
+mv "$origin.gone" "$origin"
+
+FAKE_SQL=2 e2e >/dev/null
+is "$(field result) $(field last_success_ended) $(field last_success_version)" "skipped $last 1.8.1.2" "a skipped run keeps the last success"
+is "$(tail -n 2 "$ulog")" " * 2 imaging task(s) active; skipping this run.
+Result: skipped (2 imaging task(s) active)." "the log is replaced, and says why the run was skipped"
+
+conf "channel=patches" "enabled=9"
+is "$(e2e)" "1" "a refused update.conf fails the run"
+is "$(sed -n 2p "$ulog")" " * $WORK/update.conf: enabled must be 0 or 1." "the log says what was refused"
+
+( eval "$body"
+  FOG_git_path="$REPO" updateLogFile="$WORK/e2e/big.txt" updateSteps="$WORK/e2e/steps" error_log="$WORK/log"
+  { for ((i = 0; i < 2000; i++)); do printf "%0400d\n" "$i"; done; } > "$updateSteps"
+  writeUpdateLog failure "" "" )
+is "$(awk 'length > 300' "$WORK/e2e/big.txt" | wc -l) $(( $(stat -c %s "$WORK/e2e/big.txt") <= 262144 ))" "0 1" "a line has at most 300 characters, the file at most 256 KB"
+[[ $(tail -n 1 "$WORK/e2e/big.txt") == "Result: failure"* ]] && ok "the end is kept" || bad "the end was cut"
 
 # --unattended takes no other input.
 ret=$(cd "$WORK" && bash "$UPDATER" --unattended --channel beta 2>&1; echo "rc=$?")
