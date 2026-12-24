@@ -79,30 +79,30 @@ What the columns mean:
 | fogproject | Host AD tab | `rejoin_allow_create` | rejoin_clear_review and rejoin_clear_intent unchecked (otherwise ignored) | no | no | yes |
 | fogproject | Host AD tab | `rejoin_confirm_target` | rejoin_clear_review and rejoin_clear_intent unchecked (otherwise ignored) | no | no | yes |
 | fogproject | Host AD tab | `rejoin_retry` | rejoin_clear_review and rejoin_clear_intent unchecked (otherwise ignored) | no | no | yes |
-| fogproject | Host list and group, Mass Edit | `value[description]` | action[description] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[image]` | action[image] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[archID]` | action[archID] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[kernel]` | action[kernel] = set (value disabled otherwise); its text input also shows only when its picker = __fog_manual__ | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[kernelArgs]` | action[kernelArgs] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[kernelDevice]` | action[kernelDevice] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[init]` | action[init] = set (value disabled otherwise); its text input also shows only when its picker = __fog_manual__ | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[biosexit]` | action[biosexit] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[efiexit]` | action[efiexit] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[agentUpdateRing]` | action[agentUpdateRing] = set (value disabled otherwise) | yes | yes | no |
-| fogproject | Host list and group, Mass Edit | `value[productKey]` | action[productKey] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[autologout]` | action[autologout] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[printerLevel]` | action[printerLevel] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[softwareLevel]` | action[softwareLevel] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[useAD]` | action[useAD] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[enforce]` | action[enforce] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[agentDesiredVersion]` | action[agentDesiredVersion] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[sbenrolled]` | action[sbenrolled] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[sbenrollvia]` | action[sbenrollvia] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[sbenrollcert]` | action[sbenrollcert] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[ADDomain]` | action[ADDomain] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[ADOU]` | action[ADOU] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[ADUser]` | action[ADUser] = set (value disabled otherwise) | no | no | no |
-| fogproject | Host list and group, Mass Edit | `value[ADPass]` | action[ADPass] = set (value disabled otherwise) | no | no | no |
+| fogproject | Host list and group, Mass Edit | `value[description]` | action[description] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[image]` | action[image] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[archID]` | action[archID] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[kernel]` | action[kernel] = set (value disabled otherwise); its text input also shows only when its picker = __fog_manual__ | no | no | yes (the picker script still shows the text input) |
+| fogproject | Host list and group, Mass Edit | `value[kernelArgs]` | action[kernelArgs] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[kernelDevice]` | action[kernelDevice] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[init]` | action[init] = set (value disabled otherwise); its text input also shows only when its picker = __fog_manual__ | no | no | yes (the picker script still shows the text input) |
+| fogproject | Host list and group, Mass Edit | `value[biosexit]` | action[biosexit] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[efiexit]` | action[efiexit] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[agentUpdateRing]` | action[agentUpdateRing] = set (value disabled otherwise) | yes | yes | yes (enabled only; the server enforces the value) |
+| fogproject | Host list and group, Mass Edit | `value[productKey]` | action[productKey] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[autologout]` | action[autologout] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[printerLevel]` | action[printerLevel] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[softwareLevel]` | action[softwareLevel] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[useAD]` | action[useAD] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[enforce]` | action[enforce] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[agentDesiredVersion]` | action[agentDesiredVersion] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[sbenrolled]` | action[sbenrolled] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[sbenrollvia]` | action[sbenrollvia] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[sbenrollcert]` | action[sbenrollcert] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[ADDomain]` | action[ADDomain] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[ADOU]` | action[ADOU] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[ADUser]` | action[ADUser] = set (value disabled otherwise) | no | no | yes |
+| fogproject | Host list and group, Mass Edit | `value[ADPass]` | action[ADPass] = set (value disabled otherwise) | no | no | yes |
 | fogproject | Task create form (host, group, host list, Tasks page) | `scheduleSingleTime` | scheduleType = single (and isDebugTask unchecked) | yes | yes | yes |
 | fogproject | Task create form (host, group, host list, Tasks page) | `scheduleCronMin` | scheduleType = cron (and isDebugTask unchecked) | yes | yes | yes |
 | fogproject | Task create form (host, group, host list, Tasks page) | `scheduleCronHour` | scheduleType = cron (and isDebugTask unchecked) | yes | yes | yes |
@@ -230,10 +230,10 @@ What the columns mean:
 | fog-plugins | directorygroups: Directory Domain add / edit / create modal | `bindPwd` | bindDN not empty | yes | no | no |
 | fog-plugins | directorygroups: Directory Domain add / edit / create modal | `joinUser` | joinPwd non-empty (or stored) | yes | no | no |
 | fog-plugins | directorygroups: Directory Domain add / edit / create modal | `joinPwd` | joinUser non-empty | yes | no | no |
-| fog-plugins | directorygroups: Host list mass edit | `value[directorygroups]` | action[directorygroups] = set | yes | yes | no |
+| fog-plugins | directorygroups: Host list mass edit | `value[directorygroups]` | action[directorygroups] = set | yes | yes | yes (core wraps the value; enabled only) |
 | fog-plugins | location: Location add / edit / create modal | `storagegroup` | storagenode empty (ignored and overwritten when a node is set) | yes | yes | no |
-| fog-plugins | location: Host list mass edit | `value[location]` | action[location] = set | yes | yes | no |
-| fog-plugins | ou: Host list mass edit | `value[ou]` | action[ou] = set | yes | yes | no |
+| fog-plugins | location: Host list mass edit | `value[location]` | action[location] = set | yes | yes | yes (core wraps the value; enabled only) |
+| fog-plugins | ou: Host list mass edit | `value[ou]` | action[ou] = set | yes | yes | yes (core wraps the value; enabled only) |
 
 These plugins have no such field: capone, helloworld, ntfy, pushbullet, slack,
 subnetgroup, taskstateedit, tasktypeedit, windowskey, wolbroadcast.
@@ -243,8 +243,8 @@ subnetgroup, taskstateedit, tasktypeedit, windowskey, wolbroadcast.
 - **The controller is not on the page.** Three `ldap` rows depend on a field of
   another record. `data-show-when` cannot express them.
 - **Some hidden fields are disabled**, so they do not post. The printer type
-  sections and the User password declare `data-enable-when`. A Mass Edit value
-  is not converted yet. A rule that only shows a field still posts it.
+  sections, the User password and each Mass Edit value declare
+  `data-enable-when`. A rule that only shows a field still posts it.
 - **The FOG Settings rows are a choice, not a defect.** Apart from the boot-file
   pickers, the page hides no setting today. The reader of the setting ignores
   it.

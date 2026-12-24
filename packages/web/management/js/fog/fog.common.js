@@ -4782,26 +4782,6 @@ $.registerMassEdit = function(opts) {
 
           var form = $('#host-massedit-form');
 
-          // A value control is inert until its action says SET. The
-          // disabled state is the form SAYING the three states out loud --
-          // without it the boxes all look live and "leave alone" reads as
-          // "I forgot to fill this in".
-          function applyActionState() {
-            var action = $(this),
-              key = action.data('massedit-key'),
-              enable = action.val() === 'set',
-              // Exact name, plus the composite's parts. A ^= on
-              // 'value[key]' alone would also catch 'value[keyOther]',
-              // which is a bug waiting for the first pair of keys that
-              // share a prefix.
-              sel = '[name="value[' + key + ']"],'
-                + '[name^="value[' + key + ']["]';
-            $(sel, form).prop('disabled', !enable);
-          }
-          $('.massedit-action', form)
-            .on('change', applyActionState)
-            .each(applyActionState);
-
           send.removeClass('d-none').off('click').on('click', function(e) {
             e.stopImmediatePropagation();
             // Read the selection again HERE, for the same reason the Queue

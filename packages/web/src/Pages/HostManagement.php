@@ -8971,6 +8971,26 @@ class HostManagement extends FOGPage
     ) {
         $labelClass = 'col-sm-3 col-form-label';
         $fields = [];
+        // The value control is enabled only while its action says SET, so the
+        // form shows "leave alone" as a gray box. The rule is on a wrapper: it
+        // disables every control inside, whatever a plugin puts there.
+        $cell = function ($key, array $spec, $value, $hint) {
+            return '<div class="row g-2">'
+                . '<div class="col-sm-4">'
+                . $this->massEditActionControl($key, $spec)
+                . '</div>'
+                . '<div class="col-sm-8">'
+                . '<div' . self::fieldWhen(
+                    [],
+                    [],
+                    [self::massEditControlId('action', $key) => [MassEdit::SET]]
+                ) . '>'
+                . $value
+                . '</div>'
+                . $hint
+                . '</div>'
+                . '</div>';
+        };
         foreach (array_merge($core, $rows) as $key => $spec) {
             $fields[$this->massEditTabFor($spec)][
                 self::makeLabel(
@@ -8978,15 +8998,12 @@ class HostManagement extends FOGPage
                     self::massEditControlId('value', $key),
                     $spec['label'] ?? $key
                 )
-            ] = '<div class="row g-2">'
-                . '<div class="col-sm-4">'
-                . $this->massEditActionControl($key, $spec)
-                . '</div>'
-                . '<div class="col-sm-8">'
-                . $this->massEditValueControl($key, $spec)
-                . ($hints[$key] ?? '')
-                . '</div>'
-                . '</div>';
+            ] = $cell(
+                $key,
+                $spec,
+                $this->massEditValueControl($key, $spec),
+                $hints[$key] ?? ''
+            );
         }
         foreach ($plugins as $key => $spec) {
             $fields['plugins'][
@@ -8995,15 +9012,12 @@ class HostManagement extends FOGPage
                     self::massEditControlId('value', $key),
                     $spec['label'] ?? $key
                 )
-            ] = '<div class="row g-2">'
-                . '<div class="col-sm-4">'
-                . $this->massEditActionControl($key, $spec)
-                . '</div>'
-                . '<div class="col-sm-8">'
-                . ($spec['input'] ?? '')
-                . ($spec['hint'] ?? '')
-                . '</div>'
-                . '</div>';
+            ] = $cell(
+                $key,
+                $spec,
+                $spec['input'] ?? '',
+                $spec['hint'] ?? ''
+            );
         }
 
         // A tab with nothing on it is not drawn -- Plugins is the one that is
