@@ -885,12 +885,12 @@ self::$HookManager->register('LOGIN_PAGE_DOMAINS', function ($args) {
 });
 ```
 
-With two or more names, the form shows a "Sign in to" list with the names and
-"This FOG server". A name has letters, digits, dots and hyphens, 64 characters
+With one or more names, the form shows a "Sign in to" list. "This FOG server" is
+first and chosen, then the names. A name has letters, digits, dots and hyphens, 64 characters
 or fewer. Core drops every other value.
 
-`USER_LOGGING_IN` gets the choice as `domain`, in lower case, and `''` when
-there is none. With a domain, core accepts only an account of a directory that
+`USER_LOGGING_IN` gets the choice as `domain`, in lower case. It is `''` when
+the form has no list, and for iPXE, FOS and the API, which have none. With a domain, core accepts only an account of a directory that
 your plugin put in `user` with `authenticated` set to true. It never compares a
 local password.
 

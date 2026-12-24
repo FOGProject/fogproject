@@ -62,9 +62,13 @@ class ProcessLogin extends FOGPage
             $uname = filter_input(INPUT_POST, 'uname');
             $upass = filter_input(INPUT_POST, 'upass');
             $rememberme = isset($_POST['remember-me']);
-            // null without the list. An array reads as false, and
-            // passwordValidate() refuses it.
+            // An array reads as false, and passwordValidate() refuses it.
             $domain = filter_input(INPUT_POST, 'domain');
+            // While the form has a list, no choice is this server. Without
+            // the list, a directory plugin looks for the person itself.
+            if ('' === trim((string)$domain) && false !== $domain && '' !== self::loginDomains()) {
+                $domain = User::SIGN_IN_LOCAL;
+            }
             $type = self::$FOGUser->get('type');
             self::$HookManager->processEvent(
                 'USER_TYPE_HOOK',
@@ -296,9 +300,9 @@ class ProcessLogin extends FOGPage
     /**
      * The "Sign in to" list of the domains that directory plugins give.
      *
-     * A plugin adds names to $domains. With fewer than two there is nothing
-     * to choose, so there is no list. It is the same for every visitor and
-     * chooses nothing itself, so it says nothing about a username.
+     * A plugin adds names to $domains. This server is the first choice, and
+     * FOG asks a directory only when a person chooses it. The list is the same
+     * for every visitor, so it says nothing about a username.
      *
      * A plugin that fails must not take the sign-in form away.
      *
@@ -318,24 +322,23 @@ class ProcessLogin extends FOGPage
             return '';
         }
         $names = [];
-        foreach ((array)$domains as $domain) {
+        foreach (is_array($domains) ? $domains : [] as $domain) {
             if (is_string($domain) && 1 === preg_match(User::SIGN_IN_DOMAIN, $domain)) {
                 $names[] = strtolower($domain);
             }
         }
         $names = array_unique($names);
-        if (count($names) < 2) {
+        if (!$names) {
             return '';
         }
         sort($names, SORT_STRING);
-        $options = '<option value="">' . \Initiator::e(_('Sign in to (optional)')) . '</option>';
+        $options = '<option value="' . \Initiator::e(User::SIGN_IN_LOCAL) . '" selected>'
+            . \Initiator::e(_('This FOG server')) . '</option>';
         foreach ($names as $name) {
             $options .= '<option value="' . \Initiator::e($name) . '">' . \Initiator::e($name) . '</option>';
         }
-        $options .= '<option value="' . \Initiator::e(User::SIGN_IN_LOCAL) . '">'
-            . \Initiator::e(_('This FOG server')) . '</option>';
         return '<div class="mb-3">'
-            . self::makeLabel('visually-hidden', 'domain', \Initiator::e(_('Sign in to')))
+            . self::makeLabel('form-label', 'domain', \Initiator::e(_('Sign in to')))
             . '<select class="form-select" name="domain" id="domain">' . $options . '</select>'
             . '</div>';
     }

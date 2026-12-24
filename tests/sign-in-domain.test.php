@@ -176,6 +176,10 @@ namespace {
                 count(preg_grep('/^\s*INSERT\b.*`auditLog`/s', $db->log))
             ]);
         });
+        // The third argument is the list that the form has.
+        $hooks->register('LOGIN_PAGE_DOMAINS', static function ($arguments) use ($argv) {
+            $arguments['domains'] = json_decode($argv[3], true);
+        });
         \FogTestHarness::markVerdict();
         ProcessLogin::loginPost();
         exit(1);
@@ -341,13 +345,14 @@ namespace {
     /*
      * The answer to the browser.
      */
-    $post = static function (array $more) {
+    $post = static function (array $more, array $domains = []) {
         exec(
             implode(' ', array_map('escapeshellarg', [
                 PHP_BINARY,
                 __FILE__,
                 'post',
-                json_encode($more + ['uname' => 'kim', 'upass' => 'right', 'login' => '1'])
+                json_encode($more + ['uname' => 'kim', 'upass' => 'right', 'login' => '1']),
+                json_encode($domains)
             ])) . ' 2>/dev/null </dev/null',
             $out
         );
@@ -369,6 +374,15 @@ namespace {
     }
     // The audit row is the one of a sign-in.
     $is('the form, a domain that the plugin vouches for', [null, [202, 1, 0, 1]], $post(['domain' => 'example1', 'upass' => 'vouch']));
+
+    // With a list, no choice is this server: a directory cannot let anybody in.
+    foreach (['no field' => [], 'a blank choice' => ['domain' => ''], 'blanks' => ['domain' => ' ']] as $label => $fields) {
+        $is("a list and $label: an account of a directory", ['Invalid Login', [403, 1, 1, 1]], $post($fields + ['upass' => 'vouch'], ['example1']));
+        $is("a list and $label: a local account", [null, [202, 1, 1, 1]], $post($fields, ['example1']));
+        $is("no list and $label: an account of a directory", [null, [202, 1, 0, 1]], $post($fields + ['upass' => 'vouch']));
+    }
+    $is('a list and an array', ['Invalid Login', [403, 0, 1, 1]], $post(['domain' => ['example1']], ['example1']));
+    $is('a list and its domain', [null, [202, 1, 0, 1]], $post(['domain' => 'example1', 'upass' => 'vouch'], ['example1']));
 
     /*
      * The list.
@@ -399,11 +413,12 @@ namespace {
         }
         return $options;
     };
-    $both = ['' => 'Sign in to (optional)', 'example1' => 'example1', 'example2' => 'example2', ':local' => 'This FOG server'];
-    $t->check('two domains, in order', $both === $list(['example2', 'example1']));
-    $t->check('one domain: no list', null === $list(['example1']));
+    $both = [':local' => 'This FOG server', 'example1' => 'example1', 'example2' => 'example2'];
+    $one = array_slice($both, 0, 2);
+    $t->check('this server first, then two domains in order', $both === $list(['example2', 'example1']));
+    $t->check('one domain is enough', $one === $list(['example1']));
     $t->check('no domain: no list', null === $list([]));
-    $t->check('one domain in two spellings: no list', null === $list(['example1', 'EXAMPLE1', 'example1']));
+    $t->check('one domain in two spellings', $one === $list(['example1', 'EXAMPLE1', 'example1']));
     $t->check('no array at all: no list', null === $list('example1') && null === $list(null));
     $t->check('names in lower case, each once', $both === $list(['Example2', 'example1', 'example2']));
     $t->check('nothing else than names', $both === $list([
@@ -426,8 +441,8 @@ namespace {
     $given = ['example1', 'example2'];
     $html = ProcessLogin::loginDomains();
     $t->check('the select', 1 === substr_count($html, '<select class="form-select" name="domain" id="domain">'));
-    $t->check('it has a label', false !== strpos($html, '<label class="visually-hidden" for="domain">Sign in to</label>'));
-    $t->check('nothing is chosen', false === strpos($html, 'selected'));
+    $t->check('it has a label', false !== strpos($html, '<label class="form-label" for="domain">Sign in to</label>'));
+    $t->check('this server is chosen', 1 === substr_count($html, 'selected') && false !== strpos($html, '<option value=":local" selected>'));
     $form = static function () {
         ob_start();
         ProcessLogin::mainLoginForm();
@@ -438,7 +453,7 @@ namespace {
         'the form has the list, after the password and before the button',
         strpos($page, 'id="upass"') < strpos($page, $html) && strpos($page, $html) < strpos($page, 'loginSubmit')
     );
-    $given = ['example1'];
+    $given = [];
     $t->check('the form without a list has no field', false === strpos($form(), 'name="domain"'));
 
     $given = ['example1', 'example2'];

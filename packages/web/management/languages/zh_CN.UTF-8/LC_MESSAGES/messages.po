@@ -19002,10 +19002,6 @@ msgstr "签"
 msgid "Sign in to"
 msgstr "签"
 
-#, fuzzy
-msgid "Sign in to (optional)"
-msgstr "会话名称"
-
 msgid "Sign in to start your session"
 msgstr ""
 
@@ -29913,6 +29909,10 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "Session timeout"
 #~ msgstr "会话超时"
+
+#, fuzzy
+#~ msgid "Sign in to (optional)"
+#~ msgstr "会话名称"
 
 #, fuzzy
 #~ msgid "Site Association"

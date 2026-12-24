@@ -18804,10 +18804,6 @@ msgstr "firmato"
 msgid "Sign in to"
 msgstr "firmato"
 
-#, fuzzy
-msgid "Sign in to (optional)"
-msgstr "Nome sessione"
-
 msgid "Sign in to start your session"
 msgstr ""
 
@@ -29644,6 +29640,10 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "Should anything go wrong"
 #~ msgstr "Qualsiasi cosa andasse storto"
+
+#, fuzzy
+#~ msgid "Sign in to (optional)"
+#~ msgstr "Nome sessione"
 
 #~ msgid "Site Association"
 #~ msgstr "Associazione Sito"

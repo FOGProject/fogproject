@@ -16515,9 +16515,6 @@ msgstr ""
 msgid "Sign in to"
 msgstr ""
 
-msgid "Sign in to (optional)"
-msgstr ""
-
 msgid "Sign in to start your session"
 msgstr ""
 

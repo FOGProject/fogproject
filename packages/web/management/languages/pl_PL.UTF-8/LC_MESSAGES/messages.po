@@ -17788,10 +17788,6 @@ msgstr "Zaloguj się"
 msgid "Sign in to"
 msgstr "Zaloguj się przez %s"
 
-#, fuzzy
-msgid "Sign in to (optional)"
-msgstr "Wygasa"
-
 msgid "Sign in to start your session"
 msgstr "Zaloguj się, aby rozpocząć sesję"
 
@@ -27784,6 +27780,10 @@ msgstr[2] "Problem"
 
 #~ msgid "Should anything go wrong"
 #~ msgstr "Jeśli coś pójdzie nie tak"
+
+#, fuzzy
+#~ msgid "Sign in to (optional)"
+#~ msgstr "Wygasa"
 
 #~ msgid "Skipping, will need manual removal"
 #~ msgstr "Pomijanie: konieczne będzie usunięcie ręczne"

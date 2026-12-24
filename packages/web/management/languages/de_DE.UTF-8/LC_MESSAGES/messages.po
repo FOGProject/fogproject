@@ -18578,10 +18578,6 @@ msgstr "Anmelden"
 msgid "Sign in to"
 msgstr "Mit %s anmelden"
 
-#, fuzzy
-msgid "Sign in to (optional)"
-msgstr "Sitzungsname"
-
 msgid "Sign in to start your session"
 msgstr "Melden Sie sich an, um Ihre Sitzung zu starten"
 
@@ -29378,6 +29374,10 @@ msgstr[1] "{count} Probleme"
 
 #~ msgid "Should anything go wrong"
 #~ msgstr "Sollte etwas schief gehen,"
+
+#, fuzzy
+#~ msgid "Sign in to (optional)"
+#~ msgstr "Sitzungsname"
 
 #, fuzzy
 #~ msgid "Site Association"

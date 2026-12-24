@@ -19083,10 +19083,6 @@ msgstr "Línea"
 msgid "Sign in to"
 msgstr "Línea"
 
-#, fuzzy
-msgid "Sign in to (optional)"
-msgstr "Nombre de sesión"
-
 msgid "Sign in to start your session"
 msgstr ""
 
@@ -29994,6 +29990,10 @@ msgstr[1] "No un número"
 
 #, fuzzy
 #~ msgid "Session timeout"
+#~ msgstr "Nombre de sesión"
+
+#, fuzzy
+#~ msgid "Sign in to (optional)"
 #~ msgstr "Nombre de sesión"
 
 #, fuzzy

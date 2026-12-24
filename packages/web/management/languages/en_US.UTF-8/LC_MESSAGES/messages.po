@@ -19014,10 +19014,6 @@ msgstr "Signed"
 msgid "Sign in to"
 msgstr "Signed"
 
-#, fuzzy
-msgid "Sign in to (optional)"
-msgstr "Session Name"
-
 msgid "Sign in to start your session"
 msgstr ""
 
@@ -29924,6 +29920,10 @@ msgstr[1] "Not a number"
 
 #~ msgid "Session timeout"
 #~ msgstr "Session timeout"
+
+#, fuzzy
+#~ msgid "Sign in to (optional)"
+#~ msgstr "Session Name"
 
 #, fuzzy
 #~ msgid "Site Association"
