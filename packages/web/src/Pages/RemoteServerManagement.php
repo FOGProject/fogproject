@@ -2523,9 +2523,7 @@ class RemoteServerManagement extends FOGPage
             foreach ($result['missing'] as $item) {
                 $lines[] = sprintf('%s: %s %d', _('No longer in the export of this server'), $item['type'], $item['id']);
             }
-            static::jsonSend(HTTPResponseCodes::HTTP_ACCEPTED, (string)json_encode([
-                'msg' => $lines[0], 'title' => $title, 'details' => $lines,
-            ] + $result));
+            self::_sendDone($lines[0], $title, ['details' => $lines] + $result);
         } catch (\Exception $e) {
             self::sendFail($e, $title);
         }
