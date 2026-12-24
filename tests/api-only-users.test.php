@@ -102,19 +102,14 @@ $t->check(
 // ---------------------------------------------------------------------------
 // 1. All three refusals exist.
 // ---------------------------------------------------------------------------
-$bodyOf = function ($src, $signature) {
-    $at = strpos($src, $signature);
-    if (false === $at) {
-        return '';
-    }
-    // Enough to cover the method without depending on brace counting; each
-    // of these is well under this length.
-    return substr($src, $at, 9000);
+// The whole method, however long it is.
+$bodyOf = function ($name) use ($web) {
+    return FogTestHarness::liftMethod($web . '/src/Items/User.php', $name);
 };
 
-$pwBody = $bodyOf($userSrc, 'public function passwordValidate(');
-$esBody = $bodyOf($userSrc, 'public function establishSession(');
-$liBody = $bodyOf($userSrc, 'private function _isLoggedIn()');
+$pwBody = $bodyOf('passwordValidate');
+$esBody = $bodyOf('establishSession');
+$liBody = $bodyOf('_isLoggedIn');
 
 $t->check(
     'passwordValidate() refuses an API-only account',
@@ -127,7 +122,7 @@ $t->check(
 // _isLoggedIn() and LoadGlobals share one test, sessionPermittedHere(), so
 // the API-only refusal is pinned in both halves: the gate returns false on
 // it, and the shared test refuses an API-only account.
-$spBody = $bodyOf($userSrc, 'public function sessionPermittedHere(');
+$spBody = $bodyOf('sessionPermittedHere');
 $t->check(
     '_isLoggedIn() refuses an API-only account',
     (bool)preg_match(
@@ -143,8 +138,16 @@ $t->check(
 // ---------------------------------------------------------------------------
 // 2. The password refusal precedes the remember-me minting. THE ordering.
 // ---------------------------------------------------------------------------
+// _issueRememberMe() mints both, and passwordValidate() calls it. The two
+// bodies in a row also catch a cookie that passwordValidate() mints itself.
 $refusalAt = strpos($pwBody, 'isAPIOnly()');
-$cookieAt = strpos($pwBody, 'foguserauthpass');
+$mintAt = strpos($pwBody, '$this->_issueRememberMe()');
+$t->check(
+    'the API-only refusal precedes the call that mints them',
+    false !== $refusalAt && false !== $mintAt && $refusalAt < $mintAt
+);
+$pwFlow = $pwBody . $bodyOf('_issueRememberMe');
+$cookieAt = strpos($pwFlow, 'foguserauthpass');
 $t->check(
     'the API-only refusal precedes the remember-me cookie in '
     . 'passwordValidate()',
@@ -154,7 +157,7 @@ $t->check(
 );
 // Same request, the other artifact: a userAuths row outlives the response
 // even if the cookie somehow did not reach the browser.
-$authRowAt = strpos($pwBody, 'new UserAuth(');
+$authRowAt = strpos($pwFlow, 'new UserAuth(');
 $t->check(
     'the refusal also precedes the userAuths row',
     false !== $refusalAt && false !== $authRowAt && $refusalAt < $authRowAt
