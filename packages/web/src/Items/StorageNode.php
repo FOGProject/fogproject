@@ -1501,8 +1501,9 @@ class StorageNode extends FOGController
     /**
      * Takes the locks for writing the files of an image: one for the image,
      * and one for the folder on the node, because two images can have one
-     * path. A capture that lands and a pull that moves files hold both, so
-     * neither writes over the other, in this storage group or in another one.
+     * path. A capture that lands, a pull that moves files and a WIM import
+     * hold both, so none writes over another, in this storage group or in
+     * another one.
      *
      * The folder lock is the last one: MySQL before 5.7.5 and MariaDB before
      * 10.0.2 keep only the last lock of a connection.

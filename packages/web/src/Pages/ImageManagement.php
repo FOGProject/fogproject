@@ -142,10 +142,9 @@ class ImageManagement extends FOGPage
      * The attribute of a field that only one imaging engine uses (#3385).
      *
      * A WIM image (#3029) has no image type, partition, Image Manager or
-     * compression, and cannot be offered for remote pull. FOS never deploys
-     * it, so it has no boot entry cleanup (#3567). WIM Compression (#3384)
-     * and the recovery partition option (#3578) are only for a WIM image. A
-     * hidden field still posts its value.
+     * compression. FOS never deploys it, so it has no boot entry cleanup
+     * (#3567). WIM Compression (#3384) and the recovery partition option
+     * (#3578) are only for a WIM image. A hidden field still posts its value.
      *
      * @param string $engine ImagingEngine::PARTCLONE or ImagingEngine::WIM
      *
@@ -569,7 +568,7 @@ class ImageManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::_forEngine(ImagingEngine::PARTCLONE)
+                ''
             ),
             // Off by default: a deploy leaves the firmware entries alone.
             self::_cleanBootEntriesLabel($labelClass) => self::makeInput(
@@ -1205,9 +1204,7 @@ class ImageManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $allowpull
-                . self::fogField('allowRemotePull')
-                . self::_forEngine(ImagingEngine::PARTCLONE)
+                $allowpull . self::fogField('allowRemotePull')
             ),
             self::_cleanBootEntriesLabel($labelClass) => self::makeInput(
                 'imagecleanbootentries-input',

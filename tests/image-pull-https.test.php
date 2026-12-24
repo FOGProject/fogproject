@@ -1069,13 +1069,17 @@ $t->check(
 // ---------------------------------------------------------------------------
 $childSrc = (string)file_get_contents($script);
 $code = preg_replace('#/\*.*?\*/|//[^\n]*#s', '', $childSrc);
-// The one require is the installed ImageChunker.php, named by the daemon and
-// checked as chunk-index.php checks it (#2668); nothing else is loaded.
+// The one require loads an installed class file that the daemon names,
+// checked as chunk-index.php checks it (#2668). Three classes go through it:
+// the chunker, and the two of the WIM reader (#3577). Nothing else is loaded.
+preg_match_all('#\'(/src/[A-Za-z/]+\.php)\'#', $code, $loaded);
+sort($loaded[1]);
 $t->check(
     'imagepull.php has no database, no curl, no secret and no FOG boot',
     1 !== preg_match('/\b(PDO|mysqli|curl_\w+|FOG_STORAGENODE_MYSQLPASS|getSetting|include|fsockopen|stream_socket_client|file_get_contents\s*\(\s*[\'"]https?)/i', $code)
     && 1 === preg_match_all('/\brequire\b/', $code)
-    && 1 === preg_match('/\$suffix = \'\/src\/Util\/ImageChunker\.php\';.*?is_link\(\$classFile\).*?require \$classFile;/s', $code)
+    && 1 === preg_match('/\$suffix !== substr\(\$classFile.*?is_link\(\$classFile\).*?require \$classFile;/s', $code)
+    && ['/src/Router/HTTPResponseCodes.php', '/src/Util/ImageChunker.php', '/src/Util/WimFile.php'] === $loaded[1]
 );
 $t->check(
     'imagepull.php refuses to run as root',

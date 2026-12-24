@@ -257,6 +257,21 @@ $t->check(
     && ($v1['paths']['/imagetransfer/versions']['get']['x-fog-permission'] ?? null) === 'imagetransfer.pull'
     && !isset($old['paths']['/imagetransfer/versions'])
 );
+foreach (['/imagetransfer' => 'get', '/imagetransfer/{id}' => 'post'] as $path => $method) {
+    $engines = array_values(array_filter(
+        $v1['paths'][$path][$method]['parameters'] ?? [],
+        static function ($p) { return 'engines' === ($p['name'] ?? ''); }
+    ));
+    $t->check(
+        "v1: $method $path documents the optional engines query parameter (#3577)",
+        1 === count($engines) && 'query' === $engines[0]['in'] && false === $engines[0]['required']
+        && 'partclone,wim' === ($engines[0]['example'] ?? null)
+    );
+}
+$t->check(
+    'v1: the 409 of a grant names imagetransfer.engine_unsupported (#3577)',
+    false !== strpos((string)($v1['paths']['/imagetransfer/{id}']['post']['responses']['409']['description'] ?? ''), '`imagetransfer.engine_unsupported`')
+);
 $metricsOp = $v1['paths']['/system/metrics']['get'] ?? [];
 $t->check(
     'the metrics are documented only in v1, for a Bearer or OAuth token that holds system.metrics.view',
