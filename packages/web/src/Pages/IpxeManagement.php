@@ -1921,8 +1921,10 @@ class IpxeManagement extends FOGPage
      * When a field of the add and edit forms applies.
      *
      * The save refuses a default choice on a submenu or a child, and WinPE
-     * media on a submenu, so those two are disabled and do not post. The
-     * other two keep posting while they are hidden.
+     * media on a submenu. Those two stay on the screen while they hold a
+     * value, and still post it: the save then refuses it, with the field there
+     * to fix. Nothing is cleared for the user. The other two keep posting
+     * while they are hidden.
      *
      * @param string $field default, winpe, params or keysequence
      *
@@ -1932,11 +1934,19 @@ class IpxeManagement extends FOGPage
     {
         switch ($field) {
             case 'default':
-                $when = ['submenu' => 'unchecked', 'parentmenu' => ''];
-                return self::fieldWhen($when, [], $when);
+                return self::fieldWhen(
+                    [
+                        ['submenu' => 'unchecked', 'parentmenu' => ''],
+                        ['isDefault' => 'checked']
+                    ]
+                );
             case 'winpe':
-                $when = ['submenu' => 'unchecked'];
-                return self::fieldWhen($when, [], $when);
+                return self::fieldWhen(
+                    [
+                        ['submenu' => 'unchecked'],
+                        ['winpe' => ['not' => ['']]]
+                    ]
+                );
             case 'params':
                 return self::fieldWhen(['submenu' => 'unchecked', 'winpe' => '']);
             default:

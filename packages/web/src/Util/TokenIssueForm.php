@@ -98,9 +98,11 @@ final class TokenIssueForm
      * in the role editor, with an All column first (the row's 'node.*').
      *
      * Every cell is a checkbox whose value is the raw scope and whose name
-     * is $inputName, so the handlers read the same array as before. The page
-     * JS ($.syncScopeMatrix() in fog.common.js) ticks and disables a row's
-     * cells with its All box, and disables the grid under the '*' box.
+     * is $inputName, so the handlers read the same array as before. A row's
+     * cells are disabled under its All box, and the grid under the '*' box,
+     * by the rule on each box (fog.conditional.fields.js). The page JS
+     * ($.scopeMatrix change handler in fog.common.js) ticks a row's cells with
+     * its All box.
      * The columns are Area, All, View, Create, Edit, Delete, Task and Other.
      * Other holds the rest of a row's actions as labeled checkboxes. The Task
      * types row has the All cell and one Other box per task type.

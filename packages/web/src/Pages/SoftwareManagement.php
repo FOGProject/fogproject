@@ -430,11 +430,12 @@ class SoftwareManagement extends FOGPage
                 'text',
                 'version',
                 $v['version'],
-                false,
+                // Required, unless its section is hidden.
+                true,
                 false,
                 -1,
                 -1,
-                self::fogFieldIf($edit, 'version') . self::fieldWhen([], $pinned)
+                self::fogFieldIf($edit, 'version')
             )
             . '</div>',
             self::makeLabel(

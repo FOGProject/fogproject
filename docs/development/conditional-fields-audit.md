@@ -63,7 +63,7 @@ What the columns mean:
 | fogproject | Software add / edit / create modal | `revision` | backend = snapin | no | no | yes |
 | fogproject | Software add / edit / create modal | `cache` | backend = winget and source empty or `winget`; the server also ignores it while AGENTRELEASESYNCGLOBALENABLED is off | no | no | no: the server compares the source without case or edge spaces, and reads a setting that is not on the page |
 | fogproject | User add / create modal | `password` | apionly unchecked (hidden, disabled, not required when checked) | yes | yes | yes |
-| fogproject | User add / create modal | `password_name` | apionly unchecked (same) | yes | no | yes |
+| fogproject | User add / create modal | `password_name` | apionly unchecked (same) | yes | yes | yes |
 | fogproject | User edit, OAuth client create modal | `newclientscopes[]` | newclientmode = custom; cells also disabled by the grid Administrator box or the row All box | yes | yes | yes |
 | fogproject | API Tokens page and User edit, Issue Token modal | `newtokenscopes[]` | newtokenmode = custom; cells also disabled by the grid Administrator box or the row All box | yes | yes | yes |
 | fogproject | Role edit, Permissions tab | `permission[]` | allperm unchecked (checked and disabled when on) | no | no | yes |
@@ -117,8 +117,8 @@ What the columns mean:
 | fogproject | Tasks page, multicast Boot PIN modal | `boot-pin-amount` | boot-pin-expires-at empty (disabled when set) | no | no | yes |
 | fogproject | Tasks page, multicast Boot PIN modal | `boot-pin-unit` | boot-pin-expires-at empty (disabled when set) | no | no | yes |
 | fogproject | iPXE menu add / edit | `keysequence` | hotkey checked | no | no | yes |
-| fogproject | iPXE menu add / edit | `default` | submenu unchecked and parentmenu = none (refused otherwise) | no | no | yes |
-| fogproject | iPXE menu add / edit | `winpe` | submenu unchecked (refused otherwise) | no | no | yes |
+| fogproject | iPXE menu add / edit | `default` | submenu unchecked and parentmenu = none (refused otherwise); also shown while it is checked | no | no | yes |
+| fogproject | iPXE menu add / edit | `winpe` | submenu unchecked (refused otherwise); also shown while it is not empty | no | no | yes |
 | fogproject | iPXE menu add / edit | `params` | submenu unchecked and winpe = none (ignored otherwise) | no | no | yes |
 | fogproject | iPXE menu add / edit | `menupassword` | clearpassword not pressed (ignored otherwise) | no | no | no: the flag is a hidden input that a button adds for one post |
 | fogproject | iPXE menu add / edit | `keeplegacypassword` | menupassword set (new or stored) and params holds a new password check | yes | yes | no: the script draws the box from the server check of the script and the stored password |

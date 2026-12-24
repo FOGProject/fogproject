@@ -809,11 +809,8 @@ class KernelManagement extends FOGPage
                 'text',
                 $companion . '-name',
                 '',
-                false,
-                false,
-                -1,
-                -1,
-                self::fieldWhen([], ['download-companion' => 'checked'])
+                // Required, unless its section is hidden.
+                true
             )
             . '</div>'
             . '</div>'

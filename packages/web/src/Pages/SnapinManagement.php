@@ -153,7 +153,7 @@ class SnapinManagement extends FOGPage
         // wrapper and not on the select: a rule on a select hides its row.
         printf(
             '<div class="d-none"' . self::_packWhen('0') . '>'
-            . '<select class="form-control packnotemplate" '
+            . '<select class="form-control" '
             . 'name="argTypes" id="argTypes"'
             . $extra
             . '>'
@@ -243,7 +243,7 @@ class SnapinManagement extends FOGPage
         ob_start();
         printf(
             '<div class="d-none"' . self::_packWhen('1') . '>'
-            . '<select class="form-control packtemplate" '
+            . '<select class="form-control" '
             . 'id="packTypes">'
             . '<option value="">- %s -</option>',
             _('Please select an option')
@@ -292,7 +292,7 @@ class SnapinManagement extends FOGPage
                     . 'install.'
                 )
                 . '</p>',
-            'packargs' => '<p class="form-text packtemplate d-none"'
+            'packargs' => '<p class="form-text d-none"'
                 . self::_packWhen('1') . '>'
                 . _(
                     'Use [FOG_SNAPIN_PATH] in the arguments to point at the '
@@ -465,25 +465,25 @@ class SnapinManagement extends FOGPage
                 _('Snapin Type')
             ) => $packtypes . $help['type'],
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'argTypes',
                 _('Snapin Template'),
                 self::_packWhen('0')
             )
             . self::makeLabel(
-                $labelClass . ' packtemplate d-none',
+                $labelClass . ' d-none',
                 'packTypes',
                 _('Snapin Pack Template'),
                 self::_packWhen('1')
             ) => self::$_template1 . self::$_template2 . $help['template'],
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'snaprw',
                 _('Snapin Run With'),
                 self::_packWhen('0')
             )
             . self::makeLabel(
-                $labelClass . ' packtemplate d-none',
+                $labelClass . ' d-none',
                 'snaprw',
                 _('Snapin Pack Run With'),
                 self::_packWhen('1')
@@ -496,13 +496,13 @@ class SnapinManagement extends FOGPage
                 $rw
             ),
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'snaprwa',
                 _('Snapin Run With Argument'),
                 self::_packWhen('0')
             )
             . self::makeLabel(
-                $labelClass . ' packtemplate d-none',
+                $labelClass . ' d-none',
                 'snaprwa',
                 _('Snapin Pack Arguments'),
                 self::_packWhen('1')
@@ -560,12 +560,12 @@ class SnapinManagement extends FOGPage
                 ''
             ),
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'args',
                 _('Snapin Arguments'),
                 self::_packWhen('0')
             ) => self::makeInput(
-                'form-control snapinargs-input packnotemplate cmdlet4',
+                'form-control snapinargs-input cmdlet4',
                 'args',
                 '',
                 'text',
@@ -1068,26 +1068,26 @@ class SnapinManagement extends FOGPage
             // The template picker only pre-fills the command fields in the
             // browser; it writes no column, so it opts out.
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'argTypes',
                 _('Snapin Template'),
                 self::_packWhen('0')
             )
             . self::makeLabel(
-                $labelClass . ' packtemplate d-none',
+                $labelClass . ' d-none',
                 'packTypes',
                 _('Snapin Pack Template'),
                 self::_packWhen('1')
             ) => self::_argTypesSelect(self::fogNoField())
             . self::$_template2 . $help['template'],
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'snaprw',
                 _('Snapin Run With'),
                 self::_packWhen('0')
             )
             . self::makeLabel(
-                $labelClass . ' packtemplate d-none',
+                $labelClass . ' d-none',
                 'snaprw',
                 _('Snapin Pack Run With'),
                 self::_packWhen('1')
@@ -1105,13 +1105,13 @@ class SnapinManagement extends FOGPage
                 self::fogField('runWith')
             ),
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'snaprwa',
                 _('Snapin Run With Argument'),
                 self::_packWhen('0')
             )
             . self::makeLabel(
-                $labelClass . ' packtemplate d-none',
+                $labelClass . ' d-none',
                 'snaprwa',
                 _('Snapin Pack Arguments'),
                 self::_packWhen('1')
@@ -1176,12 +1176,12 @@ class SnapinManagement extends FOGPage
                 _('Snapin File (exists)')
             ) => $selectFiles,
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'args',
                 _('Snapin Arguments'),
                 self::_packWhen('0')
             ) => self::makeInput(
-                'form-control snapinargs-input packnotemplate cmdlet4',
+                'form-control snapinargs-input cmdlet4',
                 'args',
                 '',
                 'text',
