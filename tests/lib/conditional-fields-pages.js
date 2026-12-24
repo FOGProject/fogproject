@@ -98,6 +98,46 @@ function page(body) {
     p.set('ns-DHCP_dnsmasq_dns', '');
     check('network: a set domain stays on the screen', p.shown('ns-DHCP_dnsmasq_domain'));
 
+    // ----- DHCP Scopes: a site with no network (#3688)
+    for (const [name, full] of [['scopes', true], ['scopesSite', false]]) {
+        p = page('<button id="scopeAdd"></button><table id="scopesTable"><tbody><tr data-id="9"'
+            + ' data-name="Annex" data-family="v6" data-kind="relay" data-network="" data-prefix=""'
+            + ' data-storagenodeids="4"><td><button id="row" class="scope-edit"></button></td></tr>'
+            + '</tbody></table>' + fragments[name]);
+        p.$.fn.modal = function() { return this; };
+        let sent = null;
+        p.$.apiCall = (method, url, data) => { sent = new URLSearchParams(data); };
+        p.w.eval(read('fog/network/fog.network.netscopes.js'));
+        const click = id => p.el(id).dispatchEvent(new p.w.Event('click', {bubbles: true, cancelable: true}));
+        const type = (id, value) => {
+            p.el(id).value = value;
+            p.fire(id, 'input');
+        };
+        const blank = () => ['network', 'prefix', 'rangeStart', 'rangeEnd', 'router']
+            .every(key => !sent.get(key));
+        click('row');
+        await p.settle();
+        click('scopeSave');
+        check(name + ': an IPv6 site with no network posts no network and no prefix',
+            sent.get('action') === 'edit' && sent.get('id') === '9' && blank());
+        check(name + ': no field of the form is required',
+            !p.w.document.querySelector('#scope-form [required]'));
+        type('scope-network', '2001:db8:5::');
+        check(name + ': a typed IPv6 network gets its prefix', p.el('scope-prefix').value === '64');
+        type('scope-network', '');
+        check(name + ': an emptied one loses it', p.el('scope-prefix').value === '');
+        if (full) {
+            type('scope-rangeStart', '2001:db8:5::10');
+            check(name + ': a range alone keeps the prefix, so the server checks it all',
+                p.el('scope-prefix').value === '64');
+        }
+        click('scopeAdd');
+        await p.settle();
+        click('scopeSave');
+        check(name + ': a new blank IPv4 form posts none of the five fields',
+            sent.get('action') === 'add' && sent.get('family') === 'v4' && blank());
+    }
+
     // ----- Auto Log Out
     p = page('<form>' + fragments.autologout + '</form>');
     await p.settle();
