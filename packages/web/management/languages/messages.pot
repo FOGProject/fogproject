@@ -59,6 +59,31 @@ msgstr ""
 msgid "\"%1$s\": A rule with a manufacturer matches this value too: %2$s. It wins for the machines of that manufacturer, so set the images of that model by hand."
 msgstr ""
 
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Directory Groups manages this host, so it keeps the OU \"%2$s\". The OU plugin gave it \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts scopes
+#, php-format
+msgid "\"%1$s\": It has no hosts, and FOG has %2$d scopes, the most that the DHCP Scopes page can manage."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts hosts
+#, php-format
+msgid "\"%1$s\": It has no storage node and no storage group that exist. Its %2$d host(s) do not get a site from it."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Its own OU was \"%2$s\", but the OU plugin won over it. It is now \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are sites
+#, php-format
+msgid "\"%1$s\": Its site was \"%2$s\", but Location won over it. Its site is now \"%3$s\"."
+msgstr ""
+
 #. translators: %1$s is a Capone key, %2$s the value of a rule
 #, php-format
 msgid "\"%1$s\": The database treats this value as equal to the rule \"%2$s\", so it cannot have its own rule. A computer that reports it does not match that rule."
@@ -134,6 +159,11 @@ msgstr ""
 
 #, php-format
 msgid "%1$d of %2$d complete"
+msgstr ""
+
+#. translators: %1$d and %2$d count locations, %3$d counts hosts
+#, php-format
+msgid "%1$d of %2$d location(s) converted to sites with no network. %3$d host(s) are pinned to them."
 msgstr ""
 
 #, php-format
@@ -487,6 +517,11 @@ msgstr ""
 
 #, php-format
 msgid "%d host(s) could not leave their location, so Location still decides for them."
+msgstr ""
+
+#. translators: %d counts hosts
+#, php-format
+msgid "%d host(s) have the OU of the OU plugin as their own Organizational Unit."
 msgstr ""
 
 #. translators: %d is a host count
@@ -1356,9 +1391,6 @@ msgid "A disabled entry stops being managed; it does not remove the package."
 msgstr ""
 
 msgid "A disk replacement requires both filesystem UUIDs"
-msgstr ""
-
-msgid "A dmi field must be set!"
 msgstr ""
 
 msgid "A domain already exists with this name!"
@@ -2318,9 +2350,6 @@ msgid "Add broadcast failed!"
 msgstr ""
 
 msgid "Add bundle failed!"
-msgstr ""
-
-msgid "Add capone failed!"
 msgstr ""
 
 msgid "Add domain failed!"
@@ -4239,30 +4268,6 @@ msgstr ""
 msgid "Capability"
 msgstr ""
 
-msgid "Capone"
-msgstr ""
-
-msgid "Capone Create Fail"
-msgstr ""
-
-msgid "Capone Create Success"
-msgstr ""
-
-msgid "Capone Deploy"
-msgstr ""
-
-msgid "Capone Management"
-msgstr ""
-
-msgid "Capone Update Fail"
-msgstr ""
-
-msgid "Capone Update Success"
-msgstr ""
-
-msgid "Capone added!"
-msgstr ""
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4275,15 +4280,6 @@ msgid "Capone read this key as no key."
 msgstr ""
 
 msgid "Capone rules"
-msgstr ""
-
-msgid "Capone schema"
-msgstr ""
-
-msgid "Capone update failed!"
-msgstr ""
-
-msgid "Capone updated!"
 msgstr ""
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
@@ -5350,9 +5346,6 @@ msgstr ""
 msgid "Create New Bundle"
 msgstr ""
 
-msgid "Create New Capone"
-msgstr ""
-
 msgid "Create New Domain"
 msgstr ""
 
@@ -5701,9 +5694,6 @@ msgid "DHCPv6 range end (IPv6)"
 msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
-msgstr ""
-
-msgid "DMI Field"
 msgstr ""
 
 msgid "DNF Log"
@@ -6453,12 +6443,6 @@ msgstr ""
 msgid "Edit"
 msgstr ""
 
-msgid "Edit Capone"
-msgstr ""
-
-msgid "Edit Capone ID"
-msgstr ""
-
 msgid "Edit MAC Address"
 msgstr ""
 
@@ -6483,12 +6467,6 @@ msgstr ""
 #. translators: %d is the number of selected hosts
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
-msgstr ""
-
-msgid "Editing Capone ID"
-msgstr ""
-
-msgid "Editing Global Capone Settings"
 msgstr ""
 
 msgid "Editing Global LDAP Settings"
@@ -6827,9 +6805,6 @@ msgstr ""
 msgid "Export Broadcasts"
 msgstr ""
 
-msgid "Export Capones"
-msgstr ""
-
 msgid "Export Complete"
 msgstr ""
 
@@ -6861,9 +6836,6 @@ msgid "Export LDAP Groups"
 msgstr ""
 
 msgid "Export LDAP Servers"
-msgstr ""
-
-msgid "Export Location"
 msgstr ""
 
 msgid "Export Locations"
@@ -7096,6 +7068,11 @@ msgid "FOG found no LDAP server to delete. Load the page again."
 msgstr ""
 
 msgid "FOG found no link to remove. Load the page again."
+msgstr ""
+
+#. translators: %1$d and %2$d count scopes
+#, php-format
+msgid "FOG has %1$d scopes. The DHCP Scopes page shows only the first %2$d, and it saves no scope until you delete some. Every host still uses its site."
 msgstr ""
 
 msgid "FOG has no network settings for this server. Re-run the installer."
@@ -9394,9 +9371,6 @@ msgstr ""
 msgid "Import CSV or JSON"
 msgstr ""
 
-msgid "Import Capones"
-msgstr ""
-
 msgid "Import Database"
 msgstr ""
 
@@ -9422,9 +9396,6 @@ msgid "Import Items"
 msgstr ""
 
 msgid "Import LDAP"
-msgstr ""
-
-msgid "Import Location"
 msgstr ""
 
 msgid "Import Locations"
@@ -10138,9 +10109,6 @@ msgstr ""
 msgid "Key must be an array of keys or a string."
 msgstr ""
 
-msgid "Key to match"
-msgstr ""
-
 msgid "Keys cached"
 msgstr ""
 
@@ -10607,9 +10575,6 @@ msgid "List All Broadcasts"
 msgstr ""
 
 msgid "List All Bundles"
-msgstr ""
-
-msgid "List All Capones"
 msgstr ""
 
 msgid "List All Domains"
@@ -12954,6 +12919,9 @@ msgstr ""
 msgid "OU is a plugin that allows you to predefine OU's and associate with hosts."
 msgstr ""
 
+msgid "OU plugin"
+msgstr ""
+
 msgid "OU update failed!"
 msgstr ""
 
@@ -14570,9 +14538,6 @@ msgstr ""
 msgid "Reboot After Deploy"
 msgstr ""
 
-msgid "Reboot after deploy"
-msgstr ""
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -15869,9 +15834,6 @@ msgid "Search DN"
 msgstr ""
 
 msgid "Search DN did not return any results"
-msgstr ""
-
-msgid "Search Key"
 msgstr ""
 
 msgid "Search Method"
@@ -18351,6 +18313,9 @@ msgstr ""
 msgid "The LDAP server or the link was removed."
 msgstr ""
 
+msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr ""
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -18361,6 +18326,9 @@ msgid "The OAuth 2.0 token endpoint: the client credentials grant."
 msgstr ""
 
 msgid "The OS the snapin runs on. Empty means any OS."
+msgstr ""
+
+msgid "The OU plugin was not installed and active, so no OU was converted."
 msgstr ""
 
 msgid "The PHP sockets extension is required to ping hosts"
@@ -19362,9 +19330,6 @@ msgstr ""
 msgid "The image OS does not exist."
 msgstr ""
 
-msgid "The image associated does not have a valid OS!"
-msgstr ""
-
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
@@ -20219,6 +20184,12 @@ msgid "The plugin relationship in the saved copy has changed."
 msgstr ""
 
 msgid "The plugin system is disabled"
+msgstr ""
+
+msgid "The plugin system was turned off, so no OU was converted."
+msgstr ""
+
+msgid "The plugin system was turned off, so no location was converted."
 msgstr ""
 
 msgid "The plugin system was turned off, so no rule was converted."
@@ -22570,12 +22541,6 @@ msgid "Unable to remove protected items"
 msgstr ""
 
 msgid "Unable to set LDAP role mapping."
-msgstr ""
-
-msgid "Unable to set action field"
-msgstr ""
-
-msgid "Unable to set dmi field"
 msgstr ""
 
 msgid "Unable to set ldap ports."
@@ -25438,6 +25403,12 @@ msgid "was retired in FOG 1.6. A group now grants its snapins, printers, modules
 msgstr ""
 
 msgid "was retired in FOG 1.9. \"Deploy by Hardware Model\" on the boot menu replaces it: put images on a hardware model. The upgrade to FOG 1.9 converts the rules of an active Capone, and the Audit Log says what it did not convert."
+msgstr ""
+
+msgid "was retired in FOG 1.9. A site on the DHCP Scopes page replaces it: give the site its storage nodes, and choose the site on the host. The upgrade to FOG 1.9 converts the locations of an active Location plugin, and the Audit Log says what it did not convert."
+msgstr ""
+
+msgid "was retired in FOG 1.9. The Organizational Unit of the host replaces it, and Directory Groups can set it for you. The upgrade to FOG 1.9 writes the OUs of an active OU plugin into its hosts."
 msgstr ""
 
 msgid "webhook attempt"

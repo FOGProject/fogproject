@@ -63,6 +63,31 @@ msgstr ""
 msgid "\"%1$s\": A rule with a manufacturer matches this value too: %2$s. It wins for the machines of that manufacturer, so set the images of that model by hand."
 msgstr ""
 
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Directory Groups manages this host, so it keeps the OU \"%2$s\". The OU plugin gave it \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts scopes
+#, php-format
+msgid "\"%1$s\": It has no hosts, and FOG has %2$d scopes, the most that the DHCP Scopes page can manage."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts hosts
+#, php-format
+msgid "\"%1$s\": It has no storage node and no storage group that exist. Its %2$d host(s) do not get a site from it."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Its own OU was \"%2$s\", but the OU plugin won over it. It is now \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are sites
+#, php-format
+msgid "\"%1$s\": Its site was \"%2$s\", but Location won over it. Its site is now \"%3$s\"."
+msgstr ""
+
 #. translators: %1$s is a Capone key, %2$s the value of a rule
 #, php-format
 msgid "\"%1$s\": The database treats this value as equal to the rule \"%2$s\", so it cannot have its own rule. A computer that reports it does not match that rule."
@@ -139,6 +164,11 @@ msgstr "%1$s de %2$s sur %3$s : %4$s"
 #, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "n'a pas pu être terminé"
+
+#. translators: %1$d and %2$d count locations, %3$d counts hosts
+#, php-format
+msgid "%1$d of %2$d location(s) converted to sites with no network. %3$d host(s) are pinned to them."
+msgstr ""
 
 #, php-format
 msgid "%1$d scope(s) created. They are disabled. %2$d host(s) were taken out of their location, so the scope now decides for them. %3$d host(s) outside the new scopes were pinned to their site."
@@ -491,6 +521,11 @@ msgstr "%d hôtes se voient attribuer une image qu'ils ne peuvent pas exécuter.
 
 #, php-format
 msgid "%d host(s) could not leave their location, so Location still decides for them."
+msgstr ""
+
+#. translators: %d counts hosts
+#, php-format
+msgid "%d host(s) have the OU of the OU plugin as their own Organizational Unit."
 msgstr ""
 
 #. translators: %d is a host count
@@ -1371,9 +1406,6 @@ msgstr "Une entrée désactivée cesse d'être gérée ; cela ne supprime pas le
 
 msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
-
-msgid "A dmi field must be set!"
-msgstr "Un champ DMI doit être défini !"
 
 msgid "A domain already exists with this name!"
 msgstr "Un domaine existe déjà sous ce nom !"
@@ -2413,9 +2445,6 @@ msgstr "L'ajout de la diffusion a échoué !"
 #, fuzzy
 msgid "Add bundle failed!"
 msgstr "Ajouter SnapIn a échoué!"
-
-msgid "Add capone failed!"
-msgstr "L'ajout de capone a échoué !"
 
 msgid "Add domain failed!"
 msgstr "L'ajout du domaine a échoué !"
@@ -4508,30 +4537,6 @@ msgstr "Impossible d'écrire"
 msgid "Capability"
 msgstr "Capacité"
 
-msgid "Capone"
-msgstr "Capone"
-
-msgid "Capone Create Fail"
-msgstr "Échec de la création de Capone"
-
-msgid "Capone Create Success"
-msgstr "Création de Capone réussie"
-
-msgid "Capone Deploy"
-msgstr "Déploiement Capone"
-
-msgid "Capone Management"
-msgstr "Gestion Capone"
-
-msgid "Capone Update Fail"
-msgstr "Échec de la mise à jour de Capone"
-
-msgid "Capone Update Success"
-msgstr "Mise à jour de Capone réussie"
-
-msgid "Capone added!"
-msgstr "Capone ajouté !"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4547,15 +4552,6 @@ msgstr "Échec de la suppression"
 #, fuzzy
 msgid "Capone rules"
 msgstr "Créer un nouveau"
-
-msgid "Capone schema"
-msgstr "Schéma de Capone"
-
-msgid "Capone update failed!"
-msgstr "La mise à jour de Capone a échoué !"
-
-msgid "Capone updated!"
-msgstr "Capone a été mis à jour !"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -5735,9 +5731,6 @@ msgstr "Créer une nouvelle diffusion"
 msgid "Create New Bundle"
 msgstr "Créer un nouveau %s"
 
-msgid "Create New Capone"
-msgstr "Créer un nouveau Capone"
-
 msgid "Create New Domain"
 msgstr "Créer un nouveau domaine"
 
@@ -6116,9 +6109,6 @@ msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
 msgstr ""
-
-msgid "DMI Field"
-msgstr "Champ DMI"
 
 msgid "DNF Log"
 msgstr "Journal DNF"
@@ -6926,12 +6916,6 @@ msgstr ""
 msgid "Edit"
 msgstr "Modifier"
 
-msgid "Edit Capone"
-msgstr "Modifier Capone"
-
-msgid "Edit Capone ID"
-msgstr "Modifier l'identifiant de Capone"
-
 #, fuzzy
 msgid "Edit MAC Address"
 msgstr "Adresse MAC"
@@ -6960,12 +6944,6 @@ msgstr "Il n'y a pas de %s sur ce serveur"
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr "Modification de %d hôtes sélectionnés. Les champs restent inchangés par défaut."
-
-msgid "Editing Capone ID"
-msgstr "Modification de l'identifiant Capone"
-
-msgid "Editing Global Capone Settings"
-msgstr "Modifier les paramètres globaux de Capone"
 
 msgid "Editing Global LDAP Settings"
 msgstr "Modification des paramètres LDAP globaux"
@@ -7320,9 +7298,6 @@ msgstr "Exporter %s"
 msgid "Export Broadcasts"
 msgstr "Exporter les diffusions"
 
-msgid "Export Capones"
-msgstr "Exporter les entrées Capone"
-
 msgid "Export Complete"
 msgstr "Exportation terminée"
 
@@ -7362,10 +7337,6 @@ msgstr "hôte Lieu"
 
 msgid "Export LDAP Servers"
 msgstr "Exporter les serveurs LDAP"
-
-#, fuzzy
-msgid "Export Location"
-msgstr "Exporter les emplacements"
 
 msgid "Export Locations"
 msgstr "Exporter les emplacements"
@@ -7616,6 +7587,11 @@ msgstr "%s n'a pas pu être supprimé."
 #, fuzzy
 msgid "FOG found no link to remove. Load the page again."
 msgstr "%s n'a pas pu être supprimé."
+
+#. translators: %1$d and %2$d count scopes
+#, php-format
+msgid "FOG has %1$d scopes. The DHCP Scopes page shows only the first %2$d, and it saves no scope until you delete some. Every host still uses its site."
+msgstr ""
 
 #, fuzzy
 msgid "FOG has no network settings for this server. Re-run the installer."
@@ -10068,9 +10044,6 @@ msgstr "Importer les diffusions"
 msgid "Import CSV or JSON"
 msgstr "Importer un fichier CSV"
 
-msgid "Import Capones"
-msgstr "Importer des capones"
-
 msgid "Import Database"
 msgstr "Importer la base de données"
 
@@ -10102,10 +10075,6 @@ msgstr "Importer les images"
 #, fuzzy
 msgid "Import LDAP"
 msgstr "hôte Lieu"
-
-#, fuzzy
-msgid "Import Location"
-msgstr "Importer les emplacements"
 
 msgid "Import Locations"
 msgstr "Importer les emplacements"
@@ -10862,9 +10831,6 @@ msgstr "La clé doit être une chaîne de caractères ou un index"
 msgid "Key must be an array of keys or a string."
 msgstr "La clé doit être un tableau de clés ou une chaîne de caractères."
 
-msgid "Key to match"
-msgstr "Clé de correspondance"
-
 msgid "Keys cached"
 msgstr "Clés mises en cache"
 
@@ -11367,10 +11333,6 @@ msgstr "Afficher tous les hôtes"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "Lister tous les %s"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "Lister tous les snapins"
 
 #, fuzzy
 msgid "List All Domains"
@@ -13953,6 +13915,10 @@ msgstr "OU ajouté !"
 msgid "OU is a plugin that allows you to predefine OU's and associate with hosts."
 msgstr "OU est un plugin qui vous permet de prédéfinir des unités organisationnelles (OU) et de les associer à des hôtes."
 
+#, fuzzy
+msgid "OU plugin"
+msgstr "Téléverser un plugin"
+
 msgid "OU update failed!"
 msgstr "La mise à jour de l'OU a échoué !"
 
@@ -15673,9 +15639,6 @@ msgstr "Redémarrer"
 msgid "Reboot After Deploy"
 msgstr "Redémarrer après le déploiement"
 
-msgid "Reboot after deploy"
-msgstr "Redémarrer après le déploiement"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -17107,9 +17070,6 @@ msgstr "DN de recherche"
 
 msgid "Search DN did not return any results"
 msgstr "La recherche DN n'a renvoyé aucun résultat"
-
-msgid "Search Key"
-msgstr "Clé de recherche"
 
 msgid "Search Method"
 msgstr "Méthode de recherche"
@@ -19808,6 +19768,10 @@ msgstr "L’archive ne s’est pas extraite comme prévu."
 msgid "The LDAP server or the link was removed."
 msgstr "qui est vide"
 
+#, fuzzy
+msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr "Le plugin est installé et son schéma est à jour."
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -19819,6 +19783,10 @@ msgstr ""
 
 msgid "The OS the snapin runs on. Empty means any OS."
 msgstr ""
+
+#, fuzzy
+msgid "The OU plugin was not installed and active, so no OU was converted."
+msgstr "Le plugin est installé et son schéma est à jour."
 
 msgid "The PHP sockets extension is required to ping hosts"
 msgstr "L'extension PHP sockets est nécessaire pour effectuer un ping sur les hôtes."
@@ -20945,9 +20913,6 @@ msgstr "L'autorité de certification racine importée a été supprimée."
 msgid "The image OS does not exist."
 msgstr "Le fichier n'existe pas."
 
-msgid "The image associated does not have a valid OS!"
-msgstr "L'image associée ne possède pas de système d'exploitation valide !"
-
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
@@ -21905,6 +21870,14 @@ msgstr "La recherche de cibles est indisponible."
 
 msgid "The plugin system is disabled"
 msgstr "Le système de plugins est désactivé"
+
+#, fuzzy
+msgid "The plugin system was turned off, so no OU was converted."
+msgstr "Le plugin est installé et son schéma est à jour."
+
+#, fuzzy
+msgid "The plugin system was turned off, so no location was converted."
+msgstr "Le plugin est installé et son schéma est à jour."
 
 msgid "The plugin system was turned off, so no rule was converted."
 msgstr ""
@@ -24516,12 +24489,6 @@ msgstr "Impossible de supprimer les éléments protégés"
 
 msgid "Unable to set LDAP role mapping."
 msgstr "Impossible de configurer le mappage des rôles LDAP."
-
-msgid "Unable to set action field"
-msgstr "Impossible de définir le champ d'action"
-
-msgid "Unable to set dmi field"
-msgstr "Impossible de définir le champ dmi"
 
 msgid "Unable to set ldap ports."
 msgstr "Impossible de configurer les ports LDAP."
@@ -27569,6 +27536,12 @@ msgstr "Cette fonctionnalité a été supprimée dans FOG 1.6. Désormais, un gr
 msgid "was retired in FOG 1.9. \"Deploy by Hardware Model\" on the boot menu replaces it: put images on a hardware model. The upgrade to FOG 1.9 converts the rules of an active Capone, and the Audit Log says what it did not convert."
 msgstr ""
 
+msgid "was retired in FOG 1.9. A site on the DHCP Scopes page replaces it: give the site its storage nodes, and choose the site on the host. The upgrade to FOG 1.9 converts the locations of an active Location plugin, and the Audit Log says what it did not convert."
+msgstr ""
+
+msgid "was retired in FOG 1.9. The Organizational Unit of the host replaces it, and Directory Groups can set it for you. The upgrade to FOG 1.9 writes the OUs of an active OU plugin into its hosts."
+msgstr ""
+
 msgid "webhook attempt"
 msgstr ""
 
@@ -27643,6 +27616,9 @@ msgstr[1] "Problème"
 #, php-format
 #~ msgid "%s is required"
 #~ msgstr "%s est requis"
+
+#~ msgid "A dmi field must be set!"
+#~ msgstr "Un champ DMI doit être défini !"
 
 #, fuzzy
 #~ msgid "A filter must be specified"
@@ -27776,6 +27752,9 @@ msgstr[1] "Problème"
 #~ msgid "Add accesscontrol failed!"
 #~ msgstr "Ajouter SnapIn a échoué!"
 
+#~ msgid "Add capone failed!"
+#~ msgstr "L'ajout de capone a échoué !"
+
 #~ msgid "Advanced"
 #~ msgstr "Avancé"
 
@@ -27851,6 +27830,39 @@ msgstr[1] "Problème"
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Impossible de se connecter à la base de données"
 
+#~ msgid "Capone"
+#~ msgstr "Capone"
+
+#~ msgid "Capone Create Fail"
+#~ msgstr "Échec de la création de Capone"
+
+#~ msgid "Capone Create Success"
+#~ msgstr "Création de Capone réussie"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "Déploiement Capone"
+
+#~ msgid "Capone Management"
+#~ msgstr "Gestion Capone"
+
+#~ msgid "Capone Update Fail"
+#~ msgstr "Échec de la mise à jour de Capone"
+
+#~ msgid "Capone Update Success"
+#~ msgstr "Mise à jour de Capone réussie"
+
+#~ msgid "Capone added!"
+#~ msgstr "Capone ajouté !"
+
+#~ msgid "Capone schema"
+#~ msgstr "Schéma de Capone"
+
+#~ msgid "Capone update failed!"
+#~ msgstr "La mise à jour de Capone a échoué !"
+
+#~ msgid "Capone updated!"
+#~ msgstr "Capone a été mis à jour !"
+
 #~ msgid "Channel not found"
 #~ msgstr "Canal introuvable"
 
@@ -27885,6 +27897,9 @@ msgstr[1] "Problème"
 #~ msgid "Could not read snapin file"
 #~ msgstr "Impossible de lire le fichier tmp."
 
+#~ msgid "Create New Capone"
+#~ msgstr "Créer un nouveau Capone"
+
 #, fuzzy
 #~ msgid "Create New Host Ext"
 #~ msgstr "Créer un nouveau %s"
@@ -27899,6 +27914,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Currently imported"
 #~ msgstr "Enregistrements courants"
+
+#~ msgid "DMI Field"
+#~ msgstr "Champ DMI"
 
 #, fuzzy
 #~ msgid "Database connection unavailable"
@@ -27938,9 +27956,21 @@ msgstr[1] "Problème"
 #~ msgid "Domain username"
 #~ msgstr "Domaine Nom d'utilisateur"
 
+#~ msgid "Edit Capone"
+#~ msgstr "Modifier Capone"
+
+#~ msgid "Edit Capone ID"
+#~ msgstr "Modifier l'identifiant de Capone"
+
 #, fuzzy
 #~ msgid "Edit MAC Address Description"
 #~ msgstr "Description du site"
+
+#~ msgid "Editing Capone ID"
+#~ msgstr "Modification de l'identifiant Capone"
+
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Modifier les paramètres globaux de Capone"
 
 #~ msgid "End"
 #~ msgstr "Fin"
@@ -27960,12 +27990,19 @@ msgstr[1] "Problème"
 #~ msgid "Estimated FOG Sites"
 #~ msgstr "Sites FOG estimés"
 
+#~ msgid "Export Capones"
+#~ msgstr "Exporter les entrées Capone"
+
 #~ msgid "Export Configuration"
 #~ msgstr "Exporter la configuration"
 
 #, fuzzy
 #~ msgid "Export LDAP Settings"
 #~ msgstr "hôte Lieu"
+
+#, fuzzy
+#~ msgid "Export Location"
+#~ msgstr "Exporter les emplacements"
 
 #, fuzzy
 #~ msgid "Export Rules"
@@ -28289,12 +28326,19 @@ msgstr[1] "Problème"
 #~ msgid "Imaging History"
 #~ msgstr "Hôte Histoire Imaging"
 
+#~ msgid "Import Capones"
+#~ msgstr "Importer des capones"
+
 #~ msgid "Import Configuration"
 #~ msgstr "Importer la configuration"
 
 #, fuzzy
 #~ msgid "Import LDAP Settings"
 #~ msgstr "hôte Lieu"
+
+#, fuzzy
+#~ msgid "Import Location"
+#~ msgstr "Importer les emplacements"
 
 #, fuzzy
 #~ msgid "Import Reports"
@@ -28356,6 +28400,9 @@ msgstr[1] "Problème"
 #~ msgid "Kernels present on disk"
 #~ msgstr "Kernel versions"
 
+#~ msgid "Key to match"
+#~ msgstr "Clé de correspondance"
+
 #~ msgid "Kill"
 #~ msgstr "Terminer le processus"
 
@@ -28382,6 +28429,10 @@ msgstr[1] "Problème"
 
 #~ msgid "List"
 #~ msgstr "Liste"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "Lister tous les snapins"
 
 #~ msgid "Log contents."
 #~ msgstr "Contenu du journal."
@@ -28550,6 +28601,9 @@ msgstr[1] "Problème"
 #~ msgid "RESOURCES"
 #~ msgstr "RESSOURCES"
 
+#~ msgid "Reboot after deploy"
+#~ msgstr "Redémarrer après le déploiement"
+
 #, fuzzy
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "Échec de la suppression"
@@ -28633,6 +28687,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Par défaut Taux de rafraîchissement"
+
+#~ msgid "Search Key"
+#~ msgstr "Clé de recherche"
 
 #~ msgid "Server Shell"
 #~ msgstr "Shell du serveur"
@@ -28771,6 +28828,9 @@ msgstr[1] "Problème"
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "Il n'y a pas de groupes sur ce serveur."
 
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "L'image associée ne possède pas de système d'exploitation valide !"
+
 #~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 #~ msgstr "Les objets auxquels appliquer ces valeurs. Une liste vide ou absente ne correspond à rien et ne modifie rien."
 
@@ -28850,6 +28910,12 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
 #~ msgstr "Impossible de définir la profondeur des groupes imbriqués."
+
+#~ msgid "Unable to set action field"
+#~ msgstr "Impossible de définir le champ d'action"
+
+#~ msgid "Unable to set dmi field"
+#~ msgstr "Impossible de définir le champ dmi"
 
 #, fuzzy
 #~ msgid "Unable to set user filter."

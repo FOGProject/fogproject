@@ -164,9 +164,8 @@ only **unescaped** delimiters split the cell. Labels (`groups`, `printers`,
 | Printer | `hosts` | Host — by name (hosts the printer is assigned to) |
 | User, Module, Storage Group, Storage Node | *(none)* | — |
 
-¹ `location` is provided by the **Location** plugin and only appears when that
-plugin is installed. A host has a single location, so only the first value is
-used.
+¹ `location` came from the **Location** plugin, which FOG 1.9 retires. It no
+longer appears, and an import skips it with a warning.
 
 ² `site` is provided by the **Site** plugin and only appears when that plugin
 is installed. A host has a single site, so only the first value is used.

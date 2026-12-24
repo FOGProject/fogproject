@@ -88,6 +88,21 @@ $t->check(
     && false !== strpos($reason, 'FOG 1.6')
     && false === strpos($reason, 'Hardware Model')
 );
+$location = Plugin::retirementReason('location');
+$t->check(
+    'location is retired, and the reason names what replaced it and what is converted',
+    false !== strpos($location, 'FOG 1.9')
+    && false !== strpos($location, 'DHCP Scopes')
+    && false !== strpos($location, 'the locations of an active Location plugin')
+    && false !== strpos($location, 'Audit Log')
+);
+$ou = Plugin::retirementReason('ou');
+$t->check(
+    'ou is retired, and the reason names what replaced it and what is converted',
+    false !== strpos($ou, 'FOG 1.9')
+    && false !== strpos($ou, 'Organizational Unit of the host')
+    && false !== strpos($ou, 'the OUs of an active OU plugin')
+);
 foreach (Plugin::RETIRED as $name) {
     $t->check(
         "$name has a reason",
@@ -96,18 +111,18 @@ foreach (Plugin::RETIRED as $name) {
 }
 $t->check(
     'a plugin that is not retired has no reason',
-    '' === Plugin::retirementReason('location')
+    '' === Plugin::retirementReason('ldap')
     && '' === Plugin::retirementReason('')
 );
 
 // -------------------------------------------------------------------------
-// 1. activationBlockers(), against three rows: two retired, one merely missing.
+// 1. activationBlockers(), against five rows: four retired, one merely missing.
 // -------------------------------------------------------------------------
-$db->pdo->rowCount = 3;
+$db->pdo->rowCount = 5;
 $db->pdo->rowFactory = function (array $columns, $n) {
     $row = FogFakePdo::defaultRow($columns, $n);
     $row['pID'] = $n;
-    $row['pName'] = [1 => 'PersistentGroups', 2 => 'helloworld', 3 => 'Capone'][$n];
+    $row['pName'] = [1 => 'PersistentGroups', 2 => 'helloworld', 3 => 'Capone', 4 => 'location', 5 => 'ou'][$n];
     $row['pState'] = 0;
     $row['pInstalled'] = 0;
     // Neither has code on disk. For the retired one that must not be the
@@ -116,7 +131,7 @@ $db->pdo->rowFactory = function (array $columns, $n) {
     $row['pLocation'] = '/nonexistent/' . strtolower($row['pName']);
     return $row;
 };
-$blockers = Plugin::activationBlockers([1, 2, 3]);
+$blockers = Plugin::activationBlockers([1, 2, 3, 4, 5]);
 $db->pdo->rowFactory = null;
 
 $t->check(
@@ -131,6 +146,10 @@ $t->check(
 $t->check(
     'capone is blocked with its own reason',
     isset($blockers['capone']) && $blockers['capone'] === $capone
+);
+$t->check(
+    'location and ou are blocked with their own reasons',
+    $location === ($blockers['location'] ?? null) && $ou === ($blockers['ou'] ?? null)
 );
 $t->check(
     'a non-retired plugin with no code is still refused for that reason (control)',

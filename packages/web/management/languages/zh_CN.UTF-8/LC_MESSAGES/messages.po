@@ -65,6 +65,31 @@ msgstr ""
 msgid "\"%1$s\": A rule with a manufacturer matches this value too: %2$s. It wins for the machines of that manufacturer, so set the images of that model by hand."
 msgstr ""
 
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Directory Groups manages this host, so it keeps the OU \"%2$s\". The OU plugin gave it \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts scopes
+#, php-format
+msgid "\"%1$s\": It has no hosts, and FOG has %2$d scopes, the most that the DHCP Scopes page can manage."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts hosts
+#, php-format
+msgid "\"%1$s\": It has no storage node and no storage group that exist. Its %2$d host(s) do not get a site from it."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Its own OU was \"%2$s\", but the OU plugin won over it. It is now \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are sites
+#, php-format
+msgid "\"%1$s\": Its site was \"%2$s\", but Location won over it. Its site is now \"%3$s\"."
+msgstr ""
+
 #. translators: %1$s is a Capone key, %2$s the value of a rule
 #, php-format
 msgid "\"%1$s\": The database treats this value as equal to the rule \"%2$s\", so it cannot have its own rule. A computer that reports it does not match that rule."
@@ -141,6 +166,11 @@ msgstr "打印机已经存在"
 #, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "无法读取临时文件"
+
+#. translators: %1$d and %2$d count locations, %3$d counts hosts
+#, php-format
+msgid "%1$d of %2$d location(s) converted to sites with no network. %3$d host(s) are pinned to them."
+msgstr ""
 
 #, php-format
 msgid "%1$d scope(s) created. They are disabled. %2$d host(s) were taken out of their location, so the scope now decides for them. %3$d host(s) outside the new scopes were pinned to their site."
@@ -493,6 +523,11 @@ msgstr ""
 
 #, php-format
 msgid "%d host(s) could not leave their location, so Location still decides for them."
+msgstr ""
+
+#. translators: %d counts hosts
+#, php-format
+msgid "%d host(s) have the OU of the OU plugin as their own Organizational Unit."
 msgstr ""
 
 #. translators: %d is a host count
@@ -1381,10 +1416,6 @@ msgstr ""
 
 msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
-
-#, fuzzy
-msgid "A dmi field must be set!"
-msgstr "事件必须是字符串"
 
 #, fuzzy
 msgid "A domain already exists with this name!"
@@ -2482,10 +2513,6 @@ msgstr "添加管理单元失败！"
 
 #, fuzzy
 msgid "Add bundle failed!"
-msgstr "添加管理单元失败！"
-
-#, fuzzy
-msgid "Add capone failed!"
 msgstr "添加管理单元失败！"
 
 #, fuzzy
@@ -4701,37 +4728,6 @@ msgstr "未发现记录，错误： %s"
 msgid "Capability"
 msgstr ""
 
-#, fuzzy
-msgid "Capone"
-msgstr "卡波恩部署"
-
-#, fuzzy
-msgid "Capone Create Fail"
-msgstr "更新管理单元"
-
-#, fuzzy
-msgid "Capone Create Success"
-msgstr "更新管理单元"
-
-msgid "Capone Deploy"
-msgstr "卡波恩部署"
-
-#, fuzzy
-msgid "Capone Management"
-msgstr "管理单元管理"
-
-#, fuzzy
-msgid "Capone Update Fail"
-msgstr "管理单元更新失败"
-
-#, fuzzy
-msgid "Capone Update Success"
-msgstr "安装/升级成功！"
-
-#, fuzzy
-msgid "Capone added!"
-msgstr "管理单元名称"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4747,18 +4743,6 @@ msgstr "去除"
 #, fuzzy
 msgid "Capone rules"
 msgstr "新建%s"
-
-#, fuzzy
-msgid "Capone schema"
-msgstr "位置"
-
-#, fuzzy
-msgid "Capone update failed!"
-msgstr "管理单元更新失败"
-
-#, fuzzy
-msgid "Capone updated!"
-msgstr "更新管理单元"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -6007,10 +5991,6 @@ msgid "Create New Bundle"
 msgstr "新建%s"
 
 #, fuzzy
-msgid "Create New Capone"
-msgstr "新建%s"
-
-#, fuzzy
 msgid "Create New Domain"
 msgstr "新建%s"
 
@@ -6414,9 +6394,6 @@ msgid "DHCPv6 range end (IPv6)"
 msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
-msgstr ""
-
-msgid "DMI Field"
 msgstr ""
 
 msgid "DNF Log"
@@ -7302,14 +7279,6 @@ msgid "Edit"
 msgstr "编辑"
 
 #, fuzzy
-msgid "Edit Capone"
-msgstr "出口Snapins"
-
-#, fuzzy
-msgid "Edit Capone ID"
-msgstr "出口Snapins"
-
-#, fuzzy
 msgid "Edit MAC Address"
 msgstr "MAC地址列表"
 
@@ -7339,14 +7308,6 @@ msgstr "有此服务器上没有组。"
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr ""
-
-#, fuzzy
-msgid "Editing Capone ID"
-msgstr "主机描述"
-
-#, fuzzy
-msgid "Editing Global Capone Settings"
-msgstr "主机描述"
 
 #, fuzzy
 msgid "Editing Global LDAP Settings"
@@ -7716,10 +7677,6 @@ msgid "Export Broadcasts"
 msgstr "主机出口"
 
 #, fuzzy
-msgid "Export Capones"
-msgstr "出口Snapins"
-
-#, fuzzy
 msgid "Export Complete"
 msgstr "完成"
 
@@ -7762,10 +7719,6 @@ msgstr "主机位置"
 #, fuzzy
 msgid "Export LDAP Servers"
 msgstr "LDAP服务器"
-
-#, fuzzy
-msgid "Export Location"
-msgstr "主机位置"
 
 #, fuzzy
 msgid "Export Locations"
@@ -8036,6 +7989,11 @@ msgstr "已成功更新"
 #, fuzzy
 msgid "FOG found no link to remove. Load the page again."
 msgstr "已成功更新"
+
+#. translators: %1$d and %2$d count scopes
+#, php-format
+msgid "FOG has %1$d scopes. The DHCP Scopes page shows only the first %2$d, and it saves no scope until you delete some. Every host still uses its site."
+msgstr ""
 
 msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr ""
@@ -10707,10 +10665,6 @@ msgid "Import CSV or JSON"
 msgstr "导出CSV"
 
 #, fuzzy
-msgid "Import Capones"
-msgstr "进口Snapins"
-
-#, fuzzy
 msgid "Import Database"
 msgstr "日期"
 
@@ -10744,10 +10698,6 @@ msgstr "导入图像"
 
 #, fuzzy
 msgid "Import LDAP"
-msgstr "主机位置"
-
-#, fuzzy
-msgid "Import Location"
 msgstr "主机位置"
 
 #, fuzzy
@@ -11579,9 +11529,6 @@ msgstr "事件必须是字符串"
 msgid "Key must be an array of keys or a string."
 msgstr ""
 
-msgid "Key to match"
-msgstr ""
-
 msgid "Keys cached"
 msgstr ""
 
@@ -12131,10 +12078,6 @@ msgstr "列表中的所有主办s"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "列表中的所有%s"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "列表中的所有管理单元s"
 
 #, fuzzy
 msgid "List All Domains"
@@ -14880,6 +14823,10 @@ msgid "OU is a plugin that allows you to predefine OU's and associate with hosts
 msgstr ""
 
 #, fuzzy
+msgid "OU plugin"
+msgstr "插入"
+
+#, fuzzy
 msgid "OU update failed!"
 msgstr "用户更新失败"
 
@@ -16727,10 +16674,6 @@ msgstr "重启"
 msgid "Reboot After Deploy"
 msgstr "已被破坏"
 
-#, fuzzy
-msgid "Reboot after deploy"
-msgstr "已被破坏"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -18229,10 +18172,6 @@ msgstr "搜索"
 
 msgid "Search DN did not return any results"
 msgstr ""
-
-#, fuzzy
-msgid "Search Key"
-msgstr "搜索"
 
 #, fuzzy
 msgid "Search Method"
@@ -21172,6 +21111,9 @@ msgstr ""
 msgid "The LDAP server or the link was removed."
 msgstr "任务类型无效"
 
+msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr ""
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -21182,6 +21124,9 @@ msgid "The OAuth 2.0 token endpoint: the client credentials grant."
 msgstr ""
 
 msgid "The OS the snapin runs on. Empty means any OS."
+msgstr ""
+
+msgid "The OU plugin was not installed and active, so no OU was converted."
 msgstr ""
 
 msgid "The PHP sockets extension is required to ping hosts"
@@ -22309,10 +22254,6 @@ msgstr "无法读取临时文件"
 msgid "The image OS does not exist."
 msgstr "方法不存在"
 
-#, fuzzy
-msgid "The image associated does not have a valid OS!"
-msgstr "存储组相关联的存储节点无效"
-
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
@@ -23265,6 +23206,12 @@ msgstr "没有可用的散列"
 #, fuzzy
 msgid "The plugin system is disabled"
 msgstr "捐款将被禁用"
+
+msgid "The plugin system was turned off, so no OU was converted."
+msgstr ""
+
+msgid "The plugin system was turned off, so no location was converted."
+msgstr ""
 
 msgid "The plugin system was turned off, so no rule was converted."
 msgstr ""
@@ -25899,14 +25846,6 @@ msgstr "无法更新任务"
 
 #, fuzzy
 msgid "Unable to set LDAP role mapping."
-msgstr "无法打开文件进行读取"
-
-#, fuzzy
-msgid "Unable to set action field"
-msgstr "服务器连接出错"
-
-#, fuzzy
-msgid "Unable to set dmi field"
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
@@ -29153,6 +29092,12 @@ msgstr ""
 msgid "was retired in FOG 1.9. \"Deploy by Hardware Model\" on the boot menu replaces it: put images on a hardware model. The upgrade to FOG 1.9 converts the rules of an active Capone, and the Audit Log says what it did not convert."
 msgstr ""
 
+msgid "was retired in FOG 1.9. A site on the DHCP Scopes page replaces it: give the site its storage nodes, and choose the site on the host. The upgrade to FOG 1.9 converts the locations of an active Location plugin, and the Audit Log says what it did not convert."
+msgstr ""
+
+msgid "was retired in FOG 1.9. The Organizational Unit of the host replaces it, and Directory Groups can set it for you. The upgrade to FOG 1.9 writes the OUs of an active OU plugin into its hosts."
+msgstr ""
+
 msgid "webhook attempt"
 msgstr ""
 
@@ -29226,6 +29171,10 @@ msgstr[1] "不是一个数字"
 #, php-format
 #~ msgid "%s is required"
 #~ msgstr "%s是必需的"
+
+#, fuzzy
+#~ msgid "A dmi field must be set!"
+#~ msgstr "事件必须是字符串"
 
 #, fuzzy
 #~ msgid "A filter must be specified"
@@ -29359,6 +29308,10 @@ msgstr[1] "不是一个数字"
 #~ msgid "Add accesscontrol failed!"
 #~ msgstr "添加管理单元失败！"
 
+#, fuzzy
+#~ msgid "Add capone failed!"
+#~ msgstr "添加管理单元失败！"
+
 #~ msgid "Advanced"
 #~ msgstr "高级"
 
@@ -29421,6 +29374,49 @@ msgstr[1] "不是一个数字"
 #~ msgstr "无法连接到数据库"
 
 #, fuzzy
+#~ msgid "Capone"
+#~ msgstr "卡波恩部署"
+
+#, fuzzy
+#~ msgid "Capone Create Fail"
+#~ msgstr "更新管理单元"
+
+#, fuzzy
+#~ msgid "Capone Create Success"
+#~ msgstr "更新管理单元"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "卡波恩部署"
+
+#, fuzzy
+#~ msgid "Capone Management"
+#~ msgstr "管理单元管理"
+
+#, fuzzy
+#~ msgid "Capone Update Fail"
+#~ msgstr "管理单元更新失败"
+
+#, fuzzy
+#~ msgid "Capone Update Success"
+#~ msgstr "安装/升级成功！"
+
+#, fuzzy
+#~ msgid "Capone added!"
+#~ msgstr "管理单元名称"
+
+#, fuzzy
+#~ msgid "Capone schema"
+#~ msgstr "位置"
+
+#, fuzzy
+#~ msgid "Capone update failed!"
+#~ msgstr "管理单元更新失败"
+
+#, fuzzy
+#~ msgid "Capone updated!"
+#~ msgstr "更新管理单元"
+
+#, fuzzy
 #~ msgid "Channel not found"
 #~ msgstr "未发现记录，错误： %s"
 
@@ -29456,6 +29452,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Could not read snapin file"
 #~ msgstr "无法读取tmp文件。"
+
+#, fuzzy
+#~ msgid "Create New Capone"
+#~ msgstr "新建%s"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -29508,8 +29508,24 @@ msgstr[1] "不是一个数字"
 #~ msgstr "域用户名"
 
 #, fuzzy
+#~ msgid "Edit Capone"
+#~ msgstr "出口Snapins"
+
+#, fuzzy
+#~ msgid "Edit Capone ID"
+#~ msgstr "出口Snapins"
+
+#, fuzzy
 #~ msgid "Edit MAC Address Description"
 #~ msgstr "打印机说明"
+
+#, fuzzy
+#~ msgid "Editing Capone ID"
+#~ msgstr "主机描述"
+
+#, fuzzy
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "主机描述"
 
 #, fuzzy
 #~ msgid "Effective Software"
@@ -29534,11 +29550,19 @@ msgstr[1] "不是一个数字"
 #~ msgid "Estimated FOG Sites"
 #~ msgstr "预估FOG网站"
 
+#, fuzzy
+#~ msgid "Export Capones"
+#~ msgstr "出口Snapins"
+
 #~ msgid "Export Configuration"
 #~ msgstr "导出配置"
 
 #, fuzzy
 #~ msgid "Export LDAP Settings"
+#~ msgstr "主机位置"
+
+#, fuzzy
+#~ msgid "Export Location"
 #~ msgstr "主机位置"
 
 #, fuzzy
@@ -29829,11 +29853,19 @@ msgstr[1] "不是一个数字"
 #~ msgid "Imaging History"
 #~ msgstr "主持人成像历史"
 
+#, fuzzy
+#~ msgid "Import Capones"
+#~ msgstr "进口Snapins"
+
 #~ msgid "Import Configuration"
 #~ msgstr "导入配置"
 
 #, fuzzy
 #~ msgid "Import LDAP Settings"
+#~ msgstr "主机位置"
+
+#, fuzzy
+#~ msgid "Import Location"
 #~ msgstr "主机位置"
 
 #, fuzzy
@@ -29920,6 +29952,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "List"
 #~ msgstr "线"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "列表中的所有管理单元s"
 
 #, fuzzy
 #~ msgid "Login accepted"
@@ -30067,6 +30103,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "主要组"
 
 #, fuzzy
+#~ msgid "Reboot after deploy"
+#~ msgstr "已被破坏"
+
+#, fuzzy
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "删除的文件数据"
 
@@ -30144,6 +30184,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "默认刷新频率"
+
+#, fuzzy
+#~ msgid "Search Key"
+#~ msgstr "搜索"
 
 #~ msgid "Server Shell"
 #~ msgstr "服务器外壳"
@@ -30271,6 +30315,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "有此服务器上没有组。"
 
 #, fuzzy
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "存储组相关联的存储节点无效"
+
+#, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "没有FOGPage类中找到此节点"
 
@@ -30333,6 +30381,14 @@ msgstr[1] "不是一个数字"
 
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
+#~ msgstr "无法打开文件进行读取"
+
+#, fuzzy
+#~ msgid "Unable to set action field"
+#~ msgstr "服务器连接出错"
+
+#, fuzzy
+#~ msgid "Unable to set dmi field"
 #~ msgstr "无法打开文件进行读取"
 
 #, fuzzy

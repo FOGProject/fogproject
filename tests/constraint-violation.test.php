@@ -45,20 +45,20 @@ FogTestHarness::boot('constraint-violation');
 $t = new FogChecks();
 
 // MariaDB's own wording, verbatim from the lab server (11.8.8) refusing to
-// delete storage group 1 while a location still points at it. Kept whole
-// rather than trimmed: the parser has to work on what the server actually
-// sends, and the newline and the backticks are part of that.
+// delete storage group 1, with the names of the storage node relationship.
+// Kept whole rather than trimmed: the parser has to work on what the server
+// actually sends, and the newline and the backticks are part of that.
 $refusal = 'SQLSTATE[23000]: Integrity constraint violation: 1451 Cannot'
     . ' delete or update a parent row: a foreign key constraint fails'
-    . ' (`fog`.`location`, CONSTRAINT `fk_location_lStorageGroupID` FOREIGN'
-    . ' KEY (`lStorageGroupID`) REFERENCES `nfsGroups` (`ngID`))';
+    . ' (`fog`.`nfsGroupMembers`, CONSTRAINT `fk_nfsGroupMembers_ngmGroupID`'
+    . ' FOREIGN KEY (`ngmGroupID`) REFERENCES `nfsGroups` (`ngID`))';
 
 // The opposite direction: a child row pointing at a parent that is not
 // there. Comes from an INSERT or an UPDATE, never from a delete.
 $orphan = 'SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add'
     . ' or update a child row: a foreign key constraint fails'
-    . ' (`fog`.`location`, CONSTRAINT `fk_location_lStorageGroupID` FOREIGN'
-    . ' KEY (`lStorageGroupID`) REFERENCES `nfsGroups` (`ngID`))';
+    . ' (`fog`.`nfsGroupMembers`, CONSTRAINT `fk_nfsGroupMembers_ngmGroupID`'
+    . ' FOREIGN KEY (`ngmGroupID`) REFERENCES `nfsGroups` (`ngID`))';
 
 // --- isRefusal discriminates the two directions -----------------------------
 $t->check(
@@ -86,7 +86,7 @@ $t->check(
 );
 $t->check(
     'explain() names what is holding it, in words not table names',
-    is_string($msg) && false !== strpos($msg, 'a location still refers')
+    is_string($msg) && false !== strpos($msg, 'a storage node still refers')
 );
 $t->check(
     'explain() says what to do about it',
@@ -96,7 +96,7 @@ $t->check(
     'explain() leaks no table name, column name or constraint name',
     is_string($msg)
     && false === strpos($msg, 'nfsGroups')
-    && false === strpos($msg, 'lStorageGroupID')
+    && false === strpos($msg, 'ngmGroupID')
     && false === strpos($msg, 'fk_')
 );
 
@@ -127,24 +127,24 @@ $t->check(
 $t->check(
     'a constraint the map does not declare explains nothing',
     null === ConstraintViolation::explain(
-        str_replace('fk_location_lStorageGroupID', 'fk_hand_made', $refusal),
+        str_replace('fk_nfsGroupMembers_ngmGroupID', 'fk_hand_made', $refusal),
         'storage group'
     )
 );
 
 // --- relationship() resolves through the map, not the message ---------------
-$rel = ConstraintViolation::relationship('fk_location_lStorageGroupID');
+$rel = ConstraintViolation::relationship('fk_nfsGroupMembers_ngmGroupID');
 $t->check(
     'relationship() returns the declared entry, both ends',
     is_array($rel)
-    && $rel['child'] === 'location'
+    && $rel['child'] === 'nfsGroupMembers'
     && $rel['parent'] === 'nfsGroups'
-    && $rel['column'] === 'lStorageGroupID'
+    && $rel['column'] === 'ngmGroupID'
 );
 // is_array() as well as the comparison: a lookup that had stopped folding
 // case would return null for BOTH spellings, and `null === null` would pass
 // this while proving the opposite of what it claims.
-$upper = ConstraintViolation::relationship('FK_LOCATION_LSTORAGEGROUPID');
+$upper = ConstraintViolation::relationship('FK_NFSGROUPMEMBERS_NGMGROUPID');
 $t->check(
     'relationship() is case-insensitive on the constraint name',
     is_array($upper) && $upper === $rel
@@ -176,7 +176,7 @@ $t->check(
  * dircleanuptasks still refers to it".
  */
 // Read the list itself rather than comparing label() against the table
-// name: `location` is called "location" in both, so the comparison cannot
+// name: `os` could be called "os" in both, so the comparison cannot
 // tell a declared label from a missing one.
 $labelProp = new \ReflectionProperty('FOG\Db\ConstraintViolation', '_labels');
 $labelProp->setAccessible(true);
@@ -260,7 +260,7 @@ $t->check(
 
 // A refusal the map cannot describe still has to stop the request; only the
 // wording degrades.
-$db->error = str_replace('fk_location_lStorageGroupID', 'fk_hand_made', $refusal);
+$db->error = str_replace('fk_nfsGroupMembers_ngmGroupID', 'fk_hand_made', $refusal);
 $thrown = null;
 try {
     $call();

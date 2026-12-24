@@ -58,6 +58,31 @@ msgstr ""
 msgid "\"%1$s\": A rule with a manufacturer matches this value too: %2$s. It wins for the machines of that manufacturer, so set the images of that model by hand."
 msgstr ""
 
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Directory Groups manages this host, so it keeps the OU \"%2$s\". The OU plugin gave it \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts scopes
+#, php-format
+msgid "\"%1$s\": It has no hosts, and FOG has %2$d scopes, the most that the DHCP Scopes page can manage."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts hosts
+#, php-format
+msgid "\"%1$s\": It has no storage node and no storage group that exist. Its %2$d host(s) do not get a site from it."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Its own OU was \"%2$s\", but the OU plugin won over it. It is now \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are sites
+#, php-format
+msgid "\"%1$s\": Its site was \"%2$s\", but Location won over it. Its site is now \"%3$s\"."
+msgstr ""
+
 #. translators: %1$s is a Capone key, %2$s the value of a rule
 #, php-format
 msgid "\"%1$s\": The database treats this value as equal to the rule \"%2$s\", so it cannot have its own rule. A computer that reports it does not match that rule."
@@ -128,6 +153,11 @@ msgstr "%3$s 上の %2$s の %1$s: %4$s"
 #, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "完了できませんでした"
+
+#. translators: %1$d and %2$d count locations, %3$d counts hosts
+#, php-format
+msgid "%1$d of %2$d location(s) converted to sites with no network. %3$d host(s) are pinned to them."
+msgstr ""
 
 #, php-format
 msgid "%1$d scope(s) created. They are disabled. %2$d host(s) were taken out of their location, so the scope now decides for them. %3$d host(s) outside the new scopes were pinned to their site."
@@ -471,6 +501,11 @@ msgstr "%d 台のホストに、実行できないイメージが割り当てら
 
 #, php-format
 msgid "%d host(s) could not leave their location, so Location still decides for them."
+msgstr ""
+
+#. translators: %d counts hosts
+#, php-format
+msgid "%d host(s) have the OU of the OU plugin as their own Organizational Unit."
 msgstr ""
 
 #. translators: %d is a host count
@@ -1320,9 +1355,6 @@ msgstr "無効にした項目は管理対象から外れますが、パッケー
 
 msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
-
-msgid "A dmi field must be set!"
-msgstr "DMI フィールドを設定する必要があります！"
 
 msgid "A domain already exists with this name!"
 msgstr "この名前のドメインは既に存在します！"
@@ -2364,9 +2396,6 @@ msgstr "ブロードキャストの追加に失敗しました！"
 #, fuzzy
 msgid "Add bundle failed!"
 msgstr "モジュールの追加に失敗しました！"
-
-msgid "Add capone failed!"
-msgstr "Capone の追加に失敗しました！"
 
 msgid "Add domain failed!"
 msgstr "ドメインの追加に失敗しました！"
@@ -4465,30 +4494,6 @@ msgstr "書き込めません"
 msgid "Capability"
 msgstr "機能"
 
-msgid "Capone"
-msgstr "Capone"
-
-msgid "Capone Create Fail"
-msgstr "Capone の作成に失敗しました"
-
-msgid "Capone Create Success"
-msgstr "Capone を作成しました"
-
-msgid "Capone Deploy"
-msgstr "Capone 展開"
-
-msgid "Capone Management"
-msgstr "Capone 管理"
-
-msgid "Capone Update Fail"
-msgstr "Capone の更新に失敗しました"
-
-msgid "Capone Update Success"
-msgstr "Capone を更新しました"
-
-msgid "Capone added!"
-msgstr "Capone を追加しました！"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4504,15 +4509,6 @@ msgstr "削除 "
 #, fuzzy
 msgid "Capone rules"
 msgstr "ルールを作成しますか？"
-
-msgid "Capone schema"
-msgstr "Capone スキーマ"
-
-msgid "Capone update failed!"
-msgstr "Capone の更新に失敗しました！"
-
-msgid "Capone updated!"
-msgstr "Capone を更新しました！"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -5695,9 +5691,6 @@ msgstr "新しいブロードキャストを作成"
 msgid "Create New Bundle"
 msgstr "新しいモジュールを作成"
 
-msgid "Create New Capone"
-msgstr "新しい Capone を作成"
-
 msgid "Create New Domain"
 msgstr "新しいドメインを作成"
 
@@ -6074,9 +6067,6 @@ msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
 msgstr ""
-
-msgid "DMI Field"
-msgstr "DMI フィールド"
 
 msgid "DNF Log"
 msgstr "DNF ログ"
@@ -6886,12 +6876,6 @@ msgstr ""
 msgid "Edit"
 msgstr "編集"
 
-msgid "Edit Capone"
-msgstr "Capone を編集"
-
-msgid "Edit Capone ID"
-msgstr "Capone ID を編集"
-
 #, fuzzy
 msgid "Edit MAC Address"
 msgstr "MAC アドレス"
@@ -6920,12 +6904,6 @@ msgstr "また、サーバーへの負荷も大幅に軽減されます"
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr "選択した %d 台のホストを編集中です。変更を指定しなかったフィールドは、そのまま維持されます。"
-
-msgid "Editing Capone ID"
-msgstr "Capone ID を編集中"
-
-msgid "Editing Global Capone Settings"
-msgstr "Capone の全体設定を編集"
 
 msgid "Editing Global LDAP Settings"
 msgstr "LDAP の全体設定を編集"
@@ -7281,9 +7259,6 @@ msgstr "%s をエクスポート"
 msgid "Export Broadcasts"
 msgstr "ブロードキャストをエクスポート"
 
-msgid "Export Capones"
-msgstr "Capone をエクスポート"
-
 msgid "Export Complete"
 msgstr "エクスポートが完了しました"
 
@@ -7323,10 +7298,6 @@ msgstr "LDAP をエクスポート"
 
 msgid "Export LDAP Servers"
 msgstr "LDAP サーバーをエクスポート"
-
-#, fuzzy
-msgid "Export Location"
-msgstr "ロケーションをエクスポート"
 
 msgid "Export Locations"
 msgstr "ロケーションをエクスポート"
@@ -7581,6 +7552,11 @@ msgstr "%s を削除できませんでした。"
 #, fuzzy
 msgid "FOG found no link to remove. Load the page again."
 msgstr "%s を削除できませんでした。"
+
+#. translators: %1$d and %2$d count scopes
+#, php-format
+msgid "FOG has %1$d scopes. The DHCP Scopes page shows only the first %2$d, and it saves no scope until you delete some. Every host still uses its site."
+msgstr ""
 
 #, fuzzy
 msgid "FOG has no network settings for this server. Re-run the installer."
@@ -10038,9 +10014,6 @@ msgstr "ブロードキャストをインポート"
 msgid "Import CSV or JSON"
 msgstr "CSV をインポート"
 
-msgid "Import Capones"
-msgstr "Capone をインポート"
-
 msgid "Import Database"
 msgstr "データベースをインポート"
 
@@ -10072,10 +10045,6 @@ msgstr "イメージをインポート"
 #, fuzzy
 msgid "Import LDAP"
 msgstr "LDAP をインポート"
-
-#, fuzzy
-msgid "Import Location"
-msgstr "ロケーションをインポート"
 
 msgid "Import Locations"
 msgstr "ロケーションをインポート"
@@ -10830,9 +10799,6 @@ msgstr "キーは文字列またはインデックスで指定してください
 msgid "Key must be an array of keys or a string."
 msgstr "キーはキーの配列または文字列で指定してください。"
 
-msgid "Key to match"
-msgstr "照合するキー"
-
 msgid "Keys cached"
 msgstr "キャッシュ済みキー"
 
@@ -11340,10 +11306,6 @@ msgstr "すべてのホストを一覧表示"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "すべてのモジュールを一覧表示"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "すべてのスナップインを一覧表示"
 
 #, fuzzy
 msgid "List All Domains"
@@ -13932,6 +13894,10 @@ msgstr "OU を追加しました！"
 msgid "OU is a plugin that allows you to predefine OU's and associate with hosts."
 msgstr "OU は、OU を事前定義してホストに関連付けられるプラグインです。"
 
+#, fuzzy
+msgid "OU plugin"
+msgstr "プラグインをアップロード"
+
 msgid "OU update failed!"
 msgstr "OU の更新に失敗しました！"
 
@@ -15655,9 +15621,6 @@ msgstr "再起動"
 msgid "Reboot After Deploy"
 msgstr "展開後に再起動"
 
-msgid "Reboot after deploy"
-msgstr "展開後に再起動"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -17092,9 +17055,6 @@ msgstr "検索 DN"
 
 msgid "Search DN did not return any results"
 msgstr "検索 DN から結果が返されませんでした"
-
-msgid "Search Key"
-msgstr "検索キー"
 
 msgid "Search Method"
 msgstr "検索方法"
@@ -19798,6 +19758,10 @@ msgstr "アーカイブを想定どおりに展開できませんでした。"
 msgid "The LDAP server or the link was removed."
 msgstr "空です"
 
+#, fuzzy
+msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr "プラグインはインストール済みで、スキーマも最新です。"
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -19809,6 +19773,10 @@ msgstr ""
 
 msgid "The OS the snapin runs on. Empty means any OS."
 msgstr ""
+
+#, fuzzy
+msgid "The OU plugin was not installed and active, so no OU was converted."
+msgstr "プラグインはインストール済みで、スキーマも最新です。"
 
 msgid "The PHP sockets extension is required to ping hosts"
 msgstr "ホストへ Ping を実行するには PHP の sockets 拡張機能が必要です"
@@ -20932,9 +20900,6 @@ msgstr "インポート済みのルート CA 証明書を削除しました。"
 msgid "The image OS does not exist."
 msgstr "ファイルが存在しません"
 
-msgid "The image associated does not have a valid OS!"
-msgstr "関連付けられたイメージに有効な OS が設定されていません！"
-
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
@@ -21889,6 +21854,14 @@ msgstr "パスは利用できません"
 
 msgid "The plugin system is disabled"
 msgstr "プラグインシステムは無効になっています"
+
+#, fuzzy
+msgid "The plugin system was turned off, so no OU was converted."
+msgstr "プラグインはインストール済みで、スキーマも最新です。"
+
+#, fuzzy
+msgid "The plugin system was turned off, so no location was converted."
+msgstr "プラグインはインストール済みで、スキーマも最新です。"
 
 msgid "The plugin system was turned off, so no rule was converted."
 msgstr ""
@@ -24501,12 +24474,6 @@ msgstr "保護された項目を削除できません"
 
 msgid "Unable to set LDAP role mapping."
 msgstr "LDAP のロールマッピングを設定できません。"
-
-msgid "Unable to set action field"
-msgstr "操作フィールドを設定できません"
-
-msgid "Unable to set dmi field"
-msgstr "dmi フィールドを設定できません"
 
 msgid "Unable to set ldap ports."
 msgstr "LDAP ポートを設定できません。"
@@ -27559,6 +27526,12 @@ msgstr "は FOG 1.6 で廃止されました。現在はグループがスナッ
 msgid "was retired in FOG 1.9. \"Deploy by Hardware Model\" on the boot menu replaces it: put images on a hardware model. The upgrade to FOG 1.9 converts the rules of an active Capone, and the Audit Log says what it did not convert."
 msgstr ""
 
+msgid "was retired in FOG 1.9. A site on the DHCP Scopes page replaces it: give the site its storage nodes, and choose the site on the host. The upgrade to FOG 1.9 converts the locations of an active Location plugin, and the Audit Log says what it did not convert."
+msgstr ""
+
+msgid "was retired in FOG 1.9. The Organizational Unit of the host replaces it, and Directory Groups can set it for you. The upgrade to FOG 1.9 writes the OUs of an active OU plugin into its hosts."
+msgstr ""
+
 msgid "webhook attempt"
 msgstr ""
 
@@ -27659,6 +27632,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "<p>Version 1.5.5"
 #~ msgstr "<p>バージョン 1.5.5"
 
+#~ msgid "A dmi field must be set!"
+#~ msgstr "DMI フィールドを設定する必要があります！"
+
 #~ msgid "A filter must be specified"
 #~ msgstr "フィルターを指定してください"
 
@@ -27748,6 +27724,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Add any custom text you would like"
 #~ msgstr "任意のカスタムテキストを入力してください"
+
+#~ msgid "Add capone failed!"
+#~ msgstr "Capone の追加に失敗しました！"
 
 #, php-format
 #~ msgid "Add new role"
@@ -27896,6 +27875,39 @@ msgstr[0] "数値ではありません"
 #~ msgid "Cannot view from browser"
 #~ msgstr "ブラウザーから表示できません"
 
+#~ msgid "Capone"
+#~ msgstr "Capone"
+
+#~ msgid "Capone Create Fail"
+#~ msgstr "Capone の作成に失敗しました"
+
+#~ msgid "Capone Create Success"
+#~ msgstr "Capone を作成しました"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "Capone 展開"
+
+#~ msgid "Capone Management"
+#~ msgstr "Capone 管理"
+
+#~ msgid "Capone Update Fail"
+#~ msgstr "Capone の更新に失敗しました"
+
+#~ msgid "Capone Update Success"
+#~ msgstr "Capone を更新しました"
+
+#~ msgid "Capone added!"
+#~ msgstr "Capone を追加しました！"
+
+#~ msgid "Capone schema"
+#~ msgstr "Capone スキーマ"
+
+#~ msgid "Capone update failed!"
+#~ msgstr "Capone の更新に失敗しました！"
+
+#~ msgid "Capone updated!"
+#~ msgstr "Capone を更新しました！"
+
 #~ msgid "Channel not found"
 #~ msgstr "チャンネルが見つかりません"
 
@@ -27968,6 +27980,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Could not read snapin file"
 #~ msgstr "スナップインファイルを読み取れませんでした"
 
+#~ msgid "Create New Capone"
+#~ msgstr "新しい Capone を作成"
+
 #, fuzzy
 #~ msgid "Create host"
 #~ msgstr "新しいホストを作成"
@@ -27986,6 +28001,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Currently imported"
 #~ msgstr "現在インポート済み"
+
+#~ msgid "DMI Field"
+#~ msgstr "DMI フィールド"
 
 #~ msgid "DMI Key"
 #~ msgstr "DMI キー"
@@ -28074,6 +28092,12 @@ msgstr[0] "数値ではありません"
 #~ msgid "ESC is defaulted"
 #~ msgstr "ESC が既定です"
 
+#~ msgid "Edit Capone"
+#~ msgstr "Capone を編集"
+
+#~ msgid "Edit Capone ID"
+#~ msgstr "Capone ID を編集"
+
 #~ msgid "Edit Image"
 #~ msgstr "イメージを編集"
 
@@ -28086,6 +28110,12 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Editable"
 #~ msgstr "編集可能"
+
+#~ msgid "Editing Capone ID"
+#~ msgstr "Capone ID を編集中"
+
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Capone の全体設定を編集"
 
 #, fuzzy
 #~ msgid "Effective Software"
@@ -28172,6 +28202,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Export CSV"
 #~ msgstr "CSV をエクスポート"
 
+#~ msgid "Export Capones"
+#~ msgstr "Capone をエクスポート"
+
 #~ msgid "Export Checksums"
 #~ msgstr "チェックサムをエクスポート"
 
@@ -28180,6 +28213,10 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Export Database?"
 #~ msgstr "データベースをエクスポートしますか？"
+
+#, fuzzy
+#~ msgid "Export Location"
+#~ msgstr "ロケーションをエクスポート"
 
 #~ msgid "Export PDF"
 #~ msgstr "PDF をエクスポート"
@@ -28697,6 +28734,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Import CSV?"
 #~ msgstr "CSV をインポートしますか？"
 
+#~ msgid "Import Capones"
+#~ msgstr "Capone をインポート"
+
 #~ msgid "Import Configuration"
 #~ msgstr "構成をインポート"
 
@@ -28705,6 +28745,10 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Import FOG Reports"
 #~ msgstr "FOG レポートをインポート"
+
+#, fuzzy
+#~ msgid "Import Location"
+#~ msgstr "ロケーションをインポート"
 
 #~ msgid "Import Report"
 #~ msgstr "レポートをインポート"
@@ -28832,6 +28876,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Key must be a string"
 #~ msgstr "キーは文字列で指定してください"
 
+#~ msgid "Key to match"
+#~ msgstr "照合するキー"
+
 #~ msgid "Kill"
 #~ msgstr "強制終了"
 
@@ -28871,6 +28918,10 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "List"
 #~ msgstr "一覧"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "すべてのスナップインを一覧表示"
 
 #, php-format
 #~ msgid "List all roles"
@@ -29375,6 +29426,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "RESOURCES"
 #~ msgstr "リソース"
 
+#~ msgid "Reboot after deploy"
+#~ msgstr "展開後に再起動"
+
 #~ msgid "Rebranding element has been successfully updated!"
 #~ msgstr "ブランド表示の設定を更新しました！"
 
@@ -29507,6 +29561,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Screen Width"
 #~ msgstr "画面の幅（ピクセル）"
+
+#~ msgid "Search Key"
+#~ msgstr "検索キー"
 
 #~ msgid "Search pattern"
 #~ msgstr "検索パターン"
@@ -29776,6 +29833,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "この証明書が識別するホストと、このサーバーが提供する機能。"
 
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "関連付けられたイメージに有効な OS が設定されていません！"
+
 #~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 #~ msgstr "これらの値を適用するオブジェクトの一覧です。空の一覧または一覧の省略はどのオブジェクトにも一致せず、何も編集されません。"
 
@@ -29934,6 +29994,12 @@ msgstr[0] "数値ではありません"
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
 #~ msgstr "ネストされたグループの階層数を設定できません。"
+
+#~ msgid "Unable to set action field"
+#~ msgstr "操作フィールドを設定できません"
+
+#~ msgid "Unable to set dmi field"
+#~ msgstr "dmi フィールドを設定できません"
 
 #~ msgid "Unable to set user filter."
 #~ msgstr "ユーザーフィルターを設定できません。"

@@ -63,6 +63,31 @@ msgstr ""
 msgid "\"%1$s\": A rule with a manufacturer matches this value too: %2$s. It wins for the machines of that manufacturer, so set the images of that model by hand."
 msgstr ""
 
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Directory Groups manages this host, so it keeps the OU \"%2$s\". The OU plugin gave it \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts scopes
+#, php-format
+msgid "\"%1$s\": It has no hosts, and FOG has %2$d scopes, the most that the DHCP Scopes page can manage."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts hosts
+#, php-format
+msgid "\"%1$s\": It has no storage node and no storage group that exist. Its %2$d host(s) do not get a site from it."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Its own OU was \"%2$s\", but the OU plugin won over it. It is now \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are sites
+#, php-format
+msgid "\"%1$s\": Its site was \"%2$s\", but Location won over it. Its site is now \"%3$s\"."
+msgstr ""
+
 #. translators: %1$s is a Capone key, %2$s the value of a rule
 #, php-format
 msgid "\"%1$s\": The database treats this value as equal to the rule \"%2$s\", so it cannot have its own rule. A computer that reports it does not match that rule."
@@ -139,6 +164,11 @@ msgstr "Impresora ya existe"
 #, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "No se pudo leer el archivo temporal"
+
+#. translators: %1$d and %2$d count locations, %3$d counts hosts
+#, php-format
+msgid "%1$d of %2$d location(s) converted to sites with no network. %3$d host(s) are pinned to them."
+msgstr ""
 
 #, php-format
 msgid "%1$d scope(s) created. They are disabled. %2$d host(s) were taken out of their location, so the scope now decides for them. %3$d host(s) outside the new scopes were pinned to their site."
@@ -491,6 +521,11 @@ msgstr ""
 
 #, php-format
 msgid "%d host(s) could not leave their location, so Location still decides for them."
+msgstr ""
+
+#. translators: %d counts hosts
+#, php-format
+msgid "%d host(s) have the OU of the OU plugin as their own Organizational Unit."
 msgstr ""
 
 #. translators: %d is a host count
@@ -1379,10 +1414,6 @@ msgstr ""
 
 msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
-
-#, fuzzy
-msgid "A dmi field must be set!"
-msgstr "Evento debe ser una cadena"
 
 #, fuzzy
 msgid "A domain already exists with this name!"
@@ -2488,10 +2519,6 @@ msgstr "Añadir fallidos SNAPin!"
 
 #, fuzzy
 msgid "Add bundle failed!"
-msgstr "Añadir fallidos SNAPin!"
-
-#, fuzzy
-msgid "Add capone failed!"
 msgstr "Añadir fallidos SNAPin!"
 
 #, fuzzy
@@ -4712,38 +4739,6 @@ msgstr "Registro no encontrado, error: %s"
 msgid "Capability"
 msgstr ""
 
-#, fuzzy
-msgid "Capone"
-msgstr "última Desplegado"
-
-#, fuzzy
-msgid "Capone Create Fail"
-msgstr "Nombre snapin"
-
-#, fuzzy
-msgid "Capone Create Success"
-msgstr "Nombre snapin"
-
-#, fuzzy
-msgid "Capone Deploy"
-msgstr "última Desplegado"
-
-#, fuzzy
-msgid "Capone Management"
-msgstr "Nombre snapin"
-
-#, fuzzy
-msgid "Capone Update Fail"
-msgstr "actualización de servicio no pudo"
-
-#, fuzzy
-msgid "Capone Update Success"
-msgstr "actualización de servicio no pudo"
-
-#, fuzzy
-msgid "Capone added!"
-msgstr "Nombre snapin"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4759,18 +4754,6 @@ msgstr "Remoto"
 #, fuzzy
 msgid "Capone rules"
 msgstr "Crear nuevo grupo"
-
-#, fuzzy
-msgid "Capone schema"
-msgstr "Acción"
-
-#, fuzzy
-msgid "Capone update failed!"
-msgstr "actualización de servicio no pudo"
-
-#, fuzzy
-msgid "Capone updated!"
-msgstr "Nombre snapin"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -6016,10 +5999,6 @@ msgid "Create New Bundle"
 msgstr "Crear nuevo grupo"
 
 #, fuzzy
-msgid "Create New Capone"
-msgstr "Crear nuevo grupo"
-
-#, fuzzy
 msgid "Create New Domain"
 msgstr "Crear nuevo grupo"
 
@@ -6423,9 +6402,6 @@ msgid "DHCPv6 range end (IPv6)"
 msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
-msgstr ""
-
-msgid "DMI Field"
 msgstr ""
 
 msgid "DNF Log"
@@ -7315,14 +7291,6 @@ msgid "Edit"
 msgstr "Editar"
 
 #, fuzzy
-msgid "Edit Capone"
-msgstr "snapins"
-
-#, fuzzy
-msgid "Edit Capone ID"
-msgstr "snapins"
-
-#, fuzzy
 msgid "Edit MAC Address"
 msgstr "Dirección MAC de lista de origen: "
 
@@ -7352,14 +7320,6 @@ msgstr "No hay grupos en este servidor."
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr ""
-
-#, fuzzy
-msgid "Editing Capone ID"
-msgstr "Descripción del Grupo"
-
-#, fuzzy
-msgid "Editing Global Capone Settings"
-msgstr "Descripción del Grupo"
 
 #, fuzzy
 msgid "Editing Global LDAP Settings"
@@ -7731,10 +7691,6 @@ msgid "Export Broadcasts"
 msgstr "Editar anfitrión"
 
 #, fuzzy
-msgid "Export Capones"
-msgstr "snapins"
-
-#, fuzzy
 msgid "Export Complete"
 msgstr "impresora iPrint"
 
@@ -7777,10 +7733,6 @@ msgstr "snapins"
 #, fuzzy
 msgid "Export LDAP Servers"
 msgstr "servidor TFTP"
-
-#, fuzzy
-msgid "Export Location"
-msgstr "Lista de host"
 
 #, fuzzy
 msgid "Export Locations"
@@ -8054,6 +8006,11 @@ msgstr "se ha actualizado correctamente"
 #, fuzzy
 msgid "FOG found no link to remove. Load the page again."
 msgstr "se ha actualizado correctamente"
+
+#. translators: %1$d and %2$d count scopes
+#, php-format
+msgid "FOG has %1$d scopes. The DHCP Scopes page shows only the first %2$d, and it saves no scope until you delete some. Every host still uses its site."
+msgstr ""
 
 msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr ""
@@ -10748,10 +10705,6 @@ msgid "Import CSV or JSON"
 msgstr "Exportación CSV"
 
 #, fuzzy
-msgid "Import Capones"
-msgstr "snapins"
-
-#, fuzzy
 msgid "Import Database"
 msgstr "Fecha"
 
@@ -10786,10 +10739,6 @@ msgstr "Actualizar Imágenes"
 #, fuzzy
 msgid "Import LDAP"
 msgstr "snapins"
-
-#, fuzzy
-msgid "Import Location"
-msgstr "Lista de host"
 
 #, fuzzy
 msgid "Import Locations"
@@ -11630,9 +11579,6 @@ msgstr "Evento debe ser una cadena"
 msgid "Key must be an array of keys or a string."
 msgstr ""
 
-msgid "Key to match"
-msgstr ""
-
 msgid "Keys cached"
 msgstr ""
 
@@ -12189,10 +12135,6 @@ msgstr "Listar todos los anfitriones"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "Listar todos los módulos"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "Listar todos los snapins"
 
 #, fuzzy
 msgid "List All Domains"
@@ -14949,6 +14891,10 @@ msgid "OU is a plugin that allows you to predefine OU's and associate with hosts
 msgstr ""
 
 #, fuzzy
+msgid "OU plugin"
+msgstr "Nombre de la impresora"
+
+#, fuzzy
 msgid "OU update failed!"
 msgstr "actualización Valoración falló"
 
@@ -16803,10 +16749,6 @@ msgstr "Reiniciar"
 msgid "Reboot After Deploy"
 msgstr "Deben estar cifrados"
 
-#, fuzzy
-msgid "Reboot after deploy"
-msgstr "Deben estar cifrados"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -18308,10 +18250,6 @@ msgstr "Buscar"
 
 msgid "Search DN did not return any results"
 msgstr ""
-
-#, fuzzy
-msgid "Search Key"
-msgstr "Buscar"
 
 #, fuzzy
 msgid "Search Method"
@@ -21266,6 +21204,9 @@ msgstr ""
 msgid "The LDAP server or the link was removed."
 msgstr "tipo de tarea no es válida"
 
+msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr ""
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -21276,6 +21217,9 @@ msgid "The OAuth 2.0 token endpoint: the client credentials grant."
 msgstr ""
 
 msgid "The OS the snapin runs on. Empty means any OS."
+msgstr ""
+
+msgid "The OU plugin was not installed and active, so no OU was converted."
 msgstr ""
 
 msgid "The PHP sockets extension is required to ping hosts"
@@ -22401,10 +22345,6 @@ msgstr "No se pudo leer el archivo temporal"
 msgid "The image OS does not exist."
 msgstr "Método no existe"
 
-#, fuzzy
-msgid "The image associated does not have a valid OS!"
-msgstr "Marque aquí para ver los grupos no asignado esta imagen"
-
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
@@ -23358,6 +23298,12 @@ msgstr "No se dispone de hash"
 #, fuzzy
 msgid "The plugin system is disabled"
 msgstr "Ancho por defecto"
+
+msgid "The plugin system was turned off, so no OU was converted."
+msgstr ""
+
+msgid "The plugin system was turned off, so no location was converted."
+msgstr ""
 
 msgid "The plugin system was turned off, so no rule was converted."
 msgstr ""
@@ -25988,14 +25934,6 @@ msgstr "No se pudo crear la tarea"
 
 #, fuzzy
 msgid "Unable to set LDAP role mapping."
-msgstr "No se puede abrir archivo para lectura"
-
-#, fuzzy
-msgid "Unable to set action field"
-msgstr "servidor de ponerse en contacto con el error"
-
-#, fuzzy
-msgid "Unable to set dmi field"
 msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
@@ -29241,6 +29179,12 @@ msgstr ""
 msgid "was retired in FOG 1.9. \"Deploy by Hardware Model\" on the boot menu replaces it: put images on a hardware model. The upgrade to FOG 1.9 converts the rules of an active Capone, and the Audit Log says what it did not convert."
 msgstr ""
 
+msgid "was retired in FOG 1.9. A site on the DHCP Scopes page replaces it: give the site its storage nodes, and choose the site on the host. The upgrade to FOG 1.9 converts the locations of an active Location plugin, and the Audit Log says what it did not convert."
+msgstr ""
+
+msgid "was retired in FOG 1.9. The Organizational Unit of the host replaces it, and Directory Groups can set it for you. The upgrade to FOG 1.9 writes the OUs of an active OU plugin into its hosts."
+msgstr ""
+
 msgid "webhook attempt"
 msgstr ""
 
@@ -29314,6 +29258,10 @@ msgstr[1] "No un número"
 #, fuzzy, php-format
 #~ msgid "%s is required"
 #~ msgstr "%s se requiere"
+
+#, fuzzy
+#~ msgid "A dmi field must be set!"
+#~ msgstr "Evento debe ser una cadena"
 
 #, fuzzy
 #~ msgid "A filter must be specified"
@@ -29451,6 +29399,10 @@ msgstr[1] "No un número"
 #~ msgid "Add accesscontrol failed!"
 #~ msgstr "Añadir fallidos SNAPin!"
 
+#, fuzzy
+#~ msgid "Add capone failed!"
+#~ msgstr "Añadir fallidos SNAPin!"
+
 #~ msgid "Advanced"
 #~ msgstr "Avanzado"
 
@@ -29507,6 +29459,50 @@ msgstr[1] "No un número"
 #~ msgstr "clave privada fracasó"
 
 #, fuzzy
+#~ msgid "Capone"
+#~ msgstr "última Desplegado"
+
+#, fuzzy
+#~ msgid "Capone Create Fail"
+#~ msgstr "Nombre snapin"
+
+#, fuzzy
+#~ msgid "Capone Create Success"
+#~ msgstr "Nombre snapin"
+
+#, fuzzy
+#~ msgid "Capone Deploy"
+#~ msgstr "última Desplegado"
+
+#, fuzzy
+#~ msgid "Capone Management"
+#~ msgstr "Nombre snapin"
+
+#, fuzzy
+#~ msgid "Capone Update Fail"
+#~ msgstr "actualización de servicio no pudo"
+
+#, fuzzy
+#~ msgid "Capone Update Success"
+#~ msgstr "actualización de servicio no pudo"
+
+#, fuzzy
+#~ msgid "Capone added!"
+#~ msgstr "Nombre snapin"
+
+#, fuzzy
+#~ msgid "Capone schema"
+#~ msgstr "Acción"
+
+#, fuzzy
+#~ msgid "Capone update failed!"
+#~ msgstr "actualización de servicio no pudo"
+
+#, fuzzy
+#~ msgid "Capone updated!"
+#~ msgstr "Nombre snapin"
+
+#, fuzzy
 #~ msgid "Channel not found"
 #~ msgstr "Registro no encontrado, error: %s"
 
@@ -29544,6 +29540,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "Could not read snapin file"
 #~ msgstr "No se pudo leer el archivo tmp."
+
+#, fuzzy
+#~ msgid "Create New Capone"
+#~ msgstr "Crear nuevo grupo"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -29602,8 +29602,24 @@ msgstr[1] "No un número"
 #~ msgstr "Nombre de dominio usuario"
 
 #, fuzzy
+#~ msgid "Edit Capone"
+#~ msgstr "snapins"
+
+#, fuzzy
+#~ msgid "Edit Capone ID"
+#~ msgstr "snapins"
+
+#, fuzzy
 #~ msgid "Edit MAC Address Description"
 #~ msgstr "Descripción de la impresora"
+
+#, fuzzy
+#~ msgid "Editing Capone ID"
+#~ msgstr "Descripción del Grupo"
+
+#, fuzzy
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Descripción del Grupo"
 
 #, fuzzy
 #~ msgid "Effective Software"
@@ -29625,12 +29641,20 @@ msgstr[1] "No un número"
 #~ msgstr "Error: No se pudo descargar kernel"
 
 #, fuzzy
+#~ msgid "Export Capones"
+#~ msgstr "snapins"
+
+#, fuzzy
 #~ msgid "Export Configuration"
 #~ msgstr "Configuración"
 
 #, fuzzy
 #~ msgid "Export LDAP Settings"
 #~ msgstr "snapins"
+
+#, fuzzy
+#~ msgid "Export Location"
+#~ msgstr "Lista de host"
 
 #, fuzzy
 #~ msgid "Export Rules"
@@ -29922,12 +29946,20 @@ msgstr[1] "No un número"
 #~ msgstr "Lista de host"
 
 #, fuzzy
+#~ msgid "Import Capones"
+#~ msgstr "snapins"
+
+#, fuzzy
 #~ msgid "Import Configuration"
 #~ msgstr "Configuración"
 
 #, fuzzy
 #~ msgid "Import LDAP Settings"
 #~ msgstr "snapins"
+
+#, fuzzy
+#~ msgid "Import Location"
+#~ msgstr "Lista de host"
 
 #, fuzzy
 #~ msgid "Import Reports"
@@ -30010,6 +30042,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "List"
 #~ msgstr "Línea"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "Listar todos los snapins"
 
 #, fuzzy
 #~ msgid "Login accepted"
@@ -30156,6 +30192,10 @@ msgstr[1] "No un número"
 #~ msgstr "Actualización de Grupo Primario"
 
 #, fuzzy
+#~ msgid "Reboot after deploy"
+#~ msgstr "Deben estar cifrados"
+
+#, fuzzy
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "Eliminar los datos del archivo"
 
@@ -30227,6 +30267,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Frecuencia de actualización predeterminado"
+
+#, fuzzy
+#~ msgid "Search Key"
+#~ msgstr "Buscar"
 
 #, fuzzy
 #~ msgid "Session timeout"
@@ -30360,6 +30404,10 @@ msgstr[1] "No un número"
 #~ msgstr "No hay grupos en este servidor."
 
 #, fuzzy
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "Marque aquí para ver los grupos no asignado esta imagen"
+
+#, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "No se encontró Clase FOGPage para este nodo"
 
@@ -30400,6 +30448,14 @@ msgstr[1] "No un número"
 
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
+#~ msgstr "No se puede abrir archivo para lectura"
+
+#, fuzzy
+#~ msgid "Unable to set action field"
+#~ msgstr "servidor de ponerse en contacto con el error"
+
+#, fuzzy
+#~ msgid "Unable to set dmi field"
 #~ msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy

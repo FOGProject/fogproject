@@ -1697,12 +1697,6 @@ abstract class FOGPage extends FOGBase
             case 'image':
                 return ['export' => _('Export Image'),
                         'import' => _('Import Image')];
-            case 'location':
-                // A plugin node. It has no case in _nodeMenuStrings(), but
-                // `Location` was a key in the old $foglang table, so it got
-                // this pair before and keeps it.
-                return ['export' => _('Export Location'),
-                        'import' => _('Import Location')];
             case 'module':
                 return ['export' => _('Export Module'),
                         'import' => _('Import Module')];

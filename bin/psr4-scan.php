@@ -257,6 +257,8 @@ const TABLE = [
     'Mysqldump' => 'Db',
     'SchemaReconciler' => 'Db',
     'NodeReadSchema' => 'Db',
+    // What the schema steps that retire a plugin share (#3688).
+    'PluginRetirement' => 'Db',
     'ConstraintViolation' => 'Db',
     'Route' => 'Router',
     // ADR 0066: Route split by concern. Each Route<Concern> class holds
