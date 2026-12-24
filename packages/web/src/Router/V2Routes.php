@@ -220,7 +220,7 @@ final class V2Routes extends FOGBase
         ],
         '/webhooks/{id}/actions/rotate-secret' => [
             'class' => 'webhookendpoint', 'route' => 'webhookrotate', 'op' => 'rotateSecret', 'secret' => true,
-            'why' => 'The server makes a new signing secret, so a client has no fields to give. It is shown in this answer only. The old secret signs too for 24 hours. Never send this request again without a check: a second rotation drops the secret the receiver holds and ends those 24 hours.',
+            'why' => 'The server makes a new signing secret, so a client has no fields to give. It is shown in this answer only. The old secret signs too for 24 hours. Never send this request again without the same Idempotency-Key: a second rotation drops the secret the receiver holds and ends those 24 hours.',
         ],
         '/webhook-deliveries/{id}/actions/redeliver' => [
             'class' => 'webhookdelivery', 'route' => 'webhookredeliver', 'op' => 'redeliver',
@@ -265,8 +265,8 @@ final class V2Routes extends FOGBase
      * holds their fields and their writes.
      *
      * `secret` names the operations whose answer holds a secret, as the key of
-     * the same name does in ACTIONS. Such an operation refuses an
-     * Idempotency-Key, because the store of that key keeps the answer.
+     * the same name does in ACTIONS. The stored answer of an
+     * Idempotency-Key is then encrypted (Idempotency, SECRETS).
      */
     const SERVICES = [
         'webhookendpoint' => [

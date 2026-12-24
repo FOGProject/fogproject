@@ -45,6 +45,7 @@ use FOG\Util\FirmwareHold;
 use FOG\Util\ImageFolderLock;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
+use FOG\Util\WimImport;
 use FOG\Webhook\Outbox;
 use FOG\Util\ImagingEngine;
 
@@ -1517,7 +1518,20 @@ class TaskQueue extends TaskingElement
                 try {
                     $settings = (new ImageArchiveManager())->capturedSettings(
                         (int)$this->Image->get('id'),
-                        $generation
+                        $generation,
+                        // The rename kept the time of the file (#3619).
+                        static function () use ($pendingAbs): array {
+                            try {
+                                $file = @self::$FOGSSH->sftp_lstat($pendingAbs . '/' . WimImport::FILE);
+                            } catch (\Throwable $e) {
+                                // Not the same file then. Without settings, the
+                                // archive would count as a FOG capture.
+                                $file = false;
+                            }
+                            return isset($file['size'], $file['mtime'])
+                                ? ['size' => (int)$file['size'], 'mtime' => (int)$file['mtime']]
+                                : [];
+                        }
                     );
                 } catch (\Throwable $e) {
                     $settings = null;

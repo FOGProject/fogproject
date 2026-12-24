@@ -15,9 +15,11 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\TokenIssueForm;
 use FOG\Webhook\EventBody;
 
 /**
@@ -108,19 +110,27 @@ final class V2OpenAPI extends FOGBase
      * lost (ADR 0050).
      */
     const ISSUES = [
-        'webhookendpoint' => 'If the answer is lost, find the webhook in GET /webhooks by its url, delete it and '
-            . 'make it again.',
+        'webhookendpoint' => 'If the answer is lost and the request had no Idempotency-Key, find the webhook in GET /webhooks by '
+            . 'its url, delete it and make it again.',
         'bootpin' => 'It makes a PIN that starts one image or joins one multicast session at the boot menu. '
-            . 'If the answer is lost, revoke the PIN on the Boot PINs page of the web interface, or let it end. '
-            . 'No operation lists the PINs.',
+            . 'If the answer is lost and the request had no Idempotency-Key, revoke the PIN on the Boot PINs page of the web interface, or let it end. '
+            . 'No operation lists the PINs. The caller also needs the permission of the task type: `tasktype.1` for an '
+            . 'image and `tasktype.8` for a session.',
         'agentenrolltoken' => 'An agent that sends the token at its sign-up needs no approval. If the answer is '
-            . 'lost, find the token in GET /agent-tokens by its name, delete it and make it again.',
+            . 'lost and the request had no Idempotency-Key, find the token in GET /agent-tokens by its name, delete it and make it again.',
     ];
+    /**
+     * What an operation that writes a task type says. The scope depends on the
+     * body, so `security` cannot name it.
+     */
+    const TASK_TYPE_TEXT = 'The caller also needs the permission of the task type, `tasktype.` and its id: '
+        . '`tasktype.1` for a deploy. A change of the type needs the old and the new one. An OAuth token needs it as a scope.';
     /**
      * What every operation that answers a secret says.
      */
-    const SECRET_TEXT = ' The answer holds a secret that no later answer has. So this operation takes no '
-        . 'Idempotency-Key: a request with one is a 422 and changes nothing.';
+    const SECRET_TEXT = ' No other operation answers this secret. Send an Idempotency-Key: the same request with '
+        . 'the same key gets the same secret again for 24 hours, and only for the same user or OAuth client with the '
+        . 'same scopes. The server keeps the answer encrypted.';
     /**
      * What the Remote FOG export says about the records of a class that it
      * leaves out (ADR 0055, D10).
@@ -218,7 +228,8 @@ final class V2OpenAPI extends FOGBase
                             'flows' => [
                                 'clientCredentials' => [
                                     'tokenUrl' => OpenAPI::tokenUrl(),
-                                    'scopes' => new \stdClass(),
+                                    // Never [] in the JSON: it is a map.
+                                    'scopes' => (object)self::_scopes(),
                                 ],
                             ],
                         ],
@@ -229,6 +240,53 @@ final class V2OpenAPI extends FOGBase
                 ],
             ]
         );
+    }
+    /**
+     * Every scope an OAuth client can hold, with what it allows. The list of
+     * the version 1 document and of the web interface (ADR 0054 D8).
+     *
+     * @return array scope => text
+     */
+    private static function _scopes()
+    {
+        $scopes = [];
+        foreach (TokenIssueForm::clientScopeChoices() as $scope) {
+            list($node, $action) = (array)Authorization::splitPermission($scope);
+            $scopes[$scope] = '*' === $action
+                ? 'Every permission of ' . $node . '.'
+                : 'The ' . $scope . ' permission.';
+        }
+
+        return $scopes;
+    }
+    /**
+     * Who can call an operation: a personal token, or an OAuth token with every
+     * scope it names. A client can never hold some permissions (ADR 0054 D3),
+     * so an operation that needs one names the personal token only.
+     *
+     * A personal token that has a scope list needs the same scopes.
+     *
+     * @param array $route An entry of V2Routes::all().
+     *
+     * @return array
+     */
+    private static function _security(array $route)
+    {
+        $needed = [
+            Authorization::resolveApiPermission($route['route'], $route['class']),
+            Authorization::tokenScopeFor($route['route']),
+            // V2PeerExport::read() asks for it: a membership names a host.
+            'peerExport' === $route['op'] && 'groupassociation' === $route['class'] ? 'host.view' : null,
+            // RouteImages::imageWimEdition() asks for it: it reads the file.
+            'createWimEdition' === $route['op'] ? 'image.edit' : null,
+        ];
+        $needed = array_values(array_unique(array_filter($needed)));
+        $security = [['bearerAuth' => []]];
+        if ([] === array_diff($needed, TokenIssueForm::clientScopeChoices())) {
+            $security[] = ['clientCredentials' => $needed];
+        }
+
+        return $security;
     }
     /**
      * One operation.
@@ -256,7 +314,7 @@ final class V2OpenAPI extends FOGBase
             if (V2Routes::hasTag($class)) {
                 $parameters[] = 'IfMatch';
             }
-        } elseif ('POST' === $route['method'] && !$route['secret']) {
+        } elseif ('POST' === $route['method']) {
             $parameters[] = 'IdempotencyKey';
         }
         $parameters = array_map(
@@ -273,6 +331,7 @@ final class V2OpenAPI extends FOGBase
             'operationId' => self::_operationId($route, $name),
             'summary' => self::_summary($op, $route),
             'tags' => [$route['group']],
+            'security' => self::_security($route),
         ];
         if (null !== $permission) {
             $operation['x-fog-permission'] = $permission;
@@ -283,6 +342,18 @@ final class V2OpenAPI extends FOGBase
         }
         if (isset(V2Routes::ACTIONS[$route['path']])) {
             $operation['description'] = V2Routes::ACTIONS[$route['path']]['why'];
+        }
+        if ('startTask' === $op
+            || (in_array($class, ['task', 'scheduledtask'], true) && in_array($op, ['create', 'replace', 'patch'], true))
+        ) {
+            $operation['description'] = self::TASK_TYPE_TEXT;
+            // Only a group start takes `conflicts` (V2Handler::GROUP_TASK).
+            if ('startTask' === $op && 'group' === $class) {
+                $operation['description'] .= ' A start with `conflicts` as `replace` also needs `task.task`.';
+            }
+            if ('scheduledtask' !== $class) {
+                $operation['description'] .= ' A task with `firmwareFirst` also needs `tasktype.30`.';
+            }
         }
         if ('peerExport' === $op) {
             $operation['description'] = 'Reads records with verified local ownership, in source ID order. '
@@ -416,7 +487,7 @@ final class V2OpenAPI extends FOGBase
             // The body of an upload is a form.
             $texts[] = 'The body is not a JSON object.';
         }
-        if ('POST' === $route['method'] && !$route['secret']) {
+        if ('POST' === $route['method']) {
             $texts[] = 'The Idempotency-Key is not valid.';
         }
         // V2Service turns a rule of these two classes into a 422.
@@ -442,8 +513,8 @@ final class V2OpenAPI extends FOGBase
         $op = $route['op'];
         $class = $route['class'];
         $read = V2Routes::hasTag($class);
-        // Idempotency works on every POST but the ones that answer a secret.
-        $keyed = 'POST' === $route['method'] && !$route['secret'];
+        // Idempotency works on every POST.
+        $keyed = 'POST' === $route['method'];
         $ref = static function ($schema) {
             return self::_json(['$ref' => '#/components/schemas/' . $schema]);
         };
@@ -477,7 +548,7 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'rotateSecret':
                 $out = ['200' => ['description' => 'The webhook and its new secret.', 'content' => $ref($name . 'Issued')]];
-                array_push($errors, '400', '404');
+                array_push($errors, '400', '404', '409');
                 break;
             case 'approve':
             case 'deny':
@@ -551,16 +622,13 @@ final class V2OpenAPI extends FOGBase
             '403' => 'The role, the token scope or the network does not allow it, or the request is plain HTTP.',
             '404' => 'No such object, or it is outside the caller\'s sites.',
             '409' => 'It conflicts with the stored state.',
-            '412' => 'The object changed since the If-Match tag was read.',
+            '412' => 'The object changed since the tag was read, or the If-Match is not a strong tag (W/"..." never matches).',
             '422' => 'A field or a query parameter is not valid. `errors` names each one.',
             '429' => 'Too many requests.',
             '500' => 'An internal error. The body holds the request id, not the cause.',
             '503' => 'The API is off, or the server is busy.',
         ];
-        if ($route['secret']) {
-            $texts['422'] = 'A field or a query parameter is not valid, and `errors` names each one. Or the '
-                . 'request has an Idempotency-Key (`idempotency.key_refused`).';
-        } elseif ('delete' === $op && !$read) {
+        if ('delete' === $op && !$read) {
             $texts['422'] = 'A field or a query parameter is not valid, and `errors` names each one. Or the '
                 . 'request has an If-Match (`request.if_match_refused`): no operation gives the tag of this object.';
         }
@@ -578,6 +646,9 @@ final class V2OpenAPI extends FOGBase
             // before the count. Some 403 and 503 answers are, and some not.
             if (401 !== $status) {
                 $headers += ['RateLimit-Policy' => 'RateLimitPolicy', 'RateLimit' => 'RateLimit'];
+            }
+            if (401 === $status) {
+                $headers['WWW-Authenticate'] = 'WWWAuthenticate';
             }
             // A 503 has it when a lock was busy. Only these take a lock. A
             // POST answers 409 with it while its Idempotency-Key is in use.
@@ -634,8 +705,10 @@ final class V2OpenAPI extends FOGBase
         $out[] = self::_listParameter(
             'sort',
             sprintf(
-                'The fields to sort by, separated by commas, at most %d. A leading - sorts down. The default is id.',
-                Route::SORT_MAX_KEYS
+                'The fields to sort by, separated by commas, at most %d. A leading - sorts down. The default is id. '
+                    . 'A long text sorts by its first %d characters, and a text that is null as an empty one.',
+                Route::SORT_MAX_KEYS,
+                FOGManagerController::SORT_TEXT_LENGTH
             ),
             self::_enum(
                 $schemas,
@@ -904,7 +977,9 @@ final class V2OpenAPI extends FOGBase
             $read[$field] = V2Entity::READ_ONLY === $def['mode'] ? ['readOnly' => true] + $answer : $answer;
             if (V2Entity::READ_ONLY === $def['mode']) {
                 // Taken back with the value the object has.
-                $update[$field] = ['readOnly' => true] + $answer;
+                // The tag is the exception: it is a precondition there, and a
+                // generator leaves a readOnly field out of a request.
+                $update[$field] = V2Entity::TAG_FIELD === $field ? $answer : ['readOnly' => true] + $answer;
                 continue;
             }
             $create[$field] = $schema;
@@ -1328,10 +1403,11 @@ final class V2OpenAPI extends FOGBase
                     'folder' => $text + ['description' => 'The folder of the image on the storage node.'],
                     'nodeName' => $text + ['description' => 'The storage node that holds the file.'],
                     'fileBytes' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The size of image.wim.'],
+                    'fileId' => $text + ['description' => 'Identifies the file that was read. Send it with the import. Do not parse it.'],
                     'index' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The index that the image deploys. 0: the image has no imported file.'],
                     'editions' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/ImageWimEdition']],
                 ],
-                ['folder', 'nodeName', 'fileBytes', 'index', 'editions']
+                ['folder', 'nodeName', 'fileBytes', 'fileId', 'index', 'editions']
             ),
             'ImageWimEdition' => self::_object(
                 [
@@ -1345,7 +1421,10 @@ final class V2OpenAPI extends FOGBase
                 ['index', 'name', 'edition', 'architecture', 'appliedBytes', 'refusal']
             ),
             'ImageWimImport' => self::_object(
-                ['index' => ['type' => 'integer', 'minimum' => 1, 'description' => 'An index of the file.', 'example' => 6]],
+                [
+                    'index' => ['type' => 'integer', 'minimum' => 1, 'description' => 'An index of the file.', 'example' => 6],
+                    'fileId' => $text + ['description' => 'The `fileId` of the read-wim answer. Recommended: the import is then refused with 409 when the folder or the file changed after the read.'],
+                ],
                 ['index']
             ),
             'ImageWimImported' => self::_object(
@@ -1512,14 +1591,14 @@ final class V2OpenAPI extends FOGBase
             'Cursor' => [
                 'name' => 'cursor',
                 'in' => 'query',
-                'description' => 'nextCursor or prevCursor of an earlier page, with the same sort.',
+                'description' => 'nextCursor or prevCursor of an earlier page. It works only with the same filter, sort and fields as that page: another query answers 422. The limit can change.',
                 'schema' => ['type' => 'string'],
             ],
             'IdempotencyKey' => $header(
                 'Idempotency-Key',
                 'Makes a retry safe: the same key and request answers the first answer again for 24 hours.'
             ),
-            'IfMatch' => $header('If-Match', 'The ETag of the version to change. Another version answers 412.'),
+            'IfMatch' => $header('If-Match', 'The `etag` field of the version to change, as it is in the body. Another version answers 412, and so does a weak tag. A web server can change the ETag header when it compresses an answer, so do not send that one.'),
             'IfNoneMatch' => $header('If-None-Match', 'The ETag a client holds. The same version answers 304.'),
         ];
     }
@@ -1535,11 +1614,12 @@ final class V2OpenAPI extends FOGBase
         };
 
         return [
-            'ETag' => $header('The version of the object.'),
+            'ETag' => $header('The version of the object. A web server can change it when it compresses the answer: the `etag` field of the body is the one to send in If-Match.'),
             'Location' => $header('The path of the new object.'),
             'CacheControl' => $header('`no-store`: the answer holds a secret.'),
             'RequestId' => $header('The id of this request, for support.'),
             'Stability' => $header('`preview`: version 2 can change without notice.'),
+            'WWWAuthenticate' => $header('`Bearer`. With `error="invalid_token"` when a token was sent and refused (RFC 6750 section 3).'),
             'RetryAfter' => [
                 'description' => 'Seconds to wait before the same request is tried again.',
                 'schema' => ['type' => 'integer'],

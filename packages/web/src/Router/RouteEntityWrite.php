@@ -161,6 +161,10 @@ final class RouteEntityWrite extends FOGBase
     /**
      * The entity tag of a loaded object (see ETag).
      *
+     * On v2 only the id of $entity is read: the tag comes from the stored rows
+     * as they are now (V2Entity::tags()), so it does not matter when $entity
+     * was loaded.
+     *
      * @param object $entity    The loaded object.
      * @param string $classname The lowercased class name.
      *
@@ -168,14 +172,17 @@ final class RouteEntityWrite extends FOGBase
      */
     private static function _entityTag($entity, $classname)
     {
-        $tag = ETag::forEntity(
+        if (ApiVersion::isV2()) {
+            $id = (int)$entity->get('id');
+
+            // A row that is gone has no tag. "" is one that nothing holds.
+            return V2Entity::tags($classname, [$id])[$id] ?? '""';
+        }
+
+        return ETag::forEntity(
             $entity,
             array_keys((array)RouteRead::_classVars($classname)['databaseFields'])
         );
-
-        return ApiVersion::isV2()
-            ? V2Entity::tag($tag, $classname, $entity)
-            : $tag;
     }
     /**
      * Records the ETag of the object the request is about to answer with, and
@@ -190,7 +197,8 @@ final class RouteEntityWrite extends FOGBase
      *
      * The tag is computed right after load(), before getter() and the
      * expansions, so it describes the stored row and nothing the response
-     * adds to it.
+     * adds to it. On v2 it also covers the related lists and the computed
+     * values: see _entityTag().
      *
      * @param ReadScope $scope     The scope of the read. It gets the tag.
      * @param object    $entity    The loaded object.
@@ -229,13 +237,15 @@ final class RouteEntityWrite extends FOGBase
     public static function _requirePrecondition($entity, $classname, $ifMatch)
     {
         $tag = self::_entityTag($entity, $classname);
-        if (ETag::matches($ifMatch, $tag)) {
+        if (ETag::matches($ifMatch, $tag, ApiVersion::isV2())) {
             return;
         }
         throw RouteProblem::coded(
             HTTPResponseCodes::HTTP_PRECONDITION_FAILED,
             'request.precondition_failed',
-            _('The object changed since you read it. Read it again and retry the change.'),
+            ApiVersion::isV2()
+                ? _('The object changed since you read it, or the If-Match is not a strong tag. Read it again and send the value of its etag field.')
+                : _('The object changed since you read it. Read it again and retry the change.'),
             ['ETag: ' . $tag]
         );
     }

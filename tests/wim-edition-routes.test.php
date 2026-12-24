@@ -58,6 +58,7 @@ use FOG\Router\V2Entity;
 use FOG\Router\V2Handler;
 use FOG\Router\V2OpenAPI;
 use FOG\Router\V2Routes;
+use FOG\Util\WimImport;
 
 $t = new FogChecks();
 $database = wsafeSetup();
@@ -74,8 +75,8 @@ wedLookups($pdo);
 class WerPage extends \FOG\Pages\ImageManagement
 {
     use EfdPageStub;
-    /** @var array [image, index, name] of the post */
-    public static $posted = [0, 0, ''];
+    /** @var array [image, index, name, fileId] of the post */
+    public static $posted = [0, 0, '', ''];
 
     public function __construct()
     {
@@ -91,6 +92,10 @@ class WerPage extends \FOG\Pages\ImageManagement
     protected function _postedWimName()
     {
         return self::$posted[2];
+    }
+    protected function _postedWimFileId()
+    {
+        return self::$posted[3];
     }
 }
 
@@ -180,9 +185,10 @@ $http = static function ($method, $uri, $body = '', $who = 'both', array $deny =
 $_SERVER['REQUEST_METHOD'] = 'POST';
 // The page subs check it themselves, which EfdPageStub does not reach.
 $_SESSION['_csrf_token'] = $_SERVER['HTTP_X_CSRF_TOKEN'] = 'wer-token';
-// One page sub, with the same answer.
-$page = static function ($sub, $imageID, $index = 0, $name = '', $who = 'both', array $deny = []) use ($scopes) {
-    WerPage::$posted = [$imageID, $index, $name];
+// One page sub, with the same answer. With no $fileId it is of the file now.
+$page = static function ($sub, $imageID, $index = 0, $name = '', $who = 'both', array $deny = [], ?string $fileId = null) use ($scopes) {
+    clearstatcache();
+    WerPage::$posted = [$imageID, $index, $name, $fileId ?? ('readwim' === $sub ? '' : WimImport::read(1)['fileId'])];
     WidSsh::$connects = 0;
     wedDeny($deny);
     wedCan(...$scopes[$who]);
@@ -392,6 +398,46 @@ foreach (['readwim', 'importwim'] as $sub) {
     foreach ([[1], [2]] as $deny) {
         list($status, $body, $ssh) = $page($sub, 2, 5, '', 'edit', $deny);
         $t->check("the page, $sub, image $deny[0] out of scope: a missing image", [404, 'No such image.', false] === [$status, $body['error'] ?? '', $ssh]);
+    }
+}
+// The index is of the file that Read file showed (#3619). The same size at
+// another time is another file, and the manifest cannot tell.
+$other = 'The folder or the file changed after Read file. Click Read file again, then select the index.';
+$touch = static function () use ($root) {
+    touch("$root/win11/image.wim", time() + 60);
+};
+foreach ([
+    'unversioned' => ['GET', '/fog/image/2/wim', '/fog/image/2/wim'],
+    'v1' => ['GET', '/fog/api/v1/image/2/wim', '/fog/api/v1/image/2/wim'],
+    'v2' => ['POST', '/fog/api/v2/images/2/actions/read-wim', '/fog/api/v2/images/2/actions/import-wim'],
+] as $api => list($method, $read, $import)) {
+    $seed();
+    $fileId = (string)($http($method, $read, '', 'edit')[1]['fileId'] ?? '');
+    $touch();
+    $before = $world();
+    list($status, $body) = $http('POST', $import, "{\"index\": 5, \"fileId\": \"$fileId\"}", 'edit');
+    $t->check(
+        "$api refuses a choice for an edition with the fileId of an older file: " . json_encode([$status, $body]),
+        '' !== $fileId && 409 === $status && false !== strpos((string)json_encode($body), $other) && $before === $world() && [] === $audits()
+    );
+    $fileId = (string)($http($method, $read, '', 'edit')[1]['fileId'] ?? '');
+    list($status, $body) = $http('POST', $import, "{\"index\": 5, \"fileId\": \"$fileId\"}", 'edit');
+    $t->check("$api takes the fileId of the file now: " . json_encode([$status, $body]), 202 === $status && 5 === ($body['index'] ?? 0));
+}
+foreach (['importwim' => 2, 'createwimedition' => 1] as $sub => $imageID) {
+    foreach (['an older file' => $touch, 'no file' => null] as $what => $change) {
+        $seed();
+        $fileId = '';
+        if (null !== $change) {
+            $fileId = (string)($page('readwim', $imageID, 0, '', 'edit')[1]['fileId'] ?? '');
+            $change();
+        }
+        $before = $world();
+        list($status, $body) = $page($sub, $imageID, 5, 'New', 'both', [], $fileId);
+        $t->check(
+            "the page, $sub, the fileId of $what: " . json_encode([$status, $body]),
+            (null === $change || '' !== $fileId) && [409, $other] === [$status, $body['error'] ?? ''] && $before === $world() && [] === $audits()
+        );
     }
 }
 
@@ -637,8 +683,8 @@ $js = (string)file_get_contents(dirname(__DIR__) . '/packages/web/management/js/
 $from = (int)strpos($js, 'WIM FILE TAB');
 $js = substr($js, $from, strpos($js, 'GENERATIONS TAB') - $from);
 $t->check(
-    'the script posts the index and the name, and escapes the name that it draws',
-    $has($js, "wimCall('createwimedition', {index: wimSelected(), name: wimName.val()}") && $has($js, '$.escapeHtml(answer.name)')
+    'the script posts the index, the name and the file, and escapes the name that it draws',
+    $has($js, "wimCall('createwimedition', {index: wimSelected(), name: wimName.val(), fileId: wimFileId}") && $has($js, '$.escapeHtml(answer.name)')
         && 0 === preg_match('/\+ answer\.name|setTimeout|setInterval/', $js)
 );
 

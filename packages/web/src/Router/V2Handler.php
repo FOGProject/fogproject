@@ -140,7 +140,7 @@ final class V2Handler extends FOGBase
 
                 return [
                     HTTPResponseCodes::HTTP_CREATED,
-                    V2Entity::one($class, RouteRead::_newEntity($class, $newId)),
+                    V2Entity::answer($class, $newId),
                     ['Location: ' . V2Router::base() . V2Routes::pathOf($class) . '/' . $newId]
                 ];
             case 'replace':
@@ -375,7 +375,7 @@ final class V2Handler extends FOGBase
         RouteEntityWrite::_recordETag($scope, $entity, $class, 'indiv');
         $list = ReadScope::forRoute('list', $class);
         $list->useV2List(['filter' => ['id' => [$id]], 'sort' => null, 'cursor' => '', 'limit' => 1]);
-        $rows = V2Entity::rows($class, (array)RouteRead::listem($list, $class)['data'], $only);
+        $rows = V2Entity::rows($class, (array)RouteRead::listem($list, $class)['data'], $only, [$id => $scope->entityTag]);
         if (!count($rows)) {
             $scope->entityTag = null;
             throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
@@ -396,15 +396,35 @@ final class V2Handler extends FOGBase
     {
         $limit = self::_limit($query);
         $only = self::_fieldList($class, $query);
+        $filter = self::_filter($class, $query['filter'] ?? []);
+        // The order in which a client writes them says nothing.
+        $bind = [$filter, array_unique((array)$only)];
+        ksort($bind[0]);
+        foreach ($bind[0] as &$test) {
+            if (is_array($test)) {
+                ksort($test);
+            }
+        }
+        unset($test);
+        sort($bind[1]);
         $scope->useV2List([
-            'filter' => self::_filter($class, $query['filter'] ?? []),
+            'filter' => $filter,
             'sort' => self::_sort($class, $query),
             'cursor' => self::_text($query, 'cursor'),
+            'bind' => $bind,
             'limit' => (int)$limit,
         ]);
-        $page = RouteRead::listem($scope, $class);
+        $tagged = V2Routes::hasTag($class) && (null === $only || in_array(V2Entity::TAG_FIELD, $only, true));
+        // One snapshot, so each tag is the one of the row beside it.
+        list($page, $rows) = self::$DB->transaction(static function () use ($scope, $class, $only, $tagged) {
+            $page = RouteRead::listem($scope, $class);
+            $stored = (array)$page['data'];
+            $tags = $tagged ? V2Entity::tags($class, array_column($stored, 'id')) : [];
+
+            return [$page, V2Entity::rows($class, $stored, $only, $tags)];
+        });
         $body = [
-            'data' => V2Entity::rows($class, (array)$page['data'], $only),
+            'data' => $rows,
             'page' => [
                 'limit' => (int)$limit,
                 'returned' => count((array)$page['data']),
@@ -470,6 +490,14 @@ final class V2Handler extends FOGBase
     {
         $given = RouteRequest::_requestObject();
         $before = self::_load($class, $id);
+        // The tag in the body is a second place for If-Match (Google AIP-154).
+        $conditional = '' !== RouteEntityWrite::_ifMatch();
+        if (V2Routes::hasTag($class) && is_string($given->{V2Entity::TAG_FIELD} ?? null)) {
+            RouteEntityWrite::_requirePrecondition($before, $class, $given->{V2Entity::TAG_FIELD});
+            $given = clone $given;
+            unset($given->{V2Entity::TAG_FIELD});
+            $conditional = true;
+        }
         $read = $replace ? V2Entity::one($class, $before) : [];
         $body = V2Entity::body($class, $given, $before, $replace);
         // body() drops an unchanged value. A flag that the setting
@@ -488,7 +516,7 @@ final class V2Handler extends FOGBase
         // the lock (the web interface) can have changed another field since
         // $before was read, and a PUT says what every field is. Write those
         // too. A field written once is left alone: some models normalize it.
-        if ($replace && '' === RouteEntityWrite::_ifMatch()) {
+        if ($replace && !$conditional) {
             $now = RouteRead::_newEntity($class, $id);
             $again = (object)array_diff_key(
                 (array)V2Entity::body($class, $given, $now, true, $read),
@@ -498,11 +526,14 @@ final class V2Handler extends FOGBase
                 self::_write($scope, $class, $id, $now, $again);
             }
         }
-        // Read again, so the body and the tag describe the same object.
-        $entity = RouteRead::_newEntity($class, $id);
-        RouteEntityWrite::_recordETag($scope, $entity, $class, 'update');
+        // Read again, the tag first: see V2Entity::tags().
+        RouteEntityWrite::_recordETag($scope, $before, $class, 'update');
 
-        return [HTTPResponseCodes::HTTP_SUCCESS, V2Entity::one($class, $entity), []];
+        return [
+            HTTPResponseCodes::HTTP_SUCCESS,
+            V2Entity::one($class, RouteRead::_newEntity($class, $id), [$id => $scope->entityTag]),
+            [],
+        ];
     }
     /**
      * Writes a checked body through the edit service.
@@ -751,7 +782,8 @@ final class V2Handler extends FOGBase
                 'key' => $key,
                 'table' => $vars['databaseTable'],
                 'column' => $vars['databaseFields'][$key],
-                'dir' => $item === $name ? 'ASC' : 'DESC'
+                'dir' => $item === $name ? 'ASC' : 'DESC',
+                'as' => V2Entity::sortKind($fields[$name]['definition'])
             ];
         }
         if (count($sort) > Route::SORT_MAX_KEYS) {

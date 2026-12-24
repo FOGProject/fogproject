@@ -284,6 +284,45 @@ $pdo->exec('DELETE FROM `images` WHERE `imageID` = 2');
 $onRead('DELETE FROM `images` WHERE `imageID` = 1')();
 $got = $create();
 $t->check('create(), an owner that is deleted in the read: ' . json_encode($got), $changed === $got && '3,4' === $one('SELECT `imageID` FROM `images` ORDER BY 1'));
+// The index was selected in an older file (#3619). A file of the same size at
+// another time passes the check of the manifest, so only the fileId can tell.
+$other = '409 The folder or the file changed after Read file. Click Read file again, then select the index.';
+foreach ([
+    'create()' => static function ($fileId) {
+        return WimEdition::create(1, 'New', 5, $fileId);
+    },
+    'import() on the edition' => static function ($fileId) {
+        return WimImport::import(2, 5, $fileId);
+    },
+] as $what => $call) {
+    $ask = static function ($fileId) use ($call) {
+        clearstatcache();
+        return wedAsk(static function () use ($call, $fileId) {
+            return $call($fileId);
+        });
+    };
+    $seed();
+    clearstatcache();
+    $old = WimImport::read(2)['fileId'];
+    touch($file, time() + 60);
+    $before = $world();
+    foreach (['an older file' => $old, 'no file' => ''] as $which => $fileId) {
+        $got = $ask($fileId);
+        $t->check("$what, the fileId of $which: " . json_encode($got), $other === $got && $before === $world() && 0 === WidSsh::$open);
+    }
+    clearstatcache();
+    $now = WimImport::read(2)['fileId'];
+    $t->check("$what, the fileId of the file now", $old !== $now && !is_string($ask($now)));
+    $seed();
+    $t->check("$what does not ask with no fileId", !is_string($ask(null)));
+    // A file that nobody imported needs an import. A new Read file would not help.
+    $seed();
+    clearstatcache();
+    $old = WimImport::read(2)['fileId'];
+    file_put_contents($file, wimFile(wedFile()) . 'x');
+    $got = $ask($old);
+    $t->check("$what, a file that is not imported says so first: " . json_encode($got), $notImported === $got);
+}
 // The owner is out of scope: choose() is the check of the page and the APIs.
 $seed();
 wedDeny([1]);
@@ -415,9 +454,9 @@ $general = static function (array $post) {
     try {
         $page->editPost();
     } catch (EfdSent $sent) {
-        return [$sent->status, (string)($sent->body['error'] ?? '')];
+        return [$sent->status, (string)($sent->body['error'] ?? ''), $sent->body['wimFile'] ?? null];
     }
-    return [0, ''];
+    return [0, '', null];
 };
 $seed();
 $got = $general([
@@ -433,6 +472,17 @@ $t->check(
         (string)$after['imageReplicate']
     ]
 );
+// The answer draws the WIM File tab again (#3619). The folder is the owner's.
+$t->check('and answers the folder of the owner', ['folder' => "$root/win11", 'nodeName' => 'node1', 'error' => '', 'index' => 2] === $got[2]);
+wedDeny([1]);
+wedCan('image.*');
+$got = $general(['image' => 'Win11 Pro N', 'description' => 'm', 'isEnabled' => 'on']);
+$t->check(
+    'but not to a user who may not see the owner: ' . json_encode($got),
+    $got[0] >= 200 && $got[0] < 300 && ['folder' => '', 'nodeName' => '', 'error' => 'No such image.', 'index' => 2] === $got[2]
+);
+wedDeny([]);
+wedCan('*');
 $got = $general(['image' => 'Linux', 'description' => '', 'isEnabled' => 'on']);
 $t->check('the page refuses a used name: ' . json_encode($got), $got[0] >= 400 && 'Win11 Pro N' === $one('SELECT `imageName` FROM `images` WHERE `imageID` = 2'));
 

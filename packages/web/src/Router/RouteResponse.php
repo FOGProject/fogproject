@@ -227,6 +227,9 @@ final class RouteResponse extends FOGBase
             );
             $contentType = Problem::contentType();
         }
+        if (HTTPResponseCodes::HTTP_UNAUTHORIZED === (int)$code) {
+            self::_challenge();
+        }
         // A request that owns an Idempotency-Key stores the answer now: the
         // problem body is built, and nothing changes it after this line.
         // No-op for every other request.
@@ -236,6 +239,31 @@ final class RouteResponse extends FOGBase
             $msg,
             $contentType
         );
+    }
+    /**
+     * Sends WWW-Authenticate: Bearer with a 401 of /api/v1 or /api/v2 that has
+     * no challenge yet (RFC 6750 section 3).
+     *
+     * A refusal that knows more has sent its own, with an `error`. The
+     * unversioned routes are frozen and get none. The agent and the FOS
+     * channels have their own prefix and take no Bearer token.
+     *
+     * A browser opens its sign-in box for Basic and Digest only, so the web
+     * interface is not affected.
+     *
+     * @return void
+     */
+    private static function _challenge()
+    {
+        if (!ApiVersion::typed() || headers_sent()) {
+            return;
+        }
+        foreach (headers_list() as $line) {
+            if (0 === stripos($line, 'WWW-Authenticate:')) {
+                return;
+            }
+        }
+        header('WWW-Authenticate: Bearer');
     }
     /**
      * The body of the 404 for a class that has no Import/Export page.

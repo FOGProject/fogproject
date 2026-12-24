@@ -260,7 +260,7 @@ foreach ($map as $rel) {
  *   was created by the release that constrains it, so the only one with no
  *   orphan sweep before it.
  * Groups 'location', 'ou', 'directorygroups', 'windowskey', 'ldap', 'oidc',
- *   'capone' and 'subnetgroup' -- the plugin tables, each applied by a step appended to
+ *   and 'subnetgroup' -- the plugin tables, each applied by a step appended to
  *   that plugin's own schema() in the fog-plugins repo, not by a core step.
  */
 $expected = [
@@ -609,9 +609,6 @@ $expected = [
     'oidcGroupUserGroupAssoc.ogugGroupID',
     'oidcGroupUserGroupAssoc.ogugUserGroupID',
     'oidcUserGrant.ougUserID',
-    // Group 'capone'
-    'capone.cImageID',
-    'capone.cOSID',
     // Group 'subnetgroup'
     'subnetgroup.sgGroupID',
 ];
@@ -638,7 +635,6 @@ $corePlugins = [
     'windowskey',
     'ldap',
     'oidc',
-    'capone',
     'subnetgroup',
 ];
 foreach ($map as $rel) {

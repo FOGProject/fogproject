@@ -705,6 +705,37 @@ abstract class FOGManagerController extends FOGBase
         return $ref;
     }
     /**
+     * How many characters of a TEXT column sort and page a v2 list. A cursor
+     * carries the value, so it needs a bound.
+     */
+    const SORT_TEXT_LENGTH = 100;
+    /**
+     * The SQL one sort key orders by. The keyset of a cursor compares the
+     * same expression, or it would skip and repeat rows.
+     *
+     * @param array $key `table`, `column` and, optionally, `as`: `text` for a
+     *                   TEXT column (its first SORT_TEXT_LENGTH characters),
+     *                   `name` for an enum (its text, not its position), or
+     *                   `blank` for another text. In all three a NULL sorts
+     *                   as an empty text, because no keyset can compare it.
+     *
+     * @return string
+     */
+    public static function sortExpression(array $key)
+    {
+        $column = '`' . $key['table'] . '`.`' . $key['column'] . '`';
+        switch ($key['as'] ?? '') {
+            case 'text':
+                return 'COALESCE(LEFT(' . $column . ', ' . self::SORT_TEXT_LENGTH . "), '')";
+            case 'name':
+                return 'COALESCE(CAST(' . $column . " AS CHAR), '')";
+            case 'blank':
+                return 'COALESCE(' . $column . ", '')";
+        }
+
+        return $column;
+    }
+    /**
      * Ordering
      *
      * Construct the ORDER BY clause for server-side processing SQL query
@@ -715,6 +746,7 @@ abstract class FOGManagerController extends FOGBase
      * @param array|null $sort The REST ?sort= keys: a list of
      *                        ['table', 'column', 'dir'] that Route built from
      *                        the class's own databaseTable and databaseFields.
+     *                        `as` is optional: see sortExpression().
      *                        When it is present it replaces the DataTables
      *                        order, and the id still ends the clause.
      *
@@ -735,7 +767,7 @@ abstract class FOGManagerController extends FOGBase
                 ) {
                     continue;
                 }
-                $orderBy[] = '`' . $key['table'] . '`.`' . $key['column'] . '` '
+                $orderBy[] = self::sortExpression($key) . ' '
                     . ('DESC' === $key['dir'] ? 'DESC' : 'ASC');
                 $orderCols[] = $key['column'];
             }

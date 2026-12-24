@@ -353,32 +353,34 @@ class WimEdition extends FOGBase
      *
      * The caller checks the permissions and the object scope of the owner.
      *
-     * @param int    $ownerID The image that holds the file.
-     * @param string $name    The name of the new image.
-     * @param int    $index   The index in the file.
+     * @param int         $ownerID The image that holds the file.
+     * @param string      $name    The name of the new image.
+     * @param int         $index   The index in the file.
+     * @param string|null $fileId  As WimImport::import().
      *
      * @throws \Exception
      *
      * @return int the ID of the new image
      */
-    public static function create(int $ownerID, string $name, int $index): int
+    public static function create(int $ownerID, string $name, int $index, ?string $fileId = null): int
     {
-        return WimImport::guard(static function () use ($ownerID, $name, $index) {
-            return self::_create($ownerID, trim($name), $index);
+        return WimImport::guard(static function () use ($ownerID, $name, $index, $fileId) {
+            return self::_create($ownerID, trim($name), $index, $fileId);
         });
     }
     /**
      * The body of create().
      *
-     * @param int    $ownerID The image that holds the file.
-     * @param string $name    The name of the new image.
-     * @param int    $index   The index in the file.
+     * @param int         $ownerID The image that holds the file.
+     * @param string      $name    The name of the new image.
+     * @param int         $index   The index in the file.
+     * @param string|null $fileId  As create().
      *
      * @throws \Exception
      *
      * @return int as create()
      */
-    private static function _create(int $ownerID, string $name, int $index): int
+    private static function _create(int $ownerID, string $name, int $index, ?string $fileId): int
     {
         $refusal = self::nameRefusal($name);
         if ('' !== $refusal) {
@@ -388,7 +390,7 @@ class WimEdition extends FOGBase
         if ((new ImageManager())->exists($name)) {
             throw self::_refuse($used);
         }
-        list($Owner, $picked) = self::_pick($ownerID, $name, $index);
+        list($Owner, $picked) = self::_pick($ownerID, $name, $index, $fileId);
         $Image = (new Image())
             ->set('name', $name)
             ->set('path', self::PATH . bin2hex(random_bytes(8)))
@@ -422,21 +424,23 @@ class WimEdition extends FOGBase
      *
      * The caller checks the permission and the object scope of the edition.
      *
-     * @param int $editionID The edition.
-     * @param int $index     The index in the file of the owner.
+     * @param int         $editionID The edition.
+     * @param int         $index     The index in the file of the owner.
+     * @param string|null $fileId    As WimImport::import().
      *
      * @throws \Exception
      *
      * @return array ['index', 'name', 'appliedBytes', 'generation']
      */
-    public static function choose(int $editionID, int $index): array
+    public static function choose(int $editionID, int $index, ?string $fileId = null): array
     {
-        return WimImport::guard(static function () use ($editionID, $index) {
+        return WimImport::guard(static function () use ($editionID, $index, $fileId) {
             $Edition = new Image($editionID);
             list($Owner, $picked) = self::_pick(
                 self::requireOwnerID($Edition),
                 (string)$Edition->get('name'),
-                $index
+                $index,
+                $fileId
             );
             $generation = (int)$Owner->get('generation');
             self::$DB->transaction(static function () use ($Owner, $editionID, $picked, $generation) {
@@ -489,16 +493,17 @@ class WimEdition extends FOGBase
     /**
      * The owner and one index of its file, when an edition can use both.
      *
-     * @param int    $ownerID The image that holds the file.
-     * @param string $name    The name of the edition, for a text. The user may
-     *                        not be allowed to see the owner.
-     * @param int    $index   The index in the file.
+     * @param int         $ownerID The image that holds the file.
+     * @param string      $name    The name of the edition, for a text. The
+     *                             user may not be allowed to see the owner.
+     * @param int         $index   The index in the file.
+     * @param string|null $fileId  As WimImport::import().
      *
      * @throws \Exception
      *
      * @return array [Image, a row of WimFile::parse()]
      */
-    private static function _pick(int $ownerID, string $name, int $index): array
+    private static function _pick(int $ownerID, string $name, int $index, ?string $fileId): array
     {
         $Owner = WimImport::image($ownerID);
         if (self::isEdition($Owner)) {
@@ -524,6 +529,9 @@ class WimEdition extends FOGBase
                 _('image.wim is not the file that was imported and verified. Import it and wait for the verification.')
             );
         }
+        // After the check above: a file that is not imported needs an import,
+        // and a new Read file would not help.
+        WimImport::assertSameFile($fileId, $file['fileId']);
         $picked = WimImport::edition($file['editions'], $index);
         if ((int)Architecture::idFromName($picked['arch']) !== (int)$Owner->get('archID')) {
             throw self::_refuse(

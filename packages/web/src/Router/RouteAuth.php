@@ -55,10 +55,11 @@ final class RouteAuth extends FOGBase
      */
     private static $_refuseLegacy = '0';
     /**
-     * The rate limit bucket id of the Bearer token that authenticated the
-     * request: b: and the first 32 hex characters of the token's stored
-     * hash. '' for any other credential. Set only by _testBearer(), after the
-     * token resolved to a user, so a refused token never makes a bucket.
+     * The rate limit bucket id of the caller behind the Bearer token of the
+     * request: c:<client id> for a token an OAuth client got, u:<user id> for
+     * a personal token. '' for any other credential. Set only by
+     * _testBearer(), after the token resolved to a user, so a refused token
+     * never makes a bucket.
      *
      * @var string
      */
@@ -614,9 +615,9 @@ final class RouteAuth extends FOGBase
              * only; see User::requestAddress().
              */
             self::_requireNetwork();
-            // The caller is signed in: one request on its own bucket. A
-            // Bearer token has its own bucket; a user has one for the legacy
-            // headers and basic auth.
+            // The caller is signed in: one request on its own bucket. An
+            // OAuth client has its own. A user has one for all its personal
+            // tokens, the legacy headers and basic auth.
             if (self::$FOGUser->isValid()) {
                 RateLimit::countPrincipal(
                     '' !== self::$_bearerPrincipal
@@ -742,6 +743,16 @@ final class RouteAuth extends FOGBase
         RateLimit::countPrincipal(self::$_bearerPrincipal);
     }
     /**
+     * The caller behind the Bearer token of the request (see
+     * $_bearerPrincipal), or '' for any other credential.
+     *
+     * @return string
+     */
+    public static function bearerPrincipal()
+    {
+        return self::$_bearerPrincipal;
+    }
+    /**
      * Test token information.
      *
      * @return void
@@ -808,11 +819,10 @@ final class RouteAuth extends FOGBase
         // with no headers at all came back 403 while a merely wrong Bearer
         // token came back 401.
         //
-        // Deliberately no WWW-Authenticate header, which RFC 7235 would
-        // otherwise want on a 401: it is what makes a browser throw up a
-        // native basic-auth prompt, and the management UI reaches these same
-        // routes over XHR. That is a real regression traded against a header
-        // no FOG client reads.
+        // No WWW-Authenticate header here. sendResponse() adds a Bearer one on
+        // the versioned prefixes. It must never be Basic: that makes a browser
+        // open its own sign-in box, and the management UI reaches these same
+        // routes over XHR.
         //
         // ADR 0049: the body names the reason without saying which part of
         // the credential failed, so it is no oracle. A presented token is
@@ -1211,7 +1221,11 @@ final class RouteAuth extends FOGBase
                 $row->scopes(),
                 (int)$row->get('clientID') > 0
             );
-            self::$_bearerPrincipal = 'b:' . substr(APIToken::hashToken($token), 0, 32);
+            // The caller, not the token: a client holds up to
+            // OAuthToken::MAX_LIVE_TOKENS of them.
+            self::$_bearerPrincipal = (int)$row->get('clientID') > 0
+                ? 'c:' . (int)$row->get('clientID')
+                : 'u:' . (int)$row->get('userID');
             self::$_bearerTokenID = (int)$row->get('id');
             return true;
         }
@@ -1259,6 +1273,15 @@ final class RouteAuth extends FOGBase
                     'WWW-Authenticate: Bearer error="invalid_token", '
                     . 'error_description="The access token expired"'
                 ]
+            );
+        }
+        // RFC 6750 section 3.1. A bare "Bearer" header presented no token, so
+        // sendResponse() sends the challenge with no error. The unversioned
+        // routes are frozen.
+        if ('' !== $token && ApiVersion::typed() && !headers_sent()) {
+            header(
+                'WWW-Authenticate: Bearer error="invalid_token", '
+                . 'error_description="The access token is not valid"'
             );
         }
         RouteResponse::sendResponse(
