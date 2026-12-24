@@ -255,7 +255,7 @@ class RecyclePolicy extends FOGBase
     ];
 
     /**
-     * Polymorphic owners in core (D9): the column, the column that names
+     * Polymorphic owners that core reads (D9): the column, the column that names
      * the target, and the class for each name.
      *
      * @var array table => [column, selector column, value => class]
@@ -269,7 +269,24 @@ class RecyclePolicy extends FOGBase
                 BundleItem::TYPE_SNAPIN => 'snapin',
                 BundleItem::TYPE_PRINTER => 'printer'
             ]
-        ]
+        ],
+        // The roles and groups that a directory gave a user. Without these
+        // rows, a restored user, or a user of a restored role or group, keeps
+        // them after the directory takes them away.
+        'ldapUserGrant' => ['lugTargetID', 'lugTargetType', ['role' => 'role', 'usergroup' => 'usergroup']],
+        'oidcUserGrant' => ['ougTargetID', 'ougTargetType', ['role' => 'role', 'usergroup' => 'usergroup']]
+    ];
+
+    /**
+     * The plugin tables of OWNERS: the id column, and the columns that say
+     * what a row records. Nothing names such a row by its id, so a restore
+     * gives it a new one.
+     *
+     * @var array table => [id column, columns]
+     */
+    const PLUGIN_RECORDS = [
+        'ldapUserGrant' => ['lugID', ['lugUserID', 'lugTargetType', 'lugTargetID']],
+        'oidcUserGrant' => ['ougID', ['ougUserID', 'ougTargetType', 'ougTargetID']]
     ];
 
     /**
@@ -623,6 +640,25 @@ class RecyclePolicy extends FOGBase
             }
         }
         return isset(self::$_poly[$table]);
+    }
+
+    /**
+     * The selector column, and the values with which it says that this column
+     * names an object of the type (OWNERS). Two types can use the same id, so
+     * a row belongs to the type only when the selector holds one of them.
+     *
+     * @param string $table  the table
+     * @param string $column the column that holds the id
+     * @param string $type   the type
+     *
+     * @return array|null [selector column, values], or null when no resolver
+     *                    ties the column to the type
+     */
+    public static function ownerSelector($table, $column, $type)
+    {
+        list($owner, $selector, $classes) = self::OWNERS[$table] ?? [null, null, []];
+        $values = array_map('strval', array_keys($classes, $type, true));
+        return $values && $column === $owner ? [$selector, $values] : null;
     }
 
     /**
