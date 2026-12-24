@@ -14681,6 +14681,9 @@ msgstr "存储节点名称"
 msgid "Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here."
 msgstr ""
 
+msgid "Nothing was canceled. The request has no cancelconfirm field."
+msgstr ""
+
 msgid "Nothing was deleted. The items may already be gone."
 msgstr ""
 
