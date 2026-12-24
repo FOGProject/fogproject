@@ -201,6 +201,118 @@ Check 'disk (two at once): a changed size stops' (-not (Test-FogSameDisk $a (Dis
 Check 'disk (fails open): a disk that is gone stops' (-not (Test-FogSameDisk $a $null))
 Check 'disk (fails open): no first read stops' (-not (Test-FogSameDisk $null $a))
 
+# ----- disk guard: the target disk menu (#3575)
+
+$nvme = Disk 0 (100 * $G) 'NVMe' 'S0'
+$sata = Disk 1 (100 * $G) 'SATA' 'S1'
+$usb = Disk 2 (32 * $G) 'USB' 'U1'
+$pool = @(Get-FogDiskPool @($null, $usb, (Disk 5 0 'SATA' 'Z'), $sata, (Disk 6 $G 'SATA' 'R' '' $true), (Disk 7 $G 'SATA' 'B' '' $false $true), $nvme))
+Check 'pool: null, 0-byte, read-only and WinPE boot disks are left out, the rest is by number' ('0,1,2' -eq (@($pool | ForEach-Object { $_.Number }) -join ','))
+Check 'pool (edge): no disk gives an empty pool' (0 -eq @(Get-FogDiskPool @()).Count)
+
+Check 'ask: 1 asks, also with one disk' (Test-FogAskDisk '1' @($nvme) '')
+Check 'ask: 1 asks, also with a Host Primary Disk' (Test-FogAskDisk '1' @($nvme, $sata) '/dev/sda')
+Check 'ask: multi asks with two disks' (Test-FogAskDisk 'multi' @($nvme, $sata) '')
+Check 'ask: multi asks when the Host Primary Disk is only spaces' (Test-FogAskDisk 'multi' @($nvme, $sata) '  ')
+Check 'ask: multi does not ask with one disk' (-not (Test-FogAskDisk 'multi' @($nvme) ''))
+Check 'ask: multi does not ask with a Host Primary Disk' (-not (Test-FogAskDisk 'multi' @($nvme, $sata) 'S1'))
+foreach ($mode in 'yes', '2', 'MULTI', '', ' ', '0', '01', 'true', $null) {
+    Check "ask (who asks): '$mode' never asks" (-not (Test-FogAskDisk $mode @($nvme, $sata) ''))
+}
+
+# One menu with scripted answers. A $null answer is a timeout. Asking more
+# often than there are answers throws, as a WinPE with no console does.
+$script:Asked = @()
+$script:Shown = @()
+$script:Left = @()
+function Write-Host { param($Object, [switch]$NoNewline) $script:Shown += [string]$Object }
+function Menu {
+    param([object[]]$Disks, [object[]]$Answers, [string]$Image = 'win11')
+    $script:Asked = @()
+    $script:Shown = @()
+    $script:Left = New-Object Collections.Queue (, @($Answers))
+    return Select-FogDiskByMenu @(Get-FogDiskPool $Disks) {
+        param($Prompt)
+        $script:Asked += $Prompt
+        if ($script:Left.Count -lt 1) { throw 'no console' }
+        return $script:Left.Dequeue()
+    } $Image
+}
+$number = 'Type the number of the disk, or c to cancel (5 minute timeout): '
+$confirm = 'This is an external/removable disk. Type yes to deploy to it: '
+$noTime = 'No target disk was selected in 5 minutes. No disk was changed.'
+$canceled = 'The target disk selection was canceled. No disk was changed.'
+$three = 'Three wrong answers at the target disk menu. No disk was changed.'
+$notYes = 'The deploy to the external disk was not confirmed. No disk was changed.'
+$noKeys = 'The target disk menu has no keyboard input. No disk was changed.'
+function Stopped { param($Result, [string]$Text) return $null -eq $Result.Disk -and $Text -ceq $Result.Error }
+
+$r = Menu @($sata, $nvme) @('2')
+Check 'menu: the number picks the disk, with one prompt' (1 -eq $r.Disk.Number -and '' -eq $r.Error -and $number -ceq ($script:Asked -join '|'))
+$r = Menu @($nvme) @('1')
+Check 'menu: one disk still asks' (0 -eq $r.Disk.Number -and 1 -eq $script:Asked.Count)
+$r = Menu @($nvme, $sata) @("  2`t")
+Check 'menu: the answer is trimmed' (1 -eq $r.Disk.Number)
+
+# What it shows. Disk 0 is the USB one, so the menu numbers differ.
+$mixed = @(
+    (Disk 0 30784094208 'USB' '' 'USBID'), (Disk 1 (8 * $G) 'MMC'), (Disk 2 (8 * $G) 'SD' 'D1')
+    (Disk 3 512110190592 'NVMe' ' N1 '), (Disk 4 (100 * $G) '' 'E1')
+)
+$mixed[3].FriendlyName = "Fast$([char]0x2122) $([char]0x212A)1"
+$mixed[4].FriendlyName = ''
+$r = Menu $mixed @('1') "W$([char]0xE9) 11"
+Check 'menu: the exact screen, internal disks first, then the removable ones' ((@(
+            'Choose the disk for image W? 11:'
+            '  1) Disk 3  476.9 GiB  Fast? ?1  S/N N1  [NVME]'
+            '  2) Disk 4  100.0 GiB    S/N E1  [-]'
+            '  3) Disk 0  28.7 GiB  disk0  S/N USBID  [External USB]'
+            '  4) Disk 1  8.0 GiB  disk1  S/N -  [Removable]'
+            '  5) Disk 2  8.0 GiB  disk2  S/N D1  [Removable]'
+            'WARNING: Everything on the selected disk will be erased.'
+        ) -join "`n") -ceq ($script:Shown -join "`n"))
+Check 'menu: a menu number is not the Windows disk number' (3 -eq $r.Disk.Number)
+$culture = [Threading.Thread]::CurrentThread.CurrentCulture
+[Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('de-DE')
+$null = Menu @($nvme) @('1')
+[Threading.Thread]::CurrentThread.CurrentCulture = $culture
+Check 'menu: the size has a point in every culture' ($script:Shown[1] -clike '*  100.0 GiB  *')
+
+# Who stops it, and what is no answer.
+Check 'menu (fails open): a timeout stops' (Stopped (Menu @($nvme, $sata) @($null)) $noTime)
+Check 'menu: a timeout after a wrong answer stops' (Stopped (Menu @($nvme, $sata) @('x', $null)) $noTime)
+foreach ($c in 'c', 'C', ' c ') {
+    Check "menu: '$c' cancels" (Stopped (Menu @($nvme, $sata) @($c)) $canceled)
+}
+Check 'menu (fails open): no console stops' (Stopped (Menu @($nvme, $sata) @()) $noKeys)
+foreach ($wrong in '0', '01', 'x', '', '  ', '3', '1 2', '-1', '1.0', '+1', '1000', '99999999999', 'yes', 'cc', "$([char]0x0661)") {
+    $r = Menu @($nvme, $sata) @($wrong, '2')
+    Check "menu (edge): '$wrong' is a wrong answer and asks again" (
+        1 -eq $r.Disk.Number -and 2 -eq $script:Asked.Count -and "Invalid selection: '$($wrong.Trim())'" -ceq $script:Shown[-1])
+}
+$r = Menu @($nvme, $sata) @('0', 'x', '2')
+Check 'menu: the third answer may be right' (1 -eq $r.Disk.Number)
+$r = Menu @($nvme, $sata) @('0', 'x', '3', '2')
+Check 'menu: the third wrong answer stops, with two messages before it' (
+    (Stopped $r $three) -and 3 -eq $script:Asked.Count -and 2 -eq @($script:Shown -clike 'Invalid selection:*').Count)
+
+# A removable disk needs a yes.
+foreach ($bus in 'USB', 'SD', 'MMC') {
+    $r = Menu @($nvme, (Disk 2 (32 * $G) $bus 'U1')) @('2', ' yes ')
+    Check "menu: a $bus disk is used after yes" (2 -eq $r.Disk.Number -and "$number|$confirm" -ceq ($script:Asked -join '|'))
+}
+foreach ($no in 'YES', 'y', 'Yes', 'no', '', 'yes please', $null) {
+    $r = Menu @($nvme, $usb) @('2', $no, 'yes')
+    Check "menu (edge): '$no' does not confirm a removable disk, and it is not asked twice" ((Stopped $r $notYes) -and 2 -eq $script:Asked.Count)
+}
+Check 'menu (fails open): no console at the confirmation stops' (Stopped (Menu @($nvme, $usb) @('2')) $noKeys)
+
+# An empty pool.
+$r = Menu @((Disk 0 0 'SATA')) @('1')
+Check 'menu (edge): an empty pool shows no menu and gives the error of Select-FogDisk' (
+    (Stopped $r (Select-FogDisk @() '').Error) -and 0 -eq $script:Asked.Count -and 0 -eq $script:Shown.Count)
+Remove-Item -LiteralPath Function:Write-Host
+
 # ----- size guard
 
 $img = @{ WimBytes = 5 * $G; AppliedBytes = 12 * $G }
@@ -438,12 +550,13 @@ foreach ($boot in '', 'pxe', 'LOCAL') {
 $pwsh = (Get-Process -Id $PID).Path
 $runner = Join-Path $PSScriptRoot 'fogwinpe.Run.ps1'
 function Invoke-Run {
-    param([string[]]$Arguments)
+    param([string[]]$Arguments, [string]$File = $runner)
     $root = Join-Path ([IO.Path]::GetTempPath()) ('fogwinpe-' + [Guid]::NewGuid())
     $null = New-Item -ItemType Directory -Path $root
     $out = Join-Path $root 'calls.txt'
     try {
-        $null = & $pwsh -NoProfile -NonInteractive -File $runner -Out $out -Root $root @Arguments 2>&1
+        # The pipe gives the run a stdin that is no console.
+        $null = '' | & $pwsh -NoProfile -NonInteractive -File $File -Out $out -Root $root @Arguments 2>&1
         if (-not (Test-Path -LiteralPath $out)) { return '' }
         return (@(Get-Content -LiteralPath $out) -join '; ')
     } finally {
@@ -484,6 +597,24 @@ CheckRun 'local boot, failure after the check-in: error, prompt' `
     'post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' @('-Boot', 'local')
 CheckRun 'local boot, capture failure after the check-in: error, prompt' `
     'post service/Pre_Stage1.php taskid=9; capture checkedin=True; report error; cmd.exe' @('-Boot', 'local', '-Type', 'up')
+
+# ----- the real Invoke-FogDeploy up to diskpart, with a target disk menu (#3575)
+
+$menuRunner = Join-Path $PSScriptRoot 'fogwinpe.DiskMenu.ps1'
+foreach ($case in @(
+        @('second', 'the second disk is chosen: diskpart names that disk only', 'ask 300; diskpart select disk 1, clean; disks named: 1'),
+        @('cancel', 'cancel: no diskpart', "ask 300; stop $canceled"),
+        @('timeout', 'timeout: no diskpart', "ask 300; stop $noTime"),
+        @('wrong3', 'three wrong answers: no diskpart', "ask 300; ask 300; ask 300; stop $three"),
+        @('usb-no', 'a USB disk that is not confirmed: no diskpart', "ask 300; ask 300; stop $notYes"),
+        @('noconsole', 'the real Read-FogLine with no console: no diskpart', "stop $noKeys"),
+        @('swap', 'the disk changed after the choice: no diskpart', 'ask 300; stop Disk 1 changed after it was chosen; the disk was not changed.'),
+        @('none', 'no diskselect: nobody is asked, the first disk as before', 'diskpart select disk 0, clean; disks named: 1'),
+        @('capture', 'a capture never asks', 'stop Found 0 Windows volumes on disk 0; a capture needs exactly one.')
+    )) {
+    $got = Invoke-Run @('-Run', $case[0]) $menuRunner
+    Check "deploy menu, $($case[1]) [$got]" ($case[2] -ceq $got)
+}
 
 # The header, read by the real Get-FogAnswer from a real response.
 foreach ($value in 'none', '') {

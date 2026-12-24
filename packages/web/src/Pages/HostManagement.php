@@ -1561,7 +1561,7 @@ class HostManagement extends FOGPage
             => self::makeInput('form-control', 'tokenName', _('What this token is for'), 'text', 'tokenName', '', true, false, -1, 191),
             self::makeLabel($labelClass, 'tokenUses', _('Uses'))
             => '<div class="input-group">'
-            . self::makeInput('form-control', 'tokenUses', '', 'number', 'tokenUses', '1', true, false, -1, -1, 'min="1"')
+            . self::makeInput('form-control', 'tokenUses', '', 'number', 'tokenUses', '1', true, false, -1, -1, 'min="1"' . self::fieldWhen([], [], ['tokenUnlimited' => 'unchecked']))
             . '<div class="input-group-text">'
             . self::makeInput('form-check-input mt-0', 'tokenUnlimited', '', 'checkbox', 'tokenUnlimited', '1')
             . ' <label for="tokenUnlimited" class="ms-1">' . _('Unlimited') . '</label>'
@@ -3688,18 +3688,10 @@ class HostManagement extends FOGPage
         );
 
         // MAC Address Table
-        $buttons = '<div class="btn-group float-end">';
-        // Secondary, not primary: this sits immediately LEFT of the primary
-        // split button in the same group, and two blues touching read as one
-        // wide button. The split button acts on the selected rows and stays the
-        // primary; adding a new address supports it. Same relationship as
-        // "Create New X" sitting left of "Add selected" on association tabs.
-        $buttons .= self::makeButton(
-            'macaddress-add',
-            _('Add New MAC Address'),
-            'btn btn-secondary'
-        );
-        $buttons .= self::makeSplitButton(
+        // Two float-end siblings, not one group around both: the split button
+        // is a group itself, and the stylesheet joins siblings only. The first
+        // emitted lands rightmost.
+        $buttons = self::makeSplitButton(
             'macaddress-table-update-image',
             _('Mark selected image ignore'),
             [
@@ -3733,7 +3725,16 @@ class HostManagement extends FOGPage
             'primary',
             $props
         );
-        $buttons .= '</div>';
+        // Secondary, not primary: this sits immediately LEFT of the primary
+        // split button, and two blues touching read as one wide button. The
+        // split button acts on the selected rows and stays the primary;
+        // adding a new address supports it. Same relationship as "Create New
+        // X" sitting left of "Add selected" on association tabs.
+        $buttons .= self::makeButton(
+            'macaddress-add',
+            _('Add New MAC Address'),
+            'btn btn-secondary float-end'
+        );
         $buttons .= self::makeButton(
             'macaddress-table-delete',
             _('Delete selected'),
@@ -4471,6 +4472,34 @@ class HostManagement extends FOGPage
             self::fogNoField()
         );
         $allowCreate = DirectoryRejoin::allowsCreate($config);
+        $phase = strtolower((string)($state['phase'] ?? ''));
+        // A stored operation that may have changed the computer or its
+        // account, or one nobody can read, is cleared by an operator's
+        // explicit decision. Nothing else clears it.
+        $needsReview = $unreadable
+            || in_array($phase, ['started', 'awaiting_reboot', 'unknown', 'failed'], true);
+        // An OU placement (Move) request that may have run, or whose result is
+        // unknown. An operator reads the directory, then clears an unknown
+        // one, or one stuck as may-have-run, so the next check-in may try again.
+        try {
+            $moves = DirectoryPlacementIntent::pendingReview($this->obj);
+        } catch (\Throwable $e) {
+            // The rest of the form still renders; the operator can see why
+            // the placement review is missing.
+            self::logFault('directory placement review unreadable for host ' . (int)$this->obj->get('id') . ': ' . $e->getMessage());
+            $moves = [];
+        }
+        // A save that clears a review applies no other setting, so those
+        // settings hide while a clear box is ticked. A rule names only the
+        // boxes this page draws: a rule with a missing box does nothing.
+        $notClearing = [];
+        if ($needsReview) {
+            $notClearing['rejoin_clear_review'] = 'unchecked';
+        }
+        if ($moves) {
+            $notClearing['rejoin_clear_intent'] = 'unchecked';
+        }
+        $notClearing = self::fieldWhen($notClearing);
         $fields[
             self::makeLabel(
                 $labelClass,
@@ -4490,6 +4519,7 @@ class HostManagement extends FOGPage
                 -1,
                 -1,
                 ($allowCreate ? 'checked' : '') . self::fogNoField()
+                    . $notClearing
             ) . '</div>';
 
         $formAction = self::makeTabUpdateURL(
@@ -4528,10 +4558,9 @@ class HostManagement extends FOGPage
                 . \Initiator::e(_('Inspect target candidate')) . '</button>'
                 : ''
             )
-            . '<div id="rejoin-target-candidate"></div>'
+            . '<div id="rejoin-target-candidate"' . $notClearing . '></div>'
             . '</div></details>';
 
-        $phase = strtolower((string)($state['phase'] ?? ''));
         $phaseLabels = [
             'ready' => _('Ready'),
             'started' => _('In progress'),
@@ -4613,11 +4642,6 @@ class HostManagement extends FOGPage
             && \FOG\Agent\DirectoryRejoin::canConfirmRetry($state)
             && $currentObservation
             && 'false' === ($observation['secure_channel'] ?? '');
-        // A stored operation that may have changed the computer or its
-        // account, or one nobody can read, is cleared by an operator's
-        // explicit decision. Nothing else clears it.
-        $needsReview = $unreadable
-            || in_array($phase, ['started', 'awaiting_reboot', 'unknown', 'failed'], true);
         if (!$unreadable && !\FOG\Agent\DirectoryRejoin::canConfirmRetry($state)) {
             $candidatePanel .= '<p class="small text-muted">'
                 . \Initiator::e(
@@ -4662,17 +4686,6 @@ class HostManagement extends FOGPage
                 . '<p class="small text-muted">'
                 . \Initiator::e(_('The previous operation may have changed this computer or its directory account. Clearing records your decision; it does not undo anything. The agent may still hold a local review marker until its own review.'))
                 . '</p>';
-        }
-        // An OU placement (Move) request that may have run, or whose result is
-        // unknown. An operator reads the directory, then clears an unknown
-        // one, or one stuck as may-have-run, so the next check-in may try again.
-        try {
-            $moves = DirectoryPlacementIntent::pendingReview($this->obj);
-        } catch (\Throwable $e) {
-            // The rest of the form still renders; the operator can see why
-            // the placement review is missing.
-            self::logFault('directory placement review unreadable for host ' . (int)$this->obj->get('id') . ': ' . $e->getMessage());
-            $moves = [];
         }
         if ($moves) {
             $move = $moves[0];
@@ -4740,7 +4753,7 @@ class HostManagement extends FOGPage
                     false,
                     -1,
                     -1,
-                    self::fogNoField()
+                    self::fogNoField() . $notClearing
                 ) . '</div>';
         }
 
@@ -9634,7 +9647,7 @@ class HostManagement extends FOGPage
         $button = self::makeButton(
             'setHardwareModel',
             _('Set hardware model'),
-            'btn btn-secondary float-start ms-2'
+            'btn btn-secondary float-start'
         );
         $modal = self::makeModal(
             'setHardwareModelModal',
@@ -10226,7 +10239,7 @@ class HostManagement extends FOGPage
         $button = self::makeButton(
             'massEditSelected',
             _('Mass edit'),
-            'btn btn-secondary float-start ms-2'
+            'btn btn-secondary float-start'
         );
 
         $modal = self::makeModal(
@@ -10318,27 +10331,16 @@ class HostManagement extends FOGPage
             'btn btn-success'
         );
 
-        $modal = self::makeModal(
-            'queueTaskModal',
-            '<h4 class="card-title">'
-            . _('Queue task on selected hosts')
-            . '<span class="queue-task-name"></span></h4>',
+        $modal = self::queueTaskModal(
+            _('Queue task on selected hosts')
+            . '<span class="queue-task-name"></span>',
             '<div id="queue-task-picker">' . $accordion . '</div>'
             . '<div id="queue-task-form-holder"></div>',
             self::makeButton(
-                'queueTaskClose',
-                _('Cancel'),
-                'btn btn-outline-secondary float-start',
-                'data-bs-dismiss="modal"'
-            )
-            . self::makeButton(
                 'queueTaskSend',
                 _('Create'),
                 'btn btn-primary float-end d-none'
-            ),
-            '',
-            'success',
-            'modal-lg'
+            )
         );
 
         return [
@@ -10528,50 +10530,11 @@ class HostManagement extends FOGPage
     private function _quickTaskItems()
     {
         // ?node=host&sub=deployMulti resolves to host.task
-        // (Authorization::_subToAction maps the 'deploy' prefix), so a user
-        // without it would be shown three buttons that can only be refused.
-        if (!Authorization::can('host.task')) {
-            return '';
-        }
-
-        $items = '';
-        $types = [TaskType::DEPLOY, TaskType::CAPTURE, TaskType::MULTICAST];
-        foreach ($types as $typeId) {
-            $TaskType = new TaskType($typeId);
-            // A server whose taskTypes row was deleted simply loses that
-            // button, the same way the accordion loses the entry.
-            if (!$TaskType->isValid()) {
-                continue;
-            }
-            // Nor a type the role may not start (GH-1878).
-            if (!Authorization::canTaskType($typeId)) {
-                continue;
-            }
-            // get(), not ->prop. These are FOGController instances built
-            // by getClass(); the class has no __get, so a property read
-            // answers null and the button label comes out blank -- which is
-            // exactly what the first cut of this did. The accordion above
-            // reads properties because ITS objects come from
-            // Route::getList(), which hands back plain decoded objects.
-            // Outline green, not solid. These sit touching Queue Task (solid
-            // btn-success) in one btn-group, and four touching solid greens
-            // read as one wide button. Outline keeps them in the tasking
-            // color family while each one-click task reads as its own
-            // button. Queue Task stays solid: gray would put it against the
-            // gray Edit groups beside it, the case its own comment avoids.
-            $items .= self::makeButton(
-                'quicktask-' . (int)$TaskType->get('id'),
-                '<i class="fas fa-' . \Initiator::e($TaskType->get('icon'))
-                . '"></i> ' . \Initiator::e($TaskType->get('name')),
-                'btn btn-outline-success quicktask',
-                ' type="button" disabled="disabled"'
-                . ' data-type="' . (int)$TaskType->get('id') . '"'
-                . ' data-access="' . \Initiator::e($TaskType->get('access'))
-                . '" data-name="' . \Initiator::e($TaskType->get('name')) . '"'
-            );
-        }
-
-        return $items;
+        // (Authorization::_subToAction maps the 'deploy' prefix).
+        return self::quickTaskButtons(
+            'host.task',
+            [TaskType::DEPLOY, TaskType::CAPTURE, TaskType::MULTICAST]
+        );
     }
     /**
      * The task options form for an ad-hoc selection of hosts.

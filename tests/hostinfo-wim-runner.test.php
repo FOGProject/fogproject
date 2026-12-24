@@ -22,7 +22,9 @@
  *    and report-token.test.php);
  *  - edge input: engine=WIM, an empty engine, an unknown engine, an array,
  *    engine=wim in the query string only, a WIM multicast;
- *  - FOS is unchanged: a Partclone task with no engine gets its reply.
+ *  - FOS is unchanged: a Partclone task with no engine gets its reply;
+ *  - Quick Registration: the refusal comes before the samebootok answer, so
+ *    a FOS that registered the host restarts, and WinPE boots next.
  *
  * The read and upload tokens: an admitted WinPE call reaches
  * ContentToken::forTask() and UploadToken::forTask() with content=1 and
@@ -277,6 +279,20 @@ foreach (['capture' => PARITY_CAPTURE, 'deploy' => PARITY_DEPLOY] as $name => $t
         is_array($fields) && !array_key_exists('wimindex', $fields) && !array_key_exists('wimappliedbytes', $fields)
     );
 }
+
+// ----- Quick Registration: FOS is refused before it can keep running (#3575)
+
+// A FOS that has just registered asks hostinfo.php for the new WIM task. It
+// must be refused before the reply offers samebootok=1, so FOS restarts and
+// the next network boot starts WinPE. The harness starts after the line that
+// sets samebootok, so this reads the order in the source.
+$src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/hostinfo.php');
+$admit = strpos($src, 'ImagingEngine::assertAllowed($Image, false, $runner)');
+$same = strpos($src, "'samebootok' =>");
+$t->check(
+    'hostinfo.php checks the runner before it answers samebootok',
+    false !== $admit && false !== $same && $admit < $same
+);
 
 // ----- the token mint is engine-blind: admission is the only gate
 

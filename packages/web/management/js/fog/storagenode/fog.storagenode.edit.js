@@ -170,7 +170,8 @@
             if (err || !data || !data.pin) {
                 return;
             }
-            $('#tlsPin').val(data.pin);
+            // change: the rule of Accept captures over HTTPS reads the pin.
+            $('#tlsPin').val(data.pin).trigger('change');
             clearSeenPin();
         });
     });

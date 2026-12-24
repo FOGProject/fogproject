@@ -195,7 +195,8 @@ $t->check(
         $commonJs,
         $quick
     )
-    && false !== strpos($quick[1], 'sub=deploy')
+    && false !== strpos($quick[1], '$.groupTaskFormUrl(')
+    && false !== strpos($commonJs, "'?node=group&sub=deploy&id='")
 );
 // The multicast page and the group task form call it with no quick-task click
 // first, so it is defined when the file loads, not inside another function.

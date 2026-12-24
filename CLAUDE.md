@@ -778,6 +778,15 @@ reference pair is an association tab: `[Create New X (secondary)][Add selected
 (primary)]`, and the host MAC table repeats it: `[Add New MAC Address
 (secondary)][Mark selected… (primary split)]`.
 
+**The buttons on one side of a row are joined.** They touch, and only the outer
+corners of the run are round. "Joined button rows" in `fog-default-ui.scss`
+does this for every `float-start` and `float-end` button, in core and plugins,
+and it skips hidden buttons. So put no `ms-*` or `me-*` on such a button
+(`tests/joined-button-rows.test.php` refuses it), and do not nest one
+`.btn-group` in another. Two or more grays in one run, or two or more reds,
+are drawn as outlines by the same rule: keep `btn-secondary` and `btn-danger`
+in the markup.
+
 Watch the emission order, and check what the *container* is first — **floats do
 nothing inside a flex container**, and most of the containers here are flex:
 - Bare `float-end` siblings in a **block** container — **first emitted lands

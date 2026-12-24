@@ -738,7 +738,7 @@ $page = static function ($sub, $index = 0, $can = 'edit') {
     try {
         (new WidPage())->{$sub . 'Post'}();
     } catch (EfdSent $sent) {
-        return [$sent->status, $sent->body, WidSsh::$connects > 0];
+        return [$sent->status, $sent->body, WidSsh::connected()];
     }
     return [0, [], false];
 };

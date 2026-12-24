@@ -26,6 +26,15 @@ class WidSsh extends FOGSSH
     /** @var bool the session is dead until the next connect */
     public static $dropped = false;
 
+    /**
+     * Was a session opened since the count was set to 0?
+     *
+     * @return bool
+     */
+    public static function connected()
+    {
+        return self::$connects > 0;
+    }
     public function connect($host = '', $port = 0, $autologin = true, $connectmethod = 'ssh2_connect')
     {
         self::$connects++;

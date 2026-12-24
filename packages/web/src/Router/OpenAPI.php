@@ -3431,9 +3431,9 @@ class OpenAPI extends FOGBase
                         . 'created without it uses partclone. A wim image '
                         . 'is captured and deployed through WinPE: only a '
                         . 'unicast deploy or capture of a registered host, '
-                        . 'with no target-disk menu and no firmware-first '
-                        . 'step; any other task for it is refused with a '
-                        . '400. A wim image cannot allow remote pull.'
+                        . 'with no firmware-first step; any other task for '
+                        . 'it is refused with a 400. A wim image cannot '
+                        . 'allow remote pull.'
                 ],
                 // The same plain varchar (#3384).
                 'wimcompress' => [
