@@ -963,6 +963,11 @@ $t->check('pullnow: asks for a pull at the next pass', 202 === $status && 1 === 
 $pdo->exec("UPDATE remoteImages SET riState = 'conflict', riPullRequested = 0 WHERE riID = $linkID");
 list($status) = $call('pullnowPost', ['link' => $linkID]);
 $t->check('pullnow: a conflict is not pulled until the source copy is accepted', 409 === $status && 0 === (int)rpfRow($pdo, "SELECT riPullRequested FROM remoteImages WHERE riID = $linkID")['riPullRequested']);
+$pdo->exec("UPDATE remoteImages SET riLastSuccess = NULL WHERE riID = $linkID");
+list($status) = $call('acceptPost', ['link' => $linkID]);
+$l = rpfRow($pdo, "SELECT * FROM remoteImages WHERE riID = $linkID");
+$t->check('accept: before the first pull no verified file list is needed', 202 === $status && 'idle' === $l['riState'] && 1 === (int)$l['riPullRequested']);
+$pdo->exec("UPDATE remoteImages SET riState = 'conflict', riPullRequested = 0, riLastSuccess = '2026-01-01 00:00:00' WHERE riID = $linkID");
 list($status) = $call('acceptPost', ['link' => $linkID]);
 $t->check('accept: a local copy with no verified file list is refused', 409 === $status);
 $gen1 = ['A.img' => str_repeat('a1', 40)];
