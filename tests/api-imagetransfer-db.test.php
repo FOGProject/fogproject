@@ -492,7 +492,7 @@ $pdo->exec(
 );
 $pdo->exec(
     "UPDATE `images` SET `imageEngine` = 'wim', `imageWimCompress` = 'fast', `imageWimIndex` = 6, "
-    . '`imageWimAppliedBytes` = 20000000000, `imageOSID` = 1 WHERE `imageID` = 6'
+    . '`imageWimAppliedBytes` = 20000000000, `imageWimRecovery` = 1, `imageOSID` = 1 WHERE `imageID` = 6'
 );
 $assoc->execute([6]);
 $verified->execute([6, 5, 3, 'verified']);
@@ -538,6 +538,10 @@ $t->check(
     'wim' === ($wimGrant['image']['engine'] ?? null) && 'fast' === ($wimGrant['image']['wimCompress'] ?? null)
     && '6' === (string)($wimGrant['image']['wimIndex'] ?? '')
     && '20000000000' === (string)($wimGrant['image']['wimAppliedBytes'] ?? '')
+);
+$t->check(
+    'WIM grant with wim: the image holds the recovery partition option that the pick copies (#3578)',
+    1 === (int)($wimGrant['image']['wimRecovery'] ?? 0)
 );
 $same = static function ($grant) {
     unset($grant['token'], $grant['expires']);

@@ -674,6 +674,20 @@ $t->check(
     'WIM: the next generation of the source changes the three values again (' . json_encode($wim()) . ')',
     ['wim', 'none', '1', '0', '3', '1'] === array_values($wim()) && ['wim', 1, 0] === $captured(3) && 'idle' === $link()['riState']
 );
+// The recovery partition option (#3578) is the choice of this server after
+// the pick, so a pull changes it in neither direction.
+foreach ([[0, '1'], [1, '0']] as list($here, $source)) {
+    $localWim();
+    $pdo->exec("UPDATE images SET imageWimRecovery = $here WHERE imageID = 10");
+    $world->imageRow = ['wimRecovery' => $source] + $wimRow;
+    $pass();
+    $after = rpfRow($pdo, 'SELECT imageWimRecovery, imageGeneration FROM images WHERE imageID = 10');
+    $t->check(
+        "WIM: a pull keeps the local recovery partition option $here when the source sends $source (" . json_encode($after) . ')',
+        [(string)$here, '2'] === array_map('strval', array_values($after))
+    );
+}
+$pdo->exec('UPDATE images SET imageWimRecovery = 0 WHERE imageID = 10');
 
 // A row that cannot be used moves no file.
 $unknownEngine = 'The source sent an imaging engine that this server does not know.';

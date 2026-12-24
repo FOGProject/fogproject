@@ -859,6 +859,25 @@ $t->check(
 );
 $pdo->exec('DELETE FROM remoteImages');
 $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
+// The recovery partition option (#3578) is copied for a WIM image only. A
+// source without that option sends no key.
+foreach ([
+    'a WIM image with the option on' => [['wimRecovery' => '1'] + $wimDef, 1],
+    'a WIM image with the option on, sent as true' => [['wimRecovery' => true] + $wimDef, 1],
+    'a WIM image with the option off' => [['wimRecovery' => '0'] + $wimDef, 0],
+    'a WIM image from a source without the option' => [$wimDef, 0],
+    'a Partclone image with the option on' => [['wimRecovery' => '1'] + $partcloneDef, 0],
+] as $label => list($def, $stored)) {
+    $imageDef = $def;
+    list($status, $body) = $call('pickPost', $wimPick);
+    $img = rpfRow($pdo, 'SELECT * FROM images WHERE imageID = ' . (int)($body['imageid'] ?? 0));
+    $t->check(
+        "pick, $label: imageWimRecovery is $stored ($status " . json_encode($img['imageWimRecovery'] ?? null) . ')',
+        202 === $status && (string)$stored === (string)($img['imageWimRecovery'] ?? '')
+    );
+    $pdo->exec('DELETE FROM remoteImages');
+    $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
+}
 $imageDef = $partcloneDef;
 // #3050: the grant's image row carries the architecture (by name), sector
 // size, size and capture time.

@@ -6,7 +6,7 @@ marked `yes` in the last column uses the shared rule of `conditional-fields.md`.
 A later change that converts a page updates its rows here.
 
 The audit reads core as it is on `working-1.9` at `79e5c9fa73`, and fog-plugins
-at `3093455c40`, both from 2026-12-22. It lists 173 core fields and 24
+at `3093455c40`, both from 2026-12-22. It lists 174 core fields and 24
 plugin fields. `cleanBootEntries` (#3567) and `wimRecovery` (#3578) are newer
 than that commit.
 The last column of the plugin rows is as of FOGProject/fog-plugins#87.

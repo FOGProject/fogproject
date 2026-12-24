@@ -38,6 +38,7 @@ use FOG\Service\ImagePull;
 use FOG\Service\RemoteApply;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageChunker;
+use FOG\Util\ImagingEngine;
 use FOG\Util\RemoteSecret;
 use FOG\Util\SharedSettings;
 use FOG\Util\TokenIssueForm;
@@ -1545,6 +1546,12 @@ class RemoteServerManagement extends FOGPage
                     // image (#3577). A key the source did not send stays unset.
                     foreach (RemotePull::imageMetadata($definition) as $key => $value) {
                         $Image->set($key, $value);
+                    }
+                    // The recovery partition option (#3578) is copied here
+                    // only: the disk layout is a choice of the server that
+                    // deploys, so no later pull changes it.
+                    if (ImagingEngine::WIM === $Image->get('engine') && 1 === (int)($definition['wimRecovery'] ?? 0)) {
+                        $Image->set('wimRecovery', 1);
                     }
                     if (!self::savePlainInsert($Image, _('Add image failed!'))) {
                         throw new \Exception(_('Add image failed!'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
