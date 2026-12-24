@@ -490,4 +490,19 @@
         }
         $(legendSel).html(legend.join(' &nbsp; '));
     };
+    // A paged grid inside an Overview pane. The pane owns its lifetime and
+    // calls ajax.reload(null, false) on its usual refresh.
+    $.fogOverview.registerGrid = function(selector, node, sub, id, options) {
+        return $(selector).registerTable(null, $.extend({
+            scroller: false,
+            select: false,
+            serverSide: true,
+            processing: true,
+            ajax: {
+                url: '../management/index.php?node=' + node + '&sub=' + sub
+                    + (id ? '&id=' + encodeURIComponent(id) : ''),
+                type: 'POST'
+            }
+        }, options));
+    };
 })(jQuery);

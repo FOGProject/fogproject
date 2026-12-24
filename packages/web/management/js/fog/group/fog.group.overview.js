@@ -17,6 +17,7 @@
     // SUMMARY PANE
 
     var overviewTable = null,
+        recentTable = null,
         overviewPowerBtn = null;
 
     // The old pane's DataTable is destroyed before its markup goes, so a
@@ -25,6 +26,10 @@
         if (overviewTable) {
             overviewTable.destroy();
             overviewTable = null;
+        }
+        if (recentTable) {
+            recentTable.destroy();
+            recentTable = null;
         }
     }
 
@@ -57,30 +62,19 @@
             .toggleClass('card-primary', !warn);
     }
 
-    // The hosts table. Client-side: the rows come with the JSON. Built once
-    // per pane; refreshes replace the rows and keep the sort, search and page.
-    function overviewHostsTable(i18n) {
-        if (overviewTable) {
-            return overviewTable;
-        }
+    function overviewHostsTable(i18n, id) {
         var pingBadge = {
             online: 'text-bg-success',
             offline: 'text-bg-danger',
             unknown: 'text-bg-secondary'
         };
-        overviewTable = $('#group-overview-hosts').registerTable(null, {
-            data: [],
-            // Classic paging: the pane is filled after the page loads, and
-            // a short member list does not need Scroller.
-            scroller: false,
-            // The grid is not a selection list.
-            select: false,
+        return $.fogOverview.registerGrid('#group-overview-hosts', 'group', 'getOverviewMemberGrid', id, {
             columns: [
                 {data: 'name'},
-                {data: 'mac'},
-                {data: 'ip'},
+                $.escapedColumn('mac'),
+                $.escapedColumn('ip'),
                 {data: 'ping'},
-                {data: 'image'},
+                $.escapedColumn('image'),
                 {data: 'task'},
                 {data: 'deployed'},
                 {data: 'disk'}
@@ -173,7 +167,6 @@
             rowId: 'id',
             language: {emptyTable: i18n.noHosts || ''}
         });
-        return overviewTable;
     }
 
     function renderGroupOverview(d) {
@@ -269,30 +262,26 @@
         });
         $('#group-overview-profiles').html(profiles || none);
 
-        // 4. Hosts. clear().rows.add().draw(false) keeps the user's sort,
-        // search and page. registerTable() loads the saved table state from
-        // the server, so DataTables builds the table after registerTable()
-        // returns. A draw before that throws (there is no tbody yet), so the
-        // rows go in through ready(), which waits for the build.
-        var hostsTable = overviewHostsTable(i18n);
-        hostsTable.ready(function() {
-            hostsTable.clear().rows.add(d.hosts).draw(false);
-        });
-
-        // 5. Recent tasks.
-        var recent = '';
-        $.each(d.recent, function(i, r) {
-            recent += '<tr><td>' + $.escapeHtml(r.time) + '</td><td>'
-                + $.escapeHtml(r.host) + '</td><td>' + $.escapeHtml(r.type)
-                + '</td><td>' + $.escapeHtml(r.image) + '</td><td>'
-                + $.escapeHtml(String(i18n[r.state] || r.state))
-                + '</td></tr>';
-        });
-        if (recent === '') {
-            recent = '<tr><td colspan="5" class="text-muted">'
-                + $.escapeHtml(i18n.noDeploys || '') + '</td></tr>';
+        var id = $('#group-overview-card').data('group-id');
+        if (overviewTable) {
+            overviewTable.ajax.reload(null, false);
+            recentTable.ajax.reload(null, false);
+        } else {
+            overviewTable = overviewHostsTable(i18n, id);
+            recentTable = $.fogOverview.registerGrid('#group-overview-recent', 'group', 'getOverviewRecentGrid', id, {
+                order: [[0, 'desc']],
+                columns: [
+                    $.escapedColumn('time'),
+                    $.escapedColumn('host'),
+                    $.escapedColumn('type'),
+                    $.escapedColumn('image'),
+                    {data: 'state', render: function(data, type) {
+                        return type === 'display' ? $.escapeHtml(i18n[data] || data) : data;
+                    }}
+                ],
+                language: {emptyTable: i18n.noDeploys || ''}
+            });
         }
-        $('#group-overview-recent tbody').html(recent);
 
         // 6. Agent versions of the members.
         $.fogRenderAgentVersions(
@@ -370,6 +359,7 @@
         $.ajax({
             url: '../management/index.php?node=group&sub=getOverview&id=' + id,
             dataType: 'json',
+            data: {overviewGrid: 1},
             success: function(d) {
                 // Dropped when the user has moved to another group.
                 if (id === overview.selectedId()) {

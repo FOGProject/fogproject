@@ -2425,11 +2425,42 @@ class SnapinManagement extends FOGPage
         ) {
             echo '<th>' . \Initiator::e($heading) . '</th>';
         }
+        self::renderOverviewAssetHeaders();
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
         echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
         echo '</div>';
+    }
+
+    /**
+     * Paged recent runs for the selected snapin.
+     *
+     * @return void
+     */
+    public function getOverviewRunsGrid()
+    {
+        $id = (int)$this->obj->get('id');
+        $scope = Authorization::scopedObjectWhere('host', '`snapinJobs`.`sjHostID`');
+        $now = self::toDisplay('now');
+        [$fields, $from, $where] = SnapinStats::recentRunGridSource(
+            $id,
+            (clone $now)->setTime(0, 0)->modify('-' . (SnapinStats::MAX_DAYS - 1) . ' days'),
+            $now->setTime(23, 59, 59),
+            $scope
+        );
+        $ok = self::overviewSqlText(_('Success'));
+        $failed = self::overviewSqlText(_('Failed'));
+        $fields['result'] = "IF(COALESCE({$fields['code']}, 0) = 0, $ok, $failed)";
+        $this->sendOverviewAssetGrid(
+            $fields,
+            $from,
+            $where,
+            ['completed' => static function ($value) {
+                return self::formatTime($value, self::displayFormat('datetime-short'));
+            }],
+            ['completed' => 'completedOrder']
+        );
     }
 
     /**
@@ -2656,7 +2687,7 @@ class SnapinManagement extends FOGPage
      *               'failureRate' => float|null, 'runs' => [hostID, host,
      *               completed, code, ok]]. data is [[date, count], ...].
      */
-    public static function overviewActivity($snapinID, $hostWhere = null)
+    public static function overviewActivity($snapinID, $hostWhere = null, bool $withRuns = true)
     {
         // The viewer's days, as DashboardPage::get30day() takes them.
         $end = self::toDisplay('now')->setTime(23, 59, 59);
@@ -2703,13 +2734,13 @@ class SnapinManagement extends FOGPage
         );
         $recent = [];
         foreach (
-            SnapinStats::recentRunsOfSnapin(
+            $withRuns ? SnapinStats::recentRunsOfSnapin(
                 $snapinID,
                 $yearStart,
                 $end,
                 self::OVERVIEW_RECENT_RUNS,
                 $hostWhere
-            ) as $row
+            ) : [] as $row
         ) {
             $recent[] = [
                 // NULL when the run's job is gone: no host, not host 0.
@@ -2746,7 +2777,8 @@ class SnapinManagement extends FOGPage
         // Only the hosts the user's sites reach: the host count and the runs.
         $activity = self::overviewActivity(
             $snapinID,
-            Authorization::scopedObjectWhere('host', '`snapinJobs`.`sjHostID`')
+            Authorization::scopedObjectWhere('host', '`snapinJobs`.`sjHostID`'),
+            !self::requestParam('overviewGrid')
         );
         $this->jsonSend(
             HTTPResponseCodes::HTTP_SUCCESS,

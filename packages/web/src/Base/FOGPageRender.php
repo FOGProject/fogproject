@@ -648,10 +648,15 @@ trait FOGPageRender
      *
      * @return void
      */
-    protected function renderHistoryTab(array $headerData, array $attributes, $title, $tableId)
+    protected function renderHistoryTab(array $headerData, array $attributes, $title, $tableId, bool $assets = false)
     {
         $this->headerData = $headerData;
         $this->attributes = $attributes;
+        if ($assets && Authorization::can('host.view')) {
+            // The description header of some history grids has no attributes.
+            $this->attributes = array_pad($attributes, count($headerData), []);
+            $this->appendHostAssetHeaders();
+        }
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
@@ -676,13 +681,14 @@ trait FOGPageRender
      *
      * @return void
      */
-    protected function renderHistoryData($scope, $route)
+    protected function renderHistoryData($scope, $route, bool $assets = false)
     {
         header('Content-type: application/json');
-        Route::listem(
-            $route,
-            ['hostID' => $scope]
-        );
+        if ($assets) {
+            Route::listemGrid($route, ['hostID' => $scope ?: [-1]]);
+        } else {
+            Route::listem($route, ['hostID' => $scope]);
+        }
         echo Route::getData();
         exit;
     }
@@ -698,7 +704,7 @@ trait FOGPageRender
      *
      * @return void
      */
-    protected function renderSnapinHistoryData($scope)
+    protected function renderSnapinHistoryData($scope, bool $assets = false)
     {
         header('Content-type: application/json');
         $checkStates = [
@@ -707,7 +713,7 @@ trait FOGPageRender
         ];
 
         $snapinJobs = self::positiveIntIds(
-            Route::getIds('snapinjob', ['hostID' => $scope])
+            Route::getIds('snapinjob', ['hostID' => $assets && !$scope ? [-1] : $scope])
         );
 
         // If there are no jobs in scope, return an empty datatable payload and
@@ -724,13 +730,12 @@ trait FOGPageRender
             ));
         }
 
-        Route::listem(
-            'snapintask',
-            [
-                'jobID' => $snapinJobs,
-                'stateID' => $checkStates
-            ]
-        );
+        $where = ['jobID' => $snapinJobs, 'stateID' => $checkStates];
+        if ($assets) {
+            Route::listemGrid('snapintask', $where);
+        } else {
+            Route::listem('snapintask', $where);
+        }
 
         echo Route::getData();
         exit;
@@ -822,6 +827,88 @@ trait FOGPageRender
             $this->headerData[] = \Initiator::e($label);
             $this->attributes[] = ['data-host-asset' => $key];
         }
+    }
+
+    /**
+     * Writes the optional headers of an Overview table.
+     *
+     * @return void
+     */
+    protected static function renderOverviewAssetHeaders()
+    {
+        if (Authorization::can('host.view')) {
+            foreach (self::hostAssetHeaders() as $key => $label) {
+                echo '<th data-host-asset="' . \Initiator::e($key) . '">'
+                    . \Initiator::e($label) . '</th>';
+            }
+        }
+    }
+
+    /**
+     * Sends an Overview grid over a scoped query with a hosts relation.
+     *
+     * @param array  $fields grid keys mapped to trusted SQL expressions
+     * @param string $from   trusted FROM clause, including the hosts table
+     * @param string $scope  trusted WHERE predicate, applied to all counts
+     * @param array  $format display formatters keyed by grid key
+     * @param array  $order  alternate order aliases keyed by grid key
+     *
+     * @return void
+     */
+    protected function sendOverviewAssetGrid(
+        array $fields,
+        string $from,
+        string $scope,
+        array $format = [],
+        array $order = []
+    ) {
+        parse_str(file_get_contents('php://input'), $request);
+        $assets = Authorization::can('host.view') ? Host::assetGridColumns($request) : [];
+        $columns = [];
+        $select = [];
+        foreach ($fields as $key => $expression) {
+            $select[] = "$expression AS `$key`";
+            $column = ['db' => $key, 'dt' => $key];
+            if (isset($format[$key])) {
+                $column['formatter'] = $format[$key];
+            }
+            if (isset($order[$key])) {
+                $column['order'] = $order[$key];
+            }
+            $columns[] = $column;
+        }
+        foreach ($assets as $asset) {
+            $select[] = '`' . $asset['db'] . '`';
+            $columns[] = $asset;
+        }
+        $query = '(SELECT ' . implode(', ', $select) . ' FROM ' . $from
+            . ($assets === [] ? '' : Host::ASSET_JOINS)
+            . ' WHERE ' . $scope . ')';
+        $query = str_replace('%', '%%', $query) . ' AS `%s`';
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
+            FOGManagerController::complex(
+                $request,
+                'overviewRows',
+                'id',
+                $columns,
+                "SELECT `%s` FROM $query %s %s %s",
+                "SELECT COUNT(`%s`) FROM $query %s",
+                "SELECT COUNT(`%s`) FROM $query",
+                null,
+                null,
+                'id'
+            )
+        ));
+    }
+
+    /**
+     * Quotes a translated display value in an Overview SQL expression.
+     *
+     * @return string
+     */
+    protected static function overviewSqlText(string $value): string
+    {
+        return "CONVERT(X'" . bin2hex($value) . "' USING utf8mb4)";
     }
 
     /**

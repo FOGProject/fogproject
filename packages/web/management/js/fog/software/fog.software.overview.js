@@ -35,29 +35,36 @@
         $('#software-overview-versions tbody').html(rows);
     }
 
-    function renderHosts(d, i18n) {
-        var hosts = d.hosts || [],
-            rows = $.map(hosts, function(h) {
-                var id = parseInt(h.id, 10) || 0;
-                // A host that never reported has no exit code to show.
-                return '<tr><td><a href="?node=host&sub=edit&id=' + id + '">'
-                    + $.escapeHtml(h.name) + '</a></td><td>'
-                    + '<span class="badge ' + (TONES[h.tone] || TONES.secondary)
-                    + '">' + $.escapeHtml(h.label) + '</span></td><td>'
-                    + $.escapeHtml(h.version) + '</td><td>'
-                    + (h.code === null ? '' : (parseInt(h.code, 10) || 0))
-                    + '</td><td>'
-                    + $.escapeHtml(h.checked || (h.code === null ? '' : i18n.never || ''))
-                    + '</td></tr>';
-            }).join('');
-        if (rows === '') {
-            rows = '<tr><td colspan="5" class="text-muted">'
-                + $.escapeHtml(i18n.noHosts || '') + '</td></tr>';
+    var hostsTable = null;
+
+    function renderHosts(i18n, id) {
+        if (hostsTable) {
+            hostsTable.ajax.reload(null, false);
+            return;
         }
-        $('#software-overview-hosts tbody').html(rows);
-        $('#software-overview-more').text(
-            d.more ? String(i18n.moreHosts || '').replace('%d', hosts.length) : ''
-        );
+        hostsTable = $.fogOverview.registerGrid('#software-overview-hosts', 'software', 'getOverviewHostGrid', id, {
+            order: [[1, 'asc']],
+            columns: [
+                {data: 'name', render: function(data, type, row) {
+                    return type === 'display'
+                        ? '<a href="?node=host&sub=edit&id=' + parseInt(row.id, 10) + '">'
+                            + $.escapeHtml(data) + '</a>'
+                        : data;
+                }},
+                {data: 'status', render: function(data, type, row) {
+                    return type === 'display'
+                        ? '<span class="badge ' + (TONES[row.tone] || TONES.secondary) + '">'
+                            + $.escapeHtml(data) + '</span>'
+                        : data;
+                }},
+                $.escapedColumn('version'),
+                $.escapedColumn('code'),
+                {data: 'checked', render: function(data, type, row) {
+                    return type === 'display' ? $.escapeHtml(data || (row.code === null ? '' : i18n.never || '')) : data;
+                }}
+            ],
+            language: {emptyTable: i18n.noHosts || ''}
+        });
     }
 
     function renderSoftwareOverview(d) {
@@ -83,7 +90,7 @@
             });
         });
         renderVersions(d.versions, i18n);
-        renderHosts(d, i18n);
+        renderHosts(i18n, $('#software-overview-card').data('software-id'));
     }
 
     function loadSoftwareOverview() {
@@ -97,6 +104,7 @@
         $.ajax({
             url: '../management/index.php?node=software&sub=getOverview&id=' + id,
             dataType: 'json',
+            data: {overviewGrid: 1},
             success: function(d) {
                 // Dropped when the user has moved to another entry.
                 if (id === overview.selectedId()) {
@@ -110,6 +118,12 @@
     // (fog.overview.js). This page fills the pane and polls it.
     var overview = $.fogOverview({
         root: ROOT,
+        beforePane: function() {
+            if (hostsTable) {
+                hostsTable.destroy();
+                hostsTable = null;
+            }
+        },
         onPane: function() {
             loadSoftwareOverview();
         }

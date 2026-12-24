@@ -39,35 +39,24 @@
         });
     }
 
-    function renderOffline(data, t) {
-        var body = $('#host-overview-offline tbody'),
-            more = $('#host-overview-offline-more'),
-            rows = data.offlineHosts || [];
-        if (!data.pingActive) {
-            body.html('');
-            more.text('');
-            return;
-        }
-        if (!rows.length) {
-            body.html(
-                '<tr><td colspan="3" class="text-muted">'
-                + $.escapeHtml(t.noOffline || '') + '</td></tr>'
-            );
-        } else {
-            body.html($.map(rows, function(r) {
-                return '<tr>'
-                    + '<td><a href="?node=host&sub=edit&id=' + parseInt(r.id, 10) + '">'
-                    + $.escapeHtml(r.name) + '</a></td>'
-                    + '<td>' + $.escapeHtml(r.ip) + '</td>'
-                    + '<td>' + $.escapeHtml(r.lastseen || t.never || '') + '</td>'
-                    + '</tr>';
-            }).join(''));
-        }
-        more.text(
-            data.offlineMore > 0
-                ? String(t.more || '').replace('%d', parseInt(data.offlineMore, 10))
-                : ''
-        );
+    function offlineHostsTable() {
+        var t = i18n();
+        return $.fogOverview.registerGrid('#host-overview-offline', 'host', 'getOverviewOfflineGrid', null, {
+            order: [[2, 'desc'], [0, 'asc']],
+            columns: [
+                {data: 'name', render: function(data, type, row) {
+                    return type === 'display'
+                        ? '<a href="?node=host&sub=edit&id=' + parseInt(row.id, 10) + '">'
+                            + $.escapeHtml(data) + '</a>'
+                        : data;
+                }},
+                $.escapedColumn('ip'),
+                {data: 'lastseen', render: function(data, type) {
+                    return type === 'display' ? $.escapeHtml(data || t.never || '') : data;
+                }}
+            ],
+            language: {emptyTable: t.noOffline || ''}
+        });
     }
 
     function render(data) {
@@ -81,7 +70,7 @@
         setTile('tasks', data.tasks || 0);
         listTile('agents', (data.agents && data.agents.total) || 0, 'getOverviewAgentHosts');
         $('#host-overview-ping-off').toggleClass('d-none', !!data.pingActive);
-        renderOffline(data, t);
+        $('#host-overview-offline').closest('.card-body').toggleClass('d-none', !data.pingActive);
         $.fogAgentHeadline(
             $('#host-overview-agent-headline'),
             data.agents || {},
@@ -97,12 +86,7 @@
     // hosts in that state, as the old summary did.
     function agentHostsTable() {
         var t = i18n(),
-            table = $('#host-overview-agent-hosts').registerTable(null, {
-                data: [],
-                // Classic paging: Scroller sizes from a visible container,
-                // and this card fills in after the page draws.
-                scroller: false,
-                select: false,
+            table = $.fogOverview.registerGrid('#host-overview-agent-hosts', 'host', 'getOverviewAgentGrid', null, {
                 order: [[0, 'asc']],
                 columns: [
                     {data: 'name'},
@@ -130,17 +114,6 @@
                                         + $.escapeHtml(t.unknown || '') + '</span>'
                                     : '';
                             }
-                            // Sort by padded parts: a string sort puts
-                            // 0.4.10 below 0.4.9.
-                            if (type === 'sort') {
-                                // Only the numeric head of a part is padded,
-                                // so '9-rc1' stays below '10'.
-                                return String(data).split('.').map(function(n) {
-                                    return n.replace(/^\d+/, function(d) {
-                                        return ('00000' + d).slice(-5);
-                                    });
-                                }).join('.');
-                            }
                             if (type !== 'display') {
                                 return data;
                             }
@@ -162,27 +135,12 @@
                 rowId: 'id',
                 language: {emptyTable: t.noAgents || ''}
             });
-        fetchAgentHosts(table);
         return table;
     }
 
-    // Fills the agent table. The card's Refresh calls it again.
-    function fetchAgentHosts(table, done) {
-        $.ajax({
-            url: '../management/index.php?node=host&sub=getOverviewAgentHosts',
-            dataType: 'json',
-            complete: done,
-            success: function(res) {
-                // The user may have left the page while this was in flight.
-                if (!document.querySelector('#host-overview-agent-hosts')) {
-                    return;
-                }
-                // registerTable() builds after the saved state loads, so the
-                // rows go in through ready().
-                table.ready(function() {
-                    table.clear().rows.add((res && res.data) || []).draw(false);
-                });
-            }
+    function reloadGrid(table, done) {
+        table.ready(function() {
+            table.ajax.reload(done, false);
         });
     }
 
@@ -196,6 +154,7 @@
             $.ajax({
                 url: '../management/index.php?node=host&sub=getOverview',
                 dataType: 'json',
+                data: {overviewGrid: 1},
                 complete: done,
                 success: render
             });
@@ -221,17 +180,18 @@
         });
     }
 
+    var offlineTable = offlineHostsTable(),
+        agentTable = agentHostsTable();
     load();
-    var agentTable = agentHostsTable();
-    refreshButton('#host-overview-offline-refresh', [load]);
-    // The headline above the table comes from getOverview, so the agent
-    // card's Refresh runs both requests.
-    refreshButton('#host-overview-agents-refresh', [
-        load,
-        function(done) {
-            fetchAgentHosts(agentTable, done);
-        }
+    refreshButton('#host-overview-offline-refresh', [
+        load, function(done) { reloadGrid(offlineTable, done); }
     ]);
-    // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
-    setInterval(load, POLL_MS);
+    refreshButton('#host-overview-agents-refresh', [
+        load, function(done) { reloadGrid(agentTable, done); }
+    ]);
+    // doPageLoad() clears intervals.
+    setInterval(function() {
+        load();
+        reloadGrid(offlineTable);
+    }, POLL_MS);
 })(jQuery);
