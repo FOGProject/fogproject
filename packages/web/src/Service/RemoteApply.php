@@ -12,6 +12,7 @@
 
 namespace FOG\Service;
 
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\Group;
@@ -209,6 +210,181 @@ final class RemoteApply extends FOGBase
     {
         return (string)self::query('SELECT rapServerID FROM remoteApplyPeers WHERE rapRemoteID = ?', [$remote])
             ->fetchColumn();
+    }
+
+    /**
+     * Compare or bind one existing host. Comparison changes no rows.
+     * The preview fingerprint requires the same evidence at confirmation.
+     */
+    public static function existingHost(
+        int $remote,
+        array $snapshot,
+        int $source,
+        int $host,
+        callable $lockPair,
+        string $review = '',
+        bool $acknowledged = false
+    ): array {
+        self::authorize('remoteserver', 'edit');
+        self::authorize('host', 'edit', $host);
+        if (NodeWrites::active() || $host < 1 || $source < 1) {
+            throw new \RuntimeException(_('The host binding is unavailable.'), 400);
+        }
+        return self::$DB->transaction(static function () use ($remote, $snapshot, $source, $host, $lockPair, $review, $acknowledged) {
+            $pin = $lockPair();
+            $server = $snapshot['serverId'];
+            $peer = self::query('SELECT rapPin FROM remoteApplyPeers WHERE rapServerID = ? AND rapRemoteID = ? FOR UPDATE',
+                [$server, $remote])->fetchColumn();
+            if ('' === $pin || $pin !== $peer) {
+                throw new \RuntimeException(_('Apply a verified export from this pairing before binding a host.'), 409);
+            }
+            self::authorize('host', 'edit', $host);
+            $local = self::query('SELECT hostName,hostExportOrigin FROM hosts WHERE hostID = ? FOR UPDATE', [$host])
+                ->fetch(\PDO::FETCH_ASSOC);
+            $row = $snapshot['collections']['host'][$source] ?? null;
+            if (!$local || !$row) {
+                throw new \RuntimeException(_('The selected host is outside the visible export or destination scope.'), 404);
+            }
+            $bound = self::binding($server, 'host', $source);
+            $owner = self::query("SELECT raoServerID,raoSourceID FROM remoteApplyObjects
+                WHERE raoType = 'host' AND raoLocalID = ? FOR UPDATE", [$host])->fetch(\PDO::FETCH_ASSOC);
+            if (($bound && (int)$bound['raoLocalID'] !== $host)
+                || ($owner && ($owner['raoServerID'] !== $server || (int)$owner['raoSourceID'] !== $source))
+            ) {
+                throw new \RuntimeException(_('One of the selected hosts already has another binding.'), 409);
+            }
+            foreach ($snapshot['refused']['macaddressassociation'] ?? [] as $refused) {
+                if (($refused['row']['hostId'] ?? null) === $source) {
+                    throw new \RuntimeException(_('The selected source host has an invalid MAC record.'), 409);
+                }
+            }
+            [$comparison, $shared] = self::hostEvidence($snapshot['collections'], $source, $host, $row['name'], $local['hostName']);
+            $comparison['review'] = hash('sha256', json_encode(
+                [$remote, $server, $pin, $source, $host, $comparison, $shared],
+                JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE
+            ));
+            if ('' === $review) {
+                return $comparison;
+            }
+            if (!hash_equals($comparison['review'], $review) || ($comparison['warning'] && !$acknowledged)) {
+                throw new \RuntimeException(_('Review the two hosts again and acknowledge any identity warning.'), 409);
+            }
+            if ($bound && 'imported' === $local['hostExportOrigin']) {
+                return $comparison;
+            }
+            foreach ($shared as $sourceMac => [$localMac, $from, $to]) {
+                $macBinding = self::binding($server, 'macaddressassociation', $sourceMac);
+                $macOwner = self::query("SELECT raoServerID,raoSourceID FROM remoteApplyObjects
+                    WHERE raoType='macaddressassociation' AND raoLocalID=? FOR UPDATE", [$localMac])->fetch(\PDO::FETCH_ASSOC);
+                if (($macBinding && (int)$macBinding['raoLocalID'] !== $localMac)
+                    || ($macOwner && ($macOwner['raoServerID'] !== $server || (int)$macOwner['raoSourceID'] !== $sourceMac))
+                ) {
+                    throw new \RuntimeException(_('A matching MAC address already has another binding.'), 409);
+                }
+                self::record($server, 'macaddressassociation', $sourceMac, $localMac, $from, array_intersect_assoc($from, $to));
+            }
+            self::record($server, 'host', $source, $host, $row, $row['name'] === $local['hostName'] ? $row : []);
+            self::query("UPDATE hosts SET hostExportOrigin = 'imported' WHERE hostID = ?", [$host]);
+            self::auditHostBinding($host, $remote, $server, $source, $local['hostExportOrigin'], 'imported');
+            return $comparison;
+        });
+    }
+
+    private static function hostEvidence(array $data, int $source, int $host, string $sourceName, string $localName): array
+    {
+        $localMacs = [];
+        foreach (self::query('SELECT hmID,hmMAC,hmPrimary,hmPending FROM hostMAC WHERE hmHostID=? ORDER BY hmID FOR UPDATE', [$host])
+            ->fetchAll(\PDO::FETCH_ASSOC) as $item) {
+            $mac = strtolower($item['hmMAC']);
+            $localMacs[$mac][] = [(int)$item['hmID'], ['mac' => $mac, 'primary' => (bool)$item['hmPrimary'], 'pending' => (bool)$item['hmPending']]];
+        }
+        $sourceMacs = [];
+        $shared = [];
+        foreach ($data['macaddressassociation'] as $id => $row) {
+            if ($row['hostId'] !== $source) {
+                continue;
+            }
+            unset($row['hostId']);
+            $mac = $row['mac'];
+            $other = self::query('SELECT h.hostID,h.hostName FROM hostMAC m JOIN hosts h ON h.hostID=m.hmHostID
+                WHERE m.hmMAC=? AND m.hmHostID<>? LIMIT 1 FOR UPDATE', [$mac, $host])->fetch(\PDO::FETCH_ASSOC);
+            if ($other) {
+                throw new \RuntimeException(self::allows('host', 'view', (int)$other['hostID'])
+                    ? sprintf(_('A source MAC address belongs to another host: %s.'), $other['hostName'])
+                    : _('A source MAC address belongs to another host.'), 409);
+            }
+            if (isset($sourceMacs[$mac]) || count($localMacs[$mac] ?? []) > 1) {
+                throw new \RuntimeException(_('A MAC address appears more than once for the selected host.'), 409);
+            }
+            $sourceMacs[$mac] = $row;
+            if (isset($localMacs[$mac])) {
+                [$localId, $values] = $localMacs[$mac][0];
+                $shared[$id] = [$localId, $row, $values];
+            }
+        }
+        if (!$shared) {
+            throw new \RuntimeException(_('The two hosts must share at least one MAC address.'), 409);
+        }
+        $remoteInventory = [];
+        foreach ($data['inventory'] as $observation) {
+            if ($observation['hostId'] === $source) {
+                $remoteInventory = $observation;
+                break;
+            }
+        }
+        $fields = array_flip(V2PeerExport::fields('inventory'));
+        $inventory = self::query('SELECT iSystemUUID,iSysserial FROM inventory WHERE iHostID=? FOR UPDATE', [$host])
+            ->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $sourceUuid = (string)($remoteInventory[$fields['iSystemUUID']] ?? '');
+        $sourceSerial = (string)($remoteInventory[$fields['iSysserial']] ?? '');
+        $localUuid = (string)($inventory['iSystemUUID'] ?? '');
+        $localSerial = (string)($inventory['iSysserial'] ?? '');
+        return [[
+            'source' => ['name' => $sourceName, 'macs' => array_keys($sourceMacs), 'uuid' => $sourceUuid, 'serial' => $sourceSerial],
+            'local' => ['name' => $localName, 'macs' => array_keys($localMacs), 'uuid' => $localUuid, 'serial' => $localSerial],
+            'warning' => strcasecmp(trim($sourceUuid), trim($localUuid)) !== 0 || trim($sourceSerial) !== trim($localSerial),
+        ], $shared];
+    }
+
+    /** Release the selected host of this pairing without contacting the source. */
+    public static function releaseHost(int $remote, int $host, callable $lockPair): void
+    {
+        self::authorize('remoteserver', 'edit');
+        self::authorize('host', 'edit', $host);
+        if (NodeWrites::active() || $host < 1) {
+            throw new \RuntimeException(_('The host binding is unavailable.'), 400);
+        }
+        self::$DB->transaction(static function () use ($remote, $host, $lockPair): void {
+            $lockPair();
+            $server = self::expected($remote);
+            self::authorize('host', 'edit', $host);
+            $origin = self::query('SELECT hostExportOrigin FROM hosts WHERE hostID=? FOR UPDATE', [$host])->fetchColumn();
+            $source = self::query("SELECT raoSourceID FROM remoteApplyObjects
+                WHERE raoServerID=? AND raoType='host' AND raoLocalID=? FOR UPDATE", [$server, $host])->fetchColumn();
+            if ('' === $server || 'imported' !== $origin || false === $source) {
+                throw new \RuntimeException(_('This host has no binding to the selected source.'), 409);
+            }
+            self::query("DELETE FROM remoteApplyObjects WHERE raoServerID=? AND (
+                (raoType='host' AND raoLocalID=?) OR
+                (raoType='macaddressassociation' AND raoLocalID IN (SELECT hmID FROM hostMAC WHERE hmHostID=?)) OR
+                (raoType='inventory' AND raoLocalID IN (SELECT iID FROM inventory WHERE iHostID=?)))", [$server, $host, $host, $host]);
+            self::query("UPDATE hosts SET hostExportOrigin='local' WHERE hostID=?", [$host]);
+            self::auditHostBinding($host, $remote, $server, (int)$source, 'imported', 'local');
+        });
+    }
+
+    private static function auditHostBinding(int $host, int $remote, string $server, int $source, string $before, string $after): void
+    {
+        $binding = "$remote/$server/$source";
+        $adding = 'imported' === $after;
+        $audit = Audit::current() ?: Audit::record(['type' => $adding ? 'remote.host.bind' : 'remote.host.release',
+            'subjectType' => 'host', 'subjectID' => $host]);
+        if (2 !== Audit::changes($audit, 'host', $host, [
+            'exportOrigin' => [$before, $after],
+            'remoteBinding' => [$adding ? '' : $binding, $adding ? $binding : ''],
+        ])) {
+            throw new \RuntimeException(_('The host binding change could not be audited.'));
+        }
     }
 
     /**

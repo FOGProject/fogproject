@@ -1,0 +1,132 @@
+<?php
+/**
+ * Explicit Remote FOG host binding and release against a scratch database.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package FOGProject
+ * @license http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link https://fogproject.org
+ */
+
+use FOG\Items\User;
+use FOG\Router\V2PeerExport;
+use FOG\Service\RemoteApply;
+
+if (!getenv('FOG_TEST_DSN')) {
+    exit(0);
+}
+require __DIR__ . '/lib/api-write-safety-db.php';
+FogTestHarness::boot('remote-host-binding-db');
+$db = wsafeSetup();
+$pdo = wsafePdo($db);
+apiRouteBindRealDb($db);
+FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+$actor = new User(1);
+foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', $actor);
+}
+$permissions = static function (array $nodes): void {
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $nodes]);
+};
+$permissions(['*']);
+$t = new FogChecks();
+$origin = str_repeat('b', 32);
+$pin = str_repeat('A', 43) . '=';
+$pair = static fn(): string => $pin;
+$pdo->prepare('INSERT INTO peerExportIdentity VALUES (1,?)')->execute([str_repeat('a', 32)]);
+$pdo->prepare('INSERT INTO remoteServers (rsID,rsName,rsURL,rsPin) VALUES (9,?,?,?)')
+    ->execute(['source', 'https://source.example.test/fog', $pin]);
+$pdo->prepare('INSERT INTO remoteApplyPeers (rapRemoteID,rapServerID,rapPin) VALUES (9,?,?)')->execute([$origin,$pin]);
+$pdo->exec("INSERT INTO hosts (hostID,hostName,hostDesc,hostExportOrigin) VALUES
+    (11,'existing','local settings','local'),(12,'second','other site','imported')");
+$pdo->exec("INSERT INTO hostMAC (hmID,hmHostID,hmMAC,hmPrimary,hmPending) VALUES
+    (21,11,'02:00:00:00:11:01',1,0),(22,11,'02:00:00:00:11:02',0,1),(23,12,'02:00:00:00:11:03',1,0)");
+$pdo->exec("INSERT INTO inventory (iHostID,iSystemUUID,iSysserial) VALUES (11,'local-uuid','local-serial')");
+$pdo->exec("INSERT INTO `groups` (groupName,groupExportOrigin) VALUES ('local-group','local')");
+$pdo->exec('INSERT INTO groupMembers (gmHostID,gmGroupID) VALUES (11,1)');
+$pdo->exec("INSERT INTO agentEnrollment (aeHostID,aeFingerprint,aeCSR,aeState)
+    VALUES (11,REPEAT('b',64),'synthetic','approved')");
+$ownership = static fn(): string => (string)$pdo->query('SELECT hostExportOrigin FROM hosts WHERE hostID=11')->fetchColumn();
+$rows = static fn(): array => $pdo->query('CHECKSUM TABLE hostMAC, inventory, groupMembers, agentEnrollment')
+    ->fetchAll(\PDO::FETCH_KEY_PAIR);
+$before = $rows();
+$inventory = array_flip(V2PeerExport::fields('inventory'));
+$snapshot = ['serverId' => $origin, 'collections' => [
+    'host' => [31 => ['name' => 'source-host']],
+    'macaddressassociation' => [
+        41 => ['hostId' => 31, 'mac' => '02:00:00:00:11:01', 'primary' => true, 'pending' => false],
+        42 => ['hostId' => 31, 'mac' => '02:00:00:00:11:04', 'primary' => false, 'pending' => false],
+    ],
+    'inventory' => [51 => ['hostId' => 31, $inventory['iSystemUUID'] => 'source-uuid', $inventory['iSysserial'] => 'source-serial']],
+]];
+$bind = static function (string $review = '', bool $ack = false, int $host = 11) use (&$snapshot, $pair): array {
+    return RemoteApply::existingHost(9, $snapshot, 31, $host, $pair, $review, $ack);
+};
+$rejects = static function (callable $action, int $code): bool {
+    try {
+        $action();
+    } catch (\RuntimeException $error) {
+        return $error->getCode() === $code;
+    }
+    return false;
+};
+$review = $bind();
+$t->check('comparison includes both inventories and all MACs without binding', $review['warning']
+    && $review['source']['uuid'] === 'source-uuid' && $review['local']['serial'] === 'local-serial'
+    && count($review['source']['macs']) === 2 && count($review['local']['macs']) === 2
+    && 'local' === $ownership() && $before === $rows());
+$t->check('an unacknowledged mismatch cannot bind', $rejects(static fn() => $bind($review['review']), 409));
+$snapshot['collections']['host'][31]['name'] = 'renamed-source';
+$t->check('stale comparison refuses confirmation', $rejects(static fn() => $bind($review['review'], true), 409));
+$snapshot['collections']['macaddressassociation'][42]['mac'] = '02:00:00:00:11:03';
+$t->check('a source MAC belonging to another host refuses the bind', $rejects($bind, 409));
+$snapshot['collections']['macaddressassociation'][42]['mac'] = '02:00:00:00:11:04';
+$t->check('a different host with no shared MAC cannot be attached', $rejects(static fn() => $bind('', false, 12), 409));
+$permissions(['remoteserver.edit']);
+$t->check('remote edit alone cannot bind or release', $rejects($bind, 403)
+    && $rejects(static fn() => RemoteApply::releaseHost(9, 11, $pair), 403));
+$pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (10,'Site A'),(20,'Site B')");
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1)');
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (20,11)');
+\FOG\Auth\SiteScope::forgetCaches();
+$permissions(['remoteserver.edit', 'host.view', 'host.edit']);
+$t->check('host edit outside the destination site cannot bind or release', $rejects($bind, 403)
+    && $rejects(static fn() => RemoteApply::releaseHost(9, 11, $pair), 403));
+$pdo->exec('UPDATE siteHostMembers SET shmSiteID=10 WHERE shmHostID=11');
+\FOG\Auth\SiteScope::forgetCaches();
+$snapshot['collections']['macaddressassociation'][42]['mac'] = '02:00:00:00:11:03';
+try {
+    $bind();
+    $t->check('a source MAC collision hides the other host outside scope', false);
+} catch (\RuntimeException $error) {
+    $t->check('a source MAC collision hides the other host outside scope',
+        $error->getCode() === 409 && strpos($error->getMessage(), 'second') === false);
+}
+$snapshot['collections']['macaddressassociation'][42]['mac'] = '02:00:00:00:11:04';
+$permissions(['*']);
+$review = $bind();
+$pdo->exec("CREATE TRIGGER refuse_binding_audit BEFORE INSERT ON auditChange
+    FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture audit failure'");
+$t->check('audit failure rolls back host origin and MAC bindings',
+    $rejects(static fn() => $bind($review['review'], true), 0) && 'local' === $ownership()
+    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM remoteApplyObjects')->fetchColumn());
+$pdo->exec('DROP TRIGGER refuse_binding_audit');
+$bind($review['review'], true);
+$binding = static fn(): array => $pdo->query('SELECT raoType,raoLocalID FROM remoteApplyObjects ORDER BY raoType')
+    ->fetchAll(\PDO::FETCH_KEY_PAIR);
+$export = static fn(): int => (int)$pdo->query('SELECT COUNT(*) FROM hosts WHERE hostID=11 AND ' . V2PeerExport::OWNERSHIP['host'])->fetchColumn();
+$t->check('bind changes ownership only and retains host, MAC and other rows',
+    'imported' === $ownership() && $before === $rows() && 0 === $export()
+    && array_map('intval', $binding()) === ['host' => 11, 'macaddressassociation' => 21]
+    && 'local settings' === $pdo->query('SELECT hostDesc FROM hosts WHERE hostID=11')->fetchColumn());
+$bind($review['review'], true);
+$t->check('repeating binding preserves the existing association and values', $before === $rows() && count($binding()) === 2);
+RemoteApply::releaseHost(9, 11, $pair);
+$t->check('release restores local export eligibility without changing the related rows',
+    'local' === $ownership() && [] === $binding() && 1 === $export() && $before === $rows());
+$t->check('bind and release are audited against the existing host',
+    2 === (int)$pdo->query("SELECT COUNT(*) FROM auditChange WHERE acSubjectID=11 AND acField='remoteBinding'")->fetchColumn());
+$t->check('another release is rejected', $rejects(static fn() => RemoteApply::releaseHost(9, 11, $pair), 409));
+$t->finish();
