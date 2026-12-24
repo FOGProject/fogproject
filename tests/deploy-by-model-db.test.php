@@ -543,6 +543,14 @@ $fos = $child(['--fos', $db, $extra, $token]);
 $t->check('FOS checks in from the filtered address' . $tail($fos), $taskID > 0 && false !== strpos($fos, "CHECKIN=$taskID\n"));
 $t->check('the secrets endpoint finds its task' . $tail($fos), false !== strpos($fos, "SECRETS=$taskID\n"));
 $t->check('a retry of its finished task is answered' . $tail($fos), false !== strpos($fos, '##'));
+// Every other hostless deploy has the same need.
+$out = $menu($drawn + ['mac0' => $extra], '--false');
+preg_match('/fogtoken=([0-9a-f]{64})/', $out, $found);
+$fos = $child(['--fos', $db, $extra, $found[1] ?? '']);
+$t->check(
+    'another hostless deploy from a filtered address: FOS checks in' . $tail($out) . $tail($fos),
+    false !== strpos($out, 'mac=' . $extra) && 1 === preg_match('/CHECKIN=[1-9]/', $fos)
+);
 $setting('FOG_QUICKREG_PENDING_MAC_FILTER', '');
 
 foreach (['no address' => '', 'an address that is not one' => 'zz:zz'] as $label => $mac) {

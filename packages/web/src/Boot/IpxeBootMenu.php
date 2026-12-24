@@ -3520,9 +3520,13 @@ class IpxeBootMenu extends BootMenuBase
         // One address, not the merged list: FOS parses /proc/cmdline with
         // `eval "export ${var}"` (funcs.sh), so a '|'-joined value would be
         // read as a pipeline rather than as a value.
+        //
+        // The pending filter can drop every address. The task then takes the
+        // first one the machine sent: a task with no address is one that no
+        // later request of FOS can find, and FOS waits in line forever.
         $mac = self::$Host->isValid()
             ? (string) self::$Host->get('mac')
-            : (string) (self::$requestMacs[0] ?? '');
+            : (string) (self::$requestMacs[0] ?? self::$postedMacs[0] ?? '');
         // A false tasking is a real hostless Task found by a single-use
         // boot token, so FOS can report progress for it (forum 18086). It
         // comes before _printTasking() because that call may end the
@@ -4949,10 +4953,9 @@ class IpxeBootMenu extends BootMenuBase
             true
         );
         $node = null !== $scope ? $scope[1] : self::$Host->resolveStorageTarget($image, $type, false, $generation)['node'];
-        // The retry looks the task up by the MACs of its request, which the
-        // MAC filter has already been through. A filtered boot NIC would queue
-        // a task that no retry can find.
-        $macs = array_map('strtolower', array_map('strval', (array)self::$requestMacs));
+        // Prefer an address the MAC filter keeps. When it drops every one,
+        // take what the machine sent: the retry looks the task up by that.
+        $macs = array_map('strtolower', array_map('strval', self::$requestMacs ?: self::$postedMacs));
         $mac = self::_postedMac();
         if (!in_array($mac, $macs, true)) {
             $mac = (string)(reset($macs) ?: '');
@@ -4989,7 +4992,7 @@ class IpxeBootMenu extends BootMenuBase
             ) {
                 throw new DeployRefused(_('The archived boot task is no longer available for this client'));
             }
-            $task = BootToken::taskFor((array)self::$requestMacs, $token);
+            $task = BootToken::taskFor(self::$postedMacs, $token);
             if (!$task->isValid() || !ArchiveUnicast::selected($task)) {
                 throw new DeployRefused(_('The archived boot task is no longer available for this client'));
             }
