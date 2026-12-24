@@ -338,7 +338,12 @@ class NetworkManagement extends FOGPage
             case 'enabled':
                 return sprintf(_('Enabled: %d.'), $p[0]);
             case 'kinds':
-                return sprintf(_('Relay: %1$d. Direct: %2$d.'), $p[0], $p[1]);
+                return sprintf(
+                    _('Relay: %1$d. Direct: %2$d. Site only: %3$d.'),
+                    $p[0],
+                    $p[1],
+                    $p[2]
+                );
             case 'relay':
                 return _('Relay scopes and the route to each relay.');
             case 'pxe':

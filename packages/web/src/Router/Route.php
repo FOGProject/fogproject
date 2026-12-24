@@ -696,6 +696,12 @@ class Route extends FOGBase
             // multicast deploy (#3147).
             'firmwareBySetting',
             'firmwareStage',
+            // Internal: the edition of a WIM file that the task applies
+            // (#3571). imageID shows the edition already.
+            'wimIndex',
+            'wimAppliedBytes',
+            'wimGeneration',
+            'wimEditionID',
         ],
         'multicastsession' => ['archiveGeneration'],
         'storagenode' => [
@@ -868,6 +874,13 @@ class Route extends FOGBase
             // Only TaskQueue::checkIn() sets it. A caller choosing it could
             // let a host rejoin a multicast session that runs (#3147).
             'firmwareStage',
+            // Only task creation sets them, from WimEdition::forTask()
+            // (#3571). A caller choosing them could deploy an index that no
+            // edition has, or a file that changed since.
+            'wimIndex',
+            'wimAppliedBytes',
+            'wimGeneration',
+            'wimEditionID',
         ],
         'host' => [
             'pub_key',
@@ -4599,6 +4612,10 @@ class Route extends FOGBase
      * This returns the rows, so there is no envelope for a caller to hold
      * wrongly. Every permission filter, hook, expand and pluginItems step
      * still runs -- listem() does the work and this adds no policy.
+     *
+     * The imageID of a task is the image that a person sees, in a row and in
+     * a filter: for the task of an edition (#3571) the edition. getIds() has
+     * the stored one.
      *
      * Failures rethrow rather than ending the response; see failed().
      *

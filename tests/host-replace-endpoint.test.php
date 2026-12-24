@@ -125,7 +125,7 @@ $t->check(
 $t->check(
     'the deploy step asks _mayDeploy() just before queueDeploy()',
     1 === preg_match(
-        '/_mayDeploy\(\)[^;]*\)\s*\{[^}]*\}\s*else\s*\{\s*try\s*\{\s*Registration::queueDeploy\(/s',
+        '/_mayDeploy\(\$Host->get\(\'imageID\'\)\)[^;]*\)\s*\{[^}]*\}\s*else\s*\{\s*try\s*\{\s*Registration::queueDeploy\(/s',
         $class
     )
 );

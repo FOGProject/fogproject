@@ -1414,10 +1414,6 @@ msgstr ""
 msgid "A domain already exists with this name!"
 msgstr "Domena o tej nazwie już istnieje!"
 
-#, php-format
-msgid "A domain has letters, digits, and single dots or hyphens between them, and at most %d characters"
-msgstr ""
-
 msgid "A field is missing or out of range. The reason names it."
 msgstr ""
 
@@ -1710,7 +1706,7 @@ msgstr ""
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
 msgstr ""
 
-msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it does so only while two or more LDAP servers have a domain."
+msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it reserves nothing."
 msgstr ""
 
 #, fuzzy
@@ -3196,13 +3192,6 @@ msgstr "Co rok"
 #, fuzzy
 msgid "Another DHCP server"
 msgstr "Wprowadź poprawną nazwę %s"
-
-msgid "Another LDAP server has a domain. With a domain here too, people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
-#, fuzzy
-msgid "Another LDAP server has this domain already"
-msgstr "Rola o tej nazwie już istnieje!"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
@@ -4773,6 +4762,10 @@ msgstr ""
 #, fuzzy
 msgid "Choose a destination site that you can manage."
 msgstr "Ten obraz nie jest włączony."
+
+#, fuzzy
+msgid "Choose a domain"
+msgstr "obrazy do grupy magazynu"
 
 #, fuzzy
 msgid "Choose a file name that does not end in .php."
@@ -6620,6 +6613,10 @@ msgstr "Wynik ponownego dołączenia do domeny: aktualna domena z NetBIOS; dla v
 msgid "Directory rejoin result: true is required for verified."
 msgstr "Wynik ponownego dołączenia do domeny: dla verified wymagana jest wartość true."
 
+#, fuzzy
+msgid "Directory sign-in"
+msgstr "Domeny katalogowe"
+
 msgid "Directory-task-operations-v1 plan; absent or null when no operation is planned."
 msgstr "Plan directory-task-operations-v1; brak lub null, gdy nie zaplanowano operacji."
 
@@ -7531,7 +7528,13 @@ msgstr "Kanał"
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
+msgid "FOG could not set the domain of every LDAP server now."
+msgstr ""
+
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
+msgstr ""
+
+msgid "FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -7632,6 +7635,14 @@ msgid "FOG sends all email through this command. It is sendmail_path in php.ini.
 msgstr "FOG wysyła wszystkie wiadomości e-mail za pomocą tego polecenia. Określa je ustawienie sendmail_path w pliku php.ini. Zmień je w tym pliku."
 
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
+
+#. translators: %s is a list of server names, each with its domain
+#, fuzzy, php-format
+msgid "FOG set the domain of these LDAP servers: %s."
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+msgid "FOG sets the domain from the search base when you save."
 msgstr ""
 
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
@@ -10910,11 +10921,6 @@ msgstr "Zaktualizowano: serwer LDAP!"
 msgid "LDAP Servers"
 msgstr "Serwery LDAP"
 
-#. translators: %d is a number of accounts
-#, php-format
-msgid "LDAP accounts that are not linked to a directory entry yet: %d. These people must sign in with the domain. FOG refuses them if another LDAP server has, or may have, a person with the same username."
-msgstr ""
-
 msgid "Label"
 msgstr ""
 
@@ -13294,16 +13300,6 @@ msgstr "Brak odpowiednich adresów MAC do użycia"
 msgid "No viable storage groups found"
 msgstr "Nie znaleziono dostępnych grup magazynowania"
 
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can sign in through these LDAP servers, because they have no domain and other servers do: %s."
-msgstr ""
-
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can then sign in through these LDAP servers, because they have no domain: %s."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
 msgstr "%1$s z %2$s na %3$s: %4$s"
@@ -13355,6 +13351,9 @@ msgid "None of the selected hosts can be retried."
 msgstr ""
 
 msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
+msgstr ""
+
+msgid "None yet. FOG sets it when somebody opens the sign-in page."
 msgstr ""
 
 #, fuzzy
@@ -14286,9 +14285,6 @@ msgid "Optional. Leave empty to derive it from the type and address above. Examp
 msgstr "Opcjonalnie. Pozostaw puste, aby wyznaczyć wartość z typu i adresu powyżej. Przykłady:"
 
 msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
-msgstr ""
-
-msgid "Optional. People add it to their name to sign in here, for example kim@example.com. When two or more servers have a domain, only servers with a domain are used."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
@@ -15827,7 +15823,7 @@ msgid "Relay scopes and the route to each relay."
 msgstr ""
 
 #, php-format
-msgid "Relay: %1$d. Direct: %2$d."
+msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
 
 msgid "Release a host whose pairing was deleted"
@@ -17892,6 +17888,14 @@ msgstr "Zaloguj się przez %s"
 msgid "Sign in with Kerberos"
 msgstr "Zaloguj się przez %s"
 
+#, fuzzy
+msgid "Sign in with a FOG account"
+msgstr "Zaloguj się przez %s"
+
+#, fuzzy
+msgid "Sign in with your directory account"
+msgstr "Zaloguj się przez %s"
+
 msgid "Sign-in failed"
 msgstr "Logowanie nie powiodło się"
 
@@ -19833,9 +19837,6 @@ msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto.
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
 msgstr ""
 
-msgid "The account stays reserved, and nobody can get this link back, because this LDAP server has no domain and other servers do. The account keeps its roles and its API tokens."
-msgstr ""
-
 #, fuzzy
 msgid "The address is no longer kept for this client."
 msgstr "Archiwum przekracza limit %s."
@@ -20269,6 +20270,10 @@ msgstr "Nie udało się odczytać archiwum."
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
+
+#, fuzzy
+msgid "The database did not store the change. Try again."
+msgstr "Nie udało się odczytać archiwum."
 
 #, fuzzy
 msgid "The database refused a read. Nothing was restored."
@@ -23977,9 +23982,6 @@ msgstr "Ta nazwa jest zbyt długa"
 msgid "This version is the same as the text in the editor."
 msgstr "Nazwa tego serwera taka, jak w jego certyfikacie."
 
-msgid "This version of FOG cannot use a domain. Update FOG first, or clear the domain"
-msgstr ""
-
 #, fuzzy
 msgid "This version of FOG has no network scopes."
 msgstr "Obraz nie istnieje."
@@ -24229,9 +24231,6 @@ msgid "Turning this on stops every script that signs in to the API with a user n
 msgstr ""
 
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
-msgstr ""
-
-msgid "Two or more servers now have a domain, so people sign in with their name and the domain, for example kim@example.com."
 msgstr ""
 
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
@@ -25751,12 +25750,6 @@ msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: up
 msgstr ""
 
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
-msgstr ""
-
-msgid "With this change no administrator could sign in to FOG any more, because two or more LDAP servers would have a domain. First create a local administrator, or give a domain to the server that an administrator signs in with."
-msgstr ""
-
-msgid "With this change you could not sign in to FOG any more, because two or more LDAP servers would have a domain. Sign out and in again, so that FOG links your account to your LDAP server. Then give that server a domain first. If FOG still refuses, use a local administrator account."
 msgstr ""
 
 msgid "Within 30 days"
@@ -27576,6 +27569,10 @@ msgstr[2] "Problem"
 #~ msgid "An image was created."
 #~ msgstr "Przypisany obraz jest chroniony"
 
+#, fuzzy
+#~ msgid "Another LDAP server has this domain already"
+#~ msgstr "Rola o tej nazwie już istnieje!"
+
 #~ msgid "Applications"
 #~ msgstr "Aplikacje"
 
@@ -28049,6 +28046,14 @@ msgstr[2] "Problem"
 #~ msgid "Should anything go wrong"
 #~ msgstr "Jeśli coś pójdzie nie tak"
 
+#, fuzzy
+#~ msgid "Sign in to"
+#~ msgstr "Zaloguj się przez %s"
+
+#, fuzzy
+#~ msgid "Sign in to (optional)"
+#~ msgstr "Wygasa"
+
 #~ msgid "Skipping, will need manual removal"
 #~ msgstr "Pomijanie: konieczne będzie usunięcie ręczne"
 
@@ -28167,6 +28172,10 @@ msgstr[2] "Problem"
 
 #~ msgid "There are no snapins associated with this host"
 #~ msgstr "Do tego komputera nie przypisano żadnych pakietów"
+
+#, fuzzy
+#~ msgid "This FOG server"
+#~ msgstr "Ten serwer FOG"
 
 #, fuzzy
 #~ msgid "This links the identity to the account."

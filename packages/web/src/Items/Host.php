@@ -41,6 +41,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
+use FOG\Util\WimEdition;
 
 /**
  * The host object (main item FOG deals with
@@ -1836,7 +1837,7 @@ class Host extends FOGController
                 $message = sprintf(
                     '%s: %s -> %s',
                     _('Image is not replicated to this storage group'),
-                    $Image->get('name'),
+                    WimEdition::shownName((int)$Image->get('id'), (string)$Image->get('name')),
                     $StorageGroup->get('name')
                 );
                 throw null === $archiveGeneration ? new \Exception($message) : new DeployRefused($message);
@@ -1958,7 +1959,9 @@ class Host extends FOGController
      *                                Host tasking does not use this value.
      * @param int    $taskImageID     the image a unicast Deploy task carries
      *                                (#2213). 0 keeps the host's own image.
-     *                                The task row names it and the host's
+     *                                The task row names it (for an edition
+     *                                the image that holds the file, #3571)
+     *                                and the host's
      *                                assigned image is never touched, in
      *                                memory or in the database. A separate
      *                                parameter from $imageID on purpose: the
@@ -2057,6 +2060,18 @@ class Host extends FOGController
             }
             if (!$this->isValid()) {
                 throw new DeployRefused(_('Host is not valid'));
+            }
+            // The task of an edition names the image that holds the WIM file
+            // (#3571). From here on that image is the picked one, so the
+            // image of the host does not change.
+            $edition = WimEdition::TASK_FIELDS;
+            if ($isUnicastDeploy && null === $archiveGeneration) {
+                $edition = WimEdition::forTask(
+                    $chosenImageID > 0 ? new Image($chosenImageID) : $this->getImage()
+                );
+                if ($edition['wimIndex'] > 0) {
+                    $chosenImageID = (int)$edition['image']->get('id');
+                }
             }
             $Task = $this->get('task');
             // A Wake-up (type 14) only sends Wake-on-LAN and logs itself as a
@@ -2666,6 +2681,12 @@ class Host extends FOGController
                     'imageID',
                     $chosenImageID > 0 ? $chosenImageID : $this->get('imageID')
                 );
+                if ($edition['wimIndex'] > 0) {
+                    $Task->set('image', $edition['image']);
+                    foreach (array_keys(WimEdition::TASK_FIELDS) as $field) {
+                        $Task->set($field, $edition[$field]);
+                    }
+                }
                 // #2419: the boot line carries diskselect=1 for mode 1, and
                 // diskselect=multi for mode 2 (#2640).
                 $Task->set('diskselect', $diskSelectMode);

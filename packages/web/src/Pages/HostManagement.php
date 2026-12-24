@@ -10899,15 +10899,19 @@ class HostManagement extends FOGPage
                 // The id comes from the browser: checked like the image page.
                 Authorization::requirePageObjectScope('image', $imageID);
             } elseif ($TaskType->isImagingTask()) {
-                $withImage = [];
+                $withImage = $imageIDs = [];
                 foreach (Route::getList('host', ['id' => $hosts]) as $Host) {
                     if (!$Host->imageID) {
                         continue;
                     }
                     $withImage[] = (int)$Host->id;
+                    $imageIDs[] = (int)$Host->imageID;
                 }
                 if (count($withImage) < 1) {
                     throw new \Exception(_('No hosts are assigned an image'));
+                }
+                if (WimEdition::isUnicastDeploy($TaskType)) {
+                    WimEdition::requirePageMayDeploy($imageIDs);
                 }
                 $hosts = $withImage;
             }
@@ -11480,6 +11484,9 @@ class HostManagement extends FOGPage
                 }
                 if ($TaskType->isCapture) {
                     $Image->assertCapturable();
+                }
+                if ($TaskType->isDeploy && !$TaskType->isMulticast) {
+                    WimEdition::requirePageMayDeploy([(int)$Image->get('id')]);
                 }
             }
 

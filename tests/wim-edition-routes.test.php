@@ -479,7 +479,6 @@ $render = static function ($imageID, array $can, array $deny = []) {
 $has = static function ($html, $text) {
     return false !== strpos($html, $text);
 };
-$later = 'FOG cannot run a task with these images yet. You can make them now and deploy them after a later update.';
 $after = 'After an import, choose the edition of each of these images again.';
 $row = static function ($id, $name, $index, $again) {
     return '<tr><td><a href="?node=image&sub=edit&id=' . $id . '">' . $name . '</a></td><td>' . $index
@@ -500,10 +499,8 @@ $t->check(
         $html
     )
 );
-$t->check(
-    'the tab of the owner: the text is above the name field',
-    $has($html, $later) && strpos($html, $later) < strpos($html, 'Name of the new image') && $has($html, 'id="image-wim-name"')
-);
+$t->check('the tab of the owner: it has the name field', $has($html, 'Name of the new image') && $has($html, 'id="image-wim-name"'));
+$t->check('the tab of the owner: no text says that a task cannot run', !$has($html, 'cannot run a task'));
 $t->check('the tab of the owner: a current edition is a link', $has($html, $row(2, 'Win11 Pro', 2, false)));
 $t->check('the tab of the owner: one that is not current says so, and its name is escaped', $has($html, $row(7, 'Old &lt;b&gt;one&lt;/b&gt;', 5, true)));
 $t->check('the tab of the owner: the list says what an import does', $has($html, $after) && !$has($html, 'outside your scope'));
@@ -523,7 +520,7 @@ $t->check('an image with no imported file has no button for a new image', $has($
 
 $seed();
 $html = $render(2, ['*']);
-$t->check('the page of an edition names its owner', $has($html, 'Uses the WIM file of image Win11 Home.') && $has($html, 'FOG cannot run a task with this image yet.'));
+$t->check('the page of an edition names its owner', $has($html, 'Uses the WIM file of image Win11 Home.') && !$has($html, 'cannot run a task'));
 foreach (['image-storagegroup', 'image-integrity', 'image-generations', 'image-bootpin'] as $tab) {
     $t->check("the page of an edition has no tab $tab", !$has($html, "id=\"$tab\""));
 }
