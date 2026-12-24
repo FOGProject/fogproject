@@ -4042,10 +4042,6 @@ msgid "Channel call is invalid"
 msgstr "chiamata canale non è valido"
 
 #, fuzzy
-msgid "Channel not found"
-msgstr "Record non trovato"
-
-#, fuzzy
 msgid "Chassis Asset Tag"
 msgstr "Scheda madre Asset Tag"
 
@@ -16796,6 +16792,9 @@ msgstr "Slack Accounts"
 msgid "Slack User/Slack Channel"
 msgstr "Utente / Nome canale"
 
+msgid "Slack refused the message"
+msgstr ""
+
 msgid "Slow"
 msgstr ""
 
@@ -22672,10 +22671,6 @@ msgstr "Utente aggiornato"
 msgid "User matched none of the mapped groups"
 msgstr ""
 
-#, fuzzy
-msgid "User not found"
-msgstr "Record non trovato"
-
 msgid "User update failed!"
 msgstr "Aggiornamento utente non riuscita"
 
@@ -24383,6 +24378,9 @@ msgstr ""
 msgid "never reported"
 msgstr "Inventario"
 
+msgid "no answer"
+msgstr ""
+
 #, fuzzy
 msgid "no capture manifest"
 msgstr "Impossibile creare Snapin lavoro"
@@ -25148,6 +25146,10 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Impossibile connettersi al server ftp"
+
+#, fuzzy
+#~ msgid "Channel not found"
+#~ msgstr "Record non trovato"
 
 #~ msgid "Check that database is running"
 #~ msgstr "Controllare che database è in esecuzione"
@@ -26173,6 +26175,10 @@ msgstr[1] "Non è un numero"
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "Sito aggiornato!"
+
+#, fuzzy
+#~ msgid "User not found"
+#~ msgstr "Record non trovato"
 
 #~ msgid "You have version"
 #~ msgstr "Hai l'ultima versione"

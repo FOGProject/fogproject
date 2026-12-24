@@ -3850,9 +3850,6 @@ msgstr "Kanał"
 msgid "Channel call is invalid"
 msgstr "Nieprawidłowe wywołanie kanału"
 
-msgid "Channel not found"
-msgstr "Nie znaleziono kanału"
-
 msgid "Chassis Asset Tag"
 msgstr "Identyfikator zasobu obudowy"
 
@@ -15714,6 +15711,9 @@ msgstr "Token Slack"
 msgid "Slack User/Slack Channel"
 msgstr "Użytkownik Slack / kanał Slack"
 
+msgid "Slack refused the message"
+msgstr ""
+
 msgid "Slow"
 msgstr ""
 
@@ -21371,9 +21371,6 @@ msgstr "Zaktualizowano grupę użytkowników!"
 msgid "User matched none of the mapped groups"
 msgstr "Użytkownik nie pasuje do żadnej z mapowanych grup"
 
-msgid "User not found"
-msgstr "Nie znaleziono użytkownika"
-
 msgid "User update failed!"
 msgstr "Aktualizacja użytkownika nie powiodła się!"
 
@@ -23006,6 +23003,9 @@ msgstr "nigdy"
 msgid "never reported"
 msgstr "nigdy nie zgłoszono"
 
+msgid "no answer"
+msgstr ""
+
 #, fuzzy
 msgid "no capture manifest"
 msgstr "pliki w manifeście"
@@ -23618,6 +23618,9 @@ msgstr[2] "Problem"
 #~ msgid "Change the name and params on the profile."
 #~ msgstr "Zmień nazwę i parametry profilu."
 
+#~ msgid "Channel not found"
+#~ msgstr "Nie znaleziono kanału"
+
 #~ msgid "Click "
 #~ msgstr "Kliknij "
 
@@ -24117,6 +24120,9 @@ msgstr[2] "Problem"
 
 #~ msgid "User Already Exists"
 #~ msgstr "Użytkownik już istnieje"
+
+#~ msgid "User not found"
+#~ msgstr "Nie znaleziono użytkownika"
 
 #~ msgid "You must have at least one Storage Group"
 #~ msgstr "Musisz mieć co najmniej jedną grupę magazynu"

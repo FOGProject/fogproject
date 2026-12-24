@@ -3855,9 +3855,6 @@ msgstr "Canal"
 msgid "Channel call is invalid"
 msgstr "Appel au canal invalide"
 
-msgid "Channel not found"
-msgstr "Canal introuvable"
-
 msgid "Chassis Asset Tag"
 msgstr "Étiquette d'identification du châssis"
 
@@ -15782,6 +15779,9 @@ msgstr "Jeton Slack"
 msgid "Slack User/Slack Channel"
 msgstr "Utilisateur Slack/Canal Slack"
 
+msgid "Slack refused the message"
+msgstr ""
+
 msgid "Slow"
 msgstr ""
 
@@ -21455,9 +21455,6 @@ msgstr "Groupe d'utilisateurs mis à jour !"
 msgid "User matched none of the mapped groups"
 msgstr "L'utilisateur ne correspond à aucun des groupes configurés."
 
-msgid "User not found"
-msgstr "Utilisateur introuvable"
-
 msgid "User update failed!"
 msgstr "La mise à jour de l'utilisateur a échoué !"
 
@@ -23098,6 +23095,9 @@ msgstr "jamais"
 msgid "never reported"
 msgstr "jamais signalé"
 
+msgid "no answer"
+msgstr ""
+
 #, fuzzy
 msgid "no capture manifest"
 msgstr "fichiers dans le manifeste"
@@ -23856,6 +23856,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Impossible de se connecter à la base de données"
+
+#~ msgid "Channel not found"
+#~ msgstr "Canal introuvable"
 
 #~ msgid "Check that database is running"
 #~ msgstr "Vérifiez que la base de données est en cours d'exécution"
@@ -24906,6 +24909,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "Service de mise à jour!"
+
+#~ msgid "User not found"
+#~ msgstr "Utilisateur introuvable"
 
 #~ msgid "You are currently running PHP Version"
 #~ msgstr "Vous utilisez actuellement la version PHP"
