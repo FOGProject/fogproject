@@ -214,7 +214,7 @@ CONF
         // Only the modules this needs. A module built into the binary (e.g.
         // mod_unixd on Debian) has no .so file and is skipped.
         $load = '';
-        foreach (['mpm_event', 'unixd', 'authz_core', 'filter', 'deflate', 'proxy', 'proxy_fcgi'] as $mod) {
+        foreach (['mpm_event', 'unixd', 'authz_core', 'setenvif', 'filter', 'deflate', 'proxy', 'proxy_fcgi'] as $mod) {
             if (is_file($apacheModules . '/mod_' . $mod . '.so')) {
                 $load .= 'LoadModule ' . $mod . '_module ' . $apacheModules . '/mod_' . $mod . ".so\n";
             }
@@ -232,6 +232,8 @@ ProxyFCGIBackendType GENERIC
 ProxyFCGISetEnvIf "true" SCRIPT_FILENAME "@SCRIPT@"
 ProxyFCGISetEnvIf "true" REDIRECT_STATUS "200"
 ProxyFCGISetEnvIf "true" HTTPS "on"
+# Apache does not pass Authorization on by itself. FOG's vhost does.
+SetEnvIf Authorization "(.+)" HTTP_AUTHORIZATION=$1
 AddOutputFilterByType DEFLATE application/json application/problem+json
 CONF
         , ['@DIR@' => $dir, '@LOAD@' => $load, '@PORT@' => $port, '@BACKEND@' => $backend, '@SCRIPT@' => __FILE__]);
