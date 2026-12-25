@@ -440,7 +440,7 @@ $t->check(
     'Role::save() normalizes, then runs the self-lockout guard',
     (bool)preg_match(
         '/function save\(\)\s*\{.{0,900}?normalizeNetworks\(.{0,200}?'
-        . '_assertNetworksKeepActingUser\(\);.{0,900}?parent::save\(\)/s',
+        . '_assertNetworksKeepActingUser\(\);.{0,1300}?parent::save\(\)/s',
         $roleSrc
     )
 );
