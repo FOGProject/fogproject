@@ -9,8 +9,8 @@
  * THE RISK. A job deletes every file of an image. So the admin must have
  * seen each folder and each generation that goes, on the state that is stored
  * now, and a cancel after the first delete must not give an image that FOG
- * deploys. The image page may start a job (tests/image-engine-job-page-db.test.php).
- * No route may start one yet.
+ * deploys. The image page may start a job (tests/image-engine-job-page-db.test.php),
+ * and so may the REST API (tests/image-engine-job-routes-db.test.php).
  *
  * Runs the real ImageEngineJob, ImageEngineChange, Image, BootPin and
  * managers. The SSH session works on the local disk.
@@ -22,7 +22,7 @@
  *  5. A failure in each statement rolls all of it back.
  *  6. view(): each message, and what a hidden storage node hides.
  *  7. retry() and cancel().
- *  8. Nothing but the service, the image page and the tests names the class.
+ *  8. Only the service, the image page and the image routes name the class.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().

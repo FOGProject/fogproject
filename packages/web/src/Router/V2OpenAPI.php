@@ -652,14 +652,11 @@ final class V2OpenAPI extends FOGBase
                 array_push($errors, '400', '404', '409');
                 break;
             case 'changeEngine':
-                $out = [
-                    '200' => ['description' => 'The engine is changed.', 'content' => $ref('ImageEngineChanged')],
-                    '202' => ['description' => 'FOG deletes the data later, and then changes the engine. The action preview-engine shows the progress.', 'content' => $ref('ImageEngineJobAnswer')],
-                ];
-                array_push($errors, '400', '404', '409');
-                break;
             case 'retryEngineChange':
                 $out = ['202' => ['description' => 'FOG deletes the data later, and then changes the engine. The action preview-engine shows the progress.', 'content' => $ref('ImageEngineJobAnswer')]];
+                if ('changeEngine' === $op) {
+                    $out = ['200' => ['description' => 'The engine is changed.', 'content' => $ref('ImageEngineChanged')]] + $out;
+                }
                 array_push($errors, '400', '404', '409');
                 break;
             case 'cancelEngineChange':
@@ -1550,9 +1547,9 @@ final class V2OpenAPI extends FOGBase
                     'started' => ['type' => 'boolean', 'description' => 'True when FOG started to delete, so files can be gone.'],
                     'message' => $text + ['description' => 'What FOG does now, or why it waits or stopped.'],
                     'needsHelp' => ['type' => 'boolean', 'description' => 'True when the change stopped. Retry it or cancel it.'],
-                    'createdBy' => $text + ['description' => 'The user who started it. Empty when FOG has no record of it.'],
-                    'created' => $text + ['description' => 'Y-m-d H:i:s, server storage zone. Empty when FOG has no record of it.'],
-                    'updated' => $text + ['description' => 'Y-m-d H:i:s, server storage zone. Empty when FOG has no record of it.'],
+                    'createdBy' => $text + ['nullable' => true, 'description' => 'The user who started it. null when FOG has no record of it.'],
+                    'created' => $text + ['format' => 'date-time', 'nullable' => true, 'description' => 'When it started. null when it is not known.'],
+                    'updated' => $text + ['format' => 'date-time', 'nullable' => true, 'description' => 'When FOG last changed it. null when it is not known.'],
                     'canRetry' => ['type' => 'boolean', 'description' => 'Whether retry-engine-change can run now.'],
                     'canCancel' => ['type' => 'boolean', 'description' => 'Whether cancel-engine-change can run now.'],
                 ],

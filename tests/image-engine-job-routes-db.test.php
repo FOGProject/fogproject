@@ -184,6 +184,17 @@ $why = static function (array $body): string {
 $good = static function () use ($rig): array {
     return ['engine' => 'wim', 'token' => $rig->preview()['token'], 'deleteData' => true];
 };
+// The job as an API sends it. v2 sends a time in UTC, and null for a value that
+// is not there (ADR 0050).
+$asSent = static function (string $api, array $view): array {
+    foreach ('v2' === $api ? ['created', 'updated', 'createdBy'] : [] as $field) {
+        $view[$field] = '' === $view[$field] ? null : $view[$field];
+        if ('createdBy' !== $field && null !== $view[$field]) {
+            $view[$field] = gmdate('Y-m-d\TH:i:s\Z', (new \DateTime($view[$field], \FOG\Base\FOGBase::storageTimeZone()))->getTimestamp());
+        }
+    }
+    return $view;
+};
 $hasData = "This image has data: $root/n1/win11 on the storage node node1.";
 $noData = 'This image has no data now. Open the preview again.';
 $outside = '1 host outside your sites uses this image.';
@@ -336,7 +347,7 @@ foreach (array_keys($apis) as $api) {
                 'from' => 'partclone', 'to' => 'wim', 'allowed' => false, 'token' => '',
                 'refusals' => [['code' => 'state', 'text' => 'This image cannot be used now. Its imaging engine is being changed.']],
                 'warnings' => [], 'schedules' => [], 'notChecked' => [],
-                'hasData' => true, 'willDelete' => [], 'generations' => [], 'job' => $view
+                'hasData' => true, 'willDelete' => [], 'generations' => [], 'job' => $asSent($api, $view)
             ] === $body && $before === $world()
         );
     }
@@ -349,11 +360,16 @@ foreach (array_keys($apis) as $api) {
 }
 $seed();
 $rig->sql('UPDATE `images` SET `imageDataState` = 2 WHERE `imageID` = 1');
-list($status, $body, $ssh, $raw) = $ask('v1', 'read');
-$t->check(
-    "a change that FOG has no record of can be canceled: $status $raw",
-    200 === $status && 0 === $ssh && [true, false, true] === [$body['job']['needsHelp'], $body['job']['canRetry'], $body['job']['canCancel']]
-);
+foreach (['unversioned' => '', 'v1' => '', 'v2' => null] as $api => $none) {
+    list($status, $body, $ssh, $raw) = $ask($api, 'read');
+    $t->check(
+        "$api, a change that FOG has no record of can be canceled: $status $raw",
+        200 === $status && 0 === $ssh && [true, false, true, $none, $none, $none] === [
+            $body['job']['needsHelp'], $body['job']['canRetry'], $body['job']['canCancel'],
+            $body['job']['createdBy'], $body['job']['created'], $body['job']['updated']
+        ]
+    );
+}
 
 // ------------------------------------------------------------- 4. the start
 
@@ -421,7 +437,7 @@ foreach (array_keys($apis) as $api) {
     list($status, $got, , $raw) = $ask($api, 'change', $body);
     $t->check(
         "$api, data and deleteData true: $status $raw",
-        202 === $status && ['job' => $rig->call('view')] === $got && 'queued' === $got['job']['state'] && 'snapshot' === $got['job']['createdBy']
+        202 === $status && ['job' => $asSent($api, $rig->call('view'))] === $got && 'queued' === $got['job']['state'] && 'snapshot' === $got['job']['createdBy']
     );
     $t->check(
         "$api, the image cannot be used, and its files are still there: " . json_encode($audits()),
@@ -498,7 +514,7 @@ foreach (array_keys($apis) as $api) {
     list($status, $got, $ssh, $raw) = $ask($api, 'retry', 'v2' === $api ? '' : '{"a": 1}');
     $t->check(
         "$api, the retry of a stopped job: $status $raw",
-        202 === $status && ['job' => $rig->call('view')] === $got && 'queued' === $got['job']['state'] && 0 === $ssh && [$retried] === $audits()
+        202 === $status && ['job' => $asSent($api, $rig->call('view'))] === $got && 'queued' === $got['job']['state'] && 0 === $ssh && [$retried] === $audits()
     );
 
     foreach ([

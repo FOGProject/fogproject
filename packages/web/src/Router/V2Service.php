@@ -794,7 +794,7 @@ final class V2Service extends FOGBase
                     return RouteImages::imageEngine($id);
                 });
 
-                return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
+                return [HTTPResponseCodes::HTTP_SUCCESS, self::_engineJob($body), []];
             case 'changeEngine':
                 $given = RouteRequest::_requestObject();
                 $errors = self::_closedBody($given, ['engine' => 'string', 'token' => 'string', 'deleteData' => 'boolean']);
@@ -820,7 +820,7 @@ final class V2Service extends FOGBase
                 // A job: the change is not done yet.
                 return [
                     isset($body['job']) ? HTTPResponseCodes::HTTP_ACCEPTED : HTTPResponseCodes::HTTP_SUCCESS,
-                    $body,
+                    self::_engineJob($body),
                     []
                 ];
             case 'retryEngineChange':
@@ -828,7 +828,7 @@ final class V2Service extends FOGBase
                     return RouteImages::imageEngineRetry($id);
                 });
 
-                return [HTTPResponseCodes::HTTP_ACCEPTED, $body, []];
+                return [HTTPResponseCodes::HTTP_ACCEPTED, self::_engineJob($body), []];
             case 'cancelEngineChange':
                 $body = self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
                     return RouteImages::imageEngineCancel($id);
@@ -922,6 +922,31 @@ final class V2Service extends FOGBase
             }
             throw RouteProblem::coded($e->status, $e->problemCode, $e->getMessage());
         }
+    }
+    /**
+     * The answer of an engine action, with its job in the form of v2: a time
+     * in UTC, and null for a value that is not there (ADR 0050).
+     *
+     * @param array $body The answer of the v1 service.
+     *
+     * @return array
+     */
+    private static function _engineJob(array $body): array
+    {
+        if (isset($body['job'])) {
+            foreach (['created', 'updated'] as $field) {
+                $body['job'][$field] = V1Shape::dateTimeOut(
+                    $body['job'][$field],
+                    V1Shape::DATETIME,
+                    RoutePrefixShim::_v1Context()
+                );
+            }
+            if ('' === $body['job']['createdBy']) {
+                $body['job']['createdBy'] = null;
+            }
+        }
+
+        return $body;
     }
     /**
      * Calls a v1 service whose refusal with one status is about the stored
