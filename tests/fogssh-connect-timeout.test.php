@@ -62,6 +62,19 @@ function ssh2_connect($host, $port)
 class FctSsh extends FOGSSH
 {
     /**
+     * Stub banner check: tests/fogssh-connect-banner.test.php covers it.
+     *
+     * @param string $host ignored
+     * @param int    $port ignored
+     *
+     * @return bool
+     */
+    protected function _bannerArrives($host, $port)
+    {
+        return true;
+    }
+
+    /**
      * Stub sign-in.
      *
      * @param string $username ignored
