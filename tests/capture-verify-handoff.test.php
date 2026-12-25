@@ -43,6 +43,8 @@ $queue = dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskQueue.php';
 // resolves Audit, Image and the two managers to them.
 eval(
     'namespace FOGTest;'
+    // The value that the move stores in dataState (#3690).
+    . 'use FOG\Util\ImagingEngine;'
     . 'class Audit extends \FOG\Audit\Audit {'
     . '  public static $outcomes = [];'
     . '  public static function markOutcome($outcome, $detail = "") { self::$outcomes[] = [$outcome, $detail]; }'
@@ -52,6 +54,9 @@ eval(
     . '}'
     . 'class ImageManifestFileManager {'
     . '  public function purgeOlder($imageID, $generation) { Q::$events[] = "purge"; }'
+    . '}'
+    . 'class ImageArchiveManager {'
+    . '  public function recordCaptureSettings($image): void { }'
     . '}'
     // The newest-copy flag turns landed after the move (#2961); its SQL runs
     // in tests/image-source-db.test.php. Kept out of $events, which the

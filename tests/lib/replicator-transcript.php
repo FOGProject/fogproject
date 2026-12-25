@@ -497,6 +497,8 @@ if (is_readable($dir . '/FOGReplicator.php')) {
             require_once $dir . '/' . $nodeClass . '.php';
         }
     }
+    // The data state that the image list asks for (#3690).
+    require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImagingEngine.php';
     require_once $dir . '/FOGReplicator.php';
 }
 // PSR-4: the basename is the class name exactly, no lowercasing and no

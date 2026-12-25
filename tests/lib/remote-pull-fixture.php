@@ -80,6 +80,8 @@ class RpfWorld
     public $fileCount = 0;
     /** @var list<array{0: string, 1: string, 2: string}> every request: [method, kind, detail] */
     public $log = [];
+    /** @var list<string> the query string of every list and grant request (#3577) */
+    public $queries = [];
     /** @var callable|null fn(string $kind) called before each answer */
     public $onRequest = null;
 
@@ -91,6 +93,7 @@ class RpfWorld
     public function forget(): void
     {
         $this->log = [];
+        $this->queries = [];
     }
 
     public function __construct()
@@ -157,6 +160,7 @@ class RpfWorld
         };
         if ('/api/v1/imagetransfer' === substr($path, -21)) {
             $this->log[] = [$method, 'list', ''];
+            $this->queries[] = (string)($parts['query'] ?? '');
             $this->_hook('list');
             if (0 !== $this->listErrno) {
                 return ['status' => 0, 'error' => $this->listError, 'errno' => $this->listErrno, 'headers' => []];
@@ -176,6 +180,7 @@ class RpfWorld
         }
         if (1 === preg_match('#/api/v1/imagetransfer/(\d+)$#', $path, $m)) {
             $this->log[] = [$method, 'grant', $m[1]];
+            $this->queries[] = (string)($parts['query'] ?? '');
             $this->_hook('grant');
             if (RPF_API_TOKEN !== $bearer) {
                 return $deliver('x', 401);

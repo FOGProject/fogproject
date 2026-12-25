@@ -32,6 +32,13 @@ use FOG\Base\FOGController;
 class WebhookEndpoint extends FOGController
 {
     /**
+     * The API versions a delivery body can have the names of.
+     *
+     * @var array
+     */
+    const API_VERSIONS = ['v1', 'v2'];
+
+    /**
      * The table.
      *
      * @var string
@@ -57,7 +64,8 @@ class WebhookEndpoint extends FOGController
         'prevSecretEnc' => 'wepPrevSecretEnc',
         'prevSecretExpires' => 'wepPrevSecretExpires',
         'createdTime' => 'wepCreatedTime',
-        'createdBy' => 'wepCreatedBy'
+        'createdBy' => 'wepCreatedBy',
+        'apiVersion' => 'wepApiVersion'
     ];
 
     /**

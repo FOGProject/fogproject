@@ -69,6 +69,39 @@ class InventoryFacts extends FOGBase
     const MAX_VALUE = 250;
 
     /**
+     * One reported property, as the row stores it.
+     *
+     * @param array  $block the reported properties
+     * @param string $field the property
+     *
+     * @return string '' when the block does not have it
+     */
+    private static function _value(array $block, $field)
+    {
+        return substr(trim((string)($block[$field] ?? '')), 0, self::MAX_VALUE);
+    }
+
+    /**
+     * Whether a block reports hardware: blank values only are no report.
+     *
+     * State::facts() asks it too, for a block that changes nothing and so
+     * never reaches report().
+     *
+     * @param array $block the reported properties
+     *
+     * @return bool
+     */
+    public static function hasHardware(array $block)
+    {
+        foreach (self::FIELDS as $field) {
+            if ('' !== self::_value($block, $field)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Records a reported hardware block on the host's inventory row.
      *
      * Upsert rather than insert: a host has exactly one inventory row, and
@@ -94,17 +127,21 @@ class InventoryFacts extends FOGBase
             if (!array_key_exists($field, $block)) {
                 continue;
             }
-            $value = substr(trim((string)$block[$field]), 0, self::MAX_VALUE);
+            $value = self::_value($block, $field);
             if ((string)$Inventory->get($field) === $value) {
                 continue;
             }
             $changed[] = $field;
             $Inventory->set($field, $value);
         }
+        $saved = empty($changed) || $Inventory->save();
+        // Also when nothing changed: the computer reported its hardware now.
+        if ($saved && self::hasHardware($block)) {
+            Inventory::recordCollected($hostID);
+        }
         if (empty($changed)) {
             return;
         }
-        $saved = $Inventory->save();
         // The model of the host, from the strings now stored (#2651). Only
         // after a save that worked. forHost() never throws and never changes
         // a host whose model a person chose.
@@ -116,6 +153,8 @@ class InventoryFacts extends FOGBase
                     'sysproduct' => (string)$Inventory->get('sysproduct'),
                     'sysversion' => (string)$Inventory->get('sysversion'),
                     'mbproductname' => (string)$Inventory->get('mbproductname'),
+                    'sysserial' => (string)$Inventory->get('sysserial'),
+                    'caseasset' => (string)$Inventory->get('caseasset'),
                 ],
                 Principal::AUTH_SOURCE
             );

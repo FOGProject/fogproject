@@ -77,6 +77,7 @@ if (!defined('FOG_PLUGIN_DIR')) {
 }
 
 require_once $init;
+require_once __DIR__ . '/lib/route-source.php';
 new Initiator();
 
 $failures = [];
@@ -300,9 +301,7 @@ check(
     $checks
 );
 
-$route = (string) file_get_contents(
-    "$root/packages/web/src/Router/Route.php"
-);
+$route = fogRouteSource();
 // The switch moved out of the column definition into
 // Route::_userTrackingAction() when ADR 0023 item 5 gave the activity
 // viewer a summary column that has to say the same thing about the same

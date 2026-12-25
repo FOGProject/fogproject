@@ -185,7 +185,7 @@ if ([] !== MenuProbe::strings('helloworld')) {
  */
 $exportNodes = [
     'group' => 'Group', 'host' => 'Host', 'image' => 'Image',
-    'location' => 'Location', 'module' => 'Module', 'printer' => 'Printer',
+    'module' => 'Module', 'printer' => 'Printer',
     'snapin' => 'Snapin', 'software' => 'Software',
     'storagegroup' => 'Storage Group', 'storagenode' => 'Storage Node',
     'user' => 'User',

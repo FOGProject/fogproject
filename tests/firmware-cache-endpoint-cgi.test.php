@@ -188,8 +188,10 @@ foreach (token_get_all($service) as $token) {
     $code .= is_array($token) ? $token[1] : $token;
 }
 $t->check(
-    'the service reads no credential, token or request superglobal',
-    1 !== preg_match('/fogtoken|BootToken|\$_REQUEST|\$_POST|\$_GET/', $code)
+    'the service reads a boot proof only from the metadata POST body',
+    1 === substr_count($code, "filter_input(INPUT_POST, \\FOG\\TaskHandling\\BootToken::FIELD)")
+        && 1 !== preg_match('/fogtoken|\$_REQUEST|\$_POST|\$_GET/', $code)
+        && false !== strpos($code, 'openMaintenanceMetadata(')
 );
 $t->check(
     'the service code has no echo, no print and no ##: the open file is the body',

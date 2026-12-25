@@ -31,6 +31,7 @@
 use FOG\Exception\MulticastSpeedSplitSuggested;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('multicast-speed-split-confirm');
 $db = FogTestHarness::fakeDb();
@@ -43,7 +44,7 @@ $read = function ($file) use ($root) {
 $group = $read('src/Pages/GroupManagement.php');
 $host = $read('src/Pages/HostManagement.php');
 $render = $read('src/Base/FOGPageRender.php');
-$route = $read('src/Router/Route.php');
+$route = fogRouteSource();
 $sched = $read('src/Service/TaskScheduler.php');
 $common = $read('management/js/fog/fog.common.js');
 $list = $read('management/js/fog/host/fog.host.list.js');
@@ -182,7 +183,7 @@ $t->check('apply reads slowHosts through requestParam and casts each id to int',
 $deploy = (string)substr($group, (int)strpos($group, 'function deployPost'));
 $deploy = (string)substr($deploy, 0, (int)strpos($deploy, 'function getLoginHist'));
 $t->check('deployPost reads the answer', false !== strpos($deploy, '[$speedSplit, $slowHostIDs] = self::speedSplitAnswer();'));
-$t->check('deployPost passes it to createImagePackage, before the firmware first flag', 1 === preg_match('/\'splitByStorageGroup\'\s+\),\s+(?:\/\/[^\n]*\n\s+)*\$speedSplit,\s+\$slowHostIDs,\s+\$firmwareFirst\s+\);/', $deploy));
+$t->check('deployPost passes it to createImagePackage, before the firmware first flag', 1 === preg_match('/\'splitByStorageGroup\'\s+\),\s+(?:\/\/[^\n]*\n\s+)*\$speedSplit,\s+\$slowHostIDs,\s+\$firmwareFirst,\s+\$archiveGeneration\s+\);/', $deploy));
 $t->check('deployPost answers 409 for the speed split', 1 === preg_match('/catch \(MulticastSpeedSplitSuggested \$e\) \{[^}]*\$code = HTTPResponseCodes::HTTP_CONFLICT;[^}]*\$msg = self::multicastSpeedSplitBody\(\$e\);/s', $deploy));
 $t->check('that catch comes before the generic one', (int)strpos($deploy, 'catch (MulticastSpeedSplitSuggested') < (int)strpos($deploy, 'catch (\Exception $e)'));
 
