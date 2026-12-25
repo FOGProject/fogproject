@@ -57,6 +57,11 @@ class FdSsh
         // Every path is an empty folder.
         return ['mode' => 0040775];
     }
+    // Every node has its .mntcheck (#3682).
+    public function sftp_stat($path)
+    {
+        return ['mode' => 0100775];
+    }
     public function isGone($path)
     {
         return false;

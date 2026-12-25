@@ -1393,6 +1393,9 @@ msgstr ""
 msgid "A dead or delivered delivery goes back to pending with 0 attempts, due now. The sender sends it on its next pass."
 msgstr ""
 
+msgid "A delete that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is deleted."
+msgstr ""
+
 msgid "A deleted version has no content to restore."
 msgstr ""
 
@@ -3191,6 +3194,17 @@ msgstr ""
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
 msgstr ""
 
+#, fuzzy
+msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "无法读取临时文件"
+
+#, fuzzy
+msgid "An edit that sets `apionly`, `authsource` or `disabled` answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "无法读取临时文件"
+
+msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
+msgstr ""
+
 msgid "An empty list is every event."
 msgstr ""
 
@@ -4305,6 +4319,10 @@ msgid "Boot options"
 msgstr "启动选项："
 
 #, fuzzy
+msgid "Bound to Remote FOG host"
+msgstr "无法创建主机"
+
+#, fuzzy
 msgid "Branch Copy Confirmed"
 msgstr "任务无效"
 
@@ -4644,6 +4662,12 @@ msgstr "无法读取tmp文件。"
 #. refer to it.
 #, php-format
 msgid "Cannot delete %1$s because a %2$s still refers to it. Reassign or remove it first."
+msgstr ""
+
+#. translators: %1$s what is being deleted (e.g. "this storage
+#. group"), %2$s the tab of the Tasks page, translated
+#, php-format
+msgid "Cannot delete %1$s because a queued file deletion still refers to it. Wait for it, or cancel it in Tasks, %2$s."
 msgstr ""
 
 msgid "Cannot delete the primary mac address, please reselect"
@@ -5621,6 +5645,10 @@ msgid "Conflict"
 msgstr "任务无效"
 
 #, php-format
+msgid "Conflict: %1$s %2$d %3$s (%4$s). Local host %5$d %6$s has the same MAC address."
+msgstr ""
+
+#, php-format
 msgid "Conflict: %s %d %s (%s)"
 msgstr ""
 
@@ -6485,7 +6513,7 @@ msgstr ""
 msgid "Daily"
 msgstr "日常"
 
-msgid "Daily, between 03:00 and 04:00 server time"
+msgid "Daily, between 03:00 and 04:00 server time. A missed run starts after the next boot."
 msgstr ""
 
 msgid "Dark"
@@ -13511,6 +13539,10 @@ msgstr "节点"
 msgid "No %1$s exists with ID %2$s"
 msgstr ""
 
+#, php-format
+msgid "No %1$s on %2$s (is the image disk mounted?), so FOG cannot tell whether %3$s is gone. Will retry on the next cycle."
+msgstr ""
+
 #, fuzzy
 msgid "No Action"
 msgstr "行动"
@@ -17296,12 +17328,6 @@ msgstr "打印机更新失败！"
 msgid "Removing the password failed!"
 msgstr "打印机更新失败！"
 
-msgid "Removing this group would leave no user with administrator access."
-msgstr ""
-
-msgid "Removing this role would leave no user with administrator access."
-msgstr ""
-
 msgid "Rename a filter, or change who it is shared with"
 msgstr ""
 
@@ -19888,6 +19914,14 @@ msgstr "主办"
 msgid "Source host ID"
 msgstr "加载失败： %s"
 
+#, fuzzy, php-format
+msgid "Source host ID %1$d on %2$s"
+msgstr "加载失败： %s"
+
+#, php-format
+msgid "Source host ID %d on a server whose pairing was deleted"
+msgstr ""
+
 msgid "Source or database unavailable. A retry is scheduled."
 msgstr ""
 
@@ -21164,6 +21198,9 @@ msgstr "任务类型无效"
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "无法读取临时文件"
 
+msgid "The API-only setting must be 0 or 1."
+msgstr ""
+
 msgid "The Apply lock was lost."
 msgstr ""
 
@@ -21989,6 +22026,10 @@ msgstr "方法不存在"
 #, fuzzy, php-format
 msgid "The directory \"%s\" exists and the web server can read it."
 msgstr "图像被保护，不能被删除"
+
+#, fuzzy
+msgid "The disabled setting must be 0 or 1."
+msgstr "已成功更新"
 
 msgid "The document \"JSON (All)\" writes on the Export page, with no search applied: the same columns, foreign keys by name, the associations column, and the same export hook. The body is the document itself, not the usual envelope. It never includes a password hash. Only the rows the caller's site scope allows, as the list. Up to 10,000 rows: \"truncated\" is true, and the X-FOG-Truncated header is 1, when more exist. POST it back to /import on this or another server."
 msgstr ""
@@ -24316,6 +24357,10 @@ msgid "The source server refused the API token (HTTP 401)."
 msgstr ""
 
 #, php-format
+msgid "The source server refused the token (HTTP %1$d). On the source server, the token's user needs %2$s."
+msgstr ""
+
+#, php-format
 msgid "The source server refused the token (HTTP %d)."
 msgstr ""
 
@@ -24447,8 +24492,10 @@ msgstr ""
 msgid "The token cannot carry a permission that its owner, or you, do not hold."
 msgstr ""
 
-#, php-format
-msgid "The token cannot read %s. Only Pull group needs it."
+msgid "The token cannot read group.view. Show source groups, Pull group, Apply source export, Scheduled Apply and Compare hosts need it."
+msgstr ""
+
+msgid "The token cannot read host.view. Pull group, Apply source export, Scheduled Apply and Compare hosts need it."
 msgstr ""
 
 #, fuzzy
@@ -24785,6 +24832,17 @@ msgstr ""
 msgid "These hosts already have a task and are not included. Choose what to do with them."
 msgstr ""
 
+#, fuzzy
+msgid "These hosts are bound to each other already."
+msgstr "使用此名称的主机名已经存在。"
+
+#, fuzzy, php-format
+msgid "These hosts are bound to each other already. %s"
+msgstr "使用此名称的主机名已经存在。"
+
+msgid "These hosts are bound to each other already. To undo it, click Release host binding."
+msgstr ""
+
 msgid "These hosts have an inventory and no model. Select a host and press Create rule from selected to open a rule with the strings of the host filled in. Select hosts and press Assign model to selected to give them a model by hand."
 msgstr ""
 
@@ -24879,9 +24937,6 @@ msgid "This cannot be undone."
 msgstr "无法读取临时文件"
 
 msgid "This cannot be undone. Every token the client issued is deleted with it."
-msgstr ""
-
-msgid "This change would leave no user with administrator access."
 msgstr ""
 
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."

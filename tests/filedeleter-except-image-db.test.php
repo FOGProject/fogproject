@@ -48,6 +48,11 @@ class FdeSsh
         $this->connects++;
         return $this->up;
     }
+    public function sftp_stat($path)
+    {
+        // The .mntcheck of the image folder is there (#3682).
+        return ['mode' => 0100775];
+    }
     public function sftp_lstat($path)
     {
         return array_key_exists($path, $this->tree) ? ['mode' => 0040775] : false;
