@@ -149,7 +149,9 @@ of any manufacturer.
   **One thing changes:** a machine that matched two models at one level got
   no model before, and gets the first of them now, at its next inventory or at
   "Apply rules now". When the model holds an image, that machine can also
-  deploy the image with no login.
+  deploy the image with no login. "Update Approved Firmware" from the PXE
+  menu refused an unregistered machine of that kind, and now uses the
+  firmware policy of the first model.
 - **New and restored rules go to the end.** Every other rule then still wins
   over them.
 - **An order is refused when it is not the list of now.** Save order sends
