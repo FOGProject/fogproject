@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace FOG\Items;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
@@ -100,7 +101,9 @@ class HardwareModelRule extends FOGController
      * @throws DuplicateKey              for a second rule of any manufacturer
      *                                   with this source, mode and pattern
      * @throws \Exception                code 403 for a move that the caller
-     *                                   may not make (_assertMayReorder())
+     *                                   may not make (_assertMayReorder()),
+     *                                   and for a new rule before the end by
+     *                                   a caller without hardwaremodel.edit
      *
      * @return bool|object
      */
@@ -155,6 +158,13 @@ class HardwareModelRule extends FOGController
             array_splice($ids, $at - 1, 0, [$id]);
             if ($id > 0) {
                 self::_assertMayReorder($list, $ids);
+            } elseif ($at <= count($list)) {
+                // The rules from there on move down: a change of the order,
+                // which a caller who may only create does not have.
+                Authorization::assertActorPermission(
+                    'hardwaremodel.edit',
+                    _('A new rule goes to the end. To put it before other rules you need the permission to edit hardware models.')
+                );
             }
             self::_number($list, $ids);
             $this->set('order', $at);

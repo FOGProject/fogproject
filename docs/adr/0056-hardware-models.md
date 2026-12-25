@@ -156,7 +156,8 @@ of any manufacturer.
   the id of every rule. When somebody added or removed a rule since the page
   was opened, the answer is 409 and nothing is written. Two people who order
   the same rules at the same time do not get a 409: the last one wins.
-- **Who may change the order.** `hardwaremodel.edit`. A new order can also
+- **Who may change the order.** `hardwaremodel.edit`, also for a REST create
+  that puts the new rule before the end. A new order can also
   widen what a model matches: a rule that now stands before a rule of another
   model, which it stood after, can take machines from it. So the model of each
   such rule must pass the check that a create and an edit of a rule have. The

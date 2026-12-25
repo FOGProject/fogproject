@@ -9,8 +9,9 @@
  * a page's checks. So:
  *  - a write of `order` must not leave two rules at one place, or a gap;
  *  - a value that is no place must be refused, not stored as 0, the top;
- *  - a caller with hardwaremodel.edit alone must not put a rule of a model
- *    with an image above a rule of another model;
+ *  - a caller with hardwaremodel.edit alone, or one bounded to sites, must not
+ *    put a rule of a model with an image above a rule of another model;
+ *  - a caller who may only create must not move the rules that exist;
  *  - a refused write must write nothing, the other fields included.
  *
  * WHAT THIS PINS: a read, a create, an edit and a bulk edit of `order`, the
@@ -28,6 +29,35 @@
  */
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
+
+/**
+ * Called by apiRouteChild() before the request runs. ORDER_BOUND=1: the caller
+ * is bounded to host 1, as an answer to API_SCOPE_IDS bounds one to a site.
+ *
+ * @param object $db the fake database (unused: the child has a real one)
+ *
+ * @return void
+ */
+function apiRouteRigHook($db)
+{
+    if ('1' !== (string)getenv('ORDER_BOUND')) {
+        return;
+    }
+    FogTestHarness::setStatic(
+        'FOGBase',
+        'HookManager',
+        new class () extends \FOG\Base\HookManager {
+            public function processEvent($event, $arguments = [])
+            {
+                if ('API_SCOPE_IDS' === $event && 'host' === $arguments['classname']) {
+                    $arguments['ids'] = [1];
+                    return;
+                }
+                parent::processEvent($event, $arguments);
+            }
+        }
+    );
+}
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
@@ -222,6 +252,40 @@ foreach (
     $seed();
     $r = $call($edit, "$path/13", ['order' => 1], ['SNAP_PERMS' => 'hardwaremodel.view']);
     $t->check("$version: view alone does not move a rule" . $said($r), 403 === $r['status'] && SEEDED === $list());
+    $both = ['SNAP_PERMS' => EDITOR['SNAP_PERMS'] . ',image.edit'];
+    $r = $call($edit, "$path/12", ['order' => 4], $both + ['ORDER_BOUND' => '1']);
+    $t->check(
+        "$version: a caller bounded to sites does not put a model with an image higher" . $said($r),
+        403 === $r['status'] && SEEDED === $list()
+    );
+    $r = $call($edit, "$path/12", ['order' => 4], $both);
+    $t->check(
+        "$version: the same caller with no bounds does" . $said($r),
+        $ok($r) && 'P11 P13 P14 P12' === $list()
+    );
+    $seed();
+    if (!$v2) {
+        // P13 may go to 2, and P14 may not.
+        $r = $call('PUT', "$path/join", ['ids' => [13, 14], 'order' => 2], EDITOR);
+        $t->check(
+            "$version: a bulk edit that is refused for its second rule writes nothing" . $said($r),
+            403 === $r['status'] && SEEDED === $list()
+        );
+    }
+    $creator = ['SNAP_PERMS' => 'hardwaremodel.view,hardwaremodel.create'];
+    $r = $call('POST', $path, $rule('NEW', ['order' => 4]), $creator);
+    $t->check(
+        "$version: a create before the end needs the right to edit" . $said($r),
+        403 === $r['status'] && SEEDED === $list()
+    );
+    foreach (['with no order' => [], 'at the end' => ['order' => 5]] as $label => $more) {
+        $seed();
+        $r = $call('POST', $path, $rule('NEW', $more), $creator);
+        $t->check(
+            "$version: a create $label does not" . $said($r),
+            $ok($r) && SEEDED . ' NEW' === $list()
+        );
+    }
 
     // --- what a client reads, it can write back ---
     $seed();

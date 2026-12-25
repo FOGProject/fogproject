@@ -860,7 +860,11 @@ class RowSnapshot extends FOGBase
             }
         }
         if ($ruleOrder) {
-            asort($ruleOrder);
+            // By id too: a copy from before the column has no order, and a
+            // sort of PHP 7.4 does not keep equal items in place.
+            uksort($ruleOrder, static function ($a, $b) use ($ruleOrder) {
+                return [$ruleOrder[$a], $a] <=> [$ruleOrder[$b], $b];
+            });
             HardwareModelRule::settleOrder(array_keys($ruleOrder));
         }
         foreach ($links as $child => $rows) {

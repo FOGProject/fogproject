@@ -148,6 +148,7 @@ class OpenAPI extends FOGBase
      * from the caller, wider Idempotency-Key coverage and the entity events.
      * 1.2.0 also holds the hardware model rules of #3584: the sources sysserial
      * and caseasset, and a null manufacturerID (ADR 0050, amended 2026-12-24).
+     * And those of #3829: `order`, and the first match wins (amended 2026-12-25).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
@@ -3574,6 +3575,7 @@ class OpenAPI extends FOGBase
                 ],
                 'order' => [
                     'minimum' => 1,
+                    'maximum' => 2147483647,
                     'description' => 'The place of the rule in the one list '
                         . 'of the rules of all models. FOG tries the rules '
                         . 'from 1 up and stops at the first match. A write '
@@ -6103,7 +6105,8 @@ class OpenAPI extends FOGBase
                 . 'The caller must also not be limited to sites. '
                 . 'Otherwise the answer is 403 and nothing is written.')
                 . ('hardwaremodelrule' === $class
-                    ? ' ' . _('An edit of order makes such a change for each model with a rule that then stands before a rule of another model that it stood after.')
+                    ? ' ' . _('An edit of order makes such a change for each model with a rule that then stands before a rule of another model that it stood after. '
+                        . 'A create with an order before the end needs hardwaremodel.edit too.')
                     : '');
         }
         if (!in_array(

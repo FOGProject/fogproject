@@ -416,6 +416,18 @@ $t->check(
     'saved' !== $got && $is($whole)
 );
 $pdo->exec('DROP TRIGGER `hwr_refuse`');
+// The third row of the save fails, after two were written.
+$pdo->exec(
+    'CREATE TRIGGER `hwr_refuse` BEFORE UPDATE ON `hardwareModelRules` FOR EACH ROW '
+    . "IF NEW.`hwrID` = 13 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END IF"
+);
+$rows = count($audits());
+list($status) = $save('12,13,11,15,14');
+$t->check(
+    "a save that the database refuses half way writes nothing (status $status, " . json_encode($stored()) . ')',
+    500 === $status && $is($whole) && $rows === count($audits())
+);
+$pdo->exec('DROP TRIGGER `hwr_refuse`');
 
 // --- a delete closes the gap, a restore goes to the end ------------------------------
 $perms(['*']);
