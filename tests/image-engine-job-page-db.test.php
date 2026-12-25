@@ -695,6 +695,9 @@ $keep = $_SESSION;
 $store = "$root.sessions";
 mkdir($store, 0700);
 session_save_path($store);
+$isOpen = static function (): bool {
+    return PHP_SESSION_ACTIVE === session_status();
+};
 foreach ([
     'changeengine' => $seed,
     'retryengine' => static function () use ($job, $stopped) {
@@ -706,17 +709,17 @@ foreach ([
     $post = $form('changeengine' === $sub ? $token() : '');
     @session_start(['use_cookies' => 0, 'cache_limiter' => '']);
     $_SESSION = ['FOG_AUTH_SOURCE' => 'local'] + $keep;
-    $isOpen = PHP_SESSION_ACTIVE === session_status();
+    $wasOpen = $isOpen();
     list($status) = $page($sub . 'Post', FULL, $post);
-    $t->check("$sub: the session is open to the end", $isOpen && PHP_SESSION_ACTIVE === session_status());
+    $t->check("$sub: the session is open to the end", $wasOpen && $isOpen());
     $got = array_column($rig->audits(), 3);
     $t->check("$sub: the audit row has the sign-in source: " . json_encode([$status, $got]), $status < 300 && ['local'] === $got);
 }
 // The preview frees it: a storage node can answer late.
 $seed();
-$isOpen = PHP_SESSION_ACTIVE === session_status();
+$wasOpen = $isOpen();
 $page('enginepreviewPost', FULL);
-$t->check('the preview frees the session', $isOpen && PHP_SESSION_ACTIVE !== session_status() && [] !== IejSsh::$hosts);
+$t->check('the preview frees the session', $wasOpen && !$isOpen() && [] !== IejSsh::$hosts);
 @session_start(['use_cookies' => 0, 'cache_limiter' => '']);
 session_destroy();
 $_SESSION = $keep;

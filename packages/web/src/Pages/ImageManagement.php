@@ -1560,8 +1560,8 @@ class ImageManagement extends FOGPage
         ];
     }
     /**
-     * The texts of that dialog, translated here and not in JS. The words in
-     * braces are filled in there.
+     * The texts of the dialog of _engineModal(), translated here and not in
+     * JS. The words in braces are filled in there.
      *
      * @return array
      */

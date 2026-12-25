@@ -31,13 +31,16 @@ const same = (what, want, got) => {
         fails.push(what + ': want ' + JSON.stringify(want) + ', got ' + JSON.stringify(got));
     }
 };
-const start = js.indexOf('var engineModal = ');
-const end = js.indexOf('// GENERATIONS TAB', start);
-const code = js.slice(start, end);
-if (start < 0 || end < 0 || !code.includes('enginestatus')) {
-    console.error('FAIL: the engine change with a delete is not in fog.image.edit.js');
-    process.exit(1);
-}
+// The dialog and the card are two sections of the script.
+const section = (from, to) => {
+    const start = js.indexOf(from), end = js.indexOf(to, start);
+    if (start < 0 || end < 0) {
+        console.error('FAIL: the engine change with a delete is not in fog.image.edit.js: ' + from);
+        process.exit(1);
+    }
+    return js.slice(start, end);
+};
+const code = section('var engineModal = ', '// ------') + '\n' + section('var engineJobCard = ', 'if (Common.search');
 same('no timer that doPageLoad() cannot clear', false, /setTimeout\(/.test(code));
 
 // The texts that PHP puts in data-i18n.
@@ -391,6 +394,12 @@ ok(1, { job: null });
 same('nor does it load the page', 0, reloads);
 tick();
 same('and no poll starts while the retry is open', 3, calls.length);
+
+stop(1);
+const before = shown();
+click('#image-engine-job-retry');
+ok(1, {});
+same('a retry answer with no job changes nothing', [before, 0], [shown(), reloads]);
 
 // Cancel.
 load(1);

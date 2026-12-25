@@ -825,106 +825,6 @@
     });
 
     // ---------------------------------------------------------------
-    // CHANGE ENGINE, PROGRESS (#3643). While FOG deletes the files of the
-    // image, PHP draws a card in place of the button and the modal. This
-    // draws it again, from the answers of enginestatus. The page is loaded
-    // again when the change is done or canceled.
-    var engineJobCard = document.querySelector('#image-engine-job'),
-        engineJob = $('#image-engine-job'),
-        engineJobI18n = engineJob.data('i18n') || {},
-        engineJobCancel = $('#image-engine-job-cancel'),
-        engineJobRetry = $('#image-engine-job-retry'),
-        // Can files be gone? The question of Cancel says so.
-        engineJobStarted = String(engineJob.data('started')) === '1',
-        // The calls with no answer yet.
-        engineJobOpen = 0,
-        engineJobTimer = null;
-
-    // Is the card of this page still there? Another image page has its own.
-    function engineJobShown() {
-        return engineJobCard !== null && document.querySelector('#image-engine-job') === engineJobCard;
-    }
-
-    function engineJobDraw(answer) {
-        var job = answer.job;
-        engineJobStarted = !!job.started;
-        engineJob.toggleClass('alert-danger', !!job.needsHelp).toggleClass('alert-warning', !job.needsHelp);
-        $('#image-engine-job-title').text(
-            engineFill(engineJobI18n.title, {from: answer.fromName, to: answer.toName})
-        );
-        $('#image-engine-job-step').text((engineJobI18n.steps || {})[job.state] || '');
-        $('#image-engine-job-message').text(job.message || '');
-        $('#image-engine-job-by').text(
-            answer.created ? engineFill(engineJobI18n.by, {user: job.createdBy, time: answer.created}) : ''
-        );
-        $('#image-engine-job-updated').text(
-            answer.updated ? engineFill(engineJobI18n.updated, {time: answer.updated}) : ''
-        );
-        engineJobRetry.toggleClass('d-none', !job.canRetry);
-    }
-
-    function engineJobReload() {
-        // Or the next poll would start the load again.
-        clearInterval(engineJobTimer);
-        window.location.reload();
-    }
-
-    // ended() runs after each answer, also one that is not drawn.
-    function engineJobCall(call, sub, done, ended) {
-        engineJobOpen++;
-        engineCall(call, sub, {}, function(answer, stale) {
-            engineJobOpen--;
-            ended();
-            if (!stale && engineJobShown()) {
-                done(answer);
-            }
-        }, function() {
-            engineJobOpen--;
-            ended();
-        });
-    }
-
-    function engineJobPoll() {
-        if (!engineJobShown() || engineJobOpen > 0) {
-            return;
-        }
-        engineJobCall(engineQuiet, 'enginestatus', function(answer) {
-            // An answer with no job key says nothing about the job.
-            if (answer.job === null) {
-                engineJobReload();
-            } else if (answer.job) {
-                engineJobDraw(answer);
-            }
-        }, $.noop);
-    }
-
-    // A click on Retry or Cancel. $.apiCall shows the answer as a toast.
-    function engineJobPost(sub, done) {
-        var buttons = engineJobRetry.add(engineJobCancel);
-        buttons.prop('disabled', true);
-        engineJobCall($.apiCall, sub, done, function() {
-            buttons.prop('disabled', false);
-        });
-    }
-
-    engineJobRetry.on('click', function(e) {
-        e.preventDefault();
-        if (window.confirm(engineJobI18n.retry)) {
-            engineJobPost('retryengine', engineJobDraw);
-        }
-    });
-    engineJobCancel.on('click', function(e) {
-        e.preventDefault();
-        if (window.confirm(engineJobStarted ? engineJobI18n.cancelStarted : engineJobI18n.cancel)) {
-            engineJobPost('cancelengine', engineJobReload);
-        }
-    });
-    if (engineJobCard) {
-        // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
-        engineJobTimer = setInterval(engineJobPoll, 10000);
-    }
-
-    // ---------------------------------------------------------------
     // GENERATIONS TAB (#2331, S4). The rows load from the generations sub
     // when the tab opens, and again after a Restore or a Delete. The text and
     // the permission flags come from PHP in data attributes. There is no
@@ -1149,6 +1049,109 @@
                 genTab.tab('show');
             }
         }
+    }
+
+    // ---------------------------------------------------------------
+    // CHANGE ENGINE, PROGRESS (#3643). While FOG deletes the files of the
+    // image, PHP draws a card in place of the button and the modal. This
+    // draws it again, from the answers of enginestatus. The page is loaded
+    // again when the change is done or canceled.
+    var engineJobCard = document.querySelector('#image-engine-job'),
+        engineJob = $('#image-engine-job'),
+        engineJobI18n = engineJob.data('i18n') || {},
+        engineJobCancel = $('#image-engine-job-cancel'),
+        engineJobRetry = $('#image-engine-job-retry'),
+        // Can files be gone? The question of Cancel says so.
+        engineJobStarted = String(engineJob.data('started')) === '1',
+        // The calls with no answer yet.
+        engineJobOpen = 0,
+        engineJobTimer = null;
+
+    // Is the card of this page still there? Another image page has its own.
+    function engineJobShown() {
+        return engineJobCard !== null && document.querySelector('#image-engine-job') === engineJobCard;
+    }
+
+    function engineJobDraw(answer) {
+        var job = answer.job;
+        // Such an answer says nothing about the job.
+        if (!job) {
+            return;
+        }
+        engineJobStarted = !!job.started;
+        engineJob.toggleClass('alert-danger', !!job.needsHelp).toggleClass('alert-warning', !job.needsHelp);
+        $('#image-engine-job-title').text(
+            engineFill(engineJobI18n.title, {from: answer.fromName, to: answer.toName})
+        );
+        $('#image-engine-job-step').text((engineJobI18n.steps || {})[job.state] || '');
+        $('#image-engine-job-message').text(job.message || '');
+        $('#image-engine-job-by').text(
+            answer.created ? engineFill(engineJobI18n.by, {user: job.createdBy, time: answer.created}) : ''
+        );
+        $('#image-engine-job-updated').text(
+            answer.updated ? engineFill(engineJobI18n.updated, {time: answer.updated}) : ''
+        );
+        engineJobRetry.toggleClass('d-none', !job.canRetry);
+    }
+
+    function engineJobReload() {
+        // Or the next poll would start the load again.
+        clearInterval(engineJobTimer);
+        window.location.reload();
+    }
+
+    // ended() runs after each answer, also one that is not drawn.
+    function engineJobCall(call, sub, done, ended) {
+        engineJobOpen++;
+        engineCall(call, sub, {}, function(answer, stale) {
+            engineJobOpen--;
+            ended();
+            if (!stale && engineJobShown()) {
+                done(answer);
+            }
+        }, function() {
+            engineJobOpen--;
+            ended();
+        });
+    }
+
+    function engineJobPoll() {
+        if (!engineJobShown() || engineJobOpen > 0) {
+            return;
+        }
+        engineJobCall(engineQuiet, 'enginestatus', function(answer) {
+            if (answer.job === null) {
+                engineJobReload();
+            } else {
+                engineJobDraw(answer);
+            }
+        }, $.noop);
+    }
+
+    // A click on Retry or Cancel. $.apiCall shows the answer as a toast.
+    function engineJobPost(sub, done) {
+        var buttons = engineJobRetry.add(engineJobCancel);
+        buttons.prop('disabled', true);
+        engineJobCall($.apiCall, sub, done, function() {
+            buttons.prop('disabled', false);
+        });
+    }
+
+    engineJobRetry.on('click', function(e) {
+        e.preventDefault();
+        if (window.confirm(engineJobI18n.retry)) {
+            engineJobPost('retryengine', engineJobDraw);
+        }
+    });
+    engineJobCancel.on('click', function(e) {
+        e.preventDefault();
+        if (window.confirm(engineJobStarted ? engineJobI18n.cancelStarted : engineJobI18n.cancel)) {
+            engineJobPost('cancelengine', engineJobReload);
+        }
+    });
+    if (engineJobCard) {
+        // An interval, because doPageLoad() clears those.
+        engineJobTimer = setInterval(engineJobPoll, 10000);
     }
 
     if (Common.search && Common.search.length > 0) {
