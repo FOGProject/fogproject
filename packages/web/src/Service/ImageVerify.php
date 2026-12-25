@@ -2154,7 +2154,8 @@ class ImageVerify extends FOGService
      * the oldest pending generation (lowest generation, then row id), or
      * else a sweep. A row whose last ingest failed waits until the ftppath
      * has nothing else to ingest; that pass sweeps instead, and the next
-     * tries the row again.
+     * tries the row again. A folder that _archiveHeld() keeps is neither
+     * ingested nor deleted.
      *
      * The sweep runs only when the per-server folder has an archive, store
      * or pending folder, so a node that never archived gets no folder and no
@@ -2185,8 +2186,11 @@ class ImageVerify extends FOGService
                     && ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath']);
             })
         );
-        if (count($ready) > 0) {
-            $row = $ready[0];
+        foreach ($ready as $row) {
+            // The child deletes the folder after it archived the files.
+            if ($this->_archiveHeld($ftppath, $row['pendingPath'], (int)$row['imageID'])) {
+                continue;
+            }
             return $this->startChunkIndex(
                 $ftppath,
                 [
@@ -2263,6 +2267,13 @@ class ImageVerify extends FOGService
         }
         foreach ($this->_archiveOrphans($archives, $ftppath, $serverDir, $named) as $rel) {
             $delete[$rel] = true;
+        }
+        foreach (array_keys($delete) as $rel) {
+            // The name has the ID of the image that the copy is of.
+            $own = '/\.img(\d+)\.gen\d+(' . preg_quote(ImageArchiveStore::DROP, '/') . ')?$/D';
+            if ($this->_archiveHeld($ftppath, (string)$rel, preg_match($own, (string)$rel, $id) ? (int)$id[1] : 0)) {
+                unset($delete[$rel]);
+            }
         }
         $delete = array_map('strval', array_keys($delete));
         sort($delete, SORT_STRING);
@@ -2441,6 +2452,93 @@ class ImageVerify extends FOGService
             }
         }
         return [$orphans, $all];
+    }
+    /**
+     * Whether a folder that waits for the archive must stay (#3834): it holds
+     * a kept copy of another image, live or in Recently Deleted. A capture
+     * does not put such a copy there any more (TaskQueue::_archiveCopy()), but
+     * one of an older build can wait. The child that deletes the folder has no
+     * database, so this is asked before it starts.
+     *
+     * A check that fails keeps the folder too. The next pass asks again.
+     *
+     * @param string $ftppath The ftppath.
+     * @param string $rel     The folder, relative to it.
+     * @param int    $imageID The image that the copy is of. Its own kept copies
+     *                        do not count.
+     *
+     * @return bool
+     */
+    private function _archiveHeld($ftppath, $rel, $imageID)
+    {
+        $folder = $ftppath . '/' . $rel;
+        try {
+            // No storage group and no address: a kept copy is found by the
+            // image ID in its name, wherever it is.
+            if (null === Image::keptCopyInside(self::_localDisk(), $folder, 0, '', (string)$ftppath, $imageID)) {
+                return false;
+            }
+            $why = _('Waiting copy kept, a kept copy of another image is inside it: %s');
+        } catch (\Throwable $e) {
+            if (!isset($this->archiveKept[$folder])) {
+                // Not in the log line: the cause can name an image.
+                self::logFault(sprintf('Check of the waiting copy %s for a kept copy of another image: %s', $folder, $e->getMessage()));
+            }
+            $why = _('Waiting copy kept, FOG could not check whether a kept copy of another image is inside it. The FOG error log has the cause: %s');
+        }
+        $this->_archiveLogKept($ftppath, $rel, $why);
+        return true;
+    }
+    /**
+     * The disk of this node, as Image::keptCopyInside() asks an SSH session.
+     *
+     * @return object with sftp_lstat(), isGone() and listDir() of FOGSSH
+     */
+    private static function _localDisk()
+    {
+        return new class {
+            /**
+             * What is at a path.
+             *
+             * @param string $path The path.
+             *
+             * @return array|false the lstat() array; false for nothing
+             */
+            public function sftp_lstat(string $path)
+            {
+                clearstatcache(true, $path);
+                return @lstat($path);
+            }
+            /**
+             * Whether nothing is at a path. A folder that cannot be listed
+             * does not say so.
+             *
+             * @param string $path The path.
+             *
+             * @return bool
+             */
+            public function isGone(string $path): bool
+            {
+                // Not basename(): it reads the bytes of a name by the locale.
+                $slash = (int)strrpos($path, '/');
+                $names = $this->listDir(substr($path, 0, $slash) . '/');
+                return false === $this->sftp_lstat($path)
+                    && null !== $names
+                    && !in_array(substr($path, $slash + 1), $names, true);
+            }
+            /**
+             * The names in a folder.
+             *
+             * @param string $path The folder.
+             *
+             * @return string[]|null null when it cannot be read
+             */
+            public function listDir(string $path): ?array
+            {
+                $names = @scandir($path);
+                return false === $names ? null : array_values(array_diff($names, ['.', '..']));
+            }
+        };
     }
     /**
      * Logs once per service run why a pending folder is left alone.

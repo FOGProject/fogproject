@@ -25,6 +25,7 @@ use FOG\Service\ImagePull;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageSource;
+use FOG\Util\StoragePaths;
 use FOG\Util\SyncPathRules;
 use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
@@ -1096,10 +1097,7 @@ class Image extends FOGController
                             $need['name'],
                             $shown
                         )
-                        : sprintf(
-                            _('An image in Recently Deleted still has its files in the folder %s. Delete it there for good, or change the path of this image. If you do not see it there, ask an administrator. Nothing was moved or deleted.'),
-                            $shown
-                        );
+                        : self::refusalText('deleted', $shown);
                 }
                 foreach (array_diff_key($live(), $before) as $id => $name) {
                     return $named && self::_mayName($id, false)
@@ -1108,21 +1106,130 @@ class Image extends FOGController
                             $name,
                             $shown
                         )
-                        : sprintf(
-                            _('Another image now has its files in the folder %s. Change the path of this image. Nothing was moved or deleted.'),
-                            $shown
-                        );
+                        : self::refusalText('live', $shown);
                 }
             }
         } catch (\Throwable $e) {
-            // Not in the text: the cause can name an image in Recently Deleted.
-            self::logFault(sprintf('Check of Recently Deleted for the image folder %s: %s', $shown, $e->getMessage()));
-            return sprintf(
-                _('FOG could not check whether an image in Recently Deleted has its files in the folder %s. The FOG error log has the cause. Nothing was moved or deleted.'),
-                $shown
-            );
+            return self::refusalText(self::_deletedUnread($shown, $e), $shown);
         }
         return null;
+    }
+    /**
+     * deletedImageRefusal() for a copy of an image to another node of this
+     * server (#3834). The copy goes to the storage pool of the image there, so
+     * the question is about that folder, not about the node's own path.
+     *
+     * A pass asks this for each image and node, more than once. So the places
+     * are read only when an entry has this path, and which disk a live image
+     * is on only when one came to this path between the two reads.
+     *
+     * The answer is a code of refusalText(): a storage node sends it to the
+     * main server, which makes the text.
+     *
+     * @param object     $node     the node record that gets the copy
+     * @param string     $root     the root there that the copy writes to
+     * @param string     $path     the image path
+     * @param int        $imageID  the image
+     * @param array|null $left     the folders of other images in it that the
+     *                             caller leaves alone, each 'below' of
+     *                             foldersInside(). One that is not in the
+     *                             list refuses too: it came after the caller
+     *                             read them, such as by a restore. null does
+     *                             not ask
+     * @param array      $binNeeds what the items in Recently Deleted need, as
+     *                             RecycleBin::itemNeedingAt() keeps it for a
+     *                             pass
+     *
+     * @return string|null why nothing may be written there; null when it may
+     */
+    public static function copyRefusal(
+        object $node,
+        string $root,
+        string $path,
+        int $imageID,
+        ?array $left,
+        array &$binNeeds = []
+    ): ?string {
+        $folder = StorageNode::plainPath($path);
+        if ('' === $folder) {
+            return null;
+        }
+        try {
+            $before = self::_idsAt($folder, $imageID);
+            if (RecycleBin::itemNeedsPath('image', $path, $binNeeds, true)) {
+                foreach (StoragePaths::deletedPlaces($node, $root, $imageID) as list($group, $ip, $base)) {
+                    if (null !== RecycleBin::itemNeedingAt('image', $path, $group, $ip, $base, $binNeeds, true)) {
+                        return 'deleted';
+                    }
+                }
+            }
+            // After Recently Deleted: a restore in between is then in one of
+            // the two reads.
+            $new = array_diff(self::_idsAt($folder, $imageID), $before);
+            if ($new && array_intersect($new, array_column(StoragePaths::imagesAtRoot($node, $root, $path, $imageID), 'id'))) {
+                return 'live';
+            }
+            if (null !== $left && array_diff(array_column(self::foldersInside($path, $imageID), 'below'), $left)) {
+                return 'inner';
+            }
+        } catch (\Throwable $e) {
+            return self::_deletedUnread($path, $e);
+        }
+        return null;
+    }
+    /**
+     * The other images with this folder or one in it, on any storage group.
+     *
+     * @param string $folder  the folder, as plainPath() gives it
+     * @param int    $imageID the image that is left out
+     *
+     * @return int[] the image IDs
+     */
+    private static function _idsAt(string $folder, int $imageID): array
+    {
+        $query = self::$DB->link()->prepare('SELECT `imageID`, `imagePath` FROM `images` WHERE `imageID` <> ?');
+        $query->execute([$imageID]);
+        $ids = [];
+        foreach ($query->fetchAll(\PDO::FETCH_NUM) as list($id, $path)) {
+            if (0 === strpos(StorageNode::plainPath((string)$path) . '/', $folder . '/')) {
+                $ids[] = (int)$id;
+            }
+        }
+        return $ids;
+    }
+    /**
+     * Why nothing may write into an image folder, as a text that names no
+     * image: it is stored or shown, and nobody knows who reads it.
+     *
+     * @param string $code  the reason: see the keys here
+     * @param string $shown the folder as the text names it
+     *
+     * @return string|null null for a code that FOG does not know
+     */
+    public static function refusalText(string $code, string $shown): ?string
+    {
+        $texts = [
+            'deleted' => _('An image in Recently Deleted still has its files in the folder %s. Delete it there for good, or change the path of this image. If you do not see it there, ask an administrator. Nothing was moved or deleted.'),
+            'live' => _('Another image now has its files in the folder %s. Change the path of this image. Nothing was moved or deleted.'),
+            'inner' => _('The folder of another image is now inside the folder %s. The next pass leaves it out. Nothing was moved or deleted.'),
+            'unread' => _('FOG could not check whether an image in Recently Deleted has its files in the folder %s. The FOG error log has the cause. Nothing was moved or deleted.'),
+            'views' => _('This storage node cannot check whether an image in Recently Deleted has its files in the folder %s: its view of the database is from an older version of FOG. Update the main FOG server first. If it is up to date, run its installer again. Nothing was moved or deleted.')
+        ];
+        return isset($texts[$code]) ? sprintf($texts[$code], $shown) : null;
+    }
+    /**
+     * The code of the refusal when Recently Deleted cannot be read. The cause
+     * goes to the FOG error log only: it can name an image there.
+     *
+     * @param string     $shown the folder as the log names it
+     * @param \Throwable $error the cause
+     *
+     * @return string for refusalText()
+     */
+    private static function _deletedUnread(string $shown, \Throwable $error): string
+    {
+        self::logFault(sprintf('Check of Recently Deleted for the image folder %s: %s', $shown, $error->getMessage()));
+        return RecycleBin::OLD_VIEWS === $error->getCode() ? 'views' : 'unread';
     }
     /**
      * May the user read the name of an image in a refusal?

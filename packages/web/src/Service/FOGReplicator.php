@@ -428,6 +428,7 @@ abstract class FOGReplicator extends FOGService
      */
     private function _pushCycle(array $StorageNodes)
     {
+        $this->binNeeds = $this->freedCopies = [];
         // A node checks this master's certificate against the master
         // record's tlsPin when it pulls over HTTPS (ADR 0046, step 2).
         $this->pinOwnMasters($StorageNodes);

@@ -19,6 +19,7 @@ use FOG\Boot\FosTlsPin;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Items\Image;
+use FOG\Items\RecycleBin;
 use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
@@ -168,6 +169,22 @@ abstract class FOGService extends FOGBase
      * @var string
      */
     protected $transferLogPath = '';
+    /**
+     * What the items in Recently Deleted need, as itemNeedingAt() of
+     * RecycleBin keeps it for a push pass (#3834). FOGReplicator empties it
+     * when a pass starts.
+     *
+     * @var array
+     */
+    protected $binNeeds = [];
+    /**
+     * The copies of an image that waited, and wait no more in this push pass
+     * (#3834): "image ID|node ID" => true. No check has read them yet, so
+     * they are no source until the next pass. Emptied with $binNeeds.
+     *
+     * @var array
+     */
+    protected $freedCopies = [];
     /**
      * Process pipes
      *
@@ -1149,17 +1166,159 @@ abstract class FOGService extends FOGBase
         // The same state for every target node of the item: the nodes of
         // the pass but this one, and, for a group to group pass, but the
         // nodes of this group.
-        $recordTargets = function ($state, $message) use ($recordState, $StorageNodes, $master, $myStorageNodeID, $myStorageGroupID) {
-            foreach ($StorageNodes as $target) {
-                if ($target->id == $myStorageNodeID) {
-                    continue;
-                }
-                if ($master && $target->storagegroupID == $myStorageGroupID) {
-                    continue;
-                }
+        $targets = array_filter(
+            $StorageNodes,
+            function ($target) use ($master, $myStorageNodeID, $myStorageGroupID) {
+                return $target->id != $myStorageNodeID
+                    && !($master && $target->storagegroupID == $myStorageGroupID);
+            }
+        );
+        $recordTargets = function ($state, $message) use ($recordState, $targets) {
+            foreach ($targets as $target) {
                 $recordState($target->id, $state, $message);
             }
         };
+        // Shows on the image page why the image is not copied to a node; null
+        // takes that back. A copy that is right keeps its row: it waits for
+        // nothing, and a Failed row can stop the deploys from the node.
+        $showRefused = function ($nodeID, $reason) use ($Obj) {
+            try {
+                $rows = new ImageVerificationManager();
+                if (null === $reason) {
+                    if ($rows->isRefused((int)$Obj->get('id'), $nodeID)) {
+                        $this->freedCopies[(int)$Obj->get('id') . '|' . $nodeID] = true;
+                        $rows->clearRefused((int)$Obj->get('id'), $nodeID);
+                    }
+                } elseif (!self::copyConfirmed((int)$Obj->get('id'), $nodeID, (int)$Obj->get('generation'), true)) {
+                    $rows->markRefused((int)$Obj->get('id'), $nodeID, $reason);
+                }
+            } catch (\Throwable $e) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('Could not record the sync state of node %1$d: %2$s'),
+                        $nodeID,
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+            }
+        };
+        // Whether an image in Recently Deleted needs the files that a copy of
+        // this image to a node would replace (#3834): a restore would find
+        // other files. It logs the reason and shows it at the node. The reason
+        // names no image. $destination is where the copy goes on that node
+        // (imageReplicaPlacement()), and $left is what Image::copyRefusal()
+        // takes.
+        $imageRefused = function ($StorageNode, array $destination, ?array $left) use ($Obj, $shownName, $showRefused) {
+            $reason = Image::copyRefusal(
+                $StorageNode,
+                (string)$destination['ftppath'],
+                (string)$Obj->get('path'),
+                (int)$Obj->get('id'),
+                $left,
+                $this->binNeeds
+            );
+            if (null !== $reason) {
+                self::outall(
+                    ' | ' . sprintf(
+                        _('%1$s: not copying to %2$s: %3$s'),
+                        $shownName,
+                        addcslashes((string)$StorageNode->name, "\0..\37\177"),
+                        addcslashes((string)Image::refusalText($reason, (string)$Obj->get('path')), "\0..\37\177")
+                    )
+                );
+                $showRefused((int)$StorageNode->id, $reason);
+            }
+            return null !== $reason;
+        };
+        // The nodes of a group often wait for the same entry in Recently
+        // Deleted. A pass whose source cannot send ends before it asks for
+        // them, so each shows its reason, or loses an old one, here. With no
+        // place for the copy there is nothing to ask: its transfer stops, as
+        // in the pass, and the row stays as it is.
+        $showWaiting = function () use ($targets, $Obj, $shownName, $imageRefused, $showRefused, $itemType, $procKey) {
+            foreach ($targets as $i => $target) {
+                try {
+                    $destination = $this->imageReplicaPlacement($Obj, $target, false);
+                } catch (\RuntimeException $error) {
+                    $this->stopTransfers($itemType, $procKey, $i);
+                    self::outall(
+                        ' | ' . sprintf(
+                            _('%1$s: not copying to %2$s: %3$s'),
+                            $shownName,
+                            addcslashes((string)$target->name, "\0..\37\177"),
+                            addcslashes($error->getMessage(), "\0..\37\177")
+                        )
+                    );
+                    continue;
+                }
+                if ($imageRefused($target, $destination, null)) {
+                    $this->stopTransfers($itemType, $procKey, $i);
+                } else {
+                    $showRefused((int)$target->id, null);
+                }
+            }
+        };
+        // This node waited for its own copy when another node was the source
+        // (#3834). Nothing copies to a source, so nothing else takes the old
+        // reason back. The files here can be older than the image, so a check
+        // is due, and no copy leaves this node in the pass that asks for it:
+        // an image is asked for its groups and then for its nodes, and the
+        // pass of another group can take the reason back first.
+        $free = 'Image' === $objType && isset($this->freedCopies[(int)$Obj->get('id') . '|' . (int)$myStorageNodeID]);
+        $waits = 'Image' === $objType && !$free
+            && (new ImageVerificationManager())->isRefused((int)$Obj->get('id'), (int)$myStorageNodeID);
+        if ($waits) {
+            try {
+                $free = null === Image::copyRefusal(
+                    $myStorageNode,
+                    (string)$this->imageReplicaPlacement($Obj, $myStorageNode, false)['ftppath'],
+                    (string)$Obj->get('path'),
+                    (int)$Obj->get('id'),
+                    null,
+                    $this->binNeeds
+                );
+            } catch (\RuntimeException $error) {
+                // No place for the copy: the row stays, as for a target.
+                self::outall(' | ' . $shownName . ': ' . addcslashes($error->getMessage(), "\0..\37\177"));
+            }
+            if ($free) {
+                $showRefused((int)$myStorageNodeID, null);
+            }
+        } elseif ('Image' === $objType && !$free && !Image::isReplicationSource($myStorageGroupID, (int)$Obj->get('id'))
+            && !self::copyConfirmed((int)$Obj->get('id'), (int)$myStorageNodeID, (int)$Obj->get('generation'))
+            && !self::_sourceFailed($objType, $Obj, $myStorageNodeID)
+        ) {
+            // The pass of the group that this copy comes from can be later in
+            // the cycle, or on another machine. The files here can still be
+            // those of the deleted image, so do not wait for its answer.
+            try {
+                $waits = $imageRefused($myStorageNode, $this->imageReplicaPlacement($Obj, $myStorageNode, false), null);
+            } catch (\RuntimeException $error) {
+                $waits = true;
+                self::outall(' | ' . $shownName . ': ' . addcslashes($error->getMessage(), "\0..\37\177"));
+            }
+        }
+        if ($free) {
+            $showWaiting();
+            self::outall(
+                ' * ' . sprintf(
+                    _('%s: nothing stops the copy on this node any more. It is replicated from here in a later pass.'),
+                    $shownName
+                )
+            );
+            return;
+        }
+        if ($waits) {
+            // Whatever generation the reason is of (#3834).
+            $showWaiting();
+            self::outall(
+                ' * ' . sprintf(
+                    _('%s: this node waits for its own copy, so it is not replicated from here. The image page says why.'),
+                    $shownName
+                )
+            );
+            return;
+        }
         if ($groupOrNodeCount < $counttest) {
             self::outall(
                 ' * ' . _('Not syncing') . ' ' . $objType . ' '
@@ -1197,6 +1356,7 @@ abstract class FOGService extends FOGBase
         // replica. Skip the image for this cycle, before any delete or
         // transfer. Only the stored Failed at the current generation blocks.
         if (self::_sourceFailed($objType, $Obj, $myStorageNodeID)) {
+            $showWaiting();
             self::outall(
                 ' * ' . sprintf(
                     _('%s: the copy on this node failed verification; it is not replicated until it verifies'),
@@ -1229,6 +1389,7 @@ abstract class FOGService extends FOGBase
         $repairOn = self::_repairEnabled($objType);
         if ($repairOn) {
             if (!self::_sourceVerified($Obj, $myStorageNodeID)) {
+                $showWaiting();
                 self::outall(
                     ' * ' . sprintf(
                         _('%s: the copy on this node is not verified; it is not replicated until it verifies'),
@@ -1272,6 +1433,7 @@ abstract class FOGService extends FOGBase
             // The source is trusted again: a later skip is a new event.
             self::_auditForget($noSourceKey);
             if (ImageIntegrity::isBeingCaptured((int)$Obj->get('id'))) {
+                $showWaiting();
                 self::outall(
                     ' * ' . sprintf(
                         _('%s: a capture is queued or running; it is not replicated until the capture ends'),
@@ -1310,6 +1472,7 @@ abstract class FOGService extends FOGBase
                 $sourcePlacement = $this->imageReplicaPlacement($Obj, $myStorageNode, true);
             } catch (\RuntimeException $error) {
                 $this->stopTransfers($itemType, $procKey);
+                $showWaiting();
                 self::outall(' | ' . addcslashes($error->getMessage(), "\0..\37\177"));
                 return;
             }
@@ -1629,6 +1792,40 @@ abstract class FOGService extends FOGBase
         // The same folders for the lftp excludes, as name => true, with each
         // spelling the source has: its disk can ignore letter case.
         $nestedNames = array_fill_keys($nested, true);
+        // Whether an item in Recently Deleted needs the files that a copy to
+        // this node would replace (#3834). The compare takes minutes, so this
+        // is asked again before each delete, and before lftp starts for an
+        // image.
+        $binRefuses = function ($StorageNode, ?array $destination) use ($isSnapin, $myFile, $nested, $refuseSync, $imageRefused) {
+            if (null !== $destination) {
+                return $imageRefused($StorageNode, $destination, $nested);
+            }
+            if (!$isSnapin) {
+                return false;
+            }
+            $reason = null;
+            try {
+                // Most files are in no entry: then the places are not read.
+                $places = RecycleBin::itemNeedsPath('snapin', (string)$myFile, $this->binNeeds, true)
+                    ? StoragePaths::snapinPlaces($StorageNode)
+                    : [];
+                foreach ($places as list($group, $ip, $folder)) {
+                    if (null !== RecycleBin::itemNeedingAt('snapin', (string)$myFile, $group, $ip, $folder, $this->binNeeds, true)) {
+                        $reason = _('A snapin in Recently Deleted still needs the file %s on this node. Delete it there for good, or give this snapin a file with another name. If you do not see it there, ask an administrator. The file is not replaced.');
+                        break;
+                    }
+                }
+            } catch (\Throwable $e) {
+                self::logFault(sprintf('Check of Recently Deleted for the snapin file %s: %s', $myFile, $e->getMessage()));
+                $reason = RecycleBin::OLD_VIEWS === $e->getCode()
+                    ? _('This storage node cannot check whether a snapin in Recently Deleted needs the file %s on this node: its view of the database is from an older version of FOG. Update the main FOG server first. If it is up to date, run its installer again. The file is not replaced.')
+                    : _('FOG could not check whether a snapin in Recently Deleted needs the file %s on this node. The FOG error log has the cause. The file is not replaced.');
+            }
+            if (null !== $reason) {
+                $refuseSync(sprintf($reason, $myFile), $StorageNode->name, (int)$StorageNode->id);
+            }
+            return null !== $reason;
+        };
         foreach ($StorageNodes as $i => &$StorageNode) {
             if ($StorageNode->id == $myStorageNodeID) {
                 continue;
@@ -1732,9 +1929,6 @@ abstract class FOGService extends FOGBase
                 );
                 continue;
             }
-            // Skip an item whose transfer is still going. Without this the
-            // checks below see the half-copied remote file, delete it for a
-            // size mismatch, and killTasking() restarts lftp from nothing.
             $destination = null;
             $placementKey = null;
             if (null !== $sourcePlacement) {
@@ -1746,7 +1940,17 @@ abstract class FOGService extends FOGBase
                     continue;
                 }
                 $placementKey = [$StorageNode->id, $StorageNode->ip, $sourcePlacement, $destination];
+                // Before the running-transfer skip, as for a pending capture:
+                // a transfer that began before the delete still writes there.
+                if ($binRefuses($StorageNode, $destination)) {
+                    $this->stopTransfers($itemType, $procKey, $i);
+                    continue;
+                }
+                $showRefused((int)$StorageNode->id, null);
             }
+            // Skip an item whose transfer is still going. Without this the
+            // checks below see the half-copied remote file, delete it for a
+            // size mismatch, and killTasking() restarts lftp from nothing.
             $running = $this->_transferRunning($itemType, $procKey, $i);
             if (null !== $running && null !== $placementKey
                 && ($this->replicaPlacements[$itemType][$procKey][$i] ?? $placementKey) !== $placementKey
@@ -1838,8 +2042,8 @@ abstract class FOGService extends FOGBase
             // Verified, so it is sent at once.
             if ('Image' === $objType
                 && (int)$Obj->get('generation') > 0
-                && self::_copyConfirmed($Obj, $StorageNode->id, true)
-                && !self::_copyConfirmed($Obj, $myStorageNodeID)
+                && self::copyConfirmed((int)$Obj->get('id'), (int)$StorageNode->id, (int)$Obj->get('generation'), true)
+                && !self::copyConfirmed((int)$Obj->get('id'), (int)$myStorageNodeID, (int)$Obj->get('generation'))
             ) {
                 self::outall(
                     ' | ' . sprintf(
@@ -2676,7 +2880,7 @@ abstract class FOGService extends FOGBase
                     // Verified while the file is gone.
                     // The source or a pending capture may have changed since
                     // the compare began (#2961): stop before the delete.
-                    if ($pushBlocked($StorageNode, $nodename, $destination)) {
+                    if ($pushBlocked($StorageNode, $nodename, $destination) || $binRefuses($StorageNode, $destination)) {
                         continue 2;
                     }
                     if ($repairOn) {
@@ -2950,7 +3154,7 @@ abstract class FOGService extends FOGBase
                 // not say Verified while the file is gone.
                 // The source or a pending capture may have changed since the
                 // compare began (#2961): stop before the delete.
-                if ($pushBlocked($StorageNode, $nodename, $destination)) {
+                if ($pushBlocked($StorageNode, $nodename, $destination) || $binRefuses($StorageNode, $destination)) {
                     continue 2;
                 }
                 if ($repairOn) {
@@ -3238,8 +3442,12 @@ abstract class FOGService extends FOGBase
             );
             // The last look before lftp starts (#2961): the compare above can
             // take minutes, and a capture may be pending into the target's
-            // group, or the source may have moved, since it began.
-            if ($pushBlocked($StorageNode, $nodename, $destination)) {
+            // group, or the source may have moved, since it began. A snapin
+            // file that is not there replaces nothing, and the delete above
+            // asked for one that is.
+            if ($pushBlocked($StorageNode, $nodename, $destination)
+                || (!$isSnapin && $binRefuses($StorageNode, $destination))
+            ) {
                 continue;
             }
             unset($includeFile, $remItem, $myAddItem);
@@ -3888,19 +4096,17 @@ abstract class FOGService extends FOGBase
      * The same holds for a target that is Unavailable: Image Verify could not
      * read it, for example while its disk was not mounted.
      *
-     * @param object $Obj    The image.
-     * @param int    $nodeID The storage node of the copy.
-     * @param bool   $target True for the copy that a push would replace.
+     * @param int  $imageID    The image.
+     * @param int  $nodeID     The storage node of the copy.
+     * @param int  $generation The image's generation now.
+     * @param bool $target     True for the copy that a push or a pull would
+     *                         replace.
      *
      * @return bool
      */
-    private static function _copyConfirmed($Obj, $nodeID, $target = false)
+    public static function copyConfirmed(int $imageID, int $nodeID, int $generation, bool $target = false): bool
     {
-        $row = (new ImageVerificationManager())->currentRow(
-            (int)$Obj->get('id'),
-            (int)$nodeID
-        );
-        $generation = (int)$Obj->get('generation');
+        $row = (new ImageVerificationManager())->currentRow($imageID, $nodeID);
         if (null === $row || $generation !== $row['generation']) {
             return false;
         }

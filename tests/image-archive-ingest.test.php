@@ -72,6 +72,13 @@ $serviceSrc = $repo . '/packages/web/src/Service/FOGService.php';
 $sqlite = 0 === strpos($dsn, 'sqlite:');
 if ($sqlite) {
     $pdo = new \PDO($dsn, null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+    // The read of Recently Deleted (#3834). An older SQLite has neither.
+    $pdo->sqliteCreateFunction('CONCAT', static function (...$parts) {
+        return implode('', $parts);
+    });
+    $pdo->sqliteCreateFunction('IF', static function ($is, $then, $else) {
+        return $is ? $then : $else;
+    }, 3);
     $pdo->exec(
         'CREATE TABLE `imageArchive` (`iaID` INTEGER PRIMARY KEY AUTOINCREMENT,'
         . ' `iaImageID` int NOT NULL, `iaGeneration` int NOT NULL, `iaNodeID` int NOT NULL,'
@@ -161,10 +168,13 @@ $pdo->exec(
 );
 
 // Recently Deleted, as far as binnedKeep() reads it (#3158): the type and the
-// saved copy. Portable SQL, on both drivers.
+// saved copy, and as far as itemNeedingAt() does (#3834). Portable SQL, on
+// both drivers.
 $pdo->exec(
     'CREATE TABLE `deletedObjects` (`doID` int NOT NULL, `doType` varchar(40) NOT NULL,'
-    . ' `doSnapshot` text NOT NULL, PRIMARY KEY (`doID`))'
+    . ' `doSnapshot` text NOT NULL, `doObjectID` int NOT NULL DEFAULT 0, `doName` varchar(40) NOT NULL DEFAULT \'\','
+    . ' `doDeletedAt` datetime NOT NULL DEFAULT \'2000-01-01 00:00:00\', `doFilePath` text, `doFileGroups` text,'
+    . ' PRIMARY KEY (`doID`))'
 );
 
 // The image rows, as far as anyImageKeeps() reads them (#2857): the id and
@@ -328,6 +338,10 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveJudge') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLogKept') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveHeld') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_localDisk') . "\n"
+    . "    public static \$faults = [];\n"
+    . "    public static function logFault(\$s) { self::\$faults[] = \$s; }\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreSettle') . "\n"
@@ -2595,6 +2609,110 @@ $t->check(
         && rebuildsWhole($mid, 89, 1, $g1) && is_file($mid . '/' . $midRel . '2/d1p1.img')
 );
 $pdo->exec('DELETE FROM `deletedObjects` WHERE `doID` = 89');
+
+// A waiting copy that holds a kept copy of another image (#3834). The child
+// deletes the whole folder, after an ingest and in a sweep. A capture does not
+// put such a copy there any more, but one of an older build can wait.
+$held = $work . '/held';
+$heldRel = '.chunks/fog-aivA/pending/';
+putFiles($held . '/.chunks/fog-aivA', ['owner' => $ours]);
+aivImage($pdo, 180, 'outer');
+aivImage($pdo, 181, 'moved');
+// What waits => the kept copy in it, and whose it is.
+$inner = [
+    'outer.img180.gen1' => 'a/b.movetmp.img181.gen1',
+    'outer.img180.gen2' => 'x.movetmp.img182.gen4',
+    // Its own copy, one of an image that is gone, and one of which a delete
+    // began: nobody needs them.
+    'outer.img180.gen3' => 'x.movetmp.img180.gen1',
+    'outer.img180.gen4' => 'x.movetmp.img999.gen1',
+    'outer.img180.gen5' => 'x.movetmp.img181.gen1.drop',
+];
+foreach ($inner as $name => $copy) {
+    putFiles($held . '/' . $heldRel . $name, ['d1p1.img' => 'files of ' . $name]);
+    putFiles($held . '/' . $heldRel . $name . '/' . $copy, ['d1p1.img' => 'inner of ' . $name]);
+    addRow($pdo, 180, (int)substr($name, -1), 180, 'pending', $heldRel . $name);
+}
+// No archive of the image is trimmed here.
+aivGlobalKeep(9);
+$pdo->prepare(
+    'INSERT INTO `deletedObjects` (`doID`, `doType`, `doSnapshot`, `doObjectID`, `doName`, `doFilePath`, `doFileGroups`)'
+    . " VALUES (182, 'image', ?, 182, 'Secret name', 'elsewhere', '[1]')"
+)->execute([json_encode([
+    'root' => ['row' => ['imageID' => '182', 'imagePath' => 'elsewhere']], 'tables' => ['imageArchive' => []]
+])]);
+$waiting = function () use ($held, $heldRel, $inner): array {
+    clearstatcache();
+    return array_values(array_filter(array_keys($inner), function ($name) use ($held, $heldRel, $inner) {
+        return 'inner of ' . $name === @file_get_contents("$held/$heldRel$name/{$inner[$name]}/d1p1.img");
+    }));
+};
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 180, 'ftppath' => $held, 'name' => 'n180']];
+\FOGTestArchive\Svc::$log = \FOGTestArchive\Svc::$faults = [];
+$svc = new \FOGTestArchive\Svc();
+for ($i = 0; $i < 6; $i++) {
+    aivCycle($svc);
+}
+$t->check(
+    'a waiting copy that holds a kept copy of a live image or of one in Recently Deleted stays, with its row; the others are archived (left: '
+        . json_encode($waiting()) . ', ' . json_encode(aivStates($pdo, 180)) . ')',
+    ['outer.img180.gen1', 'outer.img180.gen2'] === $waiting()
+        && [1 => 'pending', 2 => 'pending', 3 => 'archived', 4 => 'archived', 5 => 'archived'] === aivStates($pdo, 180)
+);
+$lines = preg_grep('/Waiting copy kept/', \FOGTestArchive\Svc::$log);
+$t->check(
+    'each is logged once in six passes, and the text names no image: ' . json_encode(array_values($lines)),
+    2 === count($lines) && [] === preg_grep('/Secret name|img181/', \FOGTestArchive\Svc::$log)
+);
+// Archived by an older build, which could not delete the folder: the sweep does
+// not delete it either. The same for a copy that no row names.
+mkdir($held . '/.chunks/fog-aivA/archive/180/1', 0755, true);
+copy($held . '/.chunks/fog-aivA/archive/180/3/.done', $held . '/.chunks/fog-aivA/archive/180/1/.done');
+putFiles($held . '/' . $heldRel . 'outer.img180.gen1.drop/a.movetmp.img181.gen7', ['d1p1.img' => 'in a copy whose delete began']);
+putFiles($held . '/' . $heldRel . 'outer.img180.gen2.drop', ['d1p1.img' => 'a copy whose delete began']);
+\FOGTestArchive\Svc::$clockShift = 40 * 86400;
+$svc = new \FOGTestArchive\Svc();
+aivCycle($svc);
+aivCycle($svc);
+\FOGTestArchive\Svc::$clockShift = 0;
+clearstatcache();
+$t->check(
+    'the sweep keeps such a folder too, and deletes the one that holds nothing: ' . json_encode([aivPending($held), aivStates($pdo, 180)]),
+    ['outer.img180.gen1', 'outer.img180.gen2'] === $waiting()
+        && is_file($held . '/' . $heldRel . 'outer.img180.gen1.drop/a.movetmp.img181.gen7/d1p1.img')
+        && !file_exists($held . '/' . $heldRel . 'outer.img180.gen2.drop')
+        && 'archived' === aivStates($pdo, 180)[1]
+);
+// A folder that cannot be listed can hold one.
+putFiles($held . '/' . $heldRel . 'outer.img180.gen6/shut', ['x' => 'x']);
+addRow($pdo, 180, 6, 180, 'pending', $heldRel . 'outer.img180.gen6');
+chmod($held . '/' . $heldRel . 'outer.img180.gen6/shut', 0000);
+$svc = new \FOGTestArchive\Svc();
+\FOGTestArchive\Svc::$log = \FOGTestArchive\Svc::$faults = [];
+aivCycle($svc);
+aivCycle($svc);
+chmod($held . '/' . $heldRel . 'outer.img180.gen6/shut', 0755);
+$t->check(
+    'a waiting copy that cannot be looked into stays, and the cause is logged once: ' . json_encode(\FOGTestArchive\Svc::$faults),
+    'pending' === aivStates($pdo, 180)[6] && 1 === count(preg_grep('/gen6 for a kept copy.*cannot be read/', \FOGTestArchive\Svc::$faults))
+);
+// Nobody needs the inner copies any more: the next passes go on.
+$pdo->exec('DELETE FROM `deletedObjects` WHERE `doID` = 182');
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 181');
+$svc = new \FOGTestArchive\Svc();
+\FOGTestArchive\Svc::$clockShift = 40 * 86400;
+for ($i = 0; $i < 5; $i++) {
+    aivCycle($svc);
+}
+\FOGTestArchive\Svc::$clockShift = 0;
+$left = aivPending($held);
+$t->check(
+    'the other images are gone for good: the copies are archived and their folders go (left: ' . json_encode($left) . ')',
+    [] === $left && ['archived'] === array_values(array_unique(aivStates($pdo, 180)))
+);
+aivGlobalKeep(2);
+$pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` = 180');
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 180');
 
 // Two nodes of one FOG server on one storage (#3494): node 85 claimed the
 // folder, and copies of node 86 wait in it.

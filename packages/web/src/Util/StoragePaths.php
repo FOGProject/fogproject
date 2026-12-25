@@ -145,8 +145,8 @@ class StoragePaths extends FOGBase
             'host' => (string)$target->ip, 'name' => (string)($target->name ?? '')
         ]];
         $rows = self::statement(
-            'SELECT ngmID, ngmGroupID AS `group`, ngmRootPath AS path, ngmFTPPath AS ftpPath, ngmHostname AS host,'
-            . ' ngmMemberName AS name FROM nfsGroupMembers'
+            'SELECT ngmID, ngmGroupID AS `group`, ngmRootPath AS path, ngmFTPPath AS ftpPath,'
+            . ' ngmSnapinPath AS snapinPath, ngmHostname AS host, ngmMemberName AS name FROM nfsGroupMembers'
         )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
         foreach ($rows as $nodeID => $row) {
             $nodes[(int)$nodeID] = $row;
@@ -197,14 +197,14 @@ class StoragePaths extends FOGBase
         return $address;
     }
     /**
-     * Where an image in Recently Deleted can have files that a pull into $root
-     * would replace, for Image::deletedImageRefusal(). Its pool assignment is
+     * Where an image in Recently Deleted can have files that a pull or a push
+     * into $root would replace, for Image::deletedImageRefusal(). Its pool assignment is
      * gone with its row, so every group with a pool or a node path at this root
      * counts.
      *
      * @param object $target  The node record.
-     * @param string $root    The root the pull writes to.
-     * @param int    $imageID The image of the pull.
+     * @param string $root    The root that is written to.
+     * @param int    $imageID The image that is written.
      *
      * @return array rows of [group ID, address, root]
      */
@@ -232,6 +232,28 @@ class StoragePaths extends FOGBase
             }
         }
         return $places;
+    }
+    /**
+     * deletedPlaces() for a snapin: every group with a node record of the same
+     * machine at the same snapin path. StorageNode::groupsAt() compares the
+     * address as it is written, and one record can have a name (#3834).
+     *
+     * @param object $target The node record.
+     *
+     * @return array rows of [group ID, address, snapin path]
+     */
+    public static function snapinPlaces(object $target): array
+    {
+        $path = StorageNode::plainPath((string)$target->snapinpath);
+        $groups = [(int)$target->storagegroupID];
+        foreach (self::nodesAt($target) as $node) {
+            if ($path === StorageNode::plainPath((string)($node['snapinPath'] ?? ''))) {
+                $groups[] = (int)$node['group'];
+            }
+        }
+        return array_map(static function (int $group) use ($target): array {
+            return [$group, (string)$target->ip, (string)$target->snapinpath];
+        }, array_values(array_unique($groups)));
     }
 
     /** The legacy root is selected only when there is no explicit or configured default pool. */
