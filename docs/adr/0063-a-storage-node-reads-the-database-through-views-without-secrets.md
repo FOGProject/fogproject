@@ -110,6 +110,16 @@ the scheduler, the status page and `content.php`.
   type, stay on the main server. A copy that cannot be read stays unreadable, so
   the sweep stops.
 
+- **D15. A master confirms a managed replica file through a signed request.**
+  The master uses its enrolled node identity over pinned HTTPS. It sends its
+  image ID, the destination node ID and a relative file name. The destination
+  checks the enrolled master, its registered source address and membership
+  in an image group, then resolves the local image pool. It returns the size
+  and whole-file SHA-256 from the same file. The operation has its own access
+  checks. The legacy status probes and signed pull operations keep their
+  existing contracts. An unavailable or unconfirmed comparison prevents
+  deletion and hand-back. [Maintainer decision](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8073951061)
+
 ## Gaps
 
 A stolen node can still:
