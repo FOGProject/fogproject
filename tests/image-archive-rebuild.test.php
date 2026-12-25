@@ -202,6 +202,8 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveJudge') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLogKept') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveHeld') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_localDisk') . "\n"
     . "    public static function niceDate(\$d = 'now') { return new \\DateTime(\$d); }\n"
     . "    protected static function isStorageNodeInstall() { return null !== self::\$writesFactory; }\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
