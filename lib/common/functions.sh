@@ -455,7 +455,14 @@ backupReports() {
     # the next one, undeleting itself.
     rm -rf ../rpttmp >>$error_log 2>&1
     mkdir -p ../rpttmp >>$error_log 2>&1
-    [[ -d $webdirdest/management/reports/ ]] && cp -a $webdirdest/management/reports/. ../rpttmp/ >>$error_log 2>&1
+    reportsbackupfailed=""
+    if [[ -d $webdirdest/management/reports/ ]] \
+        && ! cp -a "$webdirdest/management/reports/." ../rpttmp/ >>$error_log 2>&1; then
+        # configureHttpd() still copies the whole web folder. That backup then
+        # keeps its marker: see _finishWebBackup().
+        reportsbackupfailed=1
+        echo -n "(some reports could not be copied, look in ${DB_backup_path%/}/fog_web_${version}.BACKUP) "
+    fi
     echo "Done"
     return 0
 }
@@ -18726,9 +18733,9 @@ webbackupmarker=".fog-web-incomplete"
 # backup. bin/installfog.sh calls it directly after restoreReports(), the last
 # step that restores what only the backup still holds. Until then a stopped run
 # keeps its backup: backupReports() empties ../rpttmp at the start of the next
-# run. A failed restore keeps the marker too.
+# run. A failed restore, or a failed copy in backupReports(), keeps it too.
 _finishWebBackup() {
-    [[ -z $webrestorefailed ]] && rm -f "${DB_backup_path}/fog_web_${version}.BACKUP/$webbackupmarker" >>$error_log 2>&1
+    [[ -z $webrestorefailed && -z $reportsbackupfailed ]] && rm -f "${DB_backup_path}/fog_web_${version}.BACKUP/$webbackupmarker" >>$error_log 2>&1
     return 0
 }
 # Names the backup of a stopped run that _setAsideOtherVersionWebBackup() kept.

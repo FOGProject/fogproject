@@ -108,7 +108,8 @@ mkweb() {
 # Runs the step. $failcp is how a copy fails: "once" and "half" are the backup
 # copy, "new" is the copy of the new files, which stops the installer after the
 # web folder is gone, "other" is the copy of the admin's files from the backup,
-# and "reports" is the copy of the admin's reports. $failmv is a pattern for the
+# "reports" is the copy of the admin's reports back into the web folder, and
+# "reportsaside" is the copy out of it. $failmv is a pattern for the
 # "source > destination" of the rename that fails. $seen is what
 # bin/revertfog.sh would list as a backup while the copy runs. With $full the
 # step runs to its end, with the report steps that installfog.sh has around it.
@@ -141,6 +142,7 @@ run() {
             fi
             [[ $failcp == other && $2 == */management/other/* ]] && return 1
             [[ $failcp == reports && $2 == ../rpttmp/. ]] && return 1
+            [[ $failcp == reportsaside && $3 == ../rpttmp/ ]] && return 1
             if [[ $1 != -RT ]]; then
                 command cp "$@"
                 return
@@ -600,6 +602,23 @@ run
 [[ $rc -eq 0 && $out == *"some reports could not be restored"* && -f $backup/$marker ]]
 check "the installer goes on and the marker stays (exit $rc)" $?
 failcp=""
+
+reset "the reports cannot be copied aside"
+mkweb "$webdirdest" live
+mkdir -p "$webdirdest/management/reports"
+echo mine > "$webdirdest/management/reports/my.report.php"
+full=1
+failcp=reportsaside
+run
+[[ $rc -eq 0 && $out == *"some reports could not be copied, look in $backup"* ]]
+check "the installer goes on and names the backup (exit $rc)" $?
+[[ -f $backup/$marker && $(cat "$backup/management/reports/my.report.php") == mine ]]
+check "the backup holds the report and keeps the marker" $?
+failcp=""
+run
+[[ $rc -eq 0 && $(cat "$(dated)/management/reports/my.report.php" 2>/dev/null) == mine ]]
+check "the next run keeps that backup (exit $rc)" $?
+
 reset "the reports are restored"
 mkweb "$webdirdest" live
 mkdir -p "$webdirdest/management/reports"
