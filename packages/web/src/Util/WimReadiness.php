@@ -94,16 +94,7 @@ class WimReadiness extends FOGBase
                     );
                 }
             ),
-            self::_check(
-                'media',
-                _('WinPE boot media'),
-                '?node=winpe',
-                static function (): string {
-                    return null === WinpeMedia::forWimTask(false, false)
-                        ? _('No complete WinPE media is set to "Use for WIM imaging".')
-                        : '';
-                }
-            ),
+            self::media(),
             [
                 'key' => 'upload',
                 'label' => _('PHP upload limit'),
@@ -112,6 +103,25 @@ class WimReadiness extends FOGBase
                 'url' => ''
             ]
         ];
+    }
+    /**
+     * The check of the WinPE boot media. A method of its own, because the
+     * change of an imaging engine warns about it too (#3773).
+     *
+     * @return array key, label, state, text and url
+     */
+    public static function media(): array
+    {
+        return self::_check(
+            'media',
+            _('WinPE boot media'),
+            '?node=winpe',
+            static function (): string {
+                return null === WinpeMedia::forWimTask(false, false)
+                    ? _('No complete WinPE media is set to "Use for WIM imaging".')
+                    : '';
+            }
+        );
     }
     /**
      * The checks of one enabled storage node.

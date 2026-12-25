@@ -1376,7 +1376,7 @@ class ImageManagement extends FOGPage
             'loading' => _('Checking the image and the storage nodes...'),
             'toWim' => _('Change the imaging engine of {name} from {from} to {to}? This image has no data. You must capture or import before you can deploy it.'),
             'toPartclone' => _('Change the imaging engine of {name} from {from} to {to}? This image has no data. You must capture before you can deploy it.'),
-            'reset' => _('FOG resets the image manager, the compression, the WIM options, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and ends its open transfers to other FOG servers.'),
+            'reset' => _('FOG resets the image manager, the compression, the WIM options, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now.'),
             'unsaved' => _('Unsaved changes on this page are lost.'),
             'schedules' => _('These schedules cannot run with the new engine. They stay, and FOG refuses them:'),
             'notChecked' => _('Not checked, because they are disabled: %s. Old files can still be there. Delete them before you enable the node again.'),
@@ -2838,13 +2838,13 @@ class ImageManagement extends FOGPage
                     session_write_close();
                 }
                 $body = ImageEngineChange::preview($id);
+                // No title and no msg: the dialog is the answer, and
+                // fog.image.edit.js shows no toast for it (#3773).
                 return [
                     HTTPResponseCodes::HTTP_SUCCESS,
                     $body + [
                         'fromName' => self::_engineName($body['from']),
-                        'toName' => self::_engineName($body['to']),
-                        'title' => _('Change Imaging Engine'),
-                        'msg' => _('The check is done. Nothing is changed yet.')
+                        'toName' => self::_engineName($body['to'])
                     ]
                 ];
             }

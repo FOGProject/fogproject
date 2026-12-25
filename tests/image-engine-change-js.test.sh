@@ -8,6 +8,7 @@
 #  - the nodes that were not checked are named in both cases;
 #  - names and refusal texts come out as text, never as markup or a pattern;
 #  - a late answer is dropped;
+#  - a preview shows no toast, and an error of it shows one (#3773);
 #  - Send posts once; success reloads the page; an error stays in the dialog.
 #
 # Usage: sh tests/image-engine-change-js.test.sh
@@ -40,7 +41,7 @@ const i18n = {
     loading: 'Checking the image and the storage nodes...',
     toWim: 'Change the imaging engine of {name} from {from} to {to}? This image has no data. You must capture or import before you can deploy it.',
     toPartclone: 'Change the imaging engine of {name} from {from} to {to}? This image has no data. You must capture before you can deploy it.',
-    reset: 'FOG resets the image manager, the compression, the WIM options, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and ends its open transfers to other FOG servers.',
+    reset: 'FOG resets the image manager, the compression, the WIM options, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now.',
     unsaved: 'Unsaved changes on this page are lost.',
     schedules: 'These schedules cannot run with the new engine. They stay, and FOG refuses them:',
     notChecked: 'Not checked, because they are disabled: %s. Old files can still be there. Delete them before you enable the node again.',
@@ -49,7 +50,7 @@ const i18n = {
 };
 
 // The page as PHP renders it, one object for each selector.
-let nodes, calls, reloads, shown;
+let nodes, calls, reloads, shown, toasts;
 const node = selector => nodes[selector] || (nodes[selector] = {
     content: '', markup: false, disabled: false, runs: {},
     classes: new Set(['#image-engine-send', '#image-engine-error'].includes(selector) ? ['d-none'] : []),
@@ -67,11 +68,22 @@ $.map = (list, run) => list.map(run);
 $.extend = Object.assign;
 // As fog.common.js does it.
 $.escapeHtml = str => (str ? String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') : '');
-$.apiCall = (method, url, data, done) => { calls.push({ method, url, data, done }); };
+$.notifyFromAPI = res => { toasts.push(res); };
+// $.apiCall shows a toast for each answer, $.ajax shows none.
+$.apiCall = (method, url, data, done) => {
+    calls.push({ method, url, data, done: (err, answer) => { $.notifyFromAPI(answer); done(err, answer); } });
+};
+$.ajax = o => {
+    calls.push({
+        method: o.type, url: o.url, data: o.data,
+        done: (err, answer) => (err ? o.error(Object.assign({ responseJSON: answer }, err)) : o.success(answer))
+    });
+};
 const window = { location: { reload: () => { reloads++; } } };
 const load = () => {
     nodes = {};
     calls = [];
+    toasts = [];
     reloads = 0;
     shown = false;
     new Function('$', 'Common', 'window', code)($, { node: 'image', id: 7 }, window);
@@ -141,6 +153,8 @@ same('allowed to WIM', Object.assign({}, empty, {
     send: true, enabled: true
 }), dialog());
 
+same('an allowed preview shows no toast', [], toasts);
+
 load();
 open();
 ok(0, allowed({
@@ -165,6 +179,7 @@ ok(0, refused());
 same('refused: its text, one item for each refusal, and no send button', Object.assign({}, empty, {
     question: i18n.refused, refusals: ['This image has data.', 'This image has an active task.']
 }), dialog());
+same('a refused preview shows no toast', [], toasts);
 click('#image-engine-send');
 node('#image-engine-send').runs.click({ preventDefault: () => {} });
 same('a refused answer posts no change, even when the handler runs', 1, calls.length);
@@ -197,12 +212,19 @@ load();
 open();
 fail(0, { error: evil });
 same('an error of the preview is text', [evil, false], [dialog().error, node('#image-engine-error').markup]);
+same('and it shows its toast', [{ error: evil }], toasts);
 
 load();
 open();
 fail(0, undefined);
 same('an error with no text shows the fixed one, and no send button', [i18n.failed, false, false],
     [dialog().error, dialog().send, dialog().question === i18n.loading]);
+
+load();
+open();
+ok(0, '<html>Sign in</html>');
+same('a page in place of JSON is an error, with a toast', [i18n.failed, false, ['<html>Sign in</html>']],
+    [dialog().error, dialog().send, toasts]);
 
 // Late answers.
 load();
@@ -237,7 +259,7 @@ same('the button is disabled while it runs', false, dialog().enabled);
 click('#image-engine-send');
 same('a second click posts nothing', 2, calls.length);
 ok(1, { engine: 'wim' });
-same('success reloads the page once', 1, reloads);
+same('success reloads the page once, with the toast of the change', [1, [{ engine: 'wim' }]], [reloads, toasts]);
 
 load();
 open();
