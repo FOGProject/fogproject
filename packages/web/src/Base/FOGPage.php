@@ -216,6 +216,7 @@ abstract class FOGPage extends FOGBase
      * checkbox. Purely presentational: renderInfoCard() emits them as data-
      * attributes and the shared JS repaints that note as the control changes,
      * so the card stops disagreeing with the form the moment you edit a field.
+     * A note with no control has another key: see noteSourceAttrs().
      * A note with no entry here simply stays at its server-rendered value.
      *
      * @var array

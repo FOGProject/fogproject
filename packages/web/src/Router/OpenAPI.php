@@ -8035,7 +8035,7 @@ class OpenAPI extends FOGBase
                         ],
                         '404' => ['description' => _('No such image.')]
                     ] + self::_conflictResponse(
-                        _('The name is used, or the file is not the one that was imported and verified.')
+                        _('The name is used, or the file is not the one that was imported, or FOG has not verified it yet.')
                     ),
                     [self::_idParameter()],
                     [

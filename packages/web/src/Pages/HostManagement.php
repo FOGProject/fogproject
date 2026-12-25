@@ -10973,10 +10973,7 @@ class HostManagement extends FOGPage
             }
             $fields = $this->taskingOptionFields($type, $labelClass, $formHosts);
             if ($TaskType->isMulticast()) {
-                $imageSelect = (new ImageManager())->buildSelectBox(
-                    $defaultID,
-                    'image'
-                );
+                $imageSelect = ImageManagement::multicastImageSelect($defaultID);
                 $fields = self::fastmerge(
                     [
                         self::makeLabel(

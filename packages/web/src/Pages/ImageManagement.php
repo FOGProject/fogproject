@@ -1272,7 +1272,11 @@ class ImageManagement extends FOGPage
         // Left of Update, so secondary. The label is the task type's, as on
         // the list; data-label is the picker's text for a disabled image.
         $multicast = new TaskType(TaskType::MULTICAST);
-        if (self::mayCreateSession() && $multicast->isValid()) {
+        // FOG refuses a multicast of a WIM image (#3730).
+        if (ImagingEngine::WIM !== $this->obj->get('engine')
+            && self::mayCreateSession()
+            && $multicast->isValid()
+        ) {
             $buttons .= self::makeButton(
                 'image-multicast',
                 '<i class="fas fa-' . \Initiator::e($multicast->get('icon'))
@@ -1825,11 +1829,13 @@ class ImageManagement extends FOGPage
         // tracks the form instead of going stale until the next page
         // load. Keys must match $notes exactly; notes left out here (the
         // association counts, and anything no control on this page can
-        // change) keep their server-rendered value.
+        // change) keep their server-rendered value. No control changes the
+        // size: the Import of the WIM File tab does.
         $this->noteSources = [
             _('Image') => '#image',
             _('OS') => '#os',
-            _('Image Type') => '#imagetype'
+            _('Image Type') => '#imagetype',
+            _('Size on Server') => ['id' => 'image-note-srvsize']
         ];
         // An edition (#3571) has no files: no storage group, no check of the
         // files, no generation and no boot PIN. Its form has the name only.
@@ -2734,6 +2740,9 @@ class ImageManagement extends FOGPage
                 $index = $this->_requiredWimIndex();
                 // The index is of the file that the tab showed.
                 $body = WimImport::import($id, $index, $this->_postedWimFileId());
+                // The page shows it with no reload (#3730). $Image was read
+                // before the import.
+                $body['serverSize'] = self::formatByteSize((new Image($id))->get('srvsize'));
                 // As RouteImages::imageWimImport() does.
                 Audit::record(WimImport::auditRow($id, (string)$Image->get('name'), $index));
                 return [
@@ -3524,7 +3533,7 @@ class ImageManagement extends FOGPage
         echo self::$FOGCloseBox;
         echo '</div>';
         echo '</div>';
-        echo '<div class="card-body">';
+        echo '<div class="card-body" id="image-info-srvsize">';
         echo self::formatByteSize($this->obj->get('srvsize'));
         echo '</div>';
         echo '</div>';
@@ -3591,6 +3600,28 @@ class ImageManagement extends FOGPage
                     $this->editPostReveal = ['wimFile' => $this->_wimPlace()];
                 }
             }
+        );
+    }
+    /**
+     * The image select of the forms that make a multicast (#3730).
+     *
+     * It has no WIM image: ImagingEngine refuses a multicast of one. The
+     * server still checks the image that a form posts.
+     *
+     * @param mixed $imageID The image to select. A WIM image is not selected.
+     *
+     * @return string
+     */
+    public static function multicastImageSelect($imageID): string
+    {
+        $offered = array_map('intval', (array)Route::getIds('image', ['engine' => ImagingEngine::PARTCLONE]));
+        // buildSelectBox() keeps the selected image in the list, and reads an
+        // empty filter as no filter.
+        return (new ImageManager())->buildSelectBox(
+            ImagingEngine::WIM === (new Image((int)$imageID))->get('engine') ? '' : $imageID,
+            'image',
+            'name',
+            $offered ?: [0]
         );
     }
     /** Generation options keyed by the image selected in the native form. */
@@ -3735,9 +3766,7 @@ class ImageManagement extends FOGPage
         );
         $image = filter_input(INPUT_POST, 'image');
 
-        $images = (new ImageManager())->buildSelectBox(
-            $image
-        );
+        $images = self::multicastImageSelect($image);
 
         $labelClass = 'col-sm-3 col-form-label';
 

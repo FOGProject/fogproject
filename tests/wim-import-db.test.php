@@ -1744,6 +1744,11 @@ $t->check(
         && [2, 20000000000, 5, 'win11'] === $row()
 );
 $t->check('the page writes the same audit row', [$rowOf2] === $audits());
+$size = (int)$pdo->query('SELECT `imageServerSize` FROM `images` WHERE `imageID` = 1')->fetchColumn();
+$t->check(
+    "the page answers the stored size on server, so it needs no reload (#3730): $size " . json_encode($body['serverSize'] ?? null),
+    $size > 1024 && sprintf('%.2f KiB', $size / 1024) === ($body['serverSize'] ?? null)
+);
 $seed();
 $before = $world();
 foreach ([0 => [400, 'index must be a whole number, 1 or more.'], 6 => [400, 'image.wim has no index 6.'], 3 => [409, 'Index 3 has no Windows installation that FOG can deploy.']] as $index => $want) {

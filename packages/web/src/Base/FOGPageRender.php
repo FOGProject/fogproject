@@ -1098,7 +1098,8 @@ trait FOGPageRender
      * @return void
      */
     /**
-     * Builds the data- attributes tying one info-card note to a form control.
+     * Builds the attributes that tie one info-card note to what changes it,
+     * most often a form control.
      *
      * Accepts either a bare CSS selector, or an array carrying the two labels
      * a checkbox toggles between:
@@ -1115,6 +1116,11 @@ trait FOGPageRender
      *
      *     ['assoc' => 'group-host']
      *
+     * A value that the page's own script writes after an action names the id
+     * for its element:
+     *
+     *     ['id' => 'image-note-srvsize']
+     *
      * @param mixed $source One entry from $this->noteSources, or null.
      *
      * @return string The attributes, leading space included, or ''.
@@ -1126,6 +1132,9 @@ trait FOGPageRender
         }
         if (!is_array($source)) {
             return '';
+        }
+        if (($source['id'] ?? '') && !($source['sel'] ?? '')) {
+            return ' id="' . \Initiator::e($source['id']) . '"';
         }
         if (($source['assoc'] ?? '') && !($source['sel'] ?? '')) {
             return ' data-note-assoc="' . \Initiator::e($source['assoc']) . '"';
