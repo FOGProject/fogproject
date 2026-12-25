@@ -68,10 +68,7 @@ class TaskManager extends FOGManagerController
             [
                 'id' => $ids,
                 'stateID' => self::getLiveStates(),
-                'typeID' => array_merge(
-                    TaskType::DEPLOYTASKS,
-                    TaskType::CAPTURETASKS
-                )
+                'typeID' => TaskType::imagingIDs()
             ],
             ['id', 'typeID']
         );
@@ -416,7 +413,7 @@ class TaskManager extends FOGManagerController
             'SELECT DISTINCT `taskHostID` FROM `tasks`'
             . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
             . ' AND `taskStateID` IN (' . implode(',', self::_liveStates()) . ')'
-            . ' AND `taskTypeID` IN (' . implode(',', TaskType::DEPLOYTASKS) . ')'
+            . ' AND `taskTypeID` IN (' . implode(',', TaskType::deployIDs()) . ')'
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         return self::positiveIntIds(array_column((array)$rows, 'taskHostID'));
     }
@@ -643,16 +640,10 @@ class TaskManager extends FOGManagerController
             (array)self::getProgressState()
         );
         $active = array_map('intval', $active);
-        // Which type ids count as imaging, from the same constants
+        // Which type ids count as imaging, from the same place
         // TaskManagement's Recent Tasks pane groups on, so the two cannot
         // drift into disagreeing about what has an image.
-        $imaging = array_unique(
-            array_merge(
-                TaskType::DEPLOYTASKS,
-                TaskType::CAPTURETASKS
-            )
-        );
-        $imaging = array_map('intval', $imaging);
+        $imaging = TaskType::imagingIDs();
         /*
          * Interpolated rather than bound, as TaskLog::recordStates() does
          * with its task ids and sitescope.class.php with its site ids: every
