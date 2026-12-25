@@ -101,6 +101,8 @@ route that is not in it.
 | `POST /image/{id}/wim/editions` | `POST /images/{id}/actions/create-wim-edition` |
 | `GET /image/{id}/engine` | `POST /images/{id}/actions/preview-engine`. It asks the storage nodes if they hold data of the image, and the server stores no answer, so it is an action and not a resource |
 | `POST /image/{id}/engine` | `POST /images/{id}/actions/change-engine` |
+| `POST /image/{id}/engine/retry` | `POST /images/{id}/actions/retry-engine-change` |
+| `POST /image/{id}/engine/cancel` | `POST /images/{id}/actions/cancel-engine-change` |
 | `POST /storagegroup/{id}/uploadsnapinfiles` | `POST /storage-groups/{id}/snapin-files`, multipart |
 | `POST /plugin/{id}/install` | `POST /plugins/{id}/actions/install` |
 | `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType`. The list limits of `/system/status` are in the v2 document, and they are part of the contract |

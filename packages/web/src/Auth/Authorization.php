@@ -833,6 +833,10 @@ class Authorization extends FOGBase
         // it opens an SSH session to each storage node.
         'imageengine' => 'image.edit',
         'imageenginechange' => 'image.edit',
+        // An image with data (#3643). RouteImages also asks for the other of
+        // the two permissions, for a change with deleteData and for a retry.
+        'imageengineretry' => 'image.delete',
+        'imageenginecancel' => 'image.edit',
         // The archive tier (#2331, S3): list, restore as a new image, delete.
         'imagegenerations' => 'image.view',
         'imagerestore' => 'image.create',

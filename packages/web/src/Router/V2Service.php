@@ -797,7 +797,7 @@ final class V2Service extends FOGBase
                 return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
             case 'changeEngine':
                 $given = RouteRequest::_requestObject();
-                $errors = self::_closedBody($given, ['engine' => 'string', 'token' => 'string']);
+                $errors = self::_closedBody($given, ['engine' => 'string', 'token' => 'string', 'deleteData' => 'boolean']);
                 foreach (['engine', 'token'] as $field) {
                     if (!property_exists($given, $field)) {
                         $errors[] = V2Entity::fieldError($field, 'validation.required', _('This field is required.'));
@@ -815,6 +815,23 @@ final class V2Service extends FOGBase
                     return self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
                         return RouteImages::imageEngineChange($id);
                     });
+                });
+
+                // A job: the change is not done yet.
+                return [
+                    isset($body['job']) ? HTTPResponseCodes::HTTP_ACCEPTED : HTTPResponseCodes::HTTP_SUCCESS,
+                    $body,
+                    []
+                ];
+            case 'retryEngineChange':
+                $body = self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                    return RouteImages::imageEngineRetry($id);
+                });
+
+                return [HTTPResponseCodes::HTTP_ACCEPTED, $body, []];
+            case 'cancelEngineChange':
+                $body = self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                    return RouteImages::imageEngineCancel($id);
                 });
 
                 return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
