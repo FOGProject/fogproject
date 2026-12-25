@@ -154,6 +154,9 @@ run() {
             _warnPhpUploadOverrides() { :; }
             _phpScanDir() { :; }
             chown() { :; }
+            if [[ $failcp == legacy ]]; then
+                _svcCopyOut() { [[ $1 != */refind.conf ]] && command cp "$1" "$2"; }
+            fi
             # The step links the web folder into a real /var/www.
             ln() { [[ ${*: -1} == /var/www/* ]] || command ln "$@"; }
         fi
@@ -684,6 +687,16 @@ run
 check "the installer goes on (exit $rc)" $?
 [[ -f $backup/$marker && -f $box/backups/fog_web_1.7.9_20260101_000000.BACKUP/$marker ]]
 check "all markers stay" $?
+
+reset "an optional iPXE file cannot be copied aside"
+mkcustom
+echo mine > "$webdirdest/service/ipxe/refind.conf"
+failcp=legacy
+run
+[[ $rc -eq 0 && $out == *"some optional files could not be backed up, look in $backup"* ]]
+check "the installer goes on and names the backup (exit $rc)" $?
+[[ -f $backup/$marker && $(cat "$backup/service/ipxe/refind.conf") == mine ]]
+check "the backup holds the file and keeps the marker" $?
 
 reset "the customizations are restored"
 mkcustom

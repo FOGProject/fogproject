@@ -455,12 +455,12 @@ backupReports() {
     # the next one, undeleting itself.
     rm -rf ../rpttmp >>$error_log 2>&1
     mkdir -p ../rpttmp >>$error_log 2>&1
-    reportsbackupfailed=""
+    asidefailed=""
     if [[ -d $webdirdest/management/reports/ ]] \
         && ! cp -a "$webdirdest/management/reports/." ../rpttmp/ >>$error_log 2>&1; then
         # configureHttpd() still copies the whole web folder. That backup then
         # keeps its marker: see _finishWebBackup().
-        reportsbackupfailed=1
+        asidefailed=1
         echo -n "(some reports could not be copied, look in ${DB_backup_path%/}/fog_web_${version}.BACKUP) "
     fi
     echo "Done"
@@ -732,7 +732,11 @@ backupPreservedCustomizations() {
         done
     fi
 
-    [[ $warn -ne 0 ]] && echo -n "(some optional files could not be backed up) "
+    if [[ $warn -ne 0 ]]; then
+        # The web backup then keeps its marker: see _finishWebBackup().
+        asidefailed=1
+        echo -n "(some optional files could not be backed up, look in ${DB_backup_path%/}/fog_web_${version}.BACKUP) "
+    fi
     errorStat 0
 }
 # Restores what backupPreservedCustomizations() saved, AFTER
@@ -18748,10 +18752,10 @@ webbackupmarker=".fog-web-incomplete"
 # the half-built web folder.
 #
 # Also from the older backups, which this run named: a later run does not name
-# them again. After a failed restore, or a failed copy in backupReports(), all
-# markers stay.
+# them again. After a failed restore, or a failed copy in backupReports() or
+# backupPreservedCustomizations(), all markers stay.
 _finishWebBackup() {
-    [[ -z $webrestorefailed && -z $reportsbackupfailed ]] \
+    [[ -z $webrestorefailed && -z $asidefailed ]] \
         && rm -f "${DB_backup_path%/}"/fog_web_*.BACKUP/"$webbackupmarker" >>$error_log 2>&1
     return 0
 }
