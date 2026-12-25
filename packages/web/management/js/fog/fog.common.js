@@ -226,6 +226,7 @@ function fogColumnSearchRow(api, types) {
   // and replacing the row unconditionally would take the focus out of the box
   // the user is typing in the moment their own search came back.
   if (existing.length && existing.attr('data-columns') === signature) {
+    fogColumnSearchFold(title, existing);
     return;
   }
   existing.remove();
@@ -240,7 +241,48 @@ function fogColumnSearchRow(api, types) {
     }
     row.append(cell);
   });
+  fogColumnSearchFold(title, row);
   header.append(row);
+}
+
+/**
+ * Hides the search boxes of the columns Responsive has folded away.
+ *
+ * Responsive hides a heading with display:none. It does not know this row, so
+ * without this the boxes of the folded columns stay, as cells with no column:
+ * a run of crushed boxes past the edge of the table (#3745).
+ *
+ * @param {jQuery} title the title row of the header
+ * @param {jQuery} row   the search row, one cell for each title cell
+ *
+ * @return {void}
+ */
+function fogColumnSearchFold(title, row) {
+  var cells = row.children();
+  title.children().each(function(position) {
+    cells.eq(position).css('display', this.style.display);
+  });
+}
+
+/**
+ * Lays a paged grid out again after its search row was shown or hidden.
+ *
+ * The boxes are wider than many columns, and the columns carry fixed widths
+ * from the layout before. A scrolling grid needs nothing here: its header
+ * keeps the widths of its body.
+ *
+ * @param {object} dt the DataTables API for the table
+ *
+ * @return {void}
+ */
+function fogColumnSearchLayout(dt) {
+  var node = dt.table().node();
+  // A grid in a hidden tab measures zero. The shown.bs.tab pass sizes it.
+  if (dt.init().scroller || !node.offsetWidth) {
+    return;
+  }
+  fogReleaseColWidths(node);
+  dt.columns.adjust();
 }
 
 /**
@@ -957,6 +999,7 @@ var deleteConfirmModal,
         .toggleClass('fog-colsearch-on')
         .hasClass('fog-colsearch-on');
       fogColumnSearchSync(dt);
+      fogColumnSearchLayout(dt);
       // WHETHER THE ROW IS SHOWN, never what is typed in it. The row is an
       // affordance -- "I like filtering from the headers" -- and remembering
       // that is not the same as remembering a question somebody asked once.
@@ -5995,9 +6038,16 @@ function fogFastResizeAuto(original) {
       source = node.querySelectorAll('tbody > tr'),
       cells,
       row;
-    clone.style.width = 'auto';
+    // !important, because a table with the class w-100 has width:100%
+    // !important. The copy then took the fixed layout of the live table in a
+    // 1px box, measured almost nothing, and no column ever folded (#3745).
+    clone.style.setProperty('width', 'auto', 'important');
     clone.style.position = 'relative';
     clone.appendChild(dt.table().header().cloneNode(true));
+    // The search boxes must not fold a column: its box would go with it, in
+    // the middle of a search. A paged grid scrolls in its card instead, and a
+    // scrolling grid never counted them (#3745).
+    $(clone).find('tr.fog-colsearch-row').remove();
     if (dt.table().footer()) {
       clone.appendChild(dt.table().footer().cloneNode(true));
     }
@@ -6944,9 +6994,16 @@ $.fn.registerTable = function(onSelect, opts) {
       // grid, and the throw aborted the draw: one row rendered, the
       // header/body split never sized, and nothing but the console said so.
       //
+      // The API registerTable() holds comes first, because this.api() looks
+      // the table up in DataTables' list of tables. A new table with the same
+      // id takes the old one off that list, and the old one can still draw a
+      // late answer: the Overview panes do that on a quick change (#3745).
+      // During DataTable() itself there is no such API yet, and this.api()
+      // works.
+      //
       // Cached because it is otherwise a settings-array scan per row.
       if (!unadjustedTable) {
-        unadjustedTable = this.api();
+        unadjustedTable = table || this.api();
       }
       // Before the marker, so the glyph lands after the formatted text.
       fogApplyDisplayDates(unadjustedTable, tr, data);
@@ -7120,7 +7177,10 @@ $.fn.registerTable = function(onSelect, opts) {
     // .fog-dt-search lets the search box shrink to fit beside the buttons
     // (fog-default-ui.scss); flex-wrap drops it to its own line only when
     // even the shrunk box has no room.
-    dom: "<'fog-dt-toolbar d-flex flex-wrap align-items-center gap-2'lB<'fog-dt-search ms-auto'f>><'row'<'col-sm-12'tr>><'row'<'col-sm-5'i><'col-sm-7'p>>",
+    // .table-responsive scrolls a table that is wider than its card, as the
+    // scroll body does for a scrolling grid. Without it the page scrolls
+    // sideways (#3745).
+    dom: "<'fog-dt-toolbar d-flex flex-wrap align-items-center gap-2'lB<'fog-dt-search ms-auto'f>><'row'<'col-sm-12'<'table-responsive't>r>><'row'<'col-sm-5'i><'col-sm-7'p>>",
     retrieve: true,
     // Bootstrap tooltips bind to elements present at init time; rows drawn by
     // DataTables (incl. Scroller redraws) arrive later, so re-init any tooltip
@@ -7306,6 +7366,7 @@ $.fn.registerTable = function(onSelect, opts) {
       settings._fogAffordancesDone = true;
       fogAffordanceRestore(api, 'searchrow', function() {
         $(api.table().container()).addClass('fog-colsearch-on');
+        fogColumnSearchLayout(api);
       });
     }
   });
