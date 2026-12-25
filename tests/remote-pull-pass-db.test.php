@@ -1693,6 +1693,38 @@ $t->check(
     'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'Another image now has its files')
         && $gen1 === rpfLive($selectedPool . '/win11')
 );
+// One folder can have two names: the path of one pool, the FTP alias of another.
+$addPool->execute([71, 7, $ctx['work'] . '/other-name', '/selected-alias', 'abcd-1234']);
+$pdo->exec('UPDATE imageOnNode SET ionPathID = 71 WHERE ionImageID = 51');
+$resetPoolCase();
+$pullNow();
+$t->check(
+    'remote, an image on the same folder under its other name prevents publication (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'Another image now has its files')
+        && $gen1 === rpfLive($selectedPool . '/win11')
+);
+$pdo->exec("UPDATE images SET imagePath = 'elsewhere' WHERE imageID = 51");
+// A deleted image has no pool assignment left. Its group has this pool too.
+$addNode->execute([9, 'pool-node9', $ctx['work'] . '/node9', $ctx['work'] . '/node9', '127.0.0.1']);
+$pdo->exec('UPDATE nfsGroupMembers SET ngmGroupID = 2 WHERE ngmID = 9');
+$addPool->execute([72, 9, $selectedPool, '/selected-alias', 'abcd-1234']);
+binImage($pdo, 50, 'Old', 'win11', 2);
+$resetPoolCase();
+$pullNow();
+$t->check(
+    'remote, an image of another group in Recently Deleted on the same pool prevents publication (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'An image in Recently Deleted still has its files')
+        && $gen1 === rpfLive($selectedPool . '/win11')
+);
+$pdo->exec('DELETE FROM storageNodePaths WHERE snpID = 72');
+$resetPoolCase();
+$pullNow();
+$t->check(
+    'remote, that group without this pool does not block it (' . $link()['riMessage'] . ')',
+    'idle' === $link()['riState'] && $gen2 === rpfLive($selectedPool . '/win11')
+);
+$pdo->exec('DELETE FROM `deletedObjects`');
+$pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID = 9');
 $pdo->exec("DELETE FROM imageOnNode WHERE ionImageID IN (10, 51)");
 $pdo->exec("UPDATE images SET imagePath = 'elsewhere' WHERE imageID = 51");
 RpfPoolPull::$placed = null;

@@ -87,16 +87,60 @@ class StoragePaths extends FOGBase
         return ['path' => $path, 'ftppath' => $ftpPath, 'managed' => $managed];
     }
 
-    /** The assignment still owns its configured files when its pool is unavailable. */
-    private static function configuredRoot(int $imageID, int $nodeID): ?string
+    /**
+     * The names of an image's configured root on a node: the path and the FTP
+     * alias. One folder can have both names, so an owner is compared on both.
+     * The assignment still owns its files when its pool is unavailable.
+     *
+     * @return string[] empty when old or incomplete data gives no root
+     */
+    private static function configuredRoots(int $imageID, int $nodeID): array
     {
         $row = self::selection($imageID, $nodeID);
         if (!$row) {
-            return null;
+            return [];
         }
         $pool = self::selectedPool($row);
-        $root = (string)$row[$pool . (self::isManaged($row, $pool) ? 'Path' : 'FtpPath')];
-        return '' === $root ? null : $root;
+        return array_values(array_diff([(string)$row[$pool . 'Path'], (string)$row[$pool . 'FtpPath']], ['']));
+    }
+    /** Do two lists of root names have one folder in common? */
+    private static function shareRoot(array $one, array $two): bool
+    {
+        $plain = [StorageNode::class, 'plainPath'];
+        return [] !== array_intersect(array_map($plain, $one), array_map($plain, $two));
+    }
+    /**
+     * Where an image in Recently Deleted can have files that a pull into $root
+     * would replace, for Image::deletedImageRefusal(). Its pool assignment is
+     * gone with its row, so every group with a pool at this root counts.
+     *
+     * @param object $target  The node record.
+     * @param string $root    The root the pull writes to.
+     * @param int    $imageID The image of the pull.
+     *
+     * @return array rows of [group ID, address, root]
+     */
+    public static function deletedPlaces(object $target, string $root, int $imageID): array
+    {
+        $names = array_unique(array_merge([$root], self::configuredRoots($imageID, (int)$target->id)));
+        $groups = [(int)$target->storagegroupID];
+        $pools = self::statement(
+            'SELECT n.ngmGroupID, p.snpPath, p.snpFtpPath FROM nfsGroupMembers n '
+            . 'JOIN storageNodePaths p ON p.snpNodeID = n.ngmID WHERE n.ngmHostname = ?',
+            [(string)$target->ip]
+        )->fetchAll(\PDO::FETCH_NUM);
+        foreach ($pools as list($group, $path, $ftpPath)) {
+            if (self::shareRoot([(string)$path, (string)$ftpPath], $names)) {
+                $groups[] = (int)$group;
+            }
+        }
+        $places = [];
+        foreach (array_unique($groups) as $group) {
+            foreach ($names as $name) {
+                $places[] = [$group, (string)$target->ip, $name];
+            }
+        }
+        return $places;
     }
 
     /** The legacy root is selected only when there is no explicit or configured default pool. */
@@ -117,6 +161,11 @@ class StoragePaths extends FOGBase
     /**
      * Live images at or under a folder on this node and collocated nodes.
      *
+     * @param object $target  The node record.
+     * @param string $root    The root that is written to.
+     * @param string $folder  The image path of the folder.
+     * @param int    $exclude The image that is written, which is not listed.
+     *
      * @return array<int, array{id: int, name: string, path: string}>
      */
     public static function imagesAtRoot(object $target, string $root, string $folder, int $exclude): array
@@ -125,7 +174,7 @@ class StoragePaths extends FOGBase
             ->fetchAll(\PDO::FETCH_KEY_PAIR);
         $nodes += [(int)$target->id => (int)$target->storagegroupID];
         $found = [];
-        $root = StorageNode::plainPath($root);
+        $names = array_merge([$root], self::configuredRoots($exclude, (int)$target->id));
         $folder = StorageNode::plainPath($folder);
         foreach ($nodes as $nodeID => $groupID) {
             foreach (StorageNode::itemsAt('image', (int)$groupID, (string)$target->ip, $root, false) as $image) {
@@ -134,9 +183,9 @@ class StoragePaths extends FOGBase
                 ) {
                     continue;
                 }
-                $otherRoot = self::configuredRoot($image['id'], (int)$nodeID);
+                $other = self::configuredRoots($image['id'], (int)$nodeID);
                 // Old or incomplete data cannot establish that the other image is elsewhere.
-                if (null === $otherRoot || $root === StorageNode::plainPath($otherRoot)) {
+                if (!$other || self::shareRoot($other, $names)) {
                     $found[$image['id']] = $image;
                 }
             }

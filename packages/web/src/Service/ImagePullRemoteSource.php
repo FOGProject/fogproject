@@ -470,11 +470,11 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      */
     private function _otherImage(int $imageID, string $path, string $began): ?string
     {
-        $place = [(int)$this->_target->storagegroupID, (string)$this->_target->ip, $this->_receiverRoot];
+        $places = StoragePaths::deletedPlaces($this->_target, $this->_receiverRoot, $imageID);
         $live = function () use ($path, $imageID): array {
             return StoragePaths::imagesAtRoot($this->_target, $this->_receiverRoot, $path, $imageID);
         };
-        $refusal = Image::deletedImageRefusal($path, [$place], $path, $imageID, $began, false, $live);
+        $refusal = Image::deletedImageRefusal($path, $places, $path, $imageID, $began, false, $live);
         if (null !== $refusal) {
             return $refusal;
         }
