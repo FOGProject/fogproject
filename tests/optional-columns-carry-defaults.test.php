@@ -260,6 +260,15 @@ $storageRequired = [
     'nodereportnonces' => [
         'nrnnonce' => true, 'nrnfingerprint' => true, 'nrntime' => true
     ],
+    // Another raw-SQL store, not a model: ImageEngineJob::_insert() writes it
+    // with one INSERT that always names these columns (#3643). A job without
+    // an engine, a path or its places must never start to delete files, so
+    // they stay bare on purpose.
+    'imageenginejobs' => [
+        'iejfrom' => true, 'iejto' => true, 'iejpath' => true,
+        'iejplaces' => true, 'iejcreatedby' => true, 'iejcreated' => true,
+        'iejupdated' => true
+    ],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [
