@@ -2429,7 +2429,7 @@ msgstr ""
 msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
 msgstr ""
 
-msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgid "An edit that sets `apionly`, `authsource` or a `type` that does not allow sign-in answers this too while another change to administrator access is in progress. Nothing is written; try again."
 msgstr ""
 
 msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
@@ -16106,9 +16106,6 @@ msgstr ""
 msgid "The API token is not valid."
 msgstr ""
 
-msgid "The API-only flags could not be read, so this change is refused."
-msgstr ""
-
 msgid "The API-only setting must be 0 or 1."
 msgstr ""
 
@@ -16351,7 +16348,7 @@ msgstr ""
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
 
-msgid "The account sign-in sources could not be read, so this change is refused."
+msgid "The account sign-in settings could not be read, so this change is refused."
 msgstr ""
 
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
@@ -17935,6 +17932,9 @@ msgid "The row the report is about; for a directory rejoin result, the host's ow
 msgstr ""
 
 msgid "The rule does not exist."
+msgstr ""
+
+msgid "The same answer protects the last administrator who can sign in without an identity provider."
 msgstr ""
 
 msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers, and display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
@@ -21578,6 +21578,9 @@ msgstr ""
 msgid "is there one enabled"
 msgstr ""
 
+msgid "isGroupTask must be true or false"
+msgstr ""
+
 msgid "it is not known which files the storage account can read on this node"
 msgstr ""
 
@@ -21907,9 +21910,6 @@ msgid "second"
 msgstr ""
 
 msgid "seconds"
-msgstr ""
-
-msgid "seconds ago"
 msgstr ""
 
 msgid "sending on base port"

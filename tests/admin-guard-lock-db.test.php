@@ -30,6 +30,11 @@
  * permission, role or membership row is judged like its delete, on the state
  * it leaves.
  *
+ * #3747 adds the last administrator who can sign in without a directory: an
+ * API-only account does not count as one, and that administrator cannot
+ * become API-only. #3791 adds an account type that the password sign-in
+ * refuses, with the same two rules.
+ *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
  *
@@ -299,6 +304,84 @@ $mixed();
 $pdo->exec("UPDATE `users` SET `uAPIOnly` = 0, `uAuthSource` = 'ldap' WHERE `uId` = 21");
 $r = wsafeRequest(__FILE__, $db, 'DELETE', '/fog/roleuserassociation/1');
 $t->check('the role of the last local administrator can go when a directory one stays, got ' . $r['status'], 200 === $r['status'] && 1 === $rows());
+
+// The last administrator who signs in with a FOG password (#3747). User 20 is
+// that one, user 21 is a directory administrator, user 22 is a local one who
+// is API-only, so not a way in.
+$break = 'This would leave no account able to administer FOG without its identity provider';
+$apiLocal = static function () use ($reset, $pdo) {
+    $reset();
+    $pdo->exec("UPDATE `users` SET `uAuthSource` = 'ldap' WHERE `uId` = 21");
+    $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAPIOnly`, `uAuthSource`) VALUES (22, 'admin22', 'x', 1, '')");
+    $pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (1, 22)');
+};
+$there = static function () use ($pdo) {
+    return (int)$pdo->query("SELECT COUNT(*) FROM `users` WHERE `uId` = 20 AND `uAPIOnly` = 0 AND `uAuthSource` = ''")->fetchColumn();
+};
+foreach ([
+    'becomes API-only' => ['PUT', '/fog/user/20', '{"apionly":1}'],
+    'becomes API-only in a bulk edit' => ['PUT', '/fog/user/join', '{"ids":[20],"apionly":1}'],
+    'moves to a directory' => ['PUT', '/fog/user/20', '{"authsource":"ldap"}'],
+    'is deleted' => ['DELETE', '/fog/user/20', ''],
+] as $label => list($method, $uri, $body)) {
+    $apiLocal();
+    $r = wsafeRequest(__FILE__, $db, $method, $uri, $body);
+    $t->check(
+        "the last local administrator who can sign in $label: refused, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
+        $r['status'] >= 400 && false !== strpos($r['body'], $break) && 1 === $there()
+    );
+    $apiLocal();
+    $pdo->exec('UPDATE `users` SET `uAPIOnly` = 0 WHERE `uId` = 22');
+    $r = wsafeRequest(__FILE__, $db, $method, $uri, $body);
+    $t->check("allowed when a second one can sign in: $label, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $r['status'] < 300 && 0 === $there());
+}
+// An account type that the password sign-in refuses locks the account out (#3791).
+$typeOf = static function ($id = 20) use ($pdo) {
+    return (int)$pdo->query("SELECT `uType` FROM `users` WHERE `uId` = $id")->fetchColumn();
+};
+foreach (['/fog/user/20' => '{"type":2}', '/fog/api/v1/user/20' => '{"type":2}', '/fog/user/join' => '{"ids":[20],"type":2}'] as $uri => $body) {
+    // The other administrator is API-only, so nobody could sign in.
+    $reset();
+    $pdo->exec('UPDATE `users` SET `uAPIOnly` = 1 WHERE `uId` = 21');
+    $r = wsafeRequest(__FILE__, $db, 'PUT', $uri, $body);
+    $t->check("PUT $uri type 2 on the last administrator who can sign in: refused, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $r['status'] >= 400 && false !== strpos($r['body'], $signIn) && 0 === $typeOf());
+    $apiLocal();
+    $r = wsafeRequest(__FILE__, $db, 'PUT', $uri, $body);
+    $t->check("PUT $uri type 2 on the last local administrator: refused, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $r['status'] >= 400 && false !== strpos($r['body'], $break) && 0 === $typeOf());
+    $reset();
+    $r = wsafeRequest(__FILE__, $db, 'PUT', $uri, $body);
+    $t->check("PUT $uri type 2 with a second administrator is stored, got " . $r['status'], $r['status'] < 300 && 2 === $typeOf());
+}
+// The database rounds a fraction, so 1.6 would be stored as 2.
+foreach (['1.6', '"1.6"', '-0.6', '99'] as $spelling) {
+    $apiLocal();
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"type":' . $spelling . '}');
+    $t->check("PUT type $spelling on the last local administrator: refused, got " . $r['status'] . ' stored ' . $typeOf(), $r['status'] >= 400 && 0 === $typeOf());
+}
+$apiLocal();
+$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"type":1.4}');
+$t->check('PUT type 1.4 is stored as 1, got ' . $r['status'] . ' stored ' . $typeOf(), 200 === $r['status'] && 1 === $typeOf());
+// An administrator with such a type is not the one who remains.
+$reset();
+$pdo->exec('UPDATE `users` SET `uType` = 2 WHERE `uId` = 21');
+$r = wsafeRequest(__FILE__, $db, 'DELETE', '/fog/user/20');
+$t->check('DELETE user when the other administrator has type 2: refused, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), $r['status'] >= 400 && 1 === $there());
+// A type that signs in takes nothing away.
+$apiLocal();
+foreach (['{"type":1}' => 1, '{"type":0,"display":"x"}' => 0] as $body => $want) {
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', $body);
+    $t->check("PUT $body on the last administrator is stored, got " . $r['status'], 200 === $r['status'] && $want === $typeOf());
+}
+// Neither does a type that is stored already.
+$apiLocal();
+$pdo->exec('UPDATE `users` SET `uType` = 2 WHERE `uId` = 20');
+$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"type":2,"display":"seen"}');
+$t->check('PUT the stored type 2 again is stored, got ' . $r['status'], 200 === $r['status'] && 2 === $typeOf());
+// Nothing left to protect: an install with only directory administrators.
+$apiLocal();
+$pdo->exec("UPDATE `users` SET `uAuthSource` = 'ldap' WHERE `uId` = 20");
+$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"apionly":1}');
+$t->check('an install with no such administrator is not refused, got ' . $r['status'], 200 === $r['status']);
 
 // Two changes at once, each of which counts the other administrator.
 $slow = ['SNAP_SLOW_SQL' => '/^(UPDATE .users. SET|DELETE FROM .roleUserAssoc.)/', 'SNAP_SLOW_MS' => '500'];

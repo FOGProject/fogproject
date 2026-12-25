@@ -2543,8 +2543,9 @@ msgstr ""
 msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
-msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
-msgstr ""
+#, fuzzy
+msgid "An edit that sets `apionly`, `authsource` or a `type` that does not allow sign-in answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
 msgstr ""
@@ -17159,10 +17160,6 @@ msgstr "API jest wyłączone"
 msgid "The API token is not valid."
 msgstr "Bieżący użytkownik jest nieprawidłowy."
 
-#, fuzzy
-msgid "The API-only flags could not be read, so this change is refused."
-msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
-
 msgid "The API-only setting must be 0 or 1."
 msgstr ""
 
@@ -17427,7 +17424,7 @@ msgid "The account on the node itself that FOG signs in as, over SSH to check th
 msgstr "Konto na węźle, którego FOG używa przez SSH do sprawdzania dostępności oraz przez FTP do przenoszenia obrazów i pakietów. Tworzone przez instalator, zwykle „fogproject”. To nie jest użytkownik panelu WWW FOG."
 
 #, fuzzy
-msgid "The account sign-in sources could not be read, so this change is refused."
+msgid "The account sign-in settings could not be read, so this change is refused."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
@@ -19163,6 +19160,10 @@ msgstr "Wiersz, którego dotyczy raport; przy wyniku ponownego dołączenia do d
 #, fuzzy
 msgid "The rule does not exist."
 msgstr "Obraz nie istnieje."
+
+#, fuzzy
+msgid "The same answer protects the last administrator who can sign in without an identity provider."
+msgstr "Ta zmiana pozostawiłaby FOG bez konta umożliwiającego administrację bez dostawcy tożsamości."
 
 #, fuzzy
 msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers, and display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
@@ -23074,6 +23075,10 @@ msgstr "jest otwarty"
 msgid "is there one enabled"
 msgstr "czy jest włączony"
 
+#, fuzzy
+msgid "isGroupTask must be true or false"
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
 msgid "it is not known which files the storage account can read on this node"
 msgstr ""
 
@@ -23419,9 +23424,6 @@ msgstr "sekunda"
 
 msgid "seconds"
 msgstr "sekundy"
-
-msgid "seconds ago"
-msgstr "sekund temu"
 
 msgid "sending on base port"
 msgstr "wysyłanie na porcie podstawowym"
@@ -24253,6 +24255,10 @@ msgstr[2] "Problem"
 #~ msgstr "Ustawienie „Is Master Node” określa, który"
 
 #, fuzzy
+#~ msgid "The API-only flags could not be read, so this change is refused."
+#~ msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
+
+#, fuzzy
 #~ msgid "The FOG account no longer exists"
 #~ msgstr "komputer już nie istnieje"
 
@@ -24429,6 +24435,9 @@ msgstr[2] "Problem"
 
 #~ msgid "previous install if needed"
 #~ msgstr "poprzednią instalację, jeśli to konieczne"
+
+#~ msgid "seconds ago"
+#~ msgstr "sekund temu"
 
 #~ msgid "the following command in a terminal"
 #~ msgstr "poniższe polecenie w terminalu"

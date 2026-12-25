@@ -985,7 +985,7 @@ class Authorization extends FOGBase
     private static $_inPluginScope = false;
     /**
      * True when the last adminExistsGiven() call could not read the
-     * uAuthSource or uAPIOnly column. The assert guards read it to tell
+     * uAuthSource, uAPIOnly or uType column. The assert guards read it to tell
      * "no such admin exists" from "the column cannot be read" (#2659).
      *
      * @var bool
@@ -3857,6 +3857,12 @@ class Authorization extends FOGBase
      * - 'authSources'      => [userID => 'source'] proposed users.uAuthSource
      *                         values, '' meaning local. Only consulted under
      *                         'localOnly'.
+     * - 'interactiveOnly'  => true count only administrators who can sign in
+     *                         to the web interface.
+     * - 'apiOnly'          => [userID => bool] proposed users.uAPIOnly
+     *                         values. Only consulted under 'interactiveOnly'.
+     * - 'types'            => [userID => type] proposed users.uType values.
+     *                         Only consulted under 'interactiveOnly'.
      *
      * A user is an effective administrator when they hold '*', counting
      * roles reached both directly and through any group they belong to.
@@ -3865,8 +3871,8 @@ class Authorization extends FOGBase
      * That column makes an account unable to log in with a local password
      * (see User::passwordValidate()), so an install whose every
      * administrator carries one has no way in at all while its directory is
-     * unreachable. This is the question the break-glass guards ask; every
-     * other caller wants the plain one.
+     * unreachable. The break-glass guards ask this together with
+     * 'interactiveOnly' (see localAdminExists()).
      *
      * A fog-user-token deliberately does NOT count. It reaches the API and
      * not the UI, and it is a bearer secret that can be rotated, revoked or
@@ -3928,10 +3934,10 @@ class Authorization extends FOGBase
         /*
          * Independent of localOnly, and deliberately so. They answer
          * different questions: localOnly asks who can get in without the
-         * directory, this asks who can reach the UI at all. An API-only
-         * account with a local password is still a local administrator --
-         * it just cannot use a browser -- and a directory-sourced account
-         * that can sign in interactively is still an interactive one.
+         * directory, this asks who can reach the UI at all. A
+         * directory-sourced account that can sign in interactively is an
+         * interactive one. localAdminExists() asks both, because an
+         * API-only account with a local password is no way in (#3747).
          */
         if (!empty($changes['interactiveOnly'])) {
             $apiOnly = self::_apiOnlyUsers($changes);
@@ -3943,6 +3949,12 @@ class Authorization extends FOGBase
                 return false;
             }
             $users = array_diff($users, $apiOnly);
+            $blocked = self::_typeBlockedUsers($changes);
+            if (null === $blocked) {
+                self::$_adminColumnUnreadable = true;
+                return false;
+            }
+            $users = array_diff($users, $blocked);
         }
         // Direct membership as roleID => [userIDs].
         $membership = [];
@@ -4241,6 +4253,49 @@ class Authorization extends FOGBase
         return $apiOnly;
     }
     /**
+     * The user ids whose account type the password sign-in refuses, after
+     * applying any proposed users.uType changes (#3791).
+     *
+     * User::typeSignsIn() decides, as for the password sign-in. It is asked once for each type.
+     *
+     * @param array $changes the proposed changes; 'types' is honored
+     *
+     * @return array|null user ids, or null when the column could not be read
+     */
+    private static function _typeBlockedUsers($changes = [])
+    {
+        $db = self::$DB->query(
+            self::_guardSql('SELECT `uID`, `uType` FROM `users`')
+        );
+        if ($db->error) {
+            self::refuseGuardUnreadable('users');
+        }
+        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (false === $rows) {
+            return null;
+        }
+        $types = [];
+        foreach ($rows ?: [] as $row) {
+            $types[(int)$row['uID']] = (int)$row['uType'];
+        }
+        foreach ((array)($changes['types'] ?? []) as $uid => $type) {
+            $types[(int)$uid] = (int)$type;
+        }
+        $signsIn = [];
+        $blocked = [];
+        foreach ($types as $uid => $type) {
+            if (!isset($signsIn[$type])) {
+                // The hook may rewrite its copy.
+                $asked = $type;
+                $signsIn[$type] = User::typeSignsIn($asked);
+            }
+            if (!$signsIn[$type]) {
+                $blocked[] = $uid;
+            }
+        }
+        return $blocked;
+    }
+    /**
      * Is there an administrator who can actually sign in to the UI?
      *
      * @param array $changes the proposed changes (see adminExistsGiven())
@@ -4271,7 +4326,7 @@ class Authorization extends FOGBase
      * administrator has nothing here to protect, and refusing its
      * operations would brick it to defend a property it already gave up.
      *
-     * When the uAPIOnly column cannot be read, it refuses: it cannot tell
+     * When the uAPIOnly or uType column cannot be read, it refuses: it cannot tell
      * whether an interactive administrator exists (#2659).
      *
      * @param array  $changes the proposed changes (see adminExistsGiven())
@@ -4279,7 +4334,7 @@ class Authorization extends FOGBase
      * @param array  $ids     the rows being changed, for the audit row
      *
      * @throws Exception when the last interactive administrator would be
-     *                   lost, or when the uAPIOnly column cannot be read
+     *                   lost, or when one of the two columns cannot be read
      * @return void
      */
     public static function assertInteractiveAdminRemains(
@@ -4289,18 +4344,18 @@ class Authorization extends FOGBase
     ) {
         if (!self::interactiveAdminExists()) {
             // "No interactive admin" lets the change through. An unreadable
-            // uAPIOnly column also answers false, so tell the two apart from
+            // column also answers false, so tell the two apart from
             // this same read, and refuse on the second (#2659).
             if (self::$_adminColumnUnreadable) {
                 self::_auditRefusal(
                     'guard.lastinteractiveadmin',
-                    'the API-only flags could not be read',
+                    'the account sign-in settings could not be read',
                     $subject,
                     $ids
                 );
                 throw new \Exception(
                     _(
-                        'The API-only flags could not be read, so this '
+                        'The account sign-in settings could not be read, so this '
                         . 'change is refused.'
                     )
                 );
@@ -4326,6 +4381,8 @@ class Authorization extends FOGBase
     /**
      * Is there an administrator who can sign in without a directory?
      *
+     * An API-only account is not one: it cannot sign in at all (#3747).
+     *
      * @param array $changes the proposed changes (see adminExistsGiven())
      *
      * @return bool
@@ -4333,6 +4390,7 @@ class Authorization extends FOGBase
     public static function localAdminExists($changes = [])
     {
         $changes['localOnly'] = true;
+        $changes['interactiveOnly'] = true;
         return self::adminExistsGiven($changes);
     }
     /**
@@ -4340,7 +4398,8 @@ class Authorization extends FOGBase
      * without its directory.
      *
      * PRESERVES rather than REQUIRES, and the difference matters: it only
-     * refuses when a locally-authenticating administrator exists right now.
+     * refuses when an administrator who can sign in with a local password
+     * exists right now.
      * An install that has deliberately moved every administrator to a
      * directory has nothing left for this to protect, and refusing its
      * operations would brick it to defend a property it already gave up.
@@ -4349,29 +4408,29 @@ class Authorization extends FOGBase
      * which is the same standing property assertAdminRemainsAfterDelete()
      * holds for administrators in general.
      *
-     * When the uAuthSource column cannot be read, it refuses: it cannot
-     * tell whether a local administrator exists (#2659).
+     * When the uAuthSource, uAPIOnly or uType column cannot be read, it refuses: it
+     * cannot tell whether such an administrator exists (#2659).
      *
      * @param array $changes the proposed changes (see adminExistsGiven())
      *
      * @throws Exception when the last local administrator would be lost, or
-     *                   when the uAuthSource column cannot be read
+     *                   when one of the three columns cannot be read
      * @return void
      */
     public static function assertLocalAdminRemains($changes = [])
     {
         if (!self::localAdminExists()) {
             // "No local admin" lets the change through. An unreadable
-            // uAuthSource column also answers false, so tell the two apart
-            // from this same read, and refuse on the second (#2659).
+            // column also answers false, so tell the two apart from this
+            // same read, and refuse on the second (#2659).
             if (self::$_adminColumnUnreadable) {
                 self::_auditRefusal(
                     'guard.lastlocaladmin',
-                    'the account sign-in sources could not be read'
+                    'the account sign-in settings could not be read'
                 );
                 throw new \Exception(
                     _(
-                        'The account sign-in sources could not be read, so '
+                        'The account sign-in settings could not be read, so '
                         . 'this change is refused.'
                     )
                 );
@@ -4525,13 +4584,6 @@ class Authorization extends FOGBase
         switch (strtolower((string)$classname)) {
             case 'user':
                 $changes = ['excludeUsers' => $ids];
-                // Deleting an administrator can also be what takes away the
-                // last account able to sign in without the directory, and
-                // the check below would not notice: it counts every
-                // administrator, so an install left with nothing but
-                // directory-sourced admins passes it while being one
-                // outage away from locked out.
-                self::assertLocalAdminRemains($changes);
                 break;
             case 'role':
                 $changes = ['removeRoles' => $ids];
@@ -4556,6 +4608,13 @@ class Authorization extends FOGBase
             strtolower((string)$classname),
             $ids
         );
+        if (isset($changes['excludeUsers'])) {
+            // Deleting an administrator can also be what takes away the last
+            // account able to sign in without the directory. The check above
+            // does not notice: an install left with nothing but directory
+            // administrators passes it, one outage away from locked out.
+            self::assertLocalAdminRemains($changes);
+        }
     }
     /**
      * Refuses a change that would leave no administrator, or none who can

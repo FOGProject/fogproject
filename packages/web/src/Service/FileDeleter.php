@@ -148,20 +148,17 @@ class FileDeleter extends FOGService
         if (!self::validDate($time)) {
             return _('No Data');
         }
-        $date = $time->format('Y/m/d');
-        if ($now->format('Y/m/d') == $date) {
-            if (0 <= $diff && $absolute < 60) {
-                return _('moments from now');
-            } elseif ($diff < 0 && $absolute < 60) {
-                return _('seconds ago');
-            } elseif ($absolute <= 3600) {
-                return self::humanifyRun($diff / 60, 'minute');
-            } elseif ($absolute <= 86400) {
-                return self::humanifyRun($diff / 60 / 60, 'hour');
-            } else {
-                return self::humanifyRun($diff / 60 / 60 / 24, 'day');
-            }
+        // A time on another day is named too (#3772). $diff is negative for
+        // a time that is still to come. Only an item that waits is named, so
+        // a time that passed while this pass ran is "moments from now" too.
+        if ($diff > -60) {
+            return _('moments from now');
+        } elseif ($absolute <= 3600) {
+            return self::humanifyRun($diff / 60, 'minute');
+        } elseif ($absolute <= 86400) {
+            return self::humanifyRun($diff / 60 / 60, 'hour');
         }
+        return self::humanifyRun($diff / 60 / 60 / 24, 'day');
     }
     /**
      * When an item was queued. Never too early, because a file is deleted.
@@ -378,7 +375,8 @@ class FileDeleter extends FOGService
                 $timediff = $currTime - $createdTime->getTimestamp();
                 $toRunTime = self::$zzz - $timediff;
                 $timeDiff = clone $createdTime;
-                $timeDiff->modify('+'.$toRunTime+self::$zzz.' seconds');
+                // Due the wait after it was queued (#3772).
+                $timeDiff->modify('+' . self::$zzz . ' seconds');
                 if ($toRunTime > 0) {
                     self::outall(
                         sprintf(
