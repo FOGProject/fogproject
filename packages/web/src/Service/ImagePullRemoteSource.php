@@ -24,6 +24,7 @@ use FOG\Net\ContentToken;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimImport;
 
 /**
@@ -76,6 +77,20 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * @var object
      */
     private $_target;
+
+    private ?string $_receiverFolder = null;
+    private string $_receiverRoot;
+
+    /** @var callable|null */
+    private $_receiverIsCurrent = null;
+
+    /** Bind the lock and the final placement check to the file worker's destination. */
+    public function setReceiverFolder(string $folder, callable $isCurrent, string $root): void
+    {
+        $this->_receiverFolder = $folder;
+        $this->_receiverRoot = $root;
+        $this->_receiverIsCurrent = $isCurrent;
+    }
     /**
      * Whether the move phase had a staged file to move or an extra file to
      * delete (beforeMove()). True until beforeMove() says otherwise.
@@ -281,6 +296,22 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         );
     }
     /**
+     * The link stays pulling (or moving) and shows the reason.
+     *
+     * @param string $message Why, one line.
+     *
+     * @return void
+     */
+    public function waiting(string $message): void
+    {
+        RemotePull::set(
+            'remoteImages',
+            'riID',
+            (int)$this->_link['riID'],
+            ['riMessage' => mb_substr($message, 0, 1000)]
+        );
+    }
+    /**
      * The index and the applied size of the grant's image row, for a WIM
      * image (#3577). The source says them, so the pulled file is checked for
      * them.
@@ -314,9 +345,15 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * was moving stays disabled (its folder holds files of two generations)
      * and waits.
      *
+     * The path of the image can be that of an image in Recently Deleted since
+     * the last pull (#3781). A move would replace the files that a restore
+     * needs, so it waits: _otherImage().
+     *
      * @param bool $changes True when the move changes the image folder.
      *
-     * @return bool false when a task uses the image, or a local capture is newer
+     * @return bool false when a task uses the image, a local capture is newer,
+     *              FOG changes the engine of the image (#3643), or the
+     *              folder has the files of another image
      */
     public function beforeMove(bool $changes): bool
     {
@@ -328,13 +365,13 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             'SELECT `imageEnabled`, `imagePath` FROM `images` WHERE `imageID` = :id',
             [':id' => $imageID]
         )[0] ?? null;
-        if (null === $row || null === $image) {
+        if (null === $row || null === $image || null === $this->_receiverFolder) {
             return false;
         }
         $this->_unlock = StorageNode::lockImageFiles(
             $imageID,
             (string)$this->_target->ip,
-            $this->_target->ftppath . '/' . $image['imagePath'],
+            $this->_receiverFolder,
             0
         );
         if (null === $this->_unlock) {
@@ -344,6 +381,20 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 $linkID,
                 ['riMessage' => _('Waiting: a capture, a WIM import or a remote pull is writing the files of this image')]
             );
+            return false;
+        }
+        // Before anything of the image is written: FOG deletes the files of
+        // this image, and no file may come in (#3643). A failed read throws,
+        // and release() frees the locks.
+        $refusal = Image::changingRefusal($imageID);
+        if ('' === $refusal && !($this->_receiverIsCurrent)()) {
+            $refusal = _('Waiting: the image storage placement changed');
+        }
+        if ('' === $refusal && $changes) {
+            $refusal = (string)$this->_otherImage($imageID, (string)$image['imagePath'], (string)$row['riLastAttempt']);
+        }
+        if ('' !== $refusal) {
+            RemotePull::set('remoteImages', 'riID', $linkID, ['riMessage' => $refusal]);
             return false;
         }
         $resume = RemoteImage::STATE_MOVING === (string)$row['riState'];
@@ -396,6 +447,46 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             ['state' => ImageIntegrity::PULLING, 'lastAttempt' => self::storageNow()]
         );
         return true;
+    }
+    /**
+     * Says why the move would replace the files of another image (#3781).
+     *
+     * An image inside the folder is left out of the pull (#3549). One that
+     * came back from Recently Deleted after this pull read those folders is
+     * not, so it stops this pull, and the next one leaves it out.
+     *
+     * A live image with the same folder always stops it: that image came back
+     * from Recently Deleted, or shares the folder since before #3629. Each
+     * pull would replace its files.
+     *
+     * @param int    $imageID The local image.
+     * @param string $path    Its path.
+     * @param string $began   When this pull began, as stored.
+     *
+     * @throws \PDOException when the live images cannot be read
+     *
+     * @return string|null null when the folder is free. Stored for every
+     *                     viewer of the link, so it names no image
+     */
+    private function _otherImage(int $imageID, string $path, string $began): ?string
+    {
+        $places = StoragePaths::deletedPlaces($this->_target, $this->_receiverRoot, $imageID);
+        $live = function () use ($path, $imageID): array {
+            return StoragePaths::imagesAtRoot($this->_target, $this->_receiverRoot, $path, $imageID);
+        };
+        $refusal = Image::deletedImageRefusal($path, $places, $path, $imageID, $began, false, $live);
+        if (null !== $refusal) {
+            return $refusal;
+        }
+        foreach ($live() as $other) {
+            if ($other['id'] !== $imageID && $other['path'] === StorageNode::plainPath($path)) {
+                return sprintf(
+                    _('Another image now has its files in the folder %s. Change the path of this image. Nothing was moved or deleted.'),
+                    $path
+                );
+            }
+        }
+        return null;
     }
     /**
      * Releases the locks of beforeMove(). RemotePull calls it when the
@@ -456,7 +547,8 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * @param array $stats      started, readAt, capture (the text of the
      *                          pulled image.json, for a WIM image).
      *
-     * @return string done, or stopped when the link is gone or a capture ended meanwhile
+     * @return string done, or stopped when the link is gone, a capture ended
+     *                meanwhile, or FOG changes the engine of the image (#3643)
      */
     public function done(int $generation, array $files, array $stats): string
     {
@@ -467,10 +559,16 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         $linkID = (int)$this->_link['riID'];
         $done = true;
         self::$DB->transaction(function () use ($generation, $files, $stats, $imageID, $linkID, &$done) {
+            // First, and with the lock of the row: the change of the engine
+            // can start after beforeMove(), and then the state must stay as
+            // it is (#3643).
+            $changing = '' !== Image::changingRefusal($imageID, ' FOR UPDATE');
             $row = RemotePull::rows('SELECT * FROM `remoteImages` WHERE `riID` = :id', [':id' => $linkID])[0];
             // The lock went with a lost database connection, or a writer does
             // not take it. The generation and the file list of that copy stay.
-            $done = null === $this->_generation || RemotePull::imageGeneration($imageID) === $this->_generation;
+            $done = !$changing
+                && (null === $this->_generation || RemotePull::imageGeneration($imageID) === $this->_generation)
+                && null !== $this->_receiverIsCurrent && ($this->_receiverIsCurrent)();
             if (!$done) {
                 if (RemoteImage::STATE_MOVING === (string)$row['riState']) {
                     RemotePull::set('images', 'imageID', $imageID, ['imageEnabled' => (int)$row['riWasEnabled']]);

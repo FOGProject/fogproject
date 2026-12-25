@@ -1,6 +1,6 @@
 # fogwinpe.Recovery.ps1 - one run of the real Add-FogRecovery, or of the real
 # Invoke-FogDeploy, of the FOG WinPE script, with the Windows calls and the
-# server stubbed (#3578).
+# server stubbed (#3578, #3790).
 #
 # Run by tests/winpe/fogwinpe.Tests.ps1, one process for each run, because
 # Stop-FogTask ends the process. Each stubbed call appends one line to -Out.
@@ -19,6 +19,8 @@
 #   -FinishFails  the plain finish fails
 #   -Deploy    run Invoke-FogDeploy with this wimrecovery value; missing means
 #              that the server sends no such key
+#   -FastStartup  the wimfaststartupoff value of that deploy, as -Deploy
+#   -ControlSet, -Hiberboot, and more values of -Fail: see fogwinpe.Hive.ps1
 #
 # FOGWINPE_SCRIPT names the script.
 
@@ -32,7 +34,10 @@ param(
     [switch]$Throw,
     [switch]$UndoFails,
     [switch]$FinishFails,
-    [string]$Deploy = ''
+    [string]$Deploy = '',
+    [string]$FastStartup = 'missing',
+    [int]$ControlSet = 1,
+    [string]$Hiberboot = '1'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,6 +57,7 @@ function Failing {
     if ($Throw) { throw "$Step threw" }
     return $true
 }
+. (Join-Path $PSScriptRoot 'fogwinpe.Hive.ps1')
 
 function Invoke-FogDiskpartRun {
     param([string]$Script)
@@ -71,6 +77,7 @@ function Invoke-FogDiskpartRun {
 }
 function Invoke-FogNative {
     param([string]$Exe, [string[]]$Arguments)
+    if ('reg.exe' -eq $Exe) { return Invoke-FakeReg $Arguments }
     Note "$Exe $($Arguments -join ' ')"
     $global:LASTEXITCODE = 0
     if ('/setreimage' -eq $Arguments[0]) {
@@ -131,6 +138,7 @@ if ('' -eq $Deploy) {
 
 $script:FogInfo = @{ imagename = 'win11' }
 if ('missing' -ne $Deploy) { $script:FogInfo['wimrecovery'] = $Deploy }
+if ('missing' -ne $FastStartup) { $script:FogInfo['wimfaststartupoff'] = $FastStartup }
 function Get-Disk {
     param($Number)
     return [pscustomobject]@{

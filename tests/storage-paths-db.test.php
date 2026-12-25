@@ -13,6 +13,7 @@ require __DIR__ . '/lib/edit-field-db.php';
 
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
+use FOG\Service\ImageSize;
 use FOG\Util\StoragePaths;
 
 $pdo = efdBoot('storage_paths');
@@ -167,6 +168,47 @@ try {
 $t->check('local reads keep the legacy root behavior',
     '/edited/images' === StoragePaths::resolve($image, $node, true)['path']);
 
+$scanner = new class extends ImageSize {
+    public function __construct()
+    {
+        static::$log = FOG_LOG_DIR . '/image-size.log';
+    }
+
+    public function measure($ssh, StorageNode $node, Image $image): void
+    {
+        $this->updateItemRemote($ssh, $node, (object)[
+            'id' => $image->get('id'),
+            'name' => $image->get('name'),
+            'path' => $image->get('path')
+        ]);
+    }
+};
+$ssh = new class {
+    public $paths = [];
+
+    public function sftp_stat(string $path): array
+    {
+        $this->paths[] = $path;
+        return ['size' => 128, 'mode' => 0100644];
+    }
+};
+$scanner->measure($ssh, $node, $explicit);
+$scanner->measure($ssh, $external, $image);
+$t->check('image sizing uses the explicit FTP alias and the external legacy alias',
+    ['/separate-ftp/explicit', '/nas-ftp/implicit'] === $ssh->paths
+    && 128 === (int)$pdo->query('SELECT imageServerSize FROM images WHERE imageID = 2')->fetchColumn());
+$pdo->exec("UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = $separate");
+try {
+    $scanner->measure($ssh, $node, $explicit);
+    $t->check('image sizing refuses a disabled explicit assignment', false);
+} catch (\RuntimeException $error) {
+    $t->check('image sizing refuses a disabled explicit assignment without an SFTP read or size change',
+        2 === count($ssh->paths)
+        && 128 === (int)$pdo->query('SELECT imageServerSize FROM images WHERE imageID = 2')->fetchColumn());
+} finally {
+    $pdo->exec("UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = $separate");
+}
+
 $pdo->exec("CREATE TRIGGER refuse_default_switch BEFORE UPDATE ON storageNodePaths "
     . "FOR EACH ROW BEGIN IF NEW.snpID = $new AND NEW.snpDefault = 1 THEN SIGNAL SQLSTATE '45000' "
     . "SET MESSAGE_TEXT = 'simulated default switch failure'; END IF; END");
@@ -195,11 +237,14 @@ try {
 $t->check('existing explicit assignment is preserved',
     ['path' => '/separate-pool', 'ftppath' => '/separate-ftp'] === StoragePaths::resolve($explicit, $node));
 $t->check('known copy outside the current group stays on its old root', '/edited/images' === StoragePaths::resolve(new Image(5), $node)['path']);
-$t->check('new unassigned image follows the new default', '/new-pool' === StoragePaths::resolve(new Image(4), $node)['path']);
+// It counts for the lowest group, which is the group of this node.
+$t->check('an image with no group row stays on its old root', '/edited/images' === StoragePaths::resolve(new Image(4), $node)['path']);
+$pdo->exec("INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID) VALUES (60, 'later', 'later', 1, 1)");
+$t->check('an image made after the switch follows the new default', '/new-pool' === StoragePaths::resolve(new Image(60), $node)['path']);
 $t->check('another group keeps independent placement', '/peer' === StoragePaths::resolve(new Image(3), new StorageNode(3))['path']);
 $t->check('editing the legacy fields leaves a separately promoted default intact',
     (bool)$editor->set('path', '/later/images')->set('ftppath', '/later/ftp')->save()
-    && ['path' => '/new-pool', 'ftppath' => '/new-pool'] === StoragePaths::resolve(new Image(4), $node)
+    && ['path' => '/new-pool', 'ftppath' => '/new-pool'] === StoragePaths::resolve(new Image(60), $node)
     && 'abcd-5678' === $pdo->query("SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpID = $new")->fetchColumn());
 $t->check('unrelated image received no assignment', 0 === (int)$pdo->query(
     'SELECT COUNT(*) FROM imageOnNode WHERE ionImageID = 3'
@@ -251,4 +296,14 @@ $pdo->prepare('UPDATE storageNodePaths SET snpPath = ?, snpFilesystemUUID = ? WH
 $t->check('a local read refuses a symlinked pool root', "Storage path $base/link is unavailable" === $refusal());
 $t->check('a default pool away from the legacy root does not count as the legacy root',
     !StoragePaths::usesLegacyImageRoot(3, 4));
+$replica = StoragePaths::addPool(3, '/receiver-pool', '0123-abcd');
+$pdo->exec("UPDATE storageNodePaths SET snpFtpPath = '/receiver-alias' WHERE snpID = $replica");
+$pdo->exec("INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID) VALUES (6, 'replica', 'replica', 1, 1)");
+$pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (6, 1, $separate), (6, 3, $replica)");
+$copy = new Image(6);
+$target = new StorageNode(3);
+$t->check('the same image has independently resolved sender and receiver paths and transport aliases',
+    ['path' => '/separate-pool', 'ftppath' => '/separate-ftp', 'managed' => true] === StoragePaths::placement($copy, $node)
+    && ['path' => '/receiver-pool', 'ftppath' => '/receiver-alias', 'managed' => true] === StoragePaths::placement($copy, $target));
+
 $t->finish();

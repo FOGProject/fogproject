@@ -108,24 +108,28 @@ foreach ([$apply, $edit] as $entry) {
         $t->check($entry->getName() . ' rejects invalid wimCompress ' . json_encode($invalid), $refused);
     }
 }
-foreach ([$apply, $edit] as $entry) {
-    foreach ([2, -1, 'yes', '', null, [1], 1.0, '01'] as $invalid) {
-        $refused = false;
-        try {
-            $entry->invoke(null, new Image(), 'image', $imageVars, (object)['wimRecovery' => $invalid]);
-        } catch (\InvalidArgumentException $e) {
-            $refused = $e->getCode() === 400
-                && 'The recovery partition option must be 0 or 1.' === $e->getMessage();
+foreach ([
+    'wimRecovery' => 'The recovery partition option must be 0 or 1.',
+    'wimFastStartupOff' => 'The Fast Startup option must be 0 or 1.',
+] as $field => $text) {
+    foreach ([$apply, $edit] as $entry) {
+        foreach ([2, -1, 'yes', '', null, [1], 1.0, '01'] as $invalid) {
+            $refused = false;
+            try {
+                $entry->invoke(null, new Image(), 'image', $imageVars, (object)[$field => $invalid]);
+            } catch (\InvalidArgumentException $e) {
+                $refused = $e->getCode() === 400 && $text === $e->getMessage();
+            }
+            $t->check($entry->getName() . " rejects invalid $field " . json_encode($invalid), $refused);
         }
-        $t->check($entry->getName() . ' rejects invalid wimRecovery ' . json_encode($invalid), $refused);
-    }
-    foreach ([0, 1, '0', '1', true, false] as $valid) {
-        $image = new Image();
-        $entry->invoke(null, $image, 'image', $imageVars, (object)['wimRecovery' => $valid]);
-        $t->check(
-            $entry->getName() . ' accepts wimRecovery ' . json_encode($valid),
-            (int)$valid === (int)$image->get('wimRecovery')
-        );
+        foreach ([0, 1, '0', '1', true, false] as $valid) {
+            $image = new Image();
+            $entry->invoke(null, $image, 'image', $imageVars, (object)[$field => $valid]);
+            $t->check(
+                $entry->getName() . " accepts $field " . json_encode($valid),
+                (int)$valid === (int)$image->get($field)
+            );
+        }
     }
 }
 $image = new Image();

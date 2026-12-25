@@ -341,11 +341,12 @@ $t->check(
     && ['imageAllowRemotePull'] === efdChangedColumns($before, $after)
 );
 
-// The recovery partition box (#3578), on and off. A clear box posts nothing,
-// and a post for a Partclone image, whose form has no box, never stores it.
-$recoveryBox = static function (string $engine, int $from, bool $on, string $stored) use ($pdo, $t): void {
+// The recovery partition box (#3578) and the Fast Startup box (#3790), on and
+// off. A clear box posts nothing, and a post for a Partclone image, whose form
+// has no box, never stores it.
+$wimBox = static function (string $field, string $column, string $engine, int $from, bool $on, string $stored) use ($pdo, $t): void {
     efiSeed($pdo, true);
-    $pdo->exec("UPDATE `images` SET `imageEngine` = '$engine', `imageWimRecovery` = $from WHERE `imageID` = 1");
+    $pdo->exec("UPDATE `images` SET `imageEngine` = '$engine', `$column` = $from WHERE `imageID` = 1");
     $before = efdRow($pdo, 'images', 'imageID');
     $rows = [];
     foreach (efdForms(efdParse(efdRender(EfiPage::class, 'image')), 'image') as list($tab, $form)) {
@@ -355,33 +356,35 @@ $recoveryBox = static function (string $engine, int $from, bool $on, string $sto
     }
     $boxes = [];
     foreach ($rows as $r) {
-        if ('wimRecovery' === $r['name']) {
+        if ($field === $r['name']) {
             $boxes[] = [$r['el']->getAttribute('data-fog-field'), $r['el']->hasAttribute('checked')];
         }
     }
     $t->check(
-        "a $engine image with imageWimRecovery $from: the box " . ('wim' === $engine ? 'shows it' : 'is not on the form')
+        "a $engine image with $column $from: the box " . ('wim' === $engine ? 'shows it' : 'is not on the form')
         . ', got ' . json_encode($boxes),
-        ('wim' === $engine ? [['wimRecovery', 1 === $from]] : []) === $boxes
+        ('wim' === $engine ? [[$field, 1 === $from]] : []) === $boxes
     );
     $post = efdDefaults($rows);
-    unset($post['wimRecovery']);
+    unset($post[$field]);
     if ($on) {
-        $post['wimRecovery'] = '';
+        $post[$field] = '';
     }
     list($status, $error) = efdPost(EfiPage::class, 'image', 'image-general', $post);
     $after = efdRow($pdo, 'images', 'imageID');
     $t->check(
-        "general save, $engine: wimRecovery " . ($on ? 'posted' : 'not posted') . " stores $stored"
-        . ' (got ' . var_export($after['imageWimRecovery'], true) . ", status $status, $error)",
-        202 === $status && $stored === (string)$after['imageWimRecovery']
-        && ((string)$from === $stored ? [] : ['imageWimRecovery']) === efdChangedColumns($before, $after)
+        "general save, $engine: $field " . ($on ? 'posted' : 'not posted') . " stores $stored"
+        . ' (got ' . var_export($after[$column], true) . ", status $status, $error)",
+        202 === $status && $stored === (string)$after[$column]
+        && ((string)$from === $stored ? [] : [$column]) === efdChangedColumns($before, $after)
     );
 };
-$recoveryBox('wim', 0, true, '1');
-$recoveryBox('wim', 1, false, '0');
-$recoveryBox('partclone', 0, true, '0');
-$recoveryBox('partclone', 1, false, '1');
+foreach (['wimRecovery' => 'imageWimRecovery', 'wimFastStartupOff' => 'imageWimFastStartupOff'] as $field => $column) {
+    $wimBox($field, $column, 'wim', 0, true, '1');
+    $wimBox($field, $column, 'wim', 1, false, '0');
+    $wimBox($field, $column, 'partclone', 0, true, '0');
+    $wimBox($field, $column, 'partclone', 1, false, '1');
+}
 
 // A missing required field is a 400 that names the field, and nothing is
 // written (#3495). The general tab first, then the create page. A name or a

@@ -223,7 +223,7 @@ if (getenv('FOG_TEST_DSN')) {
         $imageKeys,
         [
             'id', 'engine', 'wimCompress', 'cleanBootEntries', 'wimIndex', 'wimAppliedBytes', 'wimRecovery',
-            'wimSourceID', 'dataState'
+            'wimSourceID', 'dataState', 'wimFastStartupOff'
         ]
     ));
     $old = array_fill_keys($imageKeys, '');
@@ -270,20 +270,40 @@ if (getenv('FOG_TEST_DSN')) {
             $want === $r
         );
     }
-    // The recovery partition option (#3578): a blank cell is off, and a value
-    // that is not 0 or 1 fails the row.
-    foreach (['' => '0', '1' => '1', 'yes' => null] as $cell => $want) {
-        $name = 'imprec' . $cell;
-        $r = $importImage(
-            'name,path,osID,imageTypeID,engine,wimRecovery',
-            "$name,/images/$name,1,1,wim,$cell",
-            $name,
-            'imageWimRecovery'
-        );
-        $t->check(
-            "a wimRecovery cell of '$cell' imports as " . json_encode($want) . ', got ' . json_encode($r),
-            $want === (null === $r ? null : (string)$r)
-        );
+    // The recovery partition option (#3578) and the Fast Startup option
+    // (#3790). A blank cell is off. A value that is not 0 or 1 fails the row.
+    // A value that FOG exported imports as it was.
+    foreach (['wimRecovery' => 'imageWimRecovery', 'wimFastStartupOff' => 'imageWimFastStartupOff'] as $field => $column) {
+        foreach (['' => '0', '0' => '0', '1' => '1', 'yes' => null] as $cell => $want) {
+            $name = "imp$field$cell";
+            $r = $importImage(
+                "name,path,osID,imageTypeID,engine,$field",
+                "$name,/images/$name,1,1,wim,$cell",
+                $name,
+                $column
+            );
+            $t->check(
+                "a $field cell of '$cell' imports as " . json_encode($want) . ', got ' . json_encode($r),
+                $want === (null === $r ? null : (string)$r)
+            );
+        }
+        foreach (['0', '1'] as $value) {
+            $id = (int)$pdo->query("SELECT `imageID` FROM `images` WHERE `imageName` = 'imp$field$value'")->fetchColumn();
+            $line = \FOG\Router\Route::importExportPage('image', 'export')->exportRow($id);
+            $cell = $line[$field] ?? null;
+            $line['name'] = "back$field$value";
+            $line['path'] = "/images/back$field$value";
+            $file = fopen('php://memory', 'w+b');
+            fputcsv($file, array_keys($line));
+            fputcsv($file, $line);
+            rewind($file);
+            list($head, $row) = explode("\n", (string)stream_get_contents($file));
+            $r = $importImage($head, $row, $line['name'], $column);
+            $t->check(
+                "round trip: $field $value is exported and imports back, got " . json_encode([$cell, $r]),
+                $value === (string)$cell && null !== $r && $value === (string)$r
+            );
+        }
     }
     // The boot entry cleanup (#3567): a blank cell is off, and so is a file
     // from before the column.

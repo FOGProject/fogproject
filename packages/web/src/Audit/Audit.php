@@ -21,6 +21,7 @@ use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
 use FOG\Items\User;
 use FOG\Managers\AuditLogManager;
+use FOG\Router\RouteAuth;
 
 /**
  * Writes the audit trail.
@@ -760,11 +761,16 @@ class Audit extends FOGBase
     /**
      * How this REQUEST authenticated -- not how the account is configured.
      *
+     * The credential that the API accepted, or the source of the browser
+     * session when it accepted none.
+     *
      * @return string
      */
     private static function _authSource()
     {
-        return (string)User::sessionAuthSource();
+        $accepted = RouteAuth::authSource();
+
+        return '' !== $accepted ? $accepted : (string)User::sessionAuthSource();
     }
     /**
      * An audit write did not store. Say so somewhere that is not this table.

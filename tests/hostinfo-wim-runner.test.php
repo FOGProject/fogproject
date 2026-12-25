@@ -327,28 +327,30 @@ foreach ([
     );
 }
 
-// ----- the recovery partition option (#3578)
+// ----- the recovery partition option (#3578) and the Fast Startup option (#3790)
 
-foreach (['capture' => PARITY_CAPTURE, 'deploy' => PARITY_DEPLOY] as $name => $type) {
-    foreach ([1, '1'] as $value) {
-        list($fields) = wimHostinfo($type, 'wim', $winpe, [], ['wimRecovery' => $value]);
+foreach (['wimRecovery' => 'wimrecovery', 'wimFastStartupOff' => 'wimfaststartupoff'] as $field => $arg) {
+    foreach (['capture' => PARITY_CAPTURE, 'deploy' => PARITY_DEPLOY] as $name => $type) {
+        foreach ([1, '1'] as $value) {
+            list($fields) = wimHostinfo($type, 'wim', $winpe, [], [$field => $value]);
+            $t->check(
+                "a WIM $name with $field " . json_encode($value) . " sends $arg=1",
+                '1' === ($fields[$arg] ?? null)
+            );
+        }
+        foreach (['0' => [$field => 0], 'no value' => [], '2' => [$field => 2]] as $label => $image) {
+            list($fields) = wimHostinfo($type, 'wim', $winpe, [], $image);
+            $t->check(
+                "a WIM $name with $field at $label sends no $arg",
+                is_array($fields) && !array_key_exists($arg, $fields)
+            );
+        }
+        list($fields) = wimHostinfo($type, 'partclone', [], [], [$field => 1]);
         $t->check(
-            "a WIM $name with the option " . json_encode($value) . ' sends wimrecovery=1',
-            '1' === ($fields['wimrecovery'] ?? null)
+            "a Partclone $name with $field on sends no $arg",
+            is_array($fields) && !array_key_exists($arg, $fields)
         );
     }
-    foreach (['0' => ['wimRecovery' => 0], 'no value' => [], '2' => ['wimRecovery' => 2]] as $label => $image) {
-        list($fields) = wimHostinfo($type, 'wim', $winpe, [], $image);
-        $t->check(
-            "a WIM $name with the option at $label sends no wimrecovery",
-            is_array($fields) && !array_key_exists('wimrecovery', $fields)
-        );
-    }
-    list($fields) = wimHostinfo($type, 'partclone', [], [], ['wimRecovery' => 1]);
-    $t->check(
-        "a Partclone $name with the option on sends no wimrecovery",
-        is_array($fields) && !array_key_exists('wimrecovery', $fields)
-    );
 }
 
 // ----- Quick Registration: FOS is refused before it can keep running (#3575)

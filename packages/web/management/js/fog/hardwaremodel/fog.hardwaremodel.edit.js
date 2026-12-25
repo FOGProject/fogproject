@@ -5,7 +5,8 @@
  * The rules, the bundles, the images and the hosts are client-side grids over
  * one JSON list each. Rules, bundles and images take several selected rows: Add and Remove
  * selected sit below the rows. Add opens a modal; Remove selected asks to
- * confirm and posts the selected row ids to the sub of its own. The server
+ * confirm and posts the selected row ids to the sub of its own. Edit selected
+ * of the Rules tab opens the same modal, filled from the selected row. The server
  * refuses a short wildcard pattern, an unknown source and a rule that
  * exists, and the refusal shows as the toast message. Every value from the
  * server is escaped before it goes into markup.
@@ -15,7 +16,8 @@ $(function() {
     rulesRoot = $('#hardwaremodel-rules'),
     bundlesRoot = $('#hardwaremodel-bundles'),
     imagesRoot = $('#hardwaremodel-images'),
-    hostsRoot = $('#hardwaremodel-hosts');
+    hostsRoot = $('#hardwaremodel-hosts'),
+    hostsTable = null;
 
   // ---------------------------------------------------------------
   // GENERAL TAB
@@ -43,16 +45,52 @@ $(function() {
    *   fields  {Function} returns the POST body of the commit
    *   reset   {Function} clears the modal's fields before it opens
    *   check   {Function} optional; returns the text that refuses the commit
+   *   edit    {Object} optional; wires Edit selected to the same modal:
+   *           sub {String} the sub it posts to, title and commit {String} the
+   *           words of the modal, key {String} the POST field of the row id,
+   *           fill {Function} puts the selected row in the fields
+   *   after   {Function} optional; called with the POST body after a good save
    */
   function wireTab(o) {
     var addBtn = $('#' + o.prefix + '-add'),
+      editBtn = $('#' + o.prefix + '-edit'),
       removeBtn = $('#' + o.prefix + '-remove'),
       modal = $('#' + o.prefix + '-modal'),
-      commit = $('#' + o.prefix + '-commit');
+      title = modal.find('.modal-title'),
+      commit = $('#' + o.prefix + '-commit'),
+      addTitle = title.text(),
+      addCommit = commit.text(),
+      // The row that the modal edits; null while it adds one.
+      editing = null;
+
+    // A reload or Refresh can drop the selection without calling onSelect, so
+    // every draw sets the buttons from what is still selected.
+    function followSelection() {
+      var count = o.table.rows({selected: true}).count();
+      removeBtn.prop('disabled', count === 0);
+      editBtn.prop('disabled', count !== 1);
+    }
+    followSelection();
+    o.table.on('draw select deselect', followSelection);
 
     addBtn.on('click', function(ev) {
       ev.preventDefault();
+      editing = null;
+      title.text(addTitle);
+      commit.text(addCommit);
       o.reset();
+      modal.modal('show');
+    });
+    editBtn.on('click', function(ev) {
+      ev.preventDefault();
+      var rows = o.table.rows({selected: true}).data();
+      if (rows.length !== 1) {
+        return;
+      }
+      editing = rows[0];
+      title.text(o.edit.title);
+      commit.text(o.edit.commit);
+      o.edit.fill(editing);
       modal.modal('show');
     });
     commit.on('click', function(ev) {
@@ -67,29 +105,30 @@ $(function() {
         return;
       }
       commit.prop('disabled', true);
-      $.apiCall('post', base + o.addSub, o.fields(), function(err) {
+      var url = base + o.addSub,
+        body = o.fields();
+      if (editing) {
+        url = base + o.edit.sub + '&id=' + encodeURIComponent(Common.id);
+        body[o.edit.key] = editing.id;
+      }
+      $.apiCall('post', url, body, function(err) {
         commit.prop('disabled', false);
         if (err) {
           return;
         }
         $.hideModal(modal);
-        // A reload can drop the selection without calling onSelect, so
-        // Remove selected is set from what is still selected.
-        o.table.ajax.reload(function() {
-          removeBtn.prop('disabled', o.table.rows({selected: true}).count() === 0);
-        }, false);
+        o.table.ajax.reload(null, false);
+        if (o.after) {
+          o.after(body);
+        }
       });
     });
     removeBtn.on('click', function() {
       removeBtn.prop('disabled', true);
       $.deleteSelected(o.table, function() {
         // The grid is fed by ajax, so pull the rows again: the redraw
-        // $.deleteSelected does keeps the removed ones. The button follows
-        // what is still selected: nothing after a delete, the same rows
-        // after a refusal.
-        o.table.ajax.reload(function() {
-          removeBtn.prop('disabled', o.table.rows({selected: true}).count() === 0);
-        }, false);
+        // $.deleteSelected does keeps the removed ones.
+        o.table.ajax.reload(null, false);
       }, {
         url: base + o.delSub + '&id=' + encodeURIComponent(Common.id),
         // Its own modal: the edit page has no #deleteModal.
@@ -97,25 +136,21 @@ $(function() {
         confirmSel: '#' + o.prefix + '-delete-confirm'
       });
     });
-    return removeBtn;
   }
 
   // ---------------------------------------------------------------
   // RULES TAB
   if (rulesRoot.length) {
     var modelID = rulesRoot.attr('data-model'),
-      ruleRemoveBtn = $('#hardwaremodel-rule-remove'),
       rulesTable;
 
-    ruleRemoveBtn.prop('disabled', true);
     // The shared grid setup, like every other tab grid. Several rows can be
     // selected: Remove selected sits below them.
     rulesTable = $('#hardwaremodel-rules-table').registerTable(
-      function(selected) {
-        ruleRemoveBtn.prop('disabled', selected.count() === 0);
-      },
+      null,
       {
         columns: [
+          {data: 'position'},
           {data: 'manufacturer', render: function(d) { return e(d); }},
           {
             data: 'source',
@@ -138,15 +173,67 @@ $(function() {
       }
     );
 
-    var showWarning = $.registerPlaceholderWarning('hwm-rule');
+    var showWarning = $.registerPlaceholderWarning('hwm-rule'),
+      // What Add rule had chosen before an edit filled the dialog.
+      addChoice = null,
+      applyRules = $.registerApplyRules(text(rulesRoot, 'confirm-apply'), function() {
+        if (hostsTable) {
+          hostsTable.ajax.reload(null, false);
+        }
+      });
+
+    function choice() {
+      return {
+        manufacturer: $('#hwm-rule-manufacturer').val(),
+        source: $('#hwm-rule-source').val(),
+        mode: $('#hwm-rule-mode').val()
+      };
+    }
+
+    function fillRule(chosen, pattern) {
+      $('#hwm-rule-manufacturer').val(chosen.manufacturer);
+      $('#hwm-rule-source').val(chosen.source);
+      $('#hwm-rule-mode').val(chosen.mode);
+      $('#hwm-rule-pattern').val(pattern);
+      $('#hwm-rule-apply').prop('checked', false);
+      showWarning();
+    }
+
     wireTab({
       prefix: 'hardwaremodel-rule',
       table: rulesTable,
       addSub: 'addrule',
       delSub: 'deleterule',
       reset: function() {
-        $('#hwm-rule-pattern').val('');
-        showWarning();
+        fillRule(addChoice || choice(), '');
+        addChoice = null;
+      },
+      edit: {
+        sub: 'editrule',
+        key: 'ruleID',
+        title: text(rulesRoot, 'edit-title'),
+        commit: text(rulesRoot, 'edit-commit'),
+        fill: function(row) {
+          addChoice = addChoice || choice();
+          fillRule({
+            // null is any manufacturer, the value 0 of the select.
+            manufacturer: String(row.manufacturerID || 0),
+            source: row.source,
+            mode: row.mode
+          }, row.pattern);
+        }
+      },
+      // The save stands when the rules cannot run after it, so the page says
+      // both.
+      after: function(body) {
+        if (!body.apply) {
+          return;
+        }
+        applyRules(function(err) {
+          if (err) {
+            $.notify('Error', text(rulesRoot, 'apply-failed'), 'error');
+          }
+        });
       },
       // Any manufacturer has the value 0; only the placeholder is empty.
       check: function() {
@@ -158,7 +245,8 @@ $(function() {
           manufacturerID: $('#hwm-rule-manufacturer').val(),
           source: $('#hwm-rule-source').val(),
           mode: $('#hwm-rule-mode').val(),
-          pattern: $('#hwm-rule-pattern').val()
+          pattern: $('#hwm-rule-pattern').val(),
+          apply: $('#hwm-rule-apply').prop('checked') ? 1 : 0
         };
       }
     });
@@ -171,14 +259,10 @@ $(function() {
       // The server draws the buttons and refuses a write the same way: this
       // only decides whether the rows can be selected.
       canChange = bundlesRoot.attr('data-can-change') === '1',
-      bundleRemoveBtn = $('#hardwaremodel-bundle-remove'),
       bundlesTable;
 
-    bundleRemoveBtn.prop('disabled', true);
     bundlesTable = $('#hardwaremodel-bundles-table').registerTable(
-      function(selected) {
-        bundleRemoveBtn.prop('disabled', selected.count() === 0);
-      },
+      null,
       {
         columns: [
           {data: 'bundle', render: function(d) { return e(d); }},
@@ -229,14 +313,10 @@ $(function() {
     var imageModelID = imagesRoot.attr('data-model'),
       // As for bundles: the server draws the buttons and refuses a write.
       canChangeImages = imagesRoot.attr('data-can-change') === '1',
-      imageRemoveBtn = $('#hardwaremodel-image-remove'),
       imagesTable;
 
-    imageRemoveBtn.prop('disabled', true);
     imagesTable = $('#hardwaremodel-images-table').registerTable(
-      function(selected) {
-        imageRemoveBtn.prop('disabled', selected.count() === 0);
-      },
+      null,
       {
         columns: [
           {data: 'image', render: function(d) { return e(d); }},
@@ -282,7 +362,7 @@ $(function() {
   // HOSTS TAB
   if (hostsRoot.length) {
     // The shared grid setup, like every other tab grid. Read only.
-    $('#hardwaremodel-hosts-table').registerTable(null, {
+    hostsTable = $('#hardwaremodel-hosts-table').registerTable(null, {
       columns: [
         {
           data: 'name',

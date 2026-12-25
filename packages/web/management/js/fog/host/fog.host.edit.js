@@ -1649,7 +1649,7 @@
             ADClearBtn.prop('disabled', false);
             ADFormBtn.prop('disabled', false);
             for (var i = 0; i < restoreMap.length; i++) {
-                field = restoreMap[i];
+                var field = restoreMap[i];
                 if (field.checkbox) {
                     if (err) {
                         $(field.e).prop('checked', !!field.val).trigger('change');
@@ -1687,7 +1687,7 @@
     $('.fogcron').cron({
         initial: '* * * * *',
         onChange: function() {
-            vals = $(this).cron('value').split(' ');
+            var vals = $(this).cron('value').split(' ');
             minutes.val(vals[0]);
             hours.val(vals[1]);
             dom.val(vals[2]);
@@ -1894,7 +1894,6 @@
             {
                 responsivePriority: -1,
                 render: function(data, type, row) {
-                    console.log(row);
                     return data;
                 },
                 targets: 0

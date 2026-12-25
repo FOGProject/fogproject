@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Util\WimEdition;
 
 /**
@@ -123,13 +124,20 @@ class RemoteImage extends FOGController
      *
      * @throws \InvalidArgumentException code 400 for an edition of a WIM file,
      *                                   which has no files of its own (#3571)
+     * @throws \Exception                code 409 for an image whose engine FOG
+     *                                   changes (#3643)
      *
      * @return bool|object
      */
     public function save()
     {
         if ($this->isDirty('localImageID')) {
-            WimEdition::assertNotPulled((int)$this->get('localImageID'));
+            $imageID = (int)$this->get('localImageID');
+            WimEdition::assertNotPulled($imageID);
+            $refusal = Image::changingRefusal($imageID);
+            if ('' !== $refusal) {
+                throw new \Exception($refusal, HTTPResponseCodes::HTTP_CONFLICT);
+            }
         }
         return parent::save();
     }

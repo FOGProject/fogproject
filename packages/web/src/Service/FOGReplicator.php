@@ -248,6 +248,9 @@ abstract class FOGReplicator extends FOGService
     private function _commonOutput()
     {
         $this->_purgeExpiredTransfers();
+        // Before the two ways out below: a push of an earlier cycle can still
+        // run when the service is turned off, or masters no node any more.
+        $this->_stopChangedImages();
         try {
             // Re-read every pass: a daemon must notice the setting being
             // turned off without needing a restart.
@@ -323,6 +326,65 @@ abstract class FOGReplicator extends FOGService
                     $e->getMessage()
                 )
             );
+        }
+    }
+    /**
+     * Stops each running push of an image that is not ready any more (#3643).
+     *
+     * A push can run longer than a cycle. An image that was deleted or
+     * renamed, or whose engine was changed, is not in the list of the push
+     * any more, so _replicateGroup() never reaches its running transfer.
+     *
+     * It reads only, so a storage node runs it too. A failure is logged and
+     * stops nothing: a failed query must not read as "no image is ready".
+     *
+     * @return void
+     */
+    private function _stopChangedImages(): void
+    {
+        $running = [];
+        foreach (['group', 'node'] as $type) {
+            foreach ((array)($this->procRef[$type] ?? []) as $key => $transfers) {
+                // stopTransfers() leaves an empty entry until the next
+                // housekeeping. Nothing runs for it.
+                if (0 === strpos((string)$key, 'Image:') && !empty($transfers)) {
+                    $running[] = [$type, (string)$key, substr((string)$key, strlen('Image:'))];
+                }
+            }
+        }
+        if (!$running) {
+            return;
+        }
+        try {
+            $names = array_values(array_unique(array_column($running, 2)));
+            $query = self::$DB->link()->prepare(
+                'SELECT `imageName` FROM `images` WHERE `imageDataState` = ' . ImagingEngine::DATA_READY
+                . ' AND `imageName` IN (' . implode(',', array_fill(0, count($names), '?')) . ')'
+            );
+            $query->execute($names);
+            $ready = $query->fetchAll(\PDO::FETCH_COLUMN);
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(
+                    ' * %s: %s',
+                    _('Could not check the running image copies'),
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+            return;
+        }
+        foreach ($running as [$type, $key, $name]) {
+            // The exact text: the database ignores the letter case.
+            if (in_array($name, $ready, true)) {
+                continue;
+            }
+            self::outall(
+                ' * ' . sprintf(
+                    _('Stopping the copy of image %s: it is not there any more, or its imaging engine was changed'),
+                    addcslashes($name, "\0..\37\177")
+                )
+            );
+            $this->stopTransfers($type, $key);
         }
     }
     /**

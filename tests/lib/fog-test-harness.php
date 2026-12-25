@@ -256,6 +256,11 @@ class FogFakePdo
                 ? $n
                 : $col . '-' . $n;
         }
+        // A marker is a state that FOG does not know, so every image would
+        // refuse a new path (#3643). 0 is what a stored row has.
+        if (isset($row['imageDataState'])) {
+            $row['imageDataState'] = 0;
+        }
         return $row;
     }
 }

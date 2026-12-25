@@ -411,6 +411,11 @@ class ImageGenerations extends FOGBase
             );
         }
         $groups = array_values(array_map('intval', (array)$Image->get('storagegroups')));
+        // The rebuild and the replication write into that folder (#3781).
+        $refusal = Image::deletedImageRefusal($path, Image::masterPlaces($groups), $path);
+        if (null !== $refusal) {
+            throw new \Exception($refusal, HTTPResponseCodes::HTTP_CONFLICT);
+        }
         list($wimIndex, $wimAppliedBytes) = (new ImageArchiveManager())
             ->generationWim($imageID, (int)$generation, (int)$row['nodeID']);
         $New = (new Image())
@@ -422,6 +427,7 @@ class ImageGenerations extends FOGBase
             ->set('engine', $Image->get('engine') ?: ImagingEngine::PARTCLONE)
             ->set('wimCompress', $Image->get('wimCompress') ?: ImagingEngine::WIM_COMPRESS_DEFAULT)
             ->set('wimRecovery', (int)$Image->get('wimRecovery'))
+            ->set('wimFastStartupOff', (int)$Image->get('wimFastStartupOff'))
             ->set('wimIndex', $wimIndex)
             ->set('wimAppliedBytes', $wimAppliedBytes)
             ->set('imagePartitionTypeID', $Image->get('imagePartitionTypeID'))
@@ -501,6 +507,13 @@ class ImageGenerations extends FOGBase
             );
             if (null === $again || 'archived' !== $again['state']) {
                 throw new \Exception($changed, HTTPResponseCodes::HTTP_CONFLICT);
+            }
+            // After the save too (#3643): a request to change the engine
+            // locks the image and then looks for an open restore, so one of
+            // the two always sees the other.
+            $refusal = Image::changingRefusal($imageID);
+            if ('' !== $refusal) {
+                throw new \Exception($refusal, HTTPResponseCodes::HTTP_CONFLICT);
             }
         } catch (\Throwable $e) {
             // \Throwable, not \Exception: a TypeError from a hook inside the

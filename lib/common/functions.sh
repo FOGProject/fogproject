@@ -575,6 +575,38 @@ offerRevert() {
     echo
     return 0
 }
+# Echoes the path that stops the caller from listing folder $1, or nothing when
+# $1 can be listed or is not there at all. bin/revertfog.sh and
+# bin/revertupdate.sh ask before they say that no dump exists (#3825).
+#
+# Walks up to the first folder that exists. Below a folder that cannot be
+# entered, every path looks as if it is not there. A link to nothing, such as a
+# disk that is not mounted, counts as unreadable. So does a folder that fails
+# with any other error, such as a stale NFS mount: the shell tests call that
+# "not there", and only the text from ls tells the two apart.
+_unreadableFolder() {
+    local want="${1%/}" d="${1%/}" parent
+    while [[ ! -d ${d:-/} ]]; do
+        [[ -e $d || -L $d ]] && { echo "$d"; return 0; }
+        [[ $d == */* ]] || return 0
+        parent="${d%/*}"
+        case $(LC_ALL=C ls -d "$d" 2>&1) in
+            *"No such file"* | *"Not a directory"*) ;;
+            *"Permission denied"*)
+                # The parent can be entered, so $d itself refuses: another
+                # user's FUSE mount does that to root.
+                [[ -d ${parent:-/} && -x ${parent:-/} ]] && { echo "$d"; return 0; }
+                ;;
+            *) echo "$d"; return 0 ;;
+        esac
+        d="$parent"
+    done
+    # Really list $1: on a failing disk the permission bits still look right.
+    if [[ ! -x ${d:-/} ]] || { [[ $d == "$want" ]] && ! ls "$d/" >/dev/null 2>&1; }; then
+        echo "${d:-/}"
+    fi
+    return 0
+}
 # Which of FOG's four packaging families this box belongs to, so a caller can
 # pick a package manager instead of hardcoding one.
 #
@@ -2246,6 +2278,11 @@ backupDB() {
         # deployment -- which is gone, along with the curl, redirect (GH-1147)
         # and jq handling that only existed to read its JSON reply.
         #
+        # #3796: the dump is written under another name and renamed when it is
+        # complete. A dump that fails or is killed then never has the name of a
+        # good one. Otherwise it would take one of the 3 places in
+        # pruneInstallBackups, and a few of them would push out every good dump.
+        local dbpartial="${dbbackupfile}.partial"
         # The error text goes to a file beside the dump and is read only on a
         # failure, so a successful backup stays as quiet as it has always been.
         # --single-transaction so a live server is not locked for the duration;
@@ -2256,14 +2293,14 @@ backupDB() {
         # The rest of it (--host, --user, the TLS option) is shared.
         local dbdumperr="${dbbackupfile}.err"
         local dbdumpstat=0
-        $sqldump ${sqloptionsuser// -s / } --password="${DB_password}" --single-transaction --quick ${DB_name} > "$dbbackupfile" 2>"$dbdumperr"
+        $sqldump ${sqloptionsuser// -s / } --password="${DB_password}" --single-transaction --quick ${DB_name} > "$dbpartial" 2>"$dbdumperr"
         dbdumpstat=$?
         # MySQL 8.0.21 and later refuse to dump tablespace metadata without the
         # global PROCESS privilege, which the FOG database user does not have.
         # MariaDB has no such rule and no such option, so this retry only runs
         # on the error that names it.
         if [[ $dbdumpstat -ne 0 ]] && grep -q 'PROCESS' "$dbdumperr" 2>/dev/null; then
-            $sqldump ${sqloptionsuser// -s / } --password="${DB_password}" --single-transaction --quick --no-tablespaces ${DB_name} > "$dbbackupfile" 2>"$dbdumperr"
+            $sqldump ${sqloptionsuser// -s / } --password="${DB_password}" --single-transaction --quick --no-tablespaces ${DB_name} > "$dbpartial" 2>"$dbdumperr"
             dbdumpstat=$?
         fi
         # A failed dump can still leave a zero-byte or partial file behind, so
@@ -2271,14 +2308,18 @@ backupDB() {
         # thing that went wrong is the one named.
         if [[ $dbdumpstat -ne 0 ]]; then
             dbwhy="${sqldump} exited $dbdumpstat:$(head -c 200 "$dbdumperr" 2>/dev/null)"
-        elif [[ ! -s $dbbackupfile ]]; then
+        elif [[ ! -s $dbpartial ]]; then
             dbwhy="${sqldump} exited 0 but the dump is empty"
+        elif ! mv -f "$dbpartial" "$dbbackupfile" >>$error_log 2>&1; then
+            dbwhy="the dump could not be renamed to $dbbackupfile"
         fi
         if [[ -n $dbwhy ]]; then
             dbbackupstat=1
             echo "Database backup failed: $dbwhy" >>$error_log 2>&1
         fi
-        rm -f "$dbdumperr" >/dev/null 2>&1
+        # A good dump has its own name by now. What is left of a failed one
+        # goes, because a full disk is a usual reason to fail.
+        rm -f "$dbpartial" "$dbdumperr" >/dev/null 2>&1
     fi
     if [[ -z $dbbackupfile ]]; then
         # No prior install to back up. Saying "Done" over a step that never ran
@@ -11156,6 +11197,13 @@ installUtilities() {
     chmod -R go-w "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
     find "$fogprogramdir/utils" "$fogprogramdir/lib" -type f -name '*.sh' \
         -exec chmod 755 {} \; >>$error_log 2>&1 || st=1
+    # The command for the SMB and NFS shares (#3817), on a master and on a node.
+    # A path that does not move with the checkout, and that only root can
+    # change, as for fog-pki-admin. No sudo rule: the web user never runs it.
+    mkdir -p "$fogprogramdir/bin" >>$error_log 2>&1 || st=1
+    chmod a+x "$fogprogramdir/bin" >>$error_log 2>&1 || st=1
+    install -o root -g root -m 0755 "$workingdir/../bin/fog-share.sh" \
+        "$fogprogramdir/bin/fog-share" >>$error_log 2>&1 || st=1
     errorStat $st
 }
 linkOptFogDir() {
@@ -19229,6 +19277,7 @@ _warnUnrecognizedPlugins() {
     echo "  not carry them forward. They now belong in ${fogprogramdir:-/opt/fog}/plugins"
     echo "  -- copy them there from ${DB_backup_path}/fog_web_${version}.BACKUP/lib/plugins/"
     echo "  and re-run, or install them from that directory via the UI."
+    echo "  Do this soon: the installer keeps only the 3 most recent backups."
     echo
 }
 # Keep a web backup that holds a DIFFERENT release, instead of deleting it.
@@ -19242,9 +19291,11 @@ _warnUnrecognizedPlugins() {
 #
 # So a backup whose own FOG_VERSION is not $version is renamed after its own
 # version, with a timestamp if that name is taken. bin/revertfog.sh finds it by
-# its fog_web_*.BACKUP glob. A backup of the same release is still replaced,
-# exactly as before. The files are the version file of each layout: the
-# generated 1.6 one, its tracked fallback, and 1.5's lib/fog/.
+# its fog_web_*.BACKUP glob, as long as it is one of the 3 most recent copies:
+# pruneInstallBackups removes the older ones, whatever release they hold. A
+# backup of the same release is still replaced, exactly as before. The files
+# are the version file of each layout: the generated 1.6 one, its tracked
+# fallback, and 1.5's lib/fog/.
 _setAsideOtherVersionWebBackup() {
     local backup="${DB_backup_path}/fog_web_${version}.BACKUP"
     [[ -d $backup ]] || return 0
@@ -19258,6 +19309,83 @@ _setAsideOtherVersionWebBackup() {
     local dest="${DB_backup_path}/fog_web_${held}.BACKUP"
     [[ -e $dest ]] && dest="${DB_backup_path}/fog_web_${held}_$(date +%Y%m%d_%H%M%S).BACKUP"
     mv "$backup" "$dest" >>$error_log 2>&1
+}
+# Keep the 3 most recent web copies and the 3 most recent database dumps, and
+# remove the older ones (#3796). Every upgrade makes a new one and nothing
+# removed them, so they filled the disk.
+#
+# installfog.sh calls this once, just before "Setup complete", so an install
+# that fails or is stopped removes nothing.
+#
+# ${DB_backup_path} is /home/ by default, so the names are matched exactly and
+# everything else is neither removed nor counted:
+#   - a symbolic link, and the copies of revertfog.sh and revertupdate.sh
+#     (fog_web_pre-revert_*, fog_sql_pre-revert_*, fog_sql_prerevert_*);
+#   - a dump whose version does not start with a digit. The 1.6.0 release notes
+#     name a dump made by hand fog_sql_manual_<date>_<time>.sql. Every release
+#     starts with a digit. The dumps of a feature-<word> checkout do not, so
+#     they stay too;
+#   - an empty dump. Older installers left one when mysqldump failed, and it
+#     would take the place of a dump that can be restored.
+pruneInstallBackups() {
+    [[ -n ${DB_backup_path} ]] || return 0
+    local base="${DB_backup_path%/}" path="" pruned=0
+    local webcopies=() dumps=()
+    for path in "$base"/fog_web_*.BACKUP; do
+        [[ -d $path && ! -L $path && ${path##*/} != fog_web_pre-revert_* ]] && webcopies+=("$path")
+    done
+    for path in "$base"/fogDBbackups/fog_sql_*.sql; do
+        [[ -f $path && ! -L $path && -s $path ]] || continue
+        [[ ${path##*/} =~ ^fog_sql_[0-9][^_]*_[0-9]{8}_[0-9]{6}\.sql$ ]] && dumps+=("$path")
+    done
+    _pruneBackupSet "${base}/fog_web_${version}.BACKUP" "${webcopies[@]}" && pruned=1
+    _pruneBackupSet "${base}/fogDBbackups/${fogPreUpgradeDump##*/}" "${dumps[@]}" && pruned=1
+    [[ $pruned -eq 1 ]] && echo " * Keeping the 3 most recent install backups."
+    return 0
+}
+# _pruneBackupSet <copy this install made> <copy>...
+#
+# Removes each copy that has 3 newer ones, by modification time. The copy that
+# this install made counts as the newest whatever its date says, because the
+# clock of the server can be wrong. Of two copies with one date, the later name
+# is the newer. Returns 1 when there was nothing to remove. A copy that cannot
+# be removed is a warning, never a failure of the install.
+#
+# Compared with -nt: find -printf is not in BusyBox find (Alpine).
+_pruneBackupSet() {
+    local made="$1" path="" other="" newer=0 passed=0
+    local old=()
+    shift
+    # All dates are compared before the first removal. A removal that stops
+    # half way gives the folder a new date, and it would pass for a new copy.
+    for path in "$@"; do
+        [[ $path == "$made" ]] && continue
+        newer=0
+        passed=0
+        for other in "$@"; do
+            if [[ $other == "$path" ]]; then
+                passed=1
+            elif [[ $other == "$made" || $other -nt $path ]]; then
+                newer=$((newer + 1))
+            elif [[ $passed -eq 1 && ! $path -nt $other ]]; then
+                newer=$((newer + 1))
+            fi
+        done
+        [[ $newer -ge 3 ]] && old+=("$path")
+    done
+    [[ ${#old[@]} -gt 0 ]] || return 1
+    for path in "${old[@]}"; do
+        if rm -rf -- "$path" >>$error_log 2>&1; then
+            # Older installers left this one when they were stopped in a dump.
+            [[ $path == *.sql ]] && rm -f -- "${path}.err" >>$error_log 2>&1
+            echo " * Removed the old install backup ${path}"
+        else
+            # The same for the next install: what is left must stay the oldest.
+            [[ -d $path ]] && touch -d @0 "$path" >>$error_log 2>&1
+            echo " * Warning: could not remove the old install backup ${path}"
+        fi
+    done
+    return 0
 }
 # writeFogConfig <dest> <token>
 #

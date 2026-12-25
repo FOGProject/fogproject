@@ -9,7 +9,9 @@
  *    and Add rule (btn-primary float-end) sit after the table. The Add form
  *    is a modal, not a card under the grid. deleterule removes the rows of
  *    the model of the URL only: a rule id of another model is refused (404)
- *    and kept, and a batch removes every owned row.
+ *    and kept, and a batch removes every owned row. editrule (#3827) changes
+ *    one rule of the model of the URL, with the refusals of addrule. The
+ *    apply button and the box in the dialog need canApply().
  *  - Bundles tab: the same. A caller who may not change a grant sees no
  *    buttons and no modals, and the sub still refuses it (403).
  *  - Model list: rows are selectable. Delete selected sits after the table,
@@ -133,7 +135,7 @@ list(, , $html) = $run('hardwaremodelRules', 1, [], $full);
 $t->check('rules: the grid is drawn', false !== strpos($html, 'id="hardwaremodel-rules-table"'));
 $t->check(
     'rules: no empty action column header, got ' . $emptyTh($html) . ' empty',
-    0 === $emptyTh($html) && 4 === $th($html)
+    0 === $emptyTh($html) && 5 === $th($html)
 );
 $t->check(
     'rules: Remove selected is btn-danger float-start after the rows',
@@ -215,6 +217,189 @@ $t->check(
         && 1 === $listed['A']['manufacturerID'] && 'LENOVO' === $listed['A']['manufacturer']
 );
 $pdo->exec("DELETE FROM `hardwareModelRules` WHERE `hwrPattern` = 'ANY 1'");
+
+// --- Rules: Edit selected and the ways to apply (#3827) --------------------------
+$t->check(
+    'rules: Edit selected is btn-secondary float-end after the rows, left of Add rule, and no second primary',
+    $after($html, 'id="hardwaremodel-rule-edit"')
+        && 1 === preg_match('/<button id="hardwaremodel-rule-edit" class="btn btn-secondary float-end"/', $html)
+        && $before($html, 'id="hardwaremodel-rule-add"', 'id="hardwaremodel-rule-edit"')
+        && 1 === preg_match('/<div class="btn-actionbox">(.*?)<\/div>/s', $html, $box)
+        && 1 === substr_count($box[1], 'btn-primary')
+);
+$t->check(
+    'rules: Apply rules now is on the tab, left of Edit selected, with the confirm text of the list page',
+    $before($html, 'id="hardwaremodel-rule-edit"', 'id="hardwaremodel-apply"')
+        && false !== strpos($html, 'data-confirm-apply="Run the rules now over every host that is set to Automatic?"')
+);
+$t->check(
+    'rules: the page carries the words of the edit dialog',
+    false !== strpos($html, 'data-edit-title="Edit rule"') && false !== strpos($html, 'data-edit-commit="Update rule"')
+);
+$t->check(
+    'rules: the dialog has the apply box, off, after the pattern',
+    1 === preg_match('/<input[^>]*id="hwm-rule-apply"[^>]*>/', $html, $box)
+        && false !== strpos($box[0], 'type="checkbox"') && false === strpos($box[0], 'checked')
+        && $before($html, 'id="hwm-rule-pattern"', 'id="hwm-rule-apply"')
+);
+foreach (
+    [
+        // permissions, Add, Edit, the dialog, the apply button and the box
+        [['hardwaremodel.view'], false, false, false, false],
+        [['hardwaremodel.view', 'hardwaremodel.create'], true, false, true, false],
+        [['hardwaremodel.view', 'hardwaremodel.edit'], false, true, true, false],
+        [['hardwaremodel.view', 'hardwaremodel.create', 'host.edit'], true, false, true, false],
+        [['hardwaremodel.view', 'hardwaremodel.edit', 'host.edit'], false, true, true, true],
+    ] as list($perms, $add, $edit, $dialog, $apply)
+) {
+    list(, , $drawn) = $run('hardwaremodelRules', 1, [], $perms);
+    $got = [];
+    foreach (['hardwaremodel-rule-add', 'hardwaremodel-rule-edit', 'hardwaremodel-rule-modal', 'hardwaremodel-apply', 'hwm-rule-apply'] as $id) {
+        $got[] = false !== strpos($drawn, 'id="' . $id . '"');
+    }
+    $t->check(
+        implode(' ', $perms) . ': Add, Edit, the dialog, Apply and the box, got ' . json_encode($got),
+        [$add, $edit, $dialog, $apply, $apply] === $got
+    );
+}
+
+// --- Rules: editrule -------------------------------------------------------------
+$pdo->exec("INSERT INTO `hardwareManufacturers` (`hwfID`, `hwfName`) VALUES (2, 'DELL')");
+$rule = static function ($id) use ($pdo) {
+    $row = $pdo->query(
+        'SELECT `hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern` '
+        . 'FROM `hardwareModelRules` WHERE `hwrID` = ' . (int)$id
+    )->fetch(\PDO::FETCH_NUM);
+
+    return $row ? implode('|', array_map(static function ($v) {
+        return null === $v ? 'NULL' : (string)$v;
+    }, $row)) : '';
+};
+$editPost = ['ruleID' => 11, 'manufacturerID' => '1', 'source' => 'sysversion', 'mode' => 'exact', 'pattern' => 'A'];
+$editRule = static function (array $over) use ($run, $editPost) {
+    return $run(
+        'editrulePost',
+        1,
+        array_filter(array_merge($editPost, $over), static function ($value) {
+            return null !== $value;
+        }),
+        // Model 1 holds bundles, so a change of its rules needs bundle.edit.
+        ['hardwaremodel.view', 'hardwaremodel.edit', 'bundle.edit'],
+        'editrule'
+    );
+};
+// Each case starts from what the case before it stored.
+foreach (
+    [
+        'the manufacturer' => [['manufacturerID' => '2'], '1|2|sysversion|exact|A'],
+        'any manufacturer' => [['manufacturerID' => '0'], '1|NULL|sysversion|exact|A'],
+        'any manufacturer to a named one' => [['manufacturerID' => '1'], '1|1|sysversion|exact|A'],
+        'the source' => [['source' => 'sysproduct'], '1|1|sysproduct|exact|A'],
+        'the mode and the pattern, normalized' => [['mode' => 'prefix', 'pattern' => ' think  pad '], '1|1|sysversion|prefix|THINK PAD'],
+        'another model in the post is ignored' => [['modelID' => 2], '1|1|sysversion|exact|A'],
+    ] as $label => list($over, $want)
+) {
+    list($status, $body) = $editRule($over);
+    $t->check(
+        "editrule: $label (status $status, " . json_encode($body) . ', stored ' . $rule(11) . ')',
+        200 === $status && $want === $rule(11) && 4 === count($ids('hardwareModelRules', 'hwrID'))
+    );
+}
+$t->check(
+    'editrule: the message says that hosts keep their model, got ' . json_encode($body),
+    'Rule updated! Hosts keep their model until the rules run again.' === ($body['msg'] ?? '')
+);
+list($status, $body) = $editRule(['apply' => '1']);
+$t->check(
+    'editrule: apply=1 from a caller who may not apply keeps the sentence, got ' . json_encode($body),
+    200 === $status && false !== strpos((string)($body['msg'] ?? ''), 'Hosts keep their model')
+);
+list($status, $body) = $run('editrulePost', 1, ['apply' => '1'] + $editPost, null, 'editrule');
+$t->check(
+    'editrule: with the box ticked the message leaves the sentence out, got ' . json_encode($body),
+    200 === $status && 'Rule updated!' === ($body['msg'] ?? '')
+);
+foreach (
+    [
+        'a rule of another model' => [['ruleID' => 14, 'pattern' => 'X'], 404],
+        'a rule that does not exist' => [['ruleID' => 999], 404],
+        'no rule id' => [['ruleID' => null], 404],
+        'a rule id that is no number' => [['ruleID' => 'abc'], 404],
+        'an empty manufacturer' => [['manufacturerID' => '', 'pattern' => 'X'], 400],
+        'no manufacturer' => [['manufacturerID' => null, 'pattern' => 'X'], 400],
+        'an unknown manufacturer' => [['manufacturerID' => '999', 'pattern' => 'X'], 404],
+        'a manufacturer that is no number' => [['manufacturerID' => 'abc', 'pattern' => 'X'], 404],
+        'a short pattern' => [['mode' => 'contains', 'pattern' => 'abc'], 400],
+        'an empty pattern' => [['pattern' => ' '], 400],
+        'an unknown source' => [['source' => 'nope'], 400],
+        'an unknown mode' => [['mode' => 'nope'], 400],
+        'the values of rule 12' => [['pattern' => 'b'], 409],
+    ] as $label => list($over, $want)
+) {
+    list($status, $body) = $editRule($over);
+    $t->check(
+        "editrule: $label is $want and changes nothing (status $status, " . json_encode($body) . ')',
+        $want === $status
+            && ['1|1|sysversion|exact|A', '1|1|sysversion|exact|B', '1|1|sysversion|exact|C', '2|1|sysversion|exact|D']
+                === array_map($rule, $ids('hardwareModelRules', 'hwrID'))
+    );
+}
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrID`, `hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) '
+    . "VALUES (15, 2, NULL, 'sysversion', 'exact', 'ANY')"
+);
+list($status, $body) = $editRule(['manufacturerID' => '0', 'pattern' => 'any']);
+$t->check(
+    "editrule: a duplicate of a rule of any manufacturer is 409 and changes neither (status $status, " . json_encode($body) . ')',
+    409 === $status && '1|1|sysversion|exact|A' === $rule(11) && '2|NULL|sysversion|exact|ANY' === $rule(15)
+);
+$pdo->exec('DELETE FROM `hardwareModelRules` WHERE `hwrID` = 15');
+
+// The history row of a save of the rule, and none for a save with no change.
+$history = static function () use ($pdo) {
+    return (int)$pdo->query(
+        "SELECT COUNT(*) FROM `history` WHERE `hSubjectType` = 'hardwaremodelrule' AND `hSubjectID` = 11"
+    )->fetchColumn();
+};
+$rows = $history();
+list($status) = $editRule([]);
+$t->check("editrule: a save with no change is a success and writes no history (status $status)", 200 === $status && $rows === $history());
+$pdo->exec('UPDATE `hardwareModelRules` SET `hwrManufacturerID` = NULL WHERE `hwrID` = 11');
+list($status) = $editRule(['manufacturerID' => '0']);
+$t->check(
+    "editrule: so is one of a rule of any manufacturer (status $status)",
+    200 === $status && $rows === $history() && '1|NULL|sysversion|exact|A' === $rule(11)
+);
+list($status) = $editRule([]);
+$t->check("editrule: a change writes one history row (status $status)", 200 === $status && $rows + 1 === $history());
+
+// An edit changes no host. The rules, run after it, change the automatic host
+// and keep the model a person chose.
+$pdo->exec(
+    'INSERT INTO `hosts` (`hostID`, `hostName`, `hostHardwareModelID`, `hostHardwareModelManual`) VALUES '
+    . "(1, 'auto', NULL, 0), (2, 'by-hand', 2, 1)"
+);
+$pdo->exec(
+    'INSERT INTO `inventory` (`iHostID`, `iSysman`, `iSysproduct`, `iSysversion`) VALUES '
+    . "(1, 'LENOVO', 'x', 'EDITED'), (2, 'LENOVO', 'x', 'EDITED')"
+);
+$models = static function () use ($pdo) {
+    return array_map(
+        'strval',
+        $pdo->query('SELECT COALESCE(`hostHardwareModelID`, 0) FROM `hosts` ORDER BY `hostID`')->fetchAll(\PDO::FETCH_COLUMN)
+    );
+};
+list($status) = $run('editrulePost', 1, ['pattern' => 'edited', 'apply' => '1'] + $editPost, null, 'editrule');
+$t->check(
+    "editrule: the save itself changes no host (status $status), got " . json_encode($models()),
+    200 === $status && ['0', '2'] === $models()
+);
+list($status, $body) = $run('applyrulesPost', 1, [], null, 'applyrules');
+$t->check(
+    "applyrules: the automatic host gets the model, the other keeps its own (status $status), got " . json_encode($models()),
+    200 === $status && ['1', '2'] === $models()
+);
+$editRule([]);
 
 // --- Rules: deleterule -----------------------------------------------------------
 list($status, $body) = $run('deleterulePost', 1, ['remitems' => [14]], $full);

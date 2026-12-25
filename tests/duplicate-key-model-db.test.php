@@ -510,7 +510,7 @@ $overrides = [
     // The firmware policy is one of four values (ADR 0057); a filler is a 400.
     // Shut down after deploy is on or off (#3584); a filler is a 400 too.
     'HardwareModel' => ['firmwarePolicy' => '', 'shutdown' => 0],
-    'Image' => ['engine' => 'partclone', 'wimCompress' => 'max', 'wimRecovery' => 0],
+    'Image' => ['engine' => 'partclone', 'wimCompress' => 'max', 'wimRecovery' => 0, 'wimFastStartupOff' => 0],
     'SoftwareAssociation' => ['state' => 'present'],
     'RegProfile' => ['mask' => 'pc-*', 'imageID' => ''],
     'Role' => ['allowednetworks' => ''],

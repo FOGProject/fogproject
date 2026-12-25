@@ -72,6 +72,7 @@ register_shutdown_function(function () use ($rspKeyFile, $rspKeyRoot) {
 // rawRequestParam() reads filter_input(), which the CLI answers with null.
 require_once __DIR__ . '/lib/filter-input-fixture.php';
 require_once __DIR__ . '/lib/remote-pull-fixture.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
 
 use FOG\Auth\Authorization;
 use FOG\Items\Image;
@@ -786,6 +787,21 @@ $t->check('pick: another image\'s path is refused', 409 === $status && 1 === $co
 $pdo->exec("UPDATE `images` SET `imagePath` = 'usedpath/' WHERE `imageID` = 900");
 list($status) = $call('pickPost', ['path' => 'usedpath'] + $pick);
 $t->check('pick: another image\'s folder is refused in any spelling', 409 === $status && 1 === $count('images'));
+// The files of an image in Recently Deleted, on the storage group that the
+// pull writes to (#3781). They are there, so the text about a folder that
+// exists on the node must not come first.
+mkdir($root . '/binned', 0755, true);
+foreach (['binned', '/Binned/', 'binned/inner'] as $path) {
+    binImage($pdo, 950, 'Old', $path);
+    list($status, $body) = $call('pickPost', ['path' => 'binned'] + $pick);
+    $t->check(
+        "pick: $path of an image in Recently Deleted is 409, with no name for a user who cannot view images: " . json_encode($body),
+        409 === $status && 1 === $count('images') && 0 === $count('remoteImages')
+            && 0 === strpos((string)($body['error'] ?? ''), 'An image in Recently Deleted still has its files in the folder binned. ')
+    );
+    $pdo->exec('DELETE FROM `deletedObjects` WHERE `doObjectID` = 950');
+}
+rmdir($root . '/binned');
 list($status, $body) = $call('pickPost', ['name' => 'other'] + $pick);
 $t->check('pick: a name that exists is 409 and the answer names it', 409 === $status && false !== strpos((string)($body['error'] ?? ''), 'other') && 1 === $count('images'));
 // images.imageName is varchar(40): a longer name is refused, naming the limit.
@@ -862,24 +878,32 @@ $t->check(
 );
 $pdo->exec('DELETE FROM remoteImages');
 $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
-// The recovery partition option (#3578) is copied for a WIM image only. A
-// source without that option sends no key.
-foreach ([
-    'a WIM image with the option on' => [['wimRecovery' => '1'] + $wimDef, 1],
-    'a WIM image with the option on, sent as true' => [['wimRecovery' => true] + $wimDef, 1],
-    'a WIM image with the option off' => [['wimRecovery' => '0'] + $wimDef, 0],
-    'a WIM image from a source without the option' => [$wimDef, 0],
-    'a Partclone image with the option on' => [['wimRecovery' => '1'] + $partcloneDef, 0],
-] as $label => list($def, $stored)) {
-    $imageDef = $def;
-    list($status, $body) = $call('pickPost', $wimPick);
-    $img = rpfRow($pdo, 'SELECT * FROM images WHERE imageID = ' . (int)($body['imageid'] ?? 0));
-    $t->check(
-        "pick, $label: imageWimRecovery is $stored ($status " . json_encode($img['imageWimRecovery'] ?? null) . ')',
-        202 === $status && (string)$stored === (string)($img['imageWimRecovery'] ?? '')
-    );
-    $pdo->exec('DELETE FROM remoteImages');
-    $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
+// The recovery partition option (#3578) and the Fast Startup option (#3790)
+// are copied for a WIM image only, each on its own. A source without an option
+// sends no key.
+$deployOptions = ['wimRecovery' => 'imageWimRecovery', 'wimFastStartupOff' => 'imageWimFastStartupOff'];
+foreach ($deployOptions as $field => $column) {
+    foreach ([
+        'a WIM image with the option on' => [[$field => '1'] + $wimDef, 1],
+        'a WIM image with the option on, sent as true' => [[$field => true] + $wimDef, 1],
+        'a WIM image with the option off' => [[$field => '0'] + $wimDef, 0],
+        'a WIM image from a source without the option' => [$wimDef, 0],
+        'a Partclone image with the option on' => [[$field => '1'] + $partcloneDef, 0],
+    ] as $label => list($def, $stored)) {
+        $imageDef = $def;
+        list($status, $body) = $call('pickPost', $wimPick);
+        $img = rpfRow($pdo, 'SELECT * FROM images WHERE imageID = ' . (int)($body['imageid'] ?? 0));
+        $got = array_map('strval', array_intersect_key((array)$img, array_flip($deployOptions)));
+        $want = [$column => (string)$stored] + array_fill_keys($deployOptions, '0');
+        ksort($got);
+        ksort($want);
+        $t->check(
+            "pick, $label: $column is $stored, and the other option is 0 ($status " . json_encode($got) . ')',
+            202 === $status && $want === $got
+        );
+        $pdo->exec('DELETE FROM remoteImages');
+        $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
+    }
 }
 $imageDef = $partcloneDef;
 // #3050: the grant's image row carries the architecture (by name), sector

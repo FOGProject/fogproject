@@ -24,7 +24,8 @@
 # from the node over HTTPS, checks every hash, partitions with diskpart,
 # applies with dism and writes boot files with bcdboot. A deploy with
 # diskselect= asks for the target disk at the computer (#3575). A deploy with
-# wimrecovery=1 also makes a recovery partition with WinRE (#3578). A capture checks
+# wimrecovery=1 also makes a recovery partition with WinRE (#3578). A deploy with
+# wimfaststartupoff=1 turns Fast Startup off in the new Windows (#3790). A capture checks
 # for BitLocker and hibernation, captures the Windows volume with dism and
 # uploads image.wim and image.json. With wimrecovery=1 it takes winre.wim from
 # the recovery partition when the Windows volume has none (#3676). Then the
@@ -2329,9 +2330,65 @@ function Add-FogRecovery {
     }
 }
 
+<#
+.SYNOPSIS
+Runs $Do with the Power key of the current control set of the Windows on this
+drive.
+.DESCRIPTION
+Loads the SYSTEM registry hive first, and unloads it on every path.
+The key has no root in front: FOGSRC\ControlSet001\Control\Session Manager\Power.
+Throws when the hive does not load, names no current control set or does not
+unload. Windows can hold a change to a loaded hive in memory, so a failed
+unload is a failure too.
+An error in $Do goes to the caller as it is.
+#>
+function Invoke-FogSystemHive {
+    param([string]$Letter, [scriptblock]$Do)
+    $out = Invoke-FogNative reg.exe @('load', 'HKLM\FOGSRC', "${Letter}:\Windows\System32\config\SYSTEM")
+    if (0 -ne $LASTEXITCODE) {
+        throw "reg load failed (exit $LASTEXITCODE): $($out -join ' / ')"
+    }
+    try {
+        $set = [int](Get-ItemProperty HKLM:\FOGSRC\Select -Name Current).Current
+        if ($set -lt 1) { throw 'the registry names no current control set' }
+        & $Do ('FOGSRC\ControlSet{0:d3}\Control\Session Manager\Power' -f $set)
+    } finally {
+        # A key that PowerShell still has open keeps the hive loaded.
+        [GC]::Collect()
+        [GC]::WaitForPendingFinalizers()
+        $out = Invoke-FogNative reg.exe @('unload', 'HKLM\FOGSRC')
+        $why = ''
+        if (0 -ne $LASTEXITCODE) {
+            $why = "reg unload failed (exit $LASTEXITCODE): $($out -join ' / ')"
+            # Logged here too: after an error in $Do, the throw below does not run.
+            Write-FogLog "  $why"
+        }
+    }
+    if ('' -ne $why) { throw $why }
+}
+
+<#
+.SYNOPSIS
+Turns Fast Startup off in the deployed Windows (#3790). A failure is a
+warning: Windows is installed, so the deploy goes on.
+#>
+function Disable-FogFastStartup {
+    param([string]$Letter)
+    try {
+        Invoke-FogSystemHive $Letter {
+            param([string]$Key)
+            Set-FogRegistryDword $Key 'HiberbootEnabled' 0
+        }
+        Write-FogLog 'Fast Startup is turned off in the deployed Windows.'
+    } catch {
+        Send-FogWarning "Fast Startup was not turned off in the deployed Windows: $($_.Exception.GetBaseException().Message)"
+    }
+}
+
 function Invoke-FogDeploy {
     # Exactly 1. An older server sends no key, and the option is then off.
     $recovery = '1' -ceq [string]$script:FogInfo['wimrecovery']
+    $fastStartupOff = '1' -ceq [string]$script:FogInfo['wimfaststartupoff']
     $index = Get-FogWimIndex ([string]$script:FogInfo['wimindex'])
     $imported = Get-FogImportedBytes ([string]$script:FogInfo['wimappliedbytes'])
     if (0 -eq $index -or -1 -eq $imported) {
@@ -2393,6 +2450,8 @@ function Invoke-FogDeploy {
     } else {
         Invoke-FogDiskpart (New-FogDiskpartFinish) 'remove the staging partition'
     }
+    # Last, so a hive that does not unload cannot disturb diskpart or reagentc.
+    if ($fastStartupOff) { Disable-FogFastStartup 'W' }
 }
 
 # ---------------------------------------------------------------- capture
@@ -2632,7 +2691,8 @@ function Invoke-FogCapture {
     if ($hiber.Exists) { $hiber.Head = Read-FogFileHead $hiberPath 4 }
     $safety = Get-FogCaptureRefusal @($volumes) $hiber ('1' -eq [string]$script:FogInfo['bitlockerbypass']) ('1' -eq [string]$script:FogInfo['ignorepg'])
     if ('' -ne $safety.Error) { Stop-FogTask $safety.Error }
-    Test-FogFastStartup $letter
+    # With the option on, a deploy turns it off, so the copies do not carry it (#3790).
+    if ('1' -cne [string]$script:FogInfo['wimfaststartupoff']) { Test-FogFastStartup $letter }
     Write-FogLog "Looking for files that are only in the cloud on ${letter}:."
     $offline = Get-FogOfflineRefusal (Invoke-FogNative cmd.exe @('/c', "dir /s /b /a:o ${letter}:\ 2>nul"))
     if ('' -ne $offline) { Stop-FogTask $offline }
@@ -2704,23 +2764,16 @@ carry it unknowingly. Never stops the capture.
 #>
 function Test-FogFastStartup {
     param([string]$Letter)
-    $hive = "${Letter}:\Windows\System32\config\SYSTEM"
     try {
-        $null = Invoke-FogNative reg.exe @('load', 'HKLM\FOGSRC', $hive)
-        if (0 -ne $LASTEXITCODE) { return }
-        try {
-            $set = (Get-ItemProperty HKLM:\FOGSRC\Select -Name Current).Current
-            $key = 'HKLM:\FOGSRC\ControlSet{0:d3}\Control\Session Manager\Power' -f [int]$set
-            $v = (Get-ItemProperty $key -Name HiberbootEnabled -ErrorAction SilentlyContinue).HiberbootEnabled
+        Invoke-FogSystemHive $Letter {
+            param([string]$Key)
+            $v = (Get-ItemProperty "HKLM:\$Key" -Name HiberbootEnabled -ErrorAction SilentlyContinue).HiberbootEnabled
             if (1 -eq $v) {
                 Write-FogLog 'Warning: Fast Startup (HiberbootEnabled) is on in this Windows; the deployed copies carry it.'
             }
-        } finally {
-            [GC]::Collect()
-            $null = Invoke-FogNative reg.exe @('unload', 'HKLM\FOGSRC')
         }
     } catch {
-        Write-FogLog "  Could not read the Fast Startup setting: $($_.Exception.Message)"
+        Write-FogLog "  The Fast Startup check failed: $($_.Exception.GetBaseException().Message)"
     }
 }
 

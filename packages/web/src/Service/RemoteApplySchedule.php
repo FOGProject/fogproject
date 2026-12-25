@@ -163,6 +163,9 @@ final class RemoteApplySchedule extends FOGBase
         ) {
             throw new \RuntimeException(_('Choose a schedule from 5 minutes to 24 hours and at least one resource.'), 400);
         }
+        if (!empty($config['imageAssignments']) && !$config['hosts']) {
+            throw new \RuntimeException(_('Select hosts to apply image assignments.'), 400);
+        }
         foreach ($config['groupIds'] as $group) {
             if (!is_int($group) || $group < 1 || $group > 2147483647) {
                 throw new \RuntimeException(_('Enter valid source group IDs.'), 400);
@@ -232,6 +235,7 @@ final class RemoteApplySchedule extends FOGBase
             'enabled' => (int)$row['rasEnabled'] === 1, 'status' => $status ?: 'off',
             'interval' => $config['interval'] ?? self::DEFAULT_MINUTES,
             'hosts' => $config['hosts'] ?? true, 'groups' => $config['groups'] ?? true,
+            'imageAssignments' => $config['imageAssignments'] ?? false,
             'groupIds' => $config['groupIds'] ?? [],
             'site' => $config['site'] ?? 0, 'next' => (int)$row['rasEnabled'] ? (int)$row['rasNext'] : 0,
             'attempt' => (int)$row['rasAttempt'], 'success' => (int)$row['rasSuccess'],
@@ -312,7 +316,12 @@ final class RemoteApplySchedule extends FOGBase
             $read = null === $reader
                 ? self::reader($row)
                 : static fn (string $path): string => $reader($row, $path);
-            $snapshot = RemoteApply::fetch($read, $config['server']);
+            $snapshot = RemoteApply::fetch(
+                $read,
+                $config['server'],
+                RemoteApply::FETCH_SECONDS,
+                !empty($config['imageAssignments'])
+            );
             RemoteApply::apply(
                 $id,
                 $snapshot,
@@ -436,7 +445,9 @@ final class RemoteApplySchedule extends FOGBase
     private static function finish(array $result, int $id, array $config, int $visibilityChanges): void
     {
         $counts = ['created' => $result['created'], 'updated' => $result['updated'], 'conflicts' => count($result['conflicts']),
-            'pending' => count($result['pending']), 'missing' => count($result['missing'])];
+            'pending' => count($result['pending']), 'missing' => count($result['missing']),
+            // Stored and shown, but nothing to review here.
+            'unshared' => $result['unshared']];
         $changed = $counts['created'] + $counts['updated'] + $visibilityChanges;
         if ($changed) {
             self::query('UPDATE auditLog SET alAffectedCount=? WHERE alID=?', [$changed, (int)self::$header->get('id')]);

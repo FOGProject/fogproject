@@ -130,9 +130,18 @@ final class V2PeerExport extends FOGBase
     }
 
     /** @return array Export data, origin, and the native v2 page envelope. */
-    public static function read(ReadScope $scope, string $class, int $limit, string $cursor, bool $observations = false): array
-    {
-        return self::$DB->transaction(static function () use ($scope, $class, $limit, $cursor, $observations) {
+    public static function read(
+        ReadScope $scope,
+        string $class,
+        int $limit,
+        string $cursor,
+        bool $observations = false,
+        bool $assignments = false
+    ): array {
+        // Outside the transaction, as in V2Handler::_list(): it signs the cursors.
+        ETag::key();
+        // It can run again (#3799), as the read of a v2 list.
+        list($result, $page) = self::$DB->retryTransaction(static function () use ($scope, $class, $limit, $cursor, $observations, $assignments) {
             $serverId = self::$DB->link()->query(
                 'SELECT `peiServerID` FROM `peerExportIdentity` WHERE `peiSlot` = 1'
             )->fetchColumn();
@@ -170,16 +179,19 @@ final class V2PeerExport extends FOGBase
             foreach ($fields as $field => $column) {
                 $columns[] = ['db' => $column, 'dt' => $field];
             }
-            $scope->useV2List([
+            // listem() takes the route's own read from the scope once, so
+            // each run reads with a copy.
+            $read = clone $scope;
+            $read->useV2List([
                 'filter' => [],
                 'sort' => [],
                 'cursor' => $cursor,
-                'bind' => $observations ? 'peer inventory observations' : 'peer export',
+                'bind' => $observations ? 'peer inventory observations' : ($assignments ? 'peer host image assignments' : 'peer export'),
                 'limit' => $limit,
                 'columns' => $columns,
                 'where' => $where,
             ]);
-            $page = RouteRead::listem($scope, $class);
+            $page = RouteRead::listem($read, $class);
             $data = [];
             $rows = (array)$page['data'];
             if ($membership) {
@@ -203,8 +215,15 @@ final class V2PeerExport extends FOGBase
                     $data[] = $record;
                 }
             }
-            RouteResponse::emitLinkHeader($page);
-
+            if ('host' === $class && $assignments) {
+                $refs = self::imageAssignments($data);
+                foreach ($data as &$record) {
+                    if (array_key_exists($record['id'], $refs)) {
+                        $record['imageAssignment'] = $refs[$record['id']];
+                    }
+                }
+                unset($record);
+            }
             $result = [
                 'version' => self::VERSION,
                 'serverId' => $serverId,
@@ -221,8 +240,51 @@ final class V2PeerExport extends FOGBase
             if ($supported && ('host' === $class || $observations)) {
                 $result['inventoryObservations'] = 1;
             }
-            return $result;
+            if ('host' === $class) {
+                $result['imageAssignments'] = 1;
+            }
+            return [$result, $page];
         });
+        // After the transaction, so that a second run adds no second header.
+        RouteResponse::emitLinkHeader($page);
+
+        return $result;
+    }
+
+    /**
+     * Only the selected, visible hosts contribute records. An unavailable
+     * image is omitted, while a visible unassigned host has an explicit null.
+     * `imagetransfer.pull` is enough: the pull list already gives the ID,
+     * name and generation for it, and the replication token holds no
+     * `image.view`.
+     *
+     * @return array<int,array{id:int,generation:int}|null>
+     */
+    private static function imageAssignments(array $hosts): array
+    {
+        if (!$hosts || RouteAuth::bearerTokenID() < 1
+            || !Authorization::can('imagetransfer.pull')
+        ) {
+            return [];
+        }
+        $ids = array_column($hosts, 'id');
+        $scope = Authorization::scopedObjectWhere('image', '`images`.`imageID`') ?? '1=1';
+        $query = self::$DB->link()->prepare(
+            'SELECT hostID, hostImage, imageID, imageGeneration FROM hosts LEFT JOIN images ON imageID=hostImage'
+            . ' AND imageEnabled=1 AND imageAllowRemotePull=1 AND imageWimSourceID IS NULL AND (' . $scope . ')'
+            . ' WHERE hostID IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+        );
+        $query->execute($ids);
+        $refs = [];
+        foreach ($query->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            // NULL casts to 0, and 0 is "no image" too.
+            if ((int)$row['hostImage'] < 1) {
+                $refs[(int)$row['hostID']] = null;
+            } elseif (null !== $row['imageID'] && Authorization::objectInScope('image', (int)$row['imageID'])) {
+                $refs[(int)$row['hostID']] = ['id' => (int)$row['imageID'], 'generation' => (int)$row['imageGeneration']];
+            }
+        }
+        return $refs;
     }
 
     /** @return string Restrict both endpoints before counting or paging. */
