@@ -1770,14 +1770,15 @@ class TaskQueue extends TaskingElement
      * files there. So an inner image that is not at this location counts when
      * its folder is on the node. A lookup that fails counts as "it is there".
      *
-     * A kept copy of another image in the folder counts too: see
-     * Image::keptCopyInside().
+     * A kept copy of another image in the folder counts too, also when that
+     * image is in Recently Deleted: see Image::keptCopyInside().
      *
      * The text names the outer path as the one to change. A path change moves
      * no files, so with a new path for the inner image its files would stay in
      * this folder with nothing to protect them.
      *
-     * @throws \Exception also when the images or the node cannot be read
+     * @throws \Exception also when the images, Recently Deleted or the node
+     *                    cannot be read
      *
      * @return void
      */
@@ -1804,7 +1805,14 @@ class TaskQueue extends TaskingElement
                         break;
                     }
                 }
-                $copy = $found ? null : Image::keptCopyInside(self::$FOGSSH, $dest, $imageID);
+                $copy = $found ? null : Image::keptCopyInside(
+                    self::$FOGSSH,
+                    $dest,
+                    (int)$this->StorageNode->get('storagegroupID'),
+                    (string)$this->StorageNode->get('ip'),
+                    $root,
+                    $imageID
+                );
             } catch (\Throwable $e) {
                 // The text that captureDestinationExists() has for this.
                 throw new \Exception(
@@ -1828,7 +1836,9 @@ class TaskQueue extends TaskingElement
         if ($copy) {
             throw new \Exception(
                 sprintf(
-                    _('The folder of image %1$s contains %2$s, a kept copy of image %3$s, so this capture would remove that copy. Nothing was moved or deleted. Move the copy out of that folder, or change the image path of %1$s to a folder of its own.'),
+                    $copy['binned']
+                        ? _('The folder of image %1$s contains %2$s, a kept copy of image %3$s, which is in Recently Deleted. This capture would remove that copy. Nothing was moved or deleted. Move the copy out of that folder, or change the image path of %1$s to a folder of its own.')
+                        : _('The folder of image %1$s contains %2$s, a kept copy of image %3$s, so this capture would remove that copy. Nothing was moved or deleted. Move the copy out of that folder, or change the image path of %1$s to a folder of its own.'),
                     $this->Image->get('name'),
                     $copy['path'],
                     $copy['name']

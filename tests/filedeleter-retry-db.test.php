@@ -32,7 +32,9 @@
  *  - (r) an image that is not on a node whose image folder has no .mntcheck
  *    keeps the row queued: the disk may not be mounted (#3682);
  *  - (s) the copies beside an image on a node whose image folder is "/" are
- *    found (#3682).
+ *    found (#3682);
+ *  - (t) a folder that holds a kept copy of an image in Recently Deleted stays
+ *    and the row waits, until that image is restored or gone (#3735).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -47,6 +49,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
 $pdo = efdBoot('filedeleter-retry');
 $t = new FogChecks();
 
@@ -422,6 +425,57 @@ fdrSeed($pdo);
 $pdo->exec('DELETE FROM `images` WHERE `imageID` = 10');
 fdrRun($ssh, $log);
 $t->check('(k) with that image gone, the folder goes', in_array('10.9.0.1 /images/img1', $ssh->deleted, true));
+
+// (t) the same copy, and image 10 is in Recently Deleted (#3735).
+$one = '/images/img1/old.movetmp.img10.gen2';
+$end = [
+    'purged' => ['DO 0', ['10.9.0.1 /images/img1', '10.9.0.2 /images/img1'], 'successfully removed'],
+    'restored' => ["INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (10, 'inner', 'elsewhere')", [], 'image inner (id 10).']
+];
+$two = $ssh->folders;
+foreach (['one level' => ['/images/img1' => [basename($one)], $one => []], 'two levels' => $two] as $deep => $folders) {
+    $ssh->folders = $folders;
+    $at = 'one level' === $deep ? $one : $copy;
+    foreach ($end as $what => list($sql, $gone, $says)) {
+        fdrSeed($pdo);
+        binImage($pdo, 10, 'inner', 'elsewhere');
+        foreach (['first', 'second'] as $pass) {
+            $text = fdrRun($ssh, $log);
+            $t->check(
+                "(t) $deep deep, $pass pass: the folder stays, the row waits, and the log says why ($text)",
+                [] === $ssh->deleted && '1' === fdrState($pdo) && false !== strpos(
+                    $text,
+                    "Not deleting image folder img1 on n1: $at in it is a kept copy of image inner (id 10), which is in Recently Deleted."
+                )
+            );
+        }
+        $pdo->exec('DELETE FROM `deletedObjects`');
+        $pdo->exec($sql);
+        $text = fdrRun($ssh, $log);
+        $t->check(
+            "(t) $deep deep, then the image is $what: the row is done (" . json_encode($ssh->deleted) . ')',
+            $gone === $ssh->deleted && '4' === fdrState($pdo) && false !== strpos($text, $says)
+        );
+        $pdo->exec('DELETE FROM `images` WHERE `imageID` = 10');
+    }
+}
+$ssh->folders = $two;
+// Recently Deleted cannot be read when the copy is found: node 1 reads it for
+// the folder first. Node 2 is off: its own check would keep the row too.
+fdrSeed($pdo);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 2");
+BinReadStatement::arm($pdo, 1, static function () use ($pdo) {
+    $pdo->exec('RENAME TABLE `deletedObjects` TO `gone_deletedObjects`');
+});
+$text = fdrRun($ssh, $log);
+$ran = BinReadStatement::disarm();
+if ($ran) {
+    $pdo->exec('RENAME TABLE `gone_deletedObjects` TO `deletedObjects`');
+}
+$t->check(
+    "(t) Recently Deleted cannot be read: nothing is deleted and the row waits ($text)",
+    $ran && [] === $ssh->deleted && '1' === fdrState($pdo) && false !== strpos($text, 'could not check whether another image uses it')
+);
 $ssh->folders['/images/img1/sub'] = null;
 fdrSeed($pdo);
 $text = fdrRun($ssh, $log);
