@@ -450,6 +450,38 @@ $t->check(
         && 'target' === file_get_contents($tdir . '/img1/legacy.img')
 );
 
+// Each destination selects its own managed path, even in the same push pass.
+$thirdLegacy = $work . '/third-legacy';
+$thirdAlias = $work . '/third-alias';
+foreach ([$thirdLegacy, $thirdAlias] as $dir) {
+    mkdir($dir);
+    putImage($dir, ['assigned.img' => 'third decoy']);
+}
+touch($thirdAlias . '/.mntcheck');
+$bothTargets = $placements + [3 => ['path' => '/third-root', 'ftppath' => $thirdAlias, 'managed' => true]];
+$commands = [];
+$run = function ($svc, $item, $delete) use ($thirdLegacy, &$commands) {
+    $third = clone \FOGTest\Route::$nodes[2];
+    $third->id = 3;
+    $third->ip = '10.0.0.3';
+    $third->name = 'node3';
+    $third->ftppath = $thirdLegacy;
+    \FOGTest\Route::$nodes[3] = $third;
+    @$svc->replicateItems(1, 1, $item, false, $delete);
+    $commands = $svc->startedStdin;
+};
+$result = compare(['legacy.img' => 'source'], ['legacy.img' => 'target'], false, null, $bothTargets, $run);
+$t->check(
+    'the push starts one transfer per managed receiver with its own destination alias',
+    2 === $result[0] && 2 === count($commands)
+        && false !== strpos($commands[0], $otherHere . '/img1')
+        && false !== strpos($commands[1], $otherHere . '/img1')
+        && false !== strpos($commands[0], $otherThere . '/img1')
+        && false !== strpos($commands[1], $thirdAlias . '/img1')
+        && 'target' === file_get_contents($tdir . '/img1/legacy.img')
+        && 'third decoy' === file_get_contents($thirdLegacy . '/img1/assigned.img')
+);
+
 // A reassignment during the compare must prevent deleting from the old pool.
 $replacement = $work . '/replacement';
 mkdir($replacement);

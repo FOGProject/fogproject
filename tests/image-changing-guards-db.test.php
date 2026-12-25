@@ -520,7 +520,7 @@ $link = static function (array $states = [], $state = 'pulling') use ($seed, $pd
     );
     $source->setReceiverFolder('/images/image3', static function (): bool {
         return true;
-    });
+    }, '/images');
     return $source;
 };
 $linkRow = static function () use ($other) {

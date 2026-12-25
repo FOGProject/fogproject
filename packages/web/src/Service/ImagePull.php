@@ -950,7 +950,7 @@ class ImagePull extends FOGBase
             if ($src instanceof ImagePullNodeSource) {
                 $src->setReceiverCheck($sameReceiver);
             } elseif ($src instanceof ImagePullRemoteSource) {
-                $src->setReceiverFolder($folder, $sameReceiver);
+                $src->setReceiverFolder($folder, $sameReceiver, (string)$receiver->ftppath);
             } elseif (!$sameReceiver()) {
                 $this->_endChild();
                 return $this->_stopped($name);

@@ -55,7 +55,8 @@ class StoragePaths extends FOGBase
         if (!$row) {
             throw new \RuntimeException(_('Storage node does not exist'));
         }
-        if (null !== $row['imageID']) {
+        $pool = self::selectedPool($row);
+        if ('pool' === $pool) {
             if ((int)$row['moving']) {
                 throw new \RuntimeException(_('The image is being moved on this storage node'));
             }
@@ -65,26 +66,14 @@ class StoragePaths extends FOGBase
                     (string)($row['poolPath'] ?? $row['poolID'])
                 ));
             }
-            $path = (string)$row['poolPath'];
-            $ftpPath = (string)$row['poolFtpPath'];
-            $uuid = $row['poolUuid'];
-        } else {
-            // External storage and nodes created before their installer registers
-            // a pool keep the configured default path.
-            $legacy = (int)$row['isExternal'] || null === $row['defaultPath'];
-            $path = (string)($legacy ? $row['legacyPath'] : $row['defaultPath']);
-            if ('' === $path || (!$legacy && !(int)$row['defaultEnabled'])) {
-                throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable'), $path));
-            }
-            $ftpPath = (string)($legacy ? $row['legacyFtpPath'] : $row['defaultFtpPath']);
-            $uuid = $legacy ? null : $row['defaultUuid'];
+        } elseif ('' === (string)$row[$pool . 'Path'] || ('default' === $pool && !(int)$row['defaultEnabled'])) {
+            throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable'), (string)$row[$pool . 'Path']));
         }
 
-        // The unassigned legacy root keeps its existing read behavior.
-        // An explicit assignment still needs its recorded filesystem when
-        // it names a pool backed by the legacy path.
-        $managed = null !== $row['imageID']
-            || rtrim($path, '/') !== rtrim((string)$row['legacyPath'], '/');
+        $path = (string)$row[$pool . 'Path'];
+        $ftpPath = (string)$row[$pool . 'FtpPath'];
+        $uuid = $row[$pool . 'Uuid'] ?? null;
+        $managed = self::isManaged($row, $pool);
         if ($checkLocalMount && $managed) {
             $root = rtrim($path, '/');
             if (realpath($root) !== $root) {
@@ -96,6 +85,63 @@ class StoragePaths extends FOGBase
             self::assertFilesystem($path, $uuid);
         }
         return ['path' => $path, 'ftppath' => $ftpPath, 'managed' => $managed];
+    }
+
+    /** The assignment still owns its configured files when its pool is unavailable. */
+    private static function configuredRoot(int $imageID, int $nodeID): ?string
+    {
+        $row = self::selection($imageID, $nodeID);
+        if (!$row) {
+            return null;
+        }
+        $pool = self::selectedPool($row);
+        $root = (string)$row[$pool . (self::isManaged($row, $pool) ? 'Path' : 'FtpPath')];
+        return '' === $root ? null : $root;
+    }
+
+    /** The legacy root is selected only when there is no explicit or configured default pool. */
+    private static function selectedPool(array $row): string
+    {
+        if (null !== $row['imageID']) {
+            return 'pool';
+        }
+        return (int)$row['isExternal'] || null === $row['defaultPath'] ? 'legacy' : 'default';
+    }
+
+    /** A pool explicitly assigned to an image is managed even if it uses the legacy path. */
+    private static function isManaged(array $row, string $pool): bool
+    {
+        return 'pool' === $pool || rtrim((string)$row[$pool . 'Path'], '/') !== rtrim((string)$row['legacyPath'], '/');
+    }
+
+    /**
+     * Live images at or under a folder on this node and collocated nodes.
+     *
+     * @return array<int, array{id: int, name: string, path: string}>
+     */
+    public static function imagesAtRoot(object $target, string $root, string $folder, int $exclude): array
+    {
+        $nodes = self::statement('SELECT ngmID, ngmGroupID FROM nfsGroupMembers WHERE ngmHostname = ?', [(string)$target->ip])
+            ->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $nodes += [(int)$target->id => (int)$target->storagegroupID];
+        $found = [];
+        $root = StorageNode::plainPath($root);
+        $folder = StorageNode::plainPath($folder);
+        foreach ($nodes as $nodeID => $groupID) {
+            foreach (StorageNode::itemsAt('image', (int)$groupID, (string)$target->ip, $root, false) as $image) {
+                if ($image['id'] === $exclude || isset($found[$image['id']])
+                    || 0 !== strpos($image['path'] . '/', $folder . '/')
+                ) {
+                    continue;
+                }
+                $otherRoot = self::configuredRoot($image['id'], (int)$nodeID);
+                // Old or incomplete data cannot establish that the other image is elsewhere.
+                if (null === $otherRoot || $root === StorageNode::plainPath($otherRoot)) {
+                    $found[$image['id']] = $image;
+                }
+            }
+        }
+        return array_values($found);
     }
 
     /** A Phase 4 consumer may read the legacy root only while it is authoritative. */

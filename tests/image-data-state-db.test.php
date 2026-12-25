@@ -570,7 +570,7 @@ $source = new ImagePullRemoteSource(
 );
 $source->setReceiverFolder($root . '/image', static function (): bool {
     return true;
-});
+}, $root);
 $got = $source->done(
     7,
     ['d1p1.img' => ['size' => 8, 'sha256' => hash('sha256', 'captured')]],

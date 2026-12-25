@@ -1481,6 +1481,7 @@ class StorageNode extends FOGController
      * @param int    $groupId the node's group
      * @param string $ip      the node's address
      * @param string $path    the node's path for the type
+     * @param bool $collocatedGroups Include the other groups at the node's location.
      *
      * @return array rows of ['id' => int, 'name' => string, 'path' => string],
      *               the path as plainPath() gives it
@@ -1489,7 +1490,8 @@ class StorageNode extends FOGController
         string $type,
         int $groupId,
         string $ip,
-        string $path
+        string $path,
+        bool $collocatedGroups = true
     ): array {
         list($table, $id, $name, $file, $assoc, $item, $group) = 'image' === $type
             ? ['images', 'imageID', 'imageName', 'imagePath', 'imageGroupAssoc', 'igaImageID', 'igaStorageGroupID']
@@ -1498,7 +1500,7 @@ class StorageNode extends FOGController
         $statement = self::$DB->link()->prepare(
             "SELECT DISTINCT `o`.`$id`, `o`.`$name`, `o`.`$file` FROM `$table` `o` "
             . "LEFT JOIN `$assoc` `a` ON `a`.`$item` = `o`.`$id` "
-            . "WHERE $on IN (" . implode(',', self::groupsAt($type, $groupId, $ip, $path)) . ') '
+            . "WHERE $on IN (" . implode(',', $collocatedGroups ? self::groupsAt($type, $groupId, $ip, $path) : [$groupId]) . ') '
             . "ORDER BY `o`.`$id`"
         );
         $statement->execute();

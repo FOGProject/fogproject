@@ -1657,6 +1657,46 @@ $t->check(
     'pulling' === $link()['riState'] && "Stopped: $fixed" === $link()['riMessage'] && RpfPoolPull::loggedLike('/raw text/')
 );
 
+// Equal relative paths are only a live ownership conflict on the same pool.
+$selectedPool = $ctx['work'] . '/selected-pool';
+mkdir($selectedPool . '/win11', 0755, true);
+$addPool->execute([70, 7, $selectedPool, '/selected-alias', 'abcd-1234']);
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (10, 7, 70)');
+$pdo->exec("UPDATE images SET imagePath = 'win11' WHERE imageID = 51");
+// Keep the local mount check deterministic on CI filesystems without a UUID.
+RpfPoolPull::$placed = $selectedPool;
+$world->generation = 2;
+$world->files = $gen2;
+$world->remoteID = 42;
+$world->listMore = [];
+$resetPoolCase = static function () use ($reset, $restoreLocal, $selectedPool, $gen1, $root): void {
+    $restoreLocal();
+    $reset();
+    foreach ($gen1 as $name => $bytes) {
+        file_put_contents("$selectedPool/win11/$name", $bytes);
+    }
+    file_put_contents($root . '/win11/A.img', 'legacy owner');
+};
+$resetPoolCase();
+$pullNow();
+$t->check(
+    'remote, an image with the same path on the legacy root does not block the selected pool (' . $link()['riMessage'] . ')',
+    'idle' === $link()['riState'] && $gen2 === rpfLive($selectedPool . '/win11')
+        && 'legacy owner' === file_get_contents($root . '/win11/A.img')
+);
+
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (51, 7, 70)');
+$resetPoolCase();
+$pullNow();
+$t->check(
+    'remote, an image assigned to the same pool and path prevents publication (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'Another image now has its files')
+        && $gen1 === rpfLive($selectedPool . '/win11')
+);
+$pdo->exec("DELETE FROM imageOnNode WHERE ionImageID IN (10, 51)");
+$pdo->exec("UPDATE images SET imagePath = 'elsewhere' WHERE imageID = 51");
+RpfPoolPull::$placed = null;
+
 // The node pull: a replica on node 8.
 $pdo->exec('UPDATE remoteServers SET rsEnabled = 0');
 RpfPoolPull::$ids = [10, 12];

@@ -24,6 +24,7 @@ use FOG\Net\ContentToken;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimImport;
 
 /**
@@ -78,14 +79,16 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
     private $_target;
 
     private ?string $_receiverFolder = null;
+    private string $_receiverRoot;
 
     /** @var callable|null */
     private $_receiverIsCurrent = null;
 
     /** Bind the lock and the final placement check to the file worker's destination. */
-    public function setReceiverFolder(string $folder, callable $isCurrent): void
+    public function setReceiverFolder(string $folder, callable $isCurrent, string $root): void
     {
         $this->_receiverFolder = $folder;
+        $this->_receiverRoot = $root;
         $this->_receiverIsCurrent = $isCurrent;
     }
     /**
@@ -467,12 +470,15 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      */
     private function _otherImage(int $imageID, string $path, string $began): ?string
     {
-        $place = [(int)$this->_target->storagegroupID, (string)$this->_target->ip, (string)$this->_target->ftppath];
-        $refusal = Image::deletedImageRefusal($path, [$place], $path, $imageID, $began, false);
+        $place = [(int)$this->_target->storagegroupID, (string)$this->_target->ip, $this->_receiverRoot];
+        $live = function () use ($path, $imageID): array {
+            return StoragePaths::imagesAtRoot($this->_target, $this->_receiverRoot, $path, $imageID);
+        };
+        $refusal = Image::deletedImageRefusal($path, [$place], $path, $imageID, $began, false, $live);
         if (null !== $refusal) {
             return $refusal;
         }
-        foreach (StorageNode::itemsAt('image', ...$place) as $other) {
+        foreach ($live() as $other) {
             if ($other['id'] !== $imageID && $other['path'] === StorageNode::plainPath($path)) {
                 return sprintf(
                     _('Another image now has its files in the folder %s. Change the path of this image. Nothing was moved or deleted.'),
