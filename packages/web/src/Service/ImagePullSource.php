@@ -86,7 +86,8 @@ interface ImagePullSource
      *                      staged file to move or an extra file to delete.
      *
      * @return bool false: nothing may move, because the image is in use or
-     *              changed on this server
+     *              changed on this server, or its folder has the files of
+     *              another image
      */
     public function beforeMove(bool $changes): bool;
 

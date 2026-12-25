@@ -316,8 +316,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      *
      * The path of the image can be that of an image in Recently Deleted since
      * the last pull (#3781). A move would replace the files that a restore
-     * needs, so it waits. It also waits when that image came back after the
-     * last pull.
+     * needs, so it waits: _otherImage().
      *
      * @param bool $changes True when the move changes the image folder.
      *
@@ -352,14 +351,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             );
             return false;
         }
-        $refusal = !$changes ? null : Image::deletedImageRefusal(
-            (string)$image['imagePath'],
-            [[(int)$this->_target->storagegroupID, (string)$this->_target->ip, (string)$this->_target->ftppath]],
-            (string)$image['imagePath'],
-            $imageID,
-            (string)$row['riLastSuccess'],
-            false
-        );
+        $refusal = $changes ? $this->_otherImage($imageID, (string)$image['imagePath'], (string)$row['riLastAttempt']) : null;
         if (null !== $refusal) {
             RemotePull::set('remoteImages', 'riID', $linkID, ['riMessage' => $refusal]);
             return false;
@@ -414,6 +406,43 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             ['state' => ImageIntegrity::PULLING, 'lastAttempt' => self::storageNow()]
         );
         return true;
+    }
+    /**
+     * Says why the move would replace the files of another image (#3781).
+     *
+     * An image inside the folder is left out of the pull (#3549). One that
+     * came back from Recently Deleted after this pull read those folders is
+     * not, so it stops this pull, and the next one leaves it out.
+     *
+     * A live image with the same folder always stops it: that image came back
+     * from Recently Deleted, or shares the folder since before #3629. Each
+     * pull would replace its files.
+     *
+     * @param int    $imageID The local image.
+     * @param string $path    Its path.
+     * @param string $began   When this pull began, as stored.
+     *
+     * @throws \PDOException when the live images cannot be read
+     *
+     * @return string|null null when the folder is free. Stored for every
+     *                     viewer of the link, so it names no image
+     */
+    private function _otherImage(int $imageID, string $path, string $began): ?string
+    {
+        $place = [(int)$this->_target->storagegroupID, (string)$this->_target->ip, (string)$this->_target->ftppath];
+        $refusal = Image::deletedImageRefusal($path, [$place], $path, $imageID, $began, false);
+        if (null !== $refusal) {
+            return $refusal;
+        }
+        foreach (StorageNode::itemsAt('image', ...$place) as $other) {
+            if ($other['id'] !== $imageID && $other['path'] === StorageNode::plainPath($path)) {
+                return sprintf(
+                    _('Another image now has its files in the folder %s. Change the path of this image. Nothing was moved or deleted.'),
+                    $path
+                );
+            }
+        }
+        return null;
     }
     /**
      * Releases the locks of beforeMove(). RemotePull calls it when the

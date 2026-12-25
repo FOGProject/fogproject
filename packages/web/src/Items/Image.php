@@ -955,9 +955,8 @@ class Image extends FOGController
      * A restore between two reads is in neither, so the live images are read
      * again, and one that is new there refuses too. One that was there before
      * does not: images can share a folder (#3532). But a client repeats a
-     * refused capture until it lands, and so does a remote pull. So with
-     * $since, an image that came back after that time still refuses, or the
-     * next try would take its files.
+     * refused capture until it lands. So with $since, an image that came back
+     * after that time still refuses, or the next try would take its files.
      *
      * A check that fails refuses too.
      *
