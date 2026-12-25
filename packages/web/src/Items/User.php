@@ -1686,7 +1686,8 @@ class User extends FOGController
      *
      * @param array $taken the answer of _signInTaken()
      *
-     * @throws Exception when the last interactive administrator would be lost
+     * @throws Exception when the last interactive administrator, or the last
+     *                   one who needs no directory, would be lost
      * @return void
      */
     private function _assertApiOnlyKeepsInteractiveLogin(array $taken)
@@ -1698,6 +1699,10 @@ class User extends FOGController
             ['apiOnly' => $taken['apiOnly']],
             'user',
             array_keys($taken['apiOnly'])
+        );
+        // The directory administrators left may all depend on one server (#3747).
+        Authorization::assertLocalAdminRemains(
+            ['apiOnly' => $taken['apiOnly']]
         );
     }
     /**

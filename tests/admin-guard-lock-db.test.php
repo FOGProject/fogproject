@@ -30,6 +30,10 @@
  * permission, role or membership row is judged like its delete, on the state
  * it leaves.
  *
+ * #3747 adds the last administrator who can sign in without a directory: an
+ * API-only account does not count as one, and that administrator cannot
+ * become API-only.
+ *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
  *
@@ -299,6 +303,42 @@ $mixed();
 $pdo->exec("UPDATE `users` SET `uAPIOnly` = 0, `uAuthSource` = 'ldap' WHERE `uId` = 21");
 $r = wsafeRequest(__FILE__, $db, 'DELETE', '/fog/roleuserassociation/1');
 $t->check('the role of the last local administrator can go when a directory one stays, got ' . $r['status'], 200 === $r['status'] && 1 === $rows());
+
+// The last administrator who signs in with a FOG password (#3747). User 20 is
+// that one, user 21 is a directory administrator, user 22 is a local one who
+// is API-only, so not a way in.
+$break = 'This would leave no account able to administer FOG without its identity provider';
+$apiLocal = static function () use ($reset, $pdo) {
+    $reset();
+    $pdo->exec("UPDATE `users` SET `uAuthSource` = 'ldap' WHERE `uId` = 21");
+    $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAPIOnly`, `uAuthSource`) VALUES (22, 'admin22', 'x', 1, '')");
+    $pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (1, 22)');
+};
+$there = static function () use ($pdo) {
+    return (int)$pdo->query("SELECT COUNT(*) FROM `users` WHERE `uId` = 20 AND `uAPIOnly` = 0 AND `uAuthSource` = ''")->fetchColumn();
+};
+foreach ([
+    'becomes API-only' => ['PUT', '/fog/user/20', '{"apionly":1}'],
+    'becomes API-only in a bulk edit' => ['PUT', '/fog/user/join', '{"ids":[20],"apionly":1}'],
+    'moves to a directory' => ['PUT', '/fog/user/20', '{"authsource":"ldap"}'],
+    'is deleted' => ['DELETE', '/fog/user/20', ''],
+] as $label => list($method, $uri, $body)) {
+    $apiLocal();
+    $r = wsafeRequest(__FILE__, $db, $method, $uri, $body);
+    $t->check(
+        "the last local administrator who can sign in $label: refused, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
+        $r['status'] >= 400 && false !== strpos($r['body'], $break) && 1 === $there()
+    );
+    $apiLocal();
+    $pdo->exec('UPDATE `users` SET `uAPIOnly` = 0 WHERE `uId` = 22');
+    $r = wsafeRequest(__FILE__, $db, $method, $uri, $body);
+    $t->check("allowed when a second one can sign in: $label, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $r['status'] < 300 && 0 === $there());
+}
+// Nothing left to protect: an install with only directory administrators.
+$apiLocal();
+$pdo->exec("UPDATE `users` SET `uAuthSource` = 'ldap' WHERE `uId` = 20");
+$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"apionly":1}');
+$t->check('an install with no such administrator is not refused, got ' . $r['status'], 200 === $r['status']);
 
 // Two changes at once, each of which counts the other administrator.
 $slow = ['SNAP_SLOW_SQL' => '/^(UPDATE .users. SET|DELETE FROM .roleUserAssoc.)/', 'SNAP_SLOW_MS' => '500'];
