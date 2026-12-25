@@ -258,22 +258,30 @@ final class RemoteApply extends FOGBase
             ) {
                 throw new \RuntimeException(_('One of the selected hosts already has another binding.'), 409);
             }
-            foreach ($snapshot['refused']['macaddressassociation'] ?? [] as $refused) {
-                if (($refused['row']['hostId'] ?? null) === $source) {
-                    throw new \RuntimeException(_('The selected source host has an invalid MAC record.'), 409);
+            $already = $bound && 'imported' === $local['hostExportOrigin'];
+            try {
+                foreach ($snapshot['refused']['macaddressassociation'] ?? [] as $refused) {
+                    if (($refused['row']['hostId'] ?? null) === $source) {
+                        throw new \RuntimeException(_('The selected source host has an invalid MAC record.'), 409);
+                    }
                 }
+                [$comparison, $shared] = self::hostEvidence($snapshot['collections'], $source, $host, $row['name'], $local['hostName']);
+            } catch (\RuntimeException $e) {
+                // The MACs can change after the bind. The refusal then still says that the pair is bound.
+                if ($already && 409 === $e->getCode()) {
+                    throw new \RuntimeException(sprintf(_('These hosts are bound to each other already. %s'), $e->getMessage()), 409, $e);
+                }
+                throw $e;
             }
-            [$comparison, $shared] = self::hostEvidence($snapshot['collections'], $source, $host, $row['name'], $local['hostName']);
             $lastChange = self::query("SELECT MAX(acID) FROM auditChange
                 WHERE acSubjectType='host' AND acSubjectID=? AND acField='remoteBinding'", [$host])->fetchColumn();
             $comparison['review'] = hash('sha256', json_encode(
                 [$remote, $server, $pin, $source, $host, $lastChange, $comparison, $shared],
                 JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE
             ));
-            if ('' === $review) {
-                return $comparison;
-            }
-            if ($bound && 'imported' === $local['hostExportOrigin']) {
+            // Not a part of the fingerprint: there is nothing left to confirm.
+            $comparison['bound'] = $already;
+            if ('' === $review || $already) {
                 return $comparison;
             }
             if (!hash_equals($comparison['review'], $review) || ($comparison['warning'] && !$acknowledged)) {
@@ -401,8 +409,10 @@ final class RemoteApply extends FOGBase
     ): void {
         $binding = $remote > 0 ? "$remote/$server/$source" : "$server/$source";
         $adding = 'imported' === $after;
-        $audit = Audit::current() ?: Audit::record(['type' => $adding ? 'remote.host.bind' : 'remote.host.release',
-            'subjectType' => 'host', 'subjectID' => $host]);
+        // A row of its own: the header of the request names the page and the source server.
+        $audit = Audit::recordAside(['type' => $adding ? Audit::REMOTE_HOST_BIND : Audit::REMOTE_HOST_RELEASE,
+            'subjectType' => 'host', 'subjectID' => $host, 'subjectLabel' => $name,
+            'permission' => 'host.edit', 'renderable' => 1]);
         if (2 !== Audit::changes($audit, 'host', $host, [
             'exportOrigin' => [$before, $after],
             'remoteBinding' => [$adding ? '' : $binding, $adding ? $binding : ''],
@@ -489,7 +499,8 @@ final class RemoteApply extends FOGBase
             }
             foreach (['group', 'host'] as $type) {
                 foreach ($data[$type] as $id => $row) {
-                    self::object($server, $type, $id, $row, $macs[$id] ?? [], $site, $export, $summary);
+                    // $macs has the source host ID as its key. A group with the same number has no MAC.
+                    self::object($server, $type, $id, $row, 'host' === $type ? $macs[$id] ?? [] : [], $site, $export, $summary);
                 }
             }
             foreach ($data['inventory'] as $id => $row) {
@@ -792,11 +803,42 @@ final class RemoteApply extends FOGBase
         return [$next, $applied, $conflicts];
     }
 
-    private static function conflict(array &$summary, string $server, string $type, int $id, array $row, array $fields): void
-    {
+    /** @param array $local The local host to name in the report, or nothing. */
+    private static function conflict(
+        array &$summary,
+        string $server,
+        string $type,
+        int $id,
+        array $row,
+        array $fields,
+        array $local = []
+    ): void {
         if ($fields && !self::hidden($server, $type, $id, $row)) {
-            $summary['conflicts'][] = ['type' => $type, 'id' => $id, 'fields' => $fields];
+            $summary['conflicts'][] = ['type' => $type, 'id' => $id, 'fields' => $fields]
+                + ($local ? ['local' => $local] : []);
         }
+    }
+
+    /**
+     * The local host that has a MAC of this source host. The primary MAC is
+     * tried first. A host that the caller may not see is never named.
+     *
+     * @param int $except The local host that is bound already, or 0.
+     *
+     * @return array Its `id` and `name`, or nothing.
+     */
+    private static function macOwner(array $macs, int $except = 0): array
+    {
+        usort($macs, static fn (array $a, array $b): int => $b['primary'] <=> $a['primary']);
+        foreach ($macs as $mac) {
+            foreach (self::query('SELECT hostID, hostName FROM hostMAC JOIN hosts ON hostID = hmHostID
+                WHERE hmMAC = ? AND hmHostID <> ? ORDER BY hostID', [$mac['mac'], $except])->fetchAll(\PDO::FETCH_ASSOC) as $host) {
+                if (self::allows('host', 'view', (int)$host['hostID'])) {
+                    return ['id' => (int)$host['hostID'], 'name' => $host['hostName']];
+                }
+            }
+        }
+        return [];
     }
 
     private static function object(string $server, string $type, int $id, array $row, array $macs, int $site, array $export, array &$summary): void
@@ -820,7 +862,8 @@ final class RemoteApply extends FOGBase
             [$local]
         )->fetch(\PDO::FETCH_ASSOC) : null;
         if ($local && (!$current || 'imported' !== $current['origin'])) {
-            self::conflict($summary, $server, $type, $id, $row, ['binding']);
+            // The bound host was deleted or is this server's own again: name the host that has the MAC now.
+            self::conflict($summary, $server, $type, $id, $row, ['binding'], self::macOwner($macs));
             return;
         }
         self::authorize($type, $local ? 'edit' : 'create', $local);
@@ -831,7 +874,16 @@ final class RemoteApply extends FOGBase
         if ($duplicate !== false || ($host && count($primary) > 1)
             || (!$local && $host && (count($primary) !== 1 || reset($primary)['pending']))
         ) {
-            self::conflict($summary, $server, $type, $id, $row, [$duplicate !== false ? 'name' : 'primary']);
+            // A host with the same name often has the same MAC too.
+            self::conflict(
+                $summary,
+                $server,
+                $type,
+                $id,
+                $row,
+                [$duplicate !== false ? 'name' : 'primary'],
+                self::macOwner($macs, $local)
+            );
             return;
         }
         if ($host) {
@@ -839,7 +891,7 @@ final class RemoteApply extends FOGBase
                 if (false !== self::query('SELECT hmID FROM hostMAC WHERE hmMAC = ? AND hmHostID <> ? FOR UPDATE', [
                     $mac['mac'], $local,
                 ])->fetchColumn()) {
-                    self::conflict($summary, $server, $type, $id, $row, ['mac']);
+                    self::conflict($summary, $server, $type, $id, $row, ['mac'], self::macOwner($macs, $local));
                     return;
                 }
             }
