@@ -49,6 +49,9 @@ ReplicateItemsHarness::load(
     <<<'PHP'
     public $deleted = [];
     public $_link;
+    private $cwd;
+    public function chdirStub($path) { $this->cwd = realpath($path); return false !== $this->cwd; }
+    public function pwdStub() { return $this->cwd; }
     public function connect() { $this->_link = $this; return true; }
     public function lastFailure() { return ''; }
     public function size($p) { return is_file($p) ? filesize($p) : 0; }
@@ -714,7 +717,7 @@ $t->check(
 file_put_contents("$managedMaster/img1/disk.img", $large);
 [$rep, $ftp] = runPass(51, 2);
 $t->check(
-    'a confirmed identical managed copy permits hand-back',
+    'a confirmed identical managed copy permits hand-back: ' . json_encode(\FOGTest\Svc::$out),
     [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks && [] === groupPass($rep) && [] === $ftp->deleted
 );
 file_put_contents("$managedMaster/img1/only-old.bin", 'old');

@@ -20,9 +20,9 @@ foreach (['pool/fixture/sub', 'legacy/fixture/sub', 'spool/queue', 'spool/result
     mkdir($root . '/' . $dir, 0700, true);
 }
 register_shutdown_function(static function () use ($root): void {
-    $files = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::CHILD_FIRST
+    $files = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+        \RecursiveIteratorIterator::CHILD_FIRST
     );
     foreach ($files as $file) {
         $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());

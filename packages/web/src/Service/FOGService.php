@@ -2549,6 +2549,9 @@ abstract class FOGService extends FOGBase
                     if (!$deleteTargetOnlyFiles || '' !== $keepReason
                         || $isNotFile($filename) || $lftpSkips($filename)
                     ) {
+                        if ($managed) {
+                            $allsynced = false;
+                        }
                         // A file that exists only on the target stays in
                         // place (#2322). A same-named file is still replaced
                         // by the source copy. There is nothing local to
@@ -2918,6 +2921,9 @@ abstract class FOGService extends FOGBase
                     count($unsent),
                     $nodename
                 );
+            }
+            if ($managed && !$managedComparisons) {
+                $allsynced = false;
             }
             if (!$transfer) {
                 // Nothing to copy. "All files synced" is true only when no
