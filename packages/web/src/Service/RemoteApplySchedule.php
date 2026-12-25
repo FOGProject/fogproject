@@ -317,7 +317,10 @@ final class RemoteApplySchedule extends FOGBase
                 ? self::reader($row)
                 : static fn (string $path): string => $reader($row, $path);
             $snapshot = RemoteApply::fetch(
-                $read, $config['server'], RemoteApply::FETCH_SECONDS, !empty($config['imageAssignments'])
+                $read,
+                $config['server'],
+                RemoteApply::FETCH_SECONDS,
+                !empty($config['imageAssignments'])
             );
             RemoteApply::apply(
                 $id,
@@ -442,7 +445,9 @@ final class RemoteApplySchedule extends FOGBase
     private static function finish(array $result, int $id, array $config, int $visibilityChanges): void
     {
         $counts = ['created' => $result['created'], 'updated' => $result['updated'], 'conflicts' => count($result['conflicts']),
-            'pending' => count($result['pending']), 'missing' => count($result['missing'])];
+            'pending' => count($result['pending']), 'missing' => count($result['missing']),
+            // Stored and shown, but nothing to review here.
+            'unshared' => $result['unshared']];
         $changed = $counts['created'] + $counts['updated'] + $visibilityChanges;
         if ($changed) {
             self::query('UPDATE auditLog SET alAffectedCount=? WHERE alID=?', [$changed, (int)self::$header->get('id')]);

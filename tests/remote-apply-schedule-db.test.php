@@ -344,6 +344,17 @@ $due();
 RemoteApplySchedule::runDue($assignmentReader);
 $t->check('a repeated scheduled image assignment does not write another change audit', $audit() === $beforeAudit);
 $due();
+RemoteApplySchedule::runDue(static function (array $row, string $path) use ($assignmentReader): string {
+    $result = json_decode($assignmentReader($row, $path), true);
+    if (0 === strpos($path, '/api/v2' . V2PeerExport::pathOf('host') . '?')) {
+        unset($result['data'][0]['imageAssignment']);
+    }
+    return (string)json_encode($result);
+});
+$t->check('a left out image assignment is counted and asks no review: ' . json_encode($status()),
+    'success' === $status()['status'] && 1 === ($status()['summary']['unshared'] ?? null)
+    && 0 === $status()['summary']['conflicts'] && ['11'] === array_map('strval', $assigned()));
+$due();
 $pdo->exec('DELETE FROM rolePermissions');
 $pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES
     (1,'remoteserver.edit'),(1,'host.view'),(1,'host.create'),(1,'host.edit'),

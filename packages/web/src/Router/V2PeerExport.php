@@ -269,7 +269,8 @@ final class V2PeerExport extends FOGBase
         $query->execute($ids);
         $refs = [];
         foreach ($query->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-            if (null === $row['hostImage']) {
+            // NULL casts to 0, and 0 is "no image" too.
+            if ((int)$row['hostImage'] < 1) {
                 $refs[(int)$row['hostID']] = null;
             } elseif (null !== $row['imageID'] && Authorization::objectInScope('image', (int)$row['imageID'])) {
                 $refs[(int)$row['hostID']] = ['id' => (int)$row['imageID'], 'generation' => (int)$row['imageGeneration']];

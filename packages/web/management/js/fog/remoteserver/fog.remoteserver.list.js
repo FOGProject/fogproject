@@ -137,7 +137,7 @@
         status.push(e(t('schedule-' + key)) + ' ' + e(new Date(config[key] * 1000).toLocaleString()));
       }
     });
-    ['created', 'updated', 'conflicts', 'pending', 'missing'].forEach(function(key) {
+    ['created', 'updated', 'conflicts', 'pending', 'missing', 'unshared'].forEach(function(key) {
       if (config.summary && Object.prototype.hasOwnProperty.call(config.summary, key)) {
         status.push(e(t('schedule-' + key)) + ' ' + e(config.summary[key]));
       }

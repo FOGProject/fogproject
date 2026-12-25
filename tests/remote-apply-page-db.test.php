@@ -443,7 +443,7 @@ $t->check('an operator outside the host site cannot assign the image', 403 === $
 $pdo->exec('UPDATE siteHostMembers SET shmSiteID=21 WHERE shmHostID=11');
 \FOG\Auth\SiteScope::forgetCaches();
 $hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
-FogTestHarness::setStatic('FOGBase', 'HookManager', new class {
+$outside = new class {
     public function processEvent($event, $arguments = [])
     {
         if ('OBJECT_SCOPE_CHECK' === $event && 'image' === $arguments['node'] && 404 === $arguments['id']) {
@@ -461,7 +461,8 @@ FogTestHarness::setStatic('FOGBase', 'HookManager', new class {
     {
         return (int)$this->hasListeners($event);
     }
-});
+};
+FogTestHarness::setStatic('FOGBase', 'HookManager', $outside);
 [$status, $body] = $applyImage();
 $t->check('an out-of-scope mapped image is redacted even with image view permission: ' . json_encode($body),
     202 === $status && 0 === $hostImage()
@@ -479,6 +480,15 @@ $t->check('manual Apply uses the verified pick after pull, translating source ID
     . json_encode($body), 202 === $status && 404 === $hostImage());
 [$status, $body] = $applyImage();
 $t->check('retrying the same assignment is a no-op', 202 === $status && 404 === $hostImage() && 0 === $body['updated']);
+$as(2, ['remoteserver.edit', 'host.view', 'host.edit', 'host.create', 'image.view']);
+FogTestHarness::setStatic('FOGBase', 'HookManager', $outside);
+[$status, $body] = $applyImage();
+FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
+$t->check('an assigned image outside the operator scope is still held, and not named: ' . json_encode($body),
+    202 === $status && 404 === $hostImage()
+    && false !== strpos(implode(' ', $body['details'] ?? []), 'No available mapped image')
+    && false === strpos(json_encode($body), '404'));
+$as(1, []);
 $wire['host'][0]['imageAssignment']['generation'] = 13;
 [$status, $body] = $applyImage();
 $t->check('a host that has the mapped image needs no review of its copy: ' . json_encode($body), 202 === $status
@@ -493,12 +503,14 @@ $pdo->exec("UPDATE remoteImages SET riID=$link, riLocalImageID=404 WHERE riRemot
 $pdo->exec('UPDATE hosts SET hostImage=NULL WHERE hostID=11');
 [$status, $body] = $applyImage();
 $t->check('an image that was removed here after an Apply stays removed: ' . json_encode($body), 202 === $status
-    && 0 === $hostImage() && false !== strpos(implode(' ', $body['details'] ?? []), 'removed on this server'));
+    && 0 === $hostImage() && false !== strpos(implode(' ', $body['details'] ?? []), 'The image was removed from this host on this server. Apply leaves it empty.'));
 $pdo->exec('UPDATE hosts SET hostImage=404 WHERE hostID=11');
 unset($wire['host'][0]['imageAssignment']);
 [$status, $body] = $applyImage();
-$t->check('a host that the source left out is reported and keeps its image: ' . json_encode($body), 202 === $status
-    && 404 === $hostImage() && false !== strpos(implode(' ', $body['details'] ?? []), 'did not share'));
+$t->check('a host that the source left out is counted, not listed, and keeps its image: ' . json_encode($body),
+    202 === $status && 404 === $hostImage() && 1 === ($body['unshared'] ?? null)
+    && 1 === count(preg_grep('/did not share the image assignment of 1 host\./', $body['details'] ?? []))
+    && !in_array(['imageAssignment'], array_column($body['conflicts'] ?? [], 'fields'), true));
 [$status, $body] = $call('applyexportPost', ['id' => 4]);
 $t->check('without the opt-in the left out host is not reported: ' . json_encode($body), 202 === $status
     && false === strpos(implode(' ', $body['details'] ?? []), 'did not share'));

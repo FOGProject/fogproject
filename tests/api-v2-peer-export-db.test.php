@@ -305,6 +305,13 @@ $hidden = $read('hosts?imageAssignments=1', 'assignments', $assignmentPermission
 $t->check('a source image excluded from remote pull is omitted rather than exported as a removal',
     !array_key_exists('imageAssignment', $hidden['data'][0] ?? []));
 
+// The scratch database has no foreign key, so it can hold the 0 of an old row.
+$pdo->exec('UPDATE hosts SET hostImage=0 WHERE hostID=11');
+$zero = $read('hosts?imageAssignments=1', 'assignments', $assignmentPermissions);
+$row = $zero['json']['data'][0] ?? [];
+$t->check('a host image of 0 is exported as no image: ' . $zero['body'], 11 === ($row['id'] ?? null)
+    && array_key_exists('imageAssignment', $row) && null === $row['imageAssignment']);
+
 // Each rule below leaves the host in the export, without the reference.
 $pdo->exec('UPDATE hosts SET hostImage=17 WHERE hostID=11');
 $unshared = static function (string $what, array $response) use ($t): void {

@@ -580,7 +580,7 @@ final class RemoteApply extends FOGBase
                 . ' ON DUPLICATE KEY UPDATE rapRemoteID = VALUES(rapRemoteID), rapPin = VALUES(rapPin)',
                 [$server, $remote, $pin]
             );
-            $summary = ['confirmed' => $changed, 'created' => 0, 'updated' => 0, 'conflicts' => [], 'pending' => [], 'missing' => []];
+            $summary = ['confirmed' => $changed, 'created' => 0, 'updated' => 0, 'conflicts' => [], 'pending' => [], 'missing' => [], 'unshared' => 0];
             $data = $snapshot['collections'];
             $refused = $snapshot['refused'] ?? [];
             $export = [];
@@ -1077,9 +1077,9 @@ final class RemoteApply extends FOGBase
             if ('' !== $reason) {
                 self::conflict($summary, $server, $type, $id, $row, ['imageAssignment'], [], $reason);
             }
-        } elseif ($unshared) {
-            $reason = _('The source did not share its image assignment. Review it there.');
-            self::conflict($summary, $server, $type, $id, $row, ['imageAssignment'], [], $reason);
+        } elseif ($unshared && !self::hidden($server, $type, $id, $row)) {
+            // A total only: a source can leave many hosts out on every run.
+            ++$summary['unshared'];
         }
         self::record($server, $type, $id, $local, $row, $applied);
         if ($host && $macs) {
@@ -1122,7 +1122,7 @@ final class RemoteApply extends FOGBase
         $previous = $applied['imageAssignment'] ?? [];
         if ($current !== (int)($previous['local'] ?? 0)) {
             return $current ? _('The host has a local image assignment. Review it before changing it.')
-                : _('The local image was removed on this server and is kept empty. Review this assignment.');
+                : _('The image was removed from this host on this server. Apply leaves it empty.');
         }
         if (($previous['source'] ?? null) === $reference['id'] && ($previous['link'] ?? null) !== (int)$pick['riID']) {
             return _('The source image link changed. Review this assignment.');

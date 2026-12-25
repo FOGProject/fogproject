@@ -232,6 +232,7 @@ class RemoteServerManagement extends FOGPage
                     'schedule-conflicts' => _('Conflicts'),
                     'schedule-pending' => _('Pending'),
                     'schedule-missing' => _('No longer visible'),
+                    'schedule-unshared' => _('Image assignments not shared'),
                     'schedule-state-off' => _('Off'),
                     'schedule-state-waiting' => _('Waiting'),
                     'schedule-state-due' => _('Due'),
@@ -2744,7 +2745,10 @@ class RemoteServerManagement extends FOGPage
                 }
                 $token = self::_readyToken($row);
                 $snapshot = RemoteApply::fetch(
-                    self::_applyReader($row, $token), RemoteApply::expected($id), RemoteApply::FETCH_SECONDS, $assignments
+                    self::_applyReader($row, $token),
+                    RemoteApply::expected($id),
+                    RemoteApply::FETCH_SECONDS,
+                    $assignments
                 );
                 $lockPair = self::_applyPairLock($id, $row);
                 $result = RemoteApply::apply(
@@ -2779,6 +2783,16 @@ class RemoteServerManagement extends FOGPage
                 Audit::markOutcome(Audit::ALLOWED, 'confirmed a new certificate for server ID ' . $snapshot['serverId']);
             }
             $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
+            if ($result['unshared'] > 0) {
+                $lines[] = sprintf(
+                    ngettext(
+                        'The source did not share the image assignment of %d host. Check Allow remote pull and the token permissions there.',
+                        'The source did not share the image assignment of %d hosts. Check Allow remote pull and the token permissions there.',
+                        $result['unshared']
+                    ),
+                    $result['unshared']
+                );
+            }
             foreach ($result['conflicts'] as $item) {
                 $source = $snapshot['collections'][$item['type']][$item['id']] ?? [];
                 $line = [
