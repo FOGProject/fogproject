@@ -81,6 +81,12 @@ _poolAliasMounts() {
     awk -v prefix="$prefix" 'index($0, prefix) == 1' <<< "$table"
 }
 
+# The same from /proc, for the purge: a server with no aliases can lack
+# findmnt. A read that fails is an error, never "no mounts".
+_poolAliasMountTable() {
+    awk -v prefix="$1" 'index($2, prefix) == 1 { print $2 }' "${2:-/proc/self/mounts}"
+}
+
 _unmountPoolAliases() {
     local state="$1" prefix="$2" record id live remaining boot pattern target
     boot=$(< /proc/sys/kernel/random/boot_id)

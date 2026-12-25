@@ -105,6 +105,17 @@ check _restorePoolAliases "$state" "$namespace"
 check test ! -s "$work/mounts"
 check test "$(wc -l < "$work/binds")" -eq 2
 
+# The purge asks the kernel table: a listed bind counts also when its folder
+# cannot be opened, and an unreadable table is an error.
+printf '/dev/x %s42 ext4 rw 0 0\n/dev/y /images ext4 rw 0 0\n' "$namespace" > "$work/proc"
+check test "$(_poolAliasMountTable "$namespace" "$work/proc")" = "${namespace}42"
+printf '/dev/y /images ext4 rw 0 0\n' > "$work/proc"
+check test -z "$(_poolAliasMountTable "$namespace" "$work/proc")"
+if _poolAliasMountTable "$namespace" "$work/none" 2>/dev/null; then
+    echo 'FAIL: an unreadable mount table was accepted'
+    fail=1
+fi
+
 if [[ $fail == 0 ]]; then
     echo 'NFSv4 pool alias lifecycle regression checks passed'
 fi

@@ -652,13 +652,12 @@ uninstallFOG() {
         errorStat $?
     fi
     if [[ $purgeimages == 1 ]]; then
-        aliasPaths=("$aliasPrefix"*)
-        if [[ -e ${aliasPaths[0]} ]]; then
-            local aliasMounts
-            if ! aliasMounts=$(_poolAliasMounts "$aliasPrefix") || [[ -n $aliasMounts ]]; then
-                printf 'FOG cannot purge the image store while pool alias mounts remain or cannot be checked:\n%s\n' "$aliasMounts" >&2
-                exit 1
-            fi
+        # Read the mount table each time. A bind whose disk has died fails an -e
+        # test, and rm would then go into it.
+        local aliasMounts
+        if ! aliasMounts=$(_poolAliasMountTable "$aliasPrefix") || [[ -n $aliasMounts ]]; then
+            printf 'FOG cannot purge the image store while pool alias mounts remain or cannot be checked:\n%s\n' "$aliasMounts" >&2
+            exit 1
         fi
         dots "Removing images"
         rm -rf "${STORAGE_image_share_path:?}" >>$error_log 2>&1
