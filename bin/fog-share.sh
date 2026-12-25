@@ -201,7 +201,13 @@ dieAfterRollback() {
 # One change at a time. The kernel drops the lock when the script ends.
 takeLock() {
     command -v flock >/dev/null 2>&1 || die "The command flock is missing. Install util-linux."
+    # Root only: a user who can open the file can hold the lock for ever.
+    local mask
+    mask=$(umask)
+    umask 077
     exec 9>"$LOCK_FILE" || die "Could not open $LOCK_FILE."
+    umask "$mask"
+    chmod 600 "$LOCK_FILE" || die "Could not set the mode of $LOCK_FILE."
     # The flock of BusyBox has no -w. It answers 1 for a held lock and for an
     # error, and only an error prints something.
     local text rc until=$((SECONDS + LOCK_WAIT))
@@ -643,6 +649,7 @@ nfsWithout() {
 }
 
 # One line for each share in the two files: the fields of SH_*, $SEP between them.
+# A $SEP in a file that somebody edited goes, or it would move the fields.
 # The mark and the rev are a comment beside the share: "# web: <rev>" in its
 # section of Samba, or "web:<rev>" after its name in the exports file. So one
 # rename of the file changes the share and its rev together.
@@ -650,6 +657,7 @@ activeShares() {
     local state="not active"
     if [[ -f $SMB_CONF ]] && hasAnyInclude "$SMB_CONF"; then state=on; fi
     [[ ! -f $SMB_SHARES ]] || awk -v S="$SEP" -v state="$state" '
+        { gsub(/\037/, "") }
         function show() {
             if (name != "" && name != "global")
                 print "smb" S name S path S users S guest S nets S web S rev S "" S state
@@ -663,6 +671,7 @@ activeShares() {
         /^ *hosts allow =/ { nets = v; gsub(/,/, "", nets) }
         END { show() }' "$SMB_SHARES"
     [[ ! -f $NFS_SHARES ]] || awk -v S="$SEP" '
+        { gsub(/\037/, "") }
         kind == "table" { id = $1; sub(/^[^ ]+ [^ ]+ /, ""); now[id, $0] = 1; next }
         $1 == "#" && $2 == "share:" { name = $3; web = ($4 ~ /^web:/) ? 1 : 0; rev = web ? substr($4, 5) : ""; next }
         /^\// {
@@ -860,29 +869,33 @@ tellSamba() { smbcontrol smbd "$@" >/dev/null 2>&1 || smbcontrol all "$@" >/dev/
 # RHEL, Fedora and Arch, samba on Alpine (OpenRC). For any other unit, such as
 # samba-ad-dc, smbcontrol asks smbd itself.
 reloadSamba() {
-    local unit
+    local unit reloaded=0
     SAMBA_STOPPED=0
     for unit in smbd smb samba; do
         if [[ -d $SYSTEMD_DIR ]]; then
             systemctl is-active --quiet "$unit" 2>/dev/null || continue
-            systemctl reload "$unit" && return 0
+            systemctl reload "$unit" && reloaded=1 && break
         elif command -v rc-service >/dev/null 2>&1; then
             rc-service "$unit" status >/dev/null 2>&1 || continue
-            rc-service "$unit" reload && return 0
+            rc-service "$unit" reload && reloaded=1 && break
         fi
     done
-    if sambaRuns; then
+    # The reload of a unit reaches only the first smbd. Each connected client
+    # has an smbd of its own, which keeps the old shares for up to 3 minutes.
+    # This message reaches them all.
+    if [[ $reloaded -eq 1 ]] || sambaRuns; then
         tellSamba reload-config
         return
     fi
     SAMBA_STOPPED=1
     return 0
 }
-# End the open connections to share $1. A reload does not do that. Returns 1
-# when a client can keep its connection.
+# End the open connections to share $1. A reload does not do that. The smbd of
+# a client keeps a share that is open when it reloads, so it reloads again after
+# the close. Returns 1 when a client can keep its connection.
 closeShare() {
     [[ $SAMBA_STOPPED -eq 0 ]] || return 0
-    tellSamba close-share "$1" && return 0
+    tellSamba close-share "$1" && tellSamba reload-config && return 0
     note "A client that is connected to $1 now can keep its connection. To end it, restart Samba."
     return 1
 }
@@ -895,7 +908,7 @@ closeShare() {
 # smb.conf is the file that makes the shares active. An add moves it last and a
 # removal moves it first, so a kill between the two leaves "not shared".
 applySmb() {
-    local new="$1" name="${2:-}" path="${3:-}" conf check oldShares="" oldConf="" newConf="" dump errors last had ok=1
+    local new="$1" name="${2:-}" path="${3:-}" conf check oldShares="" oldConf="" newConf="" dump errors last had copy n=0 ok=1
     # /etc/samba/smb.conf can be a link. Replace the file, not the link.
     conf=$(readlink -f "$SMB_CONF")
     tempFor "$conf"; newConf="$REPLY"
@@ -943,7 +956,11 @@ applySmb() {
         tempFor "$conf"; oldConf="$REPLY"
         cp -p "$conf" "$oldConf" || die "Could not copy $SMB_CONF. Nothing was changed."
         if [[ -n $name ]]; then
-            SMB_COPY="$conf.fog-share.$(date +%Y%m%d.%H%M%S)"
+            # Two changes in one second: a rollback removes its copy, and that
+            # must not be the one of the change before it.
+            copy="$conf.fog-share.$(date +%Y%m%d.%H%M%S)"
+            SMB_COPY="$copy"
+            while [[ -e $SMB_COPY ]]; do SMB_COPY="$copy.$((++n))"; done
             cp -p "$conf" "$SMB_COPY" || die "Could not copy $SMB_CONF. Nothing was changed."
         fi
     fi
@@ -1270,11 +1287,11 @@ parseShare() {
     done
     checkName "$SH_NAME"
     if [[ $SH_KIND == smb ]]; then
-        [[ -n $SH_USERS || $SH_GUEST -eq 1 ]] || die "An SMB share needs --users or --guest."
-        [[ -z $SH_USERS || $SH_GUEST -eq 0 ]] || die "Use --users or --guest, not the two together."
-        [[ $SH_GUEST -eq 0 ]] || id -u "$NOBODY" >/dev/null 2>&1 || die "This server has no account '$NOBODY'."
+        [[ -n $SH_USERS || $SH_GUEST == 1 ]] || die "An SMB share needs --users or --guest."
+        [[ -z $SH_USERS || $SH_GUEST == 0 ]] || die "Use --users or --guest, not the two together."
+        [[ $SH_GUEST == 0 ]] || id -u "$NOBODY" >/dev/null 2>&1 || die "This server has no account '$NOBODY'."
     else
-        [[ -z $SH_USERS && $SH_GUEST -eq 0 ]] || die "NFS has no sign-in. Use --network, not --users or --guest."
+        [[ -z $SH_USERS && $SH_GUEST == 0 ]] || die "NFS has no sign-in. Use --network, not --users or --guest."
         [[ -n $SH_NETWORKS ]] || die "An NFS share needs --network."
     fi
 }
@@ -1310,14 +1327,14 @@ cmdAdd() {
     fi
     ! hasOffFile "$SH_NAME" ||
         die "There is already a share with the name '$SH_NAME', which 'off' took out. Turn it on with 'on $SH_NAME', or remove it first."
-    [[ $SH_WEB -eq 0 ]] || newRev
+    [[ $SH_WEB == 0 ]] || newRev
     startShare Added
     if [[ $SH_KIND == smb ]]; then smbNotes "$SH_USERS"; else nfsNotes "$SH_PATH"; fi
     mode=$(stat -c %a "$SH_PATH")
     if [[ -z $SH_USERS && $(( ${mode: -1} & 5 )) -ne 5 ]]; then
         note "The clients read as the account '$NOBODY', and $SH_PATH is not open to all accounts. They will see nothing until its mode allows it."
     fi
-    [[ $SH_WEB -eq 0 ]] || note "This share is marked: the web page of FOG may turn it off and on."
+    [[ $SH_WEB == 0 ]] || note "This share is marked: the web page of FOG may turn it off and on."
     note "Do not share a folder that holds snapins. A snapin folder that is set only in the web interface is not known here."
     if [[ $IN_STORE -eq 1 ]]; then
         printf '\nWARNING: %s is in the image store of FOG.\n' "$SH_PATH"
@@ -1330,10 +1347,10 @@ cmdAdd() {
 # The share in SH_* as a line for the administrator.
 printShare() {
     local text="$SH_KIND  $SH_NAME  $SH_PATH"
-    [[ $SH_GUEST -eq 0 ]] || text+="  guest"
+    [[ $SH_GUEST == 0 ]] || text+="  guest"
     [[ -z $SH_USERS ]] || text+="  users: $SH_USERS"
     [[ -z $SH_NETWORKS ]] || text+="  networks: ${SH_NETWORKS// /, }"
-    [[ $SH_WEB -eq 0 ]] || text+="  (web)"
+    [[ $SH_WEB == 0 ]] || text+="  (web)"
     case "$SH_STATE" in
         "not active") text+="  (not active: run off, then on)" ;;
         off) text+="  (off)" ;;
@@ -1376,12 +1393,12 @@ printShareJson() {
     jsonText "$SH_KIND"; out+=",\"kind\":$REPLY"
     jsonText "$SH_PATH"; out+=",\"path\":$REPLY"
     jsonList "${users[@]+"${users[@]}"}"; out+=",\"who\":{\"users\":$REPLY"
-    [[ $SH_GUEST -eq 0 ]] && key=false || key=true
+    [[ $SH_GUEST == 0 ]] && key=false || key=true
     jsonList "${networks[@]+"${networks[@]}"}"; out+=",\"guest\":$key,\"networks\":$REPLY}"
-    [[ $SH_WEB -eq 0 ]] && key=false || key=true
+    [[ $SH_WEB == 0 ]] && key=false || key=true
     jsonText "$SH_STATE"; out+=",\"marked\":$key,\"state\":$REPLY"
     jsonText "$SH_REV"
-    [[ $SH_WEB -eq 1 ]] || REPLY=null
+    [[ $SH_WEB == 1 ]] || REPLY=null
     printf '%s' "$out,\"rev\":$REPLY}"
 }
 
@@ -1479,9 +1496,9 @@ turnOn() {
     local -a args=("$SH_KIND" "$SH_NAME" "$SH_PATH") networks=()
     read -ra networks <<< "$SH_NETWORKS"
     [[ -z $SH_USERS ]] || args+=(--users "$SH_USERS")
-    [[ $SH_GUEST -eq 0 ]] || args+=(--guest)
+    [[ $SH_GUEST == 0 ]] || args+=(--guest)
     for net in "${networks[@]+"${networks[@]}"}"; do args+=(--network "$net"); done
-    [[ $SH_WEB -eq 0 ]] || args+=(--web)
+    [[ $SH_WEB == 0 ]] || args+=(--web)
     parseShare "${args[@]}"
     requireServer "$SH_KIND"
     checkFolder "$path"
@@ -1519,9 +1536,9 @@ cmdSwitch() {
     fi
     AGAIN=" Then run '$want $SH_NAME' again."
     if [[ -n $rev ]]; then
-        [[ $SH_WEB -eq 1 ]] || die "The share '$SH_NAME' is not marked for the web page, so --if-rev cannot be used. Nothing was changed."
+        [[ $SH_WEB == 1 ]] || die "The share '$SH_NAME' is not marked for the web page, so --if-rev cannot be used. Nothing was changed."
         [[ $SH_REV == "$rev" ]] || die "The share '$SH_NAME' has another rev now: somebody changed it. Nothing was changed."
-    elif [[ $SH_WEB -eq 1 ]]; then
+    elif [[ $SH_WEB == 1 ]]; then
         newRev
     fi
     if [[ $want == "$SH_STATE" ]]; then
@@ -1529,9 +1546,9 @@ cmdSwitch() {
         # old one, and a run that was killed can have left the reload undone.
         if [[ $want == on ]]; then
             [[ $SH_KIND == nfs ]] || reloadSamba || die "Samba did not reload."
-            [[ $SH_WEB -eq 0 || -n $rev ]] || writeRev || die "Could not write the new rev."
+            [[ $SH_WEB == 0 || -n $rev ]] || writeRev || die "Could not write the new rev."
             rm -f -- "$(offFile "$SH_NAME")"
-        elif [[ $SH_WEB -eq 1 && -z $rev ]]; then
+        elif [[ $SH_WEB == 1 && -z $rev ]]; then
             writeOff 1 || die "Could not write the new rev."
         fi
         printf 'The share %s is %s already.\n' "$SH_NAME" "$want"

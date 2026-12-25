@@ -95,6 +95,7 @@ cat > "$work/bin/smbcontrol" <<'EOF'
 #!/bin/bash
 echo "smbcontrol $*" >> "$STUB/log"
 [[ ! -e $STUB/samba-stopped && ! -e $STUB/smbcontrol-fails ]] || exit 1
+[[ $2 != close-share || ! -e $STUB/close-fails ]] || exit 1
 [[ $2 != reload-config || ! -e $STUB/reload-fails ]]
 EOF
 printf '#!/bin/bash\n[[ ! -e $STUB/samba-stopped ]]\n' > "$work/bin/pgrep"
@@ -667,6 +668,12 @@ is "$(cat "$S/etc/samba/fog-shares.conf")" "# Written by FOG's bin/fog-share.sh.
 is "$(tail -n 1 "$S/etc/samba/smb.conf")" "include = $S/etc/samba/fog-shares.conf" "the include line stays"
 has "$(cat "$STUB/log")" "systemctl reload smb" "off reloads Samba"
 has "$(cat "$STUB/log")" "close-share Media" "off closes the open connections"
+# The reload of the unit does not reach the smbd of a client that is connected.
+# The smbd of a client that has the share open keeps it until the last reload.
+is "$(grep -E 'systemctl reload|smbcontrol .*(reload-config|close-share)' "$STUB/log")" "systemctl reload smb
+smbcontrol smbd reload-config
+smbcontrol smbd close-share Media
+smbcontrol smbd reload-config" "each smbd reads the new file before the close and after it"
 is "$(ls "$off")" "media.share" "one definition, in lower case"
 is "$(stat -c %a "$off/media.share") $(stat -c %a "$off")" "600 700" "only root can read it"
 is "$(cat "$off/media.share")" "# Written by FOG's bin/fog-share.sh. Do not edit. Use that script to add or remove a share.
@@ -838,6 +845,22 @@ for kind in smb nfs; do
     is "$(value media marked)" false "a share that is added again without --web is not marked ($kind)"
 done
 
+# Two changes in one second: the second one fails, and the copy of the first stays.
+newServer
+printf '#!/bin/bash\necho 20260101.000000\n' > "$work/bin/date"; chmod +x "$work/bin/date"
+run add smb media "$media" --guest
+run remove media
+first="$S/etc/samba/smb.conf.fog-share.20260101.000000"
+[[ -e $first ]] && ok || bad "the first change keeps a copy of smb.conf"
+echo '# changed since' >> "$S/etc/samba/smb.conf"
+touch "$STUB/reload-fails"
+refused "The old files are back" add smb media "$media" --guest
+rm "$STUB/reload-fails"
+run add smb media "$media" --guest
+is "$rc $([[ $(cat "$first") == *"changed since"* ]] && echo new || echo old)" "0 old" "the copy of the first change is as it was"
+has "$(cat "$first.1" 2>/dev/null)" "changed since" "the next change has a copy of its own"
+rm "$work/bin/date"
+
 # --- list --json ---------------------------------------------------------------------------------
 newServer
 run list --json
@@ -855,6 +878,11 @@ is "$(php -r 'echo json_encode(json_decode($argv[1]), JSON_UNESCAPED_SLASHES);' 
     )'{"name":"media","kind":"smb","path":"'"$media"'","who":{"users":["ann","@staff","DOM\\bob"],"guest":false,"networks":["10.0.5.0/24","fd00:5::/64"]},"marked":false,"state":"off","rev":null}]' \
     "the whole answer"
 has "$out" 'DOM\\bob' "a \\ is escaped"
+# The byte that this script puts between two fields must not move them.
+newServer
+run add smb media "$media" --guest
+sed -i "s|path = .*|path = /a"$'\x1f'"b|" "$S/etc/samba/fog-shares.conf"
+is "$(value media path) $(value media state) $(value media who.guest)" "/ab on true" "the separator in a file is left out"
 # A file that somebody changed by hand must not break the JSON.
 newServer
 run add smb media "$media" --guest
@@ -911,11 +939,17 @@ is "$rc $(value media state)" "0 off" "off finishes it again"
 
 newServer
 run add smb media "$media" --guest
-touch "$STUB/smbcontrol-fails"
+touch "$STUB/close-fails"
 run off media
 has "$out" "STILL SHARED with the clients that are connected" "an open connection that stays is said"
 still "Samba does not close the connections"
+rm "$STUB/close-fails"
+touch "$STUB/smbcontrol-fails"
+run off media
+has "$out" "can still be shared until you restart Samba" "a client that keeps the old shares is said"
+still "the message does not reach the smbd of each client"
 rm "$STUB/smbcontrol-fails"
+is "$(stat -c %a "$S/lock")" 600 "only root can open the lock"
 run remove media
 is "$rc $(value media state)" "0 none" "remove works from there"
 is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "and takes the include line out"
