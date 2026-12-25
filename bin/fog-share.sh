@@ -41,6 +41,9 @@ NFS_SHARES="${FOG_SHARE_NFS_SHARES:-/etc/exports.d/fog-shares.exports}"
 LOCK_FILE="${FOG_SHARE_LOCK:-/run/fog-share.lock}"
 FOG_CONF="${FOG_SHARE_FOG_CONF:-/etc/fog/fog.conf}"
 OS_RELEASE="${FOG_SHARE_OS_RELEASE:-/etc/os-release}"
+NFS_ETAB="${FOG_SHARE_NFS_ETAB:-/var/lib/nfs/etab}"
+MOUNTINFO="${FOG_SHARE_MOUNTINFO:-/proc/self/mountinfo}"
+LOCK_WAIT="${FOG_SHARE_LOCK_WAIT:-30}"
 SYSTEMD_DIR="${FOG_SHARE_SYSTEMD_DIR:-/run/systemd/system}"
 
 HEADER="# Written by FOG's bin/fog-share.sh. Do not edit. Use that script to add or remove a share."
@@ -51,15 +54,23 @@ MARK_NOEOL="$MARK The line before had no line end."
 # The account that a guest and every NFS client becomes.
 NOBODY=nobody
 
-# Not shared, nor a folder in them or above them. SyncPathRules::DENIED in the
-# web code holds the same folders. /home and /var have rules of their own.
+# The fsid numbers of the NFS shares. They also tell an export of this script
+# from another one when its line is gone.
+FSID_FIRST=1000
+FSID_LAST=1999
+
+# Not shared, nor a folder in them or above them. /home and /var have rules of
+# their own. SyncPathRules::DENIED in the web code is a similar list, for the
+# folders of Storage Sync. The two are not the same.
 SYSTEM_FOLDERS=(/etc /root /boot /bin /sbin /lib /lib32 /lib64 /libx32 /usr /proc /sys /dev /run /tmp)
 
 TMP_FILES=()
 STORE_ROOTS=()
 DENIED=()
 BACKUP_DIR=""
+CANDIDATE=()
 IN_STORE=0
+NOT_BACK=""
 SAMBA_STOPPED=0
 SMB_COPY=""
 
@@ -80,6 +91,19 @@ Shares a folder of this server read-only. There is no writable share.
              10.0.5.0/24. Repeat it for more networks. NFS has no sign-in, so
              an NFS share needs it.
 
+Limits:
+  - A folder in the image store can be replaced with a link by the storage
+    account of FOG, and the share then follows the link. The files there that
+    the account 'nobody' (or the Samba user) can read are then shared.
+  - A snapin folder that is set only in the web interface, for one storage
+    node, is not known here. Do not share a folder that holds snapins.
+  - --network does not limit NFS in the image store: FOG exports the image
+    store read-only to every address.
+  - A client mounts an NFS share outside the image store with vers=3.
+
+The first SMB share adds an include line to smb.conf. A copy of the file before
+that stays next to it, as smb.conf.fog-share.<date>. Delete the copy yourself.
+
 Run it as root. It installs nothing, and it does not change the firewall,
 SELinux or Samba accounts.
 USAGE
@@ -87,6 +111,13 @@ USAGE
 
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 note() { printf 'Note: %s\n' "$*"; }
+# Do not delete the temporary file $1 at the end: somebody needs it.
+keepFile() {
+    local i
+    for i in "${!TMP_FILES[@]}"; do
+        [[ ${TMP_FILES[i]} != "$1" ]] || unset "TMP_FILES[i]"
+    done
+}
 cleanup() { [[ ${#TMP_FILES[@]} -eq 0 ]] || rm -f -- "${TMP_FILES[@]}"; }
 requireRoot() { [[ $EUID -eq 0 ]] || die "Run this as root."; }
 
@@ -107,11 +138,39 @@ installFile() {
     return 0
 }
 
+# Put the old file $1 back at $2. An empty $1 says that there was no file. On a
+# failure the old file is kept, and NOT_BACK gets the command that restores it.
+restoreFile() {
+    if [[ -z $1 ]]; then
+        rm -f -- "$2" && return 0
+        NOT_BACK+="$(printf '\n  rm -f %q' "$2")"
+    else
+        installFile "$1" "$2" && return 0
+        keepFile "$1"
+        NOT_BACK+="$(printf '\n  mv -f %q %q' "$1" "$2")"
+    fi
+    return 1
+}
+# End after a rollback, with the truth about it. $1 is what failed.
+dieAfterRollback() {
+    [[ -z $NOT_BACK ]] || die "$1 The old configuration is NOT back. Restore it with:$NOT_BACK"
+    die "$1 The old configuration is back."
+}
+
 # One change at a time. The kernel drops the lock when the script ends.
 takeLock() {
     command -v flock >/dev/null 2>&1 || die "The command flock is missing. Install util-linux."
     exec 9>"$LOCK_FILE" || die "Could not open $LOCK_FILE."
-    flock -w 30 9 || die "Another fog-share.sh is running. Try again when it is done."
+    # The flock of BusyBox has no -w. It answers 1 for a held lock and for an
+    # error, and only an error prints something.
+    local text rc until=$((SECONDS + LOCK_WAIT))
+    while :; do
+        text=$(flock -n 9 2>&1) && return 0
+        rc=$?
+        [[ $rc -eq 1 && -z $text ]] || die "The command flock does not work here (status $rc): $text"
+        [[ $SECONDS -lt $until ]] || die "Another fog-share.sh is running. Try again when it is done."
+        sleep 1
+    done
 }
 
 # The command that installs $1 (smb or nfs) on this distribution.
@@ -149,28 +208,80 @@ checkName() {
     esac
 }
 
+# Whether --users item $1 is root under some name. root reads every file,
+# whatever its mode. Samba ignores the letter case of a user name, and a
+# DOMAIN\ prefix can name the accounts of this server.
+isRootName() {
+    local base="${1#@}" db=passwd n
+    [[ $1 != @* ]] || db=group
+    base="${base##*\\}"
+    [[ ${base,,} != root ]] || return 0
+    for n in "${1#@}" "$base" "${base,,}" "${base^^}"; do
+        [[ $(getent "$db" "$n" 2>/dev/null | cut -d: -f3) != 0 ]] || return 0
+    done
+    return 1
+}
+
 # --users: names and @groups with commas between them. A Windows domain is
 # DOMAIN\name. The result, in $REPLY, is the value for "valid users".
 parseUsers() {
-    local list="$1" item out="" re='^[@+]?([A-Za-z0-9._-]+\\)?[A-Za-z0-9_][A-Za-z0-9._-]*$'
+    local list="$1" item out="" re='^@?([A-Za-z0-9._-]+\\)?[A-Za-z0-9_][A-Za-z0-9._-]*$'
     while :; do
         item="${list%%,*}"
         item="${item#"${item%%[! ]*}"}"
         item="${item%"${item##*[! ]}"}"
         [[ $item =~ $re ]] || die "--users needs user names or @groups with commas between them. This one cannot be used: $(printf '%q' "$item")"
+        ! isRootName "$item" || die "--users cannot name root, or an account or group with the number 0: $item"
         out+="${out:+, }$item"
-        # root reads every file, whatever its mode.
-        [[ $item != root ]] || die "--users cannot name root."
         [[ $list == *,* ]] || break
         list="${list#*,}"
     done
     REPLY="$out"
 }
 
+# The eight groups of IPv6 address $1, as numbers, in $REPLY. This is a copy of
+# what lib/common/functions.sh can do. That file is 25,000 lines for the
+# installer and is not on every server that has this script, so this script
+# stands alone, as fog-plugin-uploads.sh does.
+parseIp6() {
+    local side='([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4})*)?' left right="" g
+    local -a l=() r=()
+    left="$1"
+    if [[ $1 == *::* ]]; then
+        left="${1%%::*}" right="${1#*::}"
+    fi
+    [[ $left =~ ^$side$ && $right =~ ^$side$ ]] || return 1
+    IFS=: read -ra l <<< "$left"
+    IFS=: read -ra r <<< "$right"
+    if [[ $1 == *::* ]]; then
+        [[ $((${#l[@]} + ${#r[@]})) -le 7 ]] || return 1
+        while [[ $((${#l[@]} + ${#r[@]})) -lt 8 ]]; do l+=(0); done
+    fi
+    l+=("${r[@]+"${r[@]}"}")
+    [[ ${#l[@]} -eq 8 ]] || return 1
+    REPLY=""
+    for g in "${l[@]}"; do REPLY+="$((16#$g)) "; done
+}
+
+# Whether the IPv6 network of the groups $1 and the prefix $2 has an address in
+# ::ffff:0:0/96. That is the IPv4 addresses, written as IPv6.
+coversIp4() {
+    local -a g mapped=(0 0 0 0 0 65535)
+    local i left="$2" mask
+    read -ra g <<< "$1"
+    for i in 0 1 2 3 4 5; do
+        [[ $left -gt 0 ]] || return 0
+        mask=$(( left >= 16 ? 65535 : 65535 & (65535 << (16 - left)) ))
+        [[ $((g[i] & mask)) -eq $((mapped[i] & mask)) ]] || return 1
+        ((left -= 16))
+    done
+    return 0
+}
+
 # A network in CIDR form. A very wide one is refused: 0.0.0.0/1 and
 # 128.0.0.0/1 together are every address, the same as 0.0.0.0/0.
 checkNetwork() {
-    local net="$1" o='(0|[1-9][0-9]{0,2})' i bits addr rest groups
+    local net="$1" o='(0|[1-9][0-9]{0,2})' i bits
     if [[ $net =~ ^$o\.$o\.$o\.$o/$o$ ]]; then
         for i in 1 2 3 4; do
             [[ ${BASH_REMATCH[i]} -le 255 ]] || die "This is not a network: $net"
@@ -181,22 +292,10 @@ checkNetwork() {
         return 0
     fi
     if [[ $net =~ ^([0-9A-Fa-f:]+)/$o$ && $net == *:* ]]; then
-        addr="${BASH_REMATCH[1]}" bits="${BASH_REMATCH[2]}"
-        [[ $bits -le 128 ]] || die "This is not a network: $net"
-        # ::/0, and ::ffff:0:0/96, which is every IPv4 address.
-        [[ $bits -ge 7 && $addr != ::* ]] || die "The network $net is too wide. Use /7 to /128."
-        rest="$addr" groups=0
-        [[ $addr != *:::* && $addr != :* && ${addr#*::} != *::* ]] || die "This is not a network: $net"
-        [[ $addr != *: || $addr == *:: ]] || die "This is not a network: $net"
-        while [[ -n $rest ]]; do
-            i="${rest%%:*}"
-            [[ ${#i} -le 4 ]] || die "This is not a network: $net"
-            [[ -n $i ]] && ((groups += 1))
-            [[ $rest == *:* ]] || break
-            rest="${rest#*:}"
-        done
-        if [[ $addr == *::* ]]; then [[ $groups -le 7 ]]; else [[ $groups -eq 8 ]]; fi ||
-            die "This is not a network: $net"
+        bits="${BASH_REMATCH[2]}"
+        [[ $bits -le 128 ]] && parseIp6 "${BASH_REMATCH[1]}" || die "This is not a network: $net"
+        [[ $bits -ge 7 ]] || die "The network $net is too wide. Use /7 to /128."
+        ! coversIp4 "$REPLY" "$bits" || die "The network $net has IPv4 addresses in it. Write them as an IPv4 network, such as 10.0.5.0/24."
         return 0
     fi
     die "--network needs a network such as 10.0.5.0/24. This one cannot be used: $(printf '%q' "$net")"
@@ -204,17 +303,94 @@ checkNetwork() {
 
 # --- the checks of the folder ------------------------------------------------
 
-# Whether folder $1 is $2 or lies below it. -ef compares the folder itself,
-# not its name, so a link and a second mount of $2 count too.
-isInside() {
-    local a="$1"
-    [[ -e $2 ]] || return 1
-    while :; do
-        [[ $a -ef $2 ]] && return 0
-        [[ $a == / || $a != /* ]] && return 1
-        a="${a%/*}"
-        a="${a:-/}"
+# Where the paths on stdin really are, from the mountinfo file $1. A bind mount
+# gives a folder a second path, and no link shows it. The device and the path
+# inside its file system are the same for the two.
+#
+# Prints "path <device>:<path in the file system>" for each path, in order, and
+# "inner ..." for each mount that is below the first path. The paths must be
+# resolved. Prints nothing when the file has no mount at /. See proc(5).
+truePlaces() {
+    awk '
+        function under(p, m) { return m == "/" || p == m || index(p, m "/") == 1 }
+        # The mount that holds p: from the mount at / down, the nearest child
+        # each time. So a mount that a later one hides is not taken.
+        function holder(p,   cur, best, i, id) {
+            cur = top
+            for (;;) {
+                best = ""
+                for (i = 1; i <= n; i++) {
+                    id = ids[i]
+                    if (parent[id] == cur && id != cur && under(p, point[id]) &&
+                        (best == "" || length(point[id]) <= length(point[best]))) best = id
+                }
+                if (best == "") return cur
+                cur = best
+            }
+        }
+        function place(p,   id, rest) {
+            id = holder(p)
+            rest = (point[id] == "/") ? p : substr(p, length(point[id]) + 1)
+            if (rest == "/") rest = ""
+            rest = (root[id] == "/" ? "" : root[id]) rest
+            return dev[id] ":" (rest == "" ? "/" : rest)
+        }
+        kind == "mounts" { ids[++n] = $1; parent[$1] = $2; dev[$1] = $3; root[$1] = $4; point[$1] = $5
+            # The file writes a space as \040.
+            gsub(/\\040/, " ", root[$1]); gsub(/\\040/, " ", point[$1]); next }
+        top == "" {
+            for (i = 1; i <= n; i++) if (point[ids[i]] == "/" && !(parent[ids[i]] in point)) top = ids[i]
+            for (i = 1; i <= n; i++) if (top == "" && point[ids[i]] == "/" && parent[ids[i]] == ids[i]) top = ids[i]
+            if (top == "") exit
+        }
+        {
+            if (first == "") first = $0
+            print "path " place($0)
+        }
+        END {
+            if (top == "" || first == "") exit
+            for (i = 1; i <= n; i++) {
+                id = ids[i]
+                if (point[id] != first && under(point[id], first) && root[id] ~ /^\// && holder(point[id]) == id)
+                    print "inner " dev[id] ":" root[id]
+            }
+        }' kind=mounts "$1" kind=paths -
+}
+
+# Put the places of the resolved paths in PLACES, each as its name and as its
+# true place, and the mounts below the first path in INNER.
+readPlaces() {
+    local kind place p
+    PLACES=() INNER=()
+    for p in "$@"; do PLACES+=("name:$p"); done
+    while read -r kind place; do
+        if [[ $kind == path ]]; then PLACES+=("$place"); else INNER+=("$place"); fi
+    done < <(printf '%s\n' "$@" | truePlaces "$MOUNTINFO" 2>/dev/null)
+    [[ ${#PLACES[@]} -eq $(($# * 2)) ]] ||
+        die "Could not read the mounts of this server from $MOUNTINFO, so it is not known what the folder holds."
+}
+# PLACES of the folder $1, links resolved. Returns 1 when it does not exist.
+placesOf() { [[ -e $1 ]] && readPlaces "$(readlink -f "$1")"; }
+
+# Whether place $1 is $2 or lies below it.
+isWithin() { [[ $1 == "$2" || $1 == "${2%/}/"* ]]; }
+# Whether the folder to share is, holds or is inside one of PLACES.
+overlaps() {
+    local c r
+    for c in "${CANDIDATE[@]}"; do
+        for r in "${PLACES[@]}"; do
+            if isWithin "$c" "$r" || isWithin "$r" "$c"; then return 0; fi
+        done
     done
+    return 1
+}
+# Whether the folder to share is, or holds, one of PLACES.
+holds() {
+    local c r
+    for c in "${CANDIDATE[@]}"; do
+        for r in "${PLACES[@]}"; do ! isWithin "$r" "$c" || return 0; done
+    done
+    return 1
 }
 
 # Read the locations from FOG's settings. The file holds passwords, so a
@@ -229,7 +405,8 @@ readFogPaths() {
     prog="${prog:-/opt/fog}"
     [[ -r $prog/.fogsettings ]] ||
         die "There is no FOG installation here: .fogsettings is missing. Without it the folders of FOG are not known."
-    DENIED=("$prog") STORE_ROOTS=() BACKUP_DIR=/home
+    # The default snapin folder by name too: it can be a disk of its own.
+    DENIED=("$prog" "$prog/snapins") STORE_ROOTS=() BACKUP_DIR=/home
     roots=$(
         set +u
         # The exit in a broken file must not look like an empty answer.
@@ -277,7 +454,9 @@ PRIVATE_FILES=(-name '.mntcheck' -o -name '.srvprivate*' -o -name '.fogCA.key' -
 # Resolve $1 and refuse a folder that FOG or the system keeps for itself. The
 # resolved path is in $REPLY, and IN_STORE says if it is below an image store.
 checkFolder() {
-    local raw="$1" path a d first hit
+    local raw="$1" path a c d r first hit stored
+    local -a homes varPlaces
+    local private='dev dev-https postdownloadscripts postinitscripts fos-scripts'
     # The characters that FOG accepts in the path of a storage pool. Samba
     # reads %, " and a \ at the end of a line; exports reads #, " and \.
     local chars='^/[A-Za-z0-9._ /-]*$'
@@ -293,25 +472,30 @@ checkFolder() {
     [[ "$path/" != *" /"* && $path != *"/ "* ]] || die "A folder name in the path starts or ends with a space. A share cannot use it."
     [[ $path != *"/."* ]] || die "$path is a hidden folder, or is inside one. It can hold keys or files that FOG works with."
 
+    readPlaces "$path"
+    CANDIDATE=("${PLACES[@]}" "${INNER[@]+"${INNER[@]}"}")
     for d in "${SYSTEM_FOLDERS[@]}"; do
-        if isInside "$path" "$d" || isInside "$d" "$path"; then
+        ! placesOf "$d" || ! overlaps ||
             die "$path is a system folder, or it holds one. It cannot be shared."
-        fi
     done
     # /home itself, and the whole home folder of one account: it holds keys.
-    if [[ /home -ef $path || ${path%/*} -ef /home ]]; then
-        die "$path is a home folder. Share a folder inside it."
+    if [[ -d /home ]]; then
+        homes=("$(readlink -f /home)")
+        for d in "${homes[0]}"/*; do
+            [[ ! -d $d || $d == *$'\n'* ]] || homes+=("$d")
+        done
+        readPlaces "${homes[@]}"
+        ! holds || die "$path is a home folder, or it holds one. Share a folder inside it."
     fi
 
     readFogPaths
     for d in "${DENIED[@]}" /var/www /srv/http /tftpboot /var/tftpboot /var/lib/tftpboot /srv/tftp; do
-        [[ -e $d ]] || continue
-        if isInside "$path" "$d" || isInside "$(readlink -f "$d")" "$path"; then
+        ! placesOf "$d" || ! overlaps ||
             die "$path is a folder that FOG keeps for itself, or it holds one (program, keys, web, TFTP, snapins, captures or backups)."
-        fi
     done
-    [[ $path != *"/fog_web_"* ]] && ! isInside "$BACKUP_DIR" "$path" ||
+    if [[ $path == *"/fog_web_"* ]] || { placesOf "$BACKUP_DIR" && holds; }; then
         die "$path holds the backups of FOG."
+    fi
 
     # A folder above $path with .mntcheck is an image store that the settings
     # do not name, such as a pool whose export the administrator writes.
@@ -320,28 +504,40 @@ checkFolder() {
         [[ -e $a/.mntcheck ]] && STORE_ROOTS+=("$a")
         a="${a%/*}"
     done
-    IN_STORE=0
     for d in "${STORE_ROOTS[@]}"; do
-        [[ -e $d ]] || continue
-        if isInside "$(readlink -f "$d")" "$path"; then
+        ! placesOf "$d" || ! holds ||
             die "$path is an image store of FOG, or it holds one. Share a folder inside it."
-        fi
-        isInside "$path" "$d" || continue
-        IN_STORE=1
-        # The first folder below the store, whatever its letter case.
-        a="$path"
-        while [[ $a == /*/* && ! ${a%/*} -ef $d ]]; do a="${a%/*}"; done
-        first="${a##*/}"
-        case "${first,,}" in
-            dev|dev-https|postdownloadscripts|postinitscripts|fos-scripts)
-                die "$path belongs to the '$first' folder that FOG works with in the image store." ;;
-        esac
+        # Each of these can be a mount of its own.
+        for a in $private; do
+            ! placesOf "$d/$a" || ! overlaps ||
+                die "$path belongs to the '$a' folder that FOG works with in the image store."
+        done
     done
-    # /var holds databases, mail, logs and the state of services. Only an
-    # image store that is there makes a folder in it a data folder.
-    if isInside /var "$path" || { [[ $IN_STORE -eq 0 ]] && isInside "$path" /var; }; then
-        die "$path is in /var, where services keep their own files. It cannot be shared."
-    fi
+    varPlaces=()
+    ! placesOf /var || varPlaces=("${PLACES[@]}")
+    IN_STORE=0
+    for c in "${CANDIDATE[@]}"; do
+        stored=0
+        for d in "${STORE_ROOTS[@]}"; do
+            placesOf "$d" || continue
+            for r in "${PLACES[@]}"; do
+                isWithin "$c" "$r" || continue
+                stored=1 IN_STORE=1
+                # The first folder below the store, whatever its letter case.
+                first="${c#"${r%/}/"}"
+                first="${first%%/*}"
+                [[ " $private " != *" ${first,,} "* ]] ||
+                    die "$path belongs to the '$first' folder that FOG works with in the image store."
+            done
+        done
+        # /var holds databases, mail, logs and the state of services. Only an
+        # image store that is there makes a folder in it a data folder.
+        for r in "${varPlaces[@]+"${varPlaces[@]}"}"; do
+            if isWithin "$r" "$c" || { [[ $stored -eq 0 ]] && isWithin "$c" "$r"; }; then
+                die "$path is in /var, where services keep their own files. It cannot be shared."
+            fi
+        done
+    done
 
     # The folder can be part of a captured image, or hold one at any depth.
     a="$path"
@@ -450,10 +646,14 @@ reloadSamba() {
 }
 
 # Put the new text of $SMB_SHARES, file $1, in place: check, move, reload. An
-# empty $1 removes the file. $2 is a share that testparm must show, with its
-# path $3. On a failure the old files come back and the script ends.
+# empty $1 removes the file. To add a share, $2 is its name, which testparm
+# must show, and $3 its path. A failed add puts the old files back. A removal
+# (no $2) never does: that would share the folder again.
+#
+# smb.conf is the file that makes the shares active. An add moves it last and a
+# removal moves it first, so a kill between the two leaves "not shared".
 applySmb() {
-    local new="$1" name="${2:-}" path="${3:-}" conf check oldShares="" oldConf="" newConf="" dump errors ok=1
+    local new="$1" name="${2:-}" path="${3:-}" conf check oldShares="" oldConf="" newConf="" dump errors last ok=1
     # /etc/samba/smb.conf can be a link. Replace the file, not the link.
     conf=$(readlink -f "$SMB_CONF")
     tempFor "$conf"; newConf="$REPLY"
@@ -461,7 +661,9 @@ applySmb() {
     if [[ -z $new ]]; then
         smbConfWithout "$conf" > "$newConf" || die "Could not write in $(dirname "$conf"). Nothing was changed."
     elif [[ -n $name ]] && ! hasAnyInclude "$conf"; then
-        [[ $(tail -n 1 "$conf") != *\\ ]] || die "The last line of $SMB_CONF ends with \\. Correct that first. Nothing was changed."
+        last=$(tail -n 1 "$conf")
+        last="${last%"${last##*[![:space:]]}"}"
+        [[ $last != *\\ ]] || die "Line $(awk 'END { print NR }' "$conf") of $SMB_CONF, the last one, ends with \\, so the next line belongs to it. Correct that first. Nothing was changed."
         smbConfWith "$conf" > "$newConf" || die "Could not write in $(dirname "$conf"). Nothing was changed."
     fi
     cmp -s "$conf" "$newConf" && newConf=""
@@ -476,7 +678,11 @@ applySmb() {
         } 1' "${newConf:-$conf}" > "$check" || die "Could not write the copy for testparm. Nothing was changed."
     if ! dump=$(testparm -s "$check" 2>"$errors" </dev/null); then
         cat "$errors" >&2
-        die "testparm refused the new configuration of Samba. Nothing was changed."
+        if [[ -n $name ]] || testparm -s "$conf" >/dev/null 2>&1 </dev/null; then
+            die "testparm refused the new configuration of Samba. Nothing was changed."
+        fi
+        printf 'WARNING: testparm finds an error in %s. It is not from the share, which is removed now.\n' "$SMB_CONF" >&2
+        printf 'Samba can keep the old shares until it reads a correct file. Correct it, then restart Samba.\n' >&2
     fi
     if [[ -n $name ]] && ! awk -v want="[$name]" -v path="path = $path" '
         /^\[/ { here = ($0 == want) }
@@ -503,22 +709,34 @@ applySmb() {
     # No signal between here and the end of the swap: half of it is the state
     # that the rollback exists to prevent.
     trap '' HUP INT TERM
-    if [[ -n $new ]]; then
-        chmod 644 "$new" && installFile "$new" "$SMB_SHARES" || ok=0
+    if [[ -z $name ]]; then
+        if [[ -n $newConf ]]; then
+            installFile "$newConf" "$conf" || die "Could not change $SMB_CONF. The folder is still shared."
+        fi
+        if [[ -n $new ]]; then
+            chmod 644 "$new" && installFile "$new" "$SMB_SHARES" || die "Could not change $SMB_SHARES. The folder is still shared."
+        else
+            rm -f -- "$SMB_SHARES" || note "Could not remove $SMB_SHARES. Samba does not read it now."
+        fi
+        reloadSamba || die "The share is out of the files, but Samba did not reload. The folder can still be shared until you restart Samba."
+        trap 'exit 1' HUP INT TERM
+        return 0
     fi
+    chmod 644 "$new" && installFile "$new" "$SMB_SHARES" || ok=0
     if [[ $ok -eq 1 && -n $newConf ]]; then
         installFile "$newConf" "$conf" || ok=0
     fi
-    if [[ $ok -eq 1 && -z $new ]]; then
-        rm -f -- "$SMB_SHARES" || ok=0
-    fi
     [[ $ok -eq 1 ]] && { reloadSamba || ok=0; }
     if [[ $ok -eq 0 ]]; then
-        if [[ -n $oldShares ]]; then installFile "$oldShares" "$SMB_SHARES"; else rm -f -- "$SMB_SHARES"; fi
-        [[ -z $oldConf ]] || installFile "$oldConf" "$conf"
-        [[ -z $SMB_COPY ]] || rm -f -- "$SMB_COPY"
-        reloadSamba || printf 'Error: Samba does not reload with the old configuration too.\n' >&2
-        die "The change of Samba failed. The old configuration is back."
+        # smb.conf first: without its include line nothing is shared.
+        if [[ -n $oldConf ]] && restoreFile "$oldConf" "$conf"; then
+            rm -f -- "$SMB_COPY"
+        fi
+        restoreFile "$oldShares" "$SMB_SHARES"
+        if ! reloadSamba && [[ -z $NOT_BACK ]]; then
+            die "The change of Samba failed. The old files are back, but Samba does not reload with them."
+        fi
+        dieAfterRollback "The change of Samba failed."
     fi
     trap 'exit 1' HUP INT TERM
 }
@@ -548,6 +766,10 @@ renderSmb() {
 addSmb() {
     local name="$1" path="$2" users="$3" networks="$4" new dump value
     checkOwnFile "$SMB_SHARES"
+    # A new include line would share the old entries again as well.
+    if [[ -n $(smbNames) ]] && ! hasAnyInclude "$SMB_CONF"; then
+        die "$SMB_CONF does not include $SMB_SHARES, so the shares in it are not active. See 'list', and remove them first."
+    fi
     dump=$(testparm -s "$SMB_CONF" 2>/dev/null </dev/null) ||
         die "testparm finds an error in $SMB_CONF. Correct that first. Nothing was changed."
     if sed -n 's/^\[\(.*\)\]$/\1/p' <<< "$dump" | hasName "$name"; then
@@ -583,41 +805,118 @@ addSmb() {
 
 # --- NFS -----------------------------------------------------------------------
 
-# Put the new text of $NFS_SHARES, file $1, in place and reload. An empty $1
-# removes the file. On a failure the old file comes back and the script ends.
-applyNfs() {
-    local new="$1" old="" ok=1
+# What the server exports now: "<fsid> <client> <path>", one line for each
+# client. The table of exportfs has "path<TAB>client(options)", and exportfs -s
+# prints the same with a space, for a server that keeps the table elsewhere.
+nfsTable() {
+    { if [[ -r $NFS_ETAB ]]; then cat "$NFS_ETAB"; else exportfs -s 2>/dev/null; fi; } | awk '
+        match($0, /[ \t]+[^ \t]+\([^()]*\)[ \t]*$/) {
+            path = substr($0, 1, RSTART - 1); rest = substr($0, RSTART)
+            gsub(/\\040/, " ", path); sub(/^[ \t]+/, "", rest)
+            client = rest; sub(/\(.*/, "", client)
+            fsid = "-"
+            if (match(rest, /[(,]fsid=[0-9]+/)) fsid = substr(rest, RSTART + 6, RLENGTH - 6)
+            print fsid, client, path
+        }'
+}
+# The clients that have folder $1 now through the share with fsid $2. The fsid
+# tells our line from an export of the same folder by somebody else.
+nfsClients() {
+    nfsTable | awk -v path="$1" -v fsid="$2" '
+        { client = $2; id = $1; sub(/^[^ ]+ [^ ]+ /, "") } id == fsid && $0 == path { print client }'
+}
+# "<fsid> <path>" for each export line in file $1, which this script wrote.
+nfsLines() {
+    awk '/^\// { path = $1; gsub(/\\040/, " ", path); match($0, /fsid=[0-9]+/)
+        print substr($0, RSTART + 5, RLENGTH - 5), path }' "$1"
+}
+
+# Run exportfs -ra. It answers 1 for any export with a fault, such as a folder
+# of somebody else that is gone, so its status says nothing about our share.
+# The caller reads the table. This only says what exportfs reports.
+reloadNfs() {
+    local text
+    text=$(exportfs -ra 2>&1) && return 0
+    printf 'WARNING: exportfs reports a fault in the exports of this server:\n%s\n' "${text:-(no text)}" >&2
+    return 0
+}
+# After a reload: end the export of folder $1 with fsid $2 if it is still there.
+# Returns 1 when it stays.
+stopNfs() {
+    local client
+    while IFS= read -r client; do
+        # exportfs wants an IPv6 network as [address]/prefix.
+        [[ $client != *:* ]] || client="[${client%/*}]/${client##*/}"
+        exportfs -u "$client:$1" >&2
+    done < <(nfsClients "$1" "$2")
+    [[ -z $(nfsClients "$1" "$2") ]]
+}
+
+# Put the new text of $NFS_SHARES, file $1, in place and reload. The share is
+# folder $2 with fsid $3. When it is not active after that, the old file comes
+# back and the script ends.
+applyNfsAdd() {
+    local new="$1" path="$2" fsid="$3" old=""
     if [[ -f $NFS_SHARES ]]; then
         tempFor "$NFS_SHARES"; old="$REPLY"
         cp -p "$NFS_SHARES" "$old" || die "Could not copy $NFS_SHARES. Nothing was changed."
     fi
     trap '' HUP INT TERM
+    if chmod 644 "$new" && installFile "$new" "$NFS_SHARES"; then
+        reloadNfs
+        if [[ -n $(nfsClients "$path" "$fsid") ]]; then
+            trap 'exit 1' HUP INT TERM
+            return 0
+        fi
+    fi
+    restoreFile "$old" "$NFS_SHARES"
+    exportfs -ra >/dev/null 2>&1
+    stopNfs "$path" "$fsid" || NOT_BACK+="$(printf '\n  exportfs -ra   # %q is still shared' "$path")"
+    dieAfterRollback "The NFS server did not accept the share."
+}
+# Take the share $1 out of $NFS_SHARES and end its export. This never puts the
+# line back: that would share the folder again.
+applyNfsRemove() {
+    local name="$1" new="" fsid path
+    read -r fsid path < <(awk -v want="# share: ${name,,}" 'hit { print; exit } tolower($0) == want { hit = 1 }' "$NFS_SHARES" | nfsLines -)
+    if [[ $(nfsNames | wc -l) -gt 1 ]]; then
+        tempFor "$NFS_SHARES"; new="$REPLY"
+        nfsWithout "$name" > "$new" || die "Could not write $new. Nothing was changed."
+    fi
+    trap '' HUP INT TERM
     if [[ -n $new ]]; then
-        chmod 644 "$new" && installFile "$new" "$NFS_SHARES" || ok=0
+        chmod 644 "$new" && installFile "$new" "$NFS_SHARES"
     else
-        rm -f -- "$NFS_SHARES" || ok=0
-    fi
-    [[ $ok -eq 1 ]] && { exportfs -ra || ok=0; }
-    if [[ $ok -eq 0 ]]; then
-        if [[ -n $old ]]; then installFile "$old" "$NFS_SHARES"; else rm -f -- "$NFS_SHARES"; fi
-        exportfs -ra || printf 'Error: exportfs fails with the old configuration too.\n' >&2
-        die "The change of the NFS exports failed. The old configuration is back."
-    fi
+        rm -f -- "$NFS_SHARES"
+    fi || die "Could not change $NFS_SHARES. The folder is still shared."
+    reloadNfs
+    stopNfs "$path" "$fsid" ||
+        die "The share is out of the file, but the folder $path is STILL SHARED over NFS. Restart the NFS server to end it."
     trap 'exit 1' HUP INT TERM
 }
+# Exports with an fsid of this script that no exports file has: a removal that
+# was killed before the reload. Prints "<fsid> <path>".
+nfsLeftovers() {
+    local files
+    files=" $(cat "$NFS_CONF" "${NFS_SHARES%/*}"/*.exports 2>/dev/null | grep -oE 'fsid=[0-9]+' | cut -d= -f2 | tr '\n' ' ')"
+    nfsTable | awk -v files="$files" -v first="$FSID_FIRST" -v last="$FSID_LAST" '
+        $1 != "-" && $1 + 0 >= first && $1 + 0 <= last && !index(files, " " $1 " ") {
+            id = $1; sub(/^[^ ]+ [^ ]+ /, ""); if (!seen[id, $0]++) print id, $0 }'
+}
 
-# The first free fsid from 1000 up. FOG has 0 and 1, and the installer gives
+# The first free fsid of the range. FOG has 0 and 1, and the installer gives
 # the storage pools the first free ones from 2 up.
 freeFsid() {
-    local used id=1000
+    local used id=$FSID_FIRST
     used=" $(cat "$NFS_CONF" "${NFS_SHARES%/*}"/*.exports "${NFS_SHARES%/*}"/*.inactive 2>/dev/null |
         grep -oE 'fsid=[0-9]+' | cut -d= -f2 | tr '\n' ' ')"
     while [[ $used == *" $id "* ]]; do ((id += 1)); done
+    [[ $id -le $FSID_LAST ]] || return 1
     printf '%s' "$id"
 }
 
 addNfs() {
-    local name="$1" path="$2" networks="$3" new file other opts net line uid gid
+    local name="$1" path="$2" networks="$3" new file other opts net line uid gid fsid
     checkOwnFile "$NFS_SHARES"
     # Two lines for one folder: exportfs would mix the options of the two.
     for file in "$NFS_CONF" "${NFS_SHARES%/*}"/*.exports; do
@@ -628,9 +927,10 @@ addNfs() {
             /^[ \t]*\// { p = $1; gsub(/\\040/, " ", p); print p }' "$file")
     done
     uid=$(id -u "$NOBODY") && gid=$(id -g "$NOBODY") || die "This server has no account '$NOBODY'."
+    fsid=$(freeFsid) || die "There are too many NFS shares."
     # subtree_check: without it a client can guess its way to files of the same
     # file system outside the folder. See exports(5).
-    opts="ro,sync,subtree_check,root_squash,all_squash,anonuid=$uid,anongid=$gid,fsid=$(freeFsid)"
+    opts="ro,sync,subtree_check,root_squash,all_squash,anonuid=$uid,anongid=$gid,fsid=$fsid"
     line="${path// /\\040}"
     for net in $networks; do line+=" $net($opts)"; done
     mkdir -p "${NFS_SHARES%/*}" || die "Could not create ${NFS_SHARES%/*}."
@@ -639,7 +939,7 @@ addNfs() {
         if [[ -f $NFS_SHARES ]]; then cat "$NFS_SHARES"; else printf '%s\n' "$HEADER"; fi
         printf '# share: %s\n%s\n' "$name" "$line"
     } > "$new" || die "Could not write $new. Nothing was changed."
-    applyNfs "$new"
+    applyNfsAdd "$new" "$path" "$fsid"
 
     printf 'Added the NFS share %s for %s, read-only.\n' "$name" "$path"
     note "Mount it on a client with: mount -t nfs -o vers=3 <this server>:$(printf '%q' "$path") /mnt"
@@ -690,6 +990,7 @@ cmdAdd() {
     if [[ -z $users && $(( ${mode: -1} & 5 )) -ne 5 ]]; then
         note "The clients read as the account '$NOBODY', and $path is not open to all accounts. They will see nothing until its mode allows it."
     fi
+    note "Do not share a folder that holds snapins. A snapin folder that is set only in the web interface is not known here."
     if [[ $IN_STORE -eq 1 ]]; then
         printf '\nWARNING: %s is in the image store of FOG.\n' "$path"
         printf 'FOG exports the image store read-only over NFS to every address. Each computer\n'
@@ -699,12 +1000,13 @@ cmdAdd() {
 }
 
 cmdList() {
-    local out
+    local out smbActive=0 off="  (not active: run remove, then add)"
+    if [[ -f $SMB_CONF ]] && hasAnyInclude "$SMB_CONF"; then smbActive=1; fi
     checkOwnFile "$SMB_SHARES"
     checkOwnFile "$NFS_SHARES"
     out=$(
-        [[ ! -f $SMB_SHARES ]] || awk '
-            function show() { if (name != "" && name != "global") printf "smb  %s  %s  %s%s\n", name, path, who, net }
+        [[ ! -f $SMB_SHARES ]] || awk -v active="$smbActive" -v off="$off" '
+            function show() { if (name != "" && name != "global") printf "smb  %s  %s  %s%s%s\n", name, path, who, net, (active ? "" : off) }
             /^\[/ { show(); name = substr($0, 2, length($0) - 2); path = who = net = ""; next }
             { v = $0; sub(/^[^=]*= ?/, "", v) }
             /^ *path =/ { path = v }
@@ -712,19 +1014,27 @@ cmdList() {
             /^ *valid users = ./ { who = "users: " v }
             /^ *hosts allow =/ { net = "  networks: " v }
             END { show() }' "$SMB_SHARES"
-        [[ ! -f $NFS_SHARES ]] || awk '
+        [[ ! -f $NFS_SHARES ]] || awk -v off="$off" '
+            kind == "table" { id = $1; sub(/^[^ ]+ [^ ]+ /, ""); now[id, $0] = 1; next }
             /^# share: / { name = substr($0, 10); next }
             /^\// {
                 path = $1; gsub(/\\040/, " ", path); net = ""
                 for (i = 2; i <= NF; i++) { n = $i; sub(/\(.*/, "", n); net = net (net == "" ? "" : ", ") n }
-                printf "nfs  %s  %s  networks: %s\n", name, path, net
-            }' "$NFS_SHARES"
+                match($0, /fsid=[0-9]+/); id = substr($0, RSTART + 5, RLENGTH - 5)
+                printf "nfs  %s  %s  networks: %s%s\n", name, path, net, ((id, path) in now ? "" : off)
+            }' kind=table <(nfsTable) kind=shares "$NFS_SHARES"
     )
     if [[ -n $out ]]; then printf '%s\n' "$out"; else echo "There are no shares."; fi
 }
 
+# The dated copies of smb.conf that the first SMB share made.
+smbCopies() {
+    local f
+    for f in "$(readlink -f "$SMB_CONF")".fog-share.*; do [[ ! -f $f ]] || printf '  %s\n' "$f"; done
+}
+
 cmdRemove() {
-    local name="${1:-}" new=""
+    local name="${1:-}" new="" left fsid path
     [[ $# -eq 1 ]] || die "'remove' needs one name. See --help."
     checkName "$name"
     takeLock
@@ -743,15 +1053,25 @@ cmdRemove() {
         if [[ $SAMBA_STOPPED -eq 0 ]] && ! smbcontrol smbd close-share "$name" >/dev/null 2>&1; then
             note "A client that is connected now can keep its connection. To end it, restart Samba."
         fi
+        if [[ -z $new && -n $(smbCopies) ]]; then
+            note "The copies of $SMB_CONF from before the include line are still there. Delete them when you do not need them:"
+            smbCopies
+        fi
     elif nfsNames | hasName "$name"; then
         requireServer nfs
-        if [[ $(nfsNames | wc -l) -gt 1 ]]; then
-            tempFor "$NFS_SHARES"; new="$REPLY"
-            nfsWithout "$name" > "$new" || die "Could not write $new. Nothing was changed."
-        fi
-        applyNfs "$new"
+        applyNfsRemove "$name"
     else
-        die "This script made no share with the name '$name'. See 'list'."
+        left=""
+        ! command -v exportfs >/dev/null 2>&1 || left=$(nfsLeftovers)
+        [[ -n $left ]] || die "This script made no share with the name '$name'. See 'list'."
+        # A run that was killed took the line out and did not reload.
+        reloadNfs
+        while read -r fsid path; do
+            stopNfs "$path" "$fsid" || die "The folder $path is STILL SHARED over NFS. Restart the NFS server to end it."
+            printf 'The folder %s was still shared over NFS after an earlier removal. That is ended now.\n' "$path"
+        done <<< "$left"
+        printf "There is no share with the name '%s' in the files.\n" "$name"
+        return 0
     fi
     printf 'Removed the share %s. The folder and its files are still there.\n' "$name"
 }
@@ -760,7 +1080,7 @@ cmdRemove() {
 # and NFS can be gone by now, so a failed reload does not stop it. Prints each
 # file that it cannot remove, and then returns 1.
 removeAllShares() {
-    local conf new st=0
+    local conf new lines fsid path st=0
     if [[ -f $SMB_CONF ]] && hasOurInclude "$SMB_CONF"; then
         conf=$(readlink -f "$SMB_CONF")
         if new=$(mktemp "$conf.tmp.XXXXXX") && cp -p "$conf" "$new" &&
@@ -777,8 +1097,14 @@ removeAllShares() {
         reloadSamba >/dev/null 2>&1
     fi
     if isOwnFile "$NFS_SHARES"; then
+        lines=$(nfsLines "$NFS_SHARES")
         rm -f -- "$NFS_SHARES" || { printf 'Could not remove %s\n' "$NFS_SHARES"; st=1; }
-        command -v exportfs >/dev/null 2>&1 && exportfs -ra >/dev/null 2>&1
+        if command -v exportfs >/dev/null 2>&1; then
+            reloadNfs
+            while read -r fsid path; do
+                [[ -z $path ]] || stopNfs "$path" "$fsid" || { printf '%s is still shared over NFS\n' "$path"; st=1; }
+            done <<< "$lines"
+        fi
     fi
     return $st
 }

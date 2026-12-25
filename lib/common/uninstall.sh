@@ -292,6 +292,20 @@ _fogShareFiles() {
         true
     )
 }
+# The copies of the Samba configuration from before the first share. They are the
+# administrator's configuration, so the uninstaller only names them.
+_fogShareCopies() {
+    [[ -r $_fogShareScript ]] || return 0
+    (
+        . "$_fogShareScript"
+        copies=$(smbCopies)
+        [[ -z $copies ]] && return 0
+        echo "   The following will be LEFT in place:"
+        echo
+        echo "$copies" | sed 's/^ */     /'
+        echo
+    )
+}
 _removeFogShares() {
     [[ -r $_fogShareScript ]] || return 0
     ( . "$_fogShareScript"; removeAllShares ) >>$error_log 2>&1
@@ -380,6 +394,7 @@ uninstallFOG() {
     esac
     echo "     (the current versions are kept as <file>.fog-uninstall.$timestamp)"
     echo
+    _fogShareCopies
 
     plan_db="KEPT"; plan_images="KEPT"; plan_snapins="KEPT"
     plan_ssl="KEPT"; plan_user="KEPT"

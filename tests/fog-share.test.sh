@@ -16,7 +16,7 @@
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 script="$root/bin/fog-share.sh"
-work=$(readlink -f "$(mktemp -d)")
+work=$(readlink -f "$(mktemp -d /tmp/fog-share.XXXXXX)")
 trap 'rm -rf "$work"' EXIT
 
 pass=0
@@ -47,6 +47,7 @@ expand() {
 }
 if [[ -n $param ]]; then echo Never; exit 0; fi
 echo "Load smb config files from $file" >&2
+[[ -e $STUB/testparm-hides && $file == *.tmp.* ]] && exec cat "$STUB/testparm-hides"
 if [[ -e $STUB/testparm-fails ]]; then echo "Error loading services." >&2; exit 1; fi
 expand "$file" | awk '
     /^[ \t]*([#;]|$)/ { next }
@@ -56,11 +57,29 @@ expand "$file" | awk '
     END { if (bad) exit 1; print "# Global parameters"; for (i = 1; i <= n; i++) printf "%s\n%s\n\n", order[i], body[order[i]] }' || exit 1
 echo "Loaded services file OK." >&2
 EOF
+# Keeps its table in the etab file, in the format of the real one. As the real
+# one, -ra answers 1 when the folder of any export is missing.
 cat > "$work/bin/exportfs" <<'EOF'
 #!/bin/bash
 echo "exportfs $*" >> "$STUB/log"
-[[ -e $STUB/exportfs-fails ]] && { echo "exportfs: Failed to stat" >&2; exit 1; }
-exit 0
+etab=$FOG_SHARE_NFS_ETAB rc=0
+case "$1" in
+    -ra)
+        [[ -e $STUB/exportfs-fails ]] && { echo "exportfs: broken" >&2; exit 1; }
+        [[ -e $STUB/etab-stuck ]] && exit 0
+        : > "$etab"
+        while read -r path clients; do
+            [[ $path == /* ]] || continue
+            [[ -d ${path//\\040/ } ]] || { echo "exportfs: Failed to stat ${path//\\040/ }: No such file or directory" >&2; rc=1; continue; }
+            for c in $clients; do printf '%s\t%s(rw,sync,%s,sec=sys)\n' "$path" "${c%%(*}" "$(sed 's/^[^(]*(//; s/)$//' <<< "$c")" >> "$etab"; done
+        done < <(cat "$FOG_SHARE_NFS_CONF" "${FOG_SHARE_NFS_SHARES%/*}"/*.exports)
+        exit "$rc" ;;
+    -u)
+        [[ -e $STUB/unexport-fails ]] && exit 1
+        path=${2#*:/}; client=${2%%:/*}; client=${client/\[/}; client=${client/\]/}
+        path="/${path// /\\040}"
+        P="$path" C="$client(" awk 'index($0, ENVIRON["P"] "\t" ENVIRON["C"]) != 1' "$etab" > "$etab.new"; cat "$etab.new" > "$etab"; rm "$etab.new" ;;
+esac
 EOF
 cat > "$work/bin/systemctl" <<'EOF'
 #!/bin/bash
@@ -72,6 +91,31 @@ esac
 EOF
 printf '#!/bin/bash\necho "smbcontrol $*" >> "$STUB/log"\n' > "$work/bin/smbcontrol"
 printf '#!/bin/bash\nexit 0\n' > "$work/bin/smbd"
+# As the flock of BusyBox: no -w, and the status 1 for an error too.
+cat > "$work/bin/flock" <<'EOF'
+#!/bin/bash
+[[ -e $STUB/flock-fails ]] && { echo "flock: Bad file descriptor" >&2; exit 1; }
+[[ $1 == -n ]] || { echo "flock: invalid option -- '${1#-}'" >&2; exit 1; }
+exec /usr/bin/flock "$@"
+EOF
+# Fails from call number $STUB/mv-fails on.
+cat > "$work/bin/mv" <<'EOF'
+#!/bin/bash
+if [[ -s $STUB/mv-fails ]]; then
+    n=$(cat "$STUB/mv-fails")
+    [[ $n -gt 1 ]] || { echo "mv: No space left on device" >&2; exit 1; }
+    echo $((n - 1)) > "$STUB/mv-fails"
+fi
+exec /usr/bin/mv "$@"
+EOF
+cat > "$work/bin/getent" <<'EOF'
+#!/bin/bash
+case "$1 $2" in
+    "passwd toor") echo "toor:x:0:0::/root:/bin/sh"; exit 0 ;;
+    "group admins0") echo "admins0:x:0:"; exit 0 ;;
+esac
+exec /usr/bin/getent "$@"
+EOF
 # Not the tools of the box that runs the test.
 printf '#!/bin/bash\nexit 0\n' > "$work/bin/restorecon"
 printf '#!/bin/bash\necho Enforcing\n' > "$work/bin/getenforce"
@@ -114,6 +158,8 @@ name='clobbered' path='clobbered' networks='clobbered'
 EOF
     export FOG_SHARE_SMB_CONF="$S/etc/samba/smb.conf" FOG_SHARE_SMB_SHARES="$S/etc/samba/fog-shares.conf"
     export FOG_SHARE_NFS_CONF="$S/etc/exports" FOG_SHARE_NFS_SHARES="$S/etc/exports.d/fog-shares.exports"
+    export FOG_SHARE_NFS_ETAB="$S/etab" FOG_SHARE_LOCK_WAIT=30
+    unset FOG_SHARE_MOUNTINFO
     export FOG_SHARE_LOCK="$S/lock" FOG_SHARE_FOG_CONF="$S/fog.conf" FOG_SHARE_SYSTEMD_DIR="$S/systemd"
     unset fogprogramdir
 }
@@ -132,6 +178,7 @@ systemPath() {
     out=$( . "$script"; requireRoot() { :; }; main add smb x "$1" --guest 2>&1)
     rc=$?
 }
+etab() { sed 's/(.*fsid=/ /; s/,.*//' "$S/etab"; }
 state() { (cd "$S/etc" && find . -type f | sort | while IFS= read -r f; do echo "$f $(stat -c %a "$f")"; cat "$f"; done); }
 # The command fails with text $1 and changes no file in etc.
 refused() {
@@ -164,17 +211,20 @@ refused "not the two together" add smb media "$media" --users a --guest
 refused "needs --network" add nfs media "$media"
 refused "NFS has no sign-in" add nfs media "$media" --users a --network 10.0.0.0/8
 refused "Unknown option" add smb media "$media" --guest --writable
-for n in '*' 0.0.0.0/0 10.0.0.0/0 0.0.0.0/1 128.0.0.0/1 ::/0 ::ffff:0:0/96 2000::/3 10.0.0.0 10.0.0/24 \
+for n in '*' 0.0.0.0/0 10.0.0.0/0 0.0.0.0/1 128.0.0.0/1 ::/0 ::ffff:0:0/96 ::ffff:a00:0/104 0:0:0:0:0:ffff::/96 0:0:0:0:0:FFFF:a00:0/104 0::/8 ::/64 0:0::0/0 2000::/3 10.0.0.0 10.0.0/24 \
     10.0.0.256/24 10.0.0.0/33 010.0.0.0/8 fd00:::/8 fd00::1::/64 fd00:1/64 fd00::12345/64 '10.0.0.0/8(rw)' \
     '10.0.0.0/8 *' $'10.0.0.0/8\n*' "" example.org; do
     refused "" add nfs media "$media" --network "$n"
     refused "" add smb media "$media" --guest --network "$n"
 done
+for n in ::1/128 ::a:b/112 fd00::/8 fe80::/10 2001:db8:1:2:3:4:5:6/128 1::/16 10.0.0.0/8 10.0.5.7/32; do
+    out=$( . "$script"; checkNetwork "$n" 2>&1) && ok || bad "the network $n is accepted" "$out"
+done
 for n in "" . -x 'a b' $'a\n[global]' $'a\n' 'a"' 'a]' 'a%u' 'a$' 'print$' 'IPC$' 'a/b' 'a#' 'é' "$(printf 'a%.0s' {1..65})"; do
     refused "The name can hold only" add smb "$n" "$media" --guest
 done
 for n in global HOMES printers; do refused "Samba uses the name" add smb "$n" "$media" --guest; done
-for n in "" , a, ',a' 'a b' 'a%u' $'a\nguest ok = yes' '&grp' 'DOM\' root 'a,root' '@' 'a#b' 'a"'; do
+for n in "" , a, ',a' 'a b' 'a%u' $'a\nguest ok = yes' '&grp' 'DOM\' root 'a,root' ROOT @root @Root 'DOM\root' 'a,DOM\Root' toor TOOR 'DOM\toor' @admins0 '@DOM\admins0' 0 +staff '@+staff' '@' 'a#b' 'a"'; do
     refused "--users" add smb media "$media" --users "$n"
 done
 refused "already has a share" add smb mydata "$media" --guest
@@ -289,6 +339,7 @@ smb  Guests  $S/data/my files  guest" "list"
     is "$rc" 0 "remove the last one, any letter case"
     cmp -s "$work/smb.before" "$S/etc/samba/smb.conf" && ok || bad "smb.conf is byte for byte as before ($eol a last line end)"
     [[ ! -e $S/etc/samba/fog-shares.conf ]] && ok || bad "the file is gone"
+    has "$out" "$(ls "$S"/etc/samba/smb.conf.fog-share.*)" "the last remove names the copy of smb.conf"
     refused "made no share" remove media
 done
 
@@ -305,19 +356,79 @@ is "$(cat "$S/etc/samba/smb.conf"; echo x)" "$smbconf
 newServer
 touch "$STUB/testparm-fails"; refused "testparm finds an error" add smb media "$media" --guest
 rm "$STUB/testparm-fails"
-touch "$STUB/reload-fails"; refused "The old configuration is back" add smb media "$media" --guest
+touch "$STUB/reload-fails"; refused "The old files are back, but Samba does not reload" add smb media "$media" --guest
 rm "$STUB/reload-fails"
 run add smb media "$media" --guest
 rm -f "$S"/etc/samba/smb.conf.fog-share.*
 touch "$STUB/reload-fails"
-refused "The old configuration is back" add smb two "$media" --guest
-refused "The old configuration is back" remove media
-rm "$STUB/reload-fails"
-touch "$STUB/testparm-fails"; refused "Nothing was changed" remove media
-rm "$STUB/testparm-fails"
+refused "The old files are back, but Samba does not reload" add smb two "$media" --guest
+# A removal does not put the share back.
+run remove media
+is "$rc" 1 "remove: a failed reload is an error"
+has "$out" "can still be shared until you restart Samba" "it says the folder can still be shared"
+is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "the include line is out all the same"
+[[ ! -e $S/etc/samba/fog-shares.conf ]] && ok || bad "the share is out all the same"
 newServer
-printf 'comment = x \\' >> "$S/etc/samba/smb.conf"
-refused "ends with" add smb media "$media" --guest
+run add smb media "$media" --guest
+touch "$STUB/testparm-fails"
+run remove media
+is "$rc" 0 "remove works when smb.conf had a fault before"
+has "$out" "Error loading services." "what testparm reports is printed"
+has "$out" "WARNING: testparm finds an error" "the fault is said"
+is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "the share is gone from smb.conf"
+
+# testparm answers 0, but does not show the share as asked.
+newServer
+for text in '[global]' "[media]
+	path = /etc" "[media]
+	path = $media
+	read only = No" "[other]
+	path = $media"; do
+    printf '%s\n' "$text" > "$STUB/testparm-hides"
+    refused "does not show the new share as a read-only share" add smb media "$media" --guest
+done
+
+for end in '\' '\\  ' $'\\\r' $'\\ \t'; do
+    newServer
+    printf 'comment = x %b' "$end" >> "$S/etc/samba/smb.conf"
+    refused "Line 7 of" add smb media "$media" --guest
+    printf '\n' >> "$S/etc/samba/smb.conf"
+    refused "Line 7 of" add smb media "$media" --guest
+done
+
+# The rollback says "back" only when it is.
+newServer
+run add smb one "$media" --guest
+touch "$STUB/reload-fails"; echo 2 > "$STUB/mv-fails"
+run add smb two "$media" --guest
+is "$rc" 1 "a rollback that fails is an error"
+has "$out" "The old configuration is NOT back" "it says so"
+[[ $out != *"configuration is back"* ]] && ok || bad "it does not say the opposite"
+line=$(grep -o 'mv -f .*' <<< "$out")
+rm "$STUB/mv-fails" "$STUB/reload-fails"
+(eval "$line"); is "$(grep '^\[' "$S/etc/samba/fog-shares.conf")" "[one]
+[global]" "the command that it names restores the file"
+
+# A kill between the two moves of the first add: the shares are not active.
+newServer
+run add smb media "$media" --guest
+cp "$S/etc/samba/fog-shares.conf" "$work/half"
+run remove media
+cp "$work/half" "$S/etc/samba/fog-shares.conf"
+run list
+is "$out" "smb  media  $media  guest  (not active: run remove, then add)" "list marks an SMB share without the include line"
+refused "are not active" add smb two "$media" --guest
+run remove media
+is "$rc" 0 "remove cleans up after a kill"
+is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "smb.conf stays as it is"
+# The order: when the second move of an add fails, smb.conf has no include line.
+newServer
+cat > "$work/order" <<'EOF'
+installFile() { echo "$2" >> "$STUB/moves"; mv -f -- "$1" "$2"; }
+EOF
+( . "$script"; . "$work/order"; requireRoot() { :; }; SYSTEM_FOLDERS=(); main add smb media "$media" --guest) >/dev/null 2>&1
+is "$(cat "$STUB/moves")" "$S/etc/samba/fog-shares.conf
+$S/etc/samba/smb.conf" "an add moves smb.conf last"
 newServer
 touch "$STUB/samba-stopped"
 run add smb media "$media" --guest
@@ -352,7 +463,6 @@ is "$out" "nfs  media  $S/images/media  networks: 10.0.5.0/24, fd00:5::/64
 nfs  two  $S/data/two words  networks: 10.0.0.0/8" "list of NFS"
 touch "$STUB/exportfs-fails"
 refused "The old configuration is back" add nfs three "$S/data/media" --network 10.0.0.0/8
-refused "The old configuration is back" remove media
 rm "$STUB/exportfs-fails"
 run remove media
 is "$(grep -c '^/' "$S/etc/exports.d/fog-shares.exports")" 1 "one NFS share is left"
@@ -360,9 +470,135 @@ run remove two
 [[ $rc -eq 0 && ! -e $S/etc/exports.d/fog-shares.exports ]] && ok || bad "the last NFS share takes the file with it" "$out"
 is "$(find "$S/etc" -name '*.tmp.*')" "" "no temporary file is left"
 
+# An export of somebody else whose folder is gone makes exportfs -ra answer 1.
+newServer
+printf '%s 10.2.2.2(ro)\n' "$S/gone" >> "$S/etc/exports"
+run add nfs media "$media" --network 10.0.5.0/24 --network fd00:5::/64
+is "$rc" 0 "add works beside a stale export"
+has "$out" "Failed to stat $S/gone" "the stale export is named"
+has "$(etab)" "$media	10.0.5.0/24 1001" "the share is active"
+run remove media
+is "$rc" 0 "remove works beside a stale export"
+has "$out" "Failed to stat $S/gone" "the stale export is named again"
+[[ $(etab) != *"$media"* && ! -e $S/etc/exports.d/fog-shares.exports ]] && ok || bad "the folder is not exported any more" "$(etab)"
+
+# The share stays in the table: end it for each client.
+newServer
+run add nfs media "$S/data/my files x" --network 10.0.5.0/24
+mkdir "$S/data/my files x"
+run add nfs media "$S/data/my files x" --network 10.0.5.0/24 --network fd00:5::/64
+touch "$STUB/etab-stuck"
+run remove media
+is "$rc" 0 "remove ends an export that the reload left"
+has "$(cat "$STUB/log")" "exportfs -u [fd00:5::]/64:$S/data/my files x" "an IPv6 client is in brackets"
+[[ $(etab) != *"files\\040x"* ]] && ok || bad "no client is left" "$(etab)"
+rm "$STUB/etab-stuck"
+run add nfs media "$media" --network 10.0.5.0/24
+touch "$STUB/etab-stuck" "$STUB/unexport-fails"
+run remove media
+is "$rc" 1 "remove fails when the export stays"
+has "$out" "$media is STILL SHARED" "it says that the folder is still shared"
+[[ ! -e $S/etc/exports.d/fog-shares.exports ]] && ok || bad "the line does not come back"
+
+# A kill after the line went out and before the reload.
+rm "$STUB/etab-stuck" "$STUB/unexport-fails"
+has "$(etab)" "$media" "the export is left over"
+run remove media
+is "$rc" 0 "remove ends an export without a line"
+has "$out" "$media was still shared over NFS after an earlier removal" "it says so"
+[[ $(etab) != *"$media"* ]] && ok || bad "it is ended" "$(etab)"
+refused "made no share" remove media
+# A kill after the line went in and before the reload.
+run add nfs media "$media" --network 10.0.5.0/24
+: > "$S/etab"
+run list
+is "$out" "nfs  media  $media  networks: 10.0.5.0/24  (not active: run remove, then add)" "list marks an NFS share that is not exported"
+
+# --- where a folder really is --------------------------------------------------------------------
+# From a Fedora laptop: / and /home are subvolumes of one btrfs disk. Then a
+# data disk, a bind mount of a folder of FOG, one of a parent of it, a mount
+# below /data, and a mount that a later one hides.
+cat > "$work/mountinfo" <<'EOF'
+46 1 0:38 /root / rw,relatime shared:1 - btrfs /dev/nvme0n1p3 rw,subvol=/root
+42 46 0:9 / /dev rw,nosuid shared:2 - devtmpfs devtmpfs rw
+70 46 0:38 /@home /home rw,relatime shared:3 - btrfs /dev/nvme0n1p3 rw,subvol=/@home
+71 46 8:17 / /images rw,relatime shared:4 - ext4 /dev/sdb1 rw
+72 46 0:38 /root/opt/fog/snapins /mnt/snap rw,relatime shared:1 - btrfs /dev/nvme0n1p3 rw,subvol=/root
+73 46 0:38 /root/opt /mnt/opt rw,relatime shared:1 - btrfs /dev/nvme0n1p3 rw,subvol=/root
+74 46 8:33 / /data rw,relatime shared:5 - xfs /dev/sdc1 rw
+75 74 8:17 /dev /data/two\040words/up rw,relatime shared:4 - ext4 /dev/sdb1 rw
+76 46 8:49 / /srv/old/deep rw,relatime shared:6 - xfs /dev/sdd1 rw
+77 46 8:65 / /srv/old rw,relatime shared:7 - xfs /dev/sde1 rw
+78 46 0:4 net:[4026531840] /data/ns rw shared:8 - nsfs nsfs rw
+EOF
+places() { printf '%s\n' "$@" | (. "$script"; truePlaces "$work/mountinfo"); }
+is "$(places /home/ann/x / /etc /images /images/dev/x "/mnt/snap/a b" /mnt/opt/fog /imagesx /srv/old/deep/x)" "path 0:38:/@home/ann/x
+path 0:38:/root
+path 0:38:/root/etc
+path 8:17:/
+path 8:17:/dev/x
+path 0:38:/root/opt/fog/snapins/a b
+path 0:38:/root/opt/fog
+path 0:38:/root/imagesx
+path 8:65:/deep/x" "the true place of a path"
+is "$(places "/data")" "path 8:33:/
+inner 8:17:/dev" "the mounts below a folder"
+is "$(places "/srv")" "path 0:38:/root/srv
+inner 8:65:/" "a hidden mount is not one of them"
+is "$(printf '/data\n' | (. "$script"; truePlaces /dev/null))" "" "no mount at /: no answer"
+overlap() {
+    (
+        . "$script"; MOUNTINFO="$work/mountinfo"
+        readPlaces "$1"; CANDIDATE=("${PLACES[@]}" "${INNER[@]+"${INNER[@]}"}")
+        readPlaces "$2"; overlaps
+    )
+}
+for pair in '/mnt/snap /opt/fog' '/mnt/snap/x /opt/fog' '/mnt/opt /opt/fog' '/mnt/opt/fog /opt/fog' \
+    '/data /images/dev' '/opt/fog /opt/fog' '/opt /opt/fog'; do
+    overlap ${pair} && ok || bad "these overlap: $pair"
+done
+for pair in '/data/media /images/dev' '/home/ann/x /etc' '/data /opt/fog' '/home/ann/x /root' '/images/media /images/dev' '/opt/fogx /opt/fog'; do
+    ! overlap ${pair} && ok || bad "these do not overlap: $pair"
+done
+newServer
+export FOG_SHARE_MOUNTINFO=/dev/null
+refused "Could not read the mounts" add smb media "$media" --guest
+
+# The whole script with real bind mounts, in a mount namespace of its own.
+newServer
+mkdir "$S/data/"{bind1,bind2,bind3,good,up} "$S/data/up/in" "$S/images/dev/x/y"
+cat > "$work/ns.sh" <<EOF
+script="$script" S="$S"
+$(declare -f run)
+mount --bind "\$S/opt/fog/snapins" "\$S/data/bind1" && mount --bind "\$S/images/dev/x" "\$S/data/bind2" &&
+    mount --bind "\$S/opt" "\$S/data/bind3" && mount --bind "\$S/git" "\$S/data/up/in" &&
+    mount --bind "\$S/images/media" "\$S/data/good" || exit 77
+for d in bind1 bind2 bind2/y bind3 up good; do
+    run add smb "s-\${d//\\//-}" "\$S/data/\$d" --guest
+    echo "\$d \$rc \$(grep -c 'WARNING: .* is in the image store' <<< "\$out")"
+done
+EOF
+if out=$(unshare -rm bash "$work/ns.sh" 2>/dev/null); then
+    is "$out" "bind1 1 0
+bind2 1 0
+bind2/y 1 0
+bind3 1 0
+up 1 0
+good 0 1" "a bind mount of a refused folder is refused, and one of a data folder is not"
+else
+    echo "  SKIP  no private mount namespace here: the bind mount run is left out"
+fi
+
 # --- two at once ------------------------------------------------------------------------------
 newServer
 pids=()
+newServer
+touch "$STUB/flock-fails"
+refused "flock does not work here" add smb media "$media" --guest
+rm "$STUB/flock-fails"
+export FOG_SHARE_LOCK_WAIT=1
+(exec 8>"$S/lock"; /usr/bin/flock 8; fail=0; refused "Another fog-share.sh is running" add smb media "$media" --guest; [[ $fail -eq 0 ]]) && ok || bad "a held lock is said"
+export FOG_SHARE_LOCK_WAIT=30
 for i in 1 2 3 4 5; do
     mkdir "$S/data/p$i"
     (run add smb "p$i" "$S/data/p$i" --guest; exit "$rc") & pids+=($!)
@@ -388,10 +624,15 @@ out=$(error_log="$S/err"; . "$root/lib/common/uninstall.sh"; _fogShareFiles; _re
 has "$out" "fog-shares.conf" "the uninstaller names the SMB file"
 has "$out" "fog-shares.exports" "the uninstaller names the NFS file"
 has "$out" "rc=0" "the uninstaller step works"
+[[ $(etab) != *"$S/data/p"* ]] && ok || bad "the uninstaller ends the NFS export"
+out=$( . "$root/lib/common/uninstall.sh"; _fogShareCopies)
+has "$out" "LEFT in place" "the uninstaller says that the copies stay"
+has "$out" "$(ls "$S"/etc/samba/smb.conf.fog-share.*)" "it names the copy of smb.conf"
 is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "the uninstaller takes the include line out"
 [[ ! -e $S/etc/samba/fog-shares.conf && ! -e $S/etc/exports.d/fog-shares.exports ]] && ok || bad "the uninstaller removes both files"
 body=$(sed -n '/^uninstallFOG() {/,$p' "$root/lib/common/uninstall.sh")
 has "$body" "_fogShareFiles" "uninstallFOG names the shares"
+has "$body" "_fogShareCopies" "uninstallFOG names the copies"
 has "$body" "_removeFogShares" "uninstallFOG removes the shares"
 is "$(grep -rlE 'fog-shares|smb\.conf' "$root/lib" "$root/bin" "$root/packages/web/src" | sort)" "$script" \
     "no installer step names the files of the shares, so an update keeps them"
