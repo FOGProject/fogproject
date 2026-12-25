@@ -24,9 +24,10 @@
  *  6. Allowed: the inner image, a folder with the same start of its name,
  *     and an image inside that is on no storage group of the node and has no
  *     folder there. With a folder there, the capture is refused.
- *  7. A kept copy of another image, at any depth: refused. Allowed: a copy of
- *     the image itself, of an image that is gone, one whose delete began, one
- *     in a chunk store, and one behind a link.
+ *  7. A kept copy of another image, at any depth: refused, also when that
+ *     image is in Recently Deleted (#3735). Allowed: a copy of the image
+ *     itself, of an image that is gone, one with no ID, one whose delete
+ *     began, one in a chunk store, and one behind a link.
  *  8. A change of the image row during the wait is not written back. With
  *     another path, or no row, the capture is refused and its upload stays.
  *
@@ -50,6 +51,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
 require_once __DIR__ . '/lib/no-rand-wait.php';
 require_once __DIR__ . '/lib/local-disk-ssh.php';
 
@@ -357,6 +359,43 @@ $t->check(
 );
 $t->check('and nothing moved, and the task is open', $before === $tree() && [3, 0] === $stored($a));
 LocalDiskSsh::remove($root . '/deep/a');
+// Image 20 is in Recently Deleted (#3735).
+foreach (['deep/b.movetmp.img20.gen1', 'deep/a/b.movetmp.img20.gen1'] as $copy) {
+    binImage($pdo, 20, 'Binned', 'binned');
+    $put($copy, 'the copy that a restore needs');
+    $before = $tree();
+    $got = ckoCheckout($a, 1);
+    $t->check(
+        "$copy of an image in Recently Deleted stops the capture, and the text says so ($got)",
+        0 === strpos($got, "The folder of image Deep contains $root/$copy, a kept copy of image Binned, which is in Recently Deleted. ")
+    );
+    $t->check('and nothing moved, and the task is open', $before === $tree() && [3, 0] === $stored($a));
+    // Another request changes Recently Deleted between the two reads.
+    foreach (
+        [
+            'a restore' => ["INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (20, 'Back', 'binned')", ', a kept copy of image Back, so this capture '],
+            'a failure' => ['RENAME TABLE `deletedObjects` TO `gone_deletedObjects`', 'Unable to verify the capture destination: ']
+        ] as $what => list($sql, $says)
+    ) {
+        $pdo->exec('DELETE FROM `deletedObjects`');
+        BinReadStatement::arm($pdo, 0, static function () use ($pdo, $sql) {
+            $pdo->exec($sql);
+        });
+        $got = ckoCheckout($a, 1);
+        $ran = BinReadStatement::disarm();
+        $t->check("$what between the two reads stops the capture ($got)", $ran && false !== strpos($got, $says));
+        $t->check('and nothing moved, and the task is open', $before === $tree() && [3, 0] === $stored($a));
+        $pdo->exec('DELETE FROM `images` WHERE `imageID` = 20');
+        if ($ran && 'a failure' === $what) {
+            $pdo->exec('RENAME TABLE `gone_deletedObjects` TO `deletedObjects`');
+        }
+    }
+    LocalDiskSsh::remove($root . '/' . $copy);
+}
+binImage($pdo, 20, 'Binned', 'binned');
+binImage($pdo, 10, 'Deep', 'deep');
+$put('deep/a/h.movetmp', 'no ID');
+$put('deep/a/i.movetmp.img20.gen1.drop', 'its delete began, and its image is in Recently Deleted');
 $put('deep/a/b.movetmp.img999.gen1', 'no such image');
 $put('deep/a/c.movetmp.img11.gen2.drop', 'its delete began');
 $put('deep/a/d.movetmp.img10.gen1', 'its own');

@@ -316,12 +316,13 @@ $apiLocal = static function () use ($reset, $pdo) {
     $pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (1, 22)');
 };
 $there = static function () use ($pdo) {
-    return (int)$pdo->query("SELECT COUNT(*) FROM `users` WHERE `uId` = 20 AND `uAPIOnly` = 0 AND `uAuthSource` = ''")->fetchColumn();
+    return (int)$pdo->query("SELECT COUNT(*) FROM `users` WHERE `uId` = 20 AND `uAPIOnly` = 0 AND `uDisabled` = 0 AND `uAuthSource` = ''")->fetchColumn();
 };
 foreach ([
     'becomes API-only' => ['PUT', '/fog/user/20', '{"apionly":1}'],
     'becomes API-only in a bulk edit' => ['PUT', '/fog/user/join', '{"ids":[20],"apionly":1}'],
     'moves to a directory' => ['PUT', '/fog/user/20', '{"authsource":"ldap"}'],
+    'is disabled' => ['PUT', '/fog/user/20', '{"disabled":1}'],
     'is deleted' => ['DELETE', '/fog/user/20', ''],
 ] as $label => list($method, $uri, $body)) {
     $apiLocal();
@@ -377,6 +378,21 @@ $apiLocal();
 $pdo->exec('UPDATE `users` SET `uType` = 2 WHERE `uId` = 20');
 $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"type":2,"display":"seen"}');
 $t->check('PUT the stored type 2 again is stored, got ' . $r['status'], 200 === $r['status'] && 2 === $typeOf());
+// The last one is disabled already. The API-only account is still no way in, so
+// a change of another user is allowed and their own removal is refused.
+foreach (['PUT' => '{"apionly":1}', 'DELETE' => ''] as $method => $body) {
+    foreach ([20 => false, 23 => true] as $id => $allowed) {
+        $apiLocal();
+        $pdo->exec('UPDATE `users` SET `uDisabled` = 1 WHERE `uId` = 20');
+        $pdo->exec("REPLACE INTO `users` (`uId`, `uName`, `uPass`) VALUES (23, 'person23', 'x')");
+        $r = wsafeRequest(__FILE__, $db, $method, "/fog/user/$id", $body);
+        $t->check(
+            "the last local administrator is disabled: $method of user $id is " . ($allowed ? 'allowed' : 'refused') . ', got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
+            $allowed ? 200 === $r['status'] : $r['status'] >= 400 && false !== strpos($r['body'], $break)
+        );
+    }
+}
+$pdo->exec('DELETE FROM `users` WHERE `uId` = 23');
 // Nothing left to protect: an install with only directory administrators.
 $apiLocal();
 $pdo->exec("UPDATE `users` SET `uAuthSource` = 'ldap' WHERE `uId` = 20");
@@ -387,7 +403,7 @@ $t->check('an install with no such administrator is not refused, got ' . $r['sta
 $slow = ['SNAP_SLOW_SQL' => '/^(UPDATE .users. SET|DELETE FROM .roleUserAssoc.)/', 'SNAP_SLOW_MS' => '500'];
 $left = static function () use ($pdo) {
     return (int)$pdo->query(
-        "SELECT COUNT(*) FROM `roleUserAssoc` JOIN `users` ON `uId` = `ruaUserID` WHERE `uAPIOnly` = 0 AND `uAuthSource` = ''"
+        "SELECT COUNT(*) FROM `roleUserAssoc` JOIN `users` ON `uId` = `ruaUserID` WHERE `uAPIOnly` = 0 AND `uAuthSource` = '' AND `uDisabled` = 0"
     )->fetchColumn();
 };
 $races = [
@@ -502,6 +518,126 @@ $mixed();
 $pdo->exec('UPDATE `users` SET `uAPIOnly` = 2 WHERE `uId` = 21');
 $r = wsafeRequest(__FILE__, $db, 'DELETE', '/fog/roleuserassociation/1');
 $t->check('an administrator whose stored flag is 2 cannot sign in, so the delete is refused, got ' . $r['status'], $r['status'] >= 400 && 2 === $rows());
+
+/*
+ * Disabled accounts (#3158 U5a). Two administrators who disable each other at
+ * once each count the other one: over REST, and as a page saves.
+ */
+$bad = [];
+for ($round = 1; $round <= 3; $round++) {
+    $reset();
+    $res = wsafeConcurrent(
+        __FILE__,
+        $db,
+        [
+            ['PUT', '/fog/user/20', '{"disabled":1}', []],
+            ['PUT', '/fog/user/21', '{"disabled":1}', []],
+        ],
+        $slow
+    );
+    $wins = (200 === $res[0]['status'] ? 1 : 0) + (200 === $res[1]['status'] ? 1 : 0);
+    if (1 !== $wins || 1 !== $left()) {
+        $bad[] = "round $round: " . $res[0]['status'] . '/' . $res[1]['status'] . ' left ' . $left();
+    }
+}
+$t->check('two requests at once that each disable an administrator: exactly one lands (' . implode('; ', $bad) . ')', [] === $bad);
+$reset();
+$one = 'GUARD_DB=' . escapeshellarg($db) . ' GUARD_KEY=disabled GUARD_VALUE=1'
+    . " SNAP_SLOW_SQL='/^UPDATE .users. SET/' SNAP_SLOW_MS=2000 GUARD_SAVE=%d "
+    . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' 2>/dev/null';
+$out = (string)shell_exec(sprintf($one, 20) . ' & ' . sprintf($one, 21) . ' & wait');
+$t->check(
+    "two User::save() at once that each disable an administrator: one is stored, the other is refused, got $out left " . $left(),
+    1 === substr_count($out, "stored\n") && false !== strpos($out, $plain) && 1 === $left()
+);
+// Only a real change to disabled takes the lock.
+$off = static function ($id = 20) use ($pdo) {
+    return (string)$pdo->query("SELECT `uDisabled` FROM `users` WHERE `uId` = $id")->fetchColumn();
+};
+$holder->query('SELECT GET_LOCK(' . $holder->quote($lockName) . ', 60)')->fetchColumn();
+$reset();
+$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"disabled":1}');
+$t->check('a disable while the lock is busy: 409 and unchanged, got ' . $r['status'], 409 === $r['status'] && '0' === $off());
+$pdo->exec('UPDATE `users` SET `uDisabled` = 1 WHERE `uId` = 20');
+foreach (['{"disabled":1}', '{"disabled":1,"display":"x"}', '{"disabled":0}'] as $body) {
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', $body);
+    $t->check("PUT user $body of a disabled account needs no lock, got " . $r['status'] . ' ' . substr($r['body'], 0, 160), 200 === $r['status']);
+}
+$holder->query('SELECT RELEASE_LOCK(' . $holder->quote($lockName) . ')')->fetchColumn();
+// A disabled account that is saved again is not judged: here it is the last
+// one that could sign in.
+$mixed();
+$pdo->exec('UPDATE `users` SET `uDisabled` = 1 WHERE `uId` = 20');
+$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"disabled":1,"display":"x"}');
+$t->check('a re-save of a disabled account is stored, got ' . $r['status'] . ' ' . substr($r['body'], 0, 160), 200 === $r['status']);
+// Every number that is not zero is disabled.
+foreach (['1', '"1"', '"01"', '"1.0"', '" 1"', '"1 "', '"+1"', '"1e0"', '"0.5"', '2', '-1', 'true'] as $spelling) {
+    $body = '{"disabled":' . $spelling . '}';
+    foreach (['/fog/user/20' => 406, '/fog/api/v1/user/20' => 422] as $uri => $status) {
+        $mixed();
+        $r = wsafeRequest(__FILE__, $db, 'PUT', $uri, $body);
+        $t->check(
+            "PUT $uri $body of the only administrator who can sign in: $status and unchanged, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+            $status === $r['status'] && false !== strpos($r['body'], $signIn) && '0' === $off()
+        );
+    }
+    $mixed();
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/join', '{"ids":[20],"disabled":' . $spelling . '}');
+    $t->check("a bulk edit with disabled $spelling is refused, got " . $r['status'], $r['status'] >= 400 && '0' === $off());
+    $reset();
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', $body);
+    $t->check("PUT $body with another administrator left stores 1, got " . $r['status'] . ' ' . $off(), 200 === $r['status'] && '1' === $off());
+}
+// The API skips a null, so it changes nothing.
+foreach (['0' => '0', '"0"' => '0', '"0.0"' => '0', '""' => '0', 'false' => '0', 'null' => '1'] as $spelling => $want) {
+    $reset();
+    $pdo->exec('UPDATE `users` SET `uDisabled` = 1 WHERE `uId` = 20');
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"disabled":' . $spelling . '}');
+    $t->check("PUT disabled $spelling leaves $want, got " . $r['status'] . ' ' . $off(), 200 === $r['status'] && $want === $off());
+}
+// A value that is not a flag must not turn an account on.
+foreach (['"true"', '"yes"', '"1abc"', '"0x1"', '[1]'] as $spelling) {
+    foreach (['/fog/user/20', '/fog/api/v1/user/20'] as $uri) {
+        $reset();
+        $pdo->exec('UPDATE `users` SET `uDisabled` = 1 WHERE `uId` = 20');
+        $r = wsafeRequest(__FILE__, $db, 'PUT', $uri, '{"disabled":' . $spelling . '}');
+        $t->check(
+            "PUT $uri disabled $spelling is refused and unchanged, got " . $r['status'] . ' ' . $off(),
+            $r['status'] >= 400 && $r['status'] < 500 && '1' === $off()
+        );
+    }
+}
+/*
+ * The only administrator of one kind is disabled already. A change that has
+ * nothing to do with them takes nothing away, so it is allowed. Their own
+ * removal is still refused: they can be enabled again.
+ */
+$kinds = [
+    'local' => ["`uAuthSource` = 'ldap'", 'This would leave no account able to administer FOG without its identity provider', '{"authsource":"ldap"}'],
+    'interactive' => ['`uAPIOnly` = 1', $signIn, '{"apionly":1}'],
+];
+foreach ($kinds as $kind => list($other, $want, $edit)) {
+    $seed = static function () use ($reset, $pdo, $other) {
+        $reset();
+        $pdo->exec("UPDATE `users` SET $other WHERE `uId` = 21");
+        $pdo->exec('UPDATE `users` SET `uDisabled` = 1 WHERE `uId` = 20');
+        $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (22, 'person22', 'x')");
+    };
+    foreach (['DELETE' => '', 'PUT' => $edit] as $method => $body) {
+        $seed();
+        $r = wsafeRequest(__FILE__, $db, $method, '/fog/user/22', $body);
+        $t->check(
+            "the only $kind administrator is disabled: $method of another user is allowed, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+            200 === $r['status']
+        );
+        $seed();
+        $r = wsafeRequest(__FILE__, $db, $method, '/fog/user/20', $body);
+        $t->check(
+            "the only $kind administrator is disabled: $method of that account is refused, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+            406 === $r['status'] && false !== strpos($r['body'], $want)
+        );
+    }
+}
 
 // A bulk edit judges each account after the one before it.
 $reset();
@@ -723,6 +859,56 @@ $t->check(
     1 === (int)$pdo->query('SELECT COUNT(*) FROM `roleUserAssoc` WHERE `ruaID` = 1')->fetchColumn()
 );
 
+// The delete's own id read sees the latest rows too. The snapshot holds
+// rows 1 and 2. Another connection then gives a third user the role and
+// commits. A delete by role must judge all three rows: with a stale id read
+// it judged rows 1 and 2, counted the third user as the one left, and then
+// its DELETE removed all three.
+$reset();
+$filterError = '';
+try {
+    FogTestHarness::getStatic('FOGBase', 'DB')->transaction(
+        function () use ($holder) {
+            FogTestHarness::getStatic('FOGBase', 'DB')
+                ->query('SELECT `ruaID` FROM `roleUserAssoc`')
+                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+                ->get();
+            $holder->exec(
+                'INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAuthSource`, `uAPIOnly`) '
+                . "VALUES (22, 'admin22', 'x', '', '0')"
+            );
+            $holder->exec(
+                'INSERT INTO `roleUserAssoc` (`ruaID`, `ruaName`, `ruaRoleID`, `ruaUserID`) '
+                . "VALUES (3, 'c', 1, 22)"
+            );
+            Route::asValue(
+                function () {
+                    Route::deletemass('roleuserassociation', ['roleID' => [1]]);
+                }
+            );
+        }
+    );
+} catch (\Throwable $e) {
+    $filterError = $e->getMessage();
+}
+// MariaDB 11.6+ (innodb_snapshot_isolation) refuses the locking read of a
+// row changed after the snapshot with error 1020 before the guard decides;
+// the delete is refused either way. MySQL and older MariaDB reach the guard,
+// so there a database error means the locking read itself is broken.
+$isMaria = false !== stripos((string)$pdo->query('SELECT VERSION()')->fetchColumn(), 'mariadb');
+$t->check(
+    "a delete by role after another connection added an administrator: refused, got '"
+    . substr($filterError, 0, 160) . "'",
+    false !== strpos($filterError, 'This would leave no account able to administer FOG')
+    || ($isMaria && false !== strpos($filterError, 'General error: 1020 '))
+);
+$t->check(
+    'every administrator row is still there',
+    3 === $rows()
+);
+$pdo->exec('DELETE FROM `roleUserAssoc` WHERE `ruaID` = 3');
+$pdo->exec('DELETE FROM `users` WHERE `uId` = 22');
+
 // A User::save() in a transaction holds the lock until the COMMIT too.
 $reset();
 $during = 'not run';
@@ -770,7 +956,7 @@ $unloaded = [
     },
 ];
 foreach ($unloaded as $label => $make) {
-    foreach ([['apionly', 1, $mixed, $signIn], ['apionly', '01', $mixed, $signIn], ['authsource', 'ldap', $directory, $local]] as list($key, $value, $seed, $want)) {
+    foreach ([['apionly', 1, $mixed, $signIn], ['apionly', '01', $mixed, $signIn], ['disabled', 1, $mixed, $signIn], ['disabled', '01', $mixed, $signIn], ['authsource', 'ldap', $directory, $local]] as list($key, $value, $seed, $want)) {
         $seed();
         $was = $row('users', 'uId', 20);
         $got = '';
@@ -785,6 +971,16 @@ foreach ($unloaded as $label => $make) {
         );
     }
 }
+$reset();
+$got = '';
+try {
+    $got = (new \FOG\Items\User(['id' => 20, 'name' => 'admin20', 'password' => 'x', 'disabled' => 'yes']))->save() ? 'stored' : 'failed';
+} catch (\Exception $e) {
+    $got = $e->getMessage();
+}
+$t->check("a User built with disabled 'yes' is refused, got '$got'", 'The disabled setting must be 0 or 1.' === $got && '0' === $off());
+$pdo->exec('UPDATE `users` SET `uDisabled` = 2 WHERE `uId` = 21');
+$t->check('isDisabled() is true for a stored 2', true === (new \FOG\Items\User(21))->isDisabled() && false === (new \FOG\Items\User(20))->isDisabled());
 // One answer for a stored 2.
 $reset();
 $pdo->exec('UPDATE `users` SET `uAPIOnly` = 2 WHERE `uId` = 21');

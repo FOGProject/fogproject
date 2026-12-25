@@ -61,9 +61,9 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $base => $label) {
     $lines = deprecationLinkLines($r);
     $t->check(
         "$label update with a column key: Link rel=deprecation to the versioning page",
-        1 === count($lines) && false !== strpos($lines[0], 'api-versioning#column-names>; rel="deprecation"')
+        1 === count(preg_grep('/api-versioning#column-names>; rel="deprecation"/', $lines))
     );
-    $t->check("$label update with a column key: one log line", 1 === preg_match_all('/FOG API deprecated /', $r['log']));
+    $t->check("$label update with a column key: one log line", 1 === preg_match_all('/FOG API deprecated .*: column-name body keys/', $r['log']));
     $t->check(
         "$label update log line names request id, user, method, path and item",
         1 === preg_match(
@@ -73,16 +73,19 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $base => $label) {
     );
     $t->check("$label update with a column key: the field is still ignored", false !== strpos($r['body'], '"name":"before"'));
 
+    // The harness signs in with the legacy token pair, which draws its own
+    // signal (#3216, tests/api-legacy-credentials.test.php). These checks
+    // read the column-key signal only: its date, its Link and its log item.
     $clean = apiRouteRun(__FILE__, 'PUT', $base . '/os/1', '{"name":"changed"}', true, $env);
-    $t->check("$label update with a property key: no Deprecation header", !isset($clean['headers']['deprecation']));
-    $t->check("$label update with a property key: no Link", [] === deprecationLinkLines($clean));
-    $t->check("$label update with a property key: no log line", false === strpos($clean['log'], 'FOG API deprecated'));
+    $t->check("$label update with a property key: no column-key Deprecation date", '@1796860800' !== ($clean['headers']['deprecation'] ?? null));
+    $t->check("$label update with a property key: no column-key Link", [] === preg_grep('/api-versioning#column-names/', deprecationLinkLines($clean)));
+    $t->check("$label update with a property key: no column-key log line", false === strpos($clean['log'], 'column-name body keys'));
 
     $c = apiRouteRun(__FILE__, 'POST', $base . '/os', '{"name":"n","osName":"c"}', true, ['HTTPS' => 'on']);
     $t->check("$label create with a column key: Deprecation header", '@1796860800' === ($c['headers']['deprecation'] ?? null));
-    $t->check("$label create with a column key: one log line", 1 === preg_match_all('/FOG API deprecated .* POST /', $c['log']));
+    $t->check("$label create with a column key: one log line", 1 === preg_match_all('/FOG API deprecated .* POST .*: column-name body keys/', $c['log']));
     $cc = apiRouteRun(__FILE__, 'POST', $base . '/os', '{"name":"n"}', true, ['HTTPS' => 'on']);
-    $t->check("$label create with a property key: no Deprecation header", !isset($cc['headers']['deprecation']));
+    $t->check("$label create with a property key: no column-key Deprecation date", '@1796860800' !== ($cc['headers']['deprecation'] ?? null));
 }
 
 // The helper itself, with no route.

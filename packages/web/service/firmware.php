@@ -16,6 +16,8 @@ use FOG\Base\FOGCore;
 use FOG\Items\HostFirmware;
 use FOG\Managers\HostFirmwareManager;
 use FOG\Net\ReportToken;
+use FOG\TaskHandling\BootToken;
+use FOG\TaskHandling\MaintenanceInventory;
 
 /**
  * FOS reports the firmware inventory of a host.
@@ -42,9 +44,14 @@ use FOG\Net\ReportToken;
  * releases FOS was offered. They replace the host's firmwareOffer rows in the
  * same transaction as the device rows (#2457, phase 3).
  *
- * The answer is exactly `##` on every path. The status is 200 on every path
- * but one: stored, refused, an exception, an unknown MAC. A post with no
- * valid report token gets 403. A refusal is silent and writes no log line,
+ * A temporary maintenance host (#3146) posts its boot proof instead of a
+ * report token, and `maintenance_status` for an availability task.
+ * MaintenanceInventory::report() decides that post: 200 for a stored report,
+ * 403 for no valid proof, 422 for a body or a status it cannot use.
+ *
+ * The answer is exactly `##` on every path. For a registered host the status
+ * is 200 on every path but one: stored, refused, an exception, an unknown
+ * MAC. A post with no valid report token gets 403. A refusal is silent and writes no log line,
  * like diskhealth.php. Only an exception is logged.
  *
  * @category Firmware_Report
@@ -88,15 +95,26 @@ try {
         ? false
         : base64_decode(str_replace(' ', '+', $raw), true);
 
+    $mac = (string)filter_input(INPUT_POST, 'mac');
     FOGCore::getHostItem(
         false,
         false,
         true,
         false,
         false,
-        (string)filter_input(INPUT_POST, 'mac')
+        $mac
     );
     $Host = FOGBase::$Host;
+    if ($Host->isMaintenanceOnly()) {
+        $status = 500;
+        $status = MaintenanceInventory::report(
+            $mac,
+            (string)filter_input(INPUT_POST, BootToken::FIELD),
+            false === $body ? '' : $body,
+            (string)filter_input(INPUT_POST, 'maintenance_status')
+        );
+        return;
+    }
 
     $rows = [];
     $offers = null;

@@ -59,6 +59,10 @@ function signalTo($ip)
         if (!preg_match('/^\s*SELECT\b.*?`tasks`/s', $sql)) {
             return null;
         }
+        // Neither host updates its firmware (#3147).
+        if (preg_match('/WHERE.*taskFirmwareStage/s', $sql)) {
+            return [];
+        }
         $rows = [
             ['taskID' => 7, 'taskStateID' => 3],
             ['taskID' => 8, 'taskStateID' => 3],
