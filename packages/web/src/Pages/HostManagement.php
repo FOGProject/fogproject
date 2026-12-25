@@ -4784,7 +4784,8 @@ class HostManagement extends FOGPage
             'application/x-www-form-urlencoded',
             true
         );
-        echo '<div id="' . $node . '-active-directory" class="">';
+        // No ID: the tab pane has $node-active-directory (#3709).
+        echo '<div>';
         echo '<div class="card-body">' . $rendered . '</div>';
         echo '<div class="card-footer">' . $buttons . '</div>';
         echo '</form></div></div>';
@@ -9590,7 +9591,8 @@ class HostManagement extends FOGPage
             'success'
         );
 
-        echo '<div class="card" id="host-tasks">';
+        // No ID: the tab pane has host-tasks (#3709).
+        echo '<div class="card">';
         echo '<div class="card-body">';
         echo $accordion;
         echo '</div>';
