@@ -854,8 +854,11 @@ dd {
   .callout {
     margin-bottom: 1rem;
 
+    // The padding keeps the text out from under the button: .callout sets its
+    // own padding after .alert-dismissible does.
     &.alert-dismissible {
       position: relative;
+      padding-right: 3rem;
     }
   }
 
