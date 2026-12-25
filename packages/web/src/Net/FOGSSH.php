@@ -67,7 +67,7 @@ class FOGSSH
      *
      * @var int
      */
-    const BANNER_REUSE_SECONDS = 5;
+    const BANNER_REUSE_SECONDS = 2;
     /**
      * The default data layout
      *
@@ -341,7 +341,11 @@ class FOGSSH
                     (string)$this->data['timeout']
                 );
                 try {
-                    $this->_link = ssh2_connect($host, $port);
+                    // ext-ssh2 takes an IPv6 address without brackets only.
+                    $this->_link = ssh2_connect(
+                        trim((string)$host, '[]'),
+                        $port
+                    );
                 } finally {
                     if ($oldTimeout !== false) {
                         ini_set('default_socket_timeout', $oldTimeout);
@@ -349,6 +353,8 @@ class FOGSSH
                 }
             }
             if ($this->_link === false) {
+                // Ask for the banner again next time.
+                self::$_bannerSeen = [];
                 trigger_error(_('SSH Connection Failed'), E_USER_NOTICE);
                 $this->ssherror($this->data);
             }
@@ -372,12 +378,14 @@ class FOGSSH
      * 4.2 lets a server send other lines before the banner.
      *
      * Known limit: a node that sends the banner and then stops still holds
-     * ssh2_connect().
+     * ssh2_connect(). So does a node that stops answering less than
+     * BANNER_REUSE_SECONDS after its last banner, because no new check runs.
      *
      * sshd (OpenSSH 9.8 and later) counts each such connection against the
      * source address, and refuses that address after about 16 quick ones.
-     * FileDeleter connects once for each queued file. So a banner stands for
-     * BANNER_REUSE_SECONDS, and a loop does not add up.
+     * The penalty of one is 1 second. FileDeleter connects once for each
+     * queued file. So a banner stands for BANNER_REUSE_SECONDS, and a loop in
+     * one process checks more slowly than the penalty runs out.
      *
      * @param string $host the node, IPv6 with or without brackets
      * @param int    $port the SSH port
@@ -400,7 +408,7 @@ class FOGSSH
             return false;
         }
         stream_set_blocking($socket, false);
-        $line = '';
+        $buffer = '';
         $total = 0;
         $found = false;
         while (!$found && $total < self::BANNER_MAX_BYTES) {
@@ -424,13 +432,13 @@ class FOGSSH
                 break;
             }
             $total += strlen($chunk);
-            $line .= $chunk;
-            while (false !== ($end = strpos($line, "\n"))) {
-                if (0 === strncmp($line, 'SSH-', 4)) {
+            $buffer .= $chunk;
+            while (false !== ($end = strpos($buffer, "\n"))) {
+                if (0 === strncmp($buffer, 'SSH-', 4)) {
                     $found = true;
                     break;
                 }
-                $line = substr($line, $end + 1);
+                $buffer = substr($buffer, $end + 1);
             }
         }
         fclose($socket);

@@ -9,6 +9,8 @@
  * function_exists() are stubbed in namespace FOG\Net, so no sshd and no ssh2
  * extension is needed. Each peer is a child PHP process on port 0.
  *
+ * FOG_TEST_SERIAL: it asserts wall-clock time.
+ *
  * Usage: php tests/fogssh-connect-banner.test.php
  * Exit status 0 = pass, 1 = fail.
  */
@@ -33,17 +35,18 @@ function function_exists($name)
 }
 
 /**
- * Stub for the ssh2 extension: counts the calls.
+ * Stub for the ssh2 extension: counts the calls and records the host.
  *
- * @param string $host ignored
+ * @param string $host the host
  * @param int    $port ignored
  *
- * @return string
+ * @return string|false false when $GLOBALS['fcbRefuse'] says so
  */
 function ssh2_connect($host, $port)
 {
     $GLOBALS['fcbCalls']++;
-    return 'link';
+    $GLOBALS['fcbHost'] = $host;
+    return empty($GLOBALS['fcbRefuse']) ? 'link' : false;
 }
 
 /**
@@ -170,6 +173,17 @@ $t->check(
 );
 fcbStop($peer);
 
+// A failed ssh2_connect() drops the remembered banner: the peer takes one
+// connection, so the next check fails.
+$peer = fcbPeer('banner');
+$GLOBALS['fcbRefuse'] = true;
+list($ok, $calls) = fcbConnect('127.0.0.1', $peer[1]);
+$t->check('a refused ssh2_connect() fails', !$ok && 1 === $calls);
+$GLOBALS['fcbRefuse'] = false;
+list($ok, $calls) = fcbConnect('127.0.0.1', $peer[1]);
+$t->check('the next connect() checks again', !$ok && 0 === $calls);
+fcbStop($peer);
+
 $peer = fcbPeer('endless');
 list($ok, $calls, $took) = fcbConnect('127.0.0.1', $peer[1], 15);
 fcbStop($peer);
@@ -196,6 +210,10 @@ foreach (['::1', '[::1]'] as $host) {
     list($ok, $calls) = fcbConnect($host, $peer[1]);
     fcbStop($peer);
     $t->check("IPv6 $host: connect() passes", $ok && 1 === $calls);
+    $t->check(
+        "IPv6 $host: ssh2_connect() gets no brackets",
+        '::1' === $GLOBALS['fcbHost']
+    );
 }
 
 $t->finish();
