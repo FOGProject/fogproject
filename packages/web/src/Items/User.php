@@ -314,7 +314,7 @@ class User extends FOGController
      */
     public function isDisabled()
     {
-        return 0 !== (int)$this->get('disabled');
+        return 1 === self::_flag($this->get('disabled'));
     }
     /**
      * Whether the stored account with this id is disabled.
@@ -379,7 +379,32 @@ class User extends FOGController
      */
     public function isAPIOnly()
     {
-        return '1' === (string)$this->get('apionly');
+        return 1 === self::_flag($this->get('apionly'));
+    }
+    /**
+     * An API-only or disabled value as it is stored: 1 or 0.
+     *
+     * MySQL stores '01', ' 1' and '1e0' as 1, so a test for '1' alone let
+     * them pass the last-administrator guard (#3719). Every number that is
+     * not zero is 1, so a doubtful value is judged, not let through.
+     * Anything that is not a number has no answer: '1abc' would be stored
+     * as 1 and 'true' as 0.
+     *
+     * @param mixed $value the value to read
+     *
+     * @return int|null null when the value is not one
+     */
+    private static function _flag($value)
+    {
+        if (is_string($value)) {
+            // is_numeric() accepts a space at the end only from PHP 8 on.
+            $value = trim($value);
+        }
+        if (null === $value || '' === $value || is_bool($value)) {
+            return (int)$value;
+        }
+
+        return is_numeric($value) ? (int)(0.0 !== (float)$value) : null;
     }
     /**
      * The per-request cache of allowedNetworks(), keyed by user id.
@@ -1178,6 +1203,10 @@ class User extends FOGController
         ) {
             $value = self::generateHash($value);
         }
+        // A value that is no flag stays as it came: the API and save() refuse it.
+        if (in_array($this->key($key), ['apionly', 'disabled'], true)) {
+            $value = self::_flag($value) ?? $value;
+        }
         // The API token is stored as its hash (#3169). Loading a row writes
         // $this->data directly, not through set(), so a stored hash is never
         // hashed twice. The token lookup sets the presented token here too,
@@ -1524,27 +1553,7 @@ class User extends FOGController
         Authorization::assertCanJoinUserGroups(
             $this->assocAdded('UserGroupMember', 'usergroup', true)
         );
-        $id = (int)$this->get('id');
-        if ($id < 1 && !$this->plainInsertCreate) {
-            // Without plainInsert() a taken name overwrites that account.
-            // The name is trimmed, as save() stores it. A read that fails is
-            // not a free name.
-            $res = self::$DB->query(
-                'SELECT `uId` FROM `users` WHERE `uName` = :name',
-                [],
-                ['name' => trim((string)$this->get('name'))]
-            );
-            $rows = empty($res->error)
-                ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
-                : [];
-            if (!empty($res->error)) {
-                throw new \Exception(
-                    _('The account could not be read.'),
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-                );
-            }
-            $id = (int)($rows[0]['uId'] ?? 0);
-        }
+        $id = $this->_storedID();
         $stored = new self($id);
         $differs = function ($key) use ($stored) {
             // Off is stored as '0', '' or null. Names compare without case,
@@ -1570,11 +1579,60 @@ class User extends FOGController
         ) {
             Authorization::assertCanChangeSignIn($id, true);
         }
+        // Only the way on: a disable gives nobody a sign-in.
+        $enabled = !$this->isDisabled() && $differs('disabled');
         if ($id > 0
-            && count(array_filter(['name', 'password', 'type', 'api', 'token', 'apionly'], $differs))
+            && ($enabled
+            || count(array_filter(['name', 'password', 'type', 'api', 'token', 'apionly'], $differs)))
         ) {
             Authorization::assertCanChangeSignIn($id);
         }
+    }
+    /**
+     * The id of the account a save of this object writes, 0 for a new one.
+     *
+     * @throws \Exception code 500 when the read fails
+     *
+     * @return int
+     */
+    private function _storedID()
+    {
+        $id = (int)$this->get('id');
+        if ($id < 1 && !$this->plainInsertCreate) {
+            // Without plainInsert() a taken name overwrites that account.
+            // The name is trimmed, as save() stores it. A read that fails is
+            // not a free name.
+            $rows = self::_accountRows(
+                'SELECT `uId` FROM `users` WHERE `uName` = :value',
+                trim((string)$this->get('name'))
+            );
+            $id = (int)($rows[0]['uId'] ?? 0);
+        }
+        return $id;
+    }
+    /**
+     * Runs one read of the account a save writes, or refuses.
+     *
+     * @param string $sql   the SELECT, with :value
+     * @param mixed  $value the value it matches
+     *
+     * @throws \Exception code 500 when the read fails
+     *
+     * @return array the rows
+     */
+    private static function _accountRows($sql, $value)
+    {
+        $res = self::$DB->query($sql, [], ['value' => $value]);
+        $rows = empty($res->error)
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : [];
+        if (!empty($res->error)) {
+            throw new \Exception(
+                _('The account could not be read.'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
+        }
+        return $rows ?: [];
     }
     /**
      * Stores the user, syncing role associations when loaded.
@@ -1600,26 +1658,102 @@ class User extends FOGController
      */
     public function save()
     {
-        $this->_assertAuthSourceKeepsBreakGlass();
-        $this->_assertApiOnlyKeepsInteractiveLogin();
-        $this->_assertDisableAllowed();
-        // Before the row is written, so a refusal leaves no half-made user.
-        $this->assertAssignable();
-        // Captured before the save, because that is what stamps the id on.
-        $isNew = (int)$this->get('id') < 1;
-        // Propagate a failed write rather than reporting success; the
-        // association work below has no row to attach to either. See
-        // tests/save-propagates-failure.test.php.
-        if (!parent::save()) {
-            return false;
+        // A user built from an array did not pass through set().
+        $refusals = [
+            'apionly' => _('The API-only setting must be 0 or 1.'),
+            'disabled' => _('The disabled setting must be 0 or 1.')
+        ];
+        foreach ($refusals as $key => $refusal) {
+            if (!isset($this->data[$key])) {
+                continue;
+            }
+            $flag = self::_flag($this->data[$key]);
+            if (null === $flag) {
+                throw new \Exception($refusal);
+            }
+            $this->data[$key] = $flag;
         }
-        if ($isNew && !SiteScope::sitesInUse()) {
-            SiteScope::joinCatchAll((int)$this->get('id'));
+        // #3719: two saves at once must not each count the other account.
+        $taken = $this->_signInTaken();
+        $adminLocked = count($taken) > 0;
+        if ($adminLocked) {
+            Authorization::lockAdminGuard();
         }
-        return $this
-            ->assocSetter('RoleUser', 'role')
-            ->assocSetter('UserGroupMember', 'usergroup', true)
-            ->load();
+        try {
+            $this->_assertAuthSourceKeepsBreakGlass($taken);
+            $this->_assertApiOnlyKeepsInteractiveLogin($taken);
+            $this->_assertDisableAllowed($taken);
+            // Before the row is written, so a refusal leaves no half-made user.
+            $this->assertAssignable();
+            // Captured before the save, because that is what stamps the id on.
+            $isNew = (int)$this->get('id') < 1;
+            // Propagate a failed write rather than reporting success; the
+            // association work below has no row to attach to either. See
+            // tests/save-propagates-failure.test.php.
+            if (!parent::save()) {
+                return false;
+            }
+            if ($isNew && !SiteScope::sitesInUse()) {
+                SiteScope::joinCatchAll((int)$this->get('id'));
+            }
+            return $this
+                ->assocSetter('RoleUser', 'role')
+                ->assocSetter('UserGroupMember', 'usergroup', true)
+                ->load();
+        } finally {
+            if ($adminLocked) {
+                Authorization::unlockAdminGuard();
+            }
+        }
+    }
+    /**
+     * The sign-in source, API-only or disabled, that this save newly sets on an
+     * account that exists. The three guards below judge exactly these, and only
+     * they need the last-administrator lock.
+     *
+     * Compared with the stored row, not with isDirty() alone: set() marks a
+     * field dirty when it holds the same value. Clearing one only gives a
+     * sign-in back, so it is never here.
+     *
+     * @throws \Exception code 500 when the account cannot be read
+     *
+     * @return array the changes for Authorization::adminExistsGiven():
+     *               'authSources' => [id => source], 'apiOnly' => [id => true],
+     *               'disabled' => [id => true]
+     */
+    private function _signInTaken()
+    {
+        // A row that load() did not find is written whole; see parent::save().
+        $whole = !$this->found || (int)$this->get('id') < 1;
+        $source = $whole || $this->isDirty('authsource')
+            ? trim((string)$this->get('authsource'))
+            : '';
+        $apiOnly = ($whole || $this->isDirty('apionly')) && $this->isAPIOnly();
+        $disabled = ($whole || $this->isDirty('disabled')) && $this->isDisabled();
+        if ('' === $source && !$apiOnly && !$disabled) {
+            return [];
+        }
+        $id = $this->_storedID();
+        // Every column: a database that has not yet run gh3158-user-disabled
+        // has no uDisabled to name.
+        $rows = $id < 1 ? [] : self::_accountRows(
+            'SELECT * FROM `users` WHERE `uId` = :value',
+            $id
+        );
+        $taken = [];
+        if (!$rows) {
+            return $taken;
+        }
+        if ('' !== $source && $source !== trim((string)$rows[0]['uAuthSource'])) {
+            $taken['authSources'] = [$id => $source];
+        }
+        if ($apiOnly && 0 === (int)$rows[0]['uAPIOnly']) {
+            $taken['apiOnly'] = [$id => true];
+        }
+        if ($disabled && 0 === (int)($rows[0]['uDisabled'] ?? 0)) {
+            $taken['disabled'] = [$id => true];
+        }
+        return $taken;
     }
     /**
      * Refuses to hand the last local administrator to a directory.
@@ -1644,39 +1778,23 @@ class User extends FOGController
      * accounts it created itself. It is the deliberate administrative paths
      * that were open.
      *
+     * A new account takes no login away from anybody. But users.uName is
+     * UNIQUE, so a new object with a taken name updates that account, unless
+     * the create is a plain INSERT (#2756). _signInTaken() names the account
+     * the save lands on, so that save is judged too.
+     *
+     * @param array $taken the answer of _signInTaken()
+     *
      * @throws Exception when the last local administrator would be lost
      * @return void
      */
-    private function _assertAuthSourceKeepsBreakGlass()
+    private function _assertAuthSourceKeepsBreakGlass(array $taken)
     {
-        $id = (int)$this->get('id');
-        /*
-         * A row with no id yet is a new account, which cannot take a login
-         * away from anybody. It cannot quietly become an update either:
-         * users.uName is UNIQUE KEY `name` (in the manifest and in
-         * information_schema), so an INSERT ... ON DUPLICATE KEY UPDATE by
-         * name would update that account. A create that must not do that is a
-         * plain INSERT (#2756), which refuses a duplicate name with
-         * DuplicateKey. The CSV import also refuses a name that already
-         * exists before it gets this far.
-         */
-        if ($id < 1 || !$this->isDirty('authsource')) {
+        if (empty($taken['authSources'])) {
             return;
         }
-        $pending = trim((string)$this->get('authsource'));
-        // Clearing it only ever gives an account its password back.
-        if ('' === $pending) {
-            return;
-        }
-        /*
-         * No need to read the stored value to spot a no-op: an account that
-         * is already external stays external under the simulated change, so
-         * the answer is the same with and without it and the assertion
-         * passes. That covers a round-tripping PUT and a re-stamp from one
-         * provider to another without a second query.
-         */
         Authorization::assertLocalAdminRemains(
-            ['authSources' => [$id => $pending]]
+            ['authSources' => $taken['authSources']]
         );
     }
     /**
@@ -1698,28 +1816,23 @@ class User extends FOGController
      * caller has to remember. Delete is covered separately, by
      * Authorization::assertAdminRemainsAfterDelete().
      *
+     * A new object with a taken name is judged as that account, for the
+     * reason given on the auth-source guard.
+     *
+     * @param array $taken the answer of _signInTaken()
+     *
      * @throws Exception when the last interactive administrator would be lost
      * @return void
      */
-    private function _assertApiOnlyKeepsInteractiveLogin()
+    private function _assertApiOnlyKeepsInteractiveLogin(array $taken)
     {
-        $id = (int)$this->get('id');
-        /*
-         * A row with no id yet is a new account, which cannot take a login
-         * away from anybody -- the same reasoning as the auth-source guard,
-         * and it holds here for the same reason: users.uName carries a plain
-         * KEY and not a UNIQUE one, so there is no INSERT ... ON DUPLICATE
-         * KEY UPDATE by name for an update to ride in on.
-         */
-        if ($id < 1 || !$this->isDirty('apionly')) {
-            return;
-        }
-        // Clearing it only ever gives an account its sign-in back.
-        if (!$this->isAPIOnly()) {
+        if (empty($taken['apiOnly'])) {
             return;
         }
         Authorization::assertInteractiveAdminRemains(
-            ['apiOnly' => [$id => true]]
+            ['apiOnly' => $taken['apiOnly']],
+            'user',
+            array_keys($taken['apiOnly'])
         );
     }
     /**
@@ -1732,18 +1845,21 @@ class User extends FOGController
      * enabled administrator.
      *
      * A new account cannot lock anybody out, so it may be created disabled.
-     * Enabling only ever gives a way in back.
+     * Enabling only ever gives a way in back. A new object with a taken name
+     * is judged as that account, for the reason given on the auth-source
+     * guard.
+     *
+     * @param array $taken the answer of _signInTaken()
      *
      * @throws \Exception when the disable is refused
      * @return void
      */
-    private function _assertDisableAllowed()
+    private function _assertDisableAllowed(array $taken)
     {
-        $id = (int)$this->get('id');
-        if ($id < 1 || !$this->isDirty('disabled') || !$this->isDisabled()) {
+        if (empty($taken['disabled'])) {
             return;
         }
-        Authorization::assertMayDisable($id);
+        Authorization::assertMayDisable(key($taken['disabled']));
     }
     /**
      * Adds roles to the user.

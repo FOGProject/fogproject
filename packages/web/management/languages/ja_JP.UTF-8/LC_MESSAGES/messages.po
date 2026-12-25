@@ -1320,6 +1320,9 @@ msgstr ""
 msgid "A dead or delivered delivery goes back to pending with 0 attempts, due now. The sender sends it on its next pass."
 msgstr ""
 
+msgid "A delete that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is deleted."
+msgstr ""
+
 msgid "A deleted version has no content to restore."
 msgstr ""
 
@@ -2985,6 +2988,17 @@ msgid "An assigned group reaches hosts outside your sites."
 msgstr "このモジュールには設定可能な項目がありません。"
 
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
+msgstr ""
+
+#, fuzzy
+msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "レコードを書き込めませんでした。"
+
+#, fuzzy
+msgid "An edit that sets `apionly`, `authsource` or `disabled` answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "レコードを書き込めませんでした。"
+
+msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
 msgstr ""
 
 msgid "An empty list is every event."
@@ -16062,12 +16076,6 @@ msgstr "サイトの更新に失敗しました！"
 msgid "Removing the password failed!"
 msgstr "サイトの更新に失敗しました！"
 
-msgid "Removing this group would leave no user with administrator access."
-msgstr "このグループを削除すると、管理者権限を持つユーザーがいなくなります。"
-
-msgid "Removing this role would leave no user with administrator access."
-msgstr "このロールを削除すると、管理者権限を持つユーザーがいなくなります。"
-
 msgid "Rename a filter, or change who it is shared with"
 msgstr "フィルターの名前または共有先を変更"
 
@@ -19639,6 +19647,9 @@ msgstr "現在のユーザーが無効です。"
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "レコードを書き込めませんでした。"
 
+msgid "The API-only setting must be 0 or 1."
+msgstr ""
+
 msgid "The Apply lock was lost."
 msgstr ""
 
@@ -20462,6 +20473,10 @@ msgstr "プラグインディレクトリが存在しません。"
 #, fuzzy, php-format
 msgid "The directory \"%s\" exists and the web server can read it."
 msgstr "存在せず、作成することもできません"
+
+#, fuzzy
+msgid "The disabled setting must be 0 or 1."
+msgstr "%s を削除できませんでした。"
 
 msgid "The document \"JSON (All)\" writes on the Export page, with no search applied: the same columns, foreign keys by name, the associations column, and the same export hook. The body is the document itself, not the usual envelope. It never includes a password hash. Only the rows the caller's site scope allows, as the list. Up to 10,000 rows: \"truncated\" is true, and the X-FOG-Truncated header is 1, when more exist. POST it back to /import on this or another server."
 msgstr ""
@@ -23361,9 +23376,6 @@ msgstr "この操作は元に戻せません。"
 
 msgid "This cannot be undone. Every token the client issued is deleted with it."
 msgstr ""
-
-msgid "This change would leave no user with administrator access."
-msgstr "この変更を行うと、管理者権限を持つユーザーがいなくなります。"
 
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."
 msgstr ""
@@ -29774,6 +29786,12 @@ msgstr[0] "数値ではありません"
 #~ msgid "Remove this alias?"
 #~ msgstr "スナップインを削除"
 
+#~ msgid "Removing this group would leave no user with administrator access."
+#~ msgstr "このグループを削除すると、管理者権限を持つユーザーがいなくなります。"
+
+#~ msgid "Removing this role would leave no user with administrator access."
+#~ msgstr "このロールを削除すると、管理者権限を持つユーザーがいなくなります。"
+
 #, fuzzy
 #~ msgid "Rename"
 #~ msgstr "ユーザー名"
@@ -30206,6 +30224,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "This area will allow the host checking in to tell"
 #~ msgstr "この項目では、チェックインしてきたホストから"
+
+#~ msgid "This change would leave no user with administrator access."
+#~ msgstr "この変更を行うと、管理者権限を持つユーザーがいなくなります。"
 
 #~ msgid "This file will only work on Windows"
 #~ msgstr "このファイルは Windows でのみ使用できます"
