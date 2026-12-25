@@ -2668,8 +2668,9 @@ msgstr ""
 msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
 msgstr "Não foi possível ler arquivo temporário"
 
-msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
-msgstr ""
+#, fuzzy
+msgid "An edit that sets `apionly`, `authsource` or a `type` that cannot sign in answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "Não foi possível ler arquivo temporário"
 
 msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
 msgstr ""
@@ -18614,10 +18615,6 @@ msgstr "As doações são deficientes"
 msgid "The API token is not valid."
 msgstr "tipo de tarefa não é válido"
 
-#, fuzzy
-msgid "The API-only flags could not be read, so this change is refused."
-msgstr "Não foi possível ler arquivo temporário"
-
 msgid "The API-only setting must be 0 or 1."
 msgstr ""
 
@@ -18884,7 +18881,7 @@ msgid "The account on the node itself that FOG signs in as, over SSH to check th
 msgstr ""
 
 #, fuzzy
-msgid "The account sign-in sources could not be read, so this change is refused."
+msgid "The account sign-in settings could not be read, so this change is refused."
 msgstr "Não foi possível ler arquivo temporário"
 
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
@@ -20633,6 +20630,9 @@ msgstr ""
 #, fuzzy
 msgid "The rule does not exist."
 msgstr "O método não existe"
+
+msgid "The same answer protects the last administrator who can sign in without an identity provider."
+msgstr ""
 
 msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers, and display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
 msgstr ""
@@ -26488,6 +26488,10 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "The 'Is Master Node' setting defines which"
 #~ msgstr "Esta configuração define "
+
+#, fuzzy
+#~ msgid "The API-only flags could not be read, so this change is refused."
+#~ msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
 #~ msgid "The FOG account no longer exists"

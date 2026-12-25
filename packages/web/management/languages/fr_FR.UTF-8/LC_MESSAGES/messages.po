@@ -2537,8 +2537,9 @@ msgstr ""
 msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
 msgstr "Le compte rendu n'a pas pu être établi."
 
-msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
-msgstr ""
+#, fuzzy
+msgid "An edit that sets `apionly`, `authsource` or a `type` that cannot sign in answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "Le compte rendu n'a pas pu être établi."
 
 msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
 msgstr ""
@@ -17234,10 +17235,6 @@ msgstr "L'API est désactivée"
 msgid "The API token is not valid."
 msgstr "L'utilisateur actuel n'est pas valide."
 
-#, fuzzy
-msgid "The API-only flags could not be read, so this change is refused."
-msgstr "Le compte rendu n'a pas pu être établi."
-
 msgid "The API-only setting must be 0 or 1."
 msgstr ""
 
@@ -17501,7 +17498,7 @@ msgid "The account on the node itself that FOG signs in as, over SSH to check th
 msgstr "Le compte sur le nœud lui-même, utilisé par FOG pour se connecter via SSH afin de vérifier l'accessibilité du nœud et via FTP pour transférer les images et les snapins. Ce compte est créé par l'installateur et s'appelle généralement « fogproject ». Il ne s'agit pas d'un utilisateur web de FOG."
 
 #, fuzzy
-msgid "The account sign-in sources could not be read, so this change is refused."
+msgid "The account sign-in settings could not be read, so this change is refused."
 msgstr "Le compte rendu n'a pas pu être établi."
 
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
@@ -19249,6 +19246,10 @@ msgstr "La ligne concernée par le rapport ; pour un résultat de jonction de r
 #, fuzzy
 msgid "The rule does not exist."
 msgstr "Le fichier n'existe pas."
+
+#, fuzzy
+msgid "The same answer protects the last administrator who can sign in without an identity provider."
+msgstr "Cela empêcherait tout compte d'administrer FOG sans son fournisseur d'identité."
 
 #, fuzzy
 msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers, and display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
@@ -24944,6 +24945,10 @@ msgstr[1] "Problème"
 
 #~ msgid "The 'Is Master Node' setting defines which"
 #~ msgstr "Le paramètre « Est le nœud maître » définit lequel"
+
+#, fuzzy
+#~ msgid "The API-only flags could not be read, so this change is refused."
+#~ msgstr "Le compte rendu n'a pas pu être établi."
 
 #, fuzzy
 #~ msgid "The FOG account no longer exists"
