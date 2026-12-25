@@ -664,9 +664,10 @@ class Audit extends FOGBase
         // when somebody remembered.
         if (Identity::isImpersonating()) {
             $real = Identity::realUserName();
-            if ('' !== $real) {
-                return $real;
-            }
+
+            // When the name cannot be read, still not the mask below: the
+            // span ID leads to the start row, which names the administrator.
+            return '' !== $real ? $real : self::MACHINE_ACTOR;
         }
         if (self::$FOGUser instanceof User
             && self::$FOGUser->isValid()

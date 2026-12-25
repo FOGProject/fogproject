@@ -712,14 +712,13 @@ class User extends FOGController
      * IdP can still be carrying a local password, and the point of asking is
      * usually to find out which of the two got someone in just now.
      *
+     * Answers after session_write_close() too (Identity::sessionValue()).
+     *
      * @return string
      */
     public static function sessionAuthSource()
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            return '';
-        }
-        return (string)($_SESSION['FOG_AUTH_SOURCE'] ?? '');
+        return (string)Identity::sessionValue('FOG_AUTH_SOURCE');
     }
     /**
      * Reduce a caller-supplied auth source to something safe to record.
@@ -1329,6 +1328,9 @@ class User extends FOGController
         // owed the redirect, and silently dropping it here would make single
         // logout work or not depending on session state.
         if (session_status() !== PHP_SESSION_ACTIVE) {
+            // After session_write_close() the values are still here, and the
+            // rest of this request must not read them as signed in.
+            $_SESSION = [];
             return $redirect;
         }
         // Preserve any queued flash messages across the session rebuild so
