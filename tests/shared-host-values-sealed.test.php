@@ -110,6 +110,18 @@ $t->check(
     false === $ask([$one, $two], ['', ''], [])['ADPass']['uniform']
 );
 
+// A `|` in a password is not a seal of the older kind. The decoder gave ''
+// for it, and pack() warned with its characters (#3726).
+$warnings = [];
+set_error_handler(static function ($no, $message) use (&$warnings) {
+    $warnings[] = $message;
+    return true;
+});
+$t->check('two sealed texts of a value with a | agree', true === $same([StoredSecret::seal('zy|wx'), StoredSecret::seal('zy|wx')]));
+$t->check('two different values with a | do not agree', false === $same([StoredSecret::seal('zy|wx'), StoredSecret::seal('zy|wv')]));
+restore_error_handler();
+$t->check('and nothing warns: ' . implode('; ', $warnings), [] === $warnings);
+
 // Two secrets that differ, and the fields between and after them.
 $got = $ask([$one, $other], [StoredSecret::seal('KEY-1'), '']);
 $t->check(

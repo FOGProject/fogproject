@@ -178,6 +178,10 @@ msgid "%1$d of %2$d location(s) converted to sites with no network. %3$d host(s)
 msgstr ""
 
 #, php-format
+msgid "%1$d scope(s) created. They are disabled. %2$d host(s) were taken out of their location, so the scope now decides for them. %3$d host(s) outside the new scopes were pinned to their site."
+msgstr ""
+
+#, php-format
 msgid "%1$s \"%2$s\" (ID %3$s) failed to delete"
 msgstr ""
 
@@ -337,6 +341,10 @@ msgid "%1$s: %2$d host"
 msgid_plural "%1$s: %2$d hosts"
 msgstr[0] "打印机已经存在"
 msgstr[1] "打印机已经存在"
+
+#, php-format
+msgid "%1$s: %2$d host(s) have no address, so no row covers them. A row of this location created with Move hosts checked pins them to its site."
+msgstr ""
 
 #, php-format
 msgid "%1$s: %2$s"
@@ -520,6 +528,10 @@ msgstr[1] "图像已经存在具有此名称！"
 
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
+msgstr ""
+
+#, php-format
+msgid "%d host(s) could not leave their location, so Location still decides for them."
 msgstr ""
 
 #. translators: %d counts hosts
@@ -1519,6 +1531,12 @@ msgstr ""
 msgid "A host import by a caller without full access, when a row names the catch-all or a site the caller does not belong to. Nothing is imported."
 msgstr ""
 
+msgid "A host in a location ignores every scope, so a scope does nothing for it until you take it out of the location. The helper moves each host to its new scope, or pins it to its site when no new scope covers it."
+msgstr ""
+
+msgid "A host in a location ignores every scope. With Move hosts checked, FOG takes the location's hosts whose address is in the new scope out of the location, so the scope decides for them. FOG pins the location's other hosts to the same site and takes them out too. Clear Move hosts to keep the hosts of that network in the location."
+msgstr ""
+
 msgid "A host marked slow is not one of the hosts to task"
 msgstr ""
 
@@ -1585,6 +1603,10 @@ msgstr "没有找到主机定义图片"
 
 msgid "A local interface of this server is in this network. Use the Direct kind."
 msgstr ""
+
+#, fuzzy
+msgid "A location already exists with this name!"
+msgstr "图像已经存在具有此名称！"
 
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
@@ -1878,6 +1900,9 @@ msgstr ""
 msgid "A scheduled time is required"
 msgstr "图像名是必需的！"
 
+msgid "A scope is saved disabled, and it hands out no addresses."
+msgstr ""
+
 #, fuzzy
 msgid "A scope with this name already exists."
 msgstr "使用此名称的主机名已经存在。"
@@ -2016,6 +2041,10 @@ msgstr "图像已经存在具有此名称！"
 #, fuzzy
 msgid "A storage group exists with this name!"
 msgstr "图像已经存在具有此名称！"
+
+#, fuzzy
+msgid "A storage group must be selected."
+msgstr "存储组中删除"
 
 #, fuzzy
 msgid "A storage node already exists with this name!"
@@ -2339,6 +2368,9 @@ msgstr "行动"
 msgid "Actions"
 msgstr "操作"
 
+msgid "Activate Location again to run the helper."
+msgstr ""
+
 msgid "Activate Plugins"
 msgstr "激活插件"
 
@@ -2514,6 +2546,10 @@ msgstr "图片"
 
 #, fuzzy
 msgid "Add image failed!"
+msgstr "添加管理单元失败！"
+
+#, fuzzy
+msgid "Add location failed!"
 msgstr "添加管理单元失败！"
 
 #, fuzzy
@@ -4247,6 +4283,18 @@ msgstr "启动选项："
 
 #, fuzzy
 msgid "Boot files"
+msgstr "启动选项："
+
+#, fuzzy
+msgid "Boot files come from site nodes. Use the scope checkbox."
+msgstr "启动选项："
+
+#, fuzzy
+msgid "Boot files from"
+msgstr "启动选项："
+
+#, fuzzy
+msgid "Boot files from site nodes"
 msgstr "启动选项："
 
 msgid "Boot menu order saved!"
@@ -6032,6 +6080,10 @@ msgstr "新建%s"
 msgid "Create New LDAP Server"
 msgstr "新建%s"
 
+#, fuzzy
+msgid "Create New Location"
+msgstr "新建%s"
+
 msgid "Create New Module"
 msgstr "新建模块名称"
 
@@ -6204,6 +6256,10 @@ msgstr "新建%s"
 
 #, fuzzy
 msgid "Create rule from selected"
+msgstr "删除所选"
+
+#, fuzzy
+msgid "Create selected scopes"
 msgstr "删除所选"
 
 #, fuzzy
@@ -6572,6 +6628,10 @@ msgstr "默认宽度"
 #, fuzzy
 msgid "Default init, x86_64"
 msgstr "默认宽度"
+
+#, fuzzy
+msgid "Default is disabled"
+msgstr "捐款将被禁用"
 
 #, fuzzy
 msgid "Default kernel, ARM64"
@@ -7256,6 +7316,9 @@ msgstr ""
 msgid "Each request that still uses them logs a line that starts with FOG API deprecated, so you can find them."
 msgstr ""
 
+msgid "Each row is a site scope for the network that the hosts of a location checked in from. You can change the prefix and the name."
+msgstr ""
+
 msgid "Each row must be an object"
 msgstr ""
 
@@ -7343,6 +7406,9 @@ msgid "Enable"
 msgstr "启用"
 
 msgid "Enable Domain Joining"
+msgstr ""
+
+msgid "Enable Sending via Location"
 msgstr ""
 
 #, fuzzy
@@ -7721,6 +7787,10 @@ msgstr "主机位置"
 #, fuzzy
 msgid "Export LDAP Servers"
 msgstr "LDAP服务器"
+
+#, fuzzy
+msgid "Export Locations"
+msgstr "主机位置"
 
 #, fuzzy
 msgid "Export Module"
@@ -9647,6 +9717,17 @@ msgstr "主机内核"
 msgid "Host Kernel Arguments"
 msgstr "主机内核参数"
 
+msgid "Host Location"
+msgstr "主机位置"
+
+#, fuzzy
+msgid "Host Location Update Success"
+msgstr "安装/升级成功！"
+
+#, fuzzy
+msgid "Host Location Updated!"
+msgstr "更新位置"
+
 msgid "Host Login History"
 msgstr "主机登录历史"
 
@@ -9723,6 +9804,10 @@ msgstr "历史形象"
 
 #, fuzzy
 msgid "Host Update Fail"
+msgstr "主机更新失败"
+
+#, fuzzy
+msgid "Host Update Location Fail"
 msgstr "主机更新失败"
 
 #, fuzzy
@@ -9852,6 +9937,10 @@ msgstr "目录"
 #, fuzzy
 msgid "Hosts assigned"
 msgstr "无关联的节点"
+
+#, fuzzy
+msgid "Hosts covered"
+msgstr "不可用"
 
 #, fuzzy, php-format
 msgid "Hosts in %d sites"
@@ -10703,6 +10792,10 @@ msgid "Import LDAP"
 msgstr "主机位置"
 
 #, fuzzy
+msgid "Import Locations"
+msgstr "主机位置"
+
+#, fuzzy
 msgid "Import Module"
 msgstr "进口主机"
 
@@ -11084,6 +11177,10 @@ msgstr "无效的单元传递"
 msgid "Invalid IP"
 msgstr "无效的ID"
 
+#, fuzzy
+msgid "Invalid Location selected"
+msgstr "无效的令牌传递"
+
 msgid "Invalid Login"
 msgstr "登录无效"
 
@@ -11384,6 +11481,9 @@ msgstr ""
 msgid "It must be between 3 and 50 characters."
 msgstr ""
 
+msgid "It tells the client to download snapins from"
+msgstr ""
+
 msgid "It will operate based on the fields the area typcially requires."
 msgstr ""
 
@@ -11494,6 +11594,9 @@ msgstr "内核参数"
 #, fuzzy
 msgid "Kernels."
 msgstr "核心"
+
+msgid "Kernels/Inits from location"
+msgstr "从位置仁/ Inits"
 
 #, fuzzy
 msgid "Key"
@@ -12109,6 +12212,10 @@ msgstr "列表中的所有组s"
 msgid "List All LDAP Servers"
 msgstr "列表中的所有打印机s"
 
+#, fuzzy
+msgid "List All Locations"
+msgstr "列表中的所有管理单元s"
+
 msgid "List All Modules"
 msgstr "列表中的所有模块名称s"
 
@@ -12335,6 +12442,73 @@ msgstr "位置"
 
 msgid "Local value changed since comparison."
 msgstr ""
+
+msgid "Location"
+msgstr "位置"
+
+#, fuzzy
+msgid "Location Association"
+msgstr "图像协会"
+
+#, fuzzy
+msgid "Location Create Fail"
+msgstr "更新管理单元"
+
+#, fuzzy
+msgid "Location Create Success"
+msgstr "安装/升级成功！"
+
+#, fuzzy
+msgid "Location Description"
+msgstr "图像协会"
+
+#, fuzzy
+msgid "Location Host Associations"
+msgstr "图像协会"
+
+msgid "Location Management"
+msgstr "位置管理"
+
+msgid "Location Name"
+msgstr "地点名称"
+
+#, fuzzy
+msgid "Location Update Fail"
+msgstr "更新位置"
+
+#, fuzzy
+msgid "Location Update Success"
+msgstr "安装/升级成功！"
+
+#, fuzzy
+msgid "Location added!"
+msgstr "地点名称"
+
+#, fuzzy
+msgid "Location could not count its host links, so nothing was removed."
+msgstr "无法读取临时文件"
+
+msgid "Location is a plugin that allows your FOG Server"
+msgstr ""
+
+msgid "Location is retired in FOG 1.8. Network scopes now do its job by address:"
+msgstr ""
+
+#, fuzzy
+msgid "Location schema"
+msgstr "位置"
+
+#, php-format
+msgid "Location still links %d host(s). Run Move from Location to scopes, or remove the hosts from their locations, then uninstall."
+msgstr ""
+
+#, fuzzy
+msgid "Location update failed!"
+msgstr "管理单元更新失败"
+
+#, fuzzy
+msgid "Location updated!"
+msgstr "更新位置"
 
 msgid "Locations"
 msgstr "位置"
@@ -12982,6 +13156,10 @@ msgstr ""
 msgid "Move down"
 msgstr ""
 
+#, fuzzy
+msgid "Move hosts"
+msgstr "主办"
+
 msgid "Move into the submenu above"
 msgstr ""
 
@@ -13023,6 +13201,10 @@ msgstr "开始多播会话"
 #, fuzzy
 msgid "Multicast Sessions"
 msgstr "开始多播会话"
+
+#, fuzzy
+msgid "Multicast runs from the site node."
+msgstr "|这不是主节点"
 
 #, fuzzy
 msgid "Multicast session"
@@ -14665,6 +14847,9 @@ msgstr ""
 msgid "Nothing was restored, because another change to the same items ran at the same time. Try again."
 msgstr ""
 
+msgid "Nothing was saved. Fix the rows marked."
+msgstr ""
+
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
@@ -14725,6 +14910,10 @@ msgstr ""
 msgid "OU"
 msgstr ""
 
+#, fuzzy
+msgid "OU Association"
+msgstr "图像协会"
+
 msgid "OU Browse Base"
 msgstr ""
 
@@ -14767,6 +14956,9 @@ msgstr "安装/升级成功！"
 msgid "OU added!"
 msgstr "打印机名称"
 
+msgid "OU is a plugin that allows you to predefine OU's and associate with hosts."
+msgstr ""
+
 #, fuzzy
 msgid "OU plugin"
 msgstr "插入"
@@ -14778,6 +14970,9 @@ msgstr "用户更新失败"
 #, fuzzy
 msgid "OU updated!"
 msgstr "用户更新"
+
+msgid "OUs"
+msgstr ""
 
 #, fuzzy
 msgid "Object"
@@ -16072,6 +16267,9 @@ msgstr ""
 msgid "Preferred over mapping straight to a role: the user group holds the roles, so policy stays in one place and the provider only decides who is in which bucket."
 msgstr ""
 
+msgid "Prefix"
+msgstr ""
+
 msgid "Prefix and router"
 msgstr ""
 
@@ -16273,6 +16471,10 @@ msgstr "目的"
 
 msgid "Prometheus metrics"
 msgstr ""
+
+#, fuzzy
+msgid "Propose scopes from locations"
+msgstr "从位置仁/ Inits"
 
 #, fuzzy
 msgid "Proposed address"
@@ -16581,6 +16783,10 @@ msgstr ""
 
 msgid "Read the current pin"
 msgstr ""
+
+#, fuzzy
+msgid "Read the documentation"
+msgstr "位置"
 
 msgid "Read the paired server firmware cache"
 msgstr ""
@@ -18054,6 +18260,10 @@ msgstr "安装/升级成功！"
 msgid "Scope"
 msgstr ""
 
+#, fuzzy
+msgid "Scope Name"
+msgstr "模块名称"
+
 msgid "Scopes"
 msgstr ""
 
@@ -19179,6 +19389,10 @@ msgid "Site node %s has not started this session. Either FOGMulticastManager is 
 msgstr ""
 
 #, fuzzy
+msgid "Site nodes"
+msgstr "存储节点"
+
+#, fuzzy
 msgid "Site nodes from storage group"
 msgstr "主存储组"
 
@@ -19533,6 +19747,10 @@ msgstr "组"
 
 msgid "Snapins are set up on each snapin's own page. The Storage Sync service copies them."
 msgstr ""
+
+#, fuzzy
+msgid "Snapins come from site nodes."
+msgstr "启动选项："
 
 msgid "Snapins run in this order. The order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task; otherwise it sets the order snapins are sent."
 msgstr ""
@@ -19982,6 +20200,10 @@ msgid "Storage Node Name is required"
 msgstr "添加管理单元失败！"
 
 #, fuzzy
+msgid "Storage Node Protocol"
+msgstr "存储节点的IP"
+
+#, fuzzy
 msgid "Storage Node SSL Path"
 msgstr "存储节点的IP"
 
@@ -20086,6 +20308,10 @@ msgstr "存储节点更新"
 #, fuzzy
 msgid "Storage group"
 msgstr "存储组"
+
+#, fuzzy, php-format
+msgid "Storage group %s (its enabled nodes at boot)"
+msgstr "存储组更新"
 
 #, fuzzy, php-format
 msgid "Storage group %s:"
@@ -23622,6 +23848,9 @@ msgstr "捐款将被禁用"
 msgid "The scope was enabled."
 msgstr "没有文件被上传"
 
+msgid "The scope will use the storage nodes inside its network."
+msgstr ""
+
 #, fuzzy
 msgid "The scopes granted, space-separated."
 msgstr "没有文件被上传"
@@ -24996,6 +25225,9 @@ msgstr ""
 msgid "This is currently in %d sites (%s). Saving here replaces them all with the single site selected below. Use the site's own page to keep more than one."
 msgstr ""
 
+msgid "This is especially useful if you have multiple"
+msgstr ""
+
 msgid "This is not a valid server name. Use lowercase letters, digits and hyphens, with a dot between the parts. Each part has up to 63 characters."
 msgstr ""
 
@@ -25088,6 +25320,10 @@ msgstr ""
 msgid "This is what hosts report as installed (agent-reported), not the software FOG is configured to install."
 msgstr ""
 
+#, fuzzy
+msgid "This location does not exist."
+msgstr "方法不存在"
+
 #, fuzzy, php-format
 msgid "This machine already registered as %s"
 msgstr "已注册为"
@@ -25129,6 +25365,10 @@ msgstr ""
 #, fuzzy
 msgid "This network overlaps the primary network of the FOG server."
 msgstr "有此服务器上没有snapins。"
+
+#, php-format
+msgid "This network overlaps the scope %s. No host of this location moves to that scope."
+msgstr ""
 
 #, fuzzy
 msgid "This node could not be found"
@@ -25343,6 +25583,10 @@ msgstr ""
 msgid "This setting cannot be changed for this DHCP engine."
 msgstr ""
 
+#, fuzzy
+msgid "This setting defines sending the"
+msgstr "此设置定义"
+
 msgid "This setting defines the number of items to display when listing/searching elements. The default value is 10."
 msgstr ""
 
@@ -25456,6 +25700,10 @@ msgstr ""
 
 msgid "This version is the same as the text in the editor."
 msgstr ""
+
+#, fuzzy
+msgid "This version of FOG has no network scopes."
+msgstr "方法不存在"
 
 msgid "This will allow you to configure how services"
 msgstr ""
@@ -27730,7 +27978,14 @@ msgstr "您必须指定别名和端口"
 msgid "You need permission to change reservations and to view groups."
 msgstr "没有连接到数据库"
 
+#, fuzzy
+msgid "You need permission to change settings to create scopes."
+msgstr "没有连接到数据库"
+
 msgid "You own it, so you may rename, re-share or delete it."
+msgstr ""
+
+msgid "You set all of them on Network > DHCP Scopes."
 msgstr ""
 
 msgid "You were logged out due to inactivity."
@@ -27922,6 +28177,10 @@ msgstr ""
 
 msgid "between"
 msgstr ""
+
+#, fuzzy
+msgid "between different sites"
+msgstr "目录"
 
 msgid "blank for default"
 msgstr ""
@@ -28495,6 +28754,9 @@ msgstr ""
 msgid "limit is a whole number from 1 to %d."
 msgstr "事件必须是字符串"
 
+msgid "location url based on the host that checks in"
+msgstr ""
+
 #, fuzzy
 msgid "logout"
 msgstr "登出"
@@ -28540,6 +28802,9 @@ msgid "multipart/form-data, not JSON. The file goes to the master storage node o
 msgstr ""
 
 msgid "multipart/form-data, not JSON. Transport only -- no snapin row is created or touched, so this is how a caller pre-stages files to attach later. The field name must be snapinfiles[] even for a single file. Every file is validated before any transfer begins, but a failure part way through a batch leaves the earlier files in place. A file that a snapin names in the same place is refused before any transfer (409 `resource.duplicate`, field `snapinfiles`), and then no file is written; a file that no snapin names is replaced."
+msgstr ""
+
+msgid "multiple places to get your image"
 msgstr ""
 
 msgid "must be 0, 1 or 2"
@@ -28829,6 +29094,9 @@ msgstr ""
 msgid "row(s)"
 msgstr ""
 
+msgid "row(s) converted from 0 to NULL"
+msgstr ""
+
 msgid "rules of more than one model match"
 msgstr ""
 
@@ -28883,6 +29151,9 @@ msgid "shown only with \"%s\""
 msgstr ""
 
 msgid "signing out of FOG also signs out of this provider"
+msgstr ""
+
+msgid "sites with clients moving back and forth"
 msgstr ""
 
 msgid "skipped"
@@ -29000,6 +29271,10 @@ msgstr "|文件或无法达成通道"
 msgid "the group has no enabled master node"
 msgstr "存储组更新"
 
+#, fuzzy
+msgid "the host defined location where available"
+msgstr "存储组更新"
+
 msgid "the initrd (initial ramdisk) which is alongside the"
 msgstr ""
 
@@ -29076,6 +29351,9 @@ msgstr "没有要求的关键"
 #, fuzzy
 msgid "to get the requested initrd"
 msgstr "没有要求的关键"
+
+msgid "to operate in an environment where there may be"
+msgstr ""
 
 msgid "to review."
 msgstr "回顾。"
@@ -29272,10 +29550,6 @@ msgstr[1] "不是一个数字"
 #~ msgstr "图像已经存在具有此名称！"
 
 #, fuzzy
-#~ msgid "A location already exists with this name!"
-#~ msgstr "图像已经存在具有此名称！"
-
-#, fuzzy
 #~ msgid "A name with this type-value pair already exists!"
 #~ msgstr "使用此名称的主机名已经存在。"
 
@@ -29286,10 +29560,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "A snapin was created."
 #~ msgstr "更新管理单元"
-
-#, fuzzy
-#~ msgid "A storage group must be selected."
-#~ msgstr "存储组中删除"
 
 #~ msgid "A task already exists for this host at the scheduled tasking"
 #~ msgstr "任务已经存在这台主机在预定任务"
@@ -29403,10 +29673,6 @@ msgstr[1] "不是一个数字"
 #~ msgid "Add capone failed!"
 #~ msgstr "添加管理单元失败！"
 
-#, fuzzy
-#~ msgid "Add location failed!"
-#~ msgstr "添加管理单元失败！"
-
 #~ msgid "Advanced"
 #~ msgstr "高级"
 
@@ -29459,10 +29725,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Attempting to ping host"
 #~ msgstr "尝试ping"
-
-#, fuzzy
-#~ msgid "Boot files from site nodes"
-#~ msgstr "启动选项："
 
 #, fuzzy
 #~ msgid "Buildroot Version"
@@ -29561,16 +29823,8 @@ msgstr[1] "不是一个数字"
 #~ msgstr "新建%s"
 
 #, fuzzy
-#~ msgid "Create New Location"
-#~ msgstr "新建%s"
-
-#, fuzzy
 #~ msgid "Create host"
 #~ msgstr "新建主办"
-
-#, fuzzy
-#~ msgid "Create selected scopes"
-#~ msgstr "删除所选"
 
 #, fuzzy
 #~ msgid "Currently imported"
@@ -29585,10 +29839,6 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "Day of week value is not valid"
 #~ msgstr "周值的天无效"
-
-#, fuzzy
-#~ msgid "Default is disabled"
-#~ msgstr "捐款将被禁用"
 
 #, fuzzy
 #~ msgid "Delete All"
@@ -29674,10 +29924,6 @@ msgstr[1] "不是一个数字"
 
 #, fuzzy
 #~ msgid "Export Location"
-#~ msgstr "主机位置"
-
-#, fuzzy
-#~ msgid "Export Locations"
 #~ msgstr "主机位置"
 
 #, fuzzy
@@ -29894,17 +30140,6 @@ msgstr[1] "不是一个数字"
 #~ msgid "Host Ext Variable"
 #~ msgstr "用户更新失败"
 
-#~ msgid "Host Location"
-#~ msgstr "主机位置"
-
-#, fuzzy
-#~ msgid "Host Location Update Success"
-#~ msgstr "安装/升级成功！"
-
-#, fuzzy
-#~ msgid "Host Location Updated!"
-#~ msgstr "更新位置"
-
 #, fuzzy
 #~ msgid "Host Screen Resolution"
 #~ msgstr "主机注册"
@@ -29924,10 +30159,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Host Software Assignment"
 #~ msgstr "历史管理单元"
-
-#, fuzzy
-#~ msgid "Host Update Location Fail"
-#~ msgstr "主机更新失败"
 
 #, fuzzy
 #~ msgid "Host Update Site Fail"
@@ -29964,10 +30195,6 @@ msgstr[1] "不是一个数字"
 #~ msgid "Hostname Changer"
 #~ msgstr "换主机名"
 
-#, fuzzy
-#~ msgid "Hosts covered"
-#~ msgstr "不可用"
-
 #~ msgid "Hour value is not valid"
 #~ msgstr "小时值无效"
 
@@ -30000,10 +30227,6 @@ msgstr[1] "不是一个数字"
 #~ msgstr "主机位置"
 
 #, fuzzy
-#~ msgid "Import Locations"
-#~ msgstr "主机位置"
-
-#, fuzzy
 #~ msgid "Import Reports"
 #~ msgstr "进口主机"
 
@@ -30025,10 +30248,6 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "Invalid Class"
 #~ msgstr "无效类"
-
-#, fuzzy
-#~ msgid "Invalid Location selected"
-#~ msgstr "无效的令牌传递"
 
 #~ msgid "Invalid Storage Node"
 #~ msgstr "无效的存储节点"
@@ -30065,9 +30284,6 @@ msgstr[1] "不是一个数字"
 #~ msgid "Kernels present on disk"
 #~ msgstr "内核版本"
 
-#~ msgid "Kernels/Inits from location"
-#~ msgstr "从位置仁/ Inits"
-
 #~ msgid "Kill"
 #~ msgstr "杀"
 
@@ -30098,67 +30314,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "List All Capones"
 #~ msgstr "列表中的所有管理单元s"
-
-#, fuzzy
-#~ msgid "List All Locations"
-#~ msgstr "列表中的所有管理单元s"
-
-#~ msgid "Location"
-#~ msgstr "位置"
-
-#, fuzzy
-#~ msgid "Location Association"
-#~ msgstr "图像协会"
-
-#, fuzzy
-#~ msgid "Location Create Fail"
-#~ msgstr "更新管理单元"
-
-#, fuzzy
-#~ msgid "Location Create Success"
-#~ msgstr "安装/升级成功！"
-
-#, fuzzy
-#~ msgid "Location Description"
-#~ msgstr "图像协会"
-
-#, fuzzy
-#~ msgid "Location Host Associations"
-#~ msgstr "图像协会"
-
-#~ msgid "Location Management"
-#~ msgstr "位置管理"
-
-#~ msgid "Location Name"
-#~ msgstr "地点名称"
-
-#, fuzzy
-#~ msgid "Location Update Fail"
-#~ msgstr "更新位置"
-
-#, fuzzy
-#~ msgid "Location Update Success"
-#~ msgstr "安装/升级成功！"
-
-#, fuzzy
-#~ msgid "Location added!"
-#~ msgstr "地点名称"
-
-#, fuzzy
-#~ msgid "Location could not count its host links, so nothing was removed."
-#~ msgstr "无法读取临时文件"
-
-#, fuzzy
-#~ msgid "Location schema"
-#~ msgstr "位置"
-
-#, fuzzy
-#~ msgid "Location update failed!"
-#~ msgstr "管理单元更新失败"
-
-#, fuzzy
-#~ msgid "Location updated!"
-#~ msgstr "更新位置"
 
 #, fuzzy
 #~ msgid "Login accepted"
@@ -30195,14 +30350,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Module Associated"
 #~ msgstr "无关联的节点"
-
-#, fuzzy
-#~ msgid "Move hosts"
-#~ msgstr "主办"
-
-#, fuzzy
-#~ msgid "Multicast runs from the site node."
-#~ msgstr "|这不是主节点"
 
 #~ msgid "N/A"
 #~ msgstr "N / A"
@@ -30270,10 +30417,6 @@ msgstr[1] "不是一个数字"
 #~ msgstr "O / S"
 
 #, fuzzy
-#~ msgid "OU Association"
-#~ msgstr "图像协会"
-
-#, fuzzy
 #~ msgid "Online State"
 #~ msgstr "状态"
 
@@ -30313,17 +30456,9 @@ msgstr[1] "不是一个数字"
 #~ msgid "Product Keys"
 #~ msgstr "主机产品密钥"
 
-#, fuzzy
-#~ msgid "Propose scopes from locations"
-#~ msgstr "从位置仁/ Inits"
-
 #, fuzzy, php-format
 #~ msgid "Provider subject: %s"
 #~ msgstr "主要组"
-
-#, fuzzy
-#~ msgid "Read the documentation"
-#~ msgstr "位置"
 
 #, fuzzy
 #~ msgid "Reboot after deploy"
@@ -30405,10 +30540,6 @@ msgstr[1] "不是一个数字"
 #~ msgstr "预定日期是过去"
 
 #, fuzzy
-#~ msgid "Scope Name"
-#~ msgstr "模块名称"
-
-#, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "默认刷新频率"
 
@@ -30433,10 +30564,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Site Association"
 #~ msgstr "图像协会"
-
-#, fuzzy
-#~ msgid "Site nodes"
-#~ msgstr "存储节点"
 
 #~ msgid "Snapin Client"
 #~ msgstr "客户端管理单元"
@@ -30495,10 +30622,6 @@ msgstr[1] "不是一个数字"
 #~ msgid "Storage Node Password"
 #~ msgstr "存储节点密码"
 
-#, fuzzy
-#~ msgid "Storage Node Protocol"
-#~ msgstr "存储节点的IP"
-
 #~ msgid "Storage Node Updated"
 #~ msgstr "存储节点更新"
 
@@ -30510,10 +30633,6 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "Storage Node deleted"
 #~ msgstr "存储节点删除"
-
-#, fuzzy, php-format
-#~ msgid "Storage group %s (its enabled nodes at boot)"
-#~ msgstr "存储组更新"
 
 #, fuzzy
 #~ msgid "Successfully added hosts to the provided groups!"
@@ -30600,24 +30719,12 @@ msgstr[1] "不是一个数字"
 #~ msgstr "|这不是主要组"
 
 #, fuzzy
-#~ msgid "This location does not exist."
-#~ msgstr "方法不存在"
-
-#, fuzzy
 #~ msgid "This setting"
-#~ msgstr "此设置定义"
-
-#, fuzzy
-#~ msgid "This setting defines sending the"
 #~ msgstr "此设置定义"
 
 #, fuzzy
 #~ msgid "This setting will only allow FO GAssigned printers to be added to the host. Any printer that is not assigned will be removed including non-FOG managed printers."
 #~ msgstr "此设置仅允许FOG分配的打印机要添加到主机。没有分配任何打印机将包括非FOG管理的打印机被删除。"
-
-#, fuzzy
-#~ msgid "This version of FOG has no network scopes."
-#~ msgstr "方法不存在"
 
 #, fuzzy
 #~ msgid "This will perform the action on all hosts in this group"
@@ -30741,10 +30848,6 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "You must have at least one Storage Group"
 #~ msgstr "您必须至少有一个存储组"
-
-#, fuzzy
-#~ msgid "You need permission to change settings to create scopes."
-#~ msgstr "没有连接到数据库"
 
 #, fuzzy
 #~ msgid "Your system PHP Version is not sufficient"
