@@ -12,6 +12,8 @@
  */
 namespace FOG\Service;
 
+use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Managers\FileHashManager;
 
 /**
@@ -288,7 +290,7 @@ class FileHashCache
         }
         // store() returns the datetime it wrote, so the caller sees the same
         // clock that fhHashedAt holds.
-        $hashedAt = self::_manager()->store(
+        $row = [
             (int)$nodeID,
             self::normalizePath($key),
             hash('sha256', self::normalizePath($key)),
@@ -296,7 +298,19 @@ class FileHashCache
             $mtime,
             $ctime,
             $sha256
-        );
+        ];
+        try {
+            $hashedAt = self::_manager()->store(...$row);
+        } catch (\PDOException $e) {
+            // The server can end the connection during a long read. Without
+            // the row, the next pass reads the whole file again.
+            if (!in_array((int)($e->errorInfo[1] ?? 0), [2006, 2013, 4031], true)) {
+                throw $e;
+            }
+            PDODB::disconnect();
+            DatabaseManager::getLink();
+            $hashedAt = self::_manager()->store(...$row);
+        }
         return [
             'size' => $size,
             'mtime' => $mtime,

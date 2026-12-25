@@ -712,6 +712,24 @@ $db->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneratio
 $got = $create();
 $checks->check("a storage node without the manifest is refused with the reason, and no task is made (got: $got)",
     false !== strpos($got, 'no recorded checksums') && 0 === $bulkTaskCount());
+// The main server has a key of its own too (ADR 0063, D15), and it records
+// the manifest itself. Its record holds an address of this machine.
+$db->exec("UPDATE nfsGroupMembers SET ngmHostname = '127.0.0.1' WHERE ngmID = 1");
+$got = $create();
+$checks->check("the main server's node with a key is accepted without a manifest (got: $got)", '' === $got && 2 === $bulkTaskCount());
+$db->exec("UPDATE nodeIdentities SET niPendingKey = 'other', niPendingFingerprint = '" . str_repeat('f', 64) . "' WHERE niNodeID = 1");
+$got = $create();
+$checks->check("and with a key that waits for an admin (got: $got)", '' === $got && 2 === $bulkTaskCount());
+$db->exec("UPDATE nfsGroupMembers SET ngmHostname = '192.0.2.44' WHERE ngmID = 1");
+$got = $create();
+$checks->check("another machine with a key is still refused (got: $got)",
+    false !== strpos($got, 'no recorded checksums') && 0 === $bulkTaskCount());
+// The installer lets nginx bind any IPv6 address, so a bind cannot answer this.
+$db->exec("UPDATE nfsGroupMembers SET ngmHostname = '2001:db8::77' WHERE ngmID = 1");
+$got = $create();
+$checks->check("and so is one with an IPv6 address (got: $got)",
+    false !== strpos($got, 'no recorded checksums') && 0 === $bulkTaskCount());
+$db->exec("UPDATE nfsGroupMembers SET ngmHostname = '10.0.0.1' WHERE ngmID = 1");
 $db->exec('DELETE FROM nodeIdentities');
 $got = $create();
 $checks->check("the main server's node is accepted without a manifest (got: $got)", '' === $got && 2 === $bulkTaskCount());

@@ -55,12 +55,16 @@ class RecyclePolicy extends FOGBase
     /**
      * Columns a restore writes whatever the snapshot holds (D8). A restored
      * user comes back turned off, with no password and no API token: an
-     * administrator sets a new password and turns the account on.
+     * administrator sets a new password and turns the account on. A restored
+     * image or snapin comes back not shared with other FOG servers: the person
+     * who restores it did not choose to share it (#3089).
      *
      * @var array table => [column => value]
      */
     const RESTORE_AS = [
-        'users' => ['uDisabled' => 1, 'uPass' => '', 'uAPIToken' => '']
+        'users' => ['uDisabled' => 1, 'uPass' => '', 'uAPIToken' => ''],
+        'images' => ['imageAllowRemotePull' => 0],
+        'snapins' => ['sAllowRemotePull' => 0]
     ];
 
     /**
@@ -179,7 +183,7 @@ class RecyclePolicy extends FOGBase
      * @var string[]
      */
     const CREDENTIAL_TABLES = [
-        'apiTokens', 'oauthClients', 'userAuths', 'bootPins', 'webhookEndpoints', 'contentTransfers'
+        'apiTokens', 'oauthClients', 'userAuths', 'bootPins', 'webhookEndpoints', 'contentTransfers', 'snapinTransfers'
     ];
 
     /**

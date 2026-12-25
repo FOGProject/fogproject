@@ -1619,6 +1619,25 @@ updateStorageNodeCredentials() {
             "this node's storage credentials were not written to the master"
     fi
 }
+# The main server's own node key (#3128, ADR 0063 D15). The replicator signs
+# the file check of a copied image with it. A storage node gets its key from
+# _enrollNodeIdentity instead. The script runs as root, because the key is
+# root-only, and it reads the same PKI root (fogpaths.php). It decides by the
+# install type, so a remote database changes nothing.
+#
+# Not fatal: without the key, copies stay "not confirmed" until a run that
+# makes it.
+_enrollMainNodeKey() {
+    local line phpbin="php"
+    [[ -n $php_apk ]] && command -v "php${php_apk}" >/dev/null 2>&1 && phpbin="php${php_apk}"
+    if line=$(cd / && "$phpbin" -d display_errors=stderr "${webdirdest%/}/maintenance/main_node_key.php" --ip="${NET_fog_server_ip}" 2>>$error_log); then
+        [[ -n $line ]] && echo " * ${line}"
+    else
+        echo "main_node_key.php: ${line}" >>$error_log
+        echo " * The main server's node key is not ready, so the signed file check of copied images does not work yet (${line:-see the error log})."
+    fi
+    return 0
+}
 # The interface that carries IPv4 address $1, or nothing. `ip -o` prints one
 # line per address; a VLAN can print as name@parent, so the suffix is cut.
 _interfaceHolding() {
@@ -4565,6 +4584,14 @@ installFOGServices() {
     # a session file on an enforcing host -- which does not degrade, it means
     # nobody can log in at all, with only an AVC denial to say so.
     setSELinuxContext "$fogprogramdir/sessions" httpd_sys_rw_content_t
+    # Signed replica probes queue reads with the web account. ImageVerify
+    # publishes the results in a directory that account can only read.
+    dots "Creating FOG replica hash spool"
+    install -d -m 0755 -o root -g root "$fogprogramdir/replica-hash" "$fogprogramdir/replica-hash/results" >>"$error_log" 2>&1 &&
+        install -d -m 0700 -o "$apacheuser" -g "$apacheuser" "$fogprogramdir/replica-hash/queue" >>"$error_log" 2>&1
+    errorStat $?
+    setSELinuxContext "$fogprogramdir/replica-hash/results" httpd_sys_content_t
+    setSELinuxContext "$fogprogramdir/replica-hash/queue" httpd_sys_rw_content_t
     # The LVFS firmware cache (#2465), FirmwareCache::storeDir() in PHP.
     # service/firmware-cache.php fetches the fwupd metadata and the firmware
     # CABs from cdn.fwupd.org into it, and sends them to FOS during a

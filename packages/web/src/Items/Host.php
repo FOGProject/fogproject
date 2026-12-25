@@ -19,6 +19,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\DatabaseManager;
@@ -36,6 +37,7 @@ use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\SoftwareAssociationManager;
 use FOG\Managers\TaskManager;
+use FOG\Net\NetworkScopes;
 use FOG\Net\NodeIdentity;
 use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
@@ -3428,6 +3430,7 @@ class Host extends FOGController
                         $sourceImageID,
                         $archiveGeneration,
                         $sourceNodeID,
+                        $StorageNode,
                         $root,
                         $Task,
                         $Image,
@@ -3458,9 +3461,15 @@ class Host extends FOGController
                         // main server records a missing one from the archive,
                         // but takes none for an older generation from a
                         // storage node, which has a key of its own (ADR 0059).
-                        // There the task could only fail later (#3525).
+                        // There the task could only fail later (#3525). The
+                        // main server has a key too (ADR 0063, D15), so a key
+                        // on a record of this machine is no storage node.
                         if ('none' !== NodeIdentity::stateOf($sourceNodeID)['state']
                             && !(new ImageManifestFileManager())->hasGeneration($sourceImageID, $archiveGeneration)
+                            && !array_filter(
+                                NetworkScopes::nodeAddresses(self::canonicalIP($StorageNode->get('ip'))),
+                                [FosTlsPin::class, 'ownsAddress']
+                            )
                         ) {
                             throw new DeployRefused(
                                 _('FOG has no recorded checksums for this archived generation on its storage node, so it cannot deploy it. Restore the generation as a new image, and deploy that image.')

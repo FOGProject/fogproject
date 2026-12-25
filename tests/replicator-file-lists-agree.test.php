@@ -33,7 +33,15 @@
 
 require_once __DIR__ . '/lib/replicate-items-harness.php';
 
+// The key of this node, which signs the question about a managed copy.
+$pki = sys_get_temp_dir() . '/fog-rfl-pki-' . bin2hex(random_bytes(6));
+define('FOG_PKI_DIR', $pki);
+
 FogTestHarness::boot('replicator-file-lists-agree');
+register_shutdown_function(static function () use ($pki) {
+    exec('rm -rf ' . escapeshellarg($pki));
+});
+\FOG\Net\NodeIdentity::ensureKey();
 
 ReplicateItemsHarness::load(
     <<<'PHP'
@@ -161,7 +169,8 @@ function compare(array $here, array $there, $delete = true, $extra = null, array
             'id' => $id, 'name' => "node$id", 'ip' => "10.0.0.$id",
             'online' => true, 'isMaster' => $master, 'storagegroupID' => 1,
             'ftpport' => 0, 'bandwidth' => 0, 'user' => 'u', 'pass' => 'p',
-            'ftppath' => $ftp, 'snapinpath' => $ftp
+            'ftppath' => $ftp, 'snapinpath' => $ftp,
+            'webroot' => 'fog', 'tlsPin' => ReplicateItemsHarness::PIN
         ];
     };
     \FOGTest\Route::$nodes = [1 => $mk(1, true, $mdir), 2 => $mk(2, false, $tdir)];
@@ -172,6 +181,11 @@ function compare(array $here, array $there, $delete = true, $extra = null, array
     \FOGTest\Svc::$syncCalls = 0;
     $svc = new \FOGTest\Svc();
     $svc->selectedPools = $assignments;
+    // A managed target answers about the file below its FTP alias.
+    ReplicateItemsHarness::serveReplicas(static function (int $node, string $path) use ($svc) {
+        $alias = $svc->selectedPools[$node]['ftppath'];
+        return ('/' === $alias ? \FOGTest\Ftp::$chroot : $alias) . '/img1/' . $path;
+    });
     $item = new \FOGTest\Item('Image', ['name' => 'img1', 'path' => 'img1']);
     $run = $run ?? function ($svc, $item, $delete) {
         @$svc->replicateItems(1, 1, $item, false, $delete);

@@ -2230,6 +2230,10 @@ while [[ -z $blGo ]]; do
                     # node by its address.
                     updateStorageNodeAddress
                     updateStorageNodeCredentials
+                    # Master only: a storage node enrolls its key above. After
+                    # the address move, because the key goes to the record at
+                    # this server's address.
+                    _enrollMainNodeKey
                     configureAdditionalStoragePools
                     # Master only: the scripts FOS runs as root live on the
                     # FOG server, never on a share. The folder is made after
