@@ -747,6 +747,8 @@ named "$first" "...OK" && named "$second" "...OK"
 check "run 3 names both, under one heading" $?
 unmarked "$first" && unmarked "$second" && unmarked "$backup"
 check "run 3 removes all markers" $?
+[[ -f $first/$webbackupkept && -f $second/$webbackupkept && ! -e $backup/$webbackupkept && ! -e $webdirdest/$webbackupkept ]]
+check "run 3 marks both as kept, so no install removes them" $?
 run
 [[ $rc -eq 0 && $out != *"An earlier run"* && -d $first && -d $second ]]
 check "run 4 names nothing and deletes neither" $?

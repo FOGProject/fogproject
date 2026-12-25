@@ -48,6 +48,7 @@ function run(file) {
         return el;
     };
     $.registerReloadToggle = () => {};
+    $.bindMulticastGeneration = () => {};
     new Function('$', 'jQuery', 'Common', 'document', 'setTimeout', 'clearTimeout',
         fs.readFileSync(process.argv[2] + file, 'utf8'))(
         $, $, {node: 'image', search: ''}, {body: {contains: () => true}},

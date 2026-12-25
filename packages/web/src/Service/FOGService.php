@@ -27,6 +27,7 @@ use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\StoragePaths;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -56,6 +57,9 @@ abstract class FOGService extends FOGBase
      * @var int
      */
     const IDLE_TICK_CAP = 5;
+
+    /** Placement used by each running image push. */
+    protected array $replicaPlacements = [];
     /**
      * The causes startTasking() leaves in $startFailure when it refuses.
      *
@@ -696,9 +700,9 @@ abstract class FOGService extends FOGBase
      * Kept while a transfer is live: waitUntilDue() reaps it through
      * doHousekeeping(), which can query. The idle wait otherwise reads
      * nothing from the database, and run() reconnects before the next pass.
-     * ImageVerify is the exception: its waitUntilDue() override looks for a
-     * verify request every minute, so it reconnects for that look
-     * (waitDbReady()) and calls this method again when the look is done.
+     * ImageVerify and SyncReplicator are the exceptions: their waitUntilDue()
+     * overrides look for work every minute, so they reconnect for that look
+     * (waitDbReady()) and call this method again when the look is done.
      *
      * @return void
      */
@@ -898,6 +902,23 @@ abstract class FOGService extends FOGBase
         }
         return $files;
     }
+    /** Resolve an image placement after checking the live engine state. */
+    protected function imageReplicaPlacement(Image $image, $node, bool $local): array
+    {
+        $refusal = Image::changingRefusal((int)$image->get('id'));
+        if ('' !== $refusal) {
+            throw new \RuntimeException($refusal);
+        }
+        $placement = StoragePaths::placement($image, new StorageNode((int)$node->id), $local);
+        if ('' === trim($placement['ftppath']) && (!$local || !$placement['managed'])) {
+            throw new \RuntimeException(_('The image storage alias is unavailable'));
+        }
+        if ($local && !$placement['managed']) {
+            $placement['path'] = $placement['ftppath'];
+        }
+        return $placement;
+    }
+
     /**
      * Replicates data without having to keep repeating
      *
@@ -1172,7 +1193,17 @@ abstract class FOGService extends FOGBase
             $pathField = 'snapinpath';
             $fileField = 'file';
         }
-        $myDir = '/' . trim($myStorageNode->{$pathField}, '/') . '/';
+        $sourcePlacement = null;
+        if ('Image' === $objType) {
+            try {
+                $sourcePlacement = $this->imageReplicaPlacement($Obj, $myStorageNode, true);
+            } catch (\RuntimeException $error) {
+                $this->stopTransfers($itemType, $procKey);
+                self::outall(' | ' . addcslashes($error->getMessage(), "\0..\37\177"));
+                return;
+            }
+        }
+        $myDir = '/' . trim($sourcePlacement['path'] ?? $myStorageNode->{$pathField}, '/') . '/';
         $myFile = $Obj->get($fileField);
         $myAdd = "{$myDir}{$myFile}";
         // A sync item path is refused with a log line (#2336): one for the
@@ -1341,7 +1372,27 @@ abstract class FOGService extends FOGBase
                 )
             );
         }
-        $pushBlocked = function ($StorageNode, $nodename) use ($guardPush, $imageIDForPush, $myStorageGroupID, $shownName) {
+        $pushBlocked = function ($StorageNode, $nodename, ?array $destination) use (
+            $guardPush,
+            $imageIDForPush,
+            $myStorageGroupID,
+            $shownName,
+            $Obj,
+            $myStorageNode,
+            $sourcePlacement
+        ) {
+            if (null !== $sourcePlacement) {
+                try {
+                    $same = $sourcePlacement === $this->imageReplicaPlacement($Obj, $myStorageNode, true)
+                        && $destination === $this->imageReplicaPlacement($Obj, $StorageNode, false);
+                } catch (\RuntimeException $error) {
+                    $same = false;
+                }
+                if (!$same) {
+                    self::outall(' | ' . _('The image storage placement is no longer available'));
+                    return true;
+                }
+            }
             if (!$guardPush || ImageSource::pushAllowed(
                 $imageIDForPush,
                 (int)$StorageNode->storagegroupID,
@@ -1572,7 +1623,25 @@ abstract class FOGService extends FOGBase
             // Skip an item whose transfer is still going. Without this the
             // checks below see the half-copied remote file, delete it for a
             // size mismatch, and killTasking() restarts lftp from nothing.
+            $destination = null;
+            $placementKey = null;
+            if (null !== $sourcePlacement) {
+                try {
+                    $destination = $this->imageReplicaPlacement($Obj, $StorageNode, false);
+                } catch (\RuntimeException $error) {
+                    $this->stopTransfers($itemType, $procKey, $i);
+                    $refuseValue((int)$StorageNode->id, $StorageNode->name, addcslashes($error->getMessage(), "\0..\37\177"));
+                    continue;
+                }
+                $placementKey = [$StorageNode->id, $StorageNode->ip, $sourcePlacement, $destination];
+            }
             $running = $this->_transferRunning($itemType, $procKey, $i);
+            if (null !== $running && null !== $placementKey
+                && ($this->replicaPlacements[$itemType][$procKey][$i] ?? $placementKey) !== $placementKey
+            ) {
+                $this->stopTransfers($itemType, $procKey, $i);
+                $running = null;
+            }
             if (null !== $running) {
                 self::outall(
                     ' | ' . _('Replication already running with PID')
@@ -1894,8 +1963,29 @@ abstract class FOGService extends FOGBase
                 }
                 $syncTargetDir = rtrim((string)$realBase, '/') . '/';
             }
+            $removeDir = '/' . trim($destination['ftppath'] ?? $StorageNode->{$pathField}, '/') . '/';
+            if ($destination['managed'] ?? false) {
+                // The alias is "/" for an FTP account whose root is the pool.
+                $alias = rtrim($removeDir, '/') ?: '/';
+                $effective = self::$FOGFTP->realDir($removeDir);
+                $reason = null;
+                if (false !== $effective
+                    && !in_array($effective, [$alias, rtrim($destination['path'], '/') ?: '/'], true)
+                ) {
+                    $reason = sprintf(
+                        _('FOG expected the storage pool folder %1$s, but the server reported %2$s'),
+                        addcslashes($alias, "\0..\37\177"),
+                        addcslashes($effective, "\0..\37\177")
+                    );
+                } elseif (false === $effective || !self::$FOGFTP->exists($removeDir . '.mntcheck')) {
+                    $reason = _('The assigned storage pool is unavailable');
+                }
+                if (null !== $reason) {
+                    $refuseValue((int)$StorageNode->id, $nodename, $reason);
+                    continue;
+                }
+            }
             $encpassword = urlencode($password);
-            $removeDir = '/' . trim($StorageNode->{$pathField}, '/') . '/';
             // A sync item or snapin is compared and copied to the real path
             // it was checked on, not the ftppath text.
             if ($isSyncItem || $isSnapin) {
@@ -2272,7 +2362,7 @@ abstract class FOGService extends FOGBase
             $testavail = array_filter(
                 self::$FOGURLRequests->isAvailable($ip, 1, 80, 'tcp')
             );
-            $avail = true;
+            $avail = !($destination['managed'] ?? false);
             if (!$testavail) {
                 $avail = false;
             }
@@ -2372,7 +2462,7 @@ abstract class FOGService extends FOGBase
                     // Verified while the file is gone.
                     // The source or a pending capture may have changed since
                     // the compare began (#2961): stop before the delete.
-                    if ($pushBlocked($StorageNode, $nodename)) {
+                    if ($pushBlocked($StorageNode, $nodename, $destination)) {
                         continue 2;
                     }
                     if ($repairOn) {
@@ -2633,7 +2723,7 @@ abstract class FOGService extends FOGBase
                 // not say Verified while the file is gone.
                 // The source or a pending capture may have changed since the
                 // compare began (#2961): stop before the delete.
-                if ($pushBlocked($StorageNode, $nodename)) {
+                if ($pushBlocked($StorageNode, $nodename, $destination)) {
                     continue 2;
                 }
                 if ($repairOn) {
@@ -2919,7 +3009,7 @@ abstract class FOGService extends FOGBase
             // The last look before lftp starts (#2961): the compare above can
             // take minutes, and a capture may be pending into the target's
             // group, or the source may have moved, since it began.
-            if ($pushBlocked($StorageNode, $nodename)) {
+            if ($pushBlocked($StorageNode, $nodename, $destination)) {
                 continue;
             }
             unset($includeFile, $remItem, $myAddItem);
@@ -2933,6 +3023,9 @@ abstract class FOGService extends FOGBase
                 $stdin
             );
             unset($stdin);
+            if (false !== $started && null !== $placementKey) {
+                $this->replicaPlacements[$itemType][$procKey][$i] = $placementKey;
+            }
             if (false === $started) {
                 // One line per cause of the refusal (see startTasking()).
                 if (self::START_FAILED_LAUNCH === $this->startFailure) {
@@ -4125,6 +4218,12 @@ abstract class FOGService extends FOGBase
         // handle is closed below, and cleanupProcList() walks procRef
         // expecting a live resource with matching pipes still beside it.
         unset($this->procRef[$itemType][$filename][$index]);
+        if (isset($this->replicaPlacements[$itemType][$filename][$index])) {
+            unset($this->replicaPlacements[$itemType][$filename][$index]);
+            if ([] === $this->replicaPlacements[$itemType][$filename]) {
+                unset($this->replicaPlacements[$itemType][$filename]);
+            }
+        }
         return $this->_terminateProc($procRef);
     }
     /**
@@ -4309,10 +4408,10 @@ abstract class FOGService extends FOGBase
                     if (is_resource($proc)) {
                         proc_close($proc);
                     }
-                    unset($this->procRef[$item][$image][$i]);
+                    unset($this->procRef[$item][$image][$i], $this->replicaPlacements[$item][$image][$i]);
                 }
                 if (empty($this->procRef[$item][$image])) {
-                    unset($this->procRef[$item][$image]);
+                    unset($this->procRef[$item][$image], $this->replicaPlacements[$item][$image]);
                 }
                 if (empty($this->procPipes[$item][$image])) {
                     unset($this->procPipes[$item][$image]);

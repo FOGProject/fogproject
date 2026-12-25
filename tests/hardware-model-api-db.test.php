@@ -175,7 +175,7 @@ foreach ([
     'a 3 character prefix' => ['mode' => 'prefix', 'pattern' => 'Thi'],
     'a 3 character suffix' => ['mode' => 'suffix', 'pattern' => '580'],
     'a 3 character contains' => ['mode' => 'contains', 'pattern' => ' T5'],
-    'an unknown source' => ['source' => 'sysserial'],
+    'an unknown source' => ['source' => 'sysuuid'],
     'an unknown mode' => ['mode' => 'regex'],
     'an empty pattern' => ['pattern' => '  '],
     'a pattern over 250 characters' => ['pattern' => str_repeat('A', 251)],
@@ -201,6 +201,183 @@ $r = $call('PUT', 'hardwaremodelrule/' . $ruleID, ['pattern' => 'ab']);
 $t->check('an edit to a 2 character wildcard pattern is 400, got ' . $r['status'], 400 === $r['status']);
 $t->check('the stored pattern did not change', 'THINKPAD T' === $one('SELECT `hwrPattern` FROM `hardwareModelRules` WHERE `hwrID` = ?', [$ruleID]));
 
+// --- a rule of any manufacturer (#3584) ----------------------------------------
+$makerOf = static function ($id) use ($one) {
+    return $one('SELECT `hwrManufacturerID` FROM `hardwareModelRules` WHERE `hwrID` = ?', [$id]);
+};
+$idOf = static function ($pattern) use ($one) {
+    return (int)$one('SELECT `hwrID` FROM `hardwareModelRules` WHERE `hwrPattern` = ?', [$pattern]);
+};
+$before = $rows();
+// The key that refuses an id of nothing on a real server.
+$pdo->exec(
+    'ALTER TABLE `hardwareModelRules` ADD CONSTRAINT `fk_hardwareModelRules_hwrManufacturerID` '
+    . 'FOREIGN KEY (`hwrManufacturerID`) REFERENCES `hardwareManufacturers` (`hwfID`) ON DELETE RESTRICT'
+);
+// v2 takes a Bearer token, over HTTPS.
+$pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`) VALUES (1, ?, ?, 1)')
+    ->execute(['rules', hash('sha256', 'fog_rules_v2')]);
+$legacy = $call;
+$call = static function ($method, $path, $body = null) use ($db, $legacy) {
+    if (0 !== strpos($path, 'api/v2/')) {
+        return $legacy($method, $path, $body);
+    }
+    // v2 names the fields modelId and manufacturerId.
+    $rename = static function (array $in, $from, $to) {
+        $out = [];
+        foreach ($in as $key => $value) {
+            $out[preg_replace('/' . $from . '$/', $to, (string)$key)] = $value;
+        }
+        return $out;
+    };
+    $r = wsafeRequest(
+        __FILE__,
+        $db,
+        $method,
+        '/fog/' . $path,
+        null === $body ? '' : json_encode($rename($body, 'ID', 'Id')),
+        ['HTTP_AUTHORIZATION' => 'Bearer fog_rules_v2', 'HTTPS' => 'on'],
+        false
+    );
+    $r['json'] = $rename((array)json_decode($r['body'], true), 'Id', 'ID');
+
+    return $r;
+};
+// --- shut down after deploy (#3584) --------------------------------------------
+$stored = static function () use ($one, $model) {
+    return (int)$one('SELECT `hwmShutdown` FROM `hardwareModels` WHERE `hwmID` = ?', [$model]);
+};
+$t->check('a new model does not shut down', 0 === $stored());
+foreach (['' => 'hardwaremodel', 'v1' => 'api/v1/hardwaremodel', 'v2' => 'api/v2/hardware-models'] as $version => $path) {
+    $label = '' === $version ? 'unversioned' : $version;
+    $method = 'v2' === $version ? 'PATCH' : 'PUT';
+    foreach ([true, false] as $value) {
+        $r = $call($method, $path . '/' . $model, ['shutdown' => '' === $version ? (int)$value : $value]);
+        $t->check(
+            "$label: write shutdown " . (int)$value . ', got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
+            $ok($r) && (int)$value === $stored()
+        );
+        $r = $call('GET', $path . '/' . $model);
+        $read = $r['json']['shutdown'] ?? null;
+        $t->check(
+            "$label: read shutdown " . (int)$value . ', got ' . json_encode($read),
+            '' === $version ? null !== $read && (int)$value === (int)$read : $value === $read
+        );
+    }
+}
+// 5 fits the column, so only the model's own save() refuses it.
+$r = $call('PUT', 'hardwaremodel/' . $model, ['shutdown' => 5]);
+$t->check('a shutdown that is not on or off is 400, got ' . $r['status'], 400 === $r['status'] && 0 === $stored());
+
+// v1 and v2 answer 422 for a bad field.
+foreach (['' => 'hardwaremodelrule', 'v1' => 'api/v1/hardwaremodelrule', 'v2' => 'api/v2/hardware-model-rules'] as $version => $path) {
+    $refused = '' === $version ? 400 : 422;
+    $bad = $rule(['pattern' => 'ANY BAD']);
+    unset($bad['manufacturerID']);
+    foreach (['no' => $bad, 'an empty' => ['manufacturerID' => ''] + $bad] as $label => $body) {
+        $r = $call('POST', $path, $body);
+        $t->check(
+            "$version create with $label manufacturerID is refused as a required field, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
+            $refused === $r['status'] && $before === $rows()
+        );
+    }
+    foreach (['a negative id' => -1, 'a word' => 'abc', 'a boolean' => false, 'true' => true, 'a fraction' => 1.5, 'an id of nothing' => 99999] as $label => $value) {
+        $r = $call('POST', $path, $rule(['manufacturerID' => $value, 'pattern' => 'ANY BAD']));
+        // v1 answers 422 only for an id that names nothing. A value that is no
+        // id is the 400 of assertWholeIds() or of the model.
+        $status = 'v1' === $version && 99999 !== $value ? 400 : $refused;
+        $t->check("$version create with $label as manufacturerID is $status, got " . $r['status'], $status === $r['status'] && $before === $rows());
+    }
+    foreach (['0' => 0, 'null' => null] as $label => $value) {
+        $pattern = "ANY $version $label";
+        $pattern = strtoupper((string)preg_replace('/\s+/', ' ', $pattern));
+        $r = $call('POST', $path, $rule(['manufacturerID' => $value, 'source' => 'sysserial', 'pattern' => $pattern]));
+        $id = $idOf($pattern);
+        $t->check(
+            "$version create with manufacturerID $label stores NULL, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
+            $ok($r) && $id > 0 && null === $makerOf($id)
+        );
+        $r = $call('GET', "$path/$id");
+        $read = $r['json']['data'] ?? $r['json'];
+        $t->check(
+            "$version GET of the rule answers null, got " . $r['status'] . ' ' . substr($r['body'], 0, 300),
+            $ok($r) && is_array($read) && array_key_exists('manufacturerID', $read) && null === $read['manufacturerID']
+        );
+        // What a client reads, it can post back after the rule is gone.
+        $body = [];
+        foreach (['modelID', 'manufacturerID', 'source', 'mode', 'pattern'] as $field) {
+            $body[$field] = $read[$field] ?? null;
+        }
+        $r = $call('POST', $path, $body);
+        $t->check("$version the same rule again is 409, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), 409 === $r['status'] && $id === $idOf($pattern));
+        $pdo->exec("DELETE FROM `hardwareModelRules` WHERE `hwrID` = $id");
+        $r = $call('POST', $path, $body);
+        $id = $idOf($pattern);
+        $t->check("$version POST of what GET answered makes the same rule, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r) && $id > 0 && null === $makerOf($id));
+        // An edit that does not name the manufacturer keeps it.
+        $verb = 'v2' === $version ? 'PATCH' : 'PUT';
+        $r = $call($verb, "$path/$id", ['pattern' => $pattern . ' B']);
+        $t->check("$version an edit of the pattern keeps NULL, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r) && $id === $idOf($pattern . ' B') && null === $makerOf($id));
+        $r = $call($verb, "$path/$id", ['manufacturerID' => $lenovo]);
+        $t->check("$version an edit gives it a manufacturer, got " . $r['status'], $ok($r) && $lenovo === (int)$makerOf($id));
+        $r = $call($verb, "$path/$id", ['mode' => 'prefix']);
+        $t->check("$version an edit of the mode keeps the manufacturer, got " . $r['status'], $ok($r) && $lenovo === (int)$makerOf($id));
+        $r = $call($verb, "$path/$id", ['manufacturerID' => '']);
+        // On v1 the model refuses it, with its own 400.
+        $status = 'v2' === $version ? 422 : 400;
+        $t->check("$version an edit to '' is $status, got " . $r['status'], $status === $r['status'] && $lenovo === (int)$makerOf($id));
+        // A null in an edit is no answer on the two old prefixes, as for
+        // every field. On v2 it is any manufacturer, as 0 is.
+        $any = null !== $value || 'v2' === $version;
+        $ways = ['' => [$verb, "$path/$id", []]];
+        if ('v2' === $version) {
+            $ways[' by PUT'] = ['PUT', "$path/$id", ['pattern' => $pattern, 'order' => null] + $body];
+        } else {
+            $ways[' by PATCH'] = ['PATCH', "$path/$id", []];
+            $ways[' by /join'] = ['PUT', "$path/join", ['ids' => [$id]]];
+        }
+        foreach ($ways as $way => list($method, $to, $more)) {
+            $pdo->exec("UPDATE `hardwareModelRules` SET `hwrManufacturerID` = $lenovo WHERE `hwrID` = $id");
+            $r = $call($method, $to, ['manufacturerID' => $value] + $more);
+            $t->check(
+                "$version an edit$way to $label " . ($any ? 'makes it a rule of any' : 'keeps the manufacturer')
+                    . ', got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
+                $ok($r) && $any === (null === $makerOf($id)) && ($any || $lenovo === (int)$makerOf($id))
+            );
+        }
+        $pdo->exec("DELETE FROM `hardwareModelRules` WHERE `hwrID` = $id");
+    }
+}
+// A cursor needs a sort column that is never null.
+foreach (['hardwaremodelrule' => 400, 'api/v1/hardwaremodelrule' => 422] as $path => $status) {
+    $r = $call('GET', "$path?sort=manufacturerID&cursor=");
+    $t->check(
+        "GET $path with a cursor sorted by manufacturerID is $status and names it, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
+        $status === $r['status'] && 'validation.invalid' === ($r['json']['code'] ?? null)
+            && false !== strpos($r['body'], 'manufacturerID')
+    );
+    $r = $call('GET', "$path?sort=manufacturerID");
+    $t->check("GET $path sorted by manufacturerID with no cursor works, got " . $r['status'], $ok($r));
+}
+// UNIQUE lets NULL repeat, so the model refuses the second rule itself.
+$r = $call('POST', 'hardwaremodelrule', $rule(['manufacturerID' => 0, 'source' => 'caseasset', 'pattern' => 'TAG-1']));
+$t->check('create a rule of any on the asset tag, got ' . $r['status'], $ok($r));
+$r = $call('POST', 'hardwaremodelrule', $rule(['manufacturerID' => null, 'source' => 'caseasset', 'pattern' => ' tag-1 ']));
+$t->check('the same rule of any again is 409, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), 409 === $r['status']);
+$r = $call('POST', 'hardwaremodelrule', $rule(['source' => 'caseasset', 'pattern' => 'TAG-1']));
+$t->check('the same pattern of one manufacturer is another rule, got ' . $r['status'], $ok($r));
+$own = (int)$one('SELECT `hwrID` FROM `hardwareModelRules` WHERE `hwrPattern` = ? AND `hwrManufacturerID` = ?', ['TAG-1', $lenovo]);
+$r = $call('PUT', "hardwaremodelrule/$own", ['manufacturerID' => 0]);
+$t->check('an edit that repeats a rule of any is 409, got ' . $r['status'], 409 === $r['status'] && $lenovo === (int)$makerOf($own));
+$r = $call('POST', 'hardwaremodelrule', $rule(['manufacturerID' => 0, 'source' => 'caseasset', 'pattern' => 'TAG-2']));
+$second = $idOf('TAG-2');
+$r = $call('PUT', "hardwaremodelrule/$second", ['pattern' => 'TAG-1']);
+$t->check('an edit of the pattern that repeats a rule of any is 409, got ' . $r['status'], 409 === $r['status'] && $second === $idOf('TAG-2'));
+$r = $call('PUT', "hardwaremodelrule/$second", ['pattern' => 'TAG-2']);
+$t->check('a rule of any saved unchanged is no repeat of itself, got ' . $r['status'], $ok($r));
+$pdo->exec("DELETE FROM `hardwareModelRules` WHERE `hwrPattern` LIKE 'TAG-%'");
+$t->check('the fixture is as before', $before === $rows());
+
 // --- the model of a host ------------------------------------------------------
 $r = $call('PUT', 'host/1', ['hardwareModelID' => $model]);
 $t->check('PUT a model on a host: 2xx, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r));
@@ -208,7 +385,7 @@ $t->check(
     'the host holds the model and the Manual flag is 1',
     [$model, 1] === array_map('intval', array_values((array)$host()))
 );
-// An empty string, not JSON null: Route::_applyEditFields() skips a key whose
+// An empty string, not JSON null: RouteEntityWrite::_applyEditFields() skips a key whose
 // value is null (isset()), for every class, so a null never reaches the model.
 $r = $call('PUT', 'host/1', ['hardwareModelID' => '', 'hardwareModelManual' => 0]);
 $t->check('PUT an empty id and Manual 0: 2xx, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r));

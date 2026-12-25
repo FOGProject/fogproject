@@ -86,7 +86,20 @@
             sequence = 0;
 
         head.append(summary, prevBtn, nextBtn);
-        panel.append(head, list, keep).insertAfter(cm.getWrapperElement());
+        panel.append(head, list).insertAfter(cm.getWrapperElement());
+        // The box is in a row of its own, after the script's row. The script's
+        // row hides for a submenu and for WinPE media, and the save can still
+        // ask for this box while it is hidden (WinPE media on an entry whose
+        // script holds a password check).
+        var scriptRow = textarea.closest('.row');
+        if (scriptRow.length) {
+            keep = $('<div class="row mb-3"><div class="col-sm-9 offset-sm-3"></div></div>')
+                .children().append(keep.show()).end()
+                .hide()
+                .insertAfter(scriptRow);
+        } else {
+            panel.append(keep);
+        }
 
         function unmark() {
             $.each(marked, function(i, mark) {
@@ -343,8 +356,9 @@
             }).observe(cm.getWrapperElement());
         }
         // An editor in a hidden modal waits for reset() on show: the modal
-        // reset changes the value, and the change runs the check.
-        if ($(cm.getWrapperElement()).is(':visible')) {
+        // reset changes the value, and the change runs the check. An editor
+        // whose row a rule hides checks at once, for the keep box.
+        if (!textarea.closest('.modal').not('.show').length) {
             check();
         }
 

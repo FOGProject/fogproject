@@ -9,6 +9,7 @@
  *
  * The rule, applied from the root down:
  * - an object may gain keys; every captured key must still be there;
+ * - a captured schema does not gain `nullable: true`;
  * - a `responses` map gains no key: the status codes are frozen;
  * - the root `tags` list and each `parameters` list match items by name
  *   (and `in`); they may gain a tag or an optional inline parameter;
@@ -17,8 +18,8 @@
  *   `description` or `summary` string, which may be reworded.
  *
  * So a new property, path, schema, class or optional parameter passes. A
- * removed or renamed key, a changed type, a new status code, a new
- * `required` entry, a new required parameter or a new enum value fails.
+ * removed or renamed key, a changed type, a field that can now be null, a
+ * new status code, a new `required` entry, a new required parameter or a new enum value fails.
  * A v1-only edit that leaks into the unversioned document also fails,
  * unless it is purely a new key.
  *
@@ -89,6 +90,13 @@ function frozenMisses($was, $now, string $path, array &$misses, string $parent =
                 continue;
             }
             frozenMisses($value, $now->{$key}, $child, $misses, (string)$key);
+        }
+        // A schema that can now answer null breaks a client that reads the
+        // value as its type, though `nullable` is a new key. A captured
+        // `nullable` is compared above, as any scalar. A field with that name
+        // holds a schema, not true.
+        if (!property_exists($was, 'nullable') && true === ($now->nullable ?? null)) {
+            $misses[] = "$path: gained nullable";
         }
         // The status codes are frozen (ADR 0050 section 2): a responses map
         // gains no key.
@@ -178,7 +186,12 @@ $probe = static function (string $was, string $now): bool {
     return [] === $misses;
 };
 $t->check('a new key passes', $probe('{"a":{"b":1}}', '{"a":{"b":1,"c":2}}'));
-$t->check('a removed key fails', !$probe('{"a":{"b":1}}', '{"a":{}}'));
+$t->check('a field that gains nullable fails', !$probe('{"properties":{"a":{"type":"integer"}}}', '{"properties":{"a":{"type":"integer","nullable":true}}}'));
+$t->check('a field that gains nullable: false passes', $probe('{"properties":{"a":{"type":"integer"}}}', '{"properties":{"a":{"type":"integer","nullable":false}}}'));
+$t->check('a field that was nullable passes', $probe('{"a":{"nullable":true}}', '{"a":{"nullable":true}}'));
+$t->check('a new nullable field passes', $probe('{"properties":{"a":{}}}', '{"properties":{"a":{},"b":{"nullable":true}}}'));
+$t->check('a new field named nullable passes', $probe('{"properties":{"a":{}}}', '{"properties":{"a":{},"nullable":{"type":"boolean"}}}'));
+$t->check('a removed key fails',!$probe('{"a":{"b":1}}', '{"a":{}}'));
 $t->check('a changed type fails', !$probe('{"a":"1"}', '{"a":1}'));
 $t->check('a new list item fails', !$probe('{"required":["a"]}', '{"required":["a","b"]}'));
 $t->check('an object that became a list fails', !$probe('{"a":{}}', '{"a":[]}'));

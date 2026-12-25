@@ -89,8 +89,8 @@ the scheduler, the status page and `content.php`.
   route" for every record on a node, and the PXE boot and image verify of the
   node failed.
 - **D12. The views cover the boot menu.** The tables of the PXE boot menu
-  (`pxeMenu`, `pxeMenuPasswords`, `pxeMenuScopes`, `regProfiles`) and the MAC
-  vendor table `oui` have views. `pxeMenuPasswords` returns `pmpHash` as an empty
+  (`pxeMenu`, `pxeMenuPasswords`, `pxeMenuScopes`, `regProfiles`, and since
+  #3584 `hardwareModelImageAssoc`) and the MAC vendor table `oui` have views. `pxeMenuPasswords` returns `pmpHash` as an empty
   string: a node knows which items have a password and never verifies one.
   `pxeMenu` returns `pxeParams` as an empty string for an item that has a
   password, and for every item inside a protected submenu at any depth: the
@@ -102,6 +102,13 @@ the scheduler, the status page and `content.php`.
   fails when a boot, content or service read asks for an installer setting that
   is neither listed nor held. `TaskQueue::_moveUpload()` takes the login of the
   node from `TFTP_FTP_*` on a node, as `BootFileMirror` does.
+- **D14. The view of `deletedObjects` holds deleted images only.** The archive
+  sweep of a node keeps the archives of images in Recently Deleted (#3523). The
+  view builds `doSnapshot` again from the saved `imageArchive` rows, the image
+  ID and the image path. It returns `doName`, `doFilePath` and `doFileGroups`
+  (#3781) as empty strings and `doDeletedBy` as NULL. The rest of the saved copy, and the rows of every other
+  type, stay on the main server. A copy that cannot be read stays unreadable, so
+  the sweep stops.
 
 ## Gaps
 

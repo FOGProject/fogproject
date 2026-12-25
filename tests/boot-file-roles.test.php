@@ -173,6 +173,18 @@ function fixtureRawImage($tag)
     return str_repeat($tag . "\x00\xfe\x7f", 1024);
 }
 
+/**
+ * A gzip stream of a tar archive: "ustar" at offset 257 of the first header.
+ *
+ * @return string
+ */
+function fixtureTarGz()
+{
+    $header = substr_replace(str_repeat("\x00", 512), 'bcm2711-rpi-4-b.dtb', 0, 19);
+
+    return gzencode(substr_replace($header, "ustar  \x00", 257, 8) . str_repeat('d', 2048));
+}
+
 $dir = dirname(FOG_CACHE_DIR) . '/service/ipxe';
 mkdir($dir, 0755, true);
 // The TFTP uploader's backup directory. A directory, so nothing may list it.
@@ -196,7 +208,11 @@ $fixtures = [
         "\xfd" . '7zXZ' . "\x00" . str_repeat('z', 512),
         'init'
     ],
-    'arm_init.cpio.gz' => ["\x1f\x8b" . str_repeat('g', 512), 'init'],
+    // A real gzip stream of a cpio archive, the shape of the FOS arm64 init.
+    'arm_init.cpio.gz' => [gzencode('070701' . str_repeat('0', 1024)), 'init'],
+    // #3729: the device trees that come with FOS. Gzip, and no init.
+    'arm_dtbs.tar.gz' => [fixtureTarGz(), 'unclassified'],
+    'arm_dtbs.tar.gz.20260701-093344' => [fixtureTarGz(), 'unclassified'],
     'customInit.lz4' => ["\x04\x22\x4d\x18" . str_repeat('l', 512), 'init'],
     'memdisk' => [fixtureRawImage('D'), 'payload'],
     'memtest.bin' => [fixtureRawImage('T'), 'payload'],

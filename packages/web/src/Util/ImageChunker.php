@@ -606,6 +606,48 @@ class ImageChunker
         return null === $header
             || self::isStale($header, $stat['size'], $stat['mtime']);
     }
+
+    /**
+     * Inspect one known manifest file using the native header check.
+     * An inaccessible or refused path has an unknown state.
+     *
+     * @param string $imagePath The image path, relative to the storage root.
+     * @param string $file      The file, relative to the image folder.
+     *
+     * @return string One of indexed, outdated, missing or unknown.
+     */
+    public function indexStatus(string $imagePath, string $file): string
+    {
+        $rel = self::_relPath($imagePath, $file);
+        $root = $this->_realRoot();
+        if (null === $rel || null === $root) {
+            return 'unknown';
+        }
+        $stat = $this->_imageStat($root . '/' . $rel['path'], false);
+        if (null === $stat) {
+            return 'unknown';
+        }
+        $missing = false;
+        $dir = $this->_indexDir($rel['dirs'], false, $missing);
+        if (null === $dir) {
+            return $missing ? 'missing' : 'unknown';
+        }
+        $path = $dir . '/' . $rel['name'] . '.idx';
+        clearstatcache();
+        if (!file_exists($path) && !is_link($path)) {
+            return is_readable($dir) && is_executable($dir) ? 'missing' : 'unknown';
+        }
+        $fh = $this->_openIndex($path);
+        if (null === $fh) {
+            return 'unknown';
+        }
+        $line = fgets($fh, self::HEADER_MAX);
+        fclose($fh);
+        $header = self::_decodeHeader($line);
+        return null === $header || self::isStale($header, $stat['size'], $stat['mtime'])
+            ? 'outdated'
+            : 'indexed';
+    }
     /**
      * The absolute path of the index file of an image file, by the rule
      * indexFile() writes it with: <real root>/.chunks/index/<image path>/<file>.idx.
@@ -951,13 +993,14 @@ class ImageChunker
      * from the root: no part a link, each a folder, and each parent inside
      * .chunks (the root, for .chunks itself).
      *
-     * @param string[] $dirs   The folders below .chunks/index.
-     * @param bool     $create True to create a missing folder.
+     * @param string[]  $dirs    The folders below .chunks/index.
+     * @param bool      $create  True to create a missing folder.
+     * @param bool|null $missing Whether a checked directory is absent.
      *
      * @return string|null The folder; null when it is missing (no log) or
      *                     refused (logged)
      */
-    private function _indexDir(array $dirs, bool $create): ?string
+    private function _indexDir(array $dirs, bool $create, ?bool &$missing = null): ?string
     {
         $realRoot = $this->_realRoot();
         if (null === $realRoot) {
@@ -974,6 +1017,9 @@ class ImageChunker
             }
             if (!file_exists($path)) {
                 if (!$create) {
+                    if (null !== $missing) {
+                        $missing = is_readable(dirname($path)) && is_executable(dirname($path));
+                    }
                     return null;
                 }
                 if (!@mkdir($path, 0755) && !is_dir($path)) {

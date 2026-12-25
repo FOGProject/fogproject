@@ -110,6 +110,25 @@ foreach ([
     $t->check("PUT $path: one refusal in the audit log", 1 === $count('auditLog', "`alType` = 'guard.assign'"));
 }
 
+// --- a v2 member list that drops one. v2 takes only a token, over HTTPS -------
+$pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (1, ?, ?, 1, ?), (1, ?, ?, 1, NULL)')
+    ->execute(['v2-narrow', hash('sha256', 'fog_v2_narrow'), '["role.*","usergroup.*","user.*","host.view"]', 'v2-full', hash('sha256', 'fog_v2_full')]);
+foreach ([
+    ['roles/1', ['userIds' => [1, 14]], 'roleUserAssoc', '`ruaID` = 1'],
+    ['user-groups/1', ['userIds' => []], 'userGroupMembers', '`ugmID` = 1'],
+    ['user-groups/1', ['roleIds' => []], 'roleUserGroupAssoc', '`rugID` = 1'],
+] as list($path, $body, $table, $where)) {
+    foreach (['fog_v2_narrow' => 403, 'fog_v2_full' => 200] as $token => $want) {
+        $reset();
+        $r = wsafeRequest(__FILE__, $db, 'PATCH', '/fog/api/v2/' . $path, json_encode($body), ['HTTP_AUTHORIZATION' => 'Bearer ' . $token, 'HTTPS' => 'on'], false);
+        $t->check(
+            "PATCH v2 $path " . key($body) . ": $want, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
+            (403 === $want ? 403 === $r['status'] && false !== strpos($r['body'], 'You cannot take ') : $r['status'] < 300)
+            && (403 === $want ? 1 : 0) === $count($table, $where)
+        );
+    }
+}
+
 // --- a token with a scope list -----------------------------------------------
 $pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (1, ?, ?, 1, ?)')
     ->execute(['narrow', hash('sha256', 'fog_removal_narrow'), '["user.*","role.*","host.view"]']);

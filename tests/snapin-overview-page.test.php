@@ -558,11 +558,9 @@ $t->check(
         && false === strpos($js, 'function overviewTile')
 );
 $t->check(
-    'a run with no host id renders an empty cell, not #0',
-    1 === preg_match(
-        "/var host = '';\s*if \(r\.hostID !== null && r\.hostID !== undefined\)/",
-        $js
-    )
+    'the recent-runs grid links live hosts and renders the server fallback as text',
+    false !== strpos($js, 'return row.hostExists')
+        && false !== strpos($js, "var text = \$.escapeHtml(data || '');")
 );
 
 // 8. Text and headers.
@@ -583,6 +581,7 @@ $t->check(
     'the page has no snapinTasks query of its own: SnapinStats owns the rule',
     false === strpos($src, 'FROM `snapinTasks`')
         && false === strpos($src, 'stReturnCode')
+        && false !== strpos($src, 'SnapinStats::recentRunGridSource(')
 );
 $t->check(
     'an empty last run says "None in the last year", not a dash',
@@ -597,8 +596,8 @@ $t->check(
 );
 $t->check(
     'the script escapes the host name and every cell it writes',
-    false !== strpos($js, '$.escapeHtml(r.host)')
-        && false !== strpos($js, '$.escapeHtml(r.completed)')
+    false !== strpos($js, "$.escapedColumn('completed')")
+        && false !== strpos($js, "$.escapedColumn('code')")
         && false !== strpos($js, '$.escapeHtml(g.name)')
 );
 

@@ -43,6 +43,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('image-pull-https');
 
 use FOG\Service\ImagePull;
+use FOG\Service\ImagePullNodeSource;
 use FOG\Util\ImageIntegrity;
 
 $db = FogTestHarness::fakeDb();
@@ -59,6 +60,11 @@ require_once $script;
  */
 class TestPull extends ImagePull
 {
+    public function receiverRoot($node, int $imageID): string
+    {
+        return (string)$node->ftppath;
+    }
+
     public static $clock = 1800000000;
     public static $eligible = true;
     public static $master = null;
@@ -771,10 +777,14 @@ $t->check(
 $pull->sweep($node, []);
 $t->check('the sweep with nothing kept empties .fog-pull', ['.fog-pull/'] === preg_grep('#^\.fog-pull#', $filesBelow($root)));
 
-// The sweep runs on an exception too. A short body kills the child inside a
-// frame, which leaves its .part file; record() then throws, as a database
-// error would. The exception reaches the caller and .fog-pull is empty.
+// The sweep does not run after an exception: the pass never made its keep
+// list, so the sweep would delete the staged files of the images it did not
+// reach. A short body kills the child inside a frame, which leaves its .part
+// file; record() then throws, as a database error would. The next good pass
+// cleans up.
 $fresh();
+mkdir($root . '/.fog-pull/11', 0700, true);
+file_put_contents($root . '/.fog-pull/11/staged.ok', 'x');
 $reset();
 $serve['d1p1.img'] = function () use ($files) {
     return [200, substr($files['d1p1.img'], 0, 100), ''];
@@ -788,8 +798,15 @@ try {
 }
 $t->check('an exception from record() reaches the caller', 'database gone' === $thrown);
 $t->check(
-    'an exception from record(): the sweep still empties .fog-pull',
-    ['.fog-pull/'] === preg_grep('#^\.fog-pull#', $filesBelow($root))
+    'an exception from record(): the staged files of an image the pass did not reach stay, and one line says so',
+    is_file($root . '/.fog-pull/11/staged.ok')
+    && [' * The image pull pass stopped early. The cleanup of the staged files was skipped.'] === $log
+);
+$reset();
+$pass();
+$t->check(
+    'the next good pass pulls the image and empties .fog-pull',
+    $same() && ['.fog-pull/'] === preg_grep('#^\.fog-pull#', $filesBelow($root))
 );
 
 // Mid-pull eligibility flip.
@@ -805,6 +822,34 @@ $t->check(
     'the node stops pulling mid-image: no row, one log line',
     [] === TestPull::$records && [' * Image Win11: no longer eligible or changed on this server, pull stopped'] === $log
 );
+// The image stops being eligible after the last check of the pull and before
+// the move (#3806). Only the source's own check in beforeMove() sees it.
+$fresh();
+$reset();
+$pass();
+$reset();
+$masterGen = 5;
+$setMaster(['d1.mbr' => 'the next generation'] + $files);
+$asked = 0;
+TestPull::$eligible = function () use (&$asked) {
+    if (in_array('beforeMove', array_column(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS), 'function'), true)) {
+        $asked++;
+        return false;
+    }
+    return true;
+};
+$pass();
+$t->check('the source reads the state again before the move', 1 === $asked);
+$t->check(
+    'the image changed just before the move: no row, one log line',
+    [] === TestPull::$records
+    && [' * Image Win11: not replaced. A task uses it, it changed on this server, or its folder has the files of another image'] === $log
+);
+$t->check(
+    'the image changed just before the move: the live copy stays',
+    $files['d1.mbr'] === file_get_contents($root . '/win11/d1.mbr')
+);
+$setMaster($files);
 $reset();
 $serve[':manifest'] = function () {
     TestPull::$eligible = false;
@@ -1069,13 +1114,17 @@ $t->check(
 // ---------------------------------------------------------------------------
 $childSrc = (string)file_get_contents($script);
 $code = preg_replace('#/\*.*?\*/|//[^\n]*#s', '', $childSrc);
-// The one require is the installed ImageChunker.php, named by the daemon and
-// checked as chunk-index.php checks it (#2668); nothing else is loaded.
+// The one require loads an installed class file that the daemon names,
+// checked as chunk-index.php checks it (#2668). Three classes go through it:
+// the chunker, and the two of the WIM reader (#3577). Nothing else is loaded.
+preg_match_all('#\'(/src/[A-Za-z/]+\.php)\'#', $code, $loaded);
+sort($loaded[1]);
 $t->check(
     'imagepull.php has no database, no curl, no secret and no FOG boot',
     1 !== preg_match('/\b(PDO|mysqli|curl_\w+|FOG_STORAGENODE_MYSQLPASS|getSetting|include|fsockopen|stream_socket_client|file_get_contents\s*\(\s*[\'"]https?)/i', $code)
     && 1 === preg_match_all('/\brequire\b/', $code)
-    && 1 === preg_match('/\$suffix = \'\/src\/Util\/ImageChunker\.php\';.*?is_link\(\$classFile\).*?require \$classFile;/s', $code)
+    && 1 === preg_match('/\$suffix !== substr\(\$classFile.*?is_link\(\$classFile\).*?require \$classFile;/s', $code)
+    && ['/src/Router/HTTPResponseCodes.php', '/src/Util/ImageChunker.php', '/src/Util/WimFile.php'] === $loaded[1]
 );
 $t->check(
     'imagepull.php refuses to run as root',
@@ -1100,4 +1149,71 @@ $t->check(
 );
 
 ImagePull::$fetcher = null;
+/** Records the publication steps driven by the source callbacks. */
+final class PullPublicationOrder
+{
+    /** @var string[] */
+    private array $events = [];
+
+    public function add(string $step): void
+    {
+        $this->events[] = $step;
+    }
+
+    public function take(): string
+    {
+        $order = implode(',', $this->events);
+        $this->events = [];
+        return $order;
+    }
+}
+
+$moveEvents = new PullPublicationOrder();
+$moveEligible = false;
+$movePlacementMatches = false;
+$source = new ImagePullNodeSource((object)['id' => 2], [], 3, [
+    'eligible' => static function () use ($moveEvents, &$moveEligible): bool {
+        $moveEvents->add('eligibility');
+        return $moveEligible;
+    },
+    'record' => static function () use ($moveEvents): void {
+        $moveEvents->add('record');
+    }
+]);
+$source->setReceiverCheck(static function () use ($moveEvents, &$movePlacementMatches): bool {
+    $moveEvents->add('placement');
+    return $movePlacementMatches;
+});
+$t->check('an ineligible node pull refuses before resolving placement',
+    !$source->beforeMove(true) && 'eligibility' === $moveEvents->take());
+$moveEligible = true;
+$t->check('an eligible node pull checks placement before recording a move',
+    !$source->beforeMove(true) && 'eligibility,placement' === $moveEvents->take());
+$movePlacementMatches = true;
+$t->check('matching placement is checked after eligibility and before publication',
+    $source->beforeMove(true) && 'eligibility,placement,record' === $moveEvents->take());
+$movePlacementMatches = false;
+$t->check('a moved pool is never marked verified',
+    'stopped' === $source->done(1, [], []) && 'eligibility,placement' === $moveEvents->take());
+// A pool that cannot be read now. A throw would end the pass for all images.
+$source->setReceiverCheck(static function (): bool {
+    throw new \RuntimeException('pool unmounted');
+});
+foreach ([
+    'beforeMove' => [false, [true]],
+    'done' => ['stopped', [1, [], []]],
+    'failed' => ['stopped', ['why', 1, 0]],
+    'cut' => ['stopped', ['why', 1, 0]]
+] as $method => list($want, $args)) {
+    try {
+        $got = $source->$method(...$args);
+    } catch (\RuntimeException $e) {
+        $got = 'threw: ' . $e->getMessage();
+    }
+    $t->check(
+        "a pool that cannot be read at $method(): it answers no, and no row is written",
+        $want === $got && 'eligibility' === $moveEvents->take()
+    );
+}
+
 $t->finish();
