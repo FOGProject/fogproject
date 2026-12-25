@@ -214,6 +214,19 @@ class ModelStub
  */
 class Image extends ModelStub
 {
+    public function __construct($id)
+    {
+        parent::__construct('Image', $id);
+    }
+}
+
+/** Resolves legacy scanner fixtures through the production scanner's new seam. */
+class StoragePaths
+{
+    public static function resolve(Image $image, RemoteNodeStub $node, bool $checkLocalMount = false): array
+    {
+        return ['path' => Scenario::$dir, 'ftppath' => Scenario::$dir];
+    }
 }
 
 /**

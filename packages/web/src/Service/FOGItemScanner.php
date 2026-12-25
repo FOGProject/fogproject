@@ -605,11 +605,11 @@ abstract class FOGItemScanner extends FOGService
     /**
      * The directory on the local node that owns this item.
      *
-     * @param \FOG\Items\StorageNode $node The local node.
+     * @param object $node The serialized local node record.
      * @param object $item The scanner's item row.
      * @return string
      */
-    protected function itemRoot(\FOG\Items\StorageNode $node, $item): string
+    protected function itemRoot($node, $item): string
     {
         return (string)$node->{$this->d('nodePathField')};
     }

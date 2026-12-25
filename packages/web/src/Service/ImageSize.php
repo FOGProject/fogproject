@@ -124,9 +124,13 @@ class ImageSize extends FOGItemScanner
         return true;
     }
 
-    protected function itemRoot(StorageNode $node, $item): string
+    protected function itemRoot($node, $item): string
     {
-        return StoragePaths::resolve(new Image((int)$item->id), $node, true)['path'];
+        return StoragePaths::resolve(
+            new Image((int)$item->id),
+            new StorageNode((int)$node->id),
+            true
+        )['path'];
     }
     /**
      * Where an image is on a remote master, as SFTP sees it.
