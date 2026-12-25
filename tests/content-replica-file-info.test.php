@@ -71,7 +71,7 @@ $io = [
     'replicaForeign' => static function (int $image, string $folder, string $path): bool {
         return 0 === strpos($path, 'other/');
     },
-    'readPool' => static function () use (&$resolves, &$pool): string {
+    'replicaPool' => static function () use (&$resolves, &$pool): ?string {
         $resolves++;
         return $pool;
     }
@@ -118,6 +118,9 @@ $t->check('a missing pool stays unconfirmed', (static function () use ($send, &$
     $pool = $root . '/pool';
     return 503 === $answer['status'];
 })());
+$pool = null;
+$t->check('legacy placement does not use this signed managed operation', 503 === $send()['status']);
+$pool = $root . '/pool';
 $pending = $send();
 $t->check('one job is queued and Pending carries no file metadata', 202 === $pending['status']
     && ['state' => 'pending'] === json_decode($pending['body'], true)

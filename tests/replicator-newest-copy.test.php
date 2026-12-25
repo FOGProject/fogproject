@@ -549,16 +549,21 @@ $t->check(
 );
 
 if (0 !== posix_geteuid()) {
-    mkdir("$work/n51/img1/locked");
-    chmod("$work/n51/img1/locked", 0000);
-    list($rep, $ftp) = runPass(51, 2);
-    chmod("$work/n51/img1/locked", 0755);
-    rmdir("$work/n51/img1/locked");
-    $t->check(
-        '8b2: a subfolder of the source cannot be read: not in sync, no hand-back',
-        [] === \FOGTest\ImageSource::$handBacks && !logHas('/All files synced/')
-            && logHas('/img1: a part of the folder on this node could not be read; no file that exists only on node11 is deleted in this pass/')
-    );
+    $lockedFolder = "$work/n51/img1/locked";
+    mkdir($lockedFolder);
+    chmod($lockedFolder, 0000);
+    clearstatcache(true, $lockedFolder);
+    // A Windows-mounted checkout may not enforce POSIX modes.
+    if (!is_readable($lockedFolder)) {
+        list($rep, $ftp) = runPass(51, 2);
+        $t->check(
+            '8b2: a subfolder of the source cannot be read: not in sync, no hand-back',
+            [] === \FOGTest\ImageSource::$handBacks && !logHas('/All files synced/')
+                && logHas('/img1: a part of the folder on this node could not be read; no file that exists only on node11 is deleted in this pass/')
+        );
+    }
+    chmod($lockedFolder, 0755);
+    rmdir($lockedFolder);
 }
 
 \FOGTest\ImageSource::$handBackResult = false;

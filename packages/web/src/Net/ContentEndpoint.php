@@ -832,7 +832,11 @@ class ContentEndpoint extends FOGBase
         if (null === $node || 1 !== (int)$node['ngmIsEnabled'] || !$io['isLocal'](trim((string)$node['ngmHostname']))) {
             return null;
         }
-        $root = rtrim($io['readPool']($imageID, $nodeID), '/');
+        $managedRoot = $io['replicaPool']($imageID, $nodeID);
+        if (null === $managedRoot) {
+            return null;
+        }
+        $root = rtrim($managedRoot, '/');
         $relativeFolder = trim((string)$image['imagePath'], '/');
         if ('' === $root || !ImageArchiveStore::validNewPath($relativeFolder)
             || $io['replicaForeign']($imageID, $relativeFolder, $path)
@@ -991,6 +995,10 @@ class ContentEndpoint extends FOGBase
         return [
             'readPool' => static function (int $imageID, int $nodeID): string {
                 return StoragePaths::resolve(new Image($imageID), new StorageNode($nodeID), true)['path'];
+            },
+            'replicaPool' => static function (int $imageID, int $nodeID): ?string {
+                $placement = StoragePaths::placement(new Image($imageID), new StorageNode($nodeID), true);
+                return $placement['managed'] ? $placement['path'] : null;
             },
             'replicaHashDir' => [ReplicaFileHash::class, 'directory'],
             'replicaForeign' => static function (int $imageID, string $folder, string $path): bool {
