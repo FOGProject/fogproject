@@ -77,6 +77,8 @@ The managed push target can currently leave a same-size replacement undetected f
 
 Legacy status probes remain available for existing consumers. An older receiver that does not implement the signed operation leaves managed confirmation pending. Further verification, indexing and archive changes remain separate.
 
+The [background hash review](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8074137702) adds a request-lifetime constraint. Serve pending while the existing FOGImageVerify service reads the recipient file in the background. Keep one result for the recipient image, node, pool, generation and observed file metadata. Reuse the source manifest hash when its generation records one. Qualify an actual recipient hash that takes more than 600 seconds, then confirm that a later signed request gets a usable result and requires no new read. [Implementation draft #3876](https://github.com/FOGProject/fogproject/pull/3876).
+
 ## Phase 5 follow-up
 
 Show when a node replica waits for its assigned storage pool to be enabled. Derive the message from the waiting state, retain the last verified generation, and clear the message after successful resumption. An unavailable pool for one image must not make unrelated images appear stopped.
