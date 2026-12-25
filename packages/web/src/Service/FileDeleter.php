@@ -149,11 +149,10 @@ class FileDeleter extends FOGService
             return _('No Data');
         }
         // A time on another day is named too (#3772). $diff is negative for
-        // a time that is still to come.
-        if ($diff < 0 && $absolute < 60) {
+        // a time that is still to come. Only an item that waits is named, so
+        // a time that passed while this pass ran is "moments from now" too.
+        if ($diff > -60) {
             return _('moments from now');
-        } elseif ($absolute < 60) {
-            return _('seconds ago');
         } elseif ($absolute <= 3600) {
             return self::humanifyRun($diff / 60, 'minute');
         } elseif ($absolute <= 86400) {
