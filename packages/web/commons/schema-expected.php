@@ -615,6 +615,15 @@ return [
                 'hmbaOSID' => 'mediumint(9) DEFAULT NULL',
             ],
         ],
+        'hardwareModelFirmwareMinimums' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelFirmwareMinimums` ( `hfmModelID` int(11) NOT NULL, `hfmGuid` varchar(36) NOT NULL, `hfmVersion` varchar(128) NOT NULL, `hfmVersionFormat` varchar(32) NOT NULL, PRIMARY KEY (`hfmModelID`,`hfmGuid`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hfmModelID' => 'int(11) NOT NULL',
+                'hfmGuid' => 'varchar(36) NOT NULL',
+                'hfmVersion' => 'varchar(128) NOT NULL',
+                'hfmVersionFormat' => 'varchar(32) NOT NULL',
+            ],
+        ],
         'hardwareModelImageAssoc' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelImageAssoc` ( `hmiaID` int(11) NOT NULL AUTO_INCREMENT, `hmiaModelID` int(11) NOT NULL, `hmiaImageID` int(11) NOT NULL, PRIMARY KEY (`hmiaID`), UNIQUE KEY `hmiaModelImage` (`hmiaModelID`,`hmiaImageID`), KEY `hmiaImageID` (`hmiaImageID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -624,7 +633,7 @@ return [
             ],
         ],
         'hardwareModelRules' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelRules` ( `hwrID` int(11) NOT NULL AUTO_INCREMENT, `hwrModelID` int(11) NOT NULL, `hwrManufacturerID` int(11) DEFAULT NULL, `hwrSource` varchar(20) NOT NULL, `hwrMode` varchar(10) NOT NULL, `hwrPattern` varchar(250) NOT NULL, `hwrOrder` int(11) DEFAULT NULL, PRIMARY KEY (`hwrID`), UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`), KEY `hwrModelID` (`hwrModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelRules` ( `hwrID` int(11) NOT NULL AUTO_INCREMENT, `hwrModelID` int(11) NOT NULL, `hwrManufacturerID` int(11) DEFAULT NULL, `hwrSource` varchar(20) NOT NULL, `hwrMode` varchar(10) NOT NULL, `hwrPattern` varchar(250) NOT NULL, `hwrOrder` int(11) DEFAULT NULL, `hwrConditions` text DEFAULT NULL, `hwrConditionsKey` varchar(64) NOT NULL DEFAULT \'\', PRIMARY KEY (`hwrID`), UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`,`hwrConditionsKey`), KEY `hwrModelID` (`hwrModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'hwrID' => 'int(11) NOT NULL',
                 'hwrModelID' => 'int(11) NOT NULL',
@@ -633,6 +642,8 @@ return [
                 'hwrMode' => 'varchar(10) NOT NULL',
                 'hwrPattern' => 'varchar(250) NOT NULL',
                 'hwrOrder' => 'int(11) DEFAULT NULL',
+                'hwrConditions' => 'text DEFAULT NULL',
+                'hwrConditionsKey' => 'varchar(64) NOT NULL DEFAULT \'\'',
             ],
         ],
         'hardwareModels' => [
@@ -746,7 +757,7 @@ return [
             ],
         ],
         'hostFirmware' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hostFirmware` ( `hfID` int(11) NOT NULL AUTO_INCREMENT, `hfHostID` int(11) NOT NULL, `hfDeviceID` varchar(64) NOT NULL, `hfName` varchar(255) NOT NULL DEFAULT \'\', `hfVendor` varchar(255) NOT NULL DEFAULT \'\', `hfVersion` varchar(128) NOT NULL DEFAULT \'\', `hfPlugin` varchar(64) NOT NULL DEFAULT \'\', `hfGuids` text DEFAULT NULL, `hfUpdatable` tinyint(1) NOT NULL DEFAULT 0, `hfDate` datetime DEFAULT NULL, PRIMARY KEY (`hfID`), KEY `hfHostID` (`hfHostID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hostFirmware` ( `hfID` int(11) NOT NULL AUTO_INCREMENT, `hfHostID` int(11) NOT NULL, `hfDeviceID` varchar(64) NOT NULL, `hfName` varchar(255) NOT NULL DEFAULT \'\', `hfVendor` varchar(255) NOT NULL DEFAULT \'\', `hfVersion` varchar(128) NOT NULL DEFAULT \'\', `hfPlugin` varchar(64) NOT NULL DEFAULT \'\', `hfGuids` text DEFAULT NULL, `hfUpdatable` tinyint(1) NOT NULL DEFAULT 0, `hfDate` datetime DEFAULT NULL, `hfVersionFormat` varchar(32) NOT NULL DEFAULT \'\', PRIMARY KEY (`hfID`), KEY `hfHostID` (`hfHostID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'hfID' => 'int(11) NOT NULL',
                 'hfHostID' => 'int(11) NOT NULL',
@@ -758,6 +769,7 @@ return [
                 'hfGuids' => 'text DEFAULT NULL',
                 'hfUpdatable' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'hfDate' => 'datetime DEFAULT NULL',
+                'hfVersionFormat' => 'varchar(32) NOT NULL DEFAULT \'\'',
             ],
         ],
         'hostImagingRates' => [
@@ -1022,6 +1034,26 @@ return [
                 'idsRoot' => 'text NOT NULL',
                 'idsSettings' => 'text NOT NULL',
                 'idsState' => 'varchar(16) NOT NULL DEFAULT \'preparing\'',
+            ],
+        ],
+        'imageEngineJobs' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageEngineJobs` ( `iejID` int(11) NOT NULL AUTO_INCREMENT, `iejImageID` int(11) NOT NULL, `iejFrom` varchar(16) NOT NULL, `iejTo` varchar(16) NOT NULL, `iejPriorState` tinyint(1) NOT NULL DEFAULT 0, `iejPath` text NOT NULL, `iejPlaces` mediumtext NOT NULL, `iejState` varchar(16) NOT NULL DEFAULT \'queued\', `iejStarted` datetime DEFAULT NULL, `iejBusy` datetime DEFAULT NULL, `iejCleaned` datetime DEFAULT NULL, `iejReason` text DEFAULT NULL, `iejCreatedBy` varchar(255) NOT NULL, `iejCreated` datetime NOT NULL, `iejUpdated` datetime NOT NULL, PRIMARY KEY (`iejID`), UNIQUE KEY `iejImageID` (`iejImageID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'iejID' => 'int(11) NOT NULL',
+                'iejImageID' => 'int(11) NOT NULL',
+                'iejFrom' => 'varchar(16) NOT NULL',
+                'iejTo' => 'varchar(16) NOT NULL',
+                'iejPriorState' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'iejPath' => 'text NOT NULL',
+                'iejPlaces' => 'mediumtext NOT NULL',
+                'iejState' => 'varchar(16) NOT NULL DEFAULT \'queued\'',
+                'iejStarted' => 'datetime DEFAULT NULL',
+                'iejBusy' => 'datetime DEFAULT NULL',
+                'iejCleaned' => 'datetime DEFAULT NULL',
+                'iejReason' => 'text DEFAULT NULL',
+                'iejCreatedBy' => 'varchar(255) NOT NULL',
+                'iejCreated' => 'datetime NOT NULL',
+                'iejUpdated' => 'datetime NOT NULL',
             ],
         ],
         'imageGroupAssoc' => [

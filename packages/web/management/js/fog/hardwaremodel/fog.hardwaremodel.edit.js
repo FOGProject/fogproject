@@ -152,15 +152,7 @@ $(function() {
         columns: [
           {data: 'position'},
           {data: 'manufacturer', render: function(d) { return e(d); }},
-          {
-            data: 'source',
-            render: function(d) { return e(text(rulesRoot, 'source-' + d) || d); }
-          },
-          {
-            data: 'mode',
-            render: function(d) { return e(text(rulesRoot, 'mode-' + d) || d); }
-          },
-          {data: 'pattern', render: function(d) { return e(d); }}
+          {data: 'text', render: function(d) { return e(d); }}
         ],
         order: [[0, 'asc']],
         rowId: 'id',
@@ -173,7 +165,7 @@ $(function() {
       }
     );
 
-    var showWarning = $.registerPlaceholderWarning('hwm-rule'),
+    var conditions = $.registerRuleConditions('hwm-rule'),
       // What Add rule had chosen before an edit filled the dialog.
       addChoice = null,
       applyRules = $.registerApplyRules(text(rulesRoot, 'confirm-apply'), function() {
@@ -182,21 +174,20 @@ $(function() {
         }
       });
 
+    // The manufacturer, and the source and the mode of the first condition. An
+    // add starts with one condition and no pattern.
     function choice() {
+      var first = conditions.values()[0] || {source: 'sysproduct', mode: 'exact'};
       return {
         manufacturer: $('#hwm-rule-manufacturer').val(),
-        source: $('#hwm-rule-source').val(),
-        mode: $('#hwm-rule-mode').val()
+        conditions: [{source: first.source, mode: first.mode, pattern: ''}]
       };
     }
 
-    function fillRule(chosen, pattern) {
-      $('#hwm-rule-manufacturer').val(chosen.manufacturer);
-      $('#hwm-rule-source').val(chosen.source);
-      $('#hwm-rule-mode').val(chosen.mode);
-      $('#hwm-rule-pattern').val(pattern);
+    function fillRule(rule) {
+      $('#hwm-rule-manufacturer').val(rule.manufacturer);
+      conditions.fill(rule.conditions);
       $('#hwm-rule-apply').prop('checked', false);
-      showWarning();
     }
 
     wireTab({
@@ -205,7 +196,7 @@ $(function() {
       addSub: 'addrule',
       delSub: 'deleterule',
       reset: function() {
-        fillRule(addChoice || choice(), '');
+        fillRule(addChoice || choice());
         addChoice = null;
       },
       edit: {
@@ -218,9 +209,8 @@ $(function() {
           fillRule({
             // null is any manufacturer, the value 0 of the select.
             manufacturer: String(row.manufacturerID || 0),
-            source: row.source,
-            mode: row.mode
-          }, row.pattern);
+            conditions: row.conditions
+          });
         }
       },
       // The save stands when the rules cannot run after it, so the page says
@@ -240,14 +230,11 @@ $(function() {
         return $('#hwm-rule-manufacturer').val() ? '' : text(rulesRoot, 'pick-maker');
       },
       fields: function() {
-        return {
+        return $.extend({
           modelID: modelID,
           manufacturerID: $('#hwm-rule-manufacturer').val(),
-          source: $('#hwm-rule-source').val(),
-          mode: $('#hwm-rule-mode').val(),
-          pattern: $('#hwm-rule-pattern').val(),
           apply: $('#hwm-rule-apply').prop('checked') ? 1 : 0
-        };
+        }, conditions.fields());
       }
     });
   }

@@ -24,6 +24,7 @@ use FOG\Base\FOGController;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGManagerController;
 use FOG\Boot\SecureBootState;
+use FOG\Items\HardwareModelRule;
 use FOG\Items\History;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
@@ -1198,6 +1199,19 @@ final class RouteRead extends FOGBase
                                 ->get('name');
                         }
                     );
+                    break;
+                case 'conditions':
+                    // The column holds JSON text, and the answer is a list,
+                    // as on a single GET (#3828).
+                    $columns[] = 'hardwaremodelrule' === $classname
+                        ? [
+                            'db' => $real,
+                            'dt' => $common,
+                            'formatter' => function ($d, $row) {
+                                return HardwareModelRule::otherConditions($d);
+                            }
+                        ]
+                        : ['db' => $real, 'dt' => $common];
                     break;
                 case 'mem':
                     $columns[] = [
@@ -2405,6 +2419,11 @@ final class RouteRead extends FOGBase
                     break;
                 case 'group':
                     $serialExtras = ['hostcount' => $class->getHostCount()];
+                    break;
+                case 'hardwaremodelrule':
+                    $serialExtras = [
+                        'conditions' => HardwareModelRule::otherConditions($base['conditions'] ?? null)
+                    ];
                     break;
                 case 'image':
                     $serialExtras = [

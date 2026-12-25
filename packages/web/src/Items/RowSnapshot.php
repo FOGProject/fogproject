@@ -838,7 +838,8 @@ class RowSnapshot extends FOGBase
                     && HardwareModelRule::anyRuleExists(
                         (string)($dependent['hwrSource'] ?? ''),
                         (string)($dependent['hwrMode'] ?? ''),
-                        (string)($dependent['hwrPattern'] ?? '')
+                        (string)($dependent['hwrPattern'] ?? ''),
+                        (string)($dependent['hwrConditionsKey'] ?? '')
                     )
                 ) {
                     $report['skipped'][] = [

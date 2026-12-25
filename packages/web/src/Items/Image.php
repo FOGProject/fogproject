@@ -140,9 +140,9 @@ class Image extends FOGController
         'wimSourceID' => 'imageWimSourceID',
         // #3690: whether the image waits for data. ImagingEngine::DATA_READY
         // or DATA_AWAITING; any other value is refused everywhere, also
-        // DATA_CHANGING (#3643), which nothing writes yet. Only
-        // ImageEngineChange sets this field, and a capture, a WIM import or a
-        // remote pull clears it.
+        // DATA_CHANGING (#3643). Only ImageEngineChange and ImageEngineJob
+        // set this field, and a capture, a WIM import or a remote pull clears
+        // it.
         'dataState' => 'imageDataState',
         // Whether a WIM deploy turns Fast Startup off in the deployed Windows
         // (#3790): 0 or 1. A Partclone image ignores it. Last, so no grid
@@ -1495,6 +1495,9 @@ class Image extends FOGController
      * (#3494). The ID in the name says whose copy it is: that image uses it
      * for as long as it is there, whatever its path is now. A name with no ID
      * goes by the path.
+     * It answers only for this group, address and store.
+     * StoragePaths::folderNeededBy() asks the other storage node records and
+     * pools of the same machine.
      *
      * @param string $folder        the folder the delete would remove
      * @param int    $groupId       the node's group
