@@ -806,6 +806,8 @@ class Authorization extends FOGBase
         // new imagetransfer.pull node, and both answer 404 off /api/v1.
         'imagetransferlist' => 'imagetransfer.pull',
         'imagetransfergrant' => 'imagetransfer.pull',
+        'snapintransferlist' => 'snapintransfer.pull',
+        'snapintransfergrant' => 'snapintransfer.pull',
         'peerversioninformation' => 'imagetransfer.pull',
         'peerfirmwarecache' => 'imagetransfer.pull',
         'peersharedsettings' => 'imagetransfer.pull',
@@ -1243,6 +1245,7 @@ class Authorization extends FOGBase
             'fossecret' => _('FOS Secrets (values reach FOS for the root-run scripts)'),
             'remoteserver' => _('Remote FOG Servers (pull image bytes from another FOG server)'),
             'imagetransfer' => _('Image Transfer (pull image bytes to an independent FOG server)'),
+            'snapintransfer' => _('Snapin Transfer (pull snapin bytes to an independent FOG server)'),
             'agentpeer' => _('Agent enrollment checks for an explicitly paired FOG server'),
             'firmware' => _('Firmware (one approval flashes the whole fleet)'),
             'bootpin' => _('Image Boot PINs (read an issued PIN again)'),
@@ -1461,6 +1464,7 @@ class Authorization extends FOGBase
             // it, as for `software`: only a holder of '*' has it until an
             // administrator grants it.
             'imagetransfer' => ['pull'],
+            'snapintransfer' => ['pull'],
             'agentpeer' => ['read'],
             // Approve, exclude or clear a firmware release (#2457, phase 3).
             // One approval flashes the whole fleet, so it is its own grant.

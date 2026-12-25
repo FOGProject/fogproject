@@ -4785,6 +4785,8 @@ class OpenAPI extends FOGBase
             // The image transfer routes (ADR 0055).
             'imagetransferlist' => 'List',
             'imagetransfergrant' => 'Grant',
+            'snapintransferlist' => 'List',
+            'snapintransfergrant' => 'Grant',
             'peerversioninformation' => 'GetVersions',
             'peerfirmwarecache' => 'GetFirmwareCache',
             'peersharedsettings' => 'GetSharedSettings',
@@ -4863,6 +4865,8 @@ class OpenAPI extends FOGBase
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
             'imagetransfergrant' => 'Imagetransfer',
+            'snapintransferlist' => 'Snapintransfer',
+            'snapintransfergrant' => 'Snapintransfer',
             'peerversioninformation' => 'Imagetransfer',
             'peerfirmwarecache' => 'Imagetransfer',
             'peersharedsettings' => 'Imagetransfer',
@@ -9547,8 +9551,82 @@ class OpenAPI extends FOGBase
                 'parameters' => [self::_idParameter()],
                 'post' => self::_pluginInstallOp()
             ]
-        ] + self::_webhookPaths() + self::_imageTransferPaths();
+        ] + self::_webhookPaths() + self::_imageTransferPaths() + self::_snapinTransferPaths();
     }
+
+    /** @return array Paths of the source-side Remote FOG snapin transfer API. */
+    private static function _snapinTransferPaths()
+    {
+        if (!self::$_v1) {
+            return [];
+        }
+        $item = [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'required' => ['id', 'name', 'size', 'sha512', 'hasArguments'],
+            'properties' => [
+                'id' => ['type' => 'integer', 'minimum' => 1],
+                'name' => ['type' => 'string'],
+                'size' => ['type' => 'integer', 'minimum' => 0],
+                'sha512' => ['type' => 'string', 'pattern' => '^[0-9a-f]{128}$'],
+                'hasArguments' => ['type' => 'boolean'],
+            ],
+        ];
+        $transport = _('Requires HTTPS and an API token with the explicit snapintransfer.pull scope.');
+        return [
+            '/snapintransfer' => [
+                'get' => self::_op(
+                    '',
+                    'snapintransferlist',
+                    _('List snapins shared for remote pull'),
+                    $transport,
+                    ['200' => [
+                        'description' => _('The shared snapins and the next cursor.'),
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['data', 'next'],
+                            'properties' => [
+                                'data' => ['type' => 'array', 'items' => $item],
+                                'next' => ['type' => 'integer', 'nullable' => true],
+                            ],
+                        ]]],
+                    ]] + self::_errorResponse('400', _('Invalid cursor or limit.'))
+                    + self::_errorResponse('403', $transport),
+                    [
+                        ['name' => 'after', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 0]],
+                        ['name' => 'limit', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100]],
+                    ]
+                ),
+            ],
+            '/snapintransfer/{id}' => [
+                'parameters' => [self::_idParameter()],
+                'post' => self::_op(
+                    '',
+                    'snapintransfergrant',
+                    _('Mint a transfer grant for a shared snapin'),
+                    $transport . ' ' . _('Send the grant as a Bearer token to the returned HTTPS content URL. Verify the node pin, byte count and SHA-512 before accepting the file.'),
+                    ['201' => [
+                        'description' => _('The short-lived snapin grant.'),
+                        'headers' => ['Cache-Control' => ['schema' => ['type' => 'string'], 'description' => 'no-store']],
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['snapin', 'url', 'pin', 'token', 'expires'],
+                            'properties' => [
+                                'snapin' => $item,
+                                'url' => ['type' => 'string', 'format' => 'uri'],
+                                'pin' => ['type' => 'string'],
+                                'token' => ['type' => 'string'],
+                                'expires' => ['type' => 'string', 'format' => 'date-time'],
+                            ],
+                        ]]],
+                    ]] + self::_errorResponse('403', $transport)
+                    + self::_errorResponse('404', _('No shared snapin is available to this token.'))
+                    + self::_errorResponse('409', _('No server can serve this snapin over HTTPS.'))
+                ),
+            ],
+        ];
+    }
+
 
     /**
      * The two image transfer routes (ADR 0055, D3), for /api/v1 only.

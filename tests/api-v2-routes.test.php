@@ -66,7 +66,7 @@ const V2R_DECISIONS = [
         'export', 'metrics', 'openapiForUi', 'oauthtoken',
         'agentenroll', 'agentfeatures', 'agentidentitycheck', 'agentrejoinstart', 'agentpoll',
         'agentrenew', 'agentresult', 'agentpayload', 'fostaskprogress',
-        'imagetransferlist', 'imagetransfergrant', 'peerversioninformation', 'peersharedsettings', 'agentpeerapproval',
+        'imagetransferlist', 'imagetransfergrant', 'snapintransferlist', 'snapintransfergrant', 'peerversioninformation', 'peersharedsettings', 'agentpeerapproval',
         'peerfirmwarecache',
         'networkleaseimport', 'userprefs', 'userpref', 'savedfilters', 'savedfilter',
         'savedfiltertargets', 'unisearch', 'kernelUpdate', 'initrdUpdate', 'bandwidth',
@@ -86,6 +86,7 @@ const V2R_STRICT = [
     'RoutePrefixShim.php' => 3,
     'RouteQuery.php' => 3,
     'RouteRead.php' => 1,
+    'RouteSnapinTransfer.php' => 1,
     'RouteWebhooks.php' => 3,
     'ApiVersion.php' => 1,
 ];

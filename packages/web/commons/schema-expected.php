@@ -1948,7 +1948,7 @@ return [
             ],
         ],
         'snapins' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `snapins` ( `sID` int(11) NOT NULL AUTO_INCREMENT, `sName` varchar(200) NOT NULL, `sDesc` longtext NOT NULL DEFAULT \'\', `sFilePath` longtext NOT NULL, `sArgs` longtext NOT NULL DEFAULT \'\', `sCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `sCreator` varchar(200) NOT NULL DEFAULT \'\', `sReboot` varchar(1) NOT NULL DEFAULT \'\', `sRunWith` varchar(245) NOT NULL DEFAULT \'\', `sRunWithArgs` varchar(200) NOT NULL DEFAULT \'\', `sAnon3` varchar(45) NOT NULL DEFAULT \'\', `snapinProtect` mediumint(9) NOT NULL DEFAULT 0, `sEnabled` tinyint(1) NOT NULL DEFAULT 1, `sReplicate` tinyint(1) NOT NULL DEFAULT 1, `sShutdown` tinyint(1) NOT NULL DEFAULT 0, `sHideLog` tinyint(1) NOT NULL DEFAULT 0, `sTimeout` int(11) NOT NULL DEFAULT 0, `sPackType` tinyint(1) NOT NULL DEFAULT 0, `sHash` varchar(255) NOT NULL DEFAULT \'\', `sSize` bigint(20) NOT NULL DEFAULT 0, `sReturnCodes` text DEFAULT NULL, `sRerunLimit` int(11) NOT NULL DEFAULT 5, `sBeforeSoftware` tinyint(1) NOT NULL DEFAULT 0, `sOS` varchar(20) NOT NULL DEFAULT \'\', `sFileMtime` bigint(20) NOT NULL DEFAULT 0, `sFileSource` varchar(255) NOT NULL DEFAULT \'\', PRIMARY KEY (`sID`), UNIQUE KEY `sName` (`sName`), KEY `new_index` (`sName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `snapins` ( `sID` int(11) NOT NULL AUTO_INCREMENT, `sName` varchar(200) NOT NULL, `sDesc` longtext NOT NULL DEFAULT \'\', `sFilePath` longtext NOT NULL, `sArgs` longtext NOT NULL DEFAULT \'\', `sCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `sCreator` varchar(200) NOT NULL DEFAULT \'\', `sReboot` varchar(1) NOT NULL DEFAULT \'\', `sRunWith` varchar(245) NOT NULL DEFAULT \'\', `sRunWithArgs` varchar(200) NOT NULL DEFAULT \'\', `sAnon3` varchar(45) NOT NULL DEFAULT \'\', `snapinProtect` mediumint(9) NOT NULL DEFAULT 0, `sEnabled` tinyint(1) NOT NULL DEFAULT 1, `sReplicate` tinyint(1) NOT NULL DEFAULT 1, `sShutdown` tinyint(1) NOT NULL DEFAULT 0, `sHideLog` tinyint(1) NOT NULL DEFAULT 0, `sTimeout` int(11) NOT NULL DEFAULT 0, `sPackType` tinyint(1) NOT NULL DEFAULT 0, `sHash` varchar(255) NOT NULL DEFAULT \'\', `sSize` bigint(20) NOT NULL DEFAULT 0, `sReturnCodes` text DEFAULT NULL, `sRerunLimit` int(11) NOT NULL DEFAULT 5, `sBeforeSoftware` tinyint(1) NOT NULL DEFAULT 0, `sOS` varchar(20) NOT NULL DEFAULT \'\', `sFileMtime` bigint(20) NOT NULL DEFAULT 0, `sFileSource` varchar(255) NOT NULL DEFAULT \'\', `sAllowRemotePull` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`sID`), UNIQUE KEY `sName` (`sName`), KEY `new_index` (`sName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'sID' => 'int(11) NOT NULL',
                 'sName' => 'varchar(200) NOT NULL',
@@ -1976,6 +1976,19 @@ return [
                 'sOS' => 'varchar(20) NOT NULL DEFAULT \'\'',
                 'sFileMtime' => 'bigint(20) NOT NULL DEFAULT 0',
                 'sFileSource' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'sAllowRemotePull' => 'tinyint(1) NOT NULL DEFAULT 0',
+            ],
+        ],
+        'snapinTransfers' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `snapinTransfers` ( `sptTokenHash` char(64) NOT NULL, `sptSnapinID` int(11) NOT NULL, `sptNodeID` int(11) NOT NULL, `sptAPITokenID` int(11) NOT NULL, `sptHash` char(128) NOT NULL, `sptSize` bigint(20) NOT NULL, `sptExpires` datetime NOT NULL, PRIMARY KEY (`sptTokenHash`), KEY `sptExpires` (`sptExpires`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'sptTokenHash' => 'char(64) NOT NULL',
+                'sptSnapinID' => 'int(11) NOT NULL',
+                'sptNodeID' => 'int(11) NOT NULL',
+                'sptAPITokenID' => 'int(11) NOT NULL',
+                'sptHash' => 'char(128) NOT NULL',
+                'sptSize' => 'bigint(20) NOT NULL',
+                'sptExpires' => 'datetime NOT NULL',
             ],
         ],
         'snapinTasks' => [

@@ -179,7 +179,7 @@ class RecyclePolicy extends FOGBase
      * @var string[]
      */
     const CREDENTIAL_TABLES = [
-        'apiTokens', 'oauthClients', 'userAuths', 'bootPins', 'webhookEndpoints', 'contentTransfers'
+        'apiTokens', 'oauthClients', 'userAuths', 'bootPins', 'webhookEndpoints', 'contentTransfers', 'snapinTransfers'
     ];
 
     /**

@@ -171,6 +171,7 @@ const CFW_NO_2XX_UNVERSIONED = [
  * CFW_NO_2XX for operations only the v1 document lists. The same rule.
  */
 const CFW_NO_2XX_V1 = [
+    'POST /snapintransfer/{id}' => 'The contract walk seeds no shared snapin on an HTTPS storage node. tests/api-snapintransfer-db.test.php checks the 201 body.',
     'POST /imagetransfer/{id}' => 'A grant needs a node that serves the image over HTTPS and answers the live TLS pin probe (ContentToken::nodeOffer()). The walk runs with no network, so every grant is refused (404 or 409). tests/api-imagetransfer-db.test.php checks the 201 body.',
 ];
 /**
@@ -842,6 +843,18 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
             unset($allow->by['']);
         }
     }
+    if (isset($doc['paths']['/snapintransfer'])) {
+        $scope = json_encode(['snapintransfer.pull']);
+        $pdo->prepare('UPDATE apiTokens SET atScopes=? WHERE atHash=?')->execute([$scope, hash('sha256', WSAFE_BEARER)]);
+        try {
+            $bearer = ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
+            yield from $walk('GET', '/snapintransfer', '/snapintransfer', null, $bearer);
+            yield from $walk('POST', '/snapintransfer/{id}', '/snapintransfer/1', null, $bearer);
+        } finally {
+            $pdo->prepare('UPDATE apiTokens SET atScopes=NULL WHERE atHash=?')->execute([hash('sha256', WSAFE_BEARER)]);
+        }
+    }
+
     // The agent management routes: unversioned only (the v1 router answers 404
     // for /agent/*, and the v1 document does not list them).
     if (isset($doc['paths']['/agent/tokens'])) {

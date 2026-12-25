@@ -169,6 +169,12 @@ class NodeReportOps extends FOGBase
                 return self::_mcEnd($op, $nodes, false);
             case 'mcComplete':
                 return self::_mcEnd($op, $nodes, true);
+            case 'snapinTransferCheck':
+                $token = $op['token'] ?? null;
+                if (!self::_only($op, ['op', 'token']) || !is_string($token)) {
+                    return self::no();
+                }
+                return self::yes(false, ['grant' => SnapinTransfer::check($token, array_map('intval', $nodes))]);
             case 'transferCheck':
                 return self::_transferCheck($op, $nodes);
             case 'nodeCreds':

@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinSaveException;
@@ -107,7 +108,8 @@ class Snapin extends FOGController
         // (#3259), so an unchanged file is not read again. After rerunLimit,
         // so a headerless CSV keeps the positions it had.
         'fileMtime' => 'sFileMtime',
-        'fileSource' => 'sFileSource'
+        'fileSource' => 'sFileSource',
+        'allowRemotePull' => 'sAllowRemotePull'
     ];
     /**
      * The required fields.
@@ -135,6 +137,12 @@ class Snapin extends FOGController
      */
     public function save()
     {
+        if ((int)$this->get('id') < 1 && (int)$this->get('allowRemotePull') !== 0) {
+            // Creating a snapin never shares it, including through the API.
+            $this->set('allowRemotePull', 0);
+        } elseif ((int)$this->get('allowRemotePull') !== (int)($this->original['allowRemotePull'] ?? 0)) {
+            Authorization::assertPermission('snapin.edit', _('Only an editor may share this snapin.'));
+        }
         // The file is one plain name inside the node's snapin folder. The
         // replicator copies it as root, so a name like ../../tftpboot/x is
         // refused here (#2336). Checked only for a new row or a changed
