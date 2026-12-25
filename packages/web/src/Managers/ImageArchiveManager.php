@@ -841,27 +841,57 @@ class ImageArchiveManager extends FOGManagerController
         return false !== $st && false !== $st->fetchColumn();
     }
     /**
-     * Every node row whose ftppath is this one, enabled or not, on any
-     * machine. The sweep keeps their archives: keeping too much only leaves
-     * an orphan, but keeping too little deletes an archive.
+     * Every node record that can own data on this store. Disabled nodes
+     * still own their archives, and a configured alias can name the same
+     * directory as the node that runs the sweep.
      *
-     * @param string $ftppath The ftppath.
+     * @param string $ftppath The root the worker is about to sweep.
      *
-     * @return int[] the node ids
+     * @return int[] The node IDs.
      */
     public function nodeIDsWithPath($ftppath)
     {
-        $want = rtrim((string)$ftppath, '/');
+        $want = rtrim((string)$ftppath, '/') ?: '/';
+        clearstatcache(true);
+        $root = @stat($want);
         $ids = [];
         $st = self::$DB->link()->query(
-            'SELECT `ngmID`, `ngmFTPPath` FROM `nfsGroupMembers`'
+            'SELECT n.ngmID, n.ngmRootPath, n.ngmFTPPath, p.snpPath, p.snpFtpPath'
+            . ' FROM nfsGroupMembers n LEFT JOIN storageNodePaths p ON p.snpNodeID = n.ngmID'
         );
-        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-            if (rtrim((string)$row['ngmFTPPath'], '/') === $want) {
-                $ids[] = (int)$row['ngmID'];
+        foreach ($st->fetchAll(\PDO::FETCH_NUM) as $row) {
+            $id = (int)array_shift($row);
+            if (isset($ids[$id])) {
+                continue;
+            }
+            foreach ($row as $path) {
+                if (null === $path || '' === $path) {
+                    continue;
+                }
+                $path = rtrim((string)$path, '/') ?: '/';
+                if ($path === $want) {
+                    $ids[$id] = $id;
+                    break;
+                }
+                $candidate = @stat($path);
+                if (false !== $root && false !== $candidate
+                    && $root['dev'] === $candidate['dev'] && $root['ino'] === $candidate['ino']
+                ) {
+                    $ids[$id] = $id;
+                    break;
+                }
             }
         }
+        sort($ids, SORT_NUMERIC);
         return $ids;
+    }
+
+    /** @return array<int, string> Images whose engine-change job still owns their files. */
+    public function changingImagesForSweep(): array
+    {
+        $st = self::$DB->link()->prepare('SELECT imageID, imagePath FROM images WHERE imageDataState = ?');
+        $st->execute([\FOG\Util\ImagingEngine::DATA_CHANGING]);
+        return $st->fetchAll(\PDO::FETCH_KEY_PAIR);
     }
     /**
      * The generations whose recipe folders the sweep keeps: every row of

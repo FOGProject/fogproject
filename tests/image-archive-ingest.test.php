@@ -164,7 +164,13 @@ if ($sqlite) {
 // ftppath. Portable SQL, on both drivers.
 $pdo->exec(
     'CREATE TABLE `nfsGroupMembers` (`ngmID` int NOT NULL, `ngmFTPPath` varchar(255) NOT NULL,'
+    . ' `ngmRootPath` varchar(255) DEFAULT NULL,'
     . ' `ngmIsEnabled` int NOT NULL DEFAULT 1, PRIMARY KEY (`ngmID`))'
+);
+
+$pdo->exec(
+    'CREATE TABLE `storageNodePaths` (`snpNodeID` int NOT NULL, `snpPath` varchar(255) NOT NULL,'
+    . ' `snpFtpPath` varchar(255) NOT NULL)'
 );
 
 // Recently Deleted, as far as binnedKeep() reads it (#3158): the type and the
@@ -184,7 +190,7 @@ if ($sqlite) {
     $pdo->exec(
         'CREATE TABLE `images` (`imageID` int NOT NULL, `imageName` varchar(40) NOT NULL DEFAULT \'\','
         . ' `imagePath` varchar(40) NOT NULL DEFAULT \'\', `imageTypeID` int NOT NULL DEFAULT 1,'
-        . ' `imagePartitionTypeID` int NOT NULL DEFAULT 1, `imageArchiveKeep` int DEFAULT NULL, PRIMARY KEY (`imageID`))'
+        . ' `imagePartitionTypeID` int NOT NULL DEFAULT 1, `imageArchiveKeep` int DEFAULT NULL, `imageDataState` int DEFAULT 0, PRIMARY KEY (`imageID`))'
     );
 } else {
     $pdo->exec(portableCreate($pdo, (require $repo . '/packages/web/commons/schema-expected.php')['tables']['images']['create']));
@@ -333,6 +339,7 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveManifests') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveManifest') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, 'shownName') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, 'pendingOfChangingImage') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
@@ -1280,6 +1287,15 @@ $gen16 = ['d1p1.img' => aivSeeded('fog-archive-h-', 60000)];
 putFiles($root . '/.chunks/fog-aivA/pending/img16.gen1', $gen16);
 aivRun($script, [$classFile, $root, 'archive-ingest', 'fog-aivA', 'aivA','.chunks/fog-aivA/pending/img16.gen1', '16', '1']);
 addRow($pdo, 16, 1, 5, 'archived', '', 1);
+// There is no matching legacy alias for node 5. Its disabled pool still
+// names this store through a symlink.
+$aliasRoot = $root . '-pool-alias';
+symlink($root, $aliasRoot);
+register_shutdown_function(static function () use ($aliasRoot) { @unlink($aliasRoot); });
+$pdo->prepare('UPDATE nfsGroupMembers SET ngmFTPPath = ? WHERE ngmID = 5')->execute([$aliasRoot . '-unused']);
+$pdo->prepare('INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath) VALUES (5, ?, ?)')
+    ->execute([$aliasRoot, '/another-ftp-alias']);
+$t->check('a disabled node record is found by its real pool directory', in_array(5, $archives->nodeIDsWithPath($root), true));
 $only12 = array_diff(chunkShas($gen12['d1p1.img']), chunkShas($gen4['d1p1.img']));
 // #3158 (D5): image 12 goes to Recently Deleted first. Its rows go with it
 // and are in its saved copy, so the sweep keeps its archive.
@@ -1334,13 +1350,18 @@ $t->check(
         && everyListedChunkStored($root) && rebuildsWhole($root, 7, 4, $gen4)
 );
 $t->check(
-    'the sweep keeps the archive of a disabled node row with the same ftppath',
+    'the sweep keeps and rebuilds the disabled node archive through its pool alias',
     rebuildsWhole($root, 16, 1, $gen16)
 );
 $t->check(
     'a pending folder no row names stays while it is under 24 hours old (S1 renames before it inserts)',
     is_dir($root . '/.chunks/fog-aivA/pending/img10.gen1') && is_link($root . '/.chunks/fog-aivA/pending/lnk.gen1')
 );
+$inFlight = '.chunks/fog-aivA/pending/old-name.img116.gen1';
+$pdo->exec("INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID, imageDataState)"
+    . " VALUES (116, 'changing', 'new-name', 1, 1, 2)");
+addRow($pdo, 116, 1, 3, 'broken', '');
+putFiles($root . '/' . $inFlight, ['disk.img' => 'engine data']);
 \FOGTestArchive\Svc::$clockShift = 2 * 86400;
 $job = aivCycle($svc);
 // One check per condition, so a failure names the one that broke.
@@ -1352,6 +1373,11 @@ $t->check(
     'once over 24 hours old, the sweep deletes the orphan pending folder',
     !file_exists($root . '/.chunks/fog-aivA/pending/img10.gen1')
 );
+$t->check('the sweep preserves a staged copy that belongs to a changing engine', is_file($root . '/' . $inFlight . '/disk.img'));
+$pdo->exec('UPDATE images SET imageDataState = 0 WHERE imageID = 116');
+aivCycle($svc);
+$t->check('the sweep releases the staging hold when engine work ends', !file_exists($root . '/' . $inFlight));
+
 $t->check(
     'once over 24 hours old, the sweep removes the orphan link',
     !is_link($root . '/.chunks/fog-aivA/pending/lnk.gen1')

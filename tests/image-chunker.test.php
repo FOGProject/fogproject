@@ -895,6 +895,8 @@ eval(
     . "    private function _verifyNode(\$n) { \$this->_chunkIndexNode(\$n, [1]); }\n"
     // The archive step (#2331) has its own test, image-archive-ingest.
     . "    private function _archivePass(array \$n) { }\n"
+    . "    public static \$sweepBlocked = false;\n"
+    . "    protected static function chunkSweepBlocked() { return self::\$sweepBlocked; }\n"
     . "    protected function chunkIndexImages(\$nodeID, array \$ids) { return []; }\n"
     . "    public static function chunkIndexTarget(\$ftppath, array \$images) { return self::\$targets[\$ftppath] ?? null; }\n"
     . "    public static function logFor(...\$a) { return self::_chunkIndexLog(...\$a); }\n"
@@ -1168,6 +1170,13 @@ $t->check(
     'with every index current, the sweep goes to the nodes in turn by id, one per pass',
     [$rootN1, $rootN2, $rootN3, $rootN1] === launchedRoots($stubs . '/turns.argv')
 );
+
+\FOGTestChunk\Svc::$sweepBlocked = true;
+\FOGTestChunk\Svc::$setpriv = stubSetpriv($stubs, 'engine-sweep', 0, 0);
+$svc = new \FOGTestChunk\Svc();
+$svc->pass();
+$t->check('S2-R11 the sweep starts no worker during an engine change', null === $svc->chunkIndexProc);
+\FOGTestChunk\Svc::$sweepBlocked = false;
 
 // IMAGECHUNKINDEX at 0: a pass with one node to index and one due a sweep
 // starts nothing and logs nothing of the chunk index.

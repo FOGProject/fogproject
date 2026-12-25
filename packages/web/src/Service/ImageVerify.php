@@ -1407,6 +1407,9 @@ class ImageVerify extends FOGService
                 break;
             }
         }
+        if (static::chunkSweepBlocked()) {
+            return;
+        }
         $this->_chunkSweepLast = $nodeID;
         $this->startChunkIndex(
             $due[$nodeID]['ftppath'],
@@ -1416,6 +1419,12 @@ class ImageVerify extends FOGService
             0
         );
     }
+    /** Do not remove stale indexes while an engine job is removing its source files. */
+    protected static function chunkSweepBlocked(): bool
+    {
+        return [] !== (new ImageArchiveManager())->changingImagesForSweep();
+    }
+
     /**
      * The archive tier's step of a full pass (#2331, S2).
      *
@@ -2233,18 +2242,14 @@ class ImageVerify extends FOGService
                 unset($this->archiveDeletePending[$ftppath][$rel]);
             }
         }
-        // The keep list and the named pending folders come from every node
-        // row with this ftppath, enabled or not, not only this machine's
-        // enabled ones: a disabled node's archive must survive the sweep.
-        $sharing = array_values(
-            array_unique(array_merge($nodeIDs, $archives->nodeIDsWithPath($ftppath)))
-        );
         // The archives of an image in Recently Deleted stay until its entry
         // goes (#3158, D5). When a list cannot be read, nothing is swept. Both
         // are read twice, in turn: an image that is deleted, restored or both
         // in between is then in one of the lists (#3523).
         $named = $keep = [];
+        $changing = $archives->changingImagesForSweep();
         try {
+            $sharing = array_values(array_unique(array_merge($nodeIDs, $archives->nodeIDsWithPath($ftppath))));
             for ($read = 0; $read < 2; ++$read) {
                 $binned = $archives->binnedKeep($sharing);
                 $named = array_merge(
@@ -2265,13 +2270,18 @@ class ImageVerify extends FOGService
             );
             return false;
         }
-        foreach ($this->_archiveOrphans($archives, $ftppath, $serverDir, $named) as $rel) {
+        foreach ($this->_archiveOrphans($archives, $ftppath, $serverDir, $named, $changing) as $rel) {
             $delete[$rel] = true;
         }
         foreach (array_keys($delete) as $rel) {
             // The name has the ID of the image that the copy is of.
             $own = '/\.img(\d+)\.gen\d+(' . preg_quote(ImageArchiveStore::DROP, '/') . ')?$/D';
-            if ($this->_archiveHeld($ftppath, (string)$rel, preg_match($own, (string)$rel, $id) ? (int)$id[1] : 0)) {
+            $imageID = preg_match($own, (string)$rel, $id) ? (int)$id[1] : 0;
+            $pending = substr((string)$rel, strlen(ImageArchiveStore::pendingPrefix($serverDir)));
+            if (isset($changing[$imageID])
+                || self::pendingOfChangingImage($pending, $changing)
+                || $this->_archiveHeld($ftppath, (string)$rel, $imageID)
+            ) {
                 unset($delete[$rel]);
             }
         }
@@ -2328,6 +2338,25 @@ class ImageVerify extends FOGService
         }
         return $started;
     }
+    /** Whether a pending path, including an old name without an ID, can be held by the engine job. */
+    private static function pendingOfChangingImage(string $pending, array $changing): bool
+    {
+        $pending = StorageNode::plainPath($pending);
+        if (preg_match('/\.img(\d+)\.gen\d+(?:\.drop)?$/D', $pending, $id) && isset($changing[(int)$id[1]])) {
+            return true;
+        }
+        foreach ($changing as $path) {
+            $path = StorageNode::plainPath((string)$path);
+            if ('' !== $path && (0 === strpos($pending, $path . '.gen')
+                || 0 === strpos($pending, $path . '.img')
+                || 0 === strpos($path, $pending . '/'))
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * The pending folders of one ftppath that no pending or broken row names
      * and that the sweep may delete (#3494): each is over ORPHAN_AGE old, and
@@ -2360,9 +2389,11 @@ class ImageVerify extends FOGService
      * @param string[]            $named     The paths that a pending or a
      *                                       broken row names.
      *
+     * @param array               $changing  Images with an active imaging-engine job.
+     *
      * @return string[] the paths, relative to the ftppath
      */
-    private function _archiveOrphans($archives, $ftppath, $serverDir, array $named)
+    private function _archiveOrphans($archives, $ftppath, $serverDir, array $named, array $changing)
     {
         // The images are read only when there is something to judge.
         if ([] === ImageArchiveStore::pendingEntries($ftppath, $serverDir)) {
@@ -2373,7 +2404,8 @@ class ImageVerify extends FOGService
             $serverDir,
             $named,
             $archives->pathsAndSettled(),
-            ImageArchiveStore::ownerTime($ftppath, $serverDir)
+            ImageArchiveStore::ownerTime($ftppath, $serverDir),
+            $changing
         )[0];
     }
     /**
@@ -2385,6 +2417,7 @@ class ImageVerify extends FOGService
      * @param string[] $named     The paths that a row names.
      * @param array    $known     ImageArchiveManager::pathsAndSettled().
      * @param int|null $claimed   The ctime of the owner file.
+     * @param array    $changing  Images with an active imaging-engine job.
      * @param string   $folder    Below the pending folder; '' for the pending
      *                            folder itself.
      *
@@ -2397,6 +2430,7 @@ class ImageVerify extends FOGService
         array $named,
         array $known,
         $claimed,
+        array $changing,
         $folder = ''
     ) {
         list($paths, $settled) = $known;
@@ -2409,6 +2443,7 @@ class ImageVerify extends FOGService
             if ($ctime > time() - ImageArchiveStore::ORPHAN_AGE
                 || !ImageArchiveStore::validPending($serverDir, $rel)
                 || in_array($rel, $named, true)
+                || self::pendingOfChangingImage($name, $changing)
             ) {
                 $all = false;
                 continue;
@@ -2439,7 +2474,7 @@ class ImageVerify extends FOGService
             // A folder can hold copies of images with a "/" in the path.
             // It goes whole only when nothing below it stays, and no
             // image path goes through it.
-            list($below, $whole) = $this->_archiveJudge($ftppath, $serverDir, $named, $known, $claimed, $name);
+            list($below, $whole) = $this->_archiveJudge($ftppath, $serverDir, $named, $known, $claimed, $changing, $name);
             $prefix = StorageNode::plainPath($name) . '/';
             foreach (array_keys($paths) as $path) {
                 $whole = $whole && 0 !== strpos((string)$path, $prefix);

@@ -197,6 +197,7 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveManifests') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveManifest') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, 'shownName') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, 'pendingOfChangingImage') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
