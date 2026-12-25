@@ -121,6 +121,11 @@ list(, $body) = $send(['winpe' => ' lab pe ', 'description' => "first\r\n"], $no
 $t->check('spaces that the save would trim are no change', 'No changes to save.' === ($body['msg'] ?? ''));
 $t->check('an unchanged Update writes nothing', $before === $row() && 0 === count($renames));
 $pdo->exec('DROP TRIGGER `winpe_no_update`');
+// The API stores what it is given. A browser posts the same text with CRLF.
+$pdo->exec("UPDATE `winpeMedia` SET `wpmDescription` = ' one\\ntwo ' WHERE `wpmID` = $id");
+$before = $row();
+list(, $body) = $send(['winpe' => 'lab pe', 'description' => "one\r\ntwo"], $noFile);
+$t->check('a stored LF line break is no change', 'No changes to save.' === ($body['msg'] ?? '') && $before === $row());
 
 // --- each single change saves -------------------------------------------------
 $updated = 'WinPE boot media updated!';

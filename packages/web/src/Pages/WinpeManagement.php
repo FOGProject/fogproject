@@ -554,6 +554,20 @@ class WinpeManagement extends FOGPage
         $this->wimReadinessDialog();
     }
     /**
+     * A description as the edit form can express it, to compare two.
+     *
+     * A browser sends a textarea with CRLF line breaks. A description
+     * stored through the API may hold bare LF or outer spaces.
+     *
+     * @param string $text a posted or a stored description
+     *
+     * @return string
+     */
+    private static function _comparable(string $text): string
+    {
+        return trim((string)preg_replace('/\r\n?/', "\n", $text));
+    }
+    /**
      * The files chosen on the edit form, checked.
      *
      * A method of its own so a test can stand in for is_uploaded_file(),
@@ -602,7 +616,9 @@ class WinpeManagement extends FOGPage
                 $wimImaging = self::_postedWimImaging();
                 if (!count($files)
                     && $name === (string)$this->obj->get('name')
-                    && $description === (string)$this->obj->get('description')
+                    && self::_comparable($description) === self::_comparable(
+                        (string)$this->obj->get('description')
+                    )
                     && $wimImaging === (int)$this->obj->get('wimImaging')
                 ) {
                     $this->editPostMessage = _('No changes to save.');
