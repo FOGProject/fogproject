@@ -23,6 +23,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\Util\FOGLogPaths;
+use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
 
 /**
@@ -1361,6 +1362,8 @@ class StorageNode extends FOGController
      *    serveHttps = 1 and a non-empty tlsPin;
      *  - the image is enabled, toReplicate = 1, and associated with the
      *    node's group;
+     *  - the image does not wait for data (imageDataState = 0): after a
+     *    change of its imaging engine the files are not of its engine (#3690);
      *  - imageVerifications has a row for the master, the image and the
      *    image's current generation with ivState = 'verified'.
      *
@@ -1402,13 +1405,14 @@ class StorageNode extends FOGController
             return false;
         }
         $image = $rows(
-            'SELECT `imageEnabled`, `imageReplicate`, `imageGeneration` '
-            . 'FROM `images` WHERE `imageID` = :id',
+            'SELECT `imageEnabled`, `imageReplicate`, `imageGeneration`, '
+            . '`imageDataState` FROM `images` WHERE `imageID` = :id',
             [':id' => $imageID]
         )[0] ?? null;
         if (null === $image
             || 1 !== (int)$image['imageEnabled']
             || 1 !== (int)$image['imageReplicate']
+            || ImagingEngine::DATA_READY !== (int)$image['imageDataState']
         ) {
             return false;
         }

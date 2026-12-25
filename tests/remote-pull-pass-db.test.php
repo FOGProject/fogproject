@@ -498,6 +498,45 @@ $restoreLocal();
 $world->files = $gen2;
 $clearStaging();
 $reset();
+
+// ---------------------------------------------------------------------------
+// An image that waits for data (#3690): only a pull that done() records
+// clears the state. The engine switch refuses a linked image, so the state is
+// set by hand here.
+// ---------------------------------------------------------------------------
+$dataState = function () use ($pdo): int {
+    return (int)rpfRow($pdo, 'SELECT imageDataState FROM images WHERE imageID = 10')['imageDataState'];
+};
+$generationNow = function () use ($pdo): int {
+    return (int)rpfRow($pdo, 'SELECT imageGeneration FROM images WHERE imageID = 10')['imageGeneration'];
+};
+$world->generation = 2;
+// First the pull that done() does not record: the generation moved on.
+$pdo->exec('UPDATE images SET imageDataState = 1 WHERE imageID = 10');
+$recorded = 0;
+RpfSource::$doneHook = function () use ($pdo, &$recorded) {
+    $recorded++;
+    $pdo->exec('UPDATE images SET imageGeneration = 5 WHERE imageID = 10');
+};
+$pass();
+RpfSource::$doneHook = null;
+$t->check(
+    'done() that does not land keeps the data state 1 (link ' . $link()['riState'] . ", state {$dataState()})",
+    1 === $recorded && 'conflict' === $link()['riState'] && 5 === $generationNow() && 1 === $dataState()
+);
+$restoreLocal();
+$clearStaging();
+$reset();
+$pdo->exec('UPDATE images SET imageDataState = 1 WHERE imageID = 10');
+$pass();
+$t->check(
+    'done() of an image that waits for data sets the data state to 0 (link ' . $link()['riState'] . ", state {$dataState()})",
+    'idle' === $link()['riState'] && 2 === $generationNow() && 0 === $dataState()
+);
+$pdo->exec('UPDATE images SET imageDataState = 0 WHERE imageID = 10');
+$restoreLocal();
+$clearStaging();
+$reset();
 // ---------------------------------------------------------------------------
 // Image::save() lock (decision 7).
 // ---------------------------------------------------------------------------

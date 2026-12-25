@@ -948,16 +948,17 @@ class BootPin extends FOGController
      *
      * Called as the images are deleted. Redemption already refuses a deleted
      * image, but the row would stay active-looking on the Boot PINs list, and
-     * a reused image id would let the old PIN deploy a different image. It
-     * goes through revoke(), so each PIN writes a bootpin.revoked audit row,
-     * with the reason "image deleted" in its text. Session-scope PINs are not
-     * touched.
+     * a reused image id would let the old PIN deploy a different image. A
+     * change of the imaging engine calls it too (#3690). It goes through
+     * revoke(), so each PIN writes a bootpin.revoked audit row, with the
+     * reason in its text. Session-scope PINs are not touched.
      *
-     * @param array $imageIDs The images being deleted.
+     * @param array  $imageIDs The images.
+     * @param string $reason   Why, for the audit text. Untranslated.
      *
      * @return int How many PINs were revoked.
      */
-    public static function revokeForImages(array $imageIDs)
+    public static function revokeForImages(array $imageIDs, string $reason = 'image deleted')
     {
         $done = 0;
         foreach (array_unique(array_map('intval', $imageIDs)) as $imageID) {
@@ -974,7 +975,7 @@ class BootPin extends FOGController
                 ->get();
             foreach ((array)$rows as $row) {
                 if (is_array($row) && isset($row['bpID'])
-                    && self::revoke((int)$row['bpID'], 'image deleted')
+                    && self::revoke((int)$row['bpID'], $reason)
                 ) {
                     $done++;
                 }

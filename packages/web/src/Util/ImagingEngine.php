@@ -43,6 +43,17 @@ final class ImagingEngine
      */
     const WIM_COMPRESS_LEVELS = ['none', 'fast', 'max'];
     const WIM_COMPRESS_DEFAULT = 'max';
+    /**
+     * The task types that a WIM image can run (taskRefusal()).
+     */
+    const WIM_TASKS = [TaskType::DEPLOY, TaskType::DEPLOY_NO_SNAPINS, TaskType::CAPTURE];
+    /**
+     * Image::$dataState (#3690). READY is normal. AWAITING: the engine was
+     * changed (ImageEngineChange), and no capture, WIM import or remote pull
+     * is complete since then. No other value can be used.
+     */
+    const DATA_READY = 0;
+    const DATA_AWAITING = 1;
 
     /**
      * The runner a machine request declares.
@@ -135,16 +146,21 @@ final class ImagingEngine
      * the WinPE script calls pass the runner its request declared. Task
      * creation asks taskRefusal() instead.
      *
+     * An image that waits for data takes only a capture (#3690). $capture is
+     * false by default, so a caller that does not name the task is refused.
+     *
      * @param mixed  $image     The effective image
      * @param bool   $multicast Whether this is a multicast path
      * @param string $runner    RUNNER_FOS or RUNNER_WINPE
+     * @param bool   $capture   Whether the task captures
      *
      * @return string An empty string when the engine can run
      */
     public static function refusal(
         $image,
         bool $multicast = false,
-        string $runner = self::RUNNER_FOS
+        string $runner = self::RUNNER_FOS,
+        bool $capture = false
     ): string {
         if (!in_array($runner, [self::RUNNER_FOS, self::RUNNER_WINPE], true)) {
             return _('Unknown imaging runner.');
@@ -158,7 +174,7 @@ final class ImagingEngine
         if (in_array($engine, [self::PARTCLONE, '', null], true)) {
             return self::RUNNER_WINPE === $runner
                 ? _('This task is a Partclone image; it boots FOS, not WinPE.')
-                : '';
+                : self::dataRefusal($image, $capture);
         }
         if (self::WIM !== $engine) {
             return _('Unknown imaging engine.');
@@ -172,8 +188,39 @@ final class ImagingEngine
         // A WIM task boots WinPE (#3029 U5). A FOS that asks for one, such
         // as an older FOS or a USB boot, is refused.
         return self::RUNNER_WINPE === $runner
-            ? ''
+            ? self::dataRefusal($image, $capture)
             : _('This task is a WIM image; it boots WinPE, not FOS.');
+    }
+
+    /**
+     * Why the data state of this image refuses a task, '' when it does not
+     * (#3690).
+     *
+     * After a change of the imaging engine the image has no files that the
+     * engine can deploy, so only a capture can run. Any other state refuses
+     * both, a value that this version does not know too: it is compared, not
+     * cast. An image object with no such field is normal.
+     *
+     * @param object $image   The image
+     * @param bool   $capture Whether the task captures
+     *
+     * @return string
+     */
+    public static function dataRefusal($image, bool $capture): string
+    {
+        $state = $image->get('dataState');
+        if (in_array($state, [null, '', self::DATA_READY, (string)self::DATA_READY], true)) {
+            return '';
+        }
+        if (!in_array($state, [self::DATA_AWAITING, (string)self::DATA_AWAITING], true)) {
+            return _('This image cannot be used now. Its imaging engine is being changed.');
+        }
+        if ($capture) {
+            return '';
+        }
+        return self::WIM === $image->get('engine')
+            ? _('This image has no data. Capture or import it before you deploy it.')
+            : _('This image has no data. Capture it before you deploy it. For files that you copied by hand, make a new image with this path.');
     }
 
     /**
@@ -189,15 +236,21 @@ final class ImagingEngine
      * stored by any path is refused at boot with the same text. A unicast
      * deploy of an edition (#3571) asks about the image that holds its file
      * (WimEdition::forTask()). An edition that reaches this rule is refused
-     * with the text of WimEdition, after the text for a multicast.
+     * with the text of WimEdition, after the text for a multicast. An image of
+     * either engine that waits for data takes only a capture (#3690).
      * The first failing test, in that order, is the answer.
      *
-     * @param mixed $image          The effective image
-     * @param int   $typeID         The task type id
-     * @param bool  $multicast      Whether the task is multicast
-     * @param bool  $registeredHost A registered, approved host, not a
-     *                              hostless or boot PIN task
-     * @param bool  $firmwareFirst  Whether the deploy updates firmware first
+     * @param mixed     $image          The effective image
+     * @param int       $typeID         The task type id
+     * @param bool      $multicast      Whether the task is multicast
+     * @param bool      $registeredHost A registered, approved host, not a
+     *                                  hostless or boot PIN task
+     * @param bool      $firmwareFirst  Whether the deploy updates firmware
+     *                                  first
+     * @param bool|null $capture        Whether the task captures. A caller
+     *                                  that has the type passes its
+     *                                  isCapture(), which knows a custom
+     *                                  type too. null reads the type id.
      *
      * @return string An empty string when the task can be created
      */
@@ -206,10 +259,12 @@ final class ImagingEngine
         int $typeID,
         bool $multicast,
         bool $registeredHost,
-        bool $firmwareFirst = false
+        bool $firmwareFirst = false,
+        ?bool $capture = null
     ): string {
+        $capture = $capture ?? in_array($typeID, TaskType::CAPTURETASKS, true);
         if (!is_object($image) || self::WIM !== $image->get('engine')) {
-            return self::refusal($image, $multicast);
+            return self::refusal($image, $multicast, self::RUNNER_FOS, $capture);
         }
         if ($multicast) {
             return _('WIM images do not support multicast.');
@@ -217,11 +272,7 @@ final class ImagingEngine
         if (WimEdition::isEdition($image)) {
             return WimEdition::filesRefusal($image);
         }
-        if (!in_array(
-            $typeID,
-            [TaskType::DEPLOY, TaskType::DEPLOY_NO_SNAPINS, TaskType::CAPTURE],
-            true
-        )) {
+        if (!in_array($typeID, self::WIM_TASKS, true)) {
             return _('WIM images support only deploy and capture tasks.');
         }
         if (!$registeredHost) {
@@ -230,7 +281,7 @@ final class ImagingEngine
         if ($firmwareFirst) {
             return _('WIM tasks do not support firmware-first deploys.');
         }
-        return '';
+        return self::dataRefusal($image, $capture);
     }
 
     /**
@@ -263,7 +314,8 @@ final class ImagingEngine
                 && !$Host->get('pending')
                 && $hostID === (int)$Task->get('hostID')
                 && '' === trim((string)$Task->get('tokenHash')),
-            (bool)$Task->get('firmwareFirst')
+            (bool)$Task->get('firmwareFirst'),
+            (bool)$TaskType->isCapture()
         );
         if ('' !== $reason) {
             return $reason;
@@ -277,11 +329,14 @@ final class ImagingEngine
     /**
      * Refuse to create a task that taskRefusal() refuses.
      *
-     * @param mixed $image          The effective image
-     * @param int   $typeID         The task type id
-     * @param bool  $multicast      Whether the task is multicast
-     * @param bool  $registeredHost A registered, approved host
-     * @param bool  $firmwareFirst  Whether the deploy updates firmware first
+     * @param mixed     $image          The effective image
+     * @param int       $typeID         The task type id
+     * @param bool      $multicast      Whether the task is multicast
+     * @param bool      $registeredHost A registered, approved host
+     * @param bool      $firmwareFirst  Whether the deploy updates firmware
+     *                                  first
+     * @param bool|null $capture        Whether the task captures, null reads
+     *                                  the type id
      *
      * @return void
      */
@@ -290,14 +345,16 @@ final class ImagingEngine
         int $typeID,
         bool $multicast,
         bool $registeredHost,
-        bool $firmwareFirst = false
+        bool $firmwareFirst = false,
+        ?bool $capture = null
     ): void {
         $reason = self::taskRefusal(
             $image,
             $typeID,
             $multicast,
             $registeredHost,
-            $firmwareFirst
+            $firmwareFirst,
+            $capture
         );
         if ('' !== $reason) {
             throw new \InvalidArgumentException($reason, 400);
@@ -310,15 +367,17 @@ final class ImagingEngine
      * @param mixed  $image     The effective image
      * @param bool   $multicast Whether this is a multicast path
      * @param string $runner    RUNNER_FOS or RUNNER_WINPE
+     * @param bool   $capture   Whether the task captures
      *
      * @return void
      */
     public static function assertAllowed(
         $image,
         bool $multicast = false,
-        string $runner = self::RUNNER_FOS
+        string $runner = self::RUNNER_FOS,
+        bool $capture = false
     ): void {
-        $reason = self::refusal($image, $multicast, $runner);
+        $reason = self::refusal($image, $multicast, $runner, $capture);
         if ('' !== $reason) {
             throw new \InvalidArgumentException($reason, 400);
         }

@@ -180,6 +180,7 @@ $mainFiles += [
     $web . 'src/Items/Schema.php' => 'the schema steps',
     $web . 'src/Items/Setting.php' => 'the save of a setting',
     $web . 'src/Items/BootPin.php' => 'a PIN is made in the web UI and checked on the main server',
+    $web . 'src/Util/ImageEngineChange.php' => 'the image page of the web UI',
 ];
 // Settings of a file that a node does run, read on a path of the main server.
 $masterOnly = [

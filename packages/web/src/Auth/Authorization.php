@@ -487,6 +487,10 @@ class Authorization extends FOGBase
             // #3571. It makes a new image. createwimeditionPost() also asks
             // for image.edit: it reads the file of the owner.
             'createwimedition' => 'image.create',
+            // Change the imaging engine (#3690). POST only, anchored on the
+            // base method. image.edit for the preview too, as for readwim.
+            'enginepreview' => 'image.edit',
+            'changeengine' => 'image.edit',
             // The archive tier (#2331, S3). POST only, each anchored on the
             // base method like verifyimage. Listing is reading the image;
             // restoring makes a new image; deleting removes history.

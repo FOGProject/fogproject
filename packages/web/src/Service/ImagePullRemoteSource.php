@@ -502,7 +502,13 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 $manifests = new ImageManifestFileManager();
                 $manifests->replace($imageID, $local, $files, null, true);
                 $manifests->purgeOlder($imageID, $local);
-                RemotePull::set('images', 'imageID', $imageID, ['imageGeneration' => $local]);
+                // The pull is complete, so the image has data again (#3690).
+                RemotePull::set(
+                    'images',
+                    'imageID',
+                    $imageID,
+                    ['imageGeneration' => $local, 'imageDataState' => ImagingEngine::DATA_READY]
+                );
                 // The source's own architecture, sector size, size and
                 // capture time follow its new generation (#3050), and so do
                 // the compression, the index and the applied size of a WIM

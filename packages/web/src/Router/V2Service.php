@@ -20,6 +20,7 @@ use FOG\Exception\WebhookProblem;
 use FOG\Items\BootPin;
 use FOG\Items\Plugin;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 use FOG\Webhook\Endpoints;
 use FOG\Webhook\EventBody;
@@ -708,6 +709,11 @@ final class V2Service extends FOGBase
 
                 return self::_delivery($id);
             case 'verify':
+                // No files to verify (#3690).
+                $reason = ImagingEngine::dataRefusal($entity, false);
+                if ('' !== $reason) {
+                    throw RouteProblem::coded(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', $reason);
+                }
                 ImageIntegrity::request($id);
                 Audit::record(ImageIntegrity::requestAuditRow($id, $entity->get('name')));
 

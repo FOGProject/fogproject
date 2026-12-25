@@ -996,7 +996,8 @@ class Task extends TaskType
                         (bool)$type->isMulticast(),
                         $Host && $Host->isValid() && !$Host->get('pending')
                             && '' === trim((string)$this->get('tokenHash')),
-                        (bool)$this->get('firmwareFirst')
+                        (bool)$this->get('firmwareFirst'),
+                        (bool)$type->isCapture()
                     );
                 }
             }
