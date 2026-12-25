@@ -499,19 +499,23 @@ $rotate = '/webhooks/801/actions/rotate-secret';
 $stored = $one('SELECT `wepSecretEnc` FROM `webhookEndpoints` WHERE `wepID` = 801');
 $refused('a rotation with a field', $v2('POST', $rotate, ['secret' => 'mine']), 422, 'validation.unknown_field', 'secret');
 $refused('a rotation with a list', $v2('POST', $rotate, [1]), 400, 'request.body_not_object');
+// The lock name of a row, as ETag::_lockName() makes it.
+$lock = static function ($table, $id) use ($db) {
+    return 'fog_etag_' . md5("$db.$table.$id");
+};
 // Another connection has the lock of the webhook.
-$pdo->query("SELECT GET_LOCK('fog_etag_webhookEndpoints_801', 5)")->fetchAll();
+$pdo->query("SELECT GET_LOCK('{$lock('webhookEndpoints', 801)}', 5)")->fetchAll();
 $r = $v2('POST', $rotate);
 $refused('a rotation beside another one', $r, 503, 'server.busy');
 $t->check('it says when to try again', '1' === ($r['headers']['retry-after'] ?? ''));
 // The lock of a hidden webhook is held too. A wait for it would be a 503.
-$pdo->query("SELECT GET_LOCK('fog_etag_webhookEndpoints_802', 5)")->fetchAll();
+$pdo->query("SELECT GET_LOCK('{$lock('webhookEndpoints', 802)}', 5)")->fetchAll();
 $hidden = $v2('POST', '/webhooks/802/actions/rotate-secret', null, $perms('webhook.edit'));
 $gone = $v2('POST', '/webhooks/999/actions/rotate-secret', null, $perms('webhook.edit'));
 $t->check('a hidden busy webhook reads as a missing one: ' . $hidden['status'] . ' ' . $hidden['body'], 404 === $hidden['status'] && $hidden['body'] === $gone['body']);
-$pdo->query("SELECT GET_LOCK('fog_etag_bootPins_502', 5)")->fetchAll();
+$pdo->query("SELECT GET_LOCK('{$lock('bootPins', 502)}', 5)")->fetchAll();
 $pdo->exec("REPLACE INTO `inventory` (`iID`, `iHostID`, `iPrimaryUser`) VALUES (802, 2, 'canary-inv')");
-$pdo->query("SELECT GET_LOCK('fog_etag_inventory_802', 5)")->fetchAll();
+$pdo->query("SELECT GET_LOCK('{$lock('inventory', 802)}', 5)")->fetchAll();
 foreach (
     [
         ['DELETE', '/webhooks/', 802, null, $perms('webhook.view,webhook.edit,webhook.delete')],
@@ -529,15 +533,15 @@ foreach (
 }
 $r = $v2('DELETE', '/webhooks/801');
 $refused('a delete beside a rotation', $r, 503, 'server.busy');
-$pdo->query("SELECT RELEASE_LOCK('fog_etag_bootPins_502')")->fetchAll();
-$pdo->query("SELECT RELEASE_LOCK('fog_etag_inventory_802')")->fetchAll();
-$pdo->query("SELECT RELEASE_LOCK('fog_etag_webhookEndpoints_802')")->fetchAll();
+$pdo->query("SELECT RELEASE_LOCK('{$lock('bootPins', 502)}')")->fetchAll();
+$pdo->query("SELECT RELEASE_LOCK('{$lock('inventory', 802)}')")->fetchAll();
+$pdo->query("SELECT RELEASE_LOCK('{$lock('webhookEndpoints', 802)}')")->fetchAll();
 $t->check('no refusal changed the secret', $stored === $one('SELECT `wepSecretEnc` FROM `webhookEndpoints` WHERE `wepID` = 801'));
-$pdo->query("SELECT RELEASE_LOCK('fog_etag_webhookEndpoints_801')")->fetchAll();
+$pdo->query("SELECT RELEASE_LOCK('{$lock('webhookEndpoints', 801)}')")->fetchAll();
 $r = $v2('POST', $rotate, new \stdClass(), ['HTTP_IF_MATCH' => '"any"']);
 $t->check('an empty object and an If-Match rotate: ' . $r['status'], 200 === $r['status']);
 $t->check('the secret of the answer is the stored one', hash('sha256', (string)($r['json']['secret'] ?? '')) === $one('SELECT `wepSecretHash` FROM `webhookEndpoints` WHERE `wepID` = 801'));
-$t->check('and no lock is left', '1' === (string)$one("SELECT IS_FREE_LOCK('fog_etag_webhookEndpoints_801')"));
+$t->check('and no lock is left', '1' === (string)$one("SELECT IS_FREE_LOCK('{$lock('webhookEndpoints', 801)}')"));
 
 // ---- a boot PIN.
 $pin = (array)$made['pin']['json'];

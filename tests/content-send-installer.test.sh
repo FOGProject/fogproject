@@ -307,15 +307,56 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
     _reloadStoragePoolWeb() { return 0; }
     exportfs() { return 0; }
     nginx() { return 0; }
-    configureStoragePools "$plan" "$WORK/activation/web" || exit 1
+    _asSvc() { "$@"; }
+    mkdir -p "$WORK/activation/pool/dev" "$WORK/activation/replacement/dev"
+    printf 'existing marker\n' > "$WORK/activation/pool/.mntcheck"
+    activationPlan=$(printf '42\t%s' "$WORK/activation/pool")
+    configureStoragePools "$activationPlan" "$WORK/activation/web" || exit 1
+    [[ $(cat "$WORK/activation/pool/.mntcheck") == 'existing marker' ]] || exit 1
+    [[ -f $WORK/activation/pool/dev/.mntcheck ]] || exit 1
     cp "$WORK/activation/exports.d/fog-pools.exports" "$WORK/previous-pools"
     cp "$WORK/activation/web/fog-pools-nginx-location.conf" "$WORK/previous-locations"
+    replacementPlan=$(printf '77\t%s' "$WORK/activation/replacement")
     nginx() { return 1; }
-    if configureStoragePools $'77\t/replacement' "$WORK/activation/web"; then exit 1; fi
+    if configureStoragePools "$replacementPlan" "$WORK/activation/web"; then exit 1; fi
+    [[ -f $WORK/activation/replacement/.mntcheck && -f $WORK/activation/replacement/dev/.mntcheck ]] || exit 1
     cmp -s "$WORK/previous-pools" "$WORK/activation/exports.d/fog-pools.exports" &&
         cmp -s "$WORK/previous-locations" "$WORK/activation/web/fog-pools-nginx-location.conf" &&
         [[ $(cat "$nfsconfig") == '/legacy *(ro,fsid=0)' ]]
 ) && ok 'a rejected web config restores the prior managed exports and send entries' || bad 'rejected web configuration did not roll back'
+
+(
+    mkdir -p "$WORK/no-marker/pool/dev"
+    printf 'unchanged\n' > "$WORK/no-marker/original"
+    ln -s "$WORK/no-marker/original" "$WORK/no-marker/pool/.mntcheck"
+    error_log="$WORK/no-marker/error.log"
+    nfsconfig="$WORK/no-marker/nfsconfig"
+    nfsfogexports="$WORK/no-marker/fog.exports"
+    WEB_server_engine=nginx
+    novhost=no
+    _asSvc() { "$@"; }
+    exportfs() { touch "$WORK/no-marker/exported"; }
+    localPlan=$(printf '42\t%s' "$WORK/no-marker/pool")
+    ! configureStoragePools "$localPlan" "$WORK/no-marker/web" &&
+        [[ $(cat "$WORK/no-marker/original") == 'unchanged' && ! -e $WORK/no-marker/exported &&
+            ! -e $WORK/no-marker/fog-pools.exports ]] &&
+        grep -qF "$WORK/no-marker/pool/.mntcheck: it is a symbolic link" "$error_log"
+) && ok 'a symlink cannot stand in for the FOS marker or activate the pool, and the log says why' || bad 'a symlink marker changed or activated the pool, or the log does not say why'
+(
+    mkdir -p "$WORK/dir-marker/pool/dev" "$WORK/dir-marker/pool/.mntcheck"
+    error_log="$WORK/dir-marker/error.log"
+    _asSvc() { "$@"; }
+    ! _prepareStoragePoolMountChecks "$(printf '42\t%s' "$WORK/dir-marker/pool")" >> "$error_log" 2>&1 &&
+        grep -qF "$WORK/dir-marker/pool/.mntcheck: it is not a regular file" "$error_log"
+) && ok 'a marker that is not a regular file is refused, and the log says why' || bad 'the log does not say why a non-file marker was refused'
+(
+    # No dev directory, so the second marker cannot be created (even by root).
+    mkdir -p "$WORK/no-dev/pool"
+    error_log="$WORK/no-dev/error.log"
+    _asSvc() { "$@"; }
+    ! _prepareStoragePoolMountChecks "$(printf '42\t%s' "$WORK/no-dev/pool")" >> "$error_log" 2>&1 &&
+        grep -qF "Could not create storage pool mount marker $WORK/no-dev/pool/dev/.mntcheck" "$error_log"
+) && ok 'a marker that cannot be created is refused, and the log names it' || bad 'the log does not name a marker that could not be created'
 (
     _runMaintenanceScript() { echo 'simulated UUID mismatch'; return 1; }
     configureNFS() { touch "$WORK/legacy-export"; }

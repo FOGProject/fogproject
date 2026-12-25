@@ -10,6 +10,8 @@
  *  - the real "Installed FOS boot files" box, from files on disk;
  *  - the real status/kernelvers.php in a child, as JSON and as HTML;
  *  - the FOG Configuration menu name, with the old address;
+ *  - a file with no row and with an old row: the page reads and stores the
+ *    release tag, the answer to a paired server stores nothing (#3729);
  *  - tests/lib/version-page-updates.js loads the markup into jsdom with the
  *    real page script: the Copy button with no navigator.clipboard, the FOS
  *    columns and the storage node table. It skips when node or jsdom is
@@ -44,7 +46,14 @@ $files = [
     'init.xz.prev' => ['init', '', ''],
 ];
 $GLOBALS['vpu_hosts_fail'] = false;
+// null: a fresh row for each file. 'none': no row. 'old': the file is newer.
+$GLOBALS['vpu_rows'] = null;
+$GLOBALS['vpu_writes'] = [];
 $db->responder = function ($sql, $params) use ($dir, $files) {
+    if (1 === preg_match('/^\s*(INSERT|UPDATE)\b.*`bootFile`/is', $sql)) {
+        $GLOBALS['vpu_writes'][] = $params;
+        return null;
+    }
     if (false !== stripos($sql, 'FROM `globalSettings`')) {
         $rows = [];
         foreach ([
@@ -65,12 +74,16 @@ $db->responder = function ($sql, $params) use ($dir, $files) {
         return [['n' => 'init_32.xz.1.8.0']];
     }
     if (false !== stripos($sql, 'FROM `bootFile`')) {
+        if ('none' === $GLOBALS['vpu_rows']) {
+            return [];
+        }
+        $age = 'old' === $GLOBALS['vpu_rows'] ? 3600 : 0;
         $rows = [];
         foreach ($files as $name => list($role, $version, $tag)) {
             $path = $dir . '/' . $name;
             $rows[] = [
                 'bfID' => count($rows) + 1, 'bfName' => $name, 'bfSize' => filesize($path),
-                'bfMtime' => gmdate('Y-m-d H:i:s', filemtime($path)), 'bfChecksum' => 'x', 'bfRole' => $role,
+                'bfMtime' => gmdate('Y-m-d H:i:s', filemtime($path) - $age), 'bfChecksum' => 'x', 'bfRole' => $role,
                 'bfKernelVersion' => $version, 'bfReleaseTag' => $tag,
                 'bfInspected' => gmdate('Y-m-d H:i:s'), 'bfPinned' => 0,
             ];
@@ -196,6 +209,44 @@ $t->check(
     'the hook copy of the menu has the same name',
     false !== strpos((string)json_encode($hook), '"home":"Versions & Updates"')
 );
+
+// ------------------------------------------- a file with no row, or an old one
+// An `attr` that answers on any filesystem, first in PATH.
+$bin = dirname(FOG_CACHE_DIR) . '/bin';
+mkdir($bin, 0755, true);
+file_put_contents("$bin/attr", "#!/bin/sh\necho 20261224-000000\n");
+chmod("$bin/attr", 0755);
+$path = (string)getenv('PATH');
+putenv("PATH=$bin:$path");
+$stored = static function () {
+    foreach ($GLOBALS['vpu_writes'] as $params) {
+        if (in_array('20261224-000000', (array)$params, true)) {
+            return true;
+        }
+    }
+    return false;
+};
+foreach (['none' => 'no row', 'old' => 'an old row'] as $mode => $label) {
+    $GLOBALS['vpu_rows'] = $mode;
+
+    $GLOBALS['vpu_writes'] = [];
+    FogTestHarness::setStatic($page, '_bootFileRows', null);
+    $peer = \FOG\Util\UpdateInformation::localVersions($dir);
+    $t->check(
+        "a paired server with $label: no tag is read and nothing is stored",
+        count($files) === count($peer['files'])
+        && [''] === array_values(array_unique(array_column($peer['files'], 'release')))
+        && [] === $GLOBALS['vpu_writes']
+    );
+
+    FogTestHarness::setStatic($page, '_bootFileRows', null);
+    $first = $render('_installedFosTable');
+    $t->check("the first view with $label shows the release tag", false !== strpos($first, 'Release tag: 20261224-000000'));
+    $t->check("the first view with $label stores the release tag", $stored());
+}
+putenv("PATH=$path");
+$GLOBALS['vpu_rows'] = null;
+FogTestHarness::setStatic($page, '_bootFileRows', null);
 
 // --------------------------------------------------------------- the page half
 $nodeBin = trim((string)shell_exec('command -v node 2>/dev/null'));
