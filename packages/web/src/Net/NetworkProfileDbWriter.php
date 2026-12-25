@@ -62,8 +62,6 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
      * @param int    $subject the row id
      * @param string $label   dhcp scope or dhcp reservation
      * @param string $text    the detail
-     *
-     * @return void
      */
     private function _audit(string $type, int $subject, string $label, string $text): void
     {
@@ -143,8 +141,6 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
      *                              null means no group)
      * @param bool  $enabled        whether the scope is on
      * @param bool  $enabledChanged whether $enabled differs from the row
-     *
-     * @return void
      */
     public function editScope(
         int $id,
@@ -210,8 +206,6 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
      * @param array $values         the validated row
      * @param bool  $enabled        whether the reservation is on
      * @param bool  $enabledChanged whether $enabled differs from the row
-     *
-     * @return void
      */
     public function editReservation(
         int $id,
@@ -242,8 +236,6 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
      * @param string $scopeName the scope's name
      *
      * @throws \Exception when no scope has the name
-     *
-     * @return void
      */
     public function addMenuLimit(int $menuID, string $scopeName): void
     {

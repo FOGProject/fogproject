@@ -97,8 +97,6 @@ class FirmwareHold extends FOGBase
      * task, or a deploy with the firmware first flag (#2457, phase 4).
      *
      * @param object $Task the task that checks in
-     *
-     * @return bool
      */
     public static function appliesTo($Task): bool
     {
@@ -136,8 +134,6 @@ class FirmwareHold extends FOGBase
      * Whether a value is one the window setting may store.
      *
      * @param mixed $value the value
-     *
-     * @return bool
      */
     public static function isValidWindow($value): bool
     {
@@ -147,8 +143,6 @@ class FirmwareHold extends FOGBase
      * Whether a value is one the cap setting may store.
      *
      * @param mixed $value the value
-     *
-     * @return bool
      */
     public static function isValidMax($value): bool
     {
@@ -161,8 +155,6 @@ class FirmwareHold extends FOGBase
      *
      * @param array $window [start, end] from parseWindow()
      * @param int   $minute the minute of the day
-     *
-     * @return bool
      */
     public static function inWindow(array $window, int $minute): bool
     {
@@ -243,8 +235,6 @@ class FirmwareHold extends FOGBase
      *                                        leaves out
      * @param \DateTimeImmutable|null $now    the time, null for the current
      *                                        time
-     *
-     * @return string|null
      */
     private static function _closedReason(int $taskID, ?\DateTimeImmutable $now): ?string
     {

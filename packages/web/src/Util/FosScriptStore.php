@@ -86,8 +86,6 @@ final class FosScriptStore
      * Points the store at another folder. Tests only.
      *
      * @param string|null $root The folder, null for the installed store.
-     *
-     * @return void
      */
     public static function useRoot(?string $root): void
     {
@@ -95,8 +93,6 @@ final class FosScriptStore
     }
     /**
      * The store path.
-     *
-     * @return string
      */
     public static function root(): string
     {
@@ -110,8 +106,6 @@ final class FosScriptStore
      * Is this a tree the store holds?
      *
      * @param string $tree postinit or postdownload.
-     *
-     * @return bool
      */
     public static function validTree(string $tree): bool
     {
@@ -122,8 +116,6 @@ final class FosScriptStore
      *
      * @param int    $group The storage group id.
      * @param string $tree  postinit or postdownload.
-     *
-     * @return string
      */
     public static function treeDir(int $group, string $tree): string
     {
@@ -139,8 +131,6 @@ final class FosScriptStore
      * @param int   $groupID    The group.
      * @param int[] $assocGroups The groups of the sync item.
      * @param int   $primary    The primary group id, 0 for none.
-     *
-     * @return int
      */
     public static function effectiveFrom(
         int $groupID,
@@ -165,8 +155,6 @@ final class FosScriptStore
      *
      * @param int    $groupID The group.
      * @param string $tree    postinit or postdownload.
-     *
-     * @return int
      */
     public static function effectiveGroup(int $groupID, string $tree): int
     {
@@ -209,8 +197,6 @@ final class FosScriptStore
      * Is the group listed as not imported?
      *
      * @param int $group The group.
-     *
-     * @return bool
      */
     public static function isPending(int $group): bool
     {
@@ -220,8 +206,6 @@ final class FosScriptStore
      * Writes the list of the groups that stay not imported.
      *
      * @param int[] $groups The groups. An empty list removes the file.
-     *
-     * @return bool
      */
     public static function setPending(array $groups): bool
     {
@@ -237,8 +221,6 @@ final class FosScriptStore
      * Does the group have both folders, as plain folders?
      *
      * @param int $group The group.
-     *
-     * @return bool
      */
     public static function hasGroup(int $group): bool
     {
@@ -428,8 +410,6 @@ final class FosScriptStore
      *
      * @throws \RuntimeException When the path or the folder is refused, or the
      *                           write fails.
-     *
-     * @return void
      */
     public static function write(int $group, string $tree, string $path, string $content): void
     {
@@ -453,8 +433,6 @@ final class FosScriptStore
      * @param int    $group The group.
      * @param string $tree  postinit or postdownload.
      * @param string $path  The path under the tree.
-     *
-     * @return bool
      */
     public static function remove(int $group, string $tree, string $path): bool
     {
@@ -476,8 +454,6 @@ final class FosScriptStore
      * The same text the installer wrote into the share before the store.
      *
      * @param string $tree postinit or postdownload.
-     *
-     * @return string
      */
     public static function starter(string $tree): string
     {

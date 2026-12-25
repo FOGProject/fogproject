@@ -53,8 +53,6 @@ trait FOGPagePost
      * @param \Throwable $e           What stopped the action.
      * @param bool       $serverFault True when the server is at fault (500).
      * @param bool       $withConflict True for a handler with a 409 arm.
-     *
-     * @return int
      */
     protected static function failureCode(
         \Throwable $e,

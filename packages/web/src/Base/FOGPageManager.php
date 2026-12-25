@@ -103,8 +103,6 @@ class FOGPageManager extends FOGBase
      * insensitive, because method_exists() is.
      *
      * @param string $method the resolved method name
-     *
-     * @return bool
      */
     private static function _isSuffixedHandler(string $method): bool
     {
@@ -115,8 +113,6 @@ class FOGPageManager extends FOGBase
      * because method_exists() is: sub=EDITPOST reaches editPost.
      *
      * @param string $method the resolved method name
-     *
-     * @return bool
      */
     private static function _isPostHandler(string $method): bool
     {
@@ -152,8 +148,6 @@ class FOGPageManager extends FOGBase
      * all of them. Case insensitive, because method_exists() is.
      *
      * @param string $method the resolved method name
-     *
-     * @return bool
      */
     private static function _isDestructiveHandler(string $method): bool
     {
@@ -169,8 +163,6 @@ class FOGPageManager extends FOGBase
      *
      * @param object $class  the page
      * @param string $method the method name
-     *
-     * @return bool
      */
     private static function _isDispatchable($class, string $method): bool
     {

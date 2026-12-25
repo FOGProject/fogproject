@@ -88,8 +88,6 @@ final class HardwareModelMatcher
      * character stays as it is.
      *
      * @param string $value the raw string
-     *
-     * @return string
      */
     public static function normalize(string $value): string
     {
@@ -119,8 +117,6 @@ final class HardwareModelMatcher
      * The length of a string in characters.
      *
      * @param string $value the string
-     *
-     * @return int
      */
     private static function _length(string $value): int
     {
@@ -157,8 +153,6 @@ final class HardwareModelMatcher
      * @param string $name     the name; it is trimmed here
      * @param string $emptyMsg the sentence for an empty name
      * @param string $longMsg  the sentence for a name over MAX_LENGTH
-     *
-     * @return string|null
      */
     public static function nameRefusal(
         string $name,
@@ -183,8 +177,6 @@ final class HardwareModelMatcher
      * @param string $source  the source
      * @param string $mode    the mode
      * @param string $pattern the pattern, already normalized
-     *
-     * @return string|null
      */
     public static function ruleRefusal(
         string $source,
@@ -222,8 +214,6 @@ final class HardwareModelMatcher
      * @param string $mode    the mode
      * @param string $pattern the normalized pattern
      * @param string $value   the normalized source value
-     *
-     * @return bool
      */
     private static function _hit(
         string $mode,
@@ -340,8 +330,6 @@ final class HardwareModelMatcher
      * @param int|null $modelID    the model
      * @param string   $reason     the reason
      * @param int[]    $candidates the tied models
-     *
-     * @return array
      */
     private static function _result(
         ?int $modelID,

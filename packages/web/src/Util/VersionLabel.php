@@ -42,8 +42,6 @@ class VersionLabel
      *
      * @param string $version A FOG_VERSION value
      * @param string $channel A FOG_CHANNEL value
-     *
-     * @return string
      */
     public static function label(string $version, string $channel): string
     {

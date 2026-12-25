@@ -3303,8 +3303,6 @@ class ImageManagement extends FOGPage
      * picks one of them, and any other user may also pick all sites.
      *
      * @param string $selected The value posted back.
-     *
-     * @return string
      */
     private static function _sessionSiteField(string $selected): string
     {
@@ -3349,8 +3347,6 @@ class ImageManagement extends FOGPage
      * @param string $posted The posted site.
      *
      * @throws \Exception When the user may not name that site.
-     *
-     * @return int|null
      */
     private static function _sessionSite(string $posted): ?int
     {

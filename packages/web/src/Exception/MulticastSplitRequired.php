@@ -72,8 +72,6 @@ class MulticastSplitRequired extends \Exception
 
     /**
      * Whether a schedule raised the error, so a split cannot resolve it.
-     *
-     * @return bool
      */
     public function isScheduled(): bool
     {

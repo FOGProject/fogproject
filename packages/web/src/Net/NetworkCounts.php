@@ -223,8 +223,6 @@ final class NetworkCounts
      * An address as binary, or null when the text is no address.
      *
      * @param string $ip the text
-     *
-     * @return string|null
      */
     private static function _bin(string $ip): ?string
     {

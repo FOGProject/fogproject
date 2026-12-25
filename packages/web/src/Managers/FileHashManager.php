@@ -164,8 +164,6 @@ class FileHashManager extends FOGManagerController
      * with a character above U+FFFF, is refused with error 1366 (#3469).
      *
      * @param string $path The path text.
-     *
-     * @return bool
      */
     public static function storablePath($path): bool
     {

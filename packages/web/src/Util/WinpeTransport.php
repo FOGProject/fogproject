@@ -35,16 +35,12 @@ interface WinpeTransport
      * Whether the remote path exists.
      *
      * @param string $path the remote path
-     *
-     * @return bool
      */
     public function exists(string $path): bool;
     /**
      * Makes one remote directory. The parent must exist.
      *
      * @param string $path the remote directory
-     *
-     * @return bool
      */
     public function mkdir(string $path): bool;
     /**
@@ -54,8 +50,6 @@ interface WinpeTransport
      * @param string $remote the remote path
      *
      * @throws \Exception when the copy fails
-     *
-     * @return void
      */
     public function put(string $local, string $remote): void;
     /**
@@ -63,8 +57,6 @@ interface WinpeTransport
      *
      * @param string $path the remote path
      * @param int    $mode the mode
-     *
-     * @return bool
      */
     public function chmod(string $path, int $mode): bool;
     /**
@@ -72,16 +64,12 @@ interface WinpeTransport
      *
      * @param string $from the remote path
      * @param string $to   the new remote path
-     *
-     * @return bool
      */
     public function rename(string $from, string $to): bool;
     /**
      * Removes one remote file.
      *
      * @param string $path the remote path
-     *
-     * @return bool
      */
     public function unlink(string $path): bool;
     /**
@@ -94,8 +82,6 @@ interface WinpeTransport
     public function removeTree(string $path): bool;
     /**
      * Closes the session.
-     *
-     * @return void
      */
     public function close(): void;
 }

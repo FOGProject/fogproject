@@ -105,8 +105,6 @@ class HostNetworkNeighborManager extends FOGManagerController
      * chassis ID and the port ID. Takes a row keyed by common name.
      *
      * @param array $row the row
-     *
-     * @return string
      */
     public static function connectionKey(array $row): string
     {
@@ -243,8 +241,6 @@ class HostNetworkNeighborManager extends FOGManagerController
      * NEIGHBOR_FIELDS columns.
      *
      * @param string $table the backticked table or alias of the row
-     *
-     * @return string
      */
     public static function notHeardSql(string $table): string
     {
@@ -264,8 +260,6 @@ class HostNetworkNeighborManager extends FOGManagerController
      * notHeardSql() it is the "Unknown switch" row of switchLabel().
      *
      * @param string $table the backticked table or alias of the row
-     *
-     * @return string
      */
     private static function _noSwitchSql(string $table): string
     {
@@ -753,8 +747,6 @@ class HostNetworkNeighborManager extends FOGManagerController
      *
      * @param string $sql    the statement
      * @param array  $params the bound values
-     *
-     * @return int
      */
     private static function _count(string $sql, array $params): int
     {

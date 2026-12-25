@@ -491,8 +491,6 @@ class IpxeScriptCheck
      * label the check expects cannot differ.
      *
      * @param mixed $name The menu item name.
-     *
-     * @return string
      */
     public static function menuLabel($name): string
     {

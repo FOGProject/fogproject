@@ -182,8 +182,6 @@ final class ShellScriptCheck
      *
      * @param string $out The bash output.
      * @param string $tmp The temporary file name to strip.
-     *
-     * @return array
      */
     private static function _parse(string $out, string $tmp): array
     {

@@ -49,8 +49,6 @@ final class WinpeSshTransport implements WinpeTransport
      * Whether the remote path exists.
      *
      * @param string $path the remote path
-     *
-     * @return bool
      */
     public function exists(string $path): bool
     {
@@ -60,8 +58,6 @@ final class WinpeSshTransport implements WinpeTransport
      * Makes one remote directory.
      *
      * @param string $path the remote directory
-     *
-     * @return bool
      */
     public function mkdir(string $path): bool
     {
@@ -72,8 +68,6 @@ final class WinpeSshTransport implements WinpeTransport
      *
      * @param string $local  the local file
      * @param string $remote the remote path
-     *
-     * @return void
      */
     public function put(string $local, string $remote): void
     {
@@ -84,8 +78,6 @@ final class WinpeSshTransport implements WinpeTransport
      *
      * @param string $path the remote path
      * @param int    $mode the mode
-     *
-     * @return bool
      */
     public function chmod(string $path, int $mode): bool
     {
@@ -96,8 +88,6 @@ final class WinpeSshTransport implements WinpeTransport
      *
      * @param string $from the remote path
      * @param string $to   the new remote path
-     *
-     * @return bool
      */
     public function rename(string $from, string $to): bool
     {
@@ -107,8 +97,6 @@ final class WinpeSshTransport implements WinpeTransport
      * Removes one remote file.
      *
      * @param string $path the remote path
-     *
-     * @return bool
      */
     public function unlink(string $path): bool
     {
@@ -118,8 +106,6 @@ final class WinpeSshTransport implements WinpeTransport
      * Removes a remote directory and the files in it.
      *
      * @param string $path the remote directory
-     *
-     * @return bool
      */
     public function removeTree(string $path): bool
     {
@@ -127,8 +113,6 @@ final class WinpeSshTransport implements WinpeTransport
     }
     /**
      * Closes the session.
-     *
-     * @return void
      */
     public function close(): void
     {

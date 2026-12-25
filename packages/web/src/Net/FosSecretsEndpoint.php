@@ -204,8 +204,6 @@ class FosSecretsEndpoint extends FOGBase
      * @param string $who    the host name, or the posted MAC
      * @param string $ip     the requester
      * @param string $result released, or refused: and the reason
-     *
-     * @return void
      */
     private static function _record(
         array $io,
@@ -220,8 +218,6 @@ class FosSecretsEndpoint extends FOGBase
      * The one answer to every refusal: 200 and no body.
      *
      * @param string $why the reason, for the log and for a test
-     *
-     * @return array
      */
     private static function _empty(string $why): array
     {

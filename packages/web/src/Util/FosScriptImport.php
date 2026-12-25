@@ -171,8 +171,6 @@ final class FosScriptImport
     }
     /**
      * The seams, with the real database and the real SFTP connection.
-     *
-     * @return array
      */
     private static function _defaultIo(): array
     {
@@ -387,8 +385,6 @@ final class FosScriptImport
      * @param string $tree postinit or postdownload.
      * @param mixed  $ssh  The SFTP object.
      * @param string $nfs  The node's NFS path.
-     *
-     * @return string
      */
     private static function _source(string $tree, $ssh, string $nfs): string
     {
@@ -407,8 +403,6 @@ final class FosScriptImport
      *
      * @param mixed  $ssh  The SFTP object.
      * @param string $path The remote path.
-     *
-     * @return array|null
      */
     private static function _lstat($ssh, string $path): ?array
     {
@@ -428,8 +422,6 @@ final class FosScriptImport
      * @param int    $total The bytes copied so far.
      *
      * @throws \RuntimeException On a cap, a failed read or a failed write.
-     *
-     * @return void
      */
     private static function _copy(
         $ssh,
@@ -512,8 +504,6 @@ final class FosScriptImport
      *
      * @param array  $skips The counts by kind.
      * @param string $kind  The kind.
-     *
-     * @return void
      */
     private static function _skip(array &$skips, string $kind): void
     {
@@ -526,8 +516,6 @@ final class FosScriptImport
      * @param string $bytes The content.
      *
      * @throws \RuntimeException On a failed write.
-     *
-     * @return void
      */
     private static function _put(string $file, string $bytes): void
     {
@@ -542,8 +530,6 @@ final class FosScriptImport
      * @param string   $root  The store.
      * @param string[] $lines The report lines.
      * @param int      $now   The time.
-     *
-     * @return void
      */
     private static function _report(string $root, array $lines, int $now): void
     {
@@ -559,8 +545,6 @@ final class FosScriptImport
      * Removes a folder of the store without following a symlink.
      *
      * @param string $path The folder.
-     *
-     * @return void
      */
     private static function _rmTree(string $path): void
     {

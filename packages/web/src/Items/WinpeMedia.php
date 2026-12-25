@@ -117,8 +117,6 @@ class WinpeMedia extends FOGController
      *
      * A row is complete only when each file has a SHA-256 and a size. A
      * menu entry must never use a row that is not.
-     *
-     * @return bool
      */
     public function isComplete(): bool
     {
@@ -135,8 +133,6 @@ class WinpeMedia extends FOGController
      * The one rule of "complete", for a model or for a row read in a list.
      *
      * @param array $values key (bcd, sdi, wim) => [sha256, size]
-     *
-     * @return bool
      */
     public static function valuesComplete(array $values): bool
     {
@@ -210,8 +206,6 @@ class WinpeMedia extends FOGController
      * GET_LOCK names are server-wide and ids restart in every database, so
      * the name carries the database: two FOG databases on one MySQL server
      * do not block each other. MySQL limits a name to 64 characters.
-     *
-     * @return string
      */
     public function lockName(): string
     {
@@ -224,8 +218,6 @@ class WinpeMedia extends FOGController
      *
      * Read under the lock: a delete that finished first leaves no row, and a
      * store must not then put files back with nothing to name them.
-     *
-     * @return bool
      */
     public function rowExists(): bool
     {
@@ -310,8 +302,6 @@ class WinpeMedia extends FOGController
      *
      * A direct UPDATE of those columns only, so it does not touch the name
      * or the description and does not run the edit baseline a second time.
-     *
-     * @return bool
      */
     public function writeFiles(): bool
     {

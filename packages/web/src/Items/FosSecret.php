@@ -92,8 +92,6 @@ class FosSecret extends FOGController
      * Whether a name is a valid secret name.
      *
      * @param mixed $name the name
-     *
-     * @return bool
      */
     public static function validName($name): bool
     {
@@ -146,8 +144,6 @@ class FosSecret extends FOGController
      *
      * @param string $name  a valid secret name
      * @param string $value the plain value
-     *
-     * @return string
      */
     public static function wireLine(string $name, string $value): string
     {

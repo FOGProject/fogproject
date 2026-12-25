@@ -72,8 +72,6 @@ class BootArmTable
      * One task's row, as the state file holds it now.
      *
      * @param int $id the task id
-     *
-     * @return array
      */
     public function row(int $id): array
     {
@@ -174,8 +172,6 @@ class BootArmTable
      * @param array  $params the binds
      * @param array  $row    the row
      * @param int    $id     the row's task id
-     *
-     * @return bool
      */
     private function _where(string $where, array $params, array $row, int $id): bool
     {

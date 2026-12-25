@@ -1710,8 +1710,6 @@ class RemoteServerManagement extends FOGPage
      * Whether a server row holds a token cipher.
      *
      * @param array $row The remoteServers row.
-     *
-     * @return bool
      */
     private static function _hasToken(array $row): bool
     {
@@ -1723,8 +1721,6 @@ class RemoteServerManagement extends FOGPage
      * @param int $id The server.
      *
      * @throws \Exception 404 when there is none.
-     *
-     * @return array
      */
     private static function _serverRow(int $id): array
     {
@@ -1744,8 +1740,6 @@ class RemoteServerManagement extends FOGPage
      *
      * @throws \Exception 404 when there is none, 403 when the caller could
      *                    not open the local image.
-     *
-     * @return array
      */
     private static function _linkRow(int $id): array
     {
@@ -1768,8 +1762,6 @@ class RemoteServerManagement extends FOGPage
      *
      * @throws \Exception 409 when the pin is not confirmed or no token is
      *                    saved, 500 when the token cannot be read.
-     *
-     * @return string
      */
     private static function _readyToken(array $row): string
     {
@@ -1799,8 +1791,6 @@ class RemoteServerManagement extends FOGPage
      * @param bool   $checkGroup Check the group (false: it did not change).
      *
      * @throws \Exception 400 or 409.
-     *
-     * @return void
      */
     private static function _checkServerFields(
         string $name,
@@ -1929,8 +1919,6 @@ class RemoteServerManagement extends FOGPage
      *
      * @throws \Exception When the document cannot be read, or the source
      *                    cut it short: a part of a group is never imported.
-     *
-     * @return array
      */
     private static function _exportRowsOf(array $row, string $token, string $class, string $group): array
     {
@@ -2003,8 +1991,6 @@ class RemoteServerManagement extends FOGPage
      * @param int    $remoteID The image on the source.
      *
      * @throws \Exception When no usable grant comes.
-     *
-     * @return array
      */
     private static function _grantImage(array $row, string $token, int $remoteID): array
     {
@@ -2025,8 +2011,6 @@ class RemoteServerManagement extends FOGPage
      * @param array      $item The listed image.
      * @param array|null $link The remoteImages row, if linked.
      * @param string     $root The target storage root.
-     *
-     * @return array
      */
     private static function _imageRow(array $item, ?array $link, string $root): array
     {
@@ -2052,8 +2036,6 @@ class RemoteServerManagement extends FOGPage
      * inside the limit.
      *
      * @param string $name The source name.
-     *
-     * @return string
      */
     private static function _freeName(string $name): string
     {
@@ -2071,8 +2053,6 @@ class RemoteServerManagement extends FOGPage
      * Whether a local image has this name.
      *
      * @param string $name The image name.
-     *
-     * @return bool
      */
     private static function _imageNameTaken(string $name): bool
     {
@@ -2107,8 +2087,6 @@ class RemoteServerManagement extends FOGPage
      * @param int    $overCode The status for a name that is too long.
      *
      * @throws \Exception 400 for an empty name, $overCode for a long one.
-     *
-     * @return void
      */
     private static function _checkName(string $name, int $max, string $message, int $overCode = HTTPResponseCodes::HTTP_BAD_REQUEST): void
     {
@@ -2123,8 +2101,6 @@ class RemoteServerManagement extends FOGPage
      * Whether a server has a linked image.
      *
      * @param int $serverID The server.
-     *
-     * @return bool
      */
     private static function _hasLinks(int $serverID): bool
     {
@@ -2139,8 +2115,6 @@ class RemoteServerManagement extends FOGPage
      * @param \FOG\Base\FOGController $item The object, with its changes set.
      *
      * @throws \Exception 500 when the save fails.
-     *
-     * @return void
      */
     private static function _save($item): void
     {
@@ -2167,8 +2141,6 @@ class RemoteServerManagement extends FOGPage
      *
      * @param string $name The source name.
      * @param string $root The target storage root.
-     *
-     * @return string
      */
     private static function _freePath(string $name, string $root): string
     {

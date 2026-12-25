@@ -138,8 +138,6 @@ class HostFirmware extends FOGController
      *
      * @param string     $json   the fwupdtool output
      * @param array|null $offers the offer rows, or null with no Releases key
-     *
-     * @return array|null
      */
     public static function parse(string $json, ?array &$offers = null): ?array
     {
@@ -274,8 +272,6 @@ class HostFirmware extends FOGController
      * Whether a refusal() reason is a missing or wrong report token.
      *
      * @param string $reason the reason refusal() returned
-     *
-     * @return bool
      */
     public static function isCredentialRefusal(string $reason): bool
     {

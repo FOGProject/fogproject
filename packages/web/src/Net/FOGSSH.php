@@ -475,8 +475,6 @@ class FOGSSH
      * false.
      *
      * @param string $path The absolute path on the node.
-     *
-     * @return bool
      */
     public function isGone(string $path): bool
     {
@@ -561,7 +559,6 @@ class FOGSSH
      * @param string $dest Canonical destination.
      *
      * @throws \Exception If the path overlaps a mount.
-     * @return void
      */
     private function _checkCaptureMounts(string $base, string $dest): void
     {

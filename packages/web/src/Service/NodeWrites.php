@@ -55,8 +55,6 @@ class NodeWrites
      *
      * @param NodeReportClient|null $client The client.
      * @param bool|null             $node   Is this a storage node install?
-     *
-     * @return void
      */
     public static function useForTest(?NodeReportClient $client = null, ?bool $node = null): void
     {
@@ -66,8 +64,6 @@ class NodeWrites
 
     /**
      * Is this machine a storage node install?
-     *
-     * @return bool
      */
     public static function active(): bool
     {
@@ -78,8 +74,6 @@ class NodeWrites
 
     /**
      * The client of this machine.
-     *
-     * @return NodeReportClient
      */
     private static function _client(): NodeReportClient
     {
@@ -152,8 +146,6 @@ class NodeWrites
      * Did the main server accept a result?
      *
      * @param array|null $result The result of route().
-     *
-     * @return bool
      */
     public static function accepted($result): bool
     {

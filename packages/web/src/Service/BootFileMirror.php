@@ -107,8 +107,6 @@ class BootFileMirror extends FOGBase
      * One value of this machine's own config, '' when it defines none.
      *
      * @param string $name The constant.
-     *
-     * @return string
      */
     private static function _configValue(string $name): string
     {
@@ -117,8 +115,6 @@ class BootFileMirror extends FOGBase
 
     /**
      * The seams a pass uses, each with its production default.
-     *
-     * @return array
      */
     private static function _io(): array
     {
@@ -417,8 +413,6 @@ class BootFileMirror extends FOGBase
      * @param int    $size the expected size in bytes, 0 when unknown
      *
      * @throws \RuntimeException on any failure
-     *
-     * @return void
      */
     private static function _fetch(string $url, string $to, string $pin, int $size): void
     {
@@ -464,8 +458,6 @@ class BootFileMirror extends FOGBase
      *
      * @throws \RuntimeException on any failure; E_DENIED when the file cannot
      *                           be created in the directory at all
-     *
-     * @return void
      */
     public static function installFile(object $ssh, string $local, string $dest, callable $verify): void
     {
@@ -506,8 +498,6 @@ class BootFileMirror extends FOGBase
      * @param callable $verify returns whether the installed file is right
      *
      * @throws \RuntimeException on any failure
-     *
-     * @return void
      */
     private static function _swapIn(object $ssh, string $tmp, string $dest, callable $verify): void
     {
@@ -800,8 +790,6 @@ class BootFileMirror extends FOGBase
      * @param string $stage the temporary path (out)
      *
      * @throws \RuntimeException on any refusal or failure
-     *
-     * @return void
      */
     private static function _mirrorWinpe(
         array $io,
@@ -867,8 +855,6 @@ class BootFileMirror extends FOGBase
      *
      * @param object $ssh  the open session
      * @param string $path the node path
-     *
-     * @return bool
      */
     private static function _isRealDir(object $ssh, string $path): bool
     {

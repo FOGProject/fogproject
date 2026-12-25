@@ -316,8 +316,6 @@ class BootPin extends FOGController
      * they have no fixed length in minutes.
      *
      * @param int $minutes The lifetime in minutes.
-     *
-     * @return string
      */
     public static function humanMinutes(int $minutes): string
     {

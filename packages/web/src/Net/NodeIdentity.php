@@ -57,8 +57,6 @@ class NodeIdentity extends FOGBase
      * The key file of a node, under the PKI root: FOG_PKI_DIR carries the
      * installer's own PKI_root_dir (fogpaths.php), so a custom root is
      * followed. packages/pki/node-cert-request.sh writes the same path.
-     *
-     * @return string
      */
     public static function keyFile(): string
     {
@@ -145,8 +143,6 @@ class NodeIdentity extends FOGBase
      * Is a string 64 lowercase hex characters, the shape of a fingerprint?
      *
      * @param string $value The string.
-     *
-     * @return bool
      */
     public static function isFingerprint(string $value): bool
     {

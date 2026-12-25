@@ -117,8 +117,6 @@ final class CertExpiry
      *
      * @param mixed $data the stored value: ts and validTo
      * @param int   $now  the time now, Unix seconds
-     *
-     * @return bool
      */
     private static function _fresh($data, int $now): bool
     {

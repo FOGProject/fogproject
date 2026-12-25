@@ -96,8 +96,6 @@ class NetworkVlans
      *
      * @param string $parent the parent interface
      * @param int    $vid    the VLAN id
-     *
-     * @return string
      */
     public static function interfaceName(string $parent, int $vid): string
     {
@@ -111,8 +109,6 @@ class NetworkVlans
      * that a removal was requested for.
      *
      * @param array $row a row: state, action
-     *
-     * @return bool
      */
     public static function inFlight(array $row): bool
     {
@@ -416,8 +412,6 @@ class NetworkVlans
      * @param int    $vid        the VLAN id
      * @param array  $interfaces NetworkServices::interfaces()
      * @param array  $others     the other VLAN rows
-     *
-     * @return bool
      */
     private static function _exists(string $parent, int $vid, array $interfaces, array $others): bool
     {
@@ -551,8 +545,6 @@ class NetworkVlans
      * @param int        $net  the network as int
      * @param int        $mask the mask as int
      * @param array|null $one  parseCidr(): [address as int, prefix]; null for none
-     *
-     * @return bool
      */
     private static function _cidrOverlaps(int $net, int $mask, ?array $one): bool
     {

@@ -118,8 +118,6 @@ class NetworkProfiles
      *
      * @param mixed  $object the object
      * @param string $key    the key
-     *
-     * @return bool
      */
     private static function _missingOrEmpty($object, string $key): bool
     {
@@ -407,8 +405,6 @@ class NetworkProfiles
      * @param array  $errors  each field, code (and text for a reason that is
      *                        already a sentence)
      * @param array  $op      what apply() writes
-     *
-     * @return array
      */
     private static function _item(
         string $status,

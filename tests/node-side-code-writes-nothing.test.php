@@ -307,8 +307,6 @@ $menuCode = (string)preg_replace('#^\s*(//|\*|\#).*$#m', '', $menuCode);
  *
  * @param string $code   the source
  * @param int    $offset the offset
- *
- * @return string
  */
 $methodAt = static function (string $code, int $offset): string {
     $head = substr($code, 0, $offset);

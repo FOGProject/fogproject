@@ -85,8 +85,6 @@ class RpfWorld
 
     /**
      * Forgets the recorded requests.
-     *
-     * @return void
      */
     public function forget(): void
     {
@@ -116,8 +114,6 @@ class RpfWorld
      * Counts the file requests of a path.
      *
      * @param string $path the manifest path
-     *
-     * @return int
      */
     public function fileRequests(string $path): int
     {
@@ -136,8 +132,6 @@ class RpfWorld
      * @param string   $url     the URL
      * @param array    $options the curl options
      * @param callable $onBody  fn($chunk, $status): bool
-     *
-     * @return array
      */
     public function handle($url, $options, $onBody): array
     {
@@ -220,8 +214,6 @@ class RpfWorld
 
     /**
      * @param string $kind the request kind
-     *
-     * @return void
      */
     private function _hook(string $kind): void
     {
@@ -236,8 +228,6 @@ class RpfWorld
  * '-'. 'kill' ends the child with SIGKILL right after its first "moved" line.
  *
  * @param string $file where to write it
- *
- * @return void
  */
 function rpfWriteLauncher(string $file): void
 {
@@ -354,8 +344,6 @@ function rpfBoot(string $label): array
  * @param array  $files   path => bytes
  * @param int    $gen     the generation
  * @param int    $enabled imageEnabled
- *
- * @return void
  */
 function rpfLocalImage(\PDO $pdo, string $root, int $id, string $folder, array $files, int $gen, int $enabled): void
 {
@@ -389,8 +377,6 @@ function rpfLocalImage(\PDO $pdo, string $root, int $id, string $folder, array $
  * @param int   $id    the local image id
  * @param array $link  columns of remoteImages to set over the defaults
  * @param RpfWorld $world the source, for the pin
- *
- * @return void
  */
 function rpfLink(\PDO $pdo, int $id, array $link, RpfWorld $world): void
 {
@@ -413,8 +399,6 @@ function rpfLink(\PDO $pdo, int $id, array $link, RpfWorld $world): void
  *
  * @param int $id  the local image id
  * @param int $gen its generation
- *
- * @return string
  */
 function rpfLocalManifestSha(int $id, int $gen): string
 {
@@ -439,8 +423,6 @@ function rpfRow(\PDO $pdo, string $sql): array
  * The live files of a folder, path => bytes.
  *
  * @param string $dir the folder
- *
- * @return array
  */
 function rpfLive(string $dir): array
 {
@@ -462,8 +444,6 @@ function rpfLive(string $dir): array
  * A new puller for one pass.
  *
  * @param string $log by reference, the lines it logs
- *
- * @return RpfPull
  */
 function rpfPuller(string &$log): RpfPull
 {

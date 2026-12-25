@@ -82,8 +82,6 @@ echo "target: $host:$port/$db  scaling to $want hosts\n\n";
  *
  * @param \PDO   $pdo open connection
  * @param string $sql statement to run
- *
- * @return int
  */
 function ex(\PDO $pdo, string $sql): int
 {

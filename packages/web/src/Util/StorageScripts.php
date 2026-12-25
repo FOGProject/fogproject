@@ -86,8 +86,6 @@ final class StorageScripts
      * Is this a root the editor serves?
      *
      * @param string $root The root key.
-     *
-     * @return bool
      */
     public static function validRoot(string $root): bool
     {
@@ -100,8 +98,6 @@ final class StorageScripts
      * The leading character rule also refuses '.', '-' and '/'.
      *
      * @param string $name The file name.
-     *
-     * @return bool
      */
     public static function validName(string $name): bool
     {
@@ -115,8 +111,6 @@ final class StorageScripts
      * command there, so a script saved from a Windows browser fails.
      *
      * @param string $content The script text.
-     *
-     * @return string
      */
     public static function normalize(string $content): string
     {
@@ -143,8 +137,6 @@ final class StorageScripts
      *
      * @throws \Exception On an unknown root, or when no sync path has the
      *                    root's directory.
-     *
-     * @return SyncPath
      */
     public static function syncPathFor(string $root): SyncPath
     {
@@ -248,8 +240,6 @@ final class StorageScripts
      * @param mixed  $requested The posted or queried group id.
      *
      * @throws \Exception 400 or 403, with a message for the user.
-     *
-     * @return StorageGroup
      */
     public static function requireGroup(string $root, $requested): StorageGroup
     {
@@ -286,8 +276,6 @@ final class StorageScripts
      * listed in .import-pending) or when its folders do not exist.
      *
      * @param int $group The group id.
-     *
-     * @return bool
      */
     public static function isImported(int $group): bool
     {
@@ -416,8 +404,6 @@ final class StorageScripts
      * @throws StorageScriptConflict When the file changed.
      * @throws \Exception            On the entry file, a missing file, or a
      *                               failed delete.
-     *
-     * @return void
      */
     public function delete(string $root, string $name, string $expectHash): void
     {
@@ -442,8 +428,6 @@ final class StorageScripts
      * @param string $root The root key.
      *
      * @throws \Exception On an unknown root.
-     *
-     * @return void
      */
     private function _checkRoot(string $root): void
     {
@@ -458,8 +442,6 @@ final class StorageScripts
      * @param string $name The file name.
      *
      * @throws \Exception On bad input.
-     *
-     * @return void
      */
     private function _checkName(string $root, string $name): void
     {
@@ -472,8 +454,6 @@ final class StorageScripts
      * Refuses a group whose scripts are not in the store.
      *
      * @throws \Exception When the group is not imported.
-     *
-     * @return void
      */
     private function _checkImported(): void
     {
@@ -488,8 +468,6 @@ final class StorageScripts
      *
      * @param string $root The root key.
      * @param string $name The file name.
-     *
-     * @return string|null
      */
     private function _current(string $root, string $name): ?string
     {
@@ -508,8 +486,6 @@ final class StorageScripts
      * @param string $expectHash The hash the editor holds.
      *
      * @throws StorageScriptConflict On a mismatch or a vanished file.
-     *
-     * @return void
      */
     private function _expect(string $root, string $name, string $expectHash): void
     {

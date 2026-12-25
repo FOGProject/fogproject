@@ -1083,8 +1083,6 @@ class Snapin extends FOGController
      * @param int         $storagegroup The group the upload goes to; 0
      *                                  means the node's own group
      *
-     * @return void
-     *
      * @throws \InvalidArgumentException Bad/missing filename, reserved
      *                                   filename, upload error
      * @throws DuplicateKey              a snapin row names one of the

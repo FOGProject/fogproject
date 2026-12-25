@@ -39,8 +39,6 @@ class RemoteImageManager extends FOGManagerController
      * first pull has not finished (ADR 0055, decision 7).
      *
      * @param int $imageID The local image.
-     *
-     * @return bool
      */
     public function enableLocked(int $imageID): bool
     {

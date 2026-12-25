@@ -139,8 +139,6 @@ class FirmwareApproval extends FOGBase
      * (ttID 32) is not one; it keeps its own handling.
      *
      * @param object $task the host's task
-     *
-     * @return bool
      */
     public static function isFirmwareTask($task): bool
     {
@@ -209,8 +207,6 @@ class FirmwareApproval extends FOGBase
      *
      * @param string $global the mode() value
      * @param string $policy the stored hwmFirmwarePolicy
-     *
-     * @return bool
      */
     public static function policyFromModel(string $global, string $policy): bool
     {
@@ -227,8 +223,6 @@ class FirmwareApproval extends FOGBase
      * @param string $global    the mode() value
      * @param string $policy    the stored hwmFirmwarePolicy of the model
      * @param string $modelName the name of the model, '' for no model
-     *
-     * @return string
      */
     public static function policyLine(
         string $global,
@@ -284,8 +278,6 @@ class FirmwareApproval extends FOGBase
     }
     /**
      * Whether the mode is required.
-     *
-     * @return bool
      */
     public static function isRequired(): bool
     {
@@ -295,8 +287,6 @@ class FirmwareApproval extends FOGBase
      * Whether a value is one the setting may store.
      *
      * @param mixed $value the value
-     *
-     * @return bool
      */
     public static function isValidMode($value): bool
     {
@@ -357,8 +347,6 @@ class FirmwareApproval extends FOGBase
      *
      * @param string $mode   OFF, REQUIRED or NONE
      * @param array  $states the state of each decision row for the CAB
-     *
-     * @return bool
      */
     public static function cabAllowed(string $mode, array $states): bool
     {
@@ -382,8 +370,6 @@ class FirmwareApproval extends FOGBase
      * @param string $cab    the CAB name
      * @param string $sha256 the SHA-256
      * @param string $mode   the host's modeForHost() value
-     *
-     * @return bool
      */
     public static function cabRefused(
         string $cab,
@@ -441,8 +427,6 @@ class FirmwareApproval extends FOGBase
      * @param string|null $scope a WHERE fragment on `firmwareOffer`.`foHostID`
      *                           from Authorization::scopedObjectWhere(), or
      *                           null for no limit
-     *
-     * @return array
      */
     public static function offerRows(?string $scope = null): array
     {
@@ -557,8 +541,6 @@ class FirmwareApproval extends FOGBase
     }
     /**
      * Every decision with its release facts, as the rows groups() reads.
-     *
-     * @return array
      */
     public static function fullDecisionRows(): array
     {
@@ -844,8 +826,6 @@ class FirmwareApproval extends FOGBase
      *
      * @param array  $guids   lowercase GUIDs, sorted
      * @param string $version the release version
-     *
-     * @return string
      */
     public static function groupKey(array $guids, string $version): string
     {

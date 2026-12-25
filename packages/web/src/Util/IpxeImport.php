@@ -333,8 +333,6 @@ final class IpxeImport
      * @param array   $row  The row.
      * @param int     $n    The row number.
      * @param array[] $errs The errors by row, added to.
-     *
-     * @return array|null
      */
     private static function _fields(array $row, int $n, array &$errs): ?array
     {
@@ -404,8 +402,6 @@ final class IpxeImport
      *
      * @param array  $row The row.
      * @param string $col The lowercase column.
-     *
-     * @return string
      */
     private static function _val(array $row, string $col): string
     {
@@ -417,8 +413,6 @@ final class IpxeImport
      * treat a non-zero value as on.
      *
      * @param string $value The cell.
-     *
-     * @return int|null
      */
     private static function _flag(string $value): ?int
     {
@@ -435,8 +429,6 @@ final class IpxeImport
      * A flag that is only a hint: anything but blank and 0 is on.
      *
      * @param string $value The cell.
-     *
-     * @return int
      */
     private static function _hintFlag(string $value): int
     {
@@ -447,8 +439,6 @@ final class IpxeImport
      * The key a name compares by: the server collation ignores case.
      *
      * @param string $name The name.
-     *
-     * @return string
      */
     private static function _key(string $name): string
     {

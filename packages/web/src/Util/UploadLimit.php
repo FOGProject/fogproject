@@ -52,8 +52,6 @@ class UploadLimit
      * @param array  $post   the $_POST array
      * @param array  $files  the $_FILES array
      * @param string $limit  post_max_size
-     *
-     * @return bool
      */
     public static function postDropped(
         array $server,
@@ -76,8 +74,6 @@ class UploadLimit
      * The refusal for a dropped request.
      *
      * @param string $limit post_max_size
-     *
-     * @return string
      */
     public static function tooLargeMessage(string $limit): string
     {
@@ -90,8 +86,6 @@ class UploadLimit
      * The refusal for one file over upload_max_filesize.
      *
      * @param string $label the field the file came from, translated
-     *
-     * @return string
      */
     public static function fileTooLargeMessage(string $label): string
     {
@@ -106,8 +100,6 @@ class UploadLimit
      *
      * @param int    $error the $_FILES error code
      * @param string $label the field the file came from, translated
-     *
-     * @return string
      */
     public static function errorMessage(int $error, string $label): string
     {
@@ -120,8 +112,6 @@ class UploadLimit
      * limit.
      *
      * @param string|null $size the limit; null reads php.ini
-     *
-     * @return string
      */
     public static function maxSizeNote(?string $size = null): string
     {
@@ -137,8 +127,6 @@ class UploadLimit
      * @param string      $cap    the cap, as an ini size
      * @param string|null $post   post_max_size; null reads php.ini
      * @param string|null $upload upload_max_filesize; null reads php.ini
-     *
-     * @return string
      */
     public static function cappedFileSize(
         string $cap,

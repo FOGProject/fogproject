@@ -2183,8 +2183,6 @@ class IpxeManagement extends FOGPage
     }
     /**
      * The import page title (#2272). The generic one names the class.
-     *
-     * @return string
      */
     protected function importTitle(): string
     {
@@ -2192,8 +2190,6 @@ class IpxeManagement extends FOGPage
     }
     /**
      * The import needs a header row, so the page has no header box.
-     *
-     * @return bool
      */
     protected function importHeaderOption(): bool
     {
@@ -2201,8 +2197,6 @@ class IpxeManagement extends FOGPage
     }
     /**
      * The file format the iPXE import takes.
-     *
-     * @return string
      */
     protected function importFormatNote(): string
     {

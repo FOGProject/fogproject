@@ -279,8 +279,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $op    The operation.
      * @param int[] $nodes N.
-     *
-     * @return array
      */
     private static function _snapinStart(array $op, array $nodes): array
     {
@@ -329,8 +327,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $op    The operation.
      * @param int[] $nodes N.
-     *
-     * @return array
      */
     private static function _taskBind(array $op, array $nodes): array
     {
@@ -405,8 +401,6 @@ class NodeReportOps extends FOGBase
      * main server's. The host must exist. Both are advisory (ADR 0029).
      *
      * @param array $op The operation.
-     *
-     * @return array
      */
     private static function _hostBoot(array $op): array
     {
@@ -455,8 +449,6 @@ class NodeReportOps extends FOGBase
      * the firmware. The MAC is the one of the host; the node sends no MAC.
      *
      * @param array $op The operation.
-     *
-     * @return array
      */
     private static function _ipxeLog(array $op): array
     {
@@ -501,8 +493,6 @@ class NodeReportOps extends FOGBase
      * certificate is left alone, as the menu leaves it alone.
      *
      * @param array $op The operation.
-     *
-     * @return array
      */
     private static function _hostMok(array $op): array
     {
@@ -543,8 +533,6 @@ class NodeReportOps extends FOGBase
      * replace, as they do on the main server.
      *
      * @param array $op The operation.
-     *
-     * @return array
      */
     private static function _hostIdentity(array $op): array
     {
@@ -674,8 +662,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $op    The operation.
      * @param int[] $nodes N.
-     *
-     * @return array
      */
     private static function _transferCheck(array $op, array $nodes): array
     {
@@ -711,8 +697,6 @@ class NodeReportOps extends FOGBase
      *
      * @param bool  $changed Did a row change?
      * @param array $extra   More fields of the result.
-     *
-     * @return array
      */
     public static function yes($changed, array $extra = []): array
     {
@@ -723,8 +707,6 @@ class NodeReportOps extends FOGBase
      * A refused result.
      *
      * @param string $why Why.
-     *
-     * @return array
      */
     public static function no($why = 'refused'): array
     {
@@ -736,8 +718,6 @@ class NodeReportOps extends FOGBase
      * managers answer the rows they changed, or false.
      *
      * @param int|false $rows The answer of the write.
-     *
-     * @return array
      */
     private static function _wrote($rows): array
     {
@@ -749,8 +729,6 @@ class NodeReportOps extends FOGBase
      *
      * @param mixed $v   The value.
      * @param int   $min The smallest.
-     *
-     * @return int|null
      */
     public static function int($v, $min = 0): ?int
     {
@@ -798,8 +776,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array    $fields The fields as sent.
      * @param string[] $known  The names that are allowed.
-     *
-     * @return bool
      */
     private static function _only(array $fields, array $known): bool
     {
@@ -836,8 +812,6 @@ class NodeReportOps extends FOGBase
      * @param int         $target T.
      * @param string|null $kind   image, syncpath or snapin; null for no item.
      * @param int         $item   The item.
-     *
-     * @return bool
      */
     private static function _mayTarget(array $nodes, int $target, ?string $kind = null, int $item = 0): bool
     {
@@ -883,8 +857,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $op    The operation.
      * @param int[] $nodes N.
-     *
-     * @return array
      */
     private static function _verify(array $op, array $nodes): array
     {
@@ -1051,8 +1023,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $op    The operation.
      * @param int[] $nodes N.
-     *
-     * @return array
      */
     private static function _hashStore(array $op, array $nodes): array
     {
@@ -1105,8 +1075,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $op    The operation.
      * @param int[] $nodes N.
-     *
-     * @return array
      */
     private static function _hashForget(array $op, array $nodes): array
     {
@@ -1147,8 +1115,6 @@ class NodeReportOps extends FOGBase
      * @param string $hash The sha256 of the path text.
      * @param string $kind A key of ITEMS.
      * @param int    $item The item.
-     *
-     * @return bool
      */
     private static function _hashIsOfItem(int $node, string $hash, string $kind, int $item): bool
     {
@@ -1188,8 +1154,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $op    The operation.
      * @param int[] $nodes N.
-     *
-     * @return array
      */
     private static function _syncState(array $op, array $nodes): array
     {
@@ -1214,8 +1178,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $op    The operation.
      * @param int[] $nodes N.
-     *
-     * @return array
      */
     private static function _cacheNode(array $op, array $nodes): array
     {
@@ -1251,8 +1213,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $op    The operation.
      * @param int[] $nodes N.
-     *
-     * @return array
      */
     private static function _syncCycle(array $op, array $nodes): array
     {
@@ -1275,8 +1235,6 @@ class NodeReportOps extends FOGBase
      * The sender node and the pinned node of a session.
      *
      * @param int $id The session.
-     *
-     * @return array|null
      */
     private static function _session($id): ?array
     {
@@ -1296,8 +1254,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array|null $row   The row of _session().
      * @param int[]      $nodes N.
-     *
-     * @return bool
      */
     private static function _mcOwn(?array $row, array $nodes): bool
     {
@@ -1317,8 +1273,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $where The match.
      * @param array $set   friendly name => value
-     *
-     * @return array
      */
     private static function _updated(array $where, array $set): array
     {
@@ -1353,8 +1307,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $op    The operation.
      * @param int[] $nodes N.
-     *
-     * @return array
      */
     private static function _mcRelease(array $op, array $nodes): array
     {
@@ -1371,8 +1323,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $op    The operation.
      * @param int[] $nodes N.
-     *
-     * @return array
      */
     private static function _mcState(array $op, array $nodes): array
     {
@@ -1456,8 +1406,6 @@ class NodeReportOps extends FOGBase
      *
      * @param array $op    The operation.
      * @param int[] $nodes N.
-     *
-     * @return array
      */
     private static function _mcStats(array $op, array $nodes): array
     {
@@ -1478,8 +1426,6 @@ class NodeReportOps extends FOGBase
      * @param array $op       The operation.
      * @param int[] $nodes    N.
      * @param bool  $complete true for complete(), false for cancel()
-     *
-     * @return array
      */
     private static function _mcEnd(array $op, array $nodes, bool $complete): array
     {

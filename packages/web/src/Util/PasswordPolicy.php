@@ -99,8 +99,6 @@ final class PasswordPolicy
      * for a post that does not come from that page.
      *
      * @param string $pattern The value posted for the setting.
-     *
-     * @return string|null
      */
     public static function patternError(string $pattern): ?string
     {
@@ -194,8 +192,6 @@ final class PasswordPolicy
      * Why a password breaks the stored rules, or null if it keeps them.
      *
      * @param string $password The password as the person chose it.
-     *
-     * @return string|null
      */
     public static function error(string $password): ?string
     {
@@ -220,8 +216,6 @@ final class PasswordPolicy
      * @param int    $minLength The minimum length; 0 or less is no minimum.
      * @param string $pattern   The pattern, JavaScript syntax; '' is none.
      * @param string $help      The text that describes the pattern.
-     *
-     * @return string|null
      */
     public static function errorFor(
         string $password,
@@ -261,8 +255,6 @@ final class PasswordPolicy
      * any printable delimiter could appear inside it.
      *
      * @param string $pattern The pattern in JavaScript syntax.
-     *
-     * @return string|null
      */
     private static function _toPcre(string $pattern): ?string
     {

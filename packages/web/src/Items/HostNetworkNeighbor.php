@@ -163,8 +163,6 @@ class HostNetworkNeighbor extends FOGController
      * report comes from switch data, so FOS never sends one.
      *
      * @param string $json the report FOS posted, decoded
-     *
-     * @return array|null
      */
     public static function parse(string $json): ?array
     {
@@ -285,8 +283,6 @@ class HostNetworkNeighbor extends FOGController
      * common name.
      *
      * @param array $row the row
-     *
-     * @return bool
      */
     public static function hasNeighbor(array $row): bool
     {
@@ -302,8 +298,6 @@ class HostNetworkNeighbor extends FOGController
      * Whether the signed-in user may see a host's switch data. Only a user
      * who can already see it, on the host tab (host.view) or on Network
      * Topology (settings.view), gets it on another page.
-     *
-     * @return bool
      */
     public static function canViewLinks(): bool
     {
@@ -341,8 +335,6 @@ class HostNetworkNeighbor extends FOGController
      * Show a stored link speed, in Mbps. Empty when FOS did not report one.
      *
      * @param mixed $speed the stored speed
-     *
-     * @return string
      */
     public static function speedLabel($speed): string
     {
@@ -357,8 +349,6 @@ class HostNetworkNeighbor extends FOGController
      *
      * @param mixed $pvid  the stored PVID, or null
      * @param mixed $vlans the stored VLAN list
-     *
-     * @return string
      */
     public static function vlanLabel($pvid, $vlans): string
     {
@@ -378,8 +368,6 @@ class HostNetworkNeighbor extends FOGController
      * `heard` flag; any other row is tested with hasNeighbor().
      *
      * @param array $row the row
-     *
-     * @return string
      */
     public static function switchLabel(array $row): string
     {
@@ -401,8 +389,6 @@ class HostNetworkNeighbor extends FOGController
      * empty fields of an interface that heard no LLDP.
      *
      * @param array $neighbor one entry of an interface's Neighbors list
-     *
-     * @return array
      */
     private static function _neighbor(array $neighbor): array
     {
@@ -445,8 +431,6 @@ class HostNetworkNeighbor extends FOGController
      * or does not fit an int(11) column is null.
      *
      * @param mixed $value the reported value
-     *
-     * @return int|null
      */
     private static function _number($value): ?int
     {

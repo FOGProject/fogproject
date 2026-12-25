@@ -293,8 +293,6 @@ class DatabaseManager extends FOGCore
      *
      * @param string[] $files the files that PHP runs, get_included_files()
      * @param string   $path  the request path, without the query
-     *
-     * @return bool
      */
     public static function isPluginRoute(array $files, string $path): bool
     {
@@ -420,8 +418,6 @@ class DatabaseManager extends FOGCore
      * which would strip every field off the model.
      *
      * @param string $table_name The table to describe.
-     *
-     * @return array
      */
     public static function tableColumns(string $table_name): array
     {
@@ -463,8 +459,6 @@ class DatabaseManager extends FOGCore
      *
      * A schema step can add a table or a column. A later step's guard that
      * asks tableColumns() must see that change, not the list read before it.
-     *
-     * @return void
      */
     public static function forgetTableColumns(): void
     {
@@ -475,8 +469,6 @@ class DatabaseManager extends FOGCore
      *
      * @param string $table_name  the table to search
      * @param string $column_name the column to search
-     *
-     * @return int
      */
     public static function getColumns(
         string $table_name,
@@ -502,8 +494,6 @@ class DatabaseManager extends FOGCore
      *
      * @param string $table_name the table to search
      * @param string $index_name the index to search for
-     *
-     * @return bool
      */
     public static function hasIndex(
         string $table_name,

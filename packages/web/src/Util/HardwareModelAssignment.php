@@ -54,8 +54,6 @@ final class HardwareModelAssignment extends FOGBase
      * Through prepare(), the call every other reader of the handle makes.
      *
      * @param string $sql the SELECT
-     *
-     * @return array
      */
     private static function _all(string $sql): array
     {

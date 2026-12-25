@@ -255,8 +255,6 @@ class NodeReadSchema
      * The name of the node database for a database.
      *
      * @param string $db The main database.
-     *
-     * @return string
      */
     public static function nodeDb(string $db): string
     {
@@ -267,8 +265,6 @@ class NodeReadSchema
      * The main database for a node database name, or the name as it is.
      *
      * @param string $db The database name.
-     *
-     * @return string
      */
     public static function mainDb(string $db): string
     {
@@ -281,8 +277,6 @@ class NodeReadSchema
      *
      * @param string $table  The table.
      * @param string $column The column.
-     *
-     * @return bool
      */
     public static function masked(string $table, string $column): bool
     {
@@ -299,8 +293,6 @@ class NodeReadSchema
      * @param string $db      The main database.
      * @param string $table   The table.
      * @param array  $columns Rows of COLUMN_NAME and DATA_TYPE.
-     *
-     * @return string
      */
     public static function viewSelect(string $db, string $table, array $columns): string
     {
@@ -447,8 +439,6 @@ class NodeReadSchema
      * Whether the last rebuildQuietly() skipped the views because the
      * account may not create the node database and it does not exist.
      * lastError() then holds the refusal, for the deploy log.
-     *
-     * @return bool
      */
     public static function skipped(): bool
     {
@@ -480,8 +470,6 @@ class NodeReadSchema
     /**
      * The error text of the last rebuildQuietly() that failed, so a caller
      * that must show it (the schema deploy) can. '' when it did not fail.
-     *
-     * @return string
      */
     public static function lastError(): string
     {

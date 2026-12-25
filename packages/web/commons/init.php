@@ -296,8 +296,6 @@ class Initiator
      * chosen so PHP can never contradict whatever policy is set in the UI.
      * FOG_INACTIVITY_TIMEOUT stays the authority on when a user is logged out;
      * this is only the floor that stops PHP pre-empting it.
-     *
-     * @return void
      */
     private static function _configureSessionStorage(): void
     {
@@ -467,8 +465,6 @@ class Initiator
      * Only the current roots' entry is removed, and a failed unlink is not an
      * error: the TTL still expires on its own, so the worst case is the delay
      * this exists to avoid.
-     *
-     * @return void
      */
     public static function forgetClassFileList(): void
     {
@@ -732,8 +728,6 @@ class Initiator
      * gate is what catches the real problem.
      *
      * @param string $plugin lowercased plugin directory name
-     *
-     * @return string
      */
     public static function pluginSegment(string $plugin): string
     {
@@ -960,8 +954,6 @@ class Initiator
      * resolved through the very map this reads.
      *
      * @param string $file the cache file
-     *
-     * @return string|null
      */
     private static function _readOwnedFileList(string $file): ?string
     {
@@ -993,8 +985,6 @@ class Initiator
      *
      * @param string $file the cache file
      * @param string $root the src root every value must sit under
-     *
-     * @return array|null
      */
     private static function _readSrcMapCache(string $file, string $root): ?array
     {
@@ -1074,8 +1064,6 @@ class Initiator
      * so a refused plugin may already have executed those before we could
      * unregister it. Preventing that would mean parsing the vendor tree
      * instead of loading it, which buys less than it costs.
-     *
-     * @return void
      */
     private static function _registerPluginAutoloaders(): void
     {
@@ -1245,8 +1233,6 @@ class Initiator
      * derivation there is no shared key space to collide in.
      *
      * @param string $class The class being autoloaded.
-     *
-     * @return void
      */
     public static function autoload(string $class): void
     {
@@ -1367,8 +1353,6 @@ class Initiator
      * file.
      *
      * @param string $class The namespaced class being autoloaded.
-     *
-     * @return void
      */
     private static function _bridgeNamespaced(string $class): void
     {
@@ -1414,8 +1398,6 @@ class Initiator
      *
      * @param string $file    the cache file
      * @param array  $payload exactly what should be encoded
-     *
-     * @return void
      */
     private static function _writeFileListCache(string $file, array $payload): void
     {
@@ -1547,8 +1529,6 @@ class Initiator
      * refused the manifest (forum 18341).
      *
      * @param string $buffer The rendered page.
-     *
-     * @return string
      */
     public static function sanitizeOutput(string $buffer): string
     {

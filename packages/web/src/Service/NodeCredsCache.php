@@ -61,8 +61,6 @@ class NodeCredsCache
 
     /**
      * The cache file.
-     *
-     * @return string
      */
     public static function file(): string
     {
@@ -148,8 +146,6 @@ class NodeCredsCache
      * @param array       $creds The nodes and targets of the answer.
      * @param int         $now   The unix time.
      * @param string|null $file  The file; null is file().
-     *
-     * @return bool
      */
     public static function write(array $creds, int $now, ?string $file = null): bool
     {
@@ -236,8 +232,6 @@ class NodeCredsCache
      * start of each pass, so renew() may ask again for each target.
      *
      * @param int $now The unix time.
-     *
-     * @return void
      */
     public static function refreshIfStale(int $now): void
     {

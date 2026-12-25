@@ -93,8 +93,6 @@ class MasterPin extends FOGBase
      * seam returns true when the pin was stored. On the main server it
      * updates the column; on a storage node it posts the pin to the main
      * server, which may refuse it or be out of reach.
-     *
-     * @return array
      */
     public static function defaultIo(): array
     {

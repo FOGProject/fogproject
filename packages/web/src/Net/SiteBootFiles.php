@@ -72,8 +72,6 @@ final class SiteBootFiles extends FOGBase
      * directory.
      *
      * @param mixed $name the file name
-     *
-     * @return bool
      */
     public static function validName($name): bool
     {
@@ -118,8 +116,6 @@ final class SiteBootFiles extends FOGBase
      * @param string $key the WinpeStore key (bcd, sdi, wim)
      *
      * @throws \InvalidArgumentException for an id or key that has no name
-     *
-     * @return string
      */
     public static function winpeFileName(int $id, string $key): string
     {
@@ -151,8 +147,6 @@ final class SiteBootFiles extends FOGBase
      *
      * @param array  $pick pick() output: nodeID and base
      * @param string $ip   the client address
-     *
-     * @return void
      */
     public static function logPick(array $pick, string $ip): void
     {
@@ -168,8 +162,6 @@ final class SiteBootFiles extends FOGBase
 
     /**
      * Seconds a check of the master stays fresh: WINDOW_PERIODS sync periods.
-     *
-     * @return int
      */
     public static function window(): int
     {
@@ -401,8 +393,6 @@ final class SiteBootFiles extends FOGBase
      * it points an https boot at a node.
      *
      * @param StorageNode $node the node record
-     *
-     * @return bool
      */
     public static function httpsEligible($node): bool
     {
@@ -531,8 +521,6 @@ final class SiteBootFiles extends FOGBase
      * Forwarded value).
      *
      * @param array $io seams that replace the defaults
-     *
-     * @return bool
      */
     public static function isHttpsBoot(array $io = []): bool
     {
@@ -573,8 +561,6 @@ final class SiteBootFiles extends FOGBase
 
     /**
      * The default seams.
-     *
-     * @return array
      */
     private static function _io(): array
     {
@@ -631,8 +617,6 @@ final class SiteBootFiles extends FOGBase
      * @param string $host   the trimmed node address
      * @param int    $family 4 or 6, the family of the client
      * @param string $scheme http or https
-     *
-     * @return bool
      */
     private static function _usable(array $info, string $host, int $family, string $scheme): bool
     {
@@ -823,8 +807,6 @@ final class SiteBootFiles extends FOGBase
      * other.
      *
      * @param mixed $pin the stored pin
-     *
-     * @return string
      */
     public static function normalizePin($pin): string
     {
@@ -858,8 +840,6 @@ final class SiteBootFiles extends FOGBase
      * @param string[] $names   the file names
      *
      * @throws \RuntimeException when the read failed
-     *
-     * @return array
      */
     private static function _heldRows(array $nodeIDs, array $names): array
     {
@@ -896,8 +876,6 @@ final class SiteBootFiles extends FOGBase
      * @param int   $id      the winpeMedia id
      *
      * @throws \RuntimeException when the read failed
-     *
-     * @return array
      */
     private static function _heldWinpeRows(array $nodeIDs, int $id): array
     {
@@ -943,8 +921,6 @@ final class SiteBootFiles extends FOGBase
      * @param string[] $names the file names
      *
      * @throws \RuntimeException when the read failed
-     *
-     * @return bool
      */
     private static function _masterStatOk(array $names): bool
     {

@@ -34,8 +34,6 @@ class MulticastDetailDbPage extends TaskManagement
  * @param string|null           $stored   The original DATETIME value.
  * @param string                $expected The displayed date.
  * @param bool                  $legacy   Whether the date carries a boundary marker.
- *
- * @return void
  */
 function checkMulticastStartDetail(
     FogChecks $checks,

@@ -115,8 +115,6 @@ class ImageSource extends FOGBase
      * of 1 (landed) and of 2 (landing) both count.
      *
      * @param array $rows The rows of _rows().
-     *
-     * @return int
      */
     private static function _flagged(array $rows): int
     {
@@ -148,8 +146,6 @@ class ImageSource extends FOGBase
      * Is the newest copy of an image still being put in place?
      *
      * @param int $imageID The image.
-     *
-     * @return bool
      */
     public static function isLanding(int $imageID): bool
     {
@@ -160,8 +156,6 @@ class ImageSource extends FOGBase
      *
      * @param int $groupID The storage group.
      * @param int $imageID The image.
-     *
-     * @return bool
      */
     public static function isSource(int $groupID, int $imageID): bool
     {
@@ -226,8 +220,6 @@ class ImageSource extends FOGBase
      * CAPTURE_DEBUG task in a pending state. The one definition, read by
      * pendingCaptureGroupIDs(), handBack() and activeCapture(). The caller
      * adds the image.
-     *
-     * @return string
      */
     private static function _pendingCaptureCondition(): string
     {
@@ -297,8 +289,6 @@ class ImageSource extends FOGBase
      *
      * @param int $imageID The image.
      * @param int $groupID The storage group.
-     *
-     * @return bool
      */
     public static function isBranchSender(int $imageID, int $groupID): bool
     {
@@ -314,8 +304,6 @@ class ImageSource extends FOGBase
      * @param int $imageID     The image.
      * @param int $fromGroupID The group that sends.
      * @param int $targetGroup The group the files would go into.
-     *
-     * @return bool
      */
     public static function sendsToHubOnly(
         int $imageID,
@@ -337,8 +325,6 @@ class ImageSource extends FOGBase
      * @param int $imageID     The image.
      * @param int $targetGroup The group the files go into.
      * @param int $fromGroupID The group that sends.
-     *
-     * @return bool
      */
     public static function pushAllowed(
         int $imageID,
@@ -368,7 +354,6 @@ class ImageSource extends FOGBase
      * @param mixed $node The StorageNode the upload is on, or null.
      *
      * @throws \Exception
-     * @return void
      */
     public static function assertLandable($node): void
     {
@@ -575,8 +560,6 @@ class ImageSource extends FOGBase
      * and the flagged row `imageGroupAssoc`.
      *
      * @param string $group The column that holds the group id.
-     *
-     * @return string
      */
     private static function _mastersVerifiedCondition(string $group): string
     {
@@ -676,8 +659,6 @@ class ImageSource extends FOGBase
      * database clock, and no capture is pending for the image. The one
      * definition, read by stuckLanding(), stuckLandingImageIDs(),
      * confirmLanding() and usePrimaryCopy().
-     *
-     * @return string
      */
     private static function _stuckCondition(): string
     {
@@ -847,7 +828,6 @@ class ImageSource extends FOGBase
      *                              conflict.
      *
      * @throws \Exception
-     * @return void
      */
     public static function assertNoOtherCapture(
         int $imageID,

@@ -3054,8 +3054,6 @@ class ImageVerify extends FOGService
      * not UTF-8 is \ufffd, and a character above U+FFFF is its two \u codes.
      *
      * @param string $name The relative path.
-     *
-     * @return string
      */
     public static function shownName(string $name): string
     {

@@ -32,8 +32,6 @@ final class SiteBootFiles
      * @param string[] $files  the files asked for
      * @param array    $io     unused
      * @param \FOG\Items\Host|null $Host the host the menu knows (#2959)
-     *
-     * @return array|null
      */
     public static function pick(
         string $ip,
@@ -73,8 +71,6 @@ final class SiteBootFiles
      * @param string $scheme http or https
      * @param int    $id     the winpeMedia id
      * @param array  $io     the seams the menu hands over
-     *
-     * @return array|null
      */
     public static function pickWinpe(string $ip, string $scheme, int $id, array $io = []): ?array
     {
@@ -109,8 +105,6 @@ final class SiteBootFiles
      *
      * @param int    $id  the winpeMedia id
      * @param string $key bcd, sdi or wim
-     *
-     * @return string
      */
     public static function winpeFileName(int $id, string $key): string
     {
@@ -121,8 +115,6 @@ final class SiteBootFiles
      * The URL path of a WinPE file name: its characters need no encoding.
      *
      * @param mixed $name the file name
-     *
-     * @return string|null
      */
     public static function urlPath($name): ?string
     {
@@ -133,8 +125,6 @@ final class SiteBootFiles
      * Splits a WinPE file name. Never reached by a menu.
      *
      * @param mixed $name the file name
-     *
-     * @return array|null
      */
     public static function winpeName($name): ?array
     {
@@ -147,8 +137,6 @@ final class SiteBootFiles
      *
      * @param array  $pick nodeID and base
      * @param string $ip   the client address
-     *
-     * @return void
      */
     public static function logPick(array $pick, string $ip): void
     {
@@ -178,8 +166,6 @@ final class SiteBootFiles
 
     /**
      * @param mixed $name the file name
-     *
-     * @return bool
      */
     public static function validName($name): bool
     {
@@ -190,17 +176,12 @@ final class SiteBootFiles
      * @param string $scheme  http or https
      * @param string $host    the node address
      * @param string $webroot the node web root
-     *
-     * @return string|null
      */
     public static function nodeBase(string $scheme, string $host, string $webroot): ?string
     {
         return self::_unreachable();
     }
 
-    /**
-     * @return int
-     */
     public static function window(): int
     {
         return (int)self::_unreachable();
@@ -220,8 +201,6 @@ final class SiteBootFiles
 
     /**
      * @param int[] $nodeIDs the node ids
-     *
-     * @return array
      */
     public static function nodeRows(array $nodeIDs): array
     {
@@ -230,8 +209,6 @@ final class SiteBootFiles
 
     /**
      * @param mixed $pin the stored pin
-     *
-     * @return string
      */
     public static function normalizePin($pin): string
     {
@@ -242,8 +219,6 @@ final class SiteBootFiles
      * Never reached: only the Location plugin calls it.
      *
      * @param object $node a node record
-     *
-     * @return bool
      */
     public static function httpsEligible($node): bool
     {
@@ -254,8 +229,6 @@ final class SiteBootFiles
      * Follows the scheme the scenario fetched the menu with.
      *
      * @param array $io unused
-     *
-     * @return bool
      */
     public static function isHttpsBoot(array $io = []): bool
     {

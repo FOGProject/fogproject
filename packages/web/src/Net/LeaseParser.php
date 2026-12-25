@@ -154,8 +154,6 @@ class LeaseParser
      *
      * @param string $text   the file's text
      * @param array  $latest address => row, changed in place
-     *
-     * @return void
      */
     private static function _keaRows(string $text, array &$latest): void
     {

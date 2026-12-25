@@ -5171,8 +5171,6 @@ abstract class FOGPage extends FOGBase
     /**
      * The title of the import page: the label of its menu entry. A page with
      * its own noun overrides it.
-     *
-     * @return string
      */
     protected function importTitle(): string
     {
@@ -5183,8 +5181,6 @@ abstract class FOGPage extends FOGBase
      *
      * A page whose import needs a header row returns false: the box is
      * replaced by a note.
-     *
-     * @return bool
      */
     protected function importHeaderOption(): bool
     {
@@ -5193,8 +5189,6 @@ abstract class FOGPage extends FOGBase
     /**
      * The note shown in place of the header box when importHeaderOption()
      * is false. The page that needs the header names its own file format.
-     *
-     * @return string
      */
     protected function importFormatNote(): string
     {
@@ -6406,8 +6400,6 @@ abstract class FOGPage extends FOGBase
      *
      * @param resource $fh  The handle, at the start of the data.
      * @param string   $ext The extension of the uploaded name.
-     *
-     * @return bool
      */
     protected static function isJsonImport($fh, $ext): bool
     {
@@ -6520,8 +6512,6 @@ abstract class FOGPage extends FOGBase
      *
      * @param array $entry the site entry of getAssociationConfig()
      * @param mixed $cell  the associations cell of the row
-     *
-     * @return int
      */
     protected static function importRowSite(array $entry, $cell): int
     {
@@ -6609,8 +6599,6 @@ abstract class FOGPage extends FOGBase
      * importStorageGroups() reads that order.
      *
      * @param object $Item the item
-     *
-     * @return array
      */
     public static function exportStorageGroupNames($Item): array
     {
@@ -7462,8 +7450,6 @@ abstract class FOGPage extends FOGBase
      * attribute argument.
      *
      * @param string $key The $databaseFields key the input writes.
-     *
-     * @return string
      */
     public static function fogField(string $key): string
     {
@@ -7477,8 +7463,6 @@ abstract class FOGPage extends FOGBase
      *
      * @param bool   $declare true on the edit page.
      * @param string $key     The $databaseFields key the input writes.
-     *
-     * @return string
      */
     public static function fogFieldIf(bool $declare, string $key): string
     {
@@ -7491,8 +7475,6 @@ abstract class FOGPage extends FOGBase
      * that is transformed, combined or inverted before it is written. The
      * page never matches a 409 conflict to such an input, and the ratchet
      * test lists each use so it is visible in review (#2748).
-     *
-     * @return string
      */
     public static function fogNoField(): string
     {
@@ -9766,8 +9748,6 @@ abstract class FOGPage extends FOGBase
      *
      * @param array $headers The export column keys.
      * @param array $row     One export row, keyed by column.
-     *
-     * @return array
      */
     protected static function _csvLine(array $headers, array $row): array
     {
@@ -9925,8 +9905,6 @@ abstract class FOGPage extends FOGBase
      *
      * @param string $scopeClass The route class to scope the rows as.
      * @param bool   $truncated  Set true when the row cap cut the export.
-     *
-     * @return string
      */
     public function exportJson(
         string $scopeClass,
@@ -9945,8 +9923,6 @@ abstract class FOGPage extends FOGBase
      * @param string  $scopeClass The route class to scope the rows as.
      * @param int     $groupID    The group, or 0 for every row.
      * @param bool    $truncated  Set true when the row cap cut the export.
-     *
-     * @return string
      */
     public static function exportGroupJson(
         FOGPage $page,
@@ -9999,8 +9975,6 @@ abstract class FOGPage extends FOGBase
      *
      * @param array $headers The column keys.
      * @param array $data    The query rows.
-     *
-     * @return array
      */
     protected static function exportJsonLines(array $headers, array $data): array
     {
@@ -10026,8 +10000,6 @@ abstract class FOGPage extends FOGBase
      * stay numeric.
      *
      * @param string $value The cell text.
-     *
-     * @return string
      */
     public static function csvFormulaSafe(string $value): string
     {

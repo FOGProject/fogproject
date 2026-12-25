@@ -65,8 +65,6 @@ if ('--capture' === ($argv[1] ?? '')) {
  * @param string $path   The JSON pointer of this value.
  * @param array  $misses The places found so far.
  * @param string $parent The key that holds this value.
- *
- * @return void
  */
 function frozenMisses($was, $now, string $path, array &$misses, string $parent = ''): void
 {

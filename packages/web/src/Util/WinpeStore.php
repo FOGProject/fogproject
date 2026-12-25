@@ -105,8 +105,6 @@ final class WinpeStore
      *
      * @param callable|null $logger receives the log line, or null to restore
      *                              the default
-     *
-     * @return void
      */
     public static function useLogger(?callable $logger): void
     {
@@ -117,8 +115,6 @@ final class WinpeStore
      *
      * @param callable|null $factory returns a WinpeTransport, or null to
      *                               restore the default
-     *
-     * @return void
      */
     public static function useTransport(?callable $factory): void
     {
@@ -128,8 +124,6 @@ final class WinpeStore
      * Opens the SFTP session of the Kernel Update path.
      *
      * @throws \Exception when the session cannot open
-     *
-     * @return WinpeTransport
      */
     public static function transport(): WinpeTransport
     {
@@ -140,8 +134,6 @@ final class WinpeStore
     }
     /**
      * The base directory, as SoftwareCache reads it.
-     *
-     * @return string
      */
     public static function baseDir(): string
     {
@@ -154,8 +146,6 @@ final class WinpeStore
      * @param int    $id   the media id
      *
      * @throws \InvalidArgumentException for an id below 1
-     *
-     * @return string
      */
     public static function mediaDir(string $base, int $id): string
     {
@@ -172,8 +162,6 @@ final class WinpeStore
      * @param string $key  bcd, sdi or wim
      *
      * @throws \InvalidArgumentException for an unknown key
-     *
-     * @return string
      */
     public static function path(string $base, int $id, string $key): string
     {
@@ -186,8 +174,6 @@ final class WinpeStore
      * The words that name a file in a message.
      *
      * @param string $key bcd, sdi or wim
-     *
-     * @return string
      */
     public static function label(string $key): string
     {
@@ -337,8 +323,6 @@ final class WinpeStore
      * @throws \RuntimeException         when a step failed; the code is
      *                                   ROLLBACK_FAILED when the old files
      *                                   could not be restored
-     *
-     * @return void
      */
     public static function install(
         WinpeTransport $t,
@@ -428,8 +412,6 @@ final class WinpeStore
      *
      * @param WinpeTransport $t    the SFTP session
      * @param string         $path the remote path
-     *
-     * @return void
      */
     private static function _unlinkOrWarn(WinpeTransport $t, string $path): void
     {

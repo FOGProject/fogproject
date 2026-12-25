@@ -134,8 +134,6 @@ final class SyncPathRules
      * @param string $raw The path as stored or typed.
      *
      * @throws \InvalidArgumentException The translated reason.
-     *
-     * @return string
      */
     public static function normalize(string $raw): string
     {
@@ -325,8 +323,6 @@ final class SyncPathRules
      * value may not reach it.
      *
      * @param string $value The value.
-     *
-     * @return bool
      */
     public static function hasControlChar(string $value): bool
     {
@@ -497,8 +493,6 @@ final class SyncPathRules
      * @param string $name The name of what holds the other path.
      *
      * @throws \LogicException An unknown kind: a caller bug, not a refusal.
-     *
-     * @return string
      */
     private static function _overlapSentence(
         string $kind,
@@ -531,8 +525,6 @@ final class SyncPathRules
      * when a `..` goes above the start of the path.
      *
      * @param string $path The path.
-     *
-     * @return ?array
      */
     private static function _canonical(string $path): ?array
     {
@@ -557,8 +549,6 @@ final class SyncPathRules
      * folder, or one outside ftppath.
      *
      * @param string $path The path.
-     *
-     * @return bool
      */
     public static function hasDotFolder(string $path): bool
     {
@@ -574,8 +564,6 @@ final class SyncPathRules
      *
      * @param string $ftppath The storage node's ftppath.
      * @param string $full    An absolute path on the same node.
-     *
-     * @return ?string
      */
     public static function relativeInside(string $ftppath, string $full): ?string
     {
@@ -594,8 +582,6 @@ final class SyncPathRules
      * trailing or a repeated `/` leaves.
      *
      * @param string $path The path.
-     *
-     * @return array
      */
     private static function _folders(string $path): array
     {
@@ -611,8 +597,6 @@ final class SyncPathRules
      * before it. A `..` at `/` stays at `/`.
      *
      * @param array $folders The folder names, from _folders().
-     *
-     * @return array
      */
     private static function _resolve(array $folders): array
     {

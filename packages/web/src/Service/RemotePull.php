@@ -178,8 +178,6 @@ class RemotePull extends FOGBase
      * The addresses of a host name.
      *
      * @param string $host The name.
-     *
-     * @return array
      */
     private static function _resolve(string $host): array
     {
@@ -209,8 +207,6 @@ class RemotePull extends FOGBase
      * @param array  $checked urlAllowed() of the URL.
      * @param string $bearer  The Bearer token.
      * @param array  $headers More header lines.
-     *
-     * @return array
      */
     public static function curlOptions(string $pin, array $checked, string $bearer, array $headers = []): array
     {
@@ -264,8 +260,6 @@ class RemotePull extends FOGBase
     }
     /**
      * Why a pull stops for a new local generation.
-     *
-     * @return string
      */
     public static function changedReason(): string
     {
@@ -273,8 +267,6 @@ class RemotePull extends FOGBase
     }
     /**
      * Why the first pull stops for files in the image folder (#3647).
-     *
-     * @return string
      */
     public static function occupiedReason(): string
     {
@@ -289,8 +281,6 @@ class RemotePull extends FOGBase
      * copy: that records the local generation, which is NULL until then.
      *
      * @param array $link The remoteImages row.
-     *
-     * @return bool
      */
     public static function mayReplace(array $link): bool
     {
@@ -459,8 +449,6 @@ class RemotePull extends FOGBase
      * @param int   $imageID    The local image.
      * @param int   $generation Its local generation.
      * @param mixed $value      The capture time in the grant.
-     *
-     * @return void
      */
     public static function backfillGrantedCaptureTime(int $imageID, int $generation, $value): void
     {
@@ -526,8 +514,6 @@ class RemotePull extends FOGBase
      *
      * @param string $sql   The statement.
      * @param array  $binds Its values, by name.
-     *
-     * @return array
      */
     public static function rows(string $sql, array $binds = []): array
     {
@@ -540,8 +526,6 @@ class RemotePull extends FOGBase
      *
      * @param string $sql   The statement.
      * @param array  $binds Its values, by name.
-     *
-     * @return void
      */
     public static function write(string $sql, array $binds = []): void
     {
@@ -555,8 +539,6 @@ class RemotePull extends FOGBase
      * @param string $keyCol The primary key column.
      * @param int    $id     The key.
      * @param array  $values column => value; null writes SQL NULL.
-     *
-     * @return void
      */
     public static function set(string $table, string $keyCol, int $id, array $values): void
     {
@@ -577,8 +559,6 @@ class RemotePull extends FOGBase
      * Records that a source answered and accepted the token.
      *
      * @param int $serverID The remoteServers id.
-     *
-     * @return void
      */
     public static function recordContact(int $serverID): void
     {
@@ -593,8 +573,6 @@ class RemotePull extends FOGBase
      * Runs the pass: every enabled server that is ready.
      *
      * A server or an image that throws is logged and the pass goes on.
-     *
-     * @return void
      */
     public function pass(): void
     {
@@ -620,8 +598,6 @@ class RemotePull extends FOGBase
      * linked images that are pulling or moving there (decision 11).
      *
      * @param string $root The storage root, as ImagePull::sweepKey() gives it.
-     *
-     * @return array
      */
     public function keepIds(string $root): array
     {
@@ -676,8 +652,6 @@ class RemotePull extends FOGBase
      * The pin of the key a remote server presents now. A test replaces it.
      *
      * @param string $url The source web root.
-     *
-     * @return string
      */
     protected function remotePin(string $url): string
     {
@@ -687,8 +661,6 @@ class RemotePull extends FOGBase
      * The API token of a server in the clear. A test replaces it.
      *
      * @param array $server The remoteServers row.
-     *
-     * @return string|null
      */
     protected function token(array $server): ?string
     {
@@ -699,8 +671,6 @@ class RemotePull extends FOGBase
      *
      * @param int $imageID    The local image.
      * @param int $generation Its generation.
-     *
-     * @return string|null
      */
     public function localManifest(int $imageID, int $generation): ?string
     {
@@ -717,8 +687,6 @@ class RemotePull extends FOGBase
      * @param array  $link   The remoteImages row.
      * @param array  $grant  The grant (grantFromBody()).
      * @param object $target The local master node.
-     *
-     * @return ImagePullRemoteSource
      */
     protected function source(array $srv, array $link, array $grant, $target): ImagePullRemoteSource
     {
@@ -726,8 +694,6 @@ class RemotePull extends FOGBase
     }
     /**
      * The clock, in Unix seconds.
-     *
-     * @return int
      */
     public function clock(): int
     {
@@ -773,8 +739,6 @@ class RemotePull extends FOGBase
      * Runs the pass of one server.
      *
      * @param array $row The remoteServers row.
-     *
-     * @return void
      */
     private function _server(array $row): void
     {
@@ -923,8 +887,6 @@ class RemotePull extends FOGBase
      * @param array|null $listed The source's row for the image; null when the
      *                           source does not list it.
      * @param object     $target The local master node.
-     *
-     * @return void
      */
     private function _link(array $srv, array $link, ?array $listed, $target): void
     {
@@ -1052,8 +1014,6 @@ class RemotePull extends FOGBase
      *
      * @param array  $link        The completed remote link.
      * @param string $createdTime The validated source capture time.
-     *
-     * @return void
      */
     private function _backfillCaptureTime(array $link, string $createdTime): void
     {
@@ -1092,8 +1052,6 @@ class RemotePull extends FOGBase
      * The generation of a local image.
      *
      * @param int $imageID The image.
-     *
-     * @return int
      */
     public static function imageGeneration(int $imageID): int
     {
@@ -1108,8 +1066,6 @@ class RemotePull extends FOGBase
      *
      * @param int    $linkID  The remoteImages row.
      * @param string $message The message.
-     *
-     * @return void
      */
     private function _message(int $linkID, string $message): void
     {
@@ -1120,8 +1076,6 @@ class RemotePull extends FOGBase
      *
      * @param int    $serverID The server.
      * @param string $message  The message.
-     *
-     * @return void
      */
     private function _messageAll(int $serverID, string $message): void
     {

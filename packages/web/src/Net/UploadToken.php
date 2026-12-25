@@ -150,8 +150,6 @@ class UploadToken extends FOGBase
     /**
      * The default seams: the FOG database, this machine's addresses and the
      * SFTP login of the node's storage user.
-     *
-     * @return array
      */
     public static function defaultIo(): array
     {

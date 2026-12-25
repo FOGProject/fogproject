@@ -564,8 +564,6 @@ class TaskQueue extends TaskingElement
      * checkIn() puts a refused task back to queued.
      *
      * @throws DeployRefused When the copy on the task's node is not verified.
-     *
-     * @return void
      */
     private function _requireVerified(): void
     {
@@ -597,8 +595,6 @@ class TaskQueue extends TaskingElement
      *
      * @throws \Exception The waiting message, which FOS shows before it polls
      *                    again.
-     *
-     * @return void
      */
     private function _holdForBudget($MyLineTime): void
     {
@@ -2426,8 +2422,6 @@ class TaskQueue extends TaskingElement
      *
      * @param string   $what what did not finish, as a whole phrase
      * @param callable $step the step
-     *
-     * @return void
      */
     private function _afterCommit(string $what, callable $step): void
     {

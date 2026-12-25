@@ -43,8 +43,6 @@ require __DIR__ . '/lib/named-schema-db.php';
  * PHP's date.timezone.
  *
  * @param int $ts The Unix time.
- *
- * @return string
  */
 function storeTime(int $ts): string
 {
@@ -129,8 +127,6 @@ $progress = (int)MulticastSession::getProgressState();
  * booted from 10.0.0.9). Child tasks: 21 and 22 (hosts 121, 122), in progress.
  *
  * @param string $parentStart The parent's start time.
- *
- * @return void
  */
 function startWorld(string $parentStart): void
 {

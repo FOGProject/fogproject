@@ -234,8 +234,6 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
     }
     /**
      * The link still exists and its server is still enabled.
-     *
-     * @return bool
      */
     public function eligible(): bool
     {
@@ -248,8 +246,6 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
     }
     /**
      * Only a link that may replace the local files goes over them (#3647).
-     *
-     * @return bool
      */
     public function keepsLocalFiles(): bool
     {
@@ -257,8 +253,6 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
     }
     /**
      * Files were put in the folder before the first pull: a Conflict.
-     *
-     * @return void
      */
     public function foundLocalFiles(): void
     {
@@ -373,8 +367,6 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
     /**
      * Releases the locks of beforeMove(). RemotePull calls it when the
      * pull has ended, in every way.
-     *
-     * @return void
      */
     public function release(): void
     {
@@ -388,8 +380,6 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * replaces it.
      *
      * @param int $imageID The local image.
-     *
-     * @return bool
      */
     protected function taskActive(int $imageID): bool
     {

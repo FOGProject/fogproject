@@ -137,8 +137,6 @@ class ContentToken extends FOGBase
     }
     /**
      * The default seams: the FOG database and this machine's addresses.
-     *
-     * @return array
      */
     public static function defaultIo(): array
     {
@@ -294,8 +292,6 @@ class ContentToken extends FOGBase
      *
      * @param string $ip      the node address or name
      * @param string $webroot the node's web root
-     *
-     * @return string
      */
     public static function urlFor(string $ip, string $webroot): string
     {
@@ -311,8 +307,6 @@ class ContentToken extends FOGBase
      * @param string $ip      the node address or name
      * @param string $webroot the node's web root
      * @param string $path    the path under the web root, no leading slash
-     *
-     * @return string
      */
     public static function serviceUrl(
         string $scheme,

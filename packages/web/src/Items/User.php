@@ -742,8 +742,6 @@ class User extends FOGController
      * No preference means FOG_DEFAULT_LOCALE, the language the login page
      * is shown in. A store that cannot be read is not a reason to refuse a
      * sign-in, so it also means the default.
-     *
-     * @return void
      */
     public function applyLanguagePref(): void
     {
@@ -1015,8 +1013,6 @@ class User extends FOGController
      * old ID, for the requests that still send it. A logout deletes one copy
      * only. So all copies carry the number of their sign-in, and the logout
      * marks that number as ended (#3771).
-     *
-     * @return int
      */
     public static function sessionUserID(): int
     {
@@ -1039,8 +1035,6 @@ class User extends FOGController
      * Signs this user in to the current session, with a new session ID. Only
      * the messages and the language go along: the form token, a mask of
      * Impersonate and the rest belong to whoever used the session before.
-     *
-     * @return void
      */
     private function _startSignIn(): void
     {
@@ -1056,8 +1050,6 @@ class User extends FOGController
     /**
      * Ends the sign-in of this request in each copy of the session. A sign-in
      * plugin can have emptied $_SESSION before, so the number is kept apart.
-     *
-     * @return void
      */
     private static function _endSignIn(): void
     {
@@ -1070,8 +1062,6 @@ class User extends FOGController
      * The file that marks the sign-in of this request as ended. It is
      * in the session directory and has the name of a session, so PHP removes
      * it by the same rule as the sessions.
-     *
-     * @return string
      */
     private static function _endedFile(): string
     {

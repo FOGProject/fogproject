@@ -1420,8 +1420,6 @@ class SoftwareCache extends FOGBase
     /**
      * The default seams of mirror(): the setting, the database, the CDN,
      * the disk and the node's own web server.
-     *
-     * @return array
      */
     private static function _mirrorIo(): array
     {

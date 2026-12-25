@@ -53,8 +53,6 @@ use FOG\Items\StorageNode;
  * anywhere but UTC.
  *
  * @param int $ts The Unix time.
- *
- * @return string
  */
 function storeTime(int $ts): string
 {
@@ -191,8 +189,6 @@ $pdo->exec(
  * A parent session with four tasks in it.
  *
  * @param int $id The session id.
- *
- * @return void
  */
 $makeParent = static function (int $id) use ($pdo): void {
     $pdo->prepare(

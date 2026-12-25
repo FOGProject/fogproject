@@ -180,8 +180,6 @@ class MulticastSession extends FOGController
      *
      * @param array $sessions The sessions, as Route::getList() answers them.
      * @param int   $hostID   The host that needs one.
-     *
-     * @return array
      */
     public static function joinableBySite(array $sessions, int $hostID): array
     {
@@ -239,8 +237,6 @@ class MulticastSession extends FOGController
      *
      * @param int $sessionID The session.
      * @param int $hostID    The host, 0 for a machine that is not registered.
-     *
-     * @return bool
      */
     public static function acceptsHost(int $sessionID, $hostID): bool
     {
@@ -402,8 +398,6 @@ class MulticastSession extends FOGController
     }
     /**
      * Does a plugin also limit which hosts a user may see?
-     *
-     * @return bool
      */
     public static function pluginLimitsHosts(): bool
     {
@@ -1023,8 +1017,6 @@ class MulticastSession extends FOGController
      * starts, so the time counts only while there is a sender. The manager
      * writes it once per pass. The age of the sender tells nothing: its max
      * wait starts when the first receiver connects.
-     *
-     * @return bool
      */
     public function isTransferring(): bool
     {
@@ -1104,8 +1096,6 @@ class MulticastSession extends FOGController
      * of this session, and a child no longer waits for a host that has not
      * booted. Both rules read this one value, so they cannot disagree. A
      * session with no start time has no window: 0, which is already past.
-     *
-     * @return int
      */
     public function windowEnd(): int
     {
@@ -1121,8 +1111,6 @@ class MulticastSession extends FOGController
     }
     /**
      * Is this session's window still open (#2892)?
-     *
-     * @return bool
      */
     public function windowIsOpen(): bool
     {
@@ -1133,8 +1121,6 @@ class MulticastSession extends FOGController
      *
      * For a session whose image path is missing. One with no readable start
      * time has no age, so it is never over.
-     *
-     * @return bool
      */
     public function waitIsOver(): bool
     {
@@ -1154,8 +1140,6 @@ class MulticastSession extends FOGController
      * that lists the session may then do so, unless another node holds it.
      *
      * @param int $nodeID The node that found no image path.
-     *
-     * @return bool
      */
     public function mayEndWithoutImage(int $nodeID): bool
     {
@@ -1188,8 +1172,6 @@ class MulticastSession extends FOGController
      * the earlier stream can still have to check out.
      *
      * @param Task $Task The task of a host in this session.
-     *
-     * @return bool
      */
     public function isFromEarlierStream(Task $Task): bool
     {
@@ -1227,8 +1209,6 @@ class MulticastSession extends FOGController
      * and not by the hosts that sit in the child itself.
      *
      * @param int $parentID The parent session.
-     *
-     * @return array
      */
     public static function familyTaskIDs(int $parentID): array
     {
@@ -1290,8 +1270,6 @@ class MulticastSession extends FOGController
      * boot moving hosts). A parent that is gone or empty holds nobody back.
      *
      * @param int $parentID The parent session.
-     *
-     * @return bool
      */
     public static function parentLetsChildStart(int $parentID): bool
     {
@@ -1316,8 +1294,6 @@ class MulticastSession extends FOGController
      *                         stored starttime, under those names.
      * @param int   $now       The time now, as a Unix time.
      * @param int   $sleepSecs MULTICASTSLEEPTIME, in seconds.
-     *
-     * @return bool
      */
     public static function isUnclaimed(array $row, int $now, int $sleepSecs): bool
     {
@@ -1342,8 +1318,6 @@ class MulticastSession extends FOGController
      *
      * @param mixed $value The stored start.
      * @param int   $now   The current Unix time.
-     *
-     * @return int|null
      */
     public static function startAge($value, int $now): ?int
     {
@@ -1395,8 +1369,6 @@ class MulticastSession extends FOGController
      * draws it.
      *
      * @param string $nodeName The site node's name, '' when its node is gone.
-     *
-     * @return string
      */
     public static function unclaimedNotice(string $nodeName): string
     {
@@ -1413,8 +1385,6 @@ class MulticastSession extends FOGController
      *
      * The one copy of the rule "a pinned session has no rendezvous": the
      * address is the group master's, and a site node's sender drops it.
-     *
-     * @return bool
      */
     public function isPinned(): bool
     {
@@ -1459,8 +1429,6 @@ class MulticastSession extends FOGController
      *                                 child before the lock is released, so a
      *                                 new child is never visible with no
      *                                 task. 0 moves none.
-     *
-     * @return MulticastSession|null
      */
     public static function childFor(
         MulticastSession $parent,
@@ -1578,8 +1546,6 @@ class MulticastSession extends FOGController
      * @param StorageNode      $node   The site node.
      * @param StorageGroup     $group  The group of the node.
      * @param int              $taskID The task to move in, 0 for none.
-     *
-     * @return MulticastSession|null
      */
     private static function _childUnderLock(
         MulticastSession $parent,
@@ -1607,8 +1573,6 @@ class MulticastSession extends FOGController
      * @param MulticastSession $parent The parent session.
      * @param StorageNode      $node   The site node.
      * @param StorageGroup     $group  The group of the node.
-     *
-     * @return MulticastSession|null
      */
     private static function _childMade(
         MulticastSession $parent,
@@ -1648,8 +1612,6 @@ class MulticastSession extends FOGController
      * @param StorageNode      $node   The site node.
      * @param StorageGroup     $group  The group of the node.
      * @param int              $port   The port from allocatePort().
-     *
-     * @return MulticastSession|null
      */
     private static function _childInsert(
         MulticastSession $parent,
@@ -1700,8 +1662,6 @@ class MulticastSession extends FOGController
      * child takes hosts while it is active and has not begun to transmit.
      *
      * @param MulticastSession $Child The child.
-     *
-     * @return bool
      */
     private static function _childTakes(MulticastSession $Child): bool
     {
@@ -1716,8 +1676,6 @@ class MulticastSession extends FOGController
      *
      * @param int $parentID The parent session.
      * @param int $nodeID   The site node.
-     *
-     * @return MulticastSession|null
      */
     private static function _childRow(int $parentID, int $nodeID): ?MulticastSession
     {
@@ -1743,8 +1701,6 @@ class MulticastSession extends FOGController
      * @param int $taskID   The task.
      * @param int $parentID The session the task is in now.
      * @param int $childID  The child to move it to.
-     *
-     * @return bool
      */
     public static function moveTask(int $taskID, int $parentID, int $childID): bool
     {
@@ -1855,8 +1811,6 @@ class MulticastSession extends FOGController
      * page's payload all read it, so they cannot drift apart (#2258).
      *
      * @param mixed $stateID The session's state id.
-     *
-     * @return bool
      */
     public static function isActive($stateID): bool
     {
@@ -1875,8 +1829,6 @@ class MulticastSession extends FOGController
      *
      * @param mixed $stateID       The session's state id.
      * @param mixed $transferstart The session's transfer start time.
-     *
-     * @return bool
      */
     public static function isWaiting($stateID, $transferstart): bool
     {
@@ -2162,8 +2114,6 @@ class MulticastSession extends FOGController
      *
      * The tasks are found by the lasting link and by the association rows,
      * as retryCandidates() finds them (#2259).
-     *
-     * @return bool
      */
     private function _anyTaskShutdown(): bool
     {
@@ -2336,8 +2286,6 @@ class MulticastSession extends FOGController
      * This is the one copy of that rule.
      *
      * @param array $fields The task fields to read; must include 'id'.
-     *
-     * @return array
      */
     private function _sessionTasks(array $fields): array
     {
@@ -2561,8 +2509,6 @@ class MulticastSession extends FOGController
      * @param int[] $hostIDs The retried hosts.
      *
      * @throws \Exception when the sites cannot be read
-     *
-     * @return int|null
      */
     private function _retrySite(array $hostIDs): ?int
     {

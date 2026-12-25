@@ -844,8 +844,6 @@ class Site extends FOGController
      *
      * @param bool $several true when nothing let a user with several sites
      *                      choose one
-     *
-     * @return string
      */
     public static function unsitedNote($several = false): string
     {

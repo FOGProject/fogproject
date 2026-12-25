@@ -25,8 +25,6 @@ class RpfSource extends ImagePullRemoteSource
 
     /**
      * Forgets the recorded checks.
-     *
-     * @return void
      */
     public static function forget(): void
     {

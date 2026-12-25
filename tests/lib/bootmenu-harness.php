@@ -847,8 +847,6 @@ class MulticastSession extends StubModel
     }
     /**
      * The parent's window (#2892): open unless the scenario closes it.
-     *
-     * @return bool
      */
     public function windowIsOpen(): bool
     {
@@ -856,8 +854,6 @@ class MulticastSession extends StubModel
     }
     /**
      * The site node that sends the session (#2892), as the real model reads it.
-     *
-     * @return StorageNode|null
      */
     public function siteNode(): ?StorageNode
     {
@@ -872,8 +868,6 @@ class MulticastSession extends StubModel
     }
     /**
      * Is the session pinned to a site node (#2892)? The real rule.
-     *
-     * @return bool
      */
     public function isPinned(): bool
     {
@@ -883,8 +877,6 @@ class MulticastSession extends StubModel
      * The nodes that hold a child (#2892).
      *
      * @param int $parentID the parent
-     *
-     * @return array
      */
     public static function childNodeIDs(int $parentID): array
     {
@@ -938,8 +930,6 @@ class MulticastSession extends StubModel
      * @param int $taskID   the task
      * @param int $parentID the parent
      * @param int $childID  the child
-     *
-     * @return bool
      */
     public static function moveTask(int $taskID, int $parentID, int $childID): bool
     {
@@ -1535,8 +1525,6 @@ class FOGBase
      * Mirrors the real FOGBase::hasRequestParam().
      *
      * @param string $key the parameter name
-     *
-     * @return bool
      */
     public static function hasRequestParam(string $key): bool
     {
@@ -1984,8 +1972,6 @@ class TaskBootArm
      * @param string $ip      the requester
      * @param bool   $newBoot whether the request is a new boot
      * @param string $who     the host name or MAC
-     *
-     * @return string
      */
     public static function arm(
         int $taskId,
@@ -2016,8 +2002,6 @@ class NodeWrites
      *
      * @param array $op     the operation
      * @param mixed $result set to null
-     *
-     * @return bool
      */
     public static function route(array $op, &$result = null): bool
     {
@@ -2026,8 +2010,6 @@ class NodeWrites
     }
     /**
      * This is not a storage node.
-     *
-     * @return bool
      */
     public static function active(): bool
     {
@@ -2037,8 +2019,6 @@ class NodeWrites
      * Nothing was sent, so nothing was accepted.
      *
      * @param mixed $result the result of route()
-     *
-     * @return bool
      */
     public static function accepted($result): bool
     {
@@ -2463,8 +2443,6 @@ class PXEMenuOptions extends StubModel
     /**
      * The real model's rule for the countdown default (#2254), copied:
      * tests/ipxe-submenu.test.php fails if the two bodies differ.
-     *
-     * @return bool
      */
     public function canBeDefault(): bool
     {
@@ -2499,8 +2477,6 @@ class WinpeMedia extends StubModel
     }
     /**
      * Whether all three files are recorded.
-     *
-     * @return bool
      */
     public function isComplete(): bool
     {

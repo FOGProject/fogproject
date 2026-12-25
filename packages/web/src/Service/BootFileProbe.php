@@ -103,8 +103,6 @@ class BootFileProbe extends FOGBase
      * so a directory someone else made or can write to is refused.
      *
      * @param string $path the directory
-     *
-     * @return bool
      */
     public static function caDirIsPrivateAndEmpty(string $path): bool
     {
@@ -153,8 +151,6 @@ class BootFileProbe extends FOGBase
      * alone.
      *
      * @param string $dir the directory
-     *
-     * @return void
      */
     public static function removeCaDir(string $dir): void
     {
@@ -170,8 +166,6 @@ class BootFileProbe extends FOGBase
      * @param string   $key what the state belongs to
      * @param string   $now the state
      * @param string   $msg the line to write when the state changed
-     *
-     * @return void
      */
     private static function _noteOnce(callable $say, string $key, string $now, string $msg): void
     {
@@ -238,8 +232,6 @@ class BootFileProbe extends FOGBase
      * @param array  $params the named values
      *
      * @throws \RuntimeException when the read failed
-     *
-     * @return array
      */
     private static function _read(string $sql, array $params = []): array
     {
@@ -258,8 +250,6 @@ class BootFileProbe extends FOGBase
      * @param array  $params the named values
      *
      * @throws \RuntimeException when the write failed
-     *
-     * @return void
      */
     private static function _write(string $sql, array $params = []): void
     {
@@ -271,8 +261,6 @@ class BootFileProbe extends FOGBase
 
     /**
      * The seams a pass uses, each with its production default.
-     *
-     * @return array
      */
     private static function _io(): array
     {

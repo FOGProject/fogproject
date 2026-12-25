@@ -600,8 +600,6 @@ class FogTestHarness
      *
      * @param string $verdictCall the call that ends the test
      * @param bool   $override    whether this caller names the verdict call
-     *
-     * @return void
      */
     public static function armVerdictCheck(string $verdictCall, bool $override): void
     {
@@ -638,8 +636,6 @@ class FogTestHarness
 
     /**
      * Record that the test reached its verdict.
-     *
-     * @return void
      */
     public static function markVerdict(): void
     {
@@ -664,8 +660,6 @@ class FogTestHarness
      * ok and hides the output, so a SKIP would pass unseen. CI has php-cgi.
      *
      * @param string $what what could not run
-     *
-     * @return void
      */
     public static function failIfCiLacksCgi(string $what): void
     {
@@ -949,8 +943,6 @@ class FogChecks
      * Report an intentional skip after starting a test.
      *
      * @param string $reason why the test cannot run
-     *
-     * @return void
      */
     public function skip(string $reason): void
     {

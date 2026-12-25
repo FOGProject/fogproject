@@ -80,8 +80,6 @@ class ApiArchiveWrites implements ArchiveWrites
      * Holds an operation until flush().
      *
      * @param array $op The operation.
-     *
-     * @return void
      */
     private function _hold(array $op, ?callable $ok = null): void
     {

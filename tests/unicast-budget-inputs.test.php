@@ -58,8 +58,6 @@ FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
  *
  * @param string $class  the class
  * @param string $method the method
- *
- * @return bool
  */
 function budgetHasMethod(string $class, string $method): bool
 {

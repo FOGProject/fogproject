@@ -63,8 +63,6 @@ class MulticastSessionWrites
      * Releases the sender reference of a session.
      *
      * @param int $sessionID The session.
-     *
-     * @return void
      */
     public static function release(int $sessionID): void
     {
@@ -118,8 +116,6 @@ class MulticastSessionWrites
      * @param int $sessionID The session.
      * @param int $canceled  The canceled state id.
      * @param int $nodeID    The node that asks.
-     *
-     * @return void
      */
     public static function cancelEmpty(int $sessionID, int $canceled, int $nodeID): void
     {
@@ -149,8 +145,6 @@ class MulticastSessionWrites
      *
      * @param int    $sessionID The session.
      * @param string $time      Y-m-d H:i:s
-     *
-     * @return void
      */
     public static function transferStart(int $sessionID, string $time): void
     {
@@ -171,8 +165,6 @@ class MulticastSessionWrites
      *
      * @param int $sessionID The session.
      * @param int $percent   The percent.
-     *
-     * @return void
      */
     public static function stats(int $sessionID, $percent): void
     {
@@ -191,8 +183,6 @@ class MulticastSessionWrites
      * with its task, task log and association changes.
      *
      * @param MulticastSession $session The session.
-     *
-     * @return bool
      */
     public static function cancel(MulticastSession $session): bool
     {
@@ -210,8 +200,6 @@ class MulticastSessionWrites
      *
      * @param MulticastSession $session  The session.
      * @param bool             $await    Leave received tasks for their checkout.
-     *
-     * @return bool
      */
     public static function complete(MulticastSession $session, bool $await): bool
     {

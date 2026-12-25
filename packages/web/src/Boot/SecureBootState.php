@@ -232,8 +232,6 @@ class SecureBootState
      * Record the advisory observation for a host the FOS endpoint accepted.
      *
      * @param Host $host The resolved host.
-     *
-     * @return void
      */
     public static function recordFosObservation(Host $host): void
     {

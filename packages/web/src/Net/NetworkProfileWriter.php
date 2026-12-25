@@ -71,8 +71,6 @@ interface NetworkProfileWriter
      *                              null means no group)
      * @param bool  $enabled        whether the scope is on
      * @param bool  $enabledChanged whether $enabled differs from the row
-     *
-     * @return void
      */
     public function editScope(
         int $id,
@@ -96,8 +94,6 @@ interface NetworkProfileWriter
      * @param array $values         the validated row
      * @param bool  $enabled        whether the reservation is on
      * @param bool  $enabledChanged whether $enabled differs from the row
-     *
-     * @return void
      */
     public function editReservation(
         int $id,
@@ -112,8 +108,6 @@ interface NetworkProfileWriter
      * @param int    $menuID    the menu entry id
      * @param string $scopeName the scope's name, read after the scopes were
      *                          written, so a scope this import added exists
-     *
-     * @return void
      */
     public function addMenuLimit(int $menuID, string $scopeName): void;
 }

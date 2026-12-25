@@ -799,8 +799,6 @@ class NetworkReservations
      * Whether a hostname passes the contract rule.
      *
      * @param string $name the name, lowercase
-     *
-     * @return bool
      */
     private static function _hostnameOk(string $name): bool
     {

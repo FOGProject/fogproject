@@ -38,8 +38,6 @@ final class WinpeFakeTransport implements \FOG\Util\WinpeTransport
      * @param string $op       put, rename, chmod, unlink, mkdir or removeTree
      * @param string $needle   the failure applies when a path contains this
      * @param string $position 'any' path argument, or 'from' (the first)
-     *
-     * @return void
      */
     public function failOn(string $op, string $needle, string $position = 'any'): void
     {
@@ -51,8 +49,6 @@ final class WinpeFakeTransport implements \FOG\Util\WinpeTransport
      *
      * @param string   $op   the operation
      * @param string[] $args the remote paths of the call
-     *
-     * @return bool
      */
     private function fails(string $op, array $args): bool
     {
@@ -74,8 +70,6 @@ final class WinpeFakeTransport implements \FOG\Util\WinpeTransport
      * Notes the paths of a call.
      *
      * @param string ...$paths the remote paths
-     *
-     * @return void
      */
     private function note(string ...$paths): void
     {

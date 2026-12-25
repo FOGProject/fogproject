@@ -352,8 +352,6 @@ class ImagePullChild
      * refuses a manifest with the same rule (FOG\Service\ImagePull).
      *
      * @param string $path The path.
-     *
-     * @return bool
      */
     public static function safePath(string $path): bool
     {
@@ -412,8 +410,6 @@ class ImagePullChild
      * Sends one message.
      *
      * @param array $msg The message.
-     *
-     * @return void
      */
     private function _send(array $msg): void
     {
@@ -656,8 +652,6 @@ class ImagePullChild
      * @param string $tmp    The temporary folder of the image.
      * @param string $path   The manifest path.
      * @param string $suffix .ok, .ok.json or .part.
-     *
-     * @return string
      */
     private static function _stagePath(string $tmp, string $path, string $suffix): string
     {
@@ -668,8 +662,6 @@ class ImagePullChild
      *
      * @param string $tmp  The temporary folder of the image.
      * @param string $path The manifest path.
-     *
-     * @return void
      */
     private function _dropStaged(string $tmp, string $path): void
     {
@@ -683,8 +675,6 @@ class ImagePullChild
      *
      * @param string $tmp      The temporary folder of the image.
      * @param array  $manifest path => size, sha256.
-     *
-     * @return void
      */
     private function _cleanStaging(string $tmp, array $manifest): void
     {
@@ -712,8 +702,6 @@ class ImagePullChild
      * @param string $tmp  The temporary folder of the image.
      * @param string $path The manifest path.
      * @param array  $want size, sha256.
-     *
-     * @return bool
      */
     private function _staged(string $tmp, string $path, array $want): bool
     {
@@ -975,8 +963,6 @@ class ImagePullChild
      * case, as FOG compares two image paths: the node's disk can ignore it.
      *
      * @param string $rel A path, relative to the image folder.
-     *
-     * @return bool
      */
     private function _isAboveNested(string $rel): bool
     {
@@ -1070,8 +1056,6 @@ class ImagePullChild
      * @param string $full The file.
      * @param string $path The manifest path, for the progress line.
      * @param array  $st   Its lstat(): the open file must be the same one.
-     *
-     * @return string|null
      */
     private function _hash(string $full, string $path, array $st): ?string
     {
@@ -1232,8 +1216,6 @@ class ImagePullChild
      * _tick() sends the next ones.
      *
      * @param string $path The manifest path the keepalive names.
-     *
-     * @return void
      */
     private function _busyStart(string $path): void
     {
@@ -1244,8 +1226,6 @@ class ImagePullChild
     /**
      * Sends {"hashing"} when HASHING_EVERY seconds have passed since the
      * last line, so the daemon's stall timer never runs out on a slow read.
-     *
-     * @return void
      */
     private function _tick(): void
     {
@@ -1308,8 +1288,6 @@ class ImagePullChild
      * Whether a path is a real folder: not a link.
      *
      * @param string $path The path.
-     *
-     * @return bool
      */
     private function _isRealDir(string $path): bool
     {
@@ -1324,8 +1302,6 @@ class ImagePullChild
      * @param string $dir    The index folder.
      * @param string $prefix The folders below the image folder so far.
      * @param int    $depth  The depth so far.
-     *
-     * @return \Generator
      */
     private function _walkIdx(string $dir, string $prefix, int $depth): \Generator
     {
@@ -1357,8 +1333,6 @@ class ImagePullChild
      * The files of an image folder that have an index.
      *
      * @param string $folder The image folder, relative to the root.
-     *
-     * @return \Generator
      */
     private function _indexed(string $folder): \Generator
     {
@@ -1441,8 +1415,6 @@ class ImagePullChild
      * @param string $folder The image folder.
      * @param string $rel    The file below it.
      * @param array  $fst    The open source's fstat().
-     *
-     * @return bool
      */
     private function _headerOk(string $folder, string $rel, array $fst): bool
     {
@@ -1454,8 +1426,6 @@ class ImagePullChild
      * Whether any source has a current index.
      *
      * @param string $path The file being built.
-     *
-     * @return bool
      */
     private function _anySource(string $path): bool
     {
@@ -1517,8 +1487,6 @@ class ImagePullChild
      * file over about 35 GB would always come whole.
      *
      * @param int $lines The index line count.
-     *
-     * @return bool
      */
     private function _reserveNeed(int $lines): bool
     {
@@ -1594,8 +1562,6 @@ class ImagePullChild
      * @param array $need     hash => true (see _masterNeed()); updated.
      * @param array $srcTable The sources that hold a hash; filled.
      * @param string $path    The file being built.
-     *
-     * @return void
      */
     private function _scan(array &$need, array &$srcTable, string $path): void
     {
@@ -1676,8 +1642,6 @@ class ImagePullChild
     }
     /**
      * Closes every open source file.
-     *
-     * @return void
      */
     private function _closeHandles(): void
     {
@@ -1884,8 +1848,6 @@ class ImagePullChild
      * capture kept (#3549).
      *
      * @param string $rel A path, relative to the image folder.
-     *
-     * @return bool
      */
     private function _isForeign(string $rel): bool
     {
@@ -2026,8 +1988,6 @@ class ImagePullChild
      * never followed.
      *
      * @param string $path The path.
-     *
-     * @return void
      */
     private function _remove(string $path): void
     {

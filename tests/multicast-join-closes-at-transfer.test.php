@@ -34,8 +34,6 @@ require __DIR__ . '/lib/fog-test-harness.php';
  * PHP's date.timezone.
  *
  * @param int $ts The Unix time.
- *
- * @return string
  */
 function storeTime(int $ts): string
 {

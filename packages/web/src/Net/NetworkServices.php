@@ -243,8 +243,6 @@ class NetworkServices
      * tests/fognetwork-keys-in-step.test.php runs both over one list.
      *
      * @param string $value the name
-     *
-     * @return bool
      */
     public static function bootPathValid(string $value): bool
     {
@@ -260,8 +258,6 @@ class NetworkServices
      *
      * @param string $type  a type name from TYPES
      * @param string $value the value, already free of quotes
-     *
-     * @return bool
      */
     private function _valid(string $type, string $value): bool
     {
@@ -600,8 +596,6 @@ class NetworkServices
      *
      * @param array  $cert certificateNames() output
      * @param string $item a DNS name or an IP address
-     *
-     * @return bool
      */
     public static function certificateCovers(array $cert, string $item): bool
     {
@@ -616,8 +610,6 @@ class NetworkServices
      *
      * @param array  $cert certificateNames() output
      * @param string $name the name a client uses
-     *
-     * @return bool
      */
     public static function certificateCoversName(array $cert, string $name): bool
     {
@@ -648,8 +640,6 @@ class NetworkServices
      *
      * @param array  $cert certificateNames() output
      * @param string $ip   an IPv4 or IPv6 address
-     *
-     * @return bool
      */
     public static function certificateCoversIp(array $cert, string $ip): bool
     {
@@ -663,8 +653,6 @@ class NetworkServices
     }
     /**
      * The interface table, in net_get_interfaces() shape. A seam for tests.
-     *
-     * @return array
      */
     protected function _rawInterfaces(): array
     {

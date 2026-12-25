@@ -49,8 +49,6 @@ class AssocWhere
      * @param string $sql    The statement.
      * @param array  $params The bound values.
      * @param array  $cols   Column name => key of a test row.
-     *
-     * @return bool
      */
     public static function matches(
         array $row,

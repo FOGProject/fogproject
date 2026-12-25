@@ -218,8 +218,6 @@ class ContentEndpoint extends FOGBase
      * @param string $token the Bearer token, '' when there was none
      * @param array  $query the query string values: task
      * @param array  $io    the seams
-     *
-     * @return array
      */
     private static function _snapinRequest(string $token, array $query, array $io): array
     {
@@ -361,8 +359,6 @@ class ContentEndpoint extends FOGBase
      * @param string   $who            the caller, for the send log
      * @param array    $query          the query string values: op, imageid, path
      * @param array    $io             the seams
-     *
-     * @return array
      */
     private static function _serve(
         int $nodeID,
@@ -442,8 +438,6 @@ class ContentEndpoint extends FOGBase
      *                        row _transfer() accepted
      * @param array $query    the query string values: op, imageid, path
      * @param array $io       the seams
-     *
-     * @return array
      */
     private static function _transferRequest(
         array $transfer,
@@ -538,8 +532,6 @@ class ContentEndpoint extends FOGBase
      * @param array $io    the seams
      * @param array $peer  id, time, mac (the X-FOG-Node-* headers) and addr
      *                     (REMOTE_ADDR)
-     *
-     * @return array
      */
     private static function _nodeRequest(array $query, array $io, array $peer): array
     {
@@ -720,8 +712,6 @@ class ContentEndpoint extends FOGBase
      * @param string $path    the file path, URL-decoded
      * @param string $id      the requesting node's record id
      * @param string $time    Unix seconds
-     *
-     * @return string
      */
     public static function nodeText(
         string $op,
@@ -737,8 +727,6 @@ class ContentEndpoint extends FOGBase
     /**
      * The default seams: the FOG database, this machine's addresses, and the
      * states of a live task.
-     *
-     * @return array
      */
     public static function defaultIo(): array
     {
@@ -866,8 +854,6 @@ class ContentEndpoint extends FOGBase
      * argument to put it back.
      *
      * @param NodeReportClient|null $client the transport
-     *
-     * @return void
      */
     public static function useClientForTest(?NodeReportClient $client = null): void
     {
@@ -881,8 +867,6 @@ class ContentEndpoint extends FOGBase
      *
      * @param string $token   the Bearer token
      * @param int    $imageID the image the request reads
-     *
-     * @return bool
      */
     public static function askMainTransfer(string $token, int $imageID): bool
     {
@@ -911,8 +895,6 @@ class ContentEndpoint extends FOGBase
      *
      * @param int $apiTokenID the minting API token
      * @param int $imageID    the image
-     *
-     * @return bool
      */
     public static function transferPasses(int $apiTokenID, int $imageID): bool
     {
@@ -1002,8 +984,6 @@ class ContentEndpoint extends FOGBase
      * @param array  $binds      the bound values, including :hash
      * @param string $hashColumn the selected hash field in the result row
      * @param array  $io         the seams
-     *
-     * @return array|null
      */
     private static function _taskByHash(
         string $sql,
@@ -1027,8 +1007,6 @@ class ContentEndpoint extends FOGBase
      * @param int   $imageID    the image
      * @param int   $generation the image's current generation
      * @param array $io         the seams
-     *
-     * @return array
      */
     private static function _manifest(int $imageID, int $generation, array $io): array
     {
@@ -1109,8 +1087,6 @@ class ContentEndpoint extends FOGBase
      * @param string $imagePath  the image's folder under the store
      * @param string $who        "task <id>" or "node <id>", for the log
      * @param array  $io         the seams
-     *
-     * @return array
      */
     private static function _file(
         int $imageID,
@@ -1173,8 +1149,6 @@ class ContentEndpoint extends FOGBase
      * @param string $imagePath  the image's folder under the store
      * @param string $who        "node <id>", for the log
      * @param array  $io         the seams
-     *
-     * @return array
      */
     private static function _index(
         int $imageID,
@@ -1304,8 +1278,6 @@ class ContentEndpoint extends FOGBase
      * @param array  $query the query string values: op, path, offset, size,
      *                      sha256
      * @param array  $io    the seams
-     *
-     * @return array
      */
     private static function _upload(string $token, array $query, array $io): array
     {
@@ -1435,8 +1407,6 @@ class ContentEndpoint extends FOGBase
      *
      * @param string $dir the folder
      * @param array  $io  the seams
-     *
-     * @return array
      */
     private static function _uploadReset(string $dir, array $io): array
     {
@@ -1464,8 +1434,6 @@ class ContentEndpoint extends FOGBase
      * @param string $name   the file name
      * @param array  $query  offset
      * @param array  $io     the seams
-     *
-     * @return array
      */
     private static function _uploadPut(
         string $dir,
@@ -1582,8 +1550,6 @@ class ContentEndpoint extends FOGBase
      * @param string $prefix the folder with a trailing slash
      * @param string $name   the file name
      * @param array  $query  size, sha256
-     *
-     * @return array
      */
     private static function _uploadCommit(
         string $dir,
@@ -1645,8 +1611,6 @@ class ContentEndpoint extends FOGBase
      * @param resource $fh     the open handle
      * @param string   $prefix the staging folder, with a trailing slash
      * @param string   $path   the path that was opened
-     *
-     * @return bool
      */
     public static function confined($fh, string $prefix, string $path): bool
     {
@@ -1700,8 +1664,6 @@ class ContentEndpoint extends FOGBase
      * What an lstat() entry is: dir, file, link, other, or '' for none.
      *
      * @param array|null $st the lstat() result
-     *
-     * @return string
      */
     private static function _kind(?array $st): string
     {
@@ -1723,8 +1685,6 @@ class ContentEndpoint extends FOGBase
      *
      * @param int    $status the status code
      * @param string $body   the body
-     *
-     * @return array
      */
     private static function _text(int $status, string $body): array
     {

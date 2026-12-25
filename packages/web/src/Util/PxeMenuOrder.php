@@ -84,8 +84,6 @@ final class PxeMenuOrder
      * The order a row holds: an int, or null for none.
      *
      * @param object $row a menu item
-     *
-     * @return int|null
      */
     public static function orderOf($row): ?int
     {
@@ -102,8 +100,6 @@ final class PxeMenuOrder
      * number from 0 up, written with digits only.
      *
      * @param mixed $raw the posted value
-     *
-     * @return int|null
      *
      * @throws \InvalidArgumentException when the value is not a whole number
      *                                   from 0 up
@@ -132,8 +128,6 @@ final class PxeMenuOrder
     }
     /**
      * The text of the Display Order error.
-     *
-     * @return string
      */
     private static function _orderMessage(): string
     {
@@ -268,8 +262,6 @@ final class PxeMenuOrder
      * @param int        $start   a row on the loop
      * @param int[]      $parents every item id => its new parent id
      * @param int[]|null $current every item id => its parent id now
-     *
-     * @return bool
      */
     private static function _loopIsChanged(
         int $start,

@@ -221,8 +221,6 @@ class Snapins extends FOGBase
      * Did the request declare the snapin node source feature?
      *
      * @param array $body the decoded JSON body
-     *
-     * @return bool
      */
     public static function nodeSourceRequested(array $body): bool
     {
@@ -409,8 +407,6 @@ class Snapins extends FOGBase
     /**
      * The default seams of source(): the hook, the database and this
      * machine's addresses.
-     *
-     * @return array
      */
     private static function _sourceIo(): array
     {

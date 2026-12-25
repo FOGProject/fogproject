@@ -1171,8 +1171,6 @@ class StorageNode extends FOGController
      * long-lived caller sees a switch turned off at once.
      *
      * @param Image $image The image.
-     *
-     * @return bool
      */
     public function pullsImageOverHttps(Image $image): bool
     {
@@ -1198,8 +1196,6 @@ class StorageNode extends FOGController
      * @param int      $imageID The image.
      * @param callable $rows    fn(string $sql, array $binds): array, as
      *                          ContentToken::rows().
-     *
-     * @return bool
      */
     public static function pullEligible(
         int $nodeID,
@@ -1270,8 +1266,6 @@ class StorageNode extends FOGController
      * there is nothing to compare, so it is false. Regenerate asks it: a
      * new key written over another admin's key can never match what they
      * set, so the save is refused, not offered as a resolvable conflict.
-     *
-     * @return bool
      */
     public function keyMovedSinceBaseline(): bool
     {
@@ -1435,8 +1429,6 @@ class StorageNode extends FOGController
      * little. Never use the answer as a path on the disk.
      *
      * @param string $path the path
-     *
-     * @return string
      */
     public static function plainPath(string $path): string
     {

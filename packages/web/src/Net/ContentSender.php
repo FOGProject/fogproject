@@ -65,8 +65,6 @@ class ContentSender
     /**
      * True when the web server gave PHP a send path: a known header name
      * and a store root.
-     *
-     * @return bool
      */
     public static function available(): bool
     {
@@ -78,8 +76,6 @@ class ContentSender
     }
     /**
      * The image store the web server may send from, or ''.
-     *
-     * @return string
      */
     public static function root(): string
     {
@@ -89,8 +85,6 @@ class ContentSender
      * Replace header() for a test. Null restores header().
      *
      * @param callable|null $sink called with one complete header line
-     *
-     * @return void
      */
     public static function setHeaderSink(?callable $sink): void
     {
@@ -165,8 +159,6 @@ class ContentSender
      * One header line, to the sink or to header().
      *
      * @param string $line the header line
-     *
-     * @return void
      */
     private static function _emit(string $line): void
     {
@@ -184,8 +176,6 @@ class ContentSender
      * arrives as HTTP_<NAME>.
      *
      * @param string $key the variable name
-     *
-     * @return string
      */
     private static function _serverVar(string $key): string
     {

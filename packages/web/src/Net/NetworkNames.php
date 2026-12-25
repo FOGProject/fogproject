@@ -119,8 +119,6 @@ class NetworkNames
      * would refuse, and "Applied" cannot rest on a list the installer drops.
      *
      * @param string $list the value of NET_extra_server_names
-     *
-     * @return bool
      */
     public static function validList(string $list): bool
     {
@@ -183,8 +181,6 @@ class NetworkNames
      *
      * @param string $base the subtree
      * @param string $name the name
-     *
-     * @return bool
      */
     public static function subtreeContains(string $base, string $name): bool
     {
@@ -210,8 +206,6 @@ class NetworkNames
      *
      * @param array  $sets constraints() of each CA of the chain
      * @param string $name the name
-     *
-     * @return bool
      */
     public static function permits(array $sets, string $name): bool
     {
@@ -271,8 +265,6 @@ class NetworkNames
      *
      * @param string $name  the name
      * @param array  $bases permittedBases()
-     *
-     * @return string
      */
     public static function caForbidsText(string $name, array $bases): string
     {

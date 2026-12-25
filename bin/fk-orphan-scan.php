@@ -95,8 +95,6 @@ try {
  * @param string $db    schema name
  * @param string $table table name
  * @param string $col   column name
- *
- * @return array|null
  */
 function colType(\PDO $pdo, string $db, string $table, string $col): ?array
 {

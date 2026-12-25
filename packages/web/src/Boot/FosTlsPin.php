@@ -165,8 +165,6 @@ class FosTlsPin
      * nodePins() reads ENABLED storage node rows whose ip is the same
      * address (inet_pton, so spellings of one IPv6 address match) and returns
      * their stored tlsPin values.
-     *
-     * @return array
      */
     private static function _kernelWebIo(): array
     {
@@ -205,8 +203,6 @@ class FosTlsPin
      * Whether an IP literal is loopback: 127.0.0.0/8 or ::1.
      *
      * @param string $ip an IP literal
-     *
-     * @return bool
      */
     public static function isLoopback(string $ip): bool
     {

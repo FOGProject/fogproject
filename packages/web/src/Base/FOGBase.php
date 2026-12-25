@@ -1696,8 +1696,6 @@ abstract class FOGBase
      *
      * @param \Throwable $e           What stopped the task.
      * @param bool       $serverFault Set true when the server is at fault.
-     *
-     * @return string
      */
     public static function taskFailureText(\Throwable $e, &$serverFault): string
     {
@@ -4995,8 +4993,6 @@ abstract class FOGBase
      * Tests whether a request parameter is set in POST or GET.
      *
      * @param string $key the parameter name
-     *
-     * @return bool
      */
     public static function hasRequestParam(string $key): bool
     {
@@ -6035,8 +6031,6 @@ abstract class FOGBase
      * updater passes $refresh.
      *
      * @param bool $refresh Compute the answer again.
-     *
-     * @return bool
      */
     public static function schemaIsCurrent(bool $refresh = false): bool
     {

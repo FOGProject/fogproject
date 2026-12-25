@@ -26,16 +26,11 @@ class RspSeen
 
     /**
      * @param array $request method, url, bearer, pin
-     *
-     * @return void
      */
     public function add(array $request): void
     {
         $this->_log[] = $request;
     }
-    /**
-     * @return void
-     */
     public function reset(): void
     {
         $this->_log = [];

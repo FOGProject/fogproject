@@ -964,8 +964,6 @@ class StoreWriter implements NetworkProfileWriter
     }
     /**
      * The administrator confirms every VLAN the daemon applied.
-     *
-     * @return void
      */
     public function confirmVlans(): void
     {

@@ -533,8 +533,6 @@ class StorageGroup extends FOGController
      * Ids compare as ints, since the list can hold text.
      *
      * @param int $nodeID the storage node id
-     *
-     * @return bool
      */
     public function hasEnabledNode(int $nodeID): bool
     {

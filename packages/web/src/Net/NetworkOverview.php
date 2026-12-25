@@ -147,8 +147,6 @@ final class NetworkOverview
      *
      * @param array $rows   the rows
      * @param array $states the states to count
-     *
-     * @return int
      */
     private static function _inState(array $rows, array $states): int
     {
@@ -321,8 +319,6 @@ final class NetworkOverview
      * The scopes that have DHCP data: not the site-only ones.
      *
      * @param array $rows each with a rangeStart and a rangeEnd
-     *
-     * @return array
      */
     private static function _dhcpRows(array $rows): array
     {
@@ -339,8 +335,6 @@ final class NetworkOverview
      * How many scopes are relay scopes. A site-only scope is not one.
      *
      * @param array $rows each with a kind, a rangeStart and a rangeEnd
-     *
-     * @return int
      */
     private static function _relayCount(array $rows): int
     {

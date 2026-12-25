@@ -157,8 +157,6 @@ class PDODB extends DatabaseManager
     /**
      * Has the fall back from `<db>_node` to `<db>` been logged in this
      * process?
-     *
-     * @return bool
      */
     public static function nodeFallbackLogged(): bool
     {
@@ -1099,8 +1097,6 @@ class PDODB extends DatabaseManager
      * Both roll back everything.
      *
      * @param \Throwable $e the error
-     *
-     * @return bool
      */
     public static function askedToRestart(\Throwable $e): bool
     {
@@ -1176,8 +1172,6 @@ class PDODB extends DatabaseManager
      *
      * Asked on the connection itself, not through query(), which is what
      * calls this. A question that fails answers no, so the fault is logged.
-     *
-     * @return bool
      */
     private static function _hasNoTables(): bool
     {

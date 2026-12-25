@@ -194,8 +194,6 @@ class ImageChunker
      * child checks parentGone() and stops at a safe point.
      *
      * @param int $pid The parent's id at the start; 0 turns the check off.
-     *
-     * @return void
      */
     public function stopWithParent(int $pid): void
     {
@@ -206,8 +204,6 @@ class ImageChunker
      * The child's own parent changes only when the parent exits.
      *
      * @param int $startPid The parent's id at the start; 0 never gone.
-     *
-     * @return bool
      */
     public static function parentChanged(int $startPid): bool
     {
@@ -216,8 +212,6 @@ class ImageChunker
     }
     /**
      * Whether this object was told to stop with its parent and it is gone.
-     *
-     * @return bool
      */
     public function parentGone(): bool
     {
@@ -238,8 +232,6 @@ class ImageChunker
     }
     /**
      * Whether this PHP can chunk: 64-bit integers are needed.
-     *
-     * @return bool
      */
     public static function isSupported(): bool
     {
@@ -250,8 +242,6 @@ class ImageChunker
      * root (A19); the uid is a parameter so a test can pass a stub.
      *
      * @param int $euid The effective uid.
-     *
-     * @return bool
      */
     public static function isRoot(int $euid): bool
     {
@@ -259,8 +249,6 @@ class ImageChunker
     }
     /**
      * The chunker parameters, as the index header records them.
-     *
-     * @return array
      */
     public static function params(): array
     {
@@ -273,8 +261,6 @@ class ImageChunker
     }
     /**
      * How many refusals and errors this instance logged.
-     *
-     * @return int
      */
     public function errorCount(): int
     {
@@ -317,8 +303,6 @@ class ImageChunker
      * socket, whatever the path showed before the open.
      *
      * @param resource $fh The handle.
-     *
-     * @return bool
      */
     private static function _isRegular($fh): bool
     {
@@ -330,8 +314,6 @@ class ImageChunker
      * file here; it does nothing in use.
      *
      * @param string $path The image file.
-     *
-     * @return void
      */
     protected function afterChunking(string $path): void
     {
@@ -676,8 +658,6 @@ class ImageChunker
      * nothing more.
      *
      * @param string $root The storage root.
-     *
-     * @return self
      */
     private static function _silent(string $root): self
     {
@@ -739,8 +719,6 @@ class ImageChunker
      * @param array $header The header.
      * @param int   $size   The image file's size.
      * @param int   $mtime  The image file's mtime.
-     *
-     * @return bool
      */
     public static function isStale(array $header, int $size, int $mtime): bool
     {
@@ -904,8 +882,6 @@ class ImageChunker
     }
     /**
      * The real path of the root.
-     *
-     * @return string|null
      */
     private function _realRoot(): ?string
     {
@@ -994,8 +970,6 @@ class ImageChunker
      * .chunks itself, whether it is the real root.
      *
      * @param string $path The path, built from the real root.
-     *
-     * @return bool
      */
     private function _parentOk(string $path): bool
     {
@@ -1051,8 +1025,6 @@ class ImageChunker
      * The header of an index file, from its first line only.
      *
      * @param string $idx The index file.
-     *
-     * @return array|null
      */
     private function _readHeader(string $idx): ?array
     {
@@ -1068,8 +1040,6 @@ class ImageChunker
      * Decodes a header line: the one JSON decode of an index.
      *
      * @param string|false $line The first line, from a bounded fgets().
-     *
-     * @return array|null
      */
     private static function _decodeHeader($line): ?array
     {
@@ -1084,8 +1054,6 @@ class ImageChunker
      *
      * @param resource $fh   The stream.
      * @param string   $text The text.
-     *
-     * @return bool
      */
     private static function _write($fh, string $text): bool
     {
@@ -1103,8 +1071,6 @@ class ImageChunker
      * Logs a refused path: an error.
      *
      * @param string $path The path.
-     *
-     * @return void
      */
     private function _refuse(string $path): void
     {
@@ -1115,8 +1081,6 @@ class ImageChunker
      *
      * @param string $message The message.
      * @param string $path    The path; '' for none.
-     *
-     * @return void
      */
     private function _fail(string $message, string $path): void
     {
@@ -1128,8 +1092,6 @@ class ImageChunker
      *
      * @param string $message The message.
      * @param string $path    The path; '' for none.
-     *
-     * @return string
      */
     private static function _line(string $message, string $path): string
     {
@@ -1142,8 +1104,6 @@ class ImageChunker
      *
      * @param string $message The message.
      * @param string $path    The path.
-     *
-     * @return \RuntimeException
      */
     private static function _pathError(string $message, string $path): \RuntimeException
     {
@@ -1153,8 +1113,6 @@ class ImageChunker
      * Writes one log line, with no control character in it.
      *
      * @param string $line The line.
-     *
-     * @return void
      */
     private function _log(string $line): void
     {

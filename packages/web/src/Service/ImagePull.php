@@ -256,8 +256,6 @@ class ImagePull extends FOGBase
      * backslash, only [A-Za-z0-9._/-].
      *
      * @param string $path The path.
-     *
-     * @return bool
      */
     public static function safePath(string $path): bool
     {
@@ -275,8 +273,6 @@ class ImagePull extends FOGBase
      * Runs the pass for every pulling record of this machine.
      *
      * @param array $nodes The records (localPullNodes()).
-     *
-     * @return void
      */
     public function run(array $nodes): void
     {
@@ -314,8 +310,6 @@ class ImagePull extends FOGBase
      * Two records with one root share one sweep.
      *
      * @param object $node The record.
-     *
-     * @return string
      */
     public static function rootOf($node): string
     {
@@ -328,8 +322,6 @@ class ImagePull extends FOGBase
      * the path does not resolve.
      *
      * @param object $node The record.
-     *
-     * @return string
      */
     public static function sweepKey($node): string
     {
@@ -341,8 +333,6 @@ class ImagePull extends FOGBase
      * root that is already noted adds nothing.
      *
      * @param object $node The record: ftppath, name.
-     *
-     * @return void
      */
     public function noteRoot($node): void
     {
@@ -355,8 +345,6 @@ class ImagePull extends FOGBase
      * The ids of the images a record pulls now.
      *
      * @param object $node The record.
-     *
-     * @return array
      */
     public function eligibleIDs($node): array
     {
@@ -399,8 +387,6 @@ class ImagePull extends FOGBase
      * Logs one line of the pass, for the remote pass.
      *
      * @param string $line The line, without the leading mark.
-     *
-     * @return void
      */
     public function line(string $line): void
     {
@@ -408,8 +394,6 @@ class ImagePull extends FOGBase
     }
     /**
      * The clock of the pass, in Unix seconds.
-     *
-     * @return int
      */
     public function clock(): int
     {
@@ -417,8 +401,6 @@ class ImagePull extends FOGBase
     }
     /**
      * Whether the pass has run PULL_PASS_SECONDS.
-     *
-     * @return bool
      */
     public function timeUp(): bool
     {
@@ -484,8 +466,6 @@ class ImagePull extends FOGBase
     /**
      * The pass of ADR 0055: the images pulled from independent FOG servers.
      * A test replaces it.
-     *
-     * @return void
      */
     protected function remotePass(): void
     {
@@ -503,8 +483,6 @@ class ImagePull extends FOGBase
      * pullNode() returns. A test replaces it.
      *
      * @param string $root The storage root.
-     *
-     * @return array
      */
     protected function remoteKeep(string $root): array
     {
@@ -515,8 +493,6 @@ class ImagePull extends FOGBase
     }
     /**
      * The remote pass of this puller. A test replaces it.
-     *
-     * @return RemotePull
      */
     protected function remote(): RemotePull
     {
@@ -946,8 +922,6 @@ class ImagePull extends FOGBase
      *
      * @param object $node The record.
      * @param array  $keep The image ids whose folder stays.
-     *
-     * @return void
      */
     public function sweep($node, array $keep): void
     {
@@ -984,8 +958,6 @@ class ImagePull extends FOGBase
     }
     /**
      * The clock, in Unix seconds. A test replaces it.
-     *
-     * @return int
      */
     protected function now(): int
     {
@@ -996,8 +968,6 @@ class ImagePull extends FOGBase
      *
      * @param int $nodeID  The record.
      * @param int $imageID The image.
-     *
-     * @return bool
      */
     protected function eligible(int $nodeID, int $imageID): bool
     {
@@ -1007,8 +977,6 @@ class ImagePull extends FOGBase
      * The group's master. A test replaces it.
      *
      * @param int $groupID The storage group.
-     *
-     * @return array|null
      */
     protected function masterRow(int $groupID): ?array
     {
@@ -1019,8 +987,6 @@ class ImagePull extends FOGBase
      * replaces it.
      *
      * @param int $groupID The storage group.
-     *
-     * @return array
      */
     protected function imageIDs(int $groupID): array
     {
@@ -1036,8 +1002,6 @@ class ImagePull extends FOGBase
      * The name, path and generation of an image. A test replaces it.
      *
      * @param int $imageID The image.
-     *
-     * @return array|null
      */
     protected function imageRow(int $imageID): ?array
     {
@@ -1104,8 +1068,6 @@ class ImagePull extends FOGBase
     /**
      * The real path of the installed ImageChunker.php for the child to
      * require, or '' when there is none. A test replaces it.
-     *
-     * @return string
      */
     protected function chunkerClassFile(): string
     {
@@ -1115,8 +1077,6 @@ class ImagePull extends FOGBase
     }
     /**
      * The most bytes of a chunk index body taken. A test lowers it.
-     *
-     * @return int
      */
     protected function indexMax(): int
     {
@@ -1124,8 +1084,6 @@ class ImagePull extends FOGBase
     }
     /**
      * The shared secret the requests are signed with. A test replaces it.
-     *
-     * @return string
      */
     protected function secret(): string
     {
@@ -1136,8 +1094,6 @@ class ImagePull extends FOGBase
      *
      * @param int    $nodeID The record.
      * @param string $key    FileHashCache::remoteKey().
-     *
-     * @return array|null
      */
     protected function lookupHash(int $nodeID, string $key): ?array
     {
@@ -1149,8 +1105,6 @@ class ImagePull extends FOGBase
      * @param int    $nodeID The record.
      * @param string $key    FileHashCache::remoteKey().
      * @param array  $stat   size, mtime, ctime, sha256.
-     *
-     * @return void
      */
     protected function storeHash(int $nodeID, string $key, array $stat): void
     {
@@ -1161,8 +1115,6 @@ class ImagePull extends FOGBase
     }
     /**
      * Sends the hash rows a storage node held back. A test replaces it.
-     *
-     * @return void
      */
     protected function flushHashes(): void
     {
@@ -1174,8 +1126,6 @@ class ImagePull extends FOGBase
      * @param int   $imageID The image.
      * @param int   $nodeID  The record.
      * @param array $values  ImageVerificationManager::record() values.
-     *
-     * @return void
      */
     protected function record(int $imageID, int $nodeID, array $values): void
     {
@@ -1205,8 +1155,6 @@ class ImagePull extends FOGBase
      * @param string $folder The image folder text.
      * @param string $path   The manifest path.
      * @param array  $msg    The line: size, mtime, ctime, sha256.
-     *
-     * @return void
      */
     private function _store($node, string $folder, string $path, array $msg): void
     {
@@ -1232,8 +1180,6 @@ class ImagePull extends FOGBase
     /**
      * The current second, as a file stat measures it. It is separate from
      * now(): a test clock for the pass must not move it. A test replaces it.
-     *
-     * @return int
      */
     protected function statSecond(): int
     {
@@ -1241,8 +1187,6 @@ class ImagePull extends FOGBase
     }
     /**
      * Whether the pass has run PULL_PASS_SECONDS.
-     *
-     * @return bool
      */
     private function _timeUp(): bool
     {
@@ -1252,8 +1196,6 @@ class ImagePull extends FOGBase
      * Logs one line.
      *
      * @param string $line The line.
-     *
-     * @return void
      */
     private function _line(string $line): void
     {
@@ -1333,8 +1275,6 @@ class ImagePull extends FOGBase
      * handler aborts a 4xx answer): a refused request fails the image.
      *
      * @param array $answer status, errno.
-     *
-     * @return bool
      */
     public static function isCut(array $answer): bool
     {
@@ -1421,8 +1361,6 @@ class ImagePull extends FOGBase
      * in one whole translated sentence.
      *
      * @param array $answer status, error.
-     *
-     * @return string
      */
     private static function _httpReason(array $answer): string
     {
@@ -1440,8 +1378,6 @@ class ImagePull extends FOGBase
      * @param string $name   The image name, escaped.
      * @param string $path   The manifest path.
      * @param string $reason nolocal, noindex, refused, abandoned or mismatch.
-     *
-     * @return string
      */
     private function _wholeReason(string $name, string $path, string $reason): string
     {
@@ -1668,8 +1604,6 @@ class ImagePull extends FOGBase
      * @param string          $path   The file.
      * @param array           $answer The answer.
      * @param bool            $cut    Whether the request was cut.
-     *
-     * @return string
      */
     private function _requestMessage(ImagePullSource $src, string $path, array $answer, bool $cut): string
     {
@@ -1684,8 +1618,6 @@ class ImagePull extends FOGBase
     }
     /**
      * Starts the child with its stdin and stdout as pipes.
-     *
-     * @return bool
      */
     private function _startChild(): bool
     {
@@ -1718,8 +1650,6 @@ class ImagePull extends FOGBase
      * to move.
      *
      * @param string $data The bytes.
-     *
-     * @return void
      */
     private function _writeAll(string $data): void
     {
@@ -1750,8 +1680,6 @@ class ImagePull extends FOGBase
     /**
      * Reads the next message from the child, skipping {"hashing"} lines.
      * Any byte read is progress.
-     *
-     * @return array
      */
     private function _readMessage(): array
     {
@@ -1769,8 +1697,6 @@ class ImagePull extends FOGBase
     }
     /**
      * Reads one line from the child.
-     *
-     * @return string
      */
     private function _readLine(): string
     {
@@ -1839,8 +1765,6 @@ class ImagePull extends FOGBase
     }
     /**
      * Kills the child, if one runs, and collects it.
-     *
-     * @return void
      */
     private function _killChild(): void
     {

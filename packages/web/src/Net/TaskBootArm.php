@@ -116,8 +116,6 @@ class TaskBootArm extends FOGBase
      * @param bool   $newBoot whether this request is a new boot
      * @param string $who     the host name or MAC, for the log only
      * @param array  $io      the seams
-     *
-     * @return string
      */
     private static function _arm(
         int $taskId,
@@ -263,8 +261,6 @@ class TaskBootArm extends FOGBase
      * an unreadable setting or any other value keeps it on (fail closed).
      *
      * @param array $io the seams
-     *
-     * @return bool
      */
     private static function _matchRequired(array $io): bool
     {
@@ -276,8 +272,6 @@ class TaskBootArm extends FOGBase
     }
     /**
      * The default seams: the FOG database, the clock and the fault log.
-     *
-     * @return array
      */
     public static function defaultIo(): array
     {
@@ -320,8 +314,6 @@ class TaskBootArm extends FOGBase
      * @param string $who    the host name or MAC
      * @param string $ip     the requester
      * @param string $result what happened
-     *
-     * @return void
      */
     private static function _say(
         array $io,
@@ -343,8 +335,6 @@ class TaskBootArm extends FOGBase
      * @param string $who    the host name or MAC
      * @param string $ip     the requester
      * @param string $result what happened
-     *
-     * @return string
      */
     public static function line(
         string $source,

@@ -54,8 +54,6 @@ class NodeRegisterClient
 
     /**
      * The production seams.
-     *
-     * @return array
      */
     private static function _io(): array
     {
@@ -96,8 +94,6 @@ class NodeRegisterClient
      * character, no markup character, at most 200 characters.
      *
      * @param string $text The text.
-     *
-     * @return string
      */
     private static function _plain(string $text): string
     {

@@ -597,8 +597,6 @@ class PXEMenuOptions extends FOGController
     /**
      * Whether the top menu's countdown can boot this item: a plain item on
      * the top menu. save() and IpxeBootMenu both ask this one rule.
-     *
-     * @return bool
      */
     public function canBeDefault(): bool
     {

@@ -85,8 +85,6 @@ class NodeReportClient
 
     /**
      * The production seams.
-     *
-     * @return array
      */
     private static function _io(): array
     {
@@ -169,8 +167,6 @@ class NodeReportClient
 
     /**
      * The HTTP code of the last answer; 0 when none came.
-     *
-     * @return int
      */
     public function lastCode(): int
     {
@@ -182,8 +178,6 @@ class NodeReportClient
      * distinct line.
      *
      * @param string $line What happened.
-     *
-     * @return void
      */
     public function note(string $line): void
     {

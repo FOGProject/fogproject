@@ -762,8 +762,6 @@ class NetworkSettings
      *
      * @param string $ip      a canonical IPv4 address
      * @param array  $subnets _subnets()
-     *
-     * @return bool
      */
     private static function _inAny(string $ip, array $subnets): bool
     {
@@ -821,8 +819,6 @@ class NetworkSettings
     /**
      * @param string $ip      a canonical IPv4 address
      * @param array  $subnets subnets()
-     *
-     * @return bool
      */
     public static function inAny(string $ip, array $subnets): bool
     {
@@ -844,8 +840,6 @@ class NetworkSettings
      * that it names a /64.
      *
      * @param string $bin an address as 16 bytes of binary
-     *
-     * @return bool
      */
     public static function isNetwork64(string $bin): bool
     {
@@ -855,8 +849,6 @@ class NetworkSettings
      * Whether an IPv6 address is link-local, fe80::/10.
      *
      * @param string $bin an address as 16 bytes of binary
-     *
-     * @return bool
      */
     public static function isLinkLocal6(string $bin): bool
     {
@@ -868,8 +860,6 @@ class NetworkSettings
      * loopback, link-local and multicast are not.
      *
      * @param string $bin an address as 16 bytes of binary
-     *
-     * @return bool
      */
     public static function isScopeable6(string $bin): bool
     {

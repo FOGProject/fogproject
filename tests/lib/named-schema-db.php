@@ -71,8 +71,6 @@ function namedDbOpen(): \PDO
  *
  * @param \PDO   $pdo The connection the PDODB uses.
  * @param string $db  The database name.
- *
- * @return void
  */
 function namedUseDatabase(\PDO $pdo, string $db): void
 {
@@ -141,8 +139,6 @@ function namedExecutor(NamedErrorSink $sink): Closure
  * A PHP expression for a steps list with one realistic step: a table with a
  * `longtext NOT NULL DEFAULT ''` column, and an ADD COLUMN on `hosts` that a
  * callable guards with an information_schema check. Both are idempotent.
- *
- * @return string
  */
 function namedRealisticSteps(): string
 {

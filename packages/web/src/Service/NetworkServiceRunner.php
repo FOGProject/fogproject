@@ -459,8 +459,6 @@ class NetworkServiceRunner extends FOGService
      *
      * @param array $dhcp4 the managed answer of NetworkServices for dhcp4
      * @param array $dhcp6 the managed answer of NetworkServices for dhcp6
-     *
-     * @return bool
      */
     public static function settingsUnknown(array $dhcp4, array $dhcp6): bool
     {
@@ -757,8 +755,6 @@ class NetworkServiceRunner extends FOGService
      * @param string $when     the time written, for the header
      * @param int    $id       the request id, for the header
      * @param string $by       what asked for the change, for the header
-     *
-     * @return string
      */
     public static function networkFileText(
         array $config,
@@ -972,8 +968,6 @@ class NetworkServiceRunner extends FOGService
      *
      * @param string $text the text
      * @param int    $max  the most bytes
-     *
-     * @return string
      */
     public static function tailText(string $text, int $max): string
     {
@@ -1447,8 +1441,6 @@ class NetworkServiceRunner extends FOGService
      * The first sentence of a failed script run.
      *
      * @param array $run runScript()
-     *
-     * @return string
      */
     private static function _failHead(array $run): string
     {
@@ -1484,8 +1476,6 @@ class NetworkServiceRunner extends FOGService
      *
      * @param array  $again runScript() of the rerun
      * @param string $what  'settings' or 'reservations'
-     *
-     * @return string
      */
     private static function _backText(array $again, string $what): string
     {
@@ -1499,8 +1489,6 @@ class NetworkServiceRunner extends FOGService
      * @param string $head _failHead()
      * @param string $back _backText()
      * @param array  $run  runScript() of the failed run
-     *
-     * @return string
      */
     private static function _failText(string $head, string $back, array $run): string
     {
@@ -1516,8 +1504,6 @@ class NetworkServiceRunner extends FOGService
      *
      * @param array  $errors field => error code
      * @param string $prefix REFUSED or REFUSED_SCOPE
-     *
-     * @return string
      */
     private static function _refusedText(
         array $errors,
@@ -1533,8 +1519,6 @@ class NetworkServiceRunner extends FOGService
      * Never the values: they are the input that was refused.
      *
      * @param array $errors field => code
-     *
-     * @return string
      */
     private static function _codes(array $errors): string
     {
@@ -1791,8 +1775,6 @@ class NetworkServiceRunner extends FOGService
      * Whether the text of a reservations or scopes file holds a data line.
      *
      * @param string $text the file's text
-     *
-     * @return bool
      */
     private static function _hasDataLines(string $text): bool
     {
@@ -2658,8 +2640,6 @@ class NetworkServiceRunner extends FOGService
      *                              NetworkDnsRecordManager
      * @param callable $reconcile   reconcileReservations(), reconcileScopes()
      *                              or reconcileDnsRecords()
-     *
-     * @return void
      */
     private function _reconcileTable(
         string $noun,

@@ -940,8 +940,6 @@ class TaskManagement extends FOGPage
      * Rendered into data-i18n on the page's root, so a refresh writes the
      * same words the first paint did. The script formats nothing itself.
      * %d, %s and the numbered forms are replaced by the script.
-     *
-     * @return array
      */
     private static function _sessionI18n(): array
     {
@@ -976,8 +974,6 @@ class TaskManagement extends FOGPage
      * Text for a session's max wait, which is stored in seconds.
      *
      * @param int $seconds The msMaxwait value.
-     *
-     * @return string
      */
     private static function _maxWaitText(int $seconds): string
     {
@@ -2587,8 +2583,6 @@ class TaskManagement extends FOGPage
      *
      * @param int $preset    The session's sessclients value.
      * @param int $assocRows The association rows for the session.
-     *
-     * @return int
      */
     private static function _expectedClients(int $preset, int $assocRows): int
     {
@@ -2990,8 +2984,6 @@ class TaskManagement extends FOGPage
      * The badge class for a multicast session's state.
      *
      * @param int $stateID The session's task state id.
-     *
-     * @return string
      */
     private static function _sessionStateClass(int $stateID): string
     {

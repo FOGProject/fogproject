@@ -177,8 +177,6 @@ class ImagePullNodeSource implements ImagePullSource
     }
     /**
      * Whether the node pulls the image now (StorageNode::pullEligible()).
-     *
-     * @return bool
      */
     public function eligible(): bool
     {
@@ -195,8 +193,6 @@ class ImagePullNodeSource implements ImagePullSource
     }
     /**
      * Never called: keepsLocalFiles() is false.
-     *
-     * @return void
      */
     public function foundLocalFiles(): void
     {

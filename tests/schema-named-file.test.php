@@ -80,8 +80,6 @@ foreach ([
  * Write a fixture file that returns $steps, and report its problems.
  *
  * @param string $php The PHP expression for the steps list.
- *
- * @return array
  */
 $problems = static function (string $php): array {
     $file = namedFixture($php);

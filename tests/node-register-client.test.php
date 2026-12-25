@@ -67,8 +67,6 @@ class RegClientSeen
 
     /**
      * Forgets the posts. A method, so the checks read what the closures wrote.
-     *
-     * @return void
      */
     public static function reset(): void
     {

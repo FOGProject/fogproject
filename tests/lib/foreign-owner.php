@@ -22,8 +22,6 @@
  * status when the child ran.
  *
  * @param array $argv the calling test's argv
- *
- * @return void
  */
 function fogForeignOwnerReexec(array $argv): void
 {

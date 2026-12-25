@@ -139,8 +139,6 @@ class FosScriptsEndpoint extends FOGBase
      *
      * @param string $tree  postinit or postdownload.
      * @param array  $files The files.
-     *
-     * @return array
      */
     private static function _listing(string $tree, array $files): array
     {
@@ -162,8 +160,6 @@ class FosScriptsEndpoint extends FOGBase
      * @param int    $set  The group whose set is read.
      * @param string $tree postinit or postdownload.
      * @param string $path The path under the tree.
-     *
-     * @return array
      */
     private static function _script(int $set, string $tree, string $path): array
     {
@@ -186,8 +182,6 @@ class FosScriptsEndpoint extends FOGBase
      *
      * @param int    $status the status code
      * @param string $body   the body
-     *
-     * @return array
      */
     private static function _text(int $status, string $body): array
     {

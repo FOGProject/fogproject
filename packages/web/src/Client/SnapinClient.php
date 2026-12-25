@@ -102,8 +102,6 @@ class SnapinClient extends FOGClient
      *
      * @param mixed $StorageGroup the SNAPIN_GROUP slot
      * @param mixed $StorageNode  the SNAPIN_NODE slot
-     *
-     * @return bool
      */
     private static function _hookAnswered($StorageGroup, $StorageNode): bool
     {

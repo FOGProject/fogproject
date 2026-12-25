@@ -70,8 +70,6 @@ class WinpeManagement extends FOGPage
      * The words for the state of a media row.
      *
      * @param bool $complete whether all three files are recorded
-     *
-     * @return string
      */
     private static function _status(bool $complete): string
     {

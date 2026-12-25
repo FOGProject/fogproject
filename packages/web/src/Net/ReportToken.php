@@ -79,8 +79,6 @@ class ReportToken extends FOGBase
     }
     /**
      * The default seam: the FOG database.
-     *
-     * @return array
      */
     public static function defaultIo(): array
     {
@@ -100,8 +98,6 @@ class ReportToken extends FOGBase
      *
      * @param object|null $Host the host the posted MAC resolved to
      * @param string      $raw  the posted fogreporttoken, as sent
-     *
-     * @return string
      */
     public static function refusal($Host, string $raw): string
     {
@@ -161,8 +157,6 @@ class ReportToken extends FOGBase
      * @param string $hostCreated      the host's createdTime
      * @param array  $taskCreatedTimes the createdTime of each active task
      * @param int    $now              the current time, as a Unix time
-     *
-     * @return bool
      */
     public static function registrationWindow(
         string $hostCreated,

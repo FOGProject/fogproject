@@ -1440,8 +1440,6 @@ class Schema extends FOGController
     public static $namedFile = null;
     /**
      * The path of the named steps file in use.
-     *
-     * @return string
      */
     public static function namedFilePath(): string
     {
@@ -1490,8 +1488,6 @@ class Schema extends FOGController
      * branches that each add a step then add two files, and git merges them
      * without a conflict. It sits beside the frozen file, so a test that
      * points $namedFile at a fixture gets that fixture's directory.
-     *
-     * @return string
      */
     public static function namedDirPath(): string
     {
@@ -1569,8 +1565,6 @@ class Schema extends FOGController
      * Whether a value is a well-formed named step ID.
      *
      * @param mixed $id The value.
-     *
-     * @return bool
      */
     public static function isValidNamedId($id): bool
     {

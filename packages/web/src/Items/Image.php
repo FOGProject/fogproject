@@ -397,8 +397,6 @@ class Image extends FOGController
      * @param int    $exceptID an image that may have the folder
      *
      * @throws \PDOException when the read fails, so the caller refuses
-     *
-     * @return bool
      */
     public static function pathInUse(string $path, int $exceptID = 0): bool
     {

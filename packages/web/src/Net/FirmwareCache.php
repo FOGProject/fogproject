@@ -357,8 +357,6 @@ final class FirmwareCache
      * dbx Update task. resolve() and hostinfoFields() share this one rule.
      *
      * @param object|null $Task the host's task
-     *
-     * @return bool
      */
     public static function isCacheTask($Task): bool
     {

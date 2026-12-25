@@ -298,8 +298,6 @@ class ImageArchiveStore
      * first, in every archive mode.
      *
      * @param int $pid The parent's id at the start; 0 turns the check off.
-     *
-     * @return void
      */
     public function stopWithParent(int $pid): void
     {
@@ -307,8 +305,6 @@ class ImageArchiveStore
     }
     /**
      * Throws when the parent is gone, at a safe point of a loop.
-     *
-     * @return void
      *
      * @throws \RuntimeException with the code CAUSE_ABORT
      */
@@ -323,8 +319,6 @@ class ImageArchiveStore
      * [A-Za-z0-9._-].
      *
      * @param string $serverDir The name.
-     *
-     * @return bool
      */
     public static function validServerDir(string $serverDir): bool
     {
@@ -347,8 +341,6 @@ class ImageArchiveStore
      * Keeps only [A-Za-z0-9._-] of a trimmed text.
      *
      * @param string $text The text.
-     *
-     * @return string
      */
     public static function cleanId(string $text): string
     {
@@ -397,8 +389,6 @@ class ImageArchiveStore
      * @param string $uuid      The FOG_UUID setting.
      * @param string $machineId The machine id.
      * @param string $hostname  The hostname, for display.
-     *
-     * @return string
      */
     public static function ownerLine(string $uuid, string $machineId, string $hostname): string
     {
@@ -491,8 +481,6 @@ class ImageArchiveStore
      *
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
-     *
-     * @return string
      */
     private static function _remoteOwner(string $root, string $serverDir): string
     {
@@ -506,8 +494,6 @@ class ImageArchiveStore
      *
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
-     *
-     * @return bool
      */
     public static function ownerExists(string $root, string $serverDir): bool
     {
@@ -525,8 +511,6 @@ class ImageArchiveStore
      *
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
-     *
-     * @return bool
      */
     public static function ownerEmpty(string $root, string $serverDir): bool
     {
@@ -550,8 +534,6 @@ class ImageArchiveStore
      *                          sftp_lstat($path).
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
-     *
-     * @return bool
      */
     public static function remoteUnclaimed($ssh, string $root, string $serverDir): bool
     {
@@ -679,8 +661,6 @@ class ImageArchiveStore
      *
      * @param string $from The file.
      * @param string $to   The new name.
-     *
-     * @return bool
      */
     protected function linkFile(string $from, string $to): bool
     {
@@ -758,8 +738,6 @@ class ImageArchiveStore
     }
     /**
      * How many errors this instance logged.
-     *
-     * @return int
      */
     public function errorCount(): int
     {
@@ -772,8 +750,6 @@ class ImageArchiveStore
      *
      * @param string $serverDir The per-server folder.
      * @param string $rel       The path, relative to the root.
-     *
-     * @return bool
      */
     public static function validPending(string $serverDir, string $rel): bool
     {
@@ -797,8 +773,6 @@ class ImageArchiveStore
      * The start of every pending path: ".chunks/<server>/pending/".
      *
      * @param string $serverDir The per-server folder.
-     *
-     * @return string
      */
     public static function pendingPrefix(string $serverDir): string
     {
@@ -810,8 +784,6 @@ class ImageArchiveStore
      *
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
-     *
-     * @return bool
      */
     public static function hasTree(string $root, string $serverDir): bool
     {
@@ -837,8 +809,6 @@ class ImageArchiveStore
      *
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
-     *
-     * @return bool
      */
     public static function pendingRootExists(string $root, string $serverDir): bool
     {
@@ -851,8 +821,6 @@ class ImageArchiveStore
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
      * @param string $rel       The pending path, relative to the root.
-     *
-     * @return bool
      */
     public static function pendingExists(string $root, string $serverDir, string $rel): bool
     {
@@ -889,8 +857,6 @@ class ImageArchiveStore
      * @param string $serverDir  The per-server folder.
      * @param int    $imageID    The image.
      * @param int    $generation The generation.
-     *
-     * @return bool
      */
     public static function recipeExists(string $root, string $serverDir, int $imageID, int $generation): bool
     {
@@ -1229,8 +1195,6 @@ class ImageArchiveStore
      * the database, so the child checks it again.
      *
      * @param string $rel The path, relative to the root.
-     *
-     * @return bool
      */
     public static function validNewPath(string $rel): bool
     {
@@ -1241,8 +1205,6 @@ class ImageArchiveStore
      * empty, "." or ".." part and no control character.
      *
      * @param string $rel The path.
-     *
-     * @return bool
      */
     public static function validRelPath(string $rel): bool
     {
@@ -1481,8 +1443,6 @@ class ImageArchiveStore
      * @param int   $irID       The restore.
      * @param array $expected   path => ['size', 'sha256']
      *
-     * @return void
-     *
      * @throws \RuntimeException
      */
     private function _rebuild(int $imageID, int $generation, int $irID, array $expected): void
@@ -1599,8 +1559,6 @@ class ImageArchiveStore
      * the same number, so the two cannot disagree.
      *
      * @param int $need The rebuilt size, in bytes.
-     *
-     * @return int
      */
     public static function withMargin(int $need): int
     {
@@ -1615,8 +1573,6 @@ class ImageArchiveStore
      * as before.
      *
      * @param int $need The rebuilt size, in bytes.
-     *
-     * @return void
      *
      * @throws \RuntimeException with the cause "other"
      */
@@ -1646,8 +1602,6 @@ class ImageArchiveStore
      * boots no FOG, so it cannot use FOGBase::formatByteSize().
      *
      * @param float $bytes The bytes.
-     *
-     * @return string
      */
     private static function _formatBytes(float $bytes): string
     {
@@ -1929,8 +1883,6 @@ class ImageArchiveStore
      * restore/<id>.result.json.<pid>.tmp for each id.
      *
      * @param string[] $ids The restore ids.
-     *
-     * @return void
      */
     private function _dropRestores(array $ids): void
     {
@@ -2162,8 +2114,6 @@ class ImageArchiveStore
      * @param string $file The file.
      * @param string $text The contents.
      *
-     * @return void
-     *
      * @throws \RuntimeException on any error
      */
     private function _writeFile(string $file, string $text): void
@@ -2200,8 +2150,6 @@ class ImageArchiveStore
      * @param int $bytes   Their bytes on disk.
      * @param int $logical The rebuilt size of every kept generation.
      *
-     * @return void
-     *
      * @throws \RuntimeException when the folder is refused or the file
      *                           cannot be written
      */
@@ -2228,8 +2176,6 @@ class ImageArchiveStore
      * @param string   $text The text.
      * @param string   $path The file, for the message.
      *
-     * @return void
-     *
      * @throws \RuntimeException when the write fails
      */
     private static function _put($fh, string $text, string $path): void
@@ -2249,8 +2195,6 @@ class ImageArchiveStore
      * @param resource $fh   The stream.
      * @param string   $path The file, for the message.
      *
-     * @return void
-     *
      * @throws \RuntimeException when the flush fails
      */
     private static function _close($fh, string $path): void
@@ -2267,8 +2211,6 @@ class ImageArchiveStore
      * crash. Best effort: PHP before 8.1 has no fsync().
      *
      * @param string $dir The folder.
-     *
-     * @return void
      */
     private static function _syncDir(string $dir): void
     {
@@ -2288,8 +2230,6 @@ class ImageArchiveStore
      *
      * @param string $archive The archive folder.
      * @param array  $keep    "<imageID>/<generation>" => true.
-     *
-     * @return void
      */
     private function _dropRecipes(string $archive, array $keep): void
     {
@@ -2314,8 +2254,6 @@ class ImageArchiveStore
      * already is fine.
      *
      * @param string $rel The pending folder, relative to the root.
-     *
-     * @return void
      */
     private function _dropPending(string $rel): void
     {
@@ -2394,8 +2332,6 @@ class ImageArchiveStore
      * Deletes a path, logging an error when it cannot.
      *
      * @param string $path The path.
-     *
-     * @return void
      */
     private function _dropOrFail(string $path): void
     {
@@ -2408,8 +2344,6 @@ class ImageArchiveStore
      * followed. A path that is not there is a success.
      *
      * @param string $path The path.
-     *
-     * @return bool
      */
     private function _deleteTree(string $path): bool
     {
@@ -2437,8 +2371,6 @@ class ImageArchiveStore
      * @param bool   $strict  True to throw on a link or a folder that cannot
      *                        be read (the sweep's recipes); false skips a
      *                        link (a pending folder).
-     *
-     * @return void
      *
      * @throws \RuntimeException when a folder or an entry cannot be read
      */
@@ -2502,8 +2434,6 @@ class ImageArchiveStore
      * The path of folders below <real root>/.chunks/<server>, unchecked.
      *
      * @param string[] $parts The folders below the per-server folder.
-     *
-     * @return string
      */
     private function _path(array $parts): string
     {
@@ -2592,8 +2522,6 @@ class ImageArchiveStore
      *
      * @param string $message The message.
      * @param string $path    The path; '' for none.
-     *
-     * @return void
      */
     private function _fail(string $message, string $path): void
     {
@@ -2604,8 +2532,6 @@ class ImageArchiveStore
      * Writes one log line, with no control character in it.
      *
      * @param string $line The line.
-     *
-     * @return void
      */
     private function _log(string $line): void
     {

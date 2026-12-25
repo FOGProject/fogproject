@@ -51,8 +51,6 @@ interface ImagePullSource
 
     /**
      * Whether the pull may go on.
-     *
-     * @return bool
      */
     public function eligible(): bool;
 
@@ -65,8 +63,6 @@ interface ImagePullSource
 
     /**
      * Records that the pull stopped for files in the image folder.
-     *
-     * @return void
      */
     public function foundLocalFiles(): void;
 
@@ -118,8 +114,6 @@ interface ImagePullSource
     /**
      * Whether a request the network cut shows as a pause. A remote server's
      * link shows a pause; the node pull keeps its Failed row text.
-     *
-     * @return bool
      */
     public function pausesOnCut(): bool;
 }

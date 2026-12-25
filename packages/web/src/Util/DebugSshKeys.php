@@ -130,8 +130,6 @@ class DebugSshKeys
      * @param object $Task     the task hostinfo.php answers for
      * @param object $TaskType that task's type, as hostinfo.php loaded it
      * @param string $value    the setting's stored value
-     *
-     * @return string
      */
     public static function forTask($Task, $TaskType, string $value): string
     {
@@ -154,8 +152,6 @@ class DebugSshKeys
      * SQL) may have written without the check. It fails closed: no keys.
      *
      * @param string $value the stored value
-     *
-     * @return string
      */
     public static function normalizeStored(string $value): string
     {
@@ -176,8 +172,6 @@ class DebugSshKeys
      * @param string $old        the normalized value before
      * @param string $new        the normalized value after
      * @param string $permission the permission the writer checked
-     *
-     * @return void
      */
     public static function recordChange(string $old, string $new, string $permission): void
     {

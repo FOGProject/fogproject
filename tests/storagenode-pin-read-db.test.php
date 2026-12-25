@@ -89,8 +89,6 @@ class SnpPage extends \FOG\Pages\StorageNodeManagement
 
     /**
      * Forget the reads so far.
-     *
-     * @return void
      */
     public static function resetReads(): void
     {

@@ -130,8 +130,6 @@ final class ScriptTree
      *
      * @param string $base the folder the segments start from
      * @param array  $segs the path segments
-     *
-     * @return array|null
      */
     public static function lstatChain(string $base, array $segs): ?array
     {
@@ -155,8 +153,6 @@ final class ScriptTree
      * `..` segment, no control character.
      *
      * @param string $path the path
-     *
-     * @return bool
      */
     public static function okPath(string $path): bool
     {
@@ -178,8 +174,6 @@ final class ScriptTree
      * JSON, which cannot carry it.
      *
      * @param string $name the segment
-     *
-     * @return bool
      */
     public static function okName(string $name): bool
     {

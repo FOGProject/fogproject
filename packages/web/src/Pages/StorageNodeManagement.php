@@ -2350,8 +2350,6 @@ class StorageNodeManagement extends FOGPage
      * The button shows only for a pending key, and it posts the fingerprint
      * shown, so a key that arrives after the page was drawn is not approved
      * by mistake.
-     *
-     * @return string
      */
     private function _reportKeyHtml(): string
     {
@@ -2452,8 +2450,6 @@ class StorageNodeManagement extends FOGPage
      * Whether a node address belongs to this server. A test replaces it.
      *
      * @param string $host The node address.
-     *
-     * @return bool
      */
     protected static function isThisServer(string $host): bool
     {

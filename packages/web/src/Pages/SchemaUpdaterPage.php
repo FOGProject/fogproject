@@ -201,8 +201,6 @@ class SchemaUpdaterPage extends FOGPage
      *
      * @param int   $lastApplied The last positional step that was applied.
      * @param array $applied     Label => hash of the steps this run applied.
-     *
-     * @return void
      */
     private static function _keepProgress(int $lastApplied, array $applied): void
     {

@@ -685,8 +685,6 @@ class NetworkScopes
      * row hands out nothing, so every reader treats it as having no pool.
      *
      * @param array $row a scope row (rangeStart, rangeEnd)
-     *
-     * @return bool
      */
     public static function isSiteOnly(array $row): bool
     {
@@ -1510,8 +1508,6 @@ class NetworkScopes
      * @param int   $nodeID         the site node id
      * @param array $enabledNodeIDs the ids in the group's enablednodes
      * @param bool  $online         whether the node item reports online
-     *
-     * @return bool
      */
     public static function nodeEligible(
         int $nodeID,
@@ -1539,8 +1535,6 @@ class NetworkScopes
      * @param int $long the address as int
      * @param int $net  the network as int
      * @param int $mask the mask as int
-     *
-     * @return bool
      */
     private static function _inNetwork(int $long, int $net, int $mask): bool
     {
@@ -1556,8 +1550,6 @@ class NetworkScopes
      * @param string $ip        the client address (REMOTE_ADDR)
      * @param array  $rows      the scopes that name a profile: network,
      *                          prefix, regProfileID
-     *
-     * @return bool
      */
     public static function profileAllowed(int $profileID, string $ip, array $rows): bool
     {
@@ -1645,8 +1637,6 @@ class NetworkScopes
      *
      * @param array $row id, network, prefix, rangeStart, rangeEnd, dns,
      *                   leaseTime, interface
-     *
-     * @return string|null
      */
     private static function _renderV6(array $row): ?string
     {
@@ -1685,8 +1675,6 @@ class NetworkScopes
      *
      * @param string $text the text, trimmed
      * @param int    $max  the most characters
-     *
-     * @return bool
      */
     private static function _textOk(string $text, int $max): bool
     {
@@ -1821,8 +1809,6 @@ class NetworkScopes
      * @param int $maskA mask A
      * @param int $netB  network B
      * @param int $maskB mask B
-     *
-     * @return bool
      */
     public static function overlaps(int $netA, int $maskA, int $netB, int $maskB): bool
     {

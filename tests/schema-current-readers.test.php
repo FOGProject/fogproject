@@ -42,8 +42,6 @@ $t = new FogChecks();
  * The code of a file, with comments and whitespace tokens dropped.
  *
  * @param string $src The PHP source.
- *
- * @return string
  */
 function readersCode(string $src): string
 {

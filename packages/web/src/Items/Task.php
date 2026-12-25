@@ -159,8 +159,6 @@ class Task extends TaskType
      * kept the number and dropped the unit, so every page showed "/min".
      *
      * @param string $raw The first field of the status line.
-     *
-     * @return string
      */
     public static function normalizeRate(string $raw): string
     {
@@ -192,8 +190,6 @@ class Task extends TaskType
      * A stored rate in bytes per minute, or null with no known unit.
      *
      * @param string $rate A bpm value as normalizeRate() writes it.
-     *
-     * @return ?float
      */
     public static function rateBytes(string $rate): ?float
     {
