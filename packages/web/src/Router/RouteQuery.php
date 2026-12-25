@@ -473,7 +473,7 @@ final class RouteQuery extends FOGBase
      *
      * @return bool
      */
-    private static function _rowsMatch($class, array $ids, $where)
+    public static function _rowsMatch($class, array $ids, $where)
     {
         if (count($ids) < 1) {
             return false;

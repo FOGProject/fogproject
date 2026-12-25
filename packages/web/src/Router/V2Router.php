@@ -20,7 +20,8 @@ use FOG\Base\FOGBase;
  * Matches a v2 request, runs the gates and prints the answer (ADR 0050).
  *
  * RouteAuth::_openV2() signed the caller in already. The gates are the ones
- * Route::runMatches() runs, in the same order.
+ * Route::runMatches() runs, in the same order. V2Handler::missing() comes after
+ * them: on v1 a missing object passes, and the operation finds it.
  *
  * @category V2Router
  * @package  FOGProject
@@ -72,14 +73,22 @@ final class V2Router extends FOGBase
                 // lost the object since.
                 V2Scope::assertVisible($route['class'], $id);
             }
+            // Before the key, the query and the body: a malformed request
+            // must not tell a missing object from a hidden one (#3769).
+            $missing = $id ? V2Handler::missing($route, $id) : null;
             if ('POST' === $route['method']) {
+                // For a missing object it only repeats what the same request got.
                 Idempotency::begin(
                     'POST',
                     Route::$_logicalRequestPath,
                     RouteEntityWrite::_idempotencyBody(),
                     self::base() . $path,
-                    $route['secret']
+                    $route['secret'],
+                    null !== $missing
                 );
+            }
+            if (null !== $missing) {
+                throw $missing;
             }
             list($status, $body, $headers) = V2Handler::handle($scope, $route, $id);
         } catch (\Exception $e) {

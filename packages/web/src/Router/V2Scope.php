@@ -16,6 +16,7 @@ namespace FOG\Router;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\AgentEnrollment;
+use FOG\Items\Host;
 use FOG\Items\MulticastSession;
 use FOG\Managers\BootPinManager;
 use FOG\Webhook\Endpoints;
@@ -90,12 +91,11 @@ class V2Scope extends FOGBase
             case 'imageverification':
                 return Authorization::scopedObjectWhere('image', '`imageVerifications`.`ivImageID`');
             case 'agentenrollment':
-                // Pending is all v2 shows. A request that names no host is
-                // about no site, and only an approval can give it one.
-                $host = Authorization::scopedObjectWhere('host', '`agentEnrollment`.`aeHostID`');
-
-                return "`agentEnrollment`.`aeState` = '" . AgentEnrollment::STATE_PENDING . "'"
-                    . (null === $host ? '' : " AND (COALESCE(`agentEnrollment`.`aeHostID`, 0) = 0 OR $host)");
+                // Pending is all v2 shows.
+                return RouteQuery::_andWhere(
+                    "`agentEnrollment`.`aeState` = '" . AgentEnrollment::STATE_PENDING . "'",
+                    self::_enrollmentHost()
+                );
         }
 
         return null;
@@ -160,23 +160,52 @@ class V2Scope extends FOGBase
             return (new BootPinManager())->canSee($id);
         }
         $where = self::where($class);
-        if (null === $where) {
-            return true;
+
+        return null === $where || RouteQuery::_rowsMatch($class, [(int)$id], $where);
+    }
+    /**
+     * Whether a row is there for the caller, by the boundary RouteRead::listem()
+     * gives the v2 list of the class. An agent enrollment that is decided is
+     * there too: its actions answer 409.
+     *
+     * One query answers for a row that does not exist and for one the caller
+     * may not see, so they get one answer also when a boundary cannot be read.
+     * A boot PIN has no boundary in SQL: visible() decides after this. A failed
+     * read answers no, except in a transaction, where it throws.
+     *
+     * @param string $class The lowercased class.
+     * @param int    $id    The id.
+     *
+     * @return bool
+     */
+    public static function has($class, $id)
+    {
+        $where = 'agentenrollment' === $class ? self::_enrollmentHost() : self::where($class);
+        if (!isset(V2Routes::SERVICES[$class])) {
+            $classVars = RouteRead::_classVars($class);
+            $where = RouteQuery::_andWhere(
+                $where,
+                RouteQuery::_ownerScopeWhere($class, $classVars, $classVars['databaseTable'])
+            );
         }
-        $classVars = RouteRead::_classVars($class);
-        $res = self::$DB->query(
-            sprintf(
-                'SELECT COUNT(*) AS `cnt` FROM `%1$s` WHERE `%1$s`.`%2$s` = :id AND %3$s',
-                $classVars['databaseTable'],
-                $classVars['databaseFields']['id'],
-                $where
-            ),
-            [],
-            ['id' => (int)$id]
-        );
-        // A read that fails proves nothing, so it shows nothing.
-        return false === $res->error
-            && (int)($res->fetch()->get()['cnt'] ?? 0) > 0;
+        if ('host' === $class) {
+            // A temporary maintenance host is in no v2 list and no v2 read.
+            $where = RouteQuery::_andWhere($where, Host::regularHostWhere('`hosts`.`hostID`'));
+        }
+
+        return RouteQuery::_rowsMatch($class, [(int)$id], $where);
+    }
+    /**
+     * The agent enrollments whose host the caller may see. A request that names
+     * no host is about no site, and only an approval can give it one.
+     *
+     * @return string|null
+     */
+    private static function _enrollmentHost()
+    {
+        $host = Authorization::scopedObjectWhere('host', '`agentEnrollment`.`aeHostID`');
+
+        return null === $host ? null : "(COALESCE(`agentEnrollment`.`aeHostID`, 0) = 0 OR $host)";
     }
     /**
      * The webhooks the caller owns, or null for a caller who sees all.
