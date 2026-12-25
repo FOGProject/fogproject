@@ -27,7 +27,7 @@ final class RemoteSnapinPick extends FOGBase
 
     public static function permissions(int $peer, int $group = 0): void
     {
-        if (Authorization::refuses('remoteserver.edit') || Authorization::refuses('snapin.create')
+        if (!FOGService::isMainServer() || Authorization::refuses('remoteserver.edit') || Authorization::refuses('snapin.create')
             || !Authorization::objectInScope('remoteserver', $peer)
             || ($group && !Authorization::objectInScope('storagegroup', $group))
         ) {
@@ -214,6 +214,9 @@ final class RemoteSnapinPick extends FOGBase
     /** One cycle under a connection-scoped lock, also used to recover stopped jobs. */
     public static function runOne(): void
     {
+        if (!FOGService::isMainServer()) {
+            return;
+        }
         $key = 'fog-snapin-pick-' . substr(hash('sha256', (string)self::$DB->link()->query('SELECT DATABASE()')->fetchColumn()), 0, 32);
         if (!(int)array_values(RemotePull::rows('SELECT GET_LOCK(?,0)', [$key])[0])[0]) {
             return;
@@ -301,6 +304,7 @@ final class RemoteSnapinPick extends FOGBase
             if (!$committed) {
                 // Only messages authored by this path are displayed; database
                 // messages can contain submitted values and must stay private.
+                // class-name consumer: only our plain runtime errors, never database subclasses.
                 $message = get_class($error) === \RuntimeException::class ? $error->getMessage() : _('The snapin pick failed.');
                 self::cleanup($stage, $path, false);
                 RemotePull::write("UPDATE remoteSnapins SET rspState='failed',rspMessage=?,rspSettings=NULL WHERE rspID=?", [$message, $id]);

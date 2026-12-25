@@ -52,16 +52,15 @@ RemotePull::$resolver = static fn (): array => ['192.0.2.4'];
 
 $bytes = 'test snapin';
 $fileBody = $bytes;
-$onDownload = null;
-$interrupted = false;
+$control = (object)['onDownload' => null, 'interrupted' => false];
 $wire = ['id' => 17, 'name' => 'Fixture', 'size' => strlen($bytes), 'sha512' => hash('sha512', $bytes), 'hasArguments' => true];
-ImagePull::$fetcher = static function ($url, $options, $receive) use (&$wire, &$fileBody, &$onDownload, &$interrupted, $pin): array {
+ImagePull::$fetcher = static function ($url, $options, $receive) use (&$wire, &$fileBody, $control, $pin): array {
     if (substr($url, -16) === 'kind=peer-snapin') {
-        if ($onDownload !== null) {
-            $onDownload();
+        if ($control->onDownload !== null) {
+            ($control->onDownload)();
         }
-        $accepted = $receive($interrupted ? substr($fileBody, 0, 3) : $fileBody, 200);
-        return ['status' => 200, 'error' => $accepted && !$interrupted ? '' : 'aborted'];
+        $accepted = $receive($control->interrupted ? substr($fileBody, 0, 3) : $fileBody, 200);
+        return ['status' => 200, 'error' => $accepted && !$control->interrupted ? '' : 'aborted'];
     }
     $item = $wire + ['args' => 'PRIVATE_SOURCE_CANARY'];
     $grant = strpos($url, '/snapintransfer/') !== false;
@@ -82,7 +81,7 @@ $submit = static fn (int $peer, array $fields = []): array => RemoteSnapinPick::
 $job = $submit(1);
 $test->check('an identical pending pick is returned', $job === $submit(1));
 RemoteSnapinPick::runOne();
-$snapin = $pdo->query("SELECT * FROM snapins WHERE sName='Local fixture'")->fetch(PDO::FETCH_ASSOC);
+$snapin = $pdo->query("SELECT * FROM snapins WHERE sName='Local fixture'")->fetch(\PDO::FETCH_ASSOC);
 $test->check('the original bytes are published', $bytes === @file_get_contents($root . '/snapins/fixture.bin'));
 $test->check('the local ID is independent and execution and sharing are disabled', $snapin
     && (int)$snapin['sID'] !== 17 && !(int)$snapin['sEnabled'] && !(int)$snapin['sAllowRemotePull']);
@@ -93,7 +92,7 @@ $refused = static function (string $label, callable $call) use ($test): void {
     try {
         $call();
         $test->check($label, false);
-    } catch (RuntimeException $error) {
+    } catch (\RuntimeException $error) {
         $test->check($label, true);
     }
 };
@@ -143,19 +142,19 @@ foreach (['hash' => str_repeat('X', strlen($bytes)), 'size' => 'short'] as $labe
         !file_exists($root . '/snapins/rejected.bin') && 0 === (int)$pdo->query("SELECT COUNT(*) FROM snapins WHERE sName='Rejected'")->fetchColumn());
 }
 $fileBody = $bytes;
-$interrupted = true;
+$control->interrupted = true;
 $submit(2, ['name' => 'Interrupted', 'file' => 'interrupted.bin']);
 RemoteSnapinPick::runOne();
 $test->check('an interrupted transfer leaves no target', !file_exists($root . '/snapins/interrupted.bin')
     && $pdo->query('SELECT rspState FROM remoteSnapins WHERE rspServerID=2')->fetchColumn() === 'failed');
-$interrupted = false;
+$control->interrupted = false;
 $stopped = $submit(2, ['name' => 'Stopped', 'file' => 'stopped.bin']);
 $partial = $root . '/.fog-snapin-pick-snapins/' . $stopped['id'] . '.part';
 file_put_contents($partial, 'unfinished');
 $pdo->prepare("UPDATE remoteSnapins SET rspState='running' WHERE rspID=?")->execute([$stopped['id']]);
 RemoteSnapinPick::runOne();
 $test->check('worker recovery discards a stopped pick', !file_exists($partial) && !file_exists($root . '/snapins/stopped.bin'));
-$onDownload = static function () use ($pdo): void {
+$control->onDownload = static function () use ($pdo): void {
     $pdo->exec("DELETE FROM rolePermissions WHERE rpName='snapin.create'");
 };
 $submit(2, ['name' => 'Revoked', 'file' => 'revoked.bin']);
@@ -170,7 +169,7 @@ $test->check('pair deletion drops only the link', 0 === (int)$pdo->query('SELECT
     && 1 === (int)$pdo->query("SELECT COUNT(*) FROM snapins WHERE sName='Local fixture'")->fetchColumn());
 $pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'snapin.create')");
 Authorization::resetCache();
-$onDownload = null;
+$control->onDownload = null;
 $refused('a new pairing does not claim an existing Snapin by name or hash', static fn () => $submit(2));
 $again = $submit(2, ['name' => 'Second peer', 'file' => 'second.bin']);
 RemoteSnapinPick::runOne();

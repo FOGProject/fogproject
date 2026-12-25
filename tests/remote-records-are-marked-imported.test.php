@@ -50,6 +50,10 @@ $fetchers = [
         ['/api/v1/imagetransfer', '/api/v1/imagetransfer/', '/api/v1/imagetransfer/firmware'],
         'pulls images and firmware, no host and no group',
     ],
+    'web/src/Service/RemoteSnapinSource.php' => [
+        ['/api/v1/snapintransfer'],
+        'reads and grants snapin files, no host and no group',
+    ],
     'web/src/Pages/RemoteServerManagement.php' => [
         [
             '/api/v1/', '/api/v1/', '/api/v1/imagetransfer', '/api/v1/imagetransfer/',
