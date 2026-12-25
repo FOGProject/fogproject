@@ -2024,7 +2024,10 @@ class TaskManagement extends FOGPage
             $where = "`logType` IN ('" . implode("','", $types) . "')";
         }
 
-        $assets = Authorization::can('host.view') ? Host::assetGridColumns($pass_vars) : [];
+        $assets = Host::assetGridColumns($pass_vars);
+        if ($assets !== [] && !Authorization::can('host.view')) {
+            $assets = [];
+        }
         $from = self::_logQueryFrom($assets);
         $logsSqlStr = "SELECT `%s` $from %s %s %s";
         $logsFilterStr = "SELECT COUNT(`%s`) $from %s";
