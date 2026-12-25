@@ -2786,8 +2786,8 @@ class RemoteServerManagement extends FOGPage
             if ($result['unshared'] > 0) {
                 $lines[] = sprintf(
                     ngettext(
-                        'The source did not share the image assignment of %d host. Check Allow remote pull and the token permissions there.',
-                        'The source did not share the image assignment of %d hosts. Check Allow remote pull and the token permissions there.',
+                        'The source did not share the image assignment of %d host. Check there that the image is enabled and allows remote pull, and check the token permissions.',
+                        'The source did not share the image assignment of %d hosts. Check there that the image is enabled and allows remote pull, and check the token permissions.',
                         $result['unshared']
                     ),
                     $result['unshared']
