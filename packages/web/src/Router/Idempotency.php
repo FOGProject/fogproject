@@ -62,6 +62,12 @@ use FOG\Webhook\SecretBox;
  * and the key would answer 409 for 24 hours. A shutdown function deletes the
  * row of a request that was never finished.
  *
+ * A MISSING OBJECT. On v2 a POST whose path names no object the caller may see
+ * is a 404, and it never owns a key (#3769). A repeat of a request that ran
+ * while the object was there still gets its stored answer, or the 409 when the
+ * first one still runs. Any other key is ignored: one that was claimed, compared
+ * or refused would tell a missing object from a hidden one.
+ *
  * WHEN THE STORE CANNOT BE USED. A client that sends the header relies on it.
  * If the table cannot be read, the request answers 503 `server.unavailable`
  * and does not run. Running it without the protection would let a retry
@@ -155,16 +161,21 @@ class Idempotency extends FOGBase
      *                       fingerprint, so a key reused across the prefixes
      *                       is a mismatch.
      * @param bool   $sealed Whether the answer holds a secret.
+     * @param bool   $gone   Whether the caller answers 404 for the object of
+     *                       the path: see A MISSING OBJECT above.
      *
      * @return void
      */
-    public static function begin($method, $path, $body, $v1Base = null, $sealed = false)
+    public static function begin($method, $path, $body, $v1Base = null, $sealed = false, $gone = false)
     {
         $key = self::_key();
         if (null === $key) {
             return;
         }
         if (1 !== preg_match('/^[\x20-\x7e]{1,' . self::MAX_KEY . '}$/', $key)) {
+            if ($gone) {
+                return;
+            }
             Route::refuse(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 'idempotency.key_invalid',
@@ -183,6 +194,9 @@ class Idempotency extends FOGBase
         );
         if ($sealed) {
             if (null === SecretBox::key()) {
+                if ($gone) {
+                    return;
+                }
                 Route::refuse(
                     HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
                     'server.unavailable',
@@ -199,7 +213,7 @@ class Idempotency extends FOGBase
         self::$_sealed = (bool)$sealed;
         $existing = null;
         try {
-            $existing = self::_claim($user, $key, $hash);
+            $existing = $gone ? self::_stored($user, $key, $hash) : self::_claim($user, $key, $hash);
         } catch (\Throwable $e) {
             Problem::logInternal($e, 'idempotency store');
             Route::refuse(
@@ -209,7 +223,7 @@ class Idempotency extends FOGBase
             );
         }
         if (null === $existing) {
-            // This request owns the key and runs.
+            // This request owns the key and runs, or its object is gone.
             return;
         }
         if (!hash_equals((string)$existing['ikRequestHash'], $hash)) {
@@ -277,6 +291,49 @@ class Idempotency extends FOGBase
         );
     }
     /**
+     * Reads the row for (user, key), past retention or not.
+     *
+     * @param int    $user The acting user id.
+     * @param string $key  The key.
+     *
+     * @throws \PDOException when the table cannot be used.
+     *
+     * @return array|null
+     */
+    private static function _row($user, $key)
+    {
+        $select = self::$DB->link()->prepare(
+            'SELECT `ikID`, `ikRequestHash`, `ikStatus`, `ikContentType`, `ikBody`, '
+            . '(`ikCreated` < (NOW() - INTERVAL ' . (int)self::RETAIN_HOURS . ' HOUR)) AS `ikExpired` '
+            . 'FROM `apiIdempotencyKeys` WHERE `ikUserID` = :user AND `ikKey` = :key'
+        );
+        $select->execute([':user' => $user, ':key' => $key]);
+        $row = $select->fetch(\PDO::FETCH_ASSOC);
+        $select->closeCursor();
+
+        return is_array($row) ? $row : null;
+    }
+    /**
+     * Reads the row of the same request, and claims nothing.
+     *
+     * @param int    $user The acting user id.
+     * @param string $key  The key.
+     * @param string $hash The request hash.
+     *
+     * @throws \PDOException when the table cannot be used.
+     *
+     * @return array|null Null for no row, for one past retention and for the
+     *                    row of a different request.
+     */
+    private static function _stored($user, $key, $hash)
+    {
+        $row = self::_row($user, $key);
+
+        return null !== $row && '1' !== (string)$row['ikExpired'] && hash_equals((string)$row['ikRequestHash'], $hash)
+            ? $row
+            : null;
+    }
+    /**
      * Inserts the row for (user, key), or reads the row that is there.
      *
      * @param int    $user The acting user id.
@@ -311,15 +368,8 @@ class Idempotency extends FOGBase
 
                 return null;
             }
-            $select = $pdo->prepare(
-                'SELECT `ikID`, `ikRequestHash`, `ikStatus`, `ikContentType`, `ikBody`, '
-                . '(`ikCreated` < (NOW() - INTERVAL ' . (int)self::RETAIN_HOURS . ' HOUR)) AS `ikExpired` '
-                . 'FROM `apiIdempotencyKeys` WHERE `ikUserID` = :user AND `ikKey` = :key'
-            );
-            $select->execute([':user' => $user, ':key' => $key]);
-            $row = $select->fetch(\PDO::FETCH_ASSOC);
-            $select->closeCursor();
-            if (!is_array($row)) {
+            $row = self::_row($user, $key);
+            if (null === $row) {
                 continue;
             }
             if ('1' !== (string)$row['ikExpired']) {

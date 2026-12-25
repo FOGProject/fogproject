@@ -136,6 +136,8 @@ $canaries = cfxCanaries($pdo);
 // image as missing on every version, so give it one.
 $pdo->exec('UPDATE `images` SET `imageOSID` = (SELECT MIN(`osID`) FROM `os`) WHERE `imageOSID` IS NULL');
 v2fSeed($pdo);
+// No class of v1 has the PINs, so the fixture seeds none. $bodyless needs one.
+$pdo->exec("INSERT INTO `bootPins` (`bpID`, `bpHash`, `bpScope`, `bpTargetID`, `bpCreatedBy`, `bpExpires`) VALUES (1, 'walk', 'image', 1, 1, '2099-01-01 00:00:00')");
 $pdo->prepare('INSERT INTO `peerExportIdentity` VALUES (1, ?)')->execute([bin2hex(random_bytes(16))]);
 $pdo->exec("UPDATE `hosts` SET `hostExportOrigin` = 'local'");
 $pdo->exec("UPDATE `groups` SET `groupExportOrigin` = 'local'");
@@ -608,8 +610,9 @@ $secrets = static function () use ($send, $note, $pdo) {
 };
 /**
  * An operation the document gives no body: a field is a 422 that names it, a
- * body that is no object a 400, and an empty object is no body. The object is
- * a missing one, so an answer other than 404 comes from the check of the body.
+ * body that is no object a 400, and an empty object is no body. A bad body is
+ * sent to an object that exists, because a missing one is a 404 before the body
+ * is read (#3769). No body is sent to a missing one, so that it does nothing.
  */
 $bodyless = static function ($method, $template) use ($send, $note) {
     $problem = static function ($r) {
@@ -623,7 +626,7 @@ $bodyless = static function ($method, $template) use ($send, $note) {
             'a field and no permission' => [['noSuchField' => 1], ['SNAP_PERMS' => 'walk.none'], '403 auth.forbidden '],
         ] as $what => list($body, $env, $want)
     ) {
-        $got = $problem(yield from $send($method, $template, 999999, '', $body, $env));
+        $got = $problem(yield from $send($method, $template, 1, '', $body, $env));
         if ($want !== $got) {
             $note("$method $template with $what answered $got, not $want");
         }
