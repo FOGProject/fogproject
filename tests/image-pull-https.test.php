@@ -43,6 +43,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('image-pull-https');
 
 use FOG\Service\ImagePull;
+use FOG\Service\ImagePullNodeSource;
 use FOG\Util\ImageIntegrity;
 
 $db = FogTestHarness::fakeDb();
@@ -1137,4 +1138,35 @@ $t->check(
 );
 
 ImagePull::$fetcher = null;
+$moveEvents = new ArrayObject();
+$moveEligible = false;
+$movePlacementMatches = false;
+$source = new ImagePullNodeSource((object)['id' => 2], [], 3, [
+    'eligible' => static function () use ($moveEvents, &$moveEligible): bool {
+        $moveEvents->append('eligibility');
+        return $moveEligible;
+    },
+    'record' => static function () use ($moveEvents): void {
+        $moveEvents->append('record');
+    }
+]);
+$source->setReceiverCheck(static function () use ($moveEvents, &$movePlacementMatches): bool {
+    $moveEvents->append('placement');
+    return $movePlacementMatches;
+});
+$t->check('an ineligible node pull refuses before resolving placement',
+    !$source->beforeMove(true) && ['eligibility'] === $moveEvents->getArrayCopy());
+$moveEligible = true;
+$moveEvents->exchangeArray([]);
+$t->check('an eligible node pull checks placement before recording a move',
+    !$source->beforeMove(true) && ['eligibility', 'placement'] === $moveEvents->getArrayCopy());
+$movePlacementMatches = true;
+$moveEvents->exchangeArray([]);
+$t->check('matching placement is checked after eligibility and before publication',
+    $source->beforeMove(true) && ['eligibility', 'placement', 'record'] === $moveEvents->getArrayCopy());
+$movePlacementMatches = false;
+$moveEvents->exchangeArray([]);
+$t->check('a moved pool is never marked verified',
+    'stopped' === $source->done(1, [], []) && ['eligibility', 'placement'] === $moveEvents->getArrayCopy());
+
 $t->finish();

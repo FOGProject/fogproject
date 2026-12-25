@@ -910,6 +910,7 @@ class ImagePull extends FOGBase
                 $latest = $this->imageRow($imageID);
                 return null !== $latest
                     && (string)$latest['path'] === (string)$image['path']
+                    && (int)$latest['generation'] === (int)$image['generation']
                     && '' === ImagingEngine::stateRefusal($latest['dataState'] ?? null)
                     && $this->receiverRoot($target, $imageID) === $receiver->ftppath;
             };

@@ -293,4 +293,14 @@ $pdo->prepare('UPDATE storageNodePaths SET snpPath = ?, snpFilesystemUUID = ? WH
 $t->check('a local read refuses a symlinked pool root', "Storage path $base/link is unavailable" === $refusal());
 $t->check('a default pool away from the legacy root does not count as the legacy root',
     !StoragePaths::usesLegacyImageRoot(3, 4));
+$replica = StoragePaths::addPool(3, '/receiver-pool', '0123-abcd');
+$pdo->exec("UPDATE storageNodePaths SET snpFtpPath = '/receiver-alias' WHERE snpID = $replica");
+$pdo->exec("INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID) VALUES (6, 'replica', 'replica', 1, 1)");
+$pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (6, 1, $separate), (6, 3, $replica)");
+$copy = new Image(6);
+$target = new StorageNode(3);
+$t->check('the same image has independently resolved sender and receiver paths and transport aliases',
+    ['path' => '/separate-pool', 'ftppath' => '/separate-ftp', 'managed' => true] === StoragePaths::placement($copy, $node)
+    && ['path' => '/receiver-pool', 'ftppath' => '/receiver-alias', 'managed' => true] === StoragePaths::placement($copy, $target));
+
 $t->finish();

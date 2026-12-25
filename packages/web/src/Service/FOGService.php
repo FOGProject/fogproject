@@ -1964,12 +1964,14 @@ abstract class FOGService extends FOGBase
                 $syncTargetDir = rtrim((string)$realBase, '/') . '/';
             }
             $removeDir = '/' . trim($destination['ftppath'] ?? $StorageNode->{$pathField}, '/') . '/';
-            if (($destination['managed'] ?? false)
-                && (!self::$FOGFTP->exists($removeDir . '.mntcheck')
-                    || false === self::$FOGFTP->realDir($removeDir))
-            ) {
-                $refuseValue((int)$StorageNode->id, $nodename, _('The assigned storage pool is unavailable'));
-                continue;
+            if ($destination['managed'] ?? false) {
+                $effective = self::$FOGFTP->realDir($removeDir);
+                if (!in_array($effective, [rtrim($removeDir, '/'), rtrim($destination['path'], '/')], true)
+                    || !self::$FOGFTP->exists($removeDir . '.mntcheck')
+                ) {
+                    $refuseValue((int)$StorageNode->id, $nodename, _('The assigned storage pool is unavailable'));
+                    continue;
+                }
             }
             $encpassword = urlencode($password);
             // A sync item or snapin is compared and copied to the real path
