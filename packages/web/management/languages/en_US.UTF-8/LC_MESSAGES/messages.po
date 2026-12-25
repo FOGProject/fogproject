@@ -585,10 +585,6 @@ msgstr[0] "Module Name"
 msgstr[1] "Module Name"
 
 #, php-format
-msgid "%d more offline hosts are not listed."
-msgstr ""
-
-#, php-format
 msgid "%d more outside your sites"
 msgstr ""
 
@@ -1383,6 +1379,9 @@ msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. 
 msgstr ""
 
 msgid "A dead or delivered delivery goes back to pending with 0 attempts, due now. The sender sends it on its next pass."
+msgstr ""
+
+msgid "A delete that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is deleted."
 msgstr ""
 
 msgid "A deleted version has no content to restore."
@@ -3157,6 +3156,16 @@ msgid "An assigned group reaches hosts outside your sites."
 msgstr ""
 
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
+msgstr ""
+
+#, fuzzy
+msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "Could not read temp file"
+
+msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr ""
+
+msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
 msgstr ""
 
 msgid "An empty list is every event."
@@ -17106,12 +17115,6 @@ msgstr "Printer update failed!"
 msgid "Removing the password failed!"
 msgstr "Printer update failed!"
 
-msgid "Removing this group would leave no user with administrator access."
-msgstr ""
-
-msgid "Removing this role would leave no user with administrator access."
-msgstr ""
-
 msgid "Rename a filter, or change who it is shared with"
 msgstr ""
 
@@ -18983,10 +18986,6 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
-msgstr ""
-
-#, php-format
-msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
@@ -20957,6 +20956,9 @@ msgstr "Task type is not valid"
 #, fuzzy
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "Could not read temp file"
+
+msgid "The API-only setting must be 0 or 1."
+msgstr ""
 
 msgid "The Apply lock was lost."
 msgstr ""
@@ -24670,9 +24672,6 @@ msgid "This cannot be undone."
 msgstr "Could not read temp file"
 
 msgid "This cannot be undone. Every token the client issued is deleted with it."
-msgstr ""
-
-msgid "This change would leave no user with administrator access."
 msgstr ""
 
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."

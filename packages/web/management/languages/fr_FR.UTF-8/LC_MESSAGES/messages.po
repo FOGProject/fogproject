@@ -582,10 +582,6 @@ msgid_plural "%d modules"
 msgstr[0] "%d module"
 msgstr[1] "%d modules"
 
-#, php-format
-msgid "%d more offline hosts are not listed."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "%d more outside your sites"
 msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
@@ -1373,6 +1369,9 @@ msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. 
 msgstr ""
 
 msgid "A dead or delivered delivery goes back to pending with 0 attempts, due now. The sender sends it on its next pass."
+msgstr ""
+
+msgid "A delete that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is deleted."
 msgstr ""
 
 msgid "A deleted version has no content to restore."
@@ -3033,6 +3032,16 @@ msgid "An assigned group reaches hosts outside your sites."
 msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
 
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
+msgstr ""
+
+#, fuzzy
+msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "Le compte rendu n'a pas pu être établi."
+
+msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr ""
+
+msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
 msgstr ""
 
 msgid "An empty list is every event."
@@ -16066,12 +16075,6 @@ msgstr "La mise à jour du site a échoué !"
 msgid "Removing the password failed!"
 msgstr "La mise à jour du site a échoué !"
 
-msgid "Removing this group would leave no user with administrator access."
-msgstr "La suppression de ce groupe ne laisserait aucun utilisateur disposant d'un accès administrateur."
-
-msgid "Removing this role would leave no user with administrator access."
-msgstr "La suppression de ce rôle ne laisserait aucun utilisateur avec un accès administrateur."
-
 msgid "Rename a filter, or change who it is shared with"
 msgstr "Renommez un filtre ou modifiez avec qui il est partagé."
 
@@ -17855,10 +17858,6 @@ msgid "Showing the first %d groups. Search to narrow the list."
 msgstr ""
 
 #, php-format
-msgid "Showing the first %d hosts. Problems come first."
-msgstr ""
-
-#, php-format
 msgid "Showing the first %d images."
 msgstr ""
 
@@ -19630,6 +19629,9 @@ msgstr "L'utilisateur actuel n'est pas valide."
 #, fuzzy
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "Le compte rendu n'a pas pu être établi."
+
+msgid "The API-only setting must be 0 or 1."
+msgstr ""
 
 msgid "The Apply lock was lost."
 msgstr ""
@@ -23348,9 +23350,6 @@ msgstr "Cela est irréversible."
 
 msgid "This cannot be undone. Every token the client issued is deleted with it."
 msgstr ""
-
-msgid "This change would leave no user with administrator access."
-msgstr "Cette modification ne laisserait aucun utilisateur avec des droits d'administrateur."
 
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."
 msgstr "Cette modification vous empêcherait de vous connecter : votre adresse IP actuelle n’appartient pas aux réseaux autorisés d’un de vos rôles."
@@ -28905,6 +28904,12 @@ msgstr[1] "Problème"
 #~ msgid "Remove this alias?"
 #~ msgstr "Supprimer les données du fichier"
 
+#~ msgid "Removing this group would leave no user with administrator access."
+#~ msgstr "La suppression de ce groupe ne laisserait aucun utilisateur disposant d'un accès administrateur."
+
+#~ msgid "Removing this role would leave no user with administrator access."
+#~ msgstr "La suppression de ce rôle ne laisserait aucun utilisateur avec un accès administrateur."
+
 #, fuzzy
 #~ msgid "Rename"
 #~ msgstr "Nom d'utilisateur"
@@ -29158,6 +29163,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "This FOG server"
 #~ msgstr "Ce serveur FOG"
+
+#~ msgid "This change would leave no user with administrator access."
+#~ msgstr "Cette modification ne laisserait aucun utilisateur avec des droits d'administrateur."
 
 #~ msgid "This is especially useful if you have multiple"
 #~ msgstr "C'est particulièrement utile si vous avez plusieurs"

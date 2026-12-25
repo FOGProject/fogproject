@@ -101,6 +101,15 @@ class UserGroupMember extends FOGController
     public function save()
     {
         $this->assertAssignable();
-        return parent::save();
+        // An edit can take the last administrator away (#3719).
+        return Authorization::writeAdminLink(
+            'usergroupmember',
+            $this->get('id'),
+            $this->get('userID'),
+            $this->get('usergroupID'),
+            function () {
+                return parent::save();
+            }
+        );
     }
 }
