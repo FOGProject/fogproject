@@ -1302,7 +1302,9 @@ final class V2OpenAPI extends FOGBase
     {
         $texts = [
             'taskTypeID' => 'The id of the task type, from /task-types.',
-            'deploySnapins' => 'true for every snapin of the host, or the id of one.',
+            'deploySnapins' => 'true for every snapin of the host, or the id of one. An All Snapins task '
+                . 'without it runs every snapin. A Single Snapin task must name one snapin. For both, a value '
+                . 'that is not usable answers 400.',
             'cancelSnapins' => 'Capture only: cancel the queued snapins of the host first.',
             'firmwareFirst' => 'Deploy only: install the approved firmware before the image. '
                 . 'With the setting FOG_FIRMWARE_WITH_DEPLOY on before, a Deploy of an image that is not WIM '

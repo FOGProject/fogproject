@@ -2827,6 +2827,16 @@ class Host extends FOGController
 
             // Snapin Tasking
             if ($TaskType->isSnapinTasking) {
+                // Refuse every snapin on a host that has none before the
+                // cancel and the relabel below, so its queued snapins stay
+                // queued (#3801). _createSnapinTasking() refuses it too late.
+                if (-1 == $deploySnapins) {
+                    $hostID = (int)$this->get('id');
+                    $resolved = Resolver::resolveSnapins([$hostID]);
+                    if (!self::positiveIntIds($resolved[$hostID] ?? [])) {
+                        throw new \Exception(_('No snapins associated'));
+                    }
+                }
                 switch ($TaskType->id) {
                     case TaskType::SINGLE_SNAPIN:
                         // CONVERTS an existing task; never creates one.

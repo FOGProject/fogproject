@@ -11409,6 +11409,13 @@ msgid "Invalid upload."
 msgstr "Classe inválida"
 
 #, fuzzy
+msgid "Invalid value for deploySnapins"
+msgstr "Grupo de armazenamento inválido"
+
+msgid "Invalid value for deploySnapins: it must name one snapin"
+msgstr ""
+
+#, fuzzy
 msgid "Invalid value for splitByStorageGroup"
 msgstr "Grupo de armazenamento inválido"
 
@@ -24187,6 +24194,9 @@ msgid "The snapin path cannot be the FOG web folder or a folder that FOG uses fo
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."
+msgstr ""
+
+msgid "The snapins to run: true or -1 for every snapin of each host, or the ID of one snapin. An All Snapins task (12) without it runs every snapin. A Single Snapin task (13) must name one snapin. For both, a value that is not usable, such as false, 0 or an ID that does not exist, answers 400. For any other task type, false, 0 or no value means no snapins."
 msgstr ""
 
 #, fuzzy
