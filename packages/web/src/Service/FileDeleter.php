@@ -200,7 +200,8 @@ class FileDeleter extends FOGService
      * name that Image::keptName() knows goes. The queue row has no image ID,
      * so the ID in the name decides: a copy of an image that is still there
      * stays, whatever path it has now. So does a folder that an image has as
-     * its own path, and one that holds such a copy (_copyInside()).
+     * its own path, and one that holds a kept copy of another image, also when
+     * that image is in Recently Deleted (_copyInside()).
      *
      * @param int    $storagegroupID the node's group
      * @param object $StorageNode    the node; the session to it is open
@@ -211,8 +212,8 @@ class FileDeleter extends FOGService
      * @param bool   $touched        set to true before the first delete
      *
      * @return array{result: string, text: string, retry: bool, touched: bool}|null the first
-     *         one that is still there or cannot be told: the row stays queued.
-     *         null when there is none
+     *         one that must be tried again: the row stays queued. null when
+     *         there is none. A copy that stays for a live image is only logged
      */
     private static function _deleteKept(
         int $storagegroupID,
@@ -333,8 +334,8 @@ class FileDeleter extends FOGService
      *                               for none
      *
      * @return array{result: string, text: string, retry: bool, touched: bool}|null
-     *         retry is true when the folder could not be read, or the image is
-     *         in Recently Deleted. null to delete the folder
+     *         retry is true when the check failed, or the image is in Recently
+     *         Deleted. null to delete the folder
      */
     private static function _copyInside(
         int $storagegroupID,
@@ -639,8 +640,8 @@ class FileDeleter extends FOGService
      * @return array{result: string, text: string, retry: bool, touched: bool}
      *         result: DELETED or GONE (it was not there) only when nothing is
      *         left to delete; USED or FAILED otherwise. One exception: a copy
-     *         beside the folder that holds a kept copy of a live image stays,
-     *         and only the log says so.
+     *         beside the folder stays when a live image uses it or has a kept
+     *         copy in it, and only the log says so.
      *         text: the log line, which says why.
      *         retry: true when the queue must try the row again.
      *         touched: true from just before the first delete of anything on

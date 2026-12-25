@@ -46,6 +46,13 @@ class BinReadStatement extends \PDOStatement
         return $ran;
     }
 
+    /**
+     * Runs the armed function before the read that it waits for.
+     *
+     * @param array|null $params the values to bind
+     *
+     * @return bool
+     */
     #[\ReturnTypeWillChange]
     public function execute($params = null)
     {
