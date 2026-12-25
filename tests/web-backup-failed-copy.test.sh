@@ -47,8 +47,8 @@ declare -F configureHttpd >/dev/null || { echo "FAIL: no configureHttpd in lib/c
 # --- the outside world -------------------------------------------------------
 systemctl() { return 3; }
 _ensureCustomizationsTree() { :; }
-# The first step after everything that reads the backup. Exit 42 says that the
-# installer went on past the backup.
+# A step after the plugin notice, --oldcopy and management/other, which read the
+# backup. Exit 42 says that the installer went on past the backup.
 writeFogConfig() { exit 42; }
 
 version="1.8.0-test"
@@ -334,6 +334,19 @@ check "no later step can read it as the backup of this run" $?
 [[ ! -e $webdirdest/management/other/logo.png && ! -e $webdirdest/lib/plugins/mycompanytool \
     && $out != *mycompanytool* && $out != *"Copying back"* ]]
 check "nothing is restored from it" $?
+
+for x in "" 1; do
+    reset "no web folder, the earlier backup cannot be renamed, exitFail '$x'"
+    mkweb "$backup" earlier
+    FOG_copy_back_old=yes
+    exitFail=$x
+    failmv="*.BACKUP > *.BACKUP"
+    run
+    [[ $rc -eq 1 && $out == *"Backing up old data"*"Failed!"* && $out != *"Copying back"* ]]
+    check "the installer stops and does not read it" $?
+    holds "$backup" earlier
+    check "it is not deleted" $?
+done
 
 reset "no web folder, with a backup of another release"
 mkweb "$backup" other 1.7.9

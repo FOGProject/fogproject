@@ -2005,10 +2005,10 @@ backupDB() {
     # Ask the database whether there is anything to dump, rather than asking
     # the filesystem whether configureHttpd happened to leave a
     # fog_web_<ver>.BACKUP behind. That directory was only ever a proxy for
-    # "this is an upgrade", and it is a broken one: configureHttpd removes
-    # ${WEB_docroot}fog when it is a SYMLINK and then tests `-d $webdirdest` --
-    # the same path -- to decide whether to make the backup, so on any
-    # install whose web root is a symlink the directory never appears and the
+    # "this is an upgrade", and it was a broken one: configureHttpd removed
+    # ${WEB_docroot}fog when it was a SYMLINK and then tested `-d $webdirdest`
+    # -- the same path -- to decide whether to make the backup, so on any
+    # install whose web root is a symlink the directory never appeared and the
     # pre-upgrade dump was silently skipped on every run.
     #
     # SHOW TABLES is also the honest question. The dump has nothing to do with
@@ -19230,11 +19230,14 @@ configureHttpd() {
     else
         # Nothing to copy, so an earlier backup may be the only copy left, and
         # it is not deleted (#3824). It gets a dated name, because the steps
-        # below read fog_web_<ver>.BACKUP as the web folder of this run.
+        # below read fog_web_<ver>.BACKUP as the web folder of this run. If it
+        # keeps that name, the installer stops, also with -X.
         _setAsideOtherVersionWebBackup >>$error_log 2>&1
-        if [[ -d ${DB_backup_path}/fog_web_${version}.BACKUP ]]; then
-            mv "${DB_backup_path}/fog_web_${version}.BACKUP" \
-                "${DB_backup_path}/fog_web_${version}_$(date +%Y%m%d_%H%M%S).BACKUP" >>$error_log 2>&1
+        if [[ -d ${DB_backup_path}/fog_web_${version}.BACKUP ]] \
+            && ! mv "${DB_backup_path}/fog_web_${version}.BACKUP" \
+                "${DB_backup_path}/fog_web_${version}_$(date +%Y%m%d_%H%M%S).BACKUP" >>$error_log 2>&1; then
+            errorStat 1
+            exit 1
         fi
     fi
     [[ -h ${WEB_docroot}fog ]] && rm -f ${WEB_docroot}fog >>$error_log 2>&1
