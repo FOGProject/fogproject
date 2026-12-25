@@ -37,7 +37,7 @@ function function_exists($name)
  * Stub for the ssh2 extension: records the limit that is active during the
  * call, then answers as $GLOBALS['fctOutcome'] says.
  *
- * @param string $host ignored
+ * @param string $host the host, which is recorded
  * @param int    $port ignored
  *
  * @return mixed
@@ -45,6 +45,7 @@ function function_exists($name)
 function ssh2_connect($host, $port)
 {
     $GLOBALS['fctDuring'] = \ini_get('default_socket_timeout');
+    $GLOBALS['fctHost'] = $host;
     switch ($GLOBALS['fctOutcome']) {
     case 'failure':
         return false;
@@ -139,5 +140,14 @@ $t->check(
     . var_export($GLOBALS['fctDuring'], true) . ')',
     '7' === $GLOBALS['fctDuring']
 );
+
+// The ssh2 extension does not connect to an IPv6 address in brackets (#3741).
+foreach (['[fd00::1]' => 'fd00::1', 'fd00::1' => 'fd00::1', 'node.invalid' => 'node.invalid'] as $host => $given) {
+    (new FctSsh())->connect($host, 22);
+    $t->check(
+        "$host goes to the extension as $given (got {$GLOBALS['fctHost']})",
+        $given === $GLOBALS['fctHost']
+    );
+}
 
 $t->finish();

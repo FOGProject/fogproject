@@ -317,7 +317,8 @@ class FOGSSH
                 (string)$this->data['timeout']
             );
             try {
-                $this->_link = ssh2_connect($host, $port);
+                // ext-ssh2 takes an IPv6 address without brackets only.
+                $this->_link = ssh2_connect(trim((string)$host, '[]'), $port);
             } finally {
                 if ($oldTimeout !== false) {
                     ini_set('default_socket_timeout', $oldTimeout);
