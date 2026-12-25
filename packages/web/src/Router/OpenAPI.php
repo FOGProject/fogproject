@@ -3562,7 +3562,8 @@ class OpenAPI extends FOGBase
                     . 'that is not the catch-all. Otherwise the answer is 403 and nothing is deleted.') : '')
                 // assertAdminRemainsAfterDelete() refuses these (#3719).
                 . (in_array($class, Authorization::ADMIN_GUARD_CLASSES, true) ? ' ' . _('A delete that would leave no administrator, or none who can sign in to the web interface, '
-                    . 'answers 406, or 422 on `/api/v1`, and nothing is deleted.') : ''),
+                    . 'answers 406, or 422 on `/api/v1`, and nothing is deleted.') : '')
+                . self::_takesAwayNote($class),
                 self::_emptyResponse() + self::_conflictResponse(
                     _('Another record still refers to this one and the '
                         . 'database refused the delete. The message names '
@@ -5660,6 +5661,27 @@ class OpenAPI extends FOGBase
         return $text . ' ' . _('Create a new task instead. An edit to canceled '
             . 'changes the task only: it does not end the snapin job or the '
             . 'multicast session of the task.');
+    }
+    /**
+     * The refusal of a delete that takes away more access than the caller
+     * holds (#3767). It starts with a space, to follow the text before it.
+     * Authorization::assertAdminRemainsAfterDelete() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _takesAwayNote($class)
+    {
+        if ('user' === $class) {
+            return ' ' . _('Deleting an account that holds a permission or a site the caller does not hold '
+                . 'answers 403, and nothing is deleted.');
+        }
+        if (in_array($class, ['roleuserassociation', 'roleusergroupassociation', 'usergroupmember'], true)) {
+            return ' ' . _('Taking away a role or a user group that gives a permission or a site the caller '
+                . 'does not hold answers 403, and nothing is deleted.');
+        }
+        return '';
     }
     /**
      * The refusal of an edit of a permission, role or membership row that

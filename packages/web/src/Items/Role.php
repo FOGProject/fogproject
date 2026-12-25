@@ -297,6 +297,11 @@ class Role extends FOGController
         ) {
             Authorization::assertCanAssignRoles([$this->get('id')]);
         }
+        if (count($this->assocDropped('RoleUser', 'user'))
+            || count($this->assocDropped('RoleUserGroup', 'usergroup'))
+        ) {
+            Authorization::assertCanAssignRoles([$this->get('id')], true);
+        }
         if ($this->isDirty('permissions')) {
             $isNew = (int)$this->get('id') < 1;
             $this->_assertCanGrant(

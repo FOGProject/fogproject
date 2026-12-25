@@ -1333,6 +1333,11 @@ class User extends FOGController
         Authorization::assertCanJoinUserGroups(
             $this->assocAdded('UserGroupMember', 'usergroup', true)
         );
+        Authorization::assertCanAssignRoles($this->assocDropped('RoleUser', 'role'), true);
+        Authorization::assertCanJoinUserGroups(
+            $this->assocDropped('UserGroupMember', 'usergroup', true),
+            true
+        );
         $id = $this->_storedID();
         $stored = new self($id);
         $differs = function ($key) use ($stored) {
