@@ -6,6 +6,7 @@
  * (STORAGE_FTP_USERNAME), never as root:
  *
  *   php chunk-index.php <class file> <ftppath> index <image path> <file>...
+ *   php chunk-index.php <class file> <ftppath> index-checked <image path> <file>...   (asks the service on fd 3)
  *   php chunk-index.php <class file> <ftppath> sweep
  *   php chunk-index.php <class file> <ftppath> archive-ingest <server dir> <FOG_UUID> <pending path> <image id> <generation>
  *   php chunk-index.php <class file> <ftppath> archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>... [--delete-restore <restore id>...]
@@ -109,19 +110,37 @@ if ('sweep' === $command && 4 === count($args)) {
         exit(1);
     }
     $current = true;
-    $isCurrent = null === $guard ? null : static function () use ($guard, &$current): bool {
-        $current = 1 === fwrite($guard, '?') && '+' === fread($guard, 1);
+    // '?' before a read, '!' before the index is put in place.
+    $ask = static function (string $question) use ($guard, $chunker, &$current): bool {
+        $current = false;
+        if (1 !== fwrite($guard, $question)) {
+            return false;
+        }
+        // The service can hash another image for hours before it answers. This
+        // child also holds the service's end of the socket, so a service that
+        // died is no end of file here: parentGone() sees it.
+        do {
+            if ($chunker->parentGone()) {
+                return false;
+            }
+            $read = [$guard];
+            $none = null;
+        } while (1 !== @stream_select($read, $none, $none, 1));
+        $current = '+' === fread($guard, 1);
         return $current;
+    };
+    $isCurrent = null === $guard ? null : static function () use ($ask): bool {
+        return $ask('!');
     };
     foreach (array_slice($args, 5) as $file) {
         if ($chunker->parentGone()) {
             fwrite(STDERR, $goneMessage);
             exit(1);
         }
-        if (null !== $isCurrent && !$isCurrent()) {
+        if (null !== $guard && !$ask('?')) {
             exit(1);
         }
-        $chunker->indexFile((string)$args[4], (string)$file, null !== $guard && '' === $file, $isCurrent);
+        $chunker->indexFile((string)$args[4], (string)$file, $isCurrent);
         if (!$current) {
             exit(1);
         }

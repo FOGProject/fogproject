@@ -3,13 +3,16 @@
  * Pool-aware verification and indexing through the image verification service.
  *
  * Uses a per-run database and paths under the test's temporary directory.
- * FOG_TEST_DSN enables the DB checks. The managed cases need a filesystem UUID.
+ * FOG_TEST_DSN enables the DB checks. A stub of findmnt gives the filesystem
+ * UUID of the managed cases. The locks, the index child and its questions are
+ * in tests/image-index-guard-db.test.php.
  */
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP image verify placement DB: FOG_TEST_DSN not set\n";
     exit(0);
 }
 require_once __DIR__ . '/lib/image-engine-job-rig.php';
+require_once __DIR__ . '/lib/findmnt-stub.php';
 
 use FOG\Managers\ImageVerificationManager;
 use FOG\Service\ImageVerify;
@@ -83,11 +86,11 @@ $index->invoke($worker, $master, [1, 2]);
 $t->check('S2-R11 indexes the other image while the job owns the first',
     [[$master->ftppath, 2, ['index-checked', 'office', 'd1p1.img']]] === $worker->launches);
 
-$uuid = StoragePaths::filesystemUuid($rig->root);
-if (null === $uuid) {
-    echo "SKIP managed placement cases: the fixture filesystem has no UUID\n";
-    $t->finish();
-}
+$bin = (string)tempnam(sys_get_temp_dir(), 'fmnt');
+unlink($bin);
+mkdir($bin);
+register_shutdown_function('widRemove', $bin);
+$uuid = findmntStub($bin);
 $rig->seed();
 $rig->setting(['IMAGEVERIFYGLOBALENABLED' => 1, 'IMAGECHUNKINDEX' => 1]);
 $worker->launches = [];

@@ -186,6 +186,8 @@ function chunksOf(ImageChunker $chunker, string $path): array
 
 /**
  * The files below a folder, relative, sorted; links listed, not followed.
+ *
+ * @phpstan-impure
  */
 function filesBelow(string $dir): array
 {
@@ -870,7 +872,11 @@ eval(
     . "use FOG\\Util\\ImageChunker;\n"
     . "class Image { public function __construct(\$id) {} public static function foldersInside(\$path, \$id) { return []; } }\n"
     . "class StorageNode { public static function lockImageFiles(...\$args) { return static function () {}; } }\n"
+    . "class PDODB { public static function isConnected() { return true; } }\n"
+    . "class ImageVerificationManager { public function dbNow() { return ''; } }\n"
     . "class Svc {\n"
+    . "    const IDLE_TICK_CAP = 5;\n"
+    . "    public function waitDbReady() {}\n"
     . "    public \$chunkIndexProc = null;\n"
     . "    private \$startingIndex = null;\n"
     . "    private \$verifiedPlacements = [];\n"
@@ -909,6 +915,8 @@ eval(
     . FogTestHarness::liftMethod($verifySrc, '_chunkerClassFile') . "\n"
     . FogTestHarness::liftMethod($verifySrc, 'startChunkIndex') . "\n"
     . FogTestHarness::liftMethod($verifySrc, 'reapChunkIndex') . "\n"
+    . FogTestHarness::liftMethod($verifySrc, '_answerIndexChild') . "\n"
+    . FogTestHarness::liftMethod($verifySrc, '_indexAnswer') . "\n"
     . FogTestHarness::liftMethod($verifySrc, '_chunkIndexLog') . "\n"
     . FogTestHarness::liftMethod($verifySrc, '_chunkIndexNode') . "\n"
     . FogTestHarness::liftMethod($verifySrc, '_chunkIndexSweep') . "\n"
@@ -1293,14 +1301,23 @@ $t->check(
 
 // The parent can refuse an index publication after the read.
 $guarded = $work . '/guarded-index';
-put($guarded . '/single.img', seeded('guarded-index', 50000));
+put($guarded . '/imgG/d1p1.img', seeded('guarded-index', 50000));
 $checked = new ImageChunker($guarded);
 $t->check(
-    'single-file indexing stays unpublished after a stale placement and succeeds on retry',
-    null === $checked->indexFile('single.img', '', true, static function () { return false; })
-        && !file_exists($guarded . '/.chunks/index/single.img.idx')
-        && is_array($checked->indexFile('single.img', '', true, static function () { return true; }))
-        && is_file($guarded . '/.chunks/index/single.img.idx')
+    'an index stays unpublished after a stale placement, with no file left, and a retry publishes it',
+    null === $checked->indexFile('imgG', 'd1p1.img', static function () {
+        return false;
+    })
+        && [] === filesBelow($guarded . '/.chunks')
+        && is_array($checked->indexFile('imgG', 'd1p1.img', static function () {
+            return true;
+        }))
+        && ['index/imgG/d1p1.img.idx'] === filesBelow($guarded . '/.chunks')
+);
+put($guarded . '/single.img', seeded('single-index', 50000));
+$t->check(
+    'an image whose path is one file gets no index: nothing reads it',
+    null === ImageVerify::chunkIndexTarget($guarded, [5 => 'single.img'])
 );
 
 // The choice of the image (the root daemon reads only header lines).

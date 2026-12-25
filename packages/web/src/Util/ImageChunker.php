@@ -446,17 +446,16 @@ class ImageChunker
      * (a capture, a replication), so no index is written and the next pass
      * tries again. That is not an error.
      *
-     * @param string $imagePath The image path, relative to the root.
+     * @param string        $imagePath The image path, relative to the root.
      * @param string        $file      The file, relative to the image folder.
-     * @param bool          $single    The image path names the file itself.
      * @param callable|null $isCurrent The worker's final placement check.
      *
      * @return array|null The header; null on a refusal, an error, or a file
      *                    that changed during the read
      */
-    public function indexFile(string $imagePath, string $file, bool $single = false, ?callable $isCurrent = null): ?array
+    public function indexFile(string $imagePath, string $file, ?callable $isCurrent = null): ?array
     {
-        $rel = self::_relPath($imagePath, $file, $single);
+        $rel = self::_relPath($imagePath, $file);
         $realRoot = $this->_realRoot();
         if (null === $rel || null === $realRoot) {
             $this->_refuse($imagePath . '/' . $file);
@@ -594,13 +593,12 @@ class ImageChunker
      *
      * @param string $imagePath The image path, relative to the root.
      * @param string $file      The file, relative to the image folder.
-     * @param bool   $single    The image path names the file itself.
      *
      * @return bool false for a file that cannot be indexed
      */
-    public function needsIndex(string $imagePath, string $file, bool $single = false): bool
+    public function needsIndex(string $imagePath, string $file): bool
     {
-        $rel = self::_relPath($imagePath, $file, $single);
+        $rel = self::_relPath($imagePath, $file);
         $realRoot = $this->_realRoot();
         if (null === $rel || null === $realRoot) {
             return false;
@@ -916,16 +914,15 @@ class ImageChunker
      *
      * @param string $imagePath The image path.
      * @param string $file      The file, relative to the image folder.
-     * @param bool   $single    The image path names the file itself.
      *
      * @return array|null ['path', 'dirs', 'name', 'file']: the path below the
      *                    root, its folders, its file name, and the file below
      *                    the image folder
      */
-    private static function _relPath(string $imagePath, string $file, bool $single = false): ?array
+    private static function _relPath(string $imagePath, string $file): ?array
     {
         $parts = [];
-        foreach ($single ? [$imagePath] : [$imagePath, $file] as $i => $text) {
+        foreach ([$imagePath, $file] as $i => $text) {
             $text = trim($text, '/');
             if ('' === $text || false !== strpos($text, "\0")) {
                 return null;
@@ -947,13 +944,13 @@ class ImageChunker
         if (self::CHUNK_DIR === $parts[0][0]) {
             return null;
         }
-        $all = array_merge($parts[0], $parts[1] ?? []);
+        $all = array_merge($parts[0], $parts[1]);
         $name = (string)array_pop($all);
         return [
             'path' => implode('/', array_merge($all, [$name])),
             'dirs' => $all,
             'name' => $name,
-            'file' => $single ? $name : implode('/', $parts[1])
+            'file' => implode('/', $parts[1])
         ];
     }
     /**

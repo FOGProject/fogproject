@@ -13,6 +13,7 @@
 namespace FOG\Service;
 
 use FOG\Audit\Audit;
+use FOG\Db\PDODB;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Managers\FileHashManager;
@@ -159,8 +160,11 @@ class ImageVerify extends FOGService
      */
     protected $chunkIndexProc = null;
 
-    /** @var array|null Placement and lock to pass to the index child record. */
+    /** @var array|null Placement and node to pass to the index child record. */
     private $startingIndex = null;
+
+    /** @var array<int, array<int, bool>> Images whose busy files are logged, by node id. */
+    private $busyLogged = [];
 
     /** @var array<int, array<int, array>> Managed placements verified in this pass. */
     private $verifiedPlacements = [];
@@ -1375,7 +1379,6 @@ class ImageVerify extends FOGService
                 $deferred = true;
                 continue;
             }
-            $deferred = $deferred || $placement['managed'];
             if ($placement['managed'] && $placement !== ($this->verifiedPlacements[$nodeID][$imageID] ?? null)) {
                 continue;
             }
@@ -1387,43 +1390,25 @@ class ImageVerify extends FOGService
             if (null === $target) {
                 continue;
             }
-            $free = StorageNode::lockImageFiles(
-                $imageID,
-                (string)$StorageNode->ip,
-                $placement['folder'] ?? $placement['root'],
-                0
-            );
-            if (null === $free) {
-                $deferred = true;
-                continue;
-            }
+            // The child asks for the placement again before each read, and the
+            // image files are locked only while an index is put in place.
+            $this->startingIndex = ['placement' => $placement, 'node' => $StorageNode];
             try {
-                if ($placement !== $this->imageWorkPlacement(new Image($imageID), $StorageNode)) {
-                    $deferred = true;
-                    continue;
-                }
-                $this->startingIndex = [
-                    'placement' => $placement, 'node' => $StorageNode, 'release' => $free
-                ];
-                if ($this->startChunkIndex(
+                $this->startChunkIndex(
                     $placement['root'],
                     array_merge(['index-checked', $target['path']], $target['files']),
                     self::_chunkIndexLog($nodeLabel, addcslashes($target['path'], "\0..\37\177"), $imageID),
                     $nodeID,
                     $imageID
-                )) {
-                    $free = null;
-                }
-                return;
+                );
             } finally {
                 $this->startingIndex = null;
-                if (null !== $free) {
-                    $free();
-                }
             }
+            return;
         }
-        // The existing sweep only knows the legacy root. An unresolved
-        // placement or a managed index does not prove that root is due.
+        // The sweep only knows the legacy root, and an unresolved placement
+        // does not prove that root is due. A pool keeps its index in its own
+        // root, which the sweep never reads.
         unset($this->chunkIndexFailed[$nodeID]);
         if (!$deferred) {
             $this->_chunkSweepDue[$nodeID] = [
@@ -3235,14 +3220,12 @@ class ImageVerify extends FOGService
                 );
                 continue;
             }
-            $files = is_file($folder)
-                ? ['']
-                : array_map('strval', array_keys((array)self::walk($folder)));
+            $files = array_map('strval', array_keys((array)self::walk($folder)));
             $files = array_values(array_filter($files, static function ($file) use ($nested) {
                 return [] === $nested || null === Image::insideFolder($file, $nested);
             }));
             foreach ($files as $file) {
-                if ($chunker->needsIndex($path, $file, '' === $file)) {
+                if ($chunker->needsIndex($path, $file)) {
                     return ['id' => (int)$id, 'path' => $path, 'files' => $files];
                 }
             }
@@ -3376,8 +3359,14 @@ class ImageVerify extends FOGService
             'image' => (int)$imageID,
             'buffer' => '',
             'job' => $job,
+            // The index child only: its placement, the socket it asks on, the
+            // question without an answer, the release of the lock that its
+            // last answer took, and whether that lock was busy.
             'index' => $index,
-            'guard' => $guard
+            'guard' => $guard,
+            'asked' => '',
+            'free' => null,
+            'busy' => false
         ];
         self::outall(sprintf(' * %s', $log['started']));
         return true;
@@ -3400,6 +3389,9 @@ class ImageVerify extends FOGService
     {
         if (null === $this->chunkIndexProc) {
             return;
+        }
+        if (is_resource($this->chunkIndexProc['guard'] ?? null)) {
+            $this->_answerIndexChild();
         }
         $child = $this->chunkIndexProc;
         // The exit code is in the first status that shows the end only.
@@ -3426,27 +3418,15 @@ class ImageVerify extends FOGService
                 );
             }
         }
-        $guard = $child['guard'] ?? null;
-        if (is_resource($guard)) {
-            if ($ended) {
-                fclose($guard);
-                ($child['index']['release'])();
-            } elseif ('?' === fread($guard, 1)) {
-                $current = false;
-                try {
-                    $current = $child['index']['placement'] === $this->imageWorkPlacement(
-                        new Image($child['image']),
-                        $child['index']['node']
-                    );
-                } catch (\Throwable $e) {
-                    self::outall(sprintf(' | %s', $e->getMessage()));
-                }
-                @fwrite($guard, $current ? '+' : '-');
-            }
-        }
         if (!$ended) {
             $this->chunkIndexProc['buffer'] = $rest;
             return;
+        }
+        if (null !== ($child['free'] ?? null)) {
+            ($child['free'])();
+        }
+        if (is_resource($child['guard'] ?? null)) {
+            fclose($child['guard']);
         }
         fclose($child['stderr']);
         proc_close($child['proc']);
@@ -3481,6 +3461,11 @@ class ImageVerify extends FOGService
         if ($wroteDone) {
             unset($this->archiveSwept[$job['ftppath']]);
         }
+        // Busy files are no failure, and the log has the reason already. The
+        // next pass tries the image again.
+        if (!empty($child['busy'])) {
+            return;
+        }
         if (0 !== (int)$status['exitcode']) {
             if ($child['image'] > 0) {
                 $this->chunkIndexFailed[$child['node']][$child['image']] = true;
@@ -3509,6 +3494,118 @@ class ImageVerify extends FOGService
             return;
         }
         self::outall(sprintf(' * %s', $child['log']['done']));
+    }
+    /**
+     * Answers what the index child asks on its socket: '?' before it reads a
+     * file, '!' before it puts an index in place. '+' is yes, '-' is no.
+     *
+     * The '+' to '!' holds the lock on the image files until the next question
+     * or the end of the child. Between passes the database connection is
+     * closed: it is opened for the answers and closed again.
+     *
+     * @return void
+     */
+    private function _answerIndexChild(): void
+    {
+        $child = $this->chunkIndexProc;
+        $isIdle = !PDODB::isConnected();
+        // Each file has two questions, so stay while the next one comes
+        // quickly. One tick apart, an image with many files would take hours.
+        $until = microtime(true) + self::IDLE_TICK_CAP;
+        $wait = 0;
+        while (null !== $child['free'] || microtime(true) < $until) {
+            if ('' === $child['asked']) {
+                $read = [$child['guard']];
+                $none = null;
+                if (1 !== @stream_select($read, $none, $none, $wait)) {
+                    break;
+                }
+                // A question, or the end of the child: the index is in place.
+                if (null !== $child['free']) {
+                    ($child['free'])();
+                    $child['free'] = null;
+                }
+                $child['asked'] = (string)fread($child['guard'], 1);
+                if ('' === $child['asked']) {
+                    break;
+                }
+            }
+            $answer = $this->_indexAnswer($child);
+            // No answer now: the child waits, and the next look tries again.
+            if ('' === $answer) {
+                break;
+            }
+            $child['asked'] = '';
+            @fwrite($child['guard'], $answer);
+            $wait = 1;
+        }
+        $this->chunkIndexProc = $child;
+        if ($isIdle) {
+            $this->releaseDbWhileIdle();
+        }
+    }
+    /**
+     * The answer to one question of the index child.
+     *
+     * @param array $child The child record. A '+' to '!' sets 'free'.
+     *
+     * @return string '+', '-', or '' when the database gave no answer
+     */
+    private function _indexAnswer(array &$child): string
+    {
+        $placement = $child['index']['placement'];
+        $node = $child['index']['node'];
+        $free = null;
+        try {
+            $this->waitDbReady();
+            if ('!' === $child['asked']) {
+                $free = StorageNode::lockImageFiles(
+                    $child['image'],
+                    (string)$node->ip,
+                    $placement['folder'] ?? $placement['root'],
+                    0
+                );
+                if (null === $free) {
+                    // A lock that the database could not give is not busy.
+                    (new ImageVerificationManager())->dbNow();
+                    $child['busy'] = true;
+                    self::outall(
+                        sprintf(
+                            ' | %s: %s',
+                            $child['log']['subject'],
+                            _('Another process uses the image files, so no index is written; the next pass tries again')
+                        )
+                    );
+                    return '-';
+                }
+            }
+            if ($placement !== $this->imageWorkPlacement(new Image($child['image']), $node)) {
+                // An image that could not be read looks like one that is
+                // gone. This read throws when the database is the reason.
+                (new ImageVerificationManager())->dbNow();
+                self::outall(
+                    sprintf(
+                        ' | %s: %s',
+                        $child['log']['subject'],
+                        _('The image changed during the read, so no index is written')
+                    )
+                );
+                return '-';
+            }
+            $child['free'] = $free;
+            $free = null;
+            return '+';
+        } catch (\PDOException $e) {
+            self::outall(sprintf(' | %s: %s', $child['log']['subject'], $e->getMessage()));
+            return '';
+        } catch (\Throwable $e) {
+            self::outall(sprintf(' | %s: %s', $child['log']['subject'], $e->getMessage()));
+            return '-';
+        } finally {
+            if (null !== $free) {
+                $free();
+            }
+        }
     }
     /**
      * The installed chunk-index.php: <service dir>/lib, beside service_lib.php.
@@ -3656,14 +3753,35 @@ class ImageVerify extends FOGService
             (new ImageVerificationManager())->clearRequested($imageID, (int)$StorageNode->id, $passStart);
             return true;
         }
+        $nodeID = (int)$StorageNode->id;
+        $free = null;
+        $isBusy = false;
         try {
             $placement = $this->imageWorkPlacement($Image, $StorageNode);
             if (null === $placement) {
                 return true;
             }
-            $nodeID = (int)$StorageNode->id;
             $isCurrent = function () use ($StorageNode, $imageID, $placement) {
                 return $placement === $this->imageWorkPlacement(new Image($imageID), $StorageNode);
+            };
+            // The last check and the writes after it hold the lock on the image
+            // files. The hash before them does not: it can take hours, and a
+            // capture or an engine change must not wait for it.
+            $lockCurrent = function () use ($StorageNode, $imageID, $nodeID, $placement, $isCurrent, &$free, &$isBusy) {
+                $free = $free ?? StorageNode::lockImageFiles(
+                    $imageID,
+                    (string)$StorageNode->ip,
+                    $placement['folder'] ?? $placement['root'],
+                    0
+                );
+                if (null === $free) {
+                    $isBusy = true;
+                    throw new \RuntimeException(
+                        _('Another process uses the image files, so no result is written; a later check tries again')
+                    );
+                }
+                unset($this->busyLogged[$nodeID][$imageID]);
+                return $isCurrent();
             };
             $manifests = static::archiveWrites([$nodeID])->manifests($nodeID);
             self::withSlot(
@@ -3674,22 +3792,23 @@ class ImageVerify extends FOGService
                     $generation,
                     $placement,
                     $isCurrent,
+                    $lockCurrent,
                     $tick,
                     $manifests,
                     $Image,
-                    $nodeID
+                    $nodeID,
+                    &$free
                 ) {
-                    $free = StorageNode::lockImageFiles(
-                        $imageID,
-                        (string)$StorageNode->ip,
-                        $placement['folder'] ?? $placement['root'],
-                        0
-                    );
-                    if (null === $free) {
-                        return false;
-                    }
                     try {
+                        // The wait for a slot can be long.
                         if (!$isCurrent()) {
+                            self::outall(
+                                sprintf(
+                                    ' | %s: %s',
+                                    $name,
+                                    _('The image changed during the check, so no result is written')
+                                )
+                            );
                             return false;
                         }
                         $canBuild = null !== $placement['folder']
@@ -3707,7 +3826,7 @@ class ImageVerify extends FOGService
                             $placement['folder'],
                             $placement['root'],
                             $canBuild,
-                            $isCurrent,
+                            $lockCurrent,
                             $tick,
                             (string)$StorageNode->name,
                             array_column(Image::foldersInside($placement['path'], $imageID), 'below'),
@@ -3725,7 +3844,9 @@ class ImageVerify extends FOGService
                         }
                         return $recorded;
                     } finally {
-                        $free();
+                        if (null !== $free) {
+                            $free();
+                        }
                         // Storage nodes report the file hashes of one image together (#2988).
                         FileHashCache::flush();
                     }
@@ -3736,7 +3857,14 @@ class ImageVerify extends FOGService
         } catch (\Throwable $e) {
             // A refused baseline or a failed read leaves the next pass to try again.
             if (ApiArchiveWrites::E_UNAVAILABLE !== $e->getCode()) {
-                self::outall(sprintf(' | %s: %s', $name, $e->getMessage()));
+                // A request that waits for busy files comes here on every
+                // look, so that line is logged once until they are free.
+                if (!$isBusy || !isset($this->busyLogged[$nodeID][$imageID])) {
+                    self::outall(sprintf(' | %s: %s', $name, $e->getMessage()));
+                }
+                if ($isBusy) {
+                    $this->busyLogged[$nodeID][$imageID] = true;
+                }
                 return false;
             }
         }
@@ -3765,6 +3893,9 @@ class ImageVerify extends FOGService
         clearstatcache(true);
         try {
             $pool = StoragePaths::placement($image, new StorageNode((int)$node->id), true);
+        } catch (\PDOException $e) {
+            // A database error says nothing about the placement.
+            throw $e;
         } catch (\RuntimeException $e) {
             self::outall(sprintf(' | %s', $e->getMessage()));
             return null;
@@ -3939,6 +4070,11 @@ class ImageVerify extends FOGService
                 $engine
             );
         }
+        // The manifest was written, whatever becomes of the result below, so
+        // the row is written here (#2429, ADR 0021).
+        if (!empty($result['built'])) {
+            self::auditBaseline($imageID, $name, $generation, $nodeID, $nodeName);
+        }
         // A recapture during the pass makes every hash above the old
         // generation's. Nothing is written for the image: the next pass
         // starts from the new generation (R6).
@@ -3953,11 +4089,6 @@ class ImageVerify extends FOGService
                 )
             );
             return false;
-        }
-        // The manifest was written, whatever becomes of the result below, so
-        // the row is written here (#2429, ADR 0021).
-        if (!empty($result['built'])) {
-            self::auditBaseline($imageID, $name, $generation, $nodeID, $nodeName);
         }
         // A due pass from the look: the copy may still be on its way. A
         // missing file, a young file and a partial file that lftp left
@@ -4085,6 +4216,13 @@ class ImageVerify extends FOGService
             ? $verifications->currentRow($imageID, $nodeID)
             : null;
         if (null !== $isCurrent && !$isCurrent()) {
+            self::outall(
+                sprintf(
+                    ' | %s: %s',
+                    $name,
+                    _('The image changed during the check, so no result is written')
+                )
+            );
             return false;
         }
         $verifications->record(
