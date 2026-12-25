@@ -846,10 +846,11 @@ final class RemoteApply extends FOGBase
         return [$next, $applied, $conflicts];
     }
 
-    private static function conflict(array &$summary, string $server, string $type, int $id, array $row, array $fields): void
+    private static function conflict(array &$summary, string $server, string $type, int $id, array $row, array $fields, string $reason = ''): void
     {
         if ($fields && !self::hidden($server, $type, $id, $row)) {
-            $summary['conflicts'][] = ['type' => $type, 'id' => $id, 'fields' => $fields];
+            $summary['conflicts'][] = ['type' => $type, 'id' => $id, 'fields' => $fields]
+                + ('' === $reason ? [] : ['reason' => $reason]);
         }
     }
 
@@ -1014,7 +1015,8 @@ final class RemoteApply extends FOGBase
         self::authorize('host', 'edit', $host);
         $time = (int)strtotime($row[V2PeerExport::COLLECTED]);
         if ($time > time() + self::INVENTORY_CLOCK_SKEW) {
-            self::conflict($summary, $server, 'inventory', $id, $row, [V2PeerExport::COLLECTED]);
+            self::conflict($summary, $server, 'inventory', $id, $row, [V2PeerExport::COLLECTED],
+                _('The collection time is more than five minutes ahead of this server.'));
             return;
         }
         $stamp = gmdate('Y-m-d H:i:s', $time);

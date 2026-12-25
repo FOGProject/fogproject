@@ -2769,7 +2769,7 @@ class RemoteServerManagement extends FOGPage
                     $item['type'],
                     $item['id'],
                     $source['name'] ?? '',
-                    implode(', ', $item['fields'])
+                    $item['reason'] ?? implode(', ', $item['fields'])
                 );
             }
             foreach ($result['pending'] as $item) {

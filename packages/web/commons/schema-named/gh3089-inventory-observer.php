@@ -31,7 +31,7 @@ return [
                         "UPDATE inventory i JOIN peerExportIdentity p ON p.peiSlot=1"
                         . " LEFT JOIN remoteApplyObjects r ON r.raoType='inventory' AND r.raoLocalID=i.iID"
                         . " SET i.iObserverServerID=CASE WHEN r.raoServerID IS NOT NULL AND"
-                        . " (i.iObservedAt IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(r.raoApplied,'$.collectedAt')) <=>"
+                        . " (i.iObservedAt IS NULL OR JSON_EXTRACT(r.raoApplied,'$.collectedAt') IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(r.raoApplied,'$.collectedAt')) <=>"
                         . " DATE_FORMAT(i.iObservedAt,'%Y-%m-%d %H:%i:%s')) THEN r.raoServerID"
                         . " WHEN i.iObservedAt IS NOT NULL THEN p.peiServerID ELSE '' END"
                         . " WHERE i.iObserverServerID=''"

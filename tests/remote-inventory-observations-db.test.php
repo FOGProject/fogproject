@@ -11,6 +11,7 @@
  */
 
 use FOG\Agent\InventoryFacts;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGCore;
 use FOG\Items\Host;
 use FOG\Items\User;
@@ -73,7 +74,8 @@ $row['collectedAt'] = '2020-01-01T01:00:00Z';
 $t->check('an older timestamp changes nothing', $apply()['updated'] === 0 && $inventory() === $native);
 $row['collectedAt'] = gmdate('Y-m-d\TH:i:s\Z', time() + 600);
 $result = $apply();
-$t->check('future observations report the time conflict', $result['conflicts'][0]['fields'] === ['collectedAt'] && $inventory() === $native);
+$t->check('future observations report the time conflict', $result['conflicts'][0]['fields'] === ['collectedAt']
+    && !empty($result['conflicts'][0]['reason']) && $inventory() === $native);
 $row['collectedAt'] = '2020-01-03T01:00:00Z';
 $row['host']['id'] = 999;
 $t->check('an unknown host is skipped without records or pending state',
@@ -85,6 +87,18 @@ try {
     $t->check('known hosts require edit permission', false);
 } catch (\RuntimeException $error) {
     $t->check('known hosts require edit permission', $error->getCode() === 403 && $inventory() === $native);
+}
+$pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (10,'Site A'),(20,'Site B')");
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1)');
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (20,10)');
+SiteScope::forgetCaches();
+$permissions(['remoteserver.edit', 'host.view', 'host.edit']);
+try {
+    $apply();
+    $t->check('site boundaries apply to the existing inventory host', false);
+} catch (\RuntimeException $error) {
+    $t->check('site boundaries apply to the existing inventory host',
+        $error->getCode() === 403 && $inventory() === $native);
 }
 $permissions(['*']);
 $pdo->exec("UPDATE inventory SET iSysserial='manual-edit' WHERE iHostID=10");
