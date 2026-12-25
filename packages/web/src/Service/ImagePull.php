@@ -18,9 +18,14 @@ use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentToken;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
+use FOG\Util\WimFile;
+use FOG\Util\WimImport;
 
 /**
  * A storage node pulls its group's verified images from its master over
@@ -166,6 +171,21 @@ class ImagePull extends FOGBase
      */
     private $_roots = [];
     /**
+     * The receiver roots chunkSources() found in this pass: "node:image" =>
+     * root, null when it cannot be used. It only picks chunk folders. A move
+     * or a record must ask receiverRoot() again.
+     *
+     * @var array
+     */
+    private $_chunkRoots = [];
+    /**
+     * The record and the image of the pull in progress, once its receiver is
+     * resolved: _failed() asks for the pool again. Null before that.
+     *
+     * @var array|null
+     */
+    private $_receiving = null;
+    /**
      * The storage account, or null when there is none.
      *
      * @var array|null
@@ -282,30 +302,50 @@ class ImagePull extends FOGBase
     {
         $this->_passStart = $this->now();
         $this->_roots = [];
-        // The sweep runs once for each storage root, after both passes, and
-        // on an exception too (a database error in record(), say): it
-        // empties every .fog-pull/<id> but a kept one, and a child still
-        // running is killed first.
+        $this->_chunkRoots = [];
+        // The images whose receiver cannot be resolved now. Any root can hold
+        // their staged files, so every sweep of this pass keeps them.
+        $unplaced = [];
+        $complete = false;
+        // The sweep runs once for each storage root, after both passes. It
+        // empties every .fog-pull/<id> but a kept one. After an exception (a
+        // database error in record(), say) the keep lists are not complete,
+        // so it does not run, and the next good pass cleans up. A child still
+        // running is killed in both cases.
         try {
             foreach ($nodes as $node) {
                 $this->noteRoot($node);
-                $root = self::sweepKey($node);
-                // A node the time bound skipped keeps the staged files of
-                // every image it would pull.
-                $this->_roots[$root]['keep'] = array_merge(
-                    $this->_roots[$root]['keep'],
-                    $this->_timeUp() ? $this->eligibleIDs($node) : $this->pullNode($node)
-                );
+                // Keep an interrupted image in its receiver pool.
+                foreach ($this->_timeUp() ? $this->eligibleIDs($node) : $this->pullNode($node) as $imageID) {
+                    try {
+                        $receiver = $this->_receiver($node, (int)$imageID);
+                    } catch (\RuntimeException $error) {
+                        $unplaced[] = (int)$imageID;
+                        continue;
+                    }
+                    $this->noteRoot($receiver);
+                    $this->_roots[self::sweepKey($receiver)]['keep'][] = (int)$imageID;
+                }
             }
             // The pull from independent FOG servers (ADR 0055). It runs when
             // no node pulls too.
             if (!$this->_timeUp()) {
                 $this->remotePass();
             }
+            $complete = true;
         } finally {
             $this->_killChild();
-            foreach ($this->_roots as $root => $entry) {
-                $this->sweep($entry['node'], array_merge($entry['keep'], $this->remoteKeep((string)$root)));
+            if (!$complete) {
+                $this->_line(_('The image pull pass stopped early. The cleanup of the staged files was skipped.'));
+            }
+            foreach ($complete ? $this->_roots : [] as $root => $entry) {
+                try {
+                    $keep = $this->remoteKeep((string)$root);
+                } catch (\RuntimeException $error) {
+                    $this->_line(_('The staged pulls could not be checked. The cleanup was skipped.'));
+                    continue;
+                }
+                $this->sweep($entry['node'], array_merge($entry['keep'], $unplaced, $keep));
             }
         }
     }
@@ -431,7 +471,7 @@ class ImagePull extends FOGBase
      *
      * @return array the ids whose temporary folder stays: every eligible
      *               image whose result was not done or failed (a cut, a
-     *               pause or a stop keeps its staged files), and the eligible
+     *               pause, a wait or a stop keeps its staged files), and the eligible
      *               images after a paused one, which this pass did not reach
      */
     public function pullNode($node): array
@@ -555,6 +595,7 @@ class ImagePull extends FOGBase
      */
     private function _pullImage($target, ImagePullSource $src, int $imageID): string
     {
+        $this->_receiving = null;
         $started = $this->now();
         $image = $this->imageRow($imageID);
         if (null === $image) {
@@ -573,7 +614,21 @@ class ImagePull extends FOGBase
         if ('' !== $refusal) {
             return $this->_failed($src, $name, $generation, $refusal, $started);
         }
-        $folder = ImageVerify::imageFolder((string)$target->ftppath, (string)$image['path']);
+        // An engine change ends, and an unmounted pool comes back. Neither is
+        // a failure of the image: a Verified copy stays Verified, and a
+        // remote link tries again by itself.
+        $refusal = ImagingEngine::stateRefusal($image['dataState'] ?? null);
+        if ('' !== $refusal) {
+            return $this->_waiting($src, $name, $refusal);
+        }
+        try {
+            $receiver = $this->_receiver($target, $imageID);
+        } catch (\RuntimeException $error) {
+            return $this->_waiting($src, $name, $this->_reason($error, $name));
+        }
+        $this->_receiving = [$target, $imageID];
+        $this->noteRoot($receiver);
+        $folder = ImageVerify::imageFolder((string)$receiver->ftppath, (string)$image['path']);
         if (null === $folder) {
             return $this->_failed($src, $name, $generation, _('The image path cannot be used'), $started);
         }
@@ -584,14 +639,12 @@ class ImagePull extends FOGBase
         try {
             $nested = $this->nestedFolders($imageID, (string)$image['path']);
         } catch (\Throwable $e) {
-            $this->_line(
-                sprintf(
-                    _('Image %1$s: waiting, could not check whether the folder of another image is inside its folder: %2$s'),
-                    $name,
-                    addcslashes($e->getMessage(), "\0..\37\177")
-                )
+            $this->_line(sprintf(_('Image %1$s: %2$s'), $name, addcslashes($e->getMessage(), "\0..\37\177")));
+            return $this->_waiting(
+                $src,
+                $name,
+                _('could not check whether the folder of another image is inside its folder')
             );
-            return 'waiting';
         }
         if ([] !== $nested) {
             $this->_line(
@@ -702,15 +755,16 @@ class ImagePull extends FOGBase
                     [
                         'job' => [
                             'image' => $imageID,
-                            'root' => (string)$target->ftppath,
+                            'root' => (string)$receiver->ftppath,
                             'folder' => trim((string)$image['path'], '/'),
                             'manifest' => $files,
                             'nested' => array_map([StorageNode::class, 'plainPath'], $nested),
                             'foreign' => Image::foreignPatterns($nested),
                             'cached' => (object)$cached,
-                            'sources' => $this->chunkSources($target, $imageID, (string)$image['path']),
+                            'sources' => $this->chunkSources($receiver, $imageID, (string)$image['path']),
                             'class' => $this->chunkerClassFile(),
-                            'vacant' => $src->keepsLocalFiles()
+                            'vacant' => $src->keepsLocalFiles(),
+                            'wim' => $this->_wimJob($src->wimEdition())
                         ]
                     ],
                     JSON_UNESCAPED_SLASHES
@@ -745,7 +799,7 @@ class ImagePull extends FOGBase
                         $generation,
                         sprintf(
                             _('Not enough free space on %1$s for the pull: it needs %2$s and %3$s is free'),
-                            addcslashes((string)$target->ftppath, "\0..\37\177"),
+                            addcslashes((string)$receiver->ftppath, "\0..\37\177"),
                             self::formatByteSize((int)($msg['nospace']['need'] ?? 0) + self::FREE_RESERVE),
                             self::formatByteSize((int)($msg['nospace']['free'] ?? 0))
                         ),
@@ -850,20 +904,65 @@ class ImagePull extends FOGBase
             if (isset($msg['occupied'])) {
                 return $this->_occupied($src, $name);
             }
+            // The child read the image.wim that is about to be live, and it
+            // does not serve this pull (#3577).
+            if (isset($msg['badwim'])) {
+                $this->_endChild();
+                $why = (string)($msg['badwim']['why'] ?? '');
+                $edition = (array)$src->wimEdition();
+                if ('' !== $why) {
+                    $text = sprintf(_('The pulled image.wim cannot be used: %s'), $why);
+                } elseif (isset($msg['badwim']['bytes'])) {
+                    $text = sprintf(
+                        _('Index %1$d of the pulled image.wim has an applied size of %2$d bytes, but the source says %3$d. Nothing was changed.'),
+                        (int)($edition['index'] ?? 0),
+                        (int)$msg['badwim']['bytes'],
+                        (int)($edition['appliedBytes'] ?? 0)
+                    );
+                } else {
+                    $text = sprintf(_('The pulled image.wim has no index %d. Nothing was changed.'), (int)($edition['index'] ?? 0));
+                }
+                return $this->_failed($src, $name, $generation, $text, $started);
+            }
             if (!isset($msg['ready']) || !is_array($msg['ready'])) {
                 throw new \RuntimeException('an unexpected reply', self::CRASH);
             }
+            // The text of the pulled image.json, for done().
+            $capture = isset($msg['ready']['capture'])
+                ? (string)base64_decode((string)$msg['ready']['capture'])
+                : null;
             if (!$src->eligible()) {
+                $this->_endChild();
+                return $this->_stopped($name);
+            }
+            // An independent pull checks a competing capture under its own
+            // lock and records the conflict there. A node pull shares its
+            // master's generation and must not publish the stale one.
+            $nodePull = $src instanceof ImagePullNodeSource;
+            $sameReceiver = function () use ($target, $imageID, $image, $receiver, $nodePull): bool {
+                $latest = $this->imageRow($imageID);
+                return null !== $latest
+                    && (string)$latest['path'] === (string)$image['path']
+                    && (!$nodePull || (int)$latest['generation'] === (int)$image['generation'])
+                    && '' === ImagingEngine::stateRefusal($latest['dataState'] ?? null)
+                    && $this->receiverRoot($target, $imageID) === $receiver->ftppath;
+            };
+            if ($src instanceof ImagePullNodeSource) {
+                $src->setReceiverCheck($sameReceiver);
+            } elseif ($src instanceof ImagePullRemoteSource) {
+                $src->setReceiverFolder($folder, $sameReceiver, (string)$receiver->ftppath);
+            } elseif (!$sameReceiver()) {
                 $this->_endChild();
                 return $this->_stopped($name);
             }
             if (!$src->beforeMove(
                 (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0
             )) {
-                // The image is in use or changed here. Input that ends at the
-                // gate keeps the staged files, and the next pass asks again.
+                // The image is in use or changed here, or its folder is that
+                // of another image. Input that ends at the gate keeps the
+                // staged files, and the next pass asks again.
                 $this->_endChild();
-                $this->_line(sprintf(_('Image %s: not replaced, a task uses it or it changed on this server'), $name));
+                $this->_line(sprintf(_('Image %s: not replaced. A task uses it, it changed on this server, or its folder has the files of another image'), $name));
                 return 'waiting';
             }
             $this->_writeAll(json_encode(['move' => true]) . "\n");
@@ -909,7 +1008,13 @@ class ImagePull extends FOGBase
         $result = $src->done(
             $generation,
             $byPath,
-            ['started' => $started, 'readAt' => $readAt, 'fetched' => $fetched, 'kept' => $kept]
+            [
+                'started' => $started,
+                'readAt' => $readAt,
+                'fetched' => $fetched,
+                'kept' => $kept,
+                'capture' => $capture
+            ]
         );
         if ('done' !== $result) {
             return $this->_stopped($name);
@@ -938,6 +1043,52 @@ class ImagePull extends FOGBase
         $this->_endChild();
         $src->foundLocalFiles();
         $this->_line(sprintf(_('Image %s: not replaced, its folder holds files that no pull put there'), $name));
+        return 'waiting';
+    }
+    /**
+     * The text of an error for a link message. Every viewer of the link reads
+     * it, so a database error gives a fixed sentence and not its own text.
+     *
+     * @param \Throwable $error The error.
+     *
+     * @return string
+     */
+    public static function reasonText(\Throwable $error): string
+    {
+        return $error instanceof \PDOException
+            ? _('the database could not be read')
+            : $error->getMessage();
+    }
+    /**
+     * reasonText(), with the detail of a database error in the log only.
+     *
+     * @param \Throwable $error The error.
+     * @param string     $name  The image name, escaped.
+     *
+     * @return string
+     */
+    private function _reason(\Throwable $error, string $name): string
+    {
+        if ($error instanceof \PDOException) {
+            $this->_line(sprintf(_('Image %1$s: %2$s'), $name, addcslashes($error->getMessage(), "\0..\37\177")));
+        }
+        return self::reasonText($error);
+    }
+    /**
+     * Ends an image that cannot be pulled now. No result is recorded, the
+     * sweep keeps its staged files, and the next pass tries again.
+     *
+     * @param ImagePullSource $src    The source.
+     * @param string          $name   The image name, escaped.
+     * @param string          $reason Why, one line.
+     *
+     * @return string waiting
+     */
+    private function _waiting(ImagePullSource $src, string $name, string $reason): string
+    {
+        $message = sprintf(_('Waiting: %s'), addcslashes($reason, "\0..\37\177"));
+        $src->waiting($message);
+        $this->_line(sprintf(_('Image %1$s: %2$s'), $name, $message));
         return 'waiting';
     }
     /**
@@ -1048,9 +1199,34 @@ class ImagePull extends FOGBase
         return [
             'name' => (string)$Image->get('name'),
             'path' => (string)$Image->get('path'),
-            'generation' => (int)$Image->get('generation')
+            'generation' => (int)$Image->get('generation'),
+            'dataState' => $Image->get('dataState')
         ];
     }
+    /** Resolve the local receiver before the child accesses its files. */
+    public function receiverRoot($node, int $imageID): string
+    {
+        $image = new Image($imageID);
+        $refusal = ImagingEngine::dataRefusal($image, true);
+        if ('' !== $refusal) {
+            throw new \RuntimeException($refusal);
+        }
+        $placement = StoragePaths::placement($image, new StorageNode((int)$node->id), true);
+        $root = $placement['managed'] ? $placement['path'] : $placement['ftppath'];
+        if ('' === trim($root)) {
+            throw new \RuntimeException(_('The image storage path is unavailable'));
+        }
+        return $root;
+    }
+
+    /** Give the file worker the selected root without changing the caller's node. */
+    private function _receiver($node, int $imageID): object
+    {
+        $receiver = clone $node;
+        $receiver->ftppath = $this->receiverRoot($node, $imageID);
+        return $receiver;
+    }
+
     /**
      * The folders of the other images of this server inside the folder of an
      * image (Image::foldersInside()). A test replaces it.
@@ -1095,11 +1271,35 @@ class ImagePull extends FOGBase
         $add($path);
         foreach ($this->imageIDs((int)$node->storagegroupID) as $other) {
             $row = (int)$other === $imageID ? null : $this->imageRow((int)$other);
-            if (null !== $row) {
+            if (null === $row || '' !== ImagingEngine::stateRefusal($row['dataState'] ?? null)) {
+                continue;
+            }
+            if ($this->_chunkRoot($node, (int)$other) === (string)$node->ftppath) {
                 $add((string)$row['path']);
             }
         }
         return $out;
+    }
+    /**
+     * The receiver root of another image, looked up once for each pass. Each
+     * pulled image asks for all the others, and one lookup runs findmnt.
+     *
+     * @param object $node    The record that pulls.
+     * @param int    $imageID The other image.
+     *
+     * @return string|null null when the root cannot be used
+     */
+    private function _chunkRoot($node, int $imageID): ?string
+    {
+        $key = (int)$node->id . ':' . $imageID;
+        if (!array_key_exists($key, $this->_chunkRoots)) {
+            try {
+                $this->_chunkRoots[$key] = $this->receiverRoot($node, $imageID);
+            } catch (\RuntimeException $error) {
+                $this->_chunkRoots[$key] = null;
+            }
+        }
+        return $this->_chunkRoots[$key];
     }
     /**
      * The real path of the installed ImageChunker.php for the child to
@@ -1112,6 +1312,33 @@ class ImagePull extends FOGBase
         $file = (new \ReflectionClass(ImageChunker::class))->getFileName();
         $real = is_string($file) ? realpath($file) : false;
         return false === $real ? '' : $real;
+    }
+    /**
+     * What the child needs to check a pulled WIM image (#3577): it boots no
+     * FOG, so it gets the names and the two class files of the reader.
+     *
+     * @param array|null $edition ImagePullSource::wimEdition().
+     *
+     * @return array|null null when there is nothing to check
+     */
+    private function _wimJob(?array $edition): ?array
+    {
+        if (null === $edition) {
+            return null;
+        }
+        $classes = [];
+        foreach ([HTTPResponseCodes::class, WimFile::class] as $class) {
+            $real = realpath((string)(new \ReflectionClass($class))->getFileName());
+            $classes[] = false === $real ? '' : $real;
+        }
+        return [
+            'index' => $edition['index'],
+            'appliedBytes' => $edition['appliedBytes'],
+            'file' => WimImport::FILE,
+            'capture' => WimImport::CAPTURE_FILE,
+            'captureMax' => WimImport::CAPTURE_MAX,
+            'classes' => $classes
+        ];
     }
     /**
      * The most bytes of a chunk index body taken. A test lowers it.
@@ -1285,7 +1512,8 @@ class ImagePull extends FOGBase
     }
     /**
      * Ends an image as failed: Failed is recorded while the image is still
-     * eligible; otherwise nothing is written.
+     * eligible; otherwise nothing is written. A pool that went away is a
+     * wait: see _waiting().
      *
      * @param ImagePullSource $src        The source, which writes the row.
      * @param string          $name       The image name, escaped.
@@ -1298,7 +1526,7 @@ class ImagePull extends FOGBase
      *                                    the same, the result differs, and
      *                                    the staged files stay.
      *
-     * @return string failed, cut or stopped
+     * @return string failed, cut, stopped, or waiting when the pool went away
      */
     private function _failed(
         ImagePullSource $src,
@@ -1309,6 +1537,16 @@ class ImagePull extends FOGBase
         bool $cut = false
     ): string {
         $this->_killChild();
+        // The pool can go away during the pull, and the child then fails on
+        // its files. That is a wait. Only a throw says so: a pool that is
+        // there, also another one than before, leaves the failure as it is.
+        if (!$cut && null !== $this->_receiving) {
+            try {
+                $this->receiverRoot(...$this->_receiving);
+            } catch (\RuntimeException $error) {
+                return $this->_waiting($src, $name, $this->_reason($error, $name));
+            }
+        }
         $message = addcslashes($message, "\0..\37\177");
         $result = $cut
             ? $src->cut($message, $generation, $started)
@@ -1348,15 +1586,32 @@ class ImagePull extends FOGBase
      * One HTTP request through the test seam or curl. Both sources send their
      * requests here, so a test replaces the outside world in one place.
      *
-     * @param string   $url     The URL.
-     * @param array    $options The curl options.
-     * @param callable $onBody  fn(string $chunk, int $status): bool.
+     * @param string                  $url       The URL.
+     * @param array                   $options   The curl options.
+     * @param callable                $onBody    fn(string $chunk, int $status): bool.
+     * @param ImagePullRateLimit|null $rateLimit A shared budget for file and index data.
      *
      * @return array status, error, errno, headers
      */
-    public static function fetch(string $url, array $options, callable $onBody): array
-    {
+    public static function fetch(
+        string $url,
+        array $options,
+        callable $onBody,
+        ?ImagePullRateLimit $rateLimit = null
+    ): array {
         $fetcher = self::$fetcher ?: [self::class, 'curlFetch'];
+        if (null !== $rateLimit) {
+            return (array)$fetcher(
+                $url,
+                $rateLimit->curlOptions() + $options,
+                static function (string $chunk, int $status) use ($rateLimit, $onBody): bool {
+                    if (200 === $status || 206 === $status) {
+                        $rateLimit->receive(strlen($chunk));
+                    }
+                    return $onBody($chunk, $status);
+                }
+            );
+        }
         return (array)$fetcher($url, $options, $onBody);
     }
     /**

@@ -38,7 +38,7 @@ use FOG\Audit\Retention;
  * So the cost of a ninth unit is paid, once, and everything below follows
  * from making the daemon say what it does:
  *
- * - RETENTIONRUNNERGLOBALENABLED turns retention off. It is the only switch
+ * - RETENTIONGLOBALENABLED turns retention off. It is the only switch
  *   that does, apart from the windows themselves, and it is named for it.
  * - The sleep time IS the sweep interval. There is no second schedule held
  *   inside the loop, so `systemctl status` and the log agree with the

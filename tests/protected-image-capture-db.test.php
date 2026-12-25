@@ -12,7 +12,8 @@
  * already queued keeps its task.
  *
  * The same check refuses a capture of an image whose folder holds the folder
- * of another image (#3531), where a capture of it can land.
+ * of another image (#3531), where a capture of it can land, and of one whose
+ * folder has the files of an image in Recently Deleted (#3781).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  *
@@ -36,6 +37,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
 $t = new FogChecks();
 $db = wsafeSetup();
 $pdo = wsafePdo($db);
@@ -53,7 +55,7 @@ $seedTypes = [
 $seed = static function ($protected) use ($pdo, $seedTypes) {
     foreach ([
         'tasks', 'scheduledTasks', 'images', 'imageGroupAssoc', 'hosts', 'hostMAC', 'groups', 'groupMembers',
-        'nfsGroups', 'nfsGroupMembers',
+        'nfsGroups', 'nfsGroupMembers', 'deletedObjects',
     ] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
@@ -133,6 +135,70 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
     $pdo->exec("UPDATE `images` SET `imagePath` = 'img1/inner' WHERE `imageID` = 2");
     $r = wsafeRequest(__FILE__, $db, 'POST', "$base/host/2/task", json_encode(['taskTypeID' => 2]));
     $t->check("POST $base/host/2/task: the inner image can be captured, got " . $r['status'], '2:2' === $tasks());
+}
+
+// --- REST: an image in Recently Deleted has its files there (#3781) ------------
+// binImage() puts it in storage group 1, where image 1 is.
+$gone = 'The image \"Old\" in Recently Deleted still has its files in the folder img1.'
+    . ' Delete it there for good, or change the path of this image. Nothing was moved or deleted.';
+foreach (['/fog', '/fog/api/v1'] as $base) {
+    foreach (['host', 'group'] as $kind) {
+        $capture = static function () use ($db, $base, $kind) {
+            return wsafeRequest(__FILE__, $db, 'POST', "$base/$kind/1/task", json_encode(['taskTypeID' => 2]));
+        };
+        foreach (['img1' => true, 'img1/' => true, '/IMG1' => true, 'img1/inner' => true, 'img10' => false] as $path => $refused) {
+            $seed(false);
+            binImage($pdo, 50, 'Old', $path);
+            $r = $capture();
+            $t->check(
+                "POST $base/$kind/1/task, $path in Recently Deleted: got " . $r['status'] . ' ' . substr($r['body'], 0, 300),
+                $refused
+                    ? 400 === $r['status'] && false !== strpos($r['body'], $gone) && '' === $tasks()
+                    : '1:2' === $tasks()
+            );
+        }
+        $seed(false);
+        $pdo->exec("UPDATE `images` SET `imagePath` = 'img1/inner' WHERE `imageID` = 1");
+        binImage($pdo, 50, 'Old', 'img1');
+        $r = $capture();
+        $t->check("POST $base/$kind/1/task: one around the folder stops no task, got " . $r['status'], '1:2' === $tasks());
+        $seed(false);
+        binImage($pdo, 50, 'Old', 'img1');
+        $r = wsafeRequest(__FILE__, $db, 'POST', "$base/$kind/1/task", json_encode(['taskTypeID' => 1]));
+        $t->check("POST $base/$kind/1/task: a deploy makes its task, got " . $r['status'], '1:1' === $tasks());
+        // Another storage group, on another node.
+        $pdo->exec('DELETE FROM `tasks`');
+        $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (2, 'far')");
+        $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = REPLACE(`doSnapshot`, 'GroupID\":1', 'GroupID\":2')");
+        $r = $capture();
+        $t->check("POST $base/$kind/1/task: one in another place stops no task, got " . $r['status'], '1:2' === $tasks());
+        // Its saved copy cannot be read. Only its own folder is refused, and
+        // none when no column has the folder.
+        $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{'");
+        foreach ([
+            'its own folder' => ["'img1'", "'[1]'", true],
+            'its own folder, as an image row can have it' => ["'/IMG1//'", "'[1]'", true],
+            'another folder' => ["'img10'", "'[1]'", false],
+            'another place' => ["'img1'", "'[2]'", false],
+            'no storage group, so the lowest one' => ["'img1'", "'[]'", true],
+            'a folder that nobody knows' => ['NULL', 'NULL', false],
+        ] as $what => list($folder, $groups, $refused)) {
+            $pdo->exec('DELETE FROM `tasks`');
+            $pdo->exec("UPDATE `deletedObjects` SET `doFilePath` = $folder, `doFileGroups` = $groups");
+            $r = $capture();
+            $t->check(
+                "POST $base/$kind/1/task: a damaged entry, $what, got " . $r['status'] . ' ' . substr($r['body'], 0, 300),
+                $refused
+                    ? 400 === $r['status'] && false !== strpos($r['body'], $gone) && '' === $tasks()
+                    : '1:2' === $tasks()
+            );
+        }
+        $pdo->exec('DELETE FROM `tasks`');
+        // Deleted for good: its files do not count.
+        $pdo->exec('DELETE FROM `deletedObjects`');
+        $r = $capture();
+        $t->check("POST $base/$kind/1/task: an entry that is gone stops no task, got " . $r['status'], '1:2' === $tasks());
+    }
 }
 
 // --- REST edits of a task ------------------------------------------------------
@@ -270,15 +336,30 @@ foreach (['/fog' => 400, '/fog/api/v1' => 422] as $base => $missing) {
     }
 }
 
-// --- the route: only the protected refusal of a group is a 400 ------------------
-$source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+// --- the route: only a refusal of the image of a group is a 400 -----------------
+$source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/RouteTasking.php');
 $source = (string)substr($source, (int)strpos($source, 'public static function task('));
 $source = (string)substr($source, (int)strpos($source, '} catch (ImageProtected $e) {'));
 $generic = (int)strpos($source, '} catch (\Exception $e) {');
 $source = (string)substr($source, $generic, (int)strpos($source, 'The ids of the tasks a task create made') - $generic);
+// The refusals of an archived generation are the exception, and those of the
+// engine, the deploy policy and an edition (#3571), which have a type.
+$source = (string)preg_replace('/if \(null !== \$generation\s+&& .*?\n            \}\n/s', '', $source, 1);
+$typed = <<<'PHP'
+            if ($e instanceof DeployRefused
+                || ($e instanceof \InvalidArgumentException
+                && HTTPResponseCodes::HTTP_BAD_REQUEST === $e->getCode())
+            ) {
+                throw self::_groupImageRefusal($e);
+            }
+
+PHP;
+$t->check('a refusal of the engine, the deploy policy or an edition has a type', 1 === substr_count($source, $typed));
+$source = str_replace($typed, '', $source);
 $t->check(
     'any other exception of a group task stays a 500, also one with code 400',
     false !== strpos($source, 'HTTP_INTERNAL_SERVER_ERROR') && false === strpos($source, 'HTTP_BAD_REQUEST')
+        && false === strpos($source, '_groupImageRefusal')
 );
 
 // --- the model, and the scheduler --------------------------------------------
@@ -307,6 +388,39 @@ foreach (['host' => new Host(1), 'host list' => (new Group())->set('name', 'x')-
     }
     $t->check("$label: a capture of a protected image is refused, got '$text'", 'Image is protected' === $text && '' === $tasks());
 }
+
+// The name of an image that the user may not see is left out (#3781): one with
+// no right to view images, and one whom a plugin keeps from this image.
+$seed(false);
+binImage($bound, 50, 'Old', 'img1');
+$hidden = 'An image in Recently Deleted still has its files in the folder img1. Delete it there for good, or change the path of this image.'
+    . ' If you do not see it there, ask an administrator. Nothing was moved or deleted.';
+$deny = 0;
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'OBJECT_SCOPE_CHECK',
+    static function ($arguments) use (&$deny) {
+        if ('image' === $arguments['node'] && $deny === (int)$arguments['id']) {
+            $arguments['allowed'] = false;
+        }
+    }
+);
+foreach ([
+    'every right' => [['*'], 0, str_replace('\"', '"', $gone)],
+    'the right to view images' => [['host.*', 'image.view'], 0, str_replace('\"', '"', $gone)],
+    'no right to view images' => [['host.*'], 0, $hidden],
+    'an image out of scope' => [['host.*', 'image.view'], 50, $hidden],
+] as $who => list($rights, $deny, $want)) {
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $rights]);
+    $text = '';
+    try {
+        (new \FOG\Items\Image(1))->assertCapturable();
+    } catch (\Exception $e) {
+        $text = $e->getMessage();
+    }
+    $t->check("the refusal for a user with $who: '$text'", $want === $text);
+}
+$deny = 0;
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
 $log = tempnam(sys_get_temp_dir(), 'pic');
 FogTestHarness::setStatic('FOGService', 'log', $log);

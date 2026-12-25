@@ -160,6 +160,14 @@ foreach (['fog.fwinventory Firmware Inventory', 'fog.fwupdate Firmware Update'] 
 }
 
 // A valid login with the permission creates the task.
+$out = fwRender(fwPost('inventory', [
+    'host' => ['id' => 1, 'name' => 'fw-reserved', 'maintenanceOnly' => 1],
+]));
+$check(
+    [] === fwTasks($out) && false !== strpos($out, 'reserved for firmware maintenance'),
+    'a temporary host cannot enter the regular firmware task path',
+    $out
+);
 $out = fwRender(fwPost('update'));
 $check(
     [[30, 'iPXE Firmware Update', 'storedname']] === fwTasks($out),
@@ -283,6 +291,26 @@ $check(
 );
 
 // An unregistered or pending host is refused, with no falseTasking path.
+$out = fwRender(fwPost('maintenance-availability', ['host' => []]));
+$check(
+    false !== strpos($out, 'That menu is not available.')
+    && [] === fwTasks($out) && false === strpos($out, 'fogtoken='),
+    'a direct request for default-off maintenance availability is refused',
+    $out
+);
+$out = fwRender(fwPost('maintenance-inventory', [
+    'host' => ['id' => 1, 'name' => 'pending', 'pending' => 1],
+    'settings' => [
+        'FOG_FIRMWARE_MAINTENANCE_HOSTS' => '1',
+        'FOG_FIRMWARE_MAINTENANCE_INVENTORY' => '1',
+    ],
+]));
+$check(
+    false !== strpos($out, 'That menu is not available.')
+    && [] === fwTasks($out) && false === strpos($out, 'fogtoken='),
+    'a pending host cannot use the temporary inventory menu',
+    $out
+);
 $out = fwRender(fwPost('update', ['host' => []]));
 $check(
     false !== strpos($out, 'echo This host must be registered before it can be imaged.')

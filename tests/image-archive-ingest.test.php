@@ -99,6 +99,9 @@ if ($sqlite) {
         . ' `iasChunks` bigint NOT NULL DEFAULT 0, `iasBytes` bigint NOT NULL DEFAULT 0,'
         . ' `iasLogical` bigint NOT NULL DEFAULT 0, `iasAt` bigint NOT NULL DEFAULT 0)'
     );
+    $pdo->exec(
+        'CREATE TABLE `imageDeploySources` (`idsArchiveID` int NOT NULL, `idsState` varchar(16) NOT NULL)'
+    );
 } else {
     if (!extension_loaded('pdo_mysql')) {
         fwrite(STDERR, "FAIL: FOG_TEST_DSN is set but the pdo_mysql driver is missing.\n");
@@ -147,12 +150,21 @@ if ($sqlite) {
     foreach ($alters[1] as $sql) {
         $pdo->exec($sql);
     }
+    $manifest = require $repo . '/packages/web/commons/schema-expected.php';
+    $pdo->exec(portableCreate($pdo, $manifest['tables']['imageDeploySources']['create']));
 }
 // The node rows, as far as nodeIDsWithPath() reads them: the id and the
 // ftppath. Portable SQL, on both drivers.
 $pdo->exec(
     'CREATE TABLE `nfsGroupMembers` (`ngmID` int NOT NULL, `ngmFTPPath` varchar(255) NOT NULL,'
     . ' `ngmIsEnabled` int NOT NULL DEFAULT 1, PRIMARY KEY (`ngmID`))'
+);
+
+// Recently Deleted, as far as binnedKeep() reads it (#3158): the type and the
+// saved copy. Portable SQL, on both drivers.
+$pdo->exec(
+    'CREATE TABLE `deletedObjects` (`doID` int NOT NULL, `doType` varchar(40) NOT NULL,'
+    . ' `doSnapshot` text NOT NULL, PRIMARY KEY (`doID`))'
 );
 
 // The image rows, as far as anyImageKeeps() reads them (#2857): the id and
@@ -177,12 +189,27 @@ class ArchiveRealLinkDb extends FogFakeDb
 {
     /** @var \PDO */
     public $real;
+    /** @var array Pairs of a method name and what runs just before it reads, each once and in order. */
+    public $before = [];
+
+    /**
+     * @return bool whether everything in $before ran
+     */
+    public function allRan(): bool
+    {
+        return !$this->before;
+    }
 
     /**
      * @return \PDO the real connection
      */
     public function link()
     {
+        if ($this->before
+            && $this->before[0][0] === (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2)[1]['function'] ?? '')
+        ) {
+            array_shift($this->before)[1]();
+        }
         return $this->real;
     }
 }
@@ -210,8 +237,8 @@ eval(
     "namespace FOGTestArchive;\n"
     . "use FOG\\Items\\Image;\n"
     . "use FOG\\Items\\StorageNode;\n"
-    . "use FOG\\Managers\\ImageArchiveManager;\n"
     . "use FOG\\Util\\ImageGenerations;\n"
+    . "use FOG\\Managers\\FileHashManager;\n"
     . "use FOG\\Managers\\ImageManifestFileManager;\n"
     . "use FOG\\Managers\\ImageRestoreManager;\n"
     . "use FOG\\Util\\ImageChunker;\n"
@@ -225,6 +252,15 @@ eval(
     . "        return null === \$at ? null : \$at - self::\$ownerAge;\n"
     . "    }\n"
     . "}\n"
+    // $onBinned runs once, right after a read of Recently Deleted (#3494).
+    . "class ImageArchiveManager extends \\FOG\\Managers\\ImageArchiveManager {\n"
+    . "    public static \$onBinned = null;\n"
+    . "    public function binnedKeep(array \$nodeIDs) {\n"
+    . "        \$out = parent::binnedKeep(\$nodeIDs); \$run = self::\$onBinned; self::\$onBinned = null;\n"
+    . "        if (\$run) { \$run(); }\n"
+    . "        return \$out;\n"
+    . "    }\n"
+    . "}\n"
     . "class Svc {\n"
     . "    public \$chunkIndexProc = null;\n"
     . "    public \$chunkIndexFailed = [];\n"
@@ -234,6 +270,8 @@ eval(
     . "    public \$archiveClaimFailed = [];\n"
     . "    public \$archiveMntLogged = [];\n"
     . "    public \$archiveKept = [];\n"
+    . "    public \$archiveNoManifest = [];\n"
+    . "    public static function auditBaseline(...\$row) {}\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$_archiveLast = '';\n"
     . "    public \$_chunkSweepDue = [];\n"
@@ -259,6 +297,7 @@ eval(
     . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
     . "    protected static function _chunkIndexScript() { return self::\$script; }\n"
     . "    protected function _myNodes() { return self::\$nodes; }\n"
+    . "    private function _checkDeployments(array \$nodes) {}\n"
     // _verifyNode()'s chunk-index hook, as far as the sweep: with
     // IMAGECHUNKINDEX 1 every node has every index current, so each is due
     // a chunk-index sweep at the end of the pass.
@@ -280,6 +319,9 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveManifests') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveManifest') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, 'shownName') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
@@ -1224,7 +1266,51 @@ putFiles($root . '/.chunks/fog-aivA/pending/img16.gen1', $gen16);
 aivRun($script, [$classFile, $root, 'archive-ingest', 'fog-aivA', 'aivA','.chunks/fog-aivA/pending/img16.gen1', '16', '1']);
 addRow($pdo, 16, 1, 5, 'archived', '', 1);
 $only12 = array_diff(chunkShas($gen12['d1p1.img']), chunkShas($gen4['d1p1.img']));
-$pdo->prepare('DELETE FROM `imageArchive` WHERE `iaImageID` = 12')->execute();
+// #3158 (D5): image 12 goes to Recently Deleted first. Its rows go with it
+// and are in its saved copy, so the sweep keeps its archive.
+$st = $pdo->prepare('SELECT * FROM `imageArchive` WHERE `iaImageID` = 12');
+$st->execute();
+$saved12 = $st->fetchAll(\PDO::FETCH_ASSOC);
+$delete12 = static function () use ($pdo, $saved12) {
+    $pdo->prepare('DELETE FROM `imageArchive` WHERE `iaImageID` = 12')->execute();
+    $pdo->prepare('INSERT INTO `deletedObjects` (`doID`, `doType`, `doSnapshot`) VALUES (1, ?, ?)')
+        ->execute(['image', json_encode([
+            'root' => ['row' => ['imageID' => '12', 'imagePath' => 'img12']],
+            'tables' => ['imageArchive' => $saved12]
+        ])]);
+};
+$restore12 = static function () use ($pdo, $saved12) {
+    $pdo->prepare('DELETE FROM `deletedObjects`')->execute();
+    foreach ($saved12 as $row) {
+        $pdo->prepare(
+            'INSERT INTO `imageArchive` (`' . implode('`, `', array_keys($row)) . '`) VALUES ('
+            . implode(', ', array_fill(0, count($row), '?')) . ')'
+        )->execute(array_values($row));
+    }
+};
+// A delete and a restore both land while the pass reads its lists (#3523).
+$fakeDb->before = [['binnedKeep', static function () {
+}], ['keepList', $delete12], ['binnedKeep', $restore12]];
+aivCycle($svc);
+$t->check(
+    'an image that is deleted and restored while the pass reads its lists keeps its archive (#3523)',
+    $fakeDb->allRan() && file_exists($root . '/.chunks/fog-aivA/archive/12')
+);
+// The delete alone.
+$fakeDb->before = [['keepList', $delete12]];
+aivCycle($svc);
+$t->check(
+    'an image that is deleted while the pass reads its lists keeps its archive (#3523)',
+    $fakeDb->allRan() && file_exists($root . '/.chunks/fog-aivA/archive/12')
+);
+aivCycle($svc);
+$t->check(
+    'an image in Recently Deleted keeps its archive through the sweep (#3158)',
+    count($saved12) > 0 && file_exists($root . '/.chunks/fog-aivA/archive/12')
+        && everyListedChunkStored($root)
+);
+// Purged: the entry goes, and the next sweep treats the rows as gone.
+$pdo->prepare('DELETE FROM `deletedObjects`')->execute();
 aivCycle($svc);
 $t->check(
     'after a cascade, the next sweep deletes the recipe folder with no row and the chunks only it needed',
@@ -1753,6 +1839,8 @@ $queueSrc = $repo . '/packages/web/src/TaskHandling/TaskQueue.php';
 eval(
     "namespace FOGTestHandoff;\n"
     . "use FOG\\Managers\\ImageArchiveManager;\n"
+    // The value that the move stores in dataState (#3690).
+    . "use FOG\\Util\\ImagingEngine;\n"
     . "class Audit extends \\FOG\\Audit\\Audit {\n"
     . "    public static \$outcomes = [];\n"
     . "    public static function markOutcome(\$o, \$d = '') { self::\$outcomes[] = [\$o, \$d]; }\n"
@@ -1760,6 +1848,10 @@ eval(
     . "class Image {\n"
     . "    public static function parseSectorSize(\$dump) { return 0; }\n"
     . "    public static function folderUsedAt(\$f, \$g, \$ip, \$root, \$kept = true) { return null; }\n"
+    . "    public static function keptCopyInside(\$ssh, \$f, \$g, \$ip, \$root, \$id = 0) { return null; }\n"
+    . "}\n"
+    . "class StoragePaths {\n"
+    . "    public static function folderNeededBy(\$n, \$root, \$f, \$x, array &\$b, \$kept = true) { return null; }\n"
     . "}\n"
     . "class ImageManifestFileManager { public function purgeOlder(\$i, \$g) { } }\n"
     . "class ImageSource { public static function landed(\$i, \$g) { return true; } }\n"
@@ -1823,6 +1915,8 @@ eval(
     . "    }\n"
     . "}\n"
     . "class Q {\n"
+    . "    public static \$faults = [];\n"
+    . "    public static function logFault(\$message) { self::\$faults[] = \$message; }\n"
     . "    public static \$FOGSSH; public static \$Host;\n"
     . "    public \$Task; public \$Image; public \$StorageNode;\n"
     . "    public static function getSetting(\$k) { return 'FOG_UUID' === \$k ? 'aivA' : ''; }\n"
@@ -1839,6 +1933,9 @@ eval(
     . \FogTestHarness::liftMethod($queueSrc, '_nameFits') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_parkCopy') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_dropCopy') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_whyNoDrop') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_whyHeld') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_leftText') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_settleCopies') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_archiveCopy') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_trimCopies') . "\n"
@@ -2052,7 +2149,9 @@ $t->check(
         && false !== strpos($second[0][1] ?? '', $retry . '/img94.movetmp.img94.gen2: ')
 );
 file_put_contents($retry . '/.chunks/fog-aivA/owner', $ours);
+\FOGTestHandoff\Q::$faults = [];
 $third = aivCapture($retry, 94, 94, 3, 5, $whole(4));
+$late = \FOGTestHandoff\Q::$faults;
 \FOGTestArchive\Svc::$nodes = [(object)['id' => 94, 'ftppath' => $retry, 'name' => 'n94']];
 $svc = new \FOGTestArchive\Svc();
 for ($i = 0; $i < 6; $i++) {
@@ -2060,7 +2159,8 @@ for ($i = 0; $i < 6; $i++) {
 }
 $t->check(
     'the archive takes copies again: all three go in with their own generation, and each rebuilds to its files',
-    [] === $third && [1 => 'archived', 2 => 'archived', 3 => 'archived'] === aivStates($pdo, 94)
+    [] === $third && 2 === count(preg_grep('/^Image 94 generation [12] was archived late/', $late))
+        && [1 => 'archived', 2 => 'archived', 3 => 'archived'] === aivStates($pdo, 94)
         && [] === glob($retry . '/img94.movetmp*') && rebuildsWhole($retry, 94, 1, $whole(1))
         && rebuildsWhole($retry, 94, 2, $whole(2)) && rebuildsWhole($retry, 94, 3, $whole(3))
 );
@@ -2398,6 +2498,102 @@ chmod($byIdPending . '/shut', 0755);
 \FOGTestArchive\Svc::$clockShift = 0;
 $pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` = 80');
 $pdo->exec('DELETE FROM `images` WHERE `imageID` IN (80, 81, 83)');
+
+// An image in Recently Deleted is not gone (#3494): a restore brings it back.
+// The claim is old, so only the image and its saved rows decide.
+$bin = $work . '/bin';
+$binPending = $bin . '/.chunks/fog-aivA/pending';
+putFiles($bin . '/.chunks/fog-aivA', ['owner' => $ours]);
+$saved = [
+    ['iaImageID' => '87', 'iaGeneration' => '2', 'iaNodeID' => '87', 'iaState' => 'archived', 'iaPendingPath' => ''],
+    ['iaImageID' => '87', 'iaGeneration' => '3', 'iaNodeID' => '87', 'iaState' => 'pending',
+        'iaPendingPath' => '.chunks/fog-aivA/pending/lab/img87.img87.gen3'],
+    // A row of another node, marked broken while the storage was away.
+    ['iaImageID' => '87', 'iaGeneration' => '5', 'iaNodeID' => '9387', 'iaState' => 'broken',
+        'iaPendingPath' => '.chunks/fog-aivA/pending/lab/img87.img87.gen5'],
+];
+$putBin = $pdo->prepare('INSERT INTO `deletedObjects` (`doID`, `doType`, `doSnapshot`) VALUES (?, ?, ?)');
+$putBin->execute([87, 'image', json_encode([
+    'root' => ['row' => ['imageID' => '87', 'imagePath' => '/lab/img87']],
+    'tables' => ['imageArchive' => $saved]
+])]);
+// Without a row; without a row, with the name from before the ID was in it;
+// and the two its saved rows name.
+$binStays = ['lab/img87.img87.gen1', 'lab/img87.gen4', 'lab/img87.img87.gen3', 'lab/img87.img87.gen5'];
+foreach (array_merge($binStays, ['lab/img87.img87.gen2']) as $name) {
+    putFiles($binPending . '/' . $name, ['d1p1.img' => $name]);
+}
+$binThere = function () use ($binPending, $binStays): array {
+    clearstatcache();
+    return array_values(array_filter(
+        array_merge($binStays, ['lab/img87.img87.gen2']),
+        function ($name) use ($binPending) {
+            return $name === @file_get_contents($binPending . '/' . $name . '/d1p1.img');
+        }
+    ));
+};
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 87, 'ftppath' => $bin, 'name' => 'n87']];
+\FOGTestArchive\Svc::$clockShift = 40 * 86400;
+// Another entry cannot be read, and its text has no archive table in it.
+$putBin->execute([88, 'image', '{broken']);
+\FOGTestArchive\Svc::$log = [];
+$job = aivCycle(new \FOGTestArchive\Svc());
+$t->check(
+    'an entry of Recently Deleted cannot be read: nothing is swept, and the log says so',
+    null === $job && 5 === count($binThere())
+        && [] !== preg_grep('/A saved image in Recently Deleted cannot be read/', \FOGTestArchive\Svc::$log)
+);
+$pdo->exec('DELETE FROM `deletedObjects` WHERE `doID` = 88');
+\FOGTestArchive\Svc::$log = [];
+aivCycle(new \FOGTestArchive\Svc());
+$t->check(
+    'an image in Recently Deleted: its copies with no row stay and are logged, the ones its saved rows name stay, one of a settled generation goes (left: '
+        . implode(' ', $binThere()) . ')',
+    $binStays === $binThere()
+        && 2 === count(preg_grep('/Replaced copy kept, no history entry names it: .*img87/', \FOGTestArchive\Svc::$log))
+);
+$pdo->exec('DELETE FROM `deletedObjects` WHERE `doID` = 87');
+aivCycle(new \FOGTestArchive\Svc());
+\FOGTestArchive\Svc::$clockShift = 0;
+$t->check('its entry is gone too: every copy goes with the next sweep', [] === $binThere() && [] === aivPending($bin));
+
+// The image is deleted while the sweep collects what stays: its rows go into
+// the entry between two reads.
+$mid = $work . '/mid';
+$midRel = '.chunks/fog-aivA/pending/img89.img89.gen';
+putFiles($mid . '/.chunks/fog-aivA', ['owner' => $ours]);
+aivImage($pdo, 89, 'img89');
+putFiles($mid . '/' . $midRel . '1', $g1);
+addRow($pdo, 89, 1, 89, 'pending', $midRel . '1');
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 89, 'ftppath' => $mid, 'name' => 'n89']];
+$svc = new \FOGTestArchive\Svc();
+for ($i = 0; $i < 3; $i++) {
+    aivCycle($svc);
+}
+$midState = aivStates($pdo, 89);
+putFiles($mid . '/' . $midRel . '2', $g2);
+$midRow = addRow($pdo, 89, 2, 89, 'pending', $midRel . '2');
+\FOGTestArchive\ImageArchiveManager::$onBinned = function () use ($pdo, $putBin) {
+    $rows = $pdo->query('SELECT * FROM `imageArchive` WHERE `iaImageID` = 89')->fetchAll(\PDO::FETCH_ASSOC);
+    $putBin->execute([89, 'image', json_encode([
+        'root' => ['row' => ['imageID' => '89', 'imagePath' => 'img89']], 'tables' => ['imageArchive' => $rows]
+    ])]);
+    $pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` = 89');
+    $pdo->exec('DELETE FROM `images` WHERE `imageID` = 89');
+};
+\FOGTestArchive\Svc::$clockShift = 40 * 86400;
+$svc = new \FOGTestArchive\Svc();
+// Its ingest failed a moment ago, so this pass goes on to the sweep.
+$svc->archiveFailed[$midRow] = true;
+aivCycle($svc);
+aivCycle($svc);
+\FOGTestArchive\Svc::$clockShift = 0;
+$t->check(
+    'an image is deleted while the sweep collects what stays: its archived generation and its waiting copy stay',
+    [1 => 'archived'] === $midState && null === \FOGTestArchive\ImageArchiveManager::$onBinned && [] === aivStates($pdo, 89)
+        && rebuildsWhole($mid, 89, 1, $g1) && is_file($mid . '/' . $midRel . '2/d1p1.img')
+);
+$pdo->exec('DELETE FROM `deletedObjects` WHERE `doID` = 89');
 
 // Two nodes of one FOG server on one storage (#3494): node 85 claimed the
 // folder, and copies of node 86 wait in it.
