@@ -283,21 +283,32 @@ _removeAllBut() {
 # (#3808). That script knows its files, so it names and removes them. It is
 # sourced in a subshell: it sets -u and has names of its own.
 _fogShareScript="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../bin" 2>/dev/null && pwd)/fog-share.sh"
+# Print the script to use. The one in the checkout has the version of this file.
+# The copy that the installer made (#3817) is for a checkout without it.
+_fogShareSource() {
+    local f
+    for f in "$_fogShareScript" "$fogprogramdir/bin/fog-share"; do
+        [[ -r $f ]] && echo "$f" && return 0
+    done
+    return 1
+}
 _fogShareFiles() {
-    [[ -r $_fogShareScript ]] || return 0
+    local script
+    script=$(_fogShareSource) || return 0
     (
-        . "$_fogShareScript"
+        . "$script"
         [[ -f $SMB_SHARES ]] && echo "     $SMB_SHARES, and its include line in $SMB_CONF"
         [[ -f $NFS_SHARES ]] && echo "     $NFS_SHARES"
-        true
+        offFiles | sed 's/^/     /'
     )
 }
 # The copies of the Samba configuration from before the first share. They are the
 # administrator's configuration, so the uninstaller only names them.
 _fogShareCopies() {
-    [[ -r $_fogShareScript ]] || return 0
+    local script
+    script=$(_fogShareSource) || return 0
     (
-        . "$_fogShareScript"
+        . "$script"
         copies=$(smbCopies)
         [[ -z $copies ]] && return 0
         echo "   The following will be LEFT in place:"
@@ -307,12 +318,17 @@ _fogShareCopies() {
     )
 }
 _removeFogShares() {
-    [[ -r $_fogShareScript ]] || return 0
-    local st
+    local script st
+    script=$(_fogShareSource) || return 0
     # Shown after the step, so it does not land in the middle of its line.
-    fogShareText=$( . "$_fogShareScript"; removeAllShares 2>&1)
+    fogShareText=$( . "$script"; removeAllShares 2>&1)
     st=$?
     [[ -z $fogShareText ]] || echo "$fogShareText" >>$error_log
+    if [[ -n $fogprogramdir ]]; then
+        rm -f "$fogprogramdir/bin/fog-share" >>$error_log 2>&1 || st=1
+        # Only when it is empty: a master has more commands there.
+        rmdir "$fogprogramdir/bin" >/dev/null 2>&1
+    fi
     return $st
 }
 
@@ -378,6 +394,7 @@ uninstallFOG() {
     _ifPresent "/usr/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "$nfsfogexports"
     _fogShareFiles
+    _ifPresent "$fogprogramdir/bin/fog-share"
     # $etcconf is FOG's own vhost on most distros (fog.conf / 001-fog.conf) but
     # on Alpine it is /etc/nginx/http.d/default.conf -- the distro's default
     # config. Deleting that would leave nginx with no server block at all, so
@@ -538,7 +555,6 @@ uninstallFOG() {
 
     dots "Removing FOG system entries"
     st=0
-    _removeEtcFog /etc/fog || st=1
     if [[ -L /var/log/fog ]]; then
         rm -f /var/log/fog >>$error_log 2>&1 || st=1
     fi
@@ -551,6 +567,8 @@ uninstallFOG() {
     rm -f /etc/nfs.conf.d/fog-nfs.conf /usr/etc/nfs.conf.d/fog-nfs.conf >>$error_log 2>&1
     rm -f "$nfsfogexports" >>$error_log 2>&1
     _removeFogShares || st=1
+    # After the shares: /etc/fog has the definitions of the ones that are off.
+    _removeEtcFog /etc/fog || st=1
     case $(basename "$etcconf" 2>/dev/null) in
         fog.conf|001-fog.conf)
             rm -f "$etcconf" >>$error_log 2>&1 || st=1
