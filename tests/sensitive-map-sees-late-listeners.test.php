@@ -17,10 +17,10 @@
  * This test builds each map with no listener, registers one, and asks again
  * WITHOUT resetting the memo -- the step production never takes.
  *
- * A listener that fails must leave no map behind either. The map is pre-set
- * to the core tiers before the event fires, and a v2 list runs again after
- * the database refuses an event's first write (#3799). A second run that used
- * the pre-set map would show a plugin's secret.
+ * A listener that fails must leave no map behind either. Each map is pre-set
+ * before its event fires, and a v2 list runs again after the database refuses
+ * an event's first write (#3799). A second run that used the pre-set secret
+ * map would show a plugin's secret.
  *
  * Requires no database.
  *
@@ -38,6 +38,7 @@ require __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('sensitive-map-sees-late-listeners');
 FogTestHarness::fakeDb();
 
+use FOG\Auth\Authorization;
 use FOG\Auth\Redaction;
 use FOG\Base\Hook;
 use FOG\Base\HookManager;
@@ -130,39 +131,59 @@ $t->check(
     isset(Route::sensitiveFieldMap()['always']['storagenode'])
 );
 
-// The event fails once, as a refused write of its name does (#3799).
-$fail = true;
-$hooks->register('API_SENSITIVE_FIELDS', static function () use (&$fail) {
-    if ($fail) {
+// Each event fails once, as a refused write of its name does (#3799).
+$state = new \stdClass();
+$listener = static function ($arguments) use ($state) {
+    if ($state->fail) {
         throw new \PDOException('try restarting transaction');
     }
-});
-$hooks->register('API_SERVER_OWNED_FIELDS', static function () use (&$fail) {
-    if ($fail) {
-        throw new \PDOException('try restarting transaction');
+    if ('API_SENSITIVE_FIELDS' === $arguments['event']) {
+        $arguments['always']['widget'][] = 'later';
     }
-});
+    if ('API_CLASS_POLICY' === $arguments['event']) {
+        $arguments['policies']['widget'] = ['adminOnly' => true];
+    }
+    if ('PERMISSION_REGISTRY_DATA' === $arguments['event']) {
+        $arguments['registry']['widget'] = ['view'];
+    }
+};
+foreach (['API_SENSITIVE_FIELDS', 'API_SERVER_OWNED_FIELDS', 'API_CLASS_POLICY', 'PERMISSION_REGISTRY_DATA'] as $event) {
+    $hooks->register($event, $listener);
+}
+FogTestHarness::setStatic('Route', '_classPolicies', null);
+FogTestHarness::setStatic('Authorization', '_registry', null);
+// The redaction first: it has a map only while the secret map is not rebuilt.
 foreach ([
+    'audit redaction' => static function () {
+        return in_array('later', Redaction::declaredFor('widget'), true);
+    },
     'secret map' => static function () {
-        return (array)(Route::sensitiveFieldMap()['always']['widget'] ?? []);
+        return in_array('later', (array)(Route::sensitiveFieldMap()['always']['widget'] ?? []), true);
     },
     'server-owned map' => static function () {
-        return Route::serverOwnedFields('widget');
+        return ['ownerID'] === Route::serverOwnedFields('widget');
     },
-] as $name => $read) {
-    $fail = true;
+    'class policy map' => static function () {
+        return Route::apiClassPolicy('widget')['adminOnly'];
+    },
+    'permission registry' => static function () {
+        return isset(Authorization::registry()['widget']);
+    },
+] as $name => $holds) {
+    if ('secret map' === $name) {
+        // The redaction above built it again.
+        FogTestHarness::setStatic('RouteFieldPolicy', '_sensitiveMap', null);
+    }
+    $state->fail = true;
     $thrown = false;
     try {
-        $read();
+        $holds();
     } catch (\PDOException $e) {
         $thrown = true;
     }
     $t->check("the $name passes the listener's error on", $thrown);
-    $fail = false;
-    $t->check(
-        "the next read of the $name holds the plugin's field",
-        [] !== $read()
-    );
+    $state->fail = false;
+    $t->check("the next read of the $name holds the plugin's entry", $holds());
 }
 
 $t->finish();

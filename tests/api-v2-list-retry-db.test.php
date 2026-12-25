@@ -90,16 +90,16 @@ $said = static function (array $r) {
     ];
 };
 /**
- * Makes the first $losses writes of the event $name fail with $errno.
+ * Makes the first write of the list's own event name fail with $errno.
  */
-$lose = static function ($name, $errno, $losses) use ($pdo, $restart) {
+$lose = static function ($errno) use ($pdo, $restart) {
     $pdo->exec('DROP TRIGGER IF EXISTS `lose`');
     $pdo->exec('DELETE FROM `runs`');
     $pdo->exec(
         'CREATE TRIGGER `lose` BEFORE INSERT ON `hookEvents` FOR EACH ROW BEGIN '
-        . "IF NEW.`heName` = '$name' THEN "
+        . "IF NEW.`heName` = 'API_MASSDATA_MAPPING' THEN "
         . 'INSERT INTO `runs` VALUES (1); '
-        . "IF (SELECT COUNT(*) FROM `runs`) <= $losses THEN " . $restart($errno) . '; '
+        . 'IF (SELECT COUNT(*) FROM `runs`) <= 1 THEN ' . $restart($errno) . '; '
         . 'END IF; END IF; END'
     );
 };
@@ -121,7 +121,7 @@ $t->check(
 );
 
 foreach ([1213, 1020] as $errno) {
-    $lose('API_MASSDATA_MAPPING', $errno, 1);
+    $lose($errno);
     $r = $get($list);
     $t->check("$errno on the event's first write: the list answers as before (got {$r['status']} {$r['body']})", $said($clean) === $said($r));
     $t->check("$errno on the event's first write: it failed once (got {$runs()} writes)", 1 === $runs());
@@ -143,7 +143,7 @@ $t->check(
     false !== $pdo->query("SELECT `settingValue` FROM `globalSettings` WHERE `settingKey` = 'FOG_API_ETAG_KEY'")->fetchColumn()
 );
 $t->check("another error is a 500 (got {$r['status']})", 500 === $r['status']);
-$lose('API_MASSDATA_MAPPING', 1020, 1);
+$lose(1020);
 $r = $get($list, ['/FROM `hostMAC`/', 1644]);
 $t->check("another error on the second run is a 500 (got {$r['status']}, {$runs()} writes)", 500 === $r['status'] && 1 === $runs());
 $allow();
