@@ -859,6 +859,14 @@
               String(data || '').replace(/\s+/g, ' ').trim()
             );
           },
+          // Responsive takes the columns in order of priority and folds every
+          // column after the first that does not fit. This one comes first and
+          // stays on one line, so a long report folded the whole grid down to
+          // Time (#3745). The cap limits only what the column asks for: a
+          // drag can still make it wider.
+          createdCell: function(td) {
+            td.style.maxWidth = '30rem';
+          },
           targets: 5
         }
       ],
