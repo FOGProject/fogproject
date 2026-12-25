@@ -55,6 +55,7 @@ eval(
     . '    return "img7" === $path && 7 === $id ? [8 => ["name" => "in", "below" => "win11"]] : [];'
     . '  }'
     . '}'
+    . 'class StorageNode { public static function lockImageFiles(...$args) { return static function () {}; } }'
     . 'class ImageIntegrity { public static function isBeingCaptured($id) { return false; } }'
     . 'class ImageSource {'
     . '  public static $source = 2;'
@@ -74,12 +75,15 @@ eval(
     . 'class WimImport { public static function importedIndex($Image) { return $Image->get("applied") > 0 ? 2 : 0; } }'
     . 'class ImageArchiveManager { public function importedWimFile($id, $gen) { return 7 === $id && 3 === $gen ? ["size" => 5, "mtime" => 6] : []; } }'
     . 'class Probe {'
+    . '  private $verifiedPlacements = [];'
     . '  public static $canBuild = null; public static $folder = "/f";'
     . '  public static $throw = null; public static $log = "";'
     . '  public static function outall($s) { self::$log .= $s . "\n"; }'
     . '  public static function getSetting($k) { return 1; }'
-    . '  public static function imageFolder($root, $path) { return self::$folder; }'
-    . '  public static function currentGeneration($id) { return 3; }'
+    . '  protected function imageWorkPlacement($image, $node) {'
+    . '    return ["root" => $node->ftppath, "folder" => self::$folder, "path" => $image->get("path"),'
+    . '        "engine" => $image->get("engine"), "managed" => false];'
+    . '  }'
     . '  public static function withSlot($serve, $max, $name) { return $serve(); }'
     // #2974: _verifyImage() takes its manifest writer from archiveWrites().
     . '  public static function archiveWrites(array $ids) {'
@@ -96,7 +100,7 @@ eval(
  *
  * @param int    $groupID  The node's group.
  * @param int    $isMaster 1 for a master node.
- * @param string|null $folder The folder imageFolder() answers, null for none.
+ * @param string|null $folder The folder returned by placement, null for none.
  *
  * @return bool|null
  */
@@ -105,7 +109,7 @@ function canBuildFor($groupID, $isMaster, ?string $folder = '/f')
     \FOGTest\Probe::$canBuild = null;
     \FOGTest\Probe::$folder = $folder;
     $node = (object)[
-        'id' => 9, 'name' => 'n', 'ftppath' => '/images', 'isMaster' => $isMaster,
+        'id' => 9, 'name' => 'n', 'ftppath' => '/images', 'ip' => '127.0.0.1', 'isMaster' => $isMaster,
         'storagegroupID' => $groupID
     ];
     (new \FOGTest\Probe())->_verifyImage($node, 7);
