@@ -4250,6 +4250,44 @@ $.registerPlaceholderWarning = function(prefix) {
   pattern.on('input change', show);
   return show;
 };
+// $.registerApplyRules(confirmText, done) - wire Apply rules now of the
+// hardware model pages (HardwareModelManagement::_applyButton()).
+//
+// The button asks to confirm, posts once per click and shows the counts the
+// server returns. The server refuses a caller who lacks either permission, and
+// the button is not drawn for one. done() runs after a run that worked.
+//
+// Returns the function that runs the rules with no question, for a save that
+// was asked to. Its optional argument is called as the $.apiCall callback is.
+$.registerApplyRules = function(confirmText, done) {
+  var btn = $('#hardwaremodel-apply');
+  function run(cb) {
+    btn.prop('disabled', true);
+    $.apiCall(
+      'post',
+      '../management/index.php?node=' + Common.node + '&sub=applyrules',
+      {},
+      function(err) {
+        btn.prop('disabled', false);
+        if (!err) {
+          done();
+        }
+        if (cb) {
+          cb(err);
+        }
+      }
+    );
+  }
+  btn.on('click', function(ev) {
+    ev.preventDefault();
+    bootbox.confirm(confirmText, function(ok) {
+      if (ok) {
+        run();
+      }
+    });
+  });
+  return run;
+};
 // $.registerReloadToggle(btn, opts) - wire the single pause/resume auto-refresh
 // button emitted by FOGPage::makeReloadToggle().
 //

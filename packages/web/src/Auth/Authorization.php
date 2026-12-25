@@ -331,9 +331,10 @@ class Authorization extends FOGBase
         // convention. A write to a
         // rule, a manufacturer or an alias takes the verb the REST class of
         // the same row takes (resolveApiPermission), so the page is never
-        // looser than the API: a rule is created and deleted, never edited
-        // in place. Apply rules now writes the model of hosts, so the
-        // handler also needs host.edit (HardwareModelManagement::canApply()).
+        // looser than the API: adding a rule is a create, changing one is an
+        // edit and removing one is a delete. Apply rules now writes the model
+        // of hosts, so the handler also needs host.edit
+        // (HardwareModelManagement::canApply()).
         'hardwaremodel' => [
             '' => 'hardwaremodel.view',
             'list' => 'hardwaremodel.view',
@@ -369,6 +370,7 @@ class Authorization extends FOGBase
             // the gate test requires every public sub to be listed.
             'addmodal' => 'hardwaremodel.create',
             'addrule' => 'hardwaremodel.create',
+            'editrule' => 'hardwaremodel.edit',
             // The alias tab posts here and to deletealias, never to the edit
             // POST, so adding an alias stays a create and removing one
             // stays a delete.
