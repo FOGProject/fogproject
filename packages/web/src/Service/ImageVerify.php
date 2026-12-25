@@ -3586,9 +3586,6 @@ class ImageVerify extends FOGService
                     $Image,
                     $nodeID
                 ) {
-                    if (!$isCurrent()) {
-                        return false;
-                    }
                     $free = StorageNode::lockImageFiles(
                         $imageID,
                         (string)$StorageNode->ip,

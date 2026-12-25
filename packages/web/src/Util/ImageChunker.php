@@ -554,20 +554,19 @@ class ImageChunker
             }
             fclose($out);
             $out = null;
-            // The folders again, right before the rename.
+            if ($this->parentGone() || (null !== $isCurrent && !$isCurrent())) {
+                return null;
+            }
+            // The parent can take time to answer. Check the source and its
+            // index directory again before publishing the temporary file.
+            clearstatcache(true);
+            if ($this->_realRoot() !== $realRoot || $this->_imageStat($src) !== $before) {
+                return null;
+            }
             if (null === $this->_indexDir($rel['dirs'], false)
                 || !$this->_parentOk($idx)
             ) {
                 $this->_refuse($idx);
-                return null;
-            }
-            if ($this->parentGone() || (null !== $isCurrent && !$isCurrent())) {
-                return null;
-            }
-            clearstatcache(true);
-            if ($this->_realRoot() !== $realRoot || $this->_imageStat($src) !== $before
-                || !$this->_parentOk($idx)
-            ) {
                 return null;
             }
             if (!@rename($tmp, $idx)) {
