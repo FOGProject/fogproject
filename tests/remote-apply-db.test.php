@@ -536,6 +536,45 @@ $report = $pull(26, $mine, ['host' => [['id' => 1, 'name' => 'mine too']], 'maca
 $t->check('a user sees the conflicts of a host in their own site', [['host', 1, ['name']]] === $fieldsOf($report));
 $as(['*']);
 
+// A conflict names the local host that has the MAC, for a user who may see that host.
+$pdo->exec("INSERT INTO hosts (hostID,hostName,hostExportOrigin) VALUES (801,'owner-here','local'),(802,'owner-hidden','local')");
+$pdo->exec("INSERT INTO hostMAC (hmHostID,hmMAC,hmPrimary) VALUES (801,'02:00:00:00:91:01',1),(802,'02:00:00:00:91:02',1)");
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (20,801),(10,802)');
+$denied = static fn(): int => (int)$pdo->query("SELECT COUNT(*) FROM auditLog WHERE alOutcome='denied'")->fetchColumn();
+$owned = static function (array $perms, string $name, string ...$macs) use ($pull, $mac, $empty, $as): array {
+    $as($perms);
+    $list = [];
+    foreach ($macs as $i => $address) {
+        $list[] = $mac($i + 1, 1, $address, $i === count($macs) - 1);
+    }
+    $report = $pull(27, str_repeat('0', 30) . '27', ['host' => [['id' => 1, 'name' => $name]], 'macaddressassociation' => $list] + $empty);
+    return array_map(static fn(array $item): array => [$item['fields'], $item['local'] ?? null], $report['conflicts']);
+};
+$here = ['id' => 801, 'name' => 'owner-here'];
+$is = static function (string $what, array $want, array $got) use ($t): void {
+    $t->check($what . ': ' . json_encode($got), $want === $got);
+};
+$is('a MAC conflict names the local host', [[['mac'], $here]], $owned($all, 'other-name', '02:00:00:00:91:01'));
+$is('so does a name conflict of a host with the same MAC', [[['name'], $here]], $owned($all, 'owner-here', '02:00:00:00:91:01'));
+$is('a name conflict with no shared MAC names no host', [[['name'], null]], $owned($all, 'owner-here', '02:00:00:00:91:09'));
+$is('a host outside the sites of the user is not named', [[['mac'], null]], $owned($all, 'other-name', '02:00:00:00:91:02'));
+$is('a user with full access sees that host', [[['mac'], ['id' => 802, 'name' => 'owner-hidden']]],
+    $owned(['*'], 'other-name', '02:00:00:00:91:02'));
+$is('the host of the primary MAC is named first', [[['mac'], ['id' => 802, 'name' => 'owner-hidden']]],
+    $owned(['*'], 'other-name', '02:00:00:00:91:01', '02:00:00:00:91:02'));
+$is('with two owners, only the one that the user may see is named', [[['mac'], $here]],
+    $owned($all, 'other-name', '02:00:00:00:91:01', '02:00:00:00:91:02'));
+// Host 803 was bound to source host 1 and then deleted. Host 801 has its MAC now.
+$pdo->exec("INSERT INTO remoteApplyObjects (raoServerID,raoType,raoSourceID,raoLocalID,raoSeen,raoApplied)
+    VALUES ('" . str_repeat('0', 30) . "27','host',1,803,'[]','[]')");
+$is('a binding conflict names the host that replaced the bound one', [[['binding'], $here]], $owned(['*'], 'other-name', '02:00:00:00:91:01'));
+$pdo->exec('DELETE FROM remoteApplyObjects WHERE raoLocalID=803');
+$before = $denied();
+$is('a user without host.view gets no name', [[['mac'], null]],
+    $owned(array_values(array_diff($all, ['host.view'])), 'other-name', '02:00:00:00:91:01'));
+$t->check('and the report writes no refusal to the audit log', $before === $denied());
+$as(['*']);
+
 foreach ([false, true] as $wrongIdentity) {
     try {
         RemoteApply::fetch(static function (string $path) use ($read, $wrongIdentity): string {

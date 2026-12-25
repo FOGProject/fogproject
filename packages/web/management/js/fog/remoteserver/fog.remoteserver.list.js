@@ -585,9 +585,11 @@
         if (t('may-bind-host')) {
           $.each(response.conflicts || [], function(i, conflict) {
             if (conflict.type === 'host') {
+              var local = conflict.local ? conflict.local.id : '';
               $('<li>').append($('<button type="button" class="btn btn-link p-0 remoteserver-review-host">')
-                .text(t('compare-hosts') + ' · ' + t('source-host-id') + ' ' + conflict.id)
-                .data('source', conflict.id)).appendTo(result);
+                .text(t('compare-hosts') + ' · ' + t('source-host-id') + ' ' + conflict.id
+                  + (local ? ' · ' + t('local-host-id') + ' ' + local : ''))
+                .data({source: conflict.id, local: local})).appendTo(result);
             }
           });
         }
@@ -622,6 +624,10 @@
       $('<tr>').append($('<th scope="row">').text(t(label)), $('<td>').text([].concat(source || []).join(', ') || '—'),
         $('<td>').text([].concat(local || []).join(', ') || '—')).appendTo(body);
     });
+    if (comparison.bound) {
+      $('<p>').text(t('hosts-bound')).appendTo(review);
+      return;
+    }
     $('<p>').text(t('host-binding-effect')).appendTo(review);
     var bind = $('<button type="button" class="btn btn-primary remoteserver-bind-host">').text(t('bind-host'));
     if (comparison.warning) {
@@ -636,8 +642,11 @@
 
   root.on('click', '.remoteserver-review-host', function() {
     var panel = $(this).closest('.remoteserver-card').find('.remoteserver-host-binding');
+    var local = $(this).data('local');
     panel.prop('open', true).find('.remoteserver-binding-source').val($(this).data('source')).trigger('input');
-    panel.find('.remoteserver-binding-local').trigger('focus');
+    // Empty when the report names no local host: an ID from another conflict must not stay.
+    panel.find('.remoteserver-binding-local').val(local);
+    panel.find(local ? '.remoteserver-compare-hosts' : '.remoteserver-binding-local').trigger('focus');
   });
 
   root.on('input', '.remoteserver-binding-source, .remoteserver-binding-local', function() {

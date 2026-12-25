@@ -67,6 +67,24 @@ final class PeerExportOrigin extends FOGBase
     }
 
     /**
+     * The source of a host that is bound to a Remote FOG server. A binding
+     * whose pairing was deleted has no server name.
+     *
+     * @return array Empty for a host that is not bound, else `server` and `id`.
+     */
+    public static function sourceOf(int $host): array
+    {
+        $read = self::$DB->link()->prepare("SELECT `rsName`, `raoSourceID` FROM `remoteApplyObjects`
+            JOIN `hosts` ON `hostID` = `raoLocalID` AND `hostExportOrigin` = 'imported'
+            LEFT JOIN `remoteApplyPeers` ON `rapServerID` = `raoServerID`
+            LEFT JOIN `remoteServers` ON `rsID` = `rapRemoteID`
+            WHERE `raoType` = 'host' AND `raoLocalID` = ?");
+        $read->execute([$host]);
+        $row = $read->fetchAll(\PDO::FETCH_ASSOC)[0] ?? null;
+        return $row ? ['server' => (string)$row['rsName'], 'id' => (int)$row['raoSourceID']] : [];
+    }
+
+    /**
      * Confirm a selection atomically, through the same SQL scope as its list.
      * Imported records cannot be relabeled. Repeated confirmation is safe.
      *

@@ -1490,14 +1490,22 @@ $t->check('test: it changes nothing else here: the server row and the counts of 
 $world->exportDenied = ['host'];
 list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
-    'test: a token that cannot read hosts warns that Pull group needs host.view',
-    200 === $status && 'warn' === ($levels($body)[3] ?? '') && false !== strpos($texts($body), 'host.view')
+    'test: a token that cannot read hosts warns and names every action that needs host.view',
+    200 === $status && 'warn' === ($levels($body)[3] ?? '') && 'The token cannot read host.view. '
+        . 'Pull group, Apply source export and Compare hosts need it.' === ($body['data'][3]['message'] ?? '')
 );
 $hostCheck = $body['data'][3] ?? [];
 $t->check(
     'test: the host.view step is on the source and links to its user list',
     'source' === ($hostCheck['side'] ?? '') && '' !== ($hostCheck['fix'] ?? '')
     && RSP_URL . '/management/index.php?node=user&sub=list' === ($hostCheck['link'] ?? '')
+);
+$world->exportDenied = ['group'];
+list($status, $body) = $call('testServer', [], ['id' => 9]);
+$t->check(
+    'test: a token that cannot read groups warns and names every action that needs group.view',
+    200 === $status && 'warn' === ($levels($body)[2] ?? '') && 'The token cannot read group.view. '
+        . 'Show source groups, Pull group, Apply source export and Compare hosts need it.' === ($body['data'][2]['message'] ?? '')
 );
 $world->exportDenied = [];
 RspPage::$pin = RSP_PIN_B;
