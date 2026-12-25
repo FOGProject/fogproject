@@ -2035,7 +2035,13 @@ class TaskManagement extends FOGPage
 
         $columns = [
             ['db' => 'id', 'dt' => 'id'],
-            ['db' => 'logTime', 'dt' => 'logtime'],
+            // Shown, and searched by date, in the viewer's zone and format
+            // as the Recent list is. Sorting stays on the stored value.
+            [
+                'db' => 'logTime',
+                'dt' => 'logtime',
+                'typeFrom' => ['taskLog', 'createTime']
+            ],
             ['db' => 'logHostName', 'dt' => 'hostname'],
             ['db' => 'logHostID', 'dt' => 'hostid'],
             ['db' => 'logMAC', 'dt' => 'mac'],

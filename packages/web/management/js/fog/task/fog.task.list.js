@@ -886,10 +886,12 @@
   // viewport, and a FOS report carries the script it came from and the
   // arguments it was passed, which is exactly what someone reading it needs.
   function showLogDetail(row) {
+    // Time is the server's formatted value, as the grid cell shows it: the
+    // row's own `logtime` is the sortable string.
     var badge = {error: 'bg-danger', warning: 'bg-warning text-dark'},
       $dl = $('#task-log-detail'),
       pairs = [
-        ['Time', $.escapeHtml(row.logtime || '')],
+        ['Time', $.escapeHtml(row.logtime__display || row.logtime || '')],
         ['Host', row.hostid ?
           '<a href="../management/index.php?node=host&sub=edit&id=' + row.hostid + '">' + $.escapeHtml(row.hostname || '') + '</a>' :
           (row.hostLabel ?

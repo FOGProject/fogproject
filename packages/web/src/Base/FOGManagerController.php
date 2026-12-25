@@ -379,10 +379,11 @@ abstract class FOGManagerController extends FOGBase
             if (!isset($column['dt'], $column['db'])) {
                 continue;
             }
-            if (self::searchBuilderType($table, $column['db']) !== 'date') {
+            [$typeTable, $typeColumn] = self::_typeSource($table, $column);
+            if (self::searchBuilderType($typeTable, $typeColumn) !== 'date') {
                 continue;
             }
-            $type = strtolower(trim((string)self::columnType($table, $column['db'])));
+            $type = strtolower(trim((string)self::columnType($typeTable, $typeColumn)));
             $dateKeys[$column['dt']] = 0 !== strpos($type, 'timestamp');
         }
         if (!$dateKeys) {
@@ -1138,6 +1139,22 @@ abstract class FOGManagerController extends FOGBase
         return 'string';
     }
     /**
+     * The table and column that give a grid column its type.
+     *
+     * A grid that reads through a derived table names no real table, so
+     * nothing could tell that its column is a date (#3732). Such a column
+     * sets 'typeFrom' => [table, column] to the column it selects from.
+     *
+     * @param string $table  the table being queried
+     * @param array  $column the grid column, with a 'db' key
+     *
+     * @return array [table, column]
+     */
+    private static function _typeSource($table, array $column)
+    {
+        return $column['typeFrom'] ?? [$table, $column['db']];
+    }
+    /**
      * The per-column search types the browser needs to build its filter UI.
      *
      * Sent with every grid payload as '_searchtypes', keyed by the column's
@@ -1184,7 +1201,9 @@ abstract class FOGManagerController extends FOGBase
                 $types[$column['dt']] = false;
                 continue;
             }
-            $types[$column['dt']] = self::searchBuilderType($table, $column['db']);
+            $types[$column['dt']] = self::searchBuilderType(
+                ...self::_typeSource($table, $column)
+            );
         }
         return $types;
     }
@@ -1422,7 +1441,9 @@ abstract class FOGManagerController extends FOGBase
             );
         } else {
             $col = self::_searchTarget($column);
-            $type = self::searchBuilderType($table, $column['db']);
+            $type = self::searchBuilderType(
+                ...self::_typeSource($table, $column)
+            );
         }
         $condition = isset($criterion['condition'])
             ? (string)$criterion['condition']
