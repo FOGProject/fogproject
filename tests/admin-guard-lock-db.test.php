@@ -26,7 +26,9 @@
  * the delete of a role, a group, a permission or a membership may not take
  * them away, the page checks refuse with the same text, and a User::save()
  * that makes an account API-only or hands it to a directory takes the same
- * lock, so two saves cannot each count the other account.
+ * lock, so two saves cannot each count the other account. An edit of a
+ * permission, role or membership row is judged like its delete, on the state
+ * it leaves.
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
@@ -105,11 +107,12 @@ if (getenv('GUARD_PAGE')) {
     echo 'allowed';
     exit(0);
 }
-// One User::save() as a page or a plugin does it, with no transaction.
+// One save() as a page or a plugin does it, with no transaction.
 if (getenv('GUARD_SAVE')) {
     guardBoot((string)getenv('GUARD_DB'));
+    $model = 'FOG\\Items\\' . (getenv('GUARD_MODEL') ?: 'User');
     try {
-        $saved = (new \FOG\Items\User((int)getenv('GUARD_SAVE')))
+        $saved = (new $model((int)getenv('GUARD_SAVE')))
             ->set((string)getenv('GUARD_KEY'), (string)getenv('GUARD_VALUE'))
             ->save();
         echo $saved ? "stored\n" : "failed\n";
@@ -132,7 +135,7 @@ $reset = static function () use ($pdo) {
     foreach (['roleUserAssoc', 'rolePermissions', 'roles', 'userGroups', 'userGroupMembers', 'roleUserGroupAssoc'] as $table) {
         $pdo->exec('DELETE FROM `' . $table . '`');
     }
-    $pdo->exec('DELETE FROM `users` WHERE `uId` IN (20, 21)');
+    $pdo->exec('DELETE FROM `users` WHERE `uId` IN (20, 21, 22)');
     $pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (1, 'Administrator')");
     $pdo->exec("INSERT INTO `rolePermissions` (`rpID`, `rpRoleID`, `rpName`) VALUES (1, 1, '*')");
     foreach ([20 => 'admin20', 21 => 'admin21'] as $id => $name) {
@@ -359,6 +362,129 @@ $reset();
 $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/join', '{"ids":[20,21],"apionly":1}');
 $t->check('a bulk edit that makes both API-only is refused and writes neither, got ' . $r['status'], $r['status'] >= 400 && 2 === $left());
 
+/*
+ * An edit of a link row is judged like its delete. Over $mixed(): user 22
+ * can sign in and holds nothing, role 3 grants nothing, user group 6 is
+ * empty.
+ */
+$linked = static function ($group) use ($mixed, $pdo) {
+    $mixed($group);
+    $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (22, 'person22', 'x')");
+    $pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (3, 'Viewer')");
+    $pdo->exec("INSERT INTO `userGroups` (`ugID`, `ugName`) VALUES (6, 'others')");
+};
+$row = static function ($table, $column, $id = 1) use ($pdo) {
+    return $pdo->query("SELECT * FROM `$table` WHERE `$column` = $id")->fetch(\PDO::FETCH_ASSOC);
+};
+$links = [
+    // class, model, table, id column, through a group, an owner who does not
+    // help, a value that does not help, and an edit that keeps an
+    // administrator with the SQL it needs first
+    ['rolepermission', 'RolePermission', 'rolePermissions', 'rpID', false, ['roleID' => 3], ['name' => 'host.view'],
+        ['roleID' => 3], "INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (3, 22)"],
+    ['roleuserassociation', 'RoleUserAssociation', 'roleUserAssoc', 'ruaID', false, ['userID' => 21], ['roleID' => 3],
+        ['userID' => 22], ''],
+    ['roleusergroupassociation', 'RoleUserGroupAssociation', 'roleUserGroupAssoc', 'rugID', true, ['usergroupID' => 6], ['roleID' => 3],
+        ['usergroupID' => 6], 'INSERT INTO `userGroupMembers` (`ugmGroupID`, `ugmUserID`) VALUES (6, 22)'],
+    ['usergroupmember', 'UserGroupMember', 'userGroupMembers', 'ugmID', true, ['userID' => 21], ['usergroupID' => 6],
+        ['userID' => 22], ''],
+];
+foreach ($links as list($class, $model, $table, $column, $group, $owner, $value, $move, $before)) {
+    foreach ([$owner, $value] as $body) {
+        $linked($group);
+        $was = $row($table, $column);
+        $json = json_encode($body);
+        $r = wsafeRequest(__FILE__, $db, 'PUT', "/fog/$class/1", $json);
+        $t->check(
+            "PUT $class $json of the only administrator who can sign in: 406 and unchanged, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+            406 === $r['status'] && false !== strpos($r['body'], $signIn) && $was === $row($table, $column)
+        );
+        $r = wsafeRequest(__FILE__, $db, 'PUT', "/fog/api/v1/$class/1", $json);
+        $t->check(
+            "PUT v1 $class $json: 422 and unchanged, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+            422 === $r['status'] && $was === $row($table, $column)
+        );
+        $r = wsafeRequest(__FILE__, $db, 'PUT', "/fog/$class/join", json_encode(['ids' => [1]] + $body));
+        $t->check("a bulk edit of $class $json is refused, got " . $r['status'], $r['status'] >= 400 && $was === $row($table, $column));
+    }
+    // Nobody else at all: the plain message.
+    $linked($group);
+    $pdo->exec('DELETE FROM `rolePermissions` WHERE `rpID` = 2');
+    $was = $row($table, $column);
+    $r = wsafeRequest(__FILE__, $db, 'PUT', "/fog/$class/1", json_encode($value));
+    $t->check(
+        "PUT $class of the last administrator: the plain message, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+        $r['status'] >= 400 && false !== strpos($r['body'], $plain) && $was === $row($table, $column)
+    );
+    // Another person who can sign in becomes the administrator.
+    $linked($group);
+    if ('' !== $before) {
+        $pdo->exec($before);
+    }
+    $was = $row($table, $column);
+    $r = wsafeRequest(__FILE__, $db, 'PUT', "/fog/$class/1", json_encode($move));
+    $t->check(
+        "PUT $class that moves the access to another person who can sign in: stored, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+        200 === $r['status'] && $was !== $row($table, $column)
+    );
+    // The busy lock: only a changed grant asks for it.
+    $linked($group);
+    $was = $row($table, $column);
+    $key = (string)key($value);
+    $same = [$key => $was[['name' => 'rpName', 'roleID' => 'ruaRoleID', 'usergroupID' => 'ugmGroupID'][$key]] ?? 1];
+    $holder->query('SELECT GET_LOCK(' . $holder->quote($lockName) . ', 60)')->fetchColumn();
+    $r = wsafeRequest(__FILE__, $db, 'PUT', "/fog/$class/1", json_encode($value));
+    $t->check(
+        "PUT $class while the lock is busy: 409 and unchanged, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+        409 === $r['status'] && $was === $row($table, $column)
+    );
+    $r = wsafeRequest(__FILE__, $db, 'PUT', "/fog/$class/1", json_encode($same));
+    $t->check("PUT $class with the stored value needs no lock, got " . $r['status'] . ' ' . substr($r['body'], 0, 160), 200 === $r['status']);
+    $new = ['rolepermission' => ['roleID' => 3, 'name' => 'host.view'], 'roleuserassociation' => ['userID' => 22, 'roleID' => 3], 'roleusergroupassociation' => ['usergroupID' => 6, 'roleID' => 3], 'usergroupmember' => ['userID' => 22, 'usergroupID' => 5]];
+    $r = wsafeRequest(__FILE__, $db, 'POST', "/fog/$class", json_encode($new[$class]));
+    $t->check("POST $class needs no lock, got " . $r['status'] . ' ' . substr($r['body'], 0, 160), $r['status'] < 300);
+    $holder->query('SELECT RELEASE_LOCK(' . $holder->quote($lockName) . ')')->fetchColumn();
+}
+// The new owner keeps what they hold: user 20 stays the administrator.
+$linked(false);
+$pdo->exec("INSERT INTO `roleUserAssoc` (`ruaID`, `ruaRoleID`, `ruaUserID`) VALUES (3, 3, 22)");
+$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/roleuserassociation/3', '{"userID":20}');
+$t->check('a role moved to the administrator does not take the roles they hold, got ' . $r['status'] . ' ' . substr($r['body'], 0, 160), 200 === $r['status']);
+// Two edits at once, each of which counts the other administrator.
+$editSlow = ['SNAP_SLOW_SQL' => '/^UPDATE .roleUserAssoc. SET/', 'SNAP_SLOW_MS' => '500'];
+$admins = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT COUNT(*) FROM `roleUserAssoc` WHERE `ruaRoleID` = 1')->fetchColumn();
+};
+$bad = [];
+for ($round = 1; $round <= 3; $round++) {
+    $reset();
+    $pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (3, 'Viewer')");
+    $res = wsafeConcurrent(
+        __FILE__,
+        $db,
+        [
+            ['PUT', '/fog/roleuserassociation/1', '{"roleID":3}', []],
+            ['PUT', '/fog/roleuserassociation/2', '{"roleID":3}', []],
+        ],
+        $editSlow
+    );
+    $wins = (200 === $res[0]['status'] ? 1 : 0) + (200 === $res[1]['status'] ? 1 : 0);
+    if (1 !== $wins || 1 !== $admins()) {
+        $bad[] = "round $round: " . $res[0]['status'] . '/' . $res[1]['status'] . ' left ' . $admins();
+    }
+}
+$t->check('two edits at once of the last two administrators\' rows: exactly one lands (' . implode('; ', $bad) . ')', [] === $bad);
+$reset();
+$pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (3, 'Viewer')");
+$one = 'GUARD_DB=' . escapeshellarg($db) . ' GUARD_MODEL=RoleUserAssociation GUARD_KEY=roleID GUARD_VALUE=3'
+    . " SNAP_SLOW_SQL='/^UPDATE .roleUserAssoc. SET/' SNAP_SLOW_MS=2000 GUARD_SAVE=%d "
+    . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' 2>/dev/null';
+$out = (string)shell_exec(sprintf($one, 1) . ' & ' . sprintf($one, 2) . ' & wait');
+$t->check(
+    "two save() at once outside a transaction: one is stored, the other is refused, got $out left " . $admins(),
+    1 === substr_count($out, "stored\n") && false !== strpos($out, $plain) && 1 === $admins()
+);
+
 // The delete checks of the two pages.
 foreach (['role' => false, 'usergroup' => true] as $page => $group) {
     foreach ([$signIn, $plain] as $want) {
@@ -476,6 +602,28 @@ try {
 }
 $pdo->exec('DROP TRIGGER `guard_no_write`');
 $t->check('a failed User::save() releases the lock', false === $saved && null === $usedBy());
+
+// An edit whose table cannot be read is refused, and releases the lock.
+foreach ($links as list($class, $model, $table, $column, $group, $owner, $value)) {
+    $linked($group);
+    $modelClass = 'FOG\\Items\\' . $model;
+    $link = new $modelClass(1);
+    foreach ($value as $key => $new) {
+        $link->set($key, $new);
+    }
+    $pdo->exec("RENAME TABLE `$table` TO `guardAway`");
+    $got = '';
+    try {
+        $got = $link->save() ? 'stored' : 'failed';
+    } catch (\Exception $e) {
+        $got = $e->getMessage();
+    }
+    $pdo->exec("RENAME TABLE `guardAway` TO `$table`");
+    $t->check(
+        "$model::save() when $table cannot be read: refused for that reason, got '$got'",
+        'The administrator check could not read ' . $table . ', so this change is refused.' === $got && null === $usedBy()
+    );
+}
 
 // The checks of the edit pages, which run before the save: the same texts
 // as the delete, and the same audit row.

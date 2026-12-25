@@ -1006,6 +1006,17 @@ class Authorization extends FOGBase
         'usergroupmember',
     ];
     /**
+     * The classes of ADMIN_GUARD_CLASSES whose row links an owner to a value:
+     * class => [the key of adminExistsGiven(), table, id column, owner
+     * column, value column].
+     */
+    const ADMIN_GUARD_LINKS = [
+        'rolepermission' => ['rolePermissions', 'rolePermissions', 'rpID', 'rpRoleID', 'rpName'],
+        'roleuserassociation' => ['userRoles', 'roleUserAssoc', 'ruaID', 'ruaUserID', 'ruaRoleID'],
+        'roleusergroupassociation' => ['groupRoles', 'roleUserGroupAssoc', 'rugID', 'rugGroupID', 'rugRoleID'],
+        'usergroupmember' => ['userGroups', 'userGroupMembers', 'ugmID', 'ugmUserID', 'ugmGroupID'],
+    ];
+    /**
      * The SQL expression of the MySQL named lock around the
      * last-administrator guard and the delete it judges. Without it, two
      * deletes of the last two administrators' rows each saw the other
@@ -4360,8 +4371,8 @@ class Authorization extends FOGBase
      * Takes ADMIN_GUARD_LOCK, or refuses (#3351).
      *
      * Also taken around the delete of a site, for the last-site check
-     * (Route::deletemass()), and around a User::save() that can take a
-     * sign-in away (#3719).
+     * (Route::deletemass()), around a User::save() that can take a sign-in
+     * away, and around an edit of a link row (writeAdminLink(), #3719).
      *
      * Call it before the guard reads, and call unlockAdminGuard() in a
      * finally after the DELETE. A second delete then waits, and its guard
@@ -4502,44 +4513,13 @@ class Authorization extends FOGBase
                 $changes = ['removeGroups' => $ids];
                 break;
             case 'rolepermission':
-                $changes = [
-                    'rolePermissions' => self::_remaining(
-                        'rolepermission',
-                        $ids,
-                        'roleID',
-                        'name'
-                    )
-                ];
-                break;
             case 'roleuserassociation':
-                $changes = [
-                    'userRoles' => self::_remaining(
-                        'roleuserassociation',
-                        $ids,
-                        'userID',
-                        'roleID'
-                    )
-                ];
-                break;
             case 'roleusergroupassociation':
-                $changes = [
-                    'groupRoles' => self::_remaining(
-                        'roleusergroupassociation',
-                        $ids,
-                        'usergroupID',
-                        'roleID'
-                    )
-                ];
-                break;
             case 'usergroupmember':
-                $changes = [
-                    'userGroups' => self::_remaining(
-                        'usergroupmember',
-                        $ids,
-                        'userID',
-                        'usergroupID'
-                    )
-                ];
+                $changes = self::_remaining(
+                    strtolower((string)$classname),
+                    $ids
+                );
                 break;
             default:
                 return;
@@ -4587,13 +4567,89 @@ class Authorization extends FOGBase
         self::assertInteractiveAdminRemains($changes);
     }
     /**
+     * Writes one row of an ADMIN_GUARD_LINKS class. An edit of a stored row
+     * is judged like its delete, on the state it leaves (#3719).
+     *
+     * An edit can take the last administrator away as a delete can: it moves
+     * the row to another owner, or changes the value the owner holds. So it
+     * runs under ADMIN_GUARD_LOCK too. A new row, and a save that changes
+     * neither end, take nothing away: no question and no lock.
+     *
+     * @param string   $classname the class of the row, lowercase
+     * @param mixed    $id        the id of the row
+     * @param mixed    $owner     the owner the row will have
+     * @param mixed    $value     the value the row will give the owner
+     * @param callable $write     does the write; its return value is returned
+     *
+     * @throws \Exception when no such administrator would remain, 409 when
+     *                    the lock is not obtained
+     * @return mixed
+     */
+    public static function writeAdminLink(
+        $classname,
+        $id,
+        $owner,
+        $value,
+        callable $write
+    ) {
+        $id = (int)$id;
+        $owner = (int)$owner;
+        $value = trim((string)$value);
+        // A plain read: a row locked here, before the named lock, could make
+        // the edit that holds that lock wait for this one.
+        if ($id < 1
+            || !self::_linkChanges($classname, $id, $owner, $value, false)
+        ) {
+            return $write();
+        }
+        self::lockAdminGuard();
+        try {
+            if (self::_linkChanges($classname, $id, $owner, $value)) {
+                self::assertAdminRemains(
+                    self::_remaining($classname, [$id], [$owner => $value]),
+                    $classname,
+                    [$id]
+                );
+            }
+            return $write();
+        } finally {
+            self::unlockAdminGuard();
+        }
+    }
+    /**
+     * Does the stored row have another owner or another value than these?
+     *
+     * @param string $classname the class of the row
+     * @param int    $id        the id of the row
+     * @param int    $owner     the owner the row will have
+     * @param string $value     the value the row will have
+     * @param bool   $latest    as for _guardRead()
+     *
+     * @throws \Exception when the read fails
+     * @return bool false when no such row is stored
+     */
+    private static function _linkChanges($classname, $id, $owner, $value, $latest = true)
+    {
+        list(, $table, $idCol, $ownerCol, $valueCol) = self::ADMIN_GUARD_LINKS[$classname];
+        $rows = self::_guardRead(
+            $table,
+            sprintf('SELECT `%s`, `%s` FROM `%s`', $ownerCol, $valueCol, $table),
+            $idCol,
+            [$id],
+            $latest
+        );
+        return count($rows) > 0
+            && ((int)$rows[0][$ownerCol] !== $owner
+            || (string)$rows[0][$valueCol] !== $value);
+    }
+    /**
      * The state an association/permission table would be left in.
      *
      * adminExistsGiven() takes proposed FULL lists, not deltas, so for the
      * rows being deleted we look up every owner they touch and return what
      * that owner would still hold afterward. Owners not named here are
      * left alone by the simulation, which is why only the affected ones
-     * need computing.
+     * need computing. An edited row is a deleted one plus $added.
      *
      * Reads the table directly, not through Route::getIds(), for two
      * reasons (#3351). getIds() turns a rejected query into [], and an
@@ -4601,58 +4657,39 @@ class Authorization extends FOGBase
      * carries the caller's object scope; this guard asks about the whole
      * install, as adminExistsGiven() does.
      *
-     * @param string $class   the association class
-     * @param array  $ids     the row ids being deleted
-     * @param string $ownerBy the field naming the owning entity
-     * @param string $valueBy the field holding the value being taken away
+     * @param string $class the association class
+     * @param array  $ids   the row ids being deleted
+     * @param array  $added ownerID => the value the edited row will give it
      *
      * @throws \Exception when a read fails
-     * @return array ownerID => [remaining values]
+     * @return array the changes for adminExistsGiven():
+     *               [key => [ownerID => [remaining values]]]
      */
-    private static function _remaining($class, $ids, $ownerBy, $valueBy)
+    private static function _remaining($class, $ids, array $added = [])
     {
-        // class => [table, field => column], for the fields read below.
-        $tables = [
-            'rolepermission' => [
-                'rolePermissions',
-                ['id' => 'rpID', 'roleID' => 'rpRoleID', 'name' => 'rpName']
-            ],
-            'roleuserassociation' => [
-                'roleUserAssoc',
-                ['id' => 'ruaID', 'userID' => 'ruaUserID', 'roleID' => 'ruaRoleID']
-            ],
-            'roleusergroupassociation' => [
-                'roleUserGroupAssoc',
-                ['id' => 'rugID', 'usergroupID' => 'rugGroupID', 'roleID' => 'rugRoleID']
-            ],
-            'usergroupmember' => [
-                'userGroupMembers',
-                ['id' => 'ugmID', 'userID' => 'ugmUserID', 'usergroupID' => 'ugmGroupID']
-            ],
-        ];
-        list($table, $columns) = $tables[$class];
-        $idCol = $columns['id'];
-        $ownerCol = $columns[$ownerBy];
-        $valueCol = $columns[$valueBy];
+        list($key, $table, $idCol, $ownerCol, $valueCol) = self::ADMIN_GUARD_LINKS[$class];
         $owners = array_values(
             array_unique(
                 array_map(
                     'intval',
-                    array_column(
-                        self::_guardRead(
-                            $table,
-                            sprintf('SELECT `%s` FROM `%s`', $ownerCol, $table),
-                            $idCol,
-                            $ids
+                    array_merge(
+                        array_column(
+                            self::_guardRead(
+                                $table,
+                                sprintf('SELECT `%s` FROM `%s`', $ownerCol, $table),
+                                $idCol,
+                                $ids
+                            ),
+                            $ownerCol
                         ),
-                        $ownerCol
+                        array_keys($added)
                     )
                 )
             )
         );
         $remaining = [];
         if (!$owners) {
-            return $remaining;
+            return [$key => $remaining];
         }
         foreach ($owners as $owner) {
             $remaining[$owner] = [];
@@ -4675,7 +4712,10 @@ class Authorization extends FOGBase
             }
             $remaining[(int)$row[$ownerCol]][] = $row[$valueCol];
         }
-        return $remaining;
+        foreach ($added as $owner => $value) {
+            $remaining[(int)$owner][] = $value;
+        }
+        return [$key => $remaining];
     }
     /**
      * Runs one read of the last-administrator guard, or refuses (#3351).
@@ -4684,25 +4724,26 @@ class Authorization extends FOGBase
      * @param string $select the SELECT ... FROM part
      * @param string $column the column the WHERE ... IN names
      * @param int[]  $values the values it matches
+     * @param bool   $latest read the latest committed rows inside a
+     *                       transaction (see _guardSql())
      *
      * @throws \Exception when the query fails
      * @return array the rows
      */
-    private static function _guardRead($table, $select, $column, array $values)
+    private static function _guardRead($table, $select, $column, array $values, $latest = true)
     {
         $params = [];
         foreach (array_values($values) as $i => $value) {
             $params[':v' . $i] = (int)$value;
         }
+        $sql = sprintf(
+            '%s WHERE `%s` IN (%s)',
+            $select,
+            $column,
+            implode(',', array_keys($params))
+        );
         $db = self::$DB->query(
-            self::_guardSql(
-                sprintf(
-                    '%s WHERE `%s` IN (%s)',
-                    $select,
-                    $column,
-                    implode(',', array_keys($params))
-                )
-            ),
+            $latest ? self::_guardSql($sql) : $sql,
             [],
             $params
         );

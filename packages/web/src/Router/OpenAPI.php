@@ -3527,7 +3527,8 @@ class OpenAPI extends FOGBase
                         _('Also reachable as /update and /edit. Send only the fields '
                             . 'being changed. On 1.x PUT is also a partial update. '
                             . 'That is a known deviation from RFC 9110, and PATCH '
-                            . 'is the verb to use for it.') . self::_writeRuleNote($class),
+                            . 'is the verb to use for it.') . self::_writeRuleNote($class)
+                            . self::_lastAdminNote($class),
                         self::_withHeaders(
                             self::_withDeprecationHeaders(self::_entityResponse($ref)),
                             '200',
@@ -3806,7 +3807,8 @@ class OpenAPI extends FOGBase
                         . 'than replaces. It never creates anything, and it '
                         . 'matches on nothing but the ids given: a body with '
                         . 'no ids matches nothing and succeeds without '
-                        . 'changing anything.') . self::_writeRuleNote($class),
+                        . 'changing anything.') . self::_writeRuleNote($class)
+                        . self::_lastAdminNote($class),
                     self::_acceptedResponse()
                     + self::_errorResponse(
                         '400',
@@ -5657,9 +5659,27 @@ class OpenAPI extends FOGBase
             . 'multicast session of the task.');
     }
     /**
-     * The sentence an edit adds for a user whose sign-in it takes away while
+     * The refusal of an edit of a permission, role or membership row that
+     * takes the last administrator away (#3719). It starts with a space, to
+     * follow the text before it. Authorization::writeAdminLink() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _lastAdminNote($class)
+    {
+        if (!isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
+            return '';
+        }
+        return ' ' . _('An edit that would leave no administrator, or none who can sign in to the web interface, '
+            . 'answers 406, or 422 on `/api/v1`, and nothing is written.');
+    }
+    /**
+     * The sentence an edit adds when it can take an administrator away while
      * another change holds the administrator check (#3719). It starts with a
-     * space, to follow the text before it. User::save() refuses it.
+     * space, to follow the text before it. User::save() and
+     * Authorization::writeAdminLink() refuse it.
      *
      * @param string $class The class the operation belongs to.
      *
@@ -5667,6 +5687,11 @@ class OpenAPI extends FOGBase
      */
     private static function _adminCheckBusy($class)
     {
+        if (isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
+            return ' ' . _('An edit that changes the row answers this too while another '
+                . 'change to administrator access is in progress. '
+                . 'Nothing is written; try again.');
+        }
         if ('user' !== $class) {
             return '';
         }
