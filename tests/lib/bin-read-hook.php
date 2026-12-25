@@ -67,16 +67,17 @@ class BinReadStatement extends \PDOStatement
 }
 
 /**
- * Puts an image in Recently Deleted. It is in storage group 1.
+ * Puts an image in Recently Deleted.
  *
  * @param \PDO   $pdo  the connection
  * @param int    $id   the image ID
  * @param string $name the image name
  * @param string $path the image path
+ * @param int    $group its storage group
  *
  * @return void
  */
-function binImage(\PDO $pdo, int $id, string $name, string $path): void
+function binImage(\PDO $pdo, int $id, string $name, string $path, int $group = 1): void
 {
     $pdo->prepare(
         'INSERT INTO `deletedObjects` (`doType`, `doObjectID`, `doName`, `doDeletedAt`, `doSnapshot`)'
@@ -86,7 +87,7 @@ function binImage(\PDO $pdo, int $id, string $name, string $path): void
         $name,
         json_encode([
             'root' => ['row' => ['imagePath' => $path]],
-            'tables' => ['imageGroupAssoc' => [['igaStorageGroupID' => 1]]]
+            'tables' => ['imageGroupAssoc' => [['igaStorageGroupID' => $group]]]
         ])
     ]);
 }
