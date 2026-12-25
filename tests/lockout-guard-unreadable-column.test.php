@@ -3,10 +3,11 @@
  * The lockout guard must refuse when it cannot read a column (#2659).
  *
  * adminExistsGiven() with 'localOnly' reads users.uAuthSource, and with
- * 'interactiveOnly' reads users.uAPIOnly. When only that read failed, the
- * map came back empty and every administrator counted as local and
+ * 'interactiveOnly' reads users.uAPIOnly and users.uType (#3791). When only
+ * one of those reads failed, the map came back empty and every administrator counted as local and
  * interactive, so the guard answered "an admin remains" when none might.
- * _externalUsers() and _apiOnlyUsers() now answer null on a failed read, and
+ * _externalUsers(), _apiOnlyUsers() and _typeBlockedUsers() answer null on a
+ * failed read, and
  * adminExistsGiven() answers false: closed, not open.
  *
  * Driven through the real adminExistsGiven() with a ColumnFakeDB that

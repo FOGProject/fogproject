@@ -1525,6 +1525,13 @@ class User extends FOGController
             }
             $this->data['apionly'] = $flag;
         }
+        // The database rounds 1.6 to 2 and clamps a number too large for the
+        // column. Store that number, so the guard judges what is stored (#3791).
+        if (isset($this->data['type']) && is_numeric($this->data['type'])) {
+            $this->data['type'] = (int)round(
+                max(-2147483648, min(2147483647, (float)$this->data['type']))
+            );
+        }
         // #3719: two saves at once must not each count the other account.
         $taken = $this->_signInTaken();
         $adminLocked = count($taken) > 0;
@@ -1559,13 +1566,14 @@ class User extends FOGController
         }
     }
     /**
-     * Does a sign-in accept this account type?
+     * Does the password sign-in accept this account type?
      *
      * Plugins see it first: one maps its own types to 0 or 1, or refuses.
-     * The sign-in and the last-administrator guard both ask here, so they
-     * give one answer (#3791).
+     * passwordValidate() and the last-administrator guard both ask here, so
+     * they give one answer (#3791).
      *
-     * @param mixed $type the stored users.uType; a plugin may rewrite it
+     * @param mixed $type a users.uType, stored or proposed; a plugin may
+     *                    rewrite it
      *
      * @return bool
      */
@@ -1586,8 +1594,8 @@ class User extends FOGController
         return $typeIsValid && in_array($type, [0, 1]);
     }
     /**
-     * The sign-in source, API-only, or account type that no sign-in accepts,
-     * that this save newly sets on an account that exists. The three guards
+     * The sign-in source, API-only, or account type that the password sign-in
+     * refuses, that this save newly sets on an account that exists. The three guards
      * below judge exactly these, and only they need the last-administrator
      * lock.
      *
@@ -1609,10 +1617,14 @@ class User extends FOGController
             ? trim((string)$this->get('authsource'))
             : '';
         $apiOnly = ($whole || $this->isDirty('apionly')) && $this->isAPIOnly();
-        // The column is an integer, so this is the value it will hold.
-        $type = $whole || $this->isDirty('type') ? (int)$this->get('type') : 0;
-        $asked = $type;
-        $typeBlocks = !self::typeSignsIn($asked);
+        $type = 0;
+        $typeBlocks = false;
+        if ($whole || $this->isDirty('type')) {
+            // save() made a number the integer that the column will hold.
+            $type = (int)$this->get('type');
+            $asked = $type;
+            $typeBlocks = !self::typeSignsIn($asked);
+        }
         if ('' === $source && !$apiOnly && !$typeBlocks) {
             return [];
         }
@@ -1723,7 +1735,7 @@ class User extends FOGController
     }
     /**
      * Refuses to give the last administrator who can sign in, or the last one
-     * who needs no directory, an account type that no sign-in accepts
+     * who needs no directory, an account type that the password sign-in refuses
      * (#3791). The result is the same as for API-only above.
      *
      * @param array $taken the answer of _signInTaken()
