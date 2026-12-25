@@ -6022,7 +6022,8 @@ class OpenAPI extends FOGBase
                 . 'the caller must hold every permission and site of that account. '
                 . 'The sign-in source, and the name of an account that has one, need full access. '
                 . 'A token with a scope list can change these fields of its own account only when the list covers the whole account. '
-                . 'Otherwise the answer is 403 and nothing is written.');
+                . 'Otherwise the answer is 403 and nothing is written. '
+                . 'No caller can disable their own account.');
         }
         if ('setting' === $class) {
             return ' ' . _('A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. '

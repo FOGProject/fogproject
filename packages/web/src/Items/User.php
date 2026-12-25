@@ -1541,6 +1541,7 @@ class User extends FOGController
      *
      * Roles and user groups are one way. The fields that decide how an
      * account signs in are the other: whoever sets them can sign in as it.
+     * Turning an account off takes its access away, so it needs the same.
      *
      * The bulk edit asks this before its transaction.
      *
@@ -1585,7 +1586,8 @@ class User extends FOGController
         ) {
             Authorization::assertCanChangeSignIn($id, true);
         }
-        // Off as well as on: a disable takes away what the account holds (#3767).
+        // Off as well as on: a disable takes away the use of everything the
+        // account holds (#3767).
         if ($id > 0
             && count(array_filter(['name', 'password', 'type', 'api', 'token', 'apionly', 'disabled'], $differs))
         ) {
