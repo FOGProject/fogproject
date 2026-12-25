@@ -32,9 +32,10 @@ overwrites a new capture with old files.
   another group of the image flags that row. A capture on a node whose group
   the image lacks (a Location plugin node) changes no flag, and the run is
   marked PARTIAL. Snapins and sync paths keep the primary group.
-- **D3. A pending capture is derived.** No stored state. A CAPTURE or
-  CAPTURE_DEBUG task for the image in a queued, checked-in or in-progress
-  state, whose member node is in group X, means a capture is pending into X.
+- **D3. A pending capture is derived.** No stored state. A capture task for
+  the image in a queued, checked-in or in-progress state, whose member node is
+  in group X, means a capture is pending into X. The capture types are CAPTURE,
+  CAPTURE_DEBUG and each custom type with `type=up`.
   The key is the node, not `task.storagegroupID`. It stops only pushes into X
   for that image. A cancel, a failure, a timeout or a delete lifts it.
 - **D4. Landing is one transaction.** `TaskQueue::checkout()` promotes the

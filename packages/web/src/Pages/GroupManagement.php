@@ -2139,7 +2139,6 @@ class GroupManagement extends FOGPage
             $pingActive
         );
         // Deploy and capture types are the ones that report a percent.
-        $taskType = new TaskType();
         $data['hosts'] = self::overviewHostRows(
             $hosts,
             $macs,
@@ -2148,7 +2147,7 @@ class GroupManagement extends FOGPage
             $imageNames,
             $queuedStates,
             $progressState,
-            array_merge($taskType->isDeploy(true), $taskType->isCapture(true)),
+            TaskType::imagingIDs(),
             $pingActive,
             $health
         );

@@ -58,7 +58,8 @@ class TaskManagement extends FOGPage
      */
     public $node = 'task';
     /**
-     * The task types Force start applies to.
+     * The shipped task types Force start applies to. _forceableTypes() adds
+     * the custom ones.
      *
      * Plain deploy, deploy without snapins, and capture: the types whose
      * check-in waits for a free slot on a storage node. TaskType's own
@@ -166,6 +167,21 @@ class TaskManagement extends FOGPage
     public function logs()
     {
         $this->_tabbed('logs');
+    }
+    /**
+     * Every task type Force start applies to: FORCEABLE_TYPES, and the custom
+     * unicast deploy and capture types, whose tasks wait for a slot too
+     * (#3759).
+     *
+     * @return int[]
+     */
+    private static function _forceableTypes()
+    {
+        return array_merge(
+            self::FORCEABLE_TYPES,
+            TaskType::customIDs(TaskType::DEPLOY),
+            TaskType::customIDs(TaskType::CAPTURE)
+        );
     }
     /**
      * The states a task waits in before it starts: queued or checked in.
@@ -309,7 +325,7 @@ class TaskManagement extends FOGPage
                 . ' data-types="' . implode(
                     ',',
                     array_filter(
-                        self::FORCEABLE_TYPES,
+                        self::_forceableTypes(),
                         [Authorization::class, 'canTaskType']
                     )
                 ) . '"'
@@ -367,9 +383,7 @@ class TaskManagement extends FOGPage
         // button lands rightmost, so they follow the toggle. The types are the
         // ones TaskManager::setShutdown() changes.
         if ('active' === $sub
-            && self::_mayTaskAny(
-                array_merge(TaskType::DEPLOYTASKS, TaskType::CAPTURETASKS)
-            )
+            && self::_mayTaskAny(TaskType::imagingIDs())
         ) {
             $shutdownProps = ' method="post" action="'
                 . '../management/index.php?node=task&sub=taskshutdown" ';
@@ -1197,7 +1211,7 @@ class TaskManagement extends FOGPage
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
             }
-            if (!in_array((int)$Task->get('typeID'), self::FORCEABLE_TYPES, true)) {
+            if (!in_array((int)$Task->get('typeID'), self::_forceableTypes(), true)) {
                 throw new \Exception(
                     _('Only a deploy or a capture task can be forced to start.'),
                     HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY
@@ -2134,12 +2148,7 @@ class TaskManagement extends FOGPage
             . ")";
 
         $groups = [
-            'imaging' => array_unique(
-                array_merge(
-                    TaskType::DEPLOYTASKS,
-                    TaskType::CAPTURETASKS
-                )
-            ),
+            'imaging' => TaskType::imagingIDs(),
             'snapins' => TaskType::SNAPINTASKS,
             'wipes' => TaskType::WIPETASKS
         ];

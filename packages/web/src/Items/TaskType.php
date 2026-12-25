@@ -77,6 +77,17 @@ class TaskType extends FOGController
         self::CAPTURE,
         self::CAPTURE_DEBUG
     ];
+    /**
+     * The Kernel Arguments that make a type a capture, a deploy or a
+     * multicast. A type that an administrator made has no id in the lists
+     * above, so only this text says what it is (#3759).
+     *
+     * A whole argument must match, as FOS reads it. FOG has arguments such
+     * as imgPartitionType=1, and that is not a deploy.
+     */
+    const CAPTUREPATTERN = '#(?<!\S)type=(2|16|up)(?!\S)#i';
+    const DEPLOYPATTERN = '#(?<!\S)type=(1|8|15|17|24|down)(?!\S)#i';
+    const MULTICASTPATTERN = '#(?<!\S)(type=8|mc=yes)(?!\S)#i';
 
     /**
      * The database table for task type.
@@ -240,6 +251,135 @@ class TaskType extends FOGController
         );
     }
     /**
+     * The Kernel Arguments that say what this type is.
+     *
+     * A task has none of its own, so Task answers with those of its type.
+     *
+     * @return string
+     */
+    protected function typeArgs(): string
+    {
+        return (string)$this->get('kernelArgs');
+    }
+    /**
+     * The ids of the capture types, custom types included (#3759).
+     *
+     * isCapture(true) gives the shipped ids only.
+     *
+     * @return int[]
+     */
+    public static function captureIDs(): array
+    {
+        return self::_withCustom(self::CAPTURETASKS, self::CAPTUREPATTERN);
+    }
+    /**
+     * The ids of the deploy types, multicast and custom types included (#3759).
+     *
+     * isDeploy(true) gives the shipped ids only.
+     *
+     * @return int[]
+     */
+    public static function deployIDs(): array
+    {
+        return self::_withCustom(self::DEPLOYTASKS, self::DEPLOYPATTERN);
+    }
+    /**
+     * The ids of the multicast types, custom types included (#3759).
+     *
+     * @return int[]
+     */
+    public static function multicastIDs(): array
+    {
+        return self::_withCustom([self::MULTICAST], self::MULTICASTPATTERN);
+    }
+    /**
+     * The ids of the deploy types that are not a multicast (#3759).
+     *
+     * @return int[]
+     */
+    public static function unicastDeployIDs(): array
+    {
+        return array_values(array_diff(self::deployIDs(), self::multicastIDs()));
+    }
+    /**
+     * The ids of the types that isImagingTask() says yes to (#3759).
+     *
+     * @return int[]
+     */
+    public static function imagingIDs(): array
+    {
+        return array_values(array_unique(array_merge(self::deployIDs(), self::captureIDs())));
+    }
+    /**
+     * The ids of the custom types of the same kind as a shipped type (#3759).
+     *
+     * @param int $shipped DEPLOY (a multicast is not one), CAPTURE or
+     *                     MULTICAST.
+     *
+     * @return int[] Empty for any other type.
+     */
+    public static function customIDs(int $shipped): array
+    {
+        switch ($shipped) {
+            case self::DEPLOY:
+                return array_values(array_diff(self::unicastDeployIDs(), self::DEPLOYTASKS));
+            case self::CAPTURE:
+                return array_values(array_diff(self::captureIDs(), self::CAPTURETASKS));
+            case self::MULTICAST:
+                return array_values(array_diff(self::multicastIDs(), [self::MULTICAST]));
+        }
+        return [];
+    }
+    /**
+     * The ids of the types whose tasks take a slot on a storage node.
+     *
+     * FOG_USED_TASKS lists them. A custom type takes a slot when the list has
+     * the shipped type of its kind: Deploy, Capture or Multicast. Its tasks
+     * wait for a slot as those do, so they must also take one (#3759).
+     *
+     * @return int[]
+     */
+    public static function slotIDs(): array
+    {
+        $used = self::positiveIntIds(
+            explode(',', (string)self::getSetting('FOG_USED_TASKS'))
+        );
+        if (count($used) < 1) {
+            // What the setting ships as (schema step 142).
+            $used = [self::DEPLOY, self::DEPLOY_DEBUG, self::DEPLOY_NO_SNAPINS];
+        }
+        foreach ([self::DEPLOY, self::CAPTURE, self::MULTICAST] as $shipped) {
+            if (in_array($shipped, $used, true)) {
+                $used = array_merge($used, self::customIDs($shipped));
+            }
+        }
+        return array_values(array_unique($used));
+    }
+    /**
+     * Shipped type ids, plus each type whose Kernel Arguments match.
+     *
+     * Plain SQL: a hook can take rows out of a Route answer, and a guard must
+     * see every type. When the read fails, the answer is the shipped ids.
+     *
+     * @param int[]  $ids     The shipped ids.
+     * @param string $pattern The pattern that the Kernel Arguments match.
+     *
+     * @return int[]
+     */
+    private static function _withCustom(array $ids, string $pattern): array
+    {
+        $rows = self::$DB->query('SELECT `ttID`, `ttKernelArgs` FROM `taskTypes`')
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+            ->get();
+        // PDODB answers a read that failed with false.
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            if (preg_match($pattern, (string)$row['ttKernelArgs'])) {
+                $ids[] = (int)$row['ttID'];
+            }
+        }
+        return array_values(array_unique($ids));
+    }
+    /**
      * Returns if this is an imaging task.
      *
      * @return bool
@@ -282,10 +422,7 @@ class TaskType extends FOGController
                         self::CAPTURE_DEBUG
                     ]
                 )
-                || preg_match(
-                    '#type=(2|16|up)#i',
-                    $this->get('kernelArgs')
-                )
+                || preg_match(self::CAPTUREPATTERN, $this->typeArgs())
             );
     }
     /**
@@ -422,10 +559,7 @@ class TaskType extends FOGController
                         self::DEPLOY_NO_SNAPINS
                     ]
                 )
-                || preg_match(
-                    '#type=(1|8|15|17|24|down)#i',
-                    $this->get('kernelArgs')
-                )
+                || preg_match(self::DEPLOYPATTERN, $this->typeArgs())
             );
     }
     /**
@@ -453,10 +587,7 @@ class TaskType extends FOGController
             $this->isValid()
             && (
                 $this->get($id) == self::MULTICAST
-                || preg_match(
-                    '#(type=8|mc=yes)#i',
-                    $this->get('kernelArgs')
-                )
+                || preg_match(self::MULTICASTPATTERN, $this->typeArgs())
             );
     }
     /**
@@ -482,8 +613,8 @@ class TaskType extends FOGController
                         self::CAPTURE_DEBUG
                     ]
                 )
-                || preg_match('#mode=debug#i', $this->get('kernelArgs'))
-                || preg_match('#mode=onlydebug#i', $this->get('kernelArgs'))
+                || preg_match('#mode=debug#i', $this->typeArgs())
+                || preg_match('#mode=onlydebug#i', $this->typeArgs())
             );
     }
 }

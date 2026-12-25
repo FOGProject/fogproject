@@ -153,8 +153,7 @@ check(
 );
 check(
     'and "imaging" comes from TaskType, not a list written down here',
-    false !== strpos($reap, 'TaskType::DEPLOYTASKS')
-    && false !== strpos($reap, 'TaskType::CAPTURETASKS'),
+    false !== strpos($reap, '$imaging = TaskType::imagingIDs();'),
     $failures,
     $checks
 );
