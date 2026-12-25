@@ -979,6 +979,7 @@ class ImageVerify extends FOGService
             // same look.
             $this->_markSchedule();
             $this->_serveRequests();
+            $this->serveReplicaHashes();
         } catch (\Throwable $e) {
             self::outall(sprintf(' * %s', $e->getMessage()));
         }
@@ -1175,6 +1176,30 @@ class ImageVerify extends FOGService
                 // An error is not tried again in this look.
                 $served[$next] = self::MAX_SERVES_PER_LOOK;
             }
+            $this->serveReplicaHashes();
+        }
+    }
+    /**
+     * Hashes the replica files that the master of a group waits for (ADR 0063,
+     * D15). Also between two images: a pass over many images takes hours, and
+     * the master sends nothing meanwhile. Protected so a test can count it.
+     *
+     * @return void
+     */
+    protected function serveReplicaHashes()
+    {
+        try {
+            $errors = ReplicaFileHash::process(self::_readLimit(), ReplicaFileHash::directory());
+        } catch (\Throwable $e) {
+            $errors = [$e->getMessage()];
+        }
+        foreach ($errors as $error) {
+            self::outall(
+                ' | ' . sprintf(
+                    _('Could not hash a replica file for the master: %s'),
+                    addcslashes($error, "\0..\37\177")
+                )
+            );
         }
     }
     /**
@@ -1200,6 +1225,7 @@ class ImageVerify extends FOGService
     private function _commonOutput()
     {
         try {
+            $this->serveReplicaHashes();
             // Re-read every pass: a daemon must notice the setting being
             // turned off without needing a restart.
             if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') < 1) {
@@ -1280,6 +1306,7 @@ class ImageVerify extends FOGService
         }
         foreach ($imageIDs as $imageID) {
             $this->_verifyImage($StorageNode, (int)$imageID);
+            $this->serveReplicaHashes();
         }
         // After the loop, and only from the full pass: never from
         // serveImage(), _verifyImage() or the 60 second look (#2487).

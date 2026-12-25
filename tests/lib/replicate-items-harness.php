@@ -38,6 +38,37 @@ final class ReplicateItemsHarness
         return implode("\n", $m[0]) . "\n";
     }
 
+    /** @var string a node record's ngmTlsPin of the right form */
+    const PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+
+    /** @var array each request of replicaFileInfo(): its query, and 'curl' => its options */
+    public static $asked = [];
+
+    /**
+     * Answers the HTTP requests of the real replicaFileInfo(). The caller
+     * defines FOG_PKI_DIR before it boots, and makes the key of this node.
+     *
+     * @param callable $answer fn(int $nodeID, string $path): [status, body];
+     *                         status 0 is a target that does not answer. A
+     *                         string answer names a file, which is confirmed.
+     *
+     * @return void
+     */
+    public static function serveReplicas(callable $answer)
+    {
+        self::$asked = [];
+        \FOG\Service\ImagePull::$fetcher = static function (string $url, array $options, callable $onBody) use ($answer): array {
+            parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
+            self::$asked[] = $query + ['curl' => $options];
+            $reply = $answer((int)$query['nodeid'], (string)$query['path']);
+            if (is_string($reply)) {
+                $reply = [200, (string)json_encode(['size' => (int)filesize($reply), 'sha256' => hash_file('sha256', $reply)])];
+            }
+            $errno = 0 === $reply[0] ? 7 : ($onBody($reply[1], $reply[0]) ? 0 : 23);
+            return ['status' => $reply[0], 'error' => '', 'errno' => $errno, 'headers' => []];
+        };
+    }
+
     /**
      * Defines FOGTest\Route, StorageNode, UrlRequests, Item, Ftp and Svc.
      *
@@ -65,6 +96,9 @@ final class ReplicateItemsHarness
         $base = $root . '/Base/FOGBase.php';
         $ftp = $root . '/Net/FOGFTP.php';
         $svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
+            // The signed question about a managed copy (ADR 0063, D15): the
+            // test answers its HTTP request with serveReplicas().
+            . FogTestHarness::liftMethod($service, 'replicaFileInfo')
             . FogTestHarness::liftMethod($service, 'globrecursive')
             . str_replace(
                 "{\n        \$dir =",
@@ -120,8 +154,14 @@ final class ReplicateItemsHarness
         $code = "namespace FOGTest;\n"
             . "use FOG\\Audit\\Audit;\n"
             . "use FOG\\Items\\SyncPath;\n"
+            . "use FOG\\Boot\\FosTlsPin;\n"
+            . "use FOG\\Net\\ContentEndpoint;\n"
+            . "use FOG\\Net\\ContentToken;\n"
+            . "use FOG\\Net\\NodeIdentity;\n"
             . "use FOG\\Service\\FileHashCache;\n"
+            . "use FOG\\Service\\ImagePull;\n"
             . "use FOG\\Service\\NodeWrites;\n"
+            . "use FOG\\Util\\ImageArchiveStore;\n"
             . "use FOG\\Util\\SyncPathRules;\n";
         // FOGTest\ftp_chdir() and ftp_pwd() call chdirStub() and pwdStub()
         // on the link, so the real realDir() runs on the stub.
@@ -344,9 +384,12 @@ final class ReplicateItemsHarness
             . "    public \$procRef = [];\n"
             . "    public \$replicaPlacements = [];\n"
             . "    public \$selectedPools = [];\n"
+            . "    public static \$replicaPools = [];\n"
+            . "    public static \$replicaManifest = [];\n"
+            . "    public function replicaSourceManifest(int \$imageID, int \$generation): array { return self::\$replicaManifest; }\n"
             . "    public function imageReplicaPlacement(\$image, \$node, \$local) {\n"
             . "        \$id = (int)\$node->id;\n"
-            . "        \$pool = \$this->selectedPools[\$id] ?? ['path' => \$node->ftppath, 'ftppath' => \$node->ftppath, 'managed' => false];\n"
+            . "        \$pool = \$this->selectedPools[\$id] ?? self::\$replicaPools[\$id] ?? ['path' => \$node->ftppath, 'ftppath' => \$node->ftppath, 'managed' => false];\n"
             . "        if (false === \$pool) { throw new \\RuntimeException('pool refused'); }\n"
             . "        return \$pool;\n"
             . "    }\n"

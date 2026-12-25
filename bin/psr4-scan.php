@@ -163,6 +163,8 @@ const TABLE = [
     'RemoteApply' => 'Service',
     'RemoteApplySchedule' => 'Service',
     'RemotePull' => 'Service',
+    // Managed replica file confirmations are queued and served by ImageVerify.
+    'ReplicaFileHash' => 'Service',
     // The providers read scoped joins without owning model tables.
     'ArchiveOperationSnapshot' => 'Util',
     'BackgroundOperationOverview' => 'Util',

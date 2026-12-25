@@ -594,6 +594,7 @@ return array(
     'FOG\\Service\\RemoteApply' => $baseDir . '/src/Service/RemoteApply.php',
     'FOG\\Service\\RemoteApplySchedule' => $baseDir . '/src/Service/RemoteApplySchedule.php',
     'FOG\\Service\\RemotePull' => $baseDir . '/src/Service/RemotePull.php',
+    'FOG\\Service\\ReplicaFileHash' => $baseDir . '/src/Service/ReplicaFileHash.php',
     'FOG\\Service\\RetentionRunner' => $baseDir . '/src/Service/RetentionRunner.php',
     'FOG\\Service\\SnapinHash' => $baseDir . '/src/Service/SnapinHash.php',
     'FOG\\Service\\SyncReplicator' => $baseDir . '/src/Service/SyncReplicator.php',
