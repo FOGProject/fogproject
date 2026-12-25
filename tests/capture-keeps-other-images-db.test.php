@@ -73,6 +73,7 @@ class CkoSsh extends LocalDiskSsh
 {
     /** @var bool the connect fails, so the landing throws */
     public static $refuse = false;
+    public static $pinnedCapture = true;
     /** @var bool stop after the old image is moved aside, until a line comes in */
     public static $stop = false;
     /** @var string a folder whose list cannot be read, '' for none */
@@ -81,6 +82,10 @@ class CkoSsh extends LocalDiskSsh
     public function connect($a = '', $port = 22)
     {
         return !self::$refuse;
+    }
+    public function supportsPinnedCapture(string $webroot): bool
+    {
+        return self::$pinnedCapture;
     }
     public function matchesCapturePool(string $root, string $alias, string $uuid): bool
     {
@@ -107,18 +112,22 @@ class CkoSsh extends LocalDiskSsh
  *
  * @param int $id   the task
  * @param int $wait the seconds to wait for another landing
+ * @param bool $winpe run the WinPE protocol guard
  *
  * @return string what the client gets
  */
-function ckoCheckout($id, $wait)
+function ckoCheckout($id, $wait, bool $winpe = false)
 {
     FogTestHarness::setStatic(TaskQueue::class, '_landingWait', $wait);
     FogTestHarness::setStatic('FOGBase', 'FOGSSH', new CkoSsh());
     FogTestHarness::setStatic('FOGBase', 'Host', new Host($id));
-    $_POST['mac'] = sprintf('aa:bb:cc:dd:ee:%02d', $id);
+    $_POST = ['mac' => sprintf('aa:bb:cc:dd:ee:%02d', $id)];
+    if ($winpe) {
+        $_POST += ['engine' => 'wim', 'winpever' => FOGUtilImagingEngine::WINPE_PROTOCOLS[0]];
+    }
     $task = new Task($id);
-    $queue = (new \ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor();
-    foreach (['Task' => $task, 'Image' => $task->getImage(), 'StorageNode' => new StorageNode(1)] as $name => $value) {
+    $queue = (new ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor();
+    foreach (['Task' => $task, 'Image' => $task->getImage(), 'StorageNode' => new StorageNode(1), 'imagingTask' => $winpe] as $name => $value) {
         $property = new \ReflectionProperty(TaskingElement::class, $name);
         if (PHP_VERSION_ID < 80100) {
             $property->setAccessible(true);
@@ -783,7 +792,7 @@ mkdir($poolRoot);
 $pdo->prepare(
     'INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpFilesystemUUID) VALUES (10, 1, ?, ?, ?)'
 )->execute([$poolRoot, $poolRoot, 'pool-uuid']);
-foreach (['valid', 'moved', 'wrong-uuid', 'keeps-archives'] as $scenario) {
+foreach (['valid', 'winpe', 'moved', 'wrong-uuid', 'keeps-archives'] as $scenario) {
     $id = ++$next;
     $name = 'pinned-' . $id;
     $addImage($id, $name, $name);
@@ -798,22 +807,50 @@ foreach (['valid', 'moved', 'wrong-uuid', 'keeps-archives'] as $scenario) {
     }
     $uuid = 'wrong-uuid' === $scenario ? 'different-uuid' : 'pool-uuid';
     $pdo->prepare('UPDATE storageNodePaths SET snpFilesystemUUID = ? WHERE snpID = 10')->execute([$uuid]);
-    $staging = sprintf('dev/aabbccddee%02d', $task);
+    $winpe = 'winpe' === $scenario;
+    $staging = sprintf('%s/aabbccddee%02d', $winpe ? 'dev-https' : 'dev', $task);
+    if ($winpe) {
+        $pdo->exec("UPDATE images SET imageEngine = 'wim' WHERE imageID = $id");
+        $pdo->exec("UPDATE tasks SET taskUploadTokenHash = REPEAT('a',64) WHERE taskID = $task");
+    }
     $put('capture-pool/' . $staging, 'pool upload');
+    $artifact = $winpe ? 'd1.wim' : 'd1p1.img';
+    if ($winpe) {
+        rename($poolRoot . '/' . $staging . '/d1p1.img', $poolRoot . '/' . $staging . '/' . $artifact);
+    }
     $put('capture-pool/' . $name, 'pool current');
     $put($name, 'legacy current');
-    $answer = ckoCheckout($task, 1);
+    $answer = ckoCheckout($task, 1, $winpe);
     $files = $tree();
     $t->check("$scenario keeps the legacy decoy", 'legacy current' === $files[$name . '/d1p1.img']);
-    if ('valid' === $scenario) {
+    if ('valid' === $scenario || $winpe) {
         $t->check("the pinned capture lands on its pool ($answer)", '##' === $answer
-            && 'pool upload' === $files['capture-pool/' . $name . '/d1p1.img']);
+            && 'pool upload' === $files['capture-pool/' . $name . '/' . $artifact]);
     } else {
         $t->check("$scenario preserves the staged upload and Current ($answer)", '##' !== $answer
             && 'pool current' === $files['capture-pool/' . $name . '/d1p1.img']
             && 'pool upload' === $files['capture-pool/' . $staging . '/d1p1.img']
             && 3 === $stored($task)[0]);
     }
+}
+
+$pdo->exec("UPDATE images SET imageArchiveKeep = 0 WHERE imageID = $id");
+$nodeForAdmission = new StorageNode(1);
+try {
+    CkoSsh::$pinnedCapture = false;
+    FOGUtilStoragePaths::assertCaptureAdmission(new Image($id), $nodeForAdmission, 10);
+    $t->check('an older node refuses admission', false);
+} catch (RuntimeException $e) {
+    $t->check('an older node refuses admission', false !== strpos($e->getMessage(), 'does not confirm support'));
+} finally {
+    CkoSsh::$pinnedCapture = true;
+}
+$pdo->exec("UPDATE images SET imageArchiveKeep = 3 WHERE imageID = $id");
+try {
+    FOGUtilStoragePaths::assertCaptureAdmission(new Image($id), $nodeForAdmission, 10);
+    $t->check('archive retention blocks admission', false);
+} catch (RuntimeException $e) {
+    $t->check('archive retention blocks admission', false !== strpos($e->getMessage(), 'keeps archived generations'));
 }
 
 $t->finish();

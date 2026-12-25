@@ -576,6 +576,8 @@ class TaskQueue extends TaskingElement
                     // The session takes this host with the last save below.
                     // The host keeps its own assigned image; the task and the
                     // session carry the image (#2213).
+                } elseif ($this->Task->isForced() && (int)$this->Task->get('capturePathID') > 0) {
+                    $this->StorageNode = $this->Task->pinnedCaptureNode();
                 } elseif ($this->Task->isForced()) {
                     self::$HookManager->processEvent(
                         'TASK_GROUP',
@@ -621,7 +623,9 @@ class TaskQueue extends TaskingElement
                     $this->_requireVerified();
                 } else {
                     $this->StorageNode = self::nodeFail(
-                        new StorageNode($this->Task->get('storagenodeID')),
+                        (int)$this->Task->get('capturePathID') > 0
+                            ? $this->Task->pinnedCaptureNode()
+                            : new StorageNode($this->Task->get('storagenodeID')),
                         self::$Host->get('id')
                     );
                     $nodeOk = $this->StorageNode instanceof StorageNode &&
