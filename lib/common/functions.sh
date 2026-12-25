@@ -7418,6 +7418,13 @@ setSELinuxContext() {
     shift 2
     # $register is by definition acceptable -- it is what we are aiming for.
     local acceptable=" $register $* "
+    local -a excluded=()
+    if [[ $register == fog_share_t ]]; then
+        local alias
+        for alias in "${dir%/}"/.fog-pools-*; do
+            [[ -e $alias ]] && excluded+=(-e "$alias")
+        done
+    fi
     # No SELinux at all -- Debian/Ubuntu/Arch/Alpine as shipped, or explicitly
     # disabled. Silent: this is the common case and not a problem.
     command -v selinuxenabled >>$error_log 2>&1 || return 0
@@ -7453,7 +7460,12 @@ setSELinuxContext() {
             # always a stock type; now that FOG registers fog_share_t, a
             # module that failed to load makes chcon fail outright and
             # reporting OK would hide it.
-            chcon -R -t "$register" "$dir" >>$error_log 2>&1
+            if [[ ${#excluded[@]} -gt 0 ]]; then
+                find "$dir" -name '.fog-pools-*' -prune -o \
+                    -exec chcon -h -t "$register" {} + >>$error_log 2>&1
+            else
+                chcon -R -t "$register" "$dir" >>$error_log 2>&1
+            fi
             local chconis=$(ls -Zd "$dir" 2>>$error_log | awk '{print $1}' | cut -d: -f3)
             if [[ $acceptable == *" $chconis "* ]]; then
                 echo "OK"
@@ -7468,7 +7480,7 @@ setSELinuxContext() {
             return 0
         fi
     fi
-    restorecon -RF "$dir" >>$error_log 2>&1
+    restorecon -RF "${excluded[@]}" "$dir" >>$error_log 2>&1
     # Check the post-condition rather than the exit code. restorecon returns 0
     # when it has no rule to apply, which is indistinguishable from success and
     # would report a still-unreadable directory as done -- the exact silence

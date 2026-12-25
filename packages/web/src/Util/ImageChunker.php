@@ -832,7 +832,7 @@ class ImageChunker
         }
         $names = [];
         while (false !== ($name = readdir($dh))) {
-            if ('.' !== $name && '..' !== $name) {
+            if ('.' !== $name && '..' !== $name && 0 !== strpos($name, '.fog-pools-')) {
                 $names[] = $name;
             }
         }
@@ -920,7 +920,7 @@ class ImageChunker
             }
             $kept = [];
             foreach (explode('/', $text) as $part) {
-                if ('..' === $part) {
+                if ('..' === $part || 0 === strpos($part, '.fog-pools-')) {
                     return null;
                 }
                 if ('' !== $part && '.' !== $part) {
@@ -952,7 +952,7 @@ class ImageChunker
     private function _realRoot(): ?string
     {
         $real = realpath($this->_root);
-        return false === $real || !is_dir($real) ? null : $real;
+        return false === $real || !is_dir($real) || preg_match('~(?:^|/)[.]fog-pools-~', $real) ? null : $real;
     }
     /**
      * The size and mtime of an image file, after clearstatcache(). The file

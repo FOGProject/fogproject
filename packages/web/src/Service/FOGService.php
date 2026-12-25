@@ -871,6 +871,9 @@ abstract class FOGService extends FOGBase
     ) {
         $dir = $rel === '' ? $path : "$path/$rel";
         $files = [];
+        if (SyncPathRules::isPoolAliasPath($dir) || SyncPathRules::isPoolAliasPath(realpath($dir) ?: $dir)) {
+            return $files;
+        }
         $names = @scandir($dir);
         if (false === $names) {
             // An unreadable folder has no files to list. Casting false to an
@@ -886,7 +889,7 @@ abstract class FOGService extends FOGBase
             return $files;
         }
         foreach ($names as $name) {
-            if (in_array($name, ['.', '..'], true)) {
+            if ($name === '.' || $name === '..' || SyncPathRules::isPoolAliasPath($name)) {
                 continue;
             }
             $full = "$dir/$name";
@@ -3329,6 +3332,7 @@ abstract class FOGService extends FOGBase
                 // The --exclude is SyncPath::EXCLUDED_REGEX, which the
                 // listings of a sync item skip too.
                 $script .= "--ignore-time -vvv --exclude \".srvprivate\" ";
+                $script .= '--exclude ' . self::_lftpQuote('(^|/)[.]fog-pools-[^/]*(/|$)') . ' ';
                 // lftp removes a target file that is larger than the source
                 // file before it opens the source (#3475). So it gets the
                 // regex of each file the source cannot read, or FTP cannot

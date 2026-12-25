@@ -337,9 +337,15 @@ _removeFogShares() {
 # aside. Only a file that the installer wrote: an administrator can manage the
 # pool exports by hand, under the same name.
 _fogPoolExports() {
-    local f="${nfsfogexports%.exports}-pools.exports"
-    _installerOwnsPoolExports "$f" && echo "$f"
-    _installerOwnsPoolExports "$f.inactive" && echo "$f.inactive"
+    local f suffix
+    for suffix in pools pools-v4; do
+        f="${nfsfogexports%.exports}-$suffix.exports"
+        _installerOwnsPoolExports "$f" && echo "$f"
+        _installerOwnsPoolExports "$f.inactive" && echo "$f.inactive"
+        if [[ $suffix == pools-v4 && -L $f ]] && _installerOwnsPoolAliasLink "$f"; then
+            echo "$f"
+        fi
+    done
     return 0
 }
 
@@ -512,6 +518,15 @@ uninstallFOG() {
         echo
     fi
 
+    local aliasPrefix="${STORAGE_image_share_path%/}/.fog-pools-"
+    local -a aliasPaths=("$aliasPrefix"*)
+    if [[ -d /etc/fog/storage-pool-aliases || -e ${aliasPaths[0]} ]]; then
+        if ! _removePoolAliases "$aliasPrefix"; then
+            echo 'FOG uninstall stopped before deleting image data. Resolve the NFS pool alias mount error and retry.' >&2
+            exit 1
+        fi
+    fi
+
     # Always dump the database first, whatever the purge flags say. It is cheap
     # next to the cost of being wrong, and it is the only part of this that
     # cannot be reconstructed from the FOG sources.
@@ -589,6 +604,15 @@ uninstallFOG() {
     rm -f /etc/nfs.conf.d/fog-nfs.conf /usr/etc/nfs.conf.d/fog-nfs.conf >>$error_log 2>&1
     rm -f "$nfsfogexports" >>$error_log 2>&1
     while IFS= read -r poolExports; do
+        if [[ -L $poolExports ]] && _installerOwnsPoolAliasLink "$poolExports"; then
+            if rm -f "$poolExports" >>$error_log 2>&1; then
+                rm -f -- /run/fog-pool-aliases/exports >>$error_log 2>&1 || st=1
+                rmdir /run/fog-pool-aliases 2>/dev/null || :
+            else
+                st=1
+            fi
+            continue
+        fi
         rm -f "$poolExports" >>$error_log 2>&1 || st=1
     done < <(_fogPoolExports)
     _removeFogShares || st=1
@@ -628,6 +652,14 @@ uninstallFOG() {
         errorStat $?
     fi
     if [[ $purgeimages == 1 ]]; then
+        aliasPaths=("$aliasPrefix"*)
+        if [[ -e ${aliasPaths[0]} ]]; then
+            local aliasMounts
+            if ! aliasMounts=$(_poolAliasMounts "$aliasPrefix") || [[ -n $aliasMounts ]]; then
+                printf 'FOG cannot purge the image store while pool alias mounts remain or cannot be checked:\n%s\n' "$aliasMounts" >&2
+                exit 1
+            fi
+        fi
         dots "Removing images"
         rm -rf "${STORAGE_image_share_path:?}" >>$error_log 2>&1
         errorStat $?

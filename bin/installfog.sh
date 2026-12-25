@@ -143,6 +143,7 @@ backupconfig=""
 # caller's environment must not silence _warnSshPasswordAuth.
 fogSshKeyAuthorized=""
 . ../lib/common/uninstall.sh
+. ../lib/common/storage-pool-aliases.sh
 # Prints only. The caller picks the exit status, so an error path's own
 # `exit N` runs.
 usage() {
@@ -1955,6 +1956,7 @@ while [[ -z $blGo ]]; do
                     installFOGServices
                     configureFOGService
                     suspendManagedStoragePoolExports
+                    suspendManagedPoolAliases
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and
@@ -1984,6 +1986,7 @@ while [[ -z $blGo ]]; do
                     updateStorageNodeAddress
                     registerStorageNode
                     configureAdditionalStoragePools
+                    configureAdditionalPoolAliases
                     updateStorageNodeCredentials
                     # AFTER registration: the master only issues to a node it
                     # already knows, and this is the first point on a node's
@@ -2212,6 +2215,7 @@ while [[ -z $blGo ]]; do
                     installInitScript
                     configureFOGService
                     suspendManagedStoragePoolExports
+                    suspendManagedPoolAliases
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and
@@ -2235,6 +2239,7 @@ while [[ -z $blGo ]]; do
                     # this server's address.
                     _enrollMainNodeKey
                     configureAdditionalStoragePools
+                    configureAdditionalPoolAliases
                     # Master only: the scripts FOS runs as root live on the
                     # FOG server, never on a share. The folder is made after
                     # configureHttpd (the web user and the web root exist)

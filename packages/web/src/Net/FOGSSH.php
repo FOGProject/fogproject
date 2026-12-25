@@ -862,7 +862,7 @@ class FOGSSH
     }
     public function scanFilesystem($remote_file)
     {
-        if (!$this->exists($remote_file)) {
+        if (SyncPathRules::isPoolAliasPath($remote_file) || !$this->exists($remote_file)) {
             return [];
         }
         $sftp = $this->_sftp;
@@ -872,7 +872,7 @@ class FOGSSH
         if (is_dir($dir)) {
             if ($dh = opendir($dir)) {
                 while (($file = readdir($dh)) !== false) {
-                    if ($file == '.' || $file == '..') {
+                    if ($file === '.' || $file === '..' || SyncPathRules::isPoolAliasPath($file)) {
                         continue;
                     }
                     // filetype() does not follow a symlink: a link reads as
@@ -910,7 +910,7 @@ class FOGSSH
      */
     public function size($path)
     {
-        if (!$this->exists($path)) {
+        if (SyncPathRules::isPoolAliasPath($path) || !$this->exists($path)) {
             return 0;
         }
         $files = $this->scanFilesystem($path) ?: [$path];
@@ -985,7 +985,7 @@ class FOGSSH
     public function delete($path)
     {
         // Never "/": listDir() can list it, so this would empty the node.
-        if ('' === rtrim($path, '/')) {
+        if ('' === rtrim($path, '/') || SyncPathRules::isPoolAliasPath($path)) {
             return false;
         }
         // lstat, not exists(): exists() follows a symlink, so a link whose

@@ -5332,6 +5332,10 @@ abstract class FOGBase
      */
     public static function getFilesize($path)
     {
+        $real = realpath($path);
+        if (false !== $real && preg_match('~(?:^|/)[.]fog-pools-~', $real)) {
+            return 0;
+        }
         $size = filesize($path);
         if (is_dir($path)) {
             $size = 0;
@@ -5346,7 +5350,13 @@ abstract class FOGBase
                 $path,
                 \FilesystemIterator::SKIP_DOTS
             );
-            $rii = new \RecursiveIteratorIterator($di);
+            $visible = new \RecursiveCallbackFilterIterator(
+                $di,
+                static function (\SplFileInfo $entry): bool {
+                    return 0 !== strpos($entry->getFilename(), '.fog-pools-');
+                }
+            );
+            $rii = new \RecursiveIteratorIterator($visible);
             foreach ($rii as $file) {
                 $size += filesize($file);
             }

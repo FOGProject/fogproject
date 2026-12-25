@@ -26,6 +26,7 @@
 use FOG\Net\ContentSender;
 
 $repo = dirname(__DIR__);
+require_once $repo . '/packages/web/src/Util/SyncPathRules.php';
 require_once $repo . '/packages/web/src/Net/ContentSender.php';
 
 $failures = [];
@@ -42,7 +43,9 @@ $store = $base . '/images';
 $outside = $base . '/outside';
 mkdir($store . '/win11', 0700, true);
 mkdir($store . '/my image', 0700, true);
+mkdir($store . '/.fog-pools-42', 0700, true);
 mkdir($outside, 0700, true);
+file_put_contents($store . '/.fog-pools-42/image', 'pool data');
 file_put_contents($store . '/win11/d1p2.img', str_repeat('x', 1234));
 file_put_contents($store . '/my image/d1#1.img', 'abc');
 file_put_contents($outside . '/secret', 'secret');
@@ -164,6 +167,7 @@ $check('apache: the header names the configured root, not its target', $ok === t
 foreach (['X-Accel-Redirect', 'X-Sendfile'] as $name) {
     $engine($name, $store);
     $refuses("$name: a path outside the root", $outside . '/secret');
+    $refuses("$name: an NFSv4 alias is outside the FOG send contract", $store . '/.fog-pools-42/image');
     $refuses("$name: .. out of the root", $store . '/../outside/secret');
     $refuses("$name: .. to /etc/passwd", $store . '/../../../../../../etc/passwd');
     $refuses("$name: a symlink in the store that escapes it", $store . '/escape/secret');
