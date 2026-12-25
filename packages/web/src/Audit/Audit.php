@@ -131,6 +131,12 @@ class Audit extends FOGBase
     const REMOTE_PULL_USER_CREATED = 'remoteserver.pulluser.created';
     const REMOTE_PULL_ROLE_GRANTED = 'remoteserver.pulluser.role';
     /*
+     * Host binding on Remote FOG Servers (#3680). The subject is the local
+     * host. The change rows name the source server and the source host.
+     */
+    const REMOTE_HOST_BIND = 'remote.host.bind';
+    const REMOTE_HOST_RELEASE = 'remote.host.release';
+    /*
      * Boot PIN lifecycle (#2213). A PIN is a credential the iPXE menu
      * accepts for one multicast session. Recorded on issue and revoke, on a
      * use, and on a refusal -- a wrong PIN, or a key that is locked out. The
