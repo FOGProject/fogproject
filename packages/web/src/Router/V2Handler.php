@@ -194,8 +194,12 @@ final class V2Handler extends FOGBase
                 return [
                     HTTPResponseCodes::HTTP_SUCCESS,
                     V2PeerExport::read(
-                        $scope, $class, self::_limit($query), self::_text($query, 'cursor'),
-                        '1' === $observations, '1' === $assignments
+                        $scope,
+                        $class,
+                        self::_limit($query),
+                        self::_text($query, 'cursor'),
+                        '1' === $observations,
+                        '1' === $assignments
                     ),
                     ['Cache-Control: no-store'],
                 ];
@@ -490,9 +494,16 @@ final class V2Handler extends FOGBase
             'limit' => (int)$limit,
         ]);
         $tagged = V2Routes::hasTag($class) && (null === $only || in_array(V2Entity::TAG_FIELD, $only, true));
-        // One snapshot, so each tag is the one of the row beside it.
-        list($page, $rows) = self::$DB->transaction(static function () use ($scope, $class, $only, $tagged) {
-            $page = RouteRead::listem($scope, $class);
+        // Outside the transaction: a run that is rolled back would keep a new
+        // tag key in memory, and it signs the cursors and the tags.
+        ETag::key();
+        // One snapshot, so each tag is the one of the row beside it. It can
+        // run again (#3799): the first use of a hook event writes its name,
+        // and the database can refuse that write.
+        list($page, $rows) = self::$DB->retryTransaction(static function () use ($scope, $class, $only, $tagged) {
+            // listem() takes the route's own read from the scope once, so
+            // each run reads with a copy.
+            $page = RouteRead::listem(clone $scope, $class);
             $stored = (array)$page['data'];
             $tags = $tagged ? V2Entity::tags($class, array_column($stored, 'id')) : [];
 

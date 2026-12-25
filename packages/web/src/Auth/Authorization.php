@@ -1331,10 +1331,17 @@ class Authorization extends FOGBase
         // from the registry is left alone by can()'s check rather than
         // denied.
         self::$_registry = $registry;
-        self::$HookManager->processEvent(
-            'PERMISSION_REGISTRY_DATA',
-            ['registry' => &$registry]
-        );
+        try {
+            self::$HookManager->processEvent(
+                'PERMISSION_REGISTRY_DATA',
+                ['registry' => &$registry]
+            );
+        } catch (\Throwable $e) {
+            // As in Route::sensitiveFieldMap(): the core registry must not
+            // stay as the answer.
+            self::$_registry = null;
+            throw $e;
+        }
         // No plugin may register the admin-only prefix as a node: that
         // would make 'adminonly.<class>' grantable to a role. The same holds
         // for 'unmapped': resolvePagePermission() and resolveApiPermission()

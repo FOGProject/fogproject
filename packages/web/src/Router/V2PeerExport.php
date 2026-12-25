@@ -138,7 +138,10 @@ final class V2PeerExport extends FOGBase
         bool $observations = false,
         bool $assignments = false
     ): array {
-        return self::$DB->transaction(static function () use ($scope, $class, $limit, $cursor, $observations, $assignments) {
+        // Outside the transaction, as in V2Handler::_list(): it signs the cursors.
+        ETag::key();
+        // It can run again (#3799), as the read of a v2 list.
+        list($result, $page) = self::$DB->retryTransaction(static function () use ($scope, $class, $limit, $cursor, $observations, $assignments) {
             $serverId = self::$DB->link()->query(
                 'SELECT `peiServerID` FROM `peerExportIdentity` WHERE `peiSlot` = 1'
             )->fetchColumn();
@@ -176,7 +179,10 @@ final class V2PeerExport extends FOGBase
             foreach ($fields as $field => $column) {
                 $columns[] = ['db' => $column, 'dt' => $field];
             }
-            $scope->useV2List([
+            // listem() takes the route's own read from the scope once, so
+            // each run reads with a copy.
+            $read = clone $scope;
+            $read->useV2List([
                 'filter' => [],
                 'sort' => [],
                 'cursor' => $cursor,
@@ -185,7 +191,7 @@ final class V2PeerExport extends FOGBase
                 'columns' => $columns,
                 'where' => $where,
             ]);
-            $page = RouteRead::listem($scope, $class);
+            $page = RouteRead::listem($read, $class);
             $data = [];
             $rows = (array)$page['data'];
             if ($membership) {
@@ -218,8 +224,6 @@ final class V2PeerExport extends FOGBase
                 }
                 unset($record);
             }
-            RouteResponse::emitLinkHeader($page);
-
             $result = [
                 'version' => self::VERSION,
                 'serverId' => $serverId,
@@ -239,8 +243,12 @@ final class V2PeerExport extends FOGBase
             if ('host' === $class) {
                 $result['imageAssignments'] = 1;
             }
-            return $result;
+            return [$result, $page];
         });
+        // After the transaction, so that a second run adds no second header.
+        RouteResponse::emitLinkHeader($page);
+
+        return $result;
     }
 
     /**

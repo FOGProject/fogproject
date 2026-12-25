@@ -21,7 +21,8 @@
  *   The wiring   The route permission on both verbs, and the handler opens
  *                with checkAuthAndCSRF().
  *   The types    Force start applies to deploy, deploy without snapins and
- *                capture, and to no other type.
+ *                capture, to a custom type of one of these kinds (#3759),
+ *                and to no other type.
  *   The page     The column and its marker exist for task.task only, and
  *                the JS posts "taskid" after a confirm.
  *
@@ -95,6 +96,16 @@ if ('drive' === ($argv[1] ?? '')) {
         if (0 === strpos($sql, 'SELECT `taskID` FROM `tasks`')) {
             return $case['inScope'] ? [['taskID' => $case['id']]] : [];
         }
+        // The types that an administrator made (#3759).
+        if (0 === strpos($sql, 'SELECT `ttID`, `ttKernelArgs` FROM `taskTypes`')) {
+            return [
+                ['ttID' => 101, 'ttKernelArgs' => 'type=up my=arg'],
+                ['ttID' => 102, 'ttKernelArgs' => 'type=down my=arg'],
+                ['ttID' => 103, 'ttKernelArgs' => 'mode=tool'],
+                ['ttID' => 104, 'ttKernelArgs' => 'type=down mc=yes'],
+                ['ttID' => TaskType::DEPLOY_DEBUG, 'ttKernelArgs' => 'type=down mode=debug']
+            ];
+        }
         // new Task($id): the load.
         if (0 === strpos($sql, 'SELECT `tasks`.*')) {
             return $case['exists'] ? $row : [];
@@ -123,14 +134,15 @@ if ('drive' === ($argv[1] ?? '')) {
         'Authorization',
         '_taskTypes',
         [TaskType::DEPLOY => 'Deploy', TaskType::CAPTURE => 'Capture',
-            TaskType::DEPLOY_NO_SNAPINS => 'Deploy', TaskType::MULTICAST => 'Multicast']
+            TaskType::DEPLOY_NO_SNAPINS => 'Deploy', TaskType::MULTICAST => 'Multicast',
+            101 => 'My capture', 102 => 'My deploy']
     );
     FogTestHarness::setStatic('Authorization', '_registry', null);
     FogTestHarness::setStatic(
         'Authorization',
         '_permCache',
         [3 => $case['perms'] ?? ['task.task', 'tasktype.1', 'tasktype.2',
-            'tasktype.8', 'tasktype.17']]
+            'tasktype.8', 'tasktype.17', 'tasktype.101', 'tasktype.102']]
     );
     FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
         'TASK_FORCE',
@@ -286,6 +298,33 @@ $t->check(
     . $code . ')',
     403 === $code && 0 === $writes && '' === (string)$events
 );
+
+// A custom type waits for a slot like the shipped type of its kind (#3759).
+foreach ([101 => 'type=up', 102 => 'type=down'] as $typeID => $args) {
+    list($code, $body, $writes, $forced, $events) = driveForce(['typeID' => $typeID]);
+    $t->check(
+        "a custom $args is forced: 202, isForced 1 (got $code, $events)",
+        202 === $code && 1 === $writes && '1' === $forced && 'hook,save' === $events
+    );
+    list($code, $body, $writes, , $events) = driveForce(
+        ['typeID' => $typeID, 'perms' => ['task.task', 'tasktype.1', 'tasktype.2']]
+    );
+    $t->check(
+        "a custom $args forced by a user without tasktype.$typeID answers 403, no save (got $code)",
+        403 === $code && 0 === $writes && '' === (string)$events
+    );
+}
+foreach ([
+    103 => 'custom type with neither text',
+    104 => 'custom mc=yes',
+    TaskType::DEPLOY_DEBUG => 'deploy debug'
+] as $typeID => $label) {
+    list($code, $body, $writes, , $events) = driveForce(['typeID' => $typeID]);
+    $t->check(
+        "a $label is refused with 422, no save (got $code)",
+        422 === $code && 0 === $writes && '' === (string)$events
+    );
+}
 
 // The handler checks the session and the CSRF token before it reads input.
 // (The dispatcher also checks CSRF on every *Post sub; this pins the

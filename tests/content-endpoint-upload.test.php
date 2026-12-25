@@ -76,7 +76,7 @@ $_SERVER['FOG_SEND_HEADER'] = 'X-Accel-Redirect';
 $_SERVER['FOG_SEND_ROOT'] = $store;
 
 $tok = [];
-foreach (['one', 'other', 'remote', 'deploy', 'canceled', 'finished', 'off', 'read', 'folded'] as $n) {
+foreach (['one', 'other', 'remote', 'deploy', 'canceled', 'finished', 'off', 'read', 'folded', 'customdeploy'] as $n) {
     $tok[$n] = bin2hex(random_bytes(32));
 }
 $tables = [
@@ -89,6 +89,9 @@ $tables = [
         6 => ['taskID' => 6, 'taskHostID' => 1, 'taskStateID' => 3, 'taskNFSMemberID' => 7, 'taskTypeID' => 2, 'taskUploadTokenHash' => hash('sha256', $tok['off']), 'ttKernelArgs' => ''],
         // No upload token: it holds a read token only.
         7 => ['taskID' => 7, 'taskHostID' => 1, 'taskStateID' => 3, 'taskNFSMemberID' => 5, 'taskTypeID' => 2, 'taskUploadTokenHash' => '', 'ttKernelArgs' => ''],
+        // A type an administrator made (#3759): "type=2" is only the end of
+        // another argument, so it is a deploy.
+        10 => ['taskID' => 10, 'taskHostID' => 1, 'taskStateID' => 3, 'taskNFSMemberID' => 5, 'taskTypeID' => 102, 'taskUploadTokenHash' => hash('sha256', $tok['customdeploy']), 'ttKernelArgs' => 'type=down imgPartitionType=2'],
         // A finished (Complete) capture: its token ended with the task.
         // A live capture whose stored hash differs from the 'folded' token's
         // hash only in case: a case-folding collation matches it, and only
@@ -276,6 +279,7 @@ $bad = [
     'a canceled task' => $tok['canceled'],
     'a finished task' => $tok['finished'],
     'a deploy task' => $tok['deploy'],
+    'a custom deploy task' => $tok['customdeploy'],
     'a node that does not take captures' => $tok['off'],
     'a stored hash that matches only when case is folded' => $tok['folded'],
 ];
@@ -288,6 +292,11 @@ foreach ($bad as $label => $token) {
         401 === $a['status'] && 401 === $b['status'] && 401 === $c['status'] && $state === $snap($dir)
     );
 }
+// The same type as a capture may upload.
+$tables['tasks'][10]['ttKernelArgs'] = 'type=up imgPartitionType=1';
+$r = $put($tok['customdeploy'], 'custom.img', 0, 'DATA');
+$t->check('a custom type=up may upload', 200 === $r['status'] && file_exists($dir . '/custom.img.part'));
+unlink($dir . '/custom.img.part');
 // The token alone names the task: task= is not read. The upload token of
 // another task (host 2, whose staging folder does not exist) never reaches
 // task 1's folder, whatever task= says.
