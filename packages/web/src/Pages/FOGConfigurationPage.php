@@ -127,7 +127,7 @@ class FOGConfigurationPage extends FOGPage
      */
     public function version()
     {
-        $this->title = _('FOG Version Information');
+        $this->title = _('Versions & Updates');
 
         // Get our storage node urls.
         $StorageNodes = Route::getList('storagenode');
@@ -241,7 +241,8 @@ class FOGConfigurationPage extends FOGPage
             . '<div class="table-responsive"><table class="table table-striped d-none"><thead><tr>'
             . '<th scope="col">' . _('Channel') . '</th>'
             . '<th scope="col">' . _('Available FOG version') . '</th>'
-            . '<th scope="col">' . _('Status') . '</th>'
+            // The script shows this column when a channel has a status text.
+            . '<th scope="col" class="fog-update-status d-none">' . _('Status') . '</th>'
             . '<th scope="col">' . _('Update command') . '</th>'
             . '</tr></thead><tbody></tbody></table></div>'
             . '<p class="form-text d-none" id="fog-update-command-help">'
@@ -296,7 +297,9 @@ class FOGConfigurationPage extends FOGPage
     private function _installedFosTable()
     {
         $directory = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
-        $rows = UpdateInformation::installedFos($directory);
+        // Not read-only: after an update the rows are old, and this view must
+        // show the release tags.
+        $rows = UpdateInformation::installedFos($directory, false);
         if (!$rows) {
             return '<p class="text-body-secondary mb-0">'
                 . _('No readable FOS boot files found in the configured boot directory.') . '</p>';

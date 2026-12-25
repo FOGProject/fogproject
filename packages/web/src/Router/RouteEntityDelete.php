@@ -39,6 +39,7 @@ use FOG\Items\RowSnapshot;
 use FOG\Items\Setting;
 use FOG\Items\Site;
 use FOG\Items\SyncPath;
+use FOG\Items\TaskState;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\SnapinJobManager;
@@ -627,6 +628,17 @@ final class RouteEntityDelete extends FOGBase
                     // to nothing, which reads as deny-all.
                     'siterolegrant' => $findWhere,
                     'siteusergroupgrant' => $findWhere
+                ];
+                break;
+            case 'storagegroup':
+                // The records of file deletions that ended (#3727). One that
+                // must still run stays, and its RESTRICT key refuses the
+                // delete: the files are on the nodes of this group.
+                $removeItems = [
+                    'filedeletequeue' => [
+                        'storagegroupID' => $itemIDs,
+                        'stateID' => TaskState::getTerminalStates()
+                    ]
                 ];
                 break;
             default:

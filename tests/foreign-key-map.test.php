@@ -82,6 +82,9 @@ $notAReference = [
     // names a row in another server's database, so no local table can be its
     // parent. riLocalImageID is the local reference, and it is declared.
     'remoteImages.riRemoteImageID',
+    // Whether the image has data of its engine (0), or waits for it (1)
+    // (#3690, ImagingEngine). Not a row of taskStates.
+    'images.imageDataState',
 ];
 
 $validActions = ['CASCADE', 'RESTRICT', 'SET NULL', 'none'];

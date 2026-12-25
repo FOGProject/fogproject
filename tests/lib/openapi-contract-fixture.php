@@ -433,6 +433,10 @@ function cfxOverrides($table)
             'imageWimSourceID' => static function ($k) {
                 return null;
             },
+            // Every image has its data: another state refuses a deploy.
+            'imageDataState' => static function ($k) {
+                return 0;
+            },
         ],
         'hosts' => [
             // The generic rows exercise ordinary host operations. A

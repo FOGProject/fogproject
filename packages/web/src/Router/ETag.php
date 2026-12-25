@@ -40,7 +40,8 @@ use FOG\Util\StoredSecret;
  * land. Two PUTs of the same field do not: the second overwrites the first,
  * though its tag was stale and it should have failed with 412. So a request
  * that carries If-Match holds a MySQL advisory lock,
- * GET_LOCK('fog_etag_<table>_<id>', 5), around load, compare and save. The
+ * GET_LOCK(<name of the database, table and id>, 5), around load, compare
+ * and save. The
  * second request waits, then loads the row the first one saved, and fails the
  * compare with 412. A lock that is not free in 5 seconds answers 503
  * `server.busy` with Retry-After: 1.
@@ -255,7 +256,9 @@ class ETag extends FOGBase
         }
     }
     /**
-     * The lock name for one object. MySQL limits a name to 64 characters.
+     * The lock name for one object. A MySQL lock name is for the whole server,
+     * so the name has the database in it: two FOG databases on one server have
+     * the same ids. It is a hash, because MySQL limits a name to 64 characters.
      *
      * @param string $table The table of the class.
      * @param int    $id    The object id.
@@ -264,9 +267,9 @@ class ETag extends FOGBase
      */
     private static function _lockName($table, $id)
     {
-        $name = 'fog_etag_' . $table . '_' . (int)$id;
+        $db = (string)self::$DB->link()->query('SELECT DATABASE()')->fetchColumn();
 
-        return strlen($name) > 64 ? 'fog_etag_' . md5($name) : $name;
+        return 'fog_etag_' . md5($db . '.' . $table . '.' . (int)$id);
     }
     /**
      * Takes the object lock, or throws a 503.
@@ -280,9 +283,10 @@ class ETag extends FOGBase
      */
     public static function lock($table, $id)
     {
-        $name = self::_lockName($table, $id);
+        $name = null;
         $got = null;
         try {
+            $name = self::_lockName($table, $id);
             $statement = self::$DB->link()->prepare('SELECT GET_LOCK(:name, :wait)');
             $statement->execute([':name' => $name, ':wait' => self::LOCK_SECONDS]);
             $got = $statement->fetchColumn();

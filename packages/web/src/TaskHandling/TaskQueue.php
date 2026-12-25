@@ -397,7 +397,12 @@ class TaskQueue extends TaskingElement
                 ) {
                     ArchiveUnicast::assertRunner($runner);
                 } else {
-                    ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
+                    ImagingEngine::assertAllowed(
+                        $this->Image,
+                        $this->Task->isMulticast(),
+                        $runner,
+                        (bool)$this->Task->isCapture()
+                    );
                 }
             }
             // A multicast host updates its firmware before it joins (#3147).
@@ -2207,8 +2212,11 @@ class TaskQueue extends TaskingElement
         $generation = (int)$this->Image->get('generation') + 1;
         $this->Image->set('generation', $generation);
         // #3574: the capture replaced an imported WIM file. Its own file has
-        // one index and an image.json.
-        $this->Image->set('wimIndex', 1)->set('wimAppliedBytes', 0);
+        // one index and an image.json. The image has data of its engine again
+        // (#3690).
+        $this->Image->set('wimIndex', 1)
+            ->set('wimAppliedBytes', 0)
+            ->set('dataState', ImagingEngine::DATA_READY);
         $generationSaved = $this->Image
             ->set(
                 'deployed',
@@ -2329,7 +2337,10 @@ class TaskQueue extends TaskingElement
                 ) {
                     ArchiveUnicast::assertRunner($runner);
                 } else {
-                    ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
+                    // true: the data state does not matter here (#3690). The
+                    // disk is written already, and FOS repeats a refused
+                    // checkout with no end. The check-in is the gate.
+                    ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner, true);
                 }
             }
             Audit::record([

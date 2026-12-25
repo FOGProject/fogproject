@@ -100,7 +100,7 @@ software	softwareassociation	softwareID
 software	softwarestatus	softwareID
 softwareassociation	(nothing)	
 softwarestatus	(nothing)	
-storagegroup	(nothing)	
+storagegroup	filedeletequeue	stateID,storagegroupID
 storagenode	(nothing)	
 syncpath	syncpathassociation	syncpathID
 syncpathassociation	(nothing)	

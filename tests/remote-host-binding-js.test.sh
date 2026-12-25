@@ -21,6 +21,64 @@ const checks = {
     'a pairing that is not ready has no compare': !/compare-hosts|binding-source/.test(draw('pinChanged', '1')),
     'a user who may not bind sees nothing': draw('ready', '') === '',
 };
+// The parts that need a page run on a double that keeps the markup, text, data and values it gets.
+const cut = (from, to) => {
+    const at = source.indexOf(from), end = source.indexOf(to, at);
+    if (at < 0 || end < 0) { console.log('FAIL: not found: ' + from); process.exit(1); }
+    return source.slice(at, end + to.length);
+};
+function page() {
+    const seen = {html: '', text: [], data: {}, values: {}, focus: [], click: {}};
+    const node = selector => {
+        const api = {
+            text: value => { seen.text.push(value); return api; },
+            data: (key, value) => {
+                if (typeof key === 'object') { Object.assign(seen.data, key); return api; }
+                if (value === undefined) { return seen.data[key]; }
+                seen.data[key] = value;
+                return api;
+            },
+            val: value => { if (value === undefined) { return ''; } seen.values[selector] = value; return api; },
+            trigger: event => { if (event === 'focus') { seen.focus.push(selector); } return api; },
+            on: (event, target, run) => { if (run) { seen.click[target] = run; } return api; },
+            find: inner => node(inner)
+        };
+        ['append', 'appendTo', 'empty', 'closest', 'prop'].forEach(name => { api[name] = () => api; });
+        return api;
+    };
+    const $ = markup => { if (typeof markup === 'string') { seen.html += markup; } return node(markup); };
+    $.each = (list, run) => Object.keys(list).forEach(key => run(key, list[key]));
+    return {$: $, seen: seen};
+}
+const compare = bound => {
+    const {$, seen} = page(), side = {name: 'n', macs: ['m'], uuid: 'u', serial: 's'};
+    new Function('$', 't', 'document', cut('  function showHostComparison(', '\n  }\n') + '; return showHostComparison;')(
+        $, key => key, {createTextNode: String}
+    )($('panel'), {review: 'r', source: side, local: side, warning: true, bound: bound});
+    return seen;
+};
+const conflict = local => {
+    const {$, seen} = page();
+    const item = Object.assign({type: 'host', id: 928, fields: ['mac']}, local ? {local: {id: local, name: 'x'}} : {});
+    new Function('$', 't', 'post', 'root', 'refreshSchedule', cut('  function applyExport(', '\n  }\n')
+        + cut("  root.on('click', '.remoteserver-review-host'", '\n  });\n') + '; return applyExport;')(
+        $, key => key, (sub, fields, done) => done(null, {details: [], conflicts: [item]}), $('root'), () => {}
+    )($('button'), '');
+    seen.click['.remoteserver-review-host'].call('link');
+    return seen;
+};
+const pair = compare(false), bound = compare(true), known = conflict(11), hidden = conflict(0);
+Object.assign(checks, {
+    'an unbound pair can be bound': /remoteserver-bind-host/.test(pair.html) && !pair.text.includes('hosts-bound'),
+    'a bound pair says so and has no Bind button': !/remoteserver-bind-host|remoteserver-binding-ack/.test(bound.html)
+        && bound.text.includes('hosts-bound') && !bound.text.includes('host-binding-effect'),
+    'Compare hosts fills in both IDs': known.values['.remoteserver-binding-source'] === 928
+        && known.values['.remoteserver-binding-local'] === 11 && known.focus.includes('.remoteserver-compare-hosts')
+        && known.text.some(text => /source-host-id 928.*local-host-id 11/.test(text)),
+    'a local host that is not named clears an ID from another conflict': hidden.values['.remoteserver-binding-source'] === 928
+        && hidden.values['.remoteserver-binding-local'] === '' && hidden.focus.includes('.remoteserver-binding-local')
+        && !hidden.text.some(text => /local-host-id/.test(text)),
+});
 const failed = Object.keys(checks).filter(name => !checks[name]);
 failed.forEach(name => console.log('FAIL: ' + name));
 if (failed.length) { process.exit(1); }

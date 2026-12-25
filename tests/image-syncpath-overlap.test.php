@@ -95,8 +95,6 @@ $refused = [
     'drivers' => 'the sync item Drivers',
     'Drivers' => 'the sync item Drivers',
     'drivers/win10' => 'the sync item Drivers',
-    'postdownloadscripts' => 'the built-in sync item postdownloadscripts',
-    'dev' => 'the built-in sync item dev/postinitscripts',
 ];
 foreach ($refused as $path => $fragment) {
     $why = $save($newImage($path));
@@ -104,6 +102,14 @@ foreach ($refused as $path => $fragment) {
         "Image::save() refuses a new image at $path: $fragment",
         0 === strpos($why, 'The path ' . $path . ' overlaps ')
         && false !== strpos($why, $fragment)
+    );
+}
+// The folders of the built-in sync items are folders of FOG. That check is
+// first and has its own message (#3695).
+foreach (['postdownloadscripts', 'dev', 'dev/postinitscripts'] as $path) {
+    $t->check(
+        "Image::save() refuses a new image at $path: a folder of FOG",
+        'Please choose a different filename/path as this is reserved' === $save($newImage($path))
     );
 }
 // A `.` or `..` folder is refused with its own message, before the overlap

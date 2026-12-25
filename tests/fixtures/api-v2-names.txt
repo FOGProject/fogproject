@@ -376,6 +376,7 @@ image.wimIndex wimIndex
 image.wimAppliedBytes wimAppliedBytes
 image.wimRecovery wimRecovery
 image.wimSourceID wimSourceId
+image.dataState dataState
 imageassociation.id id
 imageassociation.imageID imageId
 imageassociation.storagegroupID storageGroupId

@@ -449,8 +449,7 @@ $t->check(
 $rival = static function ($sql, $match, $skip) {
     return ['SNAP_RACE_OWN_CONN' => '1', 'SNAP_RACE_SQL' => $sql, 'SNAP_RACE_MATCH' => $match, 'SNAP_RACE_SKIP' => (string)$skip];
 };
-// The object lock (fog_etag_hosts_<id>) is server-wide, so another test on this
-// server could hold it for a fixture id. This host has an id of this run only.
+// This host has an id of this run only.
 $pdo->exec('ALTER TABLE `hosts` AUTO_INCREMENT = ' . (100000 + getmypid()));
 $raced = (int)($call('POST', '/hosts', ['name' => 'v2-race', 'macs' => ['00:00:5e:00:53:21']])['json']['id'] ?? 0);
 $t->check("the raced host has an id of this run: $raced", $raced >= 100000);

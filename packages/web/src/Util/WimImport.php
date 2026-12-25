@@ -352,13 +352,14 @@ class WimImport extends FOGBase
      * Every query throws here. By default a failed read answers no rows, and
      * ImageSource::isLanding() would then say that no capture is landing.
      *
-     * @param callable $work The work.
+     * @param callable $work  The work.
+     * @param string   $label What the log names the work.
      *
      * @throws \Exception
      *
      * @return mixed what the work returns
      */
-    public static function guard(callable $work)
+    public static function guard(callable $work, string $label = 'WIM import')
     {
         $refusals = [
             HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -375,7 +376,7 @@ class WimImport extends FOGBase
             if (in_array($e->getCode(), $refusals, true)) {
                 throw $e;
             }
-            Problem::logInternal($e, 'WIM import');
+            Problem::logInternal($e, $label);
             throw new \Exception(
                 Problem::genericText(),
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
@@ -396,15 +397,29 @@ class WimImport extends FOGBase
      */
     public static function image(int $imageID): Image
     {
+        $Image = self::stored($imageID);
+        if (ImagingEngine::WIM !== $Image->get('engine')) {
+            throw self::_refuse(_('Only a WIM image can import a WIM file.'));
+        }
+        return $Image;
+    }
+    /**
+     * The image, when it is there.
+     *
+     * @param int $imageID The image.
+     *
+     * @throws \Exception
+     *
+     * @return Image
+     */
+    public static function stored(int $imageID): Image
+    {
         $Image = new Image($imageID);
         // An old row with no path is not valid either, but it is there. The
         // text for its path says what to correct (_folder()).
         $noPath = '' !== (string)$Image->get('name') && '' === trim((string)$Image->get('path'));
         if (!$noPath && !$Image->isValid()) {
             throw new \Exception(_('No such image.'), HTTPResponseCodes::HTTP_NOT_FOUND);
-        }
-        if (ImagingEngine::WIM !== $Image->get('engine')) {
-            throw self::_refuse(_('Only a WIM image can import a WIM file.'));
         }
         return $Image;
     }
@@ -599,6 +614,7 @@ class WimImport extends FOGBase
                     ->set('srvsize', $bytes)
                     ->set('archID', $archID > 0 ? $archID : null)
                     ->set('generation', $generation)
+                    ->set('dataState', ImagingEngine::DATA_READY)
                     ->save();
                 if (!$saved) {
                     throw new \RuntimeException('WIM import: the image was not saved');

@@ -241,6 +241,8 @@ const TABLE = [
     'WimImport' => 'Util',
     // Several images from one WIM file (#3571). All static, as WimImport.
     'WimEdition' => 'Util',
+    // The change of the imaging engine (#3690). All static, as WimImport.
+    'ImageEngineChange' => 'Util',
     // The readiness checks of WIM imaging (#3670). All static, a pure read.
     'WimReadiness' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,

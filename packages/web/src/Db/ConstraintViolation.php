@@ -151,6 +151,18 @@ class ConstraintViolation extends FOGBase
             ? _('this record')
             : sprintf(_('this %s'), (string)$noun);
 
+        if ('fileDeleteQueue' === $rel['child'] && 'nfsGroups' === $rel['parent']) {
+            // It can only be canceled or waited for, never reassigned (#3727).
+            return sprintf(
+                /* translators: %1$s what is being deleted (e.g. "this storage
+                   group"), %2$s the tab of the Tasks page, translated */
+                _('Cannot delete %1$s because a queued file deletion still '
+                . 'refers to it. Wait for it, or cancel it in Tasks, %2$s.'),
+                $subject,
+                _('Queued Path Deletions')
+            );
+        }
+
         return sprintf(
             /* translators: %1$s what is being deleted (e.g. "this storage
                group"), %2$s one of the things still referring to it (e.g.

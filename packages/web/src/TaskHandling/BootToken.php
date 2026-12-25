@@ -29,7 +29,6 @@ use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Net\TaskBootArm;
 use FOG\Service\NodeWrites;
-use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
 
 /**
@@ -254,10 +253,8 @@ class BootToken extends FOGBase
                 throw new DeployRefused(_('The archived generation has no capture manifest'));
             }
             $legacy = ImageArchiveManager::captureSettings($image);
-            $settings = null === $archive['iaCaptureSettings']
-                ? $legacy
-                : json_decode((string)$archive['iaCaptureSettings'], true, 512, JSON_THROW_ON_ERROR);
-            if (!is_array($settings) || ImagingEngine::PARTCLONE !== ($settings['engine'] ?? $legacy['engine'])) {
+            $settings = ImageArchiveManager::partcloneSettings($archive['iaCaptureSettings'], $legacy);
+            if (null === $settings) {
                 throw new DeployRefused(_('The archived generation does not support native unicast deployment'));
             }
             if (!Architecture::canRun(ImageArchiveManager::settingsArchName($image, $settings), $clientArch)) {

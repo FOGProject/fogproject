@@ -3419,7 +3419,9 @@ class IpxeBootMenu extends BootMenuBase
             $Image,
             (int)$TaskType->get('id'),
             (bool)$mc,
-            false
+            false,
+            false,
+            (bool)$TaskType->isCapture()
         );
         if ('' !== $reason) {
             $this->_printDeployRefused($reason);

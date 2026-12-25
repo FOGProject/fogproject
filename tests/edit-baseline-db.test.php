@@ -423,7 +423,7 @@ $sent = editBaseRolePost(3, 'role-permission', [], ['host.view'], $baseline);
 $t->check('a delta that removes the last administrator: HTTP 400', 400 === $sent->status);
 $t->check(
     'with the guard\'s message',
-    isset($sent->body['error']) && false !== strpos($sent->body['error'], 'administrator')
+    'This would leave no account able to administer FOG.' === ($sent->body['error'] ?? '')
 );
 $t->check('and nothing is written', ['*', 'host.view'] === editBasePermsOf($pdo, 3));
 

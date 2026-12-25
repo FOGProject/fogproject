@@ -25,6 +25,7 @@ use FOG\Items\Task;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Net\LeaseImport;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
 
 class Route extends FOGBase
 {
@@ -808,6 +809,10 @@ class Route extends FOGBase
             // The image that holds the WIM file of an edition (#3571). Only
             // WimEdition writes it.
             'wimSourceID',
+            // Whether the image waits for data after its imaging engine was
+            // changed (#3690). A caller that clears it would let FOG deploy
+            // an image with no files.
+            'dataState',
         ],
         // The group that holds the newest copy of an image (#2961). Only a
         // capture landing (ImageSource::promote()) sets it. A caller choosing
@@ -3145,6 +3150,14 @@ class Route extends FOGBase
             self::sendResponse(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound('image')
+            );
+        }
+        // No files to verify (#3690).
+        $reason = ImagingEngine::dataRefusal($Image, false);
+        if ('' !== $reason) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_CONFLICT,
+                json_encode(['error' => $reason, 'code' => 'request.conflict'])
             );
         }
         ImageIntegrity::request((int)$id);

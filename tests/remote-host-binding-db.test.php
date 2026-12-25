@@ -10,9 +10,11 @@
  * @link https://fogproject.org
  */
 
+use FOG\Audit\Audit;
 use FOG\Items\User;
 use FOG\Router\V2PeerExport;
 use FOG\Service\RemoteApply;
+use FOG\Util\PeerExportOrigin;
 
 if (!getenv('FOG_TEST_DSN')) {
     exit(0);
@@ -173,12 +175,18 @@ try {
 }
 $snapshot['collections']['macaddressassociation'][42]['mac'] = '02:00:00:00:11:04';
 $permissions(['*']);
+// The page gate writes a header for every POST, before the handler runs.
+$gate = Audit::record(['type' => 'access.page', 'subjectType' => 'remoteserver', 'permission' => 'remoteserver.edit']);
+$named = static fn(): array => $pdo->query("SELECT CONCAT_WS(' ', alType, alSubjectType, alSubjectID, alSubjectLabel) FROM auditLog
+    WHERE alType LIKE 'remote.host.%' ORDER BY alID")->fetchAll(\PDO::FETCH_COLUMN);
 $review = $bind();
+$t->check('a pair that is not bound says so', false === $review['bound'] && [] === PeerExportOrigin::sourceOf(11));
 $pdo->exec("CREATE TRIGGER refuse_binding_audit BEFORE INSERT ON auditChange
     FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture audit failure'");
 $t->check('audit failure rolls back host origin and MAC bindings',
     $rejects(static fn() => $bind($review['review'], true), 0) && 'local' === $ownership()
-    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM remoteApplyObjects')->fetchColumn());
+    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM remoteApplyObjects')->fetchColumn()
+    && [] === $named());
 $pdo->exec('DROP TRIGGER refuse_binding_audit');
 $bind($review['review'], true);
 $binding = static fn(): array => $pdo->query('SELECT raoType,raoLocalID FROM remoteApplyObjects ORDER BY raoType')
@@ -188,11 +196,31 @@ $t->check('bind changes ownership only and retains host, MAC and other rows',
     'imported' === $ownership() && $before === $rows() && 0 === $export()
     && array_map('intval', $binding()) === ['host' => 11, 'macaddressassociation' => 21]
     && 'local settings' === $pdo->query('SELECT hostDesc FROM hosts WHERE hostID=11')->fetchColumn());
+$t->check('a bound pair says so when it is compared, and the host names its source',
+    true === $bind()['bound'] && ['source', 31] === [PeerExportOrigin::sourceOf(11)['server'] ?? '', (int)(PeerExportOrigin::sourceOf(11)['id'] ?? 0)]);
+$shared = $snapshot['collections']['macaddressassociation'][41]['mac'];
+$snapshot['collections']['macaddressassociation'][41]['mac'] = '02:00:00:00:11:09';
+$said = '';
+try {
+    $bind();
+} catch (\RuntimeException $error) {
+    $said = $error->getCode() . ' ' . $error->getMessage();
+}
+$t->check('a bound pair that shares no MAC any more is still said to be bound: ' . $said,
+    0 === strpos($said, '409 These hosts are bound to each other already. The two hosts must share'));
+$snapshot['collections']['macaddressassociation'][41]['mac'] = $shared;
 $bind($review['review'], true);
 $t->check('repeating binding preserves the existing association and values', $before === $rows() && count($binding()) === 2);
 RemoteApply::releaseHost(9, 11, $pair);
 $t->check('release restores local export eligibility without changing the related rows',
     'local' === $ownership() && [] === $binding() && 1 === $export() && $before === $rows());
+$t->check('bind and release each write their own type with the host as the subject: ' . json_encode($named()),
+    ['remote.host.bind host 11 existing', 'remote.host.release host 11 existing'] === $named());
+$t->check('the change rows belong to those types, and the header of the request stays current',
+    ['remote.host.bind', 'remote.host.bind', 'remote.host.release', 'remote.host.release'] === $pdo->query(
+        'SELECT alType FROM auditChange JOIN auditLog ON alID=acAuditID WHERE acSubjectID=11 ORDER BY acID'
+    )->fetchAll(\PDO::FETCH_COLUMN)
+    && $gate === Audit::current());
 $t->check('the audit names the host',
     2 === (int)$pdo->query("SELECT COUNT(*) FROM auditChange WHERE acSubjectID=11 AND acField='remoteBinding'
         AND acSubjectLabel='existing'")->fetchColumn());
@@ -214,6 +242,8 @@ $t->check('release without a pairing cannot act on a currently paired binding',
     $rejects(static fn() => RemoteApply::releaseHost(0, 11), 409));
 $pdo->exec('UPDATE remoteApplyPeers SET rapRemoteID=NULL WHERE rapRemoteID=9');
 $pdo->exec('DELETE FROM remoteServers WHERE rsID=9');
+$t->check('a bound host whose pairing was deleted has a source with no name',
+    ['', 31] === [PeerExportOrigin::sourceOf(11)['server'] ?? null, (int)(PeerExportOrigin::sourceOf(11)['id'] ?? 0)]);
 $permissions(['host.edit']);
 $t->check('an orphaned binding still requires remote server edit', $rejects(static fn() => RemoteApply::releaseHost(0, 11), 403));
 $permissions(['*']);

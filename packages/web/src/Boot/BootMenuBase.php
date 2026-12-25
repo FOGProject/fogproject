@@ -206,7 +206,8 @@ abstract class BootMenuBase extends FOGBase
         $reason = ImagingEngine::refusal(
             $Image,
             false,
-            ImagingEngine::RUNNER_WINPE
+            ImagingEngine::RUNNER_WINPE,
+            (bool)$TaskType->isCapture()
         );
         if ('' !== $reason) {
             return $reason;
@@ -309,8 +310,12 @@ abstract class BootMenuBase extends FOGBase
                     } elseif (!$archived && !$archiveMulticast) {
                         // A task of an edition is a WIM task (#3571). FOS must
                         // not run it when its image has another engine now.
-                        $reason = ImagingEngine::refusal($Image, $TaskType->isMulticast())
-                            ?: WimEdition::taskRefusal($Task, $Image);
+                        $reason = ImagingEngine::refusal(
+                            $Image,
+                            $TaskType->isMulticast(),
+                            ImagingEngine::RUNNER_FOS,
+                            (bool)$TaskType->isCapture()
+                        ) ?: WimEdition::taskRefusal($Task, $Image);
                         if ('' !== $reason) {
                             $this->_printDeployRefused($reason);
                             return;
@@ -1239,7 +1244,7 @@ abstract class BootMenuBase extends FOGBase
         if (null !== $archive) {
             ArchiveUnicast::assertRunner($runner);
         } elseif ($imagingTasks || $TaskType->isMulticast()) {
-            ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner);
+            ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner, (bool)$TaskType->isCapture());
         }
         if ($TaskType->isInitNeededTasking()) {
             // No OS (a task with no image, or an image with no OS set) sends

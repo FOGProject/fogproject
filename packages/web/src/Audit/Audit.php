@@ -131,6 +131,12 @@ class Audit extends FOGBase
     const REMOTE_PULL_USER_CREATED = 'remoteserver.pulluser.created';
     const REMOTE_PULL_ROLE_GRANTED = 'remoteserver.pulluser.role';
     /*
+     * Host binding on Remote FOG Servers (#3680). The subject is the local
+     * host. The change rows name the source server and the source host.
+     */
+    const REMOTE_HOST_BIND = 'remote.host.bind';
+    const REMOTE_HOST_RELEASE = 'remote.host.release';
+    /*
      * Boot PIN lifecycle (#2213). A PIN is a credential the iPXE menu
      * accepts for one multicast session. Recorded on issue and revoke, on a
      * use, and on a refusal -- a wrong PIN, or a key that is locked out. The
@@ -227,6 +233,10 @@ class Audit extends FOGBase
     // An administrator makes a new image from the WIM file of another image
     // (#3571). The subject is the new image; the text names the index.
     const IMAGE_WIM_EDITION_CREATED = 'image.wim.edition.created';
+    // An administrator changes the imaging engine of an image that has no
+    // data (#3690). The subject is the image; the text names both engines. A
+    // preview and a refusal write no row.
+    const IMAGE_ENGINE_CHANGED = 'image.engine.changed';
     // An administrator settles a landing that never confirmed (#2961): the
     // branch copy is confirmed as the newest, or the primary copy is used
     // again. The subject is the image; the text names the group.

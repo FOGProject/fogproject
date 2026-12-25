@@ -3262,6 +3262,35 @@ class HostManagement extends FOGPage
                 true
             );
         }
+        // Shown only for a bound host (#3680). The Remote FOG Servers page
+        // releases it, so this line has no control.
+        $source = Authorization::can('remoteserver.view')
+            ? PeerExportOrigin::sourceOf((int)$this->obj->get('id')) : [];
+        if ($source) {
+            $fields[
+                self::makeLabel(
+                    $labelClass,
+                    'remotesource',
+                    _('Bound to Remote FOG host')
+                )
+            ] = self::makeInput(
+                'form-control hostremotesource-input',
+                'remotesource',
+                '',
+                'text',
+                'remotesource',
+                '' === $source['server']
+                    ? sprintf(_('Source host ID %d on a server whose pairing was deleted'), $source['id'])
+                    : sprintf(_('Source host ID %1$d on %2$s'), $source['id'], $source['server']),
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField(),
+                true,
+                true
+            );
+        }
 
         $buttons = self::makeButton(
             'general-send',
@@ -5049,7 +5078,8 @@ class HostManagement extends FOGPage
             'application/x-www-form-urlencoded',
             true
         );
-        echo '<div id="' . $node . '-active-directory" class="">';
+        // No ID: the tab pane has $node-active-directory (#3709).
+        echo '<div>';
         echo '<div class="card-body">' . $rendered . '</div>';
         echo '<div class="card-footer">' . $buttons . '</div>';
         echo '</form></div></div>';
@@ -9160,7 +9190,10 @@ class HostManagement extends FOGPage
         $hints = [];
         $shared = SharedHostValues::forHosts(
             $hostIDs,
-            $this->massEditColumnMap($core)
+            $this->massEditColumnMap($core),
+            array_keys(array_filter($core, static function ($spec) {
+                return !empty($spec['secret']);
+            }))
         );
         foreach ($core as $key => $spec) {
             if (!isset($shared[$key])) {
@@ -10517,7 +10550,8 @@ class HostManagement extends FOGPage
             'success'
         );
 
-        echo '<div class="card" id="host-tasks">';
+        // No ID: the tab pane has host-tasks (#3709).
+        echo '<div class="card">';
         echo '<div class="card-body">';
         echo $accordion;
         echo '</div>';

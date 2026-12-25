@@ -58,6 +58,12 @@ class Image extends FOGController
      */
     const FOLDER_BYTES = 255;
     /**
+     * The folders of the image store that FOG itself uses: the captures in
+     * progress, and the scripts of the administrator (#3695). Every check for
+     * these names, and the file lists of a node, read this one list.
+     */
+    const RESERVED_FOLDERS = ['dev', 'postdownloadscripts', 'postinitscripts'];
+    /**
      * The image table
      *
      * @var string
@@ -129,9 +135,13 @@ class Image extends FOGController
         // (#3578): 0 or 1. A Partclone image ignores it.
         'wimRecovery' => 'imageWimRecovery',
         // #3571: the image that holds the WIM file of an edition, NULL for an
-        // image with its own files. Only WimEdition writes it. Last, so no
-        // grid column position moves.
-        'wimSourceID' => 'imageWimSourceID'
+        // image with its own files. Only WimEdition writes it.
+        'wimSourceID' => 'imageWimSourceID',
+        // #3690: whether the image waits for data. ImagingEngine::DATA_READY
+        // or DATA_AWAITING; any other value is refused everywhere. Only
+        // ImageEngineChange sets it, and a capture, a WIM import or a remote
+        // pull clears it. Last, so no grid column position moves.
+        'dataState' => 'imageDataState'
     ];
     /**
      * The required fields
@@ -595,7 +605,7 @@ class Image extends FOGController
                 && $engine !== ($this->original['engine'] ?? ImagingEngine::PARTCLONE)
             ) {
                 throw new \InvalidArgumentException(
-                    _('The imaging engine cannot change after an image is created.'),
+                    _('A save cannot change the imaging engine of an image.'),
                     400
                 );
             }
@@ -946,6 +956,15 @@ class Image extends FOGController
         if (ImagePull::PULL_DIR === explode('/', trim($path, '/'))[0]) {
             throw new \InvalidArgumentException(
                 _('The image path .fog-pull is reserved for image replication'),
+                400
+            );
+        }
+        // A capture or a delete of an image in one of these folders would
+        // replace or remove it (#3695). Before the overlap check of save(),
+        // so every writer gives the text of New Image.
+        if (in_array(explode('/', $path)[0], self::RESERVED_FOLDERS, true)) {
+            throw new \InvalidArgumentException(
+                _('Please choose a different filename/path as this is reserved'),
                 400
             );
         }

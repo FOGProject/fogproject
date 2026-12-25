@@ -41,11 +41,13 @@ $verify = dirname(__DIR__) . '/packages/web/src/Service/ImageVerify.php';
 
 eval(
     'namespace FOGTest;'
+    // The real rule of the data state (#3690).
+    . 'use FOG\Util\ImagingEngine;'
     . 'class Image {'
     . '  public function __construct($id) { }'
     . '  public function isValid() { return true; }'
-    . '  public static $applied = 0;'
-    . '  public function get($f) { return ["name" => "img7", "generation" => 3, "path" => "img7", "engine" => "wim", "applied" => self::$applied][$f] ?? ""; }'
+    . '  public static $applied = 0; public static $state = 0;'
+    . '  public function get($f) { return ["name" => "img7", "generation" => 3, "path" => "img7", "engine" => "wim", "applied" => self::$applied, "dataState" => self::$state][$f] ?? ""; }'
     // The folders of other images it passes on (#3549).
     . '  public static $throw = false;'
     . '  public static function foldersInside($path, $id) {'
@@ -61,7 +63,11 @@ eval(
     . '  public static function isLanding($image) { return self::$landing; }'
     . '}'
     . 'class FileHashCache { public static function flush() { } }'
-    . 'class ImageVerificationManager { }'
+    . 'class ImageVerificationManager {'
+    . '  public static $cleared = [];'
+    . '  public function dbNow() { return "2030-01-01 00:00:00"; }'
+    . '  public function clearRequested($image, $node, $start) { self::$cleared[] = [$image, $node, $start]; }'
+    . '}'
     . 'class ApiArchiveWrites { const E_UNAVAILABLE = 5001; }'
     . 'class ImageManifestFileManager { }'
     // The file that an import read (#3574).
@@ -133,6 +139,21 @@ $t->check(
     null === canBuildFor(1, 1) && false !== strpos(\FOGTest\Probe::$log, 'img7: images table is gone')
 );
 \FOGTest\Image::$throw = false;
+
+// An image whose engine was changed has no data to look at (#3690).
+\FOGTest\ImageVerificationManager::$cleared = [];
+canBuildFor(1, 1);
+$t->check('5d: an image with its data keeps the request open for the look', [] === \FOGTest\ImageVerificationManager::$cleared);
+foreach ([1, 2] as $state) {
+    \FOGTest\Image::$state = $state;
+    \FOGTest\ImageVerificationManager::$cleared = [];
+    $t->check(
+        "5e: state $state: the image is not looked at, and its request is cleared as of the start of the look",
+        null === canBuildFor(1, 1)
+            && [[7, 9, '2030-01-01 00:00:00']] === \FOGTest\ImageVerificationManager::$cleared
+    );
+}
+\FOGTest\Image::$state = 0;
 
 // An error on one image is logged and does not end the pass (#3469).
 \FOGTest\Probe::$throw = new \PDOException('Incorrect string value');

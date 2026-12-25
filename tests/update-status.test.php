@@ -10,6 +10,8 @@
  *   - good files show every value;
  *   - a missing, damaged or oversized file, a symbolic link, and a file of
  *     another owner show "No information" and raise no warning;
+ *   - but with no update.conf at all, automatic updates are off (#3692);
+ *   - the schedule shows only when automatic updates are on;
  *   - a value of the wrong type or outside its form shows "No information",
  *     and the other values stay;
  *   - HTML in any field never reaches the page as HTML;
@@ -98,11 +100,14 @@ $shown = $rows($html);
 $t->check('on', 'On' === $shown['Automatic updates']);
 $t->check('the FOG channel', 'Beta' === $shown['FOG channel']);
 $t->check('the FOS channel', 'Latest' === $shown['FOS channel']);
-$t->check('the schedule', 'Daily, between 03:00 and 04:00 server time' === $shown['Schedule']);
+$t->check(
+    'on: the schedule, which names a missed run',
+    'Daily, between 03:00 and 04:00 server time. A missed run starts after the next boot.' === $shown['Schedule']
+);
 $t->check(
     'the schedule is the one of the timer the installer writes',
     1 === preg_match(
-        '/^renderUpdateTimer\(\)[^}]*"OnCalendar=\*-\*-\* 03:00"\s+echo "RandomizedDelaySec=1h"/m',
+        '/^renderUpdateTimer\(\)[^}]*"OnCalendar=\*-\*-\* 03:00"\s+echo "RandomizedDelaySec=1h"\s+echo "Persistent=true"/m',
         (string)file_get_contents(dirname(__DIR__) . '/lib/common/functions.sh')
     )
 );
@@ -130,6 +135,7 @@ $write(str_replace('enabled=1', 'enabled=0', $goodConf), ['result' => 'success']
 $html = $status->panel();
 $shown = $rows($html);
 $t->check('off, with no next window', 'Off' === $shown['Automatic updates'] && 'None' === $shown['Next window']);
+$t->check('off: no schedule', 'None' === $shown['Schedule']);
 $t->check(
     'when it is off, the box says how root turns it on',
     false !== strpos($html, 'installfog.sh --auto-update=&lt;channel&gt;')
@@ -145,7 +151,8 @@ $unknown = static function ($label) use ($t, $status, $rows, $none, $noStatus, $
     $html = $status->panel();
     $shown = $rows($html);
     $bad = [];
-    foreach (array_merge(['Automatic updates', 'FOG channel', 'FOS channel', 'Next window'], $noStatusRows) as $row) {
+    $rowsOfConf = ['Automatic updates', 'FOG channel', 'FOS channel', 'Schedule', 'Next window'];
+    foreach (array_merge($rowsOfConf, $noStatusRows) as $row) {
         if ('No information' !== ($shown[$row] ?? null)) {
             $bad[] = $row;
         }
@@ -159,8 +166,51 @@ $unknown = static function ($label) use ($t, $status, $rows, $none, $noStatus, $
         false === strpos($html, 'updatelog') && false !== strpos($html, '--auto-update')
     );
 };
+// With no update.conf nothing runs, so "off" is known (#3692).
+$off = ['enabled' => '0'] + $none;
+$noConf = static function ($label, $reader) use ($t, $rows, $off) {
+    $shown = $rows($reader->panel());
+    $t->check(
+        "$label: off, with no schedule and no next window",
+        $off === $reader->conf()
+        && ['Off', 'None', 'None'] === [$shown['Automatic updates'], $shown['Schedule'], $shown['Next window']]
+    );
+    $t->check(
+        "$label: the channels stay \"No information\"",
+        ['No information', 'No information'] === [$shown['FOG channel'], $shown['FOS channel']]
+    );
+};
 $write(null, null, null);
-$unknown('missing files');
+$noConf('no file', $status);
+$noConf('no folder', new UpdateStatus("$dir/none/fog/update.conf", $json, $log, $owner));
+$t->check(
+    'no files: the last run stays "No information", with no log and how to turn it on',
+    $noStatus === $status->status() && '' === $status->log()
+    && 'No information' === $rows($status->panel())['Last run']
+    && false === strpos($status->panel(), 'updatelog') && false !== strpos($status->panel(), '--auto-update')
+);
+symlink("$dir/no-target", $conf);
+$unknown('dangling links');
+unlink($conf);
+// A folder that cannot be read can hide the file. Root reads every folder.
+if (0 !== $owner) {
+    mkdir("$dir/closed");
+    foreach ([0 => 'a closed folder', 0100 => 'a folder with no list', 0400 => 'a folder with no search'] as $mode => $label) {
+        if (0400 === $mode) {
+            file_put_contents("$dir/closed/update.conf", $goodConf);
+        }
+        chmod("$dir/closed", $mode);
+        $closed = new UpdateStatus("$dir/closed/update.conf", $json, $log, $owner);
+        $deeper = new UpdateStatus("$dir/closed/fog/update.conf", $json, $log, $owner);
+        $t->check(
+            "$label: not known to be absent",
+            $none === $closed->conf() && (0400 === $mode || 0100 === $mode || $none === $deeper->conf())
+        );
+        chmod("$dir/closed", 0700);
+    }
+    unlink("$dir/closed/update.conf");
+    rmdir("$dir/closed");
+}
 $write("channel=beta\nenabled=1\n\$(id)\n", '{"result": "success", "ended', "\x00\x01\x1b[31m");
 $unknown('damaged files');
 $write("\xff\xfe", '"success"', "caf\xe9\n");
@@ -190,6 +240,11 @@ $other = new UpdateStatus($conf, $json, $log, $owner + 4242);
 $t->check(
     'files of another owner are not read',
     $none === $other->conf() && $noStatus === $other->status() && '' === $other->log()
+);
+$shown = $rows($other->panel());
+$t->check(
+    'a file that fails a check: not off, and no schedule',
+    ['No information', 'No information'] === [$shown['Automatic updates'], $shown['Schedule']]
 );
 if (0 !== $owner) {
     chmod($conf, 0);

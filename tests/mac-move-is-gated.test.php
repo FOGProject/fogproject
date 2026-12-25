@@ -108,7 +108,10 @@ foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($jsDir))
         continue;
     }
     $js = (string)file_get_contents($file->getPathname());
-    if (preg_match_all("#/names/name='\s*\+\s*encodeURIComponent\(\s*'(.)'#", $js, $hits)) {
+    // Either spelling: names/name=<term>, or names?filter= (#3709).
+    $call = "encodeURIComponent\(\s*";
+    $spelled = "#/names(?:/name='\s*\+\s*|\?filter='\s*\+\s*$call'name='\s*\+\s*)$call'(.)'#";
+    if (preg_match_all($spelled, $js, $hits)) {
         foreach ($hits[1] as $wild) {
             $pickers++;
             if ($wild !== '*') {
