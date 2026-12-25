@@ -363,6 +363,22 @@ $seed([5 => 'img5']);
 binImage($pdo, 9, 'binned', 'img5');
 $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{}'");
 $check('an entry of Recently Deleted cannot be read: failed, nothing deleted', $run(), FileDeleter::FAILED, [], 'cannot be read');
+// With the place in columns the copy is not needed (#3781). A place that is
+// known in part only is not known.
+$pdo->exec("UPDATE `deletedObjects` SET `doFilePath` = 'img5'");
+foreach (['NULL', "''", "'['", "'5'"] as $groups) {
+    $pdo->exec("UPDATE `deletedObjects` SET `doFileGroups` = $groups");
+    $check("a damaged entry, the groups are $groups: failed, nothing deleted", $run(), FileDeleter::FAILED, [], 'cannot be read');
+}
+$pdo->exec("UPDATE `deletedObjects` SET `doFileGroups` = '[1]'");
+$check('a damaged entry that needs the folder: used', $run(), FileDeleter::USED, [], 'image binned (id 9) in Recently Deleted still needs it.');
+$pdo->exec("UPDATE `deletedObjects` SET `doFilePath` = 'other'");
+$check('a damaged entry that needs another folder: deleted', $run(), FileDeleter::DELETED, ['/images/img5']);
+// A copy that does not name its path does not say that it has no files.
+$seed([5 => 'img5']);
+binImage($pdo, 9, 'binned', 'img5');
+$pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{\"root\":{\"row\":{\"imageID\":9}}}'");
+$check('an entry with no path in its copy: failed, nothing deleted', $run(), FileDeleter::FAILED, [], 'cannot be read');
 
 // 'touched' when the answer is no success, and a delete was tried.
 $seed([5 => 'img5']);

@@ -1532,7 +1532,7 @@ class RemoteServerManagement extends FOGPage
                     HTTPResponseCodes::HTTP_CONFLICT
                 );
             }
-            $reason = RemotePull::localPathAllowed($path, ImagePull::rootOf($master));
+            $reason = RemotePull::localPathAllowed($path, ImagePull::rootOf($master), (int)$row['rsStorageGroupID']);
             if (null !== $reason) {
                 throw new \Exception($reason, HTTPResponseCodes::HTTP_CONFLICT);
             }
@@ -3794,7 +3794,9 @@ class RemoteServerManagement extends FOGPage
         }
         $try = $safe;
         for ($i = 2; $i < 1000; $i++) {
-            if (null === RemotePull::localPathAllowed($try, $root)) {
+            // 0: a proposal does not look in Recently Deleted. When that read
+            // fails it refuses every name, and pickPost() asks it anyway.
+            if (null === RemotePull::localPathAllowed($try, $root, 0)) {
                 return $try;
             }
             $try = $safe . '-' . $i;
