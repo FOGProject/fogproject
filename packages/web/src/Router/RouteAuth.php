@@ -1102,11 +1102,8 @@ final class RouteAuth extends FOGBase
      * authenticates nobody alone (it must pair with a user token or a
      * basic-auth password, and those are capped or unguessable).
      *
-     * The basic name is normalized to match what the `uName` lookup in
-     * passwordValidate() treats as one account on a utf8mb3_general_ci
-     * column: trailing spaces are dropped and case is folded. Accents are
-     * folded too when the intl extension is loaded (Normalizer); FOG does
-     * not require intl, so without it `admín` and `admin` keep two buckets.
+     * The basic name is normalized by RateLimit::nameIdentity(), which the
+     * web sign-in form uses too.
      * RateLimit stores only a hash of each value.
      *
      * @return array The identity of each presented credential, keyed
@@ -1142,15 +1139,7 @@ final class RouteAuth extends FOGBase
         // A password with no user name is still an attempt (_testAuth counts
         // it), so it is the identity `basic:` with an empty name.
         if ('' !== $authUser || '' !== $authPass) {
-            $name = mb_strtolower(rtrim($authUser, ' '), 'UTF-8');
-            if (class_exists('Normalizer')) {
-                $folded = \Normalizer::normalize($name, \Normalizer::FORM_D);
-                if (is_string($folded)) {
-                    $stripped = preg_replace('/\p{Mn}+/u', '', $folded);
-                    $name = is_string($stripped) ? $stripped : $name;
-                }
-            }
-            $out['basic'] = 'basic:' . $name;
+            $out['basic'] = RateLimit::nameIdentity($authUser);
         }
 
         return $out;

@@ -1724,8 +1724,10 @@ class OpenAPI extends FOGBase
                 'the `RateLimit` and `RateLimit-Policy` headers; the',
                 'fog-agent channel and the web interface are not limited.',
                 'Only a presented credential that is refused counts as a',
-                'failed sign-in. FOG_API_AUTH_FAIL_LIMIT=0 disables the',
-                'failed sign-in limit; the window is at least 1 second.'
+                'failed sign-in. A failed sign-in of the web form counts in',
+                'the same limit, for the same address and user name.',
+                'FOG_API_AUTH_FAIL_LIMIT=0 disables the failed sign-in',
+                'limit; the window is at least 1 second.'
             ]) . $v1Note,
             'license' => [
                 'name' => 'GPL-3.0',
