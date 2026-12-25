@@ -1098,6 +1098,7 @@ class ContentEndpoint extends FOGBase
             },
             'rows' => [ContentToken::class, 'rows'],
             'poolWrite' => [StoragePaths::class, 'assertPoolWrite'],
+            'capturePool' => [StoragePaths::class, 'capturePool'],
             'isLocal' => function (string $host): bool {
                 return FosTlsPin::isLocalHost($host);
             },
@@ -1743,7 +1744,7 @@ class ContentEndpoint extends FOGBase
         $unauthorized = ['response' => self::_text(401, 'unauthorized')];
         $row = self::_taskByHash(
             'SELECT `taskID`, `taskHostID`, `taskStateID`, `taskNFSMemberID`, '
-            . '`taskTypeID`, `taskUploadTokenHash`, `ttKernelArgs` '
+            . '`taskTypeID`, `taskUploadTokenHash`, `taskCapturePathID`, `ttKernelArgs` '
             . 'FROM `tasks` LEFT JOIN `taskTypes` ON `ttID` = `taskTypeID` '
             . 'WHERE `taskUploadTokenHash` = :hash',
             [':hash' => hash('sha256', $token)],
@@ -1776,16 +1777,24 @@ class ContentEndpoint extends FOGBase
         ) {
             return $unauthorized;
         }
-        $root = ContentSender::root();
-        if ('' === $root
-            || rtrim((string)$node['ngmRootPath'], '/') !== $root
-            || false === ($real = realpath($root))
-            || '/' === $real
-        ) {
-            return ['response' => self::_text(503, 'unavailable')];
-        }
+        $nodeID = (int)$row['taskNFSMemberID'];
+        $poolID = $row['taskCapturePathID'] ?? null;
         try {
-            $io['poolWrite']((int)$row['taskNFSMemberID'], $root);
+            if (null === $poolID) {
+                $root = ContentSender::root();
+                if (rtrim((string)$node['ngmRootPath'], '/') !== $root) {
+                    return ['response' => self::_text(503, 'unavailable')];
+                }
+            } else {
+                $pool = $io['capturePool']($nodeID, (int)$poolID, true);
+                $root = $pool['path'];
+            }
+            if ('' === $root || false === ($real = realpath($root)) || '/' === $real
+                || (null !== $poolID && $root !== $real)
+            ) {
+                return ['response' => self::_text(503, 'unavailable')];
+            }
+            $io['poolWrite']($nodeID, $root);
         } catch (\RuntimeException $e) {
             return ['response' => self::_text(503, 'unavailable')];
         }

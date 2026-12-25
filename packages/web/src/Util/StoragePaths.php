@@ -608,6 +608,35 @@ class StoragePaths extends FOGBase
         )->fetchAll(\PDO::FETCH_ASSOC);
     }
 
+    /**
+     * Resolve a task's already selected capture pool on its native node.
+     *
+     * @return array{path: string, ftppath: string, uuid: string}
+     */
+    public static function capturePool(int $nodeID, int $poolID, bool $checkLocalMount = false): array
+    {
+        $row = self::statement(
+            'SELECT p.snpPath, p.snpFtpPath, p.snpFilesystemUUID '
+            . 'FROM storageNodePaths p JOIN nfsGroupMembers n ON n.ngmID = p.snpNodeID '
+            . 'WHERE p.snpID = ? AND p.snpNodeID = ? AND p.snpEnabled = 1 AND n.ngmIsExternal = 0',
+            [$poolID, $nodeID]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if (!$row || '' === (string)$row['snpFilesystemUUID']
+            || '' === (string)$row['snpPath'] || '' === (string)$row['snpFtpPath']
+        ) {
+            throw new \RuntimeException(_('The capture storage pool is unavailable'));
+        }
+        $path = rtrim((string)$row['snpPath'], '/');
+        $uuid = (string)$row['snpFilesystemUUID'];
+        if ($checkLocalMount) {
+            if (realpath($path) !== $path) {
+                throw new \RuntimeException(_('The capture storage pool is unavailable'));
+            }
+            self::assertFilesystem($path, $uuid);
+        }
+        return ['path' => $path, 'ftppath' => rtrim((string)$row['snpFtpPath'], '/'), 'uuid' => $uuid];
+    }
+
     /** Check the selected pool on the node that performs the write. */
     public static function assertPoolWrite(int $nodeID, string $path): void
     {

@@ -16256,3 +16256,9 @@ $this->schema[] = [
     . "HTTPS, and falls back to the FOG server. The node downloads them from "
     . "the LVFS. (Default 0)','0','Firmware')",
 ];
+// 571
+$this->schema[] = [
+    // The server pins a managed capture to one store for upload and checkout.
+    // Existing capture tasks keep the legacy root.
+    "ALTER TABLE `tasks` ADD COLUMN `taskCapturePathID` int(11) DEFAULT NULL",
+];
