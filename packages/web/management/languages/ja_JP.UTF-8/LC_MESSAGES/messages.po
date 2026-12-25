@@ -3615,6 +3615,12 @@ msgstr "一時ファイルを作成できませんでした。"
 msgid "Cannot delete %1$s because a %2$s still refers to it. Reassign or remove it first."
 msgstr "%2$s がまだ %1$s を参照しているため、削除できません。先に参照先を変更するか、参照元を削除してください。"
 
+#. translators: %1$s what is being deleted (e.g. "this storage
+#. group"), %2$s the tab of the Tasks page, translated
+#, fuzzy, php-format
+msgid "Cannot delete %1$s because a queued file deletion still refers to it. Wait for it, or cancel it in Tasks, %2$s."
+msgstr "%2$s がまだ %1$s を参照しているため、削除できません。先に参照先を変更するか、参照元を削除してください。"
+
 msgid "Cannot delete the primary mac address, please reselect"
 msgstr "プライマリ MAC アドレスは削除できません。選択し直してください"
 

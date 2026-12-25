@@ -175,40 +175,6 @@ class FileDeleteQueue extends FOGController
     }
 
     /**
-     * Removes the ended rows of storage groups that are about to go (#3727).
-     *
-     * A row names its group with a RESTRICT key. That is right while the
-     * deletion must still run, because the files are on the nodes of the
-     * group. A completed or canceled row is only a record.
-     *
-     * The rows stay when something else refuses the delete of the group: a
-     * storage node, or a deletion that has not ended.
-     *
-     * @param int[] $groupIDs the storage groups
-     *
-     * @return void
-     */
-    public static function forgetEnded(array $groupIDs)
-    {
-        $groupIDs = array_values(array_filter(array_map('intval', $groupIDs)));
-        if (count($groupIDs) < 1) {
-            return;
-        }
-        $ended = [(int)self::getCompleteState(), (int)self::getCancelledState()];
-        $marks = implode(',', array_fill(0, count($groupIDs), '?'));
-        // The derived table: MySQL refuses a DELETE that reads its own table.
-        $query = self::$DB->link()->prepare(
-            'DELETE FROM `fileDeleteQueue` WHERE `fdqStorageGroupID` IN (' . $marks . ')'
-            . ' AND `fdqState` IN (?, ?)'
-            . ' AND `fdqStorageGroupID` NOT IN (SELECT `ngmGroupID` FROM `nfsGroupMembers`'
-            . ' WHERE `ngmGroupID` IS NOT NULL)'
-            . ' AND `fdqStorageGroupID` NOT IN (SELECT `g` FROM (SELECT DISTINCT `fdqStorageGroupID` AS `g`'
-            . ' FROM `fileDeleteQueue` WHERE `fdqState` NOT IN (?, ?)) AS `open`)'
-        );
-        $query->execute(array_merge($groupIDs, $ended, $ended));
-    }
-
-    /**
      * The rows that delete the files of these images or snapins: one for each
      * path and storage group, not saved. An item with no group row uses the
      * lowest group, as Image::loadStoragegroups() does. The file deleter also

@@ -19952,11 +19952,15 @@ class Route extends FOGBase
                 ];
                 break;
             case 'storagegroup':
-                // Not in $removeItems: which rows go depends on more than a
-                // column filter (#3727). StorageGroup::destroy() does the same
-                // for the UI path.
-                FileDeleteQueue::forgetEnded((array)$itemIDs);
-                $removeItems = [];
+                // The records of file deletions that ended (#3727). One that
+                // must still run stays, and its RESTRICT key refuses the
+                // delete: the files are on the nodes of this group.
+                $removeItems = [
+                    'filedeletequeue' => [
+                        'storagegroupID' => $itemIDs,
+                        'stateID' => TaskState::getTerminalStates()
+                    ]
+                ];
                 break;
             default:
                 $findWhere = [];
@@ -20537,14 +20541,16 @@ class Route extends FOGBase
             };
             // PDODB::transaction() joins a transaction that is already open,
             // so a nested site delete (a plugin cascade) does not open a
-            // second top-level one.
+            // second top-level one. A storage group runs in one too: a node
+            // can refuse the delete, and the cascade must then come back
+            // (#3727).
             // transaction() makes every query in it throw. The cascade, the
             // DELETEMASS_API listeners and _deleteRows() keep the error
             // handling they had outside it (a refused DELETE is a 409 with
             // its explained text), so the closure puts the caller's value
             // back and restores transaction()'s own on the way out.
             $priorThrow = PDODB::$throwOnQueryError;
-            $deleted = 'site' === $classname
+            $deleted = in_array($classname, ['site', 'storagegroup'], true)
                 ? self::$DB->transaction(
                     static function () use ($deleteWork, $priorThrow) {
                         $inTx = PDODB::$throwOnQueryError;

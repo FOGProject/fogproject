@@ -812,16 +812,16 @@ class StorageGroup extends FOGController
     /**
      * Deletes the storage group.
      *
-     * The UI path. Route::_removeItemsFor() does the same for the REST delete
-     * and the mass delete.
+     * Through the one cascade, as Site::destroy() does, so the page delete
+     * and the REST delete clear the same rows (#3727).
      *
      * @param string $key the key to match for removing
      *
-     * @return bool
+     * @return bool|object
      */
     public function destroy($key = 'id')
     {
-        FileDeleteQueue::forgetEnded([(int)$this->get('id')]);
+        Route::deletemass('storagegroup', ['id' => $this->get('id')]);
         return parent::destroy($key);
     }
     /**
