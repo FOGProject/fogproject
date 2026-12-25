@@ -132,7 +132,10 @@ final class V2PeerExport extends FOGBase
     /** @return array Export data, origin, and the native v2 page envelope. */
     public static function read(ReadScope $scope, string $class, int $limit, string $cursor, bool $observations = false): array
     {
-        return self::$DB->transaction(static function () use ($scope, $class, $limit, $cursor, $observations) {
+        // Outside the transaction, as in V2Handler::_list(): it signs the cursors.
+        ETag::key();
+        // It can run again (#3799), as the read of a v2 list.
+        list($result, $page) = self::$DB->retryTransaction(static function () use ($scope, $class, $limit, $cursor, $observations) {
             $serverId = self::$DB->link()->query(
                 'SELECT `peiServerID` FROM `peerExportIdentity` WHERE `peiSlot` = 1'
             )->fetchColumn();
@@ -170,7 +173,10 @@ final class V2PeerExport extends FOGBase
             foreach ($fields as $field => $column) {
                 $columns[] = ['db' => $column, 'dt' => $field];
             }
-            $scope->useV2List([
+            // listem() takes the route's own read from the scope once, so
+            // each run reads with a copy.
+            $read = clone $scope;
+            $read->useV2List([
                 'filter' => [],
                 'sort' => [],
                 'cursor' => $cursor,
@@ -179,7 +185,7 @@ final class V2PeerExport extends FOGBase
                 'columns' => $columns,
                 'where' => $where,
             ]);
-            $page = RouteRead::listem($scope, $class);
+            $page = RouteRead::listem($read, $class);
             $data = [];
             $rows = (array)$page['data'];
             if ($membership) {
@@ -203,8 +209,6 @@ final class V2PeerExport extends FOGBase
                     $data[] = $record;
                 }
             }
-            RouteResponse::emitLinkHeader($page);
-
             $result = [
                 'version' => self::VERSION,
                 'serverId' => $serverId,
@@ -221,8 +225,12 @@ final class V2PeerExport extends FOGBase
             if ($supported && ('host' === $class || $observations)) {
                 $result['inventoryObservations'] = 1;
             }
-            return $result;
+            return [$result, $page];
         });
+        // After the transaction, so that a second run adds no second header.
+        RouteResponse::emitLinkHeader($page);
+
+        return $result;
     }
 
     /** @return string Restrict both endpoints before counting or paging. */
