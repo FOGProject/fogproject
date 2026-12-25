@@ -271,11 +271,11 @@ $service = null;
  *
  * What lftp would bring is there after it: the files of the sender.
  */
-$push = static function (int $id, int $from = 1, string $type = 'Image', bool $toGroups = false) use ($pdo, $put, $tree, &$texts, &$pools, &$service): array {
+$push = static function (int $id, int $from = 1, string $type = 'Image', bool $toGroups = false, int $generation = 1) use ($pdo, $put, $tree, &$texts, &$pools, &$service): array {
     if ('Image' === $type) {
         $row = $pdo->query("SELECT `imageName`, `imagePath` FROM `images` WHERE `imageID` = $id")->fetch(\PDO::FETCH_NUM);
         $groups = $pdo->query("SELECT `igaStorageGroupID` FROM `imageGroupAssoc` WHERE `igaImageID` = $id")->fetchAll(\PDO::FETCH_COLUMN);
-        $fields = ['name' => $row[0], 'path' => $row[1], 'generation' => 1];
+        $fields = ['name' => $row[0], 'path' => $row[1], 'generation' => $generation];
     } else {
         $row = $pdo->query("SELECT `sName`, `sFilePath` FROM `snapins` WHERE `sID` = $id")->fetch(\PDO::FETCH_NUM);
         $groups = [1, 2, 3];
@@ -995,6 +995,34 @@ foreach ([null => 'with no row', 0 => 'that waited at an older generation', 1 =>
     $push($new);
     $t->check("a node $what: the entry is gone, and the node gets the new files", ['d1p1.img' => 'the new files'] === $tree("n2/$path"));
 }
+// A result that an administrator's request or an unread disk hides says nothing
+// about the files of a sender. A new image is at generation 0, as is the last
+// success of a copy that no check has read.
+foreach (['pending' => ImageIntegrity::REQUESTED, 'unavailable' => 0] as $hidden => $requested) {
+    foreach ([1, 0] as $generation) {
+        $path = "hidden$hidden$generation";
+        $entry = $delete($addImage('secret', $path, [9]));
+        $new = $addImage('New', $path, [1, 2]);
+        $put("n2/$path/d1p1.img", 'the files of the deleted image');
+        $put("n4/$path/d1p1.img", 'the new files');
+        $rows->record($new, 2, ['generation' => $generation, 'state' => $hidden, 'lastSuccessGeneration' => $generation, 'requested' => $requested]);
+        $got = $push($new, 2, 'Image', false, $generation);
+        $t->check(
+            "a node whose row is $hidden at generation $generation does not send the files of the deleted image (" . json_encode($got['sent']) . ')',
+            [] === $got['sent'] && ['d1p1.img' => 'the new files'] === $tree("n4/$path")
+        );
+    }
+}
+// Its own pool is not there, so nobody can ask for its folder.
+$new = $addImage('New', 'nopool', [1, 2]);
+$put('n2/nopool/d1p1.img', 'the files of the deleted image');
+$pools = [2 => false];
+$got = $push($new, 2);
+$pools = [];
+$t->check(
+    'a node with no place for its own copy sends nothing, and says so (' . $got['log'] . ')',
+    [] === $got['sent'] && 1 === substr_count($got['log'], "New$new: this node waits for its own copy")
+);
 $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 9');
 
 // Node 2 has bad files, and node 4 has good ones that no check has read. The

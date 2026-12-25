@@ -1175,7 +1175,7 @@ abstract class FOGService extends FOGBase
                 $showRefused((int)$myStorageNodeID, null);
             }
         } elseif ('Image' === $objType && !$free && !Image::isReplicationSource($myStorageGroupID, (int)$Obj->get('id'))
-            && !self::copyConfirmed((int)$Obj->get('id'), (int)$myStorageNodeID, (int)$Obj->get('generation'), true)
+            && !self::copyConfirmed((int)$Obj->get('id'), (int)$myStorageNodeID, (int)$Obj->get('generation'))
             && !self::_sourceFailed($objType, $Obj, $myStorageNodeID)
         ) {
             // The pass of the group that this copy comes from can be later in
