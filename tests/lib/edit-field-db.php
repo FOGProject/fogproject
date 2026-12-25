@@ -77,16 +77,7 @@ function efdBoot($label)
     $admin->exec("CREATE DATABASE `$database`");
     $admin = null;
 
-    $pdo = new \PDO(
-        $dsn . ';dbname=' . $database,
-        false === $user ? 'root' : $user,
-        false === $pass ? '' : $pass,
-        [
-            \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
-            \PDO::ATTR_EMULATE_PREPARES => false,
-            \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => true,
-        ]
-    );
+    $pdo = efdConnect($database);
     register_shutdown_function(static function () use ($pdo, $database) {
         $pdo->exec("DROP DATABASE IF EXISTS `$database`");
     });
@@ -100,6 +91,30 @@ function efdBoot($label)
     $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (1, 'field-tester', 'x')");
     efdBind($pdo, $database);
     return $pdo;
+}
+
+/**
+ * Connect to a scratch database that exists. A child process that shares the
+ * parent's database calls it, then efdBind().
+ *
+ * @param string $database the scratch database's name
+ *
+ * @return \PDO
+ */
+function efdConnect($database)
+{
+    $user = getenv('FOG_TEST_USER');
+    $pass = getenv('FOG_TEST_PASS');
+    return new \PDO(
+        rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';') . ';dbname=' . $database,
+        false === $user ? 'root' : $user,
+        false === $pass ? '' : $pass,
+        [
+            \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+            \PDO::ATTR_EMULATE_PREPARES => false,
+            \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => true,
+        ]
+    );
 }
 
 /**

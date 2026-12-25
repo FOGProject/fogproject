@@ -274,19 +274,19 @@ class ImagingStats extends WindowedStats
         $hostWhere = null,
         $storage = null
     ) {
-        // Integer constants, inlined rather than bound: they are the class'
-        // own ids, and binding a list needs one placeholder per member.
-        $capture = implode(',', array_map('intval', TaskType::CAPTURETASKS));
-        $multicast = (int)TaskType::MULTICAST;
-        // DEPLOYTASKS includes MULTICAST. The CASE tests multicast first, so
-        // a multicast run never reaches the deploy branch.
-        $deploy = implode(',', array_map('intval', TaskType::DEPLOYTASKS));
+        // Integers, inlined rather than bound: they are type ids, and
+        // binding a list needs one placeholder per member.
+        $capture = implode(',', TaskType::captureIDs());
+        $multicast = implode(',', TaskType::multicastIDs());
+        // deployIDs() includes the multicast types. The CASE tests multicast
+        // first, so a multicast run never reaches the deploy branch.
+        $deploy = implode(',', TaskType::deployIDs());
         $typeID = "`l`.`logTaskTypeID`";
 
         return "SELECT `runs`.`started` AS `started`,
                            CASE
                              WHEN $typeID IN ($capture) THEN 'capture'
-                             WHEN $typeID = $multicast THEN 'multicast'
+                             WHEN $typeID IN ($multicast) THEN 'multicast'
                              WHEN $typeID IN ($deploy) THEN 'deploy'
                              ELSE 'other'
                            END AS `kind`
@@ -505,7 +505,7 @@ class ImagingStats extends WindowedStats
      *
      * The newest run's START of each kind, off the same fold and kind rule
      * as runsPerDayByKind(). Multicast is a deploy here, as it is for
-     * TaskType::DEPLOYTASKS and the image's own last-deploy stamp.
+     * TaskType::deployIDs() and the image's own last-deploy stamp.
      *
      * @param string             $imageName The image's name.
      * @param int                $imageID   The image's id, as in

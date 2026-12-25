@@ -417,11 +417,7 @@ class TaskLog extends FOGController
         // the image name on isImagingTask(), and two definitions of "imaging"
         // that can drift is exactly the kind of thing that makes one row
         // disagree with another.
-        $TaskType = new TaskType();
-        $imagingTypes = self::fastmerge(
-            (array)$TaskType->isDeploy(true),
-            (array)$TaskType->isCapture(true)
-        );
+        $imagingTypes = TaskType::imagingIDs();
         // `ip` and `type` as well: recordState() gets both from TaskLog's
         // constructor, which a batched INSERT never runs, and a bulk-canceled
         // row must not be distinguishable from a singly-canceled one.

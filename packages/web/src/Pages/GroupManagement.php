@@ -2148,7 +2148,6 @@ class GroupManagement extends FOGPage
         $data['hosts'] = [];
         if ($withRows) {
             // Deploy and capture types are the ones that report a percent.
-            $taskType = new TaskType();
             $data['hosts'] = self::overviewHostRows(
                 $hosts,
                 $macs,
@@ -2157,7 +2156,7 @@ class GroupManagement extends FOGPage
                 $imageNames,
                 $queuedStates,
                 $progressState,
-                array_merge($taskType->isDeploy(true), $taskType->isCapture(true)),
+                TaskType::imagingIDs(),
                 $pingActive,
                 $health
             );
@@ -2211,8 +2210,7 @@ class GroupManagement extends FOGPage
             $disk .= " WHEN '$result' THEN " . self::overviewSqlText(HostDiskHealth::resultLabel($result));
         }
         $disk .= ' END';
-        $taskTypes = new TaskType();
-        $imaging = array_merge($taskTypes->isDeploy(true), $taskTypes->isCapture(true));
+        $imaging = TaskType::imagingIDs();
         $from = "`hosts`
             LEFT JOIN `images` ON `imageID` = `hostImage`
             LEFT JOIN `tasks` ON `tasks`.`taskID` = (
