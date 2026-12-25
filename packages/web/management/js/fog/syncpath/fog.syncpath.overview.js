@@ -203,7 +203,7 @@
             fragment = document.createDocumentFragment();
         snapshot.rows.forEach(function(row) {
             var metadata = i18n.operations[row.operation],
-                matches = [row.source, row.sourceGroup, row.destination, row.group, row.image, row.targetImage].some(function(value) {
+                matches = [row.source, row.configuredSource, row.sourceGroup, row.destination, row.group, row.image, row.targetImage].some(function(value) {
                     return String(value || '').toLocaleLowerCase().indexOf(term) !== -1;
                 });
             if (!metadata || !matches || (operation && row.operation !== operation)
@@ -218,6 +218,21 @@
                 details = [row.sourceError, row.message].filter(Boolean);
             if (row.group && row.group !== row.destination) {
                 destination.push(row.group);
+            }
+            if (row.configuredSource) {
+                source.push(i18n.configuredSource.replace('%s', function() {
+                    return row.configuredSource;
+                }));
+            }
+            if (row.configuredPool) {
+                destination.push(i18n.configuredPool.replace('%s', function() {
+                    return row.configuredPool;
+                }));
+            }
+            if (row.imageGeneration != null) {
+                details.unshift(i18n.imageGeneration.replace('%s', function() {
+                    return row.imageGeneration;
+                }));
             }
             if (row.recordedAt) {
                 details.unshift(i18n.recordedAt.replace('%s', function() {
