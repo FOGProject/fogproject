@@ -289,5 +289,26 @@ $t->check(
     'a read that failed gives the shipped ids too, with no warning: ' . json_encode($warned),
     [2, 16] === $got && [] === $warned
 );
+// A caller that must not act on half an answer passes OR_THROW (#3854). The
+// read can fail in query(), or in fetch(), which then gives no rows.
+$orThrow = static function (callable $list) {
+    try {
+        $list(TaskType::OR_THROW);
+    } catch (\RuntimeException $e) {
+        return $e->getMessage();
+    }
+    return 'an answer';
+};
+foreach (['captureIDs', 'deployIDs', 'imagingIDs'] as $list) {
+    $got = $orThrow([TaskType::class, $list]);
+    $t->check("$list(OR_THROW) refuses a query that failed: $got", 'task_types_unreadable' === $got);
+}
+$db->responder = null;
+$db->fetchError = 'the connection was lost';
+foreach (['captureIDs', 'deployIDs', 'imagingIDs'] as $list) {
+    $got = $orThrow([TaskType::class, $list]);
+    $t->check("$list(OR_THROW) refuses a fetch that failed: $got", 'task_types_unreadable' === $got);
+}
+$t->check('and without it the answer is the shipped ids', [1, 8, 15, 17] === $sorted(TaskType::deployIDs()));
 
 $t->finish();

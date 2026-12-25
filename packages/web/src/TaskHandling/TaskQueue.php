@@ -45,6 +45,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimEdition;
 use FOG\Util\WimImport;
 use FOG\Webhook\Outbox;
@@ -1178,7 +1179,7 @@ class TaskQueue extends TaskingElement
      *
      * @param bool $dropped true for those that a delete began on instead
      *
-     * @throws \Exception when the images cannot be read
+     * @throws \Exception when _isImageFolder() cannot tell
      *
      * @return array|null each ['path' => the absolute path, 'generation' =>
      *                    int, 'number' => int]; null when the folder that
@@ -1216,23 +1217,29 @@ class TaskQueue extends TaskingElement
         return $copies;
     }
     /**
-     * Whether an image has this folder, or one in it, as its own (#3494).
+     * Whether an image has this folder, or one in it, as its own (#3494), also
+     * through another storage node record of the machine, or a record has its
+     * image store there (#3882).
      *
      * @param string $rel the folder, relative to the node's ftppath
      *
-     * @throws \Exception when the images cannot be read
+     * @throws \Exception when nobody can tell
      *
      * @return bool
      */
     private function _isImageFolder($rel)
     {
-        return null !== Image::folderUsedAt(
-            $rel,
-            (int)$this->StorageNode->get('storagegroupID'),
-            (string)$this->StorageNode->get('ip'),
-            (string)$this->StorageNode->get('ftppath'),
-            false
-        );
+        $node = (object)[
+            'id' => (int)$this->StorageNode->get('id'),
+            'ip' => (string)$this->StorageNode->get('ip'),
+            'storagegroupID' => (int)$this->StorageNode->get('storagegroupID'),
+            'ftppath' => (string)$this->StorageNode->get('ftppath')
+        ];
+        if (null !== Image::folderUsedAt($rel, $node->storagegroupID, $node->ip, $node->ftppath, false)) {
+            return true;
+        }
+        $binNeeds = [];
+        return null !== StoragePaths::folderNeededBy($node, $node->ftppath, $rel, 0, $binNeeds, false);
     }
     /**
      * Orders two copies, the oldest first.

@@ -101,6 +101,14 @@ eval(
     . '      ? ["id" => 9, "name" => "other", "path" => "$f/x.movetmp.img9.gen1", "binned" => false] : null;'
     . '  }'
     . '}'
+    // The other storage node records. The real one runs in
+    // tests/filedeleter-snapin-shared-file-db.test.php.
+    . 'class StoragePaths {'
+    . '  public static $folders = [];'
+    . '  public static function folderNeededBy($node, $root, $f, $except, array &$bin, $kept = true) {'
+    . '    return !$kept && in_array($f, self::$folders, true) ? ["id" => 9, "name" => "other", "deleted" => false] : null;'
+    . '  }'
+    . '}'
     . 'class ImageManifestFileManager {'
     . '  public function purgeOlder($imageID, $generation) { }'
     . '}'

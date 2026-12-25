@@ -113,13 +113,33 @@ class StoragePaths extends FOGBase
     }
     /**
      * The storage nodes at the address of a node. One machine can have a
-     * record by name and one by address.
+     * record by name and one by address, or two addresses
+     * (StorageNode::sameMachine(), #3882).
      *
      * @return array<int, array<string, mixed>> by node ID
      */
     private static function nodesAt(object $target): array
     {
         $address = self::addressOf((int)$target->id, (string)($target->name ?? ''), (string)$target->ip);
+        $nodes = [];
+        foreach (self::records($target) as $nodeID => $row) {
+            if ($nodeID === (int)$target->id
+                || $address === self::addressOf($nodeID, (string)$row['name'], (string)$row['host'])
+                || true === self::sameMachine((string)$target->ip, (string)$row['host'], true)
+            ) {
+                $nodes[$nodeID] = $row;
+            }
+        }
+        return $nodes;
+    }
+    /**
+     * Every storage node record. The one of $target is there also when its row
+     * is gone.
+     *
+     * @return array<int, array<string, mixed>> by node ID
+     */
+    private static function records(object $target): array
+    {
         $nodes = [(int)$target->id => [
             'group' => (int)$target->storagegroupID, 'path' => '', 'ftpPath' => (string)$target->ftppath,
             'host' => (string)$target->ip, 'name' => (string)($target->name ?? '')
@@ -129,11 +149,30 @@ class StoragePaths extends FOGBase
             . ' ngmSnapinPath AS snapinPath, ngmHostname AS host, ngmMemberName AS name FROM nfsGroupMembers'
         )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
         foreach ($rows as $nodeID => $row) {
-            if ((string)$target->ip === (string)$row['host'] || $address === self::addressOf((int)$nodeID, (string)$row['name'], (string)$row['host'])) {
-                $nodes[(int)$nodeID] = $row;
-            }
+            $nodes[(int)$nodeID] = $row;
         }
         return $nodes;
+    }
+    /**
+     * StorageNode::sameMachine(), with "nobody can tell" kept for 5 minutes: a
+     * name that does not resolve can take seconds each time. A delete asks the
+     * rest each time. A pull asks often, so with $keep every answer is kept, as
+     * resolveHostname() keeps an address.
+     */
+    private static function sameMachine(string $one, string $two, bool $keep = false): ?bool
+    {
+        static $known = [];
+        if (0 === strcasecmp(self::canonicalIP($one), self::canonicalIP($two))) {
+            return true;
+        }
+        $key = $one . '|' . $two;
+        list($same, $until) = $known[$key] ?? [null, 0];
+        if ($until > time() && ($keep || null === $same)) {
+            return $same;
+        }
+        $same = StorageNode::sameMachine($one, $two);
+        $known[$key] = [$same, time() + 300];
+        return $same;
     }
     /**
      * The address of a storage node, as resolveHostname() gives it. A name that
@@ -288,11 +327,14 @@ class StoragePaths extends FOGBase
      * storage node records and pools (#3643). Two records can name one disk:
      * one store can be inside the other one, or a record can have another name
      * of the machine. A disabled record or pool counts too: its files are there.
+     * A record that needs the folder, and that nobody can place on this machine
+     * or another one, refuses it: this throws (#3882).
      *
      * A store has two names: its root path and its FTP path. They differ when
-     * the FTP user is chrooted. So the folder is taken under both names of its
-     * store, and compared with other stores name by name: root path with root
-     * path, FTP path with FTP path. An empty path is no name.
+     * the FTP user is chrooted, or for a link or a bind mount. FOG cannot tell
+     * which one, so each name of the folder is compared with both names of
+     * another store. A chrooted node can so keep a folder that nothing needs.
+     * An empty path is no name.
      *
      * Image::folderUsedAt() and RecycleBin::itemNeedingAt() answer for the
      * group and the store of $node itself, and for a kept copy with the ID of
@@ -303,8 +345,13 @@ class StoragePaths extends FOGBase
      * @param string $path          The folder, relative to $root.
      * @param int    $exceptImageID An image that does not count, 0 for none.
      * @param array  $binNeeds      as RecycleBin::itemNeedingAt()
+     * @param bool   $kept          false to ask only for the folder itself, as
+     *                              for Image::folderUsedAt()
      *
-     * @throws \Exception When a read fails, so the caller keeps the folder.
+     * @throws \DomainException When nobody can tell whether a record that needs
+     *                          the folder is this machine.
+     * @throws \Exception       When a read fails. Each time the caller keeps
+     *                          the folder.
      *
      * @return array|null ['id', 'name', 'deleted' => bool, true for an image
      *                    in Recently Deleted]. For an image store in the folder
@@ -318,10 +365,30 @@ class StoragePaths extends FOGBase
         string $root,
         string $path,
         int $exceptImageID,
-        array &$binNeeds
+        array &$binNeeds,
+        bool $kept = true
     ): ?array {
         $plain = [StorageNode::class, 'plainPath'];
-        $nodes = self::nodesAt($node);
+        $nodes = self::records($node);
+        $machines = [(int)$node->id => true];
+        $isSame = static function (int $nodeID) use ($node, $nodes, &$machines): ?bool {
+            if (!array_key_exists($nodeID, $machines)) {
+                $machines[$nodeID] = self::sameMachine((string)$node->ip, (string)$nodes[$nodeID]['host']);
+            }
+            return $machines[$nodeID];
+        };
+        // Asked for a record that needs the folder.
+        $unsure = null;
+        $isHere = static function (int $nodeID) use ($isSame, &$unsure): bool {
+            $same = $isSame($nodeID);
+            if (null === $same) {
+                $unsure = $unsure ?? $nodeID;
+            }
+            return true === $same;
+        };
+        $isAddress = static function (string $host): bool {
+            return false !== filter_var(self::canonicalIP($host), FILTER_VALIDATE_IP);
+        };
         // Each with its node, FTP path and root path.
         $stores = self::statement(
             'SELECT snpNodeID, snpFtpPath, snpPath FROM storageNodePaths WHERE snpNodeID IN (' . implode(',', array_keys($nodes)) . ')'
@@ -332,23 +399,27 @@ class StoragePaths extends FOGBase
         $isOwn = static function (int $nodeID, string $ftpPath) use ($node, $root, $plain): bool {
             return $nodeID === (int)$node->id && '' !== trim($ftpPath) && $plain($ftpPath) === $plain($root);
         };
-        // The FTP names of the folder, and its root names.
-        $folders = [[$plain($root . '/' . $path)], []];
+        // The FTP name of the folder, and its root names.
+        $folders = [$plain($root . '/' . $path)];
         foreach ($stores as list($nodeID, $ftpPath, $rootPath)) {
             if ($isOwn((int)$nodeID, (string)$ftpPath) && '' !== trim((string)$rootPath)) {
-                $folders[1][] = $plain($rootPath . '/' . $path);
+                $folders[] = $plain($rootPath . '/' . $path);
             }
         }
+        $folders = array_unique($folders);
         $around = [];
         foreach ($stores as list($nodeID, $ftpPath, $rootPath)) {
             // '/' is a name. An empty path is none.
             $names = array_filter([(string)$ftpPath, (string)$rootPath], static function (string $name): bool {
                 return '' !== trim($name);
             });
-            foreach ($names as $kind => $name) {
+            foreach ($names as $name) {
                 $store = $plain($name);
-                foreach ($folders[$kind] as $folder) {
+                foreach ($folders as $folder) {
                     if (0 === strpos($store . '/', $folder . '/')) {
+                        if (!$isHere((int)$nodeID)) {
+                            continue;
+                        }
                         return [
                             'id' => (int)$nodeID, 'name' => (string)$nodes[$nodeID]['name'], 'deleted' => false,
                             'store' => rtrim($name, '/'), 'retry' => true
@@ -366,6 +437,10 @@ class StoragePaths extends FOGBase
         $placed = [];
         foreach ($around as list($nodeID, $ftpPath, $names, $inner)) {
             $record = $nodes[$nodeID];
+            // Two addresses need no slow name lookup, so ask that first.
+            if ($isAddress((string)$node->ip) && $isAddress((string)$record['host']) && false === $isSame($nodeID)) {
+                continue;
+            }
             // The other two questions read these. With one store on the
             // machine nothing is read twice.
             $isKnown = $isOwn($nodeID, $ftpPath);
@@ -373,7 +448,7 @@ class StoragePaths extends FOGBase
             $placed[$nodeID] = $placed[$nodeID] ?? self::placedImages($nodeID);
             // A copy with no ID in its name goes by the path, as in
             // Image::folderUsedAt().
-            $copy = Image::keptName($inner, (string)substr($inner, 0, (int)strripos($inner, Image::ASIDE)));
+            $copy = $kept ? Image::keptName($inner, (string)substr($inner, 0, (int)strripos($inner, Image::ASIDE))) : null;
             foreach (array_merge($images, $placed[$nodeID]) as $image) {
                 if ($image['id'] === $exceptImageID
                     || (0 !== strpos($image['path'] . '/', $inner . '/')
@@ -383,7 +458,7 @@ class StoragePaths extends FOGBase
                 }
                 $configured = self::configuredRoots($image['id'], $nodeID);
                 // Old or incomplete data cannot establish that the image is elsewhere.
-                if (!$configured || self::shareRoot($configured, $names)) {
+                if ((!$configured || self::shareRoot($configured, $names)) && $isHere($nodeID)) {
                     return ['id' => $image['id'], 'name' => $image['name'], 'deleted' => false, 'retry' => !$configured];
                 }
             }
@@ -395,9 +470,19 @@ class StoragePaths extends FOGBase
                 $ftpPath,
                 $binNeeds
             );
-            if (null !== $binned) {
+            if (null !== $binned && $isHere($nodeID)) {
                 return $binned + ['deleted' => true];
             }
+        }
+        if (null !== $unsure) {
+            throw new \DomainException(
+                sprintf(
+                    _('FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine: one of them does not resolve, or one has only IPv4 and the other only IPv6. Correct the address, add the missing address to the storage node, or delete the storage node if it is gone.'),
+                    $node->ip,
+                    $nodes[$unsure]['host'],
+                    $nodes[$unsure]['name']
+                )
+            );
         }
         return null;
     }

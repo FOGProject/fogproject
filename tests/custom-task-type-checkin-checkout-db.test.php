@@ -18,7 +18,8 @@
  *
  *  1. Capture: the master node at check-in, and the landing at checkout.
  *  2. Deploy: the times and rows that a checkout writes.
- *  3. A retry of a checkout whose answer was lost gets '##'.
+ *  3. A retry of a checkout whose answer was lost gets '##'. So does that of
+ *     a machine with no host record, which sends the token of its task (#3854).
  *  4. The refusals of a deploy at check-in: the image policy, a node that
  *     failed, no open slot, a host in front, a multicast with no session.
  *  5. A custom type with neither text is no imaging task.
@@ -176,15 +177,15 @@ $add = static function ($type, $node, array $task = []) use ($pdo, $mac, &$numbe
     )->execute(array_values($row));
     return $id;
 };
-// The answer FOS gets for one request.
-$ask = static function ($case, $id, $kind) use ($mac, $database) {
+// The answer FOS gets for one request. $more replaces or adds POST fields.
+$ask = static function ($case, $id, $kind, array $more = []) use ($mac, $database) {
     $env = ['REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => 'application/x-www-form-urlencoded', 'CTT_DB' => $database];
     foreach (['FOG_TEST_DSN', 'FOG_TEST_USER', 'FOG_TEST_PASS', 'TMPDIR'] as $name) {
         if (false !== getenv($name)) {
             $env[$name] = getenv($name);
         }
     }
-    $got = problemCgi(__FILE__, $case, $env, http_build_query(['mac' => $mac($id), 'type' => $kind]));
+    $got = problemCgi(__FILE__, $case, $env, http_build_query($more + ['mac' => $mac($id), 'type' => $kind]));
     return trim($got['body']);
 };
 $one = static function ($sql) use ($pdo) {
@@ -267,6 +268,47 @@ foreach ([1 => 'Deploy', 102 => 'a custom type=down'] as $typeID => $what) {
     );
     $got = $ask('checkout', $id, 'down');
     $t->check("a second checkout of $what is acknowledged ($got)", '##' === $got);
+}
+
+// -------------------------------- 3. A machine with no host record (#3854)
+
+// Its task is Complete, and FOS sends the last message again.
+$retry = static function ($typeID, $kind) use ($add) {
+    $token = hash('sha256', "raw $typeID $kind");
+    $address = sprintf('02:00:00:00:%02x:%02x', 'up' === $kind ? 2 : 1, $typeID);
+    $id = $add($typeID, 1, [
+        'taskHostID' => null,
+        'taskMAC' => $address,
+        'taskTokenHash' => hash('sha256', $token),
+        'taskStateID' => 4,
+        'taskCheckIn' => FOGBase::niceDate()->format('Y-m-d H:i:s')
+    ]);
+    return [$id, ['mac' => $address, 'fogtoken' => $token]];
+};
+foreach ([1 => 'Deploy', 102 => 'a custom type=down', 104 => 'a custom multicast'] as $typeID => $what) {
+    list($id, $asked) = $retry($typeID, 'down');
+    $got = $ask('checkout', $id, 'down', $asked);
+    $t->check("a second checkout of $what with no host record is acknowledged ($got)", '##' === $got);
+    $got = $ask('checkout', $id, 'down', ['mac' => '02:00:00:00:03:01'] + $asked);
+    $t->check("not from another address ($got)", 'Invalid Host' === $got);
+    $got = $ask('checkout', $id, 'down', ['fogtoken' => hash('sha256', 'another')] + $asked);
+    $t->check("not with another token ($got)", 'Invalid Host' === $got);
+    $pdo->prepare('UPDATE `tasks` SET `taskCheckIn` = ? WHERE `taskID` = ?')
+        ->execute([FOGBase::niceDate('-2 days')->format('Y-m-d H:i:s'), $id]);
+    $got = $ask('checkout', $id, 'down', $asked);
+    $t->check("and not two days later ($got)", 'Invalid Host' === $got);
+}
+// Type 199 is a custom deploy type that was deleted after the deploy.
+foreach ([
+    [2, 'down', 'Capture'],
+    [101, 'down', 'a custom type=up'],
+    [101, 'up', 'a custom type=up that says so'],
+    [103, 'down', 'a custom type with neither text'],
+    [199, 'down', 'a custom type that is gone']
+] as list($typeID, $kind, $what)) {
+    list($id, $asked) = $retry($typeID, $kind);
+    $got = $ask('checkout', $id, $kind, $asked);
+    $t->check("a second checkout of $what with no host record is refused ($got)", 'Invalid Host' === $got);
 }
 
 // ------------------------------------------------------- 4. The refusals
