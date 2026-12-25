@@ -1175,6 +1175,11 @@ class StubHost extends StubModel
     {
         return !empty($this->data['maintenanceOnly']);
     }
+    // The stub is reserved for a task that runs, so its MAC stays with it.
+    public function hasMaintenanceWork(): bool
+    {
+        return $this->isMaintenanceOnly();
+    }
 
     /**
      * The host's task, built once. The real Host loads its task once and

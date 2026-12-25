@@ -2535,6 +2535,12 @@ class HostManagement extends FOGPage
                 (new HostManager())->getHostByMacAddresses(
                     $MAC->__toString()
                 );
+                if (self::$Host->isMaintenanceOnly()) {
+                    // The text of the PXE registration. It names no host.
+                    throw new \Exception(
+                        _('This computer is reserved for firmware maintenance. Register it when the reservation ends.')
+                    );
+                }
                 if (self::$Host->isValid()) {
                     throw new \Exception(
                         sprintf(

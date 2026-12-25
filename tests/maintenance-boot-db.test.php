@@ -844,8 +844,23 @@ $empty = $send('service/firmware.php', $second + [
 ], $tls);
 $t->check('the ended fixture has an accepted but empty last device report',
     $empty['status'] === 200 && 0 === $count('hostFirmware', "hfHostID = $recoveryHost"));
+// The shared limit counts this silent write until somebody cancels it.
+$thirdMac = '02:00:00:00:24:05';
+$setting->execute(['FOG_FIRMWARE_MAX_CONCURRENT', '1']);
+$r = $menu($thirdMac, 'update', 'updater', $tls);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $match);
+$third = ['mac' => $thirdMac, 'fogtoken' => $match[1] ?? ''];
+$r = $send('service/Pre_Stage1.php', $third, $tls);
+$t->check('an unresolved write that is not canceled takes a slot of the limit' . $show($r),
+    false !== strpos($r['body'], 'the limit is 1'));
 $pdo->exec("UPDATE tasks SET taskStateID = 5, taskStateChangedTime = taskMaintenanceDeadline - INTERVAL 7 DAY"
     . " WHERE taskID = $recoveryID");
+$r = $send('service/Pre_Stage1.php', $third, $tls);
+$t->check('Cancel gives the slot back while the write is unresolved' . $show($r), false !== strpos($r['body'], '##@GO'));
+$pdo->exec("DELETE FROM hosts WHERE hostID = (SELECT taskHostID FROM tasks WHERE taskMAC = '$thirdMac')");
+$pdo->exec("DELETE FROM hostMAC WHERE hmMAC = '$thirdMac'");
+$pdo->exec("DELETE FROM tasks WHERE taskMAC = '$thirdMac'");
+$setting->execute(['FOG_FIRMWARE_MAX_CONCURRENT', '2']);
 $r = $release(['maintenanceHostID' => $recoveryHost]);
 $t->check('administrative release refuses an ended, unresolved write and keeps its MAC' . $show($r),
     409 === $r['status'] && false !== strpos($r['body'], 'needs readback or recovery timeout')
@@ -894,5 +909,76 @@ $send('maintenance-reap', []);
 $t->check('an idle checked-in task without a grant ends after 24 hours',
     0 === $count('hostMAC', "hmMAC = '$idleMac'")
     && 1 === $count('auditLog', "alType = 'firmware.maintenance.abandoned-before-write'"));
+
+/*
+ * A dock whose MAC a temporary host reserves, on a registered computer. The
+ * dock MAC is the only one it sends, and its firmware names host 1. The Secure
+ * Boot state that a boot records says which host the boot was for.
+ */
+$dock = '02:00:00:00:25:01';
+$pdo->exec("INSERT INTO hosts (hostID, hostName, hostMaintenanceOnly) VALUES (9500, 'fw-dock', 1)");
+$pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (9500, '$dock', 1)");
+$dockBoot = static function (string $mode, array $task, array $fields) use ($pdo, $setting, $send, $tls, $dock): array {
+    $setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', $mode]);
+    $pdo->exec('UPDATE hosts SET hostSbState = NULL, hostArchID = NULL');
+    $pdo->exec('DELETE FROM tasks WHERE taskHostID = 9500');
+    if ($task) {
+        $pdo->prepare("INSERT INTO tasks (taskName, taskHostID, taskTypeID, taskMAC, taskMaintenanceMode, taskStateID, "
+            . "taskMaintenanceGrants, taskMaintenanceDeadline, taskMaintenanceResult) "
+            . "VALUES ('dock', 9500, 30, '$dock', 'update', ?, ?, ?, ?)")->execute($task);
+    }
+    $r = $send('service/ipxe/boot.php', $fields + [
+        'mac0' => $dock, 'arch' => 'x86_64', 'platform' => 'efi', 'secureboot' => '01', 'setupmode' => '00',
+    ], $tls);
+    $r['won'] = $pdo->query('SELECT hostID FROM hosts WHERE hostSbState IS NOT NULL OR hostArchID IS NOT NULL ORDER BY hostID')
+        ->fetchAll(\PDO::FETCH_COLUMN);
+    return $r;
+};
+$soon = date('Y-m-d H:i:s', time() + 5 * 86400);
+$known = ['sysuuid' => $uuid];
+$unresolved = '{"a":["x.cab","2.0","d"]}';
+foreach (
+    [
+        'an idle temporary host gives way' => [['enforce', [], $known], ['1']],
+        'so does one whose write is resolved' => [['enforce', [4, $unresolved, $soon, '{}'], $known], ['1']],
+        'register mode does the same' => [['register', [], $known], ['1']],
+        'a queued task keeps the MAC' => [['enforce', [1, null, null, null], $known], []],
+        'a running task keeps the MAC' => [['enforce', [3, null, null, null], $known], []],
+        'a canceled, unresolved write keeps the MAC' => [['enforce', [5, $unresolved, $soon, null], $known], []],
+        'firmware that names no host changes nothing' => [['enforce', [], ['sysuuid' => '11111111-2222-4333-8444-555555555555']], []],
+        'no firmware identity changes nothing' => [['enforce', [], []], []],
+        'log mode changes nothing' => [['log', [], $known], []],
+    ] as $label => [$case, $won]
+) {
+    $r = $dockBoot(...$case);
+    $t->check("dock: $label: " . json_encode($r['won']) . ([] === $won || $won !== $r['won'] ? $show($r) : ''),
+        200 === $r['status'] && $won === array_map('strval', $r['won']));
+}
+$t->check('dock: no boot stored a firmware identity on the temporary host', 0 === $count('inventory', 'iHostID = 9500'));
+$r = $dockBoot('enforce', [], $known);
+$t->check('dock: after boots that kept the MAC, an idle temporary host still gives way' . $show($r),
+    ['1'] === array_map('strval', $r['won']));
+// A serial on the temporary host cannot make the machine an unregistered one.
+$pdo->exec("REPLACE INTO inventory (iHostID, iSysserial) VALUES (9500, 'DOCK-A')");
+$r = $dockBoot('register', [], ['sysserial' => 'DOCK-B']);
+$t->check('dock: the serial clash of register mode does not run on a temporary host' . $show($r), 200 === $r['status']
+    && [] === $r['won'] && false === strpos($r['log'], 'booting as an unregistered machine'));
+
+// Create Host answers a reserved MAC as the PXE registration does.
+$create = static function (string $address) use ($db): array {
+    return webPageFormPost(
+        __FILE__,
+        ['node' => 'host', 'sub' => 'add'],
+        ['host' => 'new-pc', 'mac' => $address],
+        wsafeEnv($db, ['MAINTENANCE_CHILD' => 'page'])
+    );
+};
+$r = $create($dock);
+$t->check('Create Host says that the MAC is reserved and names no host' . $show($r),
+    false !== strpos($r['body'], 'This computer is reserved for firmware maintenance.')
+    && false === strpos($r['body'], 'fw-') && 0 === $count('hosts', "hostName = 'new-pc'"));
+$r = $create('02:00:00:00:01:01');
+$t->check('Create Host still names a regular host' . $show($r),
+    false !== strpos($r['body'], 'A host with this mac already exists with name: registered'));
 
 $t->finish();

@@ -382,9 +382,12 @@ class FirmwareHold extends FOGBase
             . 'OR (`taskTypeID` = :multicast AND `taskFirmwareStage` = :running)) '
             . 'AND `taskStateID` = :state '
             . 'AND `taskID` <> :id AND `taskCheckIn` >= :cutoff'
+            // A temporary write with no known result keeps its slot. Cancel
+            // gives the slot back: the limit is about load. The reservation
+            // of the host does not read this count and stays.
             . ($recovery
                 ? ' OR (`taskMaintenanceDeadline` > :recoveryNow AND `taskMaintenanceResult` IS NULL '
-                    . 'AND `taskID` <> :recoveryTask)'
+                    . 'AND `taskStateID` <> :canceled AND `taskID` <> :recoveryTask)'
                 : '')
             . ($waiting
                 ? ' OR `taskTypeID` IN (' . implode(',', self::TYPES) . ') '
@@ -405,6 +408,7 @@ class FirmwareHold extends FOGBase
             ] + ($recovery ? [
                 ':recoveryNow' => self::niceDate()->format('Y-m-d H:i:s'),
                 ':recoveryTask' => $taskID,
+                ':canceled' => (int)self::getCancelledState(),
             ] : [])
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if ($requireCount && !isset($rows[0]['n'])) {

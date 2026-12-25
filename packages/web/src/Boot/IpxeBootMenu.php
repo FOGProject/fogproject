@@ -832,10 +832,17 @@ class IpxeBootMenu extends BootMenuBase
         // Before anything else uses it: the machine has just told us
         // what it is, and this is the only moment FOG ever hears it.
         // Identity first -- the two records below write onto the host.
-        if (null === self::_maintenanceMode() && !self::$Host->isMaintenanceOnly()) {
+        // A temporary firmware host with live or unresolved work keeps its
+        // MAC. Without it, a registered computer that uses the same adapter
+        // may be found by its firmware. Nothing is recorded on the former.
+        if (null === self::_maintenanceMode()
+            && !(self::$Host->isMaintenanceOnly() && self::$Host->hasMaintenanceWork())
+        ) {
             self::_applySmbiosIdentity();
-            self::_recordHostArch();
-            self::_recordSecureBootState();
+            if (!self::$Host->isMaintenanceOnly()) {
+                self::_recordHostArch();
+                self::_recordSecureBootState();
+            }
         }
         $arch = self::_arch();
         /**
@@ -1001,7 +1008,11 @@ class IpxeBootMenu extends BootMenuBase
             'set setmacto ${netX/mac}',
         ];
         if (self::$Host->isValid()) {
-            self::_recordBootIdentifiers();
+            // The machine behind the MAC of a temporary firmware host may be
+            // a registered one, so its identity is not stored there either.
+            if (!self::$Host->isMaintenanceOnly()) {
+                self::_recordBootIdentifiers();
+            }
             // getItem(), not indiv(): a miss answers null rather than
             // reaching breakHead()'s exit, which on a boot request means the
             // machine gets a truncated iPXE script instead of a menu.
@@ -7628,7 +7639,8 @@ class IpxeBootMenu extends BootMenuBase
         $macHost = self::$Host;
         $macID = $macHost->isValid() ? (int)$macHost->get('id') : 0;
         $smbiosID = (int)HostManager::resolveHostBySmbios($smbios);
-        if ($mode === 'register' && $smbiosID < 1 && $macID > 0) {
+        // A temporary firmware host stores no serial, so none can contradict it.
+        if ($mode === 'register' && $smbiosID < 1 && $macID > 0 && !$macHost->isMaintenanceOnly()) {
             // The firmware names no host. If the serial contradicts the
             // serial of the MAC host, another machine uses that host's MAC.
             // So the MAC's answer is dropped. The machine gets the
