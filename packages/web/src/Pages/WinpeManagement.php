@@ -278,6 +278,7 @@ class WinpeManagement extends FOGPage
         $maxSize = UploadLimit::maxSizeNote();
         foreach (WinpeStore::KEYS as $key) {
             $field = WinpeStore::FIELDS[$key];
+            $accept = WinpeStore::ACCEPT[$key];
             $fields[self::makeLabel(
                 $labelClass,
                 $field,
@@ -294,6 +295,7 @@ class WinpeManagement extends FOGPage
                 -1,
                 -1,
                 self::fogNoField()
+                . ('' !== $accept ? ' accept="' . $accept . '"' : '')
             ) . $this->_fileHelp($key, $isNew);
         }
         return $fields;
@@ -552,12 +554,44 @@ class WinpeManagement extends FOGPage
         $this->wimReadinessDialog();
     }
     /**
+     * A description as the edit form can express it, to compare two.
+     *
+     * A browser sends a textarea with CRLF line breaks. A description
+     * stored through the API may hold bare LF or outer spaces.
+     *
+     * @param string $text a posted or a stored description
+     *
+     * @return string
+     */
+    private static function _comparable(string $text): string
+    {
+        return trim((string)preg_replace('/\r\n?/', "\n", $text));
+    }
+    /**
+     * The files chosen on the edit form, checked.
+     *
+     * A method of its own so a test can stand in for is_uploaded_file(),
+     * which is true only for a real HTTP upload.
+     *
+     * @throws \InvalidArgumentException with the refusal
+     *
+     * @return array key => local temporary path
+     */
+    protected function _postedFiles()
+    {
+        return WinpeStore::collectUploads($_FILES);
+    }
+    /**
      * Submit the edit function.
      *
      * The name and the description are saved first, so a refusal (an empty
      * or a taken name) happens before any file moves. Then the files that
      * were chosen replace the stored ones. Any subset of the three may be
      * replaced.
+     *
+     * When the name, the description and the WIM imaging switch are as
+     * stored and no file was chosen, nothing is written and the answer says
+     * so (#3786). A chosen file is always stored, even an identical one.
      *
      * @return void
      */
@@ -574,14 +608,26 @@ class WinpeManagement extends FOGPage
                 if ('winpe-general' !== $tab) {
                     return;
                 }
-                $files = WinpeStore::collectUploads($_FILES);
-                $this->obj
-                    ->set('name', trim((string)filter_input(INPUT_POST, 'winpe')))
-                    ->set(
-                        'description',
-                        trim((string)filter_input(INPUT_POST, 'description'))
+                $files = $this->_postedFiles();
+                $name = trim((string)filter_input(INPUT_POST, 'winpe'));
+                $description = trim(
+                    (string)filter_input(INPUT_POST, 'description')
+                );
+                $wimImaging = self::_postedWimImaging();
+                if (!count($files)
+                    && $name === (string)$this->obj->get('name')
+                    && self::_comparable($description) === self::_comparable(
+                        (string)$this->obj->get('description')
                     )
-                    ->set('wimImaging', self::_postedWimImaging());
+                    && $wimImaging === (int)$this->obj->get('wimImaging')
+                ) {
+                    $this->editPostMessage = _('No changes to save.');
+                    return;
+                }
+                $this->obj
+                    ->set('name', $name)
+                    ->set('description', $description)
+                    ->set('wimImaging', $wimImaging);
                 if (!$this->obj->save()) {
                     $serverFault = true;
                     throw new \Exception(_('WinPE boot media update failed!'));
