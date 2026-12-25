@@ -12,6 +12,41 @@
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
+/** SNAP_IMAGE_OUT_OF_SCOPE=<id>: a plugin keeps that image from the caller. */
+function apiRouteRigHook($db)
+{
+    $hidden = (int)getenv('SNAP_IMAGE_OUT_OF_SCOPE');
+    if ($hidden < 1) {
+        return;
+    }
+    FogTestHarness::setStatic('FOGBase', 'HookManager', new class ($hidden) {
+        private $_hidden;
+
+        public function __construct(int $hidden)
+        {
+            $this->_hidden = $hidden;
+        }
+
+        public function processEvent($event, $arguments = [])
+        {
+            if ('OBJECT_SCOPE_CHECK' === $event && 'image' === $arguments['node'] && $this->_hidden === $arguments['id']) {
+                $arguments['allowed'] = false;
+            }
+            return $this;
+        }
+
+        public function hasListeners($event)
+        {
+            return 'OBJECT_SCOPE_CHECK' === $event;
+        }
+
+        public function listenerCount($event)
+        {
+            return (int)$this->hasListeners($event);
+        }
+    });
+}
+
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
     exit(0);
@@ -21,6 +56,7 @@ if (!getenv('FOG_TEST_DSN')) {
     exit(0);
 }
 
+FogTestHarness::boot('api-v2-peer-export');
 $t = new FogChecks();
 $db = wsafeSetup();
 $pdo = wsafePdo($db);
@@ -85,9 +121,10 @@ $read = static function (
     string $path,
     string $token = 'site-a',
     string $permissions = 'host.view,group.view',
-    string $method = 'GET'
+    string $method = 'GET',
+    array $env = []
 ) use ($db): array {
-    $response = wsafeRequest(__FILE__, $db, $method, '/fog/api/v2/remote-export/' . $path, '', [
+    $response = wsafeRequest(__FILE__, $db, $method, '/fog/api/v2/remote-export/' . $path, '', $env + [
         'HTTPS' => 'on',
         'HTTP_AUTHORIZATION' => '' === $token ? '' : 'Bearer fog_export_' . $token,
         'SNAP_PERMS' => $permissions,
@@ -246,12 +283,15 @@ $pdo->exec("INSERT INTO images
     (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID,imageEnabled,imageAllowRemotePull,imageGeneration)
     VALUES (17,'exportable image','exportable',1,1,1,1,12),(18,'hidden image','hidden',1,1,1,0,13)");
 $pdo->exec('UPDATE hosts SET hostImage=17 WHERE hostID IN (11,12)');
-$tokens->execute([1, 'assignments', hash('sha256', 'fog_export_assignments'),
-    json_encode(['host.view', 'image.view', 'imagetransfer.pull'])]);
-$assignmentPermissions = 'host.view,image.view,imagetransfer.pull';
+// The exact permissions of the token that the replication card makes.
+$card = ['group.view', 'host.view', 'imagetransfer.pull'];
+$tokens->execute([1, 'assignments', hash('sha256', 'fog_export_assignments'), json_encode($card)]);
+$tokens->execute([1, 'no-pull', hash('sha256', 'fog_export_no-pull'), json_encode(['host.view', 'image.view'])]);
+$assignmentPermissions = implode(',', $card);
 $hostPage = $read('hosts?imageAssignments=1', 'assignments', $assignmentPermissions)['json'];
 $byID = array_column($hostPage['data'] ?? [], null, 'id');
-$t->check('image references use the host site and carry only source image ID and generation: ' . json_encode($hostPage),
+$t->check('the replication card token gets references of the host site, with only source image ID and generation: '
+    . json_encode($hostPage),
     1 === ($hostPage['imageAssignments'] ?? null) && !isset($byID[12], $byID[17])
     && ['id' => 17, 'generation' => 12] === ($byID[11]['imageAssignment'] ?? [])
     && array_key_exists('imageAssignment', $byID[15] ?? []) && null === $byID[15]['imageAssignment']);
@@ -264,6 +304,44 @@ $pdo->exec('UPDATE hosts SET hostImage=18 WHERE hostID=11');
 $hidden = $read('hosts?imageAssignments=1', 'assignments', $assignmentPermissions)['json'];
 $t->check('a source image excluded from remote pull is omitted rather than exported as a removal',
     !array_key_exists('imageAssignment', $hidden['data'][0] ?? []));
+
+// Each rule below leaves the host in the export, without the reference.
+$pdo->exec('UPDATE hosts SET hostImage=17 WHERE hostID=11');
+$unshared = static function (string $what, array $response) use ($t): void {
+    $row = $response['json']['data'][0] ?? [];
+    $t->check("$what gets the host with no image reference: " . $response['body'],
+        200 === $response['status'] && 11 === ($row['id'] ?? null) && !array_key_exists('imageAssignment', $row));
+};
+$unshared('a token without imagetransfer.pull', $read(
+    'hosts?imageAssignments=1', 'no-pull', 'host.view,image.view,imagetransfer.pull'
+));
+$unshared('an image outside the scope of the token', $read(
+    'hosts?imageAssignments=1', 'assignments', $assignmentPermissions, 'GET', ['SNAP_IMAGE_OUT_OF_SCOPE' => '17']
+));
+$pdo->exec("INSERT INTO images
+    (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID,imageEnabled,imageAllowRemotePull,imageGeneration,imageWimSourceID)
+    VALUES (19,'disabled image','disabled',1,1,0,1,14,NULL),(20,'edition image','exportable',1,1,1,1,15,17)");
+foreach (['a disabled image' => 19, 'a WIM edition' => 20] as $what => $image) {
+    $pdo->exec("UPDATE hosts SET hostImage=$image WHERE hostID=11");
+    $unshared($what, $read('hosts?imageAssignments=1', 'assignments', $assignmentPermissions));
+}
+
+// Version 2 takes only a Bearer token, so the route cannot show the Bearer
+// check of the references. Ask for them in this process.
+$pdo->exec('UPDATE hosts SET hostImage=17 WHERE hostID=11');
+apiRouteBindRealDb($db);
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => $card]);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User(1));
+$references = new \ReflectionMethod(\FOG\Router\V2PeerExport::class, 'imageAssignments');
+$references->setAccessible(true);
+$as = static function (int $token) use ($references): array {
+    FogTestHarness::setStatic('RouteAuth', '_bearerTokenID', $token);
+    return $references->invoke(null, [['id' => 11]]);
+};
+$bearer = $as(1);
+$other = $as(0);
+$t->check('a caller that is no Bearer token gets no image reference: ' . json_encode([$bearer, $other]),
+    [11 => ['id' => 17, 'generation' => 12]] === $bearer && [] === $other);
 
 // New code runs before its schema update. Creates must still work, last here
 // because it takes the columns away.

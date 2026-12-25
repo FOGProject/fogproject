@@ -353,6 +353,31 @@ $t->check('losing image view pauses an opted-in schedule and retains the assignm
     !$status()['enabled'] && 'permission' === $status()['status'] && ['11'] === array_map('strval', $assigned()));
 $pdo->exec('DELETE FROM rolePermissions');
 $pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*')");
+// An operator who may create hosts loses host.edit, then, limited to a site, loses the site.
+$limited = static function () use ($pdo): void {
+    $pdo->exec('DELETE FROM rolePermissions');
+    $pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES
+        (1,'remoteserver.edit'),(1,'host.view'),(1,'host.create'),(1,'image.view')");
+};
+$arm(['imageAssignments' => true, 'groups' => false, 'groupIds' => []]);
+$limited();
+RemoteApplySchedule::runDue($fails(new \LogicException('the read must not run')));
+$t->check('losing host edit pauses an opted-in schedule: ' . $status()['status'],
+    !$status()['enabled'] && 'permission' === $status()['status']);
+$limited();
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'host.edit')");
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (8,1)');
+SiteScope::forgetCaches();
+$arm(['imageAssignments' => true, 'site' => 8, 'groups' => false, 'groupIds' => []]);
+$pdo->exec('UPDATE siteUserMembers SET sumSiteID=9 WHERE sumUserID=1');
+SiteScope::forgetCaches();
+RemoteApplySchedule::runDue($fails(new \LogicException('the read must not run')));
+$t->check('losing the site pauses an opted-in schedule: ' . $status()['status'],
+    !$status()['enabled'] && 'permission' === $status()['status']);
+$pdo->exec('DELETE FROM siteUserMembers');
+$pdo->exec('DELETE FROM rolePermissions');
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*')");
+SiteScope::forgetCaches();
 $arm();
 $pdo->exec('DELETE FROM users WHERE uId=1');
 RemoteApplySchedule::runDue($fails(new \LogicException('the read must not run')));

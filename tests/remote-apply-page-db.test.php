@@ -401,6 +401,30 @@ $pdo->exec('UPDATE images SET imageEnabled=0 WHERE imageID=404');
 $t->check('a previously verified but disabled destination is held for review', 202 === $status && 0 === $hostImage()
     && false !== strpos(implode(' ', $body['details'] ?? []), 'verified current copy'));
 $pdo->exec('UPDATE images SET imageEnabled=1 WHERE imageID=404');
+$held = static function (string $what, string $reason) use ($t, $applyImage, $hostImage): void {
+    [$status, $body] = $applyImage();
+    $t->check("$what: " . json_encode($body), 202 === $status && 0 === $hostImage()
+        && false !== strpos(implode(' ', $body['details'] ?? []), $reason));
+};
+$pdo->exec("UPDATE imageVerifications SET ivState='failed' WHERE ivImageID=404");
+$held('a copy that is not verified is held for review', 'verified current copy');
+$pdo->exec("UPDATE imageVerifications SET ivState='verified' WHERE ivImageID=404");
+$pdo->exec('UPDATE nfsGroupMembers SET ngmIsEnabled=0 WHERE ngmID=90');
+$held('a copy on a disabled master is held for review', 'verified current copy');
+$pdo->exec('UPDATE nfsGroupMembers SET ngmIsEnabled=1 WHERE ngmID=90');
+$pdo->exec("INSERT INTO remoteServers (rsID,rsName,rsURL,rsStorageGroupID)
+    VALUES (6,'other peer','https://other.example.test/fog',90)");
+$pdo->exec("INSERT INTO remoteImages (riRemoteServerID,riRemoteImageID,riLocalImageID,riState)
+    VALUES (6,18,505,'new')");
+$wire['host'][0]['imageAssignment']['id'] = 18;
+$held('a link of another pairing is not used', 'No available mapped image');
+$wire['host'][0]['imageAssignment']['id'] = 17;
+$pdo->exec('DELETE FROM remoteImages WHERE riRemoteServerID=6');
+$pdo->exec('DELETE FROM remoteServers WHERE rsID=6');
+$pdo->exec('UPDATE hosts SET hostPending=1 WHERE hostID=11');
+[$status, $body] = $applyImage();
+$t->check('a pending host gets no assignment: ' . json_encode($body), 202 === $status && 0 === $hostImage());
+$pdo->exec('UPDATE hosts SET hostPending=0 WHERE hostID=11');
 $call('applyexportPost', ['id' => 4]);
 $t->check('manual Apply without opt-in does not assign the image', 0 === $hostImage());
 $as(2, ['remoteserver.edit', 'host.view', 'host.create', 'image.view']);
@@ -457,8 +481,43 @@ $t->check('manual Apply uses the verified pick after pull, translating source ID
 $t->check('retrying the same assignment is a no-op', 202 === $status && 404 === $hostImage() && 0 === $body['updated']);
 $wire['host'][0]['imageAssignment']['generation'] = 13;
 [$status, $body] = $applyImage();
-$t->check('a newer source generation waits for replication without touching the assigned image', 202 === $status
-    && 404 === $hostImage() && false !== strpos(implode(' ', $body['details'] ?? []), 'verified current copy'));
+$t->check('a host that has the mapped image needs no review of its copy: ' . json_encode($body), 202 === $status
+    && 404 === $hostImage() && [] === preg_grep('/image/', $body['details'] ?? []));
+$wire['host'][0]['imageAssignment']['generation'] = 12;
+$link = (int)$pdo->query('SELECT riID FROM remoteImages WHERE riRemoteServerID=4')->fetchColumn();
+$pdo->exec('UPDATE remoteImages SET riID=riID+100, riLocalImageID=505 WHERE riRemoteServerID=4');
+[$status, $body] = $applyImage();
+$t->check('a pick that was made again is held for review: ' . json_encode($body), 202 === $status
+    && 404 === $hostImage() && false !== strpos(implode(' ', $body['details'] ?? []), 'image link changed'));
+$pdo->exec("UPDATE remoteImages SET riID=$link, riLocalImageID=404 WHERE riRemoteServerID=4");
+$pdo->exec('UPDATE hosts SET hostImage=NULL WHERE hostID=11');
+[$status, $body] = $applyImage();
+$t->check('an image that was removed here after an Apply stays removed: ' . json_encode($body), 202 === $status
+    && 0 === $hostImage() && false !== strpos(implode(' ', $body['details'] ?? []), 'removed on this server'));
+$pdo->exec('UPDATE hosts SET hostImage=404 WHERE hostID=11');
+unset($wire['host'][0]['imageAssignment']);
+[$status, $body] = $applyImage();
+$t->check('a host that the source left out is reported and keeps its image: ' . json_encode($body), 202 === $status
+    && 404 === $hostImage() && false !== strpos(implode(' ', $body['details'] ?? []), 'did not share'));
+[$status, $body] = $call('applyexportPost', ['id' => 4]);
+$t->check('without the opt-in the left out host is not reported: ' . json_encode($body), 202 === $status
+    && false === strpos(implode(' ', $body['details'] ?? []), 'did not share'));
+$imageVersion = false;
+[$status, $body] = $applyImage();
+$t->check('a source without the capability is not reported: ' . json_encode($body), 202 === $status
+    && false === strpos(implode(' ', $body['details'] ?? []), 'did not share'));
+$imageVersion = true;
+// A new host, for an operator who may create hosts but not edit them.
+$bindings = $wire;
+$wire['host'] = [['id' => 33, 'name' => 'source-new', 'imageAssignment' => ['id' => 17, 'generation' => 12]]];
+$wire['macaddressassociation'] = [['id' => 43, 'hostId' => 33, 'mac' => '02:00:00:00:12:03',
+    'primary' => true, 'pending' => false]];
+$as(2, ['remoteserver.edit', 'host.view', 'host.create', 'image.view']);
+[$status, $body] = $applyImage();
+$t->check('a new host is not created with an image without host edit: ' . json_encode($body), 403 === $status
+    && false === $pdo->query("SELECT hostID FROM hosts WHERE hostName='source-new'")->fetchColumn());
+$as(1, []);
+$wire = $bindings;
 $wire['host'][0]['imageAssignment'] = null;
 [$status, $body] = $applyImage();
 $t->check('an explicit source removal is reported without clearing the assigned image', 202 === $status && 404 === $hostImage()

@@ -380,7 +380,7 @@ final class V2OpenAPI extends FOGBase
                     'name' => 'imageAssignments', 'in' => 'query',
                     'schema' => ['$ref' => '#/components/schemas/PeerImageAssignmentVersion'],
                     'description' => 'Request image references on each page after the host export advertises imageAssignments. '
-                        . 'The same token must be allowed to view and pull the image. An unavailable reference is omitted.',
+                        . 'The same token must be allowed to pull the image. An unavailable reference is omitted.',
                 ];
             }
             if ('inventory' === $class) {

@@ -47,7 +47,10 @@ final class RemoteApply extends FOGBase
      * @return array Server ID, complete collections and refused records, keyed by source ID.
      */
     public static function fetch(
-        callable $read, string $expected = '', int $seconds = self::FETCH_SECONDS, bool $requestImages = false
+        callable $read,
+        string $expected = '',
+        int $seconds = self::FETCH_SECONDS,
+        bool $requestImages = false
     ): array {
         $deadline = microtime(true) + $seconds;
         $collections = [];
@@ -607,8 +610,15 @@ final class RemoteApply extends FOGBase
                 foreach ($data[$type] as $id => $row) {
                     // $macs has the source host ID as its key. A group with the same number has no MAC.
                     self::object(
-                        $server, $type, $id, $row, 'host' === $type ? $macs[$id] ?? [] : [],
-                        $site, $export, $summary, !empty($snapshot['imageAssignments']) ? $remote : 0
+                        $server,
+                        $type,
+                        $id,
+                        $row,
+                        'host' === $type ? $macs[$id] ?? [] : [],
+                        $site,
+                        $export,
+                        $summary,
+                        !empty($snapshot['imageAssignments']) ? $remote : 0
                     );
                 }
             }
@@ -961,11 +971,21 @@ final class RemoteApply extends FOGBase
     }
 
     private static function object(
-        string $server, string $type, int $id, array $row, array $macs, int $site, array $export,
-        array &$summary, int $imagePeer
+        string $server,
+        string $type,
+        int $id,
+        array $row,
+        array $macs,
+        int $site,
+        array $export,
+        array &$summary,
+        int $imagePeer
     ): void {
         $host = 'host' === $type;
         $hasImage = $host && $imagePeer > 0 && array_key_exists('imageAssignment', $row);
+        // The source has the capability and left this host out. A null is a
+        // cleared assignment, so only a missing key counts.
+        $unshared = $host && $imagePeer > 0 && !array_key_exists('imageAssignment', $row);
         $image = $row['imageAssignment'] ?? null;
         unset($row['imageAssignment']);
         $table = $host ? 'hosts' : 'groups';
@@ -1057,6 +1077,9 @@ final class RemoteApply extends FOGBase
             if ('' !== $reason) {
                 self::conflict($summary, $server, $type, $id, $row, ['imageAssignment'], [], $reason);
             }
+        } elseif ($unshared) {
+            $reason = _('The source did not share its image assignment. Review it there.');
+            self::conflict($summary, $server, $type, $id, $row, ['imageAssignment'], [], $reason);
         }
         self::record($server, $type, $id, $local, $row, $applied);
         if ($host && $macs) {
@@ -1072,7 +1095,8 @@ final class RemoteApply extends FOGBase
     {
         $regular = Host::regularHostWhere('hostID') ?? '1=1';
         $hostRow = self::query(
-            "SELECT hostImage FROM hosts WHERE hostID=? AND hostPending=0 AND ($regular) FOR UPDATE", [$host]
+            "SELECT hostImage FROM hosts WHERE hostID=? AND hostPending=0 AND ($regular) FOR UPDATE",
+            [$host]
         )->fetch(\PDO::FETCH_ASSOC);
         if (!$hostRow) {
             return '';
@@ -1092,9 +1116,13 @@ final class RemoteApply extends FOGBase
         if (!$imageID || !self::allows('image', 'view', $imageID) || !WimEdition::mayGive($imageID)) {
             return _('No available mapped image. Review this assignment.');
         }
+        if ($current === $imageID) {
+            return '';
+        }
         $previous = $applied['imageAssignment'] ?? [];
-        if ($current !== $imageID && $current !== (int)($previous['local'] ?? 0)) {
-            return _('The host has a local image assignment. Review it before changing it.');
+        if ($current !== (int)($previous['local'] ?? 0)) {
+            return $current ? _('The host has a local image assignment. Review it before changing it.')
+                : _('The local image was removed on this server and is kept empty. Review this assignment.');
         }
         if (($previous['source'] ?? null) === $reference['id'] && ($previous['link'] ?? null) !== (int)$pick['riID']) {
             return _('The source image link changed. Review this assignment.');
@@ -1106,16 +1134,14 @@ final class RemoteApply extends FOGBase
         ) {
             return _('The mapped image is waiting for a verified current copy.');
         }
-        $image = self::query('SELECT imageEnabled, imageGeneration FROM images WHERE imageID=? FOR UPDATE', [$imageID])
+        // Apply only reads the image, node and verification rows, so shared locks do not stall their other readers.
+        $image = self::query('SELECT imageEnabled, imageGeneration FROM images WHERE imageID=? LOCK IN SHARE MODE', [$imageID])
             ->fetch(\PDO::FETCH_ASSOC);
         if (!$image || 1 !== (int)$image['imageEnabled']
             || (int)$pick['riLocalGeneration'] !== (int)$image['imageGeneration']
             || !self::verifiedPick($imageID, (int)$image['imageGeneration'], (int)$pick['rsStorageGroupID'])
         ) {
             return _('The mapped image is waiting for a verified current copy.');
-        }
-        if ($current === $imageID) {
-            return '';
         }
         $states = array_merge(self::getQueuedStates(), [self::getProgressState()]);
         $marks = implode(',', array_fill(0, count($states), '?'));
@@ -1138,7 +1164,7 @@ final class RemoteApply extends FOGBase
         $node = (int)self::query(
             'SELECT ngmID FROM nfsGroupMembers JOIN imageVerifications ON ivNodeID=ngmID'
             . ' WHERE ngmGroupID=? AND ngmIsMasterNode=1 AND ngmIsEnabled=1'
-            . ' AND ivImageID=? AND ivGeneration=? AND ivState=? FOR UPDATE',
+            . ' AND ivImageID=? AND ivGeneration=? AND ivState=? LOCK IN SHARE MODE',
             [$group, $image, $generation, ImageIntegrity::VERIFIED]
         )->fetchColumn();
         if (!$node) {

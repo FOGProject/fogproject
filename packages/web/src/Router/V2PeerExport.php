@@ -131,7 +131,12 @@ final class V2PeerExport extends FOGBase
 
     /** @return array Export data, origin, and the native v2 page envelope. */
     public static function read(
-        ReadScope $scope, string $class, int $limit, string $cursor, bool $observations = false, bool $assignments = false
+        ReadScope $scope,
+        string $class,
+        int $limit,
+        string $cursor,
+        bool $observations = false,
+        bool $assignments = false
     ): array {
         return self::$DB->transaction(static function () use ($scope, $class, $limit, $cursor, $observations, $assignments) {
             $serverId = self::$DB->link()->query(
@@ -241,13 +246,16 @@ final class V2PeerExport extends FOGBase
     /**
      * Only the selected, visible hosts contribute records. An unavailable
      * image is omitted, while a visible unassigned host has an explicit null.
+     * `imagetransfer.pull` is enough: the pull list already gives the ID,
+     * name and generation for it, and the replication token holds no
+     * `image.view`.
      *
      * @return array<int,array{id:int,generation:int}|null>
      */
     private static function imageAssignments(array $hosts): array
     {
         if (!$hosts || RouteAuth::bearerTokenID() < 1
-            || !Authorization::can('image.view') || !Authorization::can('imagetransfer.pull')
+            || !Authorization::can('imagetransfer.pull')
         ) {
             return [];
         }
