@@ -906,11 +906,15 @@ class ImagePull extends FOGBase
                 $this->_endChild();
                 return $this->_stopped($name);
             }
-            $sameReceiver = function () use ($target, $imageID, $image, $receiver): bool {
+            // An independent pull checks a competing capture under its own
+            // lock and records the conflict there. A node pull shares its
+            // master's generation and must not publish the stale one.
+            $nodePull = $src instanceof ImagePullNodeSource;
+            $sameReceiver = function () use ($target, $imageID, $image, $receiver, $nodePull): bool {
                 $latest = $this->imageRow($imageID);
                 return null !== $latest
                     && (string)$latest['path'] === (string)$image['path']
-                    && (int)$latest['generation'] === (int)$image['generation']
+                    && (!$nodePull || (int)$latest['generation'] === (int)$image['generation'])
                     && '' === ImagingEngine::stateRefusal($latest['dataState'] ?? null)
                     && $this->receiverRoot($target, $imageID) === $receiver->ftppath;
             };
