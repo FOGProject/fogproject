@@ -612,7 +612,7 @@ class ImageEngineChange extends FOGBase
                 ? $found['what']
                 : _('FOG cannot check a storage node that you cannot see. Ask an administrator.');
         } elseif (!$named) {
-            $text = self::_hiddenDataText();
+            $text = self::hiddenDataText();
         } elseif ('copy_inside' === $found['code']) {
             $text = sprintf(
                 _('%1$s on the storage node %2$s holds a kept copy of another image. Move that copy out first.'),
@@ -682,7 +682,7 @@ class ImageEngineChange extends FOGBase
             _('Image verification is turned off, and it deletes archived generations. Turn it on in FOG Settings first.')
         );
         foreach ($generations as $row) {
-            $add(!self::mayNameNode($row['nodeID']), 'data', self::_hiddenDataText());
+            $add(!self::mayNameNode($row['nodeID']), 'data', self::hiddenDataText());
             $add(
                 'pending' === $row['state'],
                 'generation_pending',
@@ -822,9 +822,11 @@ class ImageEngineChange extends FOGBase
     /**
      * The text for data on a node that the user may not see.
      *
+     * @internal
+     *
      * @return string
      */
-    private static function _hiddenDataText(): string
+    public static function hiddenDataText(): string
     {
         return _('This image has data on a storage node that you cannot see. Ask an administrator.');
     }

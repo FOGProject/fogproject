@@ -429,6 +429,23 @@ $job($stopped);
 $before = $world();
 $got = $page('retryenginePost', REMOVER);
 $t->check('image.delete without image.edit: 403: ' . json_encode($got), $forbidden === $got && $before === $world() && [] === $audits());
+$got = $page('retryenginePost', EDITOR);
+$t->check('image.edit without image.delete: 403: ' . json_encode($got), $forbidden === $got && $before === $world() && [] === $audits());
+$hidden = $refused(409, 'This image has data on a storage node that you cannot see. Ask an administrator.');
+$got = $page('retryenginePost', array_diff(FULL, ['storagenode.view']));
+$t->check('the files are on a node that the user may not see: 409: ' . json_encode($got), $hidden === $got && $before === $world() && [] === $audits());
+IejScope::$deny = ['storagenode' => [1]];
+$got = $page('retryenginePost', FULL);
+$t->check('the node is outside the scope of the user: 409: ' . json_encode($got), $hidden === $got && $before === $world() && [] === $audits());
+IejScope::$deny = [];
+$rig->archive(2, 3);
+$with = $world();
+IejScope::$deny = ['storagenode' => [3]];
+$got = $page('retryenginePost', FULL);
+$t->check('a generation on a hidden node: 409: ' . json_encode($got), $hidden === $got && $with === $world() && [] === $audits());
+IejScope::$deny = [];
+$job($stopped);
+$before = $world();
 $sites(20);
 $got = $page('retryenginePost', FULL);
 $t->check(
@@ -603,8 +620,14 @@ $i18n = (array)json_decode($doc->getElementById('image-engine-job')->getAttribut
 $t->check('the questions of the card: ' . json_encode($i18n), [
     'Cancel the change? No file is deleted yet, so the image stays as it is.',
     'Cancel the change? FOG deleted files already. The image keeps its engine, and you must capture it again.',
-    'Retry? FOG deletes the files that are still in the listed folders, also files that came back.'
+    'Retry? FOG deletes the files that are still in the folders confirmed at the start, also files that came back.'
 ] === [$i18n['cancel'] ?? '', $i18n['cancelStarted'] ?? '', $i18n['retry'] ?? '']);
+$job(str_replace('/n1/win11', '/n1/<b>win11<\\/b>', $stopped));
+$card = efdParse($render(FULL))->getElementById('image-engine-job');
+$t->check(
+    'a folder name in the message is text: ' . json_encode($card->textContent),
+    false !== strpos($card->textContent, '/n1/<b>win11</b>') && 0 === $card->getElementsByTagName('b')->length
+);
 $job($stopped);
 $html = (string)$text(efdParse($render(VIEWER)), 'image-engine-job');
 $t->check("the card names no hidden node: $html", !$names($html) && false !== strpos($html, 'cannot see'));
@@ -658,7 +681,8 @@ $t->check('the texts of the dialog for an image with data: ' . json_encode($i18n
     [
         'Boot PINs of this image are revoked now, also when you cancel later. Until the change is done, nobody can deploy or capture this image.',
         'FOG does not find files that are still at an older path of this image. Copies on Remote FOG servers are not changed.',
-        'Do not copy files into the folder of this image while the change runs. FOG can delete them.'
+        'Do not copy files into the folder of this image while the change runs. FOG can delete them.',
+        'FOG deletes archived generations on a disabled storage node when that node is enabled again.'
     ]
 ] === array_map(static function (string $key) use ($i18n) {
     return $i18n[$key] ?? null;

@@ -1556,7 +1556,7 @@ class ImageManagement extends FOGPage
             ],
             'cancel' => _('Cancel the change? No file is deleted yet, so the image stays as it is.'),
             'cancelStarted' => _('Cancel the change? FOG deleted files already. The image keeps its engine, and you must capture it again.'),
-            'retry' => _('Retry? FOG deletes the files that are still in the listed folders, also files that came back.')
+            'retry' => _('Retry? FOG deletes the files that are still in the folders confirmed at the start, also files that came back.')
         ];
     }
     /**
@@ -1579,7 +1579,8 @@ class ImageManagement extends FOGPage
             'deleteNotes' => [
                 _('Boot PINs of this image are revoked now, also when you cancel later. Until the change is done, nobody can deploy or capture this image.'),
                 _('FOG does not find files that are still at an older path of this image. Copies on Remote FOG servers are not changed.'),
-                _('Do not copy files into the folder of this image while the change runs. FOG can delete them.')
+                _('Do not copy files into the folder of this image while the change runs. FOG can delete them.'),
+                _('FOG deletes archived generations on a disabled storage node when that node is enabled again.')
             ],
             'reset' => _('FOG resets the image manager, the compression, the WIM options, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now.'),
             'unsaved' => _('Unsaved changes on this page are lost.'),
@@ -3164,7 +3165,9 @@ class ImageManagement extends FOGPage
         $this->_generationSub(
             _('Change Imaging Engine Failed'),
             function ($Image, $id) {
+                // Both here: the route-level permission is one of the two.
                 Authorization::assertPermission('image.edit');
+                Authorization::assertPermission('image.delete');
                 Image::assertDeleteInScope([$id]);
                 $job = ImageEngineJob::retry($id);
                 Audit::record(
