@@ -42,6 +42,7 @@ if (!getenv('FOG_TEST_DSN')) {
 require_once __DIR__ . '/lib/image-engine-job-rig.php';
 
 use FOG\Db\PDODB;
+use FOG\Service\FileDeleter;
 
 // Another process: --child <database> <what>. 'die' runs a pass that ends in
 // its first delete. Each other word is a method to call, in order.
@@ -99,6 +100,18 @@ $engine = static function () use ($rig): string {
 $gone = static function (int $generation) use ($rig): void {
     $rig->sql("DELETE FROM `imageArchive` WHERE `iaGeneration` = $generation");
 };
+// The view says that no cancel is possible, and why.
+$refused = static function (string $says) use ($rig): bool {
+    $got = $rig->call('view');
+    return false === $got['canCancel'] && false !== strpos($got['message'], substr($says, 4));
+};
+// One look of the service for the jobs, as between two passes.
+$look = static function (): void {
+    $service = (new \ReflectionClass(FileDeleter::class))->newInstanceWithoutConstructor();
+    $run = new \ReflectionMethod(FileDeleter::class, '_runEngineJobs');
+    $run->setAccessible(true);
+    $run->invoke($service);
+};
 $three = ['n1/win11/d1p1.img', 'n3/win11/d1p1.img', 'n5/win11/d1p1.img'];
 $stopped = ['image.engine.delete.stopped', 'failed', '(system)', 'file-deleter', ''];
 $changed = ['image.engine.changed', 'allowed', '(system)', 'file-deleter', ''];
@@ -106,6 +119,7 @@ $changed = ['image.engine.changed', 'allowed', '(system)', 'file-deleter', ''];
 const BUSY = 'partclone 2';
 const DONE = 'wim 1';
 const RUNS = '409 FOG deletes files of this image now. Try again in a minute.';
+const STUCK = '409 FOG was deleting files of this image and has not finished. If the FOGFileDeleter service is stopped, start it.';
 
 // ----- 1. a whole job
 
@@ -369,6 +383,35 @@ $rig->put('p2/.mntcheck');
 $rig->node(2, "`ngmFTPPath` = '$root/p2'");
 $rig->pass();
 $t->check('a node that got the place later: ' . $rig->now(), 'failed node_changed 2 n1/win11' === $rig->now() && $rig->has('n1/win11/d1p1.img'));
+// A disabled node is asked when its group has no other one. It gets the place
+// of node 1, which is asked for node 1 only.
+$rig->seed();
+$rig->node(3, "`ngmIsEnabled` = '0'");
+$rig->put('n3/win11/f');
+$rig->request();
+$rig->node(3, "`ngmHostname` = '10.0.0.1', `ngmFTPPath` = '$root/n1'");
+$rig->pass();
+$t->check(
+    'a disabled node gets the place of another node: ' . $rig->now(),
+    'failed node_changed 3 n3/win11' === $rig->now() && $rig->has('n3/win11/f')
+);
+$rig->settled();
+$rig->pass();
+$t->check('and the engine stays: ' . $engine(), BUSY === $engine());
+// New files that something else needs: the admin must not remove them.
+$rig->seed();
+$rig->put('n1/win11/f');
+$rig->request();
+$rig->put('n2/win11/f');
+$rig->sql(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`)'
+    . " VALUES (6, 'node6', 3, '$root/n2/win11', '0', '10.0.0.2')"
+);
+$rig->pass();
+$t->check(
+    'new files that something else needs: ' . $rig->now(),
+    'failed used 2 n2/win11' === $rig->now() && [] === $deletes() && $rig->has('n2/win11/f')
+);
 // Two nodes with one address and one store are one place.
 $rig->seed();
 $rig->node(2, "`ngmHostname` = '10.0.0.1', `ngmFTPPath` = '$root/n1/'");
@@ -579,6 +622,30 @@ $t->check(
     null !== $rig->job()['iejStarted'] && 'delete' === $rig->places()[3] && 0 === strpos($rig->now(), 'files')
 );
 $t->check('nobody knows that it ended, so a cancel is refused: ' . json_encode($rig->call('cancel')), RUNS === $rig->call('cancel') && BUSY === $engine());
+$t->check('the view says why: ' . json_encode($rig->call('view')), $refused(RUNS));
+// Long after it, the admin reads what to do.
+foreach ([9 => RUNS, 11 => STUCK] as $minutes => $says) {
+    $rig->sql("UPDATE `imageEngineJobs` SET `iejBusy` = NOW() - INTERVAL $minutes MINUTE");
+    foreach (['cancel', 'retry'] as $method) {
+        $got = $rig->call($method);
+        $t->check("a $method $minutes minutes after the start of the delete: " . json_encode($got), $says === $got);
+    }
+    $got = $rig->request('old');
+    $t->check("a request $minutes minutes after the start of the delete: " . json_encode($got), $says === $got);
+    $t->check("the view $minutes minutes after the start of the delete", $refused($says));
+}
+// The service starts again. With the queue turned off no pass runs, and the
+// admin can cancel all the same.
+$rig->setting(['FILEDELETEQUEUEGLOBALENABLED' => '0']);
+$rig->busy($look);
+$t->check('another worker has the lock of the image: it can delete now', null !== $rig->job()['iejBusy']);
+$look();
+$t->check('no worker has the lock: the job is not busy any more', null === $rig->job()['iejBusy']);
+$t->check('that look deletes nothing and starts nothing', 'delete' === $rig->places()[3] && 0 === strpos($rig->now(), 'files'));
+$t->check('the view lets the admin cancel', true === $rig->call('view')['canCancel']);
+$t->check('a cancel works with the queue turned off', ['state' => 1, 'deleted' => true] === $rig->call('cancel'));
+$start(...$three);
+$child('die');
 $rig->pass();
 $t->check('the next pass goes on: ' . $rig->now(), 'settling -' === $rig->now() && null === ($rig->job()['iejBusy'] ?? null));
 $t->check('a cancel then gives an image that waits for data', ['state' => 1, 'deleted' => true] === $rig->call('cancel') && 'partclone 1' === $engine());

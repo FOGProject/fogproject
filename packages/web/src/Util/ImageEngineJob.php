@@ -46,7 +46,7 @@ use FOG\Service\ImageVerify;
  * one. So iejBusy is stored before each delete of files, and cleared with its
  * result. request(), cancel() and retry() refuse while it is set. A step that
  * gets the lock and finds it set follows a pass that ended in the middle: it
- * clears it and goes on.
+ * clears it and goes on. clearLeft() does the same when no step runs.
  *
  * A refusal is an \Exception with code 404, 409 or 400 and a text for the
  * admin, as in ImageEngineChange. No method checks a permission: its docblock
@@ -73,6 +73,13 @@ class ImageEngineJob extends FOGBase
      * @var int
      */
     const SETTLE_SECONDS = 120;
+    /**
+     * How long after the start of a delete the refusal says to look at the
+     * service. A delete on a slow disk can take longer.
+     *
+     * @var int
+     */
+    const BUSY_SECONDS = 600;
     /**
      * The states of a job, iejState. Only an admin gets a job out of FAILED.
      *
@@ -113,6 +120,8 @@ class ImageEngineJob extends FOGBase
     public static function request(int $imageID, string $engine, string $token): array
     {
         return WimImport::guard(static function () use ($imageID, $engine, $token) {
+            // Before the lock too: a job that runs holds it for long.
+            self::_assertNotBusy(self::_jobOf($imageID));
             ImageEngineChange::locked($imageID, $engine, $token, static function (Image $Image) use ($imageID, $token): void {
                 self::_assertNotBusy(self::_jobOf($imageID));
                 $look = ImageEngineChange::look($Image, true);
@@ -223,7 +232,7 @@ class ImageEngineJob extends FOGBase
             $Image = WimImport::stored($imageID);
             $free = self::_lock(self::_jobOf($imageID), $Image, WimImport::LOCK_WAIT);
             if (null === $free) {
-                throw self::_busy();
+                throw ImageEngineChange::refuse(self::_busyText(self::_jobOf($imageID)));
             }
             try {
                 return self::$DB->retryTransaction(static function () use ($imageID) {
@@ -256,6 +265,37 @@ class ImageEngineJob extends FOGBase
                     self::_pass($job);
                 } catch (\Throwable $e) {
                     self::_crashed($job, $e);
+                }
+            }
+        }, self::LABEL);
+    }
+    /**
+     * Clears iejBusy when no worker deletes: the last pass ended in the middle
+     * of a delete, and an admin could not cancel or retry its job. No pass runs
+     * while the delete queue is turned off, so this does not wait for one.
+     *
+     * A worker holds the lock of the image while it deletes. So a job whose
+     * lock is busy stays as it is, and the next look asks again.
+     *
+     * Only the FOGFileDeleter service calls it, on the main server.
+     *
+     * @throws \Exception when the jobs cannot be read
+     *
+     * @return void
+     */
+    public static function clearLeft(): void
+    {
+        WimImport::guard(static function (): void {
+            $jobs = self::_rows('SELECT * FROM `imageEngineJobs` WHERE `iejBusy` IS NOT NULL ORDER BY `iejID`');
+            foreach (array_map([self::class, '_decode'], $jobs) as $job) {
+                $free = self::_lock($job, new Image($job['iejImageID']), 0);
+                if (null === $free) {
+                    continue;
+                }
+                try {
+                    self::_write($job, '`iejBusy` = NULL', []);
+                } finally {
+                    $free();
                 }
             }
         }, self::LABEL);
@@ -441,7 +481,9 @@ class ImageEngineJob extends FOGBase
             ];
         }
         $job = self::_decode($row);
-        $message = self::_message($job['iejState'], $job['iejReason']);
+        $isBusy = null !== $job['iejBusy'];
+        // Why the admin cannot cancel now.
+        $message = $isBusy ? self::_busyText($job) : self::_message($job['iejState'], $job['iejReason']);
         if ((int)self::getSetting('FILEDELETEQUEUEGLOBALENABLED') < 1) {
             $message .= ' ' . _('The file delete queue is turned off, so nothing happens now.');
         }
@@ -456,7 +498,7 @@ class ImageEngineJob extends FOGBase
             'created' => $job['iejCreated'],
             'updated' => $job['iejUpdated'],
             'canRetry' => self::FAILED === $job['iejState'],
-            'canCancel' => true
+            'canCancel' => !$isBusy
         ];
     }
     /**
@@ -654,8 +696,10 @@ class ImageEngineJob extends FOGBase
             'stop' => self::_lostPlace($job, $survey),
             'wait' => [] === $survey['nodes'] ? self::_reason('unknown') : null
         ];
+        $binNeeds = [];
         foreach ($survey['nodes'] as $nodeID => $asked) {
             foreach (ImageEngineChange::askNode($Image, $asked, true) as $key => $findings) {
+                $store = $asked['places'][$key];
                 // A place of the list that is not asked any more stays there
                 // as it is, so the consent for it is still known when its
                 // node is enabled again.
@@ -668,7 +712,12 @@ class ImageEngineJob extends FOGBase
                 $seen['places'][$key] = ['nodeIDs' => $nodeIDs, 'state' => $was];
                 $folder = self::_dataIn($findings);
                 if (null !== $folder && self::PLACE_DELETE !== $was) {
-                    $code = self::PLACE_CLEAN === $was ? 'data_back' : 'new_data';
+                    $code = 'data_back';
+                    if (self::PLACE_CLEAN !== $was) {
+                        // The text for 'new_data' has the admin remove them.
+                        $isNeeded = '' !== ImageEngineChange::userOf($Image, $asked['node'], $store, $folder, $binNeeds);
+                        $code = $isNeeded ? 'used' : 'new_data';
+                    }
                     $seen['stop'] = $seen['stop'] ?? self::_reason($code, $nodeID, $folder);
                 } elseif (null !== ($copy = self::_otherCopyIn($findings, $nodeID))) {
                     $seen['stop'] = $seen['stop'] ?? $copy;
@@ -692,7 +741,8 @@ class ImageEngineJob extends FOGBase
      * node that had it is still in use: an admin changed the address, the SSH
      * port or the FTP path of that node. The confirmed files can still be
      * there. A place is left out when each node that had it was disabled or
-     * removed.
+     * removed. A disabled node is in use when a place that is asked is its
+     * own, also when another node is asked for that place.
      *
      * @param array $job    The job.
      * @param array $survey The answer of ImageEngineChange::survey().
@@ -701,7 +751,7 @@ class ImageEngineJob extends FOGBase
      */
     private static function _lostPlace(array $job, array $survey): ?array
     {
-        $used = array_merge($survey['enabled'], array_keys($survey['nodes']));
+        $used = array_merge($survey['enabled'], ...array_values($survey['nodeIDs']));
         foreach (array_diff_key($job['iejPlaces'], array_flip($survey['keys'])) as $key => $place) {
             $inUse = array_intersect($place['nodeIDs'], $used);
             if (self::PLACE_DELETE === $place['state'] && [] !== $inUse) {
@@ -1324,17 +1374,26 @@ class ImageEngineJob extends FOGBase
     private static function _assertNotBusy(?array $job): void
     {
         if (null !== $job && null !== $job['iejBusy']) {
-            throw self::_busy();
+            throw ImageEngineChange::refuse(self::_busyText($job));
         }
     }
     /**
-     * The refusal while FOG deletes files of the image.
+     * Why an admin must wait while FOG deletes files of the image. The clock
+     * is that of the database, which stored the start.
      *
-     * @return \Exception
+     * @param array|null $job The job, null for none.
+     *
+     * @return string
      */
-    private static function _busy(): \Exception
+    private static function _busyText(?array $job): string
     {
-        return ImageEngineChange::refuse(_('FOG deletes files of this image now. Try again in a minute.'));
+        $row = self::_rows(
+            'SELECT TIMESTAMPDIFF(SECOND, `iejBusy`, NOW()) AS `age` FROM `imageEngineJobs` WHERE `iejID` = ?',
+            [$job['iejID'] ?? 0]
+        )[0] ?? null;
+        return (int)($row['age'] ?? 0) > self::BUSY_SECONDS
+            ? _('FOG was deleting files of this image and has not finished. If the FOGFileDeleter service is stopped, start it.')
+            : _('FOG deletes files of this image now. Try again in a minute.');
     }
     /**
      * Reads the job of an image, when it is stopped.

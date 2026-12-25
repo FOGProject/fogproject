@@ -712,7 +712,7 @@ class ImageEngineChange extends FOGBase
             $Node = $survey['nodes'][$found['nodeID']]['node'];
             $name = (string)$Node->get('name');
             // First: the text for 'pool' has the admin delete the folder.
-            $isNeeded = '' !== self::_userOf($Image, $Node, $found['store'], $found['folder'], $binNeeds);
+            $isNeeded = '' !== self::userOf($Image, $Node, $found['store'], $found['folder'], $binNeeds);
             $add($isNeeded, 'needed', self::_neededText($found['folder'], $name));
             // FileDeleter::deleteOnNode() knows only this path.
             if ($found['store'] !== self::_root((string)$Node->get('ftppath'))) {
@@ -750,13 +750,15 @@ class ImageEngineChange extends FOGBase
      * @param string      $folder   The full path of a folder in it.
      * @param array       $binNeeds as RecycleBin::itemNeedingAt()
      *
+     * @internal
+     *
      * @throws \Exception when it cannot be read
      *
      * @return string 'image' for an image that exists or an image store in the
      *                folder, 'deleted' for an image in Recently Deleted, ''
      *                for none
      */
-    private static function _userOf(
+    public static function userOf(
         Image $Image,
         StorageNode $Node,
         string $store,
@@ -1052,7 +1054,7 @@ class ImageEngineChange extends FOGBase
         };
         $beside = static function (string $copy) use ($Image, $Node, $place, &$binNeeds): string {
             $codes = ['image' => '', 'deleted' => 'needed', '' => 'copy_beside'];
-            return $codes[self::_userOf($Image, $Node, $place, $copy, $binNeeds)];
+            return $codes[self::userOf($Image, $Node, $place, $copy, $binNeeds)];
         };
         $copies = [];
         foreach ([[$data, $inside], [$others, $beside]] as list($folders, $codeOf)) {

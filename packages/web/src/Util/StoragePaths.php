@@ -119,7 +119,7 @@ class StoragePaths extends FOGBase
      */
     private static function nodesAt(object $target): array
     {
-        $address = self::resolveHostname((string)$target->ip, 300);
+        $address = self::addressOf((int)$target->id, (string)($target->name ?? ''), (string)$target->ip);
         $nodes = [(int)$target->id => [
             'group' => (int)$target->storagegroupID, 'path' => '', 'ftpPath' => (string)$target->ftppath,
             'host' => (string)$target->ip, 'name' => (string)($target->name ?? '')
@@ -129,11 +129,33 @@ class StoragePaths extends FOGBase
             . ' ngmMemberName AS name FROM nfsGroupMembers'
         )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
         foreach ($rows as $nodeID => $row) {
-            if ((string)$target->ip === (string)$row['host'] || $address === self::resolveHostname((string)$row['host'], 300)) {
+            if ((string)$target->ip === (string)$row['host'] || $address === self::addressOf((int)$nodeID, (string)$row['name'], (string)$row['host'])) {
                 $nodes[(int)$nodeID] = $row;
             }
         }
         return $nodes;
+    }
+    /**
+     * The address of a storage node, as resolveHostname() gives it. A name that
+     * does not resolve can hide that two records are one machine, so the log
+     * names the record: once, until the name resolves again.
+     */
+    private static function addressOf(int $nodeID, string $name, string $host): string
+    {
+        static $logged = [];
+        $address = (string)self::resolveHostname($host, 300);
+        if ('' === $address || filter_var($address, FILTER_VALIDATE_IP)) {
+            unset($logged[$nodeID]);
+        } elseif ($host !== ($logged[$nodeID] ?? null)) {
+            $logged[$nodeID] = $host;
+            self::logFault(sprintf(
+                'The host name %1$s of the storage node %2$s (id %3$d) does not resolve, so FOG cannot tell whether another storage node is the same machine',
+                $host,
+                $name,
+                $nodeID
+            ));
+        }
+        return $address;
     }
     /**
      * Where an image in Recently Deleted can have files that a pull into $root
@@ -245,7 +267,10 @@ class StoragePaths extends FOGBase
      * one store can be inside the other one, or a record can have another name
      * of the machine. A disabled record or pool counts too: its files are there.
      *
-     * Only the FTP paths are compared, because a delete works on those.
+     * A store has two names: its root path and its FTP path. They differ when
+     * the FTP user is chrooted. So the folder is taken under both names of its
+     * store, and compared with other stores name by name: root path with root
+     * path, FTP path with FTP path. An empty path is no name.
      *
      * Image::folderUsedAt() and RecycleBin::itemNeedingAt() answer for the
      * group and the store of $node itself, and for a kept copy with the ID of
@@ -262,7 +287,9 @@ class StoragePaths extends FOGBase
      * @return array|null ['id', 'name', 'deleted' => bool, true for an image
      *                    in Recently Deleted]. For an image store in the folder
      *                    the ID and the name are those of its node, and 'store'
-     *                    is its path
+     *                    is its path. 'retry' is true when the use can end: for
+     *                    a store, and for an image that moves or whose pool is
+     *                    not known
      */
     public static function folderNeededBy(
         object $node,
@@ -271,42 +298,61 @@ class StoragePaths extends FOGBase
         int $exceptImageID,
         array &$binNeeds
     ): ?array {
-        $folder = StorageNode::plainPath($root . '/' . $path);
+        $plain = [StorageNode::class, 'plainPath'];
         $nodes = self::nodesAt($node);
+        // Each with its node, FTP path and root path.
         $stores = self::statement(
-            'SELECT snpNodeID, snpFtpPath FROM storageNodePaths WHERE snpNodeID IN (' . implode(',', array_keys($nodes)) . ')'
+            'SELECT snpNodeID, snpFtpPath, snpPath FROM storageNodePaths WHERE snpNodeID IN (' . implode(',', array_keys($nodes)) . ')'
         )->fetchAll(\PDO::FETCH_NUM);
         foreach ($nodes as $nodeID => $record) {
-            $stores[] = [$nodeID, $record['ftpPath']];
+            $stores[] = [$nodeID, $record['ftpPath'], $record['path']];
+        }
+        $isOwn = static function (int $nodeID, string $ftpPath) use ($node, $root, $plain): bool {
+            return $nodeID === (int)$node->id && '' !== trim($ftpPath) && $plain($ftpPath) === $plain($root);
+        };
+        // The FTP names of the folder, and its root names.
+        $folders = [[$plain($root . '/' . $path)], []];
+        foreach ($stores as list($nodeID, $ftpPath, $rootPath)) {
+            if ($isOwn((int)$nodeID, (string)$ftpPath) && '' !== trim((string)$rootPath)) {
+                $folders[1][] = $plain($rootPath . '/' . $path);
+            }
         }
         $around = [];
-        foreach ($stores as list($nodeID, $store)) {
-            // A record with no path has no store. '/' is one.
-            if ('' === trim((string)$store)) {
-                continue;
-            }
-            $plain = StorageNode::plainPath((string)$store);
-            if (0 === strpos($plain . '/', $folder . '/')) {
-                return [
-                    'id' => (int)$nodeID, 'name' => (string)$nodes[$nodeID]['name'], 'deleted' => false,
-                    'store' => rtrim((string)$store, '/')
-                ];
-            }
-            if ('' === $plain || 0 === strpos($folder, $plain . '/')) {
-                // A default pool often has the path of its node.
-                $around[$nodeID . '|' . $plain] = [(int)$nodeID, (string)$store, ltrim(substr($folder, strlen($plain)), '/')];
+        foreach ($stores as list($nodeID, $ftpPath, $rootPath)) {
+            // '/' is a name. An empty path is none.
+            $names = array_filter([(string)$ftpPath, (string)$rootPath], static function (string $name): bool {
+                return '' !== trim($name);
+            });
+            foreach ($names as $kind => $name) {
+                $store = $plain($name);
+                foreach ($folders[$kind] as $folder) {
+                    if (0 === strpos($store . '/', $folder . '/')) {
+                        return [
+                            'id' => (int)$nodeID, 'name' => (string)$nodes[$nodeID]['name'], 'deleted' => false,
+                            'store' => rtrim($name, '/'), 'retry' => true
+                        ];
+                    }
+                    if ('' === $store || 0 === strpos($folder, $store . '/')) {
+                        $inner = ltrim(substr($folder, strlen($store)), '/');
+                        // A default pool often has the paths of its node.
+                        $around[implode('|', array_merge([$nodeID, $inner], array_map($plain, $names)))]
+                            = [(int)$nodeID, (string)$ftpPath, $names, $inner];
+                    }
+                }
             }
         }
-        foreach ($around as list($nodeID, $store, $inner)) {
+        $placed = [];
+        foreach ($around as list($nodeID, $ftpPath, $names, $inner)) {
             $record = $nodes[$nodeID];
             // The other two questions read these. With one store on the
             // machine nothing is read twice.
-            $isOwn = $nodeID === (int)$node->id && StorageNode::plainPath($store) === StorageNode::plainPath($root);
-            $images = $isOwn ? [] : StorageNode::itemsAt('image', (int)$record['group'], (string)$record['host'], $store, false);
+            $isKnown = $isOwn($nodeID, $ftpPath);
+            $images = $isKnown ? [] : StorageNode::itemsAt('image', (int)$record['group'], (string)$record['host'], $ftpPath, false);
+            $placed[$nodeID] = $placed[$nodeID] ?? self::placedImages($nodeID);
             // A copy with no ID in its name goes by the path, as in
             // Image::folderUsedAt().
             $copy = Image::keptName($inner, (string)substr($inner, 0, (int)strripos($inner, Image::ASIDE)));
-            foreach (array_merge($images, self::placedImages($nodeID)) as $image) {
+            foreach (array_merge($images, $placed[$nodeID]) as $image) {
                 if ($image['id'] === $exceptImageID
                     || (0 !== strpos($image['path'] . '/', $inner . '/')
                     && (!$copy || $copy['image'] > 0 || null === Image::keptName($inner, $image['path'])))
@@ -315,16 +361,16 @@ class StoragePaths extends FOGBase
                 }
                 $configured = self::configuredRoots($image['id'], $nodeID);
                 // Old or incomplete data cannot establish that the image is elsewhere.
-                if (!$configured || self::shareRoot($configured, [$store])) {
-                    return ['id' => $image['id'], 'name' => $image['name'], 'deleted' => false];
+                if (!$configured || self::shareRoot($configured, $names)) {
+                    return ['id' => $image['id'], 'name' => $image['name'], 'deleted' => false, 'retry' => !$configured];
                 }
             }
-            $binned = $isOwn ? null : RecycleBin::itemNeedingAt(
+            $binned = $isKnown ? null : RecycleBin::itemNeedingAt(
                 'image',
                 $inner,
                 (int)$record['group'],
                 (string)$record['host'],
-                $store,
+                $ftpPath,
                 $binNeeds
             );
             if (null !== $binned) {
@@ -332,6 +378,27 @@ class StoragePaths extends FOGBase
             }
         }
         return null;
+    }
+
+    /**
+     * Does nobody know yet where an image has its files on the machine of a
+     * node? It moves between two pools there, or its pool is not known.
+     *
+     * @param object $node    The node record, as for folderNeededBy().
+     * @param int    $imageID The image.
+     *
+     * @throws \Exception When a read fails.
+     */
+    public static function isPlaceUnknown(object $node, int $imageID): bool
+    {
+        $assigned = self::statement('SELECT ionNodeID FROM imageOnNode WHERE ionImageID = ?', [$imageID])->fetchAll(\PDO::FETCH_COLUMN);
+        $here = array_intersect(array_map('intval', $assigned), array_keys(self::nodesAt($node)));
+        foreach (array_merge([(int)$node->id], $here) as $nodeID) {
+            if ([] === self::configuredRoots($imageID, $nodeID)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** A Phase 4 consumer may read the legacy root only while it is authoritative. */

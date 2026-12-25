@@ -16,7 +16,8 @@
  *     empty or throws, and the queue also when the jobs throw.
  *  2. waitUntilDue(): a look each 60 seconds between two passes, and the
  *     queue does not run in it. The connection opens for it and closes.
- *  3. Not when the queue is turned off, and not on a storage node.
+ *  3. Not when the queue is turned off, and not on a storage node. A delete
+ *     that a stopped service left is looked for with the queue off too.
  *
  * Usage: php tests/filedeleter-engine-jobs.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -65,10 +66,15 @@ class EngineJobPdo extends FogFakePdo
     public function prepare($sql)
     {
         if (false !== strpos($sql, '`imageEngineJobs`')) {
+            // The look for a delete that a stopped service left.
+            if (false !== strpos($sql, 'IS NOT NULL')) {
+                $this->_db->note('left', $this->_db->leftFails);
+                return new EngineJobStatement([]);
+            }
             $isList = false !== strpos($sql, 'ORDER BY');
             $this->_db->note($isList ? 'jobs' : 'job', $this->_db->jobsFail);
             return new EngineJobStatement($isList ? [[
-                'iejID' => '7', 'iejImageID' => '1', 'iejPlaces' => '{}', 'iejReason' => null, 'iejState' => 'queued'
+                'iejID' => '7', 'iejImageID' => '1', 'iejPlaces' => '{}', 'iejReason' => null, 'iejState' => 'queued', 'iejBusy' => null
             ]] : []);
         }
         return parent::prepare($sql);
@@ -82,9 +88,11 @@ class EngineJobDb extends FogFakeDb
     public $connects = 0;
     /** @var \Throwable|null what a read of the jobs throws */
     public $jobsFail;
+    /** @var \Throwable|null what the look for a delete that was left throws */
+    public $leftFails;
     /** @var \Exception|null what a statement for the queue throws */
     public $queueFails;
-    /** @var string[] 'jobs', 'job' (one read again: its pass runs) and 'queue' */
+    /** @var string[] 'left', 'jobs', 'job' (one read again: its pass runs) and 'queue' */
     private $_events = [];
 
     public function __construct()
@@ -182,7 +190,7 @@ $setting('1');
 list($service, $db) = $new();
 $service->serviceRun();
 $got = $db->take();
-$t->check("an empty queue: the job runs, and before the queue: $got", 'jobs job queue' === $got);
+$t->check("an empty queue: the job runs, and before the queue: $got", 'left jobs job queue' === $got);
 
 list($service, $db) = $new();
 $db->queueFails = new \Exception('the queue is broken');
@@ -190,7 +198,7 @@ $service->serviceRun();
 $got = $db->take();
 $t->check(
     "a queue that throws: the job ran before it: $got",
-    'jobs job queue' === $got && false !== strpos((string)file_get_contents($log), 'the queue is broken')
+    'left jobs job queue' === $got && false !== strpos((string)file_get_contents($log), 'the queue is broken')
 );
 
 foreach ([new \PDOException('no such table'), new \TypeError('a fault in the code')] as $fault) {
@@ -200,9 +208,18 @@ foreach ([new \PDOException('no such table'), new \TypeError('a fault in the cod
     $got = $db->take();
     $t->check(
         get_class($fault) . " in the jobs: the queue runs, and the log says it: $got " . file_get_contents($log),
-        'jobs queue' === $got && '' !== trim((string)file_get_contents($log))
+        'left jobs queue' === $got && '' !== trim((string)file_get_contents($log))
     );
 }
+
+list($service, $db) = $new();
+$db->leftFails = new \Error('a fault in the look');
+$service->serviceRun();
+$got = $db->take();
+$t->check(
+    "an error in the look for a delete that was left: the queue runs, and the log says it: $got",
+    'left jobs job queue' === $got && false !== strpos((string)file_get_contents($log), 'a fault in the look')
+);
 
 // ----- 2. between two passes
 
@@ -213,7 +230,7 @@ $t->check('a look each 60 seconds', 60 === (new \ReflectionClassConstant(FileDel
 list($service, $db) = $new();
 $service->idle();
 $got = $db->take();
-$t->check("between two passes the job runs, and the queue does not: $got", 'jobs job' === $got);
+$t->check("between two passes the job runs, and the queue does not: $got", 'left jobs job' === $got);
 $t->check('the look opens one connection, and closes it', 1 === $db->connects && !$isOpen());
 $due = $tick->getValue($service) - time();
 $t->check("the next look is due in 60 seconds: $due", 59 <= $due && $due <= 60);
@@ -221,7 +238,7 @@ $service->idle();
 $t->check('no look before that, and no connection', '' === $db->take() && 1 === $db->connects);
 $tick->setValue($service, time());
 $service->idle();
-$t->check('then the next look', 'jobs job' === $db->take() && 2 === $db->connects);
+$t->check('then the next look', 'left jobs job' === $db->take() && 2 === $db->connects);
 
 list($service, $db) = $new();
 $service->serviceRun();
@@ -235,7 +252,7 @@ $service->idle();
 $got = $db->take();
 $t->check(
     "an error between two passes is logged, and the connection closes: $got " . file_get_contents($log),
-    'jobs' === $got && !$isOpen() && false !== strpos((string)file_get_contents($log), 'a fault in the code')
+    'left jobs' === $got && !$isOpen() && false !== strpos((string)file_get_contents($log), 'a fault in the code')
 );
 
 // ----- 3. where no job runs
@@ -246,7 +263,7 @@ foreach (['0', '', '-1'] as $off) {
     $service->serviceRun();
     $tick->setValue($service, 0);
     $service->idle();
-    $t->check('no job runs when the queue is ' . json_encode($off), '' === $db->take());
+    $t->check('no job runs when the queue is ' . json_encode($off), 'left' === $db->take());
 }
 $setting('1');
 list($service, $db) = $new();
@@ -255,7 +272,7 @@ $service->idle();
 $setting('1');
 $tick->setValue($service, 0);
 $service->idle();
-$t->check('the setting is read again at each look', 'jobs job' === $db->take());
+$t->check('the setting is read again at each look', 'left jobs job' === $db->take());
 
 NodeWrites::useForTest(null, true);
 list($service, $db) = $new();

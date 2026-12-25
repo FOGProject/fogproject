@@ -100,7 +100,7 @@ $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1')");
 $pdo->exec(
     'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`,'
     . ' `ngmSnapinPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`) VALUES '
-    . "(1, 'n1', 1, '/', '/images', '/opt/fog/snapins', '1', '10.9.0.1', 'u', 'p')"
+    . "(1, 'n1', 1, '/images', '/images', '/opt/fog/snapins', '1', '10.9.0.1', 'u', 'p')"
 );
 $node = (object)[
     'id' => 1, 'name' => 'n1', 'ip' => '10.9.0.1', 'user' => 'u', 'pass' => 'p',
@@ -339,7 +339,7 @@ $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (2, 'g2')");
  * Seed image 5 with a path, and record 2.
  *
  * @param string $path    the path of image 5, '' for no such image
- * @param string $store   the FTP path of record 2
+ * @param string $store   the FTP path of record 2, and its root path
  * @param array  $images  the images of group 2, id => path
  * @param string $host    the address of record 2
  * @param int    $enabled 1 for an enabled record 2
@@ -356,8 +356,8 @@ $second = static function (string $path, string $store, array $images = [], stri
     }
     $pdo->prepare(
         'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`,'
-        . " `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`) VALUES (2, 'n2', 2, '/', ?, ?, ?, 'u', 'p')"
-    )->execute([$store, (string)$enabled, $host]);
+        . " `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`) VALUES (2, 'n2', 2, ?, ?, ?, ?, 'u', 'p')"
+    )->execute([$store, $store, (string)$enabled, $host]);
     $ssh->tree = ['/images' => ['img5', 'branch'], '/images/img5' => [], '/images/branch' => ['win'], '/images/branch/win' => []];
 };
 $pool = static function (int $id, int $nodeID, string $ftpPath, int $enabled = 1) use ($pdo) {
@@ -370,6 +370,13 @@ $place = static function (int $imageID, int $nodeID, int $poolID, int $moving = 
 $live9 = 'image image9 (id 9) still uses it';
 $holds = 'it holds the image store /images/branch of the storage node n2';
 $none = static function () {
+};
+// Record 2 has a chrooted FTP user, so only its root path names the disk.
+$chroot = static function (string $disk, ?callable $more = null) use ($pdo) {
+    return static function () use ($disk, $more, $pdo) {
+        $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '$disk' WHERE `ngmID` = 2");
+        null === $more || $more();
+    };
 };
 // what => [record 2, the path, more rows, the answer, the text]
 foreach ([
@@ -416,6 +423,37 @@ foreach ([
         $pool(1, 2, '/images/branch');
         binImage($pdo, 9, 'binned', 'win', 2);
     }, FileDeleter::USED, 'image binned (id 9) in Recently Deleted still needs it'],
+    'an image whose pool is not there' => [['img5', '/images', [9 => 'img5']], 'img5', static function () use ($place) {
+        $place(9, 2, 99);
+    }, FileDeleter::USED, $live9],
+    'an image of this record that moves' => [['img5', '/far', [9 => 'img5']], 'img5', static function () use ($pdo, $pool, $place) {
+        $pdo->exec('UPDATE `imageGroupAssoc` SET `igaStorageGroupID` = 1 WHERE `igaImageID` = 9');
+        $pool(1, 1, '/images');
+        $place(9, 1, 1, 1);
+    }, FileDeleter::USED, $live9],
+    'the same disk with a chrooted FTP user' => [['img5', '/', [9 => 'img5']], 'img5', $chroot('/images'), FileDeleter::USED, $live9],
+    'the same disk with a chrooted FTP user, an image in Recently Deleted' => [
+        ['img5', '/'], 'img5', $chroot('/images/', static function () use ($pdo) {
+            binImage($pdo, 9, 'binned', 'img5', 2);
+        }), FileDeleter::USED, 'image binned (id 9) in Recently Deleted still needs it'
+    ],
+    'a store in the store with a chrooted FTP user' => [
+        ['branch/win', '/', [9 => 'win']], 'branch/win', $chroot('/images/branch'), FileDeleter::USED, $live9
+    ],
+    'the folder is a store with a chrooted FTP user' => [['branch', '/'], 'branch', $chroot('/images/branch'), FileDeleter::USED, $holds],
+    'a pool on the same disk with a chrooted FTP user' => [['img5', '/far', [9 => 'img5']], 'img5', static function () use ($pdo, $pool, $place) {
+        $pool(1, 2, '/');
+        $pdo->exec("UPDATE `storageNodePaths` SET `snpPath` = '/images' WHERE `snpID` = 1");
+        $place(9, 2, 1);
+    }, FileDeleter::USED, $live9],
+    'another disk with a chrooted FTP user' => [['img5', '/', [9 => 'img5']], 'img5', $chroot('/far'), FileDeleter::DELETED, ''],
+    'a record with no root path' => [['img5', '/', [9 => 'img5']], 'img5', $chroot(''), FileDeleter::DELETED, ''],
+    'the root path of one record is the FTP path of the other one' => [
+        ['img5', '/far', [9 => 'img5']], 'img5', static function () use ($pdo) {
+            $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/disk' WHERE `ngmID` = 1");
+            $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/images' WHERE `ngmID` = 2");
+        }, FileDeleter::DELETED, ''
+    ],
     'only the image itself, on two records' => [['img5', '/images'], 'img5', static function () use ($pdo) {
         $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (5, 2, 0)');
     }, FileDeleter::DELETED, ''],
@@ -428,7 +466,11 @@ foreach ([
         }
         $out = $run($path, $except);
         $check("$what, with the ID $except", $out, $result, FileDeleter::DELETED === $result ? ["/images/$path"] : [], $says);
-        $t->check("$what, with the ID $except: the retry", $out['retry'] === (false !== strpos($says, 'Recently Deleted')));
+        // It ends by itself, or an admin corrects the records.
+        $isOpen = false !== strpos($says, 'Recently Deleted') || false !== strpos($says, 'the image store')
+            || in_array($what, ['the image moves between two pools', 'an image whose pool is not there', 'an image of this record that moves'], true);
+        $t->check("$what, with the ID $except: the retry", $out['retry'] === $isOpen);
+        $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/images' WHERE `ngmID` = 1");
         $pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` = 3');
     }
 }
@@ -452,6 +494,28 @@ foreach ([5 => 'img5', 0 => ''] as $except => $path) {
 }
 $node->ip = '10.9.0.1';
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.9.0.1' WHERE `ngmID` = 1");
+// This record has the chrooted FTP user, and record 2 has the full path.
+$node->ftppath = '/';
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/' WHERE `ngmID` = 1");
+$second('img5', '/images', [9 => 'img5']);
+$check('this record has a chrooted FTP user', $run(), FileDeleter::USED, [], $live9);
+$second('img5', '/images/img5/x');
+$check('this record has a chrooted FTP user, a store is in the folder', $run(), FileDeleter::USED, [], 'the image store /images/img5/x of');
+$node->ftppath = '/images';
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/images' WHERE `ngmID` = 1");
+// A name that nobody can resolve hides that two records are one machine. The
+// log names the record, once, and nothing is refused.
+$faults = (string)ini_get('error_log');
+$second('img5', '/images', [9 => 'img5'], 'gone.invalid');
+ini_set('error_log', $log . '.faults');
+$out = $run();
+$second('img5', '/images', [9 => 'img5'], 'gone.invalid');
+$run();
+$said = (string)@file_get_contents($log . '.faults');
+@unlink($log . '.faults');
+ini_set('error_log', $faults);
+$check('a record whose name does not resolve: no refusal', $out, FileDeleter::DELETED, ['/images/img5']);
+$t->check("one line names that record: $said", 1 === substr_count($said, 'gone.invalid') && 1 === substr_count($said, ' n2 '));
 // A restore between the two reads.
 $second('branch/win', '/images/branch');
 binImage($pdo, 9, 'binned', 'win', 2);

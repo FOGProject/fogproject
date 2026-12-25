@@ -334,8 +334,10 @@ class FileDeleter extends FOGService
             'storagegroupID' => $storagegroupID, 'ftppath' => $store
         ];
         $look = static function () use ($path, $storagegroupID, $node, $exceptImageID, $ip, $store, &$binNeeds): ?array {
-            return Image::folderUsedAt($path, $storagegroupID, $ip, $store, true, $exceptImageID)
-                ?? StoragePaths::folderNeededBy($node, $store, $path, $exceptImageID, $binNeeds);
+            $used = Image::folderUsedAt($path, $storagegroupID, $ip, $store, true, $exceptImageID);
+            return null === $used
+                ? StoragePaths::folderNeededBy($node, $store, $path, $exceptImageID, $binNeeds)
+                : $used + ['retry' => StoragePaths::isPlaceUnknown($node, $used['id'])];
         };
         $other = $look();
         if (null !== $other) {
@@ -347,8 +349,10 @@ class FileDeleter extends FOGService
     }
     /**
      * The answer for an image folder that _folderUser() names a user of. It
-     * is tried again only for one in Recently Deleted: a purge of that entry
-     * lets it delete, and a restore ends the row (#3158).
+     * is tried again for one in Recently Deleted: a purge of that entry lets it
+     * delete, and a restore ends the row (#3158). And when the use can end: an
+     * image that moves to another pool, one whose pool is not known, or an
+     * image store in the folder ('retry').
      *
      * @param string $shown       the folder as the log line names it
      * @param object $StorageNode the node
@@ -367,7 +371,7 @@ class FileDeleter extends FOGService
             $text = _('Not deleting image folder %1$s on %2$s: it holds the image store %4$s of the storage node %3$s.');
             $what = $other['store'];
         }
-        return self::_outcome(self::USED, sprintf($text, $shown, $StorageNode->name, $other['name'], $what), $isBinned);
+        return self::_outcome(self::USED, sprintf($text, $shown, $StorageNode->name, $other['name'], $what), $isBinned || ($other['retry'] ?? false));
     }
     /**
      * Says why an image folder must stay: it holds a kept copy of an image
@@ -460,6 +464,12 @@ class FileDeleter extends FOGService
      */
     private function _runEngineJobs()
     {
+        try {
+            // With the queue turned off too: an admin can cancel then.
+            ImageEngineJob::clearLeft();
+        } catch (\Throwable $e) {
+            self::outall(sprintf(' * %s', $e->getMessage()));
+        }
         try {
             if ((int)self::getSetting('FILEDELETEQUEUEGLOBALENABLED') >= 1) {
                 ImageEngineJob::runAll();
