@@ -88,6 +88,13 @@ class TaskType extends FOGController
     const CAPTUREPATTERN = '#(?<!\S)type=(2|16|up)(?!\S)#i';
     const DEPLOYPATTERN = '#(?<!\S)type=(1|8|15|17|24|down)(?!\S)#i';
     const MULTICASTPATTERN = '#(?<!\S)(type=8|mc=yes)(?!\S)#i';
+    /**
+     * For captureIDs(), deployIDs() and imagingIDs(): throw when the types
+     * cannot be read. Without it they answer the shipped ids then (#3854).
+     *
+     * @var bool
+     */
+    const OR_THROW = true;
 
     /**
      * The database table for task type.
@@ -266,22 +273,30 @@ class TaskType extends FOGController
      *
      * isCapture(true) gives the shipped ids only.
      *
+     * @param bool $strict Pass OR_THROW to refuse a read that failed.
+     *
      * @return int[]
+     *
+     * @throws \RuntimeException task_types_unreadable, with OR_THROW only
      */
-    public static function captureIDs(): array
+    public static function captureIDs(bool $strict = false): array
     {
-        return self::_withCustom(self::CAPTURETASKS, self::CAPTUREPATTERN);
+        return self::_withCustom(self::CAPTURETASKS, self::CAPTUREPATTERN, $strict);
     }
     /**
      * The ids of the deploy types, multicast and custom types included (#3759).
      *
      * isDeploy(true) gives the shipped ids only.
      *
+     * @param bool $strict Pass OR_THROW to refuse a read that failed.
+     *
      * @return int[]
+     *
+     * @throws \RuntimeException task_types_unreadable, with OR_THROW only
      */
-    public static function deployIDs(): array
+    public static function deployIDs(bool $strict = false): array
     {
-        return self::_withCustom(self::DEPLOYTASKS, self::DEPLOYPATTERN);
+        return self::_withCustom(self::DEPLOYTASKS, self::DEPLOYPATTERN, $strict);
     }
     /**
      * The ids of the multicast types, custom types included (#3759).
@@ -304,11 +319,15 @@ class TaskType extends FOGController
     /**
      * The ids of the types that isImagingTask() says yes to (#3759).
      *
+     * @param bool $strict Pass OR_THROW to refuse a read that failed.
+     *
      * @return int[]
+     *
+     * @throws \RuntimeException task_types_unreadable, with OR_THROW only
      */
-    public static function imagingIDs(): array
+    public static function imagingIDs(bool $strict = false): array
     {
-        return array_values(array_unique(array_merge(self::deployIDs(), self::captureIDs())));
+        return array_values(array_unique(array_merge(self::deployIDs($strict), self::captureIDs($strict))));
     }
     /**
      * The ids of the custom types of the same kind as a shipped type (#3759).
@@ -359,18 +378,25 @@ class TaskType extends FOGController
      * Shipped type ids, plus each type whose Kernel Arguments match.
      *
      * Plain SQL: a hook can take rows out of a Route answer, and a guard must
-     * see every type. When the read fails, the answer is the shipped ids.
+     * see every type. When the read fails, the answer is the shipped ids. A
+     * caller that must not act on half an answer passes OR_THROW.
      *
      * @param int[]  $ids     The shipped ids.
      * @param string $pattern The pattern that the Kernel Arguments match.
+     * @param bool   $strict  OR_THROW refuses a read that failed.
      *
      * @return int[]
+     *
+     * @throws \RuntimeException task_types_unreadable, with OR_THROW only
      */
-    private static function _withCustom(array $ids, string $pattern): array
+    private static function _withCustom(array $ids, string $pattern, bool $strict = false): array
     {
         $rows = self::$DB->query('SELECT `ttID`, `ttKernelArgs` FROM `taskTypes`')
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
+        if ($strict && (!is_array($rows) || false !== self::$DB->error)) {
+            throw new \RuntimeException('task_types_unreadable');
+        }
         // PDODB answers a read that failed with false.
         foreach (is_array($rows) ? $rows : [] as $row) {
             if (preg_match($pattern, (string)$row['ttKernelArgs'])) {

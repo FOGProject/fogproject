@@ -12,6 +12,7 @@
  */
 namespace FOG\Agent;
 
+use FOG\Base\StorageEpoch;
 use FOG\Items\Host;
 use FOG\Items\TaskType;
 
@@ -32,15 +33,20 @@ class DirectoryTask extends \FOG\Base\FOGBase
      * Pure decision over the two task rows, so tests need no database.
      *
      * @param array $imaging     the host's latest deploy or capture task row
-     * @param array $deploy      the host's latest deploy task row
+     * @param array $deploy      the host's latest deploy task row, with the
+     *                           Unix times taskCreated and taskEnded
      * @param array $state       the stored directory state
      * @param array $observation the agent's observation (its boot time matters)
      * @param int   $now         the current Unix time
+     * @param int[] $deployTypes the ids of the deploy types, see
+     *                           TaskType::deployIDs()
+     * @param int   $customSince the Unix time since which the Deploy of a
+     *                           custom type counts, see _customSince()
      *
      * @return array status (none, in_progress, consumed, baseline, unknown
      *               or eligible) and task_id
      */
-    public static function decision(array $imaging, array $deploy, array $state, array $observation, $now)
+    public static function decision(array $imaging, array $deploy, array $state, array $observation, $now, array $deployTypes, int $customSince)
     {
         $high = (int)($state['last_deploy_task_id'] ?? 0);
         $initial = !array_key_exists('last_deploy_task_id', $state)
@@ -56,7 +62,7 @@ class DirectoryTask extends \FOG\Base\FOGBase
         if (!$deploy) {
             return $answer('none');
         }
-        if ($id < 1 || !in_array((int)($deploy['taskTypeID'] ?? 0), TaskType::DEPLOYTASKS, true)) {
+        if ($id < 1 || !in_array((int)($deploy['taskTypeID'] ?? 0), $deployTypes, true)) {
             return $answer('unknown', $id);
         }
         if ($id <= $high) {
@@ -71,6 +77,16 @@ class DirectoryTask extends \FOG\Base\FOGBase
         // plan() then records it as the baseline when none exists yet.
         if (in_array((int)($deploy['taskStateID'] ?? -1), [5, 6], true)) {
             return $answer('none', $id);
+        }
+        // FOG started no rejoin from a custom Deploy before the update
+        // (#3854), and it cannot tell which of those hosts joined since. So
+        // one that was created before it, and ended before it or in the 26
+        // hours after it, starts nothing. An old end time can be in another
+        // zone, so FOG cannot tell these two apart.
+        if (!in_array((int)$deploy['taskTypeID'], TaskType::DEPLOYTASKS, true)
+            && (int)($deploy['taskCreated'] ?? 0) < $customSince
+            && (int)($deploy['taskEnded'] ?? 0) < $customSince + 3600 * StorageEpoch::BAND_HOURS) {
+            return $answer('consumed', $id);
         }
         if (4 !== (int)($deploy['taskStateID'] ?? -1) || empty($deploy['taskStateChangedTime'])) {
             return $answer('unknown', $id);
@@ -112,6 +128,28 @@ class DirectoryTask extends \FOG\Base\FOGBase
     }
 
     /**
+     * When this server began to count the Deploys of custom types: when it
+     * ran the schema step gh3854-custom-deploys-count.
+     *
+     * @return int Unix time
+     *
+     * @throws \RuntimeException custom_since_unreadable, or a database error
+     */
+    private static function _customSince(): int
+    {
+        $q = self::$DB->link()->prepare('SELECT UNIX_TIMESTAMP(snsAppliedAt) FROM schemaNamedSteps WHERE snsID = ?');
+        $q->execute(['gh3854-custom-deploys-count']);
+        $since = $q->fetchColumn();
+        $q->closeCursor();
+        // 0 is a date that the database cannot convert. It would let every old
+        // Deploy count.
+        if ((int)$since < 1) {
+            throw new \RuntimeException('custom_since_unreadable');
+        }
+        return (int)$since;
+    }
+
+    /**
      * Reads the two task rows and decides.
      *
      * @param Host  $host        the host
@@ -123,16 +161,26 @@ class DirectoryTask extends \FOG\Base\FOGBase
      */
     public static function read(Host $host, array $state, array $observation, $lock = false)
     {
+        // The types first, so no task row is locked while they are read. If
+        // they, or the time since which a custom type counts, cannot be read,
+        // FOG does not know which Deploy counts (#3854). Then nothing may
+        // start, and none would say that there is no Deploy.
+        try {
+            $deployTypes = TaskType::deployIDs(TaskType::OR_THROW);
+            $imagingTypes = TaskType::imagingIDs(TaskType::OR_THROW);
+            $customSince = array_diff($deployTypes, TaskType::DEPLOYTASKS) ? self::_customSince() : 0;
+        } catch (\RuntimeException $e) {
+            return ['status' => 'unknown', 'task_id' => 0];
+        }
         $db = self::$DB->link();
-        $imaging = array_unique(array_merge(TaskType::DEPLOYTASKS, TaskType::CAPTURETASKS));
         $rows = [];
-        foreach ([$imaging, TaskType::DEPLOYTASKS] as $types) {
-            $q = $db->prepare('SELECT taskID,taskHostID,taskStateID,taskTypeID,taskStateChangedTime FROM tasks WHERE taskHostID=? AND taskTypeID IN ('
+        foreach ([$imagingTypes, $deployTypes] as $types) {
+            $q = $db->prepare('SELECT taskID,taskHostID,taskStateID,taskTypeID,taskStateChangedTime,UNIX_TIMESTAMP(taskCreateTime) AS taskCreated,UNIX_TIMESTAMP(taskStateChangedTime) AS taskEnded FROM tasks WHERE taskHostID=? AND taskTypeID IN ('
                 .implode(',', array_map('intval', $types)).') ORDER BY taskID DESC LIMIT 1'.($lock ? ' FOR UPDATE' : ''));
             $q->execute([(int)$host->get('id')]);
             $rows[] = $q->fetch(\PDO::FETCH_ASSOC) ?: [];
             $q->closeCursor();
         }
-        return self::decision($rows[0], $rows[1], $state, $observation, time());
+        return self::decision($rows[0], $rows[1], $state, $observation, time(), $deployTypes, $customSince);
     }
 }
