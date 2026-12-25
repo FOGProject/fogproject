@@ -135,7 +135,7 @@ list(, , $html) = $run('hardwaremodelRules', 1, [], $full);
 $t->check('rules: the grid is drawn', false !== strpos($html, 'id="hardwaremodel-rules-table"'));
 $t->check(
     'rules: no empty action column header, got ' . $emptyTh($html) . ' empty',
-    0 === $emptyTh($html) && 5 === $th($html)
+    0 === $emptyTh($html) && 3 === $th($html)
 );
 $t->check(
     'rules: Remove selected is btn-danger float-start after the rows',
@@ -151,10 +151,10 @@ $t->check(
 $t->check(
     'rules: the Add form is a modal with the rule fields and a Cancel and an Add rule button, not a card',
     false !== strpos($html, 'id="hardwaremodel-rule-modal"')
-        && false !== strpos($html, 'id="hwm-rule-pattern"')
+        && false !== strpos($html, 'id="hwm-rule-conditions"')
         && false !== strpos($html, 'id="hardwaremodel-rule-commit"')
         && false === strpos($html, 'id="hardwaremodel-rule-form"')
-        && $before($html, 'id="hardwaremodel-rules-table"', 'id="hwm-rule-pattern"')
+        && $before($html, 'id="hardwaremodel-rules-table"', 'id="hwm-rule-conditions"')
 );
 $t->check(
     'rules: Remove selected has its own confirm modal',
@@ -174,23 +174,49 @@ $t->check(
     'rules: the form offers the serial number and the asset tag',
     false !== strpos($html, '<option value="sysserial">Serial number</option>')
         && false !== strpos($html, '<option value="caseasset">Asset tag</option>')
-        && false !== strpos($html, 'data-source-sysserial="Serial number"')
-        && false !== strpos($html, 'data-source-caseasset="Asset tag"')
 );
-// The warning on a placeholder starts hidden and carries the whole list, as
-// the matcher compares it. Both rule forms have it.
-$warns = static function (string $page, string $prefix): bool {
-    if (1 !== preg_match('/<p class="form-text text-warning-emphasis d-none" id="' . $prefix . '-placeholder" data-values="([^"]*)"/', $page, $m)) {
+// What $.registerRuleConditions() reads (#3828): the most conditions, the
+// placeholders of the firmware as the matcher compares them, the button, and a
+// template with every part it looks for. The line is only in the template, so no
+// id is there twice. Both rule forms have it.
+$conditions = static function (string $page, string $prefix): bool {
+    if (1 !== preg_match('/<div id="' . $prefix . '-conditions" [^>]*data-max="5" data-placeholders="([^"]*)"><\/div>/', $page, $m)
+        || 1 !== preg_match('/<template id="' . $prefix . '-condition">(.*?)<\/template>/s', $page, $line)
+        || 1 !== preg_match('/<button id="' . $prefix . '-condition-add" class="btn btn-secondary">Add condition \(AND\)<\/button>/', $page)
+    ) {
         return false;
+    }
+    foreach (
+        [
+            '<div data-condition ', '<div data-and class="fw-bold mb-1">AND<',
+            '<select class="form-control" data-field="source" aria-label="Source">',
+            '<select class="form-control" data-field="mode" aria-label="Mode">',
+            'class="form-control" data-field="pattern" aria-label="Pattern" maxlength="250"',
+            '<button type="button" class="btn btn-secondary" data-remove title="Remove condition"',
+            '<p class="form-text text-warning-emphasis d-none" data-placeholder>'
+        ] as $part
+    ) {
+        if (1 !== substr_count($line[1], $part)) {
+            return false;
+        }
     }
     $values = json_decode(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8'), true);
 
-    return is_array($values)
+    return false === strpos($line[1], ' id="')
+        && is_array($values)
         && count(\FOG\Base\SmbiosIdentity::PLACEHOLDERS) === count($values)
         && in_array('TO BE FILLED BY O.E.M.', $values, true)
         && in_array('N/A', $values, true);
 };
-$t->check('rules: the form carries the placeholder warning, hidden', $warns($html, 'hwm-rule'));
+$t->check('rules: the form carries what the script needs for the conditions', $conditions($html, 'hwm-rule'));
+$t->check(
+    'rules: the text above the grid says OR, AND and the first match',
+    false !== strpos(
+        $html,
+        'Any one rule is enough (OR). All conditions of a rule must match (AND). '
+        . 'FOG tries the rules from the top and stops at the first match.'
+    )
+);
 $anyPost = ['modelID' => 1, 'manufacturerID' => '0', 'source' => 'sysserial', 'mode' => 'exact', 'pattern' => 'any 1'];
 foreach (['an empty manufacturer' => ['manufacturerID' => ''], 'no manufacturer' => ['manufacturerID' => null]] as $label => $over) {
     $post = array_filter(array_merge($anyPost, $over), static function ($value) {
@@ -209,7 +235,10 @@ $t->check(
 list($status, $body) = $run('addrulePost', 1, ['modelID' => 2] + $anyPost, $full, 'addrule');
 $t->check("rules: the same rule of any on another model is 409 (status $status, " . json_encode($body) . ')', 409 === $status && 5 === count($ids('hardwareModelRules', 'hwrID')));
 list($status, $body) = $run('getRuleList', 1, [], $full);
-$listed = array_column((array)($body['data'] ?? []), null, 'pattern');
+$listed = [];
+foreach ((array)($body['data'] ?? []) as $one) {
+    $listed[$one['conditions'][0]['pattern']] = $one;
+}
 $t->check(
     'rules: the grid keeps the rule and names Any manufacturer, got ' . json_encode($body),
     4 === count($listed) && null === $listed['ANY 1']['manufacturerID']
@@ -237,10 +266,10 @@ $t->check(
     false !== strpos($html, 'data-edit-title="Edit rule"') && false !== strpos($html, 'data-edit-commit="Update rule"')
 );
 $t->check(
-    'rules: the dialog has the apply box, off, after the pattern',
+    'rules: the dialog has the apply box, off, after the conditions',
     1 === preg_match('/<input[^>]*id="hwm-rule-apply"[^>]*>/', $html, $box)
         && false !== strpos($box[0], 'type="checkbox"') && false === strpos($box[0], 'checked')
-        && $before($html, 'id="hwm-rule-pattern"', 'id="hwm-rule-apply"')
+        && $before($html, 'id="hwm-rule-condition-add"', 'id="hwm-rule-apply"')
 );
 foreach (
     [
@@ -483,8 +512,8 @@ $t->check(
 );
 $t->check(
     'unassigned: the rule modal is still on the page',
-    false !== strpos($html, 'id="hardwaremodel-unassigned-modal"') && false !== strpos($html, 'id="hwm-new-pattern"')
+    false !== strpos($html, 'id="hardwaremodel-unassigned-modal"') && false !== strpos($html, 'id="hwm-new-conditions"')
 );
-$t->check('unassigned: the rule modal carries the placeholder warning, hidden', $warns($html, 'hwm-new'));
+$t->check('unassigned: the rule modal carries what the script needs for the conditions', $conditions($html, 'hwm-new'));
 
 $t->finish();

@@ -6,7 +6,7 @@
  * pointing $GLOBALS['currentUser'] at the impersonated user, and FOGBase
  * binds self::$FOGUser as a REFERENCE to that global -- which is what makes
  * permissions, site scope, displayTimeZone() and displayTheme() follow the
- * target with one assignment. Audit::_actor() read the same reference. So
+ * target with one assignment. Audit::actor() read the same reference. So
  * the one-line change that makes impersonation work would, unaccompanied,
  * have rewritten alCreatedBy to the target for everything the administrator
  * did.
@@ -18,7 +18,7 @@
  *
  * Four things are pinned:
  *
- *   (a) _actor() answers the REAL user while a span is open.
+ *   (a) actor() answers the REAL user while a span is open.
  *   (b) It still answers the session user when no span is open, and the
  *       machine actor when there is nobody -- and it reaches the first of
  *       those WITHOUT a users-table read, which is the only thing that can
@@ -33,7 +33,7 @@
  *       fail safely: anything that reads FOG_USER and was never found keeps
  *       naming the administrator.
  *
- * MUTATION-VERIFIED. Deleting the real-actor branch from _actor() turns (a)
+ * MUTATION-VERIFIED. Deleting the real-actor branch from actor() turns (a)
  * red naming 'sarah' -- the forgery itself. Deleting only its
  * isImpersonating() guard leaves every NAME in this file correct, which is
  * why (b) counts queries instead: that mutation is caught by the read count
@@ -68,7 +68,7 @@ function check($label, $cond, array &$fails, &$checks)
  * How many times a statement log reads a username out of the users table.
  *
  * Taken as a parameter rather than read off the fake DB in place: this is
- * the assertion that tells Audit::_actor()'s two possible implementations
+ * the assertion that tells Audit::actor()'s two possible implementations
  * apart, so it has to count what actually ran.
  *
  * @param array<int, string> $log the fake DB's statement log
@@ -102,7 +102,7 @@ $db->responder = function ($sql, $params) {
     return null;
 };
 
-$actor = new \ReflectionMethod(Audit::class, '_actor');
+$actor = new \ReflectionMethod(Audit::class, 'actor');
 $actor->setAccessible(true);
 
 /**

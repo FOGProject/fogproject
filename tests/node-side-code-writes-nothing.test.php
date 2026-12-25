@@ -107,6 +107,7 @@ const WIDENED = [
     'web/src/Util/WimImport.php' => [1, false, 'the image page and the API, main server'],
     'web/src/Util/WimEdition.php' => [2, false, 'the image page and the API, main server'],
     'web/src/Util/ImageEngineChange.php' => [4, false, 'the image page and the API, main server'],
+    'web/src/Util/ImageEngineJob.php' => [10, false, 'the image page, the API and the FOGFileDeleter service, main server'],
     'web/src/Util/PeerExportOrigin.php' => [1, true, 'admin ownership confirmation, refused when NodeWrites is active'],
     // The fog-client agent API: its server address is the main server.
     'web/src/Agent/DirectoryFacts.php' => [1, false, 'the agent API, main server'],

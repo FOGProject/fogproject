@@ -1,4 +1,5 @@
 group	hostcount	1
+hardwaremodelrule	conditions	NULL
 host	THREW	Error: Call to a member function get() on string
 image	THREW	Error: Call to a member function get() on string
 inventory	memory	'0.00 iB'

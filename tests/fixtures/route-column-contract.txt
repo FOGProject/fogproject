@@ -122,6 +122,8 @@ hardwaremodelrule	4	hwrSource	source	-	-
 hardwaremodelrule	5	hwrMode	mode	-	-
 hardwaremodelrule	6	hwrPattern	pattern	-	-
 hardwaremodelrule	7	hwrOrder	order	-	-
+hardwaremodelrule	8	hwrConditions	conditions	f	-
+hardwaremodelrule	9	hwrConditionsKey	conditionsKey	-	-
 history	0	hID	id	-	-
 history	1	hID	DT_RowId	f	-
 history	2	hText	info	-	-

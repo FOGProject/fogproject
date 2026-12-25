@@ -181,6 +181,7 @@ $mainFiles += [
     $web . 'src/Items/Setting.php' => 'the save of a setting',
     $web . 'src/Items/BootPin.php' => 'a PIN is made in the web UI and checked on the main server',
     $web . 'src/Util/ImageEngineChange.php' => 'the image page and the API, main server',
+    $web . 'src/Util/ImageEngineJob.php' => 'the image page, the API and the FOGFileDeleter service, main server',
 ];
 // Settings of a file that a node does run, read on a path of the main server.
 $masterOnly = [

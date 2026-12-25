@@ -196,6 +196,8 @@ const TABLE = [
     // FOGBase only for the database handle and the settings, so no RULES
     // ancestry rule places it. Util, beside DeployPolicy.
     'FirmwareApproval' => 'Util',
+    // Firmware minimum comparison and model-level report evaluation.
+    'FirmwareCompliance' => 'Util',
     // The firmware update that follows a deploy (#3147). It sits beside
     // FirmwareApproval, whose setting it reads.
     'FirmwareAfterDeploy' => 'Util',
@@ -243,6 +245,9 @@ const TABLE = [
     'WimEdition' => 'Util',
     // The change of the imaging engine (#3690). All static, as WimImport.
     'ImageEngineChange' => 'Util',
+    // The job that deletes the files of an image and then changes its engine
+    // (#3643). All static, as ImageEngineChange.
+    'ImageEngineJob' => 'Util',
     // The readiness checks of WIM imaging (#3670). All static, a pure read.
     'WimReadiness' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,
@@ -344,7 +349,7 @@ const TABLE = [
     'SiteScope' => 'Auth',
     'Redaction' => 'Auth',
     // Auth, not Audit, even though its most load-bearing consumer is
-    // Audit::_actor(): it decides WHICH IDENTITY a request is acting under,
+    // Audit::actor(): it decides WHICH IDENTITY a request is acting under,
     // which is the same question Authorization and SiteScope answer about
     // that identity's reach. The audit is a reader of the answer, not its
     // owner. See ADR 0033.

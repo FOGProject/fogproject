@@ -85,6 +85,8 @@ $notAReference = [
     // Whether the image has data of its engine (0), or waits for it (1)
     // (#3690, ImagingEngine). Not a row of taskStates.
     'images.imageDataState',
+    // The value of that column before the job began (#3643).
+    'imageEngineJobs.iejPriorState',
 ];
 
 $validActions = ['CASCADE', 'RESTRICT', 'SET NULL', 'none'];
@@ -464,6 +466,10 @@ $expected = [
     'imageArchive.iaImageID',
     'imageArchive.iaNodeID',
     'imageDeploySources.idsArchiveID',
+    // The job that changes the engine of an image with data (named step
+    // gh3643-image-engine-jobs, #3643). satellite, CASCADE: a job belongs to
+    // its image.
+    'imageEngineJobs.iejImageID',
     // The snapins a software entry runs (schema 559, #2793). config, SET
     // NULL: the entry stays when a snapin is deleted.
     'software.swInstallSnapinID',
@@ -562,6 +568,7 @@ $expected = [
     // The edition that a task deploys (#3571). `work` and SET NULL: a deleted
     // image must not delete the task.
     'tasks.taskWimEditionID',
+    'hardwareModelFirmwareMinimums.hfmModelID',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',

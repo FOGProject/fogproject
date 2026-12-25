@@ -214,6 +214,11 @@ $storageRequired = [
     // StoragePaths always writes both transport roots. An omitted root must
     // not turn a configured image pool into an empty path.
     'storagenodepaths' => ['snppath' => true, 'snpftppath' => true],
+    // Composite model and GUID key. A minimum has meaning only with both
+    // its version and its comparison format, so they have no default.
+    'hardwaremodelfirmwareminimums' => [
+        'hfmmodelid' => true, 'hfmguid' => true, 'hfmversion' => true, 'hfmversionformat' => true,
+    ],
     // ImageArchiveManager::holdForDeployment() writes this internal row in
     // one INSERT. An archive, owner, resolved root and settings are required.
     'imagedeploysources' => [
@@ -258,6 +263,15 @@ $storageRequired = [
     'nodeidentities' => ['nipublickey' => true, 'nifingerprint' => true],
     'nodereportnonces' => [
         'nrnnonce' => true, 'nrnfingerprint' => true, 'nrntime' => true
+    ],
+    // Another raw-SQL store, not a model: ImageEngineJob::_insert() writes it
+    // with one INSERT that always names these columns (#3643). A job without
+    // an engine, a path or its places must never start to delete files, so
+    // they stay bare on purpose.
+    'imageenginejobs' => [
+        'iejfrom' => true, 'iejto' => true, 'iejpath' => true,
+        'iejplaces' => true, 'iejcreatedby' => true, 'iejcreated' => true,
+        'iejupdated' => true
     ],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;

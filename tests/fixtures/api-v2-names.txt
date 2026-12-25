@@ -603,6 +603,8 @@ hardwaremodelrule.source source
 hardwaremodelrule.mode mode
 hardwaremodelrule.pattern pattern
 hardwaremodelrule.order order
+hardwaremodelrule.conditions conditions
+hardwaremodelrule.conditionsKey conditionsKey
 hardwaremodelimageassociation.id id
 hardwaremodelimageassociation.modelID modelId
 hardwaremodelimageassociation.imageID imageId
