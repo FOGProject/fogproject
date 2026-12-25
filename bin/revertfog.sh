@@ -710,7 +710,7 @@ if [[ -n $webbackup ]]; then
         [[ $webstat -eq 0 ]] && { cp -RT "$webbackup" "${webdirdest%/}" >>$error_log 2>&1 || webstat=1; }
         # The installer's own note in the backup of a run that did not finish.
         # The backup keeps it.
-        [[ $webstat -eq 0 ]] && rm -f "${webdirdest%/}/$webbackupmarker" >>$error_log 2>&1
+        [[ $webstat -eq 0 ]] && rm -f "${webdirdest%/}/$webbackupmarker" "${webdirdest%/}/$webbackupkept" >>$error_log 2>&1
         if [[ $webstat -ne 0 ]]; then
             echo "Failed"
             echo " * Could not put the 1.5 web tree back. See $error_log."

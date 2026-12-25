@@ -18776,6 +18776,10 @@ _datedWebBackup() {
 # It must never be in a live web folder. --oldcopy copies with a *, which skips
 # a dot name, and bin/revertfog.sh removes it from the folder it restores.
 webbackupmarker=".fog-web-incomplete"
+# The marker becomes this in the backup of an earlier stopped run, once a later
+# run is complete. That backup can be the only one with some of the admin's
+# files. FOG 1.9 removes old backups, and it never removes one with this mark.
+webbackupkept=".fog-web-kept"
 # The end of a name that _datedWebBackup() gave. No run replaces such a backup.
 webbackupdated='_[0-9]{8}_[0-9]{6}\.BACKUP$'
 # _dateKeptWebBackups <backup of this run>
@@ -18798,15 +18802,23 @@ _dateKeptWebBackups() {
 # backup, because the next run makes the other copies of those files again from
 # the half-built web folder.
 #
-# Also from the dated backups, which this run named: a later run does not name
-# them again. After a failed restore, or a failed copy in backupReports() or
-# backupPreservedCustomizations(), all markers stay.
+# In the dated backups, which this run named, it becomes $webbackupkept: a later
+# run does not name them again. The date of the folder stays, because
+# bin/revertfog.sh picks the newest backup by it. After a failed restore, or a
+# failed copy in backupReports() or backupPreservedCustomizations(), all markers
+# stay.
 _finishWebBackup() {
     local kept own="${DB_backup_path%/}/fog_web_${version}.BACKUP"
     [[ -z $webrestorefailed && -z $asidefailed ]] || return 0
     for kept in "${DB_backup_path%/}"/fog_web_*.BACKUP; do
-        [[ $kept == "$own" || $kept =~ $webbackupdated ]] || continue
-        rm -f "$kept/$webbackupmarker" >>$error_log 2>&1
+        if [[ $kept == "$own" ]]; then
+            rm -f "$kept/$webbackupmarker" >>$error_log 2>&1
+        elif [[ $kept =~ $webbackupdated && -f $kept/$webbackupmarker ]]; then
+            # The marker holds the date of the folder while the rename changes it.
+            touch -r "$kept" "$kept/$webbackupmarker" >>$error_log 2>&1
+            mv -f "$kept/$webbackupmarker" "$kept/$webbackupkept" >>$error_log 2>&1 \
+                && touch -r "$kept/$webbackupkept" "$kept" >>$error_log 2>&1
+        fi
     done
     return 0
 }
@@ -18823,10 +18835,11 @@ _reportKeptWebBackup() {
             echo "   before that run are in:"
         fi
         found=1
-        echo "     $kept"
+        echo "     $kept ($(du -sh "$kept" 2>/dev/null | cut -f1))"
     done
     [[ -n $found ]] || return 0
     echo "   Files that you added, such as a logo or a report, can be only there."
+    echo "   FOG does not delete these folders. Delete them when you do not need them."
     echo
 }
 # _backupWebTree <web folder>
@@ -18903,7 +18916,7 @@ _replaceWebBackup() {
     cp -RT "$src" "$work/new" || return 1
     # Removed first: the web user can put a link with this name in the web
     # folder, and root would then write to the target of the link.
-    rm -rf "$work/new/$webbackupmarker" || return 1
+    rm -rf "$work/new/$webbackupmarker" "$work/new/$webbackupkept" || return 1
     : > "$work/new/$webbackupmarker" || return 1
     aside=$(_setAsideOtherVersionWebBackup) || return 1
     if [[ -d $backup ]]; then

@@ -487,7 +487,7 @@ ASROOT=()
 echo "  G. a real revert from a marked web backup with a dated name"
 PROGDIR="$PROG"
 rm -rf "$PROG/customizations"
-touch "$WEBBAK/.fog-web-incomplete"
+touch "$WEBBAK/.fog-web-incomplete" "$WEBBAK/.fog-web-kept"
 mv "$WEBBAK" "$BACKUPS/fog_web_1.5.10.2518_20260829_010000.BACKUP"
 mkdir -p "$WEBBAK/src/Base"
 echo "<?php" > "$WEBBAK/src/Base/System.php"
@@ -497,6 +497,7 @@ runrevert --yes
 is "$rc" "0" "G1. exits zero"
 is "$(cat "$WEBTREE/MARKER" 2>/dev/null)" "restored 1.5 tree" "G2. the 1.5 tree is the live web folder"
 absent "$WEBTREE/.fog-web-incomplete" "G3. the marker is not in the live web folder"
+absent "$WEBTREE/.fog-web-kept" "G3. nor is the one of a kept backup"
 exists "$WEBBAK/.fog-web-incomplete" "G4. the backup keeps it"
 
 echo
