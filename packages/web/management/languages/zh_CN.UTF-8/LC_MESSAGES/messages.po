@@ -29173,10 +29173,6 @@ msgid "seconds"
 msgstr ""
 
 #, fuzzy
-msgid "seconds ago"
-msgstr "图标"
-
-#, fuzzy
 msgid "sending on base port"
 msgstr "待MAC出口"
 
@@ -31000,6 +30996,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "off means an account must already exist"
 #~ msgstr "打印机已经存在"
+
+#, fuzzy
+#~ msgid "seconds ago"
+#~ msgstr "图标"
 
 #, fuzzy
 #~ msgid "there one enabled within this Storage Group"

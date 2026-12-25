@@ -28567,10 +28567,6 @@ msgid "seconds"
 msgstr "Sekunden"
 
 #, fuzzy
-msgid "seconds ago"
-msgstr "Sekunden"
-
-#, fuzzy
 msgid "sending on base port"
 msgstr "Senden auf Basis-Port"
 
@@ -30544,6 +30540,10 @@ msgstr[1] "{count} Probleme"
 
 #~ msgid "previous install if needed"
 #~ msgstr "Installation zurück zu kehren, falls erforderlich."
+
+#, fuzzy
+#~ msgid "seconds ago"
+#~ msgstr "Sekunden"
 
 #~ msgid "the following command in a terminal"
 #~ msgstr "den folgenden Terminalbefehlen tun"
