@@ -59,6 +59,22 @@ writeFogConfig() { exit 42; }
 # to.
 repoGit() { echo 2222222; }
 schemaStateInDB() { :; }
+# The storage account owns service/ipxe on a server. Here one user owns all.
+_asSvc() { "$@"; }
+# The only query of the steps below: the name of the iPXE background.
+sqlclient=sqlstub
+sqlstub() { echo bg.png; }
+
+# The web steps of the two install paths, in the order of installfog.sh.
+steps() {
+    sed 's/#.*//' "$root/bin/installfog.sh" | awk -v path="$1" '
+        NF != 1 { next }
+        $1 == "configureMySql" { full = 1 }
+        (path == "full") != (full == 1) { next }
+        $1 ~ /^(backupReports|backupPreservedCustomizations|configure(Min)?Httpd|installFOGServices|restoreReports|updateDB|restorePreservedCustomizations|_finishWebBackup)$/ { print $1 }'
+}
+fullsteps=$(steps full)
+nodesteps=$(steps node)
 
 version="1.8.0-test"
 marker=".fog-web-incomplete"
@@ -86,7 +102,9 @@ reset() {
     failmv=""
     failssl=""
     failservices=""
+    faildb=""
     full=""
+    customizationsDir=""
     apachelogdir="$box"
     apacheerrlog="$box"
     apacheacclog="$box"
@@ -108,13 +126,15 @@ mkweb() {
 # Runs the step. $failcp is how a copy fails: "once" and "half" are the backup
 # copy, "new" is the copy of the new files, which stops the installer after the
 # web folder is gone, "other" is the copy of the admin's files from the backup,
-# "reports" is the copy of the admin's reports back into the web folder, and
-# "reportsaside" is the copy out of it. $failmv is a pattern for the
+# "reports" is the copy of the admin's reports back into the web folder,
+# "reportsaside" is the copy out of it, and "custom" is the copy of the admin's
+# iPXE background back into it. $failmv is a pattern for the
 # "source > destination" of the rename that fails. $seen is what
-# bin/revertfog.sh would list as a backup while the copy runs. With $full the
-# step runs to its end, with the report steps that installfog.sh has around it.
-# $failssl then stops it at createSSLCA, the last step that reads the backup,
-# and $failservices stops it between configureHttpd and restoreReports.
+# bin/revertfog.sh would list as a backup while the copy runs. With $full all
+# web steps of a full server run, or those of a storage node when it is "node".
+# $failssl then stops them at createSSLCA, the last step that reads the backup,
+# $failservices at installFOGServices, before restoreReports, and $faildb at
+# updateDB, before restorePreservedCustomizations.
 run() {
     seen="$work/seen"
     : > "$seen"
@@ -129,6 +149,8 @@ run() {
                 [[ -f $backup/$marker ]] && : > "$work/marked-at-ssl"
                 [[ -z $failssl ]] || exit 1
             }
+            installFOGServices() { [[ -z $failservices ]] || exit 1; }
+            updateDB() { [[ -z $faildb ]] || exit 1; }
             _warnPhpUploadOverrides() { :; }
             _phpScanDir() { :; }
             chown() { :; }
@@ -143,6 +165,7 @@ run() {
             [[ $failcp == other && $2 == */management/other/* ]] && return 1
             [[ $failcp == reports && $2 == ../rpttmp/. ]] && return 1
             [[ $failcp == reportsaside && $3 == ../rpttmp/ ]] && return 1
+            [[ $failcp == custom && $2 == */ipxe-bg/bg.png ]] && return 1
             if [[ $1 != -RT ]]; then
                 command cp "$@"
                 return
@@ -175,11 +198,10 @@ run() {
         if [[ -n $full ]]; then
             # The report steps use ../rpttmp.
             cd "$box/bin" || exit 1
-            backupReports
-            configureHttpd
-            [[ -z $failservices ]] || exit 1
-            restoreReports
-            _finishWebBackup
+            [[ $full == node ]] && list=$nodesteps || list=$fullsteps
+            for step in $list; do
+                $step
+            done
         else
             configureHttpd
         fi
@@ -188,8 +210,8 @@ run() {
 }
 holds() { [[ $(cat "$1/index.php" 2>/dev/null) == "$2" ]]; }
 entries() { find "$DB_backup_path" -mindepth 1 -maxdepth 1 | wc -l; }
-# The backup under the dated name that a kept backup of this release gets.
-dated() { find "$DB_backup_path" -maxdepth 1 -name "fog_web_${version}_*.BACKUP"; }
+# The backup under the dated name that a kept backup of release $1 gets.
+dated() { find "${DB_backup_path%/}" -maxdepth 1 -name "fog_web_${1:-$version}_*.BACKUP"; }
 unmarked() { [[ -d $1 && -z $(find "$1" -name "$marker") ]]; }
 # The installer names $1 as the kept backup of a stopped run, once, after the
 # result of the backup step.
@@ -525,10 +547,10 @@ for dir in "backups" "my backups"; do
         good=$(dated)
         holds "$good" live && [[ -f $good/management/other/logo.png && $(entries) -eq 2 ]]
         check "run 2 keeps the good copy under a dated name" $?
-        named "${good/\/\///}" "...OK"
+        named "$good" "...OK"
         check "run 2 says where the good copy is" $?
-        unmarked "$backup" && unmarked "$webdirdest"
-        check "the marker is not in the backup of run 2, nor in the web folder" $?
+        unmarked "$backup" && unmarked "$good" && unmarked "$webdirdest"
+        check "no marker is left in the two backups, nor in the web folder" $?
         run
         [[ $rc -eq 0 && $(dated) == "$good" && $(entries) -eq 2 ]] && holds "$good" live
         check "run 3 replaces the backup of run 2 and keeps the good copy" $?
@@ -601,7 +623,6 @@ failcp=reports
 run
 [[ $rc -eq 0 && $out == *"some reports could not be restored"* && -f $backup/$marker ]]
 check "the installer goes on and the marker stays (exit $rc)" $?
-failcp=""
 
 reset "the reports cannot be copied aside"
 mkweb "$webdirdest" live
@@ -619,24 +640,123 @@ run
 [[ $rc -eq 0 && $(cat "$(dated)/management/reports/my.report.php" 2>/dev/null) == mine ]]
 check "the next run keeps that backup (exit $rc)" $?
 
-reset "the reports are restored"
-mkweb "$webdirdest" live
-mkdir -p "$webdirdest/management/reports"
-echo mine > "$webdirdest/management/reports/my.report.php"
-full=1
-run
-[[ $rc -eq 0 && -f $webdirdest/management/reports/my.report.php ]] && unmarked "$backup"
-check "the report is back and the marker is gone (exit $rc)" $?
+for path in 1 node; do
+    reset "the reports are restored, path '$path'"
+    mkweb "$webdirdest" live
+    mkdir -p "$webdirdest/management/reports"
+    echo mine > "$webdirdest/management/reports/my.report.php"
+    full=$path
+    run
+    [[ $rc -eq 0 && -f $webdirdest/management/reports/my.report.php ]] && unmarked "$backup"
+    check "the report is back and the marker is gone (exit $rc)" $?
+done
 
-# Both install paths, storage node first: after the web folder is laid, the
-# reports are restored, and the marker is removed directly after that.
+# --- the admin's iPXE files, which restorePreservedCustomizations() puts back -
+# A web folder with an iPXE background of the admin, and a release that ships
+# another one.
+mkcustom() {
+    mkweb "$webdirdest" live
+    mkdir -p "$webdirdest/service/ipxe" "$webdirsrc/service/ipxe"
+    echo mine > "$webdirdest/service/ipxe/bg.png"
+    echo stock > "$webdirsrc/service/ipxe/bg.png"
+    full=1
+}
+reset "a stop before the customizations are restored"
+mkcustom
+faildb=1
+run
+[[ $rc -eq 1 && $(cat "$webdirdest/service/ipxe/bg.png") == stock && -f $backup/$marker ]]
+check "run 1 stops without the background, and its backup keeps the marker (exit $rc)" $?
+faildb=""
+run
+[[ $rc -eq 0 && $(cat "$(dated)/service/ipxe/bg.png" 2>/dev/null) == mine ]]
+check "after run 2 the background is still in the kept backup (exit $rc)" $?
+named "$(dated)" "...OK"
+check "run 2 says where that is" $?
+
+reset "a customization cannot be restored"
+mkcustom
+mkweb "$box/backups/fog_web_1.7.9_20260101_000000.BACKUP" older 1.7.9
+: > "$box/backups/fog_web_1.7.9_20260101_000000.BACKUP/$marker"
+failcp=custom
+run
+[[ $rc -eq 0 && $out == *"could not be restored to"* ]]
+check "the installer goes on (exit $rc)" $?
+[[ -f $backup/$marker && -f $box/backups/fog_web_1.7.9_20260101_000000.BACKUP/$marker ]]
+check "all markers stay" $?
+
+reset "the customizations are restored"
+mkcustom
+run
+[[ $rc -eq 0 && $(cat "$webdirdest/service/ipxe/bg.png") == mine ]] && unmarked "$backup"
+check "the background is back and the marker is gone (exit $rc)" $?
+
+# On both paths the marker is removed directly after the last restore.
 scenario="bin/installfog.sh"
-installer=$(sed 's/#.*//' "$root/bin/installfog.sh" | awk 'NF')
-calls=$(awk 'NF == 1 && $1 ~ /^(configure(Min)?Httpd|restoreReports|_finishWebBackup)$/ { print $1 }' <<< "$installer")
-[[ $(echo $calls) == "configureMinHttpd restoreReports _finishWebBackup configureHttpd restoreReports _finishWebBackup" ]]
-check "both paths remove the marker after restoreReports" $?
-[[ $(grep -A1 -E '^ *restoreReports$' <<< "$installer" | grep -cE '^ *_finishWebBackup$') -eq 2 ]]
+[[ $(echo $nodesteps) == "backupReports configureMinHttpd restoreReports _finishWebBackup installFOGServices" ]]
+check "a storage node removes the marker after restoreReports" $?
+[[ $(echo $fullsteps) == "backupReports backupPreservedCustomizations configureHttpd installFOGServices restoreReports updateDB restorePreservedCustomizations _finishWebBackup" ]]
+check "a full server removes the marker after restorePreservedCustomizations" $?
+before=$(sed 's/#.*//' "$root/bin/installfog.sh" | awk 'NF { if ($1 == "_finishWebBackup") print last; last = $1 }')
+[[ $(echo $before) == "restoreReports restorePreservedCustomizations" ]]
 check "nothing is between the two" $?
+
+# --- more than one stopped run -----------------------------------------------
+reset "an upgrade from 1.7.9 stops twice, then the older installer runs"
+mkweb "$webdirdest" live 1.7.9
+full=1
+failcp=new
+run
+run
+[[ $rc -eq 1 && $out == *"checkout --detach 1111111"* ]]
+check "run 2 stops and names the older installer (exit $rc)" $?
+# What the 1.7.9 installer does first.
+rm -rf "$box/backups/fog_web_1.7.9.BACKUP"
+holds "$(dated 1.7.9)" live && [[ $(cat "$(dated 1.7.9)/management/other/logo.png") == live ]]
+check "the logo survives the older installer" $?
+
+reset "two stopped runs, then two complete ones"
+mkweb "$webdirdest" live 1.7.9
+full=1
+failcp=new
+run
+run
+failcp=""
+run
+first=$(dated 1.7.9)
+second=$(dated)
+[[ $rc -eq 0 && -d $first && -d $second && $(entries) -eq 3 ]]
+check "run 3 is complete and keeps both backups (exit $rc)" $?
+named "$first" "...OK" && named "$second" "...OK"
+check "run 3 names both, under one heading" $?
+unmarked "$first" && unmarked "$second" && unmarked "$backup"
+check "run 3 removes all markers" $?
+run
+[[ $rc -eq 0 && $out != *"An earlier run"* && -d $first && -d $second ]]
+check "run 4 names nothing and deletes neither" $?
+
+reset "two backups set aside in one second"
+mkweb "$webdirdest" live
+mkweb "$backup" earlier
+: > "$backup/$marker"
+date() { [[ -e $box/called ]] && command date "$@" || { : > "$box/called"; echo 20260101_000000; }; }
+mkweb "$box/backups/fog_web_${version}_20260101_000000.BACKUP" older
+run
+unset -f date
+holds "$box/backups/fog_web_${version}_20260101_000000.BACKUP" older && [[ $(entries) -eq 3 ]]
+check "each has its own name" $?
+
+reset "a stopped run, then a full disk"
+mkweb "$webdirdest" live
+full=1
+failcp=new
+run
+failcp=half
+run
+[[ $rc -eq 1 && -f $backup/$marker ]] && named "$backup" "Failed!"
+check "run 2 stops and names the marked backup (exit $rc)" $?
+[[ $out == *"An earlier run"*"-B <folder> (--backuppath)"* ]]
+check "it does so before the advice to use another folder" $?
 
 reset "no web folder, with the backup of a stopped run"
 mkweb "$backup" earlier
@@ -652,8 +772,8 @@ mkweb "$backup" earlier
 failmv="*/new > *.BACKUP"
 run
 stopped "$webdirdest"
-holds "$backup" earlier && [[ -f $backup/$marker && $(entries) -eq 1 && $out != *"An earlier run"* ]]
-check "the marked backup has its name back, so the next run names it" $?
+holds "$backup" earlier && [[ -f $backup/$marker && $(entries) -eq 1 ]] && named "$backup" "Failed!"
+check "the marked backup has its name back, and the message names it" $?
 
 reset "a link with the name of the marker in the web folder"
 mkweb "$webdirdest" live
@@ -671,9 +791,9 @@ mkweb "$webdirdest" live
 mkweb "$backup" other 1.7.9
 : > "$backup/$marker"
 run
-holds "$box/backups/fog_web_1.7.9.BACKUP" other && holds "$backup" live
-check "it is still renamed after its own version" $?
-named "$box/backups/fog_web_1.7.9.BACKUP" "...OK"
+holds "$(dated 1.7.9)" other && holds "$backup" live && [[ ! -e $box/backups/fog_web_1.7.9.BACKUP ]]
+check "it is renamed after its own version, always with a date" $?
+named "$(dated 1.7.9)" "...OK"
 check "the installer says where it is" $?
 
 echo "web backup failed copy: $pass passed, $fail failed"

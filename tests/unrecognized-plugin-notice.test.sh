@@ -256,9 +256,8 @@ retiredpluginsstripped=""
 #
 # The removal is not new -- it predates this notice and is correct. What is
 # pinned here is that it still happens, that the flag is set only when the
-# directory was really there, and that it returns 0: it sits between a cp and
-# an `errorStat $?` reporting on the BACKUP, so a non-zero here would report a
-# failed backup that did not fail.
+# directory was really there, and that it returns 0: it must never be fatal,
+# because _backupWebTree has already checked the backup.
 reset_old_tree
 retiredpluginsstripped=""
 mkdir -p "${DB_backup_path}/fog_web_${version}.BACKUP/lib/plugins/accesscontrol/class"
@@ -271,7 +270,7 @@ else
 fi
 [[ $retiredpluginsstripped == *accesscontrol* ]] && ok "the strip records that it happened" \
     || bad "the strip did not record that accesscontrol was there"
-[[ $rc -eq 0 ]] && ok "the strip returns 0 (it feeds an errorStat for the backup)" \
+[[ $rc -eq 0 ]] && ok "the strip returns 0 (it must never be fatal)" \
     || bad "the strip returned $rc"
 
 reset_old_tree

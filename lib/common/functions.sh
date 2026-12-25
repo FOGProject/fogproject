@@ -855,6 +855,8 @@ restorePreservedCustomizations() {
         echo " * One or more customizations could not be restored to ${ipxedir}."
         echo " * Nothing was lost -- your files are still in ${customizationsDir}."
         echo "   Copy them back by hand once the install finishes. See $error_log."
+        # The web backup then keeps its marker: see _finishWebBackup().
+        webrestorefailed=1
         return 0
     fi
     errorStat 0
@@ -18693,20 +18695,19 @@ _warnUnrecognizedPlugins() {
 #
 # So a backup whose own FOG_VERSION is not $version is renamed after its own
 # version, with a timestamp if that name is taken. bin/revertfog.sh finds it by
-# its fog_web_*.BACKUP glob. A backup of the same release is still replaced,
-# exactly as before. The files are the version file of each layout: the
-# generated 1.6 one, its tracked fallback, and 1.5's lib/fog/.
+# its fog_web_*.BACKUP glob. An unmarked backup of the same release is still
+# replaced. The files are the version file of each layout: the generated 1.6
+# one, its tracked fallback, and 1.5's lib/fog/.
 #
-# A backup of the same release that holds $webbackupmarker is also renamed,
-# with a timestamp. The run that made it did not finish, so it can be the only
-# good copy, and the live folder can be half built (#3824).
+# A backup that holds $webbackupmarker is always renamed, and always with a
+# timestamp. The run that made it did not finish, so it can be the only good
+# copy, and the live folder can be half built (#3824). After such a run
+# offerRevert() names the older installer, and that one deletes the backup
+# named after its own version.
 #
-# $webbackupkept is the new name of a marked backup of either kind, for
-# _reportKeptWebBackup(). A stopped upgrade leaves one that holds the older
-# release.
-#
-# Returns the status of the rename, and leaves its error on stderr: a backup
-# that could not be set aside must not be replaced (#3824).
+# Prints the new name when it renames. Returns the status of the rename, and
+# leaves its error on stderr: a backup that could not be set aside must not be
+# replaced (#3824).
 _setAsideOtherVersionWebBackup() {
     local backup="${DB_backup_path}/fog_web_${version}.BACKUP"
     [[ -d $backup ]] || return 0
@@ -18719,10 +18720,20 @@ _setAsideOtherVersionWebBackup() {
     held="${held:-$version}"
     [[ $held == "$version" && ! -f $backup/$webbackupmarker ]] && return 0
     local dest="${DB_backup_path%/}/fog_web_${held}.BACKUP"
-    [[ -e $dest ]] && dest="${DB_backup_path%/}/fog_web_${held}_$(date +%Y%m%d_%H%M%S).BACKUP"
-    mv "$backup" "$dest" || return 1
-    [[ -f $dest/$webbackupmarker ]] && webbackupkept="$dest"
-    return 0
+    [[ -e $dest || -f $backup/$webbackupmarker ]] && dest=$(_datedWebBackup "$held")
+    mv "$backup" "$dest" && echo "$dest"
+}
+# _datedWebBackup <release>
+#
+# Prints a free name with a timestamp for a backup that holds <release>. mv
+# would put the backup inside a folder that has the name already.
+_datedWebBackup() {
+    local dest="${DB_backup_path%/}/fog_web_$1_$(date +%Y%m%d_%H%M%S).BACKUP"
+    while [[ -e $dest ]]; do
+        sleep 1
+        dest="${DB_backup_path%/}/fog_web_$1_$(date +%Y%m%d_%H%M%S).BACKUP"
+    done
+    echo "$dest"
 }
 # A file with this name in a web backup means that the run which made it has
 # not restored everything from it yet. _finishWebBackup() removes it.
@@ -18730,22 +18741,36 @@ _setAsideOtherVersionWebBackup() {
 # a dot name, and bin/revertfog.sh removes it from the folder it restores.
 webbackupmarker=".fog-web-incomplete"
 # Removes $webbackupmarker, so the next run of the same release can replace the
-# backup. bin/installfog.sh calls it directly after restoreReports(), the last
-# step that restores what only the backup still holds. Until then a stopped run
-# keeps its backup: backupReports() empties ../rpttmp at the start of the next
-# run. A failed restore, or a failed copy in backupReports(), keeps it too.
+# backup. bin/installfog.sh calls it directly after the last step that puts the
+# admin's files back: restorePreservedCustomizations() on a full server,
+# restoreReports() on a storage node. Until then a stopped run keeps its
+# backup, because the next run makes the other copies of those files again from
+# the half-built web folder.
+#
+# Also from the older backups, which this run named: a later run does not name
+# them again. After a failed restore, or a failed copy in backupReports(), all
+# markers stay.
 _finishWebBackup() {
-    [[ -z $webrestorefailed && -z $reportsbackupfailed ]] && rm -f "${DB_backup_path}/fog_web_${version}.BACKUP/$webbackupmarker" >>$error_log 2>&1
+    [[ -z $webrestorefailed && -z $reportsbackupfailed ]] \
+        && rm -f "${DB_backup_path%/}"/fog_web_*.BACKUP/"$webbackupmarker" >>$error_log 2>&1
     return 0
 }
-# Names the backup of a stopped run that _setAsideOtherVersionWebBackup() kept.
-# This run does not restore from it, so the admin has to know where it is.
+# _reportKeptWebBackup [backup of this run]
+#
+# Names every backup of a stopped run, except the one given. No run restores
+# from them, so the admin has to know where they are.
 _reportKeptWebBackup() {
-    [[ -n $webbackupkept ]] || return 0
-    echo
-    echo "   An earlier run of the installer did not finish. The web files from"
-    echo "   before that run are in:"
-    echo "     $webbackupkept"
+    local kept found=""
+    for kept in "${DB_backup_path%/}"/fog_web_*.BACKUP; do
+        [[ -f $kept/$webbackupmarker && $kept != "$1" ]] || continue
+        if [[ -z $found ]]; then
+            echo "   An earlier run of the installer did not finish. The web files from"
+            echo "   before that run are in:"
+        fi
+        found=1
+        echo "     $kept"
+    done
+    [[ -n $found ]] || return 0
     echo "   Files that you added, such as a logo or a report, can be only there."
     echo
 }
@@ -18769,9 +18794,6 @@ _backupWebTree() {
     # The backup path can be gone since the last run. backupDB() makes it too.
     if work=$(mkdir -p "$DB_backup_path" 2>&1 && mktemp -d "${backup%.BACKUP}.partial.XXXXXX" 2>&1); then
         if err=$(_replaceWebBackup "$src" "$work" "$backup" 2>&1); then
-            # Its last line. A variable set in the subshell is lost here.
-            webbackupkept="${err##*$'\n'}"
-            webbackupkept="${webbackupkept#kept=}"
             rm -rf "$work" >>$error_log 2>&1
             return 0
         fi
@@ -18802,6 +18824,8 @@ _backupWebTree() {
         echo "     $left"
     done
     [[ -n $found ]] && echo
+    # Here too: a next run with -B looks in another folder.
+    _reportKeptWebBackup
     # Both callers stop the FOG services before configureHttpd: a full server
     # in configureMySql, a storage node in installfog.sh.
     echo "   The web folder was not changed. The web service, PHP-FPM and the FOG"
@@ -18817,27 +18841,22 @@ _backupWebTree() {
 #
 # The steps of _backupWebTree() that can fail. Errors go to stderr. An earlier
 # backup moves into the work folder only when the new copy is complete, and
-# moves back when the new copy cannot take its name. So does the marked backup
-# of a stopped run, or the next run would not report it.
-#
-# On success the last line of the output is "kept=" and $webbackupkept.
+# moves back when the new copy cannot take its name. So does a backup that was
+# set aside.
 _replaceWebBackup() {
-    local src="$1" work="$2" backup="$3"
+    local src="$1" work="$2" backup="$3" aside
     cp -RT "$src" "$work/new" || return 1
     # Removed first: the web user can put a link with this name in the web
     # folder, and root would then write to the target of the link.
     rm -rf "$work/new/$webbackupmarker" || return 1
     : > "$work/new/$webbackupmarker" || return 1
-    _setAsideOtherVersionWebBackup || return 1
+    aside=$(_setAsideOtherVersionWebBackup) || return 1
     if [[ -d $backup ]]; then
         mv "$backup" "$work/earlier" || return 1
     fi
-    if mv "$work/new" "$backup"; then
-        echo "kept=$webbackupkept"
-        return 0
-    fi
+    mv "$work/new" "$backup" && return 0
     [[ -d $work/earlier ]] && mv "$work/earlier" "$backup"
-    [[ -n $webbackupkept ]] && mv "$webbackupkept" "$backup"
+    [[ -n $aside ]] && mv "$aside" "$backup"
     return 1
 }
 # writeFogConfig <dest> <token>
@@ -19290,8 +19309,6 @@ configureHttpd() {
     # Set when a copy from the backup fails. The backup then keeps its marker,
     # so the next run does not delete it. See _finishWebBackup().
     webrestorefailed=""
-    # The backup of an earlier stopped run, when this step keeps one.
-    webbackupkept=""
     # Which retired plugins were actually in the tree just backed up. Set by
     # _stripRetiredPlugins below, read by _warnUnrecognizedPlugins, because by
     # the time that runs the evidence has been deleted. The list itself is
@@ -19322,8 +19339,7 @@ configureHttpd() {
         # keeps that name, the installer stops, also with -X.
         _setAsideOtherVersionWebBackup >>$error_log 2>&1
         if [[ -d ${DB_backup_path}/fog_web_${version}.BACKUP ]] \
-            && ! mv "${DB_backup_path}/fog_web_${version}.BACKUP" \
-                "${DB_backup_path}/fog_web_${version}_$(date +%Y%m%d_%H%M%S).BACKUP" >>$error_log 2>&1; then
+            && ! mv "${DB_backup_path}/fog_web_${version}.BACKUP" "$(_datedWebBackup "$version")" >>$error_log 2>&1; then
             errorStat 1
             exit 1
         fi
@@ -19369,7 +19385,7 @@ configureHttpd() {
     else
         echo "Skipped"
     fi
-    _reportKeptWebBackup
+    _reportKeptWebBackup "${DB_backup_path%/}/fog_web_${version}.BACKUP"
     # Independent of --oldcopy: the backup this step just took is where a
     # hand-placed plugin now only exists, whether or not anything copies it
     # back automatically.

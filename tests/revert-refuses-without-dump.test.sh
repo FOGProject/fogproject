@@ -300,12 +300,19 @@ has "$calls" "--execute=SELECT 1" "C19. the read-only credential probe still ran
 
 # ---------------------------------------------------------------------------
 # D. A real revert from the backup of an installer run that did not finish.
-#    Such a backup holds .fog-web-incomplete (#3824). The tree comes back, and
-#    the marker does not go into the live web folder.
+#    Such a backup holds .fog-web-incomplete, and the next run gave it a dated
+#    name (#3824). The backup of that next run is newer and holds a 1.6 tree.
+#    The 1.5 tree comes back, and the marker does not go into the live web
+#    folder.
 # ---------------------------------------------------------------------------
-echo "  D. a real revert from a marked web backup"
+echo "  D. a real revert from a marked web backup with a dated name"
 rm -rf "$PROG/customizations"
 touch "$WEBBAK/.fog-web-incomplete"
+mv "$WEBBAK" "$BACKUPS/fog_web_1.5.10.2518_20260829_010000.BACKUP"
+mkdir -p "$WEBBAK/src/Base"
+echo "<?php" > "$WEBBAK/src/Base/System.php"
+touch -d '+1 minute' "$WEBBAK"
+WEBBAK="$BACKUPS/fog_web_1.5.10.2518_20260829_010000.BACKUP"
 runrevert --yes
 is "$rc" "0" "D1. exits zero"
 is "$(cat "$WEBTREE/MARKER" 2>/dev/null)" "restored 1.5 tree" "D2. the 1.5 tree is the live web folder"

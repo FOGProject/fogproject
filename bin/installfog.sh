@@ -2050,8 +2050,6 @@ while [[ -z $blGo ]]; do
                     # before checkWebTier means the tier is checked in the
                     # state it will actually be served in.
                     restoreReports
-                    # #3824: directly after the last restore, not earlier.
-                    _finishWebBackup
                     checkWebTier
                     backupDB
                     # Immediately before the migration, so offerRevert() can
@@ -2079,6 +2077,8 @@ while [[ -z $blGo ]]; do
                     # the admin's own files back on top of fresh defaults
                     # rather than being overwritten by them.
                     restorePreservedCustomizations
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     # AFTER the restore, not with the kernels inside
                     # downloadfiles(): the restore above copies the preserved
                     # refind set back unconditionally, so anything signed

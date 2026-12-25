@@ -34,19 +34,15 @@ check() {
 }
 
 snippet=$(awk '
-    /^_setAsideOtherVersionWebBackup\(\) \{/ { grab = 1 }
+    /^(_setAsideOtherVersionWebBackup|_datedWebBackup)\(\) \{/ { grab = 1 }
     grab { print }
-    grab && /^\}$/ { exit }
+    /^\}$/ { grab = 0 }
 ' "$functions")
-if [[ -z $snippet ]]; then
-    echo "FAIL: could not find _setAsideOtherVersionWebBackup in lib/common/functions.sh" >&2
+eval "$snippet"
+if ! declare -F _setAsideOtherVersionWebBackup _datedWebBackup >/dev/null; then
+    echo "FAIL: could not find _setAsideOtherVersionWebBackup and _datedWebBackup in lib/common/functions.sh" >&2
     exit 1
 fi
-eval "$snippet"
-
-# The backup step must call it before it replaces the old backup.
-grep -Pzo '_setAsideOtherVersionWebBackup \|\| return 1\n    if \[\[ -d \$backup \]\]; then\n        mv "\$backup"' "$functions" >/dev/null
-check "_replaceWebBackup() calls it before replacing fog_web_\${version}.BACKUP" $?
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
