@@ -95,6 +95,61 @@ final class V2Handler extends FOGBase
      */
     const CONFLICTS = ['exclude', 'replace'];
     /**
+     * The 404 of a path whose object is not there, or is one the caller may
+     * not see. Null when the operation can run.
+     *
+     * The dispatcher asks before it reads the key, the query and the body, so
+     * a malformed request gives one answer for both (#3769). The operation
+     * asks again: the object can go away in between.
+     *
+     * V2Scope::has() decides for the rows no v2 list shows the caller, in one
+     * query. The checks of the operation come after it, for a boot PIN and for a
+     * plugin that bounds the object and not the list.
+     *
+     * It is one transaction, in which a statement that fails throws, so an
+     * object that cannot be read is a 500 and not a missing one.
+     *
+     * The transaction can run again (#3437). The first use of a hook event
+     * writes its name, and the database can refuse that write.
+     *
+     * @param array $route An entry of V2Routes::all() with an id in its path.
+     * @param int   $id    The id.
+     *
+     * @throws \PDOException when a read fails.
+     *
+     * @return RouteProblem|null
+     */
+    public static function missing(array $route, $id)
+    {
+        $class = $route['class'];
+        try {
+            self::$DB->retryTransaction(static function () use ($route, $class, $id) {
+                if (!V2Scope::has($class, $id)) {
+                    throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
+                }
+                $entity = RouteRead::_newEntity($class, $id);
+                // load() keeps its error to itself, and an object that was not
+                // read names no owner, so it would pass as visible.
+                if (self::$DB->error) {
+                    throw new \PDOException('The object of the path could not be read.');
+                }
+                if ('agentenrollment' === $class) {
+                    // V2Scope shows the pending ones only, and the actions
+                    // answer 409 for another. The host of the row decides, as
+                    // in RouteAgent::agentEnrollmentDecide().
+                    RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class), true);
+
+                    return;
+                }
+                self::_assertVisible($class, $entity, $id, 'GET' !== $route['method']);
+            });
+        } catch (RouteProblem $e) {
+            return $e;
+        }
+
+        return null;
+    }
+    /**
      * Runs one operation.
      *
      * @param ReadScope $scope The scope of the read, armed for the route.

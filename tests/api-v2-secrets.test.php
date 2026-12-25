@@ -580,8 +580,8 @@ foreach ([502, 999] as $pin) {
     $refused(
         "a tag does not tell a hidden PIN from a missing one: $pin",
         $v2('DELETE', '/boot-pins/' . $pin, null, ['HTTP_IF_MATCH' => '"x"', 'SNAP_HIDE' => 'multicastsession:920'] + $perms('task.task')),
-        422,
-        'request.if_match_refused'
+        404,
+        'boot_pin.not_found'
     );
 }
 foreach (['an administrator' => [], 'a caller who may ask for one' => $perms('task.task')] as $who => $env) {
@@ -662,11 +662,12 @@ $t->check('no refusal made a token', $rows === (int)$one('SELECT COUNT(*) FROM `
 $refused('a missing token', $v2('DELETE', '/agent-tokens/999'), 404, 'agent_token.not_found');
 // No operation gives the tag of these two, so no If-Match can be checked. `*`
 // matched every object, and the delete went through.
-foreach (['/agent-tokens/601', '/boot-pins/501', '/agent-tokens/999'] as $path) {
+// A missing one is a 404 before the tag is read (#3769).
+foreach (['/agent-tokens/601' => null, '/boot-pins/501' => null, '/agent-tokens/999' => 'agent_token.not_found'] as $path => $missing) {
     // A blank one is a space: proc_open() drops an empty value.
     foreach (['"stale"', '*', ' '] as $tag) {
         $r = $v2('DELETE', $path, null, ['HTTP_IF_MATCH' => $tag]);
-        $refused("$path with the If-Match '$tag'", $r, 422, 'request.if_match_refused');
+        $refused("$path with the If-Match '$tag'", $r, $missing ? 404 : 422, $missing ?: 'request.if_match_refused');
         $t->check("$path does not answer a tag for '$tag'", !isset($r['headers']['etag']));
     }
 }
