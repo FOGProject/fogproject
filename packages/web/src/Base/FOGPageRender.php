@@ -1911,8 +1911,7 @@ trait FOGPageRender
         $labelClass,
         array $hostIDs = [],
         int $imageID = 0
-    )
-    {
+    ) {
         $TaskType = new TaskType($type);
         $issnapintask = $TaskType->isSnapinTasking();
         $isinitneeded = $TaskType->isInitNeededTasking();
