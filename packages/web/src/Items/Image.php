@@ -958,7 +958,9 @@ class Image extends FOGController
      * refused capture until it lands. So with $since, an image that came back
      * after that time still refuses, or the next try would take its files.
      *
-     * A check that fails refuses too.
+     * A check that fails refuses too. An entry whose folder nobody can know
+     * does not: it would refuse every image, not only the one in its folder.
+     * The FOG error log names it.
      *
      * @param string $path    the image path of the folder
      * @param array  $places  where the files go, as masterPlaces() gives it
@@ -998,7 +1000,7 @@ class Image extends FOGController
                 if ($before && '' !== $since) {
                     $before = array_diff_key($before, RecycleBin::restoredSince('image', $since));
                 }
-                $need = RecycleBin::itemNeedingAt('image', $path, $group, $ip, $root, $binNeeds);
+                $need = RecycleBin::itemNeedingAt('image', $path, $group, $ip, $root, $binNeeds, true);
                 if (null !== $need) {
                     return $named && self::_mayName($need['id'], true)
                         ? sprintf(
@@ -1358,6 +1360,9 @@ class Image extends FOGController
      * - Each of them with ImageArchiveStore::DROP: a delete of it began.
      *
      * The whole name must match, so an image with a longer name is not one.
+     * With no image folder there is no kept name: a caller cuts the name at
+     * ASIDE, and has '' when it is not there. PHP 7.4 also warns about
+     * strpos() with an empty needle.
      *
      * A change of the image path moves no files: the image folder stays at
      * the old path, and so do its kept copies.
@@ -1371,7 +1376,8 @@ class Image extends FOGController
      */
     public static function keptName(string $name, string $image): ?array
     {
-        if (0 !== strpos($name, $image)
+        if ('' === $image
+            || 0 !== strpos($name, $image)
             || 1 !== preg_match(
                 '/^' . self::keptPattern() . '$/Di',
                 substr($name, strlen($image)),

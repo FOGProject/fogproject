@@ -105,8 +105,8 @@ the scheduler, the status page and `content.php`.
 - **D14. The view of `deletedObjects` holds deleted images only.** The archive
   sweep of a node keeps the archives of images in Recently Deleted (#3523). The
   view builds `doSnapshot` again from the saved `imageArchive` rows, the image
-  ID and the image path. It returns `doName` as an empty string and
-  `doDeletedBy` as NULL. The rest of the saved copy, and the rows of every other
+  ID and the image path. It returns `doName`, `doFilePath` and `doFileGroups`
+  (#3781) as empty strings and `doDeletedBy` as NULL. The rest of the saved copy, and the rows of every other
   type, stay on the main server. A copy that cannot be read stays unreadable, so
   the sweep stops.
 

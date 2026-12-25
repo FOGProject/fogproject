@@ -32,7 +32,9 @@
  *     another path, or no row, the capture is refused and its upload stays.
  *  9. An image in Recently Deleted that has its files in the folder, or in a
  *     folder in it: refused, and the next tries too when that image comes back
- *     (#3781). Allowed: one around the folder, on another disk, or gone.
+ *     (#3781). Allowed: one around the folder, on another disk, or gone. The
+ *     same with a damaged copy. One whose folder nobody can know stops no
+ *     capture, only a delete.
  * 10. The clean-up keeps a replaced copy that holds a kept copy of another
  *     image, live or in Recently Deleted, and one that it cannot look into.
  *     The capture lands, and the audit row says why the copy stays.
@@ -501,7 +503,7 @@ $refusal = static function ($name, $path) use ($root) {
     return "The image \"$name\" in Recently Deleted still has its files in the folder $root/$path."
         . ' Delete it there for good, or change the path of this image. Nothing was moved or deleted.';
 };
-$next = 100;
+$next = 400;
 /** @var array<string, array{string, string, int, bool}> $places */
 $places = [
     // the path of the deleted image, that of the new one, the storage group
@@ -515,11 +517,21 @@ $places = [
     'the same start of the name' => ['bin7', 'bin70', 1, false],
     'another storage group with another disk' => ['bin8', 'bin8', 2, false],
 ];
+// Each of them with a damaged copy too: the entry has the place in columns, so
+// only its own folder is refused.
+foreach ($places as $what => $place) {
+    $place[0] = str_replace('bin', 'cut', $place[0]);
+    $place[1] = str_replace(['bin', 'Bin'], ['cut', 'Cut'], $place[1]);
+    $places["a damaged copy, $what"] = $place;
+}
 foreach ($places as $what => list($old, $path, $group, $refused)) {
     $addImage($gone = ++$next, "Old $gone", $old, $group);
     // On the other disk, not on this one.
     $group < 2 && $put(trim($old, '/'), "the files of $gone");
     $entry = $delete($gone);
+    if (0 === strpos($what, 'a damaged copy')) {
+        $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{' WHERE `doID` = $entry");
+    }
     $addImage($new = ++$next, "New $new", $path);
     $a = $addCapture($new);
     $before = $tree();
@@ -570,7 +582,7 @@ $t->check(
     '##' !== $got && $before === $tree() && [3, 0] === $stored($a)
 );
 
-// Recently Deleted cannot be read: the table, then one entry.
+// Recently Deleted cannot be read.
 $unread = "FOG could not check whether an image in Recently Deleted has its files in the folder $root/binq."
     . ' The FOG error log has the cause. Nothing was moved or deleted.';
 BinReadStatement::arm($pdo, 0, static function () use ($pdo) {
@@ -580,14 +592,6 @@ $got = ckoCheckout($a, 1);
 $ran = BinReadStatement::disarm();
 $ran && $pdo->exec('RENAME TABLE `gone_deletedObjects` TO `deletedObjects`');
 $t->check("a failed read stops the capture ($got)", $ran && $unread === $got && $before === $tree() && [3, 0] === $stored($a));
-$copy = $pdo->query("SELECT `doSnapshot` FROM `deletedObjects` WHERE `doID` = $entry")->fetchColumn();
-$pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{' WHERE `doID` = $entry");
-$got = ckoCheckout($a, 1);
-$t->check(
-    "an entry that cannot be read stops the capture, and the text does not name it ($got)",
-    $unread === $got && $before === $tree() && [3, 0] === $stored($a)
-);
-$pdo->prepare("UPDATE `deletedObjects` SET `doSnapshot` = ? WHERE `doID` = $entry")->execute([$copy]);
 
 // The image comes back between the two reads. The client tries again until
 // its capture lands, so the next tries must not take the files either.
@@ -604,6 +608,45 @@ $t->check("and the next try too ($got)", $now === $got && $before === $tree() &&
 $pdo->exec("UPDATE `auditLog` SET `alCreatedTime` = '2000-01-01 00:00:00' WHERE `alType` = 'image.restored'");
 $got = ckoCheckout($a, 1);
 $t->check("a restore from before the task stops nothing ($got)", '##' === $got && "upload $a" === ($tree()['binq/d1p1.img'] ?? ''));
+
+// A copy that was damaged before FOG kept the place in columns: nobody knows
+// its folder, so no capture stops, and the log names it once. The entry behind
+// it still counts.
+@mkdir(FOG_LOG_DIR . '/' . FOGBase::FAULT_LOG_SUBDIR, 0700, true);
+$faults = static function () {
+    return implode('', array_map('file_get_contents', glob(FOG_LOG_DIR . '/' . FOGBase::FAULT_LOG_SUBDIR . '/*.log')));
+};
+binImage($pdo, 130, 'Lost', 'lost');
+$pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{' WHERE `doObjectID` = 130");
+binImage($pdo, 131, 'Behind', 'behind');
+foreach (['lost' => 'its own folder', 'other' => 'an unrelated folder', 'behind' => 'the folder of another entry'] as $path => $what) {
+    $put($path, "the files at $path");
+    $addImage($id = ++$next, "New $id", $path);
+    $a = $addCapture($id);
+    $before = $tree();
+    $got = ckoCheckout($a, 1);
+    $t->check(
+        "an entry with no known folder, a capture into $what ($got)",
+        'behind' === $path
+            ? $refusal('Behind', $path) === $got && $before === $tree()
+            : '##' === $got && "upload $a" === ($tree()["$path/d1p1.img"] ?? '')
+    );
+}
+$said = $faults();
+$t->check(
+    "the error log names that entry once, and says how to end it ($said)",
+    1 === substr_count($said, 'The copy of the image Lost (id 130) in Recently Deleted cannot be read')
+        && false !== strpos($said, 'A capture can replace its files. To end this message, delete it there for good.')
+);
+// The same entry stops the check of a delete.
+$got = '';
+try {
+    RecycleBin::itemNeedingAt('image', 'free', 1, '10.9.0.1', $root);
+} catch (\RuntimeException $e) {
+    $got = $e->getMessage();
+}
+$t->check("a delete does not go on without its folder ($got)", 'The copy of Lost in Recently Deleted cannot be read' === $got);
+$pdo->exec('DELETE FROM `deletedObjects` WHERE `doObjectID` IN (130, 131)');
 
 // ------------------------------- 10: the clean-up and nested copies (#3781)
 

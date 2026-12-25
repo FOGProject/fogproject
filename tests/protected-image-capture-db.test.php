@@ -172,15 +172,27 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = REPLACE(`doSnapshot`, 'GroupID\":1', 'GroupID\":2')");
         $r = $capture();
         $t->check("POST $base/$kind/1/task: one in another place stops no task, got " . $r['status'], '1:2' === $tasks());
-        // Its saved copy cannot be read.
-        $pdo->exec('DELETE FROM `tasks`');
+        // Its saved copy cannot be read. Only its own folder is refused, and
+        // none when no column has the folder.
         $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{'");
-        $r = $capture();
-        $t->check(
-            "POST $base/$kind/1/task: an entry that cannot be read is a 400 that does not name it, got " . $r['status'] . ' ' . substr($r['body'], 0, 300),
-            400 === $r['status'] && false !== strpos($r['body'], 'FOG could not check whether an image in Recently Deleted')
-                && false === strpos($r['body'], 'Old') && '' === $tasks()
-        );
+        foreach ([
+            'its own folder' => ["'img1'", "'[1]'", true],
+            'another folder' => ["'img10'", "'[1]'", false],
+            'another place' => ["'img1'", "'[2]'", false],
+            'no storage group, so the lowest one' => ["'img1'", "'[]'", true],
+            'a folder that nobody knows' => ['NULL', 'NULL', false],
+        ] as $what => list($folder, $groups, $refused)) {
+            $pdo->exec('DELETE FROM `tasks`');
+            $pdo->exec("UPDATE `deletedObjects` SET `doFilePath` = $folder, `doFileGroups` = $groups");
+            $r = $capture();
+            $t->check(
+                "POST $base/$kind/1/task: a damaged entry, $what, got " . $r['status'] . ' ' . substr($r['body'], 0, 300),
+                $refused
+                    ? 400 === $r['status'] && false !== strpos($r['body'], $gone) && '' === $tasks()
+                    : '1:2' === $tasks()
+            );
+        }
+        $pdo->exec('DELETE FROM `tasks`');
         // Deleted for good: its files do not count.
         $pdo->exec('DELETE FROM `deletedObjects`');
         $r = $capture();

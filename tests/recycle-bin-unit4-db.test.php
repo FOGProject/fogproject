@@ -668,6 +668,48 @@ foreach (['image' => 'u4bad', 'snapin' => 'u4bad.exe'] as $type => $path) {
     $t->check("$label: with the entry gone, the files go", 1 === count($deleter()['deleted']));
 }
 
+// The delete keeps the place of the files in columns (#3781): the folder in
+// one spelling, and the storage groups at the time of the delete.
+$place = static function ($type, $id) use ($pdo) {
+    return $pdo->query("SELECT doFilePath, doFileGroups FROM deletedObjects WHERE BINARY doType='$type' AND doObjectID=$id")
+        ->fetch(\PDO::FETCH_NUM);
+};
+$nextID = 3000; // past the snapins of the fixtures
+foreach (['image' => '/U4Place/', 'snapin' => 'U4place.exe'] as $type => $path) {
+    $plain = trim(strtolower($path), '/');
+    foreach ([
+        'the page' => static function ($id) use ($pageDelete, $type) {
+            return $pageDelete($type, $id, 'mass', 0);
+        },
+        'the page of the item' => static function ($id) use ($pageDelete, $type) {
+            return $pageDelete($type, $id, 'single', 0);
+        },
+        'the API' => static function ($id) use ($api, $type) {
+            return $api($type, $id);
+        }
+    ] as $how => $remove) {
+        $label = "$type, deleted by $how";
+        $a = $add($type, $path, 801);
+        $pdo->exec('image' === $type
+            ? "INSERT INTO imageGroupAssoc (igaImageID,igaStorageGroupID,igaPrimary) VALUES ($a,802,0)"
+            : "INSERT INTO snapinGroupAssoc (sgaSnapinID,sgaStorageGroupID,sgaPrimary) VALUES ($a,802,0)");
+        $status($label, 200, $remove($a));
+        $got = $place($type, $a);
+        $t->check("$label: the columns have the place (" . json_encode($got) . ')', [$plain, '[801,802]'] === $got);
+        // The rows of its groups are gone, and a group that goes later
+        // changes nothing here.
+        $pdo->exec("UPDATE nfsGroups SET ngID=899 WHERE ngID=802");
+        $t->check("$label: a change of the groups does not change it", $got === $place($type, $a));
+        $pdo->exec("UPDATE nfsGroups SET ngID=802 WHERE ngID=899");
+    }
+    $a = $add($type, $path, 0);
+    $status("$type with no storage group: the delete", 200, $api($type, $a));
+    $t->check("$type with no storage group: an empty list, not unknown", [$plain, '[]'] === $place($type, $a));
+}
+$pdo->exec("INSERT INTO printers (pID,pAlias) VALUES (4781,'u4-printer')");
+$status('a type that holds no files: the delete', 200, $api('printer', 4781));
+$t->check('a type that holds no files: the place stays NULL', [null, null] === $place('printer', 4781));
+
 // A restore lands after the first read of the live images and before the read
 // of the entries: neither read has the image. The last live read finds it.
 $keysRead = '/FROM `deletedObjects` WHERE `doType` = \? ORDER BY `doID`/';

@@ -261,7 +261,9 @@ class RecycleBin extends FOGBase
         $entry = RecyclePolicy::registry()[$type];
         foreach (RowSnapshot::captureMap($entry, $pending, $ids, $map) as $id => $json) {
             $name = (string)($pending[$id]['row'][$entry['name']] ?? '');
-            if (false !== self::_store($type, $id, $name, $json)->error) {
+            // Read back from the copy, so the two cannot differ (#3781).
+            $place = isset(RecyclePolicy::HELD_FILES[$type]) ? self::filePlace($type, json_decode($json, true)) : null;
+            if (false !== self::_store($type, $id, $name, $json, $place)->error) {
                 throw new \PDOException('Unable to store the Recently Deleted copy');
             }
             // The entry that holds this object's file deletes (#3158).
@@ -333,8 +335,8 @@ class RecycleBin extends FOGBase
      * Image::folderUsedAt() and Snapin::fileNamedByOtherAt() for the live
      * ones, with the same rule for the place. Image::keptCopyInside() asks it
      * for a delete and for a capture, and Image::deletedImageRefusal() before
-     * anything writes into an image folder (#3781). It reads the saved copies:
-     * an entry deleted without its files has no row in the delete queue.
+     * anything writes into an image folder (#3781). It reads the entries: one
+     * deleted without its files has no row in the delete queue.
      *
      * One pass of the deleter asks for each row and node, so $read keeps what
      * each entry needs, and no copy is read twice. An answer that keeps the
@@ -343,14 +345,22 @@ class RecycleBin extends FOGBase
      * in $read. A copy of an image or a snapin never changes, so none is
      * missed.
      *
+     * The place of an entry can be unknown: its copy was damaged before FOG
+     * kept the place in columns. A delete must stop then, as it cannot be
+     * undone. A capture must not: one such entry would stop every capture on
+     * the server (#3781).
+     *
      * @param string $type     image or snapin
      * @param string $path     the path the delete would remove
      * @param int    $groupId  the node's group
      * @param string $ip       the node's address
      * @param string $nodePath the node's path for the type
      * @param array  $read     what the pass read so far, by type
+     * @param bool   $skipLost true to log an entry whose place is unknown and
+     *                         go on. Never for a delete
      *
-     * @throws \Exception when an entry cannot be read, so the caller keeps
+     * @throws \Exception when the entries cannot be read, or the place of one
+     *                    is unknown without $skipLost, so the caller keeps
      *                    the files
      *
      * @return array|null ['id' => int, 'name' => string] of the first entry,
@@ -362,7 +372,8 @@ class RecycleBin extends FOGBase
         int $groupId,
         string $ip,
         string $nodePath,
-        array &$read = []
+        array &$read = [],
+        bool $skipLost = false
     ): ?array {
         $path = StorageNode::plainPath($path);
         $read += [$type => []];
@@ -370,7 +381,7 @@ class RecycleBin extends FOGBase
         if (null !== $found) {
             return $found;
         }
-        self::_readNeeds($type, $read[$type]);
+        self::_readNeeds($type, $read[$type], $skipLost);
         return self::_needing($read[$type], $type, $path, $groupId, $ip, $nodePath);
     }
 
@@ -445,21 +456,26 @@ class RecycleBin extends FOGBase
 
     /**
      * Brings $needs up to date with the entries of a type. It reads every
-     * entry's key, and the copy of the new ones only, one copy at a time.
+     * entry's key, and the place of the new ones only, one entry at a time.
      * The keys are compared, not the highest one: two deletes can commit in
      * the other order than their ids.
      *
-     * @param string $type  image or snapin
-     * @param array  $needs entry key => [id, name, path, groups]
+     * The place comes from its columns, so a damaged copy does not matter.
+     * The copy is read only when they do not have it (#3781).
      *
-     * @throws \Exception when an entry cannot be read
+     * @param string $type     image or snapin
+     * @param array  $needs    entry key => [id, name, path, groups]
+     * @param bool   $skipLost see itemNeedingAt(). The entry is not put in
+     *                         $needs, so a delete with the same $needs stops
+     *
+     * @throws \Exception when the entries cannot be read, or the place of one
+     *                    is unknown without $skipLost
      *
      * @return void
      */
-    private static function _readNeeds(string $type, array &$needs): void
+    private static function _readNeeds(string $type, array &$needs, bool $skipLost): void
     {
-        $spec = RecyclePolicy::HELD_FILES[$type];
-        list($table, , $group) = $spec['groups'];
+        static $logged = [];
         $keys = self::$DB->link()->prepare(
             'SELECT CONCAT(`doID`, \' \', `doDeletedAt`), `doID` FROM `deletedObjects` WHERE `doType` = ? ORDER BY `doID`'
         );
@@ -467,7 +483,9 @@ class RecycleBin extends FOGBase
         $now = $keys->fetchAll(\PDO::FETCH_KEY_PAIR);
         $needs = array_intersect_key($needs, $now);
         $copy = self::$DB->link()->prepare(
-            'SELECT `doType`, `doObjectID`, `doName`, `doSnapshot` FROM `deletedObjects` WHERE `doID` = ?'
+            'SELECT `doType`, `doObjectID`, `doName`, `doFilePath`, `doFileGroups`,'
+            . ' IF(`doFilePath` IS NOT NULL AND JSON_VALID(`doFileGroups`), NULL, `doSnapshot`) AS `doSnapshot`'
+            . ' FROM `deletedObjects` WHERE `doID` = ?'
         );
         foreach (array_diff_key($now, $needs) as $key => $id) {
             $copy->execute([$id]);
@@ -478,19 +496,62 @@ class RecycleBin extends FOGBase
             if (!$entry || $type !== $entry['doType']) {
                 continue;
             }
-            $snapshot = json_decode((string)$entry['doSnapshot'], true);
-            if (!is_array($snapshot['root']['row'] ?? null)) {
-                throw new \RuntimeException(
-                    sprintf(_('The copy of %s in Recently Deleted cannot be read'), $entry['doName'])
-                );
+            if (null === $entry['doSnapshot']) {
+                $groups = json_decode((string)$entry['doFileGroups'], true);
+                $place = is_array($groups)
+                    ? ['path' => (string)$entry['doFilePath'], 'groups' => array_map('intval', $groups)]
+                    : null;
+            } else {
+                $place = self::filePlace($type, json_decode((string)$entry['doSnapshot'], true));
             }
-            $needs[$key] = [
-                'id' => (int)$entry['doObjectID'],
-                'name' => (string)$entry['doName'],
-                'path' => StorageNode::plainPath((string)($snapshot['root']['row'][$spec['path']] ?? '')),
-                'groups' => array_map('intval', array_column((array)($snapshot['tables'][$table] ?? []), $group))
-            ];
+            if (null === $place) {
+                if (!$skipLost) {
+                    throw new \RuntimeException(
+                        sprintf(_('The copy of %s in Recently Deleted cannot be read'), $entry['doName'])
+                    );
+                }
+                if (!isset($logged[$key])) {
+                    $logged[$key] = true;
+                    self::logFault(
+                        sprintf(
+                            'The copy of the %s %s (id %d) in Recently Deleted cannot be read, so FOG does not know its'
+                            . ' folder. A capture can replace its files. To end this message, delete it there for good.',
+                            $type,
+                            $entry['doName'],
+                            $entry['doObjectID']
+                        )
+                    );
+                }
+                continue;
+            }
+            $needs[$key] = ['id' => (int)$entry['doObjectID'], 'name' => (string)$entry['doName']] + $place;
         }
+    }
+
+    /**
+     * Where the files of a saved image or snapin are. The delete and the
+     * step gh3781-deleted-file-place store it in `doFilePath` and
+     * `doFileGroups`.
+     *
+     * @param string $type     a type of RecyclePolicy::HELD_FILES
+     * @param mixed  $snapshot the decoded copy
+     *
+     * @return array|null ['path' => string, as StorageNode::plainPath() gives
+     *                    it, 'groups' => int[]]; null when the copy does not
+     *                    say
+     */
+    public static function filePlace(string $type, $snapshot): ?array
+    {
+        $spec = RecyclePolicy::HELD_FILES[$type];
+        list($table, , $group) = $spec['groups'];
+        // Not an empty path: that would say that the item has no files.
+        if (!isset($snapshot['root']['row'][$spec['path']])) {
+            return null;
+        }
+        return [
+            'path' => StorageNode::plainPath((string)$snapshot['root']['row'][$spec['path']]),
+            'groups' => array_map('intval', array_column((array)($snapshot['tables'][$table] ?? []), $group))
+        ];
     }
 
     /**
@@ -995,31 +1056,37 @@ class RecycleBin extends FOGBase
     /**
      * Writes an encoded snapshot with the common deletion metadata.
      *
-     * @param string $type the object type
-     * @param int    $id   the original object ID
-     * @param string $name the object name
-     * @param string $json the encoded snapshot
+     * @param string     $type  the object type
+     * @param int        $id    the original object ID
+     * @param string     $name  the object name
+     * @param string     $json  the encoded snapshot
+     * @param array|null $place where its files are, as filePlace() gives it;
+     *                          null for a type that holds none
      *
      * @return object
      */
-    private static function _store($type, $id, $name, $json)
+    private static function _store($type, $id, $name, $json, ?array $place = null)
     {
+        $bind = [
+            ':type' => $type,
+            ':oid' => $id,
+            ':name' => $name,
+            ':snap' => $json,
+            ':by' => self::_actorID(),
+            // The storage zone, as every stored time is written, so the
+            // retention sweep compares like with like.
+            ':at' => self::storageNow()
+        ];
+        if (null !== $place) {
+            $bind += [':path' => $place['path'], ':groups' => json_encode($place['groups'])];
+        }
         return self::$DB->query(
             'INSERT INTO `deletedObjects`'
             . ' (`doType`,`doObjectID`,`doName`,`doSnapshot`,'
-            . '`doDeletedBy`,`doDeletedAt`)'
-            . ' VALUES (:type, :oid, :name, :snap, :by, :at)',
+            . '`doDeletedBy`,`doDeletedAt`' . (null === $place ? '' : ',`doFilePath`,`doFileGroups`') . ')'
+            . ' VALUES (:type, :oid, :name, :snap, :by, :at' . (null === $place ? '' : ', :path, :groups') . ')',
             [],
-            [
-                ':type' => $type,
-                ':oid' => $id,
-                ':name' => $name,
-                ':snap' => $json,
-                ':by' => self::_actorID(),
-                // The storage zone, as every stored time is written, so the
-                // retention sweep compares like with like.
-                ':at' => self::storageNow()
-            ]
+            $bind
         );
     }
 

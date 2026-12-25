@@ -390,7 +390,7 @@ return [
             ],
         ],
         'deletedObjects' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `deletedObjects` ( `doID` int(10) unsigned NOT NULL AUTO_INCREMENT, `doType` varchar(40) NOT NULL, `doObjectID` int(10) unsigned NOT NULL, `doName` varchar(255) NOT NULL, `doSnapshot` mediumtext NOT NULL, `doDeletedBy` int(11) DEFAULT NULL, `doDeletedAt` datetime NOT NULL, PRIMARY KEY (`doID`), KEY `doTypeDeletedAt` (`doType`,`doDeletedAt`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `deletedObjects` ( `doID` int(10) unsigned NOT NULL AUTO_INCREMENT, `doType` varchar(40) NOT NULL, `doObjectID` int(10) unsigned NOT NULL, `doName` varchar(255) NOT NULL, `doSnapshot` mediumtext NOT NULL, `doDeletedBy` int(11) DEFAULT NULL, `doDeletedAt` datetime NOT NULL, `doFilePath` text DEFAULT NULL, `doFileGroups` text DEFAULT NULL, PRIMARY KEY (`doID`), KEY `doTypeDeletedAt` (`doType`,`doDeletedAt`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'doID' => 'int(10) unsigned NOT NULL',
                 'doType' => 'varchar(40) NOT NULL',
@@ -399,6 +399,8 @@ return [
                 'doSnapshot' => 'mediumtext NOT NULL',
                 'doDeletedBy' => 'int(11) DEFAULT NULL',
                 'doDeletedAt' => 'datetime NOT NULL',
+                'doFilePath' => 'text DEFAULT NULL',
+                'doFileGroups' => 'text DEFAULT NULL',
             ],
         ],
         'directoryPlacementIntent' => [
