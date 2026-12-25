@@ -15,12 +15,14 @@ namespace FOG\Auth;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Items\APIToken;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
+use FOG\Router\RouteProblem;
 
 /**
  * Authorization service — native role-based permission checks.
@@ -115,6 +117,13 @@ class Authorization extends FOGBase
         // the alias.
         'kernels' => 'settings',
         'secureboot' => 'settings',
+        // Manufacturers moved out of the Hardware Models page into a node of
+        // their own, so the grid, the edit page and the aliases follow the
+        // shared list and edit pages. It maps onto the SAME gate the old
+        // `manufacturers` subs resolved to, so the move changes nobody's
+        // access: no permission node of its own, and
+        // SUB_OVERRIDES['hardwaremodel'] decides every sub of both nodes.
+        'hardwaremanufacturer' => 'hardwaremodel',
         // Boot PINs moved out of the About page into a node of its own. The
         // page node is plural so that FOGPage's ucfirst(node).'Manager' never
         // finds BootPinManager. The permission node is `bootpin`, whose
@@ -268,7 +277,8 @@ class Authorization extends FOGBase
             'gethostdevicelist' => 'host.view',
             'approve' => 'firmware.approve',
             'exclude' => 'firmware.approve',
-            'clear' => 'firmware.approve'
+            'clear' => 'firmware.approve',
+            'fetchapproved' => 'firmware.approve'
         ],
         // The Remote FOG Servers page (ADR 0055, slice 3b). Every sub is
         // listed, so the sub map and not the naming convention decides. Edit
@@ -281,20 +291,38 @@ class Authorization extends FOGBase
             '' => 'remoteserver.view',
             'list' => 'remoteserver.view',
             'getremoteserverlist' => 'remoteserver.view',
+            'getversioninformation' => 'remoteserver.view',
+            'comparesharedsettings' => 'remoteserver.view',
+            'applysharedsettings' => 'settings.edit',
             'getremoteimages' => 'remoteserver.view',
             'getremotegroups' => 'remoteserver.view',
             // Test reads only, as the lists do: same node.
             'testserver' => 'remoteserver.view',
             'pullgroup' => 'remoteserver.edit',
+            'applyexport' => 'remoteserver.edit',
+            'saveapplyschedule' => 'remoteserver.edit',
+            'bindexistinghost' => 'remoteserver.edit',
+            'releaseboundhost' => 'remoteserver.edit',
             'addserver' => 'remoteserver.create',
             'confirmpin' => 'remoteserver.edit',
             'settoken' => 'remoteserver.edit',
             'editserver' => 'remoteserver.edit',
             'pullnow' => 'remoteserver.edit',
+            'pullfirmware' => 'remoteserver.edit',
             'setauto' => 'remoteserver.edit',
             'accept' => 'remoteserver.edit',
             'unlink' => 'remoteserver.edit',
             'pick' => 'remoteserver.edit',
+            // The Test Fix buttons (#3043). Each handler also refuses
+            // without the permission of its own write: settings.edit or
+            // storagenode.edit.
+            'fixreplication' => 'remoteserver.edit',
+            'fixservehttps' => 'remoteserver.edit',
+            'fixchunkindex' => 'remoteserver.edit',
+            // The replication token card (#3043). The page needs
+            // remoteserver.view. The handler also refuses without
+            // user.create, imagetransfer.pull, group.view and host.view.
+            'replicationtoken' => 'remoteserver.view',
             'deleteserver' => 'remoteserver.delete'
         ],
         // The Hardware Models page (#2651, ADR 0056 D9). Every sub the page
@@ -312,23 +340,52 @@ class Authorization extends FOGBase
             'getmodellist' => 'hardwaremodel.view',
             'getrulelist' => 'hardwaremodel.view',
             'getmodelhosts' => 'hardwaremodel.view',
+            // The Bundles tab (#3178). Each write sub also calls
+            // HardwareModelBundleAssociation::assertChangeable().
+            'getbundlelist' => 'hardwaremodel.view',
+            'addbundle' => 'hardwaremodel.edit',
+            'deletebundle' => 'hardwaremodel.edit',
+            // The Images tab (#3584). Each write sub also calls
+            // HardwareModelImageAssociation::assertChangeable().
+            'getimagelist' => 'hardwaremodel.view',
+            'addimage' => 'hardwaremodel.edit',
+            'deleteimage' => 'hardwaremodel.edit',
+            // The old Manufacturers page, now a redirect to the
+            // hardwaremanufacturer node (the keys below are shared by it).
             'manufacturers' => 'hardwaremodel.view',
-            'getmanufacturerlist' => 'hardwaremodel.view',
+            // The list grid of the hardwaremanufacturer page, and the aliases
+            // tab of one manufacturer. The naming convention gave both the
+            // view verb on this node before (a get* sub). They are listed
+            // because the node is shared now and the gate test requires
+            // every public sub to be listed.
+            'getlist' => 'hardwaremodel.view',
+            'getaliaslist' => 'hardwaremodel.view',
             'unassigned' => 'hardwaremodel.view',
             'getunassignedlist' => 'hardwaremodel.view',
             'add' => 'hardwaremodel.create',
+            // The create form of the hardwaremanufacturer list page. The
+            // naming convention gave an add* sub the create verb on this
+            // node before. It is listed because the node is shared now and
+            // the gate test requires every public sub to be listed.
+            'addmodal' => 'hardwaremodel.create',
             'addrule' => 'hardwaremodel.create',
-            'addmanufacturer' => 'hardwaremodel.create',
+            // The alias tab posts here and to deletealias, never to the edit
+            // POST, so adding an alias stays a create and removing one
+            // stays a delete.
             'addalias' => 'hardwaremodel.create',
+            // Renaming a manufacturer is the edit POST of its General tab.
             'edit' => [
                 'GET' => 'hardwaremodel.view',
                 'POST' => 'hardwaremodel.edit'
             ],
-            'editmanufacturer' => 'hardwaremodel.edit',
             'applyrules' => 'hardwaremodel.edit',
             'delete' => 'hardwaremodel.delete',
+            // The bulk delete of the hardwaremanufacturer list page. The
+            // naming convention gave a delete* sub the delete verb on this
+            // node before. It is listed because the node is shared now and
+            // the gate test requires every public sub to be listed.
+            'deletemulti' => 'hardwaremodel.delete',
             'deleterule' => 'hardwaremodel.delete',
-            'deletemanufacturer' => 'hardwaremodel.delete',
             'deletealias' => 'hardwaremodel.delete'
         ],
         // The WinPE Boot Media page (#2914). Uploading a file is create (a
@@ -344,7 +401,12 @@ class Authorization extends FOGBase
                 'GET' => 'winpe.view',
                 'POST' => 'winpe.edit'
             ],
-            'delete' => 'winpe.delete'
+            'delete' => 'winpe.delete',
+            // The box WIM imaging readiness and its button (#3670). The
+            // button is POST only, anchored on the base method, and
+            // wimturnonPost() also asks for storagenode.edit.
+            'getwimreadiness' => 'winpe.view',
+            'wimturnon' => 'winpe.edit'
         ],
         'host' => [
             // Bulk group membership from the host list. group.EDIT, not
@@ -417,6 +479,18 @@ class Authorization extends FOGBase
             // it makes every storage node rehash the image's files, which is
             // an action on the image and not a read.
             'verifyimage' => 'image.edit',
+            // The WIM File tab (#3574). POST only, anchored on the base
+            // method. image.edit for the read too: it opens an SSH session to
+            // the storage node.
+            'readwim' => 'image.edit',
+            'importwim' => 'image.edit',
+            // #3571. It makes a new image. createwimeditionPost() also asks
+            // for image.edit: it reads the file of the owner.
+            'createwimedition' => 'image.create',
+            // Change the imaging engine (#3690). POST only, anchored on the
+            // base method. image.edit for the preview too, as for readwim.
+            'enginepreview' => 'image.edit',
+            'changeengine' => 'image.edit',
             // The archive tier (#2331, S3). POST only, each anchored on the
             // base method like verifyimage. Listing is reading the image;
             // restoring makes a new image; deleting removes history.
@@ -429,7 +503,10 @@ class Authorization extends FOGBase
             // anchored on the base method. image.edit, as the image save:
             // it decides which copy of the image replication keeps.
             'confirmnewestcopy' => 'image.edit',
-            'useprimarycopy' => 'image.edit'
+            'useprimarycopy' => 'image.edit',
+            // As on the winpe node (#3670).
+            'getwimreadiness' => 'image.view',
+            'wimturnon' => 'image.edit'
         ],
         // The Bearer token card on the user's API tab. Gated on apitoken.*
         // rather than the user.edit that reaches the page, for the same
@@ -462,6 +539,9 @@ class Authorization extends FOGBase
             // record is a line of the dnsmasq configuration that root writes,
             // so the POST takes network.dns, and reading stays settings.view.
             'netdnsrecords' => ['GET' => 'settings.view', 'POST' => 'network.dns'],
+            // The update log download on the version page (#3667). It only
+            // reads, so both verbs take what the page itself takes.
+            'updatelog' => 'settings.view',
             /**
              * The Local files tab's actions. Viewing the tab is reading
              * server configuration and stays on settings.view through
@@ -677,6 +757,7 @@ class Authorization extends FOGBase
         // it. Declared here rather than left to the unknown-route fallback
         // so the intent is recorded.
         'openapi' => null,
+        'openapiForUi' => null,
         'openapiSwaggerAlias' => null,
         // fog-agent enrollment: public by construction (the caller is asking
         // for its credential), and it decides nothing an admin did not
@@ -695,6 +776,9 @@ class Authorization extends FOGBase
         'agentrenew' => null,                // fog-agent: same gate
         'agentresult' => null,               // fog-agent: same gate
         'agentpayload' => null,              // fog-agent: same gate
+        // FOS imaging progress: public in the router, gated by the report
+        // token of the host's task in the handler (#2549).
+        'fostaskprogress' => null,
         'agentenrollments' => 'host.view',
         'agentenrollmentdecide' => 'host.edit',
         'agentseatremove' => 'host.edit',
@@ -715,10 +799,24 @@ class Authorization extends FOGBase
         // new imagetransfer.pull node, and both answer 404 off /api/v1.
         'imagetransferlist' => 'imagetransfer.pull',
         'imagetransfergrant' => 'imagetransfer.pull',
+        'peerversioninformation' => 'imagetransfer.pull',
+        'peerfirmwarecache' => 'imagetransfer.pull',
+        'peersharedsettings' => 'imagetransfer.pull',
+        'agentpeerapproval' => 'agentpeer.read',
         // Image integrity (#2429). Reading the per-node results is reading
         // the image; asking the nodes to verify it is editing it.
         'imageintegrity' => 'image.view',
         'imageverify' => 'image.edit',
+        // A WIM file in the image's folder (#3574). The read opens an SSH
+        // session to the storage node, so it needs the edit permission too.
+        'imagewim' => 'image.edit',
+        'imagewimimport' => 'image.edit',
+        // #3571. RouteImages::imageWimEdition() also asks for image.edit.
+        'imagewimedition' => 'image.create',
+        // Change the imaging engine (#3691). image.edit for the preview too:
+        // it opens an SSH session to each storage node.
+        'imageengine' => 'image.edit',
+        'imageenginechange' => 'image.edit',
         // The archive tier (#2331, S3): list, restore as a new image, delete.
         'imagegenerations' => 'image.view',
         'imagerestore' => 'image.create',
@@ -746,6 +844,9 @@ class Authorization extends FOGBase
         'webhookredeliver' => 'webhook.edit',
         'webhookdelete' => 'webhook.delete',
         'export' => 'system.export',
+        // The Prometheus metrics (ADR 0067). The handler also needs a Bearer
+        // token whose own scope list names this permission.
+        'metrics' => 'system.metrics.view',
         'kernelUpdate' => 'settings.view',
         'initrdUpdate' => 'settings.view',
         'logfiles' => 'settings.view',
@@ -932,6 +1033,14 @@ class Authorization extends FOGBase
         'bundleitem' => 'bundle',
         'groupbundleassociation' => 'bundle',
         'bundleassociation' => 'bundle',
+        // A hardware model's grant (#3178): gated on bundle.*, and every
+        // write also needs hardwaremodel.edit and an unbounded caller
+        // (HardwareModelBundleAssociation::assertChangeable()).
+        'hardwaremodelbundleassociation' => 'bundle',
+        // A hardware model's image (#3584): gated on image.*, and every
+        // write also needs hardwaremodel.edit and an unbounded caller
+        // (HardwareModelImageAssociation::assertChangeable()).
+        'hardwaremodelimageassociation' => 'image',
         'storagegroup' => 'storagegroup',
         'storagenode' => 'storagenode',
         // Sync paths (#2322). Both classes map to the node `syncpath`. The
@@ -992,9 +1101,18 @@ class Authorization extends FOGBase
      */
     private static $_adminColumnUnreadable = false;
     /**
+     * True when the last adminExistsGiven() call could not read
+     * users.uDisabled. Set with $_adminColumnUnreadable, so the asserts
+     * refuse, and read on its own so the refusal names the column that
+     * failed (#3158 U5a).
+     *
+     * @var bool
+     */
+    private static $_disabledUnreadable = false;
+    /**
      * The classes whose delete assertAdminRemainsAfterDelete() judges. A
      * top-level delete of one holds ADMIN_GUARD_LOCK across the guard and
-     * the DELETE (#3351).
+     * the DELETE (#3346).
      */
     const ADMIN_GUARD_CLASSES = [
         'user',
@@ -1020,7 +1138,7 @@ class Authorization extends FOGBase
      * The SQL expression of the MySQL named lock around the
      * last-administrator guard and the change it judges. Without it, two
      * deletes of the last two administrators' rows each saw the other
-     * administrator, and both landed (#3351).
+     * administrator, and both landed (#3346).
      *
      * A named lock is server-wide, so the name carries the database: two
      * FOG installs on one server never wait on each other. MD5 keeps it at
@@ -1118,6 +1236,7 @@ class Authorization extends FOGBase
             'fossecret' => _('FOS Secrets (values reach FOS for the root-run scripts)'),
             'remoteserver' => _('Remote FOG Servers (pull image bytes from another FOG server)'),
             'imagetransfer' => _('Image Transfer (pull image bytes to an independent FOG server)'),
+            'agentpeer' => _('Agent enrollment checks for an explicitly paired FOG server'),
             'firmware' => _('Firmware (one approval flashes the whole fleet)'),
             'bootpin' => _('Image Boot PINs (read an issued PIN again)'),
             'task' => _('Tasks'),
@@ -1170,6 +1289,8 @@ class Authorization extends FOGBase
             'manage' => _('Manage'),
             'install' => _('Install'),
             'pki' => _('PKI'),
+            // ADR 0067 D4: the counts are not narrowed to a site.
+            'metrics.view' => _('View metrics (reads the totals of all sites)'),
             'start' => _('Start')
         ];
     }
@@ -1326,6 +1447,7 @@ class Authorization extends FOGBase
             // it, as for `software`: only a holder of '*' has it until an
             // administrator grants it.
             'imagetransfer' => ['pull'],
+            'agentpeer' => ['read'],
             // Approve, exclude or clear a firmware release (#2457, phase 3).
             // One approval flashes the whole fleet, so it is its own grant.
             // No schema step seeds it: only a holder of '*' has it until an
@@ -1509,7 +1631,11 @@ class Authorization extends FOGBase
             // grants it only a holder of '*' has it, and a role holding
             // settings.edit and nothing else LOSES nothing it ever had,
             // because the page could not do any of this before.
-            'system' => ['export', 'pki'],
+            // `metrics.view` (ADR 0067) reads the Prometheus metrics, which
+            // count the whole server and not one site. The action holds a
+            // dot, so a permission is split at the FIRST one. Deny by default
+            // as well: no schema step seeds it.
+            'system' => ['export', 'pki', 'metrics.view'],
             // Making and removing a VLAN interface on this server (#2313).
             // It changes the server's own network, so it is not a settings
             // grant: "may edit a setting" is not "may add an interface that
@@ -1860,7 +1986,7 @@ class Authorization extends FOGBase
      * An allowed check writes nothing: the route gate already recorded the
      * request.
      *
-     * Throws with code 403, which Route::_sendCaught() sends as is and the
+     * Throws with code 403, which RouteProblem::caught() sends as is and the
      * page handlers report as the error, the same as assertTaskType().
      *
      * @param string $perm    the permission ('host.delete')
@@ -2002,6 +2128,21 @@ class Authorization extends FOGBase
         $rawSub = (string)$sub;
         $node = strtolower(trim((string)$node));
         $sub = strtolower(trim((string)$sub));
+        // The shared grid can be opened with a supported view grant.
+        if ('recyclebin' === $node && in_array($sub, ['', 'index', 'list', 'recyclebinlist'], true)) {
+            foreach (\FOG\Items\RecycleBin::types() as $type) {
+                $permission = $type['node'] . '.view';
+                if (self::can($permission)) {
+                    return $permission;
+                }
+            }
+            return 'ipxe.view';
+        }
+        if ('recyclebin' === $node
+            && in_array($sub, ['recyclebinrestore', 'recyclebinpurge'], true)
+        ) {
+            return self::_recycleBinPermission('recyclebinrestore' === $sub);
+        }
         $globals = self::GLOBAL_SUB_OVERRIDES;
         if (isset($globals[$sub])) {
             return $globals[$sub];
@@ -2104,6 +2245,51 @@ class Authorization extends FOGBase
         $map = self::REPORT_NODES;
 
         return $map[$name] ?? 'report';
+    }
+    /**
+     * The permission a Recently Deleted restore or purge needs, from the
+     * type of the selected deletedObjects row.
+     *
+     * Restore creates an object, so it needs `<type>.create`. A purge needs
+     * `<type>.delete`. The type comes from the row itself, never from the
+     * request, and only a type in RecycleBin::types() resolves. A missing
+     * row, a bad ID or an unknown type resolves to a permission no role can
+     * hold, as an unregistered page node does.
+     *
+     * @param bool $restore true for a restore, false for a purge
+     *
+     * @return string
+     */
+    private static function _recycleBinPermission($restore)
+    {
+        $deny = 'unmapped.recyclebin';
+        $ids = filter_input(
+            INPUT_POST,
+            'remitems',
+            FILTER_VALIDATE_INT,
+            FILTER_REQUIRE_ARRAY
+        );
+        if (!is_array($ids) || 1 !== count($ids) || (int)reset($ids) < 1) {
+            return $deny;
+        }
+        try {
+            $res = self::$DB->query(
+                'SELECT `doType` FROM `deletedObjects` WHERE `doID` = :id',
+                [],
+                [':id' => (int)reset($ids)]
+            );
+            $row = false === $res->error
+                ? $res->fetch(\PDO::FETCH_ASSOC)->get()
+                : null;
+        } catch (\Exception $e) {
+            return $deny;
+        }
+        $type = is_array($row) ? (string)($row['doType'] ?? '') : '';
+        $types = \FOG\Items\RecycleBin::types();
+        if (!isset($types[$type])) {
+            return $deny;
+        }
+        return $types[$type]['node'] . ($restore ? '.create' : '.delete');
     }
     /**
      * Map a base sub name to an action by naming convention.
@@ -2316,6 +2502,7 @@ class Authorization extends FOGBase
         'bandwidth' => ['GET'],
         'unisearch' => ['GET', 'POST'],
         'openapi' => ['GET'],
+        'openapiForUi' => ['GET'],
         'openapiSwaggerAlias' => ['GET']
     ];
     /**
@@ -2883,7 +3070,7 @@ class Authorization extends FOGBase
      * It is a scope miss only when the current request is refused the
      * permission AND the token's scope list is the reason (see
      * _deniedByScopeList()). The scope rides on the exception
-     * assertPermission() and assertTaskType() throw, so Route::_sendCaught()
+     * assertPermission() and assertTaskType() throw, so RouteProblem::caught()
      * reads it from the exception it caught and never from earlier state.
      *
      * @param string   $perm   the permission refused
@@ -3109,16 +3296,7 @@ class Authorization extends FOGBase
             );
         }
         $node = strtolower(trim((string)$node));
-        $allowed = true;
-        self::$HookManager->processEvent(
-            'OBJECT_SCOPE_CHECK',
-            [
-                'node' => $node,
-                'id' => $id,
-                'userID' => (int)$userID,
-                'allowed' => &$allowed
-            ]
-        );
+        $allowed = self::_scopeHookAllows($node, $id, (int)$userID);
         // Core's site boundary, applied after the event and combined with
         // AND. Skipped when a listener has already denied -- deny is deny,
         // and there is no reason to spend the query.
@@ -3137,6 +3315,63 @@ class Authorization extends FOGBase
         }
         return (bool)$allowed;
     }
+    /**
+     * Applies an archived object's saved site membership before it has a
+     * live row (#3158).
+     *
+     * The snapshot is the only evidence: a live row that reuses the archived
+     * ID is an unrelated object and cannot stand in for it. A node with a
+     * site membership table is judged by the sites saved with the object.
+     * A plugin WHERE predicate or id list needs a live object, so any plugin
+     * boundary on the node refuses. A node with no membership table passes
+     * the site rule, as objectInScope() passes it.
+     *
+     * @param string $node  the permission node of the archived object
+     * @param int    $id    the archived object ID
+     * @param array  $sites site IDs saved with the object
+     *
+     * @return bool
+     */
+    public static function archivedObjectInScope($node, $id, array $sites)
+    {
+        if (self::_isUnrestricted()) {
+            return true;
+        }
+        if (self::_hasNoPrincipal()) {
+            return false;
+        }
+        $node = strtolower(trim((string)$node));
+        $userID = (int)self::$FOGUser->get('id');
+        $sites = array_map('intval', $sites);
+        if (null !== SiteScope::membership($node)
+            && ($sites || SiteScope::sitesInUse()) && !SiteScope::isUnscoped($userID)
+            && !array_intersect($sites, SiteScope::userSiteIDs($userID))
+        ) {
+            return false;
+        }
+        $vars = self::_scopeClassVars($node);
+        $idExpr = null === $vars ? '0' : sprintf('`%s`.`%s`', $vars[0], $vars[1]);
+        return self::_scopeHookAllows($node, (int)$id, $userID)
+            && null === self::_pluginScopeWhere($node, $idExpr, $userID)
+            && null === self::_pluginScopeIDs($node, $userID);
+    }
+
+    /** Asks the object scope hook for a decision. */
+    private static function _scopeHookAllows($node, $id, $userID)
+    {
+        $allowed = true;
+        self::$HookManager->processEvent(
+            'OBJECT_SCOPE_CHECK',
+            [
+                'node' => $node,
+                'id' => $id,
+                'userID' => (int)$userID,
+                'allowed' => &$allowed
+            ]
+        );
+        return (bool)$allowed;
+    }
+
     /**
      * The object ids a user may see for a listed node, or null when the
      * list needs no narrowing at all.
@@ -3293,6 +3528,28 @@ class Authorization extends FOGBase
             }
         }
         return self::_andScopeFragment($coreWhere, $pluginWhere);
+    }
+    /**
+     * The sites a user may see, as a SQL WHERE fragment.
+     *
+     * A site is not a scoped node: it has no membership of its own. The user
+     * sees the sites they reach. Tri-state, as scopedObjectWhere().
+     *
+     * @param string   $idExpr the site id column, quoted and qualified
+     * @param int|null $userID the acting user (defaults to current)
+     *
+     * @return string|null the WHERE fragment, or null for no boundary
+     */
+    public static function scopedSiteWhere($idExpr, $userID = null)
+    {
+        $bounded = self::_boundedUserID('host', $userID);
+        if (null === $bounded) {
+            return null;
+        }
+        $ids = SiteScope::userSiteIDs($bounded);
+        return count($ids)
+            ? sprintf('%s IN (%s)', $idExpr, implode(',', $ids))
+            : '1=0';
     }
     /**
      * Does a site boundary apply, and to whom?
@@ -3754,6 +4011,25 @@ class Authorization extends FOGBase
      */
     public static function requireApiObjectScope($class, $id)
     {
+        try {
+            self::assertApiObjectScope($class, $id);
+        } catch (RouteProblem $e) {
+            Route::sendResponse($e->getCode(), $e->body());
+        }
+    }
+    /**
+     * requireApiObjectScope() for a router service, which throws a refusal
+     * and leaves the response to its handler (ADR 0066).
+     *
+     * @param string $class the model class url parameter
+     * @param int    $id    the target object id (0/none = skipped)
+     *
+     * @throws RouteProblem 403 when the object is out of scope.
+     *
+     * @return void
+     */
+    public static function assertApiObjectScope($class, $id)
+    {
         if (self::objectInScope($class, $id)) {
             return;
         }
@@ -3762,15 +4038,11 @@ class Authorization extends FOGBase
         // recorded because a fixed route has no :class segment to read it
         // from, and the miss body names the class.
         Problem::outOfScope($class);
-        Route::sendResponse(
+        throw RouteProblem::coded(
             HTTPResponseCodes::HTTP_FORBIDDEN,
-            json_encode(
-                [
-                    'error' => _('You do not have permission to perform'
-                        . ' this action.'),
-                    'code' => 'auth.out_of_scope'
-                ]
-            )
+            'auth.out_of_scope',
+            _('You do not have permission to perform'
+                . ' this action.')
         );
     }
     /**
@@ -3857,9 +4129,14 @@ class Authorization extends FOGBase
      * - 'authSources'      => [userID => 'source'] proposed users.uAuthSource
      *                         values, '' meaning local. Only consulted under
      *                         'localOnly'.
+     * - 'disabled'         => [userID => bool] proposed users.uDisabled
+     *                         values. Consulted unless 'countDisabled'.
+     * - 'countDisabled'    => true count disabled administrators too. For
+     *                         the PRESERVES guards only.
      *
      * A user is an effective administrator when they hold '*', counting
-     * roles reached both directly and through any group they belong to.
+     * roles reached both directly and through any group they belong to, and
+     * their account is not disabled.
      *
      * Under 'localOnly' they must also carry an empty users.uAuthSource.
      * That column makes an account unable to log in with a local password
@@ -3883,6 +4160,7 @@ class Authorization extends FOGBase
     public static function adminExistsGiven($changes = [])
     {
         self::$_adminColumnUnreadable = false;
+        self::$_disabledUnreadable = false;
         $types = [];
         self::$HookManager->processEvent(
             'USER_TYPES_FILTER',
@@ -3914,6 +4192,28 @@ class Authorization extends FOGBase
             (array)($changes['excludeUsers'] ?? [])
         );
         $users = array_diff($allUsers, $special, $exclude);
+        /*
+         * A disabled administrator cannot administer anything (#3158 U5a):
+         * no way in accepts the account. So every guard counts enabled
+         * administrators only, whichever question it asks. A guard that
+         * cannot read the flag cannot tell which administrators count, so
+         * it refuses: closed, not open (#2659).
+         *
+         * 'countDisabled' skips this, for the two PRESERVES guards only.
+         * They ask with the disabled administrators and without them, and
+         * refuse a change that takes the last one away in either count. So
+         * the last one is protected while disabled too: the account can be
+         * enabled again. See _onlyDisabledBefore().
+         */
+        if (empty($changes['countDisabled'])) {
+            $disabled = self::_disabledUsers($changes);
+            if (null === $disabled) {
+                self::$_adminColumnUnreadable = true;
+                self::$_disabledUnreadable = true;
+                return false;
+            }
+            $users = array_diff($users, $disabled);
+        }
         if (!empty($changes['localOnly'])) {
             $external = self::_externalUsers($changes);
             if (null === $external) {
@@ -4065,7 +4365,7 @@ class Authorization extends FOGBase
      */
     private static function _guardRows($table, $sql, array $params = [])
     {
-        $db = self::$DB->query(self::_guardSql($sql), [], $params);
+        $db = self::$DB->query(self::guardSql($sql), [], $params);
         $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         // After the fetch, so that one check covers both halves of the read.
         if ($db->error) {
@@ -4098,7 +4398,7 @@ class Authorization extends FOGBase
             }
             $sql .= ' WHERE `uType` IN (' . implode(',', $names) . ')';
         }
-        $db = self::$DB->query(self::_guardSql($sql), [], $params);
+        $db = self::$DB->query(self::guardSql($sql), [], $params);
         // A failed read of the special user types counted them as
         // administrators: refuse (#3351).
         if ($db->error) {
@@ -4129,7 +4429,7 @@ class Authorization extends FOGBase
     private static function _externalUsers($changes = [])
     {
         $db = self::$DB->query(
-            self::_guardSql('SELECT `uID`, `uAuthSource` FROM `users`')
+            self::guardSql('SELECT `uID`, `uAuthSource` FROM `users`')
         );
         // fetch_all on a refused statement can still answer [] (#3351).
         if ($db->error) {
@@ -4193,7 +4493,7 @@ class Authorization extends FOGBase
     private static function _apiOnlyUsers($changes = [])
     {
         $db = self::$DB->query(
-            self::_guardSql('SELECT `uID`, `uAPIOnly` FROM `users`')
+            self::guardSql('SELECT `uID`, `uAPIOnly` FROM `users`')
         );
         // fetch_all on a refused statement can still answer [] (#3351).
         if ($db->error) {
@@ -4239,6 +4539,70 @@ class Authorization extends FOGBase
             }
         }
         return $apiOnly;
+    }
+    /**
+     * The user ids whose account is disabled, after applying any proposed
+     * users.uDisabled changes (#3158 U5a).
+     *
+     * Owns its SQL for the reason _externalUsers() does. A database that has
+     * not yet run gh3158-user-disabled has no column, and nobody on it is
+     * disabled, so that read answers no ids: an upgrade must not refuse
+     * every guard before its schema step runs. Any other failed read answers
+     * null, and the guard refuses.
+     *
+     * @param array $changes the proposed changes; 'disabled' is honored
+     *
+     * @return array|null user ids, or null when the column could not be read
+     */
+    private static function _disabledUsers($changes = [])
+    {
+        $rows = self::$DB
+            ->query(self::guardSql('SELECT `uID`, `uDisabled` FROM `users`'))
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+            ->get();
+        if (false === $rows) {
+            // tableColumns() answers [] when it cannot read either, and []
+            // is "do not know", which refuses.
+            $columns = DatabaseManager::tableColumns('users');
+            if (!count($columns) || in_array('udisabled', $columns, true)) {
+                return null;
+            }
+            $rows = [];
+        }
+        $stored = [];
+        foreach ($rows ?: [] as $row) {
+            $stored[(int)$row['uID']] = $row['uDisabled'] ?? 0;
+        }
+        return self::disabledUsersGiven(
+            $stored,
+            (array)($changes['disabled'] ?? [])
+        );
+    }
+    /**
+     * Which of these accounts would be disabled.
+     *
+     * The decision half of _disabledUsers(), testable without a database. A
+     * proposed value REPLACES the stored one. A non-zero number is
+     * disabled; a NULL, an empty string and 0 are enabled, the reading
+     * User::isDisabled() uses.
+     *
+     * @param array $stored   userID => stored users.uDisabled
+     * @param array $proposed userID => proposed disabled (bool)
+     *
+     * @return array user ids
+     */
+    public static function disabledUsersGiven(array $stored, array $proposed)
+    {
+        foreach ($proposed as $uid => $flag) {
+            $stored[(int)$uid] = $flag ? 1 : 0;
+        }
+        $disabled = [];
+        foreach ($stored as $uid => $flag) {
+            if (0 !== (int)$flag) {
+                $disabled[] = (int)$uid;
+            }
+        }
+        return $disabled;
     }
     /**
      * Is there an administrator who can actually sign in to the UI?
@@ -4287,7 +4651,8 @@ class Authorization extends FOGBase
         $subject = '',
         $ids = []
     ) {
-        if (!self::interactiveAdminExists()) {
+        // A disabled administrator counts here (see 'countDisabled').
+        if (!self::interactiveAdminExists(['countDisabled' => true])) {
             // "No interactive admin" lets the change through. An unreadable
             // uAPIOnly column also answers false, so tell the two apart from
             // this same read, and refuse on the second (#2659).
@@ -4307,7 +4672,9 @@ class Authorization extends FOGBase
             }
             return;
         }
-        if (self::interactiveAdminExists($changes)) {
+        if (self::interactiveAdminExists($changes)
+            || self::_onlyDisabledBefore('interactiveOnly', $changes)
+        ) {
             return;
         }
         self::_auditRefusal(
@@ -4321,6 +4688,38 @@ class Authorization extends FOGBase
                 'This would leave no account able to sign in and administer '
                 . 'FOG.'
             )
+        );
+    }
+    /**
+     * Were the administrators of one kind all disabled already, and does the
+     * change leave one of them? (#3719)
+     *
+     * The two PRESERVES guards ask this when no enabled administrator would
+     * remain. They refuse when the answer goes from yes to no for one of the
+     * two ways to count, with the disabled accounts or without them. Here it
+     * goes from yes to no for neither, so the change took nothing away: it
+     * is, for example, the delete of an unrelated user.
+     *
+     * @param string $kind    'localOnly' or 'interactiveOnly'
+     * @param array  $changes the proposed changes (see adminExistsGiven())
+     *
+     * @throws \Exception when the disabled flags cannot be read
+     * @return bool false too when a flag cannot be read, so the guard refuses
+     */
+    private static function _onlyDisabledBefore($kind, array $changes)
+    {
+        // The read of the change itself failed: that is not "none remains".
+        self::_refuseDisabledUnreadable();
+        if (self::$_adminColumnUnreadable) {
+            return false;
+        }
+        $now = self::adminExistsGiven([$kind => true]);
+        self::_refuseDisabledUnreadable();
+        if ($now || self::$_adminColumnUnreadable) {
+            return false;
+        }
+        return self::adminExistsGiven(
+            [$kind => true, 'countDisabled' => true] + $changes
         );
     }
     /**
@@ -4360,7 +4759,8 @@ class Authorization extends FOGBase
      */
     public static function assertLocalAdminRemains($changes = [])
     {
-        if (!self::localAdminExists()) {
+        // A disabled administrator counts here (see 'countDisabled').
+        if (!self::localAdminExists(['countDisabled' => true])) {
             // "No local admin" lets the change through. An unreadable
             // uAuthSource column also answers false, so tell the two apart
             // from this same read, and refuse on the second (#2659).
@@ -4378,7 +4778,9 @@ class Authorization extends FOGBase
             }
             return;
         }
-        if (self::localAdminExists($changes)) {
+        if (self::localAdminExists($changes)
+            || self::_onlyDisabledBefore('localOnly', $changes)
+        ) {
             return;
         }
         self::_auditRefusal(
@@ -4394,7 +4796,7 @@ class Authorization extends FOGBase
         );
     }
     /**
-     * Takes ADMIN_GUARD_LOCK, or refuses (#3351).
+     * Takes ADMIN_GUARD_LOCK, or refuses (#3346).
      *
      * Also taken around the delete of a site, for the last-site check
      * (Route::deletemass()), around a User::save() that can take a sign-in
@@ -4450,11 +4852,6 @@ class Authorization extends FOGBase
     }
     /**
      * Releases ADMIN_GUARD_LOCK when the last lockAdminGuard() is done.
-     *
-     * Inside an open PDODB::transaction() the release waits for the
-     * COMMIT or the ROLLBACK. Released earlier, a second request could pass
-     * the guard while this delete is not yet committed, and both would
-     * land (#3351).
      *
      * @return void
      */
@@ -4558,6 +4955,77 @@ class Authorization extends FOGBase
         );
     }
     /**
+     * Refuses a disable that would lock someone out (#3158 U5a).
+     *
+     * User::save() calls this for every write that turns an account off, so
+     * the edit page, the REST API, the CSV import and a plugin all meet it.
+     *
+     * A user may not disable their own account: the acting user, or the
+     * real administrator behind an impersonation mask. The account they are
+     * signed in as is the one they would lose. Then the change must leave an
+     * enabled administrator, one who can sign in without the directory, and
+     * one who can reach the UI, the same three questions a user delete
+     * asks. The plain question goes first, because its message is the one
+     * that describes this change.
+     *
+     * @param int $userID the account to disable
+     *
+     * @throws \Exception when the disable is refused
+     * @return void
+     */
+    public static function assertMayDisable($userID)
+    {
+        $userID = (int)$userID;
+        $acting = self::$FOGUser instanceof User
+            ? (int)self::$FOGUser->get('id')
+            : 0;
+        if ($userID > 0
+            && in_array($userID, [$acting, Identity::realUserID()], true)
+        ) {
+            self::_auditRefusal(
+                'guard.selfdisable',
+                'a user cannot disable their own account',
+                'user',
+                [$userID]
+            );
+            throw new \Exception(
+                _('You cannot disable your own account.')
+            );
+        }
+        $changes = ['disabled' => [$userID => true]];
+        if (!self::adminExistsGiven($changes)) {
+            self::_refuseNoAdmin('user', [$userID]);
+        }
+        self::assertLocalAdminRemains($changes);
+        self::assertInteractiveAdminRemains($changes, 'user', [$userID]);
+    }
+    /**
+     * Refuses a change that would leave no enabled administrator.
+     *
+     * Call it after adminExistsGiven() answered false. That answer is also
+     * the one an unreadable users.uDisabled gives, and the refusal then
+     * names the column instead.
+     *
+     * @param string $subject the type of the rows changed
+     * @param array  $ids     their ids
+     *
+     * @throws \Exception always
+     * @return void
+     */
+    private static function _refuseNoAdmin($subject, array $ids)
+    {
+        self::_refuseDisabledUnreadable();
+        self::_auditRefusal(
+            'guard.lastadmin',
+            'no account would be able to administer FOG',
+            $subject,
+            $ids
+        );
+        throw new \Exception(
+            _('This would leave no account able to administer FOG.')
+        );
+    }
+    /**
      * Refuses a change that would leave no administrator, or none who can
      * sign in to the web interface (#3719).
      *
@@ -4581,15 +5049,7 @@ class Authorization extends FOGBase
         $ids = []
     ) {
         if (!self::adminExistsGiven($changes)) {
-            self::_auditRefusal(
-                'guard.lastadmin',
-                'no account would be able to administer FOG',
-                $subject,
-                $ids
-            );
-            throw new \Exception(
-                _('This would leave no account able to administer FOG.')
-            );
+            self::_refuseNoAdmin($subject, $ids);
         }
         self::assertInteractiveAdminRemains($changes, $subject, $ids);
     }
@@ -4672,6 +5132,29 @@ class Authorization extends FOGBase
             || (string)$rows[0][$valueCol] !== $value);
     }
     /**
+     * Refuses, when the last adminExistsGiven() could not read
+     * users.uDisabled.
+     *
+     * @throws \Exception when the flags could not be read
+     * @return void
+     */
+    private static function _refuseDisabledUnreadable()
+    {
+        if (!self::$_disabledUnreadable) {
+            return;
+        }
+        self::_auditRefusal(
+            'guard.lastadmin',
+            'the account disabled flags could not be read'
+        );
+        throw new \Exception(
+            _(
+                'The account disabled flags could not be read, so this '
+                . 'change is refused.'
+            )
+        );
+    }
+    /**
      * The state an association/permission table would be left in.
      *
      * adminExistsGiven() takes proposed FULL lists, not deltas, so for the
@@ -4681,7 +5164,7 @@ class Authorization extends FOGBase
      * need computing. An edited row is a deleted one plus $added.
      *
      * Reads the table directly, not through Route::getIds(), for two
-     * reasons (#3351). getIds() turns a rejected query into [], and an
+     * reasons (#3346). getIds() turns a rejected query into [], and an
      * empty owner list let the delete through: open, not closed. And it
      * carries the caller's object scope; this guard asks about the whole
      * install, as adminExistsGiven() does.
@@ -4747,14 +5230,14 @@ class Authorization extends FOGBase
         return [$key => $remaining];
     }
     /**
-     * Runs one read of the last-administrator guard, or refuses (#3351).
+     * Runs one read of the last-administrator guard, or refuses (#3346).
      *
      * @param string $table  the table read, for the refusal
      * @param string $select the SELECT ... FROM part
      * @param string $column the column the WHERE ... IN names
      * @param int[]  $values the values it matches
      * @param bool   $latest read the latest committed rows inside a
-     *                       transaction (see _guardSql())
+     *                       transaction (see guardSql())
      *
      * @throws \Exception when the query fails
      * @return array the rows
@@ -4772,7 +5255,7 @@ class Authorization extends FOGBase
             implode(',', array_keys($params))
         );
         $db = self::$DB->query(
-            $latest ? self::_guardSql($sql) : $sql,
+            $latest ? self::guardSql($sql) : $sql,
             [],
             $params
         );
@@ -4796,13 +5279,14 @@ class Authorization extends FOGBase
      * request committed while this one waited on ADMIN_GUARD_LOCK is not in
      * that snapshot, so the guard could count an administrator who is gone.
      * LOCK IN SHARE MODE reads the latest committed rows. Outside a
-     * transaction a plain read already does, so it stays plain.
+     * transaction a plain read already does, so it stays plain. Public so the
+     * delete's own guard read (RouteEntityDelete::_adminRowIds) locks too.
      *
      * @param string $sql the SELECT
      *
      * @return string
      */
-    private static function _guardSql($sql)
+    public static function guardSql($sql)
     {
         if (self::$DB instanceof PDODB && self::$DB->hasActiveTransaction()) {
             return $sql . ' LOCK IN SHARE MODE';
@@ -4811,7 +5295,7 @@ class Authorization extends FOGBase
     }
     /**
      * Refuses a change whose last-administrator check could not read a
-     * table (#3351): closed, not open.
+     * table (#3346): closed, not open.
      *
      * @param string $table the table that could not be read
      *
@@ -5165,6 +5649,9 @@ class Authorization extends FOGBase
      * No check at a sign-in, or with no signed-in user, as in
      * assertCanAssignRoles().
      *
+     * Turning a disabled account on is such a change too: its password and
+     * its tokens work again.
+     *
      * @param int  $userID          the account, 0 for a new one
      * @param bool $needsFullAccess the change decides which directory person
      *                              gets the account
@@ -5294,7 +5781,7 @@ class Authorization extends FOGBase
      */
     private static function _grantRows($sql, array $ids)
     {
-        $res = self::$DB->query(self::_guardSql(sprintf($sql, implode(',', array_map('intval', $ids)))));
+        $res = self::$DB->query(self::guardSql(sprintf($sql, implode(',', array_map('intval', $ids)))));
         $rows = false === $res->error
             ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
             : null;
@@ -5371,7 +5858,7 @@ class Authorization extends FOGBase
     /**
      * Refuse a task type the user may not start.
      *
-     * Throws with code 403, which Route::_sendCaught() sends as is and
+     * Throws with code 403, which RouteProblem::caught() sends as is and
      * the page handlers report as the error. The refusal is audited; an
      * allowed type is not, because the object's own task permission has
      * already recorded the request.

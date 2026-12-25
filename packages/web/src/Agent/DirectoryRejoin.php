@@ -256,11 +256,20 @@ class DirectoryRejoin extends FOGBase
         if (!$ids) {
             return [];
         }
-        $q = self::$DB->link()->prepare('SELECT hdHostID,hdRejoinState FROM hostDirectory WHERE hdHostID IN ('
-            . implode(',', array_fill(0, count($ids), '?')) . ') AND hdRejoinState IS NOT NULL');
-        $q->execute($ids);
-        $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
-        $q->closeCursor();
+        $bind = [];
+        foreach ($ids as $index => $id) {
+            $bind[':host' . $index] = $id;
+        }
+        $query = self::$DB->query(
+            'SELECT hdHostID,hdRejoinState FROM hostDirectory WHERE hdHostID IN ('
+            . implode(',', array_keys($bind)) . ') AND hdRejoinState IS NOT NULL',
+            [],
+            $bind
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+        if (false !== $query->error) {
+            throw new \PDOException('Unable to verify pending directory rejoin');
+        }
+        $rows = (array)$query->get();
         $out = [];
         foreach ($rows as $row) {
             if (self::protectedState($row['hdRejoinState'])) {

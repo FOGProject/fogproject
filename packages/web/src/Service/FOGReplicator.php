@@ -15,6 +15,7 @@ namespace FOG\Service;
 use FOG\Base\FOGController;
 use FOG\Router\Route;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * Shared group-to-group and group-to-node replication.
@@ -659,17 +660,21 @@ abstract class FOGReplicator extends FOGService
      *
      * Not narrowed to a group: see nodesInEveryGroup.
      *
+     * An image that waits for data after a change of its imaging engine is
+     * left out (#3690): a file in its folder is not of its engine.
+     *
      * @return array
      */
     private function _enabledItemIDs()
     {
-        $ids = (array)Route::getIds(
-            $this->_d('route'),
-            [
-                'isEnabled' => [1],
-                'toReplicate' => [1]
-            ]
-        );
+        $filter = [
+            'isEnabled' => [1],
+            'toReplicate' => [1]
+        ];
+        if ('Image' === $this->_d('model')) {
+            $filter['dataState'] = [ImagingEngine::DATA_READY];
+        }
+        $ids = (array)Route::getIds($this->_d('route'), $filter);
         // An item the pass never copies (skipItem), such as a built-in sync
         // item: its row stays for the group association it holds.
         $skip = ($this->_current ?: $this->descriptor())['skipItem'] ?? null;

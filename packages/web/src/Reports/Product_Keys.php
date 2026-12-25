@@ -15,6 +15,7 @@ namespace FOG\Reports;
 
 use FOG\Pages\ReportManagement;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
 
 /**
  * Reports Host product keys.
@@ -84,8 +85,9 @@ class Product_Keys extends ReportManagement
         // key the grid column and the CSV column-pick read.
         $keys = [];
         foreach ((array) ($payload['data'] ?? []) as $i => $row) {
+            // The row holds the key sealed (#3156); the report shows it open.
             $keys[$i] = array_key_exists('productKey', (array) $row)
-                ? $row['productKey']
+                ? StoredSecret::open($row['productKey'])
                 : null;
         }
         $payload = (array) Route::stripSensitivePayload($payload);

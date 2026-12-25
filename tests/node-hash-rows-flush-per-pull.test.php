@@ -144,6 +144,11 @@ $src = new class implements ImagePullSource {
     {
     }
 
+    public function wimEdition(): ?array
+    {
+        return null;
+    }
+
     public function beforeMove(bool $changes): bool
     {
         return false;

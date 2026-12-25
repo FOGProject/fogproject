@@ -119,6 +119,9 @@ class SnapinSeamResults
 $seam = new SnapinSeamResults();
 $logged = [];
 $io = [
+    'readPool' => static function (): string {
+        throw new \RuntimeException('Snapin requests must never resolve an image pool');
+    },
     'rows' => function (string $sql, array $binds) use (&$tables): array {
         FogFakeDb::assertBindable($sql, $binds);
         if (false !== strpos($sql, 'FROM `tasks`')) {

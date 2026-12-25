@@ -38,13 +38,20 @@ FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
 
 if ($child) {
     $ids = array_map('intval', explode(',', $argv[3]));
-    if ('mass' === $argv[2]) {
-        Route::deletemass('storagegroup', ['id' => $ids]);
-    } else {
-        // By a variable name: phpstan takes StorageGroup for the stub of
-        // another test.
-        $class = 'StorageGroup';
-        \FOG\Base\FOGBase::getClass($class, $ids[0])->destroy();
+    try {
+        if ('mass' === $argv[2]) {
+            Route::deletemass('storagegroup', ['id' => $ids]);
+        } else {
+            // By a variable name: phpstan takes StorageGroup for the stub of
+            // another test.
+            $class = 'StorageGroup';
+            \FOG\Base\FOGBase::getClass($class, $ids[0])->destroy();
+        }
+        // No refusal and no exception.
+        echo 'RETURNED';
+    } catch (\Throwable $e) {
+        // What the delete page shows.
+        echo $e->getMessage();
     }
     exit(0);
 }
@@ -121,7 +128,7 @@ function sgdDelete(string $db, string $how, string $ids): string
 foreach (['ui', 'mass'] as $how) {
     $seed();
     $said = sgdDelete($db, $how, '21');
-    $t->check("$how: a group with only ended file deletions is deleted: $said", !$exists(21) && 0 === $rows(21));
+    $t->check("$how: a group with only ended file deletions is deleted: $said", false !== strpos($said, 'RETURNED') && !$exists(21) && 0 === $rows(21));
     $t->check("$how: the rows of another group stay", $exists(22) && 2 === $rows(22));
 
     $said = sgdDelete($db, $how, '23');

@@ -22,6 +22,8 @@
  *    and in-progress tasks of both capture types, and not for a complete,
  *    canceled or failed task, a deleted task or a deploy;
  *  - pushAllowed() follows the pending set and the source;
+ *  - pushAllowed() refuses an image in data state 1 or 2, and one with no
+ *    row (#3690);
  *  - revert() puts the flag back, and only while the flag is what promote()
  *    left;
  *  - promote() into a group the image lacks changes nothing;
@@ -319,6 +321,30 @@ $t->check(
     '14i: no flag: nobody is a branch sender and the primary group sends to every group',
     !ImageSource::isBranchSender(1, 2) && !ImageSource::sendsToHubOnly(1, 1, 3) && ImageSource::pushAllowed(1, 3, 1)
 );
+
+// --- pushAllowed and the data state (#3690) --------------------------------
+$pdo->exec('DELETE FROM `tasks`');
+$state = static function (int $value) use ($pdo): void {
+    $pdo->exec("UPDATE `images` SET `imageDataState` = $value WHERE `imageID` = 1");
+};
+$state(0);
+$t->check('14j: state 0: the source pushes as before', ImageSource::pushAllowed(1, 3, 1));
+foreach ([1, 2] as $value) {
+    $state($value);
+    $t->check("14k: state $value: no push into group 3", !ImageSource::pushAllowed(1, 3, 1));
+    $t->check("14k2: state $value: no push into group 2", !ImageSource::pushAllowed(1, 2, 1));
+    $t->check("14k3: state $value: another image is not held", ImageSource::pushAllowed(2, 2, 1));
+}
+$state(0);
+$t->check('14l: back at state 0: the push is allowed again', ImageSource::pushAllowed(1, 3, 1));
+// The id 98 has no image row. From group 0, its source, no other rule refuses
+// it, so only the missing row can.
+$t->check(
+    '14m: the control: no source, hub or capture rule refuses image 98',
+    ImageSource::isSource(0, 98) && !ImageSource::sendsToHubOnly(98, 0, 3)
+        && [] === ImageSource::pendingCaptureGroupIDs(98)
+);
+$t->check('14m2: an image with no row: no push', !ImageSource::pushAllowed(98, 3, 0));
 
 // --- assertLandable --------------------------------------------------------
 // A node as StorageNode answers get(), read from the table. A real
