@@ -366,7 +366,7 @@ $closed = static function (int $id, string $path): array {
     return ['code' => 'unknown', 'text' => "FOG cannot read $path on the storage node node$id. Check its permissions."];
 };
 $data = static function (int $id, string $path) use ($root): array {
-    return ['code' => 'data', 'text' => "This image has data: $root/$path on the storage node node$id. FOG does not delete it. Capture into a new image with the other engine instead."];
+    return ['code' => 'data', 'text' => "This image has data: $root/$path on the storage node node$id."];
 };
 $noNode = ['code' => 'no_node', 'text' => 'FOG found no enabled storage node to check.'];
 $https = 'A WIM image needs HTTPS: turn on "Serve images over HTTPS" on its storage nodes, and "Accept captures over HTTPS" on the node that takes the capture.';
