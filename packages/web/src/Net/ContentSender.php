@@ -71,13 +71,13 @@ class ContentSender
      */
     public static function available(?string $poolRoot = null): bool
     {
-        $root = self::root();
+        $root = rtrim(self::root(), '/');
         return in_array(
             self::_serverVar('FOG_SEND_HEADER'),
             [self::NGINX_HEADER, self::APACHE_HEADER],
             true
         ) && '' !== $root && (null === $poolRoot
-            || rtrim($poolRoot, '/') === rtrim($root, '/')
+            || rtrim($poolRoot, '/') === $root
             || '' !== self::_poolLocation(rtrim($poolRoot, '/')));
     }
     /**
@@ -89,6 +89,7 @@ class ContentSender
     {
         return self::_serverVar('FOG_SEND_ROOT');
     }
+
     /**
      * Replace header() for a test. Null restores header().
      *
@@ -115,7 +116,7 @@ class ContentSender
      */
     public static function send(string $absPath, ?string $poolRoot = null): bool
     {
-        if (!self::available()) {
+        if (!self::available($poolRoot)) {
             return false;
         }
         $configured = self::root();
@@ -124,9 +125,6 @@ class ContentSender
         if ($extra) {
             $configured = rtrim($poolRoot, '/');
             $location = self::_poolLocation($configured);
-            if ('' === $location) {
-                return false;
-            }
         }
         $root = realpath($configured);
         $real = realpath($absPath);
