@@ -524,21 +524,27 @@ class RecycleBin extends FOGBase
                 }
                 continue;
             }
-            $needs[$key] = ['id' => (int)$entry['doObjectID'], 'name' => (string)$entry['doName']] + $place;
+            $needs[$key] = [
+                'id' => (int)$entry['doObjectID'],
+                'name' => (string)$entry['doName'],
+                'path' => StorageNode::plainPath($place['path']),
+                'groups' => $place['groups']
+            ];
         }
     }
 
     /**
      * Where the files of a saved image or snapin are. The delete and the
      * step gh3781-deleted-file-place store it in `doFilePath` and
-     * `doFileGroups`.
+     * `doFileGroups`. The path stays as the item's row has it: PHP versions
+     * differ in how they lowercase some letters, so a stored
+     * StorageNode::plainPath() can stop matching after a PHP upgrade.
      *
      * @param string $type     a type of RecyclePolicy::HELD_FILES
      * @param mixed  $snapshot the decoded copy
      *
-     * @return array|null ['path' => string, as StorageNode::plainPath() gives
-     *                    it, 'groups' => int[]]; null when the copy does not
-     *                    say
+     * @return array|null ['path' => string, 'groups' => int[]]; null when the
+     *                    copy does not say
      */
     public static function filePlace(string $type, $snapshot): ?array
     {
@@ -549,7 +555,7 @@ class RecycleBin extends FOGBase
             return null;
         }
         return [
-            'path' => StorageNode::plainPath((string)$snapshot['root']['row'][$spec['path']]),
+            'path' => (string)$snapshot['root']['row'][$spec['path']],
             'groups' => array_map('intval', array_column((array)($snapshot['tables'][$table] ?? []), $group))
         ];
     }

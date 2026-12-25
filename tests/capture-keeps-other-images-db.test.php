@@ -648,6 +648,37 @@ try {
 $t->check("a delete does not go on without its folder ($got)", 'The copy of Lost in Recently Deleted cannot be read' === $got);
 $pdo->exec('DELETE FROM `deletedObjects` WHERE `doObjectID` IN (130, 131)');
 
+// An entry damaged before the upgrade whose image was deleted with its files:
+// the schema step takes the folder from the file deletes that it holds.
+binImage($pdo, 132, 'Queued', 'unread');
+$pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{' WHERE `doObjectID` = 132");
+$entry = (int)$pdo->query('SELECT `doID` FROM `deletedObjects` WHERE `doObjectID` = 132')->fetchColumn();
+foreach ([2, 1] as $group) {
+    $pdo->exec(
+        'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqState`, `fdqPathType`, `fdqHoldDoID`)'
+        . " VALUES ('Queued', $group, 1, 'Image', $entry)"
+    );
+}
+foreach (array_column(\FOG\Items\Schema::namedSteps(), null, 'id')['gh3781-deleted-file-place']['run']() as $statement) {
+    $got = $statement();
+    $t->check('the step fills the entries (' . json_encode($got) . ')', true === $got);
+}
+foreach (['queued' => true, 'queue-other' => false] as $path => $refused) {
+    $put($path, "the files at $path");
+    $addImage($id = ++$next, "New $id", $path);
+    $a = $addCapture($id);
+    $before = $tree();
+    $got = ckoCheckout($a, 1);
+    $t->check(
+        "a damaged entry whose folder is in the delete queue, a capture into $path ($got)",
+        $refused
+            ? $refusal('Queued', $path) === $got && $before === $tree() && [3, 0] === $stored($a)
+            : '##' === $got && "upload $a" === ($tree()["$path/d1p1.img"] ?? '')
+    );
+}
+$pdo->exec("DELETE FROM `fileDeleteQueue` WHERE `fdqHoldDoID` = $entry");
+$pdo->exec("DELETE FROM `deletedObjects` WHERE `doID` = $entry");
+
 // ------------------------------- 10: the clean-up and nested copies (#3781)
 
 $pdo->exec("REPLACE INTO `globalSettings` (`settingKey`, `settingValue`) VALUES ('FOG_UUID', 'cko-server')");

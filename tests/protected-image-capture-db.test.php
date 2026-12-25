@@ -177,6 +177,7 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{'");
         foreach ([
             'its own folder' => ["'img1'", "'[1]'", true],
+            'its own folder, as an image row can have it' => ["'/IMG1//'", "'[1]'", true],
             'another folder' => ["'img10'", "'[1]'", false],
             'another place' => ["'img1'", "'[2]'", false],
             'no storage group, so the lowest one' => ["'img1'", "'[]'", true],

@@ -4,9 +4,12 @@
  * in Recently Deleted are, in two columns.
  *
  *  - it fills the entries that a delete before the step made, of both types;
- *  - a damaged one keeps NULL and does not stop the step, in front of the
- *    others too. So does an entry of a type that holds no files;
+ *  - the path stays as the item's row has it;
+ *  - a damaged one takes the path and every group from the file deletes that
+ *    it holds. With none it keeps NULL and does not stop the step, in front
+ *    of the others too. So does an entry of a type that holds no files;
  *  - a place that is there stays as it is;
+ *  - a database error stops the step, and the updater gets its text;
  *  - a second run changes nothing, and the step runs on an empty table.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
@@ -53,6 +56,7 @@ $state = static function () use ($pdo): array {
 
 // An empty table from before the step.
 $pdo->exec($create);
+$pdo->exec(portableCreate($pdo, $manifest['fileDeleteQueue']['create']));
 $want = $columns();
 $old = 'ALTER TABLE `deletedObjects` DROP COLUMN `doFilePath`, DROP COLUMN `doFileGroups`';
 $pdo->exec($old);
@@ -81,18 +85,39 @@ $snapin = json_encode([
 $entries = [
     1 => ['image', '{', [null, null]],
     2 => ['image', $image('win', [1, 2]), ['win', '[1,2]']],
-    3 => ['image', $image('/Win\\Ünter//./', [2]), ['win/ünter', '[2]']],
+    3 => ['image', $image('/Win\\ΟΔΟΣ//./', [2]), ['/Win\\ΟΔΟΣ//./', '[2]']],
     4 => ['image', '{"root":{"row":{"imagePath":"no groups"}},"tables":[]}', ['no groups', '[]']],
     5 => ['image', '"text"', [null, null]],
     6 => ['image', '{"root":{"row":{"imageID":6}}}', [null, null]],
-    7 => ['snapin', $snapin, ['setup.exe', '[3]']],
+    7 => ['snapin', $snapin, ['Setup.EXE', '[3]']],
     8 => ['snapin', '', [null, null]],
     9 => ['host', $image('a host has no files', [1]), [null, null]],
     10 => ['IMAGE', $image('not the type image', [1]), [null, null]],
     11 => ['image', $image('the last', [1]), ['the last', '[1]']],
+    // Deleted with their files, so $queue holds their paths.
+    12 => ['image', '{', ['Held/Win', '[1,2,5]']],
+    13 => ['snapin', '{"root":{"row":{}}}', ['Held.EXE', '[4]']],
+    14 => ['image', $image('/The copy', [1]), ['/The copy', '[1]']],
+    15 => ['image', '{', [null, null]],
+    16 => ['host', '{', [null, null]],
 ];
 foreach ($entries as $id => list($type, $copy)) {
     $add->execute([$id, $type, $id, $copy]);
+}
+$queue = $pdo->prepare(
+    'INSERT INTO `fileDeleteQueue` (`fdqHoldDoID`, `fdqPathName`, `fdqStorageGroupID`, `fdqPathType`) VALUES (?, ?, ?, ?)'
+);
+foreach ([
+    [12, 'Held/Win', 5, 'Image'], [12, 'Held/Win', 1, 'Image'], [12, 'Held/Win', 2, 'Image'],
+    [13, 'Held.EXE', 4, 'Snapin'],
+    [14, 'the queue', 2, 'Image'],
+    // Two paths: which one is right is not known.
+    [15, 'one', 1, 'Image'], [15, 'two', 2, 'Image'],
+    [16, 'a host has no files', 1, 'Image'],
+    // Held by no entry.
+    [null, 'free', 1, 'Image'],
+] as $row) {
+    $queue->execute($row);
 }
 $read = static function () use ($pdo): array {
     $rows = [];
@@ -115,5 +140,14 @@ $t->check("a second run changes nothing ($error)", null === $error && $once === 
 $pdo->exec("UPDATE `deletedObjects` SET `doFilePath` = 'stored', `doFileGroups` = '[9]' WHERE `doID` = 2");
 $error = $run();
 $t->check("a place that is there stays ($error)", null === $error && ['stored', '[9]'] === $read()[2]);
+
+// A database error in the fill: the updater gets the text and the step.
+$pdo->exec('RENAME TABLE `fileDeleteQueue` TO `gone`');
+$error = (string)$run();
+$pdo->exec('RENAME TABLE `gone` TO `fileDeleteQueue`');
+$t->check(
+    "a database error stops the step, with its text and its ID ($error)",
+    false !== strpos($error, 'fileDeleteQueue') && false !== strpos($error, 'gh3781-deleted-file-place')
+);
 
 $t->finish();

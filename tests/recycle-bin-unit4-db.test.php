@@ -668,15 +668,14 @@ foreach (['image' => 'u4bad', 'snapin' => 'u4bad.exe'] as $type => $path) {
     $t->check("$label: with the entry gone, the files go", 1 === count($deleter()['deleted']));
 }
 
-// The delete keeps the place of the files in columns (#3781): the folder in
-// one spelling, and the storage groups at the time of the delete.
+// The delete keeps the place of the files in columns (#3781): the path as the
+// item's row has it, and the storage groups at the time of the delete.
 $place = static function ($type, $id) use ($pdo) {
     return $pdo->query("SELECT doFilePath, doFileGroups FROM deletedObjects WHERE BINARY doType='$type' AND doObjectID=$id")
         ->fetch(\PDO::FETCH_NUM);
 };
 $nextID = 3000; // past the snapins of the fixtures
 foreach (['image' => '/U4Place/', 'snapin' => 'U4place.exe'] as $type => $path) {
-    $plain = trim(strtolower($path), '/');
     foreach ([
         'the page' => static function ($id) use ($pageDelete, $type) {
             return $pageDelete($type, $id, 'mass', 0);
@@ -695,7 +694,7 @@ foreach (['image' => '/U4Place/', 'snapin' => 'U4place.exe'] as $type => $path) 
             : "INSERT INTO snapinGroupAssoc (sgaSnapinID,sgaStorageGroupID,sgaPrimary) VALUES ($a,802,0)");
         $status($label, 200, $remove($a));
         $got = $place($type, $a);
-        $t->check("$label: the columns have the place (" . json_encode($got) . ')', [$plain, '[801,802]'] === $got);
+        $t->check("$label: the columns have the raw path and the groups (" . json_encode($got) . ')', [$path, '[801,802]'] === $got);
         // The rows of its groups are gone, and a group that goes later
         // changes nothing here.
         $pdo->exec("UPDATE nfsGroups SET ngID=899 WHERE ngID=802");
@@ -704,7 +703,7 @@ foreach (['image' => '/U4Place/', 'snapin' => 'U4place.exe'] as $type => $path) 
     }
     $a = $add($type, $path, 0);
     $status("$type with no storage group: the delete", 200, $api($type, $a));
-    $t->check("$type with no storage group: an empty list, not unknown", [$plain, '[]'] === $place($type, $a));
+    $t->check("$type with no storage group: an empty list, not unknown", [$path, '[]'] === $place($type, $a));
 }
 $pdo->exec("INSERT INTO printers (pID,pAlias) VALUES (4781,'u4-printer')");
 $status('a type that holds no files: the delete', 200, $api('printer', 4781));
