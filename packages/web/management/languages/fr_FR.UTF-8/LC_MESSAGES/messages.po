@@ -4418,6 +4418,12 @@ msgstr "Impossible de créer le fichier temporaire."
 msgid "Cannot delete %1$s because a %2$s still refers to it. Reassign or remove it first."
 msgstr "Impossible de supprimer %1$s car %2$s y fait toujours référence. Veuillez d'abord le réassigner ou le supprimer."
 
+#. translators: %1$s what is being deleted (e.g. "this storage
+#. group"), %2$s the tab of the Tasks page, translated
+#, fuzzy, php-format
+msgid "Cannot delete %1$s because a queued file deletion still refers to it. Wait for it, or cancel it in Tasks, %2$s."
+msgstr "Impossible de supprimer %1$s car %2$s y fait toujours référence. Veuillez d'abord le réassigner ou le supprimer."
+
 msgid "Cannot delete the primary mac address, please reselect"
 msgstr "Impossible de supprimer l'adresse MAC principale, veuillez resélectionner"
 
