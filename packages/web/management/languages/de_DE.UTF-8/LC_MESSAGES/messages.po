@@ -12,9 +12,8 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#, fuzzy
 msgid " * File delete queue is globally disabled"
-msgstr " * Imagegröße ist global deaktiviert"
+msgstr " * Die Warteschlange für Dateilöschungen ist global deaktiviert"
 
 #, fuzzy
 msgid " * Image size is globally disabled"
@@ -112,7 +111,7 @@ msgstr ""
 #. translators: %s is a Capone key
 #, php-format
 msgid "\"%s\": This is a placeholder that firmware ships, not a real value. The rule matches every machine that reports it, as the Capone rule did."
-msgstr ""
+msgstr "„%s“ ist ein Platzhalter der Firmware. Wie die Capone-Regel trifft diese Regel auf jeden Computer zu, der diesen Wert meldet."
 
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
@@ -151,13 +150,13 @@ msgstr[1] "%1$d Hosts wurden ausgelassen, weil bereits Aufträge vorlagen: %2$s.
 #, php-format
 msgid "%1$d image uses the WIM file of image %2$s. Delete it first."
 msgid_plural "%1$d images use the WIM file of image %2$s. Delete them first."
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%1$d Image verwendet die WIM-Datei von Image %2$s. Löschen Sie das verwendende Image zuerst."
+msgstr[1] "%1$d Images verwenden die WIM-Datei von Image %2$s. Löschen Sie die verwendenden Images zuerst."
 
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
-msgstr ""
+msgstr "%1$d von %2$d Capone-Regeln in %3$d Hardwaremodelle umgewandelt."
 
 #, fuzzy, php-format
 msgid "%1$d of %2$d agents on %3$s"
@@ -478,7 +477,7 @@ msgstr ""
 
 #, php-format
 msgid "%d firmware updates are running; the limit is %d"
-msgstr ""
+msgstr "%d Firmware-Updates laufen. Das Limit liegt bei %d."
 
 #. translators: %d is a number of hosts
 #, php-format
@@ -1086,9 +1085,9 @@ msgstr ""
 msgid "%s: run did not return a list"
 msgstr "Suche DN hat keine Ergebnisse zurückgegeben"
 
-#, fuzzy, php-format
+#, php-format
 msgid "%s: the archive generation is unavailable on the multicast sender"
-msgstr "Die archivierte Bereitstellungsquelle ist auf diesem Knoten nicht verfügbar"
+msgstr "%s: Die archivierte Generation ist auf dem Multicast-Sender nicht verfügbar"
 
 #, php-format
 msgid "%s: the copy on this node failed verification; it is not replicated until it verifies"
@@ -1294,16 +1293,16 @@ msgid "A VLAN in the file is requested, not made. The service applies it, and yo
 msgstr ""
 
 msgid "A WIM deploy or capture task boots this media. The media must hold the WinPE PowerShell components. When more than one media is flagged, the oldest one that shows Ready is used."
-msgstr ""
+msgstr "Ein Auftrag zur WIM-Bereitstellung oder -Erfassung startet von diesem Medium. Es muss die WinPE-PowerShell-Komponenten enthalten. Sind mehrere Medien dafür ausgewählt, verwendet FOG das älteste mit dem Status „Bereit“."
 
 msgid "A WIM image needs HTTPS: turn on \"Serve images over HTTPS\" on its storage nodes, and \"Accept captures over HTTPS\" on the node that takes the capture."
-msgstr ""
+msgstr "Ein WIM-Image benötigt HTTPS. Aktivieren Sie auf seinen Speicherknoten „Images per HTTPS bereitstellen“ und auf dem erfassenden Knoten „Erfassungen per HTTPS annehmen“."
 
 msgid "A WIM image needs WinPE boot media, and FOG found no complete one that is set to \"Use for WIM imaging\". Turn on that setting for one on the WinPE Boot Media page."
-msgstr ""
+msgstr "Ein WIM-Image benötigt ein WinPE-Bootmedium. FOG hat kein vollständiges Medium mit der Option „Für WIM-Imaging verwenden“ gefunden. Aktivieren Sie die Option auf der Seite für WinPE-Bootmedien."
 
 msgid "A WIM task needs a registered host."
-msgstr ""
+msgstr "Ein WIM-Auftrag benötigt einen registrierten Host."
 
 #, fuzzy
 msgid "A Windows Key already exists with this name!"
@@ -1346,9 +1345,9 @@ msgstr ""
 msgid "A capture of this image is still landing. Try again when it is done."
 msgstr ""
 
-#, fuzzy, php-format
+#, php-format
 msgid "A capture, a WIM import or a remote pull is changing the files of the image %s. Try again."
-msgstr "läuft nicht mehr"
+msgstr "Eine Image-Erfassung, ein WIM-Import oder ein Abruf vom entfernten Server ändert gerade die Dateien des Images %s. Versuchen Sie es erneut."
 
 #, fuzzy
 msgid "A client ID is required"
@@ -1483,9 +1482,8 @@ msgstr "Eine Gruppe mit diesem Namen ist bereits vorhanden!"
 msgid "A group cannot join an archived multicast session by name"
 msgstr ""
 
-#, fuzzy
 msgid "A group deploy of an archived generation must name the image"
-msgstr "Eine archivierte Generation als neues Image wiederherstellen"
+msgstr "Geben Sie bei der Bereitstellung einer archivierten Generation für eine Gruppe das Image an"
 
 #, fuzzy
 msgid "A group in the list does not exist."
@@ -1503,7 +1501,7 @@ msgid "A group or host that grants this bundle is outside your sites. A change t
 msgstr ""
 
 msgid "A hardware model grants a bundle to every host of the model, in every site. You cannot change what a hardware model grants. Ask an administrator."
-msgstr ""
+msgstr "Ein Hardwaremodell weist das Paket allen Hosts dieses Modells in allen Sites zu. Sie können diese Zuordnungen nicht ändern. Wenden Sie sich an einen Administrator."
 
 msgid "A hook is not an event listener"
 msgstr ""
@@ -1955,7 +1953,7 @@ msgid "A session id is required."
 msgstr "Ein Gruppenname ist erforderlich!"
 
 msgid "A set of boot media holds the three files a WinPE client loads: a BCD store, boot.sdi and boot.wim. A set shows Ready only when all three files are stored."
-msgstr ""
+msgstr "Ein Bootmediensatz enthält die drei Dateien, die ein WinPE-Client lädt: den BCD-Speicher, boot.sdi und boot.wim. Er ist erst bereit, wenn alle drei Dateien gespeichert sind."
 
 msgid "A short summary, translated."
 msgstr ""
@@ -2059,10 +2057,10 @@ msgid "A storage node must belong to a storage group. Add it to the group you wa
 msgstr ""
 
 msgid "A storage pool needs an absolute path, filesystem UUID and valid minimum free space"
-msgstr ""
+msgstr "Ein Speicherpool benötigt einen absoluten Pfad, eine Dateisystem-UUID und eine gültige Angabe zum mindestens freien Speicherplatz"
 
 msgid "A submenu cannot be a WinPE entry."
-msgstr ""
+msgstr "Ein Untermenü kann kein WinPE-Eintrag sein."
 
 msgid "A submenu cannot be the default item."
 msgstr ""
@@ -3145,7 +3143,7 @@ msgid "An alias points at a host record of this page, or at the name of the FOG 
 msgstr ""
 
 msgid "An archived generation needs the native FOS deployment runner"
-msgstr ""
+msgstr "Eine archivierte Generation benötigt die native FOS-Bereitstellung"
 
 msgid "An archived multicast session has taken that name. Join it by its name or use another name."
 msgstr ""
@@ -3262,7 +3260,7 @@ msgid "An independent FOG server that holds an image transfer token can pull thi
 msgstr ""
 
 msgid "An index of the file, from `GET /image/{id}/wim`."
-msgstr ""
+msgstr "Ein Dateiindex aus `GET /image/{id}/wim`."
 
 msgid "An installer name is not a SHA-256 name"
 msgstr ""
@@ -3342,7 +3340,7 @@ msgid "Another change to administrator access or to the sites is in progress, so
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "Another change to this WinPE media is in progress. Try again when it finishes."
-msgstr ""
+msgstr "Dieses WinPE-Bootmedium wird gerade geändert. Versuchen Sie es danach erneut."
 
 #, php-format
 msgid "Another image now has its files in the folder %s. Change the path of this image. Nothing was moved or deleted."
@@ -3467,7 +3465,7 @@ msgid "Applies to CSV files only; a JSON file names its own columns. Tick if the
 msgstr ""
 
 msgid "Applies to Deploy by Hardware Model on the boot menu only, not to the tasks of registered hosts."
-msgstr ""
+msgstr "Gilt nur für „Nach Hardwaremodell bereitstellen“ im Bootmenü. Aufträge für registrierte Hosts sind davon ausgenommen."
 
 msgid "Applies to LDAP servers that have group matching disabled. On those servers FOG cannot tell an administrator from any other account, so every user who can authenticate against the directory receives this role."
 msgstr ""
@@ -3608,7 +3606,7 @@ msgid "Approved. The FOG Client on this host receives the domain join password."
 msgstr ""
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
-msgstr ""
+msgstr "Die Freigabe einer Version erlaubt ihre Installation über den Firmware-Update-Auftrag. Ein Ausschluss verhindert die Installation auf allen Hosts."
 
 #, fuzzy
 msgid "Approving the selected pending MACs."
@@ -4190,9 +4188,8 @@ msgstr ""
 msgid "Boot"
 msgstr "Boot-Optionen:"
 
-#, fuzzy
 msgid "Boot File Deleted"
-msgstr "Löschen der Datei fehlgeschlagen"
+msgstr "Bootdatei gelöscht"
 
 #, fuzzy
 msgid "Boot File Failed"
@@ -4274,9 +4271,8 @@ msgstr ""
 msgid "Boot options"
 msgstr "Boot-Optionen:"
 
-#, fuzzy
 msgid "Bound to Remote FOG host"
-msgstr "Host erstellen fehlgeschlagen"
+msgstr "An Host auf einem entfernten FOG-Server gebunden"
 
 #, fuzzy
 msgid "Branch Copy Confirmed"
@@ -4355,7 +4351,7 @@ msgstr "Regelname"
 
 #, php-format
 msgid "Bundle #%1$d of hardware model #%2$d was not restored: you cannot change what a hardware model grants."
-msgstr ""
+msgstr "Paket Nr. %1$d des Hardwaremodells Nr. %2$d wurde nicht wiederhergestellt. Sie können die Paketzuordnungen eines Hardwaremodells nicht ändern."
 
 #, php-format
 msgid "Bundle #%d was not restored: it already holds this printer."
@@ -4429,7 +4425,7 @@ msgid "Bundles (named lists of software, snapins and printers)"
 msgstr "Schlüsselname muss eine Zeichenfolge sein."
 
 msgid "Bundles from the hardware model"
-msgstr ""
+msgstr "Pakete aus dem Hardwaremodell"
 
 msgid "Button Icon"
 msgstr ""
@@ -4617,7 +4613,7 @@ msgstr ""
 #. group"), %2$s the tab of the Tasks page, translated
 #, php-format
 msgid "Cannot delete %1$s because a queued file deletion still refers to it. Wait for it, or cancel it in Tasks, %2$s."
-msgstr ""
+msgstr "%1$s kann nicht gelöscht werden, weil noch eine vorgemerkte Dateilöschung darauf verweist. Warten Sie auf ihren Abschluss oder brechen Sie sie unter „Aufträge“, „%2$s“ ab."
 
 msgid "Cannot delete the primary mac address, please reselect"
 msgstr ""
@@ -4713,7 +4709,7 @@ msgstr ""
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
-msgstr ""
+msgstr "Capone hat das DMI-Feld „%s“ verglichen. Hardwaremodellregeln unterstützen dieses Feld nicht. Die Regel wurde deshalb nicht übernommen."
 
 msgid "Capone had no DMI field set, so no rule was converted."
 msgstr ""
@@ -4727,7 +4723,7 @@ msgid "Capone rules"
 msgstr "Regel anlegen"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
-msgstr ""
+msgstr "Capone war so eingestellt, dass der Computer nach der Bereitstellung herunterfährt. „Nach der Bereitstellung herunterfahren“ ist daher für jedes aus einer Capone-Regel übernommene Hardwaremodell aktiviert. Bei selbst angelegten Modellen aktivieren Sie die Option am jeweiligen Modell."
 
 msgid "Capture"
 msgstr "Image-Erfassung"
@@ -4932,7 +4928,7 @@ msgid "Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr ""
 
 msgid "Check Firmware Availability"
-msgstr ""
+msgstr "Firmware-Verfügbarkeit prüfen"
 
 msgid "Check a current agent approval for a paired server"
 msgstr ""
@@ -5037,9 +5033,8 @@ msgstr "bildet ab zu einer Speichergruppe"
 msgid "Choose a group."
 msgstr "bildet ab zu einer Speichergruppe"
 
-#, fuzzy
 msgid "Choose a hardware model first."
-msgstr "Schnittstelle"
+msgstr "Wählen Sie zuerst ein Hardwaremodell aus."
 
 #, fuzzy
 msgid "Choose a local host."
@@ -5101,7 +5096,7 @@ msgid "Choose a version."
 msgstr "Neueste Version"
 
 msgid "Choose all three files: the BCD store, boot.sdi and boot.wim."
-msgstr ""
+msgstr "Wählen Sie alle drei Dateien aus: den BCD-Speicher, boot.sdi und boot.wim."
 
 #, fuzzy
 msgid "Choose an interface"
@@ -5365,7 +5360,7 @@ msgid "Client type"
 msgstr "Ereignis"
 
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
-msgstr ""
+msgstr "Clients mit bereits aktiviertem Secure Boot können diesen Auftrag nicht ausführen, da sie FOS nicht starten können. Verwenden Sie für diese Clients die unten beschriebenen manuellen Schritte."
 
 msgid "Clients can be created only for an API-only user, and clients of a user who is no longer API-only stop working."
 msgstr ""
@@ -5374,7 +5369,7 @@ msgid "Clients can be created only for an API-only user."
 msgstr ""
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
-msgstr ""
+msgstr "Planen Sie für Clients im Setup Mode den Auftrag „Secure Boot registrieren“. Sie benötigen dazu weder einen USB-Stick noch ein Live-Image, den MokManager oder ein Passwort."
 
 msgid "Clients on this network load the FOS kernel and init from a site node that holds the same files as this server. HTTPS boots use a node only when it serves HTTPS with a certificate from this FOG server. Otherwise, and if the node does not answer, clients use this server."
 msgstr ""
@@ -5443,7 +5438,7 @@ msgid "Compare the pin with the node, then confirm it."
 msgstr ""
 
 msgid "Compare this pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source server. Type the pin from the source below."
-msgstr ""
+msgstr "Vergleichen Sie diesen Pin mit „TLS-Pin für entfernte FOG-Server“ auf der Zertifikatsseite des Quellservers. Geben Sie unten den Pin der Quelle ein."
 
 #, fuzzy
 msgid "Compare with this server"
@@ -5664,7 +5659,7 @@ msgid "Copy started %s"
 msgstr "hat begonnen"
 
 msgid "Copy the file to this folder as image.wim, then click Read file."
-msgstr ""
+msgstr "Kopieren Sie die Datei als image.wim in diesen Ordner. Klicken Sie danach auf „Datei lesen“."
 
 msgid "Copy the key now. It is shown once and never again."
 msgstr ""
@@ -5707,9 +5702,8 @@ msgstr "Aktualisieren des Hosts fehlgeschlagen"
 msgid "Could not bind the WinPE task to its storage node."
 msgstr "Der WinPE-Auftrag konnte seinem Speicherknoten nicht zugeordnet werden."
 
-#, fuzzy
 msgid "Could not boot the WinPE task media."
-msgstr "Tmp-Datei konnte nicht gelesen werden."
+msgstr "Das WinPE-Bootmedium des Auftrags konnte nicht gestartet werden."
 
 #, fuzzy
 msgid "Could not check"
@@ -5719,9 +5713,8 @@ msgstr "Konnte nicht registriert werden."
 msgid "Could not check for the catch-all site, so the change is refused"
 msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 
-#, fuzzy
 msgid "Could not check the firmware maintenance MAC reservation."
-msgstr "Keine Verbindung zur Datenbank"
+msgstr "Die MAC-Reservierung für die Firmware-Wartung konnte nicht geprüft werden."
 
 #, fuzzy
 msgid "Could not check the running image copies"
@@ -5769,13 +5762,11 @@ msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 msgid "Could not encode the organization logo."
 msgstr "Tmp-Datei konnte nicht gelesen werden."
 
-#, fuzzy
 msgid "Could not end the abandoned firmware task."
-msgstr "Tmp-Datei konnte nicht gelesen werden."
+msgstr "Der nicht abgeschlossene Firmware-Auftrag konnte nicht beendet werden."
 
-#, fuzzy
 msgid "Could not end the firmware task."
-msgstr "Tmp-Datei konnte nicht gelesen werden."
+msgstr "Der Firmware-Auftrag konnte nicht beendet werden."
 
 #, fuzzy
 msgid "Could not export the shared settings."
@@ -5881,9 +5872,8 @@ msgstr "Tmp-Datei konnte nicht gelesen werden."
 msgid "Could not record the cycle time: %s"
 msgstr "Tmp-Datei konnte nicht gelesen werden."
 
-#, fuzzy
 msgid "Could not record the firmware task result."
-msgstr "Tmp-Datei konnte nicht gelesen werden."
+msgstr "Das Ergebnis des Firmware-Auftrags konnte nicht gespeichert werden."
 
 #, fuzzy
 msgid "Could not record the granted targets"
@@ -5969,7 +5959,7 @@ msgid "Could not stage the uploaded file"
 msgstr "Tmp-Datei konnte nicht gelesen werden."
 
 msgid "Could not start the scheduled Remote FOG Apply worker."
-msgstr ""
+msgstr "Der Hintergrundprozess zum geplanten Übernehmen von Änderungen eines entfernten FOG-Servers konnte nicht gestartet werden."
 
 #, fuzzy
 msgid "Could not update host"
@@ -6104,7 +6094,7 @@ msgid "Create New Scheduled"
 msgstr "Neuen Schlüssel erstellen"
 
 msgid "Create New Site"
-msgstr "Standort anlegen"
+msgstr "Site anlegen"
 
 #, fuzzy
 msgid "Create New Slack Account"
@@ -6209,7 +6199,7 @@ msgid "Create an OAuth client"
 msgstr "OAuth-Client anlegen"
 
 msgid "Create an account and an API token for another FOG server. The token can pull images and read groups, hosts, and shareable display settings. Paste it on the Remote FOG Servers page of the other server."
-msgstr ""
+msgstr "Erstellen Sie ein Konto und ein API-Token für einen anderen FOG-Server. Mit dem Token kann er Images abrufen und Gruppen, Hosts sowie freigegebene Anzeigeeinstellungen lesen. Fügen Sie das Token auf dem anderen Server unter „Entfernte FOG-Server“ ein."
 
 #, fuzzy
 msgid "Create host from selected"
@@ -6814,7 +6804,7 @@ msgid "Deploy after registration"
 msgstr "Nach der Registrierung bereitstellen"
 
 msgid "Deploy by Hardware Model is for a computer that is not registered."
-msgstr ""
+msgstr "„Nach Hardwaremodell bereitstellen“ ist für nicht registrierte Computer vorgesehen."
 
 msgid "Deploy only. 1 installs the approved firmware before the image. Needs the Firmware Update permission, tasktype.30, or the answer is 403. Any value other than 0 or 1 answers 400, as does a task type other than Deploy. With the setting FOG_FIRMWARE_WITH_DEPLOY on before, a Deploy of an image that is not WIM does this without asking, but it does not wait for the firmware window or limit. A 1 waits. The setting does the same for a Deploy - No Snapins task and for a Multicast task, where the host updates before it joins its session."
 msgstr ""
@@ -7046,7 +7036,7 @@ msgid "Documentation"
 msgstr "Ort"
 
 msgid "Does NOT match this server's current certificate -- this host trusts a superseded one and will stop booting under Secure Boot once it is retired. Re-run the Secure Boot enrollment task on it."
-msgstr ""
+msgstr "Stimmt nicht mit dem aktuellen Zertifikat dieses Servers überein. Dieser Host vertraut einem älteren Zertifikat. Sobald es außer Betrieb geht, startet der Host mit Secure Boot nicht mehr. Führen Sie den Auftrag „Secure Boot registrieren“ auf diesem Host erneut aus."
 
 msgid "Does what the Import page does: a row that is already on the server is reported and skipped, and the rest are created. A JSON body is a fog-export document (or a list of row objects). A CSV body finds its header row by itself. The format is read from the Content-Type header, and sniffed for any other type. A success answers 202 with \"msg\", or \"warning\" when a row had a problem, and a \"title\". The iPXE menu import is all or nothing."
 msgstr ""
@@ -7394,7 +7384,7 @@ msgid "Ends with"
 msgstr ""
 
 msgid "Enforce - firmware identity wins"
-msgstr ""
+msgstr "Erzwingen – Firmware-Identität hat Vorrang"
 
 msgid "Enforce Hostname | AD Join Reboots"
 msgstr ""
@@ -7494,7 +7484,7 @@ msgid "Error performing query"
 msgstr "Fehler beim Ausführen der Anfrage"
 
 msgid "Error: Could not lock the Secure Boot staging directory"
-msgstr ""
+msgstr "Fehler: Das Arbeitsverzeichnis für Secure Boot konnte nicht gesperrt werden"
 
 #, fuzzy
 msgid "Error: Could not stage the kernel for signing"
@@ -7503,9 +7493,8 @@ msgstr "Fehler: Herunterladen des Kernels fehlgeschlagen"
 msgid "Error: Failed to open temp file"
 msgstr "Fehler: Öffnen der Temp-Datei fehlgeschlagen"
 
-#, fuzzy
 msgid "Error: Failed to sign the kernel for Secure Boot"
-msgstr "Fehler: Herunterladen des Kernels fehlgeschlagen"
+msgstr "Fehler: Der Kernel konnte nicht für Secure Boot signiert werden"
 
 msgid "Errors"
 msgstr "Fehler"
@@ -7942,7 +7931,7 @@ msgid "FOG cannot read %1$s on the storage node %2$s. Check its permissions."
 msgstr ""
 
 msgid "FOG cannot read the list of editions in image.wim."
-msgstr ""
+msgstr "FOG kann die Liste der Editionen in image.wim nicht lesen."
 
 #, fuzzy, php-format
 msgid "FOG cannot record the file name %s"
@@ -7963,7 +7952,7 @@ msgid "FOG channel"
 msgstr "Kernel"
 
 msgid "FOG could not check if WIM imaging is ready for this task."
-msgstr ""
+msgstr "FOG konnte nicht prüfen, ob WIM-Imaging für diesen Auftrag bereit ist."
 
 #, php-format
 msgid "FOG could not check whether an image in Recently Deleted has its files in the folder %s. The FOG error log has the cause. Nothing was moved or deleted."
@@ -7976,7 +7965,7 @@ msgid "FOG could not set the domain of every LDAP server now."
 msgstr ""
 
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
-msgstr ""
+msgstr "FOG hat dieses WIM-Image weder erfasst noch einen Import verzeichnet. Klicken Sie im Tab „WIM-Datei“ zuerst auf „Datei lesen“ und danach auf „Import“, bevor Sie das Image bereitstellen."
 
 msgid "FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in."
 msgstr ""
@@ -8030,7 +8019,7 @@ msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr ""
 
 msgid "FOG has no recorded checksums for this archived generation on its storage node, so it cannot deploy it. Restore the generation as a new image, and deploy that image."
-msgstr ""
+msgstr "FOG hat für diese archivierte Generation keine Prüfsummen auf ihrem Speicherknoten erfasst. Stellen Sie die Generation als neues Image wieder her und stellen Sie anschließend dieses Image bereit."
 
 msgid "FOG has not verified the imported file yet. Try again in a few minutes."
 msgstr ""
@@ -8050,7 +8039,7 @@ msgid "FOG keeps only a hash of this token. A new token is shown once: copy it b
 msgstr ""
 
 msgid "FOG kept its files and canceled the file delete queued with it."
-msgstr ""
+msgstr "FOG hat die Dateien behalten und die damit vorgemerkte Dateilöschung abgebrochen."
 
 msgid "FOG makes a VLAN interface with its own address. FOG never changes the parent interface."
 msgstr ""
@@ -8188,7 +8177,7 @@ msgid "FOS kernel releases available to download"
 msgstr ""
 
 msgid "FOS kernels on this server are signed for UEFI Secure Boot"
-msgstr ""
+msgstr "Die FOS-Kernel auf diesem Server sind für UEFI Secure Boot signiert"
 
 #, php-format
 msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
@@ -8366,9 +8355,8 @@ msgstr "Löschen der Datei fehlgeschlagen"
 msgid "Failed to record task state changes"
 msgstr "Fehler beim Erstellen eines Tasks"
 
-#, fuzzy
 msgid "Failed to record the firmware maintenance event."
-msgstr "Update des Image-Logs fehlgeschlagen"
+msgstr "Das Ereignis zur Firmware-Wartung konnte nicht protokolliert werden."
 
 #, fuzzy
 msgid "Failed to record why tasks were reaped"
@@ -8487,9 +8475,8 @@ msgstr ""
 msgid "File"
 msgstr "Datei"
 
-#, fuzzy
 msgid "File Delete Queue"
-msgstr "Löschen der Datei fehlgeschlagen"
+msgstr "Warteschlange für Dateilöschungen"
 
 #, fuzzy
 msgid "File Not Found"
@@ -8523,9 +8510,8 @@ msgstr "Löschen der Datei fehlgeschlagen"
 msgid "File System Information"
 msgstr "Dateisystem-Informationen"
 
-#, fuzzy
 msgid "File deletions"
-msgstr "Löschen der Datei fehlgeschlagen"
+msgstr "Dateilöschungen"
 
 #, fuzzy
 msgid "File does not exist"
@@ -8564,9 +8550,8 @@ msgstr ""
 msgid "File upload stopped by an extension"
 msgstr "Datei-Upload durch eine Erweiterung gestoppt"
 
-#, fuzzy
 msgid "File uploaded to storage node and re-signed for Secure Boot!"
-msgstr "Zerstören des Speicherknotens fehlgeschlagen"
+msgstr "Die Datei wurde auf den Speicherknoten hochgeladen und erneut für Secure Boot signiert!"
 
 #, fuzzy
 msgid "File uploaded to storage node!"
@@ -8624,7 +8609,7 @@ msgid "Finding any snapins associated"
 msgstr "Verbundene Snapins"
 
 msgid "Finish or cancel the live firmware task before releasing the host."
-msgstr ""
+msgstr "Schließen Sie den laufenden Firmware-Auftrag ab oder brechen Sie ihn ab, bevor Sie den Host freigeben."
 
 #, fuzzy
 msgid "Finished"
@@ -8636,19 +8621,17 @@ msgstr "Firmware"
 msgid "Firmware (one approval flashes the whole fleet)"
 msgstr "Firmware (eine Freigabe aktualisiert die Firmware der gesamten Flotte)"
 
-#, fuzzy
 msgid "Firmware Inventory"
-msgstr "Firmware-Richtlinie"
+msgstr "Firmware-Inventar"
 
 msgid "Firmware Releases"
 msgstr "Firmware-Versionen"
 
-#, fuzzy
 msgid "Firmware Report"
-msgstr "Hardwarebericht"
+msgstr "Firmware-Bericht"
 
 msgid "Firmware admission is busy; retry in a moment."
-msgstr ""
+msgstr "Die Zulassung zur Firmware-Wartung ist gerade belegt. Versuchen Sie es gleich erneut."
 
 #, php-format
 msgid "Firmware cache pulled (%d CAB files from the source)."
@@ -8661,14 +8644,13 @@ msgid "Firmware decisions saved."
 msgstr "Firmware-Entscheidungen gespeichert."
 
 msgid "Firmware has this value when nobody set the field. The rule matches every machine that has it."
-msgstr ""
+msgstr "Die Firmware meldet diesen Wert, wenn das Feld nie gesetzt wurde. Die Regel trifft auf jeden Computer zu, der diesen Wert meldet."
 
 msgid "Firmware maintenance reservation not found."
-msgstr ""
+msgstr "Die Reservierung für die Firmware-Wartung wurde nicht gefunden."
 
-#, fuzzy
 msgid "Firmware metadata unavailable"
-msgstr "Der Firmware-Cache ist belegt oder nicht verfügbar."
+msgstr "Firmware-Metadaten nicht verfügbar"
 
 msgid "Firmware offline mode is enabled."
 msgstr "Der Offline-Modus für Firmware ist aktiviert."
@@ -8695,25 +8677,22 @@ msgstr "Firmware-Abruf fehlgeschlagen"
 msgid "Firmware transfer or SHA-256 verification failed for %s."
 msgstr "Die Firmware-Übertragung oder die SHA-256-Prüfung für %s ist fehlgeschlagen."
 
-#, fuzzy
 msgid "Firmware update after deploy"
-msgstr "wurde abgeschlossen"
+msgstr "Firmware-Update nach der Bereitstellung"
 
-#, fuzzy
 msgid "Firmware update concurrency could not be verified"
-msgstr "Temporäre Datei konnte nicht gelesen werden."
+msgstr "Die Anzahl gleichzeitig laufender Firmware-Updates konnte nicht geprüft werden"
 
-#, fuzzy
 msgid "Firmware update is not in progress"
-msgstr "wurde abgeschlossen"
+msgstr "Es läuft kein Firmware-Update"
 
-#, fuzzy, php-format
+#, php-format
 msgid "Firmware updates cannot start now. They are scheduled for %s (server time)."
-msgstr "Firmware-Updates starten nur zwischen %s und %s (Serverzeit)"
+msgstr "Firmware-Updates können derzeit nicht starten. Sie sind für %s (Serverzeit) geplant."
 
 #, php-format
 msgid "Firmware updates cannot start now. This host already has a scheduled Firmware Update for %s (server time)."
-msgstr ""
+msgstr "Firmware-Updates können derzeit nicht starten. Für diesen Host ist bereits ein Firmware-Update am %s (Serverzeit) geplant."
 
 #, php-format
 msgid "Firmware updates start only between %s and %s (server time)"
@@ -9002,9 +8981,8 @@ msgstr ""
 msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
 msgstr ""
 
-#, fuzzy
 msgid "Generations"
-msgstr "Host-Registrierung"
+msgstr "Generationen"
 
 #, fuzzy
 msgid "Generations Failed"
@@ -9407,21 +9385,17 @@ msgstr "Hardwaremodell konnte nicht angelegt werden"
 msgid "Hardware Model Create Success"
 msgstr "Hardwaremodell angelegt"
 
-#, fuzzy
 msgid "Hardware Model Image Add Fail"
-msgstr "Hardwaremodell konnte nicht angelegt werden"
+msgstr "Image konnte dem Hardwaremodell nicht hinzugefügt werden"
 
-#, fuzzy
 msgid "Hardware Model Image Add Success"
-msgstr "Hardwaremodell angelegt"
+msgstr "Image zum Hardwaremodell hinzugefügt"
 
-#, fuzzy
 msgid "Hardware Model Image Remove Fail"
-msgstr "Regel für das Hardwaremodell konnte nicht angelegt werden"
+msgstr "Image konnte nicht aus dem Hardwaremodell entfernt werden"
 
-#, fuzzy
 msgid "Hardware Model Image Remove Success"
-msgstr "Regel für das Hardwaremodell angelegt"
+msgstr "Image aus dem Hardwaremodell entfernt"
 
 msgid "Hardware Model Management"
 msgstr "Hardwaremodelle verwalten"
@@ -9438,13 +9412,11 @@ msgstr "Regel für das Hardwaremodell konnte nicht gelöscht werden"
 msgid "Hardware Model Rule Delete Success"
 msgstr "Regel für das Hardwaremodell gelöscht"
 
-#, fuzzy
 msgid "Hardware Model Rule Update Fail"
-msgstr "Hardwaremodell konnte nicht aktualisiert werden"
+msgstr "Hardwaremodellregel konnte nicht aktualisiert werden"
 
-#, fuzzy
 msgid "Hardware Model Rule Update Success"
-msgstr "Hardwaremodell aktualisiert"
+msgstr "Hardwaremodellregel aktualisiert"
 
 msgid "Hardware Model Update Fail"
 msgstr "Hardwaremodell konnte nicht aktualisiert werden"
@@ -10160,7 +10132,7 @@ msgstr "Image"
 
 #, php-format
 msgid "Image #%1$d of hardware model #%2$d was not restored: you cannot change the images of a hardware model."
-msgstr ""
+msgstr "Image Nr. %1$d des Hardwaremodells Nr. %2$d wurde nicht wiederhergestellt. Sie können die Images eines Hardwaremodells nicht ändern."
 
 #, php-format
 msgid "Image %1$s already has a capture task (host %2$s). Cancel it first."
@@ -10236,7 +10208,7 @@ msgstr "Für Image %s gibt es auf keinem Speicherknoten eine verifizierte Kopie 
 
 #, php-format
 msgid "Image %s is pulled from another FOG server, so it cannot use the WIM file of another image."
-msgstr ""
+msgstr "Image %s wird von einem anderen FOG-Server abgerufen und kann daher nicht die WIM-Datei eines anderen Images verwenden."
 
 #, php-format
 msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
@@ -10252,19 +10224,19 @@ msgstr "Image %s ist auf Knoten %s nicht verifiziert (%s). Die Bereitstellung wi
 
 #, php-format
 msgid "Image %s uses the WIM file of another image, so it cannot be pulled from another FOG server."
-msgstr ""
+msgstr "Image %s verwendet die WIM-Datei eines anderen Images und kann daher nicht von einem anderen FOG-Server abgerufen werden."
 
 #, php-format
 msgid "Image %s uses the WIM file of another image, so it cannot have a storage group."
-msgstr ""
+msgstr "Image %s verwendet die WIM-Datei eines anderen Images und kann daher keine Speichergruppe haben."
 
 #, php-format
 msgid "Image %s uses the WIM file of another image, so only a unicast deploy can use it."
-msgstr ""
+msgstr "Image %s verwendet die WIM-Datei eines anderen Images und kann nur per Unicast bereitgestellt werden."
 
 #, php-format
 msgid "Image %s uses the WIM file of another image. Only its name, description, Enabled and Protected can change."
-msgstr ""
+msgstr "Image %s verwendet die WIM-Datei eines anderen Images. Sie können nur seinen Namen, seine Beschreibung sowie die Optionen „Aktiviert“ und „Geschützt“ ändern."
 
 #, fuzzy, php-format
 msgid "Image %s: no longer eligible or changed on this server, pull stopped"
@@ -10485,7 +10457,7 @@ msgid "Image replication is turned off."
 msgstr "Die Image-Replikation ist deaktiviert."
 
 msgid "Image skipped: it needs a FOG login that may use this image and the image that holds its WIM file."
-msgstr ""
+msgstr "Image übersprungen. Das FOG-Konto muss sowohl dieses Image als auch das Image mit seiner WIM-Datei verwenden dürfen."
 
 msgid "Image to deploy"
 msgstr "Bereitzustellendes Image"
@@ -10588,7 +10560,7 @@ msgid "Imaging engine changed. Capture the image before you deploy it."
 msgstr ""
 
 msgid "Imaging engine must be partclone or wim."
-msgstr ""
+msgstr "Die Imaging-Engine muss partclone oder wim sein."
 
 #, fuzzy
 msgid "Imaging runs"
@@ -10733,13 +10705,11 @@ msgstr "Task-Typen importieren"
 msgid "Import User"
 msgstr "Benutzer importieren"
 
-#, fuzzy
 msgid "Import WIM File"
-msgstr "Image aktualisiert"
+msgstr "WIM-Datei importieren"
 
-#, fuzzy
 msgid "Import WIM File Failed"
-msgstr "Image aktualisiert"
+msgstr "WIM-Datei konnte nicht importiert werden"
 
 #, fuzzy
 msgid "Import Windows Keys"
@@ -10761,7 +10731,7 @@ msgid "Import known mac address makers"
 msgstr ""
 
 msgid "Import one index of a WIM file"
-msgstr ""
+msgstr "Einen Index einer WIM-Datei importieren"
 
 msgid "Import the leases of an external DHCP server"
 msgstr ""
@@ -10830,7 +10800,7 @@ msgstr ""
 
 #, php-format
 msgid "Index %1$d of the pulled image.wim has an applied size of %2$d bytes, but the source says %3$d. Nothing was changed."
-msgstr ""
+msgstr "Index %1$d der abgerufenen image.wim belegt nach der Anwendung %2$d Byte. Die Quelle gibt %3$d Byte an. Es wurde nichts geändert."
 
 #, php-format
 msgid "Index %d has no Windows installation that FOG can deploy."
@@ -11894,7 +11864,7 @@ msgid "Left out %d hosts that already have a task: %s"
 msgstr ""
 
 msgid "Legacy BIOS (no Secure Boot)"
-msgstr ""
+msgstr "Legacy-BIOS (ohne Secure Boot)"
 
 #, fuzzy
 msgid "Legacy FOG Client Installers"
@@ -12130,7 +12100,7 @@ msgid "List All Roles"
 msgstr "Alle Rollennames auflisten"
 
 msgid "List All Sites"
-msgstr "Alle Standorte auflisten"
+msgstr "Alle Sites auflisten"
 
 #, fuzzy
 msgid "List All Slack Accounts"
@@ -12149,9 +12119,8 @@ msgstr "Alle Speichergruppen auflisten"
 msgid "List All Storage Nodes"
 msgstr "Alle Speicherknoten auflisten"
 
-#, fuzzy
 msgid "List All Storage Sync Items"
-msgstr "Alle Storage Nodes auflisten"
+msgstr "Alle Einträge der Speichersynchronisierung auflisten"
 
 #, fuzzy
 msgid "List All Subnet Groups"
@@ -12171,9 +12140,8 @@ msgstr "Alle User Groups auflisten"
 msgid "List All Users"
 msgstr "Alle Benutzers auflisten"
 
-#, fuzzy
 msgid "List All WinPE Boot Media"
-msgstr "Alle Druckers auflisten"
+msgstr "Alle WinPE-Bootmedien auflisten"
 
 #, fuzzy
 msgid "List All Windows Keys"
@@ -12191,9 +12159,8 @@ msgstr "Installierte Plugins"
 msgid "List FOS Secrets"
 msgstr "Client Einstellungen"
 
-#, fuzzy
 msgid "List Remote FOG Servers"
-msgstr "Es gibt keine Snapins auf diesem Server."
+msgstr "Entfernte FOG-Server auflisten"
 
 msgid "List each proxy address as the server sees it."
 msgstr ""
@@ -12205,16 +12172,14 @@ msgstr "Alle %s auflisten"
 msgid "List rows only; absent from a single GET."
 msgstr ""
 
-#, fuzzy
 msgid "List the archived generations of an image"
-msgstr "welcher Knoten die Images verteilt."
+msgstr "Archivierte Generationen eines Images auflisten"
 
 msgid "List the deliveries of a webhook endpoint"
 msgstr ""
 
-#, fuzzy
 msgid "List the editions of an imported WIM file"
-msgstr "welcher Knoten die Images verteilt."
+msgstr "Editionen einer importierten WIM-Datei auflisten"
 
 msgid "List the images the caller may pull"
 msgstr ""
@@ -12274,7 +12239,7 @@ msgid "Loading FOS versions…"
 msgstr ""
 
 msgid "Loading background operations…"
-msgstr ""
+msgstr "Hintergrundvorgänge werden geladen …"
 
 #, fuzzy
 msgid "Loading data to field"
@@ -12481,7 +12446,7 @@ msgid "Make and model"
 msgstr "Standarddrucker aktualisieren"
 
 msgid "Make another image from a WIM file"
-msgstr ""
+msgstr "Weiteres Image aus einer WIM-Datei erstellen"
 
 #, fuzzy
 msgid "Make default"
@@ -12681,7 +12646,7 @@ msgid "Media errors"
 msgstr "Fehler"
 
 msgid "Media makes this a WinPE entry. Its Parameters are not used. An entry whose media is not Ready is not shown in the boot menu. WinPE boots on x86 clients only."
-msgstr ""
+msgstr "Das Medium macht diesen Eintrag zu einem WinPE-Eintrag. Seine Parameter werden nicht verwendet. Solange das Medium nicht bereit ist, erscheint der Eintrag nicht im Bootmenü. WinPE startet nur auf x86-Clients."
 
 #, fuzzy
 msgid "Member"
@@ -12909,9 +12874,8 @@ msgstr "Verbindung nicht möglich"
 msgid "More than %s rows match this range. Everything below covers the first %s only -- narrow the dates for exact figures."
 msgstr ""
 
-#, fuzzy
 msgid "More than one hardware model matches this computer."
-msgstr "Diese Methode ist nicht vorhanden"
+msgstr "Mehr als ein Hardwaremodell trifft auf diesen Computer zu."
 
 msgid "More than one multicast session has that name and they do not send the same image or generation"
 msgstr ""
@@ -13385,13 +13349,11 @@ msgstr "Keine Snapins mit dieser Gruppe als Master verbunden"
 msgid "No available mapped image. Review this assignment."
 msgstr ""
 
-#, fuzzy
 msgid "No background operations are visible."
-msgstr "Es gibt keine Snapins auf diesem Server."
+msgstr "Es sind keine Hintergrundvorgänge sichtbar."
 
-#, fuzzy
 msgid "No background operations match."
-msgstr "Host Standort"
+msgstr "Keine Hintergrundvorgänge entsprechen der Auswahl."
 
 msgid "No bandwidth budget for this node; starting the session"
 msgstr "Für diesen Knoten ist kein Bandbreitenlimit festgelegt. Die Sitzung wird gestartet"
@@ -13545,13 +13507,11 @@ msgstr "Es werden keine Gruppen angelegt oder ausgewählt"
 msgid "No groups are selected"
 msgstr "Keine Hosts für Aufgaben (Task) verfügbar"
 
-#, fuzzy
 msgid "No hardware model has an enabled image."
-msgstr "Diese Methode ist nicht vorhanden"
+msgstr "Kein Hardwaremodell hat ein aktiviertes Image."
 
-#, fuzzy
 msgid "No hardware model matches this computer."
-msgstr "Diese Methode ist nicht vorhanden"
+msgstr "Kein Hardwaremodell trifft auf diesen Computer zu."
 
 #, fuzzy
 msgid "No host can be retried."
@@ -14347,9 +14307,8 @@ msgstr "Icon-Datei nicht gefunden"
 msgid "Not granted to any group."
 msgstr "Ausgewählte Speichergruppen hinzufügen"
 
-#, fuzzy
 msgid "Not granted to any hardware model."
-msgstr "Ausgewählte Speichergruppen hinzufügen"
+msgstr "Keinem Hardwaremodell zugewiesen."
 
 msgid "Not granted to any host."
 msgstr ""
@@ -14452,14 +14411,13 @@ msgstr ""
 
 #, php-format
 msgid "Not restored: the WinPE media of %s no longer exists."
-msgstr ""
+msgstr "Nicht wiederhergestellt: Das WinPE-Bootmedium von %s ist nicht mehr vorhanden."
 
 msgid "Not restored: the boot menu entry of the profile could not be made."
 msgstr ""
 
-#, fuzzy
 msgid "Not restored: the image that holds its WIM file no longer exists or is outside your scope."
-msgstr "%d Datensatz mit Verweis auf den Eintrag blieb unverändert: Er wurde zwischenzeitlich geändert oder liegt außerhalb Ihres Berechtigungsbereichs."
+msgstr "Nicht wiederhergestellt: Das Image mit der WIM-Datei ist nicht mehr vorhanden oder liegt außerhalb Ihres Zugriffsbereichs."
 
 msgid "Not restored: the saved id or a saved unique value is already in use."
 msgstr ""
@@ -14923,7 +14881,7 @@ msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
 msgid "Only a WIM image can import a WIM file."
-msgstr ""
+msgstr "Nur ein WIM-Image kann eine WIM-Datei importieren."
 
 msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller."
 msgstr ""
@@ -15030,7 +14988,7 @@ msgid "Only leases with no FOG host"
 msgstr ""
 
 msgid "Only native storage nodes can have multiple storage pools"
-msgstr ""
+msgstr "Nur native Speicherknoten können mehrere Speicherpools haben"
 
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr ""
@@ -15235,9 +15193,8 @@ msgstr "Etikett #1"
 msgid "Other Tag #2"
 msgstr "Etikett #2"
 
-#, fuzzy
 msgid "Other images use the WIM file of this image. Delete those images first."
-msgstr "Keinen aktiven Task gefunden für Host"
+msgstr "Andere Images verwenden die WIM-Datei dieses Images. Löschen Sie diese Images zuerst."
 
 #, fuzzy
 msgid "Other storage nodes are not shown"
@@ -16051,9 +16008,9 @@ msgstr ""
 msgid "Prefix only"
 msgstr "nur lesen"
 
-#, fuzzy, php-format
+#, php-format
 msgid "Preparing archived generation %d"
-msgstr "Host-Registrierung"
+msgstr "Archivierte Generation %d wird vorbereitet"
 
 msgid "Present"
 msgstr ""
@@ -16252,9 +16209,8 @@ msgstr "IP-Adresse"
 msgid "Protect"
 msgstr "Geschützt"
 
-#, fuzzy
 msgid "Protect or label an archived generation"
-msgstr "Host-Registrierung"
+msgstr "Eine archivierte Generation schützen oder benennen"
 
 msgid "Protected"
 msgstr "Geschützt"
@@ -16520,20 +16476,17 @@ msgstr ""
 msgid "Reachable"
 msgstr "Nicht verfügbar"
 
-#, fuzzy
 msgid "Read WIM File"
-msgstr "Drucker-Update fehlgeschlagen!"
+msgstr "WIM-Datei lesen"
 
-#, fuzzy
 msgid "Read WIM File Failed"
-msgstr "Boot-Optionen:"
+msgstr "WIM-Datei konnte nicht gelesen werden"
 
 msgid "Read a server log"
 msgstr ""
 
-#, fuzzy
 msgid "Read file"
-msgstr "Laden fehlgeschlagen: %s"
+msgstr "Datei lesen"
 
 msgid "Read installed versions for a paired server"
 msgstr ""
@@ -16671,9 +16624,9 @@ msgstr "Datensatz wurde nicht gefunden, Fehler: %s"
 msgid "Recorded operation result (history)"
 msgstr ""
 
-#, fuzzy, php-format
+#, php-format
 msgid "Recorded the checksums of archived generation %1$d of image ID %2$d on %3$s"
-msgstr "Archivierte Generation %1$d des Images mit der ID %2$d auf %3$s gelöscht"
+msgstr "Prüfsummen der archivierten Generation %1$d des Images mit der ID %2$d auf %3$s erfasst"
 
 msgid "Recorded; outcome present for an item report."
 msgstr ""
@@ -16874,7 +16827,7 @@ msgid "Release tag"
 msgstr "Neueste Version"
 
 msgid "Release the site’s firmware maintenance hosts before deleting it."
-msgstr ""
+msgstr "Geben Sie die Hosts der Site aus der Firmware-Wartung frei, bevor Sie die Site löschen."
 
 msgid "Release this host so that it belongs to this server again?"
 msgstr ""
@@ -17091,7 +17044,7 @@ msgid "Repaired %1$d orphaned work row(s) across %2$d column(s)"
 msgstr "%1$d verwaiste Arbeitsdatensätze in %2$d Spalten repariert"
 
 msgid "Replace a storage pool UUID as root on the main server"
-msgstr ""
+msgstr "Dateisystem-UUID eines Speicherpools als root auf dem Hauptserver ersetzen"
 
 #, fuzzy
 msgid "Replace value"
@@ -17711,7 +17664,7 @@ msgstr ""
 
 #, php-format
 msgid "Rule #%1$d of hardware model #%2$d was not restored: another rule for any manufacturer has the same source, mode and pattern."
-msgstr ""
+msgstr "Regel Nr. %1$d des Hardwaremodells Nr. %2$d wurde nicht wiederhergestellt. Es gibt bereits eine Regel mit derselben Quelle, demselben Modus und demselben Muster, unabhängig vom Hersteller."
 
 #, fuzzy
 msgid "Rule added!"
@@ -18160,9 +18113,8 @@ msgstr "Speichergruppe"
 msgid "Search storage nodes"
 msgstr "Storage Node"
 
-#, fuzzy
 msgid "Search sync items and snapins"
-msgstr "Service-Status"
+msgstr "Synchronisierungseinträge und Snapins suchen"
 
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
@@ -18326,24 +18278,20 @@ msgstr "Wählen Sie ein gültiges Abbild"
 msgid "Select a storage node to see its summary."
 msgstr "Wählen Sie ein gültiges Abbild"
 
-#, fuzzy
 msgid "Select a sync item or snapin to see where it is copied."
-msgstr "Wählen Sie ein gültiges Abbild"
+msgstr "Wählen Sie einen Synchronisierungseintrag oder ein Snapin aus, um die Kopierziele zu sehen."
 
-#, fuzzy
 msgid "Select a valid archive generation for a host deploy or a group multicast deploy"
-msgstr "Wählen Sie für die Unicast-Bereitstellung an einen Host eine gültige archivierte Generation aus"
+msgstr "Wählen Sie eine gültige archivierte Generation für die Bereitstellung auf einem Host oder per Gruppen-Multicast"
 
-#, fuzzy
 msgid "Select a valid archive generation for a new multicast session"
-msgstr "Wählen Sie für die Unicast-Bereitstellung an einen Host eine gültige archivierte Generation aus"
+msgstr "Wählen Sie eine gültige archivierte Generation für eine neue Multicast-Sitzung"
 
 msgid "Select a valid archive generation for an instant unicast deploy"
 msgstr "Wählen Sie für die sofortige Unicast-Bereitstellung eine gültige archivierte Generation aus"
 
-#, fuzzy
 msgid "Select a valid archived generation for multicast"
-msgstr "Wählen Sie für die Unicast-Bereitstellung an einen Host eine gültige archivierte Generation aus"
+msgstr "Wählen Sie eine gültige archivierte Generation für Multicast"
 
 msgid "Select a valid image"
 msgstr "Wählen Sie ein gültiges Image"
@@ -18351,9 +18299,8 @@ msgstr "Wählen Sie ein gültiges Image"
 msgid "Select a version to compare it with the editor."
 msgstr "Wählen Sie eine Version aus, um sie mit dem Inhalt des Editors zu vergleichen."
 
-#, fuzzy
 msgid "Select an archived generation only for a unicast deploy"
-msgstr "welcher Knoten die Images verteilt."
+msgstr "Wählen Sie eine archivierte Generation nur für eine Unicast-Bereitstellung"
 
 #, fuzzy
 msgid "Select an image to deploy"
@@ -18687,7 +18634,7 @@ msgstr "wurde abgebrochen"
 
 #, php-format
 msgid "Session %1$d (%2$s): the archived generation could not be prepared; canceling the session"
-msgstr ""
+msgstr "Sitzung %1$d (%2$s): Die archivierte Generation konnte nicht vorbereitet werden. Die Sitzung wird abgebrochen"
 
 #, fuzzy, php-format
 msgid "Session %d"
@@ -18763,13 +18710,11 @@ msgstr "geplante Tasks wurde erfolgreich erstellt"
 msgid "Sessions open right now, as last reported by each host's agent. A host that has not checked in recently may have logged its user off since."
 msgstr ""
 
-#, fuzzy
 msgid "Set Hardware Model Fail"
-msgstr "Erstellen des Speicherknotens fehlgeschlagen"
+msgstr "Hardwaremodell konnte nicht zugewiesen werden"
 
-#, fuzzy
 msgid "Set Hardware Model Success"
-msgstr "Speicherknoten erfolgreich erstellt"
+msgstr "Hardwaremodell zugewiesen"
 
 msgid "Set Printer as Default for Hosts"
 msgstr ""
@@ -18800,9 +18745,8 @@ msgstr ""
 msgid "Set failed"
 msgstr "Service-Update fehlgeschlagen"
 
-#, fuzzy
 msgid "Set hardware model"
-msgstr "Druckermodell"
+msgstr "Hardwaremodell zuweisen"
 
 #, fuzzy
 msgid "Set model"
@@ -18813,10 +18757,10 @@ msgid "Set on all"
 msgstr "Service-Update fehlgeschlagen"
 
 msgid "Set the IP address of this storage node first. \"Turn on for WIM imaging\" does not change a node with no address."
-msgstr ""
+msgstr "Legen Sie zuerst die IP-Adresse dieses Speicherknotens fest. „Für WIM-Imaging aktivieren“ ändert keine Knoten ohne Adresse."
 
 msgid "Set the TLS pin of this storage node first. \"Turn on for WIM imaging\" does not change a node with no pin."
-msgstr ""
+msgstr "Legen Sie zuerst den TLS-Pin dieses Speicherknotens fest. „Für WIM-Imaging aktivieren“ ändert keine Knoten ohne Pin."
 
 #, fuzzy
 msgid "Set the catch-all site"
@@ -18883,7 +18827,7 @@ msgid "Settings successfully stored!"
 msgstr "Einstellungen erfolgreich gespeichert!"
 
 msgid "Settings synchronization requires HTTPS."
-msgstr ""
+msgstr "Die Synchronisierung von Einstellungen erfordert HTTPS."
 
 #, fuzzy
 msgid "Settings update failed!"
@@ -18968,9 +18912,8 @@ msgstr "Pro Vorgang werden bis zu %d Zeilen angezeigt. Aufgrund der Begrenzung d
 msgid "Shut Down"
 msgstr "Herunterfahren"
 
-#, fuzzy
 msgid "Shut down after deploy"
-msgstr "wurde abgeschlossen"
+msgstr "Nach der Bereitstellung herunterfahren"
 
 #, fuzzy
 msgid "Shut down after deploy must be 0 or 1."
@@ -19070,7 +19013,7 @@ msgid "Single Logout"
 msgstr "Logout"
 
 msgid "Site"
-msgstr "Standort"
+msgstr "Site"
 
 msgid "Site Create Fail"
 msgstr "Standort konnte nicht angelegt werden"
@@ -19079,7 +19022,7 @@ msgid "Site Create Success"
 msgstr "Standort angelegt"
 
 msgid "Site Description"
-msgstr "Standortbeschreibung"
+msgstr "Beschreibung der Site"
 
 msgid "Site Granted To Roles"
 msgstr "Standort für Rollen freigegeben"
@@ -19096,15 +19039,14 @@ msgstr "Gruppenzuordnungen des Standorts"
 msgid "Site Host Associations"
 msgstr "Host-Zuordnungen des Standorts"
 
-#, fuzzy
 msgid "Site ID"
-msgstr "Standort"
+msgstr "Site-ID"
 
 msgid "Site Management"
-msgstr "Standorte verwalten"
+msgstr "Sites verwalten"
 
 msgid "Site Name"
-msgstr "Standortname"
+msgstr "Name der Site"
 
 msgid "Site Update Fail"
 msgstr "Standort konnte nicht aktualisiert werden"
@@ -19132,7 +19074,7 @@ msgid "Site nodes from storage group"
 msgstr "Speicherknoten des Standorts aus der Speichergruppe"
 
 msgid "Site only"
-msgstr "Nur Standort"
+msgstr "Nur Site"
 
 msgid "Site scope"
 msgstr "Standortbereich"
@@ -19147,7 +19089,7 @@ msgid "Site updated!"
 msgstr "Standort aktualisiert!"
 
 msgid "Sites"
-msgstr "Standorte"
+msgstr "Sites"
 
 msgid "Sites Granted To This User Group's Members"
 msgstr "Für Mitglieder dieser Benutzergruppe freigegebene Standorte"
@@ -19469,7 +19411,7 @@ msgid "Snapins Overview"
 msgstr "Gruppe"
 
 msgid "Snapins are set up on each snapin's own page. The Storage Sync service copies them."
-msgstr ""
+msgstr "Richten Sie Snapins auf ihrer jeweiligen Seite ein. Der Dienst zur Speichersynchronisierung kopiert sie."
 
 msgid "Snapins run in this order. The order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task; otherwise it sets the order snapins are sent."
 msgstr ""
@@ -20180,7 +20122,7 @@ msgid "Sync Enabled"
 msgstr "Snapin aktiviert"
 
 msgid "Sync Items and Snapins"
-msgstr ""
+msgstr "Synchronisierungseinträge und Snapins"
 
 #, fuzzy
 msgid "Sync Path"
@@ -20281,9 +20223,8 @@ msgstr ""
 msgid "TLS pin"
 msgstr ""
 
-#, fuzzy
 msgid "TLS pin for remote FOG servers"
-msgstr "Es gibt keine Snapins auf diesem Server."
+msgstr "TLS-Pin für entfernte FOG-Server"
 
 msgid "TTL"
 msgstr ""
@@ -20455,9 +20396,8 @@ msgstr "Auftrag abgeschlossen. Die U-Boot-TFTP-Datei wurde nicht entfernt"
 msgid "Task completed; the completion email was not sent"
 msgstr "Auftrag abgeschlossen. Die Abschluss-E-Mail wurde nicht gesendet"
 
-#, fuzzy
 msgid "Task completed; the firmware update after it was not queued"
-msgstr "Auftrag abgeschlossen. Die Dauer der Image-Bereitstellung wurde nicht aktualisiert"
+msgstr "Auftrag abgeschlossen. Das anschließende Firmware-Update wurde nicht vorgemerkt"
 
 msgid "Task completed; the image deploy time was not updated"
 msgstr "Auftrag abgeschlossen. Die Dauer der Image-Bereitstellung wurde nicht aktualisiert"
@@ -20549,11 +20489,10 @@ msgid "Temp (°C)"
 msgstr ""
 
 msgid "Temporary Firmware Maintenance"
-msgstr ""
+msgstr "Vorübergehende Firmware-Wartung"
 
-#, fuzzy
 msgid "Temporary firmware maintenance is unavailable."
-msgstr "Der Firmware-Cache ist belegt oder nicht verfügbar."
+msgstr "Die vorübergehende Firmware-Wartung ist nicht verfügbar."
 
 #, fuzzy
 msgid "Test"
@@ -20661,9 +20600,8 @@ msgstr "Abbild ist nicht aktiv"
 msgid "That image is not in a site this account manages."
 msgstr "Abbild ist nicht aktiv"
 
-#, fuzzy
 msgid "That image is not one of the images of this hardware model."
-msgstr "Abbild ist nicht aktiv"
+msgstr "Dieses Image gehört nicht zu diesem Hardwaremodell."
 
 #, fuzzy
 msgid "That installed software record is no longer available for this host."
@@ -20892,7 +20830,7 @@ msgid "The FOG server recorded no manifest hash"
 msgstr ""
 
 msgid "The FOG server serves the two built-in items, the post-download scripts and the post-init scripts, from its script store. Storage Sync does not copy them. Their storage groups decide which groups share one set of scripts."
-msgstr ""
+msgstr "Der FOG-Server stellt die beiden integrierten Einträge, Postdownload- und Postinit-Skripte, aus seinem Skriptspeicher bereit. Die Speichersynchronisierung kopiert sie nicht. Die Speichergruppen bestimmen, welche Gruppen sich einen Skriptsatz teilen."
 
 #, php-format
 msgid "The FTP path of the storage node is /, so the path %s is not synced there."
@@ -21015,9 +20953,8 @@ msgstr ""
 msgid "The SHA-256 of the manifest body the node serves for this generation."
 msgstr ""
 
-#, fuzzy
 msgid "The Storage Sync item of these scripts does not exist."
-msgstr "Diese Methode ist nicht vorhanden"
+msgstr "Der Eintrag für diese Skripte in der Speichersynchronisierung ist nicht vorhanden."
 
 msgid "The TLS key of the node could not be read. Check the address and that the node answers on HTTPS."
 msgstr ""
@@ -21076,21 +21013,19 @@ msgstr "Es gibt keine Gruppen auf diesem Server."
 
 #, php-format
 msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
-msgstr ""
+msgstr "Die WIM-Datei hat sich geändert, nachdem %s die Edition ausgewählt hat. Wählen Sie die Edition im Tab „WIM-Datei“ dieses Images erneut aus."
 
 msgid "The WIM file changed after this task was created. Create the task again."
-msgstr ""
+msgstr "Die WIM-Datei hat sich seit der Erstellung dieses Auftrags geändert. Erstellen Sie den Auftrag erneut."
 
 msgid "The WIM file changed while FOG read it. Try again."
-msgstr ""
+msgstr "Die WIM-Datei hat sich während des Lesens geändert. Versuchen Sie es erneut."
 
-#, fuzzy
 msgid "The WinPE media does not exist."
-msgstr "Diese Methode ist nicht vorhanden"
+msgstr "Das WinPE-Bootmedium ist nicht vorhanden."
 
-#, fuzzy
 msgid "The WinPE media is not valid."
-msgstr "Abbild ist nicht aktiv"
+msgstr "Das WinPE-Bootmedium ist ungültig."
 
 msgid "The WinPE media the agent may stage for a WIM imaging task on a Windows seat, when a storage node can serve the task over HTTPS. Absent in every other case; the agent then uses PXE."
 msgstr ""
@@ -21099,7 +21034,7 @@ msgid "The X-Request-Id the request sent, echoed when it was valid."
 msgstr ""
 
 msgid "The `fileId` of the `GET /image/{id}/wim` answer. Recommended: the import is then refused with 409 when the folder or the file changed after the read."
-msgstr ""
+msgstr "Die `fileId` aus der Antwort von `GET /image/{id}/wim`. Empfohlen: Hat sich der Ordner oder die Datei nach dem Lesen geändert, wird der Import mit 409 abgelehnt."
 
 msgid "The `token` of the `GET /image/{id}/engine` answer."
 msgstr ""
@@ -21210,9 +21145,8 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "The archive did not extract as expected."
 msgstr ""
 
-#, fuzzy
 msgid "The archive generation is unavailable on the serving node"
-msgstr "Die archivierte Bereitstellungsquelle ist auf diesem Knoten nicht verfügbar"
+msgstr "Die archivierte Generation ist auf dem bereitstellenden Speicherknoten nicht verfügbar"
 
 #, fuzzy, php-format
 msgid "The archive has no %s."
@@ -21242,27 +21176,23 @@ msgstr "Das Manifest für die Bereitstellung aus dem Archiv ist zu groß"
 msgid "The archived deployment storage is unavailable"
 msgstr "Der Speicher für die Bereitstellung aus dem Archiv ist nicht verfügbar"
 
-#, fuzzy
 msgid "The archived generation changed while its checksums were read"
-msgstr "Das Image oder die Generation wurde während der Anfrage geändert. Es wurde nichts wiederhergestellt."
+msgstr "Die archivierte Generation hat sich beim Lesen ihrer Prüfsummen geändert"
 
 msgid "The archived generation does not support native unicast deployment"
 msgstr "Die archivierte Generation unterstützt keine native Unicast-Bereitstellung"
 
-#, fuzzy
 msgid "The archived generation has no capture manifest"
-msgstr "Die archivierte Generation ist nicht mehr vorhanden"
+msgstr "Die archivierte Generation hat kein Erfassungsmanifest"
 
 msgid "The archived generation is gone"
 msgstr "Die archivierte Generation ist nicht mehr vorhanden"
 
-#, fuzzy
 msgid "The archived generation is incompatible with this client architecture"
-msgstr "Die archivierte Generation unterstützt keine native Unicast-Bereitstellung"
+msgstr "Die archivierte Generation ist mit der Architektur dieses Clients nicht kompatibel"
 
-#, fuzzy
 msgid "The archived generation is unavailable for native multicast"
-msgstr "Die archivierte Generation unterstützt keine native Unicast-Bereitstellung"
+msgstr "Die archivierte Generation ist für natives Multicast nicht verfügbar"
 
 #, fuzzy
 msgid "The archived multicast image tree is unavailable"
@@ -21427,17 +21357,14 @@ msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
 msgid "The capture storage node is unavailable"
 msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
 
-#, fuzzy
 msgid "The capture storage pool is not configured on this node"
-msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
+msgstr "Der Speicherpool für die Image-Erfassung ist auf diesem Knoten nicht konfiguriert"
 
-#, fuzzy
 msgid "The capture storage pool is unavailable"
-msgstr "Es gibt keine Gruppen auf diesem Server."
+msgstr "Der Speicherpool für die Image-Erfassung ist nicht verfügbar"
 
-#, fuzzy
 msgid "The capture storage pool needs its NFS export pair"
-msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
+msgstr "Der Speicherpool für die Image-Erfassung benötigt sein NFS-Exportpaar"
 
 #, php-format
 msgid "The captured image is still in the dev folder and the task could not be put back (move failed: %s; task save failed: %s)"
@@ -21479,9 +21406,9 @@ msgstr "wurde abgebrochen"
 msgid "The change failed. See the server log."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
-#, fuzzy, php-format
+#, php-format
 msgid "The checksums of archived generation %1$d of image ID %2$d on %3$s are not recorded: %4$s"
-msgstr "Archivierte Generation %1$d des Images mit der ID %2$d auf %3$s: %4$d Byte gespeichert"
+msgstr "Die Prüfsummen der archivierten Generation %1$d des Images mit der ID %2$d sind auf %3$s nicht erfasst: %4$s"
 
 msgid "The client credentials grant (RFC 6749 section 4.4). A client is created on the API tab of an API-only user. Its token acts with that user's roles, limited to the scopes asked for. The token is an ordinary Bearer token: send it as `Authorization: Bearer`."
 msgstr ""
@@ -21820,7 +21747,7 @@ msgid "The file must be a boot.sdi file that starts with \"$SDI0001\"."
 msgstr ""
 
 msgid "The file must be a boot.wim file, a Windows image that starts with \"MSWIM\"."
-msgstr ""
+msgstr "Die Datei muss eine boot.wim sein, also ein Windows-Image, das mit „MSWIM“ beginnt."
 
 msgid "The file must be an iPXE menu export, CSV with a header row or JSON."
 msgstr ""
@@ -21874,35 +21801,29 @@ msgstr "Der Firmware-Cache ist belegt oder nicht verfügbar."
 msgid "The firmware cache staging directory could not be created."
 msgstr "Das Verzeichnis zur Zwischenablage des Firmware-Caches konnte nicht angelegt werden."
 
-#, fuzzy
 msgid "The firmware maintenance boot proof is missing or invalid."
-msgstr "Der Firmware-Cache ist belegt oder nicht verfügbar."
+msgstr "Der Boot-Nachweis für die Firmware-Wartung fehlt oder ist ungültig."
 
-#, fuzzy
 msgid "The firmware maintenance site is unavailable."
-msgstr "Der Firmware-Cache ist belegt oder nicht verfügbar."
+msgstr "Die Site für die Firmware-Wartung ist nicht verfügbar."
 
-#, fuzzy
 msgid "The firmware model policy is ambiguous."
-msgstr "Diese Methode ist nicht vorhanden"
+msgstr "Die Firmware-Richtlinie für dieses Modell ist nicht eindeutig."
 
 msgid "The firmware policy must be empty, off, required or none."
-msgstr ""
+msgstr "Die Firmware-Richtlinie muss leer sein oder einen der Werte off, required oder none haben."
 
-#, fuzzy
 msgid "The firmware task could not be queued."
-msgstr "Temporäre Datei konnte nicht gelesen werden."
+msgstr "Der Firmware-Auftrag konnte nicht vorgemerkt werden."
 
-#, fuzzy
 msgid "The firmware task type is unavailable."
-msgstr "Der Firmware-Cache ist belegt oder nicht verfügbar."
+msgstr "Der Firmware-Auftragstyp ist nicht verfügbar."
 
-#, fuzzy
 msgid "The firmware tasks could not be read. Try again."
-msgstr "Temporäre Datei konnte nicht gelesen werden."
+msgstr "Die Firmware-Aufträge konnten nicht gelesen werden. Versuchen Sie es erneut."
 
 msgid "The firmware write still needs readback or recovery timeout."
-msgstr ""
+msgstr "Der Firmware-Schreibvorgang erfordert noch das Auslesen des Ergebnisses oder den Ablauf der Wiederherstellungsfrist."
 
 msgid "The first 1 KiB of the answer. Only for a caller that holds webhook.edit."
 msgstr ""
@@ -21930,7 +21851,7 @@ msgstr " | Datei oder Pfad ist nicht erreichbar"
 
 #, php-format
 msgid "The folder has a name that a WIM deploy cannot read: %s. Move it out of the folder."
-msgstr ""
+msgstr "Der Ordnername kann bei einer WIM-Bereitstellung nicht gelesen werden: %s. Verschieben Sie den betreffenden Eintrag aus dem Ordner."
 
 #, php-format
 msgid "The folder has an entry that is not a regular file: %s. Move it out of the folder."
@@ -22012,17 +21933,14 @@ msgstr "Fehler beim Erstellen eines Tasks"
 msgid "The groups on the source could not be counted: %s"
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
-#, fuzzy
 msgid "The hardware model does not exist."
-msgstr "Diese Methode ist nicht vorhanden"
+msgstr "Das Hardwaremodell ist nicht vorhanden."
 
-#, fuzzy
 msgid "The hardware model of this computer has no enabled image."
-msgstr "Diese Methode ist nicht vorhanden"
+msgstr "Für das Hardwaremodell dieses Computers ist kein Image aktiviert."
 
-#, fuzzy
 msgid "The hardware model was not set."
-msgstr "Diese Methode ist nicht vorhanden"
+msgstr "Das Hardwaremodell wurde nicht zugewiesen."
 
 #, fuzzy
 msgid "The history could not be deleted."
@@ -22266,9 +22184,8 @@ msgstr ""
 msgid "The image is being moved on this storage node"
 msgstr "Das Image wird auf diesem Speicherknoten verschoben"
 
-#, fuzzy
 msgid "The image is not a WIM image, or the file cannot be used."
-msgstr " | Datei oder Pfad ist nicht erreichbar"
+msgstr "Das Image ist kein WIM-Image oder die Datei ist nicht verwendbar."
 
 #, fuzzy
 msgid "The image is not enabled."
@@ -22352,17 +22269,16 @@ msgstr "Image-Abrufdurchlauf gestoppt: %s"
 msgid "The image storage group assigned is not valid"
 msgstr "Die zugewiesene Image Speichergruppe ist nicht gültig."
 
-#, fuzzy, php-format
+#, php-format
 msgid "The image that holds the WIM file of %s has no imported file."
-msgstr "Keinen aktiven Task gefunden für Host"
+msgstr "Das Image mit der WIM-Datei für %s enthält keine importierte Datei."
 
-#, fuzzy, php-format
+#, php-format
 msgid "The image that holds the WIM file of %s is missing or not enabled."
-msgstr "Keinen aktiven Task gefunden für Host"
+msgstr "Das Image mit der WIM-Datei für %s fehlt oder ist nicht aktiviert."
 
-#, fuzzy
 msgid "The image that was deployed, also when it uses the WIM file of another image."
-msgstr "Keinen aktiven Task gefunden für Host"
+msgstr "Das bereitgestellte Image, auch wenn es die WIM-Datei eines anderen Images verwendet."
 
 msgid "The image verification schedule is due"
 msgstr "Die geplante Image-Prüfung ist fällig"
@@ -22378,7 +22294,7 @@ msgid "The image.json of this image cannot be read on this node."
 msgstr "Das Image-Verzeichnis kann auf diesem Knoten nicht gelesen werden."
 
 msgid "The images of a hardware model deploy to every machine of the model, in every site. You cannot change them. Ask an administrator."
-msgstr ""
+msgstr "Die Images eines Hardwaremodells werden auf allen Computern dieses Modells in allen Sites bereitgestellt. Sie können diese Zuordnungen nicht ändern. Wenden Sie sich an einen Administrator."
 
 msgid "The images whose Allow remote pull box is ticked and that the acting user's object scope allows. Core does not scope images; a plugin can. On /api/v1 only."
 msgstr ""
@@ -22494,7 +22410,7 @@ msgid "The key holds a character that the database cannot store."
 msgstr ""
 
 msgid "The key of the source server changed. Confirm the new pin on the Remote FOG Servers page."
-msgstr ""
+msgstr "Der Schlüssel des Quellservers hat sich geändert. Bestätigen Sie den neuen Pin unter „Entfernte FOG-Server“."
 
 msgid "The key of the source server does not match the confirmed pin."
 msgstr ""
@@ -22539,12 +22455,12 @@ msgstr ""
 #. translators: %s says why
 #, php-format
 msgid "The limits of the Capone menu item could not be copied to \"Deploy by Hardware Model\", so no rule was converted: %s."
-msgstr ""
+msgstr "Die Einschränkungen des Capone-Menüeintrags konnten nicht nach „Nach Hardwaremodell bereitstellen“ übernommen werden. Deshalb wurde keine Regel umgewandelt: %s."
 
 #. translators: %s is a list of limits
 #, php-format
 msgid "The limits of the Capone menu item were carried over to \"Deploy by Hardware Model\": %s."
-msgstr ""
+msgstr "Die Einschränkungen des Capone-Menüeintrags wurden für „Nach Hardwaremodell bereitstellen“ übernommen: %s."
 
 #. translators: %s is a list of limits
 #, fuzzy, php-format
@@ -23311,18 +23227,18 @@ msgstr ""
 
 #, php-format
 msgid "The pull from the remote server %1$s stopped: %2$s"
-msgstr ""
+msgstr "Der Abruf vom entfernten Server %1$s wurde beendet: %2$s"
 
 msgid "The pull starts at the next pass."
 msgstr ""
 
-#, fuzzy, php-format
+#, php-format
 msgid "The pulled image.wim cannot be used: %s"
-msgstr " | Datei oder Pfad ist nicht erreichbar"
+msgstr "Die abgerufene image.wim kann nicht verwendet werden: %s"
 
-#, fuzzy, php-format
+#, php-format
 msgid "The pulled image.wim has no index %d. Nothing was changed."
-msgstr "Temporäre Datei konnte nicht gelesen werden."
+msgstr "Die abgerufene image.wim hat keinen Index %d. Es wurde nichts geändert."
 
 msgid "The pulling server did not name the imaging engine of this image"
 msgstr ""
@@ -23358,12 +23274,11 @@ msgstr "Für die entfernte Firmware-Quelle besteht keine gültige HTTPS-Kopplung
 msgid "The remote pairing changed during the pull."
 msgstr "Die Archivdatei wurde während des Lesens geändert"
 
-#, fuzzy
 msgid "The remote server ID changed or belongs to this server."
-msgstr "Es gibt keine Gruppen auf diesem Server."
+msgstr "Die ID des entfernten Servers hat sich geändert oder gehört zu diesem Server."
 
 msgid "The remote server ID changed. Apply stopped."
-msgstr ""
+msgstr "Die ID des entfernten Servers hat sich geändert. Das Übernehmen wurde abgebrochen."
 
 #, fuzzy
 msgid "The renewed certificate, leaf then chain."
@@ -23436,9 +23351,8 @@ msgstr "Task-Typ ist nicht gültig"
 msgid "The request was refused"
 msgstr "Keine Datei wurde hochgeladen"
 
-#, fuzzy
 msgid "The requested default storage pool is unavailable on this node"
-msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
+msgstr "Der angeforderte Standardspeicherpool ist auf diesem Knoten nicht verfügbar"
 
 #, fuzzy
 msgid "The reservation is released."
@@ -23669,9 +23583,8 @@ msgstr "wurde abgebrochen"
 msgid "The secret was rotated. The old one works for 24 hours."
 msgstr ""
 
-#, fuzzy
 msgid "The selected archive generation is unavailable"
-msgstr "Die archivierte Generation ist nicht mehr vorhanden"
+msgstr "Die ausgewählte archivierte Generation ist nicht verfügbar"
 
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
@@ -23687,9 +23600,8 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "The selected items go to Recently Deleted. You can restore them from there."
 msgstr "Die ausgewählten Einträge werden nach „Kürzlich gelöscht“ verschoben. Dort können Sie sie wiederherstellen."
 
-#, fuzzy
 msgid "The selected local storage pool is unavailable"
-msgstr "Pfad ist nicht verfügbar"
+msgstr "Der ausgewählte lokale Speicherpool ist nicht verfügbar"
 
 #, fuzzy
 msgid "The selected site no longer exists"
@@ -23703,16 +23615,14 @@ msgstr "läuft nicht mehr"
 msgid "The selected source host has an invalid MAC record."
 msgstr "Bitte wählen Sie einen anderen Namen!"
 
-#, fuzzy
 msgid "The selected storage node does not have the archived generation"
-msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
+msgstr "Die archivierte Generation ist auf dem ausgewählten Speicherknoten nicht vorhanden"
 
-#, fuzzy
 msgid "The selected storage pool could not be found"
-msgstr "Temporäre Datei konnte nicht gelesen werden."
+msgstr "Der ausgewählte Speicherpool wurde nicht gefunden"
 
 msgid "The selected storage pool or its recorded UUID changed"
-msgstr ""
+msgstr "Der ausgewählte Speicherpool oder seine gespeicherte UUID hat sich geändert"
 
 #, fuzzy
 msgid "The selection contains a setting that cannot be applied."
@@ -24057,9 +23967,8 @@ msgstr ""
 msgid "The source returned an invalid or incomplete export."
 msgstr "Diese Methode ist nicht vorhanden"
 
-#, fuzzy
 msgid "The source sent WIM settings that this server cannot use."
-msgstr " | Datei oder Pfad ist nicht erreichbar"
+msgstr "Der Quellserver hat WIM-Einstellungen gesendet, die dieser Server nicht verwenden kann."
 
 #, fuzzy
 msgid "The source sent a grant that cannot be used."
@@ -24495,9 +24404,8 @@ msgstr "Es gibt keine Snapins auf diesem Server."
 msgid "There are no sync paths available!"
 msgstr "Es gibt keine Snapins auf diesem Server."
 
-#, fuzzy
 msgid "There are no temporary firmware maintenance hosts."
-msgstr "Die Quelle hat keinen exportierbaren Firmware-Cache."
+msgstr "Es gibt keine Hosts in vorübergehender Firmware-Wartung."
 
 #, fuzzy
 msgid "There are open slots"
@@ -24527,7 +24435,7 @@ msgstr "konnte nicht gespeichert werden"
 
 #, php-format
 msgid "There is no image.wim in %1$s on the storage node %2$s. Copy the file there with that name."
-msgstr ""
+msgstr "Auf dem Speicherknoten %2$s fehlt image.wim im Ordner %1$s. Kopieren Sie die Datei unter diesem Namen dorthin."
 
 #, fuzzy
 msgid "There is no manifest yet."
@@ -24610,13 +24518,13 @@ msgid "These plugins are still installed on disk, so forgetting them would achie
 msgstr ""
 
 msgid "These rules name this manufacturer. A manufacturer that a rule names cannot be deleted. Remove or move the rules on the page of their hardware model."
-msgstr ""
+msgstr "Diese Regeln beziehen sich auf den Hersteller. Solange Regeln auf ihn verweisen, kann er nicht gelöscht werden. Entfernen oder verschieben Sie die Regeln auf der Seite ihres Hardwaremodells."
 
 msgid "These schedules cannot run with the new engine. They stay, and FOG refuses them:"
 msgstr ""
 
 msgid "These settings will be turned on. They apply to every image, snapin and boot file on the storage node, not only to WIM images."
-msgstr ""
+msgstr "Diese Einstellungen werden aktiviert. Sie gelten für alle Images, Snapins und Bootdateien auf dem Speicherknoten, einschließlich der WIM-Images."
 
 #, fuzzy
 msgid "This DNS record does not exist."
@@ -24643,10 +24551,10 @@ msgstr ""
 
 #, php-format
 msgid "This WinPE media is used by the iPXE menu entry %s. Change or delete that entry first."
-msgstr ""
+msgstr "Das WinPE-Bootmedium wird vom iPXE-Menüeintrag %s verwendet. Ändern oder löschen Sie zuerst diesen Eintrag."
 
 msgid "This WinPE media was deleted. Its files were not stored."
-msgstr ""
+msgstr "Dieses WinPE-Bootmedium wurde gelöscht. Seine Dateien waren nicht gespeichert."
 
 #, php-format
 msgid "This account already has a token called \"%s\". Pick a different name."
@@ -24699,11 +24607,10 @@ msgid "This client holds too many live tokens. Retry after the time in the Retry
 msgstr ""
 
 msgid "This computer is reserved for firmware maintenance. Register it when the reservation ends."
-msgstr ""
+msgstr "Dieser Computer ist für die Firmware-Wartung reserviert. Registrieren Sie ihn nach Ende der Reservierung."
 
-#, fuzzy
 msgid "This computer reports no hardware model strings."
-msgstr "Schnittstelle"
+msgstr "Dieser Computer meldet keine Angaben zum Hardwaremodell."
 
 #, fuzzy
 msgid "This computer sent no valid network address."
@@ -24726,7 +24633,7 @@ msgstr ""
 
 #, php-format
 msgid "This deploy skips the firmware updates: %s"
-msgstr ""
+msgstr "Diese Bereitstellung überspringt die Firmware-Updates: %s"
 
 msgid "This directory does not advertise support for nested group chaining, so the chain strategy would match nothing. Use the expand strategy instead."
 msgstr ""
@@ -24880,7 +24787,7 @@ msgid "This host follows the default printer level in FOG Configuration, FOG Cli
 msgstr ""
 
 msgid "This host gets no bundles from a hardware model."
-msgstr ""
+msgstr "Dieser Host erhält keine Pakete aus einem Hardwaremodell."
 
 msgid "This host has already joined this multicast session, which is now under way. A host cannot rejoin a session in progress. Cancel the task and re-create it once the current session has finished."
 msgstr ""
@@ -24953,7 +24860,7 @@ msgid "This image has an active task. Wait for it or cancel it."
 msgstr "Der Host hat keinen aktiven Auftrag, der abgebrochen werden kann"
 
 msgid "This image has archived generations. Delete them on the Generations tab first."
-msgstr ""
+msgstr "Dieses Image hat archivierte Generationen. Löschen Sie sie zuerst im Tab „Generationen“."
 
 msgid "This image has data on a storage node that you cannot see. Ask an administrator."
 msgstr ""
@@ -25001,10 +24908,10 @@ msgid "This image uses index %d of the imported file."
 msgstr "Keinen aktiven Task gefunden für Host"
 
 msgid "This image uses the WIM file of another image, so it has the engine of that image."
-msgstr ""
+msgstr "Dieses Image verwendet die WIM-Datei und damit die Imaging-Engine eines anderen Images."
 
 msgid "This image uses the WIM file of another image. Create the edition from that image."
-msgstr ""
+msgstr "Dieses Image verwendet die WIM-Datei eines anderen Images. Erstellen Sie die Edition aus diesem anderen Image."
 
 msgid "This installation process may take a few minutes"
 msgstr "Der Installationsprozess kann ein paar Minuten dauern, "
@@ -25057,7 +24964,7 @@ msgstr ""
 
 #, php-format
 msgid "This is an ESD file (solid compression), also when its name ends in .wim. Convert the edition you need on a Windows computer: %s"
-msgstr ""
+msgstr "Dies ist eine ESD-Datei mit solider Komprimierung, auch wenn ihr Name auf .wim endet. Konvertieren Sie die benötigte Edition auf einem Windows-Computer: %s"
 
 #, fuzzy
 msgid "This is an address of the FOG server. A forwarder on it would ask FOG again."
@@ -25093,7 +25000,7 @@ msgstr "Dies ist nicht die primäre Gruppe"
 
 #, php-format
 msgid "This is one part of a split WIM file (.swm). Export it to one file on a Windows computer: %s"
-msgstr ""
+msgstr "Dies ist ein Teil einer aufgeteilten WIM-Datei (.swm). Exportieren Sie die benötigte Edition auf einem Windows-Computer in eine einzelne Datei: %s"
 
 #, fuzzy
 msgid "This is the address of the FOG server."
@@ -25347,7 +25254,7 @@ msgid "This server does not offer settings sync. Update it to use this."
 msgstr " | Dies ist nicht der Master-Knoten"
 
 msgid "This server does not support the WinPE script protocol version sent."
-msgstr ""
+msgstr "Dieser Server unterstützt die gesendete Protokollversion des WinPE-Skripts nicht."
 
 #, fuzzy
 msgid "This server has no hostname"
@@ -25454,7 +25361,7 @@ msgid "This storage node already has that address"
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 
 msgid "This storage node is this server. Set up HTTPS for this server first. \"Turn on for WIM imaging\" does not change a node with no pin."
-msgstr ""
+msgstr "Dieser Speicherknoten ist der aktuelle Server. Richten Sie zuerst HTTPS für diesen Server ein. „Für WIM-Imaging aktivieren“ ändert keine Knoten ohne Pin."
 
 msgid "This subnet overlaps a DHCP scope."
 msgstr ""
@@ -25472,13 +25379,13 @@ msgstr ""
 
 #, php-format
 msgid "This task deploys one edition of a WIM file. Its type cannot change to %s."
-msgstr ""
+msgstr "Dieser Auftrag stellt eine Edition aus einer WIM-Datei bereit. Sein Typ kann nicht in %s geändert werden."
 
 msgid "This task is a Partclone image; it boots FOS, not WinPE."
-msgstr ""
+msgstr "Dieser Auftrag verwendet ein Partclone-Image und startet FOS statt WinPE."
 
 msgid "This task is a WIM image; it boots WinPE, not FOS."
-msgstr ""
+msgstr "Dieser Auftrag verwendet ein WIM-Image und startet WinPE statt FOS."
 
 #, fuzzy
 msgid "This task is already forced to start."
@@ -25491,9 +25398,8 @@ msgstr "Das Image kann während eines Tasks nicht geändert werden"
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
 
-#, fuzzy
 msgid "This temporary firmware action is disabled."
-msgstr "Standard ist deaktiviert"
+msgstr "Diese Aktion für die vorübergehende Firmware-Wartung ist deaktiviert."
 
 msgid "This token cannot change how its account signs in, because the account holds more than the token."
 msgstr ""
@@ -25772,12 +25678,11 @@ msgstr "Versuche Imagegröße für"
 msgid "Trying image verification for"
 msgstr "Versuche Imagegröße für"
 
-#, fuzzy
 msgid "Turn On WIM Imaging Fail"
-msgstr "Laden fehlgeschlagen: %s"
+msgstr "WIM-Imaging konnte nicht aktiviert werden"
 
 msgid "Turn On WIM Imaging Success"
-msgstr ""
+msgstr "WIM-Imaging aktiviert"
 
 msgid "Turn off Fast Startup"
 msgstr ""
@@ -25793,13 +25698,11 @@ msgstr ""
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
 msgstr ""
 
-#, fuzzy
 msgid "Turn on Serve images over HTTPS on the master node."
-msgstr "Neustarten"
+msgstr "Aktivieren Sie auf dem Master-Knoten „Images per HTTPS bereitstellen“."
 
-#, fuzzy
 msgid "Turn on for WIM imaging"
-msgstr "Client"
+msgstr "Für WIM-Imaging aktivieren"
 
 msgid "Turn these settings on in FOG Settings."
 msgstr ""
@@ -25924,9 +25827,8 @@ msgstr "Die MAC-Adressen des Hosts konnten nicht aufgelistet werden"
 msgid "Unable to list the active tasks"
 msgstr "Die aktiven Aufträge konnten nicht aufgelistet werden"
 
-#, fuzzy
 msgid "Unable to load background operations."
-msgstr "Datei kann zum Lesen nicht geöffnet werden"
+msgstr "Hintergrundvorgänge konnten nicht geladen werden."
 
 msgid "Unable to load the generations of this image."
 msgstr "Die Generationen dieses Images konnten nicht geladen werden."
@@ -26395,9 +26297,8 @@ msgstr "Update"
 msgid "Update"
 msgstr "Update"
 
-#, fuzzy
 msgid "Update Approved Firmware"
-msgstr "Freigegebene Firmware abrufen"
+msgstr "Freigegebene Firmware installieren"
 
 #, fuzzy
 msgid "Update Generation Failed"
@@ -26443,9 +26344,8 @@ msgstr "Nicht verfügbar"
 msgid "Update command"
 msgstr "Snapin Befehl"
 
-#, fuzzy
 msgid "Update firmware first"
-msgstr "Primäre Gruppe aktualisieren"
+msgstr "Zuerst die Firmware aktualisieren"
 
 #, fuzzy
 msgid "Update log"
@@ -26475,12 +26375,11 @@ msgstr "Update"
 msgid "Updated %1$d field(s) on %2$d host(s)."
 msgstr ""
 
-#, fuzzy
 msgid "Updating firmware"
-msgstr "Primäre Gruppe aktualisieren"
+msgstr "Firmware wird aktualisiert"
 
 msgid "Updating firmware first needs an instant task"
-msgstr ""
+msgstr "Die vorherige Firmware-Aktualisierung erfordert einen sofortigen Auftrag"
 
 msgid "Upgraded"
 msgstr ""
@@ -26541,13 +26440,11 @@ msgstr ""
 msgid "Use a valid file name with a PNG, JPG, or JPEG extension."
 msgstr ""
 
-#, fuzzy
 msgid "Use for WIM imaging"
-msgstr "Client"
+msgstr "Für WIM-Imaging verwenden"
 
-#, fuzzy
 msgid "Use generation to select an archived image"
-msgstr "Task-Typ ist nicht gültig"
+msgstr "Mit generation ein archiviertes Image auswählen"
 
 #, fuzzy
 msgid "Use primary copy"
@@ -26797,13 +26694,12 @@ msgstr ""
 msgid "Uses left"
 msgstr ""
 
-#, fuzzy
 msgid "Uses the WIM file of another image."
-msgstr "Images"
+msgstr "Verwendet die WIM-Datei eines anderen Images."
 
 #, php-format
 msgid "Uses the WIM file of image %s."
-msgstr ""
+msgstr "Verwendet die WIM-Datei von Image %s."
 
 msgid "Using the group match function"
 msgstr "Verwenden der Gruppenübereinstimmungsfunktion,"
@@ -26935,13 +26831,11 @@ msgstr "WIM (WinPE)"
 msgid "WIM Compression"
 msgstr "WIM-Komprimierung"
 
-#, fuzzy
 msgid "WIM File"
-msgstr "Datei"
+msgstr "WIM-Datei"
 
-#, fuzzy
 msgid "WIM Imaging Readiness Fail"
-msgstr "Drucker-Update fehlgeschlagen!"
+msgstr "Bereitschaft für WIM-Imaging konnte nicht bestätigt werden"
 
 #, php-format
 msgid "WIM capture needs \"Accept captures over HTTPS\" on the storage node %s."
@@ -26971,7 +26865,7 @@ msgid "WIM imaging found no usable storage node for this task."
 msgstr "Für diesen WIM-Auftrag wurde kein nutzbarer Speicherknoten gefunden."
 
 msgid "WIM imaging is not ready for this task. The computer can refuse it when it boots."
-msgstr ""
+msgstr "WIM-Imaging ist für diesen Auftrag nicht bereit. Der Computer kann den Auftrag beim Start ablehnen."
 
 #, php-format
 msgid "WIM imaging needs \"Serve images over HTTPS\" on the storage node %s."
@@ -26994,9 +26888,8 @@ msgstr "WIM-Aufträge erfordern eine HTTPS-Webadresse mit TLS-Pin für den FOG-S
 msgid "WIM imaging needs an x86_64 client: wimboot does not run on ARM or 32-bit UEFI."
 msgstr "WIM-Aufträge erfordern einen x86_64-Client: wimboot läuft weder auf ARM noch unter 32-Bit-UEFI."
 
-#, fuzzy
 msgid "WIM imaging readiness"
-msgstr "Imaging Log"
+msgstr "Bereitschaft für WIM-Imaging"
 
 msgid "WIM tasks do not support firmware-first deploys."
 msgstr "Bei WIM-Aufträgen kann die Firmware nicht vor der Image-Bereitstellung aktualisiert werden."
@@ -27010,7 +26903,7 @@ msgid "WOL Broadcasts"
 msgstr "WOLBroadcasts"
 
 msgid "Wait for the firmware update window"
-msgstr ""
+msgstr "Auf das Firmware-Update-Zeitfenster warten"
 
 #, fuzzy
 msgid "Wait time has changed to"
@@ -27034,9 +26927,8 @@ msgstr ""
 msgid "Waiting for WIM image verification"
 msgstr "Wartet auf die Prüfung des WIM-Images"
 
-#, fuzzy
 msgid "Waiting for a firmware report"
-msgstr "Netzwerkinformationen"
+msgstr "Warten auf einen Firmware-Bericht"
 
 msgid "Waiting for a hash check"
 msgstr "Wartet auf eine Hashprüfung"
@@ -27070,7 +26962,7 @@ msgid "Waiting to be chunked (full size)"
 msgstr ""
 
 msgid "Waiting: a capture, a WIM import or a remote pull is writing the files of this image"
-msgstr ""
+msgstr "Warten: Eine Image-Erfassung, ein WIM-Import oder ein Abruf vom entfernten Server schreibt gerade die Dateien dieses Images"
 
 msgid "Waiting: a task uses this image"
 msgstr ""
@@ -27264,7 +27156,7 @@ msgid "When a host has software assigned, this snapin runs before the software i
 msgstr ""
 
 msgid "When an image is captured again, FOG keeps the replaced files as an archived generation."
-msgstr ""
+msgstr "Wird ein Image erneut erfasst, behält FOG die ersetzten Dateien als archivierte Generation."
 
 msgid "When the filter was last modified, or null."
 msgstr ""
@@ -27363,9 +27255,8 @@ msgstr "WinPE-Bootmedium konnte nicht aktualisiert werden"
 msgid "WinPE Boot Media Update Success"
 msgstr "WinPE-Bootmedium aktualisiert"
 
-#, fuzzy
 msgid "WinPE boot media"
-msgstr "WinPE-Bootmedien"
+msgstr "WinPE-Bootmedium"
 
 msgid "WinPE boot media added!"
 msgstr "WinPE-Bootmedium hinzugefügt!"
@@ -27570,7 +27461,7 @@ msgid "You cannot grant a permission you do not hold: %s"
 msgstr "Keine Verbindung zur Datenbank"
 
 msgid "You cannot queue a file delete for a type of object you cannot delete."
-msgstr ""
+msgstr "Sie können Dateilöschungen nur für Objekttypen vormerken, die Sie löschen dürfen."
 
 msgid "You cannot reserve an address for this MAC."
 msgstr ""
@@ -27615,9 +27506,8 @@ msgstr ""
 msgid "You do not have permission to change OAuth clients."
 msgstr "Keine Verbindung zur Datenbank"
 
-#, fuzzy
 msgid "You do not have permission to change a firmware policy."
-msgstr "Keine Verbindung zur Datenbank"
+msgstr "Sie haben keine Berechtigung, eine Firmware-Richtlinie zu ändern."
 
 #, fuzzy
 msgid "You do not have permission to change boot files."
@@ -27895,9 +27785,8 @@ msgstr ""
 msgid "a disabled account cannot sign in or use the API"
 msgstr ""
 
-#, fuzzy
 msgid "a hardware model has images already"
-msgstr "Hardwaremodell konnte nicht hinzugefügt werden!"
+msgstr "ein Hardwaremodell hat bereits Images"
 
 #, fuzzy
 msgid "a menu password"
@@ -28250,10 +28139,10 @@ msgid "fingerprint: the SHA-256 of the Root row under FOG Configuration, Certifi
 msgstr ""
 
 msgid "firmwareFirst applies only to a Deploy task"
-msgstr ""
+msgstr "firmwareFirst gilt nur für einen Bereitstellungsauftrag"
 
 msgid "firmwareFirst must be 0 or 1"
-msgstr ""
+msgstr "firmwareFirst muss 0 oder 1 sein"
 
 #, fuzzy
 msgid "fog-admins"
@@ -28298,9 +28187,8 @@ msgstr "Gruppe"
 msgid "group claim"
 msgstr "Gruppenname"
 
-#, fuzzy
 msgid "hardware model"
-msgstr "Druckermodell"
+msgstr "Hardwaremodell"
 
 #, fuzzy
 msgid "has been canceled"
@@ -28434,28 +28322,27 @@ msgid "image replication"
 msgstr "Imagereplikation"
 
 msgid "image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again."
-msgstr ""
+msgstr "image.wim hat sich seit dem Import geändert oder ihre Speichergruppe hat inzwischen einen anderen Master-Knoten. Importieren Sie die Datei erneut, bevor Sie dieses Image bereitstellen."
 
 msgid "image.wim changed while FOG read it. Wait until the copy is done, then try again."
-msgstr ""
+msgstr "image.wim hat sich während des Lesens geändert. Warten Sie, bis der Kopiervorgang abgeschlossen ist, und versuchen Sie es erneut."
 
 #, php-format
 msgid "image.wim has more than %d images, and FOG reads no more than that. Export the edition you need to a file of its own."
-msgstr ""
+msgstr "image.wim enthält mehr als %d Images. FOG liest höchstens so viele. Exportieren Sie die benötigte Edition in eine separate Datei."
 
 #, php-format
 msgid "image.wim has no index %d."
-msgstr ""
+msgstr "image.wim hat keinen Index %d."
 
-#, fuzzy
 msgid "image.wim is not a WIM file."
-msgstr "Abbild ist nicht aktiv"
+msgstr "image.wim ist keine WIM-Datei."
 
 msgid "image.wim is not complete. Wait until the copy is done, or copy it again."
-msgstr ""
+msgstr "image.wim ist unvollständig. Warten Sie auf den Abschluss des Kopiervorgangs oder kopieren Sie die Datei erneut."
 
 msgid "image.wim is not the file that was imported and verified. Import it and wait for the verification."
-msgstr ""
+msgstr "image.wim entspricht nicht der importierten und verifizierten Datei. Importieren Sie sie und warten Sie auf die Verifizierung."
 
 msgid "imageID (with hosts)"
 msgstr "imageID (mit hosts)"
