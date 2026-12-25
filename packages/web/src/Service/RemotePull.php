@@ -640,19 +640,27 @@ class RemotePull extends FOGBase
      *
      * The path is one folder name under the master's storage root. It is
      * refused when it has a `/`, a control character, a `.` or `..` folder, a
-     * reserved name (the ones the image form and Image::save() refuse), a
-     * folder that exists on the master, another image's path, or a path that
-     * overlaps a storage sync item.
+     * reserved name (the ones the image form and Image::save() refuse), the
+     * files of an image in Recently Deleted (#3781), a folder that exists on
+     * the master, another image's path, or a path that overlaps a storage
+     * sync item.
      *
      * @param string $path    The local path.
      * @param string $root    The storage root of the target; '' skips the
      *                        check for an existing folder.
+     * @param int    $groupID The storage group that the pull writes to. 0 is
+     *                        only for a path that is a proposal: it does not
+     *                        look in Recently Deleted.
      * @param int    $ownerID An image that may hold the path already.
      *
      * @return string|null the reason; null when the path is allowed
      */
-    public static function localPathAllowed(string $path, string $root = '', int $ownerID = 0): ?string
-    {
+    public static function localPathAllowed(
+        string $path,
+        string $root,
+        int $groupID,
+        int $ownerID = 0
+    ): ?string {
         if ('' === $path || '' === trim($path)) {
             return _('The image path is empty.');
         }
@@ -671,6 +679,12 @@ class RemotePull extends FOGBase
         );
         if (in_array(strtolower($path), $reserved, true)) {
             return _('Please choose a different filename/path as this is reserved');
+        }
+        // Before the look at the disk: this text says whose files are there.
+        $refusal = $groupID < 1 ? null
+            : Image::deletedImageRefusal($path, Image::masterPlaces([$groupID]), $path, $ownerID);
+        if (null !== $refusal) {
+            return $refusal;
         }
         if ('' !== $root && file_exists(rtrim($root, '/') . '/' . $path)) {
             return _('A folder with this path exists on the storage node already.');

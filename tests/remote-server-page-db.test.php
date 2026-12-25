@@ -72,6 +72,7 @@ register_shutdown_function(function () use ($rspKeyFile, $rspKeyRoot) {
 // rawRequestParam() reads filter_input(), which the CLI answers with null.
 require_once __DIR__ . '/lib/filter-input-fixture.php';
 require_once __DIR__ . '/lib/remote-pull-fixture.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
 
 use FOG\Auth\Authorization;
 use FOG\Items\Image;
@@ -786,6 +787,21 @@ $t->check('pick: another image\'s path is refused', 409 === $status && 1 === $co
 $pdo->exec("UPDATE `images` SET `imagePath` = 'usedpath/' WHERE `imageID` = 900");
 list($status) = $call('pickPost', ['path' => 'usedpath'] + $pick);
 $t->check('pick: another image\'s folder is refused in any spelling', 409 === $status && 1 === $count('images'));
+// The files of an image in Recently Deleted, on the storage group that the
+// pull writes to (#3781). They are there, so the text about a folder that
+// exists on the node must not come first.
+mkdir($root . '/binned', 0755, true);
+foreach (['binned', '/Binned/', 'binned/inner'] as $path) {
+    binImage($pdo, 950, 'Old', $path);
+    list($status, $body) = $call('pickPost', ['path' => 'binned'] + $pick);
+    $t->check(
+        "pick: $path of an image in Recently Deleted is 409, with no name for a user who cannot view images: " . json_encode($body),
+        409 === $status && 1 === $count('images') && 0 === $count('remoteImages')
+            && 0 === strpos((string)($body['error'] ?? ''), 'An image in Recently Deleted still has its files in the folder binned. ')
+    );
+    $pdo->exec('DELETE FROM `deletedObjects` WHERE `doObjectID` = 950');
+}
+rmdir($root . '/binned');
 list($status, $body) = $call('pickPost', ['name' => 'other'] + $pick);
 $t->check('pick: a name that exists is 409 and the answer names it', 409 === $status && false !== strpos((string)($body['error'] ?? ''), 'other') && 1 === $count('images'));
 // images.imageName is varchar(40): a longer name is refused, naming the limit.

@@ -874,6 +874,7 @@ class Image extends FOGController
      * Refuses a capture of a protected image: it would replace the files.
      * Refuses one of an image whose folder holds the folder of another image
      * too: that folder moves as a whole when the capture lands (#3531).
+     * Refuses one into the files of an image in Recently Deleted (#3781).
      * Refuses one of an edition: its file is that of another image (#3571).
      *
      * Host::createImagePackage() and Group::createImagePackage() call it,
@@ -898,20 +899,13 @@ class Image extends FOGController
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
-        $inside = self::foldersInside((string)$this->get('path'), (int)$this->get('id'));
-        if (!$inside) {
-            return;
-        }
+        $path = (string)$this->get('path');
+        $inside = self::foldersInside($path, (int)$this->get('id'));
         // Only the places where a capture of this image can land. A plugin can
         // still send it to another group, so TaskQueue::checkout() asks again.
-        $groups = (array)$this->get('storagegroups') ?: [$this->getStorageGroup()->get('id')];
-        $masters = self::$DB->link()->prepare(
-            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath` FROM `nfsGroupMembers`'
-            . " WHERE `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' AND FIND_IN_SET(`ngmGroupID`, ?)"
-        );
-        $masters->execute([implode(',', $groups)]);
-        foreach ($masters->fetchAll(\PDO::FETCH_NUM) as list($group, $ip, $root)) {
-            foreach (StorageNode::itemsAt('image', (int)$group, (string)$ip, (string)$root) as $row) {
+        $places = self::masterPlaces((array)$this->get('storagegroups') ?: [$this->getStorageGroup()->get('id')]);
+        foreach ($inside ? $places : [] as list($group, $ip, $root)) {
+            foreach (StorageNode::itemsAt('image', $group, $ip, $root) as $row) {
                 if (isset($inside[$row['id']])) {
                     throw new ImageProtected(
                         sprintf(
@@ -924,6 +918,143 @@ class Image extends FOGController
                 }
             }
         }
+        $why = self::deletedImageRefusal($path, $places, $path, (int)$this->get('id'));
+        if (null !== $why) {
+            throw new ImageProtected($why, HTTPResponseCodes::HTTP_BAD_REQUEST);
+        }
+    }
+    /**
+     * The places where FOG writes the files of an image in these storage
+     * groups: the enabled master nodes.
+     *
+     * @param int[] $groups the storage group IDs
+     *
+     * @throws \PDOException when the read fails, so the caller refuses
+     *
+     * @return array each [int group ID, string address, string image path]
+     */
+    public static function masterPlaces(array $groups): array
+    {
+        $masters = self::$DB->link()->prepare(
+            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath` FROM `nfsGroupMembers`'
+            . " WHERE `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' AND FIND_IN_SET(`ngmGroupID`, ?)"
+        );
+        $masters->execute([implode(',', $groups)]);
+        return array_map(static function (array $row): array {
+            return [(int)$row[0], (string)$row[1], (string)$row[2]];
+        }, $masters->fetchAll(\PDO::FETCH_NUM));
+    }
+    /**
+     * Says why nothing may write into an image folder: an image in Recently
+     * Deleted still has its files there, or in a folder in it (#3781). A
+     * restore of that image would find other files, or none.
+     *
+     * RecycleBin::itemNeedingAt() has the rule. An image around the folder
+     * refuses nothing, as for the live ones: its own files are not in there.
+     *
+     * A restore between two reads is in neither, so the live images are read
+     * again, and one that is new there refuses too. One that was there before
+     * does not: images can share a folder (#3532). But a client repeats a
+     * refused capture until it lands, and so does a remote pull. So with
+     * $since, an image that came back after that time still refuses, or the
+     * next try would take its files.
+     *
+     * A check that fails refuses too.
+     *
+     * @param string $path    the image path of the folder
+     * @param array  $places  where the files go, as masterPlaces() gives it
+     * @param string $shown   the folder as the text names it
+     * @param int    $imageID the image that has the path, 0 for a new one
+     * @param string $since   a stored time, '' for none
+     * @param bool   $named   false for a text that is stored: nobody knows who
+     *                        reads it, so it names no image
+     *
+     * @return string|null the text for the user; null when nothing is there
+     */
+    public static function deletedImageRefusal(
+        string $path,
+        array $places,
+        string $shown,
+        int $imageID = 0,
+        string $since = '',
+        bool $named = true
+    ): ?string {
+        $folder = StorageNode::plainPath($path);
+        if ('' === $folder) {
+            return null;
+        }
+        $binNeeds = [];
+        try {
+            foreach ($places as list($group, $ip, $root)) {
+                $live = static function () use ($folder, $group, $ip, $root, $imageID): array {
+                    $names = [];
+                    foreach (StorageNode::itemsAt('image', $group, $ip, $root) as $row) {
+                        if ($row['id'] !== $imageID && 0 === strpos($row['path'] . '/', $folder . '/')) {
+                            $names[$row['id']] = $row['name'];
+                        }
+                    }
+                    return $names;
+                };
+                $before = $live();
+                if ($before && '' !== $since) {
+                    $before = array_diff_key($before, RecycleBin::restoredSince('image', $since));
+                }
+                $need = RecycleBin::itemNeedingAt('image', $path, $group, $ip, $root, $binNeeds);
+                if (null !== $need) {
+                    return $named && self::_mayName($need['id'], true)
+                        ? sprintf(
+                            _('The image "%1$s" in Recently Deleted still has its files in the folder %2$s. Delete it there for good, or change the path of this image. Nothing was moved or deleted.'),
+                            $need['name'],
+                            $shown
+                        )
+                        : sprintf(
+                            _('An image in Recently Deleted still has its files in the folder %s. Delete it there for good, or change the path of this image. If you do not see it there, ask an administrator. Nothing was moved or deleted.'),
+                            $shown
+                        );
+                }
+                foreach (array_diff_key($live(), $before) as $id => $name) {
+                    return $named && self::_mayName($id, false)
+                        ? sprintf(
+                            _('The image "%1$s" now has its files in the folder %2$s. Change the path of this image. Nothing was moved or deleted.'),
+                            $name,
+                            $shown
+                        )
+                        : sprintf(
+                            _('Another image now has its files in the folder %s. Change the path of this image. Nothing was moved or deleted.'),
+                            $shown
+                        );
+                }
+            }
+        } catch (\Throwable $e) {
+            // Not in the text: the cause can name an image in Recently Deleted.
+            self::logFault(sprintf('Check of Recently Deleted for the image folder %s: %s', $shown, $e->getMessage()));
+            return sprintf(
+                _('FOG could not check whether an image in Recently Deleted has its files in the folder %s. The FOG error log has the cause. Nothing was moved or deleted.'),
+                $shown
+            );
+        }
+        return null;
+    }
+    /**
+     * May the user read the name of an image in a refusal?
+     *
+     * A client or a service has no user, and its texts name the images.
+     *
+     * @param int  $id      the image ID
+     * @param bool $deleted whether it is in Recently Deleted. Then the rule is
+     *                      that of RecycleBin::listObjects()
+     *
+     * @return bool
+     */
+    private static function _mayName(int $id, bool $deleted): bool
+    {
+        if (!self::$FOGUser->isValid()) {
+            return defined('FOG_MACHINE_REQUEST');
+        }
+        return Authorization::can('image.view')
+            && ($deleted
+                ? Authorization::archivedObjectInScope('image', $id, [])
+                : Authorization::objectInScope('image', $id));
     }
     /**
      * Refuses a path in a folder that FOG keeps for itself. save() asks it of

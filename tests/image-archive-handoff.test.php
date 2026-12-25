@@ -93,6 +93,13 @@ eval(
     . '  public static function folderUsedAt($f, $group, $ip, $root, $kept = true) {'
     . '    return !$kept && in_array($f, self::$folders, true) ? ["id" => 9, "name" => "other"] : null;'
     . '  }'
+    // $holding: the folders with a kept copy of another image in them. The
+    // real one runs in tests/capture-keeps-other-images-db.test.php.
+    . '  public static $holding = [];'
+    . '  public static function keptCopyInside($ssh, $f, $group, $ip, $root, $imageID = 0) {'
+    . '    return in_array($f, self::$holding, true)'
+    . '      ? ["id" => 9, "name" => "other", "path" => "$f/x.movetmp.img9.gen1", "binned" => false] : null;'
+    . '  }'
     . '}'
     . 'class ImageManifestFileManager {'
     . '  public function purgeOlder($imageID, $generation) { }'
@@ -271,6 +278,9 @@ eval(
     . FogTestHarness::liftMethod($queue, '_nameFits')
     . FogTestHarness::liftMethod($queue, '_parkCopy')
     . FogTestHarness::liftMethod($queue, '_dropCopy')
+    . FogTestHarness::liftMethod($queue, '_whyNoDrop')
+    . FogTestHarness::liftMethod($queue, '_whyHeld')
+    . FogTestHarness::liftMethod($queue, '_leftText')
     . FogTestHarness::liftMethod($queue, '_settleCopies')
     . FogTestHarness::liftMethod($queue, '_archiveCopy')
     . FogTestHarness::liftMethod($queue, '_trimCopies')
@@ -1138,6 +1148,52 @@ $t->check(
     [81] === array_values(array_unique(\FOGTest\ImageArchiveManager::$dropped)) && onePartial(['an older waiting copy was not deleted: '])
 );
 \FOGTest\ImageArchiveManager::$old = [];
+// With no room for a second copy, one that holds a kept copy of another image
+// stops the capture (#3781): the delete was the only way to make room.
+\FOGTest\Image::$holding = ["/images/$long.movetmp"];
+$tree = ["/images/$long.movetmp" => 'x', "/images/$long" => 'y', $src => 'z'];
+$error = runArchive(0, [], [], null, 'test-uuid', null, $long, $tree);
+$t->check(
+    "...and one that holds a kept copy of another image stops the capture, history off ($error)",
+    $tree === \FOGTest\Ssh::$paths && false !== strpos(
+        $error,
+        "/images/$long.movetmp must stay: /images/$long.movetmp/x.movetmp.img9.gen1 is a kept copy of image other. Nothing was moved. "
+    )
+);
 \FOGTest\Ssh::$nameMax = 0;
+
+// What an earlier delete left at the .drop name holds one (#3781): it stays,
+// and so does the previous copy, which goes to that name for its delete. The
+// capture lands all the same.
+\FOGTest\Image::$holding = [$backup . '.drop'];
+$tree = [$dest => 'the previous copy', $src => 'the new capture', $backup => 'the kept copy', $backup . '.drop' => 'a part'];
+$error = runArchive(0, [], [], null, 'test-uuid', null, 'img7', $tree);
+$t->check(
+    "history off, a leftover that holds a kept copy of another image stays, and the capture lands ($error)",
+    '' === $error && 'the new capture' === (\FOGTest\Ssh::$paths[$dest] ?? '')
+        && 'a part' === (\FOGTest\Ssh::$paths[$backup . '.drop'] ?? '')
+        && 'the previous copy' === (\FOGTest\Ssh::$paths[$backup] ?? '')
+        && onePartial(["previous copy stays at $backup: $backup.drop/x.movetmp.img9.gen1 is a kept copy of image other"])
+);
+// The bound: a waiting copy that holds one, or whose .drop leftover does, is
+// not marked broken. Nor does the leftover of a broken one go.
+$held = '.chunks/fog-test-uuid/pending/img7.img7.gen0';
+foreach ([
+    'that holds' => [["/images/$held"], false, "/images/$held"],
+    'with a leftover that holds' => [["/images/$held", "/images/$held.drop"], false, "/images/$held.drop"],
+    'that is gone, with a leftover that holds' => [["/images/$held.drop"], true, "/images/$held.drop"],
+] as $what => list($there, $broken, $holds)) {
+    \FOGTest\Image::$holding = [$holds];
+    \FOGTest\ImageArchiveManager::$old = [['id' => 91, 'generation' => 0, 'broken' => $broken, 'pendingPath' => $held]];
+    $error = runArchive(1, $there, [], $unclaimed);
+    $t->check(
+        "keep 1, a waiting copy $what a kept copy of another image: all stays, with the row ($error)",
+        '' === $error && [] === array_diff($there, array_keys(\FOGTest\Ssh::$paths))
+            && [] === \FOGTest\ImageArchiveManager::$dropped && [] === preg_grep('/^broken/', \FOGTest\Ssh::$log)
+            && onePartial(["an older waiting copy stays at $there[0]: $holds/x.movetmp.img9.gen1 is a kept copy of image other"])
+    );
+}
+\FOGTest\Image::$holding = [];
+\FOGTest\ImageArchiveManager::$old = [];
 
 $t->finish();

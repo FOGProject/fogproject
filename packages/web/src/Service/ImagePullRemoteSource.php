@@ -314,9 +314,15 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * was moving stays disabled (its folder holds files of two generations)
      * and waits.
      *
+     * The path of the image can be that of an image in Recently Deleted since
+     * the last pull (#3781). A move would replace the files that a restore
+     * needs, so it waits. It also waits when that image came back after the
+     * last pull.
+     *
      * @param bool $changes True when the move changes the image folder.
      *
-     * @return bool false when a task uses the image, or a local capture is newer
+     * @return bool false when a task uses the image, a local capture is newer,
+     *              or the folder has the files of another image
      */
     public function beforeMove(bool $changes): bool
     {
@@ -344,6 +350,18 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 $linkID,
                 ['riMessage' => _('Waiting: a capture, a WIM import or a remote pull is writing the files of this image')]
             );
+            return false;
+        }
+        $refusal = !$changes ? null : Image::deletedImageRefusal(
+            (string)$image['imagePath'],
+            [[(int)$this->_target->storagegroupID, (string)$this->_target->ip, (string)$this->_target->ftppath]],
+            (string)$image['imagePath'],
+            $imageID,
+            (string)$row['riLastSuccess'],
+            false
+        );
+        if (null !== $refusal) {
+            RemotePull::set('remoteImages', 'riID', $linkID, ['riMessage' => $refusal]);
             return false;
         }
         $resume = RemoteImage::STATE_MOVING === (string)$row['riState'];

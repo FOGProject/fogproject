@@ -332,8 +332,9 @@ class RecycleBin extends FOGBase
      * folder in it. FOGFileDeleter asks this before it deletes, as it asks
      * Image::folderUsedAt() and Snapin::fileNamedByOtherAt() for the live
      * ones, with the same rule for the place. Image::keptCopyInside() asks it
-     * for a delete and for a capture. It reads the saved copies: an entry
-     * deleted without its files has no row in the delete queue.
+     * for a delete and for a capture, and Image::deletedImageRefusal() before
+     * anything writes into an image folder (#3781). It reads the saved copies:
+     * an entry deleted without its files has no row in the delete queue.
      *
      * One pass of the deleter asks for each row and node, so $read keeps what
      * each entry needs, and no copy is read twice. An answer that keeps the
@@ -371,6 +372,27 @@ class RecycleBin extends FOGBase
         }
         self::_readNeeds($type, $read[$type]);
         return self::_needing($read[$type], $type, $path, $groupId, $ip, $nodePath);
+    }
+
+    /**
+     * The objects of a type that came back from Recently Deleted since a time
+     * (#3781). The audit log says so: a restore that cannot write its row there
+     * restores nothing (_auditGeneric()).
+     *
+     * @param string $type  a generic type, such as image
+     * @param string $since a time as FOG stores it
+     *
+     * @throws \PDOException when the read fails
+     *
+     * @return array object ID => 1
+     */
+    public static function restoredSince(string $type, string $since): array
+    {
+        $rows = self::$DB->link()->prepare(
+            'SELECT `alSubjectID`, 1 FROM `auditLog` WHERE `alType` = ? AND `alCreatedTime` >= ?'
+        );
+        $rows->execute([$type . '.restored', $since]);
+        return $rows->fetchAll(\PDO::FETCH_KEY_PAIR);
     }
 
     /**

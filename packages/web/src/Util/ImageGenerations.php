@@ -411,6 +411,11 @@ class ImageGenerations extends FOGBase
             );
         }
         $groups = array_values(array_map('intval', (array)$Image->get('storagegroups')));
+        // The rebuild and the replication write into that folder (#3781).
+        $refusal = Image::deletedImageRefusal($path, Image::masterPlaces($groups), $path);
+        if (null !== $refusal) {
+            throw new \Exception($refusal, HTTPResponseCodes::HTTP_CONFLICT);
+        }
         list($wimIndex, $wimAppliedBytes) = (new ImageArchiveManager())
             ->generationWim($imageID, (int)$generation, (int)$row['nodeID']);
         $New = (new Image())
