@@ -75,6 +75,17 @@ final class RouteAuth extends FOGBase
      */
     private static $_bearerTokenID = 0;
     /**
+     * The credential that signed this request in, by the name its refusal
+     * has in the audit log: bearer, user-token or basic. '' for a browser
+     * session, and for a route that needs no sign-in. Not api-token: that
+     * header signs nobody in without a second credential.
+     *
+     * For the audit log only (#3803). No access decision may read it.
+     *
+     * @var string
+     */
+    private static $_authSource = '';
+    /**
      * The identities this request presents, for the failed sign-in limit.
      * Set once in the constructor by _presentedIdentities(), read by the
      * gate and by every failure count.
@@ -100,6 +111,16 @@ final class RouteAuth extends FOGBase
     public static function bearerTokenID()
     {
         return self::$_bearerTokenID;
+    }
+    /**
+     * The name of the credential that signed this request in, or ''. For the
+     * audit log only: see $_authSource.
+     *
+     * @return string
+     */
+    public static function authSource()
+    {
+        return self::$_authSource;
     }
     /**
      * Runs the legacy credential checks, the API token then the user token,
@@ -154,6 +175,8 @@ final class RouteAuth extends FOGBase
     public static function _openRequest()
     {
         Route::$apiRequest = true;
+        // One PHP process can open more than one request.
+        self::$_authSource = '';
         // ADR 0049 rule 6: every API response names its request, so a 5xx
         // support case starts from an id the admin can grep in the log.
         if (!headers_sent()) {
@@ -1216,6 +1239,7 @@ final class RouteAuth extends FOGBase
                 ? 'c:' . (int)$row->get('clientID')
                 : 'u:' . (int)$row->get('userID');
             self::$_bearerTokenID = (int)$row->get('id');
+            self::$_authSource = 'bearer';
             return true;
         }
         // Presented and refused. Recorded for the same reason the
@@ -1301,6 +1325,7 @@ final class RouteAuth extends FOGBase
             // Bind the token's owner as the acting user so role-based
             // authorization applies to token-authenticated requests.
             self::$FOGUser = $pwtoken;
+            self::$_authSource = 'user-token';
             return;
         }
         // A user token was PRESENTED and did not work. Falling through to
@@ -1394,6 +1419,7 @@ final class RouteAuth extends FOGBase
             );
         }
         self::$FOGUser = $apiUser;
+        self::$_authSource = 'basic';
     }
     /**
      * The OAuth 2.0 token endpoint (ADR 0054). Everything that decides lives

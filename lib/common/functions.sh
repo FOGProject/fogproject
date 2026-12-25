@@ -575,6 +575,38 @@ offerRevert() {
     echo
     return 0
 }
+# Echoes the path that stops the caller from listing folder $1, or nothing when
+# $1 can be listed or is not there at all. bin/revertfog.sh and
+# bin/revertupdate.sh ask before they say that no dump exists (#3825).
+#
+# Walks up to the first folder that exists. Below a folder that cannot be
+# entered, every path looks as if it is not there. A link to nothing, such as a
+# disk that is not mounted, counts as unreadable. So does a folder that fails
+# with any other error, such as a stale NFS mount: the shell tests call that
+# "not there", and only the text from ls tells the two apart.
+_unreadableFolder() {
+    local want="${1%/}" d="${1%/}" parent
+    while [[ ! -d ${d:-/} ]]; do
+        [[ -e $d || -L $d ]] && { echo "$d"; return 0; }
+        [[ $d == */* ]] || return 0
+        parent="${d%/*}"
+        case $(LC_ALL=C ls -d "$d" 2>&1) in
+            *"No such file"* | *"Not a directory"*) ;;
+            *"Permission denied"*)
+                # The parent can be entered, so $d itself refuses: another
+                # user's FUSE mount does that to root.
+                [[ -d ${parent:-/} && -x ${parent:-/} ]] && { echo "$d"; return 0; }
+                ;;
+            *) echo "$d"; return 0 ;;
+        esac
+        d="$parent"
+    done
+    # Really list $1: on a failing disk the permission bits still look right.
+    if [[ ! -x ${d:-/} ]] || { [[ $d == "$want" ]] && ! ls "$d/" >/dev/null 2>&1; }; then
+        echo "${d:-/}"
+    fi
+    return 0
+}
 # Which of FOG's four packaging families this box belongs to, so a caller can
 # pick a package manager instead of hardcoding one.
 #
@@ -11165,6 +11197,13 @@ installUtilities() {
     chmod -R go-w "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
     find "$fogprogramdir/utils" "$fogprogramdir/lib" -type f -name '*.sh' \
         -exec chmod 755 {} \; >>$error_log 2>&1 || st=1
+    # The command for the SMB and NFS shares (#3817), on a master and on a node.
+    # A path that does not move with the checkout, and that only root can
+    # change, as for fog-pki-admin. No sudo rule: the web user never runs it.
+    mkdir -p "$fogprogramdir/bin" >>$error_log 2>&1 || st=1
+    chmod a+x "$fogprogramdir/bin" >>$error_log 2>&1 || st=1
+    install -o root -g root -m 0755 "$workingdir/../bin/fog-share.sh" \
+        "$fogprogramdir/bin/fog-share" >>$error_log 2>&1 || st=1
     errorStat $st
 }
 linkOptFogDir() {

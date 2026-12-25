@@ -11,13 +11,19 @@
 # webroot), so "no dump" is a state that really happens and the wrong behavior
 # there is an unbootable server rather than an inconvenience.
 #
-# Four cases, run against a fake install under a temporary directory with
+# These cases, run against a fake install under a temporary directory with
 # stub mysql/mysqldump/systemctl on PATH, so nothing real is touched:
 #
 #   A  no dump at all      -> exits non-zero having invoked NOTHING
 #   B  only a 1.6-era dump -> refuses, naming the marker that gave it away
 #   C  a 1.5-era dump      -> --dry-run prints the whole plan and changes nothing
-#   D  three newer installs -> the 1.5 pair was pruned, and it says so (#3796)
+#   D  three dumps         -> newest first, names in reverse order on a tie
+#   E  a linked backup folder, a linked fogDBbackups, a space in the path
+#                          -> the dump and the web copy are found (#3825)
+#   F  a folder that cannot be read -> says that, not "no dump"; invokes NOTHING
+#   G  three newer installs -> the 1.5 pair was pruned, and it says so (#3796)
+#
+# Every case runs with a `find` that refuses -printf, as BusyBox find does.
 #
 # A and B run WITHOUT --dry-run and with --yes, on purpose. A dry run would
 # prove only that --dry-run works; what is being pinned is that the guards stop
@@ -87,6 +93,17 @@ done
 # the stubs answer to those too, and still log the old name.
 ln -s mysql "$STUB/mariadb"
 ln -s mysqldump "$STUB/mariadb-dump"
+
+# BusyBox find (Alpine) has no -printf. Anything else goes to the real find.
+REALFIND=$(command -v find)
+cat > "$STUB/find" <<EOF
+#!/bin/bash
+for a in "\$@"; do
+    [[ \$a == -printf ]] && { echo "find: unrecognized: -printf" >&2; exit 1; }
+done
+exec "$REALFIND" "\$@"
+EOF
+chmod +x "$STUB/find"
 
 # A minimal .fogsettings in 1.6 spellings, which is what a server that has just
 # upgraded actually carries.
@@ -224,15 +241,17 @@ EOF
 }
 
 # Runs revertfog.sh as uid 0 inside a user namespace, against the fake install.
-# $out holds combined output, $rc the real exit status.
+# $out holds combined output, $rc the real exit status. $PROGDIR names another
+# fake install, and "${ASROOT[@]}" goes in front of the script's bash.
+ASROOT=()
 runrevert() {
     : > "$LOG"
     out=$(cd "$REPO/bin" && unshare -r env \
         PATH="$STUB:$PATH" \
         STUBLOG="$LOG" \
-        fogprogramdir="$PROG" \
+        fogprogramdir="${PROGDIR:-$PROG}" \
         systemctl=yes \
-        bash ./revertfog.sh "$@" 2>&1)
+        "${ASROOT[@]}" bash ./revertfog.sh "$@" 2>&1)
     rc=$?
     calls=$(cat "$LOG")
 }
@@ -299,10 +318,170 @@ hasnt "$calls" "mysqldump" "C18. mysqldump was not run"
 has "$calls" "--execute=SELECT 1" "C19. the read-only credential probe still ran"
 
 # ---------------------------------------------------------------------------
-# D. Three newer versions were installed since, so the installer's own prune
+# D. Three usable dumps. The names sort one way and the times another, so a
+#    list in name order fails. Two web copies, for the same reason.
+# ---------------------------------------------------------------------------
+# A second fake install whose DB_backup_path is $2. Sets PROGDIR.
+mkprog() { # <name> <backup path>
+    PROGDIR="$WORK/$1"
+    mkdir -p "$PROGDIR"
+    sed "s|^DB_backup_path=.*|DB_backup_path='$2'|; s|^FOG_program_dir=.*|FOG_program_dir='$PROGDIR'|" \
+        "$PROG/.fogsettings" > "$PROGDIR/.fogsettings"
+}
+mkweb() { # <directory>
+    mkdir -p "$1/lib/fog"
+    echo "<?php" > "$1/lib/fog/system.class.php"
+}
+# The stored names of --list, in the order it prints them.
+listed() { grep -E '^   (USABLE|rejected) ' <<< "$out" | awk '{ print $2 }' | paste -sd' ' -; }
+
+echo "  D. the order of three dumps"
+D="$WORK/order"
+mkdir -p "$D/fogDBbackups"
+for n in 1 2 3; do mk15 "$D/fogDBbackups/fog_sql_$n.sql"; done
+touch -d '2026-08-01 10:00:00.2' "$D/fogDBbackups/fog_sql_1.sql"
+touch -d '2026-08-01 10:00:00.7' "$D/fogDBbackups/fog_sql_2.sql"
+touch -d '2026-07-01 10:00:00' "$D/fogDBbackups/fog_sql_3.sql"
+mkweb "$D/fog_web_1.BACKUP"
+mkweb "$D/fog_web_2.BACKUP"
+touch -d '2026-08-02' "$D/fog_web_1.BACKUP"
+touch -d '2026-08-01' "$D/fog_web_2.BACKUP"
+mkprog fog-d "$D"
+runrevert --list
+is "$(listed)" "fog_sql_2.sql fog_sql_1.sql fog_sql_3.sql fog_web_1.BACKUP fog_web_2.BACKUP" \
+    "D1. newest first, down to a part of a second"
+runrevert --dry-run
+has "$out" "and restore"$'\n'"        fog_sql_2.sql" "D2. the newest one is planned"
+touch -d '2026-08-01 10:00:00' "$D/fogDBbackups"/fog_sql_*.sql
+runrevert --list
+is "$(listed)" "fog_sql_3.sql fog_sql_2.sql fog_sql_1.sql fog_web_1.BACKUP fog_web_2.BACKUP" \
+    "D3. with one time for all three, names in reverse order, as sort -rn gave"
+
+# ---------------------------------------------------------------------------
+# E. Folders behind a link, and a space in the path.
+# ---------------------------------------------------------------------------
+echo "  E. linked folders and a space in the path"
+finds() { # <label>: the real run's plan names the dump and the web copy
+    runrevert --dry-run
+    is "$rc" "0" "$1 exits zero"
+    has "$out" "        fog_sql_e.sql" "$1 finds the dump"
+    has "$out" "/fog_web_e.BACKUP" "$1 finds the web copy"
+}
+E="$WORK/real"
+mkdir -p "$E/fogDBbackups"
+mk15 "$E/fogDBbackups/fog_sql_e.sql"
+mkweb "$E/fog_web_e.BACKUP"
+
+ln -s "$E" "$WORK/linked"
+mkprog fog-e1 "$WORK/linked"
+finds "E1. a linked backup folder:"
+
+mkdir "$WORK/linkedsub"
+ln -s "$E/fogDBbackups" "$WORK/linkedsub/fogDBbackups"
+mkweb "$WORK/linkedsub/fog_web_e.BACKUP"
+mkprog fog-e2 "$WORK/linkedsub/"
+finds "E2. a linked fogDBbackups:"
+
+cp -a "$E" "$WORK/with a  space"
+mkprog fog-e3 "$WORK/with a  space"
+finds "E3. a path with spaces:"
+
+# A dump or a web copy that is itself a link stays out, as it always has.
+mkdir -p "$WORK/linkedfile/fogDBbackups"
+ln -s "$E/fogDBbackups/fog_sql_e.sql" "$WORK/linkedfile/fogDBbackups/fog_sql_e.sql"
+ln -s "$E/fog_web_e.BACKUP" "$WORK/linkedfile/fog_web_e.BACKUP"
+mkprog fog-e4 "$WORK/linkedfile"
+runrevert --list
+is "$(listed)" "" "E4. a dump and a web copy that are links are not listed"
+
+# ---------------------------------------------------------------------------
+# F. A folder that cannot be read. Saying "no dump" there sends the admin away
+#    from a dump that exists.
+# ---------------------------------------------------------------------------
+echo "  F. a folder that cannot be read"
+refuses() { # <label> <the path it must name>
+    runrevert --yes
+    [[ $rc -ne 0 ]] && ok "$1 exits non-zero" || bad "$1 exits non-zero (got $rc)"
+    has "$out" "the backup folder cannot be read: $2"$'\n' "$1 names the path"
+    hasnt "$out" "no pre-upgrade database dump" "$1 does not say that no dump exists"
+    is "$calls" "" "$1 invoked no external command"
+    runrevert --list
+    has "$out" "newest first:"$'\n'"   cannot read $2"$'\n' "$1 --list says so too"
+}
+mkdir "$WORK/dangling"
+ln -s "$WORK/not-mounted" "$WORK/dangling/fogDBbackups"
+mkprog fog-f1 "$WORK/dangling"
+refuses "F1. fogDBbackups is a link to nothing:" "$WORK/dangling/fogDBbackups"
+
+ln -s "$WORK/not-mounted" "$WORK/danglingtop"
+mkprog fog-f2 "$WORK/danglingtop"
+refuses "F2. the backup folder is a link to nothing:" "$WORK/danglingtop"
+runrevert --dry-run --dump "$E/fogDBbackups/fog_sql_e.sql"
+has "$out" "SKIP the web tree -- cannot read $WORK/danglingtop" \
+    "F3. with --dump, the plan does not say that no web copy exists"
+
+runrevert --yes --dump "$WORK/danglingtop/fog_sql_e.sql"
+has "$out" "in a folder that cannot be read: $WORK/danglingtop"$'\n' "F3b. --dump into that folder names the folder"
+hasnt "$out" "does not exist" "F3c. and does not say that the file does not exist"
+is "$calls" "" "F3d. and invoked no external command"
+
+# Errors a test cannot make for real, so an `ls` stub gives them. The first two
+# folders are not there for the shell tests either: a stale NFS mount, and
+# another user's FUSE mount. The third is there, but cannot be listed.
+REALLS=$(command -v ls)
+cat > "$STUB/ls" <<EOF
+#!/bin/bash
+case "\${!#}" in
+    */stale) why="Stale file handle" ;;
+    */fuse) why="Permission denied" ;;
+    */baddisk/fogDBbackups/) why="Input/output error" ;;
+    *) exec "$REALLS" "\$@" ;;
+esac
+echo "ls: \${!#}: \$why" >&2
+exit 1
+EOF
+chmod +x "$STUB/ls"
+mkprog fog-f3 "$WORK/stale"
+refuses "F3e. a stale mount:" "$WORK/stale"
+mkprog fog-f3 "$WORK/fuse"
+refuses "F3f. a mount that refuses root:" "$WORK/fuse"
+mkdir -p "$WORK/baddisk/fogDBbackups"
+mkprog fog-f3 "$WORK/baddisk"
+refuses "F3g. a failing disk:" "$WORK/baddisk/fogDBbackups"
+rm "$STUB/ls"
+
+# A folder that is not there holds no dump, and that is the honest answer.
+mkprog fog-f4 "$WORK/never-made"
+runrevert --yes
+has "$out" "no pre-upgrade database dump on this server" "F4. a missing folder still means no dump"
+
+# Mode 000 stops nobody who holds CAP_DAC_OVERRIDE, and uid 0 in a namespace
+# holds it. Without it, uid 0 is refused as root is on an NFS root_squash share.
+cp -a "$E" "$WORK/closed"
+chmod 000 "$WORK/closed/fogDBbackups"
+ASROOT=(setpriv --bounding-set=-dac_override,-dac_read_search)
+if unshare -r "${ASROOT[@]}" bash -c '[[ $EUID -eq 0 && ! -r $1 ]]' _ "$WORK/closed/fogDBbackups" 2>/dev/null; then
+    mkprog fog-f5 "$WORK/closed"
+    refuses "F5. a closed fogDBbackups:" "$WORK/closed/fogDBbackups"
+    # A folder root can list but not enter, then one it cannot enter above.
+    chmod 400 "$WORK/closed/fogDBbackups"
+    refuses "F6. fogDBbackups with no x bit:" "$WORK/closed/fogDBbackups"
+    chmod 700 "$WORK/closed/fogDBbackups"
+    chmod 000 "$WORK/closed"
+    refuses "F7. a closed backup folder:" "$WORK/closed"
+    chmod 700 "$WORK/closed"
+else
+    echo "  SKIP  F5-F7: setpriv cannot drop CAP_DAC_OVERRIDE here"
+fi
+chmod -R u+rwX "$WORK/closed"
+ASROOT=()
+
+# ---------------------------------------------------------------------------
+# G. Three newer versions were installed since, so the installer's own prune
 #    removed the 1.5 pair (#3796). The script says that it found none.
 # ---------------------------------------------------------------------------
-echo "  D. the 1.5 pair is gone after three newer versions"
+echo "  G. the 1.5 pair is gone after three newer versions"
+PROGDIR="$PROG"
 eval "$(awk '
     /^(pruneInstallBackups|_pruneBackupSet)\(\) \{/ { grab = 1 }
     grab { print }
@@ -319,20 +498,20 @@ for n in 1 2 3; do
     touch -d "2026-09-0$n 01:00:00" "$DUMPS/fog_sql_1.6.${n}_2026090${n}_010000.sql"
 done
 error_log="$WORK/prune.log" DB_backup_path="$BACKUPS/" version="1.6.3" pruneInstallBackups >/dev/null
-absent "$FIFTEEN" "D1. the 1.5 dump is gone"
-absent "$WEBBAK" "D2. the 1.5 web copy is gone"
+absent "$FIFTEEN" "G1. the 1.5 dump is gone"
+absent "$WEBBAK" "G2. the 1.5 web copy is gone"
 runrevert --list
-hasnt "$out" "USABLE" "D3. --list calls nothing usable"
-has "$out" "rejected fog_web_1.6.3.BACKUP  -- not a 1.5 tree" "D4. --list says why a web copy is not usable"
+hasnt "$out" "USABLE" "G3. --list calls nothing usable"
+has "$out" "rejected fog_web_1.6.3.BACKUP  -- not a 1.5 tree" "G4. --list says why a web copy is not usable"
 runrevert --yes
-[[ $rc -ne 0 ]] && ok "D5. exits non-zero" || bad "D5. exits non-zero (got $rc)"
-has "$out" "no stored dump is a 1.5-era dump" "D6. says that it found no 1.5 dump"
-has "$out" "keeps only the 3 most recent dumps" "D7. says why it is gone"
-is  "$calls" "" "D8. invoked no external command at all"
+[[ $rc -ne 0 ]] && ok "G5. exits non-zero" || bad "G5. exits non-zero (got $rc)"
+has "$out" "no stored dump is a 1.5-era dump" "G6. says that it found no 1.5 dump"
+has "$out" "keeps only the 3 most recent dumps" "G7. says why it is gone"
+is  "$calls" "" "G8. invoked no external command at all"
 runrevert --dry-run --dump "$WORK/copied-elsewhere.sql"
-is "$rc" "0" "D9. a 1.5 dump that was copied elsewhere still works with --dump"
-has "$out" "SKIP the web tree -- no 1.5-era fog_web_*.BACKUP was found" "D10. says that it found no 1.5 web copy"
-has "$out" "keeps only the 3 most recent web" "D11. says why it is gone"
+is "$rc" "0" "G9. a 1.5 dump that was copied elsewhere still works with --dump"
+has "$out" "SKIP the web tree -- no 1.5-era fog_web_*.BACKUP was found" "G10. says that it found no 1.5 web copy"
+has "$out" "keeps only the 3 most recent web" "G11. says why it is gone"
 
 echo
 echo "  $PASS passed, $FAIL failed"
