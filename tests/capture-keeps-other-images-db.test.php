@@ -524,6 +524,9 @@ foreach ([
     'the folder holds a sync item of that store' => [['mine' => 'branch/tools', 'item' => ['tools/x', 4]], $ofStore],
     'that store is around this one' => [['on' => '/m/branch', 'store' => '/m', 'mine' => 'win', 'theirs' => 'branch/win'], $ofImage],
     'only the exported path of the other record is the folder' => [['store' => '/m', 'export' => '/m/branch'], $ofStore],
+    'a sync item in the reserved folder that holds this store' => [
+        ['on' => '/m/dev', 'store' => '/m', 'mine' => 'postinitscripts', 'item' => ['dev/postinitscripts', 4]], $ofStore
+    ],
     'another spelling' => [['mine' => '/Branch//Win/', 'theirs' => 'WIN'], $ofImage],
     'another address of the machine in the other record' => [['host' => '10.9.1.7', 'extra' => '10.9.1.1'], $ofStore],
     'the other record is disabled' => [['enabled' => '0'], $ofStore],
@@ -550,6 +553,8 @@ $same = ['mine' => 'win', 'store' => '/m'];
 foreach ([
     'a recapture, and the other record is elsewhere' => ['mine' => 'win', 'store' => '/n'],
     'a recapture on two records with one path' => ['both' => true, 'theirs' => 'other'] + $same,
+    'the store is in the uploads of the store around it' => ['on' => '/m/dev', 'store' => '/m', 'mine' => 'win'],
+    'the store is in a sync item of the store around it' => ['on' => '/m/tools/b', 'store' => '/m', 'mine' => 'win', 'item' => ['tools', 4]],
     'and with an unknown name in the other record' => ['both' => true, 'theirs' => 'other', 'host' => 'node.invalid'] + $same,
     'a recapture beside a store in this one' => ['mine' => 'win'],
     'a new folder in the other store' => ['mine' => 'branch/new'],
@@ -568,7 +573,7 @@ foreach ([
         $t->check("$what, keep $keep: it can start ($early)", '' === $early);
         $t->check(
             "$what, keep $keep: it lands ($got) " . json_encode($after),
-            '##' === $got && "upload $id" === ($after['m/' . ($case['mine'] ?? 'branch') . '/d1p1.img'] ?? '')
+            '##' === $got && "upload $id" === ($after[ltrim($case['on'] ?? '/m', '/') . '/' . ($case['mine'] ?? 'branch') . '/d1p1.img'] ?? '')
                 && $here === in_array('the files of Theirs', $after, true)
                 && ($keep > 0) === in_array('the old files of Mine', $after, true)
         );
@@ -626,6 +631,25 @@ foreach (['nodeAddresses' => ['host' => '10.9.1.2'], 'syncPaths' => ['mine' => '
         false !== strpos($got, $table) && $before === $after && [3, 0] === $stored($id)
     );
 }
+
+// The FTP server of node3 shows /fm for the store $root/m. Only the root path
+// of node3 says that the store of node4 is in it.
+$capture([]);
+$early = [];
+foreach (['branch', 'branch/win', 'free'] as $path) {
+    $pdo->prepare("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/fm', `ngmRootPath` = ? WHERE `ngmID` = 3")->execute([$root . '/m']);
+    $pdo->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 20')->execute([$path]);
+    try {
+        (new Image(20))->assertCapturable();
+        $early[] = '';
+    } catch (ImageProtected $e) {
+        $early[] = $e->getMessage();
+    }
+}
+$t->check(
+    'an FTP path with another name than the root path hides no store: ' . json_encode($early),
+    0 === strpos($early[0], $ofStore) && 0 === strpos($early[1], $ofImage) && '' === $early[2]
+);
 
 // The folder of the image is the image store itself.
 $pdo->exec("UPDATE `images` SET `imagePath` = '/' WHERE `imageID` = 20");

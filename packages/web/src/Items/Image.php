@@ -1009,6 +1009,9 @@ class Image extends FOGController
      * share one folder there, and TaskQueue::checkout() looks on the disk for
      * one that is inside. In another store, what _storeUses() finds counts too.
      *
+     * The folder is compared under the FTP path and under the root path of its
+     * node, because the two can differ for one store.
+     *
      * Limits: it compares text, so a store behind a symbolic link is not found.
      * And an image that is not in the group of a store can have its files there.
      * When that is this same folder, nothing says whose files are in it.
@@ -1061,36 +1064,42 @@ class Image extends FOGController
             $images[(int)$group][] = [(int)$id, (string)$name, StorageNode::plainPath((string)$imagePath)];
         }
         $nodes = self::$DB->link()->query(
-            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath`, `ngmMemberName` FROM `nfsGroupMembers`'
-            . ' UNION SELECT `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmMemberName` FROM `nfsGroupMembers`'
+            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath`, `ngmMemberName`, `ngmRootPath` FROM `nfsGroupMembers`'
+            . ' UNION SELECT `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmMemberName`, `ngmFTPPath` FROM `nfsGroupMembers`'
         )->fetchAll(\PDO::FETCH_NUM);
         // First the node of the caller: its answer needs no name lookup, and it
         // counts when its record is gone by now.
-        array_unshift($nodes, [$groupId, $ip, $path, '']);
+        array_unshift($nodes, [$groupId, $ip, $path, '', '']);
+        // The names of the caller's store, and of the folder in each. An FTP
+        // server that shows its users another root gives a store two names.
         $own = StorageNode::plainPath($path);
-        $full = trim($own . '/' . $folder, '/');
+        $fulls = [$own => trim($own . '/' . $folder, '/')];
+        foreach ($nodes as list($group, $host, $root, , $also)) {
+            if ((int)$group === $groupId && (string)$host === $ip && '' !== trim((string)$also)
+                && StorageNode::plainPath((string)$root) === $own
+            ) {
+                $name = StorageNode::plainPath((string)$also);
+                $fulls[$name] = trim($name . '/' . $folder, '/');
+            }
+        }
         $capture = $exceptImageID > 0;
         $unknown = null;
         foreach ($nodes as list($group, $host, $root, $nodeName)) {
             $store = StorageNode::plainPath((string)$root);
             $usedBy = null;
-            if (0 === strpos($store . '/', $full . '/')) {
-                $usedBy = ['id' => 0, 'name' => (string)$nodeName];
-            } elseif ($capture && $store === $own) {
-                continue;
-            } elseif ('' === $store || 0 === strpos($full, $store . '/')) {
-                $below = ltrim(substr($full, strlen($store)), '/');
-                if ($capture && self::_storeUses($below, (int)$group)) {
-                    $usedBy = ['id' => 0, 'name' => (string)$nodeName];
-                }
-                foreach ($images[(int)$group] ?? [] as list($id, $name, $imagePath)) {
-                    if (0 === strpos($imagePath . '/', $below . '/')
-                        || ($copy && $copy['image'] < 1 && null !== self::keptName($below, $imagePath))
-                    ) {
-                        $usedBy = ['id' => $id, 'name' => $name];
-                        break;
-                    }
-                }
+            foreach ($fulls as $name => $full) {
+                // PHP makes an integer of a key such as '2024'.
+                $usedBy = $usedBy ?? self::_neededIn(
+                    $store,
+                    $full,
+                    (string)$name,
+                    $capture,
+                    $capture && isset($fulls[$store]),
+                    (int)$group,
+                    (string)$nodeName,
+                    $images[(int)$group] ?? [],
+                    $copy
+                );
             }
             // Only now, because a name that does not resolve can take seconds.
             $same = $usedBy ? StorageNode::sameMachine($ip, (string)$host) : false;
@@ -1111,19 +1120,75 @@ class Image extends FOGController
         return null;
     }
     /**
+     * What needs a folder in one image store, for folderUsedAt(). All paths
+     * are full, from StorageNode::plainPath().
+     *
+     * @param string     $store     the image store
+     * @param string     $full      the folder
+     * @param string     $own       the store that the folder is in
+     * @param bool       $capture   true for a capture
+     * @param bool       $sameStore true to ask only whether the folder is, or
+     *                              holds, the store
+     * @param int        $groupId   the group of the store's node
+     * @param string     $nodeName  the name of the store's node
+     * @param array      $images    [id, name, path] of each image of the group
+     * @param array|null $copy      what keptName() reads in the folder
+     *
+     * @throws \PDOException when the read fails, so the caller refuses
+     *
+     * @return array|null as folderUsedAt()
+     */
+    private static function _neededIn(
+        string $store,
+        string $full,
+        string $own,
+        bool $capture,
+        bool $sameStore,
+        int $groupId,
+        string $nodeName,
+        array $images,
+        ?array $copy
+    ): ?array {
+        if (0 === strpos($store . '/', $full . '/')) {
+            return ['id' => 0, 'name' => $nodeName];
+        }
+        if ($sameStore || ('' !== $store && 0 !== strpos($full, $store . '/'))) {
+            return null;
+        }
+        $below = ltrim(substr($full, strlen($store)), '/');
+        foreach ($images as list($id, $name, $imagePath)) {
+            if (0 === strpos($imagePath . '/', $below . '/')
+                || ($copy && $copy['image'] < 1 && null !== self::keptName($below, $imagePath))
+            ) {
+                return ['id' => $id, 'name' => $name];
+            }
+        }
+        if (!$capture) {
+            return null;
+        }
+        $isInside = '' === $store || 0 === strpos($own, $store . '/');
+        $ownBelow = $isInside ? ltrim(substr($own, strlen($store)), '/') : '';
+        return self::_storeUses($below, $groupId, $ownBelow) ? ['id' => 0, 'name' => $nodeName] : null;
+    }
+    /**
      * Whether a folder in an image store is, holds or lies in one that the
      * store uses for more than an image (#3890): a folder of FOG itself, such
      * as the captures in progress, or a sync item of the storage group. The
      * snapin and SSL folders of a node do not count, as in save().
      *
-     * @param string $below   the folder in the store, from plainPath()
-     * @param int    $groupId the group of the store's node
+     * A folder that holds the captured node's own store does not count, for
+     * example a store /images/dev beside the store /images. What is in that
+     * store is its own, and a refusal would stop every capture into it.
+     *
+     * @param string $below    the folder in the store, from plainPath()
+     * @param int    $groupId  the group of the store's node
+     * @param string $ownBelow the captured node's own store in this one, or ''
      *
      * @throws \PDOException when the read fails, so the caller refuses
      *
      * @return bool
      */
-    private static function _storeUses(string $below, int $groupId): bool
+    private static function _storeUses(string $below, int $groupId, string $ownBelow): bool
     {
         $items = self::$DB->link()->prepare(
             'SELECT `spPath` FROM `syncPaths` INNER JOIN `syncPathGroupAssoc` ON `spgaSyncPathID` = `spID`'
@@ -1137,6 +1202,9 @@ class Image extends FOGController
         );
         foreach ($used as $folder) {
             $folder = StorageNode::plainPath((string)$folder);
+            if ('' !== $ownBelow && 0 === strpos($ownBelow . '/', $folder . '/')) {
+                continue;
+            }
             if (0 === strpos($below . '/', $folder . '/') || 0 === strpos($folder . '/', $below . '/')) {
                 return true;
             }
