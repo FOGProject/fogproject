@@ -32,6 +32,7 @@ use FOG\Service\NodeReportClient;
 use FOG\Service\NodeWrites;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\ImageChunker;
+use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
 
 /**
@@ -223,7 +224,6 @@ class ContentEndpoint extends FOGBase
             sprintf('task %d', (int)$task['taskID']),
             $query,
             $io,
-            true,
             $archive
         );
     }
@@ -405,7 +405,6 @@ class ContentEndpoint extends FOGBase
         string $who,
         array $query,
         array $io,
-        bool $taskPlacement = false,
         ?array $archive = null
     ): array {
         $node = $io['rows'](
@@ -416,7 +415,6 @@ class ContentEndpoint extends FOGBase
         if (null === $node
             || !$io['isLocal'](trim((string)$node['ngmHostname']))
             || !ContentSender::available($archive['root'] ?? null)
-            || (!$taskPlacement && rtrim((string)$node['ngmRootPath'], '/') !== ContentSender::root())
         ) {
             return self::_text(503, 'unavailable');
         }
@@ -431,25 +429,16 @@ class ContentEndpoint extends FOGBase
             return self::_text(403, 'forbidden');
         }
         $image = $io['rows'](
-            'SELECT `imagePath`, `imageGeneration` FROM `images` '
+            'SELECT `imagePath`, `imageGeneration`, `imageDataState` FROM `images` '
             . 'WHERE `imageID` = :id',
             [':id' => (int)$imageID]
         )[0] ?? null;
         if (null === $image) {
             return self::_text(404, 'not found');
         }
-        $poolRoot = $archive['root'] ?? null;
-        if (null === $archive && $taskPlacement) {
-            try {
-                $poolRoot = $io['readPool']((int)$imageID, $nodeID);
-            } catch (\RuntimeException $e) {
-                self::logFault(sprintf('FOG content: %s: %s', $who, $e->getMessage()));
-                return self::_text(503, 'unavailable');
-            }
-            if (!ContentSender::available($poolRoot)) {
-                return self::_text(503, 'unavailable');
-            }
-        } elseif (null === $archive && !$io['usesLegacyRoot']((int)$imageID, $nodeID)) {
+        $poolRoot = $archive['root']
+            ?? self::_readablePool((int)$imageID, $nodeID, $image, $who, $io);
+        if (null === $poolRoot) {
             return self::_text(503, 'unavailable');
         }
         if (null === $generation) {
@@ -466,7 +455,8 @@ class ContentEndpoint extends FOGBase
                 $path,
                 (string)$image['imagePath'],
                 $who,
-                $io
+                $io,
+                $poolRoot
             );
         }
         return self::_file(
@@ -684,7 +674,6 @@ class ContentEndpoint extends FOGBase
         if (null === $node
             || !$io['isLocal'](trim((string)$node['ngmHostname']))
             || !ContentSender::available()
-            || rtrim((string)$node['ngmRootPath'], '/') !== ContentSender::root()
         ) {
             return self::_text(503, 'unavailable');
         }
@@ -697,7 +686,7 @@ class ContentEndpoint extends FOGBase
             return self::_text(403, 'forbidden');
         }
         $image = $io['rows'](
-            'SELECT `imagePath`, `imageGeneration` FROM `images` '
+            'SELECT `imagePath`, `imageGeneration`, `imageDataState` FROM `images` '
             . 'WHERE `imageID` = :id',
             [':id' => (int)$imageID]
         )[0] ?? null;
@@ -707,14 +696,15 @@ class ContentEndpoint extends FOGBase
         if (!$io['pulls']((int)$id, (int)$imageID)) {
             return self::_text(403, 'forbidden');
         }
-        if (!$io['usesLegacyRoot']((int)$imageID, (int)$nodeID)) {
+        $who = sprintf('node %d', (int)$id);
+        $poolRoot = self::_readablePool((int)$imageID, (int)$nodeID, $image, $who, $io);
+        if (null === $poolRoot) {
             return self::_text(503, 'unavailable');
         }
         $generation = (int)$image['imageGeneration'];
         if ('manifest' === $op) {
             return self::_manifest((int)$imageID, $generation, $io);
         }
-        $who = sprintf('node %d', (int)$id);
         if ('index' === $op) {
             return self::_index(
                 (int)$imageID,
@@ -722,7 +712,8 @@ class ContentEndpoint extends FOGBase
                 $path,
                 (string)$image['imagePath'],
                 $who,
-                $io
+                $io,
+                $poolRoot
             );
         }
         return self::_file(
@@ -731,8 +722,29 @@ class ContentEndpoint extends FOGBase
             $path,
             (string)$image['imagePath'],
             $who,
-            $io
+            $io,
+            $poolRoot
         );
+    }
+
+    /** Resolve an authorized Current read and confirm its web-server mapping. */
+    private static function _readablePool(
+        int $imageID,
+        int $nodeID,
+        array $image,
+        string $who,
+        array $io
+    ): ?string {
+        if ('' !== ImagingEngine::stateRefusal($image['imageDataState'] ?? null)) {
+            return null;
+        }
+        try {
+            $root = $io['readPool']($imageID, $nodeID);
+        } catch (\RuntimeException $error) {
+            self::logFault(sprintf('FOG content: %s: %s', $who, $error->getMessage()));
+            return null;
+        }
+        return ContentSender::available($root) ? $root : null;
     }
     /**
      * The X-FOG-Node-Mac of a node request. The node signs with it and the
@@ -800,7 +812,6 @@ class ContentEndpoint extends FOGBase
             'readPool' => static function (int $imageID, int $nodeID): string {
                 return StoragePaths::resolve(new Image($imageID), new StorageNode($nodeID), true)['path'];
             },
-            'usesLegacyRoot' => [StoragePaths::class, 'usesLegacyImageRoot'],
             'rows' => [ContentToken::class, 'rows'],
             'poolWrite' => [StoragePaths::class, 'assertPoolWrite'],
             'isLocal' => function (string $host): bool {
@@ -1229,8 +1240,7 @@ class ContentEndpoint extends FOGBase
     /**
      * The chunk index of one file the manifest names (op=index, node path
      * only). The checks of op=file come first, from the same helper. The
-     * index sits under ContentSender::root(), where ImageVerify builds it, and
-     * its header must carry the manifest's sha256 and size for the path, so a
+     * index sits under the selected pool. Its header must carry the manifest's sha256 and size for the path, so a
      * stale index is never served.
      *
      * @param int    $imageID    the image
@@ -1248,14 +1258,15 @@ class ContentEndpoint extends FOGBase
         string $path,
         string $imagePath,
         string $who,
-        array $io
+        array $io,
+        string $poolRoot
     ): array {
         $refused = sprintf('FOG content: could not send an index of %s', $who);
         $target = self::_target($imageID, $generation, $path, $imagePath, $refused, $io);
         if (isset($target['response'])) {
             return $target['response'];
         }
-        $root = ContentSender::root();
+        $root = $poolRoot;
         // Resolve the path once: the header is read from, and the send is
         // of, the same file.
         $idx = ImageChunker::indexPath($root, $target['folder'], $path);
@@ -1272,7 +1283,7 @@ class ContentEndpoint extends FOGBase
         ) {
             return self::_text(404, 'not found');
         }
-        if (!ContentSender::send($idx)) {
+        if (!ContentSender::send($idx, $poolRoot)) {
             self::logFault($refused);
             return self::_text(500, 'server error');
         }

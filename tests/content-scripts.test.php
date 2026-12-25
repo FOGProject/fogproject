@@ -91,9 +91,6 @@ $tables = [
 ];
 
 $io = [
-    'usesLegacyRoot' => static function (): bool {
-        return true;
-    },
     'rows' => function (string $sql, array $binds) use (&$tables): array {
         FogFakeDb::assertBindable($sql, $binds);
         if (false !== strpos($sql, 'FROM `tasks`')) {

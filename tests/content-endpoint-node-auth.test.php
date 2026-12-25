@@ -108,9 +108,6 @@ $tasks = [
 ];
 
 $io = [
-    'usesLegacyRoot' => static function (): bool {
-        return true;
-    },
     'readPool' => static function () use ($store): string {
         return $store;
     },
@@ -346,7 +343,7 @@ $_SERVER['FOG_SEND_ROOT'] = $store . '/imgA';
 $r = $ask($q);
 $t->check('503: the send root is not the master image path', 503 === $r['status']);
 $r = $ask(['op' => 'list'] + $q);
-$t->check('503 before 404: the wrong root and an unknown op', 503 === $r['status']);
+$t->check('404: an unknown op is rejected before resolving a pool', 404 === $r['status']);
 $_SERVER['FOG_SEND_ROOT'] = $store;
 
 // 404 then 403 then 404 then 403.
@@ -411,9 +408,9 @@ $r = $ask($qi, [], [], $token);
 $t->check('404: a Bearer request for op=index is an unknown operation', 404 === $r['status'] && [] === $lines);
 foreach (['manifest', 'file', 'index'] as $op) {
     $r = $ask(['op' => $op, 'path' => 'manifest' === $op ? '' : 'sub/p.img'] + $qi, [], [
-        'usesLegacyRoot' => static function (int $imageID, int $nodeID) use ($t): bool {
+        'readPool' => static function (int $imageID, int $nodeID) use ($t): string {
             $t->check('node pull checks the image on its serving master', 10 === $imageID && 5 === $nodeID);
-            return false;
+            throw new \RuntimeException('assigned pool unavailable');
         },
     ]);
     $t->check("503: explicit assignment forbids node $op from the default root", 503 === $r['status'] && [] === $lines);
