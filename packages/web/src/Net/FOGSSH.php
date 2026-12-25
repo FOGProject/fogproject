@@ -26,6 +26,7 @@ use FOG\Util\SyncPathRules;
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  *
+ * @method resource|false exec(string $command) ssh2_exec(), via __call
  * @method array|false sftp_stat(string $path) ssh2_sftp_stat(), via __call
  * @method array|false sftp_lstat(string $path) ssh2_sftp_lstat(), via __call
  * @method string|false sftp_realpath(string $path) ssh2_sftp_realpath(), via __call
