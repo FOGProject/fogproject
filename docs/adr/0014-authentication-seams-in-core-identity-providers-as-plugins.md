@@ -123,8 +123,9 @@ reasonable in review and would make an outage unrecoverable.
 **No single operation may remove the last administrator who can sign in
 without the directory.** Writing `users.uAuthSource` onto them takes their
 local password away; making them API-only (`users.uAPIOnly`) takes the UI away
-(#3747); deleting them removes them outright. All three are now refused, the
-first two by `User::save()` and the delete by
+(#3747); so does a `users.uType` that the password sign-in refuses (#3791); deleting them
+removes them outright. All four are now refused, the first three by
+`User::save()` and the delete by
 `Authorization::assertAdminRemainsAfterDelete()`. Guarding only one would be
 theatre — all leave the identical state. Taking the administrator role off them
 is not refused: that is how an install moves to a directory on purpose (#3719).

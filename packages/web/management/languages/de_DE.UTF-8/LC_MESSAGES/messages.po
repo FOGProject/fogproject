@@ -2666,8 +2666,9 @@ msgstr ""
 msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
-msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
-msgstr ""
+#, fuzzy
+msgid "An edit that sets `apionly`, `authsource` or a `type` that does not allow sign-in answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
 msgstr ""
@@ -18634,10 +18635,6 @@ msgstr "Standard ist deaktiviert"
 msgid "The API token is not valid."
 msgstr "Task-Typ ist nicht gültig"
 
-#, fuzzy
-msgid "The API-only flags could not be read, so this change is refused."
-msgstr "Temporäre Datei konnte nicht gelesen werden."
-
 msgid "The API-only setting must be 0 or 1."
 msgstr ""
 
@@ -26589,6 +26586,10 @@ msgstr[1] "Keine Zahl"
 #, fuzzy
 #~ msgid "The 'Is Master Node' setting defines which"
 #~ msgstr "Die Einstellung 'ist Masterknoten' definiert,"
+
+#, fuzzy
+#~ msgid "The API-only flags could not be read, so this change is refused."
+#~ msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, fuzzy
 #~ msgid "The FOG account no longer exists"
