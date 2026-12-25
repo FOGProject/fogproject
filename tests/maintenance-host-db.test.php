@@ -481,8 +481,12 @@ $pdo->exec("INSERT INTO taskStates (tsID, tsName, tsDescription, tsOrder, tsIcon
 $cases = [
     'a queued task that is 23 hours old' => [1, false, 23, false, true],
     'a queued task that never started for 25 hours' => [1, false, 25, false, false],
-    'a queued task that checked in once, 25 hours old' => [1, true, 25, false, true],
-    'a running task that is 25 hours old' => [3, true, 25, false, true],
+    'a queued task that checked in once, 23 hours ago' => [1, true, 23, false, true],
+    'a queued task that checked in once, 25 hours ago' => [1, true, 25, false, false],
+    'a running task that checked in 23 hours ago' => [3, true, 23, false, true],
+    'a running task that checked in 25 hours ago' => [3, true, 25, false, false],
+    // It ends, and its report is there to read for the usual day.
+    'a running task with a report that checked in 25 hours ago' => [3, true, 25, true, true],
     'a completed task for the first 24 hours' => [4, true, 23, true, true],
     'a completed task after 24 hours' => [4, true, 25, true, false],
     'a canceled task with no report' => [5, false, 0, false, false],
@@ -545,4 +549,152 @@ foreach ($cases as $label => $case) {
     ];
     $t->check($label . ($case[4] ? ' keeps' : ' releases') . ' the host and the MAC', $kept === ($case[4] ? [1, 1] : [0, 0]));
 }
+$ended = $pdo->query('SELECT taskHostID, taskStateID FROM tasks')->fetchAll(\PDO::FETCH_KEY_PAIR);
+$silent = [
+    'a queued task that checked in once, 25 hours ago',
+    'a running task that checked in 25 hours ago',
+    'a running task with a report that checked in 25 hours ago',
+];
+$states = [];
+foreach ($silent as $label) {
+    $states[] = (int)($ended[$hosts[$label]] ?? 0);
+}
+$t->check('a silent read-only task ends as No Report: ' . json_encode($states), [7, 7, 7] === $states);
+$events = $pdo->query("SELECT alType, COUNT(*) FROM auditLog WHERE alType LIKE 'firmware.maintenance.abandoned%' GROUP BY alType")
+    ->fetchAll(\PDO::FETCH_KEY_PAIR);
+$t->check('and its audit row does not speak of a write: ' . json_encode($events),
+    ['firmware.maintenance.abandoned' => 3] === array_map('intval', $events));
+
+/*
+ * A shared adapter: a temporary host has its MAC, and a registered computer
+ * reports it next to its own MAC. One host for each MAC, all of them primary.
+ */
+$pdo->exec('DELETE FROM hostMAC');
+$pdo->exec('DELETE FROM hosts WHERE hostMaintenanceOnly = 1');
+$pdo->exec("INSERT INTO hosts (hostID, hostName, hostMaintenanceOnly, hostMaintenanceSiteID) VALUES "
+    . "(700, 'pc-a', 0, NULL), (701, 'pc-b', 0, NULL), "
+    . "(710, 'fw-own', 1, 20), (711, 'fw-other', 1, 21), (712, 'fw-null', 1, NULL)");
+$macOf = [700 => '02:00:00:00:70:00', 701 => '02:00:00:00:70:01', 710 => '02:00:00:00:71:00', 711 => '02:00:00:00:71:01'];
+foreach ($macOf as $id => $mac) {
+    $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES ($id, '$mac', 1)");
+}
+$found = static function (int ...$ids) use ($macOf): string {
+    $list = [];
+    foreach ($ids as $id) {
+        $list[] = $macOf[$id];
+    }
+    try {
+        (new \FOG\Managers\HostManager())->getHostByMacAddresses($list);
+    } catch (\Exception $e) {
+        return false !== strpos($e->getMessage(), 'suspected true host') ? 'tie' : $e->getMessage();
+    }
+    return (string)FogTestHarness::getStatic('FOGBase', 'Host')->get('id');
+};
+$lookups = [
+    'a regular and a temporary host: the regular one' => ['700', $found(700, 710)],
+    'in either order' => ['700', $found(710, 700)],
+    'two temporary hosts and a regular one: the regular one' => ['700', $found(710, 711, 700)],
+    'a temporary host alone keeps its result' => ['710', $found(710)],
+    'two regular hosts that tie are still an error' => ['tie', $found(700, 701)],
+    'a temporary host does not change that error' => ['tie', $found(700, 710, 701)],
+    'two temporary hosts that tie are still an error' => ['tie', $found(710, 711)],
+];
+$pdo->exec("UPDATE hostMAC SET hmPrimary = 0 WHERE hmHostID = 700");
+$lookups['a regular host found by a second MAC only still wins'] = ['700', $found(700, 710)];
+$pdo->exec("UPDATE hostMAC SET hmPrimary = 1 WHERE hmHostID = 700");
+// The column list is kept for the request, so the read of the marker fails.
+DatabaseManager::tableColumns('hosts');
+$pdo->exec('ALTER TABLE hosts CHANGE hostMaintenanceOnly markerGone tinyint(1) NOT NULL DEFAULT 0');
+$lookups['temporary hosts that cannot be read: as before'] = ['tie', $found(700, 710)];
+$pdo->exec('ALTER TABLE hosts CHANGE markerGone hostMaintenanceOnly tinyint(1) NOT NULL DEFAULT 0');
+foreach ($lookups as $label => [$want, $got]) {
+    $t->check("MAC lookup, $label: $got", $want === $got);
+}
+
+/*
+ * The Firmware page: a release that only a temporary host is offered. Each
+ * version is one release: [the hosts it is offered to, is it decided].
+ */
+$pdo->exec('DELETE FROM firmwareOffer');
+$pdo->exec('DELETE FROM firmwareDecision');
+$pdo->exec("INSERT INTO sites (siteID, siteName, siteCatchAll) VALUES (30, 'all', 1)");
+$pdo->exec("INSERT INTO users (uId, uName, uPass) VALUES (14, 'everywhere', 'x'), (15, 'site-less', 'x')");
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID, sumUserID) VALUES (30, 14)');
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID, shmHostID) VALUES (20, 700), (21, 701), (20, 710), (21, 711)');
+$releases = [
+    'own' => [[710], false],
+    'other' => [[711], false],
+    'null' => [[712], false],
+    'own+regular' => [[710, 700], false],
+    'own+regular-other' => [[710, 701], false],
+    'decided-own' => [[710], true],
+    'decided-other' => [[711], true],
+    'decided-regular-other' => [[701], true],
+    'decided-both-other' => [[701, 711], true],
+    'decided-nowhere' => [[], true],
+];
+foreach ($releases as $version => [$offered, $decided]) {
+    foreach ($offered as $id) {
+        $pdo->prepare("INSERT INTO firmwareOffer (foHostID, foDeviceID, foGuids, foName, foPlugin, foVersion, foCab) "
+            . "VALUES (?, 'd', 'g1', 'BIOS', 'uefi_capsule', ?, 'x.cab')")->execute([$id, $version]);
+    }
+    if ($decided) {
+        $pdo->prepare("INSERT INTO firmwareDecision (fdGuid, fdVersion, fdCab, fdName, fdState, fdUser, fdDate) "
+            . "VALUES ('g1', ?, 'x.cab', 'BIOS', 'approved', 'boss', '2026-12-01 10:00:00')")->execute([$version]);
+    }
+}
+// No '*' here: the page needs no more than the right to see it.
+$listFor = static function (int $userID): array {
+    SiteScope::forgetCaches();
+    foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
+        FogTestHarness::setStatic($class, 'FOGUser', new User($userID));
+    }
+    FogTestHarness::setStatic('Authorization', '_permCache', [$userID => ['firmware.view', 'host.view']]);
+    $scope = \FOG\Router\RouteQuery::_andWhere(
+        \FOG\Auth\Authorization::scopedObjectWhere('host', '`firmwareOffer`.`foHostID`'),
+        Host::regularHostWhere('`firmwareOffer`.`foHostID`')
+    );
+    $out = [];
+    foreach (\FOG\Util\FirmwareApproval::scopedGroups($scope) as $group) {
+        $out[$group['version']] = $group['hosts'] . $group['user'];
+    }
+    ksort($out);
+    return $out;
+};
+$wanted = [
+    'a user with no site limit sees every release, and no temporary host is counted' => [14, [
+        'decided-both-other' => '1boss', 'decided-nowhere' => '0boss', 'decided-other' => '0boss', 'decided-own' => '0boss',
+        'decided-regular-other' => '1boss', 'null' => '0', 'other' => '0', 'own' => '0', 'own+regular' => '1',
+        'own+regular-other' => '1',
+    ]],
+    'a user of site 20 sees the releases of its own temporary host, and no approver of another site' => [12, [
+        'decided-nowhere' => '0boss', 'decided-other' => '0', 'decided-own' => '0boss', 'own' => '0', 'own+regular' => '1',
+        'own+regular-other' => '0',
+    ]],
+    'a user with no site sees no release of a temporary host' => [15, [
+        'decided-nowhere' => '0boss', 'decided-other' => '0', 'decided-own' => '0',
+    ]],
+];
+foreach ($wanted as $label => [$userID, $want]) {
+    $got = $listFor($userID);
+    $t->check("Firmware page, $label: " . json_encode($got), $want === $got);
+}
+$pdo->exec('ALTER TABLE siteUserMembers CHANGE sumSiteID siteGone int');
+$got = $listFor(12);
+$pdo->exec('ALTER TABLE siteUserMembers CHANGE siteGone sumSiteID int');
+$t->check('Firmware page, sites that cannot be read show no release of a temporary host: ' . json_encode($got),
+    [] === array_intersect(array_keys($got), ['own', 'other', 'null', 'own+regular']));
+// The Approve action takes the key of the page.
+$listFor(14);
+$key = \FOG\Util\FirmwareApproval::groupKey(['g1'], 'own');
+$t->check('and the release of a temporary host can be approved', 1 === \FOG\Util\FirmwareApproval::apply(
+    'approved',
+    [$key],
+    'boss',
+    '2026-12-02 10:00:00'
+) && 1 === (int)$pdo->query("SELECT COUNT(*) FROM firmwareDecision WHERE fdVersion = 'own' AND fdState = 'approved'")->fetchColumn());
+// With no site at all, nobody has a limit.
+$pdo->exec('DELETE FROM sites');
+$got = $listFor(15);
+$t->check('Firmware page, a server with no sites lists every release: ' . json_encode(array_keys($got)), 10 === count($got));
 $t->finish();

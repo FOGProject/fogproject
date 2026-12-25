@@ -948,43 +948,70 @@ class FirmwareApproval extends FOGBase
      * The release groups the Firmware page lists for one user.
      *
      * groups() over the offer rows inside the host site limit, without a
-     * decided release that is offered only to hosts outside that limit.
+     * decided release that is offered only to hosts outside that limit. A
+     * release offered to a temporary firmware host (#3146) of the user's sites
+     * is in the list too, or nobody could approve it. That host is not counted.
      *
-     * @param ?string $scope Authorization::scopedObjectWhere() on
+     * @param ?string $scope RouteQuery::_requestScopeWhere() on
      *                       foHostID, or null for no limit
      *
      * @return array rows as groups() returns them
      */
     public static function scopedGroups(?string $scope): array
     {
+        /** @var \FOG\Items\User|null $user */
+        $user = self::$FOGUser;
+        $ownTemporary = self::_temporaryOffers(Host::maintenanceSites($user ? (int)$user->get('id') : 0));
         $groups = self::groups(
-            self::offerRows($scope),
+            array_merge(self::offerRows($scope), $ownTemporary),
             self::fullDecisionRows()
         );
         if (null === $scope) {
             return $groups;
         }
+        $own = array_flip(array_column(self::groups($ownTemporary, []), 'key'));
+        $temporary = array_flip(array_column(self::groups(self::_temporaryOffers(null), []), 'key'));
         // Decisions are server-wide, so a decided release offered only to
         // hosts outside the user's sites would still list, with Hosts 0 and
         // the other site's approver and date. Drop it. A decided release that
-        // no host is offered anywhere stays: it belongs to no site. An offer
-        // to a temporary maintenance host (#3146) is no offer here: it is in
-        // no list, and it must not take a decided release out of this one.
+        // no regular host is offered anywhere stays: it belongs to no site.
+        // An offer to another site's temporary host must not take it out of
+        // the list, so that offer hides only the approver and the date.
         $offeredAnywhere = array_flip(
             array_column(
                 self::groups(self::offerRows(Host::regularHostWhere('`firmwareOffer`.`foHostID`')), []),
                 'key'
             )
         );
-        return array_values(
-            array_filter(
-                $groups,
-                function ($group) use ($offeredAnywhere) {
-                    return $group['hosts'] > 0
-                        || !isset($offeredAnywhere[$group['key']]);
+        $listed = [];
+        foreach ($groups as $group) {
+            $key = $group['key'];
+            if ($group['hosts'] < 1 && !isset($own[$key])) {
+                if (isset($offeredAnywhere[$key])) {
+                    continue;
                 }
-            )
-        );
+                if (isset($temporary[$key])) {
+                    $group['user'] = $group['date'] = '';
+                }
+            }
+            $listed[] = $group;
+        }
+        return $listed;
+    }
+    /**
+     * The offer rows of temporary firmware hosts, marked so that groups()
+     * does not count the hosts.
+     *
+     * @param int[]|null $sites the sites of the hosts, or null for all
+     *
+     * @return array
+     */
+    private static function _temporaryOffers(?array $sites): array
+    {
+        $where = Host::maintenanceHostWhere('`firmwareOffer`.`foHostID`', $sites);
+        return null === $where ? [] : array_map(static function (array $row): array {
+            return ['hostID' => 0] + $row;
+        }, self::offerRows($where));
     }
     /**
      * Group offers and decisions into the rows the Firmware page lists.
@@ -1026,7 +1053,10 @@ class FirmwareApproval extends FOGBase
                     'hostIDs' => []
                 ];
             }
-            $groups[$key]['hostIDs'][(int)$offer['hostID']] = true;
+            // 0 is a temporary firmware host, which is not counted.
+            if ((int)$offer['hostID'] > 0) {
+                $groups[$key]['hostIDs'][(int)$offer['hostID']] = true;
+            }
         }
         // The decision rows of one approval share a version and the stored
         // release facts, and they are written together, so they share a date.

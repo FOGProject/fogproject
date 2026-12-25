@@ -100,6 +100,83 @@ class Host extends FOGController
             : $idExpr . ' NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)';
     }
 
+    /**
+     * SQL for the temporary hosts, as regularHostWhere() is for the others.
+     *
+     * @param string     $idExpr Trusted SQL expression for the host ID.
+     * @param int[]|null $sites  Only the hosts of these sites, or null for all.
+     *                           A host with no recorded site is in no list.
+     *
+     * @return string|null Null when there can be no such host.
+     */
+    public static function maintenanceHostWhere(string $idExpr, ?array $sites = null): ?string
+    {
+        if ([] === $sites || self::_beforeMaintenanceColumn()) {
+            return null;
+        }
+        return $idExpr . ' IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1'
+            . (null === $sites ? '' : ' AND hostMaintenanceSiteID IN ('
+                . implode(',', array_map('intval', $sites)) . ')') . ')';
+    }
+
+    /**
+     * The sites whose temporary hosts a user may know of.
+     *
+     * @return int[]|null Null for no limit. A failed read gives no site.
+     */
+    public static function maintenanceSites(int $userID): ?array
+    {
+        return SiteScope::sitesInUse() && !SiteScope::isUnscoped($userID)
+            ? array_map('intval', SiteScope::userSiteIDs($userID)) : null;
+    }
+
+    /**
+     * Leaves the temporary hosts out of a list that has a regular host too.
+     * A shared USB or dock adapter can be reserved while a registered
+     * computer uses it, and that computer is the regular host.
+     *
+     * @param array $hostIDs Host IDs that one request matched.
+     *
+     * @return array The list as it was when only temporary hosts are in it,
+     *               or when they cannot be read.
+     */
+    public static function preferRegular(array $hostIDs): array
+    {
+        $where = self::maintenanceHostWhere('hostID');
+        $ids = self::positiveIntIds($hostIDs);
+        if (null === $where || !$ids) {
+            return $hostIDs;
+        }
+        try {
+            $rows = self::$DB->query(
+                'SELECT hostID FROM hosts WHERE hostID IN (' . implode(',', $ids) . ') AND ' . $where
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        } catch (\Throwable $e) {
+            return $hostIDs;
+        }
+        return array_diff($hostIDs, is_array($rows) ? array_column($rows, 'hostID') : []) ?: $hostIDs;
+    }
+
+    /**
+     * Whether this temporary host has a live task or a firmware write with no
+     * known result. A failed read answers yes, so the reservation stays.
+     */
+    public function hasMaintenanceWork(): bool
+    {
+        try {
+            $unresolved = self::_unresolvedMaintenanceCondition();
+            $count = self::$DB->query(
+                'SELECT COUNT(*) AS n FROM tasks WHERE taskHostID = :host AND (taskStateID IN ('
+                . self::_liveTaskStates() . ')' . ('' === $unresolved ? '' : ' OR (' . $unresolved . ')') . ')',
+                [],
+                [':host' => (int)$this->get('id')]
+            )->fetch(\PDO::FETCH_ASSOC)->get('n');
+        } catch (\Throwable $e) {
+            return true;
+        }
+        return !is_numeric($count) || (int)$count > 0;
+    }
+
     /** Refuse ordinary identity operations before they claim a reserved MAC. */
     public static function hasReservedMacs(array $macs, bool $currentRead = false): bool
     {
@@ -197,8 +274,8 @@ class Host extends FOGController
             return [];
         }
         $where = '';
-        if (SiteScope::sitesInUse() && !SiteScope::isUnscoped($userID)) {
-            $ids = array_map('intval', SiteScope::userSiteIDs($userID));
+        $ids = self::maintenanceSites($userID);
+        if (null !== $ids) {
             if (!$ids) {
                 return [];
             }
@@ -554,7 +631,9 @@ class Host extends FOGController
     /**
      * Remove the temporary hosts that are over, and so release their MACs.
      *
-     * A host with a queued or running task is never touched. The others end:
+     * A queued or running task with no write grant ends 24 hours after its last
+     * check-in, or after it was made. A granted write keeps its own deadline.
+     * A host with any other live task is not touched. The others end:
      *  - no task: 24 hours after the reservation;
      *  - a completed task, or a firmware report: 24 hours after the last task
      *    ended. The report is stored on the host only, so the administrator
@@ -598,7 +677,7 @@ class Host extends FOGController
                 . 'AND NOT EXISTS (' . $unresolved . ' AND w.taskMaintenanceDeadline > :waiting)) '
                 . 'OR (hostMaintenanceOnly = 1 AND NOT EXISTS (' . $unresolved . ') '
                 . 'AND EXISTS (SELECT 1 FROM tasks i WHERE i.taskHostID = hosts.hostID '
-                . "AND i.taskMaintenanceMode = 'update' AND i.taskMaintenanceGrants IS NULL "
+                . 'AND i.taskMaintenanceMode IS NOT NULL AND i.taskMaintenanceGrants IS NULL '
                 . 'AND i.taskStateID IN (' . self::_liveTaskStates() . ') '
                 . 'AND GREATEST(i.taskCreateTime, COALESCE(i.taskCheckIn, i.taskCreateTime)) < :idle))';
             $times += [':now' => $now, ':waiting' => $now, ':idle' => $cutoff];

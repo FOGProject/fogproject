@@ -409,8 +409,9 @@ final class MaintenanceInventory extends FOGBase
     }
 
     /**
-     * The no-write deadline applies even if FOS checked in and went offline
-     * before it requested a grant. The caller owns the host and task locks.
+     * The no-write deadline applies to every mode, even if FOS checked in and
+     * went offline before it requested a grant or sent its report. The caller
+     * owns the host and task locks.
      */
     public static function expireUnwritten(Host $host, string $cutoff): bool
     {
@@ -419,8 +420,8 @@ final class MaintenanceInventory extends FOGBase
             array_merge((array)TaskState::getQueuedStates(), [TaskState::getProgressState()])
         ));
         $rows = self::$DB->query(
-            'SELECT taskID, taskMAC FROM tasks WHERE taskHostID = :host '
-            . "AND taskMaintenanceMode = 'update' "
+            'SELECT taskID, taskMAC, taskMaintenanceMode FROM tasks WHERE taskHostID = :host '
+            . 'AND taskMaintenanceMode IS NOT NULL '
             . 'AND taskStateID IN (' . $states . ') AND taskMaintenanceGrants IS NULL '
             . 'AND GREATEST(taskCreateTime, COALESCE(taskCheckIn, taskCreateTime)) < :cutoff',
             [],
@@ -431,7 +432,9 @@ final class MaintenanceInventory extends FOGBase
             if (true !== self::endTask($task, TaskState::getNoReportState(), Outbox::TASK_FAILED)) {
                 throw new \RuntimeException(_('Could not end the abandoned firmware task.'));
             }
-            self::audit($host, 'abandoned-before-write', (string)$task->get('createdBy'), $row['taskMAC'] . ' ' . $task->get('id'));
+            // A read-only task never writes, so its row does not speak of one.
+            $event = self::UPDATE === $row['taskMaintenanceMode'] ? 'abandoned-before-write' : 'abandoned';
+            self::audit($host, $event, (string)$task->get('createdBy'), $row['taskMAC'] . ' ' . $task->get('id'));
         }
         return (bool)$rows;
     }

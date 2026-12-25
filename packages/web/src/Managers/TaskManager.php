@@ -838,8 +838,8 @@ class TaskManager extends FOGManagerController
      *
      * The read-only firmware task of a temporary host (#3146) ends the same
      * way, for the same reason: it is found by a boot token only. Its host
-     * goes with Host::reapEndedMaintenance(). One that ever checked in is
-     * left alone.
+     * goes with Host::reapEndedMaintenance(), which also ends one that
+     * checked in and then went silent.
      *
      * The state is No Report, not Failed: nothing is known to have broken,
      * the server only never heard back. Only a task still Queued is taken.

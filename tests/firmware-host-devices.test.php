@@ -161,6 +161,12 @@ $db->responder = function ($sql, $params) use ($hosts, $inventory, $hostFirmware
         }
         return $out;
     }
+    // No host of this world is a temporary firmware host (#3146).
+    if (false !== strpos($sql, 'IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1')
+        && false === strpos($sql, 'NOT IN (SELECT')
+    ) {
+        return [];
+    }
     if (false !== strpos($sql, 'FROM `firmwareOffer`')) {
         return array_values(array_filter($offers, function ($o) use ($inScope) {
             return $inScope($o['foHostID']);
