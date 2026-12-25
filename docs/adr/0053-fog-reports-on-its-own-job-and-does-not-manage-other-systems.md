@@ -8,7 +8,8 @@ accepted, 2026-12-10
 
 #3808 asks for a way to share a folder of a storage node, for example one that
 Storage Sync copies, with Windows and Linux clients. `bin/fog-share.sh` does
-that. It adds and removes read-only SMB and NFS shares.
+that. It adds and removes SMB and NFS shares. They are read-only, except an SMB
+share that root makes writable for named users with `--writable` (#3831).
 
 - **A root helper that the administrator runs on the server is inside the
   line.** The installer already writes FOG's own NFS exports. The helper keeps
