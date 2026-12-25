@@ -274,7 +274,10 @@ dumps=()
 while IFS= read -r f; do
     [[ -n $f ]] && dumps+=("$f")
 done < <(ls -t "${dumpdir}"/fog_sql_*.sql 2>/dev/null)
-if [[ ${#dumps[@]} -eq 0 ]]; then
+dumpsUnreadable=$(_unreadableFolder "$dumpdir")
+if [[ -n $dumpsUnreadable ]]; then
+    echo " |   cannot read ${dumpsUnreadable}"
+elif [[ ${#dumps[@]} -eq 0 ]]; then
     echo " |   none"
 fi
 for f in "${dumps[@]}"; do
@@ -376,6 +379,11 @@ if [[ -n $dumpfile ]]; then
     fi
     [[ $dumpfile != /* ]] && dumpfile="${workingdir}/${dumpfile}"
     if [[ ! -s $dumpfile ]]; then
+        unreadable=$(_unreadableFolder "$(dirname "$dumpfile")")
+        if [[ -n $unreadable ]]; then
+            echo " * ${dumpfile} cannot be read: ${unreadable} is not readable. Nothing done."
+            exit 1
+        fi
         echo " * ${dumpfile} does not exist or is empty. Nothing done."
         exit 1
     fi
