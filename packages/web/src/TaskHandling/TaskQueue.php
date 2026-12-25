@@ -551,7 +551,13 @@ class TaskQueue extends TaskingElement
             $fields = [];
             if ($this->imagingTask) {
                 if ($this->Task->isCapture()) {
-                    $this->Task->getImage()->set('size', '')->save();
+                    // Read again, so the save writes only this column: the
+                    // image that came with the task would write its whole old
+                    // row (#3806).
+                    $Image = new Image((int)$this->Image->get('id'));
+                    if ($Image->wasFound()) {
+                        $Image->set('size', '')->save();
+                    }
                 }
                 $method = ($this->Task->isCapture() || $this->Task->isMulticast())
                     ? 'getMasterStorageNode'
@@ -2717,9 +2723,15 @@ class TaskQueue extends TaskingElement
                     $this->_afterCommit(
                         _('Task completed; the image deploy time was not updated'),
                         function () use ($deployedAt) {
-                            $this->Image
-                                ->set('deployed', $deployedAt)
-                                ->save();
+                            // Read again: the image that came with the task
+                            // was not loaded, so its save would write the
+                            // whole old row over an edit or a data state of
+                            // the meantime (#3806). A loaded one writes only
+                            // this column. A deleted image stays deleted.
+                            $Image = new Image((int)$this->Image->get('id'));
+                            if ($Image->wasFound()) {
+                                $Image->set('deployed', $deployedAt)->save();
+                            }
                             // The edition went out too (#3571). Only this
                             // field: a save could write old values back.
                             $editionID = (int)$this->Task->get('wimEditionID');

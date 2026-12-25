@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace FOG\TaskHandling;
 
 use FOG\Base\FOGBase;
+use FOG\Items\Image;
 use FOG\Items\Task;
 
 /**
@@ -145,7 +146,12 @@ class FosProgress extends FOGBase
         if (null === $report['partition_bytes'] || !$Task->isCapture()) {
             return;
         }
-        $Image = $Task->getImage();
+        // Read again, so the save below writes only this column: the image that
+        // came with the task would write its whole old row (#3806).
+        $Image = new Image((int)$Task->getImage()->get('id'));
+        if (!$Image->wasFound()) {
+            return;
+        }
         $size = (string)$report['partition_bytes'];
         $parts = array_filter(
             explode(':', trim((string)$Image->get('size'))),

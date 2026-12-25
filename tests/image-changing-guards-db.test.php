@@ -26,6 +26,9 @@
  *  8. G8: a deploy of an archived generation: host, hostless, multicast.
  *  9. G9: the path, and what still can be saved.
  * 10. The running push of an image that is not ready any more.
+ * 11. A check-in, a progress report and a checkout write one column of the
+ *     image, not the old row.
+ * 12. A node pull before it moves files.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: wsafeSetup() names it with getmypid().
@@ -61,6 +64,17 @@ function icgLockName($database, $imageID)
     return 'fog_landing_' . md5("$database|image|$imageID");
 }
 
+// service/progress.php itself, in a php-cgi child: filter_input() reads the
+// real POST body there. The boot include is replaced by the harness.
+if ('progress' === (string)getenv('SNAP_CHILD')) {
+    FogTestHarness::boot('image-changing-guards-progress');
+    error_reporting(E_ERROR | E_PARSE);
+    apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
+    FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+    $source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/progress.php');
+    eval('?>' . str_replace("require '../commons/base.inc.php';", '', $source));
+    exit(0);
+}
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
     exit(0);
@@ -124,10 +138,12 @@ use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Service\ImagePullNodeSource;
 use FOG\Service\ImagePullRemoteSource;
 use FOG\Service\RemotePull;
 use FOG\Service\SyncReplicator;
 use FOG\TaskHandling\BootToken;
+use FOG\TaskHandling\FosProgress;
 use FOG\TaskHandling\TaskingElement;
 use FOG\TaskHandling\TaskQueue;
 use FOG\Util\ImageGenerations;
@@ -143,6 +159,8 @@ const ICG_DELETE = 'The imaging engine of an image is being changed. Wait until 
 const ICG_PATH = 'The imaging engine of this image is being changed. Change the path when that is done.';
 /** The MAC address of host 1. */
 const ICG_MAC = '02:00:00:00:38:06';
+/** The report token of its task. Not a secret: only this test uses it. */
+const ICG_TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
 $t = new FogChecks();
 $database = wsafeSetup();
@@ -959,5 +977,136 @@ $blind(static function () use ($look, $replicator) {
 $t->check('10 a query that fails stops nothing, and is in the log: ' . $short($running()), ['Image:Linux', 'Image:Deleted'] === $running()
     && false !== strpos((string)@file_get_contents($log), 'Could not check the running image copies'));
 $end();
+
+// ------------------------------- 11. the saves of an image in a FOS request
+
+// Another writer, at the first save of the task: after the request read the
+// image and before it saves the image. A trigger, so the time is exact.
+$between = static function ($type, $write, callable $call) use ($pdo, $seed) {
+    $seed();
+    $pdo->exec("UPDATE `images` SET `imageSize` = '1000:' WHERE `imageID` = 3");
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmMaxClients` = 10 WHERE `ngmID` = 1");
+    $pdo->exec(
+        'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`, `taskNFSGroupID`,'
+        . " `taskNFSMemberID`, `taskReportTokenHash`) VALUES (1, 't', 1, 3, $type, 3, 1, 1, '" . hash('sha256', ICG_TOKEN) . "')"
+    );
+    $pdo->exec(
+        'CREATE TRIGGER `icg_between` AFTER UPDATE ON `tasks` FOR EACH ROW BEGIN'
+        . " IF @icg_done IS NULL THEN SET @icg_done = 1; $write; END IF; END"
+    );
+    $pdo->exec('SET @icg_done = NULL');
+    try {
+        return $call();
+    } finally {
+        $pdo->exec('DROP TRIGGER `icg_between`');
+    }
+};
+$edit = "UPDATE `images` SET `imageDataState` = 2, `imageDesc` = 'between' WHERE `imageID` = 3";
+$delete = 'DELETE FROM `images` WHERE `imageID` = 3';
+// [state, description, size] of image 3.
+$now = static function () use ($one) {
+    return $one("SELECT CONCAT_WS('|', `imageDataState`, `imageDesc`, `imageSize`) FROM `images` WHERE `imageID` = 3");
+};
+$gone = static function () use ($one) {
+    return '0' === $one('SELECT COUNT(*) FROM `images` WHERE `imageID` = 3');
+};
+$got = $between(1, $edit, $checkout);
+$t->check("11 a deploy ends, and the state becomes 2 before the image is saved: both edits stay: $got " . $now(), '##' === $got && '2|between|1000:' === $now());
+$t->check(
+    '11 ... the deploy time is stored',
+    '' !== $one('SELECT `imageLastDeploy` FROM `images` WHERE `imageID` = 3 AND `imageLastDeploy` IS NOT NULL')
+);
+$t->check(
+    '11 ... the audit row of the completion has the one change of the image',
+    'task.complete:deployed' === $one(
+        "SELECT CONCAT(`alType`, ':', `acField`) FROM `auditChange` JOIN `auditLog` ON `alID` = `acAuditID`"
+        . " WHERE `acSubjectType` = 'image' AND `acSubjectID` = 3"
+    )
+);
+$got = $between(1, $delete, $checkout);
+$t->check("11 a deploy ends, and its image was deleted: it is not made again: $got", '##' === $got && $gone());
+
+$checkin = static function () use ($queue) {
+    $Queue = $queue();
+    ob_start();
+    $Queue->checkIn();
+    $_POST = [];
+    return (string)ob_get_clean();
+};
+$got = $between(2, $edit, $checkin);
+$t->check("11 a capture checks in: the size is cleared, and both edits stay: $got " . $now(), '##@GO' === $got && '2|between|' === $now());
+$between(2, $delete, $checkin);
+$t->check('11 a capture checks in, and its image was deleted: it is not made again', $gone());
+
+$apply = static function () {
+    FosProgress::apply(new Task(1), (array)FosProgress::parse([
+        'bytes_done' => 1, 'bytes_total' => 2, 'rate_bps' => 1, 'elapsed_s' => 1, 'remaining_s' => 1, 'partition_bytes' => 2000,
+    ]));
+};
+$between(2, $edit, $apply);
+$t->check('11 the progress route: the size is added, and both edits stay: ' . $now(), '2|between|1000:2000:' === $now());
+$between(2, $delete, $apply);
+$t->check('11 the progress route, and the image was deleted: it is not made again', $gone());
+
+if ('' === problemCgiBinary()) {
+    FogTestHarness::failIfCiLacksCgi('the progress.php cases did not run');
+    echo "SKIP: no php-cgi binary, so the progress.php cases were not run\n";
+} else {
+    $post = static function () use ($database) {
+        $body = http_build_query([
+            'mac' => ICG_MAC,
+            'status' => base64_encode('108.53MB/min@00:01:23@00:04:17@12.50 GiB@44.20 GiB@ 28.28@2000'),
+            'fogreporttoken' => ICG_TOKEN,
+        ]);
+        $env = ['SNAP_CHILD' => 'progress', 'REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => 'application/x-www-form-urlencoded'];
+        return trim(problemCgi(__FILE__, '', wsafeEnv($database, $env), $body)['body']);
+    };
+    $got = $between(2, $edit, $post);
+    $t->check("11 progress.php: the size is added, and both edits stay: $got " . $now(), '' === $got && '2|between|1000:2000:' === $now());
+    $t->check('11 ... the task has the progress', '28.28' === $one('SELECT `taskPercentText` FROM `tasks`'));
+    $between(2, $delete, $post);
+    $t->check('11 progress.php, and the image was deleted: it is not made again', $gone());
+}
+
+// ----------------------------------- 12. a node pull before it moves files
+
+// Node 2 pulls image 3 from node 1. The rule and the rows are the real ones.
+$nodePull = static function (array $states = []) use ($seed, $pdo, $private) {
+    $seed($states);
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmServeHttps` = 1, `ngmTlsPin` = 'pin' WHERE `ngmID` = 1");
+    $pdo->exec(
+        'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmIsEnabled`, `ngmHostname`, `ngmPullHttps`)'
+        . " VALUES (2, 'node2', 1, '0', '1', '127.0.0.2', 1)"
+    );
+    $pull = new ImagePull(null, null, [], null, static function () {
+    });
+    $seams = [];
+    foreach (['now', 'secret', 'eligible', 'record'] as $name) {
+        $seams[$name] = static function (...$with) use ($pull, $private, $name) {
+            return $private(ImagePull::class, $name)->invoke($pull, ...$with);
+        };
+    }
+    return new ImagePullNodeSource((object)['id' => 2, 'ip' => '127.0.0.2'], [], 3, $seams);
+};
+$pullRow = 'SELECT `ivState` FROM `imageVerifications` WHERE `ivImageID` = 3 AND `ivNodeID` = 2';
+foreach (['a node pull that moves files' => true, 'a node pull with nothing to move' => false] as $what => $changes) {
+    $source = $nodePull();
+    $got = [$source->eligible(), $source->beforeMove($changes)];
+    $t->check("12 $what, state 0: it goes on: " . $short([$got, $one($pullRow)]), [true, true] === $got && ($changes ? 'pulling' : '') === $one($pullRow));
+    foreach ([1, 2] as $state) {
+        $source = $nodePull();
+        $was = $source->eligible();
+        $setState(3, $state);
+        $before = $world();
+        $got = [$was, $source->beforeMove($changes)];
+        $t->check("12 $what, the state becomes $state after the last check: it stops, and nothing is written: " . $short($got), [true, false] === $got && $before === $world());
+    }
+    $source = $nodePull();
+    $before = $world();
+    $got = $blind(static function () use ($source, $changes) {
+        return $source->beforeMove($changes);
+    });
+    $t->check("12 $what, a read that fails: it stops, and nothing is written: " . $short($got), false === $got && $before === $world());
+}
 
 $t->finish();

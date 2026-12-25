@@ -217,11 +217,18 @@ class ImagePullNodeSource implements ImagePullSource
      *
      * @param bool $changes True when the move changes the image folder.
      *
-     * @return bool true
+     * @return bool false when the image is not eligible any more, such as
+     *              when FOG changes its engine (#3643)
      */
     public function beforeMove(bool $changes): bool
     {
-        // Nothing to move and nothing to delete: no row, no gate.
+        // The state is read again before anything is written: FOG deletes the
+        // files of an image whose engine it changes, and no file may come in
+        // (#3806). A read that fails is not eligible, so it refuses too.
+        if (!$this->eligible()) {
+            return false;
+        }
+        // Nothing to move and nothing to delete: no row.
         if ($changes) {
             ($this->_seams['record'])(
                 $this->_imageID,
