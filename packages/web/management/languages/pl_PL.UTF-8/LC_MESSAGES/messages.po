@@ -17427,7 +17427,7 @@ msgid "The account on the node itself that FOG signs in as, over SSH to check th
 msgstr "Konto na węźle, którego FOG używa przez SSH do sprawdzania dostępności oraz przez FTP do przenoszenia obrazów i pakietów. Tworzone przez instalator, zwykle „fogproject”. To nie jest użytkownik panelu WWW FOG."
 
 #, fuzzy
-msgid "The account sign-in sources could not be read, so this change is refused."
+msgid "The account sign-in settings could not be read, so this change is refused."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
@@ -19163,6 +19163,10 @@ msgstr "Wiersz, którego dotyczy raport; przy wyniku ponownego dołączenia do d
 #, fuzzy
 msgid "The rule does not exist."
 msgstr "Obraz nie istnieje."
+
+#, fuzzy
+msgid "The same answer protects the last administrator who can sign in without an identity provider."
+msgstr "Ta zmiana pozostawiłaby FOG bez konta umożliwiającego administrację bez dostawcy tożsamości."
 
 #, fuzzy
 msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers, and display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
