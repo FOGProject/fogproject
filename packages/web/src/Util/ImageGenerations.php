@@ -26,6 +26,7 @@ use FOG\Managers\ImageManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageRestoreManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\ImagingEngine;
 
 /**
  * The request side of the archive tier (#2331, S3).
@@ -164,7 +165,9 @@ class ImageGenerations extends FOGBase
      * The generations and the restore requests of one image.
      *
      * `checked` on a generation is `manifest` when it has imageManifestFiles
-     * rows, else `ingest` (a database read only). `restoreSize` is the free
+     * rows, else `ingest` (a database read only). On the main server the node
+     * service writes the missing rows from the archive (#3525), so `ingest`
+     * stays only where it cannot. `restoreSize` is the free
      * space a restore needs on the storage node (S6): the manifest's sizes
      * plus the margin the rebuild checks (ImageArchiveStore::withMargin()),
      * formatted; '' when there is no manifest, so no size is known here.
@@ -408,12 +411,19 @@ class ImageGenerations extends FOGBase
             );
         }
         $groups = array_values(array_map('intval', (array)$Image->get('storagegroups')));
+        list($wimIndex, $wimAppliedBytes) = (new ImageArchiveManager())
+            ->generationWim($imageID, (int)$generation, (int)$row['nodeID']);
         $New = (new Image())
             ->set('name', $name)
             ->set('description', $Image->get('description'))
             ->set('osID', $Image->get('osID'))
             ->set('path', $path)
             ->set('imageTypeID', $Image->get('imageTypeID'))
+            ->set('engine', $Image->get('engine') ?: ImagingEngine::PARTCLONE)
+            ->set('wimCompress', $Image->get('wimCompress') ?: ImagingEngine::WIM_COMPRESS_DEFAULT)
+            ->set('wimRecovery', (int)$Image->get('wimRecovery'))
+            ->set('wimIndex', $wimIndex)
+            ->set('wimAppliedBytes', $wimAppliedBytes)
             ->set('imagePartitionTypeID', $Image->get('imagePartitionTypeID'))
             ->set('compress', $Image->get('compress'))
             ->set('format', $Image->get('format'))
@@ -446,6 +456,13 @@ class ImageGenerations extends FOGBase
                 );
             }
             $newID = (int)$New->get('id');
+            // A capture over this image archives its import, and needs the
+            // index of it (#3619). Only an import: the architecture of the
+            // restored image is not known here, and a recorded null lets
+            // every host deploy the archive.
+            if ($wimAppliedBytes > 0) {
+                (new ImageArchiveManager())->recordCaptureSettings($New);
+            }
             Image::setPrimaryGroup((int)$primary->get('id'), $newID);
             // The archive is in a group that is not the primary group: the
             // restored files are there, so that group holds the newest copy.

@@ -56,10 +56,11 @@ symlink('../imgB/b.img', $store . '/imgA/tob.img');
 symlink('../secret.txt', $store . '/imgA/toroot.img');
 symlink('d1.img', $store . '/imgA/alias.img');
 register_shutdown_function(function () use ($store) {
-    foreach (['/imgA/sub/p.img', '/imgA/d1.img', '/imgA/tob.img', '/imgA/toroot.img', '/imgA/alias.img', '/imgB/b.img', '/imgB/x', '/secret.txt'] as $f) {
+    foreach (['/imgA/sub/p.img', '/imgA/d1.img', '/imgA/tob.img', '/imgA/toroot.img', '/imgA/alias.img',
+        '/imgB/b.img', '/imgB/x', '/secret.txt', '/extra/imgA/d1.img'] as $f) {
         @unlink($store . $f);
     }
-    foreach (['/imgA/sub', '/imgA', '/imgB'] as $d) {
+    foreach (['/imgA/sub', '/imgA', '/imgB', '/extra/imgA', '/extra'] as $d) {
         @rmdir($store . $d);
     }
     @rmdir($store);
@@ -103,6 +104,9 @@ $tables = [
 ];
 
 $io = [
+    'readPool' => static function (int $imageID, int $nodeID) use ($store): string {
+        return $store;
+    },
     'rows' => function (string $sql, array $binds) use (&$tables): array {
         FogFakeDb::assertBindable($sql, $binds);
         if (false !== strpos($sql, 'FROM `tasks`')) {
@@ -432,6 +436,34 @@ $t->check(
     'the manifest query orders by imfPath, then the unique imfID',
     1 === preg_match('/ORDER BY `imfPath`, `imfID`\s*$/', $manifestSql)
 );
+
+$extra = $store . '/extra';
+mkdir($extra . '/imgA', 0700, true);
+file_put_contents($extra . '/imgA/d1.img', 'EXTRA');
+$request = ['op' => 'file', 'imageid' => '10', 'path' => 'd1.img'];
+$selected = ['readPool' => static function (int $imageID, int $nodeID) use ($t, $extra): string {
+    $t->check('pool lookup uses the authorized image and node', 10 === $imageID && 5 === $nodeID);
+    return $extra;
+}];
+$r = $ask($bearer('one'), $request, $selected);
+$t->check('an unprovisioned extra pool does not fall back to the legacy file', 503 === $r['status'] && [] === $lines);
+$_SERVER['FOG_SEND_POOLS'] = '8:' . base64_encode($extra);
+$originalNodeRoot = $tables['nodes'][5]['ngmRootPath'];
+$tables['nodes'][5]['ngmRootPath'] = $store . '/old-default';
+$r = $ask($bearer('one'), $request, $selected);
+$t->check(
+    'the assigned pool serves its own file despite a different legacy root and a stale same-named file',
+    200 === $r['status'] && in_array('X-Accel-Redirect: /fog-internal-images-8/imgA/d1.img', $lines, true)
+    && in_array('Content-Length: 5', $lines, true)
+);
+$tables['nodes'][5]['ngmRootPath'] = $originalNodeRoot;
+$r = $ask($bearer('one'), ['op' => 'manifest'] + $request, [
+    'readPool' => static function (): string {
+        throw new \RuntimeException('fixture UUID mismatch');
+    },
+]);
+$t->check('the manifest fails closed when the assigned filesystem is unavailable', 503 === $r['status'] && [] === $lines);
+unset($_SERVER['FOG_SEND_POOLS']);
 
 ContentSender::setHeaderSink(null);
 $t->finish();

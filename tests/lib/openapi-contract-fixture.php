@@ -356,7 +356,7 @@ function cfxSeedCore(\PDO $pdo, array &$ids)
     foreach (
         [
             'FOG_API_ENABLED' => '1',
-            'FOG_API_TOKEN' => 'servertoken',
+            'FOG_API_TOKEN' => 'sha256:' . hash('sha256', 'servertoken'),
             'FOG_WEB_ROOT' => '/fog/',
             'FOG_API_RATE_LIMIT_ENABLED' => '1',
             'FOG_API_RATE_LIMIT_PER_MINUTE' => '1200',
@@ -385,8 +385,8 @@ function cfxSeedCore(\PDO $pdo, array &$ids)
     $users = $pdo->prepare(
         'INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIToken`) VALUES (?, ?, ?, 1, ?)'
     );
-    $users->execute([1, 'snapshot', cfxCanary('users.uPass.1'), 'usertoken']);
-    $users->execute([2, 'second', cfxCanary('users.uPass.2'), 'usertoken2']);
+    $users->execute([1, 'snapshot', cfxCanary('users.uPass.1'), 'sha256:' . hash('sha256', 'usertoken')]);
+    $users->execute([2, 'second', cfxCanary('users.uPass.2'), 'sha256:' . hash('sha256', 'usertoken2')]);
     $ids['users'] = [1, 2];
     // User 1 (the walk's principal) is an administrator by a role that holds
     // `*`. Without one, no account counts as an administrator, and every
@@ -416,7 +416,37 @@ function cfxOverrides($table)
         return '192.0.2.' . (10 + $k);
     };
     $map = [
+        'images' => [
+            'imageEngine' => static function ($k) {
+                return 'partclone';
+            },
+            'imageWimCompress' => static function ($k) {
+                return 'max';
+            },
+            'imageWimIndex' => static function ($k) {
+                return 1;
+            },
+            'imageWimAppliedBytes' => static function ($k) {
+                return 0;
+            },
+            // No row is an edition: an edition refuses most writes.
+            'imageWimSourceID' => static function ($k) {
+                return null;
+            },
+            // Every image has its data: another state refuses a deploy.
+            'imageDataState' => static function ($k) {
+                return 0;
+            },
+        ],
         'hosts' => [
+            // The generic rows exercise ordinary host operations. A
+            // maintenance reservation can only be created by its lifecycle.
+            'hostMaintenanceOnly' => static function ($k) {
+                return 0;
+            },
+            'hostMaintenanceSiteID' => static function ($k) {
+                return null;
+            },
             'hostName' => static function ($k) {
                 return 'cfhost' . $k;
             },
@@ -506,7 +536,11 @@ function cfxOverrides($table)
         // wildcard pattern needs four characters, so a filler value is refused.
         'hardwareModelRules' => [
             'hwrSource' => static function ($k) {
-                return ['sysproduct', 'sysversion', 'mbproductname'][$k % 3];
+                // Reversed: the table gets fewer rows than there are sources,
+                // and the newest ones, at the end, need the walk most.
+                $sources = array_reverse(\FOG\Util\HardwareModelMatcher::SOURCES);
+
+                return $sources[$k % count($sources)];
             },
             'hwrMode' => static function ($k) {
                 return ['exact', 'prefix', 'suffix', 'contains'][$k % 4];
@@ -520,6 +554,10 @@ function cfxOverrides($table)
         'hardwareModels' => [
             'hwmFirmwarePolicy' => static function ($k) {
                 return '';
+            },
+            // On or off (#3584); a filler number is refused with 400.
+            'hwmShutdown' => static function ($k) {
+                return $k % 2;
             },
         ],
         'fileDeleteQueue' => [
@@ -566,6 +604,11 @@ function cfxOverrides($table)
                 return '{}';
             },
         ],
+        'webhookEndpoints' => [
+            'wepApiVersion' => static function ($k) {
+                return 0 === $k % 2 ? 'v1' : 'v2';
+            },
+        ],
         'webhookDeliveries' => [
             'wdlState' => static function ($k) {
                 return 'pending';
@@ -580,6 +623,10 @@ function cfxOverrides($table)
             // Complete or Canceled: never queued or in progress.
             'taskStateID' => static function ($k) {
                 return 0 === $k % 2 ? 4 : 5;
+            },
+            // These are ordinary tasks without an archived source.
+            'taskArchiveGeneration' => static function () {
+                return null;
             },
         ],
         'users' => [
@@ -804,7 +851,10 @@ const CFX_SECRET_UNSEEDED_COUNT = 15;
 /** Secret-looking columns that cannot hold a canary (type, foreign key). May only shrink. */
 // 6 since contentTransfers is seeded (ADR 0055): its ctTokenHash now carries
 // a canary, and ctAPITokenID is a foreign key, an id and not a secret.
-const CFX_SECRET_CANNOT_COUNT = 6;
+// 7 with remoteServers.rsPeerApprovalTokenID (#3089): the id of the API token
+// a paired server's peer approvals use, an int and not a secret, as
+// ctAPITokenID is.
+const CFX_SECRET_CANNOT_COUNT = 7;
 
 /**
  * Every manifest column whose name matches CFX_SECRET_NAME_PATTERN, sorted
