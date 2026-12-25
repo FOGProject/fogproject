@@ -3240,6 +3240,9 @@ abstract class FOGBase
      * before calling here: this method's "empty = allow" is right for the
      * token and wrong for the secrets.
      *
+     * A failed read of the setting is not "empty": it refuses (#3878). A
+     * database with no row for the setting allows, like an empty value.
+     *
      * Accepts a comma/whitespace separated list of IPv4 CIDR ranges and/or
      * literal addresses (v4 or v6).
      *
@@ -3249,7 +3252,19 @@ abstract class FOGBase
      */
     public static function hostKeySourceAllowed($ip)
     {
-        $allowed = trim((string)self::getSetting('FOG_HOSTKEY_ALLOWED_SOURCES'));
+        $allowed = self::getSetting('FOG_HOSTKEY_ALLOWED_SOURCES');
+        if (null === $allowed) {
+            // getSetting() answers null for a row that is missing and for a
+            // read that failed. Ask for the row: only a read that worked and
+            // found none is "unconfigured". A row that is there holds a value
+            // this request did not get, so it refuses.
+            $rows = self::$DB->query(
+                "SELECT `settingKey` FROM `globalSettings` "
+                . "WHERE `settingKey` = 'FOG_HOSTKEY_ALLOWED_SOURCES'"
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            return [] === $rows && empty(self::$DB->error);
+        }
+        $allowed = trim((string)$allowed);
         if ($allowed === '') {
             // Unconfigured: any source gets a token (see the docblock).
             return true;
