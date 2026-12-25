@@ -17,6 +17,11 @@
  * This test builds each map with no listener, registers one, and asks again
  * WITHOUT resetting the memo -- the step production never takes.
  *
+ * A listener that fails must leave no map behind either. The map is pre-set
+ * to the core tiers before the event fires, and a v2 list runs again after
+ * the database refuses an event's first write (#3799). A second run that used
+ * the pre-set map would show a plugin's secret.
+ *
  * Requires no database.
  *
  * PHP version 7.4+
@@ -124,5 +129,40 @@ $t->check(
     'core tiers survive the rebuild',
     isset(Route::sensitiveFieldMap()['always']['storagenode'])
 );
+
+// The event fails once, as a refused write of its name does (#3799).
+$fail = true;
+$hooks->register('API_SENSITIVE_FIELDS', static function () use (&$fail) {
+    if ($fail) {
+        throw new \PDOException('try restarting transaction');
+    }
+});
+$hooks->register('API_SERVER_OWNED_FIELDS', static function () use (&$fail) {
+    if ($fail) {
+        throw new \PDOException('try restarting transaction');
+    }
+});
+foreach ([
+    'secret map' => static function () {
+        return (array)(Route::sensitiveFieldMap()['always']['widget'] ?? []);
+    },
+    'server-owned map' => static function () {
+        return Route::serverOwnedFields('widget');
+    },
+] as $name => $read) {
+    $fail = true;
+    $thrown = false;
+    try {
+        $read();
+    } catch (\PDOException $e) {
+        $thrown = true;
+    }
+    $t->check("the $name passes the listener's error on", $thrown);
+    $fail = false;
+    $t->check(
+        "the next read of the $name holds the plugin's field",
+        [] !== $read()
+    );
+}
 
 $t->finish();
