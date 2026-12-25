@@ -58,9 +58,9 @@ const compare = bound => {
     )($('panel'), {review: 'r', source: side, local: side, warning: true, bound: bound});
     return seen;
 };
-const conflict = (local, imageAssignments = false) => {
+const conflict = (local, imageAssignments = false, fields = ['mac']) => {
     const {$, seen} = page(imageAssignments ? ['.remoteserver-apply-images'] : []);
-    const item = Object.assign({type: 'host', id: 928, fields: ['mac']}, local ? {local: {id: local, name: 'x'}} : {});
+    const item = Object.assign({type: 'host', id: 928, fields: fields}, local ? {local: {id: local, name: 'x'}} : {});
     new Function('$', 't', 'post', 'root', 'refreshSchedule', cut('  function applyExport(', '\n  }\n')
         + cut("  root.on('click', '.remoteserver-review-host'", '\n  });\n') + '; return applyExport;')(
         $, key => key, (sub, fields, done) => {
@@ -68,7 +68,8 @@ const conflict = (local, imageAssignments = false) => {
             done(null, {details: [], conflicts: [item]});
         }, $('root'), () => {}
     )($('button'), '');
-    seen.click['.remoteserver-review-host'].call('link');
+    // Only a link that was drawn can be clicked.
+    if (/remoteserver-review-host/.test(seen.html)) { seen.click['.remoteserver-review-host'].call('link'); }
     return seen;
 };
 const pair = compare(false), bound = compare(true), known = conflict(11, true), hidden = conflict(0);
@@ -82,6 +83,8 @@ Object.assign(checks, {
     'a local host that is not named clears an ID from another conflict': hidden.values['.remoteserver-binding-source'] === 928
         && hidden.values['.remoteserver-binding-local'] === '' && hidden.focus.includes('.remoteserver-binding-local')
         && !hidden.text.some(text => /local-host-id/.test(text)),
+    'an image assignment conflict has no Compare hosts link': /remoteserver-review-host/.test(known.html)
+        && !/remoteserver-review-host/.test(conflict(0, false, ['imageAssignment']).html),
     'manual Apply sends image assignments only when selected': known.apply.imageAssignments === '1' && hidden.apply.imageAssignments === '',
 });
 const failed = Object.keys(checks).filter(name => !checks[name]);
