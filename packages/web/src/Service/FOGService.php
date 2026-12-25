@@ -1082,6 +1082,18 @@ abstract class FOGService extends FOGBase
             }
             return null !== $reason;
         };
+        // The nodes of a group often wait for the same entry in Recently
+        // Deleted. A pass whose source cannot send ends before it asks for
+        // them, so each shows its reason, or loses an old one, here.
+        $showWaiting = function () use ($targets, $imageRefused, $showRefused, $itemType, $procKey) {
+            foreach ($targets as $i => $target) {
+                if ($imageRefused($target, null)) {
+                    $this->stopTransfers($itemType, $procKey, $i);
+                } else {
+                    $showRefused((int)$target->id, null);
+                }
+            }
+        };
         if ($groupOrNodeCount < $counttest) {
             self::outall(
                 ' * ' . _('Not syncing') . ' ' . $objType . ' '
@@ -1119,13 +1131,9 @@ abstract class FOGService extends FOGBase
         // replica. Skip the image for this cycle, before any delete or
         // transfer. Only the stored Failed at the current generation blocks.
         if (self::_sourceFailed($objType, $Obj, $myStorageNodeID)) {
-            // The nodes of a group often wait for the same entry in Recently
-            // Deleted (#3834). With no copy here, this pass ends before it
-            // asks for them, so each shows its reason now.
-            foreach ($targets as $target) {
-                $imageRefused($target, null) || $showRefused((int)$target->id, null);
-            }
-            // No check failed here: this node itself waits for its copy.
+            $showWaiting();
+            // No check failed here: this node itself waits for its copy
+            // (#3834).
             if ((new ImageVerificationManager())->isRefused((int)$Obj->get('id'), (int)$myStorageNodeID)) {
                 self::outall(
                     ' * ' . sprintf(
@@ -1167,6 +1175,7 @@ abstract class FOGService extends FOGBase
         $repairOn = self::_repairEnabled($objType);
         if ($repairOn) {
             if (!self::_sourceVerified($Obj, $myStorageNodeID)) {
+                $showWaiting();
                 self::outall(
                     ' * ' . sprintf(
                         _('%s: the copy on this node is not verified; it is not replicated until it verifies'),

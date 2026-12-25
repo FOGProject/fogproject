@@ -412,7 +412,7 @@ no task check. The parent asks once more whether the image is eligible
 changes a file, it also asks once more whether an image in Recently Deleted
 needs the files in that folder (#3834). Then it answers `move`. An image that
 is not eligible any more waits for the next pass. So does one whose folder is
-needed: the row says why, and the staged files stay.
+needed: the row says why, and the staged files stay until the pull may go on.
 
 **Tests.** The cut-pull test (`tests/remote-pull-cut-db.test.php`) stages one
 changed file, then cuts the pull. The live folder still holds the old

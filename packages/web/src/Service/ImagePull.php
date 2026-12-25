@@ -609,14 +609,8 @@ class ImagePull extends FOGBase
         // kind of source is asked here until it does the same.
         $asksHere = !$src instanceof ImagePullRemoteSource;
         $taken = $asksHere ? $this->folderRefusal($target, $imageID, (string)$image['path'], $nested) : null;
-        // The copy has the right files, so nothing waits: its row stays. A
-        // Failed row would stop the deploys from this node.
-        if (null !== $taken && FOGService::copyConfirmed($imageID, (int)$target->id, $generation, true)) {
-            $this->_line(sprintf(_('Image %1$s: %2$s'), $name, addcslashes($taken, "\0..\37\177")));
-            return 'waiting';
-        }
         if (null !== $taken) {
-            return $this->_failed($src, $name, $generation, $taken, $started);
+            return $this->_refused($src, (int)$target->id, $imageID, $name, $generation, $taken);
         }
         // The manifest.
         $body = '';
@@ -908,14 +902,12 @@ class ImagePull extends FOGBase
                 return 'waiting';
             }
             // Again, directly before the files change: the pull can take
-            // hours, and an image can be deleted or restored in that time. The
-            // row says why, and the staged files stay as after a cut: the next
-            // pass can often use them.
+            // hours, and an image can be deleted or restored in that time.
             $taken = $asksHere && $changes
                 ? $this->folderRefusal($target, $imageID, (string)$image['path'], $nested)
                 : null;
             if (null !== $taken) {
-                return $this->_failed($src, $name, $generation, $taken, $started, true);
+                return $this->_refused($src, (int)$target->id, $imageID, $name, $generation, $taken);
             }
             $this->_writeAll(json_encode(['move' => true]) . "\n");
             for (;;) {
@@ -1385,6 +1377,41 @@ class ImagePull extends FOGBase
     {
         $this->_line(sprintf(_('Image %s: no longer eligible or changed on this server, pull stopped'), $name));
         return 'stopped';
+    }
+    /**
+     * Ends a pull that may not write into the image folder (#3834). The staged
+     * files stay for the pass that may.
+     *
+     * The image page says why, as for an FTP push that waits. A copy that is
+     * right keeps its row: it waits for nothing, and a Failed row can stop the
+     * deploys from this node.
+     *
+     * @param ImagePullSource $src        The source.
+     * @param int             $nodeID     The record that pulls.
+     * @param int             $imageID    The image.
+     * @param string          $name       The image name, for the log.
+     * @param int             $generation The image's generation.
+     * @param string          $why        The answer of folderRefusal().
+     *
+     * @return string waiting, or stopped when the source is no longer eligible
+     */
+    private function _refused(
+        ImagePullSource $src,
+        int $nodeID,
+        int $imageID,
+        string $name,
+        int $generation,
+        string $why
+    ): string {
+        $this->_killChild();
+        if (!$src->eligible()) {
+            return $this->_stopped($name);
+        }
+        if (!FOGService::copyConfirmed($imageID, $nodeID, $generation, true)) {
+            (new ImageVerificationManager())->markRefused($imageID, $nodeID, $generation, $why);
+        }
+        $this->_line(sprintf(_('Image %1$s: %2$s'), $name, addcslashes($why, "\0..\37\177")));
+        return 'waiting';
     }
     /**
      * Ends an image as failed: Failed is recorded while the image is still

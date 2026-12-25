@@ -52,7 +52,7 @@ class ImageVerificationManager extends FOGManagerController
     const REPAIR_MAX_ATTEMPTS = 3;
     /**
      * The ivFailures of a copy that markRefused() stopped (#3834): an empty
-     * list. A check stores its problems, and a pull that stopped stores NULL
+     * list. A check stores its problems, and a pull that failed stores NULL
      * (ImageIntegrity::encodeFailures()).
      *
      * @var string
@@ -621,7 +621,7 @@ class ImageVerificationManager extends FOGManagerController
     /**
      * Records that FOG does not copy an image to a node, and why (#3834).
      *
-     * The image page shows it as it shows a pull that stopped
+     * The image page shows it as it shows a pull that failed
      * (ImagePullNodeSource): Failed, with the reason and no problem.
      *
      * @param int    $imageID    The image.

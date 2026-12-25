@@ -479,6 +479,7 @@ $t->check(
     'a pass inside one storage group, the master waits too: the member shows why (' . $shown($new, 4) . ')',
     'failed: ' . $refused('held') === $shown($new, 4) && [] === $got['sent'] && [] === $got['did']
 );
+$t->check('and a transfer that still runs to the member stops', 1 === $got['stopped']);
 $t->check(
     'and no text says that a check failed (' . $got['log'] . ')',
     false === strpos($got['log'], 'failed verification') && [] === $audits
@@ -502,6 +503,15 @@ $t->check(
 
 \FOGTest\Ftp::$down = '10.9.0.2';
 RecycleBin::changeObject($entry, false);
+// With the repair setting on, the pass inside the group waits until the master
+// is Verified. The members lose the old reason at once.
+\FOGTest\Svc::$settings['IMAGEVERIFYREPAIR'] = '1';
+$got = $push($new, 2);
+\FOGTest\Svc::$settings = [];
+$t->check(
+    'the entry is gone, and the master is not verified yet: the member does not wait for the entry any more (' . $shown($new, 4) . ')',
+    'notverified: ' === $shown($new, 4) && 1 === substr_count($got['log'], 'not verified') && 0 === $got['stopped']
+);
 $new = $addImage('New', 'down', [1, 2, 3]);
 $put('n1/down/d1p1.img', 'the new files');
 $got = $push($new);
@@ -602,10 +612,12 @@ $t->check(
     $got['requests'] > 1 && ['d1p1.img' => 'the files of the deleted image'] === $tree('n4/pulling')
         && 'failed: ' . $refused('pulling') === $shown($new, 4)
 );
+// The files that came wait too, for as long as the entry is there.
+$pull($new);
 RecycleBin::changeObject($entry, false);
 $got = $pull($new);
 $t->check(
-    'HTTPS: the next pass goes on when the entry is gone, with the files that came before (' . json_encode($got) . ')',
+    'HTTPS: a later pass goes on when the entry is gone, with the files that came before (' . json_encode($got) . ')',
     ['d1p1.img' => 'the new files'] === $tree('n4/pulling') && 'verified: ' === $shown($new, 4) && 1 === $got['requests']
 );
 
