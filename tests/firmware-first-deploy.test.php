@@ -155,6 +155,31 @@ namespace {
         $t->check($name, [] !== $kv && $want === ($kv['fwafter'] ?? null) && $want === ($hf['fwafter'] ?? null));
     }
     $t->check('BootMenuBase::TASK_KEYS lists fwafter', in_array('fwafter', taskKeysFrom($out), true));
+    foreach (['0', '1', 'invalid'] as $setting) {
+        foreach ([
+            'firmware update' => [$fwUpdate, [], []],
+            'firmware after deploy' => [$fwUpdate, ['firmwareStage' => $after], []],
+            'firmware before unicast' => [PARITY_DEPLOY, ['firmwareFirst' => '1'], []],
+            'firmware before multicast' => [
+                PARITY_MULTICAST,
+                ['firmwareFirst' => '1', 'imageID' => 1],
+                ['mcastAssoc' => [['id' => 1, 'taskID' => 1, 'msID' => 1, 'image' => 1, 'port' => 53000, 'maxwait' => 7]]]
+            ],
+        ] as $name => list($type, $task, $extra)) {
+            $extra['settings'] = [
+                'FOG_FIRMWARE_APPROVAL' => 'required',
+                'FOG_REGISTRATION_SB_CONFIRM_REBOOT' => $setting,
+            ];
+            list($kv, $hf, $out) = $render($type, $task, $extra);
+            $want = $setting === '1' ? '1' : null;
+            $t->check(
+                "$name with reboot setting $setting agrees in iPXE and hostinfo",
+                [] !== $kv && $want === ($kv['confirmreboot'] ?? null)
+                    && $want === ($hf['confirmreboot'] ?? null)
+            );
+        }
+    }
+    $t->check('BootMenuBase::TASK_KEYS lists confirmreboot', in_array('confirmreboot', taskKeysFrom($out), true));
     list($kv, $hf) = $render(PARITY_CAPTURE, ['firmwareFirst' => '1']);
     $t->check('a flag on a Capture sends no fwfirst and no approval', !array_key_exists('fwfirst', $kv) && !array_key_exists('fwfirst', $hf) && '' === ($hf['fwapproval'] ?? null));
     list($kv, $hf) = $render(

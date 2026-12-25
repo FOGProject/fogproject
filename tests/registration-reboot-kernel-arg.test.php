@@ -36,6 +36,11 @@ foreach (['empty' => '', 'off' => '0', 'on' => '1', 'invalid' => 'yes'] as $name
             "$name/$args: reboot argument count is $expected",
             substr_count($match[0] ?? '', 'sbregconfirmreboot=1') === $expected
         );
+        $general = $name === 'on' ? 1 : 0;
+        $t->check(
+            "$name/$args: general reboot argument count is $general",
+            preg_match_all('/(?:^|\s)confirmreboot=1(?=\s|$)/', $match[0] ?? '') === $general
+        );
     }
 }
 
@@ -49,5 +54,21 @@ $t->check(
         . ".*?'FOG_REGISTRATION_SB_CONFIRM_REBOOT'.*?'0', 'FOG Boot Settings'/s",
         $schema
     )
+);
+$descriptionStep = require dirname(__DIR__)
+    . '/packages/web/commons/schema-named/gh3708-confirm-intermediate-reboot.php';
+$statements = $descriptionStep['run']();
+$t->check(
+    'the follow-up updates the description without writing the administrator value',
+    $descriptionStep['requires'] === ['gh3053-registration-secure-boot-confirm-reboot']
+        && count($statements) === 1
+        && strpos($statements[0], 'UPDATE globalSettings SET settingDesc = ') === 0
+        && strpos($statements[0], 'settingValue') === false
+        && strpos($statements[0], "WHERE settingKey = '$key'") !== false
+);
+$t->check(
+    'the description explains the per-client scope and opt-in upgrade behavior',
+    strpos($statements[0], 'on every computer. Scheduled and group tasks wait at each affected client.') !== false
+        && strpos($statements[0], 'If registration confirmation was already enabled, firmware tasks now wait too.') !== false
 );
 $t->finish();
