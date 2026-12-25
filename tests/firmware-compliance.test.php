@@ -76,6 +76,32 @@ $check('a missing device stays unknown', FirmwareCompliance::UNKNOWN, [$required
 $check('pending verification ignores installed versions', FirmwareCompliance::PENDING, [$required], $scan([$reported]), true);
 $check('a device at the minimum passes', FirmwareCompliance::COMPLIANT, [$required], $scan([$reported]));
 $check('every configured GUID needs a device', FirmwareCompliance::UNKNOWN, [$required, $second], $scan([$reported]));
+
+$finalScan = static function (array $devices): ?array {
+    return HostFirmware::parseVerification((string)json_encode(['Devices' => $devices]));
+};
+$t->check('a final scan preserves the same device rows as inventory', $scan([$reported]) === $finalScan([$reported]));
+$t->check('a final scan without devices supplies no evidence', null === $finalScan([]));
+$placeholder = ['Plugin' => 'uefi'];
+$t->check('fwupd placeholders with no GUID do not hide comparable devices', $finalScan([$reported]) === $finalScan([$placeholder, $reported]));
+$t->check('fwupd placeholders alone supply no evidence', null === $finalScan([$placeholder]));
+$t->check('an offer list is a preliminary report even if the offered releases are empty', null === $finalScan([
+    $reported + ['Releases' => []]
+]));
+$unreadable = array_replace($reported, ['DeviceId' => 'missing']);
+$t->check('a final scan cannot discard a device that shares a required GUID', null === $finalScan([$reported, $unreadable]));
+$t->check('the display snapshot still accepts the readable device', 1 === count($scan([$reported, $unreadable]) ?? []));
+$t->check('the final scan cannot truncate a device list', null === $finalScan(array_fill(0, HostFirmware::MAX_DEVICES + 1, $reported)));
+$t->check('the final scan cannot truncate a GUID list', null === $finalScan([
+    array_replace($reported, ['Guid' => array_fill(0, HostFirmware::MAX_GUIDS + 1, $guid)])
+]));
+$t->check('a malformed GUID cannot be cleaned into evidence', null === $finalScan([
+    array_replace($reported, ['Guid' => ["$guid\n"]])
+]));
+$check('the final scan cannot invent a format', FirmwareCompliance::UNKNOWN, [$required], $finalScan([
+    array_diff_key($reported, ['VersionFormat' => true])
+]));
+
 $check(
     'a different reported format is not comparable',
     FirmwareCompliance::UNKNOWN,

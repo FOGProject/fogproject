@@ -18,6 +18,7 @@ use FOG\Managers\HostFirmwareManager;
 use FOG\Net\ReportToken;
 use FOG\TaskHandling\BootToken;
 use FOG\TaskHandling\MaintenanceInventory;
+use FOG\Util\FirmwareObservation;
 
 /**
  * FOS reports the firmware inventory of a host.
@@ -29,8 +30,7 @@ use FOG\TaskHandling\MaintenanceInventory;
  * post the same report after they flash, so the page shows the new versions
  * (#2465, #2489).
  *
- * ADVISORY, like every other machine entry point. Nothing reads a row as a
- * security control. It is still narrowed: the caller must name the MAC of a
+ * The host snapshot is advisory. The caller must name the MAC of a
  * registered host, that host must have a Firmware Inventory, a Firmware
  * Update or a Secure Boot dbx Update task that has checked in, the body
  * must fit HostFirmware::MAX_BODY, and it must hold a device list. The
@@ -49,10 +49,12 @@ use FOG\TaskHandling\MaintenanceInventory;
  * MaintenanceInventory::report() decides that post: 200 for a stored report,
  * 403 for no valid proof, 422 for a body or a status it cannot use.
  *
- * The answer is exactly `##` on every path. For a registered host the status
- * is 200 on every path but one: stored, refused, an exception, an unknown
- * MAC. A post with no valid report token gets 403. A refusal is silent and writes no log line,
- * like diskhealth.php. Only an exception is logged.
+ * A post with `firmware_verification=final` records only the prepared
+ * deployment attempt. A stored observation receives `##@OBSERVED`.
+ * Other requests retain the `##` response. A final report with a refused
+ * credential receives 403. An incomplete report or an attempt that is no
+ * longer prepared receives 409. An observation acknowledgment does not
+ * release the deployment.
  *
  * @category Firmware_Report
  * @package  FOGProject
@@ -70,16 +72,21 @@ define('FOG_MACHINE_REQUEST', true);
 // the shutdown function, as in diskhealth.php. The status is 200 except for
 // a post with no valid report token, which is 403.
 $status = 200;
+$observed = false;
 ob_start();
 register_shutdown_function(
-    function () use (&$status) {
+    function () use (&$status, &$observed) {
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
         header_remove();
         http_response_code($status);
         header('Content-type: text/plain');
-        echo '##';
+        if ($observed) {
+            echo '##@OBSERVED';
+        } else {
+            echo '##';
+        }
     }
 );
 
@@ -113,6 +120,24 @@ try {
             false === $body ? '' : $body,
             (string)filter_input(INPUT_POST, 'maintenance_status')
         );
+        return;
+    }
+
+    if ('final' === filter_input(INPUT_POST, 'firmware_verification')) {
+        $status = 500;
+        $token = ReportToken::posted();
+        if ('' !== ReportToken::refusal($Host, $token)) {
+            $status = 403;
+            return;
+        }
+        $Task = $Host->get('task');
+        $observed = false !== $body && FirmwareObservation::record(
+            (int)$Task->get('id'),
+            (int)$Host->get('id'),
+            $token,
+            $body
+        );
+        $status = $observed ? 200 : 409;
         return;
     }
 

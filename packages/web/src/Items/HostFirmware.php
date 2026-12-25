@@ -17,6 +17,7 @@ use FOG\Base\FOGController;
 use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\FirmwareCompliance;
 
 /**
  * One firmware device reported for a host (#2457).
@@ -153,8 +154,68 @@ class HostFirmware extends FOGController
         ) {
             return null;
         }
+        return self::_deviceRows($data['Devices'], $offers);
+    }
+
+    /**
+     * Parse a scan submitted for final verification. A device or GUID that
+     * would be dropped from the display snapshot could share a required GUID
+     * with another device, so the evaluator needs the complete list.
+     * The caller still has to verify the task and its current report token.
+     *
+     * @param string $json the fwupdtool scan without offers
+     *
+     * @return array|null device rows accepted for evaluation, or no evidence
+     */
+    public static function parseVerification(string $json): ?array
+    {
+        if (strlen($json) > self::MAX_BODY) {
+            return null;
+        }
+        $data = json_decode($json, true);
+        $devices = $data['Devices'] ?? null;
+        if (!is_array($devices) || !$devices || count($devices) > self::MAX_DEVICES
+            || array_values($devices) !== $devices
+        ) {
+            return null;
+        }
+        $devicesWithGuids = [];
+        foreach ($devices as $device) {
+            if (!is_array($device) || array_key_exists('Releases', $device)) {
+                return null;
+            }
+            $guids = array_key_exists('Guid', $device) ? $device['Guid'] : [];
+            if (!is_array($guids) || count($guids) > self::MAX_GUIDS || array_values($guids) !== $guids) {
+                return null;
+            }
+            foreach ($guids as $guid) {
+                if (!is_string($guid) || !FirmwareCompliance::isGuid($guid)) {
+                    return null;
+                }
+            }
+            // fwupd can list devices with no model or firmware identity.
+            // A device without a GUID cannot match a configured minimum.
+            if ($guids) {
+                $devicesWithGuids[] = $device;
+            }
+        }
+        $offers = null;
+        $rows = self::_deviceRows($devicesWithGuids, $offers);
+        return $rows && count($rows) === count($devicesWithGuids) ? $rows : null;
+    }
+
+    /**
+     * Normalize the device and offer rows used by both scan consumers.
+     *
+     * @param array      $devices the decoded fwupdtool device list
+     * @param array|null $offers  the offered releases when present
+     *
+     * @return array the device rows
+     */
+    private static function _deviceRows(array $devices, ?array &$offers): array
+    {
         $rows = [];
-        foreach ($data['Devices'] as $device) {
+        foreach ($devices as $device) {
             if (count($rows) >= self::MAX_DEVICES) {
                 break;
             }
