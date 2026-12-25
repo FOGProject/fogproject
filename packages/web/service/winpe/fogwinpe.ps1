@@ -935,7 +935,12 @@ function Get-FogCaptureSpaceRefusal {
     param([long]$FreeBytes, [long]$UsedBytes)
     $need = [long][math]::Ceiling([double]$UsedBytes * 0.7)
     if ($FreeBytes -lt $need) {
-        return "The Windows volume has $FreeBytes bytes free; the capture needs $need (70 % of the $UsedBytes used bytes)."
+        # Rounded so that the text never shows enough room: free down, need up.
+        $gib = { param([double]$Value) $Value.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) }
+        $free = & $gib ([math]::Floor($FreeBytes / $script:GiB * 10) / 10)
+        $needs = & $gib ([math]::Ceiling($need / $script:GiB * 10) / 10)
+        $used = & $gib ([math]::Round($UsedBytes / $script:GiB, 1))
+        return "The Windows volume has $free GiB free, and the capture needs $needs GiB (70 % of the $used GiB used) for a temporary copy. Free some space in Windows and capture again, or use an image with the Partclone engine, which needs no local copy."
     }
     return ''
 }
