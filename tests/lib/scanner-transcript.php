@@ -212,7 +212,7 @@ class ModelStub
 /**
  * Stands in for the Image model.
  */
-class Image extends ModelStub
+class ScannerImageStub extends ModelStub
 {
     public function __construct($id)
     {
@@ -221,13 +221,16 @@ class Image extends ModelStub
 }
 
 /** Resolves legacy scanner fixtures through the production scanner's new seam. */
-class StoragePaths
+class ScannerStoragePathsStub
 {
-    public static function resolve(Image $image, RemoteNodeStub $node, bool $checkLocalMount = false): array
+    public static function resolve(ScannerImageStub $image, RemoteNodeStub $node, bool $checkLocalMount = false): array
     {
         return ['path' => Scenario::$dir, 'ftppath' => Scenario::$dir];
     }
 }
+
+class_alias(ScannerImageStub::class, 'FOG\Items\Image');
+class_alias(ScannerStoragePathsStub::class, 'FOG\Util\StoragePaths');
 
 /**
  * Stands in for the Snapin model.
