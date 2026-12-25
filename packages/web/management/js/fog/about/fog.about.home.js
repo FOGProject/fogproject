@@ -61,12 +61,15 @@
         return;
       }
       channels = data.rows;
-      var body = updates.find('tbody');
+      var body = updates.find('tbody'),
+        // A column that is empty in every row is not shown.
+        hasStatus = data.rows.some(function(row) { return row.status; });
+      updates.find('th.fog-update-status').toggleClass('d-none', !hasStatus);
       data.rows.forEach(function(row) {
         $('<tr>')
           .append($('<th scope="row">').text(row.channel))
           .append($('<td>').html(versionHtml(row.version, row.commit)))
-          .append($('<td>').text(row.status))
+          .append(hasStatus ? $('<td>').text(row.status) : null)
           .append(commandCell(row))
           .appendTo(body);
       });
