@@ -21851,7 +21851,9 @@ msgstr " | Datei oder Pfad ist nicht erreichbar"
 
 #, php-format
 msgid "The folder has a name that a WIM deploy cannot read: %s. Move it out of the folder."
-msgstr "Der Ordnername kann bei einer WIM-Bereitstellung nicht gelesen werden: %s. Verschieben Sie den betreffenden Eintrag aus dem Ordner."
+msgstr ""
+"Der Ordner enthält einen Namen, den eine WIM-Bereitstellung nicht lesen kann: "
+"%s. Verschieben Sie den betreffenden Eintrag aus dem Ordner."
 
 #, php-format
 msgid "The folder has an entry that is not a regular file: %s. Move it out of the folder."
