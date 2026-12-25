@@ -825,7 +825,8 @@ final class RemoteApply extends FOGBase
 
     /**
      * The local host that has a MAC of this source host. The primary MAC is
-     * tried first. A host that the caller may not see is never named.
+     * tried first. A host that the caller may not see is never named, and a
+     * temporary firmware host is never named to anyone.
      *
      * @param int $except The local host that is bound already, or 0.
      *
@@ -834,9 +835,10 @@ final class RemoteApply extends FOGBase
     private static function macOwner(array $macs, int $except = 0): array
     {
         usort($macs, static fn (array $a, array $b): int => $b['primary'] <=> $a['primary']);
+        $regular = Host::regularHostWhere('hmHostID') ?? '1';
         foreach ($macs as $mac) {
-            foreach (self::query('SELECT hostID, hostName FROM hostMAC JOIN hosts ON hostID = hmHostID
-                WHERE hmMAC = ? AND hmHostID <> ? ORDER BY hostID', [$mac['mac'], $except])->fetchAll(\PDO::FETCH_ASSOC) as $host) {
+            foreach (self::query("SELECT hostID, hostName FROM hostMAC JOIN hosts ON hostID = hmHostID
+                WHERE hmMAC = ? AND hmHostID <> ? AND $regular ORDER BY hostID", [$mac['mac'], $except])->fetchAll(\PDO::FETCH_ASSOC) as $host) {
                 if (self::allows('host', 'view', (int)$host['hostID'])) {
                     return ['id' => (int)$host['hostID'], 'name' => $host['hostName']];
                 }

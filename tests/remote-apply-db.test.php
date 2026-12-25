@@ -569,6 +569,12 @@ $pdo->exec("INSERT INTO remoteApplyObjects (raoServerID,raoType,raoSourceID,raoL
     VALUES ('" . str_repeat('0', 30) . "27','host',1,803,'[]','[]')");
 $is('a binding conflict names the host that replaced the bound one', [[['binding'], $here]], $owned(['*'], 'other-name', '02:00:00:00:91:01'));
 $pdo->exec('DELETE FROM remoteApplyObjects WHERE raoLocalID=803');
+// A temporary firmware host has the MAC: the conflict stays, and nobody reads its name.
+$pdo->exec("INSERT INTO hosts (hostID,hostName,hostMaintenanceOnly) VALUES (804,'fw-temporary',1)");
+$pdo->exec("INSERT INTO hostMAC (hmHostID,hmMAC,hmPrimary) VALUES (804,'02:00:00:00:91:04',1)");
+$is('a temporary firmware host is not named', [[['mac'], null]], $owned(['*'], 'other-name', '02:00:00:00:91:04'));
+$is('a regular owner of another MAC is named instead', [[['mac'], $here]],
+    $owned(['*'], 'other-name', '02:00:00:00:91:01', '02:00:00:00:91:04'));
 // Source group 1 and source host 1 share a number only. 'lab' is a local group already.
 $report = $pull(27, str_repeat('0', 30) . '27', ['group' => [['id' => 1, 'name' => 'lab']], 'host' => [['id' => 1, 'name' => 'other-name']],
     'macaddressassociation' => [$mac(1, 1, '02:00:00:00:91:01')]] + $empty);
