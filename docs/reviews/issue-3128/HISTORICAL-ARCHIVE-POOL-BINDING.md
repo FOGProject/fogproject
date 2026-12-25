@@ -1,26 +1,43 @@
-# Historical archive pool binding proposal
+# Historical archive stores
 
-Refs #3128 and #3814. Review this design before changing archive code or schema.
+[Maintainer approval](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8078331591) defines the store identity and the order of the implementation slices.
 
-## Identity and lifetime
+## Stored identity
 
-Record a store binding on each physical archive copy when its pending row is created. The binding identifies the storage node and a stable pool ID for a managed pool, with a recorded filesystem UUID as an independent identity check. A legacy store has an explicit legacy binding and a recorded canonical store root and identity. Keep the pending and recipe paths relative to that store. The existing image ID and generation identify the content, and multiple copies can retain distinct store bindings.
+An archived generation retains the store where it was captured. Add one nullable `int(11)` column, `imageArchive.iaPathID`, referencing `storageNodePaths.snpID` with `ON DELETE RESTRICT`, like `imageOnNode.ionPathID`. NULL means the node's legacy FTP path and applies to all existing generations. Also use NULL when the selected pool has the node's FTP path. There is one row per `(iaImageID, iaGeneration)`. Keep `iaNodeID` and the relative pending path.
 
-Keep the binding when a pending copy becomes archived, broken, deleting or Recently Deleted. Resolve the saved pool ID with the common node storage facilities and prove the root and filesystem identity locally before use. A disabled, missing, replaced or ambiguous store leaves the archive waiting. A path or alias rename on the same proven store can retain the binding. Moving data to a different store needs a dedicated operation that proves the destination bytes and commits the new binding before retiring the old copy. Preserve the recorded reference if a pool is disabled or removed so it cannot be reassigned to an unrelated store.
+Read the UUID and path from the referenced pool. Prove the UUID locally before touching the store and keep the existing SHA-256 checks for archive chunks and reconstructed files. Move carries archived generations with the image and changes `iaPathID` after the destination is proven. Restore stages and renames inside the historical store and assigns that store to the restored image.
 
-Deriving the archive root from Current placement would redirect an old generation after a Current move. Persisting a path alone would let a remount or reused path redirect it. The ID and filesystem identity together separate configuration changes from replacement of the physical store.
+Track statistics by node and store. Use a legacy store key that preserves one row per node for existing installations, keep the store's counts distinct, and aggregate its rows for the node totals. Match actual storage roots when attributing shared stores.
 
-## Consumers
+## Implementation slices
 
-1. **Capture.** Resolve the selected node and Current pool while the existing capture and ownership locks are held. Copy to the pending path on that store and persist its binding with the archive row and generation. Failed or interrupted work remains with that store for retry and cleanup.
-2. **Ingest and claim.** Group work by the recorded store. Require the signed owning node and the expected row, generation and store proof before claiming or reporting. A node alias can take over only when it proves the same physical store and the existing node-report authorization permits it. Update pending state and binding ownership together.
-3. **Rebuild and restore.** Read the verified recipe and chunks from the historical store. Check manifests and all file digests there. Resolve a restore destination independently and copy through its existing staging and publish gates. Recheck both identities before publish. Existing ready deployment sources and holds keep their exact root binding.
-4. **Archive statistics and retention.** Roll up by proven physical store and count same-store aliases once. Keep references from pending, active, held and Recently Deleted records, including temporarily unavailable stores. Suppress cleanup when ownership or inventory is incomplete. Coordinate cleanup with the separate sweep PR.
+1. **Capture prerequisite and schema qualification.** Prove that a capture can land on an additional pool. Trace the resolved task path through FOS upload, completion, final move and backup of the preceding generation. Qualify Node deletion with both the existing node cascade and the proposed pool restriction on MariaDB and MySQL before deploying the schema. Keep pool removal blocked while a live or Recently Deleted archive references the pool.
+2. **Capture and archive worker.** Record the store while capture hands off the preceding generation. Resolve pending ingest, settle, rebuild and restore by the row's store. Each pass sees only rows for that store. Report the pool ID with each result and validate it on the main server using existing signed node-report ownership checks. Accept a missing pool ID for legacy rows only. Takeover updates node and store together. Restore follow-up locates the participating node records by the selected store.
+3. **Archived deployment.** Resolve archived sources in Host, MulticastSession, BootToken, ArchiveUnicast and ImageVerify against the archive row and its open deployment source. Keep Current selection independent. Test unicast, multicast, hostless and PXE, including legacy history while Current uses an additional pool.
+4. **Statistics and administrative paths.** Record store-local statistics under the node and store key. Aggregate by node. Preserve the existing reports and coordinate pool deletion and Move with the stored references.
 
-## Existing data and rollout
+## Pool states and sweep
 
-Treat rows lacking a binding as unbound legacy rows during upgrade. A reconciliation pass can use the existing legacy worker root, signed node ownership, pending or recipe evidence and store identity to bind a uniquely proven copy. Leave unresolved rows and their data intact for operator review. Do not copy the current image's assignment into missing historical metadata. Older workers retain the legacy contract during upgrade. Managed archive writes require a worker that understands the durable binding so older workers cannot claim them.
+A disabled pool receives no new archives and refuses deployment and restore with the pool named in the message. Keep its rows and files. If the pool is mounted with the expected UUID, the worker can still settle an already-deleting row so an engine-change job can finish. A missing mount or a wrong UUID leaves placement and archive state untouched until recovery. Pool removal is refused for references in live rows or Recently Deleted.
 
-## Approval and qualification
+Sweep is a separate draft. Keep recipes by every node record with a legacy path or pool resolving to the real store, including disabled node records and aliases. The keep list has no `iaPathID` predicate. Include shared chunks, active restores, deployment holds, Recently Deleted and pending directories. Preserve existing deletion ordering and fail closed on incomplete ownership or an active engine-change race. A deleting archive in an engine job must still be able to finish the explicitly authorized deletion on its mounted store.
 
-Confirm the persisted fields, the legacy proof and the mixed-version gate before implementation. Cover Current reassignments, duplicate store aliases, disconnects, disabled pools, path reuse with a different UUID, interrupted ingest, ambiguous legacy rows, pending takeovers, restore to a third pool, exact ready deployment sources, holds, and statistics deduplication. Reuse the native #3129 and Phase 4.3 archive evidence where shared paths are unchanged.
+## Regression matrix
+
+| ID | Case | Expected result |
+| --- | --- | --- |
+| A01 | Legacy installation with no extra pool | Same archive rows, paths, sweep arguments and deployment root. |
+| A02 | Two stores on one node have archives containing the same chunk | Sweep each store, then rebuild both generations and compare the files. |
+| A03 | Disabled secondary node record and alias point to one store | Both owners' recipes and chunks survive. |
+| A04 | Pending generation belongs to store A while store B runs | B neither settles nor marks A broken. |
+| A05 | Old worker or wrong pool ID reports on a managed generation | Reject broken, dropped and other state-changing results. Preserve legacy worker results on legacy rows. |
+| A06 | Legacy archive with Current on a managed pool | Unicast, multicast, hostless and PXE deploy from the historical root. |
+| A07 | Delete a node with an archive on its managed pool | Prove intended node deletion and restricted standalone pool removal on MariaDB and MySQL before the schema lands. |
+| A08 | Takeover between nodes | Node ID and store change atomically. Legacy and managed aliases retain the correct root. |
+| A09 | Engine change has an archive on a disabled pool | Mounted store completes the authorized deletion. Absent or mismatched mount leaves the job waiting. |
+| A10 | Capture on an additional pool | The new data lands in the pool and the preceding generation keeps its own store. |
+| A11 | Restore from the historical store after moving Current elsewhere | Rebuild and rename inside the archive store and record that placement. |
+| A12 | Pool with an archive saved in Recently Deleted | Refuse removal and retain the saved reference. |
+| A13 | Statistics from the legacy store and two assigned pools | Each store updates its own row and the node view sums the rows. |
+| A14 | Disabled, unmounted, wrong-UUID and removed pool cases | Keep rows and data according to the policy above, with no silent fallback. |
