@@ -803,9 +803,22 @@ $check(
 $check(
     'the hint asks the control of its own field',
     1 === preg_match(
-        '/massEditLabel\(\s*\$this->massEditValueControl\(\$key, \$spec\),/',
+        '/massEditLabel\(\s*\$this->massEditValueControl\(\$key, \$spec, \$shared\[\$key\]\[\'value\'\]\),/',
         (string)$hintBody
     )
+);
+
+// A disabled image, or one the user may not see, is in the list only as the
+// current value. So the hint has to give the picker the shared value.
+$controlBody = (string)$methodBody($source, 'private function massEditValueControl(');
+$check(
+    'the image and architecture pickers get the shared value',
+    1 === preg_match('/->buildSelectBox\(\$shared,/', $controlBody)
+        && 1 === preg_match('/self::hostArchSelector\(\$shared,/', $controlBody)
+);
+$check(
+    'the control that posts gets no value, so it still starts empty',
+    1 === preg_match_all('/massEditValueControl\(\$key, \$spec\)/', $source)
 );
 
 if (count($failures)) {
