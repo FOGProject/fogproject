@@ -43,6 +43,7 @@ ReplicateItemsHarness::load(
     private $cwd;
     // The folder that is "/" for the FTP account (chroot_local_user).
     public static $chroot = '';
+    public static $afterList = null;
     public function chdirStub($path) {
         $real = realpath(self::$chroot . $path);
         $this->cwd = false === $real ? false : (substr($real, strlen(self::$chroot)) ?: '/');
@@ -84,6 +85,7 @@ ReplicateItemsHarness::load(
                 'l' === $type ? ' -> ' . readlink($full) : ''
             );
         }
+        if (null !== self::$afterList) { (self::$afterList)($dir); }
         return $lines;
     }
 PHP
@@ -108,17 +110,18 @@ register_shutdown_function(function () use ($work) {
  *
  * @param string $root  The node's ftppath.
  * @param array  $files The files, name => bytes.
+ * @param string $image The image folder name.
  *
  * @return void
  */
-function putImage($root, array $files)
+function putImage($root, array $files, $image = 'img1')
 {
-    exec('rm -rf ' . escapeshellarg("$root/img1"));
-    mkdir("$root/img1");
+    exec('rm -rf ' . escapeshellarg("$root/$image"));
+    mkdir("$root/$image");
     foreach ($files as $name => $bytes) {
-        @mkdir(dirname("$root/img1/$name"), 0777, true);
-        file_put_contents("$root/img1/$name", $bytes);
-        touch("$root/img1/$name", 1700000000);
+        @mkdir(dirname("$root/$image/$name"), 0777, true);
+        file_put_contents("$root/$image/$name", $bytes);
+        touch("$root/$image/$name", 1700000000);
     }
 }
 
@@ -129,11 +132,13 @@ function putImage($root, array $files)
  * @param array         $there  The files of the target, name => bytes.
  * @param bool          $delete Delete a file that only the target has.
  * @param callable|null $extra  Changes the two folders before the run.
+ * @param array         $assignments Placement for each node.
+ * @param callable|null $run Extends the standard one-image pass.
  *
  * @return array [count of lftp runs, deleted names, missing names]; the log
  *               is in FOGTest\Svc::$out
  */
-function compare(array $here, array $there, $delete = true, $extra = null, array $assignments = [])
+function compare(array $here, array $there, $delete = true, $extra = null, array $assignments = [], $run = null)
 {
     global $mdir, $tdir;
     putImage($mdir, $here);
@@ -168,8 +173,11 @@ function compare(array $here, array $there, $delete = true, $extra = null, array
     $svc = new \FOGTest\Svc();
     $svc->selectedPools = $assignments;
     $item = new \FOGTest\Item('Image', ['name' => 'img1', 'path' => 'img1']);
-    try {
+    $run = $run ?? function ($svc, $item, $delete) {
         @$svc->replicateItems(1, 1, $item, false, $delete);
+    };
+    try {
+        $run($svc, $item, $delete);
     } catch (\Throwable $e) {
         return ['EXCEPTION: ' . $e->getMessage()];
     }
@@ -412,6 +420,61 @@ $t->check(
             '#expected the storage pool folder ' . preg_quote($work . '/linked-alias', '#')
             . ', but the server reported ' . preg_quote((string)realpath($otherThere), '#') . '$#'
         )
+);
+
+// A missing mount marker defers only the image assigned to that pool.
+unlink($otherThere . '/.mntcheck');
+putImage($mdir, ['independent.img' => 'independent source'], 'img2');
+putImage($tdir, [], 'img2');
+$started = [];
+$run = function ($svc, $item, $delete) use ($placements, $otherThere, &$started) {
+    @$svc->replicateItems(1, 1, $item, false, $delete);
+    $started[] = count($svc->started);
+
+    $svc->selectedPools = [];
+    $other = new \FOGTest\Item('Image', ['id' => 2, 'name' => 'img2', 'path' => 'img2']);
+    @$svc->replicateItems(2, 1, $other, false, $delete);
+    $started[] = count($svc->started);
+
+    $svc->selectedPools = $placements;
+    touch($otherThere . '/.mntcheck');
+    @$svc->replicateItems(1, 1, $item, false, $delete);
+    $started[] = count($svc->started);
+};
+$result = compare(['legacy.img' => 'source'], ['legacy.img' => 'target'], false, null, $placements, $run);
+$t->check(
+    'an unavailable target defers its image while another can replicate, and a later pass resumes the deferred image',
+    [0, 1, 2] === $started && 2 === $result[0]
+        && 'assigned source' === file_get_contents($otherHere . '/img1/assigned.img')
+        && 'source' === file_get_contents($mdir . '/img1/legacy.img')
+        && 'target' === file_get_contents($tdir . '/img1/legacy.img')
+);
+
+// A reassignment during the compare must prevent deleting from the old pool.
+$replacement = $work . '/replacement';
+mkdir($replacement);
+$changed = false;
+$run = function ($svc, $item, $delete) use ($otherThere, $replacement, &$changed) {
+    \FOGTest\Ftp::$afterList = function ($dir) use ($svc, $otherThere, $replacement, &$changed) {
+        if (!$changed && $otherThere . '/img1' === rtrim($dir, '/')) {
+            $svc->selectedPools[2]['path'] = $replacement;
+            $svc->selectedPools[2]['ftppath'] = $replacement;
+            $changed = true;
+        }
+    };
+    try {
+        @$svc->replicateItems(1, 1, $item, false, $delete);
+    } finally {
+        \FOGTest\Ftp::$afterList = null;
+    }
+};
+putImage($otherThere, ['assigned.img' => 'stale destination', 'target-only.img' => 'keep this']);
+$result = compare(['legacy.img' => 'source'], ['legacy.img' => 'target'], true, null, $placements, $run);
+$t->check(
+    'a pool reassignment during comparison prevents deletion and transfer to the former pool',
+    $changed && [0, [], []] === $result
+        && 'keep this' === file_get_contents($otherThere . '/img1/target-only.img')
+        && 'assigned source' === file_get_contents($otherHere . '/img1/assigned.img')
 );
 
 $t->finish();
