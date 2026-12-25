@@ -22,6 +22,7 @@ use FOG\Items\NodeAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Task;
+use FOG\Items\TaskType;
 use FOG\Managers\GroupPowerManagementManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
@@ -247,10 +248,9 @@ class TaskScheduler extends FOGService
                     ' * '
                     . _('Checking for expired checked-in tasks...')
                 );
-                $used = explode(',', (string)self::getSetting('FOG_USED_TASKS'));
                 $find = [
                     'stateID' => self::getCheckedInState(),
-                    'typeID' => $used
+                    'typeID' => TaskType::slotIDs()
                 ];
                 $Tasks = Route::getList('task', $find);
                 foreach ($Tasks as $Task) {

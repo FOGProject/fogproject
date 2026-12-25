@@ -64,13 +64,11 @@ if (!getenv('FOG_TEST_DSN')) {
 require_once __DIR__ . '/lib/edit-field-db.php';
 require_once __DIR__ . '/lib/bin-read-hook.php';
 require_once __DIR__ . '/lib/no-rand-wait.php';
+require_once __DIR__ . '/lib/local-disk-ssh.php';
 
-/** The SFTP session to the node, on the local disk. */
-class CkoSsh
+/** The SFTP session to the node: it can refuse, or stop in the middle. */
+class CkoSsh extends LocalDiskSsh
 {
-    public $username;
-    public $password;
-    public $host;
     /** @var bool the connect fails, so the landing throws */
     public static $refuse = false;
     /** @var bool stop after the old image is moved aside, until a line comes in */
@@ -82,62 +80,13 @@ class CkoSsh
     {
         return !self::$refuse;
     }
-    public function disconnect()
-    {
-        return true;
-    }
-    public function captureDestinationExists($root, $path)
-    {
-        return $this->exists($root . '/' . trim($path, '/'));
-    }
-    public function exists($path)
-    {
-        clearstatcache();
-        return file_exists($path);
-    }
-    public function isGone($path)
-    {
-        return !$this->exists($path);
-    }
-    public function sftp_lstat($path)
-    {
-        clearstatcache();
-        return @lstat($path);
-    }
-    public function sftp_rmdir($path)
-    {
-        return @rmdir($path);
-    }
-    public function sftp_mkdir($path, $mode = 0777, $deep = false)
-    {
-        return @mkdir($path, $mode, $deep);
-    }
-    public function sftp_chmod($path, $mode)
-    {
-        return @chmod($path, $mode);
-    }
     public function listDir($path)
     {
-        $names = self::$noList === $path ? false : @scandir($path);
-        return false === $names ? null : array_values(array_diff($names, ['.', '..']));
-    }
-    public function readFile($path)
-    {
-        return (string)@file_get_contents($path);
-    }
-    public function size($path)
-    {
-        return 0;
-    }
-    public function delete($path)
-    {
-        ckoRemove($path);
-        return !$this->exists($path);
+        return self::$noList === $path ? null : parent::listDir($path);
     }
     public function sftp_rename($from, $to)
     {
-        // As on a node: a rename onto a folder that is there fails.
-        $done = !$this->exists($to) && @rename($from, $to);
+        $done = parent::sftp_rename($from, $to);
         if (self::$stop && '.movetmp' === substr($to, -8)) {
             self::$stop = false;
             fwrite(STDOUT, "aside\n");
@@ -145,23 +94,6 @@ class CkoSsh
         }
         return $done;
     }
-}
-
-/**
- * Removes a folder and all in it.
- *
- * @param string $path the folder
- *
- * @return void
- */
-function ckoRemove($path)
-{
-    // A link goes, never what it points to.
-    $isFolder = is_dir($path) && !is_link($path);
-    foreach ($isFolder ? array_diff(scandir($path), ['.', '..']) : [] as $name) {
-        ckoRemove($path . '/' . $name);
-    }
-    $isFolder ? rmdir($path) : @unlink($path);
 }
 
 /**
@@ -195,18 +127,7 @@ function ckoCheckout($id, $wait)
 // A capture in a process of its own: --capture <task> <wait> <1 to stop>.
 if ('--capture' === ($argv[1] ?? '')) {
     FogTestHarness::boot('capture-keeps-other-images-child');
-    $user = getenv('FOG_TEST_USER');
-    $pass = getenv('FOG_TEST_PASS');
-    $link = new \PDO(
-        rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';') . ';dbname=' . getenv('CKO_DB'),
-        false === $user ? 'root' : $user,
-        false === $pass ? '' : $pass,
-        [
-            \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
-            \PDO::ATTR_EMULATE_PREPARES => false,
-            \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => true,
-        ]
-    );
+    $link = efdConnect((string)getenv('CKO_DB'));
     $link->exec("SET SESSION sql_mode = ''");
     efdBind($link, (string)getenv('CKO_DB'));
     CkoSsh::$stop = '1' === $argv[4];
@@ -227,7 +148,7 @@ $pdo->exec("SET SESSION sql_mode = ''");
 $root = tempnam(sys_get_temp_dir(), 'cko');
 unlink($root);
 mkdir($root);
-register_shutdown_function('ckoRemove', $root);
+register_shutdown_function([LocalDiskSsh::class, 'remove'], $root);
 
 $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1'), (2, 'g2')");
 $node = $pdo->prepare(
@@ -459,7 +380,7 @@ $t->check(
     0 === strpos($got, "The folder of image Deep contains $root/deep/a/b.movetmp.img11.gen1, a kept copy of image Moved, ")
 );
 $t->check('and nothing moved, and the task is open', $before === $tree() && [3, 0] === $stored($a));
-ckoRemove($root . '/deep/a');
+LocalDiskSsh::remove($root . '/deep/a');
 // Image 20 is in Recently Deleted (#3735).
 foreach (['deep/b.movetmp.img20.gen1', 'deep/a/b.movetmp.img20.gen1'] as $copy) {
     binImage($pdo, 20, 'Binned', 'binned');
@@ -491,7 +412,7 @@ foreach (['deep/b.movetmp.img20.gen1', 'deep/a/b.movetmp.img20.gen1'] as $copy) 
             $pdo->exec('RENAME TABLE `gone_deletedObjects` TO `deletedObjects`');
         }
     }
-    ckoRemove($root . '/' . $copy);
+    LocalDiskSsh::remove($root . '/' . $copy);
 }
 binImage($pdo, 20, 'Binned', 'binned');
 // Its files are elsewhere: at this folder they stop the capture (part 9).

@@ -139,8 +139,8 @@ class DebugSshKeys
             return '';
         }
         // Task::isDebug() covers Debug Deploy, Debug Capture and the Debug
-        // checkbox. TaskType::isDebug() also covers the plain Debug type (3),
-        // whose mode=onlydebug lives on the type, not the task.
+        // checkbox. Both objects know the plain Debug type (3), by the
+        // mode=onlydebug in the Kernel Arguments of the type (#3759).
         if (!$Task->isDebug() && !$TaskType->isDebug()) {
             return '';
         }

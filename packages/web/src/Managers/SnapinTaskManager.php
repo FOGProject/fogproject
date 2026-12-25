@@ -323,7 +323,7 @@ class SnapinTaskManager extends FOGManagerController
             foreach ($read(
                 'SELECT DISTINCT `taskHostID` FROM `tasks`'
                 . " WHERE `taskHostID` IN ($hosts) AND `taskStateID` IN ($live)"
-                . ' AND `taskTypeID` IN (' . implode(',', TaskType::DEPLOYTASKS) . ')'
+                . ' AND `taskTypeID` IN (' . implode(',', TaskType::deployIDs()) . ')'
             ) as $row) {
                 $hostID = (int)$row['taskHostID'];
                 if (count($jobs[$hostID] ?? []) > count($tasks[$hostID] ?? [])) {
