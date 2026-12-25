@@ -390,6 +390,38 @@ offerRevert() {
     echo
     return 0
 }
+# Echoes the path that stops the caller from listing folder $1, or nothing when
+# $1 can be listed or is not there at all. bin/revertfog.sh and
+# bin/revertupdate.sh ask before they say that no dump exists (#3825).
+#
+# Walks up to the first folder that exists. Below a folder that cannot be
+# entered, every path looks as if it is not there. A link to nothing, such as a
+# disk that is not mounted, counts as unreadable. So does a folder that fails
+# with any other error, such as a stale NFS mount: the shell tests call that
+# "not there", and only the text from ls tells the two apart.
+_unreadableFolder() {
+    local want="${1%/}" d="${1%/}" parent
+    while [[ ! -d ${d:-/} ]]; do
+        [[ -e $d || -L $d ]] && { echo "$d"; return 0; }
+        [[ $d == */* ]] || return 0
+        parent="${d%/*}"
+        case $(LC_ALL=C ls -d "$d" 2>&1) in
+            *"No such file"* | *"Not a directory"*) ;;
+            *"Permission denied"*)
+                # The parent can be entered, so $d itself refuses: another
+                # user's FUSE mount does that to root.
+                [[ -d ${parent:-/} && -x ${parent:-/} ]] && { echo "$d"; return 0; }
+                ;;
+            *) echo "$d"; return 0 ;;
+        esac
+        d="$parent"
+    done
+    # Really list $1: on a failing disk the permission bits still look right.
+    if [[ ! -x ${d:-/} ]] || { [[ $d == "$want" ]] && ! ls "$d/" >/dev/null 2>&1; }; then
+        echo "${d:-/}"
+    fi
+    return 0
+}
 # Which of FOG's four packaging families this box belongs to, so a caller can
 # pick a package manager instead of hardcoding one.
 #
