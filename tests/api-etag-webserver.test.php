@@ -128,7 +128,9 @@ $start = static function (array $argv, $log, ?array $env = null) {
 };
 $stop = static function ($proc) {
     if (is_resource($proc)) {
-        proc_terminate($proc);
+        // SIGKILL: proc_close() waits for the process, and php-cgi can miss a
+        // SIGTERM that comes just before it waits for the next connection.
+        proc_terminate($proc, 9);
         proc_close($proc);
     }
 };
