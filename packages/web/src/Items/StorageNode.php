@@ -447,7 +447,9 @@ class StorageNode extends FOGController
                 $this->_getData('logfiles')
             )
         );
-        @natcasesort($paths);
+        // The order of natcasesort(), which keeps the keys: the API documents
+        // a list (#3695).
+        usort($paths, 'strnatcasecmp');
         $this->set('logfiles', (array)$paths);
     }
     /**
@@ -747,12 +749,12 @@ class StorageNode extends FOGController
      *
      * @param string $item The item to get.
      *
-     * @return void
+     * @return array|null The paths; null for an offline node.
      */
     private function _getData($item)
     {
         if (!$this->get('online')) {
-            return;
+            return null;
         }
         // Owned by FOGLogPaths, which getfiles.php reads too -- the two used
         // to be separate copies that had to agree, with nothing checking.
@@ -763,7 +765,7 @@ class StorageNode extends FOGController
             'logfiles' => urlencode(implode(':', $logPaths))
         ];
         if (!array_key_exists($item, $items)) {
-            return;
+            return null;
         }
         $imagePaths = [$this->get('path')];
         $snapinPaths = [$this->get('snapinpath')];
@@ -804,9 +806,12 @@ class StorageNode extends FOGController
         // {"0":"a","2":"b"} whenever the node held anything matching the
         // filter, while `images` looked fine only because it is mapped
         // through Route::getIds() and rebuilt on the way out.
+        //
+        // The whole last name counts, so `win-dev` and `ssl-kiosk` stay
+        // (#3695).
         return array_values(
             preg_grep(
-                '#dev|postdownloadscripts|ssl#',
+                '#(^|/)(ssl|' . implode('|', Image::RESERVED_FOLDERS) . ')$#D',
                 json_decode($response[0], true) ?? [],
                 PREG_GREP_INVERT
             )
