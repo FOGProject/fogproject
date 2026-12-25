@@ -14631,6 +14631,26 @@ class Route extends FOGBase
         }
         Route::indiv('tasktype', $task->taskTypeID);
         $TaskType = json_decode(Route::getData());
+        // A snapin task has snapins to run, or it is refused (#3801). Out
+        // here with the checks above, for the same reason. An All Snapins
+        // task with no `deploySnapins` means every snapin.
+        $typeID = (int)$TaskType->id;
+        if (TaskType::ALL_SNAPINS === $typeID && !isset($task->deploySnapins)) {
+            $task->deploySnapins = true;
+        }
+        if (in_array($typeID, TaskType::SNAPINTASKS, true)
+            && !self::_isUsableDeploySnapins($task->deploySnapins ?? null)
+        ) {
+            self::_sendCaught(
+                new \Exception(
+                    TaskType::SINGLE_SNAPIN === $typeID
+                        ? _('Invalid value for deploySnapins: it must name one snapin')
+                        : _('Invalid value for deploySnapins'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
+            );
+            return;
+        }
         // `firmwareFirst` (#2457): absent, or 0 or 1; a Deploy only. A 1
         // needs the Firmware Update permission, as the UI forms and the
         // generic task routes do. Checked here, outside the try below, so
@@ -14794,6 +14814,27 @@ class Route extends FOGBase
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
         }
+    }
+    /**
+     * Whether `deploySnapins` of a snapin task gives it snapins to run
+     * (#3801): true or -1 for every snapin, or the ID of a snapin that exists.
+     *
+     * @param mixed $value The value from the request body.
+     *
+     * @return bool
+     */
+    private static function _isUsableDeploySnapins($value)
+    {
+        if (true === $value) {
+            return true;
+        }
+        // Loose on purpose: "7" and 7.0 are the ID 7, and 7.5 is none.
+        if (!is_numeric($value) || (int)$value != $value) {
+            return false;
+        }
+        $id = (int)$value;
+        return -1 === $id
+            || ($id > 0 && count(self::getIds('snapin', ['id' => $id])) > 0);
     }
     /**
      * The ids of the tasks a task create made, from what it returned.
