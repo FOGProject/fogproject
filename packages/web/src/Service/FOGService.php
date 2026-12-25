@@ -1003,7 +1003,11 @@ abstract class FOGService extends FOGBase
             return $unconfirmed(sprintf(_('the target runs an older FOG version (HTTP %d)'), $status), true);
         }
         if (in_array($status, [401, 403], true)) {
-            return $unconfirmed(sprintf(_('the target refused the request (HTTP %d)'), $status), true);
+            // An older version asks for the master of the group first: 403.
+            return $unconfirmed(
+                sprintf(_('the target refused the request, or runs an older FOG version (HTTP %d)'), $status),
+                true
+            );
         }
         $unable = sprintf(_('the target could not answer (HTTP %d)'), $status);
         if (0 !== $status && !in_array($status, [200, 202], true)) {

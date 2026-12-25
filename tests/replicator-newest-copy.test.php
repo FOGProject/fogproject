@@ -894,7 +894,8 @@ $because('no pin', 'the target has no TLS pin', 0);
 \FOGTest\Rep::$nodeFields = [];
 foreach ([
     404 => 'the target runs an older FOG version \(HTTP 404\)', 400 => 'the target runs an older FOG version \(HTTP 400\)',
-    401 => 'the target refused the request \(HTTP 401\)', 403 => 'the target refused the request \(HTTP 403\)',
+    401 => 'the target refused the request, or runs an older FOG version \(HTTP 401\)',
+    403 => 'the target refused the request, or runs an older FOG version \(HTTP 403\)',
     0 => 'the target did not answer'
 ] as $status => $reason) {
     $answers = ['*' => [$status, $body]];

@@ -23,7 +23,10 @@ class ReplicaFileHash
     /** No database writer or web request is needed to finish a queued hash. */
     public static function directory(): string
     {
-        return defined('FOG_BASE_DIR') ? rtrim(FOG_BASE_DIR, '/') . '/replica-hash' : '';
+        // The program folder may be a link to another disk. A link below it is
+        // refused by _ready().
+        $base = defined('FOG_BASE_DIR') ? realpath(FOG_BASE_DIR) : false;
+        return false === $base ? '' : rtrim($base, '/') . '/replica-hash';
     }
 
     /** Return a current result, or atomically queue the snapshot once. */

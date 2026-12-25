@@ -152,8 +152,16 @@ the scheduler, the status page and `content.php`.
   wait for one image. The worker removes a request or a result that nobody
   asked for in 30 days, and one of an image or a node that is gone. During a
   rolling upgrade, a managed replica on a receiver without this operation
-  remains unconfirmed. Keep FOGImageVerify running on upgraded receivers so
+  remains unconfirmed, and it gets no new capture of an image that it already
+  has until it is updated. Keep FOGImageVerify running on upgraded receivers so
   they can finish queued comparisons.
+
+  The main server signs too, when it is the master of a group. On each run the
+  installer makes its node key and enrolls it for the node records at its own
+  address (`maintenance/main_node_key.php`, ADR 0059 D9). When that fails, the
+  installer prints the reason, and the copies stay unconfirmed until a run that
+  works. A main server whose node record holds another address than the one the
+  installer uses gets no key: correct that record first.
 
 ## Gaps
 

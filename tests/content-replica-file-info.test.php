@@ -540,6 +540,19 @@ for ($i = 0; $i < 20; $i++) {
     unlink("$root/pool/fixture/f$i.img");
 }
 
+// The program folder can be a link to another disk: the spool is its real
+// path, because request() and process() refuse a link in it.
+mkdir($root . '/disk');
+symlink($root . '/disk', $root . '/program');
+$child = 'define("FOG_BASE_DIR", ' . var_export($root . '/program', true) . '); require '
+    . var_export(dirname(__DIR__) . '/packages/web/src/Service/ReplicaFileHash.php', true)
+    . '; echo \FOG\Service\ReplicaFileHash::directory();';
+$got = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($child) . ' 2>&1');
+$t->check("a linked program folder gives the real path of the spool (got: $got)",
+    realpath($root) . '/disk/replica-hash' === $got);
+unlink($root . '/program');
+rmdir($root . '/disk');
+
 // --- 7. The spool stays small -----------------------------------------------
 $fresh('asked for');
 $work();
