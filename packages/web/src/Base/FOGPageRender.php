@@ -32,6 +32,7 @@ use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Host;
 use FOG\Items\HostNetworkNeighbor;
+use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\Site;
@@ -43,6 +44,7 @@ use FOG\Managers\SnapinManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\ImagingEngine;
 
 trait FOGPageRender
 {
@@ -1838,6 +1840,44 @@ trait FOGPageRender
     }
 
     /**
+     * Whether a task form is known to deploy nothing but WIM images.
+     *
+     * The image the form deploys to every host decides. With none, every
+     * host must have a WIM image of its own. A form that knows neither
+     * answers false, and the server still refuses (#3674).
+     *
+     * @param int[] $hostIDs the hosts the form tasks
+     * @param int   $imageID the image for every host, 0 for each host's own
+     *
+     * @return bool
+     */
+    private static function _deploysOnlyWim(array $hostIDs, int $imageID): bool
+    {
+        if ($imageID > 0) {
+            $imageIDs = [$imageID];
+        } elseif ($hostIDs) {
+            // An empty id filter matches every host, hence the guard above.
+            $imageIDs = array_unique(
+                array_map(
+                    'intval',
+                    (array)Route::getIds('host', ['id' => $hostIDs], 'imageID')
+                )
+            );
+        } else {
+            return false;
+        }
+        // A host with no image is id 0, which is not a WIM image.
+        foreach ($imageIDs as $id) {
+            if ($id < 1
+                || ImagingEngine::WIM !== (new Image($id))->get('engine')
+            ) {
+                return false;
+            }
+        }
+        return [] !== $imageIDs;
+    }
+
+    /**
      * Builds the task-option form fields shared by every create-task form:
      * the snapin picker, the password-reset account, and the abort/bitlocker/
      * shutdown/wake/debug checkboxes. The caller adds scheduleTypeFields()
@@ -1859,11 +1899,19 @@ trait FOGPageRender
      *
      * @param int    $type       The task type id.
      * @param string $labelClass The label class used by the deploy form.
+     * @param int[]  $hostIDs    The hosts the form tasks, empty when the form
+     *                           does not know all of them.
+     * @param int    $imageID    The image the form deploys to every host, 0
+     *                           for each host's own.
      *
      * @return array The field fragment to fastmerge onto the form fields.
      */
-    protected function taskingOptionFields($type, $labelClass)
-    {
+    protected function taskingOptionFields(
+        $type,
+        $labelClass,
+        array $hostIDs = [],
+        int $imageID = 0
+    ) {
         $TaskType = new TaskType($type);
         $issnapintask = $TaskType->isSnapinTasking();
         $isinitneeded = $TaskType->isInitNeededTasking();
@@ -1996,8 +2044,10 @@ trait FOGPageRender
         // multicast. It shows and posts for an instant task only: a scheduled
         // task has no place to store it. With the setting on before (#3147), every
         // deploy does it, and the box asks to wait for the firmware window.
+        // Not offered for WIM, which ImagingEngine::taskRefusal() refuses.
         if (TaskType::DEPLOY == $type
             && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)
+            && !self::_deploysOnlyWim($hostIDs, $imageID)
         ) {
             $fields = self::fastmerge(
                 $fields,
