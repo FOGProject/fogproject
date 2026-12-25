@@ -324,9 +324,9 @@ final class HardwareModelMatcher
             if (null !== $refusal) {
                 return $refusal;
             }
-            // The columns are utf8mb3, for the pattern and for the inventory, so
-            // no machine can have another character. Text that is no UTF-8 fails
-            // too.
+            // The pattern column is utf8mb3, so it holds no character above
+            // U+FFFF. A condition in the list would hold one, and then the sort
+            // would decide what is refused. Text that is no UTF-8 fails too.
             if (1 !== preg_match('/^[\x{0}-\x{FFFF}]*$/Du', $condition['pattern'])) {
                 return _('The pattern has a character that FOG cannot store.');
             }

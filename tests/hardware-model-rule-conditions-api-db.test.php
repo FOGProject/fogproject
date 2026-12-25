@@ -318,6 +318,27 @@ foreach (
         "$version: one rule in two orders at once is stored once, got " . json_encode($codes),
         409 === $codes[1] && $codes[0] < 300 && 3 === $count()
     );
+    // One changes the first condition, so the sort moves it. The other adds one.
+    // Whoever is second must read what the first one stored.
+    $lost = [];
+    foreach (range(1, 4) as $try) {
+        $seed();
+        $results = wsafeConcurrent(
+            __FILE__,
+            $db,
+            [
+                $request($edit, "$path/12", ['source' => 'sysserial', 'pattern' => 'S12']),
+                $request($edit, "$path/12", ['conditions' => [['source' => 'sysversion', 'mode' => 'contains', 'pattern' => 'GEN 3']]])
+            ],
+            'unversioned' === $version ? [] : ['HTTPS' => 'on']
+        );
+        $row = $stored(12);
+        $got = [array_column($results, 'status'), $row['hwrSource'], $row['hwrPattern'], $row['hwrConditions']];
+        if ([[200, 200], 'sysversion', 'GEN 3', '[{"source":"sysserial","mode":"exact","pattern":"S12"}]'] !== $got) {
+            $lost[] = $got;
+        }
+    }
+    $t->check("$version: two edits at once of one rule both land, lost " . json_encode($lost), [] === $lost);
 }
 
 $t->finish();

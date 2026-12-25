@@ -148,9 +148,10 @@ class HardwareModelRule extends FOGController
     /**
      * Reads the conditions that the row has now, and locks it.
      *
-     * A save sorts all the conditions and writes them back. Without this it
-     * would write the ones from the load, and a condition that another request
-     * added since then would be gone. A field that the caller set stays.
+     * A save sorts all the conditions and writes them back. So it must sort the
+     * ones that the row has now, and not the ones from the load, which can lack
+     * a condition that another request added since then. A field that the caller
+     * set stays: `pattern` alone is for the condition that is first now.
      *
      * @return void
      */
@@ -289,14 +290,18 @@ class HardwareModelRule extends FOGController
      */
     private static function _settled(array $conditions): array
     {
+        // One too many is enough for the refusal, however long the list is.
+        $conditions = array_slice($conditions, 0, HardwareModelMatcher::MAX_CONDITIONS + 1);
         foreach ($conditions as $i => $condition) {
             // Until it stays: "&amp;amp;" is another text after each round, and
-            // the matcher normalizes the stored pattern once more.
+            // the matcher normalizes the stored pattern once more. A round for
+            // each "amp;" of a long text takes minutes, so a text with more
+            // bytes than a pattern can have gets one round. It is refused below.
             $pattern = $condition['pattern'];
             do {
                 $was = $pattern;
                 $pattern = HardwareModelMatcher::normalize($was);
-            } while ($was !== $pattern);
+            } while ($was !== $pattern && strlen($pattern) <= 3 * HardwareModelMatcher::MAX_LENGTH);
             $conditions[$i]['pattern'] = $pattern;
         }
         $refusal = HardwareModelMatcher::conditionsRefusal($conditions);

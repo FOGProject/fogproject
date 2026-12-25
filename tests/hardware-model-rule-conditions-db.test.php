@@ -158,6 +158,18 @@ foreach ($bad as $label => $conditions) {
     $got = $create($conditions);
     $t->check("$label is refused with 400 and stores nothing, got " . json_encode($got), 400 === $got && 1 === $count());
 }
+// "&amp;amp;amp;" loses one "amp;" in each round. Without a bound this text takes
+// minutes, and an edit holds the lock of the row for that long.
+$start = microtime(true);
+$got = [$create([$is('sysproduct', 'exact', '&' . str_repeat('amp;', 50000))]), $create([$product, $is('caseasset', 'exact', '&' . str_repeat('amp;', 50000))])];
+$took = microtime(true) - $start;
+$t->check(sprintf('a long pattern of entities is refused at once, got %s in %.1f s', json_encode($got), $took), [400, 400] === $got && $took < 5);
+$t->check('a pattern of 180 rounds is stored as the text that stays', is_int($got = $create([$is('sysproduct', 'exact', '&' . str_repeat('amp;', 180) . 'x')])) && '&X' === $stored($got)['hwrPattern']);
+$pdo->exec('DELETE FROM `hardwareModelRules` WHERE `hwrID` = ' . (int)$got);
+$start = microtime(true);
+$got = $create(array_fill(0, 20000, $is('sysproduct', 'exact', '&' . str_repeat('amp;', 180))));
+$took = microtime(true) - $start;
+$t->check(sprintf('a list of 20000 conditions is refused at once, got %s in %.1f s', json_encode($got), $took), 400 === $got && $took < 5);
 foreach (['text' => 'SALE', 'JSON text' => $text, 'true' => true, 'a number' => 5, 'one condition and no list' => $tag] as $label => $value) {
     $code = 0;
     try {
@@ -294,6 +306,24 @@ $t->check('a host with both strings gets the model of the upper rule, the others
 $pdo->exec("UPDATE `hardwareModelRules` SET `hwrConditions` = '[{' WHERE `hwrID` = $both");
 $got = [$modelOf($sale), $modelOf($rest)];
 $t->check('the upper rule with a broken list matches no host, got ' . json_encode($got), [2, 2] === array_map('intval', $got));
+
+// --- a v2 PUT ------------------------------------------------------------------------
+// Another writer can change a field between the read and the lock. So a write of
+// one of the four fields has all of them that the client sent.
+$with = new \ReflectionMethod(\FOG\Router\V2Handler::class, '_withSorted');
+$with->setAccessible(true);
+$whole = (object)($is('caseasset', 'exact', 'AAAA') + ['conditions' => [$version], 'order' => 3]);
+$got = [
+    (array)$with->invoke(null, 'hardwaremodelrule', $whole, (object)['pattern' => 'AAAA']),
+    (array)$with->invoke(null, 'hardwaremodelrule', $whole, (object)['order' => 3]),
+    (array)$with->invoke(null, 'hardwaremodelrule', (object)['pattern' => 'B', 'conditions' => null], (object)['pattern' => 'B']),
+    (array)$with->invoke(null, 'host', $whole, (object)['pattern' => 'AAAA'])
+];
+$t->check(
+    'a v2 write of one of the four fields has the others that were sent, and never a null list, got ' . json_encode($got),
+    ['pattern' => 'AAAA', 'source' => 'caseasset', 'mode' => 'exact', 'conditions' => [$version]] === $got[0]
+        && [['order' => 3], ['pattern' => 'B'], ['pattern' => 'AAAA']] === array_slice($got, 1)
+);
 
 // --- the pages -----------------------------------------------------------------------------
 /**

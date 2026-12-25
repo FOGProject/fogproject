@@ -3055,7 +3055,9 @@ class OpenAPI extends FOGBase
                 . '`pattern` are the first. The rule matches when all of them match. null is a rule '
                 . 'with one condition. A client that reads only `source`, `mode` and `pattern` sees '
                 . 'the first condition only. FOG sorts the conditions, so the first one can be '
-                . 'another than the one sent as the first. The same condition twice, more than '
+                . 'another than the one sent as the first. To change one of them when somebody '
+                . 'else can edit the rule too, send all four fields or use If-Match. '
+                . 'The same condition twice, more than '
                 . HardwareModelMatcher::MAX_CONDITIONS . ' conditions, and an entry with another '
                 . 'key are refused with a 400. ' . $removes . ' The answer is null too when the '
                 . 'stored conditions cannot be read. Such a rule matches no machine.',
