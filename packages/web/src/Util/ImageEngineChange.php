@@ -629,7 +629,7 @@ class ImageEngineChange extends FOGBase
             $text = self::_neededText($found['what'], $name);
         } else {
             $text = sprintf(
-                _('This image has data: %1$s on the storage node %2$s. FOG does not delete it. Capture into a new image with the other engine instead.'),
+                _('This image has data: %1$s on the storage node %2$s.'),
                 $found['what'],
                 $name
             );

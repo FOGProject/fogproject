@@ -498,6 +498,13 @@ class Authorization extends FOGBase
             // base method. image.edit for the preview too, as for readwim.
             'enginepreview' => 'image.edit',
             'changeengine' => 'image.edit',
+            // The same for an image with data (#3643). A start and a retry
+            // delete its files, so both also ask for the other permission:
+            // changeenginePost() for image.delete, retryenginePost() for
+            // image.edit.
+            'retryengine' => 'image.delete',
+            'cancelengine' => 'image.edit',
+            'enginestatus' => 'image.view',
             // The archive tier (#2331, S3). POST only, each anchored on the
             // base method like verifyimage. Listing is reading the image;
             // restoring makes a new image; deleting removes history.

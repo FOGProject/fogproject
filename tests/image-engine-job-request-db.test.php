@@ -9,7 +9,8 @@
  * THE RISK. A job deletes every file of an image. So the admin must have
  * seen each folder and each generation that goes, on the state that is stored
  * now, and a cancel after the first delete must not give an image that FOG
- * deploys. No page and no route may start a job yet.
+ * deploys. The image page may start a job (tests/image-engine-job-page-db.test.php).
+ * No route may start one yet.
  *
  * Runs the real ImageEngineJob, ImageEngineChange, Image, BootPin and
  * managers. The SSH session works on the local disk.
@@ -21,7 +22,7 @@
  *  5. A failure in each statement rolls all of it back.
  *  6. view(): each message, and what a hidden storage node hides.
  *  7. retry() and cancel().
- *  8. Nothing but the service and the tests names the class.
+ *  8. Nothing but the service, the image page and the tests names the class.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -110,7 +111,7 @@ $rig->put('n1/win11/d1p1.img');
 $got = $old();
 $t->check('preview($id) of an image with data is as before: ' . json_encode($got), $refused(
     'data',
-    "This image has data: $root/n1/win11 on the storage node node1. FOG does not delete it. Capture into a new image with the other engine instead."
+    "This image has data: $root/n1/win11 on the storage node node1."
 ) === $got);
 $rig->seed();
 $rig->archive(2);
@@ -757,7 +758,7 @@ foreach ([
 // ----- 8. who names the class
 
 // It checks no permission, so a page or a route that calls it must come with
-// its checks and its own review (#3643, parts 3c and 3d).
+// its checks and its own review (#3643, part 3d for the routes).
 $web = dirname(__DIR__) . '/packages/web';
 $named = [];
 $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($web, \FilesystemIterator::SKIP_DOTS));
@@ -771,8 +772,8 @@ foreach ($files as $file) {
     }
 }
 sort($named);
-$t->check('only the service names the class in its code: ' . json_encode($named), [
-    'src/Service/FileDeleter.php', 'src/Util/ImageEngineJob.php',
+$t->check('only the service and the image page name the class in their code: ' . json_encode($named), [
+    'src/Pages/ImageManagement.php', 'src/Service/FileDeleter.php', 'src/Util/ImageEngineJob.php',
     'vendor/composer/autoload_classmap.php', 'vendor/composer/autoload_static.php'
 ] === $named);
 
