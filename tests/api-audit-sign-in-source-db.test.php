@@ -21,6 +21,10 @@
  *   Audit::_authSource() of before #3803          -> 1 and 3 red
  *   no reset in RouteAuth::_openRequest()         -> 3 red
  *   Audit::_authSource() asks the session first   -> 1 red (v2 with a session)
+ *   Audit::_authSource() never asks the session   -> 2 and 3 red
+ *   _requireNetwork() names no source             -> 4 red
+ *   a refused user token in the subject label     -> 5 red
+ *   RouteAuth tests $_authSource                  -> 5 red
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: wsafeSetup() names it with getmypid().
@@ -128,7 +132,10 @@ register_shutdown_function(static function () use ($sessions) {
     @rmdir($sessions);
 });
 
-$rows = static function () use ($pdo) {
+$all = [];
+$rows = static function () use ($pdo, &$all) {
+    // Every column, for the search for a credential.
+    $all[] = $pdo->query('SELECT * FROM `auditLog`')->fetchAll(\PDO::FETCH_ASSOC);
     $rows = $pdo->query(
         'SELECT `alType`, `alOutcome`, `alAuthSource`, `alCreatedBy`, `alSubjectType`, `alSubjectID`, `alText`'
         . ' FROM `auditLog` ORDER BY `alID`'
@@ -158,7 +165,6 @@ $bearer = ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
 $client = ['HTTP_AUTHORIZATION' => 'Bearer fog_aas_client_token'];
 $userToken = $server + ['HTTP_FOG_USER_TOKEN' => base64_encode('usertoken')];
 $session = ['SNAP_SESSION' => '1', 'AAS_SESSION_DIR' => $sessions, 'HTTP_X_CSRF_TOKEN' => 'aas-csrf'];
-$all = [];
 
 // ---- 1. one change with each credential --------------------------------------
 foreach ([
@@ -179,7 +185,6 @@ foreach ([
     list($method, $uri, $headers, $want) = $case;
     $r = $send($method, $uri, $headers);
     $got = $rows();
-    $all[] = $got;
     $t->check($name . ' makes the change: ' . $r['status'], 200 === $r['status']);
     $same($name, [['access.api', 'allowed', $want, $case[4] ?? 'snapshot', 'host', 1, '']], $got);
 }
@@ -187,7 +192,7 @@ $send('GET', '/fog/', $session + ['AAS_CASE' => 'page']);
 $same('a row of a page', ['aas.page', 'oidc'], [$rows()[0][0] ?? null, $rows()[0][2] ?? null]);
 
 // ---- 3. two requests in one process ------------------------------------------
-$r = $send('GET', '/fog/', ['AAS_CASE' => 'process', 'HTTPS' => 'on']);
+$send('GET', '/fog/', ['AAS_CASE' => 'process', 'HTTPS' => 'on']);
 $same(
     'each row has the source of its own request',
     [
@@ -205,14 +210,14 @@ $rejected = static function ($subject, $source) {
     return ['auth.token.rejected', 'denied', $source, '(system)', $subject, 0, ''];
 };
 foreach ([
-    'a wrong server token' => [['HTTP_FOG_API_TOKEN' => base64_encode('wrong')], [$rejected('system', 'api-token')]],
-    'a wrong Bearer token' => [['HTTP_AUTHORIZATION' => 'Bearer fog_aas_wrong'], [$rejected('user', 'bearer')]],
+    'a wrong server token' => [['HTTP_FOG_API_TOKEN' => base64_encode('aas-refused')], [$rejected('system', 'api-token')]],
+    'a wrong Bearer token' => [['HTTP_AUTHORIZATION' => 'Bearer fog_aas_refused'], [$rejected('user', 'bearer')]],
     'a wrong user token' => [
-        $server + ['HTTP_FOG_USER_TOKEN' => base64_encode('wrong')],
+        $server + ['HTTP_FOG_USER_TOKEN' => base64_encode('aas-refused')],
         [$rejected('user', 'user-token')]
     ],
     'a wrong password' => [
-        $server + $basic('snapshot', 'wrong'),
+        $server + $basic('snapshot', 'aas-refused'),
         [['auth.login.failed', 'denied', '', 'snapshot', 'user', 0, '']]
     ],
     'an account with no API access' => [
@@ -223,22 +228,26 @@ foreach ([
 ] as $name => list($headers, $want)) {
     $r = $send('PUT', '/fog/host/1', $headers);
     $got = $rows();
-    $all[] = $got;
     $t->check($name . ' is a 401: ' . $r['status'], 401 === $r['status']);
     $same($name, $want, $got);
 }
+// Signed in, but without the permission: the row says how.
+$r = $send('PUT', '/fog/host/1', $bearer + ['SNAP_PERMS' => 'host.view']);
+$same(
+    'a change the caller may not make',
+    [403, [['access.api', 'denied', 'bearer', 'snapshot', 'host', 1, '']]],
+    [$r['status'], $rows()]
+);
 // A refused user token, then a password that is right.
-$r = $send('PUT', '/fog/host/1', ['HTTP_FOG_USER_TOKEN' => base64_encode('wrong')] + $server + $basic('snapshot', 'right-password'));
+$r = $send('PUT', '/fog/host/1', ['HTTP_FOG_USER_TOKEN' => base64_encode('aas-refused')] + $server + $basic('snapshot', 'right-password'));
 $same(
     'a wrong user token, then the right password',
     [200, 'user-token', 'basic'],
     array_merge([$r['status']], array_column($rows(), 2))
 );
-$all[] = $rows();
 $pdo->exec("INSERT INTO `roles` (`rID`, `rName`, `rAllowedNetworks`) VALUES (1, 'elsewhere', '198.51.100.0/24')");
 $pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (1, 1)');
 $r = $send('PUT', '/fog/host/1', $bearer);
-$all[] = $rows();
 $t->check('a network the role does not allow is a 403: ' . $r['status'], 403 === $r['status']);
 $same(
     'a network the role does not allow',
@@ -247,8 +256,10 @@ $same(
 );
 
 // ---- 5. what must not be there -----------------------------------------------
-$text = (string)json_encode($all);
-foreach (['servertoken', 'usertoken', WSAFE_BEARER, 'fog_aas_client_token', 'fog_aas_wrong', 'right-password'] as $secret) {
+$changes = $pdo->query('SELECT * FROM `auditChange`')->fetchAll(\PDO::FETCH_ASSOC);
+$t->check('the changes wrote rows to search', count($changes) > 0);
+$text = (string)json_encode([$all, $changes]);
+foreach (['servertoken', 'usertoken', WSAFE_BEARER, 'fog_aas_client_token', 'fog_aas_refused', 'aas-refused', 'right-password'] as $secret) {
     $t->check(
         'no row holds ' . $secret,
         false === strpos($text, $secret) && false === strpos($text, base64_encode($secret))
@@ -264,5 +275,16 @@ foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator("$web/sr
     }
 }
 $same('only Audit reads the name', ['Audit/Audit.php'], $readers);
+// RouteAuth decides access. It sets the name and hands it out, nothing more.
+$code = preg_replace(
+    [
+        "/private static \\\$_authSource = '';/",
+        "/self::\\\$_authSource = '[a-z-]*';/",
+        '/public static function authSource\(\)\s*\{\s*return self::\$_authSource;\s*\}/'
+    ],
+    '',
+    php_strip_whitespace("$web/src/Router/RouteAuth.php")
+);
+$t->check('RouteAuth never reads the name itself', '' !== $code && !preg_match('/\$_authSource|authSource\(/', $code));
 
 $t->finish();
