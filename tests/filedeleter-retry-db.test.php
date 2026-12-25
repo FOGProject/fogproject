@@ -32,6 +32,8 @@
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
+ * FOG_TEST_SERIAL: case (s) asserts a time relative to the clock, so CPU load
+ * from tests running beside it can make it flaky.
  *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/filedeleter-retry-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
