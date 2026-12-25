@@ -6,7 +6,7 @@
  * or FTP port, because the stored password would go to the new target. REST
  * did not: PUT /storagenode/{id} changed the address and kept the password.
  * The rule is now StorageNode::targetChangeRefusal(), which the page and
- * Route::_applyEditFields() both call, so PUT /storagenode/{id} and
+ * RouteEntityWrite::_applyEditFields() both call, so PUT /storagenode/{id} and
  * PUT /storagenode/join answer 400 with the page's message. The versioned
  * prefix answers every validation refusal 422 (ADR 0049), so on /api/v1 the
  * status is 422 validation.invalid.

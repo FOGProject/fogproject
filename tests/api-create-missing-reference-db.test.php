@@ -483,4 +483,48 @@ foreach (
     $t->check("document: $verb $path lists " . json_encode($fields) . ' (got ' . json_encode($got) . ')', $fields === $got);
 }
 
+// v2 writes reach the same services. A missing reference is a 422 problem
+// document on the v2 name of the field, and stores nothing.
+$v2 = static function ($method, $path, array $body, array $env = []) use ($db) {
+    $r = wsafeRequest(
+        __FILE__,
+        $db,
+        $method,
+        '/fog/api/v2' . $path,
+        json_encode((object)$body),
+        $env + ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER, 'HTTPS' => 'on'],
+        false
+    );
+
+    return $r + ['json' => json_decode($r['body'], true) ?: []];
+};
+$v2Refused = static function ($what, $method, $path, array $body, $field, array $env = []) use ($t, $v2, $seed, $state, $leaks) {
+    $seed();
+    $before = $state();
+    $r = $v2($method, $path, $body, $env);
+    $t->check("v2 $what: 422 problem (got {$r['status']} {$r['body']})", 422 === $r['status'] && 'application/problem+json' === $r['type']);
+    $t->check("v2 $what: errors[] names $field", [$field] === array_column((array)($r['json']['errors'] ?? []), 'field'));
+    $t->check("v2 $what: nothing changes", $before === $state() && !$leaks($r['body']));
+};
+$v2Host = ['name' => 'v2host', 'macs' => ['00:11:22:33:44:99']];
+$v2Image = ['name' => 'v2img', 'path' => 'v2img', 'imageTypeId' => 1, 'osId' => 1, 'imagePartitionTypeId' => 1];
+$v2Refused('create a host, imageId', 'POST', '/hosts', ['imageId' => 999999] + $v2Host, 'imageId');
+$v2Refused('update a host, imageId', 'PATCH', '/hosts/1', ['imageId' => 999999], 'imageId');
+$v2Refused('create an image, osId', 'POST', '/images', ['osId' => 999999] + $v2Image, 'osId');
+$v2Refused('update an image, imageTypeId', 'PATCH', '/images/1', ['imageTypeId' => 999999], 'imageTypeId');
+// The row goes away after the v2 check and before the write, so the write
+// service answers. It names the field as v1 does; the answer must not.
+$gone = [
+    'SNAP_RACE_MATCH' => '/^\s*(INSERT INTO|UPDATE) `hosts`/',
+    'SNAP_RACE_OWN_CONN' => '1',
+    'SNAP_RACE_SQL' => 'DELETE FROM `images` WHERE `imageID` = 2',
+];
+$seed();
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`) VALUES (2, 'gone', 'gone', 1, 1, 1)");
+$before = $count('hosts');
+$r = $v2('POST', '/hosts', ['imageId' => 2] + $v2Host, $gone);
+$t->check("v2 create a host, image deleted midway: 422 (got {$r['status']} {$r['body']})", 422 === $r['status']);
+$t->check('... on imageId', ['imageId'] === array_column((array)($r['json']['errors'] ?? []), 'field'));
+$t->check('... and no host is added', $before === $count('hosts') && !$leaks($r['body']));
+
 $t->finish();

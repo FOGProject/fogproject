@@ -18,7 +18,9 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
 use FOG\Util\PkiSecret;
+use FOG\Util\WimEdition;
 
 /**
  * One boot PIN: a short numeric credential for one multicast session.
@@ -669,6 +671,9 @@ class BootPin extends FOGController
      * the iPXE menu: nobody is signed in there, and the PIN runs as the
      * administrator who requested it.
      *
+     * An image that uses the WIM file of another image (#3571) needs both
+     * images in scope.
+     *
      * @param int      $imageID The image.
      * @param int|null $userID  The user to ask as. Null is the acting user.
      *
@@ -682,13 +687,13 @@ class BootPin extends FOGController
         if (null === $userID) {
             return count(
                 Route::getIds('image', ['id' => (int)$imageID], 'id')
-            ) > 0;
+            ) > 0 && WimEdition::mayGive((int)$imageID);
         }
         return Authorization::objectInScope(
             'image',
             (int)$imageID,
             (int)$userID
-        );
+        ) && WimEdition::mayGive((int)$imageID, (int)$userID);
     }
 
     /**
@@ -749,6 +754,9 @@ class BootPin extends FOGController
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
+        // A PIN deploy has no registered host, so the boot refuses it for a
+        // WIM image. Refuse the PIN now, by the same rule (#3029 U5).
+        ImagingEngine::assertTaskAllowed($image, TaskType::DEPLOY, false, false);
         $issued = self::issue(
             self::SCOPE_IMAGE,
             (int)$imageID,

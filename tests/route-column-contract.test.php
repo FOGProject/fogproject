@@ -58,6 +58,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/read-scope.php';
 
 $fixture = __DIR__ . '/fixtures/route-column-contract.txt';
 $update = in_array('--update', array_slice(isset($argv) ? $argv : [], 1), true);
@@ -132,7 +133,7 @@ new ColumnContractHook();
  */
 function primedBy($prime, $dbcol)
 {
-    FogTestHarness::setStatic('Route', 'relCache', []);
+    fogScopeSet('relCache', []);
     $row = [];
     if (null !== $dbcol) {
         $row[$dbcol] = 7;
@@ -143,7 +144,7 @@ function primedBy($prime, $dbcol)
         return '!' . get_class($e);
     }
     $classes = [];
-    foreach (array_keys((array)FogTestHarness::getStatic('Route', 'relCache')) as $k) {
+    foreach (array_keys((array)fogScopeGet('relCache')) as $k) {
         $classes[] = substr($k, 0, (int)strpos($k, ':'));
     }
     $classes = array_values(array_unique($classes));

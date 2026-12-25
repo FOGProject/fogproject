@@ -132,6 +132,48 @@ final class FirmwareCache
      */
     const NODE_SETTING = 'FOG_FIRMWARECACHE_NODES';
     /**
+     * The offline mode setting. 1 keeps this server from contacting the LVFS.
+     *
+     * @var string
+     */
+    const OFFLINE_SETTING = 'FOG_FIRMWARECACHE_OFFLINE';
+    /**
+     * The largest export manifest, in bytes.
+     *
+     * @var int
+     */
+    const MANIFEST_MAX = 4194304;
+    /**
+     * The largest signature catalog (jcat) accepted, in bytes.
+     *
+     * @var int
+     */
+    const CATALOG_MAX = 2097152;
+    /**
+     * The lock file held while the active generation changes.
+     *
+     * @var string
+     */
+    const CACHE_LOCK = '.publication.lock';
+    /**
+     * The link that names the active cache generation.
+     *
+     * @var string
+     */
+    const ACTIVE = '.current';
+    /**
+     * The directory name of a published generation.
+     *
+     * @var string
+     */
+    const GENERATION = '/^\.cache-[0-9a-f]{24}$/D';
+    /**
+     * The directory name of a pull in progress.
+     *
+     * @var string
+     */
+    const STAGING = '/^\.pull-[0-9a-f]{24}$/D';
+    /**
      * The two hostinfo variables of the node offer.
      *
      * @var array
@@ -211,6 +253,528 @@ final class FirmwareCache
     }
 
     /**
+     * Whether this server serves only its local cache.
+     *
+     * @return bool
+     */
+    public static function isOffline(): bool
+    {
+        return '1' === trim((string)FOGBase::getSetting(self::OFFLINE_SETTING));
+    }
+
+    /**
+     * Reports CAB availability using the expected hash of an approved release.
+     *
+     * @param string $file   CAB name
+     * @param string $sha256 Expected digest
+     *
+     * @return string available, missing or invalid
+     */
+    public function cabState(string $file, string $sha256): string
+    {
+        if (!self::validCab($file, $sha256)) {
+            return 'invalid';
+        }
+        $path = $this->_activeDir() . '/' . $file;
+        if ($this->_holds($path, $sha256)) {
+            return 'available';
+        }
+        return file_exists($path) || is_link($path) ? 'invalid' : 'missing';
+    }
+
+    /**
+     * Fetches one CAB from a local approval after the UI has authorized the
+     * operation and read the package identity from the decision table.
+     *
+     * @param string $file   CAB name
+     * @param string $sha256 Expected digest
+     *
+     * @return string available, fetched, offline or failed
+     */
+    private function _fetchApprovedCab(string $file, string $sha256): string
+    {
+        if (!self::validCab($file, $sha256)) {
+            return 'failed';
+        }
+        return $this->_withActiveCache(function () use ($file, $sha256): string {
+            if ($this->_holds($this->_path($file), $sha256)) {
+                return 'available';
+            }
+            if (self::isOffline()) {
+                return 'offline';
+            }
+            return null === $this->_cab($file, $sha256) ? 'failed' : 'fetched';
+        }) ?? 'failed';
+    }
+
+    /**
+     * Warms the cache for the given local decisions without writing a decision.
+     * Conflicting approval identities for the same name cannot share a file.
+     *
+     * @param array $decisions Local firmware decision rows
+     *
+     * @return array
+     */
+    public function fetchApproved(array $decisions): array
+    {
+        $packages = [];
+        foreach ($decisions as $row) {
+            if ($row['state'] === FirmwareApproval::APPROVED) {
+                $packages[$row['cab']][$row['sha256']] = true;
+            }
+        }
+        $count = ['fetched' => 0, 'available' => 0, 'failed' => 0, 'offline' => 0];
+        foreach ($packages as $file => $hashes) {
+            $status = count($hashes) === 1
+                ? $this->_fetchApprovedCab((string)$file, (string)key($hashes))
+                : 'failed';
+            $count[$status]++;
+        }
+        return $count;
+    }
+
+    /**
+     * Validates a package identity from FOS or a firmware decision.
+     *
+     * @param string $file   CAB name
+     * @param string $sha256 Expected digest
+     *
+     * @return bool
+     */
+    public static function validCab(string $file, string $sha256): bool
+    {
+        return 1 === preg_match(self::CAB_NAME, $file)
+            && 1 === preg_match(self::SHA256, $sha256);
+    }
+
+    /**
+     * The pair status and age (the time since the upstream files were cached).
+     *
+     * @return array
+     */
+    public function readiness(): array
+    {
+        $dir = $this->_activeDir();
+        $pair = self::_pairState($dir);
+        $stamp = $pair === 'available' ? @filemtime($dir . '/' . self::METADATA[0]) : false;
+        return [
+            'metadata' => $pair,
+            'age' => $stamp === false ? null : max(0, time() - $stamp),
+            'count' => count(self::_cabNames($dir)),
+        ];
+    }
+
+    /**
+     * Builds the read-only export's manifest from cache files.
+     *
+     * @return array|null
+     */
+    public function manifest(): ?array
+    {
+        return $this->_withActiveCache(function (): ?array {
+            if (self::_pairState($this->_dir) !== 'available') {
+                return null;
+            }
+            $files = [];
+            foreach (array_merge(self::METADATA, self::_cabNames($this->_dir)) as $name) {
+                $info = self::_fileInfo($this->_path($name));
+                if ($info === null) {
+                    if (in_array($name, self::METADATA, true)) {
+                        return null;
+                    }
+                    continue;
+                }
+                $files[$name] = $info;
+            }
+            return ['files' => $files];
+        });
+    }
+
+    /**
+     * Opens one exported cache file while its generation is pinned.
+     *
+     * @param string $name Cache file name
+     *
+     * @return resource|null
+     */
+    public function openExport(string $name)
+    {
+        if (!in_array($name, self::METADATA, true)
+            && 1 !== preg_match(self::CAB_NAME, $name)
+        ) {
+            return null;
+        }
+        return $this->_withActiveCache(function () use ($name) {
+            $path = $this->_path($name);
+            return self::_fileSize($path) === null ? null : (@fopen($path, 'rb') ?: null);
+        });
+    }
+
+    /**
+     * Pulls a manifest's files with a caller-provided, authenticated fetcher.
+     * The active generation only changes after all checks have succeeded.
+     *
+     * @param array    $manifest A document from the remote cache endpoint
+     * @param callable $fetch    fn(string $name, resource $file, int $size): bool
+     *
+     * @return int Number of CABs supplied by the source
+     */
+    public function publishPull(array $manifest, callable $fetch): int
+    {
+        $files = $manifest['files'] ?? null;
+        if (!is_array($files)
+            || !isset($files[self::METADATA[0]], $files[self::METADATA[1]])
+            || count($files) > 16000
+        ) {
+            throw new \RuntimeException(_('The source firmware cache manifest is incomplete.'));
+        }
+        $total = 0;
+        foreach ($files as $name => $info) {
+            if (!is_string($name)
+                || !is_array($info)
+                || !is_int($info['size'] ?? null)
+                || !is_int($info['mtime'] ?? null)
+                || !is_string($info['sha256'] ?? null)
+                || 1 !== preg_match(self::SHA256, $info['sha256'])
+                || (!in_array($name, self::METADATA, true) && 1 !== preg_match(self::CAB_NAME, $name))
+                || $info['size'] < 1
+                || $info['size'] > ($name === self::METADATA[1] ? self::CATALOG_MAX : self::MAX_BYTES)
+                || $info['mtime'] < 1
+                || $info['mtime'] > time() + 300
+            ) {
+                throw new \RuntimeException(_('The source firmware cache manifest is invalid.'));
+            }
+            $total += $info['size'];
+        }
+        $result = $this->_locked('.pull.lock', function () use ($files, $total, $fetch): int {
+            foreach ((array)@scandir($this->_dir) as $entry) {
+                $path = $this->_path($entry);
+                if (preg_match(self::STAGING, $entry) === 1 && is_dir($path) && !is_link($path)) {
+                    self::_discardGeneration($path);
+                }
+            }
+            $free = call_user_func($this->_freeBytes, $this->_dir);
+            if ($free === false || !SoftwareCache::hasRoom($free - $total)) {
+                throw new \RuntimeException(_('There is not enough space to stage the firmware cache.'));
+            }
+            $id = bin2hex(random_bytes(12));
+            $generation = '.cache-' . $id;
+            $stage = $this->_path('.pull-' . $id);
+            if (!@mkdir($stage, 0700)) {
+                throw new \RuntimeException(_('The firmware cache staging directory could not be created.'));
+            }
+            try {
+                foreach ($files as $name => $info) {
+                    $path = $stage . '/' . $name;
+                    $handle = @fopen($path, 'xb');
+                    if ($handle === false) {
+                        throw new \RuntimeException(_('The firmware cache could not stage a file.'));
+                    }
+                    try {
+                        $received = $fetch($name, $handle, $info['size']);
+                    } finally {
+                        fclose($handle);
+                    }
+                    if (!$received || self::_fileSize($path) !== $info['size']
+                        || !$this->_holds($path, $info['sha256'])
+                        || !@touch($path, $info['mtime'])
+                    ) {
+                        throw new \RuntimeException(sprintf(_('Firmware transfer or SHA-256 verification failed for %s.'), $name));
+                    }
+                }
+                if (self::_pairState($stage) !== 'available') {
+                    throw new \RuntimeException(_('The source LVFS metadata and signature catalog do not form a complete pair.'));
+                }
+                $published = $this->_locked(self::CACHE_LOCK, function () use ($generation, $stage, $files): bool {
+                    return $this->_publish($generation, $stage, $files);
+                });
+                if (!$published) {
+                    throw new \RuntimeException(_('The verified firmware cache could not be published.'));
+                }
+            } finally {
+                if (@readlink($this->_path(self::ACTIVE)) !== $generation) {
+                    $path = is_dir($stage) ? $stage : $this->_path($generation);
+                    self::_discardGeneration($path);
+                }
+            }
+            return count($files) - count(self::METADATA);
+        }, LOCK_EX | LOCK_NB);
+        if ($result === null) {
+            throw new \RuntimeException(_('The firmware cache is busy or unavailable.'));
+        }
+        return $result;
+    }
+
+    /**
+     * Publishes the snapshot and carries forward CABs the source did not hold.
+     *
+     * @param string $generation New directory name
+     * @param string $stage      Verified staged directory
+     * @param array  $files      Source file manifest
+     *
+     * @return bool
+     */
+    private function _publish(string $generation, string $stage, array $files): bool
+    {
+        $previous = $this->_activeDir();
+        foreach (self::_cabNames($previous) as $name) {
+            if (isset($files[$name])) {
+                continue;
+            }
+            // FOS cannot be served this file either, so it must not stop
+            // the pull.
+            if (!is_readable($previous . '/' . $name)) {
+                $this->_fault(sprintf('%s is not readable; the pull leaves it out', $previous . '/' . $name));
+                continue;
+            }
+            if (!$this->_carry($previous . '/' . $name, $stage . '/' . $name)) {
+                return false;
+            }
+        }
+        // A server that has newer LVFS metadata than the source keeps it:
+        // older metadata can lack a release this server has approved.
+        if (self::_pairState($previous) === 'available'
+            && self::_pairTime($previous) > self::_pairTime($stage)
+        ) {
+            foreach (self::METADATA as $name) {
+                if (!@unlink($stage . '/' . $name)
+                    || !$this->_carry($previous . '/' . $name, $stage . '/' . $name)
+                ) {
+                    return false;
+                }
+            }
+        }
+        $next = $this->_path($generation);
+        if (!@rename($stage, $next)) {
+            return false;
+        }
+        $pointer = $this->_path($generation . '.link');
+        if (!@symlink($generation, $pointer)) {
+            return false;
+        }
+        if (!@rename($pointer, $this->_path(self::ACTIVE))) {
+            @unlink($pointer);
+            return false;
+        }
+        clearstatcache(true, $this->_path(self::ACTIVE));
+        // Keep the preceding directory for FOS requests that already resolved
+        // a path. Aging also allows already-open files to finish streaming.
+        foreach ((array)@scandir($this->_dir) as $entry) {
+            $dir = $this->_path($entry);
+            if ($dir !== $previous && $dir !== $next
+                && preg_match(self::GENERATION, $entry) === 1
+                && !is_link($dir) && is_dir($dir)
+                && (int)@filemtime($dir) < time() - 3600
+            ) {
+                self::_discardGeneration($dir);
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Brings one file of the active cache into the next one.
+     *
+     * The kernel can refuse a hard link to a file that another user owns
+     * (fs.protected_hardlinks), such as a CAB an administrator copied in as
+     * root. The file is then copied.
+     *
+     * @param string $from the file in the active cache
+     * @param string $to   its place in the next one
+     *
+     * @return bool
+     */
+    private function _carry(string $from, string $to): bool
+    {
+        if (@link($from, $to)) {
+            return true;
+        }
+        $size = self::_fileSize($from);
+        $time = @filemtime($from);
+        $free = call_user_func($this->_freeBytes, $this->_dir);
+        return $size !== null && $time !== false && $free !== false
+            && SoftwareCache::hasRoom($free - $size)
+            && @copy($from, $to)
+            && self::_fileSize($to) === $size
+            && @touch($to, $time);
+    }
+
+    /**
+     * When the metadata pair was fetched from the LVFS: its older file.
+     *
+     * @param string $dir Cache generation
+     *
+     * @return int
+     */
+    private static function _pairTime(string $dir): int
+    {
+        return min(
+            (int)@filemtime($dir . '/' . self::METADATA[0]),
+            (int)@filemtime($dir . '/' . self::METADATA[1])
+        );
+    }
+
+    /**
+     * Deletes only files in a private cache generation owned by this feature.
+     *
+     * @param string $dir Generation directory
+     *
+     * @return void
+     */
+    private static function _discardGeneration(string $dir): void
+    {
+        foreach ((array)@scandir($dir) as $name) {
+            if ($name !== '.' && $name !== '..') {
+                @unlink($dir . '/' . $name);
+            }
+        }
+        @rmdir($dir);
+    }
+
+    /**
+     * Checks catalog structure and its metadata SHA-256. Vendor signature
+     * verification is performed by FOS against its installed LVFS trust.
+     *
+     * @param string $dir Cache generation
+     *
+     * @return string available, missing or invalid
+     */
+    private static function _pairState(string $dir): string
+    {
+        list($metadata, $catalog) = self::METADATA;
+        $data = $dir . '/' . $metadata;
+        $signature = $dir . '/' . $catalog;
+        if ((!file_exists($data) && !is_link($data)) || (!file_exists($signature) && !is_link($signature))) {
+            return 'missing';
+        }
+        $size = self::_fileSize($signature);
+        if ($size === null || $size > self::CATALOG_MAX || self::_fileSize($data) === null
+            || @file_get_contents($data, false, null, 0, 4) !== "\x28\xb5\x2f\xfd"
+        ) {
+            return 'invalid';
+        }
+        $compressed = @file_get_contents($signature, false, null, 0, self::CATALOG_MAX + 1);
+        $json = $compressed === false ? false : @gzdecode($compressed, self::CATALOG_MAX);
+        $doc = $json === false ? null : json_decode($json, true, 16);
+        $digest = @hash_file('sha256', $data);
+        foreach ((array)($doc['Items'] ?? []) as $item) {
+            if (!is_array($item)
+                || ($metadata !== ($item['Id'] ?? null) && !in_array($metadata, (array)($item['AliasIds'] ?? []), true))
+            ) {
+                continue;
+            }
+            $matches = false;
+            $signed = false;
+            foreach ((array)($item['Blobs'] ?? []) as $blob) {
+                if (!is_array($blob) || !is_string($blob['Data'] ?? null)) {
+                    continue;
+                }
+                $kind = $blob['Kind'] ?? null;
+                $matches = $matches || ($kind === 1 && $digest !== false && hash_equals($digest, $blob['Data']));
+                $signed = $signed || ($kind === 3 && strpos($blob['Data'], '-----BEGIN PKCS7-----') === 0);
+            }
+            if ($matches && $signed) {
+                return 'available';
+            }
+        }
+        return 'invalid';
+    }
+
+    /**
+     * Lists the regular CAB files held by a cache generation.
+     *
+     * @param string $dir Cache generation
+     *
+     * @return array
+     */
+    private static function _cabNames(string $dir): array
+    {
+        $names = [];
+        foreach ((array)@scandir($dir) as $name) {
+            if (preg_match(self::CAB_NAME, $name) === 1
+                && self::_fileSize($dir . '/' . $name) !== null
+            ) {
+                $names[] = $name;
+            }
+        }
+        return $names;
+    }
+
+    /**
+     * Reads size and digest through one open file.
+     *
+     * @param string $path Cache file
+     *
+     * @return array|null
+     */
+    private static function _fileInfo(string $path): ?array
+    {
+        $handle = self::_fileSize($path) === null ? false : @fopen($path, 'rb');
+        if ($handle === false) {
+            return null;
+        }
+        try {
+            $info = fstat($handle);
+            $hash = hash_init('sha256');
+            return $info !== false && hash_update_stream($hash, $handle) === $info['size']
+                ? ['size' => $info['size'], 'mtime' => $info['mtime'], 'sha256' => hash_final($hash)]
+                : null;
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    /**
+     * Accepts only nonempty regular cache files within the cache's size cap.
+     *
+     * @param string $path Cache file
+     *
+     * @return int|null
+     */
+    private static function _fileSize(string $path): ?int
+    {
+        clearstatcache(true, $path);
+        $size = !is_link($path) && is_file($path) ? @filesize($path) : false;
+        return $size !== false && $size > 0 && $size <= self::MAX_BYTES ? $size : null;
+    }
+
+    /**
+     * The current generation or the existing flat cache before the first pull.
+     *
+     * @return string
+     */
+    private function _activeDir(): string
+    {
+        $pointer = $this->_path(self::ACTIVE);
+        clearstatcache(true, $pointer);
+        $target = @readlink($pointer);
+        if ($target !== false && preg_match(self::GENERATION, $target) === 1) {
+            return $this->_path($target);
+        }
+        return $this->_dir;
+    }
+
+    /**
+     * Pins the active directory for a cache operation while publication waits.
+     *
+     * @param callable $work Cache operation
+     *
+     * @return mixed
+     */
+    private function _withActiveCache(callable $work)
+    {
+        return $this->_locked(self::CACHE_LOCK, function () use ($work) {
+            $root = $this->_dir;
+            $this->_dir = $this->_activeDir();
+            try {
+                return $work();
+            } finally {
+                $this->_dir = $root;
+            }
+        }, LOCK_SH);
+    }
+
+    /**
      * The file to send for a request, or null for a 404.
      *
      * @param string $mac    the MAC FOS sent
@@ -221,12 +785,40 @@ final class FirmwareCache
      */
     public function resolve(string $mac, string $file, string $sha256): ?string
     {
+        $path = $this->_resolve($mac, $file, $sha256, false);
+        return is_string($path) ? $path : null;
+    }
+
+    /**
+     * Opens a task-authorized file before releasing the publication lock.
+     *
+     * @param string $mac    The MAC FOS sent
+     * @param string $file   Cache file name
+     * @param string $sha256 Expected CAB digest
+     *
+     * @return resource|null
+     */
+    public function openResolved(string $mac, string $file, string $sha256)
+    {
+        $file = $this->_resolve($mac, $file, $sha256, true);
+        return is_resource($file) ? $file : null;
+    }
+
+    /**
+     * Applies the same FOS task and CAB checks to both entry points.
+     *
+     * @param string $mac    The MAC FOS sent
+     * @param string $file   Cache file name
+     * @param string $sha256 Expected CAB digest
+     * @param bool   $open   Open the file under the publication lock
+     *
+     * @return string|resource|null
+     */
+    private function _resolve(string $mac, string $file, string $sha256, bool $open)
+    {
         $metadata = in_array($file, self::METADATA, true);
         // The names are checked first: a bad name costs no database query.
-        if (!$metadata
-            && (1 !== preg_match(self::CAB_NAME, $file)
-            || 1 !== preg_match(self::SHA256, $sha256))
-        ) {
+        if (!$metadata && !self::validCab($file, $sha256)) {
             return null;
         }
         $type = self::_updatingType($mac);
@@ -247,9 +839,12 @@ final class FirmwareCache
         ) {
             return null;
         }
-        return $metadata
-            ? $this->_metadata($file)
-            : $this->_cab($file, $sha256);
+        return $this->_withActiveCache(function () use ($metadata, $file, $sha256, $open) {
+            $path = $metadata
+                ? $this->_metadata($file)
+                : $this->_cab($file, $sha256);
+            return !$open || $path === null ? $path : (@fopen($path, 'rb') ?: null);
+        });
     }
 
     /**
@@ -420,6 +1015,7 @@ final class FirmwareCache
                 },
             ];
             if (!self::isCacheTask($Task)
+                || self::isOffline()
                 || '1' !== trim((string)$io['switch']())
                 || '' === $ip
             ) {
@@ -473,13 +1069,14 @@ final class FirmwareCache
      */
     private function _metadata(string $file)
     {
-        if (!$this->_pairIsFresh()) {
+        if (!self::isOffline() && !$this->_pairIsFresh()) {
             $this->_locked(
                 'metadata.lock',
                 function () {
                     // Checked again under the lock: the request that held it
                     // may have refreshed the pair, or failed to.
                     if (!$this->_pairIsFresh()
+                        && !self::isOffline()
                         && !$this->_failedRecently($this->_path('metadata.attempt'))
                         && $this->_hasRoom()
                     ) {
@@ -552,6 +1149,15 @@ final class FirmwareCache
                 // Another request may have fetched it while this one waited.
                 if ($this->_holds($path, $sha256)) {
                     return $path;
+                }
+                if (self::isOffline()) {
+                    $marker = $this->_path('.cab-' . hash('sha256', $file . ':' . $sha256) . '.offline');
+                    $once = @fopen($marker, 'x');
+                    if (false !== $once) {
+                        fclose($once);
+                        $this->_fault(sprintf('%s is missing or invalid in offline mode', $file));
+                    }
+                    return null;
                 }
                 // Hash both fields to keep the marker name short even for
                 // the longest CAB name. Check and update it under the CAB lock.
@@ -628,9 +1234,10 @@ final class FirmwareCache
      */
     private function _holds(string $path, string $sha256)
     {
-        clearstatcache(true, $path);
-        return is_file($path)
-            && hash_equals($sha256, (string)hash_file('sha256', $path));
+        $size = self::_fileSize($path);
+        return $size !== null
+            && $size <= $this->_maxBytes
+            && hash_equals($sha256, (string)@hash_file('sha256', $path));
     }
 
     /**
@@ -683,10 +1290,11 @@ final class FirmwareCache
      *
      * @param string   $name the lock file name
      * @param callable $work the work
+     * @param int      $mode flock operation
      *
      * @return mixed what the work returns, or null when there is no lock
      */
-    private function _locked(string $name, callable $work)
+    private function _locked(string $name, callable $work, int $mode = LOCK_EX)
     {
         $fh = @fopen($this->_path($name), 'c');
         if (false === $fh) {
@@ -694,7 +1302,7 @@ final class FirmwareCache
             return null;
         }
         try {
-            return flock($fh, LOCK_EX) ? $work() : null;
+            return flock($fh, $mode) ? $work() : null;
         } finally {
             fclose($fh);
         }

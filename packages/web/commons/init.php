@@ -1546,13 +1546,16 @@ class Initiator
      * value: collapsed, a WinGet manifest's YAML indent broke and winget
      * refused the manifest (forum 18341).
      *
+     * So does a metrics reply (ADR 0067), whose label values are data too. Its
+     * text/plain names version=0.0.4, so no other plain text matches.
+     *
      * @param string $buffer The rendered page.
      *
      * @return string
      */
     public static function sanitizeOutput(string $buffer): string
     {
-        // The last Content-Type set is the one PHP sends. Route::_contentType()
+        // The last Content-Type set is the one PHP sends. RouteResponse::_contentType()
         // reads it the same way; a fix to one belongs in both.
         $typeHeader = '';
         foreach (headers_list() as $line) {
@@ -1561,6 +1564,9 @@ class Initiator
             }
         }
         if (preg_match('#^content-type:\s*application/(?:[\w.-]+\+)?json\b#i', $typeHeader)) {
+            return $buffer;
+        }
+        if (preg_match('#^content-type:\s*(?:application/openmetrics-text|text/plain;\s*version=0\.0\.4)\s*(?:;|$)#i', $typeHeader)) {
             return $buffer;
         }
         // DELIM_CAPTURE keeps the matched blocks in the list, at the odd
