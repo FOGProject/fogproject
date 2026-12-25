@@ -311,8 +311,8 @@ DB_backup_path="$box/file/backups/"
 backup="$box/file/backups/fog_web_${version}.BACKUP"
 run
 stopped "$webdirdest"
-# The reason after the path depends on the coreutils version.
-[[ $out == *"Error:"*"mkdir: "*"$box/file"* ]]
+# GNU and uutils (Ubuntu 26.04) word the rest differently.
+[[ $out == *"Error:      mkdir: "* ]]
 check "the message shows the error" $?
 
 # --- the marker cannot be written --------------------------------------------
