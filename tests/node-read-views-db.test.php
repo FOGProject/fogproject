@@ -98,7 +98,7 @@ $pdo->exec(
     . " `ngmRootPath`, `ngmFTPPath`, `ngmSnapinPath`, `ngmHostname`, `ngmUser`, `ngmPass`, `ngmKey`) VALUES"
     . " (1, 'n1', 1, '1', '1', '/images', '/images', '" . $tmp . "/snapins', '127.0.0.1', 'u1', 'ngmpass-1', 'ngmkey-1'),"
     . " (2, 'n2', 1, '0', '1', '/images', '/images', '" . $tmp . "/snapins', '127.0.0.2', 'u2', 'ngmpass-2', 'ngmkey-2'),"
-    . " (3, 'n3', 2, '1', '1', '/images', '/images', '" . $tmp . "/snapins', '127.0.0.3', 'u3', 'ngmpass-3', 'ngmkey-3')"
+    . " (3, 'n3', 2, '1', '1', '/images', '/images', '" . $tmp . "/snapins', '10.9.0.3', 'u3', 'ngmpass-3', 'ngmkey-3')"
 );
 nodeReportRigImage($pdo, 10);
 $pdo->exec("INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (10, 1, 1), (10, 2, 0)");
@@ -590,7 +590,8 @@ $t->check(
 // The questions of the replicator before it writes to a node (#3834), on the
 // node connection. The files are in group 2 only.
 $atNode = static function (int $group) use ($tmp): array {
-    $ip = 1 === $group ? '127.0.0.1' : '127.0.0.3';
+    // Every loopback address is this server, so node 3 has another one.
+    $ip = 1 === $group ? '127.0.0.1' : '10.9.0.3';
     // Called by name, as above.
     $at = (object)['id' => 1 === $group ? 1 : 3, 'storagegroupID' => $group, 'ip' => $ip, 'ftppath' => '/images'];
     $refusal = call_user_func([\FOG\Items\Image::class, 'copyRefusal'], $at, '/images', 'bin/files', 10, []);
