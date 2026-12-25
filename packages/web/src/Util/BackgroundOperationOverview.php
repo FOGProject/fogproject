@@ -85,7 +85,6 @@ class BackgroundOperationOverview
             'configuredSource' => null,
             'destination' => null,
             'configuredPool' => null,
-            'imageGeneration' => null,
             'group' => null,
             'image' => null,
             'targetImage' => null,

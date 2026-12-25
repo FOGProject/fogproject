@@ -1259,7 +1259,6 @@ class SyncPathManagement extends FOGPage
             'recordedAt' => _('Recorded %s'),
             'configuredSource' => _('Configured source: %s'),
             'configuredPool' => _('Configured target pool: %s'),
-            'imageGeneration' => _('Current image generation: %s'),
             'loading' => _('Loading background operations…'),
             'loadFail' => _('Unable to load background operations.'),
             'empty' => _('No background operations are visible.'),

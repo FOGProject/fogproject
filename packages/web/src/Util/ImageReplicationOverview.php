@@ -118,7 +118,8 @@ class ImageReplicationOverview extends FOGBase implements BackgroundOperationPro
                     (int)$row['poolEnabled'] === 1 ? _('Pool #%d') : _('Pool #%d (disabled)'),
                     $row['poolID']
                 ),
-                'imageGeneration' => $generation,
+                'sourceGeneration' => 'unknown' === $state ? null : (int)$row['gen'],
+                'targetGeneration' => $generation,
                 'status' => $state,
                 'message' => $reason,
                 'lastAttempt' => 'refused' === $state ? ImageIntegrity::timeDisplay($row['attempt']) : null,

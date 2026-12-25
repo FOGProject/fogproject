@@ -51,7 +51,7 @@ $t->check('Pool configuration does not confirm a wait or a copy',
     'Pool #52 (disabled)' === $byNode['Replica A']['configuredPool']
     && 'Pool #53' === $byNode['Replica B']['configuredPool']
     && 'unknown' === $byNode['Replica A']['status'] && null === $byNode['Replica A']['message']
-    && 7 === $byNode['Replica A']['imageGeneration']);
+    && 7 === $byNode['Replica A']['targetGeneration'] && null === $byNode['Replica A']['sourceGeneration']);
 
 $manager = new ImageVerificationManager();
 $manager->markRefused(1, 12, 'deleted');
@@ -59,13 +59,15 @@ $byNode = $rows();
 $integrity = array_column(ImageIntegrity::rows(1), null, 'nodeID');
 $t->check('The native Recently Deleted reason is shared with the image view and confined to its target',
     'refused' === $byNode['Replica A']['status']
+    && 7 === $byNode['Replica A']['sourceGeneration']
     && Image::refusalText('deleted', 'example-image') === $byNode['Replica A']['message']
     && $integrity[12]['message'] === $byNode['Replica A']['message']
     && 'unknown' === $byNode['Replica B']['status']);
 $db->exec('UPDATE images SET imageGeneration = 8 WHERE imageID = 1');
 $byNode = $rows();
 $t->check('A prior generation cannot confirm a current wait',
-    'unknown' === $byNode['Replica A']['status'] && null === $byNode['Replica A']['message']);
+    'unknown' === $byNode['Replica A']['status'] && null === $byNode['Replica A']['message']
+    && 8 === $byNode['Replica A']['targetGeneration'] && null === $byNode['Replica A']['sourceGeneration']);
 $db->exec('UPDATE imageGroupAssoc SET igaNewest = 1 WHERE igaImageID = 1 AND igaStorageGroupID = 20');
 $byNode = $rows();
 $t->check('A source change updates configured edges without attributing old status to the new source',

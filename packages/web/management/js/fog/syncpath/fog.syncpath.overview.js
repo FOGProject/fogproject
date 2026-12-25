@@ -229,11 +229,6 @@
                     return row.configuredPool;
                 }));
             }
-            if (row.imageGeneration != null) {
-                details.unshift(i18n.imageGeneration.replace('%s', function() {
-                    return row.imageGeneration;
-                }));
-            }
             if (row.recordedAt) {
                 details.unshift(i18n.recordedAt.replace('%s', function() {
                     return row.recordedAt;
