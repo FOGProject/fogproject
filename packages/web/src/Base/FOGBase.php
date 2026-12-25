@@ -17,6 +17,7 @@ namespace FOG\Base;
 
 use FOG\Auth\Authorization;
 use FOG\Auth\CSRF;
+use FOG\Auth\LoginRateLimit;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
@@ -3547,9 +3548,15 @@ abstract class FOGBase
      *
      * Three shapes have to read back, because FOG's own settings accept all
      * of them: what an admin types (raw), what a script may store (base64),
-     * and an aesdecrypt-able value written by an older tool. aesdecrypt()
-     * returns anything without a `|` unchanged, so it is safe to run over
-     * all of them. A value aesdecrypt() cannot decrypt comes back as ''.
+     * and an aesdecrypt-able value written by an older tool.
+     *
+     * A sealed value starts with its IV: 32 hex digits, then a `|`. Only that
+     * shape goes to aesdecrypt(), and one it cannot decrypt comes back as ''.
+     * Any other text with a `|` in it is a password that somebody typed.
+     *
+     * FOG 1.9 seals with a key file and marks the value `fogsec1:`. A server
+     * that went back to this release cannot open it, so it reads as '': a
+     * client must not try to join a domain with the ciphertext.
      *
      * The base64 test is STRICT, deliberately. The older copies of this idiom
      * asked `if ($x = base64_decode($test))`, and non-strict base64_decode
@@ -3574,7 +3581,12 @@ abstract class FOGBase
         if ('' === $pass) {
             return '';
         }
-        $pass = (string)self::aesdecrypt($pass);
+        if (1 === preg_match('/^fogsec1:[0-9a-f]{32}\|/i', $pass)) {
+            return '';
+        }
+        if (1 === preg_match('/^[0-9a-f]{32}\|/i', $pass)) {
+            $pass = (string)self::aesdecrypt($pass);
+        }
         $decoded = base64_decode($pass, true);
         if (false !== $decoded
             && '' !== $decoded
@@ -3604,6 +3616,13 @@ abstract class FOGBase
             return $encdata;
         }
         $data = explode('|', $encdata);
+        // pack() warns for each character that is not hex and names it, so a
+        // value that is not a ciphertext ended up in the PHP error log.
+        foreach (array_slice($data, 0, $key ? 2 : 3) as $part) {
+            if ('' !== $part && (!ctype_xdigit($part) || strlen($part) % 2)) {
+                return '';
+            }
+        }
         // An IV of the wrong length is not a ciphertext of this cipher:
         // openssl would pad it and warn (#2831).
         if (!($iv = pack('H*', $data[0])) || strlen($iv) !== $iv_size) {
@@ -5487,6 +5506,10 @@ abstract class FOGBase
      * Returns a User either way, exactly like attemptLogin(), so callers
      * MUST test isValid(). A returned object is never itself the answer.
      *
+     * The lockout of the boot sign-ins applies here (#3633). A locked address
+     * gets a user that is not valid, and no password is tested. A request
+     * with no name and no password is no attempt. A test that throws counts.
+     *
      * @param string $username the username to attempt
      * @param string $password the password to attempt
      *
@@ -5494,8 +5517,23 @@ abstract class FOGBase
      */
     public static function authenticateOnly($username, $password)
     {
-        return (new User())
-            ->authenticate($username, $password);
+        $ip = LoginRateLimit::remoteIP();
+        if (LoginRateLimit::locked($ip)) {
+            return new User();
+        }
+        $signedIn = false;
+        try {
+            $user = (new User())
+                ->authenticate($username, $password);
+            $signedIn = $user->isValid();
+            return $user;
+        } finally {
+            if ($signedIn) {
+                LoginRateLimit::clear($ip, (string)$username);
+            } elseif ('' !== (string)$username || '' !== (string)$password) {
+                LoginRateLimit::recordBad($ip, (string)$username);
+            }
+        }
     }
     /**
      * Clears the mac lookup table

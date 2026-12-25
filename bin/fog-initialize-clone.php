@@ -73,6 +73,14 @@ function fogInitializeClone(\PDO $pdo, string $expected): array
         // The clone has a new identity, so the source's bindings are not its own.
         $pdo->exec('DELETE FROM remoteApplyPeers');
         $pdo->exec('DELETE FROM remoteApplyObjects');
+        $hasSchedules = $pdo->query("SELECT ENGINE FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='remoteApplySchedules'")->fetchColumn();
+        if (false !== $hasSchedules) {
+            if ('InnoDB' !== $hasSchedules) {
+                throw new \LogicException('The schedule table must be transactional.');
+            }
+            $pdo->exec('DELETE FROM remoteApplySchedules');
+        }
         $tokens = $pdo->exec('DELETE FROM apiTokens');
         $clients = $pdo->exec('DELETE FROM oauthClients');
         $pdo->exec("UPDATE users SET uAPIToken = '' WHERE uAPIToken <> ''");

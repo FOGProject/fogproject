@@ -178,10 +178,6 @@ msgid "%1$d of %2$d location(s) converted to sites with no network. %3$d host(s)
 msgstr ""
 
 #, php-format
-msgid "%1$d scope(s) created. They are disabled. %2$d host(s) were taken out of their location, so the scope now decides for them. %3$d host(s) outside the new scopes were pinned to their site."
-msgstr ""
-
-#, php-format
 msgid "%1$s \"%2$s\" (ID %3$s) failed to delete"
 msgstr ""
 
@@ -341,10 +337,6 @@ msgid "%1$s: %2$d host"
 msgid_plural "%1$s: %2$d hosts"
 msgstr[0] "Impressora já existe"
 msgstr[1] "Impressora já existe"
-
-#, php-format
-msgid "%1$s: %2$d host(s) have no address, so no row covers them. A row of this location created with Move hosts checked pins them to its site."
-msgstr ""
 
 #, php-format
 msgid "%1$s: %2$s"
@@ -530,10 +522,6 @@ msgstr[1] "Uma imagem já existe com este nome!"
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
 
-#, php-format
-msgid "%d host(s) could not leave their location, so Location still decides for them."
-msgstr ""
-
 #. translators: %d counts hosts
 #, php-format
 msgid "%d host(s) have the OU of the OU plugin as their own Organizational Unit."
@@ -595,10 +583,6 @@ msgid "%d module"
 msgid_plural "%d modules"
 msgstr[0] "Nome do módulo"
 msgstr[1] "Nome do módulo"
-
-#, php-format
-msgid "%d more offline hosts are not listed."
-msgstr ""
 
 #, php-format
 msgid "%d more outside your sites"
@@ -1535,12 +1519,6 @@ msgstr ""
 msgid "A host import by a caller without full access, when a row names the catch-all or a site the caller does not belong to. Nothing is imported."
 msgstr ""
 
-msgid "A host in a location ignores every scope, so a scope does nothing for it until you take it out of the location. The helper moves each host to its new scope, or pins it to its site when no new scope covers it."
-msgstr ""
-
-msgid "A host in a location ignores every scope. With Move hosts checked, FOG takes the location's hosts whose address is in the new scope out of the location, so the scope decides for them. FOG pins the location's other hosts to the same site and takes them out too. Clear Move hosts to keep the hosts of that network in the location."
-msgstr ""
-
 msgid "A host marked slow is not one of the hosts to task"
 msgstr ""
 
@@ -1607,10 +1585,6 @@ msgstr "Sem Imagem definida para este alojamento"
 
 msgid "A local interface of this server is in this network. Use the Direct kind."
 msgstr ""
-
-#, fuzzy
-msgid "A location already exists with this name!"
-msgstr "Uma imagem já existe com este nome!"
 
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
@@ -1904,9 +1878,6 @@ msgstr ""
 msgid "A scheduled time is required"
 msgstr "Um nome de imagem é necessário!"
 
-msgid "A scope is saved disabled, and it hands out no addresses."
-msgstr ""
-
 #, fuzzy
 msgid "A scope with this name already exists."
 msgstr "Um nome de host com esse nome já existe."
@@ -1927,6 +1898,10 @@ msgstr "Um nome de host com esse nome já existe."
 #, fuzzy
 msgid "A selected group does not exist"
 msgstr "O método não existe"
+
+#, fuzzy
+msgid "A selected group is no longer visible in the source export."
+msgstr " não existe mais"
 
 #, fuzzy
 msgid "A selected host does not exist."
@@ -2041,10 +2016,6 @@ msgstr "Uma imagem já existe com este nome!"
 #, fuzzy
 msgid "A storage group exists with this name!"
 msgstr "Uma imagem já existe com este nome!"
-
-#, fuzzy
-msgid "A storage group must be selected."
-msgstr "Grupo de armazenamento excluído"
 
 #, fuzzy
 msgid "A storage node already exists with this name!"
@@ -2368,9 +2339,6 @@ msgstr "Açao"
 msgid "Actions"
 msgstr "Ações"
 
-msgid "Activate Location again to run the helper."
-msgstr ""
-
 msgid "Activate Plugins"
 msgstr "Ative Plugins"
 
@@ -2546,10 +2514,6 @@ msgstr "Imagem"
 
 #, fuzzy
 msgid "Add image failed!"
-msgstr "Adicionar snap-in falhou!"
-
-#, fuzzy
-msgid "Add location failed!"
 msgstr "Adicionar snap-in falhou!"
 
 #, fuzzy
@@ -3089,6 +3053,10 @@ msgstr "tipo de tarefa não é válido"
 
 msgid "An API error. Branch on `code`. `error` repeats `detail` for clients written before the problem document."
 msgstr ""
+
+#, fuzzy
+msgid "An Apply is already running."
+msgstr "Conta já ligados"
 
 msgid "An HTML anchor to the object: \"Name - (id)\"."
 msgstr ""
@@ -4281,16 +4249,6 @@ msgstr "Opções de inicialização:"
 msgid "Boot files"
 msgstr "Opções de inicialização:"
 
-msgid "Boot files come from site nodes. Use the scope checkbox."
-msgstr ""
-
-msgid "Boot files from"
-msgstr ""
-
-#, fuzzy
-msgid "Boot files from site nodes"
-msgstr "Opções de inicialização:"
-
 msgid "Boot menu order saved!"
 msgstr ""
 
@@ -4881,6 +4839,14 @@ msgstr "Salvar alterações"
 msgid "Changed while hashing, keeping the last known hash"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Changed: %1$s. Not changed: %2$s."
+msgstr "usuário criado"
+
+#, fuzzy, php-format
+msgid "Changed: %s."
+msgstr "Salvar alterações"
+
 msgid "Changing a retention window requires the audit manage permission"
 msgstr ""
 
@@ -5045,11 +5011,17 @@ msgstr "Interface"
 msgid "Choose a profile file."
 msgstr "Interface"
 
+msgid "Choose a schedule from 5 minutes to 24 hours and at least one resource."
+msgstr ""
+
 #, fuzzy
 msgid "Choose a site for the session."
 msgstr "Última versão"
 
 msgid "Choose a site. You belong to more than one."
+msgstr ""
+
+msgid "Choose a site. You cannot manage the site that is set now."
 msgstr ""
 
 #, fuzzy
@@ -5441,12 +5413,22 @@ msgstr "Não existem grupos neste servidor."
 msgid "Complete"
 msgstr "Completo"
 
+msgid "Complete a successful manual Apply from this pairing before enabling a schedule."
+msgstr ""
+
+msgid "Complete a successful manual Apply from this pairing first."
+msgstr ""
+
 msgid "Completed"
 msgstr "concluído"
 
 #, fuzzy
 msgid "Completed Time"
 msgstr "concluído"
+
+#, fuzzy
+msgid "Completed with items to review"
+msgstr "Não existem grupos neste servidor."
 
 msgid "Computed field. Returned by the API but not a column, and not settable."
 msgstr ""
@@ -5551,6 +5533,9 @@ msgstr ""
 msgid "Confirm the pin of the source before you save a token."
 msgstr ""
 
+msgid "Confirm the source certificate using manual Apply."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Confirm you would like to delete this %s"
 msgstr "Erro: falha ao baixar do kernel"
@@ -5590,6 +5575,10 @@ msgstr "tarefa inválido"
 #, php-format
 msgid "Conflict: %s %d %s (%s)"
 msgstr ""
+
+#, fuzzy
+msgid "Conflicts"
+msgstr "tarefa inválido"
 
 #, fuzzy
 msgid "Connection history"
@@ -5694,6 +5683,10 @@ msgstr "Não foi possível encontrar temporário filename"
 #, fuzzy
 msgid "Could not boot the WinPE task media."
 msgstr "Não foi possível ler o arquivo tmp."
+
+#, fuzzy
+msgid "Could not check"
+msgstr "Não foi possível criar impressora"
 
 #, fuzzy
 msgid "Could not check for the catch-all site, so the change is refused"
@@ -5929,6 +5922,9 @@ msgstr "Não foi possível ler o arquivo tmp."
 msgid "Could not stage the uploaded file"
 msgstr "Não foi possível ler o arquivo tmp."
 
+msgid "Could not start the scheduled Remote FOG Apply worker."
+msgstr ""
+
 #, fuzzy
 msgid "Could not update host"
 msgstr "Falha ao atualizar"
@@ -6034,10 +6030,6 @@ msgstr "Criar novo %s"
 
 #, fuzzy
 msgid "Create New LDAP Server"
-msgstr "Criar novo %s"
-
-#, fuzzy
-msgid "Create New Location"
 msgstr "Criar novo %s"
 
 msgid "Create New Module"
@@ -6212,10 +6204,6 @@ msgstr "Criar novo %s"
 
 #, fuzzy
 msgid "Create rule from selected"
-msgstr "Delete Selected"
-
-#, fuzzy
-msgid "Create selected scopes"
 msgstr "Delete Selected"
 
 #, fuzzy
@@ -6584,10 +6572,6 @@ msgstr "Largura padrão"
 #, fuzzy
 msgid "Default init, x86_64"
 msgstr "Largura padrão"
-
-#, fuzzy
-msgid "Default is disabled"
-msgstr "As doações são deficientes"
 
 #, fuzzy
 msgid "Default kernel, ARM64"
@@ -7230,6 +7214,9 @@ msgstr ""
 msgid "Dropped"
 msgstr "Desistiu"
 
+msgid "Due"
+msgstr ""
+
 msgid "Duplex"
 msgstr ""
 
@@ -7267,9 +7254,6 @@ msgid "Each of these is a public certificate. Downloading one is how you add thi
 msgstr ""
 
 msgid "Each request that still uses them logs a line that starts with FOG API deprecated, so you can find them."
-msgstr ""
-
-msgid "Each row is a site scope for the network that the hosts of a location checked in from. You can change the prefix and the name."
 msgstr ""
 
 msgid "Each row must be an object"
@@ -7361,12 +7345,13 @@ msgstr "ativado"
 msgid "Enable Domain Joining"
 msgstr ""
 
-msgid "Enable Sending via Location"
-msgstr ""
-
 #, fuzzy
 msgid "Enable on all hosts"
 msgstr "ativado"
+
+#, fuzzy
+msgid "Enable scheduled Apply"
+msgstr "Delete Selected"
 
 #, fuzzy
 msgid "Enable selected"
@@ -7459,6 +7444,13 @@ msgstr ""
 
 msgid "Enter an address to send the test email to."
 msgstr ""
+
+msgid "Enter an interval and destination site."
+msgstr ""
+
+#, fuzzy
+msgid "Enter valid source group IDs."
+msgstr "imagens"
 
 #, fuzzy
 msgid "Entry Type"
@@ -7731,10 +7723,6 @@ msgid "Export LDAP Servers"
 msgstr "Servidor LDAP"
 
 #, fuzzy
-msgid "Export Locations"
-msgstr "anfitrião Localização"
-
-#, fuzzy
 msgid "Export Module"
 msgstr "Hosts de exportação"
 
@@ -7951,6 +7939,9 @@ msgstr ""
 #, fuzzy
 msgid "FOG channel"
 msgstr "Núcleo"
+
+msgid "FOG could not check if WIM imaging is ready for this task."
+msgstr ""
 
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
@@ -8186,6 +8177,10 @@ msgstr ""
 #, php-format
 msgid "FTP login rejected by %s"
 msgstr ""
+
+#, fuzzy
+msgid "FTP path"
+msgstr "Caminho FTP"
 
 #, fuzzy
 msgid "Fail"
@@ -9652,17 +9647,6 @@ msgstr "hospedar Kernel"
 msgid "Host Kernel Arguments"
 msgstr "Hospedar argumentos do kernel"
 
-msgid "Host Location"
-msgstr "anfitrião Localização"
-
-#, fuzzy
-msgid "Host Location Update Success"
-msgstr "Instalar / Atualizar sucesso!"
-
-#, fuzzy
-msgid "Host Location Updated!"
-msgstr "Localização Atualizado"
-
 msgid "Host Login History"
 msgstr "Hospedar Entrada História"
 
@@ -9739,10 +9723,6 @@ msgstr "História imagem"
 
 #, fuzzy
 msgid "Host Update Fail"
-msgstr "Anfitrião Update Failed"
-
-#, fuzzy
-msgid "Host Update Location Fail"
 msgstr "Anfitrião Update Failed"
 
 #, fuzzy
@@ -9873,10 +9853,6 @@ msgstr "Diretório"
 msgid "Hosts assigned"
 msgstr "No nó associado"
 
-#, fuzzy
-msgid "Hosts covered"
-msgstr "Não disponível"
-
 #, fuzzy, php-format
 msgid "Hosts in %d sites"
 msgstr "Image Host"
@@ -9917,6 +9893,9 @@ msgstr ""
 #, fuzzy
 msgid "Hosts with this model"
 msgstr "não dentro desta"
+
+msgid "Hosts, MAC addresses, and inventory"
+msgstr ""
 
 #, fuzzy
 msgid "Hosts:"
@@ -9983,6 +9962,10 @@ msgstr "IP"
 
 msgid "IP Passed is incorrect"
 msgstr "IP Passou está incorreta"
+
+#, fuzzy
+msgid "IP address"
+msgstr "Endereço de IP"
 
 #, fuzzy
 msgid "IP version"
@@ -10720,10 +10703,6 @@ msgid "Import LDAP"
 msgstr "anfitrião Localização"
 
 #, fuzzy
-msgid "Import Locations"
-msgstr "anfitrião Localização"
-
-#, fuzzy
 msgid "Import Module"
 msgstr "Hosts de importação"
 
@@ -11080,6 +11059,10 @@ msgid "Interruption or wait recorded"
 msgstr ""
 
 #, fuzzy
+msgid "Interval in minutes"
+msgstr "minutos"
+
+#, fuzzy
 msgid "Invalid"
 msgstr "ID Inválido"
 
@@ -11100,10 +11083,6 @@ msgstr "unidade inválido passado"
 #, fuzzy
 msgid "Invalid IP"
 msgstr "ID Inválido"
-
-#, fuzzy
-msgid "Invalid Location selected"
-msgstr "Token inválido passado"
 
 msgid "Invalid Login"
 msgstr "Login inválido"
@@ -11405,9 +11384,6 @@ msgstr ""
 msgid "It must be between 3 and 50 characters."
 msgstr ""
 
-msgid "It tells the client to download snapins from"
-msgstr ""
-
 msgid "It will operate based on the fields the area typcially requires."
 msgstr ""
 
@@ -11518,9 +11494,6 @@ msgstr "Argumentos de kernel"
 #, fuzzy
 msgid "Kernels."
 msgstr "Núcleo"
-
-msgid "Kernels/Inits from location"
-msgstr "Kernels / inits de local"
 
 #, fuzzy
 msgid "Key"
@@ -11768,6 +11741,10 @@ msgstr "Bem sucedido"
 msgid "Last Used"
 msgstr "host criado"
 
+#, fuzzy
+msgid "Last attempt"
+msgstr "Ativo"
+
 msgid "Last check-in"
 msgstr ""
 
@@ -11832,6 +11809,10 @@ msgstr "host criado"
 #, fuzzy, php-format
 msgid "Last service cycle: %s"
 msgstr "host criado"
+
+#, fuzzy
+msgid "Last success"
+msgstr "Instalar / Atualizar sucesso!"
 
 #, fuzzy
 msgid "Last successful update"
@@ -11899,6 +11880,9 @@ msgid "Leave blank to keep the current password"
 msgstr ""
 
 msgid "Leave empty for a site that hosts are pinned to by hand."
+msgstr ""
+
+msgid "Leave empty for all visible records. When hosts are selected, the chosen groups include their visible hosts."
 msgstr ""
 
 msgid "Leave empty or enter 0 for unlimited image pulls."
@@ -12125,10 +12109,6 @@ msgstr "Listar todos os Grupos"
 msgid "List All LDAP Servers"
 msgstr "Listar todos os Impressoras"
 
-#, fuzzy
-msgid "List All Locations"
-msgstr "Listar todos os Snapins"
-
 msgid "List All Modules"
 msgstr "Listar todos os Nome do módulos"
 
@@ -12311,6 +12291,10 @@ msgid "Loading data to field"
 msgstr "Carregamento de dados para o campo %s"
 
 #, fuzzy
+msgid "Loading, please wait..."
+msgstr "Pendente..."
+
+#, fuzzy
 msgid "Loading..."
 msgstr "Pendente..."
 
@@ -12351,73 +12335,6 @@ msgstr "localizações"
 
 msgid "Local value changed since comparison."
 msgstr ""
-
-msgid "Location"
-msgstr "Localização"
-
-#, fuzzy
-msgid "Location Association"
-msgstr "Associação imagem"
-
-#, fuzzy
-msgid "Location Create Fail"
-msgstr "Snapin atualizada"
-
-#, fuzzy
-msgid "Location Create Success"
-msgstr "Instalar / Atualizar sucesso!"
-
-#, fuzzy
-msgid "Location Description"
-msgstr "Associação imagem"
-
-#, fuzzy
-msgid "Location Host Associations"
-msgstr "Associação imagem"
-
-msgid "Location Management"
-msgstr "Gestão local"
-
-msgid "Location Name"
-msgstr "Localização Nome"
-
-#, fuzzy
-msgid "Location Update Fail"
-msgstr "Localização Atualizado"
-
-#, fuzzy
-msgid "Location Update Success"
-msgstr "Instalar / Atualizar sucesso!"
-
-#, fuzzy
-msgid "Location added!"
-msgstr "Localização Nome"
-
-#, fuzzy
-msgid "Location could not count its host links, so nothing was removed."
-msgstr "Não foi possível ler arquivo temporário"
-
-msgid "Location is a plugin that allows your FOG Server"
-msgstr ""
-
-msgid "Location is retired in FOG 1.8. Network scopes now do its job by address:"
-msgstr ""
-
-#, fuzzy
-msgid "Location schema"
-msgstr "localizações"
-
-#, php-format
-msgid "Location still links %d host(s). Run Move from Location to scopes, or remove the hosts from their locations, then uninstall."
-msgstr ""
-
-#, fuzzy
-msgid "Location update failed!"
-msgstr "atualização Snapin falhou"
-
-#, fuzzy
-msgid "Location updated!"
-msgstr "Localização Atualizado"
 
 msgid "Locations"
 msgstr "localizações"
@@ -13065,10 +12982,6 @@ msgstr ""
 msgid "Move down"
 msgstr ""
 
-#, fuzzy
-msgid "Move hosts"
-msgstr "anfitrião"
-
 msgid "Move into the submenu above"
 msgstr ""
 
@@ -13110,10 +13023,6 @@ msgstr "Iniciar Sessão Multicast"
 #, fuzzy
 msgid "Multicast Sessions"
 msgstr "Iniciar Sessão Multicast"
-
-#, fuzzy
-msgid "Multicast runs from the site node."
-msgstr " | Este não é o nó mestre"
 
 #, fuzzy
 msgid "Multicast session"
@@ -13401,6 +13310,10 @@ msgid "Next Run"
 msgstr ""
 
 #, fuzzy
+msgid "Next due"
+msgstr "Não é um número"
+
+#, fuzzy
 msgid "Next problem"
 msgstr "Não é um número"
 
@@ -13576,6 +13489,10 @@ msgstr "Uma imagem já existe com este nome!"
 #, fuzzy
 msgid "No enabled storage node record is on this machine"
 msgstr "Uma imagem já existe com este nome!"
+
+#, fuzzy
+msgid "No enabled storage node takes captures."
+msgstr "anfitrião Localização"
 
 #, fuzzy
 msgid "No error report was recorded for this task."
@@ -13761,6 +13678,10 @@ msgid "No lease"
 msgstr ""
 
 #, fuzzy
+msgid "No limit"
+msgstr "Nome do módulo"
+
+#, fuzzy
 msgid "No link established to the database"
 msgstr "Sem conexão com o banco de dados"
 
@@ -13775,6 +13696,9 @@ msgstr "Nenhum arquivo foi transferido"
 #, fuzzy
 msgid "No longer in the export of this server"
 msgstr "Não há locais neste servidor."
+
+msgid "No longer visible"
+msgstr ""
 
 msgid "No mac addresses to be removed"
 msgstr ""
@@ -14092,6 +14016,10 @@ msgid "No such boot PIN."
 msgstr ""
 
 #, fuzzy
+msgid "No such boot media."
+msgstr "imagens"
+
+#, fuzzy
 msgid "No such delivery."
 msgstr "imagens"
 
@@ -14368,6 +14296,10 @@ msgstr ""
 
 msgid "Not cached: the cache reads only the public winget source."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Not changed: %s."
+msgstr "imagens"
 
 #, fuzzy
 msgid "Not checked"
@@ -14733,9 +14665,6 @@ msgstr ""
 msgid "Nothing was restored, because another change to the same items ran at the same time. Try again."
 msgstr ""
 
-msgid "Nothing was saved. Fix the rows marked."
-msgstr ""
-
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
@@ -14796,10 +14725,6 @@ msgstr ""
 msgid "OU"
 msgstr ""
 
-#, fuzzy
-msgid "OU Association"
-msgstr "Associação imagem"
-
 msgid "OU Browse Base"
 msgstr ""
 
@@ -14842,9 +14767,6 @@ msgstr "Instalar / Atualizar sucesso!"
 msgid "OU added!"
 msgstr "Nome da impressora"
 
-msgid "OU is a plugin that allows you to predefine OU's and associate with hosts."
-msgstr ""
-
 #, fuzzy
 msgid "OU plugin"
 msgstr "Plugar"
@@ -14856,9 +14778,6 @@ msgstr "atualização do utilizador falhou"
 #, fuzzy
 msgid "OU updated!"
 msgstr "usuário atualizada"
-
-msgid "OUs"
-msgstr ""
 
 #, fuzzy
 msgid "Object"
@@ -15353,6 +15272,10 @@ msgstr "Outros Tag # 1"
 msgid "Other Tag #2"
 msgstr "Outros Tag # 2"
 
+#, fuzzy
+msgid "Other storage nodes are not shown"
+msgstr "Não foi possível ler arquivo temporário"
+
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
 
@@ -15379,6 +15302,9 @@ msgid "PHP extension zip is not installed; re-run the FOG installer"
 msgstr ""
 
 msgid "PHP has no mail command. Set sendmail_path in php.ini."
+msgstr ""
+
+msgid "PHP upload limit"
 msgstr ""
 
 msgid "PIN"
@@ -15563,6 +15489,22 @@ msgstr ""
 #, fuzzy
 msgid "Paused"
 msgstr "Do utilizador"
+
+msgid "Paused because a selected group is no longer in the source export."
+msgstr ""
+
+msgid "Paused because the pairing changed or the source refused the request. Run a manual Apply, then save the schedule again."
+msgstr ""
+
+msgid "Paused because the run failed several times. See fogsyncreplicator.log in the Log Viewer."
+msgstr ""
+
+#, fuzzy
+msgid "Paused because the source export was invalid or incomplete several times."
+msgstr "O método não existe"
+
+msgid "Paused because the user or permissions are unavailable."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "Paused: the grant request failed: %s"
@@ -16130,9 +16072,6 @@ msgstr ""
 msgid "Preferred over mapping straight to a role: the user group holds the roles, so policy stays in one place and the provider only decides who is in which bucket."
 msgstr ""
 
-msgid "Prefix"
-msgstr ""
-
 msgid "Prefix and router"
 msgstr ""
 
@@ -16334,10 +16273,6 @@ msgstr "Objeto"
 
 msgid "Prometheus metrics"
 msgstr ""
-
-#, fuzzy
-msgid "Propose scopes from locations"
-msgstr "Kernels / inits de local"
 
 #, fuzzy
 msgid "Proposed address"
@@ -16646,10 +16581,6 @@ msgstr ""
 
 msgid "Read the current pin"
 msgstr ""
-
-#, fuzzy
-msgid "Read the documentation"
-msgstr "Localização"
 
 msgid "Read the paired server firmware cache"
 msgstr ""
@@ -17845,6 +17776,9 @@ msgstr "Snapin Run com o argumento"
 msgid "Run With interpreter."
 msgstr ""
 
+msgid "Run as"
+msgstr ""
+
 msgid "Run before software"
 msgstr ""
 
@@ -17974,6 +17908,10 @@ msgstr ""
 msgid "Save order"
 msgstr ""
 
+#, fuzzy
+msgid "Save schedule"
+msgstr "Cronograma"
+
 msgid "Save the pairing token before using this source for agent approval."
 msgstr ""
 
@@ -18040,6 +17978,18 @@ msgid "Schedule Power"
 msgstr "Scheduler"
 
 #, fuzzy
+msgid "Schedule saved."
+msgstr "Scheduler"
+
+#, fuzzy
+msgid "Scheduled Apply"
+msgstr "Cronograma"
+
+#, fuzzy
+msgid "Scheduled Apply runs on the main server."
+msgstr "Não existem grupos neste servidor."
+
+#, fuzzy
 msgid "Scheduled Power Management Tasks"
 msgstr "Gerenciamento de usuários"
 
@@ -18103,10 +18053,6 @@ msgstr "Instalar / Atualizar sucesso!"
 
 msgid "Scope"
 msgstr ""
-
-#, fuzzy
-msgid "Scope Name"
-msgstr "Nome do módulo"
 
 msgid "Scopes"
 msgstr ""
@@ -18906,6 +18852,12 @@ msgstr "atualização do Service falhou"
 msgid "Set on all"
 msgstr "atualização do Service falhou"
 
+msgid "Set the IP address of this storage node first. \"Turn on for WIM imaging\" does not change a node with no address."
+msgstr ""
+
+msgid "Set the TLS pin of this storage node first. \"Turn on for WIM imaging\" does not change a node with no pin."
+msgstr ""
+
 #, fuzzy
 msgid "Set the catch-all site"
 msgstr "Falha ao criar Snapin Job"
@@ -19015,10 +18967,6 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
-msgstr ""
-
-#, php-format
-msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
@@ -19229,10 +19177,6 @@ msgstr ""
 #, php-format
 msgid "Site node %s has not started this session. Either FOGMulticastManager is not running on it, or the image is missing on it. Check its log."
 msgstr ""
-
-#, fuzzy
-msgid "Site nodes"
-msgstr "Nó de armazenamento"
 
 #, fuzzy
 msgid "Site nodes from storage group"
@@ -19590,9 +19534,6 @@ msgstr "Grupo"
 msgid "Snapins are set up on each snapin's own page. The Storage Sync service copies them."
 msgstr ""
 
-msgid "Snapins come from site nodes."
-msgstr ""
-
 msgid "Snapins run in this order. The order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task; otherwise it sets the order snapins are sent."
 msgstr ""
 
@@ -19718,12 +19659,19 @@ msgid "Source Images Fail"
 msgstr "Carga falhou: %s"
 
 #, fuzzy
+msgid "Source group IDs"
+msgstr "imagens"
+
+#, fuzzy
 msgid "Source host"
 msgstr "anfitrião"
 
 #, fuzzy
 msgid "Source host ID"
 msgstr "Carga falhou: %s"
+
+msgid "Source or database unavailable. A retry is scheduled."
+msgstr ""
 
 #, fuzzy
 msgid "Source value"
@@ -20034,10 +19982,6 @@ msgid "Storage Node Name is required"
 msgstr "Adicionar snap-in falhou!"
 
 #, fuzzy
-msgid "Storage Node Protocol"
-msgstr "IP nó de armazenamento"
-
-#, fuzzy
 msgid "Storage Node SSL Path"
 msgstr "IP nó de armazenamento"
 
@@ -20142,10 +20086,6 @@ msgstr "Nó de Armazenamento Atualizado"
 #, fuzzy
 msgid "Storage group"
 msgstr "Grupo de armazenamento"
-
-#, fuzzy, php-format
-msgid "Storage group %s (its enabled nodes at boot)"
-msgstr "Grupo de armazenamento Atualizado"
 
 #, fuzzy, php-format
 msgid "Storage group %s:"
@@ -20313,6 +20253,10 @@ msgid "Success. No object or message is returned; the body is a placeholder (\"\
 msgstr ""
 
 #, fuzzy
+msgid "Successful"
+msgstr "Acesso"
+
+#, fuzzy
 msgid "Successfully deleted"
 msgstr "atualizado com sucesso"
 
@@ -20430,6 +20374,9 @@ msgstr ""
 msgid "TLS Pin"
 msgstr ""
 
+msgid "TLS pin"
+msgstr ""
+
 #, fuzzy
 msgid "TLS pin for remote FOG servers"
 msgstr "Não há snapins neste servidor."
@@ -20467,6 +20414,10 @@ msgstr ""
 
 msgid "Takes a list of names and returns an id for each: the existing object where the name is already taken, a newly created one otherwise. That pattern is often called an upsert -- update or insert -- and because the object may not exist yet it matches on the name rather than on an id. Safe to send repeatedly: the same names give the same ids back and no duplicates are made. Group only; every other class answers 400."
 msgstr ""
+
+#, fuzzy
+msgid "Takes captures"
+msgstr "host criado"
 
 msgid "Target"
 msgstr ""
@@ -20987,6 +20938,9 @@ msgstr "tipo de tarefa não é válido"
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "Não foi possível ler arquivo temporário"
 
+msgid "The Apply lock was lost."
+msgstr ""
+
 msgid "The CA certificate path is too long (255 characters max)"
 msgstr ""
 
@@ -21086,6 +21040,10 @@ msgstr[1] "Nenhum arquivo foi transferido"
 #, fuzzy
 msgid "The HTTPS certificate has expired"
 msgstr "Nenhum arquivo foi transferido"
+
+#, fuzzy
+msgid "The HTTPS pairing is unavailable."
+msgstr "Grupo de armazenamento Atualizado"
 
 msgid "The ID token carries no subject"
 msgstr ""
@@ -22588,6 +22546,10 @@ msgstr ""
 msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
 
+#, php-format
+msgid "The last run failed. A retry is scheduled, and the schedule pauses after %d failures."
+msgstr ""
+
 msgid "The leaf followed by the agent CA, PEM."
 msgstr ""
 
@@ -23102,6 +23064,9 @@ msgstr ""
 msgid "The pairing changed. Compare settings again."
 msgstr ""
 
+msgid "The pairing needs a new manual Apply."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The parent %s is not a submenu in the file or on this server."
 msgstr "Não há snapins neste servidor."
@@ -23210,11 +23175,19 @@ msgstr "tipo de tarefa não é válido"
 msgid "The pattern is longer than 250 characters."
 msgstr "não foi capaz de salvar"
 
+#, fuzzy, php-format
+msgid "The pause of the schedule for %1$s could not be audited: %2$s"
+msgstr "Não foi possível ler arquivo temporário"
+
 msgid "The payload bytes."
 msgstr ""
 
 msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
 msgstr ""
+
+#, fuzzy
+msgid "The permissions of the schedule user could not be read."
+msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -23610,8 +23583,28 @@ msgstr " | Arquivo ou o caminho não pode ser alcançado"
 msgid "The saved token cannot be read. Save it again."
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
+#, fuzzy
+msgid "The schedule change could not be audited."
+msgstr "foi atualizado com sucesso"
+
+#, fuzzy
+msgid "The schedule changed during the read."
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
 msgid "The schedule needs five fields: minute, hour, day of month, month and day of week"
 msgstr ""
+
+#, fuzzy
+msgid "The schedule user is disabled or no longer exists."
+msgstr " não existe mais"
+
+#, fuzzy
+msgid "The scheduled Apply could not be audited."
+msgstr "foi atualizado com sucesso"
+
+#, fuzzy, php-format
+msgid "The scheduled Apply from %1$s failed: %2$s"
+msgstr "imagem atualizada"
 
 #, fuzzy
 msgid "The scope is outside what this client may request."
@@ -23628,9 +23621,6 @@ msgstr "As doações são deficientes"
 #, fuzzy
 msgid "The scope was enabled."
 msgstr "Nenhum arquivo foi transferido"
-
-msgid "The scope will use the storage nodes inside its network."
-msgstr ""
 
 #, fuzzy
 msgid "The scopes granted, space-separated."
@@ -23806,6 +23796,9 @@ msgstr ""
 msgid "The setting for this file is empty."
 msgstr "tipo de tarefa não é válido"
 
+msgid "The settings changed after the list was made. Nothing was changed. Check the new list."
+msgstr ""
+
 #, fuzzy
 msgid "The settings could not be encoded."
 msgstr "foi atualizado com sucesso"
@@ -23974,6 +23967,10 @@ msgid "The source accepts the token. It offers %1$d images, %2$d ready to pull."
 msgstr ""
 
 #, fuzzy
+msgid "The source address could not be resolved."
+msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
 msgid "The source answers with the confirmed pin."
 msgstr " | Este não é o nó mestre"
 
@@ -23988,6 +23985,10 @@ msgstr "O método não existe"
 #, fuzzy
 msgid "The source does not list this image."
 msgstr "O método não existe"
+
+#, fuzzy
+msgid "The source export is temporarily unavailable."
+msgstr "Não existem grupos neste servidor."
 
 #, fuzzy
 msgid "The source firmware cache manifest is incomplete."
@@ -24025,6 +24026,10 @@ msgstr " não existe mais"
 
 msgid "The source no longer lists this image. The image stays disabled until a pull finishes."
 msgstr ""
+
+#, fuzzy
+msgid "The source pairing or export requires review."
+msgstr " | Este não é o nó mestre"
 
 #, fuzzy
 msgid "The source presents a different pin."
@@ -24483,6 +24488,14 @@ msgid "There is a host in a tasking"
 msgstr "Há uma série de tarefas"
 
 #, fuzzy
+msgid "There is no enabled storage node for this image."
+msgstr "Uma imagem já existe com este nome!"
+
+#, fuzzy
+msgid "There is no enabled storage node."
+msgstr " | Este não é o nó mestre"
+
+#, fuzzy
 msgid "There is no filter to save"
 msgstr "não foi capaz de salvar"
 
@@ -24564,6 +24577,9 @@ msgid "These plugins are still installed on disk, so forgetting them would achie
 msgstr ""
 
 msgid "These rules name this manufacturer. A manufacturer that a rule names cannot be deleted. Remove or move the rules on the page of their hardware model."
+msgstr ""
+
+msgid "These settings will be turned on. They apply to every image, snapin and boot file on the storage node, not only to WIM images."
 msgstr ""
 
 #, fuzzy
@@ -24980,9 +24996,6 @@ msgstr ""
 msgid "This is currently in %d sites (%s). Saving here replaces them all with the single site selected below. Use the site's own page to keep more than one."
 msgstr ""
 
-msgid "This is especially useful if you have multiple"
-msgstr ""
-
 msgid "This is not a valid server name. Use lowercase letters, digits and hyphens, with a dot between the parts. Each part has up to 63 characters."
 msgstr ""
 
@@ -25075,10 +25088,6 @@ msgstr ""
 msgid "This is what hosts report as installed (agent-reported), not the software FOG is configured to install."
 msgstr ""
 
-#, fuzzy
-msgid "This location does not exist."
-msgstr "O método não existe"
-
 #, fuzzy, php-format
 msgid "This machine already registered as %s"
 msgstr "Já está registado como"
@@ -25120,10 +25129,6 @@ msgstr ""
 #, fuzzy
 msgid "This network overlaps the primary network of the FOG server."
 msgstr "Não há snapins neste servidor."
-
-#, php-format
-msgid "This network overlaps the scope %s. No host of this location moves to that scope."
-msgstr ""
 
 #, fuzzy
 msgid "This node could not be found"
@@ -25338,10 +25343,6 @@ msgstr ""
 msgid "This setting cannot be changed for this DHCP engine."
 msgstr ""
 
-#, fuzzy
-msgid "This setting defines sending the"
-msgstr "Esta configuração define "
-
 msgid "This setting defines the number of items to display when listing/searching elements. The default value is 10."
 msgstr ""
 
@@ -25378,6 +25379,9 @@ msgstr ""
 #, fuzzy
 msgid "This storage node already has that address"
 msgstr "Uma imagem já existe com este nome!"
+
+msgid "This storage node is this server. Set up HTTPS for this server first. \"Turn on for WIM imaging\" does not change a node with no pin."
+msgstr ""
 
 msgid "This subnet overlaps a DHCP scope."
 msgstr ""
@@ -25452,10 +25456,6 @@ msgstr ""
 
 msgid "This version is the same as the text in the editor."
 msgstr ""
-
-#, fuzzy
-msgid "This version of FOG has no network scopes."
-msgstr "O método não existe"
 
 msgid "This will allow you to configure how services"
 msgstr ""
@@ -25597,6 +25597,12 @@ msgstr ""
 msgid "Too many failed sign-in attempts. Retry after the time in the Retry-After header."
 msgstr ""
 
+#, php-format
+msgid "Too many failed sign-ins. Try again in %d minute."
+msgid_plural "Too many failed sign-ins. Try again in %d minutes."
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "Too many leases in one request"
 msgstr ""
 
@@ -25685,6 +25691,16 @@ msgstr "Caminho Snapin"
 msgid "Trying image verification for"
 msgstr "Caminho Snapin"
 
+#, fuzzy
+msgid "Turn On WIM Imaging Fail"
+msgstr "Carga falhou: %s"
+
+msgid "Turn On WIM Imaging Success"
+msgstr ""
+
+msgid "Turn on"
+msgstr ""
+
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file."
 msgstr ""
@@ -25696,6 +25712,10 @@ msgstr ""
 #, fuzzy
 msgid "Turn on Serve images over HTTPS on the master node."
 msgstr "reinicialização"
+
+#, fuzzy
+msgid "Turn on for WIM imaging"
+msgstr "Cliente"
 
 msgid "Turn these settings on in FOG Settings."
 msgstr ""
@@ -26356,6 +26376,10 @@ msgstr "Um nome de imagem é necessário!"
 msgid "Update offered only"
 msgstr "Avançada Login obrigatório"
 
+#, fuzzy
+msgid "Updated"
+msgstr "Atualizar"
+
 #, php-format
 msgid "Updated %1$d field(s) on %2$d host(s)."
 msgstr ""
@@ -26829,6 +26853,10 @@ msgstr "Associação imagem"
 msgid "WIM File"
 msgstr "Arquivo"
 
+#, fuzzy
+msgid "WIM Imaging Readiness Fail"
+msgstr "atualização da impressora falhou!"
+
 #, fuzzy, php-format
 msgid "WIM capture needs \"Accept captures over HTTPS\" on the storage node %s."
 msgstr "reinicialização"
@@ -26857,6 +26885,9 @@ msgstr "Não foi possível ler o arquivo tmp."
 msgid "WIM imaging found no usable storage node for this task."
 msgstr ""
 
+msgid "WIM imaging is not ready for this task. The computer can refuse it when it boots."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "WIM imaging needs \"Serve images over HTTPS\" on the storage node %s."
 msgstr "reinicialização"
@@ -26877,6 +26908,10 @@ msgstr ""
 
 msgid "WIM imaging needs an x86_64 client: wimboot does not run on ARM or 32-bit UEFI."
 msgstr ""
+
+#, fuzzy
+msgid "WIM imaging readiness"
+msgstr "imagiologia Log"
 
 msgid "WIM tasks do not support firmware-first deploys."
 msgstr ""
@@ -27007,6 +27042,10 @@ msgstr "Servidor web"
 
 #, fuzzy
 msgid "Web address"
+msgstr "Endereço de IP"
+
+#, fuzzy
+msgid "Web address and TLS pin"
 msgstr "Endereço de IP"
 
 msgid "Web certificate SPKI (SHA-256)"
@@ -27240,6 +27279,10 @@ msgid "WinPE Boot Media Update Success"
 msgstr "Gerenciamento de usuários"
 
 #, fuzzy
+msgid "WinPE boot media"
+msgstr "gpxe nova opção no menu"
+
+#, fuzzy
 msgid "WinPE boot media added!"
 msgstr "Gerenciamento de usuários"
 
@@ -27429,6 +27472,9 @@ msgid "You cannot assign a role that grants a site you do not belong to."
 msgstr "Sem conexão com o banco de dados"
 
 msgid "You cannot change how an account signs in when it has access that you do not have."
+msgstr ""
+
+msgid "You cannot configure scheduled Apply."
 msgstr ""
 
 msgid "You cannot disable your own account."
@@ -27684,14 +27730,7 @@ msgstr "Você deve especificar o alias e porta"
 msgid "You need permission to change reservations and to view groups."
 msgstr "Sem conexão com o banco de dados"
 
-#, fuzzy
-msgid "You need permission to change settings to create scopes."
-msgstr "Sem conexão com o banco de dados"
-
 msgid "You own it, so you may rename, re-share or delete it."
-msgstr ""
-
-msgid "You set all of them on Network > DHCP Scopes."
 msgstr ""
 
 msgid "You were logged out due to inactivity."
@@ -27882,9 +27921,6 @@ msgid "before me on this node"
 msgstr ""
 
 msgid "between"
-msgstr ""
-
-msgid "between different sites"
 msgstr ""
 
 msgid "blank for default"
@@ -28459,9 +28495,6 @@ msgstr ""
 msgid "limit is a whole number from 1 to %d."
 msgstr "Evento deve ser uma string"
 
-msgid "location url based on the host that checks in"
-msgstr ""
-
 #, fuzzy
 msgid "logout"
 msgstr "Sair"
@@ -28507,9 +28540,6 @@ msgid "multipart/form-data, not JSON. The file goes to the master storage node o
 msgstr ""
 
 msgid "multipart/form-data, not JSON. Transport only -- no snapin row is created or touched, so this is how a caller pre-stages files to attach later. The field name must be snapinfiles[] even for a single file. Every file is validated before any transfer begins, but a failure part way through a batch leaves the earlier files in place. A file that a snapin names in the same place is refused before any transfer (409 `resource.duplicate`, field `snapinfiles`), and then no file is written; a file that no snapin names is replaced."
-msgstr ""
-
-msgid "multiple places to get your image"
 msgstr ""
 
 msgid "must be 0, 1 or 2"
@@ -28799,9 +28829,6 @@ msgstr ""
 msgid "row(s)"
 msgstr ""
 
-msgid "row(s) converted from 0 to NULL"
-msgstr ""
-
 msgid "rules of more than one model match"
 msgstr ""
 
@@ -28856,9 +28883,6 @@ msgid "shown only with \"%s\""
 msgstr ""
 
 msgid "signing out of FOG also signs out of this provider"
-msgstr ""
-
-msgid "sites with clients moving back and forth"
 msgstr ""
 
 msgid "skipped"
@@ -28976,9 +29000,6 @@ msgstr " | Arquivo ou o caminho não pode ser alcançado"
 msgid "the group has no enabled master node"
 msgstr "Grupo de armazenamento Atualizado"
 
-msgid "the host defined location where available"
-msgstr ""
-
 msgid "the initrd (initial ramdisk) which is alongside the"
 msgstr ""
 
@@ -29055,9 +29076,6 @@ msgstr "Nenhuma chave que está sendo solicitado"
 #, fuzzy
 msgid "to get the requested initrd"
 msgstr "Nenhuma chave que está sendo solicitado"
-
-msgid "to operate in an environment where there may be"
-msgstr ""
 
 msgid "to review."
 msgstr "rever."
@@ -29254,6 +29272,10 @@ msgstr[1] "Não é um número"
 #~ msgstr "Uma imagem já existe com este nome!"
 
 #, fuzzy
+#~ msgid "A location already exists with this name!"
+#~ msgstr "Uma imagem já existe com este nome!"
+
+#, fuzzy
 #~ msgid "A name with this type-value pair already exists!"
 #~ msgstr "Um nome de host com esse nome já existe."
 
@@ -29264,6 +29286,10 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "A snapin was created."
 #~ msgstr "Snapin atualizada"
+
+#, fuzzy
+#~ msgid "A storage group must be selected."
+#~ msgstr "Grupo de armazenamento excluído"
 
 #~ msgid "A task already exists for this host at the scheduled tasking"
 #~ msgstr "Uma tarefa já existe para este anfitrião do tasking agendada"
@@ -29377,6 +29403,10 @@ msgstr[1] "Não é um número"
 #~ msgid "Add capone failed!"
 #~ msgstr "Adicionar snap-in falhou!"
 
+#, fuzzy
+#~ msgid "Add location failed!"
+#~ msgstr "Adicionar snap-in falhou!"
+
 #~ msgid "Advanced"
 #~ msgstr "avançado"
 
@@ -29429,6 +29459,10 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "Attempting to ping host"
 #~ msgstr "A tentativa de executar ping"
+
+#, fuzzy
+#~ msgid "Boot files from site nodes"
+#~ msgstr "Opções de inicialização:"
 
 #, fuzzy
 #~ msgid "Buildroot Version"
@@ -29527,8 +29561,16 @@ msgstr[1] "Não é um número"
 #~ msgstr "Criar novo %s"
 
 #, fuzzy
+#~ msgid "Create New Location"
+#~ msgstr "Criar novo %s"
+
+#, fuzzy
 #~ msgid "Create host"
 #~ msgstr "Criar novo Anfitrião"
+
+#, fuzzy
+#~ msgid "Create selected scopes"
+#~ msgstr "Delete Selected"
 
 #, fuzzy
 #~ msgid "Currently imported"
@@ -29543,6 +29585,10 @@ msgstr[1] "Não é um número"
 
 #~ msgid "Day of week value is not valid"
 #~ msgstr "Dia do valor semana não é válida"
+
+#, fuzzy
+#~ msgid "Default is disabled"
+#~ msgstr "As doações são deficientes"
 
 #, fuzzy
 #~ msgid "Delete All"
@@ -29631,6 +29677,10 @@ msgstr[1] "Não é um número"
 #~ msgstr "anfitrião Localização"
 
 #, fuzzy
+#~ msgid "Export Locations"
+#~ msgstr "anfitrião Localização"
+
+#, fuzzy
 #~ msgid "Export Rules"
 #~ msgstr "Bem sucedido"
 
@@ -29665,9 +29715,6 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "FOG password"
 #~ msgstr "Gerenciamento de senha"
-
-#~ msgid "FTP Path"
-#~ msgstr "Caminho FTP"
 
 #~ msgid "Failed to add/update snapin file"
 #~ msgstr "Falha ao adicionar arquivo de snap-in / atualização"
@@ -29847,6 +29894,17 @@ msgstr[1] "Não é um número"
 #~ msgid "Host Ext Variable"
 #~ msgstr "atualização do utilizador falhou"
 
+#~ msgid "Host Location"
+#~ msgstr "anfitrião Localização"
+
+#, fuzzy
+#~ msgid "Host Location Update Success"
+#~ msgstr "Instalar / Atualizar sucesso!"
+
+#, fuzzy
+#~ msgid "Host Location Updated!"
+#~ msgstr "Localização Atualizado"
+
 #, fuzzy
 #~ msgid "Host Screen Resolution"
 #~ msgstr "Registro de acolhimento"
@@ -29866,6 +29924,10 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "Host Software Assignment"
 #~ msgstr "História Snapin"
+
+#, fuzzy
+#~ msgid "Host Update Location Fail"
+#~ msgstr "Anfitrião Update Failed"
 
 #, fuzzy
 #~ msgid "Host Update Site Fail"
@@ -29902,6 +29964,10 @@ msgstr[1] "Não é um número"
 #~ msgid "Hostname Changer"
 #~ msgstr "hostname Changer"
 
+#, fuzzy
+#~ msgid "Hosts covered"
+#~ msgstr "Não disponível"
+
 #~ msgid "Hour value is not valid"
 #~ msgstr "valor da hora não é válido"
 
@@ -29934,6 +30000,10 @@ msgstr[1] "Não é um número"
 #~ msgstr "anfitrião Localização"
 
 #, fuzzy
+#~ msgid "Import Locations"
+#~ msgstr "anfitrião Localização"
+
+#, fuzzy
 #~ msgid "Import Reports"
 #~ msgstr "Hosts de importação"
 
@@ -29955,6 +30025,10 @@ msgstr[1] "Não é um número"
 
 #~ msgid "Invalid Class"
 #~ msgstr "Classe inválida"
+
+#, fuzzy
+#~ msgid "Invalid Location selected"
+#~ msgstr "Token inválido passado"
 
 #~ msgid "Invalid Storage Node"
 #~ msgstr "Inválida Storage Node"
@@ -29991,6 +30065,9 @@ msgstr[1] "Não é um número"
 #~ msgid "Kernels present on disk"
 #~ msgstr "Versões do kernel"
 
+#~ msgid "Kernels/Inits from location"
+#~ msgstr "Kernels / inits de local"
+
 #~ msgid "Kill"
 #~ msgstr "Matar"
 
@@ -30021,6 +30098,67 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "List All Capones"
 #~ msgstr "Listar todos os Snapins"
+
+#, fuzzy
+#~ msgid "List All Locations"
+#~ msgstr "Listar todos os Snapins"
+
+#~ msgid "Location"
+#~ msgstr "Localização"
+
+#, fuzzy
+#~ msgid "Location Association"
+#~ msgstr "Associação imagem"
+
+#, fuzzy
+#~ msgid "Location Create Fail"
+#~ msgstr "Snapin atualizada"
+
+#, fuzzy
+#~ msgid "Location Create Success"
+#~ msgstr "Instalar / Atualizar sucesso!"
+
+#, fuzzy
+#~ msgid "Location Description"
+#~ msgstr "Associação imagem"
+
+#, fuzzy
+#~ msgid "Location Host Associations"
+#~ msgstr "Associação imagem"
+
+#~ msgid "Location Management"
+#~ msgstr "Gestão local"
+
+#~ msgid "Location Name"
+#~ msgstr "Localização Nome"
+
+#, fuzzy
+#~ msgid "Location Update Fail"
+#~ msgstr "Localização Atualizado"
+
+#, fuzzy
+#~ msgid "Location Update Success"
+#~ msgstr "Instalar / Atualizar sucesso!"
+
+#, fuzzy
+#~ msgid "Location added!"
+#~ msgstr "Localização Nome"
+
+#, fuzzy
+#~ msgid "Location could not count its host links, so nothing was removed."
+#~ msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
+#~ msgid "Location schema"
+#~ msgstr "localizações"
+
+#, fuzzy
+#~ msgid "Location update failed!"
+#~ msgstr "atualização Snapin falhou"
+
+#, fuzzy
+#~ msgid "Location updated!"
+#~ msgstr "Localização Atualizado"
 
 #, fuzzy
 #~ msgid "Login accepted"
@@ -30057,6 +30195,14 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "Module Associated"
 #~ msgstr "No nó associado"
+
+#, fuzzy
+#~ msgid "Move hosts"
+#~ msgstr "anfitrião"
+
+#, fuzzy
+#~ msgid "Multicast runs from the site node."
+#~ msgstr " | Este não é o nó mestre"
 
 #~ msgid "N/A"
 #~ msgstr "N / D"
@@ -30124,6 +30270,10 @@ msgstr[1] "Não é um número"
 #~ msgstr "O / S"
 
 #, fuzzy
+#~ msgid "OU Association"
+#~ msgstr "Associação imagem"
+
+#, fuzzy
 #~ msgid "Online State"
 #~ msgstr "estado"
 
@@ -30163,9 +30313,17 @@ msgstr[1] "Não é um número"
 #~ msgid "Product Keys"
 #~ msgstr "Hospedar de Chave de Produto"
 
+#, fuzzy
+#~ msgid "Propose scopes from locations"
+#~ msgstr "Kernels / inits de local"
+
 #, fuzzy, php-format
 #~ msgid "Provider subject: %s"
 #~ msgstr "Grupo primário"
+
+#, fuzzy
+#~ msgid "Read the documentation"
+#~ msgstr "Localização"
 
 #, fuzzy
 #~ msgid "Reboot after deploy"
@@ -30247,6 +30405,10 @@ msgstr[1] "Não é um número"
 #~ msgstr "Data prevista está no passado"
 
 #, fuzzy
+#~ msgid "Scope Name"
+#~ msgstr "Nome do módulo"
+
+#, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Padrão Refresh Rate"
 
@@ -30271,6 +30433,10 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "Site Association"
 #~ msgstr "Associação imagem"
+
+#, fuzzy
+#~ msgid "Site nodes"
+#~ msgstr "Nó de armazenamento"
 
 #~ msgid "Snapin Client"
 #~ msgstr "cliente Snapin"
@@ -30329,6 +30495,10 @@ msgstr[1] "Não é um número"
 #~ msgid "Storage Node Password"
 #~ msgstr "Nó de Armazenamento senha"
 
+#, fuzzy
+#~ msgid "Storage Node Protocol"
+#~ msgstr "IP nó de armazenamento"
+
 #~ msgid "Storage Node Updated"
 #~ msgstr "Nó de Armazenamento Atualizado"
 
@@ -30340,6 +30510,10 @@ msgstr[1] "Não é um número"
 
 #~ msgid "Storage Node deleted"
 #~ msgstr "Nó de Armazenamento excluído"
+
+#, fuzzy, php-format
+#~ msgid "Storage group %s (its enabled nodes at boot)"
+#~ msgstr "Grupo de armazenamento Atualizado"
 
 #, fuzzy
 #~ msgid "Successfully added hosts to the provided groups!"
@@ -30426,12 +30600,24 @@ msgstr[1] "Não é um número"
 #~ msgstr " | Este não é o grupo primário"
 
 #, fuzzy
+#~ msgid "This location does not exist."
+#~ msgstr "O método não existe"
+
+#, fuzzy
 #~ msgid "This setting"
+#~ msgstr "Esta configuração define "
+
+#, fuzzy
+#~ msgid "This setting defines sending the"
 #~ msgstr "Esta configuração define "
 
 #, fuzzy
 #~ msgid "This setting will only allow FO GAssigned printers to be added to the host. Any printer that is not assigned will be removed including non-FOG managed printers."
 #~ msgstr "Essa configuração só irá permitir impressoras FOG Designado para ser adicionado ao host. Qualquer impressora que não é atribuído serão removidos incluindo impressoras gerenciadas não nevoeiro."
+
+#, fuzzy
+#~ msgid "This version of FOG has no network scopes."
+#~ msgstr "O método não existe"
 
 #, fuzzy
 #~ msgid "This will perform the action on all hosts in this group"
@@ -30555,6 +30741,10 @@ msgstr[1] "Não é um número"
 
 #~ msgid "You must have at least one Storage Group"
 #~ msgstr "Você deve ter pelo menos um grupo de armazenamento"
+
+#, fuzzy
+#~ msgid "You need permission to change settings to create scopes."
+#~ msgstr "Sem conexão com o banco de dados"
 
 #, fuzzy
 #~ msgid "Your system PHP Version is not sufficient"

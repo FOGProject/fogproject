@@ -358,7 +358,7 @@ $wrong = ['username' => base64_encode('Local.Person'), 'password' => base64_enco
 $post('join-deploy', $wrong);
 $t->check('lockout: a refused login counts once, for a join and a deploy (got: ' . $attempts() . ')', 1 === $attempts());
 $register('deploy');
-$t->check('lockout: a sign-in clears the count', 0 === $attempts());
+$t->check('lockout: a sign-in keeps the failure of another name', 1 === $attempts());
 for ($i = 0; $i < 5; $i++) {
     $post('join', $wrong);
 }

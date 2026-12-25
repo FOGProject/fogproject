@@ -26,8 +26,10 @@
 # diskselect= asks for the target disk at the computer (#3575). A deploy with
 # wimrecovery=1 also makes a recovery partition with WinRE (#3578). A capture checks
 # for BitLocker and hibernation, captures the Windows volume with dism and
-# uploads image.wim and image.json. Then the Post_Stage3.php (deploy) or
-# Post_Stage2.php (capture) checkout, and a reboot or a shutdown.
+# uploads image.wim and image.json. With wimrecovery=1 it takes winre.wim from
+# the recovery partition when the Windows volume has none (#3676). Then the
+# Post_Stage3.php (deploy) or Post_Stage2.php (capture) checkout, and a reboot
+# or a shutdown.
 #
 # Trust: every request is HTTPS and is pinned by SPKI SHA-256, the master by
 # fog.ini's pin and the node by the pin hostinfo.php sends. The script holds
@@ -808,6 +810,8 @@ function ConvertFrom-FogDismProgress {
 .SYNOPSIS
 The size, edition and version of a dism /Get-WimInfo /Index:1 output.
 Returns @{ Bytes; Edition; Version } with Bytes 0 when there is no size.
+dism prints <undefined> for a value it does not know, for example the edition
+of a hibernated Windows. That is an empty value here.
 #>
 function ConvertFrom-FogWimInfo {
     param([string[]]$Lines)
@@ -823,6 +827,9 @@ function ConvertFrom-FogWimInfo {
         } elseif ($l -match '^\s*Version\s*:\s*(.+?)\s*$') {
             $out.Version = $Matches[1]
         }
+    }
+    foreach ($k in 'Edition', 'Version') {
+        if ('<undefined>' -eq $out[$k]) { $out[$k] = '' }
     }
     return $out
 }
@@ -988,10 +995,16 @@ The DISM /ConfigFile text that leaves the capture's own folders out, and
 the folder where the FOG agent stages WinPE (#3388). It also names the files
 of DISM's own default list, because a custom list can replace that list: the
 hibernation and page files would add gigabytes to the image.
+-ReAgent also leaves ReAgent.xml out, for a capture that took winre.wim from
+the recovery partition (#3676): the file names that partition of the source
+disk. Windows makes a new one.
 #>
 function New-FogDismExclusion {
+    param([switch]$ReAgent)
+    $more = ''
+    if ($ReAgent) { $more = "\Windows\System32\Recovery\ReAgent.xml`r`n" }
     $default = "\`$ntfs.log`r`n\hiberfil.sys`r`n\pagefile.sys`r`n\swapfile.sys`r`n\System Volume Information`r`n\RECYCLER`r`n\Windows\CSC`r`n"
-    return "[ExclusionList]`r`n$default\fog-capture`r`n\fog-scratch`r`n\Program Files\FOG\agent\winpe`r`n"
+    return "[ExclusionList]`r`n$default\fog-capture`r`n\fog-scratch`r`n\Program Files\FOG\agent\winpe`r`n$more"
 }
 
 <#
@@ -2479,6 +2492,75 @@ function Send-FogUploadPass {
     Stop-FogTask "The commit of $Name did not finish."
 }
 
+<#
+.SYNOPSIS
+The recovery partitions of the source disk that hold a winre.wim, one
+@{ Number; Path; Bytes } for each (#3676).
+.DESCRIPTION
+Only reads. The path is the volume path, so the partition gets no drive
+letter, and the file is opened as a backup program does it: it is a hidden
+system file, and Windows PowerShell 5.1 does not read every \\?\ path. A
+partition that cannot be read, such as a locked BitLocker volume, does not
+count.
+#>
+function Get-FogRecoveryWinre {
+    param([object[]]$Parts)
+    foreach ($p in $Parts) {
+        # The recovery type of a GPT disk, then of an MBR disk.
+        if ('de94bba4-06d1-4d40-a16a-bfd50179d6ac' -ne ([string]$p.GptType).Trim('{', '}') -and 0x27 -ne $p.MbrType) { continue }
+        $in = $null
+        try {
+            $volume = @($p.AccessPaths | Where-Object { ([string]$_).StartsWith('\\?\Volume{', [StringComparison]::OrdinalIgnoreCase) })
+            if (0 -eq $volume.Count) { throw 'it has no volume path' }
+            $path = $volume[0].TrimEnd('\') + '\Recovery\WindowsRE\winre.wim'
+            $in = Open-FogBackupFile $path
+            if ($in.Length -lt 1) { throw 'winre.wim is empty' }
+            @{ Number = $p.PartitionNumber; Path = $path; Bytes = [long]$in.Length }
+        } catch {
+            Write-FogLog "  No winre.wim from recovery partition $($p.PartitionNumber): $($_.Exception.GetBaseException().Message)"
+        } finally {
+            if ($null -ne $in) { $in.Dispose() }
+        }
+    }
+}
+
+<#
+.SYNOPSIS
+Copies winre.wim from the recovery partition to the Windows volume (#3676).
+Returns whether the copy is there. A failure is a warning, never fatal.
+.DESCRIPTION
+The copy gets its name last. A power cut can then leave a whole winre.wim or
+none, and the next capture can trust the one it finds. PartFile must be in the
+folder of To: a file keeps the access list of the folder it was made in, and
+the deployed computers get this one.
+#>
+function Copy-FogWinreFromRecovery {
+    param([hashtable]$From, [string]$PartFile, [string]$To)
+    Write-FogLog "Taking winre.wim from the recovery partition (partition $($From.Number))."
+    $in = $null
+    $out = $null
+    try {
+        try {
+            $in = Open-FogBackupFile $From.Path
+            $out = New-Object IO.FileStream($PartFile, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+            $in.CopyTo($out, 1048576)
+            $out.Flush($true)
+        } finally {
+            if ($null -ne $in) { $in.Dispose() }
+            if ($null -ne $out) { $out.Dispose() }
+        }
+        $got = Get-FogFileSize $PartFile
+        if ($got -ne $From.Bytes) { throw "the copy has $got of $($From.Bytes) bytes" }
+        [IO.File]::Move($PartFile, $To)
+        return $true
+    } catch {
+        $why = $_.Exception.GetBaseException().Message
+        try { [IO.File]::Delete($PartFile) } catch { Write-FogLog "  Could not remove ${PartFile}: $($_.Exception.GetBaseException().Message)" }
+        Send-FogWarning "winre.wim could not be copied from the recovery partition ($why), so a deploy of this image makes no recovery partition."
+        return $false
+    }
+}
+
 function Invoke-FogCapture {
     $firmware = Get-FogFirmware
     $pick = Select-FogDisk @(Get-Disk) ([string]$script:FogInfo['fdrive'])
@@ -2493,8 +2575,18 @@ function Invoke-FogCapture {
     }
     $letter = [string]$windows[0].DriveLetter
     Write-FogLog "Source: disk $($disk.Number) $($disk.FriendlyName), Windows on ${letter}:"
-    if ('1' -ceq [string]$script:FogInfo['wimrecovery'] -and (Get-FogFileSize "${letter}:\Windows\System32\Recovery\winre.wim") -lt 1) {
-        Send-FogWarning 'This Windows volume has no winre.wim, so a deploy of this image makes no recovery partition.'
+    $winrePath = "${letter}:\Windows\System32\Recovery\winre.wim"
+    # The winre.wim that this capture takes from the recovery partition, or $null.
+    $winre = $null
+    if ('1' -ceq [string]$script:FogInfo['wimrecovery'] -and (Get-FogFileSize $winrePath) -lt 1) {
+        $found = @(Get-FogRecoveryWinre $parts)
+        if (1 -eq $found.Count) {
+            $winre = $found[0]
+        } else {
+            $several = ''
+            if ($found.Count -gt 1) { $several = " $($found.Count) recovery partitions of the disk have one, and FOG cannot tell which one is right." }
+            Send-FogWarning "This Windows volume has no winre.wim, so a deploy of this image makes no recovery partition.$several"
+        }
     }
     # The capture safety guard: every partition's first sector, and the
     # hibernation file.
@@ -2513,15 +2605,21 @@ function Invoke-FogCapture {
     $offline = Get-FogOfflineRefusal (Invoke-FogNative cmd.exe @('/c', "dir /s /b /a:o ${letter}:\ 2>nul"))
     if ('' -ne $offline) { Stop-FogTask $offline }
     # A capture that failed leaves its WIM here while cmd.exe waits for the
-    # technician. These folders are the script's own; remove them before the
-    # space check, so a second run neither counts nor collides with them.
+    # technician. These folders are the script's own, and so is the part of a
+    # winre.wim that a power cut left. Remove them before the space check, so
+    # a second run neither counts nor collides with them.
     $cap = "${letter}:\fog-capture"
     $scratch = "${letter}:\fog-scratch"
-    Remove-Item -LiteralPath $cap, $scratch -Recurse -Force -ErrorAction SilentlyContinue
+    $partFile = "$winrePath.fog"
+    Remove-Item -LiteralPath $cap, $scratch, $partFile -Recurse -Force -ErrorAction SilentlyContinue
     $vol = Get-Volume -DriveLetter $letter
     $used = [long]$vol.Size - [long]$vol.SizeRemaining
     $space = Get-FogCaptureSpaceRefusal ([long]$vol.SizeRemaining) $used
     if ('' -ne $space) { Stop-FogTask $space }
+    if ($null -ne $winre -and '' -ne (Get-FogCaptureSpaceRefusal ([long]$vol.SizeRemaining - $winre.Bytes) ($used + $winre.Bytes))) {
+        Send-FogWarning "The Windows volume has no room for a copy of winre.wim ($($winre.Bytes) bytes) from the recovery partition, so a deploy of this image makes no recovery partition."
+        $winre = $null
+    }
     Wait-FogDebug
     if ($safety.DeleteHiberfil) {
         Write-FogLog 'Deleting hiberfil.sys (FOG_CAPTUREIGNOREPAGEHIBER).'
@@ -2529,9 +2627,15 @@ function Invoke-FogCapture {
         # changes its attributes first, which needs one more right.
         [IO.File]::Delete($hiberPath)
     }
+    # Whether the winre.wim on the Windows volume is the copy of this capture.
+    $copied = $false
     try {
         New-Item -ItemType Directory -Force -Path $cap, $scratch | Out-Null
-        [IO.File]::WriteAllText('X:\fog-excl.ini', (New-FogDismExclusion), [Text.Encoding]::Unicode)
+        if ($null -ne $winre) {
+            $copied = Copy-FogWinreFromRecovery $winre $partFile $winrePath
+            if ($copied) { $used += $winre.Bytes }
+        }
+        [IO.File]::WriteAllText('X:\fog-excl.ini', (New-FogDismExclusion -ReAgent:$copied), [Text.Encoding]::Unicode)
         $name = ([string]$script:FogInfo['imagename']) -replace '[^A-Za-z0-9 ._-]', '_'
         if ('' -eq $name.Trim()) { $name = 'FOG image' }
         Send-FogProgress 0 $used $used -Force
@@ -2554,7 +2658,10 @@ function Invoke-FogCapture {
         Send-FogUploadFile "$cap\image.json" 'image.json' $used
         Send-FogProgress $wimBytes $wimBytes $used -Force
     } finally {
-        Remove-Item -LiteralPath $cap, $scratch -Recurse -Force -ErrorAction SilentlyContinue
+        if ($copied) {
+            try { [IO.File]::Delete($winrePath) } catch { Write-FogLog "  Could not remove ${winrePath}: $($_.Exception.GetBaseException().Message)" }
+        }
+        Remove-Item -LiteralPath $cap, $scratch, $partFile -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 

@@ -41,6 +41,7 @@ use FOG\Util\FOGCron;
 use FOG\Util\PeerExportOrigin;
 use FOG\Util\SharedHostValues;
 use FOG\Util\WimEdition;
+use FOG\Util\WimReadiness;
 
 /**
  * Group management page
@@ -1360,14 +1361,8 @@ class GroupManagement extends FOGPage
             'outsideSites' => _('This group has hosts outside your sites'),
             'none' => _('None'),
             'notSet' => _('Not set'),
-            'online' => _('Online'),
-            'offline' => _('Offline'),
-            'unknown' => _('Not checked'),
             'queued' => _('Queued'),
             'running' => _('Running'),
-            'complete' => _('Complete'),
-            'failed' => _('Failed'),
-            'canceled' => _('Canceled'),
             'noDeploys' => _('No finished tasks yet.'),
             'restartConfirm' => _('Restart all %d hosts in this group?'),
             'shutdownConfirm' => _('Shut down all %d hosts in this group?'),
@@ -1377,13 +1372,7 @@ class GroupManagement extends FOGPage
             // The Agent Versions card, the same words as Hosts -> Overview.
             'onTarget' => _('%1$d of %2$d agents on %3$s'),
             'noAgents' => _('No agent has reported a version yet.'),
-            'unknownVersion' => _('unknown'),
-            // The Disk health column badge, the words the host's Disk
-            // Health tab shows (#2354).
-            'diskFailing' => HostDiskHealth::resultLabel('failing'),
-            'diskHot' => HostDiskHealth::resultLabel('hot'),
-            'diskPassed' => HostDiskHealth::resultLabel('passed'),
-            'diskUnknown' => HostDiskHealth::resultLabel('unknown')
+            'unknownVersion' => _('unknown')
         ];
         // data-group-id: the page polls only while this group's pane is
         // on screen (fog.group.overview.js).
@@ -1575,6 +1564,7 @@ class GroupManagement extends FOGPage
         ) {
             echo '<th>' . \Initiator::e($heading) . '</th>';
         }
+        self::renderOverviewAssetHeaders();
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
@@ -1599,6 +1589,7 @@ class GroupManagement extends FOGPage
         ) {
             echo '<th>' . \Initiator::e($heading) . '</th>';
         }
+        self::renderOverviewAssetHeaders();
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
@@ -1947,6 +1938,7 @@ class GroupManagement extends FOGPage
      */
     public function getOverview()
     {
+        $withRows = !self::requestParam('overviewGrid');
         // Only the members the user's sites reach (#2379). Every query
         // below reads this list, so the tiles, the tables and the agent
         // card all count the same hosts.
@@ -2035,88 +2027,90 @@ class GroupManagement extends FOGPage
                     ];
                 }
             }
-            // Task type names, one query for every type in use.
-            $typeIDs = array_values(
-                array_unique(array_column($taskRows, 'typeID'))
-            );
-            if (count($typeIDs) > 0) {
-                foreach (
-                    Route::getIds(
-                        'tasktype',
-                        ['id' => $typeIDs],
-                        ['id', 'name']
-                    ) as $row
-                ) {
-                    $typeNames[(int)$row['id']] = (string)$row['name'];
-                }
-            }
-            // Every MAC of the members in one query. The primary one is
-            // picked in PHP (overviewPrimaryMacs()).
-            $macRows = [];
-            foreach (
-                Route::getIds(
-                    'macaddressassociation',
-                    ['hostID' => $ids],
-                    ['hostID', 'mac', 'primary']
-                ) as $row
-            ) {
-                $macRows[] = $row;
-            }
-            $macs = self::overviewPrimaryMacs($macRows);
             // The worst current disk result of each visible member, one
             // query (#2354). $ids is already site-scoped.
             $health = HostDiskHealthManager::currentWorst($ids);
-            // The last five finished tasks of the members, one bounded
-            // query. Route::getList() has no limit, so this is raw SQL as
-            // DashboardPage does. Every value is a bound parameter: the
-            // host and state ids as named placeholders, one per id.
-            $finalStates = array_map(
-                'intval',
-                [
-                    TaskState::getCompleteState(),
-                    TaskState::getFailedState(),
-                    TaskState::getCancelledState()
-                ]
-            );
-            $params = [':type' => TaskLog::TYPE_STATE];
-            $hostMarks = [];
-            foreach ($ids as $i => $hostID) {
-                $hostMarks[] = ':h' . $i;
-                $params[':h' . $i] = [(int)$hostID, \PDO::PARAM_INT];
+            if ($withRows) {
+                // Task type names, one query for every type in use.
+                $typeIDs = array_values(
+                    array_unique(array_column($taskRows, 'typeID'))
+                );
+                if (count($typeIDs) > 0) {
+                    foreach (
+                        Route::getIds(
+                            'tasktype',
+                            ['id' => $typeIDs],
+                            ['id', 'name']
+                        ) as $row
+                    ) {
+                        $typeNames[(int)$row['id']] = (string)$row['name'];
+                    }
+                }
+                // Every MAC of the members in one query. The primary one is
+                // picked in PHP (overviewPrimaryMacs()).
+                $macRows = [];
+                foreach (
+                    Route::getIds(
+                        'macaddressassociation',
+                        ['hostID' => $ids],
+                        ['hostID', 'mac', 'primary']
+                    ) as $row
+                ) {
+                    $macRows[] = $row;
+                }
+                $macs = self::overviewPrimaryMacs($macRows);
+                // The last five finished tasks of the members, one bounded
+                // query. Route::getList() has no limit, so this is raw SQL as
+                // DashboardPage does. Every value is a bound parameter: the
+                // host and state ids as named placeholders, one per id.
+                $finalStates = array_map(
+                    'intval',
+                    [
+                        TaskState::getCompleteState(),
+                        TaskState::getFailedState(),
+                        TaskState::getCancelledState()
+                    ]
+                );
+                $params = [':type' => TaskLog::TYPE_STATE];
+                $hostMarks = [];
+                foreach ($ids as $i => $hostID) {
+                    $hostMarks[] = ':h' . $i;
+                    $params[':h' . $i] = [(int)$hostID, \PDO::PARAM_INT];
+                }
+                $stateMarks = [];
+                foreach ($finalStates as $i => $stateID) {
+                    $stateMarks[] = ':s' . $i;
+                    $params[':s' . $i] = [$stateID, \PDO::PARAM_INT];
+                }
+                $logRows = self::$DB->query(
+                    'SELECT `createTime`, `logHostName`, `logTaskTypeName`, '
+                    . '`logImageName`, `taskStateID` FROM `taskLog` '
+                    . 'WHERE `logHostID` IN (' . implode(',', $hostMarks) . ') '
+                    . 'AND `logType` = :type '
+                    . 'AND `taskStateID` IN (' . implode(',', $stateMarks) . ') '
+                    . 'ORDER BY `createTime` DESC, `id` DESC LIMIT ' . self::OVERVIEW_RECENT_TASKS,
+                    [],
+                    $params
+                )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                // No rows is false, and (array)false would be one [false] row.
+                $logRows = is_array($logRows) ? $logRows : [];
+                $logShaped = [];
+                foreach ($logRows as $row) {
+                    $logShaped[] = [
+                        'time' => self::formatTime($row['createTime'], self::displayFormat('datetime-short')),
+                        'host' => $row['logHostName'],
+                        'type' => $row['logTaskTypeName'],
+                        'image' => $row['logImageName'],
+                        'stateID' => $row['taskStateID']
+                    ];
+                }
+                $recent = self::overviewRecentRows(
+                    $logShaped,
+                    $finalStates[0],
+                    $finalStates[1],
+                    $finalStates[2]
+                );
             }
-            $stateMarks = [];
-            foreach ($finalStates as $i => $stateID) {
-                $stateMarks[] = ':s' . $i;
-                $params[':s' . $i] = [$stateID, \PDO::PARAM_INT];
-            }
-            $logRows = self::$DB->query(
-                'SELECT `createTime`, `logHostName`, `logTaskTypeName`, '
-                . '`logImageName`, `taskStateID` FROM `taskLog` '
-                . 'WHERE `logHostID` IN (' . implode(',', $hostMarks) . ') '
-                . 'AND `logType` = :type '
-                . 'AND `taskStateID` IN (' . implode(',', $stateMarks) . ') '
-                . 'ORDER BY `createTime` DESC, `id` DESC LIMIT 5',
-                [],
-                $params
-            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-            // No rows is false, and (array)false would be one [false] row.
-            $logRows = is_array($logRows) ? $logRows : [];
-            $logShaped = [];
-            foreach ($logRows as $row) {
-                $logShaped[] = [
-                    'time' => self::formatTime($row['createTime'], self::displayFormat('datetime-short')),
-                    'host' => $row['logHostName'],
-                    'type' => $row['logTaskTypeName'],
-                    'image' => $row['logImageName'],
-                    'stateID' => $row['taskStateID']
-                ];
-            }
-            $recent = self::overviewRecentRows(
-                $logShaped,
-                $finalStates[0],
-                $finalStates[1],
-                $finalStates[2]
-            );
         }
         // Registration profiles that put a new host into this group. Not
         // inside the member block: an empty group can have profiles.
@@ -2151,20 +2145,23 @@ class GroupManagement extends FOGPage
             max(0, (int)$this->obj->get('expectedHosts')),
             $pingActive
         );
-        // Deploy and capture types are the ones that report a percent.
-        $taskType = new TaskType();
-        $data['hosts'] = self::overviewHostRows(
-            $hosts,
-            $macs,
-            $taskRows,
-            $typeNames,
-            $imageNames,
-            $queuedStates,
-            $progressState,
-            array_merge($taskType->isDeploy(true), $taskType->isCapture(true)),
-            $pingActive,
-            $health
-        );
+        $data['hosts'] = [];
+        if ($withRows) {
+            // Deploy and capture types are the ones that report a percent.
+            $taskType = new TaskType();
+            $data['hosts'] = self::overviewHostRows(
+                $hosts,
+                $macs,
+                $taskRows,
+                $typeNames,
+                $imageNames,
+                $queuedStates,
+                $progressState,
+                array_merge($taskType->isDeploy(true), $taskType->isCapture(true)),
+                $pingActive,
+                $health
+            );
+        }
         // Members whose current disk health is failing or hot (#2354).
         $data['diskIssues'] = count(HostDiskHealthManager::issues($health));
         $data['profiles'] = $profiles;
@@ -2176,6 +2173,150 @@ class GroupManagement extends FOGPage
         header('Content-type: application/json');
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
     }
+    /**
+     * Paged current members of the group, with their live status.
+     *
+     * @return void
+     */
+    public function getOverviewMemberGrid()
+    {
+        $groupID = (int)$this->obj->get('id');
+        $scope = Authorization::scopedObjectWhere('host', '`hosts`.`hostID`');
+        $where = "EXISTS (SELECT 1 FROM `groupMembers` WHERE `gmHostID` = `hostID` AND `gmGroupID` = $groupID)"
+            . ($scope === null ? '' : ' AND (' . $scope . ')');
+        $queued = array_map('intval', TaskState::getQueuedStates());
+        $progress = (int)TaskState::getProgressState();
+        $states = implode(',', array_merge($queued, [$progress]));
+        $refused = defined('SOCKET_ECONNREFUSED') ? (int)constant('SOCKET_ECONNREFUSED') : 111;
+        $pingKey = self::$fogpingactive
+            ? "CASE WHEN NULLIF(`hostPingCode`, '') IS NULL THEN 'unknown'"
+                . " WHEN `hostPingCode` IN (0, $refused) THEN 'online' ELSE 'offline' END"
+            : "'off'";
+        // Search and sort use the label on the screen. The key sets the badge.
+        $ping = "CASE $pingKey WHEN 'online' THEN " . self::overviewSqlText(_('Online'))
+            . " WHEN 'offline' THEN " . self::overviewSqlText(_('Offline'))
+            . " WHEN 'unknown' THEN " . self::overviewSqlText(_('Not checked')) . " ELSE '' END";
+        $noImage = self::overviewSqlText(_('No image'));
+        $queuedLabel = self::overviewSqlText(_('Queued'));
+        $runningLabel = self::overviewSqlText(_('Running'));
+        $taskType = "COALESCE(`ttName`, CONCAT('#', `taskTypeID`))";
+        $taskLabel = "CONCAT($taskType, ' (', IF(`taskStateID` = $progress, $runningLabel, $queuedLabel), ')')";
+        $diskKey = "(SELECT CASE WHEN `hdhResult` IN ('passed','hot','failing') THEN `hdhResult` ELSE 'unknown' END"
+            . " FROM `hostDiskHealth` WHERE `hdhHostID` = `hostID`"
+            . " ORDER BY `hdhTaskID` DESC, CASE `hdhResult` WHEN 'failing' THEN 3 WHEN 'hot' THEN 2"
+            . " WHEN 'passed' THEN 0 ELSE 1 END DESC LIMIT 1)";
+        // No report gives NULL: an empty cell.
+        $disk = "CASE $diskKey";
+        foreach (['failing', 'hot', 'passed', 'unknown'] as $result) {
+            $disk .= " WHEN '$result' THEN " . self::overviewSqlText(HostDiskHealth::resultLabel($result));
+        }
+        $disk .= ' END';
+        $taskTypes = new TaskType();
+        $imaging = array_merge($taskTypes->isDeploy(true), $taskTypes->isCapture(true));
+        $from = "`hosts`
+            LEFT JOIN `images` ON `imageID` = `hostImage`
+            LEFT JOIN `tasks` ON `tasks`.`taskID` = (
+                SELECT `candidate`.`taskID` FROM `tasks` AS `candidate`
+                WHERE `candidate`.`taskHostID` = `hostID` AND `candidate`.`taskStateID` IN ($states)
+                ORDER BY (`candidate`.`taskStateID` = $progress) DESC,
+                    CASE WHEN `candidate`.`taskStateID` = $progress THEN `candidate`.`taskName` END DESC,
+                    CASE WHEN `candidate`.`taskStateID` = $progress THEN `candidate`.`taskID` END DESC,
+                    `candidate`.`taskName`, `candidate`.`taskID`
+                LIMIT 1
+            )
+            LEFT JOIN `taskTypes` ON `ttID` = `taskTypeID`";
+        $this->sendOverviewAssetGrid(
+            [
+                'id' => '`hostID`',
+                'name' => '`hostName`',
+                'mac' => "COALESCE((SELECT `hmMAC` FROM `hostMAC` WHERE `hmHostID` = `hostID`"
+                    . " ORDER BY `hmPrimary` DESC, `hmID` LIMIT 1), '')",
+                'ip' => '`hostIP`',
+                'ping' => $ping,
+                'pingKey' => $pingKey,
+                'image' => "CASE WHEN COALESCE(`hostImage`, 0) < 1 THEN $noImage"
+                    . " ELSE COALESCE(`imageName`, CONCAT('#', `hostImage`)) END",
+                'task' => $taskLabel,
+                'taskType' => $taskType,
+                'taskTypeID' => '`taskTypeID`',
+                'taskStateID' => '`taskStateID`',
+                'taskPercent' => '`taskPercentText`',
+                'taskPct' => '`taskPCT`',
+                'deployed' => '`hostLastDeploy`',
+                'disk' => $disk,
+                'diskKey' => $diskKey
+            ],
+            $from,
+            $where,
+            [
+                'task' => static function ($value, $row) use ($queued, $progress, $imaging) {
+                    if ($row['taskStateID'] === null) {
+                        return null;
+                    }
+                    $type = (int)$row['taskTypeID'];
+                    return self::overviewHostTask(
+                        [
+                            'typeID' => $type, 'stateID' => (int)$row['taskStateID'],
+                            'percent' => $row['taskPercent'], 'pct' => $row['taskPct']
+                        ],
+                        [$type => (string)$row['taskType']],
+                        $queued,
+                        $progress,
+                        $imaging
+                    );
+                },
+                'deployed' => static function ($value) {
+                    return self::validDate($value)
+                        ? self::formatTime($value, self::displayFormat('datetime-short'))
+                        : '';
+                }
+            ]
+        );
+    }
+
+    /**
+     * Rows in the Recent Tasks pane for a user without host.view.
+     */
+    const OVERVIEW_RECENT_TASKS = 5;
+
+    /**
+     * Paged recent finished tasks of the group's members.
+     *
+     * @return void
+     */
+    public function getOverviewRecentGrid()
+    {
+        $groupID = (int)$this->obj->get('id');
+        $scope = Route::visibleWhere('tasklog');
+        $completed = (int)TaskState::getCompleteState();
+        $failed = (int)TaskState::getFailedState();
+        $canceled = (int)TaskState::getCancelledState();
+        // Search and sort use the label on the screen, as the members grid.
+        $state = "CASE `taskStateID` WHEN $completed THEN " . self::overviewSqlText(_('Complete'))
+            . " WHEN $failed THEN " . self::overviewSqlText(_('Failed'))
+            . ' ELSE ' . self::overviewSqlText(_('Canceled')) . ' END';
+        $this->sendOverviewAssetGrid(
+            [
+                'id' => '`taskLog`.`id`',
+                'time' => '`taskLog`.`createTime`',
+                'timeOrder' => "CONCAT(`taskLog`.`createTime`, LPAD(`taskLog`.`id`, 12, '0'))",
+                'host' => '`logHostName`',
+                'type' => '`logTaskTypeName`',
+                'image' => '`logImageName`',
+                'state' => $state
+            ],
+            '`taskLog` LEFT JOIN `hosts` ON `hosts`.`hostID` = `taskLog`.`logHostID`',
+            "EXISTS (SELECT 1 FROM `groupMembers` WHERE `gmGroupID` = $groupID AND `gmHostID` = `logHostID`)"
+                . " AND `logType` = 'state' AND `taskStateID` IN ($completed, $failed, $canceled)"
+                . ($scope === null ? '' : ' AND (' . $scope . ')'),
+            ['time' => static function ($value) {
+                return self::formatTime($value, self::displayFormat('datetime-short'));
+            }],
+            ['time' => 'timeOrder'],
+            '`taskLog`.`createTime` DESC, `taskLog`.`id` DESC LIMIT ' . self::OVERVIEW_RECENT_TASKS
+        );
+    }
+
     /**
      * The site fact the Overview badge shows (#2400).
      *
@@ -2919,7 +3060,8 @@ class GroupManagement extends FOGPage
                 []
             ],
             _('Group Login History'),
-            'group-login-history-table'
+            'group-login-history-table',
+            true
         );
     }
     /**
@@ -2949,7 +3091,8 @@ class GroupManagement extends FOGPage
                 []
             ],
             _('Group Task History'),
-            'group-image-history-table'
+            'group-image-history-table',
+            true
         );
     }
     /**
@@ -2979,7 +3122,8 @@ class GroupManagement extends FOGPage
                 []
             ],
             _('Group Snapin History'),
-            'group-snapin-history-table'
+            'group-snapin-history-table',
+            true
         );
     }
     /**
@@ -3437,7 +3581,7 @@ class GroupManagement extends FOGPage
         unset($items);
         $taskModal = $this->_groupTaskModal();
 
-        echo '<div class="card" id="host-tasks">';
+        echo '<div class="card">';
         echo '<div class="card-body">';
         echo '<div id="taskAccordian">';
 
@@ -3991,9 +4135,21 @@ class GroupManagement extends FOGPage
 
             $labelClass = 'col-sm-3 col-form-label';
 
+            // The image the form preselects for every host; 0 when the
+            // members do not share one.
+            $defaultID = '';
+            if ($TaskType->isDeploy()) {
+                $defaultID = self::sharedMemberImageID($hosts) ?: '';
+            }
+
             // Shared with HostManagement::deploy() and deployMulti(); the
             // three forms differ only in which hosts they apply to.
-            $fields = $this->taskingOptionFields($type, $labelClass);
+            $fields = $this->taskingOptionFields(
+                $type,
+                $labelClass,
+                (array)$hosts,
+                (int)$defaultID
+            );
             // A scheduled task row holds one host or one group, so a set of
             // groups cannot be scheduled.
             if (!$this->_deploySet) {
@@ -4010,7 +4166,6 @@ class GroupManagement extends FOGPage
             // own assigned image either way.
             // isDeploy() covers Multi-Cast too.
             if ($TaskType->isDeploy()) {
-                $defaultID = self::sharedMemberImageID($hosts) ?: '';
                 $imageSelect = (new ImageManager())->buildSelectBox(
                     $defaultID,
                     'image'
@@ -4191,6 +4346,8 @@ class GroupManagement extends FOGPage
             // image; Wake-Up, Inventory and the rest of the non-imaging types
             // need none.
             $imageID = 0;
+            // Null for the Current copy. Only an instant task has another.
+            $archiveGeneration = null;
             if ($TaskType->isDeploy()) {
                 $imageID = (int)filter_input(INPUT_POST, 'image');
                 // The image is the admin's choice for a group task, so none
@@ -4551,7 +4708,11 @@ class GroupManagement extends FOGPage
                 [
                     'msg' => $okMsg,
                     'title' => _('Create Task Success')
-                ]
+                ] + WimReadiness::taskWarning(
+                    // An archived generation is Partclone and runs in FOS.
+                    null === $archiveGeneration ? [$imageID] : [],
+                    false
+                )
             );
         } catch (MulticastSplitRequired $e) {
             // The hosts span storage groups and nothing was created. Answer
@@ -4602,7 +4763,7 @@ class GroupManagement extends FOGPage
      */
     public function getLoginHist()
     {
-        $this->renderHistoryData($this->obj->get('hosts'), 'usertracking');
+        $this->renderHistoryData($this->obj->get('hosts'), 'usertracking', true);
     }
     /**
      * Get the image history for hosts in this group.
@@ -4613,7 +4774,7 @@ class GroupManagement extends FOGPage
     {
         // taskLog since imagingLog was retired -- see the host page's
         // equivalent and ADR 0022 decision 3.
-        $this->renderHistoryData($this->obj->get('hosts'), 'tasklog');
+        $this->renderHistoryData($this->obj->get('hosts'), 'tasklog', true);
     }
     /**
      * Gets the snapin history for hosts in this group.
@@ -4622,7 +4783,7 @@ class GroupManagement extends FOGPage
      */
     public function getSnapinHist()
     {
-        $this->renderSnapinHistoryData($this->obj->get('hosts'));
+        $this->renderSnapinHistoryData($this->obj->get('hosts'), true);
     }
 
     /**

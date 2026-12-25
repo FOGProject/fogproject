@@ -300,6 +300,7 @@ class Authorization extends FOGBase
             'testserver' => 'remoteserver.view',
             'pullgroup' => 'remoteserver.edit',
             'applyexport' => 'remoteserver.edit',
+            'saveapplyschedule' => 'remoteserver.edit',
             'bindexistinghost' => 'remoteserver.edit',
             'releaseboundhost' => 'remoteserver.edit',
             'addserver' => 'remoteserver.create',
@@ -400,7 +401,12 @@ class Authorization extends FOGBase
                 'GET' => 'winpe.view',
                 'POST' => 'winpe.edit'
             ],
-            'delete' => 'winpe.delete'
+            'delete' => 'winpe.delete',
+            // The box WIM imaging readiness and its button (#3670). The
+            // button is POST only, anchored on the base method, and
+            // wimturnonPost() also asks for storagenode.edit.
+            'getwimreadiness' => 'winpe.view',
+            'wimturnon' => 'winpe.edit'
         ],
         'host' => [
             // Bulk group membership from the host list. group.EDIT, not
@@ -493,7 +499,10 @@ class Authorization extends FOGBase
             // anchored on the base method. image.edit, as the image save:
             // it decides which copy of the image replication keeps.
             'confirmnewestcopy' => 'image.edit',
-            'useprimarycopy' => 'image.edit'
+            'useprimarycopy' => 'image.edit',
+            // As on the winpe node (#3670).
+            'getwimreadiness' => 'image.view',
+            'wimturnon' => 'image.edit'
         ],
         // The Bearer token card on the user's API tab. Gated on apitoken.*
         // rather than the user.edit that reaches the page, for the same
