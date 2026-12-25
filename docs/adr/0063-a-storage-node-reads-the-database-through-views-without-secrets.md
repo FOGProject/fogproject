@@ -121,8 +121,8 @@ the scheduler, the status page and `content.php`.
   copies no image and no snapin. The reason on the image page and in the
   Storage Sync overview says what to do. Update the main server first. If it
   is up to date, run its installer again, which makes the views again. A node
-  that reads the main database, because there is no node database, has no
-  marker either and waits in the same way.
+  that reads the main database, because there is no node database, goes on
+  without the marker: it reads the table itself, which has every entry.
 
 ## Gaps
 

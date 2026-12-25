@@ -85,8 +85,10 @@ and fail on a node: see "Known gaps".
     reads it. It takes the generation and the path from the image. It writes
     nothing when the copy on the target is confirmed (`copyConfirmed()`): a
     Failed row can stop the deploys from that node, and the word of another
-    node is not enough for that. It writes nothing when the row already says
-    the same.
+    node is not enough for that. It writes nothing when a check found problems
+    in the copy at this generation: without that result, the bad copy could be
+    a source later. The write itself has both conditions. It writes nothing
+    when the row already says the same.
   - `verify record`, `demote`, `clearRequested` and `scheduled` accept nodes of
     N only: a node reads its own files (Image Verify, and the HTTPS pull).
   - `cacheNode` and `syncCycle` accept nodes of N only.

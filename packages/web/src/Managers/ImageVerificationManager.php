@@ -15,7 +15,6 @@ namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
 use FOG\Items\Image;
-use FOG\Service\FOGService;
 use FOG\Service\NodeWrites;
 use FOG\Util\ImageIntegrity;
 
@@ -627,10 +626,14 @@ class ImageVerificationManager extends FOGManagerController
      * (ImagePullNodeSource): Failed, with the reason and no problem.
      *
      * A copy that is right keeps its row: it waits for nothing, and a Failed
-     * row can stop the deploys from the node. A row that says this already
-     * stays too: each pass asks again. Both are asked here, and so on the main
-     * server too: it does not take the word of a storage node. The generation
-     * and the path of the text are those of the image, for the same reason.
+     * row can stop the deploys from the node. So does a copy that a check
+     * found bad: without that result, it could be the source of good copies
+     * later. The write asks this too, so a check that ends after the read here
+     * is not lost. A row that says this already stays: each pass asks again.
+     *
+     * All of it is asked on the main server too: it does not take the word of
+     * a storage node. The generation and the path of the text are those of the
+     * image, for the same reason.
      *
      * @param int    $imageID The image.
      * @param int    $nodeID  The storage node that gets no files.
@@ -646,7 +649,8 @@ class ImageVerificationManager extends FOGManagerController
     public function markRefused(int $imageID, int $nodeID, string $reason)
     {
         $st = self::$DB->link()->prepare(
-            'SELECT `imagePath`, `imageGeneration`, `ivGeneration`, `ivState`, `ivFailures`, `ivMessage` FROM `images`'
+            'SELECT `imagePath`, IFNULL(' . self::_keepsSql('`imageGeneration`') . ', 0), `imageGeneration`,'
+            . ' `ivGeneration`, `ivState`, `ivFailures`, `ivMessage` FROM `images`'
             . ' LEFT JOIN `imageVerifications` ON `ivImageID` = `imageID` AND `ivNodeID` = ? WHERE `imageID` = ?'
         );
         $st->execute([$nodeID, $imageID]);
@@ -655,31 +659,60 @@ class ImageVerificationManager extends FOGManagerController
         if (!$row) {
             return 0;
         }
-        $generation = (int)$row[1];
         $message = Image::refusalText($reason, (string)$row[0]);
         if (null === $message) {
             throw new \InvalidArgumentException(sprintf('Unknown reason: %s', $reason));
         }
         $message = mb_substr($message, 0, 1000);
-        if ([(string)$generation, ImageIntegrity::FAILED, self::REFUSED, $message] === array_map('strval', array_slice($row, 2))
-            || FOGService::copyConfirmed($imageID, $nodeID, $generation, true)
+        if ((int)$row[1]
+            || [(string)$row[2], ImageIntegrity::FAILED, self::REFUSED, $message] === array_map('strval', array_slice($row, 3))
             || !NodeWrites::route(
                 ['op' => 'verify', 'kind' => 'refused', 'image' => $imageID, 'node' => $nodeID, 'reason' => $reason]
             )
         ) {
             return 0;
         }
-        return $this->record(
-            $imageID,
-            $nodeID,
-            [
-                'generation' => $generation,
-                'state' => ImageIntegrity::FAILED,
-                'lastAttempt' => self::storageNow(),
-                'failures' => self::REFUSED,
-                'message' => $message
-            ]
+        // The server assigns from left to right, and each condition reads the
+        // columns as they are by then. So the columns of the condition come
+        // last, the generation after the others: with the new values before
+        // it, the condition still says no. A new generation starts the repair
+        // count and window over, as in record().
+        $keeps = self::_keepsSql('VALUES(`ivGeneration`)');
+        $set = [];
+        foreach (['ivRepairAttempts' => '0', 'ivRepairAt' => 'NULL'] as $column => $none) {
+            $set[] = "`$column` = IF($keeps OR `ivGeneration` = VALUES(`ivGeneration`), `$column`, $none)";
+        }
+        foreach (['ivLastAttempt', 'ivMessage', 'ivFailures', 'ivState', 'ivGeneration'] as $column) {
+            $set[] = "`$column` = IF($keeps, `$column`, VALUES(`$column`))";
+        }
+        $st = self::$DB->link()->prepare(
+            'INSERT INTO `imageVerifications`'
+            . ' (`ivImageID`, `ivNodeID`, `ivLastAttempt`, `ivMessage`, `ivFailures`, `ivState`, `ivGeneration`)'
+            . ' SELECT `imageID`, ?, ?, ?, ?, ?, `imageGeneration` FROM `images` WHERE `imageID` = ?'
+            . ' ON DUPLICATE KEY UPDATE ' . implode(', ', $set)
         );
+        return $st->execute([$nodeID, self::storageNow(), $message, self::REFUSED, ImageIntegrity::FAILED, $imageID])
+            ? $st->rowCount()
+            : false;
+    }
+    /**
+     * The test of a row that markRefused() leaves alone: the copy is confirmed,
+     * as copyConfirmed() of FOGService says it for a target, or a check found
+     * problems in it. Both at the image's generation.
+     *
+     * @param string $generation SQL for the image's generation.
+     *
+     * @return string
+     */
+    private static function _keepsSql(string $generation): string
+    {
+        $due = '`ivRequested` = ' . ImageIntegrity::DUE;
+        return '(`ivGeneration` = ' . $generation . ' AND ('
+            . "(`ivState` = '" . ImageIntegrity::VERIFIED . "' AND NOT $due)"
+            . ' OR (`ivLastSuccessGeneration` = ' . $generation . ' AND ('
+            . "(`ivState` = '" . ImageIntegrity::PENDING . "' AND `ivRequested` = " . ImageIntegrity::REQUESTED . ')'
+            . " OR (`ivState` = '" . ImageIntegrity::UNAVAILABLE . "' AND NOT $due)))"
+            . " OR (`ivState` = '" . ImageIntegrity::FAILED . "' AND IFNULL(`ivFailures`, '" . self::REFUSED . "') <> '" . self::REFUSED . "')))";
     }
     /**
      * Is the row of an image on a node that of markRefused()?

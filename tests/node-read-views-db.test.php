@@ -618,6 +618,15 @@ foreach (['with entries' => "'image'", 'with no entry' => "'none'"] as $what => 
         "the view of an older main server, $what: an image and a snapin are refused (" . json_encode($got) . ')',
         ['views', \FOG\Items\RecycleBin::OLD_VIEWS] === $got
     );
+    // The database user can have any name. Then FOG does not take the machine
+    // for a storage node, but the connection still reads the views.
+    \FOG\Service\NodeWrites::useForTest(null, false);
+    $got = $atNode(1);
+    \FOG\Service\NodeWrites::useForTest();
+    $t->check(
+        "and so for a database user of another name, $what (" . json_encode($got) . ')',
+        ['views', \FOG\Items\RecycleBin::OLD_VIEWS] === $got
+    );
 }
 $pdo->exec("DROP VIEW `$nodeDb`.`deletedObjects`");
 $t->check('and so with no view at all', ['views', \FOG\Items\RecycleBin::OLD_VIEWS] === $atNode(1));
@@ -632,6 +641,27 @@ $db->link()->exec("USE `$mainDb`");
 $t->check(
     'a node that reads the main database still copies, and still refuses (' . json_encode([$atNode(1), $atNode(2)]) . ')',
     ['', null] === $atNode(1) && 'deleted' === $atNode(2)[0] && 43 === ($atNode(2)[1]['id'] ?? 0)
+);
+// A main database can have a name like that of a node database.
+$likeNode = $mainDb . '_x_node';
+$admin->exec("CREATE DATABASE `$likeNode`");
+$admin->exec("CREATE TABLE `$likeNode`.`deletedObjects` LIKE `$mainDb`.`deletedObjects`");
+$admin->exec("GRANT SELECT ON `$likeNode`.* TO '$nodeUser'@'%'");
+$db->link()->exec("USE `$likeNode`");
+$got = [];
+foreach (['a table', 'a view'] as $what) {
+    try {
+        $got[$what] = call_user_func([\FOG\Items\RecycleBin::class, 'itemNeedingAt'], 'snapin', 'bin/files', 1, '127.0.0.1', $tmp . '/snapins');
+    } catch (\RuntimeException $e) {
+        $got[$what] = $e->getCode();
+    }
+    $admin->exec("DROP TABLE IF EXISTS `$likeNode`.`deletedObjects`");
+    $admin->exec(str_replace("`$nodeDb`.", "`$likeNode`.", $oldView) . "'none'");
+}
+$admin->exec("DROP DATABASE `$likeNode`");
+$t->check(
+    'a table in a database with such a name is read, and a view is not (' . json_encode($got) . ')',
+    ['a table' => null, 'a view' => \FOG\Items\RecycleBin::OLD_VIEWS] === $got
 );
 $db->link()->exec("USE `$nodeDb`");
 $admin->exec("REVOKE SELECT ON `$mainDb`.* FROM '$nodeUser'@'%'");

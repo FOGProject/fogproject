@@ -239,6 +239,8 @@ foreach ([
     'Pending on request, and Verified before' => ["`ivState` = 'pending', `ivGeneration` = 1, `ivRequested` = 1, `ivLastSuccessGeneration` = 1", false],
     'Verified at an older generation' => ["`ivState` = 'verified', `ivGeneration` = 0", true],
     'Verified, but due' => ["`ivState` = 'verified', `ivGeneration` = 1, `ivRequested` = 2", true],
+    'Failed in a check' => ["`ivState` = 'failed', `ivGeneration` = 1, `ivFailures` = '{\"count\":1,\"items\":[]}'", false],
+    'Failed in a check at an older generation' => ["`ivState` = 'failed', `ivGeneration` = 0, `ivFailures` = '{\"count\":1,\"items\":[]}'", true],
 ] as $what => list($set, $writes)) {
     $pdo->exec("UPDATE `imageVerifications` SET `ivMessage` = '', `ivFailures` = NULL, `ivRequested` = 0, $set WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
     $before = $state(12, 3);

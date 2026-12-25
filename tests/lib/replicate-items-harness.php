@@ -330,6 +330,10 @@ final class ReplicateItemsHarness
             . "    public static function copyRefusal(object \$node, string \$root, string \$path, int \$imageID, ?array \$left, array &\$binNeeds = []): ?string {\n"
             . "        return self::\$refusal ? (self::\$refusal)(\$node, \$root, \$path, \$imageID, \$left, \$binNeeds) : null;\n"
             . "    }\n"
+            // A test sets $source to the real isReplicationSource(). Without it,
+            // the group of the pass is the one the image is copied from.
+            . "    public static \$source = null;\n"
+            . "    public static function isReplicationSource(\$groupID, \$imageID) { return self::\$source ? (self::\$source)(\$groupID, \$imageID) : true; }\n"
             . "    public static function refusalText(string \$code, string \$shown): ?string { return \\FOG\\Items\\Image::refusalText(\$code, \$shown); }\n"
             . "}\n"
             // The snapins there, in the same way. $places is the function
@@ -392,6 +396,7 @@ final class ReplicateItemsHarness
             // The pass's own transfer log path (FOGService::\$transferLogPath).
             . "    public \$transferLogPath = '';\n"
             . "    public \$binNeeds = [];\n"
+            . "    public \$freedCopies = [];\n"
             . "    public \$started = [];\n"
             . "    public \$startedArgv = [];\n"
             . "    public \$startedStdin = [];\n"

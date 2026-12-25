@@ -525,7 +525,10 @@ class RecycleBin extends FOGBase
             $keys->execute([$type]);
             return array_column($keys->fetchAll(\PDO::FETCH_NUM), 1, 0);
         };
-        $onNode = NodeWrites::active();
+        // The name of the database tells it too: the database user of a
+        // storage node can have any name.
+        $db = (string)self::$DB->dbName();
+        $onNode = NodeWrites::active() || NodeReadSchema::mainDb($db) !== $db;
         try {
             $now = $list($onNode ? ', `' . NodeReadSchema::PLACES . '`' : '');
         } catch (\PDOException $e) {
@@ -534,10 +537,14 @@ class RecycleBin extends FOGBase
             if (!in_array($code, [1054, 1146, 1356], true)) {
                 throw $e;
             }
-            // With no node database, PDODB reads the main one. That has the
-            // table itself: every entry, and no marker.
-            $db = (string)self::$DB->link()->query('SELECT DATABASE()')->fetchColumn();
-            if (1054 !== $code || NodeReadSchema::mainDb($db) !== $db) {
+            // The table itself has every entry, and no marker: PDODB reads the
+            // main database when there is no node database, and the name of a
+            // main database can end like one of a node.
+            $isTable = 1054 === $code && 'BASE TABLE' === self::$DB->link()->query(
+                'SELECT `TABLE_TYPE` FROM `information_schema`.`TABLES`'
+                . " WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'deletedObjects'"
+            )->fetchColumn();
+            if (!$isTable) {
                 throw new \RuntimeException('The database views of this storage node are too old', self::OLD_VIEWS, $e);
             }
             $now = $list('');

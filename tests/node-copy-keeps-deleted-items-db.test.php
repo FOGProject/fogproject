@@ -107,6 +107,7 @@ ReplicateItemsHarness::load(
 PHP
 );
 \FOGTest\Image::$refusal = [Image::class, 'copyRefusal'];
+\FOGTest\Image::$source = [Image::class, 'isReplicationSource'];
 \FOGTest\Image::$DB = FogTestHarness::getStatic('FOGBase', 'DB');
 \FOGTest\RecycleBin::$needing = [RecycleBin::class, 'itemNeedingAt'];
 \FOGTest\RecycleBin::$naming = [RecycleBin::class, 'itemNeedsPath'];
@@ -270,7 +271,7 @@ $service = null;
  *
  * What lftp would bring is there after it: the files of the sender.
  */
-$push = static function (int $id, int $from = 1, string $type = 'Image') use ($pdo, $put, $tree, &$texts, &$pools, &$service): array {
+$push = static function (int $id, int $from = 1, string $type = 'Image', bool $toGroups = false) use ($pdo, $put, $tree, &$texts, &$pools, &$service): array {
     if ('Image' === $type) {
         $row = $pdo->query("SELECT `imageName`, `imagePath` FROM `images` WHERE `imageID` = $id")->fetch(\PDO::FETCH_NUM);
         $groups = $pdo->query("SELECT `igaStorageGroupID` FROM `imageGroupAssoc` WHERE `igaImageID` = $id")->fetchAll(\PDO::FETCH_COLUMN);
@@ -291,7 +292,7 @@ $push = static function (int $id, int $from = 1, string $type = 'Image') use ($p
     }
     $svc->selectedPools = $pools;
     clearstatcache();
-    $svc->replicateItems($from, $from, $item, 1 === $from);
+    $svc->replicateItems($from, $from, $item, $toGroups || 1 === $from);
     $sent = [];
     foreach ($svc->started as $command) {
         $node = preg_match('/10\.9\.0\.(\d)/', $command, $m) ? (int)$m[1] : 0;
@@ -526,14 +527,19 @@ $t->check(
     1 === substr_count($got['log'], 'failed verification') && 1 === count($audits)
 );
 \FOGTest\Svc::$auditSink = null;
-// A source that can send is not asked: it only reads.
+// With no row the master is asked too: it is not in the group that the image is
+// copied from, so its files can still be those of the deleted image.
 $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
 $got = $push($new, 2);
 $t->check(
-    'a pass inside one storage group: only the node that gets the files is asked (' . json_encode($got['did']) . ')',
+    'a pass inside one storage group: the master and the node that gets the files are asked (' . json_encode($got['did']) . ')',
     $before === [$tree('n2'), $tree('n4')] && [] === $got['sent'] && [] === $got['did']
-        && 0 === substr_count($got['log'], 'not copying to node2') && 1 === substr_count($got['log'], 'not copying to node4')
+        && 1 === substr_count($got['log'], 'not copying to node2') && 1 === substr_count($got['log'], 'not copying to node4')
 );
+// The source of the image itself is not asked: it only reads.
+$got = $push($new);
+$t->check('the source of the image is not asked', false === strpos($got['log'], 'not copying to node1') && [3] === array_unique(array_merge([3], $got['sent'])));
+$pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new AND `ivNodeID` = 2");
 
 \FOGTest\Ftp::$down = '10.9.0.2';
 RecycleBin::changeObject($entry, false);
@@ -778,9 +784,16 @@ $pull($new);
 $t->check('after the next capture it is an old copy, and the image page says why', 'failed: ' . $refused('right') === $shown($new, 4));
 // The refusal replaces what a check said, so a check is due after it.
 $found = '{"count":1,"items":[{"path":"d1p1.img","problem":"checksum"}]}';
-$rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => $found, 'message' => 'a check']);
+$rows->record($new, 2, ['generation' => 2, 'state' => 'failed', 'failures' => $found, 'message' => 'a check']);
+$got = $push($new);
+$t->check(
+    'a check found this copy bad: its result stays, and the log says why nothing is copied',
+    'failed: a check' === $shown($new, 2) && $found === $pdo->query("SELECT `ivFailures` FROM `imageVerifications` WHERE `ivImageID` = $new AND `ivNodeID` = 2")->fetchColumn()
+        && [] === $got['sent'] && false !== strpos($got['log'], $refused('right'))
+);
+$rows->record($new, 2, ['generation' => 1]);
 $push($new);
-$t->check('a check failed: the image page says why nothing is copied', 'failed: ' . $refused('right') === $shown($new, 2));
+$t->check('a check found an older copy bad: the image page says why nothing is copied', 'failed: ' . $refused('right') === $shown($new, 2));
 RecycleBin::changeObject($entry, false);
 $push($new);
 $t->check(
@@ -954,6 +967,76 @@ $waited($new, 3);
 $push($new, 3);
 $t->check('a source with no node to send to loses its old reason too', 'notverified: ' === $shown($new, 3));
 
+// The deleted image is of a group that has only a second record of node 2, so
+// nothing refuses the copy to node 4. Group 2 is asked before group 1.
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (9, 'group9')");
+$pdo->prepare(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmRootPath`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`)'
+    . " VALUES (9, 'node9', 9, '1', ?, ?, '1', '10.9.0.2')"
+)->execute(["$root/n2", "$root/n2"]);
+foreach ([null => 'with no row', 0 => 'that waited at an older generation', 1 => 'that waited at this generation'] as $generation => $what) {
+    $path = "early$generation";
+    $entry = $delete($addImage('secret', $path, [9]));
+    $new = $addImage('New', $path, [1, 2]);
+    $put("n1/$path/d1p1.img", 'the new files');
+    $put("n2/$path/d1p1.img", 'the files of the deleted image');
+    $put("n4/$path/d1p1.img", 'the new files');
+    if ('' !== $generation) {
+        $waited($new, 2, $generation);
+    }
+    $sent = array_merge($push($new, 2)['sent'], $push($new)['sent'], $push($new, 2)['sent']);
+    $t->check(
+        "a node $what does not send the files of the deleted image to its group (" . json_encode([$sent, $shown($new, 2)]) . ')',
+        [] === $sent && ['d1p1.img' => 'the new files'] === $tree("n4/$path")
+            && ['d1p1.img' => 'the files of the deleted image'] === $tree("n2/$path") && 'failed: ' . $refused($path) === $shown($new, 2)
+    );
+    RecycleBin::changeObject($entry, false);
+    $push($new, 2);
+    $push($new);
+    $t->check("a node $what: the entry is gone, and the node gets the new files", ['d1p1.img' => 'the new files'] === $tree("n2/$path"));
+}
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 9');
+
+// Node 2 has bad files, and node 4 has good ones that no check has read. The
+// pass of group A must not hide the result of the check.
+$problem = '{"count":1,"items":[{"path":"d1p1.img","problem":"checksum"}]}';
+$entry = $delete($addImage('secret', 'badsource', [2]));
+$new = $addImage('New', 'badsource', [1, 2]);
+$put('n1/badsource/d1p1.img', 'the new files');
+$put('n2/badsource/d1p1.img', 'the bad files');
+$put('n4/badsource/d1p1.img', 'the new files');
+$rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => $problem, 'message' => 'a check']);
+$push($new);
+RecycleBin::changeObject($entry, false);
+$sent = array_merge($push($new, 2)['sent'], $push($new, 2)['sent']);
+$t->check(
+    'a source that a check found bad sends nothing after its entry is gone (' . json_encode([$sent, $shown($new, 2)]) . ')',
+    [] === $sent && ['d1p1.img' => 'the new files'] === $tree('n4/badsource') && 'failed: a check' === $shown($new, 2)
+);
+
+// One cycle asks an image twice: for the groups, then for the nodes.
+foreach (['its own pass' => 2, 'the pass of another group' => 1] as $what => $from) {
+    $path = "cycle$from";
+    $new = $addImage('New', $path, [2, 3]);
+    foreach ([1, 2] as $node) {
+        $put("n$node/$path/d1p1.img", 'the new files');
+    }
+    $put("n4/$path/d1p1.img", 'any old files');
+    $waited($new, 2);
+    $service = new \FOGTest\Svc();
+    2 === $from ? $push($new, 2, 'Image', true) : $push($new);
+    $freed = $shown($new, 2);
+    $got = $push($new, 2);
+    $service = null;
+    $t->check(
+        "$what clears the row of a source: it sends nothing in the rest of the cycle (" . json_encode([$freed, $got['sent']]) . ')',
+        'notverified: ' === $freed && [] === $got['sent'] && ['d1p1.img' => 'any old files'] === $tree("n4/$path")
+            && 1 === substr_count($got['log'], 'in a later pass')
+    );
+    $got = $push($new, 2);
+    $t->check("$what: it sends in the next cycle (" . json_encode($got['sent']) . ')', [4] === $got['sent']);
+}
+
 // ----------------- 9: a snapin of another storage group on the same machine
 
 // Node 3 is this machine by address, node 9 by name with the same snapin path,
@@ -1052,6 +1135,49 @@ $push($new);
 $back();
 $t->check('another reason does (' . $shown($new, 2) . ')', 'failed: ' . $unread('late') === $shown($new, 2));
 
+// A result that lands between the read and the write of a refusal stays.
+$new = $addImage('New', 'between', [1, 2]);
+foreach ([
+    'Verified' => ['generation' => 1, 'state' => 'verified', 'lastSuccessGeneration' => 1, 'message' => 'a result'],
+    'Failed, with a problem' => ['generation' => 1, 'state' => 'failed', 'failures' => $problem, 'message' => 'a result']
+] as $what => $result) {
+    foreach (['a row' => true, 'no row' => false] as $had => $row) {
+        $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+        $row && $rows->record($new, 2, ['generation' => 0, 'state' => 'notverified']);
+        BinReadStatement::arm($pdo, 0, static function () use ($rows, $new, $result) {
+            $rows->record($new, 2, $result);
+        }, 'INSERT INTO `imageVerifications`');
+        $rows->markRefused($new, 2, 'deleted');
+        $t->check(
+            "a check ends while a refusal is stored ($what, $had before): its result stays (" . $shown($new, 2) . ')',
+            BinReadStatement::disarm() && $result['state'] . ': a result' === $shown($new, 2)
+        );
+    }
+}
+// The statement has the rule of copyConfirmed(), which PHP asks before.
+$wrong = [];
+foreach (['notverified', 'pending', 'pulling', 'verified', 'failed', 'unavailable'] as $is) {
+    foreach ([0, ImageIntegrity::REQUESTED, ImageIntegrity::DUE, ImageIntegrity::SCHEDULED] as $requested) {
+        foreach ([[1, 1], [1, 0], [0, 0]] as list($generation, $success)) {
+            $rows->record($new, 2, [
+                'generation' => $generation, 'state' => $is, 'requested' => $requested,
+                'lastSuccessGeneration' => $success, 'failures' => null, 'message' => 'before',
+                'repairAt' => '2000-01-01 00:00:00', 'repairAttempts' => 2
+            ]);
+            $keeps = \FOG\Service\FOGService::copyConfirmed($new, 2, 1, true);
+            $rows->markRefused($new, 2, 'deleted');
+            $now = $rows->currentRow($new, 2);
+            $attempts = 1 === $generation ? [2, '2000-01-01 00:00:00'] : [0, null];
+            if ($shown($new, 2) !== ($keeps ? "$is: before" : 'failed: ' . $refused('between'))
+                || (!$keeps && [1, $requested, $attempts] !== [$now['generation'], $now['requested'], [$now['repairAttempts'], $now['repairAt']]])
+            ) {
+                $wrong[] = [$is, $requested, $generation, $success];
+            }
+        }
+    }
+}
+$t->check('a refusal is stored when the copy is not confirmed, and only then (' . json_encode($wrong) . ')', [] === $wrong);
+
 // ------------------------------------------------- 11: the guards of the copy
 
 // The row of the image is right, but node 4 lost a file since then.
@@ -1090,6 +1216,7 @@ $t->check(
 );
 
 $new = $addImage('New', 'nochange', [1, 2, 3]);
+$waited($new, 3);
 \FOGTest\ImageVerificationManager::$real = new class($rows) {
     /** @var ImageVerificationManager */
     private $rows;
@@ -1174,12 +1301,14 @@ $t->check('nor one of a snapin (' . json_encode($got['sent']) . ')', [2, 3] === 
 
 // What a pass has read is not for the next one.
 $daemon = (new \ReflectionClass(\FOG\Service\SyncReplicator::class))->newInstanceWithoutConstructor();
+$pushCycle = static function () use ($daemon) {
+    $cycle = new \ReflectionMethod(\FOG\Service\FOGReplicator::class, '_pushCycle');
+    $cycle->setAccessible(true);
+    $cycle->invoke($daemon, []);
+};
 foreach ([
-    'push' => [\FOG\Service\FOGService::class, 'binNeeds', $daemon, static function () use ($daemon) {
-        $cycle = new \ReflectionMethod(\FOG\Service\FOGReplicator::class, '_pushCycle');
-        $cycle->setAccessible(true);
-        $cycle->invoke($daemon, []);
-    }],
+    'push' => [\FOG\Service\FOGService::class, 'binNeeds', $daemon, $pushCycle],
+    'next push' => [\FOG\Service\FOGService::class, 'freedCopies', $daemon, $pushCycle],
     'pull' => [ImagePull::class, '_binNeeds', $puller = new NckPull($account, '/usr/bin/setpriv', [], 'not used', static function () {
     }), static function () use ($puller) {
         $puller->run([]);
@@ -1191,7 +1320,7 @@ foreach ([
     ob_start();
     $run();
     ob_end_clean();
-    $t->check("a $what pass starts with nothing read", [] === $keeps->getValue($object));
+    $t->check("a $what pass starts with an empty $name", [] === $keeps->getValue($object));
 }
 
 $stored = implode("\n", $pdo->query('SELECT `ivMessage` FROM `imageVerifications`')->fetchAll(\PDO::FETCH_COLUMN));

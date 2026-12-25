@@ -172,6 +172,14 @@ abstract class FOGService extends FOGBase
      */
     protected $binNeeds = [];
     /**
+     * The copies of an image that waited, and wait no more in this push pass
+     * (#3834): "image ID|node ID" => true. No check has read them yet, so
+     * they are no source until the next pass. Emptied with $binNeeds.
+     *
+     * @var array
+     */
+    protected $freedCopies = [];
+    /**
      * Process pipes
      *
      * @var array
@@ -1066,7 +1074,10 @@ abstract class FOGService extends FOGBase
             try {
                 $rows = new ImageVerificationManager();
                 if (null === $reason) {
-                    $rows->clearRefused((int)$Obj->get('id'), $nodeID);
+                    if ($rows->isRefused((int)$Obj->get('id'), $nodeID)) {
+                        $this->freedCopies[(int)$Obj->get('id') . '|' . $nodeID] = true;
+                        $rows->clearRefused((int)$Obj->get('id'), $nodeID);
+                    }
                 } elseif (!self::copyConfirmed((int)$Obj->get('id'), $nodeID, (int)$Obj->get('generation'), true)) {
                     $rows->markRefused((int)$Obj->get('id'), $nodeID, $reason);
                 }
@@ -1139,11 +1150,13 @@ abstract class FOGService extends FOGBase
         // This node waited for its own copy when another node was the source
         // (#3834). Nothing copies to a source, so nothing else takes the old
         // reason back. The files here can be older than the image, so a check
-        // is due, and no copy leaves this node in the pass that asks for it.
-        if ('Image' === $objType
-            && (new ImageVerificationManager())->isRefused((int)$Obj->get('id'), (int)$myStorageNodeID)
-        ) {
-            $free = false;
+        // is due, and no copy leaves this node in the pass that asks for it:
+        // an image is asked for its groups and then for its nodes, and the
+        // pass of another group can take the reason back first.
+        $free = 'Image' === $objType && isset($this->freedCopies[(int)$Obj->get('id') . '|' . (int)$myStorageNodeID]);
+        $waits = 'Image' === $objType && !$free
+            && (new ImageVerificationManager())->isRefused((int)$Obj->get('id'), (int)$myStorageNodeID);
+        if ($waits) {
             try {
                 $free = null === Image::copyRefusal(
                     $myStorageNode,
@@ -1159,15 +1172,41 @@ abstract class FOGService extends FOGBase
             }
             if ($free) {
                 $showRefused((int)$myStorageNodeID, null);
-                $showWaiting();
-                self::outall(
-                    ' * ' . sprintf(
-                        _('%s: nothing stops the copy on this node any more. It is replicated from here in a later pass.'),
-                        $shownName
-                    )
-                );
-                return;
             }
+        } elseif ('Image' === $objType && !$free && !Image::isReplicationSource($myStorageGroupID, (int)$Obj->get('id'))
+            && !self::copyConfirmed((int)$Obj->get('id'), (int)$myStorageNodeID, (int)$Obj->get('generation'), true)
+            && !self::_sourceFailed($objType, $Obj, $myStorageNodeID)
+        ) {
+            // The pass of the group that this copy comes from can be later in
+            // the cycle, or on another machine. The files here can still be
+            // those of the deleted image, so do not wait for its answer.
+            try {
+                $waits = $imageRefused($myStorageNode, $this->imageReplicaPlacement($Obj, $myStorageNode, false), null);
+            } catch (\RuntimeException $error) {
+                $waits = true;
+                self::outall(' | ' . $shownName . ': ' . addcslashes($error->getMessage(), "\0..\37\177"));
+            }
+        }
+        if ($free) {
+            $showWaiting();
+            self::outall(
+                ' * ' . sprintf(
+                    _('%s: nothing stops the copy on this node any more. It is replicated from here in a later pass.'),
+                    $shownName
+                )
+            );
+            return;
+        }
+        if ($waits) {
+            // Whatever generation the reason is of (#3834).
+            $showWaiting();
+            self::outall(
+                ' * ' . sprintf(
+                    _('%s: this node waits for its own copy, so it is not replicated from here. The image page says why.'),
+                    $shownName
+                )
+            );
+            return;
         }
         if ($groupOrNodeCount < $counttest) {
             self::outall(
@@ -1207,17 +1246,6 @@ abstract class FOGService extends FOGBase
         // transfer. Only the stored Failed at the current generation blocks.
         if (self::_sourceFailed($objType, $Obj, $myStorageNodeID)) {
             $showWaiting();
-            // No check failed here: this node itself waits for its copy
-            // (#3834).
-            if ((new ImageVerificationManager())->isRefused((int)$Obj->get('id'), (int)$myStorageNodeID)) {
-                self::outall(
-                    ' * ' . sprintf(
-                        _('%s: this node waits for its own copy, so it is not replicated from here. The image page says why.'),
-                        $shownName
-                    )
-                );
-                return;
-            }
             self::outall(
                 ' * ' . sprintf(
                     _('%s: the copy on this node failed verification; it is not replicated until it verifies'),

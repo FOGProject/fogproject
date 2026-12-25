@@ -59,7 +59,7 @@ use FOG\Util\ImageIntegrity;
  *  - verify{refused,unrefused}: why the replicator does not copy an image to a
  *    node T, and that nothing stops it any more (the same rule, #3834). The
  *    node sends a code of Image::refusalText(), and the text is made here. A
- *    confirmed copy keeps its row.
+ *    confirmed copy keeps its row, and so does one that a check found bad.
  *  - verify{record,scheduled,demote,clearRequested}: what a node read from its
  *    own files, so nodes of N only.
  *  - hashStore(rows): fileHashes rows of a node T (target rule with no item).
