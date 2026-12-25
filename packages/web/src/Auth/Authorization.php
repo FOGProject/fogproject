@@ -2002,6 +2002,10 @@ class Authorization extends FOGBase
         $rawSub = (string)$sub;
         $node = strtolower(trim((string)$node));
         $sub = strtolower(trim((string)$sub));
+        // A request can name the handler itself (sub=approvePost). It needs
+        // the permission of the sub it handles (approve), not the default
+        // answer for a name that the maps below do not hold.
+        $sub = (string)preg_replace('/(?<=.)(?:ajax|post)+$/', '', $sub);
         $globals = self::GLOBAL_SUB_OVERRIDES;
         if (isset($globals[$sub])) {
             return $globals[$sub];

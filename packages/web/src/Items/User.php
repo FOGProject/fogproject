@@ -383,7 +383,8 @@ class User extends FOGController
      *                         if the role said this"; such a call is not
      *                         cached.
      *
-     * @return array The entries, one address or CIDR each.
+     * @return array|null The entries, one address or CIDR each. Null when they
+     *                    could not be read.
      */
     public function allowedNetworks(array $overrides = [])
     {
@@ -412,6 +413,14 @@ class User extends FOGController
             )
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
+        // 1146 and 1054: the table or the column is not there yet, before the
+        // schema update that an administrator must be able to reach. No role
+        // can have a list then.
+        if (!empty(self::$DB->error)
+            && !in_array((int)self::$DB->errorCode, [1146, 1054], true)
+        ) {
+            return null;
+        }
         $entries = [];
         foreach ((array)$rows as $row) {
             $value = (string)($row['rAllowedNetworks'] ?? '');
@@ -447,7 +456,8 @@ class User extends FOGController
      * Whether this user may use the web UI and the API from an address.
      *
      * No list means unrestricted. An empty address with a list in force is
-     * refused, the same as FOGBase::hostKeySourceAllowed().
+     * refused, and so is a list that could not be read, the same as
+     * FOGBase::hostKeySourceAllowed().
      *
      * Loopback gets NO exception. A reverse proxy on the FOG server itself
      * makes every request arrive from 127.0.0.1, so an always-allowed
@@ -476,6 +486,9 @@ class User extends FOGController
     public function networkAllows($ip, array $overrides = [])
     {
         $list = $this->allowedNetworks($overrides);
+        if (null === $list) {
+            return false;
+        }
         if (!count($list)) {
             return true;
         }
