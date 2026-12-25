@@ -75,6 +75,9 @@ class ConstraintViolation extends FOGBase
         // hardwareModelRules.hwrManufacturerID is RESTRICT (schema 571, #2651).
         'hardwareModelRules' => 'hardware model rule',
         'hardwareManufacturers' => 'hardware manufacturer',
+        // A model with firmware minimums requires their explicit removal (#3148).
+        'hardwareModelFirmwareMinimums' => 'firmware minimum',
+        'hardwareModels' => 'hardware model',
         // hardwareModelBundleAssoc.hmbaOSID is RESTRICT (#3178): an OS that
         // a model's bundle grant names cannot be deleted.
         'hardwareModelBundleAssoc' => 'hardware model bundle grant',
