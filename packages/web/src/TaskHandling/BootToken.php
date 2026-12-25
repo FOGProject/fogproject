@@ -575,6 +575,13 @@ class BootToken extends FOGBase
             self::$Host = new Host();
             return $Task;
         }
+        // First, so a failed read below does not lose a report of this task.
+        $firmware = self::$Host->isMaintenanceOnly()
+            ? self::taskForMaintenance(self::$Host, (string)(self::$requestMacs[0] ?? ''), $raw)
+            : null;
+        if (null !== $firmware) {
+            return $firmware;
+        }
         if (self::namesTask(self::$postedMacs, $raw)) {
             self::$Host = new Host();
             throw TaskingElement::noActiveTask(
@@ -582,9 +589,7 @@ class BootToken extends FOGBase
                 implode('|', self::$postedMacs)
             );
         }
-        return self::$Host->isMaintenanceOnly()
-            ? self::taskForMaintenance(self::$Host, (string)(self::$requestMacs[0] ?? ''), $raw)
-            : null;
+        return null;
     }
     /**
      * Finds the token's hostless deploy that already completed.
