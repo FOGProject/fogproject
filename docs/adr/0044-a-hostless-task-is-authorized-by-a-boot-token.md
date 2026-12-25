@@ -61,7 +61,11 @@ check-in, progress, completion, error, and blame. When a request carries a
   request.
 - It uses that Task if it finds one. The host in the request is a new, invalid
   `Host`.
-- It runs the normal host flow, unchanged, if it finds none.
+- It refuses the request, with the answer for "no active task", if the token and
+  the MAC match a hostless Task that has ended, or if that lookup fails. The
+  computer can be registered by then, and a late report must not act on the Task
+  of its host (#3877).
+- It runs the normal host flow, unchanged, if the token matches no Task.
 
 All three conditions must hold. A correct token with a wrong MAC fails. A
 correct MAC with no token takes the host path.
