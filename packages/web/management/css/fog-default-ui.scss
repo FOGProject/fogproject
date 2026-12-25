@@ -745,6 +745,19 @@ dd {
   }
 }
 
+// Placeholder of an empty multi-select (#3709). select2 measures the width of
+// the box when it builds it. In a dialog that is not open yet that width is 0,
+// so the placeholder did not show. With nothing selected, the search field is
+// the only item and can take the whole row.
+.select2-container .select2-search--inline:only-child {
+  float: none;
+  width: 100%;
+
+  .select2-search__field[placeholder]:not([placeholder=""]) {
+    width: 100% !important;
+  }
+}
+
 // ===========================================================================
 // Main-pane compact density
 //
