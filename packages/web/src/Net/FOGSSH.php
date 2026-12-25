@@ -353,8 +353,8 @@ class FOGSSH
                 }
             }
             if ($this->_link === false) {
-                // Ask for the banner again next time.
-                self::$_bannerSeen = [];
+                // Ask this node for its banner again next time.
+                unset(self::$_bannerSeen[self::_bannerTarget($host, $port)]);
                 trigger_error(_('SSH Connection Failed'), E_USER_NOTICE);
                 $this->ssherror($this->data);
             }
@@ -368,6 +368,18 @@ class FOGSSH
             return false;
         }
         return $this;
+    }
+    /**
+     * The address the banner check opens, and the key it remembers.
+     *
+     * @param string $host the node, IPv6 with or without brackets
+     * @param int    $port the SSH port
+     *
+     * @return string
+     */
+    private static function _bannerTarget($host, $port)
+    {
+        return 'tcp://' . FOGCore::urlHost($host) . ':' . (int)$port;
     }
     /**
      * Whether the node sends an SSH banner within the declared timeout.
@@ -394,7 +406,7 @@ class FOGSSH
      */
     protected function _bannerArrives($host, $port)
     {
-        $target = 'tcp://' . FOGCore::urlHost($host) . ':' . (int)$port;
+        $target = self::_bannerTarget($host, $port);
         $now = hrtime(true) / 1e9;
         if (isset(self::$_bannerSeen[$target])
             && $now - self::$_bannerSeen[$target] < self::BANNER_REUSE_SECONDS

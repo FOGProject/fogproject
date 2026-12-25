@@ -184,6 +184,17 @@ list($ok, $calls) = fcbConnect('127.0.0.1', $peer[1]);
 $t->check('the next connect() checks again', !$ok && 0 === $calls);
 fcbStop($peer);
 
+// One failed node does not drop another node's banner.
+$peer = fcbPeer('banner');
+fcbConnect('127.0.0.1', $peer[1]);
+$server = stream_socket_server('tcp://127.0.0.1:0');
+$name = stream_socket_get_name($server, false);
+fclose($server);
+fcbConnect('127.0.0.1', (int)substr($name, strrpos($name, ':') + 1));
+list($ok, $calls) = fcbConnect('127.0.0.1', $peer[1]);
+$t->check('a failed node keeps the others remembered', $ok && 1 === $calls);
+fcbStop($peer);
+
 $peer = fcbPeer('endless');
 list($ok, $calls, $took) = fcbConnect('127.0.0.1', $peer[1], 15);
 fcbStop($peer);
