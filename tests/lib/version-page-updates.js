@@ -87,6 +87,26 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
     check('a copy that the browser refuses says so',
         /^Could not copy/.test(refused.$('#fog-update-command-status').text()));
 
+    // ------------------------------------------------------ the Status column
+    // The headers and the cells of each row that the reader sees.
+    const table = state => {
+        const root = state.$('#fog-update-information table');
+        return [root.find('thead th').not('.d-none').map(function() {
+            return state.$(this).text();
+        }).get(), root.find('tbody tr').map(function() {
+            return state.$(this).children().length;
+        }).get()];
+    };
+    check('with no status text there is no Status column', JSON.stringify(table(p))
+        === JSON.stringify([['Channel', 'Available FOG version', 'Update command'], [3, 3, 3]]));
+    const answered = data.updates;
+    data.updates = {rows: answered.rows.map((row, i) => Object.assign({}, row, {status: i === 1 ? 'No answer' : ''}))};
+    const silent = page({});
+    check('one status text shows the Status column for each row', JSON.stringify(table(silent))
+        === JSON.stringify([['Channel', 'Available FOG version', 'Status', 'Update command'], [4, 4, 4]])
+        && silent.$('#fog-update-information tbody tr').eq(1).children().eq(2).text() === 'No answer');
+    data.updates = answered;
+
     // --------------------------------------------------------- the FOS columns
     const cells = (state, name) => state.$('#fog-fos-versions tbody tr').filter(function() {
         return state.$(this).children('th').text() === name;

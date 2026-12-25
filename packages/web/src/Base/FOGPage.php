@@ -8380,7 +8380,11 @@ abstract class FOGPage extends FOGBase
             return self::BOOT_ROLE_OTHER;
         }
         if (self::_looksLikeInit($head)) {
-            return self::BOOT_ROLE_INIT;
+            // A compressed tar (arm_dtbs.tar.gz) has the magic of an init and
+            // is no init, and nothing boots it.
+            return self::_isGzipTar($head)
+                ? self::BOOT_ROLE_OTHER
+                : self::BOOT_ROLE_INIT;
         }
         if (self::_looksLikeKernel($head)) {
             /**
@@ -8427,12 +8431,35 @@ abstract class FOGPage extends FOGBase
         return '' === $banner || 1 === preg_match('/^\d+\.\d+/', $banner);
     }
     /**
-     * True when a stored kernel row predates the Memtest86+ rule.
+     * True when a gzip stream holds a tar archive.
+     *
+     * An initramfs is a cpio archive, which the kernel can unpack. It cannot
+     * unpack a tar. A tar writes "ustar" at offset 257 of its first header.
+     * Without zlib this answers false, and the file keeps the init role.
+     *
+     * @param string $head leading bytes of the file
+     *
+     * @return bool
+     */
+    private static function _isGzipTar($head)
+    {
+        if (0 !== strpos($head, "\x1f\x8b") || !function_exists('inflate_init')) {
+            return false;
+        }
+        // The stream is cut off after $head, so this is a partial inflate.
+        $out = @inflate_add(inflate_init(ZLIB_ENCODING_GZIP), $head);
+
+        return is_string($out) && substr($out, 257, 5) === 'ustar';
+    }
+    /**
+     * True when a stored row predates a later role rule.
      *
      * Rows written before bootFileRole() learned that Memtest86+ is a
-     * payload hold role=kernel for mt86plus_*. Between installs the file
-     * does not change. Its size and mtime still match the row. So the row
-     * keeps the wrong role until the next install rewrites the file.
+     * payload hold role=kernel for mt86plus_*, and rows written before it
+     * learned that a compressed tar is no init hold role=init for
+     * arm_dtbs.tar.gz. Between installs the file does not change. Its size
+     * and mtime still match the row. So the row keeps the wrong role until
+     * the next install rewrites the file.
      *
      * The banner is read from the file, not from the row: the row's
      * kernelVersion falls back to the `version` xattr when the header has
@@ -8444,9 +8471,14 @@ abstract class FOGPage extends FOGBase
      *
      * @return bool
      */
-    private static function _storedKernelRoleIsStale($row, $path)
+    private static function _storedRoleIsStale($row, $path)
     {
-        return self::BOOT_ROLE_KERNEL === (string)$row->get('role')
+        $role = (string)$row->get('role');
+        if (self::BOOT_ROLE_INIT === $role) {
+            return self::_isGzipTar(self::readMagic($path, 4096));
+        }
+
+        return self::BOOT_ROLE_KERNEL === $role
             && !self::_bannerIsLinuxRelease(
                 self::bootFileKernelVersion($path)
             );
@@ -8779,7 +8811,7 @@ abstract class FOGPage extends FOGBase
             $row
             && (int)$row->get('size') === $size
             && (int)self::_stampToTime($row->get('mtime')) === $mtime
-            && !self::_storedKernelRoleIsStale($row, $path)
+            && !self::_storedRoleIsStale($row, $path)
         );
         if ($fresh) {
             $tagValue = trim((string)$row->get('releaseTag'));

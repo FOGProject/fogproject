@@ -259,7 +259,7 @@ $t->check('a second rotation sets the first rotation\'s current secret as previo
 $other = proc_open(
     [PHP_BINARY, '-r', <<<'PHP'
 $p = new PDO(getenv('RT_DSN'), getenv('RT_USER'), (string)getenv('RT_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-$name = 'fog_etag_webhookEndpoints_' . getenv('RT_ID');
+$name = 'fog_etag_' . md5(getenv('RT_DB') . '.webhookEndpoints.' . getenv('RT_ID'));
 $p->query("SELECT GET_LOCK('$name', 5)")->fetchAll();
 echo "ready\n";
 sleep(1);
@@ -274,7 +274,8 @@ PHP
         'RT_DSN' => preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')) . ';dbname=' . $db,
         'RT_USER' => false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER'),
         'RT_PASS' => (string)getenv('FOG_TEST_PASS'),
-        'RT_ID' => (string)$id1
+        'RT_ID' => (string)$id1,
+        'RT_DB' => $db
     ]
 );
 $t->check('the other rotation has the lock', "ready\n" === fgets($pipes[1]));
@@ -494,11 +495,12 @@ $routes = [
 // While a rotation holds the lock, a hidden webhook answers as a missing one
 // does, and does not wait.
 foreach ([$mine, $theirs, 99999] as $id) {
-    $pdo->query("SELECT GET_LOCK('fog_etag_webhookEndpoints_$id', 5)")->fetchAll();
+    $lock = 'fog_etag_' . md5("$db.webhookEndpoints.$id");
+    $pdo->query("SELECT GET_LOCK('$lock', 5)")->fetchAll();
     $start = microtime(true);
     $r = $req('POST', "/fog/api/v1/webhook/$id/rotate", null, 1, 'webhook.view,webhook.edit');
     $waited = microtime(true) - $start > 4;
-    $pdo->query("SELECT RELEASE_LOCK('fog_etag_webhookEndpoints_$id')")->fetchAll();
+    $pdo->query("SELECT RELEASE_LOCK('$lock')")->fetchAll();
     $what = $id === $mine ? 'own' : ($id === $theirs ? 'hidden' : 'missing');
     $expected = $id === $mine ? 503 : 404;
     $t->check("rotate of the $what webhook under a held lock is $expected (got {$r['status']})", $expected === $r['status'] && ($id === $mine) === $waited);
@@ -552,13 +554,13 @@ $dl->execute([$theirEvent, $mine, 'dead', 6]);
 $myDelivery = (int)$pdo->lastInsertId();
 
 // A rotation while another request has the lock. The lock is held through each
-// request, so a hidden id that waited for it would answer 503, not 404. The
-// ids are high ones: a lock name is the same on every database of a server.
+// request, so a hidden id that waited for it would answer 503, not 404.
 $busy = [];
 foreach ([1, 2] as $owner) {
     $busy[$owner] = 1000000 + 10 * getmypid() + $owner;
     $pdo->exec("INSERT INTO `webhookEndpoints` (`wepID`, `wepOwnerID`, `wepName`, `wepURL`, `wepEvents`, `wepSecretHash`, `wepSecretEnc`) VALUES ({$busy[$owner]}, $owner, 'busy', '$endpointUrl', '[]', 'h', 'e')");
-    $pdo->query("SELECT GET_LOCK('fog_etag_webhookEndpoints_{$busy[$owner]}', 5)")->fetchAll();
+    $lock = 'fog_etag_' . md5("$db.webhookEndpoints.{$busy[$owner]}");
+    $pdo->query("SELECT GET_LOCK('$lock', 5)")->fetchAll();
 }
 foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
     $r = $req('POST', $prefix . "webhook/{$busy[2]}/rotate", null, 1, $all);
@@ -570,7 +572,8 @@ foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
 }
 $t->check('and no secret changed', 2 === $count("SELECT COUNT(*) FROM `webhookEndpoints` WHERE `wepName` = 'busy' AND `wepSecretEnc` = 'e'"));
 foreach ($busy as $id) {
-    $pdo->query("SELECT RELEASE_LOCK('fog_etag_webhookEndpoints_$id')")->fetchAll();
+    $lock = 'fog_etag_' . md5("$db.webhookEndpoints.$id");
+    $pdo->query("SELECT RELEASE_LOCK('$lock')")->fetchAll();
 }
 $pdo->exec("DELETE FROM `webhookEndpoints` WHERE `wepName` = 'busy'");
 
