@@ -87,20 +87,28 @@ class TaskQueue extends TaskingElement
             return;
         }
         // The token variant, for a hostless deploy: the newest Complete task
-        // with this token and MAC. Only a deploy has one ('down'). When it
-        // finds nothing the host flow below runs as it always has.
+        // with this token and MAC. Only a deploy has one ('down'). When the
+        // token matches no task the host flow below runs as it always has.
         $token = BootToken::posted();
-        if ('' !== $token && 'down' === $type) {
+        if ('' !== $token) {
             try {
                 self::getHostItem(false, false, true);
             } catch (\Exception $e) {
                 return;
             }
-            $done = BootToken::completedTask(self::$postedMacs, $token);
+            $done = 'down' === $type
+                ? BootToken::completedTask(self::$postedMacs, $token)
+                : null;
             if (null !== $done) {
                 self::_sendShutdownHeader($done);
                 echo '##';
                 exit;
+            }
+            // The report is about the token's own task. A task of the host
+            // with this MAC must not answer it (#3877): checkout() takes the
+            // task or refuses.
+            if (BootToken::namesTask(self::$postedMacs, $token)) {
+                return;
             }
         }
         try {

@@ -61,14 +61,19 @@ check-in, progress, completion, error, and blame. When a request carries a
   request.
 - It uses that Task if it finds one. The host in the request is a new, invalid
   `Host`.
-- It runs the normal host flow, unchanged, if it finds none.
+- It refuses the request, with the answer for "no active task", if the token and
+  the MAC match a hostless Task that has ended, or if that lookup fails. The
+  computer can be registered by then, and a late report must not act on the Task
+  of its host (#3877).
+- It runs the normal host flow, unchanged, if the token matches no Task.
 
 All three conditions must hold. A correct token with a wrong MAC fails. A
 correct MAC with no token takes the host path.
 
 **The token dies when the Task leaves the active states.** There is no other
 expiry and no revoke call. A Complete, Canceled, or Failed Task no longer
-matches the lookup. The one exception is the duplicate-completion check
+matches the lookup of an active Task. The refusal above finds it, and does
+nothing else with it. One check answers for it: the duplicate-completion check
 (`TaskQueue::ackIfAlreadyComplete`). It acknowledges a repeat completion
 for the newest hostless Complete Task with that hash and MAC within 86400
 seconds. That keeps a FOS retry from reading as an error.
