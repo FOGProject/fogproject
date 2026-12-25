@@ -1301,14 +1301,19 @@ class User extends FOGController
         // BEFORE the identity is cleared below. set('id', 0) three lines
         // down empties the object, so a record written after it says a
         // nameless nobody logged out.
+        //
+        // The administrator signs out, never the mask. index.php ends a span
+        // first, but Identity::end() does nothing in a closed session.
+        $masked = Identity::isImpersonating();
         Audit::record(
             [
                 'type' => Audit::LOGOUT,
                 'outcome' => Audit::ALLOWED,
                 'subjectType' => 'user',
-                'subjectID' => (int)$this->get('id'),
-                'subjectLabel' => (string)$this->get('name'),
-                'createdBy' => (string)$this->get('name'),
+                'subjectID' => $masked ? Identity::realUserID() : (int)$this->get('id'),
+                'subjectLabel' => $masked ? Identity::realUserName() : (string)$this->get('name'),
+                // null: Audit names the actor.
+                'createdBy' => $masked ? null : (string)$this->get('name'),
                 'renderable' => 1
             ]
         );

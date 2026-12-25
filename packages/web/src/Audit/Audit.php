@@ -218,7 +218,8 @@ class Audit extends FOGBase
      */
     const MAX_DETAIL = 512;
     /**
-     * The synthetic actor for a write no person made.
+     * The synthetic actor for a write no person made. Also for one made during
+     * an impersonation when the administrator's name cannot be read (_actor()).
      *
      * FOGController::save()'s createdBy auto-fill uses this same constant
      * when no user is valid, so every table names the server the same way.

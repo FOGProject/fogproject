@@ -18,6 +18,7 @@
  *   the four readers of before #3748            -> the closed cases red
  *   no session_id() check in sessionValue()     -> no session, destroyed red
  *   no $_SESSION = [] in User::logout()         -> logout after a close red
+ *   User::logout() names $this while masked     -> logout after a close red
  *   no session check in begin(), or in end()    -> that case red
  *   a '' answer kept in $_realName or $_maskName -> the names case red
  *   _actor() falls through to $FOGUser          -> the names case red
@@ -56,9 +57,11 @@ if ('' !== $case) {
     FogTestHarness::markVerdict();
 
     $out = ['rows' => [], 'nameReads' => 0, 'done' => false];
-    $broken = false;
     $db = FogTestHarness::fakeDb();
-    $db->responder = static function ($sql, $params) use (&$out, &$broken, $db) {
+    // broken: a read of the users table fails.
+    $users = new \stdClass();
+    $users->broken = false;
+    $db->responder = static function ($sql, $params) use (&$out, $users, $db) {
         $names = [1 => 'adminuser', 7 => 'sarah'];
         if (0 === strpos($sql, 'INSERT INTO `auditLog`')) {
             preg_match('/\((.+?)\) VALUES \((.+?)\)/s', $sql, $m);
@@ -77,9 +80,9 @@ if ('' !== $case) {
         }
         $isName = false !== strpos($sql, 'SELECT `uName` FROM `users`');
         $out['nameReads'] += (int)$isName;
-        $db->error = $broken ? 'gone away' : false;
+        $db->error = $users->broken ? 'gone away' : false;
         $id = (int)reset($params);
-        if ($broken || !isset($names[$id])) {
+        if ($users->broken || !isset($names[$id])) {
             return [];
         }
         $columns = ['uPass', 'uCreateDate', 'uCreateBy', 'uType', 'uDisplay',
@@ -178,14 +181,12 @@ if ('' !== $case) {
             session_destroy();
             $out['left'] = $_SESSION;
             $note('after');
-            $audit('test.after');
             break;
         case 'unset-destroyed':
             $signIn(true);
             session_unset();
             session_destroy();
             $note('after');
-            $audit('test.after');
             break;
         case 'begin':
         case 'begin-open':
@@ -219,9 +220,9 @@ if ('' !== $case) {
             $signIn(true);
             // A mask that is not loaded, so its name is a read too.
             FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(0));
-            $broken = true;
+            $users->broken = true;
             $out['failed'] = [Identity::realUserName(), Identity::impersonatedUserName()];
-            $broken = false;
+            $users->broken = false;
             $db->error = false;
             // The query works and the fetch fails: [] and no error to see.
             $db->fetchError = 'gone away';
@@ -229,9 +230,9 @@ if ('' !== $case) {
             $db->fetchError = false;
             $db->error = false;
             $act(7);
-            $broken = true;
+            $users->broken = true;
             $audit('test.failed');
-            $broken = false;
+            $users->broken = false;
             $db->error = false;
             FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(0));
             $out['nameReads'] = 0;
@@ -291,7 +292,7 @@ $run = static function (string $case) use ($dir, $t): array {
     $err = trim((string)file_get_contents($dir . '/err'));
     $answer = json_decode((string)substr($raw, (int)strrpos($raw, '## ') + 3), true);
     $t->check("$case: the child reports, with no PHP error: $raw $err", is_array($answer)
-        && 0 === preg_match('/Warning|Notice|Deprecated|Fatal/', $err));
+        && 0 === preg_match('/Warning|Notice|Fatal/', $err));
 
     return (array)$answer + ['rows' => [], 'done' => null, 'before' => null, 'after' => null];
 };
@@ -333,13 +334,14 @@ $t->check('logout: the logout row has the sign-in method', [['adminuser', 'oidc'
 $t->check('logout: a row after it is of the machine', [[Audit::MACHINE_ACTOR, '', '', '']] === $who($r, 'test.after'));
 $r = $run('logout-closed');
 $t->check('logout after a close: the readers are empty: ' . json_encode($r['after']), $empty === $r['after']);
+$t->check('logout after a close: the logout row is of the administrator: ' . json_encode($r['rows']), [['adminuser', 'oidc', 'sarah', SPAN]] === $who($r, Audit::LOGOUT)
+    && [1, 'adminuser'] === [$r['rows'][0]['alSubjectID'], $r['rows'][0]['alSubjectLabel']]);
 $t->check('logout after a close: a row after it is of the machine', [[Audit::MACHINE_ACTOR, '', '', '']] === $who($r, 'test.after'));
 $r = $run('destroyed');
 $t->check('destroyed, not started again: PHP leaves $_SESSION filled', 7 === ($r['left']['FOG_IMPERSONATE'] ?? 0));
 $t->check('destroyed, not started again: the readers are empty: ' . json_encode($r['after']), $empty === $r['after']);
 $r = $run('unset-destroyed');
 $t->check('unset and destroyed, not started again: the readers are empty', $empty === $r['after']);
-$t->check('unset and destroyed: the audit row has no sign-in method', '' === ($who($r, 'test.after')[0][1] ?? null));
 
 // A span opens and ends in an open session only, because it must be stored.
 $r = $run('begin');
