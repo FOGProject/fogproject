@@ -21,6 +21,8 @@
 #   E  a linked backup folder, a linked fogDBbackups, a space in the path
 #                          -> the dump and the web copy are found (#3825)
 #   F  a folder that cannot be read -> says that, not "no dump"; invokes NOTHING
+#   G  a 1.5-era dump, for real -> restores a web backup that an unfinished
+#                          run marked (#3824)
 #
 # Every case runs with a `find` that refuses -printf, as BusyBox find does.
 #
@@ -474,6 +476,28 @@ else
 fi
 chmod -R u+rwX "$WORK/closed"
 ASROOT=()
+
+# ---------------------------------------------------------------------------
+# G. A real revert from the backup of an installer run that did not finish.
+#    Such a backup holds .fog-web-incomplete, and the next run gave it a dated
+#    name (#3824). The backup of that next run is newer and holds a 1.6 tree.
+#    The 1.5 tree comes back, and the marker does not go into the live web
+#    folder.
+# ---------------------------------------------------------------------------
+echo "  G. a real revert from a marked web backup with a dated name"
+PROGDIR="$PROG"
+rm -rf "$PROG/customizations"
+touch "$WEBBAK/.fog-web-incomplete"
+mv "$WEBBAK" "$BACKUPS/fog_web_1.5.10.2518_20260829_010000.BACKUP"
+mkdir -p "$WEBBAK/src/Base"
+echo "<?php" > "$WEBBAK/src/Base/System.php"
+touch -d '+1 minute' "$WEBBAK"
+WEBBAK="$BACKUPS/fog_web_1.5.10.2518_20260829_010000.BACKUP"
+runrevert --yes
+is "$rc" "0" "G1. exits zero"
+is "$(cat "$WEBTREE/MARKER" 2>/dev/null)" "restored 1.5 tree" "G2. the 1.5 tree is the live web folder"
+absent "$WEBTREE/.fog-web-incomplete" "G3. the marker is not in the live web folder"
+exists "$WEBBAK/.fog-web-incomplete" "G4. the backup keeps it"
 
 echo
 echo "  $PASS passed, $FAIL failed"

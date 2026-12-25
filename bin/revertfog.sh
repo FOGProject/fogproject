@@ -321,8 +321,8 @@ _candidateDumps() {
 # ---------------------------------------------------------------------------
 # Is this web-tree backup a 1.5 tree?
 # ---------------------------------------------------------------------------
-# Same problem as the dump and the same answer. configureHttpd() REMOVES an
-# existing fog_web_<ver>.BACKUP before writing a new one, so a second
+# Same problem as the dump and the same answer. configureHttpd() REPLACES an
+# existing fog_web_<ver>.BACKUP with a new one, so a second
 # installfog.sh run after a failed upgrade used to overwrite the 1.5 tree with
 # the 1.6 one it just laid down -- and the directory name, which carries the
 # version being installed, looks identical either way. The installer now
@@ -567,10 +567,9 @@ elif [[ -n $websUnreadable ]]; then
     echo "      bin/installfog.sh from your 1.5 checkout after this finishes."
 else
     echo "   4. SKIP the web tree -- no 1.5-era fog_web_*.BACKUP was found under"
-    echo "      ${DB_backup_path%/}. configureHttpd() overwrites that directory on"
-    echo "      every install, so a second install run replaces the 1.5 copy with"
-    echo "      the 1.6 one. Re-run bin/installfog.sh from your 1.5 checkout after"
-    echo "      this finishes."
+    echo "      ${DB_backup_path%/}. An older installer that ran twice can have"
+    echo "      replaced the 1.5 copy with the 1.6 one. Re-run bin/installfog.sh from"
+    echo "      your 1.5 checkout after this finishes."
 fi
 echo "   5. add the pre-1.6 key spellings back to ${fogprogramdir}/.fogsettings"
 echo "      (a copy of the current file is kept alongside it)"
@@ -709,6 +708,9 @@ if [[ -n $webbackup ]]; then
         fi
         [[ $webstat -eq 0 ]] && { mkdir -p "${webdirdest%/}" >>$error_log 2>&1 || webstat=1; }
         [[ $webstat -eq 0 ]] && { cp -RT "$webbackup" "${webdirdest%/}" >>$error_log 2>&1 || webstat=1; }
+        # The installer's own note in the backup of a run that did not finish.
+        # The backup keeps it.
+        [[ $webstat -eq 0 ]] && rm -f "${webdirdest%/}/$webbackupmarker" >>$error_log 2>&1
         if [[ $webstat -ne 0 ]]; then
             echo "Failed"
             echo " * Could not put the 1.5 web tree back. See $error_log."

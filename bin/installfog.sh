@@ -1895,6 +1895,8 @@ while [[ -z $blGo ]]; do
                     # this path backs the reports up and so has to put them
                     # back too.
                     restoreReports
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     configureStorage
                     # Before configureDHCP, not with the rest of the TFTP
                     # staging in configureTFTPandPXE. The generated DHCP config
@@ -2075,6 +2077,8 @@ while [[ -z $blGo ]]; do
                     # the admin's own files back on top of fresh defaults
                     # rather than being overwritten by them.
                     restorePreservedCustomizations
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     # AFTER the restore, not with the kernels inside
                     # downloadfiles(): the restore above copies the preserved
                     # refind set back unconditionally, so anything signed

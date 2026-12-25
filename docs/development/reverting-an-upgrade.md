@@ -105,9 +105,11 @@ is the only residual ambiguity and it is benign by construction.
 schema page it can never satisfy.
 
 The web-tree backup is checked the same way and for the same reason:
-`configureHttpd()` *removes* an existing `fog_web_<ver>.BACKUP` before writing a
-new one, so a second `installfog.sh` run after a failed upgrade replaces the 1.5
-copy with the 1.6 one under an identical directory name. A backup counts as 1.5
+`configureHttpd()` *replaces* an existing `fog_web_<ver>.BACKUP` with a new one.
+A backup that holds another release, and the backup of a run that stopped, are
+renamed instead, with a name that still matches `fog_web_*.BACKUP`.
+Before GH-2000, a second `installfog.sh` run after a failed upgrade replaced the
+1.5 copy with the 1.6 one under an identical directory name. A backup counts as 1.5
 only if it has `lib/fog/system.class.php` and no `src/Base/System.php`.
 
 ## Why there is no down-migration, and why nobody should propose one
@@ -139,10 +141,12 @@ itself. Check these first, and stop if any is missing.
    `bin/revertfog.sh --list` answers the stronger question of whether it is
    restorable.
 3. **Do not re-run `installfog.sh` after a failed upgrade before reverting.**
-   The second run overwrites `fog_web_<ver>.BACKUP` with the 1.6 tree and adds
-   a second dump that is 1.6-era. The database dump is still recoverable — the
-   script picks the newest *usable* one, not simply the newest — but the 1.5
-   web tree is gone and has to come back from a 1.5 checkout.
+   The second run adds a second dump that is 1.6-era. The database dump is still
+   recoverable — the script picks the newest *usable* one, not simply the
+   newest. The 1.5 web tree is kept too: the second run renames its backup to
+   a name that starts with `fog_web_<1.5 version>`. An installer from before
+   GH-2000 replaced it with the 1.6 tree, and then it has to come back from a
+   1.5 checkout.
 4. **Keep a 1.5 checkout.** `revertfog.sh` restores data; only 1.5's own
    `installfog.sh` puts 1.5 code back in service.
 5. **Take your own backup as well.** `DB_backup_path` defaults to `/home/`, on
