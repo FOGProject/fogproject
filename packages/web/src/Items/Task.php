@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Boot\FosTlsPin;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
 use FOG\Managers\SnapinTaskManager;
@@ -22,6 +23,7 @@ use FOG\TaskHandling\MaintenanceInventory;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimEdition;
 use FOG\Webhook\Outbox;
 
@@ -97,6 +99,7 @@ class Task extends TaskType
         // service/hostinfo.php sets it, through UploadToken::forTask(), and
         // TaskQueue::_moveUpload() reads it to pick the source folder.
         'uploadTokenHash' => 'taskUploadTokenHash',
+        'capturePathID' => 'taskCapturePathID',
         // The multicast session the task was created for (#2259). Written
         // wherever a multicastSessionsAssoc row is, and never cleared on
         // cancel or complete: the assoc row is deleted then, and this is
@@ -154,6 +157,8 @@ class Task extends TaskType
         'readTokenHash',
         'reportTokenHash',
         'uploadTokenHash',
+        // Only admission pins the store. Pool removal can clear a finished pin.
+        'capturePathID',
         'bootIP',
         'bootTime',
         'secretsServed',
@@ -969,6 +974,15 @@ class Task extends TaskType
             return false;
         }
         if ((int)$this->get('id') > 0) {
+            if ((int)($this->original['capturePathID'] ?? 0) > 0) {
+                foreach (['storagenodeID', 'storagegroupID', 'imageID'] as $field) {
+                    if (isset($this->dirty[$field])
+                        && (int)$this->get($field) !== (int)($this->original[$field] ?? 0)
+                    ) {
+                        throw new \RuntimeException(_('The node, group and image of a pinned capture cannot be changed'));
+                    }
+                }
+            }
             // Another image is another task: it uses the index of that image.
             if (isset($this->dirty['imageID'])
                 && (int)$this->get('imageID') !== (int)($this->original['imageID'] ?? 0)
@@ -1052,6 +1066,29 @@ class Task extends TaskType
     {
         return $this->get('storagenode');
     }
+    /**
+     * Read the admitted capture node and set its transient transport roots.
+     * The node registration itself still describes the legacy store.
+     */
+    public function pinnedCaptureNode(): StorageNode
+    {
+        $node = new StorageNode((int)$this->get('storagenodeID'));
+        if (!$this->isCapture() || !$node->isValid()
+            || 1 !== (int)$node->get('isEnabled')
+            || (int)$node->get('storagegroupID') !== (int)$this->get('storagegroupID')
+        ) {
+            throw new \RuntimeException(_('The node of the pinned capture is unavailable'));
+        }
+        $pool = StoragePaths::capturePool(
+            (int)$node->get('id'),
+            (int)$this->get('capturePathID'),
+            FosTlsPin::isLocalHost((string)$node->get('ip'))
+        );
+        $node->set('path', $pool['path']);
+        $node->set('ftppath', $pool['ftppath']);
+        return $node;
+    }
+
     /**
      * Returns the image object.
      *

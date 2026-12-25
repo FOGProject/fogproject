@@ -364,8 +364,9 @@ class NodeReportOps extends FOGBase
         $st = $db->prepare(
             'UPDATE `tasks` SET `taskNFSMemberID` = ?, `taskNFSGroupID` = ?'
             . ' WHERE `taskID` = ? AND `taskStateID` IN (' . $marks . ')'
+            . ' AND (`taskCapturePathID` IS NULL OR (`taskNFSMemberID` = ? AND `taskNFSGroupID` = ?))'
         );
-        $ok = $st->execute(array_merge([$node, (int)$group, $task], self::_activeStates()));
+        $ok = $st->execute(array_merge([$node, (int)$group, $task], self::_activeStates(), [$node, (int)$group]));
         // A task already bound to this node and group matches no changed row.
         return self::_wrote($ok ? $st->rowCount() : false);
     }

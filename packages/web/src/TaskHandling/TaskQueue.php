@@ -43,6 +43,7 @@ use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareAfterDeploy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
+use FOG\Util\ImageGenerations;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
 use FOG\Util\StoragePaths;
@@ -2026,6 +2027,35 @@ class TaskQueue extends TaskingElement
         }
         $this->Image = $image;
     }
+
+    /** Recheck a capture's admitted store while the landing lock is held. */
+    private function _checkCapturePool(): ?array
+    {
+        $pin = (int)$this->Task->get('capturePathID');
+        if (!$pin) {
+            return null;
+        }
+        $nodeID = (int)$this->StorageNode->get('id');
+        $task = new Task((int)$this->Task->get('id'));
+        $pool = StoragePaths::capturePool($nodeID, $pin);
+        $this->_reloadImage();
+        if ((int)$task->get('capturePathID') !== $pin
+            || (int)$task->get('storagenodeID') !== $nodeID
+            || (int)$task->get('imageID') !== (int)$this->Image->get('id')
+            || $pool['path'] !== $this->StorageNode->get('path')
+            || $pool['ftppath'] !== $this->StorageNode->get('ftppath')
+            || $pin !== StoragePaths::capturePlacement($this->Image, $this->StorageNode)
+            || ImageGenerations::keepFor($this->Image) > 0
+        ) {
+            $staging = (string)$this->Task->get('uploadTokenHash') === '' ? 'dev' : UploadToken::STAGING;
+            throw new \RuntimeException(sprintf(
+                _('The capture placement or archive policy changed. The upload remains in %s and Current was not moved.'),
+                $pool['ftppath'] . '/' . $staging
+            ));
+        }
+        return $pool;
+    }
+
     /**
      * Opens the SSH session to the node of the capture.
      *
@@ -2147,6 +2177,13 @@ class TaskQueue extends TaskingElement
         }
         // Check before touching either the destination or its recovery copy.
         try {
+            $pool = $this->_checkCapturePool();
+            if ($pool && !self::$FOGSSH->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
+                throw new \RuntimeException(sprintf(
+                    _('The capture pool mount or its SFTP alias is unavailable. The upload remains in %s.'),
+                    $src
+                ));
+            }
             $hasDestination = self::$FOGSSH->captureDestinationExists(
                 (string)$this->StorageNode->get('ftppath'),
                 (string)$this->Image->get('path')
@@ -2583,10 +2620,14 @@ class TaskQueue extends TaskingElement
             $promoted = null;
             $deploymentRecorded = false;
             if ($isCapture) {
+                if ((int)$this->Task->get('capturePathID') > 0) {
+                    $this->StorageNode = $this->Task->pinnedCaptureNode();
+                }
                 ImageSource::assertLandable($this->StorageNode);
                 // Held until the end of this method (#3532).
                 $endLanding = $this->_lockLanding();
                 $this->_reloadImage();
+                $this->_checkCapturePool();
                 $this->_assertNoImageInside();
                 $landGroup = (int)$this->StorageNode->get('storagegroupID');
             }

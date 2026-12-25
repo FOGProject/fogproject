@@ -82,6 +82,10 @@ class CkoSsh extends LocalDiskSsh
     {
         return !self::$refuse;
     }
+    public function matchesCapturePool(string $root, string $alias, string $uuid): bool
+    {
+        return realpath($root) === realpath($alias) && 'pool-uuid' === $uuid;
+    }
     public function listDir($path)
     {
         return self::$noList === $path ? null : parent::listDir($path);
@@ -772,6 +776,44 @@ foreach (['10.9.0.1' => true, '10.9.0.3' => false] as $host => $stays) {
         '##' === $got && ($stays ? "clean$id.movetmp.img$id.gen1/inner/d1p1.img" === $at : '' === $at)
     );
     $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 3');
+}
+
+$poolRoot = $root . '/capture-pool';
+mkdir($poolRoot);
+$pdo->prepare(
+    'INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpFilesystemUUID) VALUES (10, 1, ?, ?, ?)'
+)->execute([$poolRoot, $poolRoot, 'pool-uuid']);
+foreach (['valid', 'moved', 'wrong-uuid', 'keeps-archives'] as $scenario) {
+    $id = ++$next;
+    $name = 'pinned-' . $id;
+    $addImage($id, $name, $name);
+    $task = $addCapture($id);
+    $pdo->exec("UPDATE images SET imageArchiveKeep = 0 WHERE imageID = $id");
+    $pdo->exec("UPDATE tasks SET taskCapturePathID = 10 WHERE taskID = $task");
+    if ('moved' !== $scenario) {
+        $pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES ($id, 1, 10)");
+    }
+    if ('keeps-archives' === $scenario) {
+        $pdo->exec("UPDATE images SET imageArchiveKeep = 5 WHERE imageID = $id");
+    }
+    $uuid = 'wrong-uuid' === $scenario ? 'different-uuid' : 'pool-uuid';
+    $pdo->prepare('UPDATE storageNodePaths SET snpFilesystemUUID = ? WHERE snpID = 10')->execute([$uuid]);
+    $staging = sprintf('dev/aabbccddee%02d', $task);
+    $put('capture-pool/' . $staging, 'pool upload');
+    $put('capture-pool/' . $name, 'pool current');
+    $put($name, 'legacy current');
+    $answer = ckoCheckout($task, 1);
+    $files = $tree();
+    $t->check("$scenario keeps the legacy decoy", 'legacy current' === $files[$name . '/d1p1.img']);
+    if ('valid' === $scenario) {
+        $t->check("the pinned capture lands on its pool ($answer)", '##' === $answer
+            && 'pool upload' === $files['capture-pool/' . $name . '/d1p1.img']);
+    } else {
+        $t->check("$scenario preserves the staged upload and Current ($answer)", '##' !== $answer
+            && 'pool current' === $files['capture-pool/' . $name . '/d1p1.img']
+            && 'pool upload' === $files['capture-pool/' . $staging . '/d1p1.img']
+            && 3 === $stored($task)[0]);
+    }
 }
 
 $t->finish();

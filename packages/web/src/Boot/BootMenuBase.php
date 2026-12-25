@@ -481,6 +481,14 @@ abstract class BootMenuBase extends FOGBase
         bool $save,
         array &$refusedNodeIDs = []
     ): array {
+        if ((int)$Task->get('capturePathID') > 0) {
+            try {
+                $node = $Task->pinnedCaptureNode();
+            } catch (\RuntimeException $e) {
+                throw new DeployRefused($e->getMessage(), 0, $e);
+            }
+            return [new StorageGroup($node->get('storagegroupID')), $node, $MulticastSession];
+        }
         // Read before the hooks, which may replace the task type.
         $imagingTasks = $TaskType->isImagingTask();
         $archived = ArchiveUnicast::selected($Task);

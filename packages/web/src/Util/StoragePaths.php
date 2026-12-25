@@ -53,6 +53,19 @@ class StoragePaths extends FOGBase
      */
     public static function placement(Image $image, StorageNode $node, bool $checkLocalMount = false): array
     {
+        $placement = self::resolvedPlacement($image, $node, $checkLocalMount);
+        return ['path' => $placement['path'], 'ftppath' => $placement['ftppath'], 'managed' => $placement['managed']];
+    }
+
+    /** The task stores a pool ID only when capture uses roots besides the legacy ones. */
+    public static function capturePlacement(Image $image, StorageNode $node): ?int
+    {
+        return self::resolvedPlacement($image, $node, false)['capturePool'];
+    }
+
+    /** @return array{path: string, ftppath: string, managed: bool, capturePool: ?int} */
+    private static function resolvedPlacement(Image $image, StorageNode $node, bool $checkLocalMount): array
+    {
         $row = self::selection((int)$image->get('id'), (int)$node->get('id'));
         if (!$row) {
             throw new \RuntimeException(_('Storage node does not exist'));
@@ -86,7 +99,14 @@ class StoragePaths extends FOGBase
             }
             self::assertFilesystem($path, $uuid);
         }
-        return ['path' => $path, 'ftppath' => $ftpPath, 'managed' => $managed];
+        $legacy = rtrim($path, '/') === rtrim((string)$row['legacyPath'], '/')
+            && rtrim($ftpPath, '/') === rtrim((string)$row['legacyFtpPath'], '/');
+        return [
+            'path' => $path,
+            'ftppath' => $ftpPath,
+            'managed' => $managed,
+            'capturePool' => $legacy ? null : (int)$row[$pool . 'ID'],
+        ];
     }
 
     /**
@@ -533,7 +553,7 @@ class StoragePaths extends FOGBase
             'SELECT n.ngmRootPath AS legacyPath, n.ngmFTPPath AS legacyFtpPath, n.ngmIsExternal AS isExternal, '
             . 'i.ionImageID AS imageID, i.ionMoving AS moving, i.ionPathID AS poolID, '
             . 'p.snpPath AS poolPath, p.snpFtpPath AS poolFtpPath, p.snpEnabled AS poolEnabled, p.snpFilesystemUUID AS poolUuid, '
-            . 'd.snpPath AS defaultPath, d.snpFtpPath AS defaultFtpPath, d.snpEnabled AS defaultEnabled, '
+            . 'd.snpID AS defaultID, d.snpPath AS defaultPath, d.snpFtpPath AS defaultFtpPath, d.snpEnabled AS defaultEnabled, '
             . 'd.snpFilesystemUUID AS defaultUuid '
             . 'FROM nfsGroupMembers n '
             . 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ? '
@@ -636,6 +656,40 @@ class StoragePaths extends FOGBase
             self::assertFilesystem($path, $uuid);
         }
         return ['path' => $path, 'ftppath' => rtrim((string)$row['snpFtpPath'], '/'), 'uuid' => $uuid];
+    }
+
+    /** Check the native capture transport before creating a task on its extra pool. */
+    public static function assertCaptureAdmission(Image $image, StorageNode $node, int $poolID): void
+    {
+        if (ImageGenerations::keepFor($image) > 0) {
+            throw new \RuntimeException(_('Capturing to an additional pool is unavailable while this image keeps archived generations'));
+        }
+        $nodeID = (int)$node->get('id');
+        $local = FosTlsPin::isLocalHost((string)$node->get('ip'));
+        $pool = self::capturePool($nodeID, $poolID, $local);
+        if ($local) {
+            if (realpath($pool['ftppath']) !== $pool['path']) {
+                throw new \RuntimeException(_('The capture pool and its SFTP alias do not name the same folder'));
+            }
+            self::assertPoolWrite($nodeID, $pool['path']);
+            return;
+        }
+        $ssh = clone self::$FOGSSH;
+        try {
+            $ssh->username = $node->get('user');
+            $ssh->password = $node->get('pass');
+            $ssh->host = $node->get('ip');
+            if (!$ssh->connect('', $node->sshPort())
+                || !$ssh->supportsPinnedCapture((string)$node->get('webroot'))
+            ) {
+                throw new \RuntimeException(_('The storage node does not confirm support for captures on additional pools. Update the node and try again.'));
+            }
+            if (!$ssh->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
+                throw new \RuntimeException(_('The capture pool mount or its SFTP alias is unavailable'));
+            }
+        } finally {
+            $ssh->disconnect();
+        }
     }
 
     /** Check the selected pool on the node that performs the write. */

@@ -693,6 +693,7 @@ class Route extends FOGBase
             'reportTokenHash',
             // The per-task upload token's hash for a capture upload (#3028).
             'uploadTokenHash',
+            'capturePathID',
             // Internal binding until the archive delivery history surface lands.
             'archiveGeneration',
             // Internal: who set firmwareFirst, and the firmware step of a
@@ -872,6 +873,7 @@ class Route extends FOGBase
             // Only service/hostinfo.php sets it. A REST caller choosing it
             // could name a token hash that a capture upload accepts (#3028).
             'uploadTokenHash',
+            'capturePathID',
             // Only FOG\Net\TaskBootArm and FosSecretsEndpoint set them
             // (#2607). A REST caller choosing bootIP could own a task's
             // secrets, and one resetting secretsServed could release them

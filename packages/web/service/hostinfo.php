@@ -194,7 +194,10 @@ try {
          * still chooses its node (#2188).
          */
         $RecordedNode = $Task->getStorageNode();
-        if ($archived) {
+        if ((int)$Task->get('capturePathID') > 0) {
+            $StorageNode = $Task->pinnedCaptureNode();
+            $StorageGroup = $Task->getStorageGroup();
+        } elseif ($archived) {
             $archive = ArchiveUnicast::forTask($Task, $RecordedNode, true);
             $StorageNode = $RecordedNode;
         } elseif (!$archived

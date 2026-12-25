@@ -2740,6 +2740,7 @@ class Host extends FOGController
         $newSession = null;
         // The task this call saved, for the same reason.
         $newTask = null;
+        $capturePoolID = null;
         try {
             if (null !== $archiveGeneration && (!$isUnicastDeploy || $archiveGeneration < 0)) {
                 throw new DeployRefused(_('Select an archived generation only for a unicast deploy'));
@@ -3057,6 +3058,18 @@ class Host extends FOGController
                 }
                 $StorageGroup = $target['group'];
                 $StorageNode = $target['node'];
+                if ($isCapture) {
+                    try {
+                        $capturePoolID = StoragePaths::capturePlacement($Image, $StorageNode);
+                        if (null !== $capturePoolID) {
+                            StoragePaths::assertCaptureAdmission($Image, $StorageNode, $capturePoolID);
+                        }
+                    } catch (\PDOException $e) {
+                        throw $e;
+                    } catch (\RuntimeException $e) {
+                        throw new DeployRefused($e->getMessage(), 0, $e);
+                    }
+                }
                 // A picked image leaves the host alone: its assigned image
                 // is not changed in memory, so there is nothing to restore
                 // or to save.
@@ -3377,6 +3390,9 @@ class Host extends FOGController
                     $wol,
                     $bypassbitlocker
                 );
+                if (null !== $capturePoolID) {
+                    $Task->set('capturePathID', $capturePoolID);
+                }
                 // The task names the image it deploys: the picked one, else
                 // the host's own (#2213).
                 $Task->set(
