@@ -6,9 +6,8 @@
  * a handful of `.tooltip()`/`.tab('show')` calls, and code that binds the
  * `show/shown/hide/hidden.bs.modal` events via jQuery `.on()`. Rather than
  * rewrite every call site, this shim re-implements those jQuery methods on top
- * of the native `bootstrap.*` component API, and bridges the native component
- * events back into jQuery's event system so existing `.on('*.bs.modal')`
- * handlers keep firing.
+ * of the native `bootstrap.*` component API. The `.on('*.bs.modal')` handlers
+ * need no help: Bootstrap fires those events through jQuery itself.
  *
  * Loaded after bootstrap5.bundle and jQuery, before any FOG JS.
  */
@@ -18,34 +17,11 @@
   }
   var bs = window.bootstrap;
 
-  // Bridge native bootstrap component events -> jQuery events, once per element.
-  // jQuery parses 'shown.bs.modal' as type 'shown' + namespaces, so its native
-  // listener (type 'shown') never matches the native event type
-  // 'shown.bs.modal'. We re-trigger a jQuery event of the same name so
-  // .on('shown.bs.modal', fn) handlers fire.
-  function bridgeEvents(el, names) {
-    if (el._bsEventsBridged) {
-      return;
-    }
-    el._bsEventsBridged = true;
-    names.forEach(function (name) {
-      el.addEventListener(name, function (ev) {
-        var e = $.Event(name, {relatedTarget: ev.relatedTarget});
-        $(el).trigger(e);
-        if (e.isDefaultPrevented() && typeof ev.preventDefault === 'function') {
-          ev.preventDefault();
-        }
-      });
-    });
-  }
-
-  var MODAL_EVENTS = [
-    'show.bs.modal', 'shown.bs.modal', 'hide.bs.modal', 'hidden.bs.modal'
-  ];
-
+  // Do not re-trigger the component events here. Bootstrap 5 already fires
+  // each one as a jQuery event when jQuery is on the page, so a second trigger
+  // ran every .on('*.bs.modal') handler twice (#3709).
   $.fn.modal = function (arg) {
     return this.each(function () {
-      bridgeEvents(this, MODAL_EVENTS);
       var config = (typeof arg === 'object' && arg) ? arg : {};
       var inst = bs.Modal.getOrCreateInstance(this, config);
       if (arg === undefined) {
