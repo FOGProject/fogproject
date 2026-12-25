@@ -68,6 +68,7 @@ function jquery(page, answer) {
     $.trim = (v) => String(v).trim();
     $.registerGeneralTab = () => {};
     $.registerPlaceholderWarning = () => {};
+    $.registerApplyRules = () => {};
     $.registerReloadToggle = () => { seen.toggle = true; };
     $.ajax = (opts) => { if (opts.success) { opts.success(answer); } };
     return {$, seen};
@@ -94,7 +95,7 @@ for (const may of [true, false]) {
     // without them, and a row holds no control either way.
     for (const [file, root, grid, buttons] of [
         ['hardwaremodel/fog.hardwaremodel.edit.js', {'#hardwaremodel-rules': {'data-model': '1'}},
-            '#hardwaremodel-rules-table', ['#hardwaremodel-rule-add', '#hardwaremodel-rule-remove']],
+            '#hardwaremodel-rules-table', ['#hardwaremodel-rule-add', '#hardwaremodel-rule-edit', '#hardwaremodel-rule-remove']],
         ['hardwaremodel/fog.hardwaremodel.unassigned.js', {'#hardwaremodel-unassigned': {}},
             '#hardwaremodel-unassigned-table', ['#hardwaremodel-create-rule']],
         ['kernels/fog.kernels.kernel.js', {'#fos-update-channel': {}}, '#dataTable', ['#download-send']],

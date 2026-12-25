@@ -5550,9 +5550,20 @@ class OpenAPI extends FOGBase
                 'taskName' => ['type' => 'string'],
                 'shutdown' => self::_oneOfTypes(['string', 'boolean']),
                 'debug' => self::_oneOfTypes(['string', 'boolean']),
+                // Read at Route::task() (#3801), which refuses a snapin task
+                // that would have no snapin to run.
                 'deploySnapins' => self::_oneOfTypes(
                     ['string', 'integer', 'boolean']
-                ),
+                ) + [
+                    'description' => _('The snapins to run: true or -1 for '
+                        . 'every snapin of each host, or the ID of one '
+                        . 'snapin. An All Snapins task (12) without it runs '
+                        . 'every snapin. A Single Snapin task (13) must name '
+                        . 'one snapin. For both, a value that is not usable, '
+                        . 'such as false, 0 or an ID that does not exist, '
+                        . 'answers 400. For any other task type, false, 0 or '
+                        . 'no value means no snapins.')
+                ],
                 // Read at Route::task() as (bool), so any value is accepted
                 // and a false-ish one means false. Default false.
                 'snapinAbortOnFailure' => self::_oneOfTypes(

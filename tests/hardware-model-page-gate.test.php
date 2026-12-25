@@ -43,6 +43,8 @@ const HMG_VIEWHOST = 36;
 const HMG_APPROVER = 37;
 const HMG_CREATE = 38;
 const HMG_CREATEAPPROVE = 39;
+// A caller who may remove a rule and not edit one (#3827).
+const HMG_DELETE = 40;
 
 /**
  * Child: one case, `<sub>:<user>:<method>`.
@@ -75,6 +77,7 @@ function hmgChild($case)
         HMG_APPROVER => ['hardwaremodel.view', 'hardwaremodel.edit', 'firmware.approve'],
         HMG_CREATE => ['hardwaremodel.view', 'hardwaremodel.create'],
         HMG_CREATEAPPROVE => ['hardwaremodel.view', 'hardwaremodel.create', 'firmware.approve'],
+        HMG_DELETE => ['hardwaremodel.view', 'hardwaremodel.delete'],
     ]);
     // The stored policy of the model and the posted fields of one case.
     $x = (array)json_decode((string)($_GET['x'] ?? '[]'), true);
@@ -127,6 +130,8 @@ function hmgChild($case)
             'body' => substr($out, 0, 300),
             // The edit page draws the Hosts tab only with host.view.
             'hosttab' => false !== strpos($out, 'hardwaremodel-hosts-tab'),
+            // The Rules tab draws Edit selected only with hardwaremodel.edit.
+            'ruleedit' => 1 === preg_match('/<button id="hardwaremodel-rule-edit" class="btn btn-secondary float-end"/', $out),
             // The policy select of the edit page, to check its disabled state.
             'select' => preg_match('/<select[^>]*id="firmwarePolicy"[^>]*>/', $out, $sel)
                 ? $sel[0] : '',
@@ -221,7 +226,7 @@ $reads = [
     'manufacturers', 'unassigned', 'getUnassignedList',
 ];
 $writes = [
-    'addrule', 'deleterule', 'applyrules', 'edit', 'add', 'delete',
+    'addrule', 'editrule', 'deleterule', 'applyrules', 'edit', 'add', 'delete',
     'deletemulti',
 ];
 
@@ -358,6 +363,30 @@ $t->check(
     'both permissions: GET Apply is 405 and writes nothing (' . json_encode($r) . ')',
     405 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
 );
+
+// Edit a rule (#3827): hardwaremodel.edit alone. This fake database holds no
+// rule, so a caller the gate lets in gets the 404 of the handler.
+foreach ([HMG_CREATE => 'create', HMG_DELETE => 'delete'] as $user => $verb) {
+    $r = hmgRun('editrule', $user, 'POST', ['post' => ['ruleID' => 5, 'manufacturerID' => '0']]);
+    $t->check(
+        "hardwaremodel.$verb alone: editrule is refused by the gate, 403, no write (" . json_encode($r) . ')',
+        403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+    );
+    $r = hmgRun('edit', $user, 'GET');
+    $t->check("hardwaremodel.$verb alone: the Rules tab has no Edit selected", false === ($r['ruleedit'] ?? null));
+}
+$r = hmgRun('editrule', HMG_MODELEDIT, 'POST', ['post' => ['ruleID' => 5, 'manufacturerID' => '0']]);
+$t->check(
+    'hardwaremodel.edit: editrule reaches the handler (' . json_encode($r) . ')',
+    404 === ($r['code'] ?? 0) && false !== strpos((string)($r['body'] ?? ''), 'The rule does not exist.')
+);
+$r = hmgRun('editrule', HMG_MODELEDIT, 'GET');
+$t->check(
+    'hardwaremodel.edit: GET editrule is 405 and writes nothing (' . json_encode($r) . ')',
+    405 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+$r = hmgRun('edit', HMG_MODELEDIT, 'GET');
+$t->check('hardwaremodel.edit: the Rules tab has Edit selected', true === ($r['ruleedit'] ?? null));
 
 // The firmware policy (#2651, ADR 0057): the page copy of
 // RouteEntityWrite::_assertFirmwarePolicyOf. A CHANGED value needs firmware.approve on
