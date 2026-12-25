@@ -805,6 +805,34 @@ $t->check(
     'the node stops pulling mid-image: no row, one log line',
     [] === TestPull::$records && [' * Image Win11: no longer eligible or changed on this server, pull stopped'] === $log
 );
+// The image stops being eligible after the last check of the pull and before
+// the move (#3806). Only the source's own check in beforeMove() sees it.
+$fresh();
+$reset();
+$pass();
+$reset();
+$masterGen = 5;
+$setMaster(['d1.mbr' => 'the next generation'] + $files);
+$asked = 0;
+TestPull::$eligible = function () use (&$asked) {
+    if (in_array('beforeMove', array_column(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS), 'function'), true)) {
+        $asked++;
+        return false;
+    }
+    return true;
+};
+$pass();
+$t->check('the source reads the state again before the move', 1 === $asked);
+$t->check(
+    'the image changed just before the move: no row, one log line',
+    [] === TestPull::$records
+    && [' * Image Win11: not replaced. A task uses it, it changed on this server, or its folder has the files of another image'] === $log
+);
+$t->check(
+    'the image changed just before the move: the live copy stays',
+    $files['d1.mbr'] === file_get_contents($root . '/win11/d1.mbr')
+);
+$setMaster($files);
 $reset();
 $serve[':manifest'] = function () {
     TestPull::$eligible = false;

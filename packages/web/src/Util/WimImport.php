@@ -425,6 +425,10 @@ class WimImport extends FOGBase
         if (ImagingEngine::WIM !== $Image->get('engine')) {
             throw self::_refuse(_('Only a WIM image can import a WIM file.'));
         }
+        $refusal = ImagingEngine::dataRefusal($Image, true);
+        if ('' !== $refusal) {
+            throw self::_refuse($refusal);
+        }
         return $Image;
     }
     /**
@@ -619,11 +623,16 @@ class WimImport extends FOGBase
                 // An edit of the image takes no folder lock. With another
                 // path or generation, this index is not of its file.
                 $row = self::$DB->link()->prepare(
-                    'SELECT `imagePath`, `imageGeneration` FROM `images` WHERE `imageID` = ? FOR UPDATE'
+                    'SELECT `imagePath`, `imageGeneration`, `imageDataState` FROM `images` WHERE `imageID` = ? FOR UPDATE'
                 );
                 $row->execute([$imageID]);
                 $stored = $row->fetch(\PDO::FETCH_NUM);
                 $row->closeCursor();
+                // The change of the engine can start after image() (#3643).
+                $refusal = $stored ? ImagingEngine::stateRefusal($stored[2]) : '';
+                if ('' !== $refusal) {
+                    throw self::_refuse($refusal);
+                }
                 if (!$stored
                     || (string)$Image->get('path') !== (string)$stored[0]
                     || $generation !== (int)$stored[1] + 1

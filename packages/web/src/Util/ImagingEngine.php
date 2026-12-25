@@ -14,6 +14,7 @@ namespace FOG\Util;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\Image;
 use FOG\Items\TaskType;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentToken;
@@ -50,10 +51,13 @@ final class ImagingEngine
     /**
      * Image::$dataState (#3690). READY is normal. AWAITING: the engine was
      * changed (ImageEngineChange), and no capture, WIM import or remote pull
-     * is complete since then. No other value can be used.
+     * is complete since then. CHANGING (#3643): FOG deletes the files of the
+     * image, and then changes its engine. An image in CHANGING, or in a value
+     * that is not here, cannot be used.
      */
     const DATA_READY = 0;
     const DATA_AWAITING = 1;
+    const DATA_CHANGING = 2;
 
     /**
      * The runner a machine request declares.
@@ -244,6 +248,22 @@ final class ImagingEngine
         return self::WIM === $image->get('engine')
             ? _('This image has no data. Capture or import it before you deploy it.')
             : _('This image has no data. Capture it before you deploy it. For files that you copied by hand, make a new image with this path.');
+    }
+
+    /**
+     * Why a stored data state lets no process write to its image, '' when it
+     * lets one (#3643).
+     *
+     * The rule and the text of dataRefusal() for a capture, for a caller that
+     * read only the column.
+     *
+     * @param mixed $state The value of images.imageDataState
+     *
+     * @return string
+     */
+    public static function stateRefusal($state): string
+    {
+        return self::dataRefusal((new Image())->set('dataState', $state), true);
     }
 
     /**

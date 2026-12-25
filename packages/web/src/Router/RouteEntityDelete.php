@@ -1141,6 +1141,8 @@ final class RouteEntityDelete extends FOGBase
             // locked, so a member added after the request was read counts.
             'group' => [Group::class, 'assertDeleteInScope'],
             'image' => static function (array $ids) {
+                // An image that FOG changes to the other engine stays (#3643).
+                Image::assertNoneChanging($ids);
                 self::assertNoneProtected('image', $ids);
                 // An image that holds the WIM file of others stays (#3571),
                 // unless this delete removes those too (#3730). The foreign

@@ -551,7 +551,13 @@ class TaskQueue extends TaskingElement
             $fields = [];
             if ($this->imagingTask) {
                 if ($this->Task->isCapture()) {
-                    $this->Task->getImage()->set('size', '')->save();
+                    // Read again, so the save writes only this column: the
+                    // image that came with the task would write its whole old
+                    // row (#3806).
+                    $Image = new Image((int)$this->Image->get('id'));
+                    if ($Image->wasFound()) {
+                        $Image->set('size', '')->save();
+                    }
                 }
                 $method = ($this->Task->isCapture() || $this->Task->isMulticast())
                     ? 'getMasterStorageNode'
@@ -1968,6 +1974,10 @@ class TaskQueue extends TaskingElement
      * with. So with another path, or with no image, nothing lands: FOS asks
      * again, and that request starts with the new path.
      *
+     * Nothing lands either while FOG changes the engine of the image (#3643):
+     * it deletes the files of that folder. The task is not committed yet, so
+     * FOS asks again until the change is done.
+     *
      * @throws \Exception
      *
      * @return void
@@ -1987,6 +1997,14 @@ class TaskQueue extends TaskingElement
             throw new \Exception(
                 sprintf(
                     _('The path of image %s changed while its capture waited. This upload is kept in the capture folder, and nothing was moved or deleted. The next try uses the new path.'),
+                    $image->get('name')
+                )
+            );
+        }
+        if ('' !== ImagingEngine::dataRefusal($image, true)) {
+            throw new \Exception(
+                sprintf(
+                    _('The imaging engine of image %s is being changed. This upload is kept in the capture folder, and nothing was moved or deleted.'),
                     $image->get('name')
                 )
             );
@@ -2825,9 +2843,17 @@ class TaskQueue extends TaskingElement
                     $this->_afterCommit(
                         _('Task completed; the image deploy time was not updated'),
                         function () use ($deployedAt) {
-                            $this->Image
-                                ->set('deployed', $deployedAt)
-                                ->save();
+                            // Read again: the image that came with the task
+                            // was not loaded, so its save would write the
+                            // whole old row over an edit or a data state of
+                            // the meantime (#3806). A loaded one writes only
+                            // this column. A deleted image stays deleted.
+                            $Image = new Image((int)$this->Image->get('id'));
+                            if ($Image->wasFound()) {
+                                $Image->set('deployed', $deployedAt)->save();
+                                // The listeners below get the loaded one.
+                                $this->Image = $Image;
+                            }
                             // The edition went out too (#3571). Only this
                             // field: a save could write old values back.
                             $editionID = (int)$this->Task->get('wimEditionID');

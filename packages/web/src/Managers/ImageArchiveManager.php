@@ -451,12 +451,23 @@ class ImageArchiveManager extends FOGManagerController
     /**
      * Lock the selected archive before the caller writes its task.
      *
+     * The image row comes first (#3643): a delete of the image locks the
+     * image and then its archives. With the same order here, the two cannot
+     * deadlock on these rows.
+     *
+     * @throws DeployRefused when FOG changes the engine of the image, or the
+     *                       archive is not there
+     *
      * @return array The locked archive ID and capture settings.
      */
     public function lockDeploymentArchive(int $imageID, int $generation, int $nodeID): array
     {
         if (!self::$DB->hasActiveTransaction()) {
             throw new \LogicException('The archive lock requires a transaction');
+        }
+        $refusal = Image::changingRefusal($imageID, ' LOCK IN SHARE MODE');
+        if ('' !== $refusal) {
+            throw new DeployRefused($refusal);
         }
         $archive = self::$DB->link()->prepare(
             'SELECT `iaID`, `iaCaptureSettings` FROM `imageArchive`'
