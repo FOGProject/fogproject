@@ -40,6 +40,7 @@ use FOG\Items\User;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Util\ImageIntegrity;
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP node copy keeps deleted items DB: FOG_TEST_DSN not set\n";
@@ -466,7 +467,32 @@ $t->check(
         && 'failed: ' . $refused('held') === $shown($new, 2) && 'failed: ' . $refused('held') === $shown($new, 4)
 );
 
-// Inside storage group 2: node 2 is the source and is not asked, node 4 waits.
+// Inside storage group 2, node 2 is the source. It waits for its own copy, so
+// nothing goes on from there, and node 4 shows why it gets none.
+$audits = [];
+\FOGTest\Svc::$auditSink = static function (...$row) use (&$audits) {
+    $audits[] = $row;
+};
+$pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new AND `ivNodeID` = 4");
+$got = $push($new, 2);
+$t->check(
+    'a pass inside one storage group, the master waits too: the member shows why (' . $shown($new, 4) . ')',
+    'failed: ' . $refused('held') === $shown($new, 4) && [] === $got['sent'] && [] === $got['did']
+);
+$t->check(
+    'and no text says that a check failed (' . $got['log'] . ')',
+    false === strpos($got['log'], 'failed verification') && [] === $audits
+        && 1 === substr_count($got['log'], "New$new: this node waits for its own copy")
+);
+$rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => '{"count":1,"items":[]}', 'message' => 'a check']);
+$got = $push($new, 2);
+$t->check(
+    'when a check failed there, the log and the audit log say so',
+    1 === substr_count($got['log'], 'failed verification') && 1 === count($audits)
+);
+\FOGTest\Svc::$auditSink = null;
+// A source that can send is not asked: it only reads.
+$pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
 $got = $push($new, 2);
 $t->check(
     'a pass inside one storage group: only the node that gets the files is asked (' . json_encode($got['did']) . ')',
@@ -577,10 +603,10 @@ $t->check(
         && 'failed: ' . $refused('pulling') === $shown($new, 4)
 );
 RecycleBin::changeObject($entry, false);
-$pull($new);
+$got = $pull($new);
 $t->check(
-    'HTTPS: the next pass goes on when the entry is gone',
-    ['d1p1.img' => 'the new files'] === $tree('n4/pulling') && 'verified: ' === $shown($new, 4)
+    'HTTPS: the next pass goes on when the entry is gone, with the files that came before (' . json_encode($got) . ')',
+    ['d1p1.img' => 'the new files'] === $tree('n4/pulling') && 'verified: ' === $shown($new, 4) && 1 === $got['requests']
 );
 
 // The image comes back between two reads of one check.
@@ -653,14 +679,30 @@ $t->check(
     ['verified: ', 'verified: '] === [$shown($new, 2), $shown($new, 4)] && [] === $got['sent'] && 0 === $also['requests']
         && false !== strpos($got['log'], $refused('right')) && false !== strpos($also['log'], $refused('right'))
 );
+// An administrator asks for a check: that says nothing about the files.
+$rows->record($new, 4, ['state' => 'pending', 'requested' => 1]);
+$pull($new);
+$t->check('and one that waits for a check that was asked for stays Pending', 'pending: ' === $shown($new, 4));
 $pdo->exec("UPDATE `images` SET `imageGeneration` = 2 WHERE `imageID` = $new");
 $pull($new);
 $t->check('after the next capture it is an old copy, and the image page says why', 'failed: ' . $refused('right') === $shown($new, 4));
-// A check that found a problem is no refusal: nothing takes it back.
-RecycleBin::changeObject($entry, false);
-$rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => '[{"path":"d1p1.img","problem":"checksum"}]', 'message' => 'a check']);
+// The refusal replaces what a check said, so a check is due after it.
+$found = '{"count":1,"items":[{"path":"d1p1.img","problem":"checksum"}]}';
+$rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => $found, 'message' => 'a check']);
 $push($new);
-$t->check('a Failed result of a check stays', 'failed: a check' === $shown($new, 2));
+$t->check('a check failed: the image page says why nothing is copied', 'failed: ' . $refused('right') === $shown($new, 2));
+RecycleBin::changeObject($entry, false);
+$push($new);
+$t->check(
+    'and a check is due when the entry is gone',
+    'notverified: ' === $shown($new, 2) && ImageIntegrity::DUE === $rows->currentRow($new, 2)['requested']
+);
+// Only a refusal is taken back.
+foreach (['a check' => $found, 'a pull that stopped' => null] as $what => $failures) {
+    $rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => $failures, 'message' => $what]);
+    $push($new);
+    $t->check("a Failed result of $what stays", "failed: $what" === $shown($new, 2));
+}
 
 // ---------------------------------------------------- 6: the file of a snapin
 

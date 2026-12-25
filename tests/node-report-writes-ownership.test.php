@@ -205,7 +205,7 @@ $mark = static function (string $who, string $kind, int $node, array $more = [])
     return wrOne($who, ['op' => 'verify', 'kind' => $kind, 'image' => 12, 'node' => $node] + $more)['ok'];
 };
 $mark('A', 'refused', 3, $refusedOp);
-$t->check('verify refused stores Failed, the reason and no list of problems', 'failed|why|1|none' === $state(12, 3));
+$t->check('verify refused stores Failed, the reason and an empty list of problems', 'failed|why|1|[]' === $state(12, 3));
 foreach ([
     'no generation' => ['message' => 'why'],
     'no message' => ['generation' => 1],
@@ -213,14 +213,20 @@ foreach ([
     'a message that is too long' => ['generation' => 1, 'message' => str_repeat('w', 4097)],
     'an unknown field' => $refusedOp + ['state' => 'verified'],
 ] as $what => $more) {
-    $t->check("verify refused with $what is refused", false === $mark('A', 'refused', 3, $more) && 'failed|why|1|none' === $state(12, 3));
+    $t->check("verify refused with $what is refused", false === $mark('A', 'refused', 3, $more) && 'failed|why|1|[]' === $state(12, 3));
 }
-$t->check('verify unrefused for a node of another key is refused', false === $mark('B', 'unrefused', 3) && 'failed|why|1|none' === $state(12, 3));
-$t->check('verify unrefused with an unknown field is refused', false === $mark('A', 'unrefused', 3, ['message' => 'x']) && 'failed|why|1|none' === $state(12, 3));
+$t->check('verify unrefused for a node of another key is refused', false === $mark('B', 'unrefused', 3) && 'failed|why|1|[]' === $state(12, 3));
+$t->check('verify unrefused with an unknown field is refused', false === $mark('A', 'unrefused', 3, ['message' => 'x']) && 'failed|why|1|[]' === $state(12, 3));
 $t->check('verify unrefused makes it Not Verified, without the reason', true === $mark('A', 'unrefused', 3) && 'notverified||1|none' === $state(12, 3));
-$pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'failed', `ivMessage` = 'a check', `ivFailures` = '[{}]' WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
-$mark('A', 'unrefused', 3);
-$t->check('verify unrefused leaves the result of a check', 'failed|a check|1|[{}]' === $state(12, 3));
+$t->check(
+    'and a check is due',
+    \FOG\Util\ImageIntegrity::DUE === (int)wrVal($pdo, 'SELECT `ivRequested` FROM `imageVerifications` WHERE `ivImageID` = 12 AND `ivNodeID` = 3')
+);
+foreach (['a check' => "'[{}]'", 'a pull that stopped' => 'NULL'] as $what => $failures) {
+    $pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'failed', `ivMessage` = 'x', `ivFailures` = $failures WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
+    $mark('A', 'unrefused', 3);
+    $t->check("verify unrefused leaves the result of $what", 0 === strpos((string)$state(12, 3), 'failed|x|1|'));
+}
 $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 12');
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1, 3]]);
 $t->check('verify scheduled names own nodes only', false === $r['ok']);

@@ -77,7 +77,7 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_markImageRepairing')
             . FogTestHarness::liftMethod($service, '_repairEnabled')
             . FogTestHarness::liftMethod($service, '_sourceVerified')
-            . FogTestHarness::liftMethod($service, '_copyConfirmed')
+            . FogTestHarness::liftMethod($service, 'copyConfirmed')
             . FogTestHarness::liftMethod($service, '_repairCapReached')
             . FogTestHarness::liftMethod($service, '_verifyPassSeconds')
             // The audit rows of the replicator (#2429, ADR 0021).
@@ -157,7 +157,7 @@ final class ReplicateItemsHarness
             // generation of a stored Failed. The SQL runs in
             // tests/image-integrity-db.test.php.
             . "    public static \$failed = [];\n"
-            . "    public function sourceFailed(\$i, \$n, \$g) { return (self::\$failed[\$i . '|' . \$n] ?? null) === \$g; }\n"
+            . "    public function sourceFailed(\$i, \$n, \$g) { return self::\$real ? self::\$real->sourceFailed(\$i, \$n, \$g) : (self::\$failed[\$i . '|' . \$n] ?? null) === \$g; }\n"
             // Mark and delete calls in the order they ran: a test's FTP stub
             // pushes 'delete' here, markDue() and markRepairing() push 'mark'.
             . "    public static \$events = [];\n"
@@ -190,6 +190,7 @@ final class ReplicateItemsHarness
             . "    public static \$refused = [];\n"
             . "    public static \$cleared = [];\n"
             . "    public function markRefused(int \$i, int \$n, int \$g, string \$m) { self::\$refused[] = [\$i, \$n, \$g, \$m]; return self::\$real ? self::\$real->markRefused(\$i, \$n, \$g, \$m) : 1; }\n"
+            . "    public function isRefused(int \$i, int \$n): bool { return self::\$real && self::\$real->isRefused(\$i, \$n); }\n"
             . "    public function clearRefused(int \$i, int \$n) { self::\$cleared[] = [\$i, \$n]; return self::\$real ? self::\$real->clearRefused(\$i, \$n) : 0; }\n"
             . "    public function currentRow(\$i, \$n) { if (self::\$real) { return self::\$real->currentRow(\$i, \$n); } return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
             . "}\n"

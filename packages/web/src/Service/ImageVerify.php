@@ -2470,11 +2470,26 @@ class ImageVerify extends FOGService
     private static function _localDisk()
     {
         return new class {
+            /**
+             * What is at a path.
+             *
+             * @param string $path The path.
+             *
+             * @return array|false the lstat() array; false for nothing
+             */
             public function sftp_lstat(string $path)
             {
                 clearstatcache(true, $path);
                 return @lstat($path);
             }
+            /**
+             * Whether nothing is at a path. A folder that cannot be listed
+             * does not say so.
+             *
+             * @param string $path The path.
+             *
+             * @return bool
+             */
             public function isGone(string $path): bool
             {
                 // Not basename(): it reads the bytes of a name by the locale.
@@ -2484,6 +2499,13 @@ class ImageVerify extends FOGService
                     && null !== $names
                     && !in_array(substr($path, $slash + 1), $names, true);
             }
+            /**
+             * The names in a folder.
+             *
+             * @param string $path The folder.
+             *
+             * @return string[]|null null when it cannot be read
+             */
             public function listDir(string $path): ?array
             {
                 $names = @scandir($path);

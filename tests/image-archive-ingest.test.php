@@ -2642,8 +2642,9 @@ $svc = new \FOGTestArchive\Svc();
 for ($i = 0; $i < 6; $i++) {
     aivCycle($svc);
 }
-// Only SQLite has no CONCAT(), which the read of Recently Deleted needs: the
-// check then fails, and the folder stays too.
+// The read of Recently Deleted needs CONCAT(), which SQLite has from 3.44.
+// Before that the check fails, and the folder stays too.
+$concat = !$sqlite || version_compare((string)$pdo->getAttribute(\PDO::ATTR_SERVER_VERSION), '3.44', '>=');
 $t->check(
     'a waiting copy that holds a kept copy of a live image or of one in Recently Deleted stays, with its row; the others are archived (left: '
         . json_encode($waiting()) . ', ' . json_encode(aivStates($pdo, 180)) . ')',
@@ -2696,10 +2697,10 @@ for ($i = 0; $i < 5; $i++) {
     aivCycle($svc);
 }
 \FOGTestArchive\Svc::$clockShift = 0;
-$left = $sqlite ? $waiting() : aivPending($held);
+$left = aivPending($held);
 $t->check(
     'the other images are gone for good: the copies are archived and their folders go (left: ' . json_encode($left) . ')',
-    $sqlite || ([] === $left && ['archived'] === array_values(array_unique(aivStates($pdo, 180))))
+    !$concat || ([] === $left && ['archived'] === array_values(array_unique(aivStates($pdo, 180))))
 );
 aivGlobalKeep(2);
 $pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` = 180');

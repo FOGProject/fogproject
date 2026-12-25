@@ -605,12 +605,13 @@ class ImagePull extends FOGBase
                 )
             );
         }
-        // A remote pull asks this in its own source, under its locks.
-        $asksHere = $src instanceof ImagePullNodeSource;
+        // A remote pull asks this in its own source, under its locks. A new
+        // kind of source is asked here until it does the same.
+        $asksHere = !$src instanceof ImagePullRemoteSource;
         $taken = $asksHere ? $this->folderRefusal($target, $imageID, (string)$image['path'], $nested) : null;
         // The copy has the right files, so nothing waits: its row stays. A
         // Failed row would stop the deploys from this node.
-        if (null !== $taken && $this->isVerified((int)$target->id, $imageID, $generation)) {
+        if (null !== $taken && FOGService::copyConfirmed($imageID, (int)$target->id, $generation, true)) {
             $this->_line(sprintf(_('Image %1$s: %2$s'), $name, addcslashes($taken, "\0..\37\177")));
             return 'waiting';
         }
@@ -907,12 +908,14 @@ class ImagePull extends FOGBase
                 return 'waiting';
             }
             // Again, directly before the files change: the pull can take
-            // hours, and an image can be deleted or restored in that time.
+            // hours, and an image can be deleted or restored in that time. The
+            // row says why, and the staged files stay as after a cut: the next
+            // pass can often use them.
             $taken = $asksHere && $changes
                 ? $this->folderRefusal($target, $imageID, (string)$image['path'], $nested)
                 : null;
             if (null !== $taken) {
-                return $this->_failed($src, $name, $generation, $taken, $started);
+                return $this->_failed($src, $name, $generation, $taken, $started, true);
             }
             $this->_writeAll(json_encode(['move' => true]) . "\n");
             for (;;) {
@@ -1138,23 +1141,6 @@ class ImagePull extends FOGBase
     {
         $place = [(int)$node->storagegroupID, (string)$node->ip, (string)$node->ftppath];
         return Image::deletedImageRefusal($path, [$place], $path, $imageID, '', false, $nested);
-    }
-    /**
-     * Whether the copy of an image on a node is Verified at a generation. A
-     * test replaces it.
-     *
-     * @param int $nodeID     The record.
-     * @param int $imageID    The image.
-     * @param int $generation The generation.
-     *
-     * @return bool
-     */
-    protected function isVerified(int $nodeID, int $imageID, int $generation): bool
-    {
-        $row = (new ImageVerificationManager())->currentRow($imageID, $nodeID);
-        return null !== $row
-            && ImageIntegrity::VERIFIED === $row['state']
-            && $generation === $row['generation'];
     }
     /**
      * The image folders the child may take chunks from, this image first,

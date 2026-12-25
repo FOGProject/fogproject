@@ -246,13 +246,13 @@ $t->check('and writes no audit row of the repair', 0 === rtRows($pdo, 'auditLog'
 // A node takes a refusal back only when a row has one (#3834).
 $pdo->exec(
     "INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivMessage`, `ivFailures`)"
-    . " VALUES (10, 1, 'failed', 'why', NULL), (11, 1, 'failed', '', '[{}]')"
+    . " VALUES (10, 1, 'failed', 'why', '[]'), (11, 1, 'failed', 'a pull stopped', NULL)"
 );
 $GLOBALS['sent'] = [];
 (new ImageVerificationManager())->clearRefused(10, 1);
 (new ImageVerificationManager())->clearRefused(11, 1);
 $t->check(
-    'a node takes back the refusal, and sends nothing for a failed check',
+    'a node takes back the refusal, and sends nothing for a pull that stopped',
     [[['op' => 'verify', 'kind' => 'unrefused', 'image' => 10, 'node' => 1]]] === $GLOBALS['sent']
 );
 $t->check(
