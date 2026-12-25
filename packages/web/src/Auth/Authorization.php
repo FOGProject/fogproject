@@ -4568,10 +4568,13 @@ class Authorization extends FOGBase
      */
     private static function _disabledUsers($changes = [])
     {
-        $rows = self::$DB
-            ->query(self::guardSql('SELECT `uID`, `uDisabled` FROM `users`'))
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
+        $db = self::$DB->query(
+            self::guardSql('SELECT `uID`, `uDisabled` FROM `users`')
+        );
+        // fetch_all on a refused statement can still answer [] (#3351).
+        $rows = $db->error
+            ? false
+            : $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (false === $rows) {
             // tableColumns() answers [] when it cannot read either, and []
             // is "do not know", which refuses.
