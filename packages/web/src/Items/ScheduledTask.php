@@ -82,6 +82,71 @@ class ScheduledTask extends FOGController
         'hostID'
     ];
     /**
+     * A sent isGroupTask as 0 or 1, or null for a value that is neither.
+     *
+     * Every write goes through this, by set() or by the API. It reads what a
+     * client sends, so "no" is not a group. A stored value is read by get().
+     *
+     * @param mixed $value the value to read
+     *
+     * @return int|null
+     */
+    public static function groupFlag($value)
+    {
+        if (null === $value || is_bool($value)) {
+            return (int)$value;
+        }
+        $text = is_int($value) || is_string($value)
+            ? strtolower((string)$value)
+            : null;
+        if (in_array($text, ['1', 'true', 'yes', 'y', 'on'], true)) {
+            return 1;
+        }
+        return in_array($text, ['', '0', 'false', 'no', 'n', 'off'], true)
+            ? 0
+            : null;
+    }
+    /**
+     * Reads isGroupTask as 0 or 1.
+     *
+     * The column is text, and until the schema step of #3697 runs, a row can
+     * hold "y". The scheduler always ran every text but '' and '0' as a
+     * group, so this answers the same.
+     *
+     * @param string $key the key to get
+     *
+     * @return mixed
+     */
+    public function get($key = '')
+    {
+        $value = parent::get($key);
+
+        return 'isGroupTask' === $this->key($key) ? ($value ? 1 : 0) : $value;
+    }
+    /**
+     * Stores only 0 or 1 in isGroupTask (#3697).
+     *
+     * @param string $key   the key to set
+     * @param mixed  $value the value to set
+     *
+     * @throws \InvalidArgumentException for an isGroupTask that is neither
+     *
+     * @return object
+     */
+    public function set($key, $value)
+    {
+        if ('isGroupTask' === $this->key($key)) {
+            $value = self::groupFlag($value);
+            if (null === $value) {
+                throw new \InvalidArgumentException(
+                    _('isGroupTask must be true or false')
+                );
+            }
+        }
+
+        return parent::set($key, $value);
+    }
+    /**
      * Return the host object.
      *
      * @return object

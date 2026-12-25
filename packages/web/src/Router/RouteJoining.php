@@ -179,6 +179,8 @@ final class RouteJoining extends FOGBase
         // this path (expandSearchWildcards() runs only for URL and search
         // input), so they would have matched nothing.
         $ids = self::_joinIds($vars);
+        // Before _assertEditReferences() below reads it.
+        RouteEntityWrite::_normalizeGroupFlag($classname, $vars);
         // Before the first object is touched (#2295).
         RouteEntityWrite::_assertListsInScope($vars);
         if ('group' === $classname && isset($vars->imageID)) {

@@ -37,6 +37,7 @@ use FOG\Items\MulticastSession;
 use FOG\Items\Plugin;
 use FOG\Items\Printer;
 use FOG\Items\RegProfile;
+use FOG\Items\ScheduledTask;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
@@ -849,6 +850,7 @@ final class RouteEntityWrite extends FOGBase
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        self::_normalizeGroupFlag($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
         // Before any field is set (#2295).
@@ -1354,6 +1356,39 @@ final class RouteEntityWrite extends FOGBase
             );
         }
         $vars->firmwareFirst = $flag;
+    }
+    /**
+     * Turns a scheduled task body's isGroupTask into int 0 or 1, or refuses
+     * it (#3697).
+     *
+     * Runs before every check that asks whether hostID names a host or a
+     * group, so the checks judge the value that is stored. The refusal is not
+     * collected with the other problems of a create: without this answer
+     * hostID cannot be judged. Other classes, and bodies without the field or
+     * with a null, pass through.
+     *
+     * @param string $classname the lowercased class name
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 400 for any other value
+     *
+     * @return void
+     */
+    public static function _normalizeGroupFlag($classname, $vars)
+    {
+        if ('scheduledtask' !== $classname || !isset($vars->isGroupTask)) {
+            return;
+        }
+        $flag = ScheduledTask::groupFlag($vars->isGroupTask);
+        if (null === $flag) {
+            $message = _('isGroupTask must be true or false');
+            throw RouteProblem::message(
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('isGroupTask', 'validation.invalid', $message)
+            );
+        }
+        $vars->isGroupTask = $flag;
     }
     /**
      * Turns the null of a RouteFieldPolicy::EXPLICIT_NONE field into 0.
@@ -2234,7 +2269,7 @@ final class RouteEntityWrite extends FOGBase
         if ($class->isGroupBased()) {
             $groups[] = (int)$class->get('hostID');
         }
-        if ((int)($before['isGroupTask'] ?? 0)) {
+        if (!empty($before['isGroupTask'])) {
             $groups[] = (int)($before['hostID'] ?? 0);
         }
         foreach ($groups as $groupID) {
@@ -3336,6 +3371,7 @@ final class RouteEntityWrite extends FOGBase
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        self::_normalizeGroupFlag($classname, $vars);
         self::_normalizeExplicitNone($classname, $vars);
         self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).

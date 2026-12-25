@@ -27193,6 +27193,10 @@ msgstr "jest otwarty"
 msgid "is there one enabled"
 msgstr "czy jest włączony"
 
+#, fuzzy
+msgid "isGroupTask must be true or false"
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
 msgid "it is not known which files the storage account can read on this node"
 msgstr ""
 
