@@ -1357,7 +1357,7 @@ class StorageNode extends FOGController
             $known[] = array_map('inet_ntop', array_filter(array_map($binary, $all)));
         }
         list($ones, $twos) = $known;
-        $isHere = [FosTlsPin::class, 'isLocalAddress'];
+        $isHere = [FosTlsPin::class, 'ownsAddress'];
         if (array_intersect($ones, $twos)
             || (array_filter($ones, $isHere) && array_filter($twos, $isHere))
         ) {
