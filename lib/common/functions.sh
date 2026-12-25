@@ -18672,8 +18672,8 @@ _warnUnrecognizedPlugins() {
 }
 # Keep a web backup that holds a DIFFERENT release, instead of deleting it.
 #
-# The backup is named after the version being installed, and configureHttpd()
-# removes any existing one of that name before copying the current tree in. On
+# The backup is named after the version being installed, and _backupWebTree()
+# replaces any existing one of that name with a copy of the current tree. On
 # the first 1.5 -> 1.6 run that directory holds the 1.5 tree. A second run of
 # the same release then finds the 1.6 tree it laid down, and replacing the
 # backup deleted the only copy of 1.5 -- the tree bin/revertfog.sh needs
@@ -18684,6 +18684,9 @@ _warnUnrecognizedPlugins() {
 # its fog_web_*.BACKUP glob. A backup of the same release is still replaced,
 # exactly as before. The files are the version file of each layout: the
 # generated 1.6 one, its tracked fallback, and 1.5's lib/fog/.
+#
+# Returns the status of the rename, and leaves its error on stderr: a backup
+# that could not be set aside must not be replaced (#3824).
 _setAsideOtherVersionWebBackup() {
     local backup="${DB_backup_path}/fog_web_${version}.BACKUP"
     [[ -d $backup ]] || return 0
@@ -18696,7 +18699,63 @@ _setAsideOtherVersionWebBackup() {
     [[ -z $held || $held == "$version" ]] && return 0
     local dest="${DB_backup_path}/fog_web_${held}.BACKUP"
     [[ -e $dest ]] && dest="${DB_backup_path}/fog_web_${held}_$(date +%Y%m%d_%H%M%S).BACKUP"
-    mv "$backup" "$dest" >>$error_log 2>&1
+    mv "$backup" "$dest"
+}
+# _backupWebTree <web folder>
+#
+# Copies the web folder to fog_web_${version}.BACKUP, or stops the installer
+# with that folder untouched (#3824). The caller deletes the live folder next,
+# so a return from here means that the backup is complete.
+#
+# The copy is made inside a folder of this run. The name of that folder does
+# not match fog_web_*.BACKUP, the pattern bin/revertfog.sh reads, so a copy
+# that a killed installer leaves behind cannot pass for a backup either.
+#
+# The exit does not depend on $exitFail. Under -X errorStat returns, and the
+# caller would then delete the only good copy.
+_backupWebTree() {
+    local src="$1"
+    local backup="${DB_backup_path%/}/fog_web_${version}.BACKUP"
+    local work err
+    if work=$(mktemp -d "${backup%.BACKUP}.partial.XXXXXX" 2>&1); then
+        if err=$(_replaceWebBackup "$src" "$work" "$backup" 2>&1); then
+            rm -rf "$work" >>$error_log 2>&1
+            return 0
+        fi
+        # rmdir, not rm -rf: an earlier backup that could not go back to its
+        # name is still in there.
+        rm -rf "$work/new" >>$error_log 2>&1
+        rmdir "$work" >>$error_log 2>&1
+    else
+        err="$work"
+    fi
+    printf '%s\n' "$err" >>$error_log
+    echo "Failed!"
+    echo
+    echo "   The web folder could not be backed up, so the installer stops here."
+    echo "     Web folder: $src"
+    echo "     Backup:     $backup"
+    echo "     Error:      ${err##*$'\n'}"
+    echo
+    echo "   The web folder was not changed. The web service is stopped."
+    echo "   Free disk space, then run the installer again."
+    exit 1
+}
+# _replaceWebBackup <web folder> <work folder> <backup>
+#
+# The steps of _backupWebTree() that can fail. Errors go to stderr. An earlier
+# backup moves into the work folder only when the new copy is complete, and
+# moves back when the new copy cannot take its name.
+_replaceWebBackup() {
+    local src="$1" work="$2" backup="$3"
+    cp -RT "$src" "$work/new" || return 1
+    _setAsideOtherVersionWebBackup || return 1
+    if [[ -d $backup ]]; then
+        mv "$backup" "$work/earlier" || return 1
+    fi
+    mv "$work/new" "$backup" && return 0
+    [[ -d $work/earlier ]] && mv "$work/earlier" "$backup"
+    return 1
 }
 # writeFogConfig <dest> <token>
 #
@@ -19110,22 +19169,22 @@ configureHttpd() {
     _raisePhpUploadLimit "$phpini" upload_max_filesize >>$error_log 2>&1
     sed -i 's/.*max_input_vars\ \=.*$/max_input_vars\ \=\ 250000/g' $phpini >>$error_log 2>&1
     errorStat $?
-    dots "Testing and removing symbolic links if found"
-    # GH-1146: $webdirdest IS ${WEB_docroot}fog/, so unlinking it here left the
-    # "Backing up old data" test below with nothing to find. No
-    # fog_web_<ver>.BACKUP was written, and the management/other/ carry-forward
-    # further down -- which reads that directory -- silently did nothing, on
-    # every install whose web root is a symlink. The only trace was a find(1)
-    # complaint in the error log. Remember where the link pointed so the tree
-    # is still reachable once the link itself is gone.
+    dots "Testing for symbolic links"
+    # GH-1146: $webdirdest IS ${WEB_docroot}fog/, so on an install whose web
+    # root is a symlink the tree to back up is where the link points. Without
+    # this, no fog_web_<ver>.BACKUP was written there, and the
+    # management/other/ carry-forward further down -- which reads that
+    # directory -- silently did nothing.
+    #
+    # The links themselves go after the backup (#3824). A failed copy stops the
+    # installer, and with the link already gone the next run would find no web
+    # folder and back up nothing.
     priorwebdir=""
     if [[ -h ${WEB_docroot}fog ]]; then
         priorwebdir=$(readlink -f "${WEB_docroot}fog" 2>>$error_log)
-        rm -f ${WEB_docroot}fog >>$error_log 2>&1
     fi
     if [[ -h ${WEB_docroot}${WEB_root} ]]; then
         [[ -z $priorwebdir ]] && priorwebdir=$(readlink -f "${WEB_docroot}${WEB_root}" 2>>$error_log)
-        rm -f ${WEB_docroot}${WEB_root} >>$error_log 2>&1
     fi
     # A link pointing at the document root itself, or at one of its parents,
     # is not a FOG tree to copy aside -- it is somebody's whole web server.
@@ -19142,20 +19201,20 @@ configureHttpd() {
     dots "Backing up old data"
     # Whether either branch below actually copied anything. Both can be false:
     # $webdirdest may not exist at all, and $priorwebdir is only set when
-    # ${WEB_docroot}fog was a symlink this run removed. See the report at the end
-    # of this step for why that has to be said out loud.
+    # ${WEB_docroot}fog is a symlink. See the report at the end of this step for
+    # why that has to be said out loud.
+    #
+    # An earlier fog_web_<ver>.BACKUP stays when there is nothing to copy, so
+    # the steps below that restore from the backup ask this and not the disk.
     webbackedup=""
     # Which retired plugins were actually in the tree just backed up. Set by
     # _stripRetiredPlugins below, read by _warnUnrecognizedPlugins, because by
     # the time that runs the evidence has been deleted. The list itself is
     # $retiredplugins, defined at the top level beside those two functions.
     retiredpluginsstripped=""
-    _setAsideOtherVersionWebBackup
-    if [[ -d ${DB_backup_path}/fog_web_${version}.BACKUP ]]; then
-        rm -rf ${DB_backup_path}/fog_web_${version}.BACKUP >>$error_log 2>&1
-    fi
-    if [[ -d $webdirdest ]]; then
-        cp -RT "$webdirdest" "${DB_backup_path}/fog_web_${version}.BACKUP" >>$error_log 2>&1
+    # A $webdirdest that is itself the link belongs to the second branch.
+    if [[ -d $webdirdest && ! ( -h ${WEB_docroot}fog && ${webdirdest%/} == "${WEB_docroot}fog" ) ]]; then
+        _backupWebTree "$webdirdest"
         webbackedup=1
         _stripRetiredPlugins
         rm -rf "$webdirdest" >>$error_log 2>&1
@@ -19165,10 +19224,12 @@ configureHttpd() {
         # $priorwebdir is somewhere else the admin chose, and it was already
         # being left behind before this fix -- backing it up is the gain here,
         # and deleting it would be a new behavior nobody asked for.
-        cp -RT "$priorwebdir" "${DB_backup_path}/fog_web_${version}.BACKUP" >>$error_log 2>&1
+        _backupWebTree "$priorwebdir"
         webbackedup=1
         _stripRetiredPlugins
     fi
+    [[ -h ${WEB_docroot}fog ]] && rm -f ${WEB_docroot}fog >>$error_log 2>&1
+    [[ -h ${WEB_docroot}${WEB_root} ]] && rm -f ${WEB_docroot}${WEB_root} >>$error_log 2>&1
     if [[ ${FOG_os_id} -eq 2 ]]; then
         # GH-953: this removed ${WEB_docroot} -- the whole document root, taking any
         # other site sharing it with FOG. It only reaches the rm when the
@@ -19198,9 +19259,9 @@ configureHttpd() {
     # the link work above it, so an install that found nothing to preserve
     # still told the admin their web root had been backed up. It is reachable
     # on any server whose webroot is moved aside between installs -- the tree
-    # is neither at $webdirdest nor behind a symlink this run removed, so both
-    # branches are skipped -- and the only trace was the absence of a directory
-    # nobody looks for until they need it.
+    # is neither at $webdirdest nor behind a symlink, so both branches are
+    # skipped -- and the only trace was the absence of a directory nobody looks
+    # for until they need it.
     webbackupstat=$?
     errorStat $webbackupstat skip
     if [[ -n $webbackedup ]]; then
@@ -19211,9 +19272,9 @@ configureHttpd() {
     # Independent of --oldcopy: the backup this step just took is where a
     # hand-placed plugin now only exists, whether or not anything copies it
     # back automatically.
-    _warnUnrecognizedPlugins
+    [[ -n $webbackedup ]] && _warnUnrecognizedPlugins
     if [[ ${FOG_copy_back_old} == yes ]]; then
-        if [[ -d ${DB_backup_path}/fog_web_${version}.BACKUP ]]; then
+        if [[ -n $webbackedup ]]; then
             dots "Copying back old web folder as is";
             cp -Rf ${DB_backup_path}/fog_web_${version}.BACKUP/* $webdirdest/
             errorStat $?
@@ -19402,7 +19463,7 @@ configureHttpd() {
     # in the same commit that removes the file from packages/web.
     local retired_web_other=(_variables.scss)
     local otherfile
-    for i in $(find ${DB_backup_path}/fog_web_${version}.BACKUP/management/other/ -maxdepth 1 -type f -not -name 'ca.*' 2>>$error_log); do
+    for i in $([[ -n $webbackedup ]] && find ${DB_backup_path}/fog_web_${version}.BACKUP/management/other/ -maxdepth 1 -type f -not -name 'ca.*' 2>>$error_log); do
         otherfile=$(basename "$i")
         if [[ -e ${webdirsrc}/management/other/${otherfile} ]]; then
             continue

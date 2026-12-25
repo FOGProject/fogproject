@@ -82,6 +82,8 @@ version="1.2.3"
 webdirsrc="$work/src"
 webdirdest="$work/dest"
 error_log="$work/error.log"
+# This run took a backup. The loop reads no other one.
+webbackedup=1
 backup="$DB_backup_path/fog_web_${version}.BACKUP/management/other"
 
 mkdir -p "$backup" "$webdirsrc/management/other" "$webdirdest/management/other"

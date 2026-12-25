@@ -44,9 +44,9 @@ if [[ -z $snippet ]]; then
 fi
 eval "$snippet"
 
-# The backup step must call it before it removes the old backup.
-grep -Pzo '_setAsideOtherVersionWebBackup\n    if \[\[ -d \$\{DB_backup_path\}/fog_web_\$\{version\}\.BACKUP \]\]; then\n        rm -rf' "$functions" >/dev/null
-check "configureHttpd() calls it before removing fog_web_\${version}.BACKUP" $?
+# The backup step must call it before it replaces the old backup.
+grep -Pzo '_setAsideOtherVersionWebBackup \|\| return 1\n    if \[\[ -d \$backup \]\]; then\n        mv "\$backup"' "$functions" >/dev/null
+check "_replaceWebBackup() calls it before replacing fog_web_\${version}.BACKUP" $?
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
