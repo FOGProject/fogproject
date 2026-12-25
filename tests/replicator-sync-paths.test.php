@@ -38,6 +38,7 @@ define('DS', '/');
  */
 class World
 {
+    public static array $disabledPicks = [];
     /** @var int The storage group of the node this daemon masters. */
     public static $myGroup = 1;
     /** @var array Router class => ids returned for enabled, replicable items. */
@@ -489,6 +490,15 @@ class_alias(Image::class, 'FOG\\Items\\Image');
 class_alias(Snapin::class, 'FOG\\Items\\Snapin');
 class_alias(SyncPath::class, 'FOG\\Items\\SyncPath');
 class_alias(FOGService::class, 'FOG\\Service\\FOGService');
+
+class RemoteSnapinPickFixture
+{
+    public static function disabledCopiesInGroup(int $group): array
+    {
+        return World::$disabledPicks[$group] ?? [];
+    }
+}
+class_alias(RemoteSnapinPickFixture::class, 'FOG\\Service\\RemoteSnapinPick');
 FOGService::$DB = new StampDb();
 
 $svc = dirname(__DIR__) . '/packages/web/src/Service';
@@ -867,6 +877,16 @@ check(
     && 'ngmSyncCycleEnd' === ($events[count($events) - 1] ?? '')
     && in_array('call', $events, true)
 );
+
+World::$disabledPicks = [1 => [77]];
+$calls = pass('SyncReplicator', 1);
+check(
+    'a disabled remote pick spreads to local nodes only',
+    isset(phase($calls, false, 'Snapin')[77])
+    && !isset(phase($calls, true, 'Snapin')[77])
+    && !isset(phase(pass('SyncReplicator', 3), false, 'Snapin')[77])
+);
+World::$disabledPicks = [];
 
 if (count(Tally::$failures)) {
     fwrite(STDERR, sprintf("FAIL (%d of %d)\n", count(Tally::$failures), Tally::$checks));

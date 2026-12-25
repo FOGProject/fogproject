@@ -6,11 +6,13 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
+use FOG\Db\DatabaseManager;
 use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
 use FOG\Items\User;
 use FOG\Managers\SnapinManager;
 use FOG\Util\RemoteSecret;
+use FOG\Util\SyncPathRules;
 
 /** A manual one-shot job and its eventual source-to-local link. */
 final class RemoteSnapinPick extends FOGBase
@@ -84,6 +86,7 @@ final class RemoteSnapinPick extends FOGBase
             'storagegroup' => $group, 'packtype' => $type, 'rw' => $run,
             'args' => (string)($input['args'] ?? ''), 'rwa' => (string)($input['rwa'] ?? ''),
             'os' => (string)($input['os'] ?? ''),
+            'toReplicate' => '1',
         ];
     }
 
@@ -94,7 +97,16 @@ final class RemoteSnapinPick extends FOGBase
         if ($root === false || $root === '/' || !is_dir($root)) {
             throw new \RuntimeException(_('The storage group needs a local master with a snapin directory.'), 409);
         }
-        return [$node, $root . '/' . $file, dirname($root) . '/.fog-snapin-pick-' . basename($root)];
+        $parent = dirname($root);
+        $filesystem = @stat($root);
+        $parentFilesystem = @stat($parent);
+        if (!$filesystem || !$parentFilesystem) {
+            throw new \RuntimeException(_('The snapin filesystem could not be inspected.'), 409);
+        }
+        $stage = $filesystem['dev'] === $parentFilesystem['dev']
+            ? $parent . '/' . SyncPathRules::SNAPIN_PICK_STAGE . '-' . basename($root)
+            : $root . '/' . SyncPathRules::SNAPIN_PICK_STAGE;
+        return [$node, $root . '/' . $file, $stage];
     }
 
     private static function localMaster(int $group): ?StorageNode
@@ -199,6 +211,23 @@ final class RemoteSnapinPick extends FOGBase
         return (bool)RemotePull::rows("SELECT rspID FROM remoteSnapins WHERE rspState IN ('queued','running','cleanup') LIMIT 1");
     }
 
+    /**
+     * A disabled pick may copy its verified file to its own group's nodes.
+     * Leave unrelated disabled snapins and inter-group copies to the normal rules.
+     */
+    public static function disabledCopiesInGroup(int $group): array
+    {
+        if (!FOGService::isMainServer() || !DatabaseManager::getColumns('remoteSnapins', 'rspLocalID')) {
+            return [];
+        }
+        return array_map('intval', array_column(RemotePull::rows(
+            'SELECT rspLocalID FROM remoteSnapins JOIN snapins ON sID=rspLocalID'
+            . ' JOIN snapinGroupAssoc ON sgaSnapinID=sID AND sgaStorageGroupID=rspGroupID AND sgaPrimary=1'
+            . " WHERE rspGroupID=? AND rspState='complete' AND sEnabled=0 AND sReplicate=1",
+            [$group]
+        ), 'rspLocalID'));
+    }
+
     private static function assumeUser(int $user, int $peer, int $group): void
     {
         $actor = new User($user);
@@ -268,26 +297,30 @@ final class RemoteSnapinPick extends FOGBase
             if ($source['hasArguments'] && !$config['argumentsConfirmed']) {
                 throw new \RuntimeException(_('Enter local arguments or confirm that none are needed.'));
             }
-            if ((!is_dir($directory) && !@mkdir($directory, 0700)) || is_link($directory)
-                || (fileperms($directory) & 0077) !== 0 || !($file = @fopen($stage, 'x+b'))
+            if (!is_dir($directory) && (!@mkdir($directory, 0700) || !@chmod($directory, 0700))) {
+                throw new \RuntimeException(_('The private snapin staging directory could not be created.'));
+            }
+            $stageDirectory = @lstat($directory);
+            if (!$stageDirectory || ($stageDirectory['mode'] & 0177777) !== 040700
+                || $stageDirectory['uid'] !== posix_geteuid() || !($file = @fopen($stage, 'x+b'))
             ) {
                 throw new \RuntimeException(_('The private snapin staging file could not be created.'));
             }
             RemoteSnapinSource::download($grant, $file);
-            if (!chmod($stage, 0644)) {
-                throw new \RuntimeException(_('The verified snapin file could not be made readable.'));
-            }
             self::$DB->transaction(static function () use ($id, $peer, $actor, $group, $config, $node, $path, $stage, $source): void {
                 $server = self::server($peer, true);
                 if (!$server || self::proof($server) !== $config['pair']) {
                     throw new \RuntimeException(_('The pairing changed during the download.'));
                 }
                 self::assumeUser($actor, $peer, $group);
-                [$master, $target] = self::target($group, $config['fields']['snapinfileexist']);
-                if ($target !== $path || (int)$master->get('id') !== (int)$node->get('id')) {
+                [$master, $target, $stagingDirectory] = self::target($group, $config['fields']['snapinfileexist']);
+                if ($target !== $path || $stagingDirectory !== $config['directory']
+                    || (int)$master->get('id') !== (int)$node->get('id')
+                ) {
                     throw new \RuntimeException(_('The storage master changed during the download.'));
                 }
                 self::free($config['fields'], $master, $path);
+                self::setFileOwnership($stage, dirname($target));
                 // link() is atomic and refuses an existing pathname. Keep the
                 // staging name as proof of ownership until the DB commit.
                 if (!@link($stage, $path)) {
@@ -302,6 +335,7 @@ final class RemoteSnapinPick extends FOGBase
             $committed = true;
         } catch (\Throwable $error) {
             if (!$committed) {
+                self::logFailure($error);
                 // Only messages authored by this path are displayed; database
                 // messages can contain submitted values and must stay private.
                 // class-name consumer: only our plain runtime errors, never database subclasses.
@@ -337,5 +371,27 @@ final class RemoteSnapinPick extends FOGBase
         if (!@unlink($stage)) {
             throw new \RuntimeException(_('Could not remove the private snapin staging file.'));
         }
+    }
+
+    private static function setFileOwnership(string $stage, string $root): void
+    {
+        $owner = @stat($root);
+        $file = @stat($stage);
+        if (!$owner || !$file || ($file['uid'] !== $owner['uid'] && !@chown($stage, $owner['uid']))
+            || ($file['gid'] !== $owner['gid'] && !@chgrp($stage, $owner['gid']))
+            || !@chmod($stage, 0644)
+        ) {
+            throw new \RuntimeException(_('The verified snapin file could not be prepared for the storage account.'));
+        }
+    }
+
+    public static function logFailure(\Throwable $error): void
+    {
+        // class-name consumer: log only the exception type, never its message or trace.
+        $type = get_class($error);
+        if (strpos($type, '@') !== false) {
+            $type = 'anonymous exception';
+        }
+        self::logFault(sprintf('Remote snapin worker failed (%s).', $type));
     }
 }

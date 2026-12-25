@@ -97,7 +97,18 @@ RemoteSnapinPick::runOne();
 $snapin = $pdo->query("SELECT * FROM snapins WHERE sName='Local fixture'")->fetch(\PDO::FETCH_ASSOC);
 $test->check('the original bytes are published', $bytes === @file_get_contents($root . '/snapins/fixture.bin'));
 $test->check('the local ID is independent and execution and sharing are disabled', $snapin
-    && (int)$snapin['sID'] !== 17 && !(int)$snapin['sEnabled'] && !(int)$snapin['sAllowRemotePull']);
+    && (int)$snapin['sID'] !== 17 && !(int)$snapin['sEnabled'] && !(int)$snapin['sAllowRemotePull']
+    && (int)$snapin['sReplicate'] === 1);
+$test->check('the published file inherits directory ownership and has readable native permissions',
+    fileowner($root . '/snapins/fixture.bin') === fileowner($root . '/snapins')
+    && filegroup($root . '/snapins/fixture.bin') === filegroup($root . '/snapins')
+    && (fileperms($root . '/snapins/fixture.bin') & 0777) === 0644);
+$test->check('disabled picks replicate to nodes in their own group only',
+    RemoteSnapinPick::disabledCopiesInGroup(9) === [(int)($snapin['sID'] ?? 0)]
+    && RemoteSnapinPick::disabledCopiesInGroup(10) === []);
+$pdo->exec("UPDATE snapins SET sReplicate=0 WHERE sName='Local fixture'");
+$test->check('turning off native replication excludes a disabled pick', [] === RemoteSnapinPick::disabledCopiesInGroup(9));
+$pdo->exec("UPDATE snapins SET sReplicate=1 WHERE sName='Local fixture'");
 $test->check('only local arguments are saved and no task was created', $snapin && 'LOCAL_ARGUMENT' === $snapin['sArgs']
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM snapinTasks')->fetchColumn());
 $test->check('a repeat returns the completed link', $submit(1) === ['id' => $job['id'], 'state' => 'complete']);
@@ -105,7 +116,7 @@ $refused = static function (string $label, callable $call) use ($test): void {
     try {
         $call();
         $test->check($label, false);
-    } catch (\RuntimeException $error) {
+    } catch (\RuntimeException | \InvalidArgumentException $error) {
         $test->check($label, true);
     }
 };
@@ -141,6 +152,7 @@ $refused('destination storage group outside the scope is refused', static fn () 
 FogTestHarness::setStatic('FOGBase', 'HookManager', $oldHooks);
 $refused('a local name conflict is refused', static fn () => $submit(2, ['file' => 'new.bin']));
 $refused('an existing file is refused', static fn () => $submit(2, ['name' => 'Another']));
+$refused('the staging directory name is reserved', static fn () => $submit(2, ['name' => 'Reserved', 'file' => '.fog-snapin-pick']));
 $wire['name'] = 'Changed';
 $refused('a changed source name does not replace the link', static fn () => $submit(1, ['sourceName' => 'Changed']));
 $wire['name'] = $input['sourceName'];

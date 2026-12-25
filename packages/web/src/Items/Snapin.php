@@ -1005,6 +1005,7 @@ class Snapin extends FOGController
         if ('' === $basename
             || '.' === $basename
             || '..' === $basename
+            || SyncPathRules::SNAPIN_PICK_STAGE === $basename
         ) {
             throw new \InvalidArgumentException(
                 _('Invalid snapin filename')

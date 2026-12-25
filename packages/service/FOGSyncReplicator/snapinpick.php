@@ -14,6 +14,12 @@ try {
         RemoteSnapinPick::runOne();
     }
 } catch (\Throwable $error) {
-    Service_Log_message(FOG_LOG_DIR . DS . 'fogsyncreplicator.log', 'SnapinPick', _('The remote snapin worker stopped.'));
+    // class-name consumer: the logs contain the error type only.
+    $type = get_class($error);
+    Service_Log_message(
+        FOG_LOG_DIR . DS . 'fogsyncreplicator.log',
+        'SnapinPick',
+        sprintf(_('The remote snapin worker stopped (%s).'), strpos($type, '@') === false ? $type : 'anonymous exception')
+    );
     exit(1);
 }

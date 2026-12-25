@@ -1002,7 +1002,9 @@ class StorageNode extends FOGController
     public function getSnapinfiles()
     {
         $response = $this->_getData('snapinfiles');
-        $values = array_map('basename', (array)$response);
+        $values = array_values(array_filter(array_map('basename', (array)$response), static function (string $file): bool {
+            return $file !== \FOG\Util\SyncPathRules::SNAPIN_PICK_STAGE;
+        }));
         $this->set('snapinfiles', $values);
     }
     /**
