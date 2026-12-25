@@ -9,10 +9,17 @@
 
 namespace FOG\Service;
 
+use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Net\ContentEndpoint;
 
 class ReplicaFileHash
 {
+    /** A job or a result that nobody asked for in this time is removed. */
+    const KEEP_SECONDS = 2592000;
+    /** The most jobs that wait for one image, so a queue nobody serves stays small. */
+    const MAX_WAITING = 1000;
+
     /** No database writer or web request is needed to finish a queued hash. */
     public static function directory(): string
     {
@@ -32,86 +39,221 @@ class ReplicaFileHash
             && is_string($result['sha256'] ?? null)
             && 1 === preg_match('/\A[0-9a-f]{64}\z/', $result['sha256'])
         ) {
+            self::_asked("$directory/queue/$key.asked");
             return ['size' => $snapshot['size'], 'sha256' => $result['sha256']];
         }
-        $job = "$directory/queue/$stamp.json";
-        $request = ['node' => $snapshot['node'], 'image' => $snapshot['image'], 'path' => base64_encode($snapshot['path'])];
-        if (!is_file($job) && !self::_write("$directory/queue", $job, $request)) {
-            return null;
+        $pending = ['state' => 'pending', 'size' => $snapshot['size']];
+        $job = "$directory/queue/" . $snapshot['image'] . "-$stamp.json";
+        if (!is_file($job)) {
+            // With a full queue the file waits for a later request.
+            if (count(glob("$directory/queue/" . $snapshot['image'] . '-*.json') ?: []) >= self::MAX_WAITING) {
+                return $pending;
+            }
+            $request = ['node' => $snapshot['node'], 'image' => $snapshot['image'], 'path' => base64_encode($snapshot['path'])];
+            if (!self::_write("$directory/queue", $job, $request)) {
+                return null;
+            }
         }
-        return ['state' => 'pending'];
+        self::_asked("$directory/queue/$key.asked");
+        return $pending;
     }
 
     /**
-     * Process at most one batch on the verifier's tick. Only the worker may
-     * write results. The lock is independent of request and worker lifetimes.
+     * Serve the queue until no job is left that this call did not try. Only
+     * the worker may write results. The lock is independent of request and
+     * worker lifetimes.
      *
      * @param int           $readLimit MiB per second, as in ImageVerify.
      * @param string        $directory The local spool.
      * @param callable|null $resolve   Replica snapshot lookup (a test seam).
+     * @param array         $io        Test seams: now, reconnect, gone.
+     *
+     * @return string[] what failed, each message once
      */
-    public static function process(int $readLimit, string $directory, ?callable $resolve = null): void
+    public static function process(int $readLimit, string $directory, ?callable $resolve = null, array $io = []): array
     {
         if (!self::_ready($directory)) {
-            return;
+            return [];
         }
-        $jobs = glob("$directory/queue/*.json") ?: [];
-        if (!$jobs) {
-            return;
+        $io += [
+            'now' => 'time',
+            // As a daemon does after it idled: the server may have ended the
+            // connection during a long read.
+            'reconnect' => static function (): void {
+                PDODB::disconnect();
+                DatabaseManager::getLink();
+            },
+            'gone' => [ContentEndpoint::class, 'replicaGone']
+        ];
+        $resolve = $resolve ?? [ContentEndpoint::class, 'replicaSnapshot'];
+        clearstatcache();
+        $tidy = $io['now']() - (int)@filemtime("$directory/results/tidied") >= 86400;
+        if (!$tidy && !glob("$directory/queue/*.json")) {
+            return [];
         }
         $lock = @fopen("$directory/results/worker.lock", 'c');
         if (false === $lock) {
-            return;
+            return [];
         }
+        $errors = [];
+        $tried = [];
         try {
             if (!flock($lock, LOCK_EX | LOCK_NB)) {
-                return;
+                return [];
             }
-            $resolve = $resolve ?? [ContentEndpoint::class, 'replicaSnapshot'];
-            usort($jobs, static function (string $one, string $two): int {
-                return (int)@filemtime($one) <=> (int)@filemtime($two);
-            });
-            foreach (array_slice($jobs, 0, 16) as $job) {
+            while ($jobs = array_diff(glob("$directory/queue/*.json") ?: [], $tried)) {
+                usort($jobs, static function (string $one, string $two): int {
+                    return (int)@filemtime($one) <=> (int)@filemtime($two);
+                });
+                foreach ($jobs as $job) {
+                    $tried[] = $job;
+                    try {
+                        if (self::_one($job, $directory, $readLimit, $resolve, $io)) {
+                            @unlink($job);
+                        }
+                    } catch (\Throwable $error) {
+                        // The job stays, and the next look tries it again.
+                        $errors[$error->getMessage()] = true;
+                    }
+                }
+            }
+            if ($tidy) {
                 try {
-                    self::_one($job, $directory, $readLimit, $resolve);
-                    @unlink($job);
-                } catch (\RuntimeException $error) {
-                    // A missing pool or another transient read failure leaves
-                    // the image unconfirmed. The next request can queue it again.
-                    @unlink($job);
+                    self::_tidy($directory, $io);
+                    @touch("$directory/results/tidied");
+                } catch (\Throwable $error) {
+                    $errors[$error->getMessage()] = true;
                 }
             }
         } finally {
             fclose($lock);
         }
+        return array_map('strval', array_keys($errors));
     }
 
-    private static function _one(string $job, string $directory, int $readLimit, callable $resolve): void
+    /**
+     * Hash the file of one job.
+     *
+     * @return bool false when the job must wait
+     */
+    private static function _one(string $job, string $directory, int $readLimit, callable $resolve, array $io): bool
     {
-        $stem = basename($job, '.json');
-        if (1 !== preg_match('/\A[0-9a-f]{64}\z/', $stem)) {
-            return;
+        if (1 !== preg_match('/\A[0-9]+-([0-9a-f]{64})\z/', basename($job, '.json'), $name)) {
+            return true;
         }
         $row = self::_read($job, "$directory/queue/");
         $path = base64_decode((string)($row['path'] ?? ''), true);
         if (!is_string($path) || !is_int($row['node'] ?? null) || !is_int($row['image'] ?? null)) {
-            return;
+            return true;
         }
         $snapshot = $resolve($row['image'], $row['node'], $path);
-        if (null === $snapshot || self::_stamp($snapshot) !== $stem) {
-            return;
+        if (null === $snapshot || self::_stamp($snapshot) !== $name[1]) {
+            return true;
         }
-        $key = self::_key($snapshot);
-        $result = "$directory/results/$key.json";
-        if ((self::_read($result, "$directory/results/")['stamp'] ?? null) === $stem) {
-            return;
+        $result = "$directory/results/" . self::_key($snapshot) . '.json';
+        if ((self::_read($result, "$directory/results/")['stamp'] ?? null) === $name[1]) {
+            return true;
         }
-        $folder = $snapshot['folder'];
-        $info = ContentEndpoint::fileInfo($folder . '/' . $path, $folder . '/', $readLimit);
-        if (null === $info || $snapshot !== $resolve($row['image'], $row['node'], $path)) {
-            return;
+        if (self::_young($snapshot, $job, $io['now']())) {
+            return false;
         }
-        self::_write("$directory/results", $result, ['stamp' => $stem, 'sha256' => $info['sha256']]);
+        $info = ContentEndpoint::fileInfo($snapshot['file'], $snapshot['folder'] . '/', $readLimit, $snapshot);
+        if (null === $info) {
+            return true;
+        }
+        $hash = [
+            'node' => $snapshot['node'], 'image' => $snapshot['image'],
+            'stamp' => $name[1], 'sha256' => $info['sha256']
+        ];
+        try {
+            $io['reconnect']();
+            $now = $resolve($row['image'], $row['node'], $path);
+        } catch (\Throwable $error) {
+            // The read took hours, perhaps. Keep its result: request() uses it
+            // only for a file that still has this stamp.
+            self::_write("$directory/results", $result, $hash);
+            throw $error;
+        }
+        if ($now === $snapshot && !self::_write("$directory/results", $result, $hash)) {
+            // Without its job, the file is read again only when a node asks.
+            @unlink($job);
+            throw new \RuntimeException(sprintf(_('Cannot write to %s'), "$directory/results"));
+        }
+        return true;
+    }
+
+    /**
+     * Whether a write in the same second could still change the file and leave
+     * its times as they are.
+     *
+     * The local kernel sets the ctime, so an mtime in the future is ignored: a
+     * copy can carry one. A ctime in the future means that a clock was wrong.
+     * The job is named after this exact ctime, so the file is old enough when
+     * its job is.
+     */
+    private static function _young(array $snapshot, string $job, int $now): bool
+    {
+        foreach (['mtime', 'ctime'] as $time) {
+            if ($snapshot[$time] <= $now && $now - $snapshot[$time] < FileHashCache::YOUNG_SECONDS) {
+                return true;
+            }
+        }
+        if ($snapshot['ctime'] <= $now) {
+            return false;
+        }
+        clearstatcache(true, $job);
+        $seen = (int)@filemtime($job);
+        if ($seen > $now) {
+            @touch($job, $now);
+            return true;
+        }
+        return $now - $seen < FileHashCache::YOUNG_SECONDS;
+    }
+
+    /** Remove what nobody asked for in KEEP_SECONDS, and what is of an image or a node that is gone. */
+    private static function _tidy(string $directory, array $io): void
+    {
+        clearstatcache();
+        $old = static function (string $file, int $seconds) use ($io): bool {
+            return $io['now']() - (int)@filemtime($file) >= $seconds;
+        };
+        $gone = [];
+        foreach (['queue', 'results'] as $kind) {
+            foreach (glob("$directory/$kind/*.json") ?: [] as $file) {
+                $row = self::_read($file, "$directory/$kind/");
+                $image = (int)($row['image'] ?? 0);
+                $node = (int)($row['node'] ?? 0);
+                $path = (string)base64_decode((string)($row['path'] ?? ''), true);
+                $key = 'results' === $kind
+                    ? basename($file, '.json')
+                    : self::_key(['node' => $node, 'image' => $image, 'path' => $path]);
+                $gone["$image|$node"] = $gone["$image|$node"] ?? $io['gone']($image, $node);
+                if ($gone["$image|$node"]
+                    || ($old($file, self::KEEP_SECONDS) && $old("$directory/queue/$key.asked", self::KEEP_SECONDS))
+                ) {
+                    @unlink($file);
+                }
+            }
+            // What a process that died left behind.
+            foreach (glob("$directory/$kind/replica-*") ?: [] as $file) {
+                if ($old($file, 86400)) {
+                    @unlink($file);
+                }
+            }
+        }
+        foreach (glob("$directory/queue/*.asked") ?: [] as $file) {
+            if ($old($file, self::KEEP_SECONDS)) {
+                @unlink($file);
+            }
+        }
+    }
+
+    /** Note that a node asked. The web server cannot write to the results. Once a day is enough. */
+    private static function _asked(string $marker): void
+    {
+        if (time() - (int)@filemtime($marker) >= 86400) {
+            @touch($marker);
+        }
     }
 
     /** One cache entry per node, image and file; the stamp tracks changes. */

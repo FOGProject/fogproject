@@ -113,20 +113,44 @@ the scheduler, the status page and `content.php`.
 - **D15. A master confirms a managed replica file through a signed request.**
   The master uses its enrolled node identity over pinned HTTPS. It sends its
   image ID, the destination node ID and a relative file name. The destination
-  checks the enrolled master, its registered source address and membership
-  in an image group, then resolves the local image pool. It returns the size
-  and whole-file SHA-256 from the same file. The operation has its own access
-  checks. The legacy status probes and signed pull operations keep their
-  existing contracts. FOGImageVerify computes managed confirmation hashes in
-  the background and the signed operation reports pending until a result for
-  the same placement, generation and file identity is ready. The source
-  uses its generation manifest when it has that file. An unavailable result prevents
-  deletion and hand-back. [Maintainer decision](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8073951061)
+  checks the enrolled master and its registered source address. The master's
+  group must hold the image, and the destination must be a node that this
+  master copies the image to: a node of its own group, or the enabled master
+  of another group of the image. An image with no storage group is refused, and
+  so is a request during which a database read fails. The destination then
+  resolves the local image pool. It returns the size and whole-file SHA-256
+  from the same file. The file name is relative to the image folder. The name
+  `.` means the image path itself, and only when that path is one file. The
+  operation has its own access checks. The legacy status probes and signed
+  pull operations keep their existing contracts.
+  [Maintainer decision](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8073951061)
+
+  FOGImageVerify computes the hash in the background. Until a result for the
+  same placement and file identity (path, device, inode, size, mtime, ctime) is
+  ready, the operation reports pending and the size that the file has now. The
+  image generation is not part of that identity: the answer is about bytes, and
+  the source compares them with its own generation. A file whose mtime or ctime
+  is less than 60 seconds old is not hashed yet, because a write in the same
+  second can leave both as they are. An mtime in the future is ignored. With a
+  ctime in the future, the 60 seconds count from the first request for the file
+  in that state.
+
+  The source compares with its generation manifest when it has that file, and
+  with its own cached hash otherwise. It reads its own file only when no answer
+  is missing. A size that differs decides at once: that file is sent again,
+  while the files that wait stay as they are. A file that exists only on the
+  target is deleted without a hash, but not while another file waits. A
+  source file that does not match its own manifest stops the pass for that
+  target. A result that is not available prevents deletion and hand-back, and
+  the log names the reason once for each image, node and pass.
 
   Upgrading the receiving node prepares `replica-hash/queue` and
   `replica-hash/results` under the FOG program directory. The web service
-  writes requests to the queue and FOGImageVerify publishes results. The
-  worker applies `IMAGEVERIFYREADLIMIT` when reading a queued file. During a
+  writes requests to the queue and FOGImageVerify publishes results, once a
+  minute and between two images of a pass. The worker applies
+  `IMAGEVERIFYREADLIMIT` when reading a queued file. At most 1,000 requests
+  wait for one image. The worker removes a request or a result that nobody
+  asked for in 30 days, and one of an image or a node that is gone. During a
   rolling upgrade, a managed replica on a receiver without this operation
   remains unconfirmed. Keep FOGImageVerify running on upgraded receivers so
   they can finish queued comparisons.

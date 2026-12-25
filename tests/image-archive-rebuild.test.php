@@ -181,6 +181,7 @@ eval(
     . "    private function _verifyNode(\$n) { if (null !== self::\$verifyHook) { (self::\$verifyHook)(); } }\n"
     . "    public function pass() { \$this->_commonOutput(); }\n"
     . "    private function _checkDeployments(array \$nodes) {}\n"
+    . "    protected function serveReplicaHashes() {}\n"
     // What waitUntilDue() does after its reap.
     . "    public function follow() { \$this->_restoreFollow(); }\n"
     . \FogTestHarness::liftMethod($serviceSrc, '_runAsEnv') . "\n"
