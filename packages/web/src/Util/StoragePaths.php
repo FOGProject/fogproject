@@ -125,7 +125,7 @@ class StoragePaths extends FOGBase
         foreach (self::records($target) as $nodeID => $row) {
             if ($nodeID === (int)$target->id
                 || $address === self::addressOf($nodeID, (string)$row['name'], (string)$row['host'])
-                || true === self::sameMachine((string)$target->ip, (string)$row['host'])
+                || true === self::sameMachine((string)$target->ip, (string)$row['host'], true)
             ) {
                 $nodes[$nodeID] = $row;
             }
@@ -155,20 +155,23 @@ class StoragePaths extends FOGBase
     }
     /**
      * StorageNode::sameMachine(), with "nobody can tell" kept for 5 minutes: a
-     * name that does not resolve can take seconds each time.
+     * name that does not resolve can take seconds each time. A delete asks the
+     * rest each time. A pull asks often, so with $keep every answer is kept, as
+     * resolveHostname() keeps an address.
      */
-    private static function sameMachine(string $one, string $two): ?bool
+    private static function sameMachine(string $one, string $two, bool $keep = false): ?bool
     {
-        static $unknown = [];
+        static $known = [];
         if (0 === strcasecmp(self::canonicalIP($one), self::canonicalIP($two))) {
             return true;
         }
         $key = $one . '|' . $two;
-        if (($unknown[$key] ?? 0) > time()) {
-            return null;
+        list($same, $until) = $known[$key] ?? [null, 0];
+        if ($until > time() && ($keep || null === $same)) {
+            return $same;
         }
         $same = StorageNode::sameMachine($one, $two);
-        $unknown[$key] = null === $same ? time() + 300 : 0;
+        $known[$key] = [$same, time() + 300];
         return $same;
     }
     /**
@@ -306,9 +309,10 @@ class StoragePaths extends FOGBase
      * or another one, refuses it: this throws (#3882).
      *
      * A store has two names: its root path and its FTP path. They differ when
-     * the FTP user is chrooted. So the folder is taken under both names of its
-     * store, and compared with other stores name by name: root path with root
-     * path, FTP path with FTP path. An empty path is no name.
+     * the FTP user is chrooted, or for a link or a bind mount. FOG cannot tell
+     * which one, so each name of the folder is compared with both names of
+     * another store. A chrooted node can so keep a folder that nothing needs.
+     * An empty path is no name.
      *
      * Image::folderUsedAt() and RecycleBin::itemNeedingAt() answer for the
      * group and the store of $node itself, and for a kept copy with the ID of
@@ -373,22 +377,23 @@ class StoragePaths extends FOGBase
         $isOwn = static function (int $nodeID, string $ftpPath) use ($node, $root, $plain): bool {
             return $nodeID === (int)$node->id && '' !== trim($ftpPath) && $plain($ftpPath) === $plain($root);
         };
-        // The FTP names of the folder, and its root names.
-        $folders = [[$plain($root . '/' . $path)], []];
+        // The FTP name of the folder, and its root names.
+        $folders = [$plain($root . '/' . $path)];
         foreach ($stores as list($nodeID, $ftpPath, $rootPath)) {
             if ($isOwn((int)$nodeID, (string)$ftpPath) && '' !== trim((string)$rootPath)) {
-                $folders[1][] = $plain($rootPath . '/' . $path);
+                $folders[] = $plain($rootPath . '/' . $path);
             }
         }
+        $folders = array_unique($folders);
         $around = [];
         foreach ($stores as list($nodeID, $ftpPath, $rootPath)) {
             // '/' is a name. An empty path is none.
             $names = array_filter([(string)$ftpPath, (string)$rootPath], static function (string $name): bool {
                 return '' !== trim($name);
             });
-            foreach ($names as $kind => $name) {
+            foreach ($names as $name) {
                 $store = $plain($name);
-                foreach ($folders[$kind] as $folder) {
+                foreach ($folders as $folder) {
                     if (0 === strpos($store . '/', $folder . '/')) {
                         if (!$isHere((int)$nodeID)) {
                             continue;

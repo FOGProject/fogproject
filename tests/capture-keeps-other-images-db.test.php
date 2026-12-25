@@ -758,17 +758,18 @@ foreach ([
 // A copy that is the folder of an image through a second record of the machine
 // (#3882) is no copy. With a history of 1 the clean-up would delete it.
 foreach (['10.9.0.1' => true, '10.9.0.3' => false] as $host => $stays) {
-    $node->execute([3, 'node3', 2, $root, $root, $host]);
     $addImage($id = ++$next, "Clean $id", "clean$id");
+    $store = "$root/clean$id.movetmp.img$id.gen1";
+    $node->execute([3, 'node3', 2, $store, $store, $host]);
     $pdo->exec("UPDATE `images` SET `imageArchiveKeep` = 1, `imageGeneration` = 3 WHERE `imageID` = $id");
-    $addImage(++$next, "Second $id", "clean$id.movetmp.img$id.gen1", 2);
+    $addImage(++$next, "Second $id", 'inner', 2);
     $put("clean$id", "the image $id");
-    $put("clean$id.movetmp.img$id.gen1", "the folder of the other image $id");
+    $put("clean$id.movetmp.img$id.gen1/inner", "the folder of the other image $id");
     $got = ckoCheckout($addCapture($id), 1);
     $at = $where("the folder of the other image $id");
     $t->check(
-        "a copy that is the folder of an image of a record at $host ('$at' $got)",
-        '##' === $got && ($stays ? "clean$id.movetmp.img$id.gen1/d1p1.img" === $at : '' === $at)
+        "a copy with the folder of an image of a record at $host in it ('$at' $got)",
+        '##' === $got && ($stays ? "clean$id.movetmp.img$id.gen1/inner/d1p1.img" === $at : '' === $at)
     );
     $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 3');
 }

@@ -452,7 +452,13 @@ foreach ([
         ['img5', '/far', [9 => 'img5']], 'img5', static function () use ($pdo) {
             $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/disk' WHERE `ngmID` = 1");
             $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/images' WHERE `ngmID` = 2");
-        }, FileDeleter::DELETED, ''
+        }, FileDeleter::USED, $live9
+    ],
+    'the FTP path of this record is a link, and the FTP user of the other one is chrooted' => [
+        ['branch/win', '/branch', [9 => 'win']], 'branch/win', static function () use ($pdo) {
+            $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/data/images' WHERE `ngmID` = 1");
+            $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/images/branch' WHERE `ngmID` = 2");
+        }, FileDeleter::USED, $live9
     ],
     'only the image itself, on two records' => [['img5', '/images'], 'img5', static function () use ($pdo) {
         $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (5, 2, 0)');
