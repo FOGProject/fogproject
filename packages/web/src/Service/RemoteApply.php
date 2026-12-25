@@ -1,0 +1,1159 @@
+<?php
+/**
+ * Apply the source-owned Remote FOG export to this server.
+ *
+ * PHP version 7.4+
+ *
+ * @category Service
+ * @package FOGProject
+ * @license http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link https://fogproject.org
+ */
+
+namespace FOG\Service;
+
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
+use FOG\Base\FOGBase;
+use FOG\Items\Group;
+use FOG\Items\Host;
+use FOG\Items\MACAddressAssociation;
+use FOG\Items\Site;
+use FOG\Router\RouteRead;
+use FOG\Router\V2PeerExport;
+
+/** A bounded read followed by a single destination transaction. */
+final class RemoteApply extends FOGBase
+{
+    const MAX_ROWS = 100000;
+    const PAGE_SIZE = 100;
+    /** Seconds the whole read of a source may take. */
+    const FETCH_SECONDS = 600;
+
+    /**
+     * Read every collection before opening a destination write transaction.
+     * The supplied reader uses the existing confirmed TLS pin and saved token.
+     *
+     * A record this server cannot store is left out of the collections and
+     * put in `refused` with its bad fields. It never stops the others.
+     *
+     * @return array Server ID, complete collections and refused records, keyed by source ID.
+     */
+    public static function fetch(callable $read, string $expected = '', int $seconds = self::FETCH_SECONDS): array
+    {
+        $deadline = microtime(true) + $seconds;
+        $collections = [];
+        $refused = [];
+        $server = $expected;
+        $bytes = 0;
+        foreach (array_keys(V2PeerExport::KEYS) as $type) {
+            $cursor = '';
+            $rows = [];
+            $count = 0;
+            $total = null;
+            $last = 0;
+            $cursors = [];
+            do {
+                if (microtime(true) >= $deadline) {
+                    throw new \RuntimeException(
+                        _('The source took too long to send its export. Nothing was applied.'),
+                        504
+                    );
+                }
+                $path = '/api/v2' . V2PeerExport::pathOf($type) . '?limit=' . self::PAGE_SIZE
+                    . ('' === $cursor ? '' : '&cursor=' . rawurlencode($cursor));
+                $body = $read($path);
+                $bytes += strlen($body);
+                $page = json_decode($body, true);
+                $id = $page['serverId'] ?? null;
+                if ($bytes > 64 * 1024 * 1024 || !is_string($id) || !self::serverId($id)
+                    || V2PeerExport::VERSION !== ($page['version'] ?? null)
+                    || !is_array($page['data'] ?? null)
+                    || !is_int($page['page']['total'] ?? null)
+                    || $page['page']['total'] < 0 || $page['page']['total'] > self::MAX_ROWS
+                    || count($page['data']) > self::PAGE_SIZE
+                    || count($page['data']) !== ($page['page']['returned'] ?? null)
+                    || !array_key_exists('nextCursor', $page['page'])
+                ) {
+                    throw self::invalid();
+                }
+                if ('' !== $server && $server !== $id) {
+                    throw new \RuntimeException(_('The remote server ID changed. Apply stopped.'), 409);
+                }
+                $server = $id;
+                $total = $total ?? $page['page']['total'];
+                if ($total !== $page['page']['total']) {
+                    throw self::invalid();
+                }
+                foreach ($page['data'] as $row) {
+                    if (!is_array($row) || !is_int($row['id'] ?? null) || $row['id'] <= $last
+                        || $row['id'] > 2147483647 || $count >= $total
+                    ) {
+                        throw self::invalid();
+                    }
+                    $last = $row['id'];
+                    ++$count;
+                    [$record, $bad] = self::validate($type, $row, $server);
+                    if ($bad) {
+                        $refused[$type][$last] = ['fields' => $bad, 'row' => $record];
+                    } else {
+                        $rows[$last] = $record;
+                    }
+                }
+                $cursor = $page['page']['nextCursor'];
+                if (null !== $cursor) {
+                    if (!is_string($cursor) || '' === $cursor || strlen($cursor) > 2048
+                        || isset($cursors[$cursor]) || !$page['data']
+                    ) {
+                        throw self::invalid();
+                    }
+                    $cursors[$cursor] = true;
+                }
+            } while (null !== $cursor);
+            if ($total !== $count) {
+                throw self::invalid();
+            }
+            $collections[$type] = $rows;
+        }
+        return ['serverId' => $server, 'collections' => $collections, 'refused' => $refused];
+    }
+
+    private static function serverId(string $id): bool
+    {
+        return 1 === preg_match('/^[0-9a-f]{32}$/D', $id);
+    }
+
+    private static function invalid(): \RuntimeException
+    {
+        return new \RuntimeException(_('The source returned an invalid or incomplete export.'), 502);
+    }
+
+    /** @return array The record, and the names of the fields this server cannot store. */
+    private static function validate(string $type, array $row, string $server): array
+    {
+        $out = [];
+        $bad = [];
+        if ('groupassociation' === $type) {
+            if ($server !== ($row['ownerServerId'] ?? null)) {
+                throw self::invalid();
+            }
+            foreach (['group', 'host'] as $end) {
+                $ref = $row[$end] ?? [];
+                if (!is_array($ref) || $end !== ($ref['type'] ?? null) || !is_int($ref['id'] ?? null)
+                    || $ref['id'] < 1 || $ref['id'] > 2147483647 || !is_string($ref['serverId'] ?? null)
+                    || !self::serverId($ref['serverId'])
+                ) {
+                    $bad[] = $end;
+                    continue;
+                }
+                $out[$end] = ['serverId' => $ref['serverId'], 'type' => $end, 'id' => $ref['id']];
+            }
+            return [$out, $bad];
+        }
+        $table = RouteRead::_classVars($type)['databaseTable'];
+        foreach (V2PeerExport::fields($type) as $field => $column) {
+            $value = $row[$field] ?? null;
+            if (in_array($field, V2PeerExport::INTEGER_FIELDS, true)) {
+                $valid = is_int($value) && $value > 0 && $value <= 2147483647;
+            } elseif (in_array($field, V2PeerExport::BOOLEAN_FIELDS, true)) {
+                $valid = is_bool($value);
+            } elseif (V2PeerExport::COLLECTED === $field) {
+                $valid = array_key_exists($field, $row) && (null === $value || self::storableTime($value));
+            } else {
+                $valid = is_string($value) && self::storableText($value, self::columnType($table, $column));
+            }
+            // save() trims a name, so an untrimmed one is not the name it checks.
+            if ($valid && 'name' === $field) {
+                $valid = '' !== $value && trim($value) === $value
+                    && ('host' !== $type || 1 === preg_match(Host::NAME_PATTERN . 'D', $value));
+            } elseif ($valid && 'mac' === $field) {
+                $value = strtolower($value);
+                $valid = 1 === preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D', $value);
+            }
+            if (!$valid) {
+                $bad[] = $field;
+            } elseif ('id' !== $field) {
+                $out[$field] = $value;
+            }
+        }
+        if (!$bad && 'macaddressassociation' === $type && $out['primary'] && $out['pending']) {
+            $bad = ['primary', 'pending'];
+        }
+        return [$out, $bad];
+    }
+
+    /** @return bool Whether the text fits the column. Its character set is utf8mb3. */
+    private static function storableText(string $value, string $type): bool
+    {
+        return 0 === preg_match('/[\x{10000}-\x{10FFFF}]/u', $value)
+            && (1 !== preg_match('/char\((\d+)\)/', $type, $size) || mb_strlen($value, 'UTF-8') <= (int)$size[1]);
+    }
+
+    /** @return bool Whether the value is a UTC time that a timestamp column holds, at most one day ahead. */
+    private static function storableTime($value): bool
+    {
+        if (!is_string($value) || 1 !== preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/D', $value)) {
+            return false;
+        }
+        $time = (int)strtotime($value);
+        return gmdate('Y-m-d\TH:i:s\Z', $time) === $value && $time >= 86400 && $time <= time() + 86400;
+    }
+
+    private static function query(string $sql, array $params = []): \PDOStatement
+    {
+        $stmt = self::$DB->link()->prepare($sql);
+        $stmt->execute($params);
+        return $stmt;
+    }
+
+    public static function expected(int $remote): string
+    {
+        return (string)self::query('SELECT rapServerID FROM remoteApplyPeers WHERE rapRemoteID = ?', [$remote])
+            ->fetchColumn();
+    }
+
+    /**
+     * Compare or bind one existing host. Comparison changes no rows.
+     * The preview fingerprint requires the same evidence at confirmation.
+     */
+    public static function existingHost(
+        int $remote,
+        array $snapshot,
+        int $source,
+        int $host,
+        callable $lockPair,
+        string $review = '',
+        bool $acknowledged = false
+    ): array {
+        self::authorize('remoteserver', 'edit');
+        self::authorize('host', 'edit', $host);
+        if (NodeWrites::active() || $host < 1 || $source < 1) {
+            throw new \RuntimeException(_('The host binding is unavailable.'), 400);
+        }
+        return self::$DB->transaction(static function () use ($remote, $snapshot, $source, $host, $lockPair, $review, $acknowledged) {
+            $pin = $lockPair();
+            $server = $snapshot['serverId'];
+            $peer = self::query(
+                'SELECT rapPin FROM remoteApplyPeers WHERE rapServerID = ? AND rapRemoteID = ? FOR UPDATE',
+                [$server, $remote]
+            )->fetchColumn();
+            if ('' === $pin || $pin !== $peer) {
+                throw new \RuntimeException(_('Apply a verified export from this pairing before binding a host.'), 409);
+            }
+            self::authorize('host', 'edit', $host);
+            $local = self::query('SELECT hostName,hostExportOrigin,hostPending FROM hosts WHERE hostID = ? FOR UPDATE', [$host])
+                ->fetch(\PDO::FETCH_ASSOC);
+            $row = $snapshot['collections']['host'][$source] ?? null;
+            if (!$local || !$row) {
+                throw new \RuntimeException(_('The selected host is outside the visible export or destination scope.'), 404);
+            }
+            if ((int)$local['hostPending'] === 1) {
+                throw new \RuntimeException(_('Approve the pending host before you bind it.'), 409);
+            }
+            $bound = self::liveBinding($server, 'host', $source);
+            $owner = self::query("SELECT raoServerID,raoSourceID FROM remoteApplyObjects
+                WHERE raoType = 'host' AND raoLocalID = ? FOR UPDATE", [$host])->fetch(\PDO::FETCH_ASSOC);
+            if (($bound && (int)$bound['raoLocalID'] !== $host)
+                || ($owner && ($owner['raoServerID'] !== $server || (int)$owner['raoSourceID'] !== $source))
+            ) {
+                throw new \RuntimeException(_('One of the selected hosts already has another binding.'), 409);
+            }
+            $already = $bound && 'imported' === $local['hostExportOrigin'];
+            try {
+                foreach ($snapshot['refused']['macaddressassociation'] ?? [] as $refused) {
+                    if (($refused['row']['hostId'] ?? null) === $source) {
+                        throw new \RuntimeException(_('The selected source host has an invalid MAC record.'), 409);
+                    }
+                }
+                [$comparison, $shared] = self::hostEvidence($snapshot['collections'], $source, $host, $row['name'], $local['hostName']);
+            } catch (\RuntimeException $e) {
+                // The MACs can change after the bind. The refusal then still says that the pair is bound.
+                if ($already && 409 === $e->getCode()) {
+                    throw new \RuntimeException(sprintf(_('These hosts are bound to each other already. %s'), $e->getMessage()), 409, $e);
+                }
+                throw $e;
+            }
+            $lastChange = self::query("SELECT MAX(acID) FROM auditChange
+                WHERE acSubjectType='host' AND acSubjectID=? AND acField='remoteBinding'", [$host])->fetchColumn();
+            $comparison['review'] = hash('sha256', json_encode(
+                [$remote, $server, $pin, $source, $host, $lastChange, $comparison, $shared],
+                JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE
+            ));
+            // Not a part of the fingerprint: there is nothing left to confirm.
+            $comparison['bound'] = $already;
+            if ('' === $review || $already) {
+                return $comparison;
+            }
+            if (!hash_equals($comparison['review'], $review) || ($comparison['warning'] && !$acknowledged)) {
+                throw new \RuntimeException(_('Review the two hosts again and acknowledge any identity warning.'), 409);
+            }
+            if (!$bound && self::binding($server, 'host', $source)) {
+                self::forgetDeleted($server, $source, $snapshot['collections']);
+            }
+            foreach ($shared as $sourceMac => [$localMac, $from, $to]) {
+                $macBinding = self::liveBinding($server, 'macaddressassociation', $sourceMac);
+                $macOwner = self::query("SELECT raoServerID,raoSourceID FROM remoteApplyObjects
+                    WHERE raoType='macaddressassociation' AND raoLocalID=? FOR UPDATE", [$localMac])->fetch(\PDO::FETCH_ASSOC);
+                if (($macBinding && (int)$macBinding['raoLocalID'] !== $localMac)
+                    || ($macOwner && ($macOwner['raoServerID'] !== $server || (int)$macOwner['raoSourceID'] !== $sourceMac))
+                ) {
+                    throw new \RuntimeException(_('A matching MAC address already has another binding.'), 409);
+                }
+                self::record($server, 'macaddressassociation', $sourceMac, $localMac, $from, array_intersect_assoc($from, $to));
+            }
+            self::record($server, 'host', $source, $host, $row, $row['name'] === $local['hostName'] ? $row : []);
+            self::query("UPDATE hosts SET hostExportOrigin = 'imported' WHERE hostID = ?", [$host]);
+            self::auditHostBinding($host, $local['hostName'], $remote, $server, $source, $local['hostExportOrigin'], 'imported');
+            return $comparison;
+        });
+    }
+
+    private static function hostEvidence(array $data, int $source, int $host, string $sourceName, string $localName): array
+    {
+        $localMacs = [];
+        foreach (self::query('SELECT hmID,hmMAC,hmPrimary,hmPending FROM hostMAC WHERE hmHostID=? ORDER BY hmID FOR UPDATE', [$host])
+            ->fetchAll(\PDO::FETCH_ASSOC) as $item) {
+            $mac = strtolower($item['hmMAC']);
+            $localMacs[$mac][] = [(int)$item['hmID'], ['mac' => $mac, 'primary' => (bool)$item['hmPrimary'], 'pending' => (bool)$item['hmPending']]];
+        }
+        $sourceMacs = [];
+        $shared = [];
+        $confirmed = false;
+        foreach ($data['macaddressassociation'] as $id => $row) {
+            if ($row['hostId'] !== $source) {
+                continue;
+            }
+            unset($row['hostId']);
+            $mac = $row['mac'];
+            $other = self::query('SELECT h.hostID,h.hostName FROM hostMAC m JOIN hosts h ON h.hostID=m.hmHostID
+                WHERE m.hmMAC=? AND m.hmHostID<>? LIMIT 1 FOR UPDATE', [$mac, $host])->fetch(\PDO::FETCH_ASSOC);
+            if ($other) {
+                throw new \RuntimeException(self::allows('host', 'view', (int)$other['hostID'])
+                    ? sprintf(_('A source MAC address belongs to another host: %s.'), $other['hostName'])
+                    : _('A source MAC address belongs to another host.'), 409);
+            }
+            if (isset($sourceMacs[$mac]) || count($localMacs[$mac] ?? []) > 1) {
+                throw new \RuntimeException(_('A MAC address appears more than once for the selected host.'), 409);
+            }
+            $sourceMacs[$mac] = $row;
+            if (isset($localMacs[$mac])) {
+                [$localId, $values] = $localMacs[$mac][0];
+                $shared[$id] = [$localId, $row, $values];
+                // Any computer can report an address. It proves nothing before an admin approves it.
+                $confirmed = $confirmed || (!$row['pending'] && !$values['pending']);
+            }
+        }
+        if (!$confirmed) {
+            throw new \RuntimeException(_('The two hosts must share at least one approved MAC address.'), 409);
+        }
+        $remoteInventory = [];
+        foreach ($data['inventory'] as $observation) {
+            if ($observation['hostId'] === $source) {
+                $remoteInventory = $observation;
+                break;
+            }
+        }
+        $fields = array_flip(V2PeerExport::fields('inventory'));
+        $inventory = self::query('SELECT iSystemUUID,iSysserial FROM inventory WHERE iHostID=? FOR UPDATE', [$host])
+            ->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $sourceUuid = (string)($remoteInventory[$fields['iSystemUUID']] ?? '');
+        $sourceSerial = (string)($remoteInventory[$fields['iSysserial']] ?? '');
+        $localUuid = (string)($inventory['iSystemUUID'] ?? '');
+        $localSerial = (string)($inventory['iSysserial'] ?? '');
+        return [[
+            'source' => ['name' => $sourceName, 'macs' => array_keys($sourceMacs), 'uuid' => $sourceUuid, 'serial' => $sourceSerial],
+            'local' => ['name' => $localName, 'macs' => array_keys($localMacs), 'uuid' => $localUuid, 'serial' => $localSerial],
+            'warning' => strcasecmp(trim($sourceUuid), trim($localUuid)) !== 0 || trim($sourceSerial) !== trim($localSerial),
+        ], $shared];
+    }
+
+    /** Release the selected host without contacting its source. Use zero for a deleted pairing. */
+    public static function releaseHost(int $remote, int $host, ?callable $lockPair = null): void
+    {
+        self::authorize('remoteserver', 'edit');
+        self::authorize('host', 'edit', $host);
+        if (NodeWrites::active() || $host < 1) {
+            throw new \RuntimeException(_('The host binding is unavailable.'), 400);
+        }
+        self::$DB->transaction(static function () use ($remote, $host, $lockPair): void {
+            if (null !== $lockPair) {
+                $lockPair();
+            }
+            self::authorize('host', 'edit', $host);
+            $local = self::query('SELECT hostName,hostExportOrigin FROM hosts WHERE hostID=? FOR UPDATE', [$host])->fetch(\PDO::FETCH_ASSOC);
+            $binding = self::query("SELECT raoServerID,raoSourceID,rapRemoteID FROM remoteApplyObjects
+                LEFT JOIN remoteApplyPeers ON rapServerID=raoServerID
+                WHERE raoType='host' AND raoLocalID=? FOR UPDATE", [$host])->fetch(\PDO::FETCH_ASSOC);
+            if (!$local || !$binding || 'imported' !== $local['hostExportOrigin'] || $remote !== (int)$binding['rapRemoteID']) {
+                throw new \RuntimeException(0 === $remote ? _('This host has no binding without a pairing.')
+                    : _('This host has no binding to the selected source.'), 409);
+            }
+            $server = $binding['raoServerID'];
+            self::query("DELETE FROM remoteApplyObjects WHERE raoServerID=? AND (
+                (raoType='host' AND raoLocalID=?) OR
+                (raoType='macaddressassociation' AND raoLocalID IN (SELECT hmID FROM hostMAC WHERE hmHostID=?)) OR
+                (raoType='inventory' AND raoLocalID IN (SELECT iID FROM inventory WHERE iHostID=?)))", [$server, $host, $host, $host]);
+            self::query("UPDATE hosts SET hostExportOrigin='local' WHERE hostID=?", [$host]);
+            self::auditHostBinding($host, $local['hostName'], $remote, $server, (int)$binding['raoSourceID'], 'imported', 'local');
+        });
+    }
+
+    private static function auditHostBinding(
+        int $host,
+        string $name,
+        int $remote,
+        string $server,
+        int $source,
+        string $before,
+        string $after
+    ): void {
+        $binding = $remote > 0 ? "$remote/$server/$source" : "$server/$source";
+        $adding = 'imported' === $after;
+        // A row of its own: the header of the request names the page and the source server.
+        $audit = Audit::recordAside(['type' => $adding ? Audit::REMOTE_HOST_BIND : Audit::REMOTE_HOST_RELEASE,
+            'subjectType' => 'host', 'subjectID' => $host, 'subjectLabel' => $name,
+            'permission' => 'host.edit', 'renderable' => 1]);
+        if (2 !== Audit::changes($audit, 'host', $host, [
+            'exportOrigin' => [$before, $after],
+            'remoteBinding' => [$adding ? '' : $binding, $adding ? $binding : ''],
+        ], $name)) {
+            throw new \RuntimeException(_('The host binding change could not be audited.'));
+        }
+    }
+
+    /**
+     * Apply validates authorization with the actual operation and rolls back
+     * all changes when a write or destination site check is refused.
+     *
+     * The bindings belong to a server ID, and a server ID is not a secret. So
+     * the ID is kept with the certificate pin it came with. A pairing with
+     * another pin gets those bindings only when $confirmed names the ID.
+     *
+     * @param callable $lockPair Locks the pairing and returns its confirmed pin.
+     *
+     * @return array Counts and source IDs requiring operator review, or only
+     *               `confirm` with the server ID when nothing was applied.
+     */
+    public static function apply(
+        int $remote,
+        array $snapshot,
+        int $site,
+        callable $lockPair,
+        string $confirmed = '',
+        ?array $selection = null,
+        ?callable $finished = null
+    ): array {
+        self::authorize('remoteserver', 'edit');
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Apply must run on the main server.'), 403);
+        }
+        return self::$DB->transaction(static function () use ($remote, $snapshot, $site, $lockPair, $confirmed, $selection, $finished) {
+            $pin = (string)$lockPair();
+            $server = $snapshot['serverId'];
+            $expected = self::expected($remote);
+            if (('' !== $expected && $expected !== $server)
+                || $server === (string)self::query('SELECT peiServerID FROM peerExportIdentity WHERE peiSlot = 1')->fetchColumn()
+            ) {
+                throw new \RuntimeException(_('The remote server ID changed or belongs to this server.'), 409);
+            }
+            $peer = self::query('SELECT rapRemoteID, rapPin FROM remoteApplyPeers WHERE rapServerID = ? FOR UPDATE', [$server])
+                ->fetch(\PDO::FETCH_ASSOC) ?: ['rapRemoteID' => null, 'rapPin' => ''];
+            if (null !== $peer['rapRemoteID'] && $remote !== (int)$peer['rapRemoteID']) {
+                throw new \RuntimeException(_('This server ID already belongs to another pairing.'), 409);
+            }
+            $changed = ('' === $pin || $pin !== $peer['rapPin'])
+                && false !== self::query('SELECT 1 FROM remoteApplyObjects WHERE raoServerID = ? LIMIT 1', [$server])->fetchColumn();
+            if ($changed && $confirmed !== $server) {
+                return ['confirm' => $server];
+            }
+            self::query(
+                'INSERT INTO remoteApplyPeers (rapServerID, rapRemoteID, rapPin) VALUES (?, ?, ?)'
+                . ' ON DUPLICATE KEY UPDATE rapRemoteID = VALUES(rapRemoteID), rapPin = VALUES(rapPin)',
+                [$server, $remote, $pin]
+            );
+            $summary = ['confirmed' => $changed, 'created' => 0, 'updated' => 0, 'conflicts' => [], 'pending' => [], 'missing' => []];
+            $data = $snapshot['collections'];
+            $refused = $snapshot['refused'] ?? [];
+            $export = [];
+            foreach ($data as $type => $rows) {
+                $export[$type] = $rows + ($refused[$type] ?? []);
+            }
+            $filtered = null !== $selection && (!$selection['hosts'] || !$selection['groups'] || $selection['groupIds']);
+            if ($filtered) {
+                [$data, $refused] = self::select($data, $refused, $server, $selection);
+            }
+            foreach ($refused as $type => $rows) {
+                foreach ($rows as $id => $bad) {
+                    self::conflict($summary, $server, $type, $id, $bad['row'], $bad['fields']);
+                }
+            }
+            $macs = [];
+            $owners = [];
+            foreach ($data['macaddressassociation'] as $id => $row) {
+                if (isset($owners[$row['mac']])) {
+                    self::conflict($summary, $server, 'macaddressassociation', $id, $row, ['mac']);
+                    continue;
+                }
+                $owners[$row['mac']] = true;
+                $macs[$row['hostId']][$id] = $row;
+            }
+            foreach (['group', 'host'] as $type) {
+                foreach ($data[$type] as $id => $row) {
+                    // $macs has the source host ID as its key. A group with the same number has no MAC.
+                    self::object($server, $type, $id, $row, 'host' === $type ? $macs[$id] ?? [] : [], $site, $export, $summary);
+                }
+            }
+            foreach ($data['inventory'] as $id => $row) {
+                self::inventory($server, $id, $row, $export, $summary);
+            }
+            $links = [];
+            foreach ($data['groupassociation'] as $id => $row) {
+                self::membership($server, $id, $row, $export, $summary, $links);
+            }
+            self::link($server, $links, $summary);
+            if (!$filtered) {
+                $visibilityChanges = self::markMissing($server, $export, $summary);
+            } else {
+                $visibilityChanges = 0;
+            }
+            if (null !== $finished) {
+                $finished($summary, $server, $visibilityChanges);
+            }
+            return $summary;
+        });
+    }
+
+    /**
+     * Select only the rows to write, and the refused rows to report. The
+     * original visible IDs remain available to the Apply service for
+     * rebinding and conflict checks.
+     *
+     * @return array[] The rows, and the refused rows, of the selection.
+     */
+    public static function select(array $data, array $refused, string $server, array $selection): array
+    {
+        $refused += array_fill_keys(array_keys($data), []);
+        $groups = array_fill_keys($selection['groupIds'], true);
+        // A group that this server cannot store is still visible.
+        if (array_diff_key($groups, $data['group'], $refused['group'])) {
+            throw new \RuntimeException(_('A selected group is no longer visible in the source export.'), 410);
+        }
+        if ($groups) {
+            $hosts = [];
+            $data['groupassociation'] = array_filter(
+                $data['groupassociation'],
+                static function (array $row) use ($server, $groups, &$hosts): bool {
+                    if ($row['group']['serverId'] !== $server || !isset($groups[$row['group']['id']])) {
+                        return false;
+                    }
+                    if ($row['host']['serverId'] === $server) {
+                        $hosts[$row['host']['id']] = true;
+                    }
+                    return true;
+                }
+            );
+            $refused['groupassociation'] = array_filter(
+                $refused['groupassociation'],
+                static fn (array $bad): bool => isset($groups[$bad['row']['group']['id'] ?? 0])
+                    && $bad['row']['group']['serverId'] === $server
+            );
+            foreach (['host' => $hosts, 'group' => $groups] as $type => $ids) {
+                $data[$type] = array_intersect_key($data[$type], $ids);
+                $refused[$type] = array_intersect_key($refused[$type], $ids);
+            }
+            foreach (['macaddressassociation', 'inventory'] as $type) {
+                $data[$type] = array_filter($data[$type], static fn (array $row): bool => isset($hosts[$row['hostId']]));
+                $refused[$type] = array_filter(
+                    $refused[$type],
+                    static fn (array $bad): bool => isset($hosts[$bad['row']['hostId'] ?? 0])
+                );
+            }
+        }
+        $drop = array_merge(
+            $selection['hosts'] ? [] : ['host', 'macaddressassociation', 'inventory', 'groupassociation'],
+            $selection['groups'] ? [] : ['group', 'groupassociation']
+        );
+        foreach ($drop as $type) {
+            $data[$type] = $refused[$type] = [];
+        }
+        return [$data, $refused];
+    }
+
+    /**
+     * Check whether this user may configure the configured write classes and site.
+     *
+     * @param bool $audit Record a refusal. A page view and the worker do not:
+     *                    a page view asks nothing, and the worker writes its
+     *                    own row when it pauses.
+     */
+    public static function schedulePermissions(array $config, bool $audit = false): void
+    {
+        $needed = ['remoteserver.edit'];
+        foreach (['host' => $config['hosts'], 'group' => $config['groups']] as $type => $enabled) {
+            if ($enabled) {
+                $needed[] = Authorization::can("$type.create") ? "$type.create" : "$type.edit";
+            }
+        }
+        foreach ($needed as $permission) {
+            if ($audit ? Authorization::refuses($permission) : !Authorization::can($permission)) {
+                throw new \RuntimeException(_('You do not have permission to apply these records.'), 403);
+            }
+            if ($config['site'] > 0 && 'remoteserver.edit' !== $permission) {
+                if ($audit) {
+                    Site::assertCanManage([$config['site']], $permission);
+                } elseif (!Site::mayManage($config['site'])) {
+                    throw new \RuntimeException(_('Choose a destination site that you can manage.'), 403);
+                }
+                if (!(new Site($config['site']))->isValid()) {
+                    throw new \RuntimeException(_('The selected site no longer exists.'), 403);
+                }
+            }
+        }
+    }
+
+    private static function allows(string $type, string $action, int $id = 0): bool
+    {
+        return Authorization::can("$type.$action") && ($id < 1 || Authorization::objectInScope($type, $id));
+    }
+
+    private static function authorize(string $type, string $action, int $id = 0): void
+    {
+        // refuses() records the refusal. allows() only asks, so it does not.
+        if (Authorization::refuses("$type.$action") || !self::allows($type, $action, $id)) {
+            throw new \RuntimeException(_('You do not have permission to apply these records.'), 403);
+        }
+    }
+
+    /** @return int The site of a new record, by the rule of Pull group. 0 is no site. */
+    private static function site(string $type, int $site): int
+    {
+        if ($site < 1) {
+            try {
+                return Site::importDefaultSite("$type.create");
+            } catch (\Exception $e) {
+                // Its text is about the site column of an import file.
+                if (403 !== (int)$e->getCode()) {
+                    throw $e;
+                }
+                throw new \RuntimeException(_('Choose a destination site that you can manage.'), 403, $e);
+            }
+        }
+        Site::assertCanManage([$site], "$type.create");
+        if (!(new Site($site))->isValid()) {
+            throw new \RuntimeException(_('The selected site no longer exists.'), 400);
+        }
+        return $site;
+    }
+
+    private static function binding(string $server, string $type, int $id): array
+    {
+        return self::query(
+            'SELECT * FROM remoteApplyObjects WHERE raoServerID = ? AND raoType = ? AND raoSourceID = ? FOR UPDATE',
+            [$server, $type, $id]
+        )->fetch(\PDO::FETCH_ASSOC) ?: [];
+    }
+
+    /**
+     * The binding of a source host or MAC, or nothing when its local row was
+     * deleted. An explicit bind then replaces it. Apply still reports it.
+     *
+     * @return array
+     */
+    private static function liveBinding(string $server, string $type, int $id): array
+    {
+        $binding = self::binding($server, $type, $id);
+        [$table, $key] = [
+            'host' => ['hosts', 'hostID'],
+            'macaddressassociation' => ['hostMAC', 'hmID'],
+            'inventory' => ['inventory', 'iID'],
+            'groupassociation' => ['groupMembers', 'gmID'],
+        ][$type];
+        return $binding && self::query("SELECT 1 FROM `$table` WHERE `$key` = ? FOR UPDATE", [$binding['raoLocalID']])->fetchColumn()
+            ? $binding : [];
+    }
+
+    /**
+     * The local host of this source host was deleted, and its rows went with
+     * it. Drop their bindings, so that the next Apply adds them to the host
+     * that replaces it. On a host that still exists, such a binding records
+     * that an admin removed the row here, and Apply must keep it.
+     */
+    private static function forgetDeleted(string $server, int $source, array $data): void
+    {
+        foreach (['macaddressassociation', 'inventory', 'groupassociation'] as $type) {
+            foreach ($data[$type] ?? [] as $id => $row) {
+                $own = 'groupassociation' === $type
+                    ? $server === $row['host']['serverId'] && $source === $row['host']['id']
+                    : $source === $row['hostId'];
+                if ($own && !self::liveBinding($server, $type, $id)) {
+                    self::query(
+                        'DELETE FROM remoteApplyObjects WHERE raoServerID = ? AND raoType = ? AND raoSourceID = ?',
+                        [$server, $type, $id]
+                    );
+                }
+            }
+        }
+    }
+
+    /**
+     * A source gives an object that was deleted and added again a new ID. When
+     * the local row is bound to an old ID that this complete export no longer
+     * has, the binding moves to the new ID.
+     *
+     * @return bool False when the old ID is still in the export, or the row is bound to another server.
+     */
+    private static function rebind(string $server, string $type, int $id, int $local, array $export): bool
+    {
+        $old = self::query(
+            'SELECT raoServerID, raoSourceID FROM remoteApplyObjects WHERE raoType = ? AND raoLocalID = ? FOR UPDATE',
+            [$type, $local]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if (!$old || ($server === $old['raoServerID'] && $id === (int)$old['raoSourceID'])) {
+            return true;
+        }
+        if ($server !== $old['raoServerID'] || isset($export[$type][(int)$old['raoSourceID']])) {
+            return false;
+        }
+        self::query('DELETE FROM remoteApplyObjects WHERE raoServerID = ? AND raoType = ? AND raoSourceID = ?', [$server, $type, $id]);
+        self::query(
+            'UPDATE remoteApplyObjects SET raoSourceID = ? WHERE raoServerID = ? AND raoType = ? AND raoSourceID = ?',
+            [$id, $server, $type, (int)$old['raoSourceID']]
+        );
+        return true;
+    }
+
+    /** @return bool Whether the caller may know of this local object. */
+    private static function visible(string $type, int $local): bool
+    {
+        if (in_array($type, ['group', 'host'], true)) {
+            return self::allows($type, 'edit', $local);
+        }
+        if ('groupassociation' === $type) {
+            $edge = self::query('SELECT gmGroupID,gmHostID FROM groupMembers WHERE gmID = ?', [$local])
+                ->fetch(\PDO::FETCH_ASSOC);
+            return !$edge || (self::allows('group', 'edit', (int)$edge['gmGroupID'])
+                && self::allows('host', 'view', (int)$edge['gmHostID']));
+        }
+        $host = (int)self::query('inventory' === $type
+            ? 'SELECT iHostID FROM inventory WHERE iID = ?'
+            : 'SELECT hmHostID FROM hostMAC WHERE hmID = ?', [$local])->fetchColumn();
+        return !$host || self::allows('host', 'edit', $host);
+    }
+
+    /**
+     * Every line of the report passes here. A record is hidden when it, its
+     * host, or an end of its membership is bound to an object that the caller
+     * may not know of.
+     */
+    private static function hidden(string $server, string $type, int $id, array $row): bool
+    {
+        $refs = [[$server, $type, $id]];
+        if (isset($row['hostId'])) {
+            $refs[] = [$server, 'host', $row['hostId']];
+        }
+        foreach (['group', 'host'] as $end) {
+            if (isset($row[$end])) {
+                $refs[] = [$row[$end]['serverId'], $end, $row[$end]['id']];
+            }
+        }
+        foreach ($refs as [$owner, $kind, $source]) {
+            $local = (int)(self::binding($owner, $kind, $source)['raoLocalID'] ?? 0);
+            if ($local && !self::visible($kind, $local)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function record(string $server, string $type, int $id, ?int $local, array $seen, array $applied): void
+    {
+        $key = [$server, $type, $id];
+        $values = [$local, json_encode($seen, JSON_THROW_ON_ERROR), json_encode($applied, JSON_THROW_ON_ERROR)];
+        if (self::binding($server, $type, $id)) {
+            self::query(
+                'UPDATE remoteApplyObjects SET raoLocalID = ?, raoSeen = ?, raoApplied = ?, raoMissing = 0'
+                . ' WHERE raoServerID = ? AND raoType = ? AND raoSourceID = ?',
+                array_merge($values, $key)
+            );
+            return;
+        }
+        self::query(
+            'INSERT INTO remoteApplyObjects (raoServerID,raoType,raoSourceID,raoLocalID,raoSeen,raoApplied)'
+            . ' VALUES (?, ?, ?, ?, ?, ?)',
+            array_merge($key, $values)
+        );
+    }
+
+    /** @return array The values with no conflicting local edit, plus conflicts. */
+    private static function values(array $remote, array $local, array $old): array
+    {
+        $seen = (array)json_decode($old['raoSeen'] ?? '[]', true);
+        $applied = (array)json_decode($old['raoApplied'] ?? '[]', true);
+        $next = $local;
+        $conflicts = [];
+        foreach ($remote as $key => $value) {
+            if ($value === $local[$key]) {
+                $applied[$key] = $value;
+            } elseif (array_key_exists($key, $applied) && $applied[$key] === $local[$key]) {
+                $next[$key] = $applied[$key] = $value;
+            } elseif (!array_key_exists($key, $seen) || $seen[$key] !== $value || ($applied[$key] ?? null) !== $value) {
+                $conflicts[] = $key;
+            }
+        }
+        return [$next, $applied, $conflicts];
+    }
+
+    /** @param array $local The local host to name in the report, or nothing. */
+    private static function conflict(
+        array &$summary,
+        string $server,
+        string $type,
+        int $id,
+        array $row,
+        array $fields,
+        array $local = []
+    ): void {
+        if ($fields && !self::hidden($server, $type, $id, $row)) {
+            $summary['conflicts'][] = ['type' => $type, 'id' => $id, 'fields' => $fields]
+                + ($local ? ['local' => $local] : []);
+        }
+    }
+
+    /**
+     * The local host that has a MAC of this source host. The primary MAC is
+     * tried first. A host that the caller may not see is never named.
+     *
+     * @param int $except The local host that is bound already, or 0.
+     *
+     * @return array Its `id` and `name`, or nothing.
+     */
+    private static function macOwner(array $macs, int $except = 0): array
+    {
+        usort($macs, static fn (array $a, array $b): int => $b['primary'] <=> $a['primary']);
+        foreach ($macs as $mac) {
+            foreach (self::query('SELECT hostID, hostName FROM hostMAC JOIN hosts ON hostID = hmHostID
+                WHERE hmMAC = ? AND hmHostID <> ? ORDER BY hostID', [$mac['mac'], $except])->fetchAll(\PDO::FETCH_ASSOC) as $host) {
+                if (self::allows('host', 'view', (int)$host['hostID'])) {
+                    return ['id' => (int)$host['hostID'], 'name' => $host['hostName']];
+                }
+            }
+        }
+        return [];
+    }
+
+    private static function object(string $server, string $type, int $id, array $row, array $macs, int $site, array $export, array &$summary): void
+    {
+        $host = 'host' === $type;
+        $table = $host ? 'hosts' : 'groups';
+        $primary = array_filter($macs, static fn (array $mac): bool => $mac['primary']);
+        $old = self::binding($server, $type, $id);
+        if (!$old) {
+            // Added again at the source: a host is known by its primary MAC, a group by its name.
+            $known = (int)($host
+                ? self::query('SELECT hmHostID FROM hostMAC WHERE hmMAC = ? AND hmPrimary = 1', [reset($primary)['mac'] ?? ''])
+                : self::query('SELECT groupID FROM `groups` WHERE groupName = ?', [$row['name']]))->fetchColumn();
+            if ($known && self::allows($type, 'edit', $known) && self::rebind($server, $type, $id, $known, $export)) {
+                $old = self::binding($server, $type, $id);
+            }
+        }
+        $local = (int)($old['raoLocalID'] ?? 0);
+        $current = $local ? self::query(
+            "SELECT `{$type}Name` AS name, `{$type}ExportOrigin` AS origin FROM `$table` WHERE `{$type}ID` = ? FOR UPDATE",
+            [$local]
+        )->fetch(\PDO::FETCH_ASSOC) : null;
+        if ($local && (!$current || 'imported' !== $current['origin'])) {
+            // The bound host was deleted or is this server's own again: name the host that has the MAC now.
+            self::conflict($summary, $server, $type, $id, $row, ['binding'], self::macOwner($macs));
+            return;
+        }
+        self::authorize($type, $local ? 'edit' : 'create', $local);
+        $duplicate = self::query(
+            "SELECT `{$type}ID` FROM `$table` WHERE `{$type}Name` = ? AND `{$type}ID` <> ? FOR UPDATE",
+            [$row['name'], $local]
+        )->fetchColumn();
+        if ($duplicate !== false || ($host && count($primary) > 1)
+            || (!$local && $host && (count($primary) !== 1 || reset($primary)['pending']))
+        ) {
+            // A host with the same name often has the same MAC too.
+            self::conflict(
+                $summary,
+                $server,
+                $type,
+                $id,
+                $row,
+                [$duplicate !== false ? 'name' : 'primary'],
+                self::macOwner($macs, $local)
+            );
+            return;
+        }
+        if ($host) {
+            foreach ($macs as $mac) {
+                if (false !== self::query('SELECT hmID FROM hostMAC WHERE hmMAC = ? AND hmHostID <> ? FOR UPDATE', [
+                    $mac['mac'], $local,
+                ])->fetchColumn()) {
+                    self::conflict($summary, $server, $type, $id, $row, ['mac'], self::macOwner($macs, $local));
+                    return;
+                }
+            }
+        }
+        if (!$local) {
+            // This server's MAC filter can refuse the address. addPriMAC() would then stop the apply.
+            if ($host && !self::parseMacList(reset($primary)['mac'])) {
+                self::conflict($summary, $server, $type, $id, $row, ['mac']);
+                return;
+            }
+            $site = self::site($type, $site);
+            $item = $host ? new Host() : new Group();
+            $item->plainInsert()->set('name', $row['name'])->markImportedOrigin(true);
+            if ($host) {
+                $item->addPriMAC(reset($primary)['mac']);
+            }
+            if (!$item->save()) {
+                throw new \RuntimeException(_('The imported record could not be saved.'));
+            }
+            $local = (int)$item->get('id');
+            if ($site > 0) {
+                Site::addNewMember($type, $local, $site);
+            }
+            ++$summary['created'];
+            $applied = $row;
+        } else {
+            [$next, $applied, $conflicts] = self::values($row, ['name' => $current['name']], $old);
+            self::conflict($summary, $server, $type, $id, $row, $conflicts);
+            if ($next['name'] !== $current['name']) {
+                $item = $host ? new Host($local) : new Group($local);
+                if (!$item->set('name', $next['name'])->save()) {
+                    throw new \RuntimeException(_('The imported record could not be saved.'));
+                }
+                ++$summary['updated'];
+            }
+        }
+        self::record($server, $type, $id, $local, $row, $applied);
+        if ($host && $macs) {
+            self::macs($server, $id, $local, $macs, !$current, $export, $summary);
+        }
+    }
+
+    private static function macs(string $server, int $source, int $host, array $rows, bool $new, array $export, array &$summary): void
+    {
+        $changes = [];
+        $current = self::query(
+            'SELECT hmID, hmMAC, hmPrimary, hmPending FROM hostMAC WHERE hmHostID = ? FOR UPDATE',
+            [$host]
+        )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+        $primary = array_map(static fn (array $row): bool => (bool)$row['hmPrimary'], $current);
+        foreach ($rows as $id => $full) {
+            $row = array_diff_key($full, ['hostId' => 0]);
+            $match = array_search($row['mac'], array_map(static fn (array $item): string => strtolower($item['hmMAC']), $current), true);
+            $old = self::binding($server, 'macaddressassociation', $id);
+            if (!$old && false !== $match && self::rebind($server, 'macaddressassociation', $id, (int)$match, $export)) {
+                $old = self::binding($server, 'macaddressassociation', $id);
+            }
+            $local = (int)($old['raoLocalID'] ?? 0);
+            if (($local && (!isset($current[$local]) || (false !== $match && (int)$match !== $local)))
+                || (!$local && false !== $match && !$new)
+            ) {
+                self::conflict($summary, $server, 'macaddressassociation', $id, $full, ['mac']);
+                continue;
+            }
+            $local = $local ?: (int)$match;
+            $before = $local ? [
+                'mac' => strtolower($current[$local]['hmMAC']),
+                'primary' => (bool)$current[$local]['hmPrimary'],
+                'pending' => (bool)$current[$local]['hmPending'],
+            ] : [];
+            [$next, $applied, $conflicts] = $local && !$new
+                ? self::values($row, $before, $old) : [$row, $row, []];
+            // The MAC filter of this server, as Pull group and the primary MAC of a new host have it.
+            if ($next['mac'] !== ($before['mac'] ?? '') && !self::parseMacList($next['mac'])) {
+                self::conflict($summary, $server, 'macaddressassociation', $id, $full, ['mac']);
+                continue;
+            }
+            self::conflict($summary, $server, 'macaddressassociation', $id, $full, $conflicts);
+            $primary[$local ?: -$id] = $next['primary'];
+            $changes[$id] = [$local, $row, $before, $next, $applied];
+        }
+        if (count(array_filter($primary)) !== 1) {
+            self::conflict($summary, $server, 'host', $source, [], ['primary']);
+            return;
+        }
+        foreach ($changes as $id => [$local, $row, $before, $next, $applied]) {
+            if ($before !== $next) {
+                $item = $local ? new MACAddressAssociation($local)
+                    : (new MACAddressAssociation())->plainInsert()->set('hostID', $host);
+                $item->set('mac', $next['mac'])->set('primary', (int)$next['primary'])->set('pending', (int)$next['pending']);
+                if (!$item->save()) {
+                    throw new \RuntimeException(_('The imported record could not be saved.'));
+                }
+                ++$summary[$local ? 'updated' : 'created'];
+                $local = (int)$item->get('id');
+            }
+            self::record($server, 'macaddressassociation', $id, $local, $row, $applied);
+        }
+    }
+
+    private static function inventory(string $server, int $id, array $row, array $export, array &$summary): void
+    {
+        $host = self::endpoint($server, 'host', $row['hostId']);
+        if (!$host || null === $row[V2PeerExport::COLLECTED]) {
+            return;
+        }
+        self::authorize('host', 'edit', $host);
+        $stamp = gmdate('Y-m-d H:i:s', (int)strtotime($row[V2PeerExport::COLLECTED]));
+        $current = self::query('SELECT * FROM inventory WHERE iHostID = ? FOR UPDATE', [$host])
+            ->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $local = (int)($current['iID'] ?? 0);
+        if ($local && !self::rebind($server, 'inventory', $id, $local, $export)) {
+            self::conflict($summary, $server, 'inventory', $id, $row, ['binding']);
+            return;
+        }
+        if ($current && null !== $current['iObservedAt'] && $stamp <= $current['iObservedAt']) {
+            // Seeing an older or equal observation still clears a previous visibility mark.
+            if (self::binding($server, 'inventory', $id)) {
+                self::query("UPDATE remoteApplyObjects SET raoMissing = 0 WHERE raoServerID = ? AND raoType = 'inventory' AND raoSourceID = ?", [$server, $id]);
+            }
+            return;
+        }
+        $columns = array_diff_key(V2PeerExport::fields('inventory'), array_flip(['id', 'hostId', 'other1', 'other2']));
+        $incoming = array_intersect_key($row, $columns);
+        $incoming[V2PeerExport::COLLECTED] = $stamp;
+        $old = self::binding($server, 'inventory', $id);
+        $applied = $incoming;
+        // The time of the stored row moves only with a hardware report. When it
+        // is still the time of the last apply, a person made the difference.
+        $lastApplied = json_decode($old['raoApplied'] ?? '[]', true)[V2PeerExport::COLLECTED] ?? null;
+        if ($current && $old && $lastApplied === $current['iObservedAt']) {
+            unset($columns[V2PeerExport::COLLECTED], $incoming[V2PeerExport::COLLECTED]);
+            $localValues = [];
+            foreach ($columns as $field => $column) {
+                $localValues[$field] = $current[$column];
+            }
+            [$incoming, $applied, $conflicts] = self::values($incoming, $localValues, $old);
+            self::conflict($summary, $server, 'inventory', $id, $row, $conflicts);
+            if ($conflicts) {
+                return;
+            }
+            $columns[V2PeerExport::COLLECTED] = 'iObservedAt';
+            $incoming[V2PeerExport::COLLECTED] = $applied[V2PeerExport::COLLECTED] = $stamp;
+        }
+        $sets = [];
+        $params = [];
+        foreach ($incoming as $field => $value) {
+            $sets[] = '`' . $columns[$field] . '` = ?';
+            $params[] = $value;
+        }
+        if ($local) {
+            self::query('UPDATE inventory SET ' . implode(', ', $sets) . ' WHERE iID = ?', array_merge($params, [$local]));
+            ++$summary['updated'];
+        } else {
+            self::query('INSERT INTO inventory SET ' . implode(', ', $sets) . ', iHostID = ?', array_merge($params, [$host]));
+            $local = (int)self::$DB->link()->lastInsertId();
+            ++$summary['created'];
+        }
+        self::record($server, 'inventory', $id, $local, $row, $applied);
+    }
+
+    private static function endpoint(string $server, string $type, int $id): int
+    {
+        $local = (int)(self::binding($server, $type, $id)['raoLocalID'] ?? 0);
+        if (!$local) {
+            return 0;
+        }
+        $table = 'host' === $type ? 'hosts' : 'groups';
+        $origin = self::query("SELECT `{$type}ExportOrigin` FROM `$table` WHERE `{$type}ID` = ? FOR UPDATE", [$local])
+            ->fetchColumn();
+        return 'imported' === $origin ? $local : 0;
+    }
+
+    /** Only an edge between two objects of the source itself is applied. A source speaks for no other server. */
+    private static function membership(string $server, int $id, array $row, array $export, array &$summary, array &$links): void
+    {
+        $own = $server === $row['group']['serverId'] && $server === $row['host']['serverId'];
+        $group = $own ? self::endpoint($server, 'group', $row['group']['id']) : 0;
+        $host = $own ? self::endpoint($server, 'host', $row['host']['id']) : 0;
+        $old = self::binding($server, 'groupassociation', $id);
+        if ($group) {
+            self::authorize('group', 'edit', $group);
+        }
+        if ($host) {
+            self::authorize('host', 'view', $host);
+        }
+        $local = (int)($old['raoLocalID'] ?? 0);
+        if (!$group || !$host) {
+            self::record($server, 'groupassociation', $id, $local ?: null, $row, []);
+            if (!self::hidden($server, 'groupassociation', $id, $row)) {
+                $summary['pending'][] = ['type' => 'groupassociation', 'id' => $id] + $row;
+            }
+            return;
+        }
+        $existing = (int)self::query(
+            'SELECT gmID FROM groupMembers WHERE gmGroupID = ? AND gmHostID = ? FOR UPDATE',
+            [$group, $host]
+        )->fetchColumn();
+        if (!$local && $existing && !self::rebind($server, 'groupassociation', $id, $existing, $export)) {
+            self::conflict($summary, $server, 'groupassociation', $id, $row, ['binding']);
+            return;
+        }
+        $local = $local ?: (int)(self::binding($server, 'groupassociation', $id)['raoLocalID'] ?? 0);
+        if (($local && $existing !== $local) || isset($links[$group][$host])) {
+            self::conflict($summary, $server, 'groupassociation', $id, $row, ['binding']);
+            return;
+        }
+        if ($existing && !$local) {
+            return; // A local link remains theirs.
+        }
+        if (!$local) {
+            $links[$group][$host] = [$id, $row];
+            return;
+        }
+        self::record($server, 'groupassociation', $id, $local, $row, $row);
+    }
+
+    /** Add the new members of each group in one save. */
+    private static function link(string $server, array $links, array &$summary): void
+    {
+        foreach ($links as $group => $hosts) {
+            if (!(new Group($group))->addHost(array_keys($hosts))->save()) {
+                throw new \RuntimeException(_('The imported record could not be saved.'));
+            }
+            foreach ($hosts as $host => [$id, $row]) {
+                $local = (int)self::query('SELECT gmID FROM groupMembers WHERE gmGroupID = ? AND gmHostID = ?', [$group, $host])
+                    ->fetchColumn();
+                if (!$local) {
+                    throw new \RuntimeException(_('The imported record could not be saved.'));
+                }
+                ++$summary['created'];
+                self::record($server, 'groupassociation', $id, $local, $row, $row);
+            }
+        }
+    }
+
+    /** An object outside the caller's sites is left as it is and is not in the report. */
+    private static function markMissing(string $server, array $export, array &$summary): int
+    {
+        $bindings = self::query(
+            'SELECT raoType,raoSourceID,raoLocalID,raoMissing FROM remoteApplyObjects WHERE raoServerID = ?',
+            [$server]
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        $changed = 0;
+        foreach ($bindings as $old) {
+            $type = $old['raoType'];
+            $id = (int)$old['raoSourceID'];
+            $missing = !isset($export[$type][$id]);
+            if ($missing) {
+                $local = (int)$old['raoLocalID'];
+                if ($local && !self::visible($type, $local)) {
+                    continue;
+                }
+                $summary['missing'][] = ['type' => $type, 'id' => $id];
+            }
+            if ($missing !== (bool)$old['raoMissing']) {
+                $changed += self::query(
+                    'UPDATE remoteApplyObjects SET raoMissing = ? WHERE raoServerID = ? AND raoType = ? AND raoSourceID = ?',
+                    [(int)$missing, $server, $type, $id]
+                )->rowCount();
+            }
+        }
+        return $changed;
+    }
+}

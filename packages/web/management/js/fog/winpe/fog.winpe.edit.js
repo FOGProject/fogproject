@@ -12,6 +12,8 @@
     nameInputSel: '#winpe',
     formSel: '#winpe-general-form',
     onSuccess: function() {
+      // "Use for WIM imaging" can change what the box shows (#3670).
+      $('#wim-readiness').trigger('fogWimReadinessLoad');
       var files = $('#winpe-general-form input[type="file"]');
       var replaced = files.filter(function() {
         return '' !== this.value;

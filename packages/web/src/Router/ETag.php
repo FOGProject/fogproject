@@ -15,6 +15,7 @@ namespace FOG\Router;
 
 use FOG\Base\FOGBase;
 use FOG\Items\Setting;
+use FOG\Util\StoredSecret;
 
 /**
  * The entity tag of a stored object, the header tests, and the object lock.
@@ -46,6 +47,13 @@ use FOG\Items\Setting;
  *
  * A request without If-Match takes no lock and behaves as it always did.
  *
+ * TWO COMPARES FOR If-Match (ADR 0050). /api/v2 compares strongly, as RFC 9110
+ * section 13.1.1 says: a weak tag, or one with a suffix, never matches. v1 and
+ * the unversioned routes are frozen, so they keep accepting a tag that a web
+ * server changed when it compressed the answer (#3238). nginx makes W/"x" of
+ * the header, and Apache makes "x-gzip". So each v2 body also holds the tag,
+ * in `etag`: no web server changes a body. A v2 client sends that value.
+ *
  * The lock belongs to the database connection. Route::sendResponse() ends the
  * request with exit(), which skips a `finally` block, but the connection
  * closes at the end of the request and MySQL then frees the lock. unlock() is
@@ -74,6 +82,12 @@ class ETag extends FOGBase
      */
     private static $_key = null;
     /**
+     * The hash of a stored key that is sealed and does not open, or null.
+     *
+     * @var string|null
+     */
+    private static $_sealed = null;
+    /**
      * The If-Match header, or '' when the request has none (or a blank one).
      *
      * @return string
@@ -90,6 +104,21 @@ class ETag extends FOGBase
     public static function ifNoneMatch()
     {
         return (string)Route::requestHeader('HTTP_IF_NONE_MATCH');
+    }
+    /**
+     * A key for what a client sends back in a later request (a v2 cursor).
+     *
+     * It is key(), but the same in every request also when the stored key does
+     * not open: key() then answers one that ends with the request, and every
+     * second page would be a 422. The sealed text is as private as the row.
+     *
+     * @return string
+     */
+    public static function lastingKey()
+    {
+        $key = self::key();
+
+        return null === self::$_sealed ? $key : self::$_sealed;
     }
     /**
      * The per-install key of the entity tags, generated on first use.
@@ -111,6 +140,24 @@ class ETag extends FOGBase
         $key = self::getSetting(self::KEY_SETTING);
         if (empty($key)) {
             $key = bin2hex(random_bytes(32));
+            // A stored key that is sealed and does not open reads '' (#3156).
+            // It is never regenerated over: that would replace a key the
+            // right stored.key still opens. This request gets a key of its
+            // own and stores none, so the tags of this request agree.
+            // fetch_all, so a missing row is an empty list, not 'Array'.
+            $rows = (array)self::$DB->query(
+                sprintf(
+                    'SELECT `settingValue` FROM `globalSettings` '
+                    . 'WHERE `settingKey` = %s LIMIT 1',
+                    self::$DB->escape(self::KEY_SETTING)
+                )
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $raw = (string)($rows[0]['settingValue'] ?? '');
+            if (StoredSecret::isSealed(trim($raw))) {
+                self::$_key = $key;
+                self::$_sealed = hash('sha256', $raw);
+                return $key;
+            }
             (new Setting())
                 ->set('name', self::KEY_SETTING)
                 ->set('description', 'Auto-generated key for API ETags. Do not edit; changing it only invalidates outstanding ETags.')
@@ -157,14 +204,15 @@ class ETag extends FOGBase
      * would refuse every client that accepts gzip. FOG's tag comes from the
      * stored row, not the response bytes (see forEntity()), so an altered
      * copy still names the same version, and If-Match and If-None-Match
-     * compare the same way.
+     * compare the same way on v1. An If-Match on v2 is $strong.
      *
      * @param string $header The If-Match or If-None-Match header value.
      * @param string $tag    The current tag, with its quotes.
+     * @param bool   $strong Whether only the unchanged tag matches.
      *
      * @return bool
      */
-    public static function matches($header, $tag)
+    public static function matches($header, $tag, $strong = false)
     {
         $header = trim((string)$header);
         if ('' === $header) {
@@ -175,6 +223,12 @@ class ETag extends FOGBase
         }
         foreach (explode(',', $header) as $part) {
             $part = trim($part);
+            if ($strong) {
+                if ($part === $tag) {
+                    return true;
+                }
+                continue;
+            }
             if (0 === strpos($part, 'W/')) {
                 $part = substr($part, 2);
             }
@@ -215,13 +269,12 @@ class ETag extends FOGBase
         return strlen($name) > 64 ? 'fog_etag_' . md5($name) : $name;
     }
     /**
-     * Takes the object lock, or answers 503.
-     *
-     * Answers through Route::sendResponse(), which ends the request, so this
-     * either returns the lock name or does not return.
+     * Takes the object lock, or throws a 503.
      *
      * @param string $table The table of the class.
      * @param int    $id    The object id.
+     *
+     * @throws RouteProblem 503 when the lock stays busy.
      *
      * @return string The lock name, for unlock().
      */
@@ -240,7 +293,7 @@ class ETag extends FOGBase
         if ('1' !== (string)$got) {
             // 0 is a timeout, NULL (or a thrown error) is a database that
             // cannot lock. Either way the caller may retry.
-            Route::refuse(
+            throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
                 'server.busy',
                 _('The object is being changed by another request. Try again.'),

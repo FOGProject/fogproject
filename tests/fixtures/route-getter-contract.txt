@@ -20,6 +20,7 @@ storagegroup	totalsupportedclients	0
 storagenode	THREW	Error: Call to a member function isAvailable() on null
 task	host	list
 task	image	list
+task	imageID	''
 task	state	list
 task	storagegroup	list
 task	storagenode	list

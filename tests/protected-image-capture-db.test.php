@@ -270,15 +270,30 @@ foreach (['/fog' => 400, '/fog/api/v1' => 422] as $base => $missing) {
     }
 }
 
-// --- the route: only the protected refusal of a group is a 400 ------------------
-$source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+// --- the route: only a refusal of the image of a group is a 400 -----------------
+$source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/RouteTasking.php');
 $source = (string)substr($source, (int)strpos($source, 'public static function task('));
 $source = (string)substr($source, (int)strpos($source, '} catch (ImageProtected $e) {'));
 $generic = (int)strpos($source, '} catch (\Exception $e) {');
 $source = (string)substr($source, $generic, (int)strpos($source, 'The ids of the tasks a task create made') - $generic);
+// The refusals of an archived generation are the exception, and those of the
+// engine, the deploy policy and an edition (#3571), which have a type.
+$source = (string)preg_replace('/if \(null !== \$generation\s+&& .*?\n            \}\n/s', '', $source, 1);
+$typed = <<<'PHP'
+            if ($e instanceof DeployRefused
+                || ($e instanceof \InvalidArgumentException
+                && HTTPResponseCodes::HTTP_BAD_REQUEST === $e->getCode())
+            ) {
+                throw self::_groupImageRefusal($e);
+            }
+
+PHP;
+$t->check('a refusal of the engine, the deploy policy or an edition has a type', 1 === substr_count($source, $typed));
+$source = str_replace($typed, '', $source);
 $t->check(
     'any other exception of a group task stays a 500, also one with code 400',
     false !== strpos($source, 'HTTP_INTERNAL_SERVER_ERROR') && false === strpos($source, 'HTTP_BAD_REQUEST')
+        && false === strpos($source, '_groupImageRefusal')
 );
 
 // --- the model, and the scheduler --------------------------------------------

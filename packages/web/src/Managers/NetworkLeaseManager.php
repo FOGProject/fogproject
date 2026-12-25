@@ -267,6 +267,23 @@ class NetworkLeaseManager extends FOGManagerController
         return $out;
     }
     /**
+     * The site scope each host is pinned to, for the hosts the acting user
+     * may see, in one query. A host with no pin is left out.
+     *
+     * @return array host ID => scope ID
+     */
+    public function hostPins()
+    {
+        $visible = $this->_visibleHostIds();
+        $stmt = self::$DB->link()->prepare(
+            'SELECT `hostID`,`hostSiteScopeID` FROM `hosts` WHERE `hostSiteScopeID` IS NOT NULL'
+        );
+        $stmt->execute();
+        $pins = array_map('intval', $stmt->fetchAll(\PDO::FETCH_KEY_PAIR));
+        $stmt->closeCursor();
+        return null === $visible ? $pins : array_intersect_key($pins, $visible);
+    }
+    /**
      * The FOG hosts the given MACs belong to, in one query.
      *
      * The match itself is not scoped, so "no host has this MAC" stays true

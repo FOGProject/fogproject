@@ -20,27 +20,39 @@
     modal.find('.invalid-feedback').text('');
     $('#scope-error').addClass('d-none').text('');
   }
-  // The interface select is for the Direct kind only. A Relay scope sends an
-  // empty interface, which the server requires.
+  // The interface select is for the Direct kind only, and its row's rule
+  // hides it. A Relay scope sends an empty interface, which the server
+  // requires.
   function showKind() {
-    var direct = $('#scope-kind').val() === 'direct';
-    $('#scope-interface-row').toggleClass('d-none', !direct);
-    if (!direct) {
+    if ($('#scope-kind').val() !== 'direct') {
       $('#scope-interface').val('');
     }
   }
-  // An IPv6 scope is a /64 with no router field, and its interface must hold
-  // an IPv6 address. An IPv4 scope keeps its own fields. The server checks
-  // every value again.
+  // An IPv6 scope is a /64, so the prefix is not typed. A site with no network
+  // leaves the network and the range empty, and then the prefix is empty too:
+  // the server refuses one without the other (#3688). A site-only form has no
+  // range fields.
+  function showPrefix() {
+    var none = true;
+    if ($('#scope-family').val() !== 'v6') {
+      return;
+    }
+    $('#scope-network, #scope-rangeStart, #scope-rangeEnd').each(function() {
+      none = none && $(this).val() === '';
+    });
+    $('#scope-prefix').val(none ? '' : '64');
+  }
+  // An IPv6 scope is a /64 with no router field (the row's rule hides it),
+  // and its interface must hold an IPv6 address. An IPv4 scope keeps its own
+  // fields. The server checks every value again.
   function showFamily() {
     var v6 = $('#scope-family').val() === 'v6',
       iface = $('#scope-interface');
-    $('#scope-router-row').toggleClass('d-none', v6);
     $('#scope-prefix').prop('readonly', v6);
     if (v6) {
       $('#scope-router').val('');
-      $('#scope-prefix').val('64');
     }
+    showPrefix();
     iface.find('option[data-v4]').each(function() {
       var opt = $(this),
         ok = opt.attr(v6 ? 'data-v6' : 'data-v4') === '1';
@@ -76,8 +88,8 @@
     if (!row.family) {
       $('#scope-family').val('v4');
     }
-    showFamily();
-    showKind();
+    // change runs showFamily(), showKind() and the rows' rules.
+    $('#scope-family, #scope-kind').trigger('change');
     modal.modal('show');
   }
   function rowOf(tr) {
@@ -90,6 +102,8 @@
 
   $('#scope-kind').on('change', showKind);
   $('#scope-family').on('change', showFamily);
+  $('#scope-network, #scope-rangeStart, #scope-rangeEnd')
+    .on('input change', showPrefix);
   $('#scopeAdd').on('click', function(e) {
     e.preventDefault();
     openForm('add', {});
