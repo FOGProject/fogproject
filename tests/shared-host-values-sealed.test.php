@@ -35,27 +35,61 @@ $t = new FogChecks();
 StoredSecret::useCanary('');
 
 /**
- * The stored values of the hosts, answered as PDODB answers the two reads:
- * a column of the one row, and a column of all rows.
+ * The hosts, and the last result only, as PDODB keeps it: a new query replaces
+ * the result of the one before, and get() with an unknown key answers the
+ * whole result.
  */
 class SealedValuesDb extends FogFakeDb
 {
-    /** @var string[] one stored value per host */
-    public $stored = [''];
+    /** @var array one row per host: column => stored value */
+    public $hosts = [];
+    /** @var array */
+    private $_last = [];
+
+    public function query($sql, $a = [], $params = [])
+    {
+        $this->_last = [];
+        if (1 === preg_match('/^SELECT DISTINCT COALESCE\(`(\w+)`/', $sql, $m)) {
+            foreach (array_unique(array_column($this->hosts, $m[1])) as $text) {
+                $this->_last[] = ['v' => $text];
+            }
+            return $this;
+        }
+        $this->_last['_n'] = count($this->hosts);
+        preg_match_all("/(COUNT\(DISTINCT|MIN\()\s*COALESCE\(`(\w+)`, ''\)\) AS `(\w+)`/", $sql, $all, PREG_SET_ORDER);
+        foreach ($all as $m) {
+            $texts = array_unique(array_column($this->hosts, $m[2]));
+            $this->_last[$m[3]] = 'MIN(' === $m[1] ? min($texts ?: ['']) : count($texts);
+        }
+        return $this;
+    }
 
     public function get($field = '')
     {
-        $texts = array_values(array_unique($this->stored));
-        $row = ['_n' => count($this->stored), 'd_ADPass' => count($texts), 'v_ADPass' => min($texts ?: [''])];
-        return 'v' === $field ? $texts : ($row[$field] ?? null);
+        if (array_key_exists($field, $this->_last)) {
+            return $this->_last[$field];
+        }
+        return array_column($this->_last, $field) ?: $this->_last;
     }
 }
 $db = new SealedValuesDb();
 FogTestHarness::setStatic('FOGBase', 'DB', $db);
 
-$ask = static function (array $values, array $sealed = ['ADPass']) use ($db) {
-    $db->stored = $values;
-    return SharedHostValues::forHosts([1, 2], ['ADPass' => 'hostADPass'], $sealed)['ADPass'];
+$columns = ['productKey' => 'hostProductKey', 'image' => 'hostImage', 'ADPass' => 'hostADPass', 'kernel' => 'hostKernel'];
+$ask = static function (array $pass, array $key = ['', ''], array $sealed = ['productKey', 'ADPass']) use ($db, $columns) {
+    $db->hosts = [];
+    foreach ([0, 1] as $i) {
+        $db->hosts[] = [
+            'hostProductKey' => $key[$i],
+            'hostImage' => (string)$i,
+            'hostADPass' => $pass[$i],
+            'hostKernel' => 'bzImage',
+        ];
+    }
+    return SharedHostValues::forHosts([1, 2], $columns, $sealed);
+};
+$same = static function (array $pass) use ($ask) {
+    return $ask($pass)['ADPass']['uniform'];
 };
 
 $one = StoredSecret::seal('one password');
@@ -63,20 +97,31 @@ $two = StoredSecret::seal('one password');
 $other = StoredSecret::seal('another password');
 $t->check('the fixture seals one value to two texts', $one !== $two && StoredSecret::isSealed($one));
 
-$got = $ask([$one, $two]);
+$got = $ask([$one, $two])['ADPass'];
 $t->check('two sealed texts of one value agree', true === $got['uniform']);
 $t->check('and the answer never holds the plain value', 'one password' !== $got['value'] && '' !== $got['value']);
 $t->check('and it renders as set on all', _('(set on all)') === SharedHostValues::text($got, true));
-$t->check('a sealed and a plain copy of one value agree', true === $ask([$one, 'one password'])['uniform']);
-$t->check('two different values do not agree', false === $ask([$one, $other])['uniform']);
-$t->check('a value on one host and none on the other do not agree', false === $ask([$one, ''])['uniform']);
-$t->check('a column that is not named as sealed is compared as text', false === $ask([$one, $two], [])['uniform']);
+$t->check('a sealed and a plain copy of one value agree', true === $same([$one, 'one password']));
+$t->check('a base64 copy, which the clients also read, agrees', true === $same([$one, base64_encode('one password')]));
+$t->check('two different values do not agree', false === $same([$one, $other]));
+$t->check('a value on one host and none on the other do not agree', false === $same([$one, '']));
+$t->check(
+    'a column that is not named as sealed is compared as text',
+    false === $ask([$one, $two], ['', ''], [])['ADPass']['uniform']
+);
+
+// Two secrets that differ, and the fields between and after them.
+$got = $ask([$one, $other], [StoredSecret::seal('KEY-1'), '']);
+$t->check(
+    'a secret that differs changes no other field: ' . json_encode(array_column($got, 'uniform')),
+    [false, false, false, true] === array_column($got, 'uniform') && 'bzImage' === $got['kernel']['value']
+);
 
 // Sealed with a key that is gone: nothing says that the two are the same.
 file_put_contents($keyFile, bin2hex(random_bytes(32)) . "\n");
 FogTestHarness::setStatic(StoredSecret::class, 'opened', []);
 FogTestHarness::setStatic(StoredSecret::class, 'usable', false);
-$t->check('two values that do not open do not agree', false === $ask([$one, $two])['uniform']);
+$t->check('two values that do not open do not agree', false === $same([$one, $two]));
 
 // The mass edit form names its secret fields.
 $page = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/HostManagement.php');

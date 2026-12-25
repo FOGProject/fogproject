@@ -121,19 +121,24 @@ class SharedHostValues extends FOGBase
             $safe = self::_alias($key);
             $distinct = (int)$row->get('d_' . $safe);
             $result[$key] = [
-                'uniform' => $n > 0 && (
-                    $distinct <= 1
-                    || (in_array($key, $sealed, true) && self::_sameSecret($hostIDs, $col))
-                ),
+                'uniform' => ($n > 0 && $distinct <= 1),
                 'value' => (string)$row->get('v_' . $safe),
             ];
+        }
+        // A loop of its own: $row is the shared database object, so another
+        // query replaces the row that the loop above reads.
+        foreach (array_intersect_key($columns, array_flip($sealed)) as $key => $col) {
+            if ($n > 0 && !$result[$key]['uniform']) {
+                $result[$key]['uniform'] = self::_sameSecret($hostIDs, $col);
+            }
         }
 
         return $result;
     }
 
     /**
-     * Whether the hosts hold one secret under different sealed texts.
+     * Whether the hosts hold one secret under different stored texts: sealed
+     * twice, or in one of the older shapes that decodeStoredText() reads.
      *
      * A value that does not open counts as different: nothing says that it is
      * the same. No value leaves this method.
@@ -154,7 +159,7 @@ class SharedHostValues extends FOGBase
         )->fetch('', 'fetch_all')->get('v');
         $first = null;
         foreach ((array)$rows as $stored) {
-            $plain = (string)StoredSecret::open((string)$stored);
+            $plain = self::decodeStoredText($stored);
             if ('' === $plain || ($first ?? $plain) !== $plain) {
                 return false;
             }
