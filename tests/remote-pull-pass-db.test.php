@@ -1644,7 +1644,7 @@ RpfPoolPull::$nestedFails = false;
 $t->check(
     'remote, the read of the other images fails: the link shows why, with no database text (' . $link()['riMessage'] . ')',
     'pulling' === $link()['riState']
-    && "Waiting: could not check whether the folder of another image is inside its folder: $fixed" === $link()['riMessage']
+    && "Waiting: could not check whether the folder of another image is inside its folder" === $link()['riMessage']
     && RpfPoolPull::loggedLike('/raw text/')
 );
 RpfSource::$taskHook = static function () {

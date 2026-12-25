@@ -978,7 +978,8 @@ $keep = $newPull()->pullNode($node);
 $t->check(
     'the pull: the images cannot be read: nothing is asked, recorded or changed, and the log says why',
     [10] === $keep && $original === $live() && [] === StagedMaster::$requests && [] === StagedPull::$records
-    && 1 === count(preg_grep('/Image Win11: Waiting: could not check .*images table is gone/', $log))
+    && 1 === count(preg_grep('/Image Win11: Waiting: could not check /', $log))
+    && 1 === count(preg_grep('/Image Win11: .*images table is gone/', $log))
 );
 
 ImagePull::$fetcher = null;

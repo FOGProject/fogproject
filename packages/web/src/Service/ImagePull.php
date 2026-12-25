@@ -471,7 +471,7 @@ class ImagePull extends FOGBase
      *
      * @return array the ids whose temporary folder stays: every eligible
      *               image whose result was not done or failed (a cut, a
-     *               pause or a stop keeps its staged files), and the eligible
+     *               pause, a wait or a stop keeps its staged files), and the eligible
      *               images after a paused one, which this pass did not reach
      */
     public function pullNode($node): array
@@ -639,13 +639,11 @@ class ImagePull extends FOGBase
         try {
             $nested = $this->nestedFolders($imageID, (string)$image['path']);
         } catch (\Throwable $e) {
+            $this->_line(sprintf(_('Image %1$s: %2$s'), $name, addcslashes($e->getMessage(), "\0..\37\177")));
             return $this->_waiting(
                 $src,
                 $name,
-                sprintf(
-                    _('could not check whether the folder of another image is inside its folder: %s'),
-                    $this->_reason($e, $name)
-                )
+                _('could not check whether the folder of another image is inside its folder')
             );
         }
         if ([] !== $nested) {
@@ -1514,7 +1512,8 @@ class ImagePull extends FOGBase
     }
     /**
      * Ends an image as failed: Failed is recorded while the image is still
-     * eligible; otherwise nothing is written.
+     * eligible; otherwise nothing is written. A pool that went away is a
+     * wait: see _waiting().
      *
      * @param ImagePullSource $src        The source, which writes the row.
      * @param string          $name       The image name, escaped.
