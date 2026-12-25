@@ -26,6 +26,8 @@
  *    and the new local manifest does not name its files (#3549);
  *  - a first pull into a folder that holds files no pull put there: conflict,
  *    and the files stay until an admin accepts the source copy (#3647);
+ *  - a repeat pull into a folder with the files of an image in Recently
+ *    Deleted, or of a live image with the same folder: it waits (#3781);
  *  - Image::save() refuses isEnabled = 1 while the link is moving and before
  *    the first pull ever finished (decision 7);
  *  - a WIM image (#3577): a new generation sets the compression, the index and
@@ -53,6 +55,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/remote-pull-fixture.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
 require_once __DIR__ . '/lib/wim-file.php';
 
 use FOG\Items\Image;
@@ -1316,6 +1319,90 @@ RpfPull::$command = null;
 $t->check('a first pull that stops half way is moving, with one file in place', 'moving' === $link()['riState'] && 1 === count(rpfLive($root . '/win11')));
 $pass();
 $t->check('and the next pass finishes it: its own files are no conflict', $pulled());
+
+// ---------------------------------------------------------------------------
+// The path of a linked image is now that of an image in Recently Deleted, or
+// around it (#3781). A pull would replace the files that a restore needs.
+// ---------------------------------------------------------------------------
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (51, 'Back', 'elsewhere')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (51, 1, 1)');
+$old = ['A.img' => 'old A', 'd1p1.img' => 'old d1p1'];
+$text = 'An image in Recently Deleted still has its files in the folder oldpath. ';
+// A repeat pull of image 10 into oldpath, where another image has its files
+// in $folder. $sql changes the link before it. The files below oldpath after it.
+$repeat = function (string $folder, string $sql = '') use ($root, $old, $wipe, $restoreLocal, $clearStaging, $reset, $world, $gen2, $pdo, $pass): array {
+    $wipe($root . '/win11');
+    $wipe($root . '/oldpath');
+    mkdir($root . '/win11', 0755, true);
+    mkdir("$root/$folder", 0755, true);
+    foreach ($old as $name => $bytes) {
+        file_put_contents("$root/$folder/$name", $bytes);
+    }
+    $restoreLocal();
+    $clearStaging();
+    $reset();
+    $world->generation = 2;
+    $world->files = $gen2;
+    $pdo->exec("UPDATE `images` SET `imagePath` = 'oldpath' WHERE `imageID` = 10");
+    '' === $sql || $pdo->exec($sql);
+    $pass();
+    return rpfLive($root . '/oldpath');
+};
+foreach (['oldpath' => $old, 'oldpath/inner' => ['inner/A.img' => 'old A', 'inner/d1p1.img' => 'old d1p1']] as $path => $want) {
+    binImage($pdo, 50, 'Old', $path);
+    $live = $repeat($path);
+    $l = $link();
+    $t->check(
+        "a repeat pull into oldpath, $path in Recently Deleted: nothing moves, and the message names no image (" . $l['riMessage'] . ')',
+        $want === $live && 'pulling' === $l['riState'] && 1 === $enabled() && 0 === strpos((string)$l['riMessage'], $text)
+    );
+    $pdo->exec('DELETE FROM `deletedObjects`');
+}
+// The admin restores it after the refusal: the next passes must not take it.
+// Nor the first pull, when the admin accepted the source copy before that.
+$back = 'Another image now has its files in the folder oldpath. ';
+$pdo->exec("UPDATE `images` SET `imagePath` = '/OldPath/' WHERE `imageID` = 51");
+foreach (['a repeat pull' => '', 'an accepted first pull' => 'UPDATE `remoteImages` SET `riLastSuccess` = NULL, `riLocalGeneration` = 1'] as $what => $sql) {
+    $live = $repeat('oldpath', $sql);
+    $t->check(
+        "$what, an image that came back has the folder: nothing moves (" . $link()['riMessage'] . ')',
+        $old === $live && 0 === strpos((string)$link()['riMessage'], $back)
+    );
+}
+// Inside the folder it is left out of the pull (#3549), also when it came back
+// after the last pull. When it comes back during a pull, that one stops.
+$inner = ['lab/A.img' => 'old A', 'lab/d1p1.img' => 'old d1p1'];
+$restored = "INSERT INTO `auditLog` (`alType`, `alSubjectID`, `alCreatedTime`) VALUES ('image.restored', 51, '%s')";
+$pdo->exec("UPDATE `images` SET `imagePath` = 'oldpath/lab' WHERE `imageID` = 51");
+$pdo->exec(sprintf($restored, '2026-01-02 00:00:00'));
+$live = $repeat('oldpath/lab');
+$t->check(
+    'an inner image that came back after the last pull: the pull runs, and its files stay (' . $link()['riMessage'] . ')',
+    $gen2 + $inner === $live && 'idle' === $link()['riState']
+);
+$pdo->exec("UPDATE `images` SET `imagePath` = 'elsewhere' WHERE `imageID` = 51");
+$world->onRequest = function ($kind) use ($pdo, $restored) {
+    if ('file' === $kind) {
+        $pdo->exec("UPDATE `images` SET `imagePath` = 'oldpath/lab' WHERE `imageID` = 51");
+        $pdo->exec(sprintf($restored, \FOG\Base\FOGBase::storageNow()));
+    }
+};
+$live = $repeat('oldpath/lab');
+$world->onRequest = null;
+$t->check(
+    'an inner image that comes back during the pull: nothing moves (' . $link()['riMessage'] . ')',
+    $inner === $live && 0 === strpos((string)$link()['riMessage'], $back)
+);
+// The next pass, later than the second of the restore.
+$pdo->exec("UPDATE `auditLog` SET `alCreatedTime` = '2026-01-02 00:00:00' WHERE `alType` = 'image.restored'");
+$pass();
+$t->check(
+    '...and the next pass runs without it (' . $link()['riMessage'] . ')',
+    $gen2 + $inner === rpfLive($root . '/oldpath') && 'idle' === $link()['riState']
+);
+$pdo->exec("UPDATE `images` SET `imagePath` = 'elsewhere' WHERE `imageID` = 51");
+$live = $repeat('oldpath');
+$t->check('no image needs the folder: the pull runs (' . $link()['riState'] . ')', $gen2 === $live && 'idle' === $link()['riState']);
 
 ImagePull::$fetcher = null;
 $t->finish();

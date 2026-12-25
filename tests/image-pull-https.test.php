@@ -826,7 +826,7 @@ $t->check('the source reads the state again before the move', 1 === $asked);
 $t->check(
     'the image changed just before the move: no row, one log line',
     [] === TestPull::$records
-    && [' * Image Win11: not replaced, a task uses it or it changed on this server'] === $log
+    && [' * Image Win11: not replaced. A task uses it, it changed on this server, or its folder has the files of another image'] === $log
 );
 $t->check(
     'the image changed just before the move: the live copy stays',

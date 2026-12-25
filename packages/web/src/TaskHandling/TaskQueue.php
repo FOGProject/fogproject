@@ -1303,12 +1303,19 @@ class TaskQueue extends TaskingElement
      * at the name of a copy is always whole: a delete can stop part way. When
      * that name is too long it is deleted where it is.
      *
+     * A copy that must stay is not moved: _whyNoDrop().
+     *
      * @param string $path The copy.
+     * @param string $why  Set to why it stays; '' when a delete failed.
      *
      * @return string '' when it is gone, else where it is now
      */
-    private function _dropCopy($path)
+    private function _dropCopy($path, &$why = '')
     {
+        $why = $this->_whyNoDrop($path);
+        if ('' !== $why) {
+            return $path;
+        }
         $drop = $path . \FOG\Util\ImageArchiveStore::DROP;
         if (!self::_nameFits($drop)) {
             return self::$FOGSSH->delete($path) ? '' : $path;
@@ -1319,6 +1326,67 @@ class TaskQueue extends TaskingElement
             return $path;
         }
         return self::$FOGSSH->delete($drop) ? '' : $drop;
+    }
+    /**
+     * Says why _dropCopy() must not delete a copy (#3781). It deletes what is
+     * at the name with ImageArchiveStore::DROP too, so both must be free.
+     *
+     * @param string $path The copy.
+     *
+     * @return string '' when it can go, else as _whyHeld()
+     */
+    private function _whyNoDrop($path)
+    {
+        $drop = $path . \FOG\Util\ImageArchiveStore::DROP;
+        $why = $this->_whyHeld($path);
+        return '' === $why && self::_nameFits($drop) ? $this->_whyHeld($drop) : $why;
+    }
+    /**
+     * Says why a replaced copy must stay (#3781): it holds a kept copy of
+     * another image, live or in Recently Deleted. A capture of an older build
+     * can have moved a folder with one in it. A check that fails is a reason
+     * too.
+     *
+     * @param string $path The replaced copy.
+     *
+     * @return string '' when it can go. Untranslated: the audit row shows it
+     *                as stored
+     */
+    private function _whyHeld($path)
+    {
+        try {
+            $copy = Image::keptCopyInside(
+                self::$FOGSSH,
+                $path,
+                (int)$this->StorageNode->get('storagegroupID'),
+                (string)$this->StorageNode->get('ip'),
+                (string)$this->StorageNode->get('ftppath'),
+                (int)$this->Image->get('id')
+            );
+        } catch (\Throwable $e) {
+            return sprintf('FOG could not check %s for a kept copy of another image: %s', $path, $e->getMessage());
+        }
+        return null === $copy ? '' : sprintf(
+            '%s is a kept copy of image %s%s',
+            $copy['path'],
+            $copy['name'],
+            $copy['binned'] ? ', which is in Recently Deleted' : ''
+        );
+    }
+    /**
+     * The audit text for a replaced copy that is still there.
+     *
+     * @param string $what Which copy.
+     * @param string $path Where it is.
+     * @param string $why  Why it stays; '' when its delete failed.
+     *
+     * @return string
+     */
+    private static function _leftText($what, $path, $why)
+    {
+        return '' === $why
+            ? sprintf('Image captured; %s needs manual removal: %s', $what, $path)
+            : sprintf('Image captured; %s stays at %s: %s', $what, $path, $why);
     }
     /**
      * Archives or deletes the replaced copies of the image, after the new
@@ -1341,6 +1409,9 @@ class TaskQueue extends TaskingElement
      * Image::ASIDE are deleted. Copies that were kept while the history was on
      * are left alone.
      *
+     * A copy that holds a kept copy of another image is neither archived nor
+     * deleted, whatever the keep number is (#3781).
+     *
      * @param string $dest   The image folder.
      * @param string $parked Where a copy went that was at Image::ASIDE when
      *                       this capture began; '' for none.
@@ -1358,11 +1429,12 @@ class TaskQueue extends TaskingElement
                 // The likeliest cause of a failure is ownership: the copy has
                 // the owner of the folder it was, and the storage node's user
                 // cannot empty a folder of root.
-                if ('' !== ($left = $this->_dropCopy($previous))) {
-                    $texts[] = 'Image captured; previous copy needs manual removal: ' . $left;
+                $held = '';
+                if ('' !== ($left = $this->_dropCopy($previous, $held))) {
+                    $texts[] = self::_leftText('previous copy', $left, $held);
                 }
-                if ('' !== $parked && '' !== ($left = $this->_dropCopy($parked))) {
-                    $texts[] = 'Image captured; an older kept copy needs manual removal: ' . $left;
+                if ('' !== $parked && '' !== ($left = $this->_dropCopy($parked, $held))) {
+                    $texts[] = self::_leftText('an older kept copy', $left, $held);
                 }
                 $kept = $this->_keptCopies() ?? [];
                 if ($kept) {
@@ -1375,8 +1447,9 @@ class TaskQueue extends TaskingElement
                 return $texts;
             }
             foreach ($this->_keptCopies(true) ?? [] as $copy) {
-                if (!self::$FOGSSH->delete($copy['path'])) {
-                    $texts[] = 'Image captured; an older kept copy needs manual removal: ' . $copy['path'];
+                $held = $this->_whyHeld($copy['path']);
+                if ('' !== $held || !self::$FOGSSH->delete($copy['path'])) {
+                    $texts[] = self::_leftText('an older kept copy', $copy['path'], $held);
                 }
             }
             $kept = $this->_keptCopies();
@@ -1388,6 +1461,8 @@ class TaskQueue extends TaskingElement
             $why = $whyNot = '';
             // What comes next for a copy that stays beside the image. Two
             // causes do not end by themselves, so the text names the way out.
+            // A copy that _whyHeld() keeps can go when the other image is gone
+            // for good, so FOG looks again at each capture.
             $fits = self::_nameFits($this->_asideName($dest, (int)$this->Image->get('generation')));
             $next = function ($error) use ($fits) {
                 return \FOG\Items\ImageArchive::PATH_TOO_LONG === $error || !$fits
@@ -1463,6 +1538,11 @@ class TaskQueue extends TaskingElement
         // An empty folder is no copy. This works on an empty folder only.
         if (@self::$FOGSSH->sftp_rmdir($from)) {
             return ['', ''];
+        }
+        // The service deletes the folder after it archived the files.
+        $held = $this->_whyHeld($from);
+        if ('' !== $held) {
+            return [$from, $held];
         }
         $archived = false;
         // Everything the archive writes lives in one folder per FOG
@@ -1650,6 +1730,7 @@ class TaskQueue extends TaskingElement
                 && \FOG\Util\ImageArchiveStore::remoteUnclaimed(self::$FOGSSH, $ftppath, $serverDir);
         };
         $archives = new ImageArchiveManager();
+        $texts = [];
         $copies = $stay;
         foreach (
             $archives->waitingCopies(
@@ -1670,25 +1751,36 @@ class TaskQueue extends TaskingElement
             // that did not end left the rest at the other name.
             if (self::$FOGSSH->isGone($row['path'])) {
                 $drop = $row['path'] . \FOG\Util\ImageArchiveStore::DROP;
-                if ($row['broken'] && !self::$FOGSSH->isGone($drop) && $free() && self::$FOGSSH->delete($drop)) {
-                    $archives->dropBroken($row['id']);
+                if ($row['broken'] && !self::$FOGSSH->isGone($drop) && $free()) {
+                    $held = $this->_whyHeld($drop);
+                    if ('' !== $held) {
+                        $texts[] = self::_leftText('an older waiting copy', $drop, $held);
+                    } elseif (self::$FOGSSH->delete($drop)) {
+                        $archives->dropBroken($row['id']);
+                    }
                 }
                 continue;
             }
             $copies[] = $row;
         }
         usort($copies, [self::class, '_byAge']);
-        $texts = [];
         foreach (array_slice($copies, 0, max(0, count($copies) - $keep)) as $copy) {
+            $held = '';
             if (!isset($copy['id'])) {
-                $left = $this->_dropCopy($copy['path']);
+                $left = $this->_dropCopy($copy['path'], $held);
                 if ('' !== $left) {
-                    $texts[] = 'Image captured; an older kept copy needs manual removal: ' . $left;
+                    $texts[] = self::_leftText('an older kept copy', $left, $held);
                 }
                 continue;
             }
             // Looked at for each copy: the service can claim the folder now.
             if (!$free()) {
+                continue;
+            }
+            // Before the row is marked broken: the copy stays as it is.
+            $held = $this->_whyNoDrop($copy['path']);
+            if ('' !== $held) {
+                $texts[] = self::_leftText('an older waiting copy', $copy['path'], $held);
                 continue;
             }
             // Broken first, so the service does not archive it now. The row
@@ -1705,9 +1797,9 @@ class TaskQueue extends TaskingElement
                 // not take what a stopped delete left for a whole copy.
                 $archives->dropBroken($copy['id']);
             }
-            $left = $this->_dropCopy($copy['path']);
+            $left = $this->_dropCopy($copy['path'], $held);
             if ('' !== $left) {
-                $texts[] = 'Image captured; an older waiting copy was not deleted: ' . $left;
+                $texts[] = 'Image captured; an older waiting copy was not deleted: ' . $left . ('' === $held ? '' : ': ' . $held);
                 continue;
             }
             $archives->dropBroken($copy['id']);
@@ -1779,6 +1871,11 @@ class TaskQueue extends TaskingElement
      * A kept copy of another image in the folder counts too, also when that
      * image is in Recently Deleted: see Image::keptCopyInside().
      *
+     * An image in Recently Deleted that has its own files in the folder counts
+     * too: see Image::deletedImageRefusal() (#3781). One that was restored
+     * after this task began is one of those, or the next try of the client
+     * would take its files.
+     *
      * The text names the outer path as the one to change. A path change moves
      * no files, so with a new path for the inner image its files would stay in
      * this folder with nothing to protect them.
@@ -1801,8 +1898,8 @@ class TaskQueue extends TaskingElement
         ) : [];
         $found = array_intersect_key($inside, array_column($here, null, 'id'));
         $copy = null;
+        $dest = rtrim($root, '/') . '/' . trim((string)$this->Image->get('path'), '/');
         if (!$found) {
-            $dest = rtrim($root, '/') . '/' . trim((string)$this->Image->get('path'), '/');
             $this->_connectNode();
             try {
                 foreach ($inside as $row) {
@@ -1850,6 +1947,20 @@ class TaskQueue extends TaskingElement
                     $copy['name']
                 )
             );
+        }
+        $why = Image::deletedImageRefusal(
+            (string)$this->Image->get('path'),
+            [[
+                (int)$this->StorageNode->get('storagegroupID'),
+                (string)$this->StorageNode->get('ip'),
+                $root
+            ]],
+            $dest,
+            $imageID,
+            (string)$this->Task->get('createdTime')
+        );
+        if (null !== $why) {
+            throw new \Exception($why);
         }
     }
     /**
@@ -2081,19 +2192,28 @@ class TaskQueue extends TaskingElement
                         )
                     );
                 }
-                $left = $this->_dropCopy($backup);
+                $held = '';
+                $left = $this->_dropCopy($backup, $held);
                 if ('' !== $left) {
                     self::$FOGSSH->disconnect();
                     throw new \Exception(
-                        sprintf('%s: %s', _('Unable to delete an older kept copy of the image'), $left)
+                        '' === $held
+                            ? sprintf('%s: %s', _('Unable to delete an older kept copy of the image'), $left)
+                            : sprintf(
+                                _('The folder name of the image is too long to keep a second replaced copy beside it, and %1$s must stay: %2$s. Nothing was moved. Shorten the image path. A shorter path is for new captures only: FOG does not move the existing folder.'),
+                                $left,
+                                $held
+                            )
                     );
                 }
             } elseif ($hasBackup) {
                 // With the history off that copy goes when this one has
                 // landed. When the delete of the one before it cannot end,
-                // stop here: else each capture would leave one more.
+                // stop here: else each capture would leave one more. One that
+                // must stay stops nothing: the copy that this run parks gets
+                // another name for its delete.
                 $drop = $backup . \FOG\Util\ImageArchiveStore::DROP;
-                if ($keep < 1 && !self::$FOGSSH->delete($drop)) {
+                if ($keep < 1 && '' === $this->_whyHeld($drop) && !self::$FOGSSH->delete($drop)) {
                     self::$FOGSSH->disconnect();
                     throw new \Exception(
                         sprintf(

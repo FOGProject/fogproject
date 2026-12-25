@@ -148,7 +148,7 @@ class NodeReadSchema
             'hostSecToken', 'hostSecTokenPrev', 'hostInfoKey'
         ],
         // The archive sweep reads the saved copy only.
-        'deletedObjects' => ['doName', 'doDeletedBy'],
+        'deletedObjects' => ['doName', 'doDeletedBy', 'doFilePath', 'doFileGroups'],
     ];
     /**
      * A column SECRET_PATTERN matches that the node needs as it is, and why.
