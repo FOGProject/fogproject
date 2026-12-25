@@ -240,6 +240,11 @@ foreach ([
  */
 class RequestPull extends ImagePull
 {
+    public function receiverRoot($node, int $imageID): string
+    {
+        return (string)$node->ftppath;
+    }
+
     public static $now = 1800000000;
     // run([]) only starts the time bound here.
     protected function remotePass(): void

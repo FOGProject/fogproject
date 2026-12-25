@@ -56,6 +56,11 @@ require_once $script;
  */
 class ChunkPull extends ImagePull
 {
+    public function receiverRoot($node, int $imageID): string
+    {
+        return (string)$node->ftppath;
+    }
+
     public static $images = [];
     public static $ids = [10];
     public static $records = [];

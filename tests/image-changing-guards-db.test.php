@@ -510,7 +510,7 @@ $link = static function (array $states = [], $state = 'pulling') use ($seed, $pd
         . ' `riRemoteGeneration`, `riWasEnabled`, `riState`, `riLastSuccess`, `riManifestSha256`)'
         . " VALUES (1, 1, 9, 3, 3, 6, 1, ?, '2026-12-01 10:00:00', ?)"
     )->execute([$state, hash('sha256', $body)]);
-    return new ImagePullRemoteSource(
+    $source = new ImagePullRemoteSource(
         new RemotePull(new ImagePull(null, null, [], null, static function () {
         })),
         [],
@@ -518,6 +518,10 @@ $link = static function (array $states = [], $state = 'pulling') use ($seed, $pd
         ['image' => []],
         (object)['id' => 1, 'ip' => '127.0.0.1', 'ftppath' => '/images', 'storagegroupID' => 1]
     );
+    $source->setReceiverFolder('/images/image3', static function (): bool {
+        return true;
+    }, '/images');
+    return $source;
 };
 $linkRow = static function () use ($other) {
     return $other->query('SELECT `riState`, `riMessage` FROM `remoteImages` WHERE `riID` = 1')->fetch(\PDO::FETCH_NUM);

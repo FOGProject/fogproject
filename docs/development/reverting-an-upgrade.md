@@ -21,7 +21,8 @@ the 3 most recent web copies, and removes the older ones. A run that installs
 the same version again makes a new dump. So does a run that fails after the
 dump. The 1.5 dump goes when there are three newer dumps. The 1.5 web copy goes
 when there are three newer web copies. `revertfog.sh` then says that it found
-none. Copy both to another folder to keep them longer.
+none. Copy both to another folder to keep them longer. The web copy of a run
+that stopped is the exception: it is never removed and does not count (#3824).
 
 ## What it does, in order
 
@@ -116,7 +117,9 @@ schema page it can never satisfy.
 The web-tree backup is checked the same way and for the same reason. The
 directory name carries the version being *installed*, so it does not say what
 the copy holds. A second `installfog.sh` run renames a copy of another release
-after its own version (GH-2000). A server upgraded before that change may hold
+after its own version (GH-2000). The backup of a run that stopped gets a dated
+name, and FOG does not delete it (GH-3824). Both names still match
+`fog_web_*.BACKUP`. A server upgraded before that change may hold
 only the 1.6 copy. A backup counts as 1.5 only if it has
 `lib/fog/system.class.php` and no `src/Base/System.php`.
 

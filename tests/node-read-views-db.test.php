@@ -591,7 +591,8 @@ $t->check(
 $atNode = static function (int $group) use ($tmp): array {
     $ip = 1 === $group ? '127.0.0.1' : '127.0.0.3';
     // Called by name, as above.
-    $refusal = call_user_func([\FOG\Items\Image::class, 'deletedImageRefusal'], 'bin/files', [[$group, $ip, '/images']], 'bin/files', 10, '', false);
+    $at = (object)['id' => 1 === $group ? 1 : 3, 'storagegroupID' => $group, 'ip' => $ip, 'ftppath' => '/images'];
+    $refusal = call_user_func([\FOG\Items\Image::class, 'copyRefusal'], $at, '/images', 'bin/files', 10, []);
     return [
         null === $refusal ? '' : $refusal,
         call_user_func([\FOG\Items\RecycleBin::class, 'itemNeedingAt'], 'snapin', 'bin/files', $group, $ip, $tmp . '/snapins')

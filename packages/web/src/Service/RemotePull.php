@@ -794,7 +794,9 @@ class RemotePull extends FOGBase
     }
     /**
      * The local image ids whose staged files stay on a storage root: the
-     * linked images that are pulling or moving there (decision 11).
+     * linked images that are pulling or moving there (decision 11). An image
+     * whose pool cannot be read now stays on every root: any of them can hold
+     * its files.
      *
      * @param string $root The storage root, as ImagePull::sweepKey() gives it.
      *
@@ -815,11 +817,20 @@ class RemotePull extends FOGBase
                 continue;
             }
             if (!array_key_exists($group, $roots)) {
-                $master = $this->master($group);
-                $roots[$group] = null === $master ? null : ImagePull::sweepKey($master);
+                $roots[$group] = $this->master($group);
             }
-            if ($roots[$group] === $root) {
-                $keep[] = (int)$row['riLocalImageID'];
+            if (null === $roots[$group]) {
+                continue;
+            }
+            $imageID = (int)$row['riLocalImageID'];
+            try {
+                $selected = $this->_puller->receiverRoot($roots[$group], $imageID);
+            } catch (\RuntimeException $error) {
+                $keep[] = $imageID;
+                continue;
+            }
+            if ((realpath($selected) ?: rtrim($selected, '/')) === $root) {
+                $keep[] = $imageID;
             }
         }
         return $keep;
@@ -998,7 +1009,7 @@ class RemotePull extends FOGBase
             try {
                 $this->_link($srv, $link, $listed[(int)$link['riRemoteImageID']] ?? null, $target);
             } catch (\Throwable $e) {
-                $this->_message((int)$link['riID'], sprintf(_('Stopped: %s'), $e->getMessage()));
+                $this->_message((int)$link['riID'], sprintf(_('Stopped: %s'), ImagePull::reasonText($e)));
                 $this->_puller->line(
                     sprintf(
                         _('Image pull from %1$s: image %2$d stopped: %3$s'),

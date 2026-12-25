@@ -25,6 +25,7 @@ use FOG\Service\ImagePull;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageSource;
+use FOG\Util\StoragePaths;
 use FOG\Util\SyncPathRules;
 use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
@@ -1054,6 +1055,7 @@ class Image extends FOGController
      * @param string $since   a stored time, '' for none
      * @param bool   $named   false for a text that is stored: nobody knows who
      *                        reads it, so it names no image
+     * @param callable|null $liveItems Reads live image rows on the selected pool.
      * @param array|null $left the folders of other images in it that the
      *                        caller leaves alone, each 'below' of
      *                        foldersInside(). One that is not in the list
@@ -1071,6 +1073,7 @@ class Image extends FOGController
         int $imageID = 0,
         string $since = '',
         bool $named = true,
+        ?callable $liveItems = null,
         ?array $left = null,
         array &$binNeeds = []
     ): ?string {
@@ -1080,9 +1083,10 @@ class Image extends FOGController
         }
         try {
             foreach ($places as list($group, $ip, $root)) {
-                $live = static function () use ($folder, $group, $ip, $root, $imageID): array {
+                $live = static function () use ($folder, $group, $ip, $root, $imageID, $liveItems): array {
                     $names = [];
-                    foreach (StorageNode::itemsAt('image', $group, $ip, $root) as $row) {
+                    $items = null === $liveItems ? StorageNode::itemsAt('image', $group, $ip, $root) : $liveItems();
+                    foreach ($items as $row) {
                         if ($row['id'] !== $imageID && 0 === strpos($row['path'] . '/', $folder . '/')) {
                             $names[$row['id']] = $row['name'];
                         }
@@ -1130,14 +1134,60 @@ class Image extends FOGController
                 );
             }
         } catch (\Throwable $e) {
-            // Not in the text: the cause can name an image in Recently Deleted.
-            self::logFault(sprintf('Check of Recently Deleted for the image folder %s: %s', $shown, $e->getMessage()));
-            return sprintf(
-                _('FOG could not check whether an image in Recently Deleted has its files in the folder %s. The FOG error log has the cause. Nothing was moved or deleted.'),
-                $shown
-            );
+            return self::_deletedUnread($shown, $e);
         }
         return null;
+    }
+    /**
+     * deletedImageRefusal() for a copy of an image to another node of this
+     * server (#3834). The copy goes to the storage pool of the image there, so
+     * the question is about that folder, not about the node's own path.
+     *
+     * The text names no image: it is stored, and nobody knows who reads it.
+     *
+     * @param object     $node     the node record that gets the copy
+     * @param string     $root     the root there that the copy writes to
+     * @param string     $path     the image path
+     * @param int        $imageID  the image
+     * @param array|null $left     as in deletedImageRefusal()
+     * @param array      $binNeeds as in deletedImageRefusal()
+     *
+     * @return string|null why nothing may be written there; null when it may
+     */
+    public static function copyRefusal(
+        object $node,
+        string $root,
+        string $path,
+        int $imageID,
+        ?array $left,
+        array &$binNeeds = []
+    ): ?string {
+        try {
+            $places = StoragePaths::deletedPlaces($node, $root, $imageID);
+        } catch (\Throwable $e) {
+            return self::_deletedUnread($path, $e);
+        }
+        $live = static function () use ($node, $root, $path, $imageID): array {
+            return StoragePaths::imagesAtRoot($node, $root, $path, $imageID);
+        };
+        return self::deletedImageRefusal($path, $places, $path, $imageID, '', false, $live, $left, $binNeeds);
+    }
+    /**
+     * The refusal when Recently Deleted cannot be read. The cause goes to the
+     * FOG error log only: it can name an image there.
+     *
+     * @param string     $shown the folder as the text names it
+     * @param \Throwable $error the cause
+     *
+     * @return string
+     */
+    private static function _deletedUnread(string $shown, \Throwable $error): string
+    {
+        self::logFault(sprintf('Check of Recently Deleted for the image folder %s: %s', $shown, $error->getMessage()));
+        return sprintf(
+            _('FOG could not check whether an image in Recently Deleted has its files in the folder %s. The FOG error log has the cause. Nothing was moved or deleted.'),
+            $shown
+        );
     }
     /**
      * May the user read the name of an image in a refusal?

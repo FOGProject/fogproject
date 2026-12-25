@@ -601,6 +601,7 @@ hardwaremodelrule.manufacturerID manufacturerId
 hardwaremodelrule.source source
 hardwaremodelrule.mode mode
 hardwaremodelrule.pattern pattern
+hardwaremodelrule.order order
 hardwaremodelimageassociation.id id
 hardwaremodelimageassociation.modelID modelId
 hardwaremodelimageassociation.imageID imageId

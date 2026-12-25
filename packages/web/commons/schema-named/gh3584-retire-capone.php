@@ -278,19 +278,32 @@ return [
                 $keys[$pattern]['rows']++;
                 $keys[$pattern]['images'][(int)$row['imageID']] = true;
             }
-            // The rules that name a manufacturer, as they are before the
-            // conversion. They win over a rule of any manufacturer.
-            $own = \FOG\Util\HardwareModelAssignment::catalog();
-            $own['rules'] = array_filter(
-                $own['rules'],
-                static function (array $rule): bool {
-                    return null !== $rule['manufacturer'];
-                }
-            );
-            $own['manufacturers'] = array_intersect_key(
-                $own['manufacturers'],
-                array_flip(array_column($own['rules'], 'manufacturer'))
-            );
+            // The rules that name a manufacturer, in the order that
+            // gh3829-hardware-rule-order gives them: before each rule of any
+            // manufacturer. Read here, not with
+            // HardwareModelAssignment::catalog(), which reads hwrOrder. That
+            // column does not exist yet.
+            $own = [];
+            foreach (
+                $read(
+                    'SELECT `hwrManufacturerID`, `hwfName`, `hwrModelID`, `hwmName`, `hwrSource`, `hwrMode`, `hwrPattern`'
+                    . ' FROM `hardwareModelRules`'
+                    . ' INNER JOIN `hardwareManufacturers` ON `hwfID` = `hwrManufacturerID`'
+                    . ' INNER JOIN `hardwareModels` ON `hwmID` = `hwrModelID`'
+                    . " ORDER BY `hwrMode` <> 'exact', `hwrID`"
+                ) as $row
+            ) {
+                $maker = (int)$row['hwrManufacturerID'];
+                $own['manufacturers'][$maker] = ['name' => (string)$row['hwfName']];
+                $own['models'][(int)$row['hwrModelID']] = (string)$row['hwmName'];
+                $own['rules'][] = [
+                    'model' => (int)$row['hwrModelID'],
+                    'manufacturer' => $maker,
+                    'source' => (string)$row['hwrSource'],
+                    'mode' => (string)$row['hwrMode'],
+                    'pattern' => (string)$row['hwrPattern']
+                ];
+            }
             $placeholders = array_map(
                 [\FOG\Util\HardwareModelMatcher::class, 'normalize'],
                 \FOG\Base\SmbiosIdentity::PLACEHOLDERS
@@ -332,14 +345,13 @@ return [
                     continue;
                 }
                 $winners = [];
-                foreach ($own['manufacturers'] as $manufacturer) {
-                    $found = \FOG\Util\HardwareModelMatcher::match(
+                foreach ($own['manufacturers'] ?? [] as $manufacturer) {
+                    $id = \FOG\Util\HardwareModelMatcher::match(
                         $manufacturer['name'],
                         [$source => $pattern],
                         $own
-                    );
-                    $ids = null === $found['modelID'] ? $found['candidates'] : [$found['modelID']];
-                    foreach ($ids as $id) {
+                    )['modelID'];
+                    if (null !== $id) {
                         $winners[$id] = '"' . $own['models'][$id] . '"';
                     }
                 }

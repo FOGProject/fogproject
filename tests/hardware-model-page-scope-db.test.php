@@ -145,7 +145,6 @@ $t->check(
         'changed' => 1,
         'unchanged' => 1,
         'nomatch' => 1,
-        'ambiguous' => 0,
     ] === $counts
 );
 $t->check('apply: host 5 got the model, got ' . json_encode($state(5)), [1, 0] === $state(5));

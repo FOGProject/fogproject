@@ -120,9 +120,6 @@ final class MaintenanceInventory extends FOGBase
                     $smbios,
                     HardwareModelAssignment::catalog()
                 );
-                if ($model['reason'] === HardwareModelMatcher::AMBIGUOUS) {
-                    throw new \RuntimeException(_('The firmware model policy is ambiguous.'), 409);
-                }
                 if ($model['modelID'] !== null) {
                     self::$DB->query(
                         'UPDATE hosts SET hostHardwareModelID = :model WHERE hostID = :host AND hostMaintenanceOnly = 1',

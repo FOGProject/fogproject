@@ -440,7 +440,9 @@ by FTP.
 **One sweep per storage root.** The step 2 pass and the step 3 pass can use
 the same storage root. Each sweep would remove the other's paused folder. So
 the daemon runs one sweep per root, after both passes, with the union of
-both keep lists.
+both keep lists. An image whose storage pool cannot be resolved is kept on
+every root, and a pass that ends by an exception runs no sweep (amended
+2026-12-25).
 
 When `riAuto = 1` and the source's generation is the one already pulled, the
 pass reads the list route only. An idle link can use `createdTime` from that
@@ -465,6 +467,10 @@ its grant. A new source generation continues to refresh the capture metadata.
   and is checked again. A partial `.part` file is deleted and fetched again
   from its start. The chunk pull already limits that cost, so `Range` resume
   inside a file is not part of this design.
+- A storage pool that is not available, or an image whose engine is being
+  changed, is a wait and not a failure (amended 2026-12-25). The link stays
+  `pulling` or `moving` with the message "Waiting: ...", and every pass tries
+  again.
 - A cut during the move phase leaves the image disabled, `riState = moving`
   and `riWasEnabled` kept. The image cannot be deployed until a pass finishes
   the moves. An unlink in this state keeps the image disabled, and the page

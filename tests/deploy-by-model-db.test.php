@@ -446,7 +446,6 @@ foreach (
         'an image of another model' => [['imageID' => '951'], 'not one of the images'],
         'a model with only a disabled image' => [['product' => 'x', 'mbproductname' => 'off'], 'has no enabled image'],
         'a model with no image' => [['product' => 'empty'], 'has no enabled image'],
-        'two matching models' => [['product' => 'twin'], 'More than one hardware model'],
         'no matching model' => [['product' => 'nothing'], 'No hardware model matches'],
         'an unknown manufacturer' => [['manufacturer' => 'Other'], 'No hardware model matches'],
         'blank strings' => [['manufacturer' => '', 'product' => ''], 'no hardware model strings'],
@@ -463,6 +462,12 @@ foreach (
         1 === count($rows) && 'modeldeploy.refused' === $rows[0]['alType'] && 'denied' === $rows[0]['alOutcome']
     );
 }
+$out = $menu(['product' => 'twin']);
+$rows = $audit();
+$t->check(
+    'a machine that two models match gets the first in the rule list (#3829) ' . json_encode($rows) . $tail($out),
+    1 === count($tasks()) && 1 === count($rows) && 'TwinA: alpha' === $rows[0]['alSubjectLabel']
+);
 $out = $menu(['product' => "\${x} && chain http://evil/" . str_repeat('a', 500)]);
 $rows = $audit();
 $t->check(

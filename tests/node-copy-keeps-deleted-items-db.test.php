@@ -25,6 +25,7 @@
  *  4. A delete and a restore during the pass.
  *  5. A copy that is Verified keeps its row.
  *  6. The file of a snapin.
+ *  7. An image on a storage pool: the pool counts, not the path of the node.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -76,7 +77,7 @@ ReplicateItemsHarness::load(
     public function delete($p) { self::$did[] = 'delete ' . $p; unlink($p); clearstatcache(); }
     public $cwd = '';
     public function chdirStub($p) { $this->cwd = $p; return is_dir($p); }
-    public function pwdStub() { return $this->cwd; }
+    public function pwdStub() { return rtrim($this->cwd, '/'); }
     public function rawlist($arg) {
         if (self::$onList && $this->host === self::$onList[0]) {
             $run = self::$onList[1];
@@ -100,7 +101,7 @@ ReplicateItemsHarness::load(
     }
 PHP
 );
-\FOGTest\Image::$refusal = [Image::class, 'deletedImageRefusal'];
+\FOGTest\Image::$refusal = [Image::class, 'copyRefusal'];
 \FOGTest\Image::$DB = FogTestHarness::getStatic('FOGBase', 'DB');
 \FOGTest\RecycleBin::$needing = [RecycleBin::class, 'itemNeedingAt'];
 $rows = \FOGTest\ImageVerificationManager::$real = new ImageVerificationManager();
@@ -111,7 +112,13 @@ class NckPull extends ImagePull
 {
     /** @var int the image that the node pulls */
     public static $id = 0;
+    /** @var string the root of the storage pool of the image, '' for the path of the node */
+    public static $pool = '';
 
+    public function receiverRoot($node, int $imageID): string
+    {
+        return self::$pool ?: (string)$node->ftppath;
+    }
     protected function remotePass(): void
     {
     }
@@ -234,13 +241,15 @@ $shown = static function (int $image, int $node) use ($pdo): string {
 // Every text that a pass logged, for the check that none names an item.
 $texts = '';
 
+/** @var array $pools node ID => the storage pool there of the image that a pass copies, false for one that is not available */
+$pools = [];
 /**
  * One pass of the replicator for an item, from node 1 to the other masters, or
  * inside storage group 2.
  *
  * What lftp would bring is there after it: the files of the sender.
  */
-$push = static function (int $id, int $from = 1, string $type = 'Image') use ($pdo, $put, $tree, &$texts): array {
+$push = static function (int $id, int $from = 1, string $type = 'Image') use ($pdo, $put, $tree, &$texts, &$pools): array {
     if ('Image' === $type) {
         $row = $pdo->query("SELECT `imageName`, `imagePath` FROM `images` WHERE `imageID` = $id")->fetch(\PDO::FETCH_NUM);
         $groups = $pdo->query("SELECT `igaStorageGroupID` FROM `imageGroupAssoc` WHERE `igaImageID` = $id")->fetchAll(\PDO::FETCH_COLUMN);
@@ -256,6 +265,7 @@ $push = static function (int $id, int $from = 1, string $type = 'Image') use ($p
     \FOGTest\Svc::$FOGFTP = new \FOGTest\Ftp();
     \FOGTest\Svc::$FOGURLRequests = new \FOGTest\UrlRequests();
     $svc = new \FOGTest\Svc();
+    $svc->selectedPools = $pools;
     clearstatcache();
     $svc->replicateItems($from, $from, $item, 1 === $from);
     $sent = [];
@@ -264,7 +274,7 @@ $push = static function (int $id, int $from = 1, string $type = 'Image') use ($p
         $sent[] = $node;
         $folder = 'Image' === $type ? '/' . trim($row[1], '/') : '';
         foreach ($tree(('Image' === $type ? 'n' : 's') . $from . $folder) as $name => $text) {
-            $put(('Image' === $type ? 'n' : 's') . $node . $folder . '/' . $name, $text);
+            $put((isset($pools[$node]) ? 'p' : ('Image' === $type ? 'n' : 's')) . $node . $folder . '/' . $name, $text);
         }
     }
     $texts .= $log = implode("\n", \FOGTest\Svc::$out) . "\n";
@@ -621,7 +631,7 @@ $t->check(
         && 'failed: ' . $refused('pulling') === $shown($new, 4)
 );
 // The files that came wait too, for as long as the entry is there. A row that
-// cannot be written must not end the pass: its sweep would empty them.
+// cannot be written must not end the pass.
 $away = static function (bool $gone) use ($pdo) {
     $pdo->exec(
         $gone ? 'RENAME TABLE `imageVerifications` TO `awayVerifications`'
@@ -808,6 +818,83 @@ $put('s2/setup.exe', 'the file of the deleted snapin');
 RecycleBin::changeObject($entry, false);
 $got = $push($new, 1, 'Snapin');
 $t->check('a snapin: the next pass goes on when the entry is gone', [2] === $got['sent'] && ['setup.exe' => 'the new file'] === $tree('s2'));
+
+// --------------------------------------------- 7: an image on a storage pool
+
+// The deleted image is of another storage group. A node of that group is on the
+// same machine, with another path, and has the same pool.
+foreach (['FTP' => [2, 6, 5], 'HTTPS' => [4, 7, 6]] as $by => list($node, $twin, $group)) {
+    $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES ($group, 'group$group')");
+    $pdo->prepare(
+        'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmRootPath`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`)'
+        . " VALUES (?, ?, ?, '1', ?, ?, '1', ?)"
+    )->execute([$twin, "node$twin", $group, "$root/n$twin", "$root/n$twin", "10.9.0.$node"]);
+    $addPool = $pdo->prepare('INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`, `snpFilesystemUUID`) VALUES (?, ?, ?, ?, ?)');
+    foreach ([$node, $twin] as $at) {
+        $addPool->execute([$at, $at, "$root/p$node", "$root/p$node", 'test-uuid']);
+    }
+    $path = strtolower("pool$by");
+    $old = $addImage('secret', $path, [$group]);
+    $new = $addImage('New', $path, [1, 2, 3]);
+    $put("n1/$path/d1p1.img", 'the new files');
+    $put("p$node/$path/d1p1.img", 'the files of the deleted image');
+    touch("$root/p$node/.mntcheck");
+    $entry = $delete($old);
+    $copy = static function (bool $onPool) use ($by, $node, $root, $new, $pdo, $push, $pull, &$pools): array {
+        $pdo->exec("DELETE FROM `imageOnNode` WHERE `ionImageID` = $new");
+        $pools = [];
+        NckPull::$pool = '';
+        if ($onPool) {
+            $pdo->exec("INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES ($new, $node, $node)");
+            $pools = [$node => ['path' => "$root/p$node", 'ftppath' => "$root/p$node", 'managed' => true]];
+            NckPull::$pool = "$root/p$node";
+        }
+        return 'FTP' === $by ? $push($new) : $pull($new);
+    };
+    $got = $copy(true);
+    $t->check(
+        "$by, a storage pool: the files of the deleted image stay there (" . $shown($new, $node) . ')',
+        $entry > 0 && ['d1p1.img' => 'the files of the deleted image'] === $tree("p$node/$path")
+            && 'failed: ' . $refused($path) === $shown($new, $node)
+    );
+    $pdo->exec('RENAME TABLE `storageNodePaths` TO `awayPaths`');
+    $got = $copy(true);
+    $pdo->exec('RENAME TABLE `awayPaths` TO `storageNodePaths`');
+    $t->check(
+        "$by, the pools cannot be read: nothing changes (" . $shown($new, $node) . ')',
+        ['d1p1.img' => 'the files of the deleted image'] === $tree("p$node/$path")
+            && 'failed: ' . $unread($path) === $shown($new, $node)
+    );
+    $got = $copy(false);
+    $t->check(
+        "$by: the image is on the path of the node: the copy goes on, and the pool stays as it is (" . json_encode($got) . ')',
+        ['d1p1.img' => 'the new files'] === $tree("n$node/$path")
+            && ['d1p1.img' => 'the files of the deleted image'] === $tree("p$node/$path")
+            && 0 !== strpos($shown($new, $node), 'failed')
+    );
+    RecycleBin::changeObject($entry, false);
+    $got = $copy(true);
+    $t->check(
+        "$by, a storage pool: the next pass goes on when the entry is gone (" . json_encode($got) . ')',
+        ['d1p1.img' => 'the new files'] === $tree("p$node/$path")
+    );
+}
+
+// The pool of the source is not there. As for each source that cannot send, a
+// node does not keep an old reason. Node 3 has no pool for the copy either.
+$new = $addImage('New', 'nosource', [1, 2, 3]);
+$put('n1/nosource/d1p1.img', 'the new files');
+foreach ([2, 3] as $node) {
+    $rows->markRefused($new, $node, 1, 'an old reason');
+}
+$pools = [1 => false, 3 => false];
+$got = $push($new);
+$pools = [];
+$t->check(
+    'the source has no pool: an old reason goes, and a node with no pool keeps its row (' . json_encode($got) . ')',
+    [] === $got['sent'] && 2 === $got['stopped'] && 'notverified: ' === $shown($new, 2) && 'failed: an old reason' === $shown($new, 3)
+        && 1 === substr_count($got['log'], 'not copying to node3: pool refused')
+);
 
 $stored = implode("\n", $pdo->query('SELECT `ivMessage` FROM `imageVerifications`')->fetchAll(\PDO::FETCH_COLUMN));
 foreach (\FOGTest\SyncStateManager::$rows as $row) {

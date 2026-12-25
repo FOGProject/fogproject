@@ -150,6 +150,7 @@ $(function() {
       null,
       {
         columns: [
+          {data: 'position'},
           {data: 'manufacturer', render: function(d) { return e(d); }},
           {
             data: 'source',

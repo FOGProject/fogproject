@@ -327,8 +327,8 @@ final class ReplicateItemsHarness
             // real method. The rule runs in tests/node-copy-keeps-deleted-
             // items-db.test.php.
             . "    public static \$refusal = null;\n"
-            . "    public static function deletedImageRefusal(string \$path, array \$places, string \$shown, int \$imageID = 0, string \$since = '', bool \$named = true, ?array \$left = null, array &\$binNeeds = []): ?string {\n"
-            . "        return self::\$refusal ? (self::\$refusal)(\$path, \$places, \$shown, \$imageID, \$since, \$named, \$left, \$binNeeds) : null;\n"
+            . "    public static function copyRefusal(object \$node, string \$root, string \$path, int \$imageID, ?array \$left, array &\$binNeeds = []): ?string {\n"
+            . "        return self::\$refusal ? (self::\$refusal)(\$node, \$root, \$path, \$imageID, \$left, \$binNeeds) : null;\n"
             . "    }\n"
             . "}\n"
             // The snapins there, in the same way.
@@ -366,6 +366,14 @@ final class ReplicateItemsHarness
             . "    public static function onStorageNodeInstall() { return self::\$isNode; }\n"
             . "    public static \$syncCalls = 0;\n"
             . "    public \$procRef = [];\n"
+            . "    public \$replicaPlacements = [];\n"
+            . "    public \$selectedPools = [];\n"
+            . "    public function imageReplicaPlacement(\$image, \$node, \$local) {\n"
+            . "        \$id = (int)\$node->id;\n"
+            . "        \$pool = \$this->selectedPools[\$id] ?? ['path' => \$node->ftppath, 'ftppath' => \$node->ftppath, 'managed' => false];\n"
+            . "        if (false === \$pool) { throw new \\RuntimeException('pool refused'); }\n"
+            . "        return \$pool;\n"
+            . "    }\n"
             // The pass's own transfer log path (FOGService::\$transferLogPath).
             . "    public \$transferLogPath = '';\n"
             . "    public \$started = [];\n"

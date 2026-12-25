@@ -148,6 +148,7 @@ class OpenAPI extends FOGBase
      * from the caller, wider Idempotency-Key coverage and the entity events.
      * 1.2.0 also holds the hardware model rules of #3584: the sources sysserial
      * and caseasset, and a null manufacturerID (ADR 0050, amended 2026-12-24).
+     * And those of #3829: `order`, and the first match wins (amended 2026-12-25).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
@@ -3541,10 +3542,9 @@ class OpenAPI extends FOGBase
             'hardwaremodelrule' => [
                 'manufacturerid' => [
                     'description' => 'The manufacturer whose machines the '
-                        . 'rule matches. null is any manufacturer: the rule is '
-                        . 'then tried only when no rule of the machine\'s own '
-                        . 'manufacturer matches. To ask for it, a create sends '
-                        . '0 or null. A create that leaves the field out or '
+                        . 'rule matches. null is any manufacturer: the rule '
+                        . 'then applies to every machine. To ask for it, a '
+                        . 'create sends 0 or null. A create that leaves the field out or '
                         . 'sends an empty string is refused with a '
                         . (self::$_v1 ? '422' : '400') . '. An edit sends 0: '
                         . 'it ignores a null and keeps the stored value.'
@@ -3561,8 +3561,8 @@ class OpenAPI extends FOGBase
                     'enum' => ['exact', 'prefix', 'suffix', 'contains'],
                     'description' => 'How the pattern is compared. The '
                         . 'comparison is literal: a %, an _ or a * in the '
-                        . 'pattern is an ordinary character. An exact match '
-                        . 'beats every prefix, suffix or contains match.'
+                        . 'pattern is an ordinary character. No mode beats '
+                        . 'another: order decides.'
                 ],
                 'pattern' => [
                     'description' => 'The pattern. The server stores it '
@@ -3572,6 +3572,18 @@ class OpenAPI extends FOGBase
                         . 'contains pattern needs at least 4 characters '
                         . 'after that, and a shorter one is refused with a '
                         . '400.'
+                ],
+                'order' => [
+                    'minimum' => 1,
+                    'maximum' => 2147483647,
+                    'description' => 'The place of the rule in the one list '
+                        . 'of the rules of all models. FOG tries the rules '
+                        . 'from 1 up and stops at the first match. A write '
+                        . 'puts the rule at that place, and the rules from '
+                        . 'there on move down. A number past the end is the '
+                        . 'end. A create without it adds the rule at the end. '
+                        . 'null is a rule without a number: it stands after '
+                        . 'every rule that has one.'
                 ]
             ],
             'hardwaremanufactureralias' => [
@@ -6091,7 +6103,11 @@ class OpenAPI extends FOGBase
             return ' ' . _('A write that changes which machines match a model that holds images also needs hardwaremodel.edit and image.edit. '
                 . 'For a model that holds bundles it needs hardwaremodel.edit and bundle.edit. '
                 . 'The caller must also not be limited to sites. '
-                . 'Otherwise the answer is 403 and nothing is written.');
+                . 'Otherwise the answer is 403 and nothing is written.')
+                . ('hardwaremodelrule' === $class
+                    ? ' ' . _('An edit of order makes such a change for each model with a rule that then stands before a rule of another model that it stood after. '
+                        . 'A create with an order before the end needs hardwaremodel.edit too.')
+                    : '');
         }
         if (!in_array(
             $class,
