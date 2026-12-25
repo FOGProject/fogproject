@@ -21912,9 +21912,6 @@ msgstr ""
 msgid "seconds"
 msgstr ""
 
-msgid "seconds ago"
-msgstr ""
-
 msgid "sending on base port"
 msgstr ""
 

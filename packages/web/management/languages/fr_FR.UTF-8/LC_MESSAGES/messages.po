@@ -23522,9 +23522,6 @@ msgstr "deuxième"
 msgid "seconds"
 msgstr "secondes"
 
-msgid "seconds ago"
-msgstr "il y a quelques secondes"
-
 msgid "sending on base port"
 msgstr "envoi sur le port de base"
 
@@ -25280,6 +25277,9 @@ msgstr[1] "Problème"
 
 #~ msgid "previous install if needed"
 #~ msgstr "installation précédente si nécessaire"
+
+#~ msgid "seconds ago"
+#~ msgstr "il y a quelques secondes"
 
 #~ msgid "the following command in a terminal"
 #~ msgstr "la commande suivante dans un terminal"
