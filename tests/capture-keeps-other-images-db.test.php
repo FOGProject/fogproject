@@ -810,6 +810,8 @@ foreach (['valid', 'winpe', 'moved', 'wrong-uuid', 'keeps-archives'] as $scenari
     $winpe = 'winpe' === $scenario;
     $staging = sprintf('%s/aabbccddee%02d', $winpe ? 'dev-https' : 'dev', $task);
     if ($winpe) {
+        $pdo->prepare('INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (?, ?, 1)')
+            ->execute([$task, sprintf('aa:bb:cc:dd:ee:%02d', $task)]);
         $pdo->exec("UPDATE images SET imageEngine = 'wim' WHERE imageID = $id");
         $pdo->exec("UPDATE tasks SET taskUploadTokenHash = REPEAT('a',64) WHERE taskID = $task");
     }
