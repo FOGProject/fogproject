@@ -172,6 +172,45 @@ Two other designs were considered. A number for each rule that the user types
 makes ties, and FOG would need its own rule to break them. An order for each
 model cannot say which of two models wins.
 
+## Amended 2026-12-25 — a rule can have several conditions
+
+The maintainer asked for this (#3828): the product is "OptiPlex 7090" **and**
+the asset tag starts with "SALE". A rule has 1 to 5 conditions, and it matches
+when all of them match (AND). The rules stay alternatives of each other (OR).
+
+- **The order still decides.** The number and the modes of the conditions give a
+  rule no priority. A rule with two conditions below a rule with one of them
+  never wins, so the user must put it above.
+- **Storage.** The first condition stays in `hwrSource`, `hwrMode` and
+  `hwrPattern`. The others are a JSON list of `{source, mode, pattern}` in
+  `hwrConditions`, NULL for none. `hwrConditionsKey` is the SHA-256 of that text,
+  '' for none, and the last column of the unique key `hwrRule`. It has a default
+  because `gh3584-retire-capone` inserts rules with SQL that does not name it,
+  and the column can be there already when that step runs.
+- **One spelling.** `HardwareModelRule::save()` normalizes the patterns, refuses
+  the same condition twice, and sorts the conditions: by the order of the
+  sources, then the mode, then the pattern. So A and B is the same rule as B and
+  A, and the second one gets a 409. The first condition can then be another than
+  the one that the user typed first.
+- **A list that cannot be read never matches.** The rule must not fall back to its
+  first condition, because it would then match more machines than anybody asked
+  for. A NULL list with a hash is such a list too. The pages say that the rule
+  matches no computer. An edit is refused until it names the other conditions
+  again, or removes them with an empty list.
+- **Who may change a condition.** As before: each create and edit of a rule passes
+  the check of its model. A condition that goes away makes the rule match more,
+  and that is an edit. A condition that is added makes it match less, and a rule
+  below it can then decide. That is the accepted consequence of the amendment of
+  2026-12-24.
+- **REST.** `conditions` is the list after the first condition, or null. A client
+  that reads only `source`, `mode` and `pattern` sees the first condition only,
+  and so takes the rule for a wider one than it is.
+
+A table of its own for the conditions was considered. It makes each read of the
+catalog a join, and a unique key cannot span the rows of one rule, so it could
+not refuse the same rule twice. What the JSON list costs: SQL cannot search in
+the conditions after the first. Nothing does that today.
+
 ## Context
 
 An administrator wants to say "these 40 machines are a T580" and act on the
@@ -186,7 +225,8 @@ hold a model code, a marketing name, or a family.
 - **D1. Four tables.** `hardwareModels` (the name), `hardwareManufacturers`
   (the vendor name), `hardwareManufacturerAliases` (other spellings of a
   vendor name) and `hardwareModelRules` (one literal pattern that names one
-  model). Named schema step `gh2651-hardware-models`.
+  model; one or more since the amendment of 2026-12-25). Named schema step
+  `gh2651-hardware-models`.
 - **D2. The host holds one model.** `hosts.hostHardwareModelID` is NULL for no
   model. `hosts.hostHardwareModelManual` is 1 when a person chose the model,
   or chose none. Inventory never writes a host with the flag at 1. A host
@@ -197,7 +237,7 @@ hold a model code, a marketing name, or a family.
   that manufacturer apply. The same product string from two vendors is two
   different machines. A rule may name any manufacturer instead (see the
   amendment of 2026-12-24).
-- **D4. Literal matching.** A rule names a source (`sysproduct`,
+- **D4. Literal matching.** A condition of a rule names a source (`sysproduct`,
   `sysversion`, `mbproductname`, `sysserial` or `caseasset`), a mode (`exact`,
   `prefix`, `suffix` or `contains`) and a pattern. The pattern is a bare
   literal. There is no `LIKE`, no regular expression, and no wildcard

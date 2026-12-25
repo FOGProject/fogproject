@@ -706,6 +706,8 @@ class Route extends FOGBase
             'wimEditionID',
         ],
         'multicastsession' => ['archiveGeneration'],
+        // Internal: the hash of `conditions`, for the unique key (#3828).
+        'hardwaremodelrule' => ['conditionsKey'],
         'storagenode' => [
             'pass',
             'key',
@@ -839,6 +841,11 @@ class Route extends FOGBase
             'archiveGeneration',
             'nodeID',
             'parentID',
+        ],
+        // The hash of `conditions` (#3828). Only HardwareModelRule::save()
+        // makes it. Another value would let the same rule be stored twice.
+        'hardwaremodelrule' => [
+            'conditionsKey',
         ],
         'task' => [
             'pct',

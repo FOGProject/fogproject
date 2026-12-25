@@ -331,7 +331,7 @@ foreach (['' => 'hardwaremodelrule', 'v1' => 'api/v1/hardwaremodelrule', 'v2' =>
         $any = null !== $value || 'v2' === $version;
         $ways = ['' => [$verb, "$path/$id", []]];
         if ('v2' === $version) {
-            $ways[' by PUT'] = ['PUT', "$path/$id", ['pattern' => $pattern, 'order' => null] + $body];
+            $ways[' by PUT'] = ['PUT', "$path/$id", ['pattern' => $pattern, 'order' => null, 'conditions' => null] + $body];
         } else {
             $ways[' by PATCH'] = ['PATCH', "$path/$id", []];
             $ways[' by /join'] = ['PUT', "$path/join", ['ids' => [$id]]];

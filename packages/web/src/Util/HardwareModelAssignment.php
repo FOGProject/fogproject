@@ -97,7 +97,7 @@ final class HardwareModelAssignment extends FOGBase
         }
         $rows = self::_all(
             'SELECT `hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, '
-            . '`hwrPattern` FROM `hardwareModelRules` '
+            . '`hwrPattern`, ' . HardwareModelRule::CONDITIONS_COLUMN . ' FROM `hardwareModelRules` '
             . 'ORDER BY ' . HardwareModelRule::LIST_ORDER
         );
         foreach ($rows as $row) {
@@ -111,6 +111,7 @@ final class HardwareModelAssignment extends FOGBase
                 'source' => (string)$row['hwrSource'],
                 'mode' => (string)$row['hwrMode'],
                 'pattern' => (string)$row['hwrPattern'],
+                'conditions' => $row['hwrConditions'],
             ];
         }
         $rows = self::_all(
