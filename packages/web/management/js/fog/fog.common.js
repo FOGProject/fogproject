@@ -4224,31 +4224,125 @@ $.registerSelectTab = function(opts) {
     });
   }
 };
-// $.registerPlaceholderWarning(prefix) - warn about a hardware model rule on a
-// value firmware ships when nobody set the field (#3584).
+// $.registerRuleConditions(prefix, follow) - the conditions of the rule form of
+// HardwareModelManagement::_ruleFields() (#3828), on the Rules tab and in the
+// Create rule dialog.
 //
-// For the rule form of HardwareModelManagement::_ruleFields(), on the Rules tab
-// and in the Create rule dialog. #{prefix}-placeholder holds the text and, in
-// data-values, the known placeholders in the form the matcher compares: ends
-// trimmed, one space, upper case. Only the serial number and the asset tag are
-// checked. It is a warning: the rule still saves.
+// #{prefix}-conditions holds one line for each condition, #{prefix}-condition
+// is the template of a line and #{prefix}-condition-add adds one. There is
+// always one line, and never more than data-max.
 //
-// Returns a function that checks again, for a caller that fills the form
-// itself: .val() fires no event.
-$.registerPlaceholderWarning = function(prefix) {
-  var warning = $('#' + prefix + '-placeholder'),
-    source = $('#' + prefix + '-source'),
-    pattern = $('#' + prefix + '-pattern'),
-    values = JSON.parse(warning.attr('data-values') || '[]');
-  function show() {
-    var value = String(pattern.val() || '').replace(/\s+/g, ' ').trim().toUpperCase(),
-      hit = ['sysserial', 'caseasset'].indexOf(source.val()) !== -1
-        && values.indexOf(value) !== -1;
-    warning.toggleClass('d-none', !hit);
+// A line warns about a value that firmware ships when nobody set the field
+// (#3584). data-placeholders has the known ones in the form the matcher
+// compares: ends trimmed, one space, upper case. Only the serial number and the
+// asset tag are checked. It is a warning: the rule still saves.
+//
+// follow(source) is optional. It gives the pattern for a source that was
+// chosen, and for a new line.
+//
+// Returns fill(conditions), which draws these and nothing else, values(), which
+// reads them, and fields(), the same for a post. Each condition has source, mode
+// and pattern.
+$.registerRuleConditions = function(prefix, follow) {
+  var box = $('#' + prefix + '-conditions'),
+    template = $('#' + prefix + '-condition'),
+    addBtn = $('#' + prefix + '-condition-add'),
+    max = parseInt(box.attr('data-max'), 10),
+    placeholders = JSON.parse(box.attr('data-placeholders') || '[]'),
+    names = ['source', 'mode', 'pattern'];
+  function field(line, name) {
+    return line.find('[data-field="' + name + '"]');
   }
-  source.on('change', show);
-  pattern.on('input change', show);
-  return show;
+  function read(line) {
+    var condition = {};
+    names.forEach(function(name) {
+      condition[name] = field(line, name).val();
+    });
+    return condition;
+  }
+  function values() {
+    var list = [];
+    box.children().each(function() {
+      list.push(read($(this)));
+    });
+    return list;
+  }
+  function append(condition) {
+    box.append(template.html());
+    var line = box.children().last();
+    names.forEach(function(name) {
+      field(line, name).val(condition[name]);
+    });
+    return line;
+  }
+  // The word AND, the buttons and the warnings follow the lines.
+  function refresh() {
+    var lines = box.children();
+    lines.each(function(i) {
+      var line = $(this),
+        condition = read(line),
+        value = String(condition.pattern || '').replace(/\s+/g, ' ').trim().toUpperCase(),
+        hit = ['sysserial', 'caseasset'].indexOf(condition.source) !== -1
+          && placeholders.indexOf(value) !== -1;
+      line.find('[data-and]').toggleClass('d-none', i === 0);
+      line.find('[data-placeholder]').toggleClass('d-none', !hit);
+      line.find('[data-remove]').prop('disabled', lines.length < 2);
+    });
+    addBtn.prop('disabled', lines.length >= max);
+  }
+  function fill(conditions) {
+    box.empty();
+    conditions.forEach(append);
+    refresh();
+  }
+  box.on('change', '[data-field="source"]', function() {
+    if (follow) {
+      field($(this).closest('[data-condition]'), 'pattern').val(follow($(this).val()));
+      refresh();
+    }
+  });
+  box.on('input change', '[data-field]', refresh);
+  box.on('click', '[data-remove]', function() {
+    if (box.children().length < 2) {
+      return;
+    }
+    $(this).closest('[data-condition]').remove();
+    refresh();
+    // The button that had the focus is gone.
+    addBtn.trigger('focus');
+  });
+  addBtn.on('click', function(ev) {
+    ev.preventDefault();
+    if (box.children().length >= max) {
+      return;
+    }
+    var line = append({source: 'sysproduct', mode: 'exact', pattern: ''}),
+      source = field(line, 'source'),
+      used = values().slice(0, -1).map(function(condition) {
+        return condition.source;
+      });
+    // The first source that no other line has.
+    source.find('option').each(function() {
+      if (used.indexOf($(this).val()) === -1) {
+        source.val($(this).val());
+        return false;
+      }
+    });
+    if (follow) {
+      field(line, 'pattern').val(follow(source.val()));
+    }
+    refresh();
+    source.trigger('focus');
+  });
+  // The conditions after the first are one JSON field. An empty list is sent
+  // too: without the field the server keeps the ones it has.
+  function fields() {
+    var list = values(),
+      post = list.shift();
+    post.conditions = JSON.stringify(list);
+    return post;
+  }
+  return {fill: fill, values: values, fields: fields};
 };
 // $.registerApplyRules(confirmText, done) - wire Apply rules now of the
 // hardware model pages (HardwareModelManagement::_applyButton()).

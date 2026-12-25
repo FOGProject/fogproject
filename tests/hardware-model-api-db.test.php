@@ -46,7 +46,9 @@ $pdo = wsafePdo($db);
 // declaration (schema-constraints.php, group 23): the model's rules go by
 // CASCADE and its hosts' model id by SET NULL.
 foreach (require dirname(__DIR__) . '/packages/web/commons/schema-constraints.php' as $fk) {
-    if (23 !== ($fk['group'] ?? null) || 'hardwareModels' !== $fk['parent']) {
+    if ('hardwareModels' !== $fk['parent']
+        || (23 !== ($fk['group'] ?? null) && 'hardwareModelFirmwareMinimums' !== $fk['child'])
+    ) {
         continue;
     }
     $pdo->exec(
@@ -331,7 +333,7 @@ foreach (['' => 'hardwaremodelrule', 'v1' => 'api/v1/hardwaremodelrule', 'v2' =>
         $any = null !== $value || 'v2' === $version;
         $ways = ['' => [$verb, "$path/$id", []]];
         if ('v2' === $version) {
-            $ways[' by PUT'] = ['PUT', "$path/$id", ['pattern' => $pattern, 'order' => null] + $body];
+            $ways[' by PUT'] = ['PUT', "$path/$id", ['pattern' => $pattern, 'order' => null, 'conditions' => null] + $body];
         } else {
             $ways[' by PATCH'] = ['PATCH', "$path/$id", []];
             $ways[' by /join'] = ['PUT', "$path/join", ['ids' => [$id]]];
@@ -426,6 +428,24 @@ $t->check(
     1 === (int)$one('SELECT COUNT(*) FROM `hardwareManufacturers` WHERE `hwfID` = ?', [$lenovo])
         && 1 === (int)$one('SELECT COUNT(*) FROM `hardwareManufacturerAliases`')
 );
+$statement = $pdo->prepare(
+    'INSERT INTO `hardwareModelFirmwareMinimums` (`hfmModelID`, `hfmGuid`, `hfmVersion`, `hfmVersionFormat`) '
+    . "VALUES (?, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')"
+);
+$statement->execute([$model]);
+$r = $call('DELETE', 'hardwaremodel/' . $model);
+$t->check(
+    'deleting a model with firmware minimums explains how to proceed',
+    409 === $r['status'] && false !== strpos($r['body'], 'Remove the firmware minimums')
+);
+$t->check(
+    'a refused deletion leaves the model, minimum, and host assignment intact',
+    1 === (int)$one('SELECT COUNT(*) FROM `hardwareModels` WHERE `hwmID` = ?', [$model])
+        && 1 === (int)$one('SELECT COUNT(*) FROM `hardwareModelFirmwareMinimums` WHERE `hfmModelID` = ?', [$model])
+        && $model === (int)$host()['m']
+);
+$statement = $pdo->prepare('DELETE FROM `hardwareModelFirmwareMinimums` WHERE `hfmModelID` = ?');
+$statement->execute([$model]);
 $r = $call('DELETE', 'hardwaremodel/' . $model);
 $t->check('delete a model: 2xx, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r));
 $h = $host();

@@ -95,6 +95,13 @@ final class V2Handler extends FOGBase
      */
     const CONFLICTS = ['exclude', 'replace'];
     /**
+     * Fields that a model sorts together on a save, so a value can move from
+     * one to another: HardwareModelRule::save() and the conditions (#3828). A
+     * write of some of them could mix two conditions, so they go in together
+     * (_withSorted()).
+     */
+    const SORTED = ['hardwaremodelrule' => ['source', 'mode', 'pattern', 'conditions']];
+    /**
      * The 404 of a path whose object is not there, or is one the caller may
      * not see. Null when the operation can run.
      *
@@ -597,19 +604,21 @@ final class V2Handler extends FOGBase
         ) {
             $body->firmwareFirst = 1;
         }
+        $body = self::_withSorted($class, $given, $body);
         self::_write($scope, $class, $id, $before, $body);
         // Only the changed fields were written. A writer that does not take
         // the lock (the web interface) can have changed another field since
         // $before was read, and a PUT says what every field is. Write those
         // too. A field written once is left alone: some models normalize it.
+        // Not a SORTED one: the model sorts what the body says once more.
         if ($replace && !$conditional) {
             $now = RouteRead::_newEntity($class, $id);
             $again = (object)array_diff_key(
                 (array)V2Entity::body($class, $given, $now, true, $read),
-                (array)$body
+                array_diff_key((array)$body, array_flip(self::SORTED[$class] ?? []))
             );
             if ((array)$again) {
-                self::_write($scope, $class, $id, $now, $again);
+                self::_write($scope, $class, $id, $now, self::_withSorted($class, $given, $again));
             }
         }
         // Read again, the tag first: see V2Entity::tags().
@@ -620,6 +629,33 @@ final class V2Handler extends FOGBase
             V2Entity::one($class, RouteRead::_newEntity($class, $id), [$id => $scope->entityTag]),
             [],
         ];
+    }
+    /**
+     * Adds the SORTED fields that the client sent to a body that changes one of
+     * them. V2Entity::body() leaves out a value that is the stored one, and
+     * another writer can change that one before this write locks the row.
+     *
+     * @param string $class The lowercased class.
+     * @param object $given What the client sent.
+     * @param object $body  What V2Entity::body() answered.
+     *
+     * @return object
+     */
+    private static function _withSorted($class, $given, $body)
+    {
+        $sorted = array_flip(self::SORTED[$class] ?? []);
+        if (!array_intersect_key((array)$body, $sorted)) {
+            return $body;
+        }
+        foreach (array_keys(array_diff_key($sorted, (array)$body)) as $name) {
+            // A null stays out. A client reads it for conditions that cannot be
+            // read, and must not remove those by sending it back.
+            if (isset($given->$name)) {
+                $body->$name = $given->$name;
+            }
+        }
+
+        return $body;
     }
     /**
      * Writes a checked body through the edit service.

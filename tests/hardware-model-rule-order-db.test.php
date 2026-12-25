@@ -293,21 +293,21 @@ $t->check(
 );
 $row = array_column($rows($html), null, 'id')[12] ?? [];
 $t->check(
-    'a row has the model, the manufacturer, the source, the mode and the pattern in words, got ' . json_encode($row),
-    ['Plain', 'Any manufacturer', 'Serial number', 'Starts with', 'P12-']
-        === [$row['model'], $row['manufacturer'], $row['source'], $row['mode'], $row['pattern']]
+    'a row has the model, the manufacturer and the condition in words, got ' . json_encode($row),
+    ['Plain', 'Any manufacturer', 'Serial number: Starts with "P12-"']
+        === [$row['model'], $row['manufacturer'], $row['text']]
 );
 $t->check('a model name cannot leave the attribute', false === strpos($html, '<script>'));
 $t->check(
     'an editor gets the Move column, Save order and the status line',
-    7 === preg_match_all('/<th>[^<]+<\/th>/', $html) && false !== strpos($html, '<th>Move</th>')
+    5 === preg_match_all('/<th>[^<]+<\/th>/', $html) && false !== strpos($html, '<th>Move</th>')
         && 1 === preg_match('/<button id="hardwaremodel-order-save" class="btn btn-primary float-end"/', $html)
         && false !== strpos($html, 'id="hardwaremodel-order-status"')
 );
 list(, , $view) = $run('ruleorder', [], ['hardwaremodel.view']);
 $t->check(
     'a viewer gets the same list and no control',
-    $rows($html) === $rows($view) && 6 === preg_match_all('/<th>[^<]+<\/th>/', $view)
+    $rows($html) === $rows($view) && 4 === preg_match_all('/<th>[^<]+<\/th>/', $view)
         && false === strpos($view, '<button') && false === strpos($view, 'Move</th>') && false === strpos($view, 'Save order')
 );
 $sentence = 'FOG tries the rules from the top and stops at the first match.';

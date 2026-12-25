@@ -81,6 +81,10 @@ foreach (['the first', 'the second'] as $run) {
     );
 }
 
+// The catalog reads the columns of a later step.
+$err = $rig->runStep('gh3828-rule-conditions');
+$t->check('setup: the later step gh3828-rule-conditions runs: ' . (string)$err, null === $err);
+
 // --- the catalog -----------------------------------------------------------------
 $seed = static function () use ($pdo, $reset) {
     $reset();

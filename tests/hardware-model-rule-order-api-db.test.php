@@ -201,7 +201,7 @@ foreach (
     );
     if ($v2) {
         $seed();
-        $whole = $rule('P12', ['order' => 4]);
+        $whole = $rule('P12', ['order' => 4, 'conditions' => null]);
         $r = $call('PUT', "$path/12", $whole);
         $t->check('v2: PUT takes order with the other fields' . $said($r), $ok($r) && 'P11 P13 P14 P12' === $list());
         unset($whole['order']);
