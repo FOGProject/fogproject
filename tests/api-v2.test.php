@@ -563,6 +563,9 @@ $t->check('the refusal is in the audit log', 0 < (int)$one("SELECT COUNT(*) FROM
 // The fixture disables user 4 and not user 5.
 $refused('a disabled account is no administrator', $call('PATCH', '/roles/1', ['userIds' => [4]]), 422, 'request.refused');
 $t->check('and the first one is still there', $start === $members($admin));
+// The fixture gives user 5 the type 3, which no password sign-in accepts (#3791).
+$refused('an account whose type cannot sign in is no administrator', $call('PATCH', '/roles/1', ['userIds' => [5]]), 422, 'request.refused');
+$pdo->exec('UPDATE `users` SET `uType` = 0 WHERE `uId` = 5');
 $r = $call('PATCH', '/roles/1', ['userIds' => [5]]);
 $t->check('one administrator replaces another: ' . $r['status'], 200 === $r['status'] && [5] === $members($admin));
 $r = $call('PATCH', '/roles/1', ['userIds' => $start]);

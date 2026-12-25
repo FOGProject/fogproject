@@ -118,11 +118,12 @@ class Identity extends FOGBase
      */
     const NOTIFY_SETTING = 'FOG_IMPERSONATION_NOTIFY';
     /**
-     * Memoized real-user name, so one request's audit rows share one read.
+     * Real-user names by user id, so one request's audit rows share one read.
+     * A read without an answer is not kept: the next row asks again.
      *
-     * @var string|null
+     * @var array<int, string>
      */
-    private static $_realName = null;
+    private static $_realName = [];
     /**
      * Memoized impersonated-user name.
      *
@@ -130,17 +131,39 @@ class Identity extends FOGBase
      */
     private static $_maskName = null;
     /**
+     * One value of this request's session, or null when it has no session.
+     *
+     * Answers after session_write_close() too. A request closes its session
+     * before a long wait, so that the wait does not hold the session lock
+     * (FOGURLRequests::process()), and the audit rows and the read-only gate
+     * after that point still have to know who acts (#3748).
+     *
+     * session_id() and not $_SESSION alone: session_destroy() leaves
+     * $_SESSION filled, but it clears the ID. The ID is also '' when no
+     * session was started: CLI, a daemon, an API token, an agent.
+     *
+     * To read only. A write after the close never reaches the store.
+     *
+     * @param string $key the session key
+     *
+     * @return mixed
+     */
+    public static function sessionValue($key)
+    {
+        if ('' === (string)session_id()) {
+            return null;
+        }
+
+        return $_SESSION[$key] ?? null;
+    }
+    /**
      * The real administrator's user id, whatever mask is in place.
      *
      * @return int
      */
     public static function realUserID()
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            return 0;
-        }
-
-        return (int)($_SESSION[self::SESSION_REAL] ?? 0);
+        return (int)self::sessionValue(self::SESSION_REAL);
     }
     /**
      * The impersonated user id, or 0 when no span is open.
@@ -149,11 +172,7 @@ class Identity extends FOGBase
      */
     public static function impersonatedUserID()
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            return 0;
-        }
-
-        return (int)($_SESSION[self::SESSION_MASK] ?? 0);
+        return (int)self::sessionValue(self::SESSION_MASK);
     }
     /**
      * The open span's identifier, or '' when no span is open.
@@ -162,11 +181,7 @@ class Identity extends FOGBase
      */
     public static function spanID()
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            return '';
-        }
-
-        return (string)($_SESSION[self::SESSION_SPAN] ?? '');
+        return (string)self::sessionValue(self::SESSION_SPAN);
     }
     /**
      * Is a span open right now?
@@ -188,13 +203,12 @@ class Identity extends FOGBase
      */
     public static function realUserName()
     {
-        if (null !== self::$_realName) {
-            return self::$_realName;
-        }
-        self::$_realName = '';
         $id = self::realUserID();
         if ($id < 1) {
-            return self::$_realName;
+            return '';
+        }
+        if (isset(self::$_realName[$id])) {
+            return self::$_realName[$id];
         }
         // Own SQL, for the reason Authorization::rolesHolding() states: this
         // answers a question about WHO ACTED, and routing it through
@@ -207,23 +221,26 @@ class Identity extends FOGBase
                 ['uid' => $id]
             );
             if (false !== $res->error) {
-                return self::$_realName;
+                return '';
             }
             // fetch()->get() with no field, then read the key -- the idiom
             // SiteScope::_count() uses. get('uName') would also work against
             // a single row, but it behaves differently for a row set, and
             // this read must not depend on which it got.
             $row = $res->fetch(\PDO::FETCH_ASSOC)->get();
-            self::$_realName = is_array($row)
+            $name = is_array($row)
                 ? (string)($row['uName'] ?? '')
                 : '';
         } catch (\Exception $e) {
             // An unreadable users table is not a reason to lose the audit
             // row; Audit falls back to its machine actor.
-            self::$_realName = '';
+            return '';
+        }
+        if ('' !== $name) {
+            self::$_realName[$id] = $name;
         }
 
-        return self::$_realName;
+        return $name;
     }
     /**
      * The impersonated user's username, for alActedAs.
@@ -235,7 +252,8 @@ class Identity extends FOGBase
         if (!self::isImpersonating()) {
             return '';
         }
-        if (null !== self::$_maskName) {
+        // As above: a read without an answer is not kept.
+        if ('' !== (string)self::$_maskName) {
             return self::$_maskName;
         }
         // self::$FOGUser IS the mask while a span is open, so when it is
@@ -633,6 +651,11 @@ class Identity extends FOGBase
         $why = $target->isValid()
             ? self::refusalReason($realID, $targetID)
             : 'target user does not exist';
+        if ('' === $why && session_status() !== PHP_SESSION_ACTIVE) {
+            // The mask would hold for this request only, and the start row
+            // would open a bracket that no later request belongs to.
+            $why = 'the session is closed, so the mask cannot be stored';
+        }
         if ('' !== $why) {
             Audit::record(
                 [
@@ -677,6 +700,9 @@ class Identity extends FOGBase
      * them. That is why the `impersonate` node is exempt (see
      * Authorization::EXEMPT_NODES) and why nothing here consults can().
      *
+     * Does nothing after session_write_close(): the stored session would keep
+     * the mask, and the end row would say that the span is over.
+     *
      * @param string $why untranslated detail when something other than the
      *                    administrator closed it
      *
@@ -684,7 +710,9 @@ class Identity extends FOGBase
      */
     public static function end($why = '')
     {
-        if (!self::isImpersonating()) {
+        if (!self::isImpersonating()
+            || session_status() !== PHP_SESSION_ACTIVE
+        ) {
             return;
         }
         $targetID = self::impersonatedUserID();

@@ -699,7 +699,6 @@ class User extends FOGController
         if (self::_refuseUnvouchedDomain($domain, $username, $password, $tmpUser, $authenticated)) {
             return false;
         }
-        $typeIsValid = true;
         $ident = (int)$tmpUser->get('id');
         if (!$tmpUser->isValid()) {
             $tmpUser = (new User())
@@ -775,20 +774,7 @@ class User extends FOGController
             $tmpUser->get('password')
         );
         $type = $tmpUser->get('type');
-        self::$HookManager->processEvent(
-            'USER_TYPE_HOOK',
-            ['type' => &$type]
-        );
-        self::$HookManager->processEvent(
-            'USER_TYPE_VALID',
-            [
-                'type' => &$type,
-                'typeIsValid' => &$typeIsValid
-            ]
-        );
-        if ($typeIsValid && !in_array($type, [0, 1])) {
-            $typeIsValid = false;
-        }
+        $typeIsValid = self::typeSignsIn($type);
         if (!$test
             || $ident < 0
             || !$tmpUser->isValid()
@@ -900,14 +886,13 @@ class User extends FOGController
      * IdP can still be carrying a local password, and the point of asking is
      * usually to find out which of the two got someone in just now.
      *
+     * Answers after session_write_close() too (Identity::sessionValue()).
+     *
      * @return string
      */
     public static function sessionAuthSource()
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            return '';
-        }
-        return (string)($_SESSION['FOG_AUTH_SOURCE'] ?? '');
+        return (string)Identity::sessionValue('FOG_AUTH_SOURCE');
     }
     /**
      * Reduce a caller-supplied auth source to something safe to record.
@@ -1522,14 +1507,19 @@ class User extends FOGController
         // BEFORE the identity is cleared below. set('id', 0) three lines
         // down empties the object, so a record written after it says a
         // nameless nobody logged out.
+        //
+        // The administrator signs out, never the mask. index.php ends a span
+        // first, but Identity::end() does nothing in a closed session.
+        $masked = Identity::isImpersonating();
         Audit::record(
             [
                 'type' => Audit::LOGOUT,
                 'outcome' => Audit::ALLOWED,
                 'subjectType' => 'user',
-                'subjectID' => (int)$this->get('id'),
-                'subjectLabel' => (string)$this->get('name'),
-                'createdBy' => (string)$this->get('name'),
+                'subjectID' => $masked ? Identity::realUserID() : (int)$this->get('id'),
+                'subjectLabel' => $masked ? Identity::realUserName() : (string)$this->get('name'),
+                // null: Audit names the actor.
+                'createdBy' => $masked ? null : (string)$this->get('name'),
                 'renderable' => 1
             ]
         );
@@ -1549,6 +1539,9 @@ class User extends FOGController
         // owed the redirect, and silently dropping it here would make single
         // logout work or not depending on session state.
         if (session_status() !== PHP_SESSION_ACTIVE) {
+            // After session_write_close() the values are still here, and the
+            // rest of this request must not read them as signed in.
+            $_SESSION = [];
             return $redirect;
         }
         // Preserve any queued flash messages across the session rebuild so
@@ -1769,6 +1762,13 @@ class User extends FOGController
             }
             $this->data[$key] = $flag;
         }
+        // The database rounds 1.6 to 2 and clamps a number too large for the
+        // column. Store that number, so the guard judges what is stored (#3791).
+        if (isset($this->data['type']) && is_numeric($this->data['type'])) {
+            $this->data['type'] = (int)round(
+                max(-2147483648, min(2147483647, (float)$this->data['type']))
+            );
+        }
         // #3719: two saves at once must not each count the other account.
         $taken = $this->_signInTaken();
         $adminLocked = count($taken) > 0;
@@ -1778,6 +1778,7 @@ class User extends FOGController
         try {
             $this->_assertAuthSourceKeepsBreakGlass($taken);
             $this->_assertApiOnlyKeepsInteractiveLogin($taken);
+            $this->_assertTypeKeepsSignIn($taken);
             $this->_assertDisableAllowed($taken);
             // Before the row is written, so a refusal leaves no half-made user.
             $this->assertAssignable();
@@ -1803,19 +1804,48 @@ class User extends FOGController
         }
     }
     /**
-     * The sign-in source, API-only or disabled, that this save newly sets on an
-     * account that exists. The three guards below judge exactly these, and only
-     * they need the last-administrator lock.
+     * Does the password sign-in accept this account type?
+     *
+     * Plugins see it first: one maps its own types to 0 or 1, or refuses.
+     * passwordValidate() and the last-administrator guard both ask here, so
+     * they give one answer (#3791).
+     *
+     * @param mixed $type a users.uType, stored or proposed; a plugin may
+     *                    rewrite it
+     *
+     * @return bool
+     */
+    public static function typeSignsIn(&$type)
+    {
+        $typeIsValid = true;
+        self::$HookManager->processEvent(
+            'USER_TYPE_HOOK',
+            ['type' => &$type]
+        );
+        self::$HookManager->processEvent(
+            'USER_TYPE_VALID',
+            [
+                'type' => &$type,
+                'typeIsValid' => &$typeIsValid
+            ]
+        );
+        return $typeIsValid && in_array($type, [0, 1]);
+    }
+    /**
+     * The sign-in source, API-only, disabled, or account type that the password
+     * sign-in refuses, that this save newly sets on an account that exists. The
+     * four guards below judge exactly these, and only they need the
+     * last-administrator lock.
      *
      * Compared with the stored row, not with isDirty() alone: set() marks a
-     * field dirty when it holds the same value. Clearing one only gives a
-     * sign-in back, so it is never here.
+     * field dirty when it holds the same value. A change that only gives a
+     * sign-in back is never here.
      *
      * @throws \Exception code 500 when the account cannot be read
      *
      * @return array the changes for Authorization::adminExistsGiven():
      *               'authSources' => [id => source], 'apiOnly' => [id => true],
-     *               'disabled' => [id => true]
+     *               'disabled' => [id => true], 'types' => [id => type]
      */
     private function _signInTaken()
     {
@@ -1826,7 +1856,15 @@ class User extends FOGController
             : '';
         $apiOnly = ($whole || $this->isDirty('apionly')) && $this->isAPIOnly();
         $disabled = ($whole || $this->isDirty('disabled')) && $this->isDisabled();
-        if ('' === $source && !$apiOnly && !$disabled) {
+        $type = 0;
+        $typeBlocks = false;
+        if ($whole || $this->isDirty('type')) {
+            // save() made a number the integer that the column will hold.
+            $type = (int)$this->get('type');
+            $asked = $type;
+            $typeBlocks = !self::typeSignsIn($asked);
+        }
+        if ('' === $source && !$apiOnly && !$disabled && !$typeBlocks) {
             return [];
         }
         $id = $this->_storedID();
@@ -1848,6 +1886,9 @@ class User extends FOGController
         }
         if ($disabled && 0 === (int)($rows[0]['uDisabled'] ?? 0)) {
             $taken['disabled'] = [$id => true];
+        }
+        if ($typeBlocks && $type !== (int)$rows[0]['uType']) {
+            $taken['types'] = [$id => $type];
         }
         return $taken;
     }
@@ -1917,7 +1958,8 @@ class User extends FOGController
      *
      * @param array $taken the answer of _signInTaken()
      *
-     * @throws Exception when the last interactive administrator would be lost
+     * @throws Exception when the last interactive administrator, or the last
+     *                   one who needs no directory, would be lost
      * @return void
      */
     private function _assertApiOnlyKeepsInteractiveLogin(array $taken)
@@ -1929,6 +1971,10 @@ class User extends FOGController
             ['apiOnly' => $taken['apiOnly']],
             'user',
             array_keys($taken['apiOnly'])
+        );
+        // The directory administrators left may all depend on one server (#3747).
+        Authorization::assertLocalAdminRemains(
+            ['apiOnly' => $taken['apiOnly']]
         );
     }
     /**
@@ -1956,6 +2002,29 @@ class User extends FOGController
             return;
         }
         Authorization::assertMayDisable(key($taken['disabled']));
+    }
+    /**
+     * Refuses to give the last administrator who can sign in, or the last one
+     * who needs no directory, an account type that the password sign-in refuses
+     * (#3791). The result is the same as for API-only above.
+     *
+     * @param array $taken the answer of _signInTaken()
+     *
+     * @throws \Exception when that administrator would be lost
+     * @return void
+     */
+    private function _assertTypeKeepsSignIn(array $taken)
+    {
+        if (empty($taken['types'])) {
+            return;
+        }
+        $changes = ['types' => $taken['types']];
+        Authorization::assertInteractiveAdminRemains(
+            $changes,
+            'user',
+            array_keys($taken['types'])
+        );
+        Authorization::assertLocalAdminRemains($changes);
     }
     /**
      * Adds roles to the user.
