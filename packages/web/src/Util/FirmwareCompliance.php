@@ -14,6 +14,8 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\HostFirmware;
 use FOG\Router\HTTPResponseCodes;
@@ -45,6 +47,92 @@ class FirmwareCompliance extends FOGBase
         'intel-me2' => 4,
         'intel-csme19' => 4,
     ];
+
+    /**
+     * Set or remove one model's minimum and record the change atomically.
+     * The web and REST settings should call this after deployment admission
+     * enforces minimums on every path.
+     *
+     * @param int         $modelID hardware model being edited
+     * @param string      $guid    fwupd device GUID
+     * @param string|null $version required version, or null to remove it
+     * @param string      $format  fwupd format of the required version
+     *
+     * @return void
+     */
+    public static function setMinimum(int $modelID, string $guid, ?string $version, string $format = ''): void
+    {
+        Authorization::assertPermission('hardwaremodel.edit');
+        Authorization::assertPermission('firmware.approve');
+        if (!self::isGuid($guid)) {
+            throw new \InvalidArgumentException(
+                _('Enter a valid firmware device GUID.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        if (null !== $version && null === self::compareVersions($version, $version, $format)) {
+            throw new \InvalidArgumentException(
+                _('Enter a firmware version that matches the selected format.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $guid = strtolower($guid);
+        $after = null === $version ? null : ['version' => $version, 'versionFormat' => $format];
+        self::$DB->retryTransaction(static function () use ($modelID, $guid, $after) {
+            $pdo = self::$DB->link();
+            // Lock the parent even when this particular GUID has no row yet.
+            $model = $pdo->prepare('SELECT `hwmName` FROM `hardwareModels` WHERE `hwmID` = ? FOR UPDATE');
+            if (false === $model || !$model->execute([$modelID])) {
+                throw new \RuntimeException(_('Could not read the hardware model.'));
+            }
+            $name = $model->fetchColumn();
+            if (false === $name) {
+                throw new \InvalidArgumentException(_('Hardware model not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
+            }
+            $current = $pdo->prepare(
+                'SELECT `hfmVersion` AS version, `hfmVersionFormat` AS versionFormat '
+                . 'FROM `hardwareModelFirmwareMinimums` WHERE `hfmModelID` = ? AND `hfmGuid` = ? FOR UPDATE'
+            );
+            if (false === $current || !$current->execute([$modelID, $guid])) {
+                throw new \RuntimeException(_('Could not read the firmware minimum.'));
+            }
+            $before = $current->fetch(\PDO::FETCH_ASSOC) ?: null;
+            if ($before === $after) {
+                return;
+            }
+            if (null === $after) {
+                $write = $pdo->prepare('DELETE FROM `hardwareModelFirmwareMinimums` WHERE `hfmModelID` = ? AND `hfmGuid` = ?');
+                $binds = [$modelID, $guid];
+            } elseif (null === $before) {
+                $write = $pdo->prepare(
+                    'INSERT INTO `hardwareModelFirmwareMinimums` '
+                    . '(`hfmModelID`, `hfmGuid`, `hfmVersion`, `hfmVersionFormat`) VALUES (?, ?, ?, ?)'
+                );
+                $binds = [$modelID, $guid, $after['version'], $after['versionFormat']];
+            } else {
+                $write = $pdo->prepare(
+                    'UPDATE `hardwareModelFirmwareMinimums` SET `hfmVersion` = ?, `hfmVersionFormat` = ? '
+                    . 'WHERE `hfmModelID` = ? AND `hfmGuid` = ?'
+                );
+                $binds = [$after['version'], $after['versionFormat'], $modelID, $guid];
+            }
+            if (false === $write || !$write->execute($binds)) {
+                throw new \RuntimeException(_('Could not save the firmware minimum.'));
+            }
+            if (!Audit::recordAside([
+                'type' => 'hardwaremodel.firmwareminimum',
+                'subjectType' => 'hardwaremodel',
+                'subjectID' => $modelID,
+                'subjectLabel' => (string)$name,
+                'permission' => 'hardwaremodel.edit,firmware.approve',
+                'affectedCount' => 1,
+                'renderable' => 1,
+                'text' => json_encode(['guid' => $guid, 'before' => $before, 'after' => $after], JSON_THROW_ON_ERROR),
+            ])) {
+                throw new \RuntimeException(_('Could not record the firmware minimum change in the audit log.'));
+            }
+        });
+    }
 
     /**
      * Explain why a model with minimums cannot be deleted. Its minimums
