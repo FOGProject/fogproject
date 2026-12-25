@@ -3151,6 +3151,18 @@ class OpenAPI extends FOGBase
                         . 'PUT or a create that sends it is accepted but the '
                         . 'value is ignored.'
                 ]
+            ],
+            // The column is a varchar, so its type names no values (#3697).
+            'scheduledtask' => [
+                'isgrouptask' => [
+                    'enum' => ['0', '1'],
+                    'description' => 'What hostID names: a group (1) or a '
+                        . 'host (0). A write also takes true, yes, y and on '
+                        . 'for 1, and false, no, n, off and an empty string '
+                        . 'for 0, in any letter case. A create without it '
+                        . 'stores 0. Any other value answers 400 '
+                        . '`validation.invalid` (422 on /api/v1).'
+                ]
             ]
         ];
 
