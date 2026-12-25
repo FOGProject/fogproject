@@ -65,7 +65,9 @@ class FOGSSH
         'username' => '',
         'password' => '',
         'port' => 22,
-        'timeout' => 90,
+        // Seconds ssh2_connect() waits for the TCP connection; the port
+        // test uses the same 30.
+        'timeout' => 30,
         'usekey' => true,
     ];
     /**
@@ -307,7 +309,20 @@ class FOGSSH
                     _('The PHP ssh2 extension is not loaded')
                 );
             }
-            $this->_link = ssh2_connect($host, $port);
+            // ssh2_connect() takes no limit of its own: it uses
+            // default_socket_timeout for the TCP connection. Set it for this
+            // call only, so other streams in the request keep their value.
+            $oldTimeout = ini_set(
+                'default_socket_timeout',
+                (string)$this->data['timeout']
+            );
+            try {
+                $this->_link = ssh2_connect($host, $port);
+            } finally {
+                if ($oldTimeout !== false) {
+                    ini_set('default_socket_timeout', $oldTimeout);
+                }
+            }
             if ($this->_link === false) {
                 trigger_error(_('SSH Connection Failed'), E_USER_NOTICE);
                 $this->ssherror($this->data);
