@@ -25,7 +25,10 @@ if ('' !== $dir) {
     define('FOG_WANTS_SESSION', true);
     require_once __DIR__ . '/lib/fog-test-harness.php';
     FogTestHarness::boot('logout-ends-every-session-id-server');
-    FogTestHarness::fakeDb();
+    // The Beta line reads the stored account at a sign-in (uDisabled, uAPIOnly).
+    FogTestHarness::fakeDb()->responder = static function ($sql) {
+        return false !== strpos($sql, 'FROM `users`') ? ['uId' => 5, 'uName' => 'somebody', 'uDisabled' => 0, 'uAPIOnly' => 0] : null;
+    };
     FogTestHarness::setStatic('FOGBase', '_settingsCache', [
         'FOG_ALWAYS_LOGGED_IN' => ['value' => '1'],
         'FOG_INACTIVITY_TIMEOUT' => ['value' => '1'],
