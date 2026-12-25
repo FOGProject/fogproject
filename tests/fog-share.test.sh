@@ -104,6 +104,7 @@ cat > "$work/bin/flock" <<'EOF'
 #!/bin/bash
 [[ -e $STUB/flock-fails ]] && { echo "flock: Bad file descriptor" >&2; exit 1; }
 [[ $1 == -n ]] || { echo "flock: invalid option -- '${1#-}'" >&2; exit 1; }
+echo "flock $*" >> "$STUB/log"
 exec /usr/bin/flock "$@"
 EOF
 # Fails from call number $STUB/mv-fails on.
@@ -123,6 +124,13 @@ case "$1 $2" in
     "group admins0") echo "admins0:x:0:"; exit 0 ;;
 esac
 exec /usr/bin/getent "$@"
+EOF
+# The path in $STUB/foreign belongs to another account.
+cat > "$work/bin/stat" <<'EOF'
+#!/bin/bash
+for last in "$@"; do :; done
+[[ -e $STUB/foreign && $2 == '%u %a' && $last == "$(cat "$STUB/foreign")" ]] && { echo "4242 600"; exit 0; }
+exec /usr/bin/stat "$@"
 EOF
 # Not the tools of the box that runs the test.
 printf '#!/bin/bash\nexit 0\n' > "$work/bin/restorecon"
@@ -168,6 +176,7 @@ EOF
     export FOG_SHARE_NFS_CONF="$S/etc/exports" FOG_SHARE_NFS_SHARES="$S/etc/exports.d/fog-shares.exports"
     export FOG_SHARE_NFS_ETAB="$S/etab" FOG_SHARE_LOCK_WAIT=30
     unset FOG_SHARE_MOUNTINFO
+    export FOG_SHARE_OFF_DIR="$S/etc/fog/shares-off"
     export FOG_SHARE_LOCK="$S/lock" FOG_SHARE_FOG_CONF="$S/fog.conf" FOG_SHARE_SYSTEMD_DIR="$S/systemd"
     unset fogprogramdir
 }
@@ -187,7 +196,7 @@ systemPath() {
     rc=$?
 }
 etab() { sed 's/(.*fsid=/ /; s/,.*//' "$S/etab"; }
-state() { (cd "$S/etc" && find . -type f | sort | while IFS= read -r f; do echo "$f $(stat -c %a "$f")"; cat "$f"; done); }
+state() { (cd "$S/etc" && find . ! -type d -printf '%p %y %m %l\n' | sort && find . -type f -print0 | sort -z | xargs -0 tail -v -n +1 | tr '\0' '@'); }
 # The command fails with text $1 and changes no file in etc.
 refused() {
     local want="$1" before
@@ -199,12 +208,48 @@ refused() {
     is "$(state)" "$before" "no file changes after: $(printf '%q ' "$@")"
 }
 
+# One value of share $1 in "list --json": $2 is a key, or who.users and so on. A
+# list has "|" between its parts, and a share that is not there gives "none".
+value() {
+    out=$( . "$script"; requireRoot() { :; }; main list --json 2>/dev/null)
+    php -r '
+        $all = json_decode($argv[1], true);
+        if (!is_array($all)) { echo "bad JSON"; exit; }
+        $hit = array_values(array_filter($all, fn($s) => $s["name"] === $argv[2]));
+        if (count($hit) !== 1) { echo $hit ? "more than one" : "none"; exit; }
+        $v = $hit[0];
+        foreach (explode(".", $argv[3]) as $k) { $v = $v[$k]; }
+        echo is_array($v) ? implode("|", $v) : (is_string($v) ? $v : json_encode($v));' "$out" "$1" "$2"
+}
+# The number of dated copies of smb.conf.
+copies() { find "$S/etc/samba" -name '*.fog-share.*' | wc -l; }
+# A failed "off", $1 says why: the state is "still shared" until the end of the
+# share is confirmed.
+still() {
+    is "$rc" 1 "$1: off is an error"
+    is "$(value media state)" "still shared" "$1: the state is not off"
+    run list
+    has "$out" "(still shared: run off again)" "$1: list says so"
+    refused "" add smb media "$media" --guest
+}
+# Run the script as "run" does, in a process of its own, after the shell text $1.
+# For a kill at one point, which must not take the test with it.
+runWith() {
+    local text="$1"
+    shift
+    out=$(bash -c '. "$1"; requireRoot() { :; }; SYSTEM_FOLDERS=("${SYSTEM_FOLDERS[@]/#\/tmp/\/nonexistent}")
+        eval "$2"; shift 2; main "$@" 2>&1' _ "$script" "$text" "$@" 2>/dev/null)
+    rc=$?
+}
+
 # --- root, help, no installation -------------------------------------------------
 newServer
 if [[ $EUID -ne 0 ]]; then
-    out=$(bash "$script" list 2>&1); rc=$?
-    is "$rc" 1 "a user who is not root is refused"
-    has "$out" "Run this as root" "the message says root"
+    for n in list 'off media' 'on media'; do
+        out=$(bash "$script" $n 2>&1); rc=$?
+        is "$rc" 1 "a user who is not root is refused: $n"
+        has "$out" "Run this as root" "the message says root: $n"
+    done
 fi
 bash "$script" --help > /dev/null; is "$?" 0 "--help works without root"
 run list; is "$out" "There are no shares." "list with none"
@@ -425,8 +470,16 @@ cp "$S/etc/samba/fog-shares.conf" "$work/half"
 run remove media
 cp "$work/half" "$S/etc/samba/fog-shares.conf"
 run list
-is "$out" "smb  media  $media  guest  (not active: run remove, then add)" "list marks an SMB share without the include line"
+is "$out" "smb  media  $media  guest  (not active: run off, then on)" "list marks an SMB share without the include line"
 refused "are not active" add smb two "$media" --guest
+cp "$S/etc/samba/fog-shares.conf" "$work/half"
+run on media
+is "$rc" 0 "on starts such a share"
+has "$out" "was in the state 'not active', so it was turned off first" "it says so"
+is "$(value media state)" on "it is on"
+run remove media
+printf '%s\n' "$smbconf" > "$S/etc/samba/smb.conf"
+cp "$work/half" "$S/etc/samba/fog-shares.conf"
 run remove media
 is "$rc" 0 "remove cleans up after a kill"
 is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "smb.conf stays as it is"
@@ -598,7 +651,522 @@ newServer
 run add nfs media "$media" --network 10.0.5.0/24
 : > "$S/etab"
 run list
-is "$out" "nfs  media  $media  networks: 10.0.5.0/24  (not active: run remove, then add)" "list marks an NFS share that is not exported"
+is "$out" "nfs  media  $media  networks: 10.0.5.0/24  (not active: run off, then on)" "list marks an NFS share that is not exported"
+
+# --- off and on: SMB -----------------------------------------------------------------------------
+newServer
+off="$S/etc/fog/shares-off"
+run add smb Media "$S/data/my files" --users 'ann, @staff,DOM\bob' --network 10.0.5.0/24 --network fd00:5::/64
+before=$(state)
+: > "$STUB/log"
+run off mEDIA
+is "$rc" 0 "off works, any letter case"
+has "$out" "Turned off the share Media" "it says so, with the name as it was given"
+is "$(cat "$S/etc/samba/fog-shares.conf")" "# Written by FOG's bin/fog-share.sh. Do not edit. Use that script to add or remove a share.
+[global]" "the file stays, without a share"
+is "$(tail -n 1 "$S/etc/samba/smb.conf")" "include = $S/etc/samba/fog-shares.conf" "the include line stays"
+has "$(cat "$STUB/log")" "systemctl reload smb" "off reloads Samba"
+has "$(cat "$STUB/log")" "close-share Media" "off closes the open connections"
+is "$(ls "$off")" "media.share" "one definition, in lower case"
+is "$(stat -c %a "$off/media.share") $(stat -c %a "$off")" "600 700" "only root can read it"
+is "$(cat "$off/media.share")" "# Written by FOG's bin/fog-share.sh. Do not edit. Use that script to add or remove a share.
+kind=smb
+name=Media
+path=$S/data/my files
+users=ann, @staff, DOM\\bob
+guest=0
+networks=10.0.5.0/24 fd00:5::/64
+web=0
+rev=
+fsid=
+ended=1
+end" "the text of a definition"
+run list
+is "$rc $out" "0 smb  Media  $S/data/my files  users: ann, @staff, DOM\\bob  networks: 10.0.5.0/24, fd00:5::/64  (off)" "list shows it as off"
+refused "which 'off' took out" add smb media "$media" --guest
+refused "which 'off' took out" add nfs MEDIA "$media" --network 10.0.0.0/8
+offState=$(state)
+run off media
+is "$rc" 0 "off two times is no error"
+has "$out" "is off already" "it says so"
+is "$(state)" "$offState" "and changes nothing"
+run on MEDIA
+is "$rc" 0 "on works"
+[[ $rc -eq 0 ]] || printf '%s\n' "$out"
+has "$out" "Turned on the SMB share Media for $S/data/my files" "on says what it shares"
+is "$(state)" "$before" "every file is as it was before the off"
+is "$(copies)" 1 "on makes no new copy of smb.conf"
+: > "$STUB/log"
+run on media
+is "$rc" 0 "on two times is no error"
+has "$out" "is on already" "it says so"
+has "$(cat "$STUB/log")" "systemctl reload smb" "it reloads Samba, for a run that was killed before that"
+is "$(state)" "$before" "and changes nothing"
+refused "There is no share" off nothing
+refused "There is no share" on nothing
+for n in "" 'a/b' ../media '*' global; do
+    refused "name" off "$n"
+    refused "name" on "$n"
+done
+refused "needs one name" on
+refused "needs one name" off media extra
+refused "needs one name" off media --if-rev
+refused "needs one name" off media --force x
+refused "takes only --json" list --all
+
+# A guest share, beside one that stays on.
+newServer
+run add smb one "$media" --guest
+run add smb two "$S/data/my files" --guest
+before=$(cat "$S/etc/samba/fog-shares.conf")
+run off one
+has "$(cat "$S/etc/samba/fog-shares.conf")" "[two]" "the other share stays on"
+run remove two
+has "$(cat "$S/etc/samba/smb.conf")" "fog-shares.conf" "the last active share leaves the include line for the one that is off"
+run add smb two "$S/data/my files" --guest
+run on one
+is "$(copies)" 1 "still one copy of smb.conf"
+is "$(sort "$S/etc/samba/fog-shares.conf")" "$(sort <<< "$before")" "a guest share comes back as it was"
+run off one; run off two
+run remove two
+has "$(cat "$S/etc/samba/smb.conf")" "fog-shares.conf" "a share that is off and goes leaves it too"
+run remove ONE
+is "$rc" 0 "remove clears a share that is off"
+has "$out" "The folder and its files are still there" "it says what stays"
+is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "the last one takes the include line out"
+[[ ! -e $S/etc/samba/fog-shares.conf ]] && ok || bad "and the file"
+is "$(ls "$S/etc/fog/shares-off")" "" "and no definition is left"
+has "$out" "$(ls "$S"/etc/samba/smb.conf.fog-share.*)" "it names the copy of smb.conf"
+run list
+is "$rc $out" "0 There are no shares." "nothing is left to list"
+# Samba is gone by now.
+run add smb one "$media" --guest
+run off one
+mv "$work/bin/testparm" "$work/testparm.keep"
+run remove one
+is "$rc" 0 "remove clears a share that is off without Samba"
+mv "$work/testparm.keep" "$work/bin/testparm"
+
+# --- off and on: NFS -----------------------------------------------------------------------------
+newServer
+off="$S/etc/fog/shares-off"
+mkdir "$S/data/two words"
+run add nfs Disk "$S/data/two words" --network 10.0.5.0/24 --network fd00:5::/64
+before=$(cat "$S/etc/exports.d/fog-shares.exports")
+run off disk
+is "$rc" 0 "off works for NFS"
+is "$(cat "$S/etc/exports.d/fog-shares.exports")" "# Written by FOG's bin/fog-share.sh. Do not edit. Use that script to add or remove a share." "the file keeps only its header"
+[[ $(etab) != *words* ]] && ok || bad "the folder is not exported" "$(etab)"
+has "$(cat "$off/disk.share")" "path=$S/data/two words" "the path is stored without an escape"
+run list
+is "$out" "nfs  Disk  $S/data/two words  networks: 10.0.5.0/24, fd00:5::/64  (off)" "list shows it as off"
+run add nfs other "$media" --network 10.0.0.0/8
+has "$(cat "$S/etc/exports.d/fog-shares.exports")" "fsid=1002)" "add does not take the fsid of a share that is off"
+run on DISK
+is "$rc" 0 "on works for NFS"
+has "$out" "Turned on the NFS share Disk" "it says so"
+is "$(etab | grep words)" "$S/data/two\\040words	10.0.5.0/24 1003
+$S/data/two\\040words	fd00:5::/64 1003" "each client has the folder again, with a new fsid"
+[[ $before == *"fsid=1001"* && ! -e $off/disk.share ]] && ok || bad "the first fsid was 1001 and the definition is gone" "$before"
+run off disk; run off other; run remove other
+[[ ! -e $S/etc/exports.d/fog-shares.exports ]] && ok || bad "the last active share takes the file with it"
+run on disk
+is "$rc" 0 "on makes the exports file again"
+run off disk; run remove disk
+[[ $rc -eq 0 && ! -e $S/etc/exports.d/fog-shares.exports && ! -e $off/disk.share ]] && ok || bad "remove clears an NFS share that is off" "$out"
+
+# In the file and not in the table: on starts it, and off works too.
+run add nfs disk "$media" --network 10.0.5.0/24
+: > "$S/etab"
+is "$(value disk state)" "not active" "the state of an NFS share that is not exported"
+run on disk
+is "$rc" 0 "on starts it"
+is "$(value disk state)" on "it is on"
+: > "$S/etab"
+run off disk
+is "$(value disk state)" off "off takes it out of the file"
+
+# --- the mark and the rev ------------------------------------------------------------------------
+newServer
+uuid='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+run add smb plain "$media" --guest
+is "$(value plain marked) $(value plain rev)" "false null" "a share is not marked by default"
+[[ $(cat "$S/etc/samba/fog-shares.conf") != *web* ]] && ok || bad "its text has no mark"
+other=00000000-0000-0000-0000-000000000000
+for n in on off; do refused "is not marked for the web page" $n plain --if-rev "$other"; done
+run off plain
+for n in on off; do refused "is not marked for the web page" $n plain --if-rev "$other"; done
+for kind in smb nfs; do
+    newServer
+    if [[ $kind == smb ]]; then who=(--guest); else who=(--network 10.0.5.0/24); fi
+    run add "$kind" near "$S/data" "${who[@]}" --web
+    run add "$kind" Media "$S/images/media" --web "${who[@]}"
+    is "$rc" 0 "add --web works ($kind)"
+    has "$out" "the web page of FOG may turn it off and on" "it says what the mark does ($kind)"
+    near=$(value near rev)
+    r1=$(value Media rev)
+    [[ $r1 =~ $uuid && $near =~ $uuid && $near != "$r1" ]] && ok || bad "each share has a random rev ($kind)" "$r1 $near"
+    is "$(value Media marked)" true "it is marked ($kind)"
+    run list
+    has "$out" "  (web)" "list shows the mark ($kind)"
+    # With the rev: works, and the rev stays.
+    run off media --if-rev "$r1"
+    is "$rc" 0 "off --if-rev works ($kind)"
+    is "$(value Media state) $(value Media rev) $(value Media marked)" "off $r1 true" "the rev and the mark stay ($kind)"
+    run off media --if-rev "$r1"
+    is "$rc $(value Media rev)" "0 $r1" "off --if-rev two times is no error and keeps the rev ($kind)"
+    run on media --if-rev "$r1"
+    is "$rc" 0 "on --if-rev works ($kind)"
+    is "$(value Media state) $(value Media rev) $(value Media marked)" "on $r1 true" "the rev and the mark stay again ($kind)"
+    run on media --if-rev "$r1"
+    is "$rc $(value Media rev)" "0 $r1" "on --if-rev two times is no error and keeps the rev ($kind)"
+    # Without it: a new one each time, also when there is nothing to turn. The
+    # old one is refused from then on.
+    seen=" $r1 "
+    for n in on off off on; do
+        run $n media
+        is "$rc" 0 "$n works without the rev ($kind)"
+        r2=$(value Media rev)
+        [[ $r2 =~ $uuid && $seen != *" $r2 "* ]] && ok || bad "$n makes a new rev ($kind)" "$r2"
+        seen+="$r2 "
+        refused "has another rev now" $n media --if-rev "$r1"
+    done
+    is "$(value near rev) $(value near state)" "$near on" "the other share keeps its rev ($kind)"
+    [[ $kind == nfs ]] || for n in "" x "$other " "$r2"$'\n' '*'; do refused "--if-rev needs a rev" off media --if-rev "$n"; done
+    run remove media
+    run add "$kind" media "$S/images/media" "${who[@]}"
+    is "$(value media marked)" false "a share that is added again without --web is not marked ($kind)"
+done
+
+# --- list --json ---------------------------------------------------------------------------------
+newServer
+run list --json
+is "$rc $(php -r 'echo json_encode(json_decode($argv[1]));' "$out")" "0 []" "no share is an empty list"
+run add smb Guests "$S/data/my files" --guest
+run add smb media "$media" --users 'ann, @staff,DOM\bob' --network 10.0.5.0/24 --network fd00:5::/64
+run add nfs disk "$S/images/media" --network 10.0.0.0/8 --web
+run off media; run off disk
+rev=$(value disk rev)
+run list --json
+is "$rc" 0 "list --json works"
+is "$(php -r 'echo json_encode(json_decode($argv[1]), JSON_UNESCAPED_SLASHES);' "$out")" \
+    "[{\"name\":\"Guests\",\"kind\":\"smb\",\"path\":\"$S/data/my files\",\"who\":{\"users\":[],\"guest\":true,\"networks\":[]},\"marked\":false,\"state\":\"on\",\"rev\":null},$(
+    )"'{"name":"disk","kind":"nfs","path":"'"$S/images/media"'","who":{"users":[],"guest":false,"networks":["10.0.0.0/8"]},"marked":true,"state":"off","rev":"'"$rev"'"},'$(
+    )'{"name":"media","kind":"smb","path":"'"$media"'","who":{"users":["ann","@staff","DOM\\bob"],"guest":false,"networks":["10.0.5.0/24","fd00:5::/64"]},"marked":false,"state":"off","rev":null}]' \
+    "the whole answer"
+has "$out" 'DOM\\bob' "a \\ is escaped"
+# A file that somebody changed by hand must not break the JSON.
+newServer
+run add smb media "$media" --guest
+{ printf '[evil"\\name]\n    path = /a"b\\c\td%be\x01f&\n' '\xff'; printf '    valid users = x"y\\z\n[global]\n'; } > "$work/evil"
+sed -i '/^\[global\]$/d' "$S/etc/samba/fog-shares.conf"; cat "$work/evil" >> "$S/etc/samba/fog-shares.conf"
+run list --json
+is "$(php -r '$a = json_decode($argv[1], true); echo $a[1]["name"], "|", bin2hex($a[1]["path"]), "|", $a[1]["who"]["users"][0], "|", count($a);' "$out")" \
+    "evil\"\\name|$(printf '/a"b\\c\td\xef\xbf\xbde\x01f&' | od -An -v -tx1 | tr -d ' \n')|x\"y\\z|2" "every value is escaped"
+
+# --- off and on: failures ------------------------------------------------------------------------
+newServer
+run add smb media "$media" --guest --web
+touch "$STUB/reload-fails"
+run off media
+has "$out" "can still be shared until you restart Samba. Then run 'off media' again." "it says what to do"
+still "Samba does not reload"
+rev=$(value media rev)
+run off media
+still "Samba does not reload the second time"
+[[ $(value media rev) != "$rev" ]] && ok || bad "an off that fails again makes a new rev all the same"
+rev=$(value media rev)
+rm "$STUB/reload-fails"
+run off media --if-rev "$rev"
+is "$rc $(value media state) $(value media rev)" "0 off $rev" "off again finishes it"
+touch "$STUB/reload-fails"
+run on media
+is "$rc" 1 "on: Samba does not reload"
+[[ $(cat "$S/etc/samba/fog-shares.conf") != *"[media]"* ]] && ok || bad "the share is out of the file again"
+is "$(value media state)" "still shared" "nobody knows what Samba has now, so the state is not off"
+rm "$STUB/reload-fails"
+run on media
+is "$rc $(value media state)" "0 on" "on works from there"
+# Reloads fail one time only: the rollback is confirmed.
+run off media
+cat > "$work/once" <<'EOF'
+reloadSamba() { SAMBA_STOPPED=0; [[ -e $STUB/once ]] || { touch "$STUB/once"; return 1; }; }
+EOF
+runWith ". $work/once" on media
+is "$rc" 1 "on: one reload fails"
+has "$out" "The old configuration is back" "the rollback works"
+is "$(value media state)" off "the share is off"
+has "$(cat "$STUB/log")" "close-share media" "a client that connected before the rollback is closed"
+rm "$STUB/once"; touch "$STUB/smbcontrol-fails"
+runWith ". $work/once" on media
+is "$rc $(value media state)" "1 still shared" "on: such a client stays, so the state is not off"
+rm "$STUB/once" "$STUB/smbcontrol-fails"
+run off media
+is "$rc $(value media state)" "0 off" "off finishes it"
+runWith ". $work/once; eval \"real_\$(declare -f reloadSamba)\"; reloadSamba() { [[ ! -e \$STUB/once ]] || kill -9 \$\$; real_reloadSamba; }" on media
+is "$rc $(value media state)" "137 still shared" "on: a kill before the rollback is confirmed, so the state is not off"
+rm "$STUB/once"
+run off media
+is "$rc $(value media state)" "0 off" "off finishes it again"
+
+newServer
+run add smb media "$media" --guest
+touch "$STUB/smbcontrol-fails"
+run off media
+has "$out" "STILL SHARED with the clients that are connected" "an open connection that stays is said"
+still "Samba does not close the connections"
+rm "$STUB/smbcontrol-fails"
+run remove media
+is "$rc $(value media state)" "0 none" "remove works from there"
+is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "and takes the include line out"
+newServer
+run add smb media "$media" --guest
+touch "$STUB/reload-fails"
+run off media; run remove media
+is "$rc" 1 "remove does not forget a share that it cannot end"
+has "$out" "Then run 'remove media' again" "it says what to do"
+is "$(value media state)" "still shared" "the share is still listed"
+
+newServer
+run add smb media "$media" --guest
+touch "$STUB/testparm-fails"
+run off media
+has "$out" "Samba can keep the share until it reads a correct file" "an error in smb.conf is said"
+rm "$STUB/testparm-fails"
+still "smb.conf has an error"
+newServer
+run add smb media "$media" --guest
+touch "$STUB/samba-stopped"
+run off media
+is "$rc $(value media state)" "0 off" "a Samba that does not run shares nothing"
+
+newServer
+run add nfs media "$media" --network 10.0.5.0/24
+touch "$STUB/etab-stuck" "$STUB/unexport-fails"
+run off media
+has "$out" "$media is STILL SHARED over NFS. Restart the NFS server to end it. Then run 'off media' again." "an export that stays is said"
+still "the export stays"
+run off media
+still "the export stays the second time"
+# "on" gives a new fsid. The export with the old one must not be forgotten.
+before=$(state)
+refused "STILL SHARED" on media
+is "$(state)" "$before" "on: the definition keeps the fsid of the export that stays"
+run off media
+still "the export stays after a failed on"
+run remove media
+is "$rc $(value media state)" "1 still shared" "remove does not forget it after a failed on"
+rm "$STUB/etab-stuck" "$STUB/unexport-fails"
+run on media
+is "$rc $(value media state) $(etab | grep -c "^$media[[:blank:]]")" "0 on 1" "on ends the old export, then makes one new export"
+has "$out" "was in the state 'still shared', so it was turned off first" "it says so"
+run off media
+is "$rc $(value media state)" "0 off" "off again ends the export"
+# The table counts, whatever the definition says.
+printf '%s\t10.0.5.0/24(ro,sync,%s,sec=sys)\n' "$media" "$(grep '^fsid=' "$S/etc/fog/shares-off/media.share")" >> "$S/etab"
+is "$(value media state)" "still shared" "a share that is off and exported is not off"
+touch "$STUB/exportfs-fails"
+: > "$S/etab"
+run on media
+is "$rc" 1 "on: the NFS server does not take the share"
+is "$(value media state)" off "the share stays off"
+newServer
+run add nfs media "$media" --network 10.0.5.0/24
+grep '^/' "$S/etc/exports.d/fog-shares.exports" >> "$S/etc/exports"
+run off media
+has "$out" "$S/etc/exports also exports $media" "the file that still exports the folder is named"
+still "a file of the administrator has the same line"
+
+# --- off and on: a full disk, and a kill -----------------------------------------------------------
+# A full disk, at each write. The first one is the definition.
+newServer
+run add smb media "$media" --users 'DOM\bob' --web
+before=$(state)
+out=$(trap '' XFSZ; ulimit -f 0; run off media 2>/dev/null; printf '%s\nrc=%s' "$out" "$rc")
+is "${out##*rc=}" 1 "off: no room for the definition is an error"
+has "$out" "Could not write $S/etc/fog/shares-off/media.share. Nothing was changed." "it says so"
+is "$(state)" "$before" "nothing changes, and no part of a definition is left"
+echo 1 > "$STUB/mv-fails"
+refused "Could not write $S/etc/fog/shares-off/media.share. Nothing was changed." off media
+is "$(rm "$STUB/mv-fails"; value media state)" on "the share is still on"
+echo 2 > "$STUB/mv-fails"
+refused "The folder is still shared" off media
+is "$(rm "$STUB/mv-fails"; value media state)" on "the share is still on when its file cannot change"
+echo 3 > "$STUB/mv-fails"
+run off media
+rm "$STUB/mv-fails"
+still "the last write fails"
+run off media
+is "$rc $(value media state)" "0 off" "off again finishes it"
+before=$(state)
+out=$(trap '' XFSZ; ulimit -f 0; run on media 2>/dev/null; printf '%s\nrc=%s' "$out" "$rc")
+is "${out##*rc=}" 1 "on: no room is an error"
+has "$out" "Nothing was changed." "it says so"
+is "$(state)" "$before" "the share stays off"
+# Without the include line, so that on would make a copy of smb.conf.
+printf '%s\n' "$smbconf" > "$S/etc/samba/smb.conf"
+echo 1 > "$STUB/mv-fails"
+refused "Could not write $S/etc/fog/shares-off/media.share. Nothing was changed." on media
+echo 1 > "$STUB/mv-fails"
+run remove media
+is "$rc" 0 "remove has no file to change without the include line"
+rm "$STUB/mv-fails"
+run add smb media "$media" --guest
+run off media
+echo 1 > "$STUB/mv-fails"
+refused "Could not change" remove media
+[[ $out != *"still shared"* ]] && ok || bad "remove does not say that a share that is off is shared" "$out"
+rm "$STUB/mv-fails"
+
+# A kill at each point.
+newServer
+run add smb media "$media" --guest
+runWith 'endShare() { kill -9 $$; }' off media
+[[ -e $S/etc/fog/shares-off/media.share ]] && ok || bad "a kill after the definition leaves it"
+is "$rc $(value media state)" "137 on" "stored and active at once counts as active"
+run remove media
+is "$(value media state)" none "remove clears the two"
+[[ ! -e $S/etc/fog/shares-off/media.share ]] && ok || bad "the definition is gone too"
+run add smb media "$media" --guest
+runWith 'closeShare() { kill -9 $$; }' off media
+is "$rc $(value media state)" "137 still shared" "a kill before the end is confirmed: not off"
+run off media
+is "$rc $(value media state)" "0 off" "off finishes it"
+runWith 'rm() { case "$*" in *shares-off*) kill -9 $$ ;; esac; command rm "$@"; }' on media
+is "$rc $(value media state)" "137 on" "a kill after on made it active: on"
+has "$(cat "$S/etc/fog/shares-off/media.share")" "ended=0" "its definition does not say off"
+# As after an old copy of the file came back.
+sed -i 's/^ended=.*/ended=1/' "$S/etc/fog/shares-off/media.share"
+touch "$STUB/reload-fails"
+run remove media
+is "$rc $(value media state)" "1 none" "a remove that fails does not leave a share that says off"
+rm "$STUB/reload-fails"
+
+# --- a definition that must not be used ----------------------------------------------------------
+newServer
+off="$S/etc/fog/shares-off"
+run add nfs media "$media" --network 10.0.5.0/24 --web
+run add smb good "$S/data/my files" --guest
+run off media
+cp -p "$off/media.share" "$work/def"
+# Put the definition back after a check of a wrong one.
+restore() { rm -rf "$off/media.share"; cp -p "$work/def" "$off/media.share"; }
+# Every command refuses the file. The commands share one check, so one of them
+# is enough for the many damaged files below.
+wrong() {
+    refused "so it is not used" on media
+    run list
+    is "$rc" 1 "list is not complete, so it is an error: $1"
+    has "$out" "WARNING: $off/media.share" "list names the file: $1"
+    has "$out" "smb  good" "the other shares are listed: $1"
+    restore
+}
+: > "$off/media.share"
+for n in "off media" "remove media" "off media --if-rev 00000000-0000-0000-0000-000000000000"; do refused "so it is not used" $n; done
+refused "" add smb media "$media" --guest
+is "$(value good state) $(value media state)" "on none" "the JSON has the other share"
+wrong "empty"
+sed -i '$d' "$off/media.share"; wrong "the end is missing"
+head -c 100 "$work/def" > "$off/media.share"; wrong "half of it"
+echo more >> "$off/media.share"; wrong "more after the end"
+head -c 300 /dev/urandom > "$off/media.share"; wrong "noise"
+for n in 's/^kind=.*/kind=ftp/' 's/^kind=.*/kind=smb/' 's/^name=.*/name=other/' 's/^path=.*/path=relative/' 's/^path=.*/path=\/a"b/' \
+    's/^guest=.*/guest=1/' 's/^guest=.*/guest=/' 's/^networks=.*/networks=/' 's/^networks=.*/networks=*/' 's/^web=.*/web=0/' 's/^web=.*/web=yes/' \
+    's/^rev=.*/rev=/' 's/^rev=.*/rev=x/' 's/^fsid=.*/fsid=/' 's/^fsid=.*/fsid=1 2/' 's/^ended=.*/ended=/' 's/^path=/Path=/' '1s/^/#/' 's/$/\r/'; do
+    sed -i "$n" "$off/media.share"; wrong "$n"
+done
+chmod 620 "$off/media.share"; wrong "another account can change it"
+chmod 602 "$off/media.share"; wrong "every account can change it"
+printf '%s' "$off/media.share" > "$STUB/foreign"
+for n in on off remove; do refused "not a file that only root can change" $n media; done
+rm "$STUB/foreign"
+mkdir "$S/elsewhere"
+cp -p "$work/def" "$S/elsewhere/media.share"
+ln -sf "$S/elsewhere/media.share" "$off/media.share"; wrong "a link"
+ln -sf "$S/none" "$off/media.share"; wrong "a link to nothing"
+rm "$off/media.share"; mkdir "$off/media.share"; wrong "a folder"
+# At the place where off writes: the link is not followed and not replaced.
+run on media
+ln -s "$S/elsewhere/media.share" "$off/media.share"
+refused "Could not write $off/media.share. Nothing was changed." off media
+cmp -s "$work/def" "$S/elsewhere/media.share" && ok || bad "the file that the link names is as it was"
+is "$(value media state)" on "the share stays on"
+rm "$off/media.share"
+mkdir "$off/media.share"
+refused "Could not write $off/media.share. Nothing was changed." off media
+rmdir "$off/media.share"
+# The folder of the definitions.
+run off media
+chmod 770 "$off"
+for n in "on media" "off media" "remove media" "off good" "add smb x $media --guest" list "list --json"; do
+    refused "must be a folder of root" $n
+done
+chmod 700 "$off"
+printf '%s' "$off" > "$STUB/foreign"
+refused "must be a folder of root" on media
+rm "$STUB/foreign"
+mv "$off" "$S/elsewhere/off"; ln -s "$S/elsewhere/off" "$off"
+refused "must be a folder of root" on media
+rm "$off"; mv "$S/elsewhere/off" "$off"
+run on media
+is "$rc" 0 "it works again after that"
+
+# "on" does not trust the stored values: it runs the checks of "add".
+newServer
+off="$S/etc/fog/shares-off"
+run add smb media "$media" --users ann
+run off media
+cp -p "$off/media.share" "$work/def"
+while IFS='|' read -r change want; do
+    sed -i "$change" "$off/media.share"
+    refused "$want" on media
+    is "$(value media state)" off "the share stays off: $change"
+    cp -p "$work/def" "$off/media.share"
+done <<EOF
+s/^users=.*/users=root/|--users cannot name root
+s/^users=.*/users=ann, toor/|--users cannot name root
+s/^networks=.*/networks=0.0.0.0\/0/|too wide
+s/^path=.*/path=\/etc/|/etc is a system folder
+EOF
+sed -i "s|^path=.*|path=$S/opt/fog/snapins|" "$off/media.share"
+refused "FOG keeps for itself" on media
+cp -p "$work/def" "$off/media.share"
+printf '[media]\n\tpath = /srv/z\n' >> "$S/etc/samba/smb.conf"
+refused "Samba already has a share" on media
+
+# --- the folder of a share that is off changed ---------------------------------------------------
+for kind in smb nfs; do
+    newServer
+    if [[ $kind == smb ]]; then who=(--guest); else who=(--network 10.0.5.0/24); fi
+    mkdir -p "$S/data/up/a b"
+    run add "$kind" share "$S/data/up/a b" "${who[@]}"
+    # Gone while it is on: off works, on does not.
+    mv "$S/data/up/a b" "$S/data/moved"
+    run off share
+    is "$rc $(value share state)" "0 off" "off works without the folder ($kind)"
+    refused "is not a folder" on share
+    is "$(value share state)" off "the share stays off ($kind)"
+    # A link to the same files, and to a folder that a share cannot have.
+    ln -s "$S/data/moved" "$S/data/up/a b"
+    refused "is a link now" on share
+    ln -sfn "$S/opt/fog" "$S/data/up/a b"
+    refused "FOG keeps for itself" on share
+    rm "$S/data/up/a b"
+    mkdir "$S/data/up2" "$S/data/up2/a b"; rmdir "$S/data/up"; ln -s "$S/data/up2" "$S/data/up"
+    refused "is a link now" on share
+    rm "$S/data/up"; mkdir "$S/data/up"; mv "$S/data/moved" "$S/data/up/a b"
+    # An image was captured into it.
+    touch "$S/data/up/a b/d1p1.img"
+    refused "folder of a captured image" on share
+    rm "$S/data/up/a b/d1p1.img"
+    run on share
+    is "$rc $(value share state)" "0 on" "on works when the folder is as it was ($kind)"
+    run off share
+    rm -r "$S/data/up"
+    run remove share
+    is "$rc $(value share state)" "0 none" "remove clears a share that is off without the folder ($kind)"
+    has "$out" "does not exist now" "and says that the folder is gone ($kind)"
+done
 
 # --- where a folder really is --------------------------------------------------------------------
 # From a Fedora laptop: / and /home are subvolumes of one btrfs disk. Then a
@@ -748,6 +1316,65 @@ is "$st" 0 "five runs at once all work"
 is "$(grep -c '^\[p' "$S/etc/samba/fog-shares.conf")" 5 "no run loses the share of another"
 is "$(grep -c '^include' "$S/etc/samba/smb.conf")" 1 "one include line after five runs"
 
+# --- off and on at the same time --------------------------------------------------------------------
+# The rev changes while a command waits for the lock: this shell has the lock and
+# runs an "off" without one, as the run that had it.
+newServer
+for want in on off; do
+    run add smb "$want" "$media" --guest --web
+    [[ $want == off ]] || run off on
+    rev=$(value "$want" rev)
+    exec 8>"$S/lock"; /usr/bin/flock 8
+    : > "$STUB/log"
+    (exec 8>&-; run "$want" "$want" --if-rev "$rev"; printf '%s %s' "$rc" "$out" > "$S/waiter") & waiter=$!
+    # flock runs in the waiter as soon as it asks for the lock.
+    for i in {1..100}; do grep -q "flock -n" "$STUB/log" && break; sleep 0.1; done
+    has "$(cat "$STUB/log")" "flock -n" "a command waits for the lock ($want)"
+    if [[ $want == off ]]; then runWith 'takeLock() { :; }' off off; else runWith 'takeLock() { :; }' off on; fi
+    is "$rc" 0 "the run that has the lock works ($want)"
+    now=$(value "$want" rev)
+    exec 8>&-
+    wait "$waiter"
+    has "$(cat "$S/waiter")" "1 Error: The share '$want' has another rev now" "the rev is checked after the lock ($want)"
+    is "$(value "$want" state) $(value "$want" rev)" "off $now" "the command that waited changes nothing ($want)"
+done
+
+# Another run turns the share just after a list read the two files, and then just
+# before it reads them.
+newServer
+run add smb media "$media" --guest
+other='eval "real_$(declare -f activeShares)"
+turn() { (activeShares() { real_activeShares; }; main "$1" media >/dev/null 2>&1); }'
+run off media
+runWith "$other; activeShares() { real_activeShares; turn on; }" list
+has "$out" "smb  media" "list shows a share that goes on while it reads"
+is "$(value media state)" on "the other run was between the two reads"
+runWith "$other; activeShares() { turn off; real_activeShares; }" list
+has "$out" "smb  media" "list shows a share that goes off while it reads"
+is "$(value media state)" off "the other run was before the read"
+
+# Many at once: each works, and the share is in one place at the end.
+for kind in smb nfs; do
+    newServer
+    if [[ $kind == smb ]]; then who=(--guest); else who=(--network 10.0.5.0/24); fi
+    run add "$kind" media "$media" "${who[@]}" --web
+    pids=()
+    for i in 1 2; do
+        for n in on off; do (run $n media; exit "$rc") & pids+=($!); done
+    done
+    # A list at any time has the share one time.
+    seen=""
+    for i in 1 2 3 4 5 6; do seen+=" $(value media name)"; done
+    is "$seen" " media media media media media media" "a list never misses a share that another run turns ($kind)"
+    st=0; for p in "${pids[@]}"; do wait "$p" || st=1; done
+    is "$st" 0 "every on and off works ($kind)"
+    now=$(value media state)
+    if [[ $now == on ]]; then want=0; else want=1; fi
+    is "$now $(find "$S/etc/fog/shares-off" -type f | wc -l)" "$([[ $want -eq 0 ]] && echo on || echo off) $want" "the share is on or off, not between ($kind)"
+    run off media
+    is "$rc $(value media state)" "0 off" "and off works after that ($kind)"
+done
+
 # --- a missing server ---------------------------------------------------------------------------
 for id in 'debian|apt-get install' 'rocky|dnf install' 'arch|pacman -S' 'alpine|apk add'; do
     printf 'ID=%s\n' "${id%|*}" > "$S/os"
@@ -775,7 +1402,87 @@ run add smb media "$media" --guest
 touch "$STUB/reload-fails"
 out=$(error_log="$S/err"; . "$root/lib/common/uninstall.sh"; _removeFogShares; echo "rc=$? $fogShareText")
 has "$out" "rc=0 WARNING: Samba did not reload" "the uninstaller says that Samba did not reload, and goes on"
+
+newServer
+run add smb media "$media" --guest; run off media
+touch "$STUB/reload-fails"
+out=$(error_log="$S/err"; . "$root/lib/common/uninstall.sh"; _removeFogShares; echo "rc=$? $fogShareText")
+is "$out" "rc=0 " "with every share off, a Samba that does not reload shares nothing"
+
+# Shares that are off, one whose end failed, and the copy that the installer made.
+newServer
+run add smb media "$media" --guest; run off media
+run add smb kept "$S/data/my files" --guest
+mkdir -p "$S/data/p" "$S/data/q"; run add nfs disk "$S/data/p" --network 10.0.0.0/8; run off disk
+run add nfs stuck "$S/data/q" --network 10.0.0.0/8
+touch "$STUB/etab-stuck" "$STUB/unexport-fails"; run off stuck; rm "$STUB/unexport-fails"
+is "$(value stuck state)" "still shared" "a share that did not end"
+echo x > "$S/etc/fog/shares-off/bad.share"
+mkdir -p "$S/opt/fog/bin"; cp "$script" "$S/opt/fog/bin/fog-share"; touch "$S/opt/fog/bin/other"
+: > "$STUB/log"
+out=$(error_log="$S/err"; fogprogramdir="$S/opt/fog"; . "$root/lib/common/uninstall.sh"; _fogShareFiles; _removeFogShares; echo "rc=$? $fogShareText")
+for n in media disk stuck bad; do has "$out" "shares-off/$n.share" "the uninstaller names the definition: $n"; done
+has "$out" "rc=0" "the uninstaller step works with shares that are off"
+is "$(find "$S/etc/fog" -mindepth 1)" "" "no definition is left"
+is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "the include line is out"
+[[ ! -e $S/etc/samba/fog-shares.conf && ! -e $S/etc/exports.d/fog-shares.exports ]] && ok || bad "both files are gone"
+[[ $(etab) != *"$S/data/q"* ]] && ok || bad "the share that did not end is ended" "$(etab)"
+is "$(ls "$S/opt/fog/bin")" other "the copy of the script is gone, and another command stays"
+has "$out" "WARNING: $S/etc/fog/shares-off/bad.share cannot be read, so it is not known if its share has ended" "the damaged definition is said"
+# The share that did not end is the only one, so there is no exports file.
+for n in works stays; do
+    newServer
+    run add nfs stuck "$S/data/media" --network 10.0.0.0/8
+    run add nfs disk "$S/images/media" --network 10.0.0.0/8; run off disk
+    touch "$STUB/etab-stuck" "$STUB/unexport-fails"; run off stuck
+    run remove disk
+    [[ ! -e $S/etc/exports.d/fog-shares.exports ]] && ok || bad "no exports file is there"
+    [[ $n == stays ]] || rm "$STUB/etab-stuck" "$STUB/unexport-fails"
+    out=$(error_log="$S/err"; . "$root/lib/common/uninstall.sh"; _removeFogShares; echo "rc=$? $fogShareText")
+    if [[ $n == works ]]; then
+        # The warning is about the folder of the administrator that is not there.
+        is "${out%% *} $(grep -c "^$S/data/media" "$S/etab")" "rc=0 0" "the uninstaller ends it without an exports file"
+    else
+        is "${out%% *}" "rc=1" "the uninstaller fails when it stays"
+        has "$out" "$S/data/media is still shared over NFS" "and names the folder"
+    fi
+done
+# From a folder without bin/fog-share.sh, the copy does the work.
+newServer
+run add nfs disk "$S/data/media" --network 10.0.0.0/8
+mkdir -p "$S/opt/fog/bin" "$S/lib/common"
+cp "$script" "$S/opt/fog/bin/fog-share"; cp "$root/lib/common/uninstall.sh" "$S/lib/common/"
+out=$(error_log="$S/err"; fogprogramdir="$S/opt/fog"; . "$S/lib/common/uninstall.sh"; _removeFogShares; echo "rc=$?")
+is "$out $(etab | grep -c media)" "rc=0 0" "the uninstaller uses the copy"
+[[ ! -e $S/opt/fog/bin ]] && ok || bad "then it removes the copy, and the empty folder"
+
+# The installer. install(1) cannot give a file to root here, so the owner is
+# checked in its arguments.
+newServer
+out=$(
+    . "$root/lib/common/functions.sh" >/dev/null 2>&1
+    dots() { :; }
+    errorStat() { echo "st=$1"; }
+    chown() { :; }
+    install() {
+        echo "$*" > "$S/install"
+        local -a a=()
+        while [[ $# -gt 0 ]]; do case "$1" in -o|-g) shift 2 ;; *) a+=("$1"); shift ;; esac; done
+        command install "${a[@]}"
+    }
+    umask 077
+    error_log="$S/err" workingdir="$root/bin" fogprogramdir="$S/opt/fog"
+    installUtilities
+)
+is "$out" "st=0" "the installer copies the script"
+has "$(cat "$S/install")" "-o root -g root -m 0755" "it gives the copy to root"
+cmp -s "$script" "$S/opt/fog/bin/fog-share" && ok || bad "the copy is the script"
+is "$(stat -c %a "$S/opt/fog/bin/fog-share") $(stat -c %A "$S/opt/fog/bin" | cut -c10)" "755 x" "every account can start it"
+bash "$S/opt/fog/bin/fog-share" --help | grep '^  fog-share off <name>' >/dev/null && ok || bad "the copy runs under its own name"
 body=$(sed -n '/^uninstallFOG() {/,$p' "$root/lib/common/uninstall.sh")
+has "$body" '_ifPresent "$fogprogramdir/bin/fog-share"' "uninstallFOG names the copy"
+is "$(grep -oE '^ +(_removeFogShares|_removeEtcFog)' <<< "$body" | tr -d ' ' | tr '\n' ' ')" "_removeFogShares _removeEtcFog " \
+    "the definitions are read before /etc/fog goes"
 has "$body" "_fogShareFiles" "uninstallFOG names the shares"
 has "$body" "_fogShareCopies" "uninstallFOG names the copies"
 has "$body" 'echo "$fogShareText"' "uninstallFOG shows what the step says"

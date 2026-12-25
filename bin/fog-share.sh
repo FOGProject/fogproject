@@ -16,19 +16,22 @@
 #   You should have received a copy of the GNU General Public License
 #   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-# Adds, lists and removes read-only SMB and NFS shares of a folder on this
-# server or storage node (#3808, ADR 0053). The administrator runs it as root.
-# The web server must never run it: it opens files to the network.
+# Adds, lists, turns off and on, and removes read-only SMB and NFS shares of a
+# folder on this server or storage node (#3808, #3817, ADR 0053). The
+# administrator runs it as root. The web server must never run it: it opens
+# files to the network.
 #
-# It owns two files and one line:
+# It owns two files, one line and one folder:
 #
 #   /etc/samba/fog-shares.conf         the SMB shares
 #   /etc/exports.d/fog-shares.exports  the NFS shares
 #   /etc/samba/smb.conf                one marked "include" line, last
+#   /etc/fog/shares-off/<name>.share   one file for each share that is off
 #
 # The installer does not touch these files, so an update keeps the shares.
 # lib/common/uninstall.sh removes them. Both that file and the test source
-# this script, so nothing runs at the top level except main, at the end.
+# this script, so nothing runs at the top level except main, at the end. The
+# installer copies the script to bin/fog-share in the program folder of FOG.
 
 set -u
 # A range such as [A-Z] in the checks below must mean ASCII.
@@ -38,6 +41,7 @@ SMB_CONF="${FOG_SHARE_SMB_CONF:-/etc/samba/smb.conf}"
 SMB_SHARES="${FOG_SHARE_SMB_SHARES:-/etc/samba/fog-shares.conf}"
 NFS_CONF="${FOG_SHARE_NFS_CONF:-/etc/exports}"
 NFS_SHARES="${FOG_SHARE_NFS_SHARES:-/etc/exports.d/fog-shares.exports}"
+OFF_DIR="${FOG_SHARE_OFF_DIR:-/etc/fog/shares-off}"
 LOCK_FILE="${FOG_SHARE_LOCK:-/run/fog-share.lock}"
 FOG_CONF="${FOG_SHARE_FOG_CONF:-/etc/fog/fog.conf}"
 OS_RELEASE="${FOG_SHARE_OS_RELEASE:-/etc/os-release}"
@@ -74,12 +78,36 @@ NOT_BACK=""
 SAMBA_STOPPED=0
 SMB_COPY=""
 
+# The share that a command works on. USERS is the value of "valid users",
+# NETWORKS has spaces between the networks. REV is empty without the mark for
+# the web page. STATE is one of: on, not active, off, still shared.
+SH_KIND="" SH_NAME="" SH_PATH="" SH_USERS="" SH_GUEST=0 SH_NETWORKS="" SH_WEB=0 SH_REV="" SH_FSID="" SH_STATE=""
+# Between the fields of a share in the output of a function. Not a tab: read
+# would make one of two tabs, and lose an empty field.
+SEP=$'\x1f'
+# Why readOff refused a file.
+REASON=""
+# 1 from the definition that "off" writes until the share has ended.
+OFF_PENDING=0
+# 1 while "on" makes a share active.
+TURNING_ON=0
+# What to do when the end of a share failed, for the end of a message.
+AGAIN=""
+
+NAME_FORM='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+# The characters that FOG accepts in the path of a storage pool. Samba reads %,
+# " and a \ at the end of a line; exports reads #, " and \.
+PATH_FORM='^/[A-Za-z0-9._ /-]*$'
+REV_FORM='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+
 usage() {
     cat <<USAGE
 Usage:
-  $(basename "$0") add smb <name> <path> (--users "a,@group" | --guest) [--network CIDR ...]
-  $(basename "$0") add nfs <name> <path> --network CIDR [--network CIDR ...]
-  $(basename "$0") list
+  $(basename "$0") add smb <name> <path> (--users "a,@group" | --guest) [--network CIDR ...] [--web]
+  $(basename "$0") add nfs <name> <path> --network CIDR [--network CIDR ...] [--web]
+  $(basename "$0") list [--json]
+  $(basename "$0") off <name> [--if-rev REV]
+  $(basename "$0") on <name> [--if-rev REV]
   $(basename "$0") remove <name>
   $(basename "$0") --help
 
@@ -90,6 +118,14 @@ Shares a folder of this server read-only. There is no writable share.
   --network  only computers in this network can open the share, for example
              10.0.5.0/24. Repeat it for more networks. NFS has no sign-in, so
              an NFS share needs it.
+  --web      mark the share: the web page of FOG may turn it off and on. To
+             mark a share that exists, remove it, then add it with --web.
+  --if-rev   only when the share still has this rev. 'list --json' shows the
+             rev of a marked share. Every 'on' and 'off' without --if-rev
+             gives the share a new one.
+
+'off' ends a share and keeps its definition. 'on' checks the folder again and
+shares it again. An NFS client must mount the share again after that.
 
 Limits:
   - A folder in the image store can be replaced with a link by the storage
@@ -118,7 +154,12 @@ keepFile() {
         [[ ${TMP_FILES[i]} != "$1" ]] || unset "TMP_FILES[i]"
     done
 }
-cleanup() { [[ ${#TMP_FILES[@]} -eq 0 ]] || rm -f -- "${TMP_FILES[@]}"; }
+cleanup() {
+    [[ ${#TMP_FILES[@]} -eq 0 ]] || rm -f -- "${TMP_FILES[@]}"
+    # An "off" that did not take the share out of its file changed nothing, so
+    # its definition goes.
+    [[ $OFF_PENDING -eq 0 ]] || ! { smbNames; nfsNames; } | hasName "$SH_NAME" || rm -f -- "$(offFile "$SH_NAME")"
+}
 requireRoot() { [[ $EUID -eq 0 ]] || die "Run this as root."; }
 
 # Make a temporary file next to $1 and put its name in $REPLY. The same folder,
@@ -201,7 +242,7 @@ requireServer() {
 # A share name goes into a section header of Samba and into a comment line of
 # the exports file. $ is refused, so print$ and ipc$ are too.
 checkName() {
-    [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] ||
+    [[ $1 =~ $NAME_FORM ]] ||
         die "The name can hold only letters, digits, '.', '_' and '-', 64 at most, and starts with a letter or a digit."
     case "${1,,}" in
         global|homes|printers) die "Samba uses the name '$1' itself. Choose another name." ;;
@@ -475,16 +516,13 @@ checkFolder() {
     local raw="$1" path a c d r top first hit stored
     local -a homes varPlaces
     local private='dev dev-https postdownloadscripts postinitscripts fos-scripts'
-    # The characters that FOG accepts in the path of a storage pool. Samba
-    # reads %, " and a \ at the end of a line; exports reads #, " and \.
-    local chars='^/[A-Za-z0-9._ /-]*$'
     local refuse="The folder has a character that a share cannot use. Use only letters, digits, spaces, '.', '_' and '-'."
     [[ $raw == /* ]] || die "Give the full path of the folder. It starts with /."
-    [[ $raw =~ $chars ]] || die "$refuse"
+    [[ $raw =~ $PATH_FORM ]] || die "$refuse"
     # The x keeps a line end that is part of a name. Without it, bash drops it.
     path=$(readlink -f "$raw" && printf x) || die "There is no folder $raw."
     path="${path%$'\nx'}"
-    [[ $path =~ $chars ]] || die "$refuse"
+    [[ $path =~ $PATH_FORM ]] || die "$refuse"
     [[ -d $path ]] || die "$path is not a folder."
     # Samba drops a space at the end of a value.
     [[ "$path/" != *" /"* && $path != *"/ "* ]] || die "A folder name in the path starts or ends with a space. A share cannot use it."
@@ -588,7 +626,7 @@ checkOwnFile() {
 }
 
 smbNames() { [[ ! -f $SMB_SHARES ]] || sed -n 's/^\[\(.*\)\]$/\1/p' "$SMB_SHARES" | grep -vx global; }
-nfsNames() { [[ ! -f $NFS_SHARES ]] || sed -n 's/^# share: //p' "$NFS_SHARES"; }
+nfsNames() { [[ ! -f $NFS_SHARES ]] || awk '$1 == "#" && $2 == "share:" { print $3 }' "$NFS_SHARES"; }
 
 # Whether a line of stdin is the name $1. Samba ignores the letter case and
 # the spaces of a section name.
@@ -601,7 +639,170 @@ smbWithout() {
     awk -v want="[${1,,}]" '/^\[/ { skip = (tolower($0) == want) } !skip' "$SMB_SHARES"
 }
 nfsWithout() {
-    awk -v want="# share: ${1,,}" 'skip { skip = 0; next } tolower($0) == want { skip = 1; next } 1' "$NFS_SHARES"
+    awk -v want="${1,,}" 'skip { skip = 0; next } $1 == "#" && $2 == "share:" && tolower($3) == want { skip = 1; next } 1' "$NFS_SHARES"
+}
+
+# One line for each share in the two files: the fields of SH_*, $SEP between them.
+# The mark and the rev are a comment beside the share: "# web: <rev>" in its
+# section of Samba, or "web:<rev>" after its name in the exports file. So one
+# rename of the file changes the share and its rev together.
+activeShares() {
+    local state="not active"
+    if [[ -f $SMB_CONF ]] && hasAnyInclude "$SMB_CONF"; then state=on; fi
+    [[ ! -f $SMB_SHARES ]] || awk -v S="$SEP" -v state="$state" '
+        function show() {
+            if (name != "" && name != "global")
+                print "smb" S name S path S users S guest S nets S web S rev S "" S state
+        }
+        /^\[/ { show(); name = substr($0, 2, length($0) - 2); path = users = nets = rev = ""; guest = web = 0; next }
+        /^ *# web:/ { web = 1; rev = $3 }
+        { v = $0; sub(/^[^=]*= ?/, "", v) }
+        /^ *path =/ { path = v }
+        /^ *guest ok = yes/ { guest = 1 }
+        /^ *valid users = ./ { users = v }
+        /^ *hosts allow =/ { nets = v; gsub(/,/, "", nets) }
+        END { show() }' "$SMB_SHARES"
+    [[ ! -f $NFS_SHARES ]] || awk -v S="$SEP" '
+        kind == "table" { id = $1; sub(/^[^ ]+ [^ ]+ /, ""); now[id, $0] = 1; next }
+        $1 == "#" && $2 == "share:" { name = $3; web = ($4 ~ /^web:/) ? 1 : 0; rev = web ? substr($4, 5) : ""; next }
+        /^\// {
+            path = $1; gsub(/\\040/, " ", path); nets = ""
+            for (i = 2; i <= NF; i++) { n = $i; sub(/\(.*/, "", n); nets = nets (nets == "" ? "" : " ") n }
+            match($0, /fsid=[0-9]+/); id = substr($0, RSTART + 5, RLENGTH - 5)
+            print "nfs" S name S path S "" S 0 S nets S web S rev S id S ((id, path) in now ? "on" : "not active")
+        }' kind=table <(nfsTable) kind=shares "$NFS_SHARES"
+}
+# Put line $1 of activeShares, offShares or allShares in SH_*.
+readShare() {
+    IFS="$SEP" read -r SH_KIND SH_NAME SH_PATH SH_USERS SH_GUEST SH_NETWORKS SH_WEB SH_REV SH_FSID SH_STATE <<< "$1"
+}
+# Put the share $1 of the two files in SH_*. Returns 1 when they do not have it.
+readActive() {
+    local line
+    line=$(activeShares | awk -v S="$SEP" -v want="${1,,}" '{ split($0, f, S) } tolower(f[2]) == want && !n++')
+    [[ -n $line ]] && readShare "$line"
+}
+
+# --- the shares that are off ----------------------------------------------------
+
+# Each has a definition: a file that only root can read, with the fields of SH_*
+# in this order and "end" after them. The file is never run as shell. "ended=0"
+# says that the end of the share is not confirmed, so it can still be shared.
+OFF_KEYS=(kind name path users guest networks web rev fsid ended)
+
+offFile() { printf '%s/%s.share' "$OFF_DIR" "${1,,}"; }
+offFiles() {
+    local file
+    [[ -d $OFF_DIR && ! -L $OFF_DIR ]] || return 0
+    for file in "$OFF_DIR"/*.share; do [[ ! -e $file && ! -L $file ]] || printf '%s\n' "$file"; done
+}
+# Whether there is a file for share $1, a damaged one too.
+hasOffFile() { local file; file=$(offFile "$1"); [[ -e $file || -L $file ]]; }
+# Whether the account of this script, root, owns $1 and no other account can write to it.
+isRootOnly() {
+    local owner mode
+    read -r owner mode < <(stat -c '%u %a' "$1" 2>/dev/null)
+    [[ $owner == "$EUID" ]] && (( (8#$mode & 8#022) == 0 ))
+}
+checkOffDir() {
+    [[ -e $OFF_DIR || -L $OFF_DIR ]] || return 0
+    [[ -d $OFF_DIR && ! -L $OFF_DIR ]] && isRootOnly "$OFF_DIR" ||
+        die "$OFF_DIR must be a folder of root that no other account can change, and not a link. Correct that first."
+}
+# Whether SH_* can be a share of this script. This finds a damaged definition.
+# "on" runs every check of "add" as well.
+isShare() {
+    local users='^[A-Za-z0-9@\\._, -]*$' networks='^[0-9A-Fa-f:./ ]*$'
+    [[ $SH_NAME =~ $NAME_FORM && $SH_PATH =~ $PATH_FORM && $SH_USERS =~ $users && $SH_NETWORKS =~ $networks ]] || return 1
+    case "$SH_WEB" in
+        0) [[ -z $SH_REV ]] || return 1 ;;
+        1) [[ $SH_REV =~ $REV_FORM ]] || return 1 ;;
+        *) return 1 ;;
+    esac
+    case "$SH_KIND $SH_GUEST" in
+        "smb 0") [[ -n $SH_USERS && -z $SH_FSID ]] ;;
+        "smb 1") [[ -z $SH_USERS && -z $SH_FSID ]] ;;
+        "nfs 0") [[ -z $SH_USERS && -n $SH_NETWORKS && $SH_FSID =~ ^[0-9]{1,9}$ ]] ;;
+        *) return 1 ;;
+    esac
+}
+# Put the definition in file $1 in SH_*. Returns 1, with REASON, for a file that
+# must not be used.
+readOff() {
+    local file="$1" i
+    local -a line=()
+    REASON="$file is not a file that only root can change, so it is not used. Look at it, then delete it by hand."
+    [[ -f $file && ! -L $file ]] && isRootOnly "$file" || return 1
+    REASON="$file is damaged, so it is not used. Look at it, then delete it by hand."
+    mapfile -t line < "$file"
+    i=$((${#OFF_KEYS[@]} + 1))
+    [[ ${#line[@]} -eq $((i + 1)) && ${line[0]} == "$HEADER" && ${line[i]} == end ]] || return 1
+    for i in "${!OFF_KEYS[@]}"; do
+        [[ ${line[i + 1]} == "${OFF_KEYS[i]}="* ]] || return 1
+        line[i + 1]="${line[i + 1]#*=}"
+    done
+    SH_KIND="${line[1]}" SH_NAME="${line[2]}" SH_PATH="${line[3]}" SH_USERS="${line[4]}" SH_GUEST="${line[5]}"
+    SH_NETWORKS="${line[6]}" SH_WEB="${line[7]}" SH_REV="${line[8]}" SH_FSID="${line[9]}"
+    isShare && [[ $(offFile "$SH_NAME") == "$file" ]] || return 1
+    case "${line[10]}" in
+        0) SH_STATE="still shared" ;;
+        1) SH_STATE=off ;;
+        *) return 1 ;;
+    esac
+    if [[ $SH_KIND == nfs && -n $(nfsClients "$SH_PATH" "$SH_FSID") ]]; then SH_STATE="still shared"; fi
+}
+# Write SH_* as a definition. $1 is the value of "ended". The old file stays
+# until the new one is complete. Returns 1 when it cannot be written.
+writeOff() {
+    local file text new
+    isShare && mkdir -p -m 700 "$OFF_DIR" || return 1
+    checkOffDir
+    file=$(offFile "$SH_NAME")
+    # mv would put the new file in a folder, or in the folder that a link names.
+    [[ ! -L $file && ( ! -e $file || -f $file ) ]] || return 1
+    text=$(printf '%s\n' "$HEADER" "kind=$SH_KIND" "name=$SH_NAME" "path=$SH_PATH" "users=$SH_USERS" "guest=$SH_GUEST" \
+        "networks=$SH_NETWORKS" "web=$SH_WEB" "rev=$SH_REV" "fsid=$SH_FSID" "ended=$1" end)
+    # mktemp makes the file with mode 600.
+    new=$(mktemp "$file.tmp.XXXXXX") || return 1
+    TMP_FILES+=("$new")
+    printf '%s\n' "$text" > "$new" && [[ $(cat "$new") == "$text" ]] && installFile "$new" "$file"
+}
+# "on" calls this just before the share can be active, with its new fsid for NFS.
+# From here the definition does not say "off", whatever happens. "add" has none.
+beforeStart() {
+    [[ $TURNING_ON -eq 1 ]] || return 0
+    SH_FSID="${1:-}"
+    writeOff 0 && return 0
+    [[ -z $SMB_COPY ]] || rm -f -- "$SMB_COPY"
+    die "Could not write $(offFile "$SH_NAME"). Nothing was changed."
+}
+# After a failed "on" and a rollback that is confirmed: the share is off again.
+# If this cannot be written, the state stays "still shared".
+afterRollback() {
+    [[ $TURNING_ON -eq 0 ]] || writeOff 1
+}
+
+# One line for each definition, as activeShares prints it. For a file that must
+# not be used, "bad", the name and the reason.
+offShares() {
+    local file name
+    while IFS= read -r file; do
+        if readOff "$file"; then
+            printf '%s\n' "$SH_KIND$SEP$SH_NAME$SEP$SH_PATH$SEP$SH_USERS$SEP$SH_GUEST$SEP$SH_NETWORKS$SEP$SH_WEB$SEP$SH_REV$SEP$SH_FSID$SEP$SH_STATE"
+        elif [[ -e $file || -L $file ]]; then
+            name="${file##*/}"
+            printf '%s\n' "bad$SEP${name%.share}$SEP$REASON"
+        fi
+    done < <(offFiles)
+}
+# Every share one time. A name in the two files counts before its definition.
+# The definitions are read before and after the two files, so a share that
+# another run turns off or on now is not missed.
+allShares() {
+    local before
+    before=$(offShares)
+    { activeShares; offShares; printf '%s\n' "$before"; } |
+        awk -v S="$SEP" 'NF { split($0, f, S); if (!seen[tolower(f[2])]++) print }'
 }
 
 # --- Samba --------------------------------------------------------------------
@@ -677,11 +878,13 @@ reloadSamba() {
     SAMBA_STOPPED=1
     return 0
 }
-# End the open connections to share $1. A reload does not do that.
+# End the open connections to share $1. A reload does not do that. Returns 1
+# when a client can keep its connection.
 closeShare() {
     [[ $SAMBA_STOPPED -eq 0 ]] || return 0
-    tellSamba close-share "$1" ||
-        note "A client that is connected to $1 now can keep its connection. To end it, restart Samba."
+    tellSamba close-share "$1" && return 0
+    note "A client that is connected to $1 now can keep its connection. To end it, restart Samba."
+    return 1
 }
 
 # Put the new text of $SMB_SHARES, file $1, in place: check, move, reload. An
@@ -692,7 +895,7 @@ closeShare() {
 # smb.conf is the file that makes the shares active. An add moves it last and a
 # removal moves it first, so a kill between the two leaves "not shared".
 applySmb() {
-    local new="$1" name="${2:-}" path="${3:-}" conf check oldShares="" oldConf="" newConf="" dump errors last ok=1
+    local new="$1" name="${2:-}" path="${3:-}" conf check oldShares="" oldConf="" newConf="" dump errors last had ok=1
     # /etc/samba/smb.conf can be a link. Replace the file, not the link.
     conf=$(readlink -f "$SMB_CONF")
     tempFor "$conf"; newConf="$REPLY"
@@ -749,18 +952,22 @@ applySmb() {
     # that the rollback exists to prevent.
     trap '' HUP INT TERM
     if [[ -z $name ]]; then
+        had=$(smbNames)
         if [[ -n $newConf ]]; then
-            installFile "$newConf" "$conf" || die "Could not change $SMB_CONF. The folder is still shared."
+            installFile "$newConf" "$conf" || die "Could not change $SMB_CONF.${had:+ The folder is still shared.}"
         fi
         if [[ -n $new ]]; then
-            chmod 644 "$new" && installFile "$new" "$SMB_SHARES" || die "Could not change $SMB_SHARES. The folder is still shared."
+            chmod 644 "$new" && installFile "$new" "$SMB_SHARES" || die "Could not change $SMB_SHARES.${had:+ The folder is still shared.}"
         else
             rm -f -- "$SMB_SHARES" || note "Could not remove $SMB_SHARES. Samba does not read it now."
         fi
-        reloadSamba || die "The share is out of the files, but Samba did not reload. The folder can still be shared until you restart Samba."
+        # A file that had no share in it, because all are off, shared nothing.
+        reloadSamba || [[ -z $had ]] ||
+            die "The share is out of the files, but Samba did not reload. The folder can still be shared until you restart Samba.$AGAIN"
         trap 'exit 1' HUP INT TERM
         return 0
     fi
+    beforeStart
     chmod 644 "$new" && installFile "$new" "$SMB_SHARES" || ok=0
     if [[ $ok -eq 1 && -n $newConf ]]; then
         installFile "$newConf" "$conf" || ok=0
@@ -772,7 +979,10 @@ applySmb() {
             rm -f -- "$SMB_COPY"
         fi
         restoreFile "$oldShares" "$SMB_SHARES"
-        if ! reloadSamba && [[ -z $NOT_BACK ]]; then
+        if reloadSamba; then
+            # A client can have connected before the rollback.
+            if closeShare "$name" && [[ -z $NOT_BACK ]]; then afterRollback; fi
+        elif [[ -z $NOT_BACK ]]; then
             die "The change of Samba failed. The old files are back, but Samba does not reload with them."
         fi
         dieAfterRollback "The change of Samba failed."
@@ -783,8 +993,9 @@ applySmb() {
 # Every value that an administrator can set as a default in [global] and that
 # would open the share is written out, so [global] cannot change it.
 renderSmb() {
-    local name="$1" path="$2" users="$3" networks="$4"
+    local name="$1" path="$2" users="$3" networks="$4" rev="$5"
     printf '[%s]\n' "$name"
+    [[ -z $rev ]] || printf '    # web: %s\n' "$rev"
     printf '    path = %s\n' "$path"
     printf '    read only = yes\n    write list =\n    admin users =\n    printable = no\n'
     printf '    follow symlinks = no\n    wide links = no\n'
@@ -803,11 +1014,11 @@ renderSmb() {
 }
 
 addSmb() {
-    local name="$1" path="$2" users="$3" networks="$4" new dump value
+    local name="$1" path="$2" users="$3" networks="$4" rev="$5" new dump
     checkOwnFile "$SMB_SHARES"
     # A new include line would share the old entries again as well.
     if [[ -n $(smbNames) ]] && ! hasAnyInclude "$SMB_CONF"; then
-        die "$SMB_CONF does not include $SMB_SHARES, so the shares in it are not active. See 'list', and remove them first."
+        die "$SMB_CONF does not include $SMB_SHARES, so the shares in it are not active. See 'list', and turn them off or remove them first."
     fi
     dump=$(testparm -s "$SMB_CONF" 2>/dev/null </dev/null) ||
         die "testparm finds an error in $SMB_CONF. Correct that first. Nothing was changed."
@@ -818,17 +1029,17 @@ addSmb() {
     {
         printf '%s\n' "$HEADER"
         [[ ! -f $SMB_SHARES ]] || sed -e 1d -e '/^\[global\]$/d' "$SMB_SHARES"
-        renderSmb "$name" "$path" "$users" "$networks"
+        renderSmb "$name" "$path" "$users" "$networks" "$rev"
         # A line that somebody adds to smb.conf after the include line would
         # belong to the last share here. This makes it a global line.
         printf '[global]\n'
     } > "$new" || die "Could not write $new. Nothing was changed."
     applySmb "$new" "$name" "$path"
-
-    printf 'Added the SMB share %s for %s, read-only.\n' "$name" "$path"
-    [[ -z $SMB_COPY ]] || printf 'One include line was added to %s. The file before the change: %s\n' "$SMB_CONF" "$SMB_COPY"
-    [[ $SAMBA_STOPPED -eq 0 ]] || note "Samba does not run. Start it and enable it at boot (the service is smbd, smb or samba)."
-    if [[ -n $users ]]; then
+}
+# What an administrator must know after "add smb". $1 is the value of --users.
+smbNotes() {
+    local value
+    if [[ -n $1 ]]; then
         note "Each user needs a Samba password. Set it with: smbpasswd -a <user>. A user of a Windows domain does not."
     else
         note "Current Windows versions refuse a guest share by default. Use --users for them."
@@ -934,6 +1145,7 @@ applyNfsAdd() {
         cp -p "$NFS_SHARES" "$old" || die "Could not copy $NFS_SHARES. Nothing was changed."
     fi
     trap '' HUP INT TERM
+    beforeStart "$fsid"
     if chmod 644 "$new" && installFile "$new" "$NFS_SHARES"; then
         reloadNfs
         if [[ -n $(nfsClients "$path" "$fsid") ]]; then
@@ -944,14 +1156,16 @@ applyNfsAdd() {
     restoreFile "$old" "$NFS_SHARES"
     exportfs -ra >/dev/null 2>&1
     stopNfs "$path" "$fsid" || NOT_BACK+="$(printf '\n  exportfs -ra   # %q is still shared' "$path")"
+    [[ -n $NOT_BACK ]] || afterRollback
     dieAfterRollback "The NFS server did not accept the share."
 }
 # Take the share $1 out of $NFS_SHARES and end its export. This never puts the
-# line back: that would share the folder again.
+# line back: that would share the folder again. The last share takes the file
+# with it, unless $2 is "keep".
 applyNfsRemove() {
-    local name="$1" new="" fsid path
-    read -r fsid path < <(awk -v want="# share: ${name,,}" 'hit { print; exit } tolower($0) == want { hit = 1 }' "$NFS_SHARES" | exportLines -)
-    if [[ $(nfsNames | wc -l) -gt 1 ]]; then
+    local name="$1" keep="${2:-}" new="" fsid path
+    read -r fsid path < <(awk -v want="${name,,}" 'hit { print; exit } $1 == "#" && $2 == "share:" && tolower($3) == want { hit = 1 }' "$NFS_SHARES" | exportLines -)
+    if [[ $keep == keep || $(nfsNames | wc -l) -gt 1 ]]; then
         tempFor "$NFS_SHARES"; new="$REPLY"
         nfsWithout "$name" > "$new" || die "Could not write $new. Nothing was changed."
     fi
@@ -963,7 +1177,7 @@ applyNfsRemove() {
     fi || die "Could not change $NFS_SHARES. The folder is still shared."
     reloadNfs
     stopNfs "$path" "$fsid" ||
-        die "The share is out of the file, but the folder $path is STILL SHARED over NFS. Restart the NFS server to end it."
+        die "The share is out of the file, but the folder $path is STILL SHARED over NFS. Restart the NFS server to end it.$AGAIN"
     trap 'exit 1' HUP INT TERM
 }
 # Exports with an fsid of this script's range that no exports file has: from a
@@ -988,10 +1202,12 @@ showLeftovers() {
 }
 
 # The first free fsid of the range. FOG has 0 and 1, and the installer gives
-# the storage pools the first free ones from 2 up.
+# the storage pools the first free ones from 2 up. The number of a share that is
+# off is not free: a client that has it mounted would open the other folder. The
+# share itself gets another one too when it goes on.
 freeFsid() {
     local used id=$FSID_FIRST
-    used=" $(cat "$NFS_CONF" "${NFS_SHARES%/*}"/*.exports "${NFS_SHARES%/*}"/*.inactive 2>/dev/null |
+    used=" $(cat "$NFS_CONF" "${NFS_SHARES%/*}"/*.exports "${NFS_SHARES%/*}"/*.inactive "$OFF_DIR"/*.share 2>/dev/null |
         grep -oE 'fsid=[0-9]+' | cut -d= -f2 | tr '\n' ' ')"
     while [[ $used == *" $id "* ]]; do ((id += 1)); done
     [[ $id -le $FSID_LAST ]] || return 1
@@ -999,7 +1215,7 @@ freeFsid() {
 }
 
 addNfs() {
-    local name="$1" path="$2" networks="$3" new file other opts net line uid gid fsid
+    local name="$1" path="$2" networks="$3" rev="$4" new file other opts net line uid gid fsid
     checkOwnFile "$NFS_SHARES"
     # Two lines for one folder: exportfs would mix the options of the two.
     for file in "$NFS_CONF" "${NFS_SHARES%/*}"/*.exports; do
@@ -1019,95 +1235,312 @@ addNfs() {
     tempFor "$NFS_SHARES"; new="$REPLY"
     {
         if [[ -f $NFS_SHARES ]]; then cat "$NFS_SHARES"; else printf '%s\n' "$HEADER"; fi
-        printf '# share: %s\n%s\n' "$name" "$line"
+        printf '# share: %s\n%s\n' "$name${rev:+ web:$rev}" "$line"
     } > "$new" || die "Could not write $new. Nothing was changed."
     applyNfsAdd "$new" "$path" "$fsid"
-
-    printf 'Added the NFS share %s for %s, read-only.\n' "$name" "$path"
-    note "Mount it on a client with: mount -t nfs -o vers=3 <this server>:$(printf '%q' "$path") /mnt"
-    note "NFS clients use the path, not the name. The name is for 'list' and 'remove'."
+}
+# What an administrator must know after "add nfs" of folder $1.
+nfsNotes() {
+    note "Mount it on a client with: mount -t nfs -o vers=3 <this server>:$(printf '%q' "$1") /mnt"
+    note "NFS clients use the path, not the name. The name is for the commands of this script."
     note "If a firewall runs on this server, open port 2049. NFS version 3 also needs ports 111 and 20048."
 }
 
 # --- the commands ----------------------------------------------------------------
 
-cmdAdd() {
-    local type="${1:-}" name="${2:-}" path="${3:-}" users="" guest=0 networks="" mode
-    [[ $type == smb || $type == nfs ]] || die "Say 'add smb' or 'add nfs'. See --help."
-    [[ $# -ge 3 ]] || die "'add $type' needs a name and a folder. See --help."
+# Check the arguments of "add" and put them in SH_*. "on" gives it the stored
+# values of a share.
+parseShare() {
+    SH_KIND="${1:-}" SH_NAME="${2:-}" SH_PATH="${3:-}" SH_USERS="" SH_GUEST=0 SH_NETWORKS="" SH_WEB=0
+    [[ $SH_KIND == smb || $SH_KIND == nfs ]] || die "Say 'add smb' or 'add nfs'. See --help."
+    [[ $# -ge 3 ]] || die "'add $SH_KIND' needs a name and a folder. See --help."
     shift 3
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --users)
-                [[ $# -ge 2 && -z $users ]] || die "Give --users one time, with a value."
-                parseUsers "$2"; users="$REPLY"; shift 2 ;;
-            --guest) guest=1; shift ;;
+                [[ $# -ge 2 && -z $SH_USERS ]] || die "Give --users one time, with a value."
+                parseUsers "$2"; SH_USERS="$REPLY"; shift 2 ;;
+            --guest) SH_GUEST=1; shift ;;
             --network)
                 [[ $# -ge 2 ]] || die "--network needs a value."
-                checkNetwork "$2"; networks+="${networks:+ }$2"; shift 2 ;;
+                checkNetwork "$2"; SH_NETWORKS+="${SH_NETWORKS:+ }$2"; shift 2 ;;
+            --web) SH_WEB=1; shift ;;
             *) die "Unknown option: $(printf '%q' "$1"). See --help." ;;
         esac
     done
-    checkName "$name"
-    if [[ $type == smb ]]; then
-        [[ -n $users || $guest -eq 1 ]] || die "An SMB share needs --users or --guest."
-        [[ -z $users || $guest -eq 0 ]] || die "Use --users or --guest, not the two together."
-        [[ $guest -eq 0 ]] || id -u "$NOBODY" >/dev/null 2>&1 || die "This server has no account '$NOBODY'."
+    checkName "$SH_NAME"
+    if [[ $SH_KIND == smb ]]; then
+        [[ -n $SH_USERS || $SH_GUEST -eq 1 ]] || die "An SMB share needs --users or --guest."
+        [[ -z $SH_USERS || $SH_GUEST -eq 0 ]] || die "Use --users or --guest, not the two together."
+        [[ $SH_GUEST -eq 0 ]] || id -u "$NOBODY" >/dev/null 2>&1 || die "This server has no account '$NOBODY'."
     else
-        [[ -z $users && $guest -eq 0 ]] || die "NFS has no sign-in. Use --network, not --users or --guest."
-        [[ -n $networks ]] || die "An NFS share needs --network."
+        [[ -z $SH_USERS && $SH_GUEST -eq 0 ]] || die "NFS has no sign-in. Use --network, not --users or --guest."
+        [[ -n $SH_NETWORKS ]] || die "An NFS share needs --network."
     fi
-    requireServer "$type"
+}
+
+# Give SH_* a new random rev.
+newRev() {
+    read -r SH_REV < /proc/sys/kernel/random/uuid && [[ $SH_REV =~ $REV_FORM ]] || die "Could not make a random rev."
+}
+
+# Make the share in SH_* active. $1 is the word for that.
+startShare() {
+    if [[ $SH_KIND == smb ]]; then
+        addSmb "$SH_NAME" "$SH_PATH" "$SH_USERS" "$SH_NETWORKS" "$SH_REV"
+    else
+        addNfs "$SH_NAME" "$SH_PATH" "$SH_NETWORKS" "$SH_REV"
+    fi
+    # Its definition, from when it was off, is of no use now.
+    rm -f -- "$(offFile "$SH_NAME")"
+    printf '%s the %s share %s for %s, read-only.\n' "$1" "${SH_KIND^^}" "$SH_NAME" "$SH_PATH"
+    [[ -z $SMB_COPY ]] || printf 'One include line was added to %s. The file before the change: %s\n' "$SMB_CONF" "$SMB_COPY"
+    [[ $SAMBA_STOPPED -eq 0 ]] || note "Samba does not run. Start it and enable it at boot (the service is smbd, smb or samba)."
+}
+
+cmdAdd() {
+    local mode
+    parseShare "$@"
+    requireServer "$SH_KIND"
     takeLock
-    checkFolder "$path"; path="$REPLY"
-    if { smbNames; nfsNames; } | hasName "$name"; then
-        die "There is already a share with the name '$name'."
+    checkOffDir
+    checkFolder "$SH_PATH"; SH_PATH="$REPLY"
+    if { smbNames; nfsNames; } | hasName "$SH_NAME"; then
+        die "There is already a share with the name '$SH_NAME'."
     fi
-    if [[ $type == smb ]]; then
-        addSmb "$name" "$path" "$users" "$networks"
-    else
-        addNfs "$name" "$path" "$networks"
+    ! hasOffFile "$SH_NAME" ||
+        die "There is already a share with the name '$SH_NAME', which 'off' took out. Turn it on with 'on $SH_NAME', or remove it first."
+    [[ $SH_WEB -eq 0 ]] || newRev
+    startShare Added
+    if [[ $SH_KIND == smb ]]; then smbNotes "$SH_USERS"; else nfsNotes "$SH_PATH"; fi
+    mode=$(stat -c %a "$SH_PATH")
+    if [[ -z $SH_USERS && $(( ${mode: -1} & 5 )) -ne 5 ]]; then
+        note "The clients read as the account '$NOBODY', and $SH_PATH is not open to all accounts. They will see nothing until its mode allows it."
     fi
-    mode=$(stat -c %a "$path")
-    if [[ -z $users && $(( ${mode: -1} & 5 )) -ne 5 ]]; then
-        note "The clients read as the account '$NOBODY', and $path is not open to all accounts. They will see nothing until its mode allows it."
-    fi
+    [[ $SH_WEB -eq 0 ]] || note "This share is marked: the web page of FOG may turn it off and on."
     note "Do not share a folder that holds snapins. A snapin folder that is set only in the web interface is not known here."
     if [[ $IN_STORE -eq 1 ]]; then
-        printf '\nWARNING: %s is in the image store of FOG.\n' "$path"
+        printf '\nWARNING: %s is in the image store of FOG.\n' "$SH_PATH"
         printf 'FOG exports the image store read-only over NFS to every address. Each computer\n'
         printf 'that reaches this server can read this folder there, whatever --users or\n'
         printf -- '--network says. Do not put private files in it.\n'
     fi
 }
 
+# The share in SH_* as a line for the administrator.
+printShare() {
+    local text="$SH_KIND  $SH_NAME  $SH_PATH"
+    [[ $SH_GUEST -eq 0 ]] || text+="  guest"
+    [[ -z $SH_USERS ]] || text+="  users: $SH_USERS"
+    [[ -z $SH_NETWORKS ]] || text+="  networks: ${SH_NETWORKS// /, }"
+    [[ $SH_WEB -eq 0 ]] || text+="  (web)"
+    case "$SH_STATE" in
+        "not active") text+="  (not active: run off, then on)" ;;
+        off) text+="  (off)" ;;
+        "still shared") text+="  (still shared: run off again)" ;;
+    esac
+    printf '%s\n' "$text"
+}
+
+# $1 as a string of JSON, in $REPLY. The quotes keep bash 5.2 from reading \ and
+# & in a replacement.
+jsonText() {
+    local text="$1" bs='\' c code i
+    text="${text//"$bs"/"$bs$bs"}"
+    text="${text//'"'/"$bs"'"'}"
+    if [[ $text == *[[:cntrl:]]* ]]; then
+        for ((i = 1; i < 32; i++)); do
+            printf -v code '%02x' "$i"
+            printf -v c "\\x$code"
+            text="${text//"$c"/"${bs}u00$code"}"
+        done
+    fi
+    # No name or path of a share has such a byte. One that somebody wrote in a
+    # file by hand can be bad UTF-8, and then the whole answer is not JSON.
+    text="${text//[$'\x80'-$'\xff']/"${bs}ufffd"}"
+    REPLY="\"$text\""
+}
+# The arguments as a list of JSON strings, in $REPLY.
+jsonList() {
+    local item out=""
+    for item in "$@"; do jsonText "$item"; out+="${out:+,}$REPLY"; done
+    REPLY="[$out]"
+}
+# The share in SH_* as an object of JSON.
+printShareJson() {
+    local -a users=() networks=()
+    local out key
+    [[ -z $SH_USERS ]] || mapfile -t users <<< "${SH_USERS//, /$'\n'}"
+    read -ra networks <<< "$SH_NETWORKS"
+    jsonText "$SH_NAME"; out="{\"name\":$REPLY"
+    jsonText "$SH_KIND"; out+=",\"kind\":$REPLY"
+    jsonText "$SH_PATH"; out+=",\"path\":$REPLY"
+    jsonList "${users[@]+"${users[@]}"}"; out+=",\"who\":{\"users\":$REPLY"
+    [[ $SH_GUEST -eq 0 ]] && key=false || key=true
+    jsonList "${networks[@]+"${networks[@]}"}"; out+=",\"guest\":$key,\"networks\":$REPLY}"
+    [[ $SH_WEB -eq 0 ]] && key=false || key=true
+    jsonText "$SH_STATE"; out+=",\"marked\":$key,\"state\":$REPLY"
+    jsonText "$SH_REV"
+    [[ $SH_WEB -eq 1 ]] || REPLY=null
+    printf '%s' "$out,\"rev\":$REPLY}"
+}
+
+# Returns 1 when there is a definition that it cannot show. The rest is printed.
 cmdList() {
-    local out smbActive=0 off="  (not active: run remove, then add)"
-    if [[ -f $SMB_CONF ]] && hasAnyInclude "$SMB_CONF"; then smbActive=1; fi
+    local json=0 count=0 st=0 line
+    [[ $# -eq 0 || ( $# -eq 1 && $1 == --json ) ]] || die "'list' takes only --json."
+    json=$#
     checkOwnFile "$SMB_SHARES"
     checkOwnFile "$NFS_SHARES"
-    out=$(
-        [[ ! -f $SMB_SHARES ]] || awk -v active="$smbActive" -v off="$off" '
-            function show() { if (name != "" && name != "global") printf "smb  %s  %s  %s%s%s\n", name, path, who, net, (active ? "" : off) }
-            /^\[/ { show(); name = substr($0, 2, length($0) - 2); path = who = net = ""; next }
-            { v = $0; sub(/^[^=]*= ?/, "", v) }
-            /^ *path =/ { path = v }
-            /^ *guest ok = yes/ { who = "guest" }
-            /^ *valid users = ./ { who = "users: " v }
-            /^ *hosts allow =/ { net = "  networks: " v }
-            END { show() }' "$SMB_SHARES"
-        [[ ! -f $NFS_SHARES ]] || awk -v off="$off" '
-            kind == "table" { id = $1; sub(/^[^ ]+ [^ ]+ /, ""); now[id, $0] = 1; next }
-            /^# share: / { name = substr($0, 10); next }
-            /^\// {
-                path = $1; gsub(/\\040/, " ", path); net = ""
-                for (i = 2; i <= NF; i++) { n = $i; sub(/\(.*/, "", n); net = net (net == "" ? "" : ", ") n }
-                match($0, /fsid=[0-9]+/); id = substr($0, RSTART + 5, RLENGTH - 5)
-                printf "nfs  %s  %s  networks: %s%s\n", name, path, net, ((id, path) in now ? "" : off)
-            }' kind=table <(nfsTable) kind=shares "$NFS_SHARES"
-    )
-    [[ -z $out ]] || printf '%s\n' "$out"
-    showLeftovers || [[ -n $out ]] || echo "There are no shares."
+    checkOffDir
+    [[ $json -eq 0 ]] || printf '['
+    while IFS= read -r line; do
+        readShare "$line"
+        if [[ $SH_KIND == bad ]]; then
+            printf 'WARNING: %s\n' "$SH_PATH" >&2
+            st=1
+        elif [[ $json -eq 1 ]]; then
+            [[ $((count++)) -eq 0 ]] || printf ','
+            printf '\n'
+            printShareJson
+        else
+            ((count += 1))
+            printShare
+        fi
+    done < <(allShares)
+    if [[ $json -eq 1 ]]; then
+        printf '\n]\n'
+        showLeftovers >&2
+    else
+        showLeftovers || [[ $count -gt 0 || $st -ne 0 ]] || echo "There are no shares."
+    fi
+    return $st
+}
+
+# End the share in SH_*. Its definition says "still shared" by now, and that
+# stays when this ends the script.
+endShare() {
+    local new
+    if [[ $SH_KIND == smb ]]; then
+        if smbNames | hasName "$SH_NAME"; then
+            tempFor "$SMB_SHARES"; new="$REPLY"
+            smbWithout "$SH_NAME" > "$new" || die "Could not write $new. Nothing was changed."
+            applySmb "$new"
+        else
+            reloadSamba || die "Samba did not reload. The folder can still be shared until you restart Samba.$AGAIN"
+        fi
+        [[ $SAMBA_STOPPED -eq 1 ]] || testparm -s "$SMB_CONF" >/dev/null 2>&1 </dev/null ||
+            die "testparm finds an error in $SMB_CONF, so Samba can keep the share until it reads a correct file. Correct it.$AGAIN"
+        closeShare "$SH_NAME" || die "The folder is STILL SHARED with the clients that are connected now.$AGAIN"
+    else
+        if nfsNames | hasName "$SH_NAME"; then
+            applyNfsRemove "$SH_NAME" keep
+        else
+            reloadNfs
+            stopNfs "$SH_PATH" "$SH_FSID" ||
+                die "The folder $SH_PATH is STILL SHARED over NFS. Restart the NFS server to end it.$AGAIN"
+        fi
+        # stopNfs leaves an export that a file of the administrator asks for.
+        [[ -z $(nfsClients "$SH_PATH" "$SH_FSID") ]] ||
+            die "The folder $SH_PATH is STILL SHARED over NFS. Take its line out of the file that is named above.$AGAIN"
+    fi
+}
+
+# Turn the share in SH_* off. The definition comes first, so a kill at any point
+# leaves the share in one of the two places. For a share that is "still shared"
+# this writes the new rev before it tries again.
+turnOff() {
+    [[ $SH_STATE == "still shared" ]] || requireServer "$SH_KIND"
+    isShare || die "The entry of '$SH_NAME' is not as this script writes it, so it cannot be stored. Use 'remove'. Nothing was changed."
+    writeOff 0 || die "Could not write $(offFile "$SH_NAME"). Nothing was changed."
+    OFF_PENDING=1
+    endShare
+    writeOff 1 || die "The share has ended, but $(offFile "$SH_NAME") could not be changed to say so.$AGAIN"
+    OFF_PENDING=0
+    SH_STATE=off
+}
+
+# Write the rev in SH_* to the active share. It is in a comment, so Samba and NFS
+# do not need a reload.
+writeRev() {
+    local file="$SMB_SHARES" new
+    [[ $SH_KIND == smb ]] || file="$NFS_SHARES"
+    tempFor "$file"; new="$REPLY"
+    awk -v want="${SH_NAME,,}" -v rev="$SH_REV" '
+        /^\[/ { here = (tolower($0) == "[" want "]") }
+        here && /^ *# web:/ { $0 = "    # web: " rev }
+        $1 == "#" && $2 == "share:" && tolower($3) == want { $0 = "# share: " $3 " web:" rev }
+        1' "$file" > "$new" && chmod 644 "$new" && installFile "$new" "$file"
+}
+
+# Turn the share in SH_* on.
+turnOn() {
+    local path="$SH_PATH" net was
+    local -a args=("$SH_KIND" "$SH_NAME" "$SH_PATH") networks=()
+    read -ra networks <<< "$SH_NETWORKS"
+    [[ -z $SH_USERS ]] || args+=(--users "$SH_USERS")
+    [[ $SH_GUEST -eq 0 ]] || args+=(--guest)
+    for net in "${networks[@]+"${networks[@]}"}"; do args+=(--network "$net"); done
+    [[ $SH_WEB -eq 0 ]] || args+=(--web)
+    parseShare "${args[@]}"
+    requireServer "$SH_KIND"
+    checkFolder "$path"
+    [[ $REPLY == "$path" ]] ||
+        die "$path is a link now, or a folder above it is one. It is not the folder that was shared. Remove the share, then add it again."
+    # In its file and not active, or its end is not confirmed: end it first, then
+    # it starts as any other. The definition gets the new fsid below, so after
+    # that nothing would find an export with the old one.
+    if [[ $SH_STATE != off ]]; then
+        was="$SH_STATE"
+        turnOff
+        note "The share '$SH_NAME' was in the state '$was', so it was turned off first."
+    fi
+    TURNING_ON=1
+    startShare "Turned on"
+}
+
+# "on" and "off", $1. The rev is read after the lock, so a change by another run
+# while this one waits is seen.
+cmdSwitch() {
+    local want="$1" name="${2:-}" rev=""
+    [[ $# -eq 2 || ( $# -eq 4 && $3 == --if-rev ) ]] || die "'$want' needs one name, and can have --if-rev with a rev. See --help."
+    checkName "$name"
+    if [[ $# -eq 4 ]]; then
+        rev="$4"
+        [[ $rev =~ $REV_FORM ]] || die "--if-rev needs a rev as 'list --json' shows it."
+    fi
+    takeLock
+    checkOwnFile "$SMB_SHARES"
+    checkOwnFile "$NFS_SHARES"
+    checkOffDir
+    if ! readActive "$name"; then
+        hasOffFile "$name" || die "There is no share with the name '$name'. See 'list'."
+        readOff "$(offFile "$name")" || die "$REASON"
+    fi
+    AGAIN=" Then run '$want $SH_NAME' again."
+    if [[ -n $rev ]]; then
+        [[ $SH_WEB -eq 1 ]] || die "The share '$SH_NAME' is not marked for the web page, so --if-rev cannot be used. Nothing was changed."
+        [[ $SH_REV == "$rev" ]] || die "The share '$SH_NAME' has another rev now: somebody changed it. Nothing was changed."
+    elif [[ $SH_WEB -eq 1 ]]; then
+        newRev
+    fi
+    if [[ $want == "$SH_STATE" ]]; then
+        # Nothing to turn. The new rev still stops a command that waits with the
+        # old one, and a run that was killed can have left the reload undone.
+        if [[ $want == on ]]; then
+            [[ $SH_KIND == nfs ]] || reloadSamba || die "Samba did not reload."
+            [[ $SH_WEB -eq 0 || -n $rev ]] || writeRev || die "Could not write the new rev."
+            rm -f -- "$(offFile "$SH_NAME")"
+        elif [[ $SH_WEB -eq 1 && -z $rev ]]; then
+            writeOff 1 || die "Could not write the new rev."
+        fi
+        printf 'The share %s is %s already.\n' "$SH_NAME" "$want"
+    elif [[ $want == on ]]; then
+        turnOn
+    else
+        turnOff
+        printf 'Turned off the share %s. The folder and its files are still there.\n' "$SH_NAME"
+    fi
 }
 
 # The dated copies of smb.conf that the first SMB share made.
@@ -1116,52 +1549,88 @@ smbCopies() {
     for f in "$(readlink -f "$SMB_CONF")".fog-share.*; do [[ ! -f $f ]] || printf '  %s\n' "$f"; done
 }
 
+# Whether the file of Samba stays when share $1 goes and no other one is in it.
+# Another share that is off uses it again. An include line that the
+# administrator wrote still reads it.
+smbFileStays() {
+    local file
+    if hasAnyInclude "$SMB_CONF" && ! hasOurInclude "$SMB_CONF"; then return 0; fi
+    while IFS= read -r file; do
+        [[ $file == "$(offFile "$1")" ]] || ! grep -qx 'kind=smb' "$file" 2>/dev/null || return 0
+    done < <(offFiles)
+    return 1
+}
+showSmbCopies() {
+    [[ -n $(smbCopies) ]] || return 0
+    note "The copies of $SMB_CONF from before the include line are still there. Delete them when you do not need them:"
+    smbCopies
+}
+
 cmdRemove() {
-    local name="${1:-}" new="" folder
+    local name="${1:-}" new="" file
     [[ $# -eq 1 ]] || die "'remove' needs one name. See --help."
     checkName "$name"
     takeLock
     checkOwnFile "$SMB_SHARES"
     checkOwnFile "$NFS_SHARES"
-    if smbNames | hasName "$name"; then
-        requireServer smb
-        folder=$(awk -v want="[${name,,}]" '
-            /^\[/ { here = (tolower($0) == want) }
-            here && sub(/^ *path = /, "") { print; exit }' "$SMB_SHARES")
-        # The last share takes the file and the include line with it. When the
-        # include line is the administrator's own, the empty file stays.
-        if [[ $(smbNames | wc -l) -gt 1 ]] || { hasAnyInclude "$SMB_CONF" && ! hasOurInclude "$SMB_CONF"; }; then
-            tempFor "$SMB_SHARES"; new="$REPLY"
-            smbWithout "$name" > "$new" || die "Could not write $new. Nothing was changed."
+    checkOffDir
+    file=$(offFile "$name")
+    if readActive "$name"; then
+        requireServer "$SH_KIND"
+        # A definition can be left beside an active share. One that says "off"
+        # must not speak for a share that this cannot end.
+        rm -f -- "$file" || die "Could not remove $file. Nothing was changed."
+        if [[ $SH_KIND == smb ]]; then
+            # The last share takes the file and the include line with it.
+            if [[ $(smbNames | wc -l) -gt 1 ]] || smbFileStays "$name"; then
+                tempFor "$SMB_SHARES"; new="$REPLY"
+                smbWithout "$name" > "$new" || die "Could not write $new. Nothing was changed."
+            fi
+            applySmb "$new"
+            closeShare "$name"
+            [[ -n $new ]] || showSmbCopies
+        else
+            applyNfsRemove "$name"
         fi
-        applySmb "$new"
-        closeShare "$name"
-        if [[ -z $new && -n $(smbCopies) ]]; then
-            note "The copies of $SMB_CONF from before the include line are still there. Delete them when you do not need them:"
-            smbCopies
+    elif hasOffFile "$name"; then
+        readOff "$file" || die "$REASON"
+        AGAIN=" Then run 'remove $SH_NAME' again."
+        [[ $SH_STATE == off ]] || endShare
+        # The file of the last share, without a share in it, and the include
+        # line. When Samba is gone by now, the uninstaller of FOG takes them out.
+        if [[ $SH_KIND == nfs ]]; then
+            if isOwnFile "$NFS_SHARES" && [[ -z $(nfsNames) ]]; then rm -f -- "$NFS_SHARES"; fi
+        elif isOwnFile "$SMB_SHARES" && [[ -z $(smbNames) && -f $SMB_CONF ]] && command -v testparm >/dev/null 2>&1 && ! smbFileStays "$name"; then
+            applySmb ""
+            showSmbCopies
         fi
-    elif nfsNames | hasName "$name"; then
-        requireServer nfs
-        folder=$(awk -v want="# share: ${name,,}" 'hit { print; exit } tolower($0) == want { hit = 1 }' "$NFS_SHARES" | exportLines -)
-        folder="${folder#* }"
-        applyNfsRemove "$name"
+        rm -f -- "$file" || die "Could not remove $file."
     else
         showLeftovers
         die "There is no share with the name '$name'. See 'list'."
     fi
-    if [[ -d $folder ]]; then
+    if [[ -d $SH_PATH ]]; then
         printf 'Removed the share %s. The folder and its files are still there.\n' "$name"
     else
-        printf 'Removed the share %s. Its folder %s does not exist now.\n' "$name" "$folder"
+        printf 'Removed the share %s. Its folder %s does not exist now.\n' "$name" "$SH_PATH"
     fi
 }
 
-# For lib/common/uninstall.sh: take both files and the include line out. Samba
-# and NFS can be gone by now, so a failed reload does not stop it. Prints what
-# the administrator must know, and returns 1 for a file that it cannot remove or
-# a folder that stays shared.
+# For lib/common/uninstall.sh: take both files, the include line and the shares
+# that are off out. Samba and NFS can be gone by now, so a failed reload does not
+# stop it. Prints what the administrator must know, and returns 1 for a file that
+# it cannot remove or a folder that is known to stay shared.
 removeAllShares() {
-    local conf new lines fsid path name names st=0
+    local conf new lines="" fsid path name names="" file st=0
+    # An "off" that failed: the share is in neither file and can be active.
+    while IFS= read -r file; do
+        if ! readOff "$file"; then
+            printf 'WARNING: %s cannot be read, so it is not known if its share has ended. Restart Samba and the NFS server to end it.\n' "$file"
+            continue
+        fi
+        [[ $SH_STATE == "still shared" ]] || continue
+        if [[ $SH_KIND == smb ]]; then names+="$SH_NAME"$'\n'; else lines+="$SH_FSID $SH_PATH"$'\n'; fi
+    done < <(offFiles)
     if [[ -f $SMB_CONF ]] && hasOurInclude "$SMB_CONF"; then
         conf=$(readlink -f "$SMB_CONF")
         if new=$(mktemp "$conf.tmp.XXXXXX") && cp -p "$conf" "$new" &&
@@ -1174,31 +1643,37 @@ removeAllShares() {
         fi
     fi
     if isOwnFile "$SMB_SHARES"; then
-        names=$(smbNames)
+        names+=$(smbNames)$'\n'
         rm -f -- "$SMB_SHARES" || { printf 'Could not remove %s\n' "$SMB_SHARES"; st=1; }
+    fi
+    if [[ -n $names ]]; then
         if reloadSamba >/dev/null 2>&1; then
             while IFS= read -r name; do [[ -z $name ]] || closeShare "$name"; done <<< "$names"
-        else
+        elif [[ $names == *[!$'\n']* ]]; then
             printf 'WARNING: Samba did not reload. The SMB shares can still be active until you restart Samba.\n'
         fi
     fi
     if isOwnFile "$NFS_SHARES"; then
-        lines=$(exportLines "$NFS_SHARES")
+        lines+=$(exportLines "$NFS_SHARES")$'\n'
         rm -f -- "$NFS_SHARES" || { printf 'Could not remove %s\n' "$NFS_SHARES"; st=1; }
-        if command -v exportfs >/dev/null 2>&1; then
-            reloadNfs
-            while read -r fsid path; do
-                [[ -z $path ]] || stopNfs "$path" "$fsid" || { printf '%s is still shared over NFS\n' "$path"; st=1; }
-            done <<< "$lines"
-        fi
     fi
+    if [[ -n $lines ]] && command -v exportfs >/dev/null 2>&1; then
+        reloadNfs
+        while read -r fsid path; do
+            [[ -z $path ]] || stopNfs "$path" "$fsid" || { printf '%s is still shared over NFS\n' "$path"; st=1; }
+        done <<< "$lines"
+    fi
+    while IFS= read -r file; do
+        rm -f -- "$file" || { printf 'Could not remove %s\n' "$file"; st=1; }
+    done < <(offFiles)
+    [[ ! -d $OFF_DIR ]] || rmdir -- "$OFF_DIR" 2>/dev/null
     return $st
 }
 
 main() {
     case "${1:-}" in
         -h|--help|help) usage; exit 0 ;;
-        add|list|remove) ;;
+        add|list|on|off|remove) ;;
         *) usage >&2; exit 1 ;;
     esac
     requireRoot
@@ -1211,7 +1686,8 @@ main() {
     shift
     case "$cmd" in
         add) cmdAdd "$@" ;;
-        list) [[ $# -eq 0 ]] || die "'list' takes no argument."; cmdList ;;
+        list) cmdList "$@" ;;
+        on|off) cmdSwitch "$cmd" "$@" ;;
         remove) cmdRemove "$@" ;;
     esac
 }

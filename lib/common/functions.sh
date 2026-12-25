@@ -11165,6 +11165,13 @@ installUtilities() {
     chmod -R go-w "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
     find "$fogprogramdir/utils" "$fogprogramdir/lib" -type f -name '*.sh' \
         -exec chmod 755 {} \; >>$error_log 2>&1 || st=1
+    # The command for the SMB and NFS shares (#3817), on a master and on a node.
+    # A path that does not move with the checkout, and that only root can
+    # change, as for fog-pki-admin. No sudo rule: the web user never runs it.
+    mkdir -p "$fogprogramdir/bin" >>$error_log 2>&1 || st=1
+    chmod a+x "$fogprogramdir/bin" >>$error_log 2>&1 || st=1
+    install -o root -g root -m 0755 "$workingdir/../bin/fog-share.sh" \
+        "$fogprogramdir/bin/fog-share" >>$error_log 2>&1 || st=1
     errorStat $st
 }
 linkOptFogDir() {
