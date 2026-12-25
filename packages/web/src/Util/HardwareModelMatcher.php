@@ -324,6 +324,12 @@ final class HardwareModelMatcher
             if (null !== $refusal) {
                 return $refusal;
             }
+            // The columns are utf8mb3, for the pattern and for the inventory, so
+            // no machine can have another character. Text that is no UTF-8 fails
+            // too.
+            if (1 !== preg_match('/^[\x{0}-\x{FFFF}]*$/Du', $condition['pattern'])) {
+                return _('The pattern has a character that FOG cannot store.');
+            }
             if (in_array($condition, array_slice($conditions, 0, $i), true)) {
                 return _('A rule cannot have the same condition twice.');
             }

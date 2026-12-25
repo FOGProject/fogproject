@@ -181,6 +181,42 @@ foreach (
         "$version: an edit to an empty list removes them" . $said($r),
         $ok($r) && null === $stored(12)['hwrConditions'] && '' === $stored(12)['hwrConditionsKey']
     );
+    // The sort moves a condition between the three fields and the list. On v2 a
+    // PUT looks again after its write, and must not take that for a change.
+    foreach (
+        [
+            'other first' => [
+                ['sysproduct', 'exact', 'AAAA'], ['sysversion', 'exact', 'BBBB'],
+                ['caseasset', 'exact', 'AAAA'], ['sysversion', 'exact', 'BBBB'],
+                ['sysversion', 'exact', 'BBBB'], ['caseasset', 'exact', 'AAAA']
+            ],
+            'one more' => [
+                ['caseasset', 'prefix', 'SALE'], null,
+                ['caseasset', 'prefix', 'SALE'], ['sysproduct', 'exact', 'P12'],
+                ['sysproduct', 'exact', 'P12'], ['caseasset', 'prefix', 'SALE']
+            ],
+            'the last one goes' => [
+                ['sysproduct', 'exact', 'P12'], ['caseasset', 'prefix', 'SALE'],
+                ['caseasset', 'prefix', 'SALE'], null,
+                ['caseasset', 'prefix', 'SALE'], null
+            ]
+        ] as $label => $six
+    ) {
+        $six = array_map(static function ($c) {
+            return null === $c ? null : array_combine(['source', 'mode', 'pattern'], $c);
+        }, $six);
+        $r = $call('PUT', "$path/12", $six[0] + ['manufacturerID' => 1, 'modelID' => 2, 'order' => 2, 'conditions' => $six[1] ? [$six[1]] : []]);
+        $was = $r['status'];
+        $r = $call('PUT', "$path/12", $six[2] + ['manufacturerID' => 1, 'modelID' => 2, 'order' => 2, 'conditions' => $six[3] ? [$six[3]] : []]);
+        $row = $stored(12);
+        $t->check(
+            "$version: PUT of all fields, $label, stores what it says ($was)" . $said($r) . ' ' . json_encode($row),
+            200 === $was && $ok($r)
+                && array_values($six[4]) === [$row['hwrSource'], $row['hwrMode'], $row['hwrPattern']]
+                && ($six[5] ? [$six[5]] : null) === json_decode((string)$row['hwrConditions'], true)
+                && ($six[5] ? [$six[5]] : null) === $r['json']['conditions']
+        );
+    }
     if ($v2) {
         $r = $call('PUT', "$path/12", $rule(['order' => 2]));
         $t->check('v2: PUT without the field is refused, as without any field' . $said($r), 422 === $r['status']);
@@ -203,6 +239,7 @@ foreach (
     foreach (
         [
             'text' => 'SALE',
+            'empty text' => '',
             'JSON text' => TAG_TEXT,
             'true' => true,
             'a number' => 7,
@@ -243,6 +280,13 @@ foreach (
         "$version: an edit that sends the null back does not make it a rule with one condition" . $said($r),
         400 === $r['status'] && ['P11', '[{'] === [$stored(11)['hwrPattern'], $stored(11)['hwrConditions']]
     );
+    $r = $call('PUT', "$path/11", ['modelID' => 1, 'manufacturerID' => 1, 'source' => 'sysproduct', 'mode' => 'exact', 'pattern' => 'P11C', 'order' => 1, 'conditions' => null]);
+    $t->check(
+        "$version: nor does a PUT of all fields" . $said($r),
+        400 === $r['status'] && ['P11', '[{'] === [$stored(11)['hwrPattern'], $stored(11)['hwrConditions']]
+    );
+    $r = $call($edit, "$path/11", ['conditions' => []]);
+    $t->check("$version: an empty list removes it" . $said($r), $ok($r) && null === $stored(11)['hwrConditions']);
 
     // --- who may ---
     $seed();

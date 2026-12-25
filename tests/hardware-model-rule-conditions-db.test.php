@@ -34,6 +34,7 @@ use FOG\Items\HardwareModelRule;
 use FOG\Items\RecycleBin;
 use FOG\Router\Route;
 use FOG\Util\HardwareModelAssignment;
+use FOG\Util\HardwareModelMatcher;
 
 $pdo = efdBoot('hwmcond');
 $t = new FogChecks();
@@ -109,7 +110,7 @@ $t->check('one condition is stored as before, with NULL and an empty key', is_in
 $t->check('one condition twice is a duplicate, got ' . json_encode($got = $create([$product])), SAME === $got);
 $t->check('the same first condition with another second one is a rule of its own', is_int($create([$product, $is('caseasset', 'prefix', 'LEASE')])));
 $t->check('three rules are there', 3 === $count());
-foreach (['a list' => 0, 'null' => null] as $label => $any) {
+foreach (['0' => 0, 'null' => null] as $label => $any) {
     $clear();
     $first = $create([$product, $tag], $any);
     $t->check(
@@ -143,6 +144,11 @@ $bad = [
     'a second mode that does not exist' => [$product, $is('caseasset', 'regex', 'SALE')],
     'a second pattern of 251 characters' => [$product, $is('caseasset', 'exact', str_repeat('A', 251))],
     'a second pattern that is no UTF-8' => [$product, $is('caseasset', 'exact', "AB\xff")],
+    // The columns are utf8mb3. Refused in each place, so the sort decides nothing.
+    'an emoji in the second pattern' => [$product, $is('caseasset', 'exact', "\u{1F600}")],
+    'an emoji in the first pattern' => [$is('sysproduct', 'exact', "\u{1F600}"), $tag],
+    'an emoji in the only pattern' => [$is('sysproduct', 'exact', "\u{1F600}")],
+    'the same condition twice, escaped twice' => [$is('sysproduct', 'exact', '&amp;amp;LT'), $is('sysproduct', 'exact', '&amp;LT')],
     'a key that no condition has' => [$product, $tag + ['not' => true]],
     'a condition with no mode' => [$product, ['source' => 'caseasset', 'pattern' => 'SALE']],
     'a pattern that is a number' => [$product, $is('caseasset', 'exact', 1234)],
@@ -163,13 +169,19 @@ foreach (['text' => 'SALE', 'JSON text' => $text, 'true' => true, 'a number' => 
     }
     $t->check("a list that is $label is refused with 400, got $code", 400 === $code && 1 === $count());
 }
-// utf8mb3 has no room for this character, and a cut list would not be read.
 $clear();
-$face = $create([$product, $is('caseasset', 'exact', "caf\u{e9} \u{1F600}/\"x\\")]);
+$face = $create([$product, $is('caseasset', 'exact', "caf\u{e9} \u{20AC}/\"x\\")]);
 $list = json_decode((string)$stored($face)['hwrConditions'], true);
 $t->check(
-    'every character of a second pattern is stored, got ' . json_encode($list),
-    [$is('caseasset', 'exact', "CAF\u{e9} \u{1F600}/\"X\\")] === $list
+    'every other character of a second pattern is stored, got ' . json_encode($list),
+    [$is('caseasset', 'exact', "CAF\u{e9} \u{20AC}/\"X\\")] === $list
+);
+$face = $create([$is('sysproduct', 'exact', 'A'), $is('caseasset', 'exact', 'a&amp;amp;lt;b')]);
+$before = $stored($face);
+(new HardwareModelRule($face))->set('pattern', 'B')->save();
+$t->check(
+    'an edit of the first pattern does not rewrite an escaped second one, got ' . json_encode([$before['hwrConditions'], $stored($face)['hwrConditions']]),
+    'B' === $stored($face)['hwrPattern'] && $before['hwrConditions'] === $stored($face)['hwrConditions']
 );
 
 // --- an edit -------------------------------------------------------------------------
@@ -194,11 +206,35 @@ $t->check(
 (new HardwareModelRule($id))->set('conditions', [])->save();
 $row = $stored($id);
 $t->check('an empty list removes the others', null === $row['hwrConditions'] && '' === $row['hwrConditionsKey'] && 'Z9' === $row['hwrPattern']);
+// Another request changes the rule between the load and the save of this one.
+$clear();
+$id = $create([$product, $tag]);
+$late = new HardwareModelRule($id);
+$version = $is('sysversion', 'contains', 'GEN 3');
+(new HardwareModelRule($id))->set('conditions', [$tag, $version])->save();
+$late->set('source', 'sysserial')->set('pattern', 'S1')->save();
+$t->check(
+    'a late edit of the first condition drops no condition that somebody added, got ' . json_encode($stored($id)),
+    [$version, $is('sysserial', 'exact', 'S1'), $is('caseasset', 'prefix', 'SALE')] === HardwareModelRule::shown($stored($id))['conditions']
+);
+$late = new HardwareModelRule($id);
+(new HardwareModelRule($id))->set('conditions', [])->save();
+$late->set('manufacturerID', 0)->save();
+$row = $stored($id);
+$t->check(
+    'a late edit of another field brings none back, got ' . json_encode($row),
+    null === $row['hwrConditions'] && '' === $row['hwrConditionsKey'] && null === $row['hwrManufacturerID'] && 'sysversion' === $row['hwrSource']
+);
 
 // --- a list that cannot be read ------------------------------------------------------
 $broken = [
     'cut text' => substr($text, 0, 40),
     'text that is not the one of the key' => str_replace('SALE', 'SOLD', $text),
+    'an empty text' => '',
+    'spaces' => '  ',
+    'JSON with no condition' => '[]',
+    'JSON null' => 'null',
+    'no text, with a key' => null
 ];
 foreach ($broken as $label => $value) {
     $clear();
@@ -214,8 +250,30 @@ foreach ($broken as $label => $value) {
         }
         $t->check("$label: an edit of $field is refused and drops no condition, got $code", 400 === $code && $before === $stored($id));
     }
+    if ('text that is not the one of the key' !== $label) {
+        // A client reads null for it, and can send that back.
+        $code = 0;
+        try {
+            (new HardwareModelRule($id))->set('conditions', null)->set('pattern', 'X9')->save();
+        } catch (\InvalidArgumentException $e) {
+            $code = $e->getCode();
+        }
+        $t->check("$label: a null does not remove it, got $code", 400 === $code && $before === $stored($id));
+        $rules = array_column(HardwareModelAssignment::catalog()['rules'], 'conditions');
+        $t->check(
+            "$label: the matcher gets a list that it cannot read, got " . json_encode($rules),
+            1 === count($rules) && null === HardwareModelMatcher::conditionList($rules[0])
+                && null === HardwareModelMatcher::match('DELL INC.', ['sysproduct' => 'OPTIPLEX 7090', 'caseasset' => 'SALE1'], HardwareModelAssignment::catalog())['modelID']
+        );
+    }
     (new HardwareModelRule($id))->set('conditions', [$tag])->save();
     $t->check("$label: a new list makes the rule whole again", $text === $stored($id)['hwrConditions']);
+    $pdo->prepare('UPDATE `hardwareModelRules` SET `hwrConditions` = ? WHERE `hwrID` = ?')->execute([$value, $id]);
+    (new HardwareModelRule($id))->set('conditions', [])->save();
+    $t->check(
+        "$label: an empty list removes it",
+        null === $stored($id)['hwrConditions'] && '' === $stored($id)['hwrConditionsKey'] && 'OPTIPLEX 7090' === $stored($id)['hwrPattern']
+    );
 }
 
 // --- a host ------------------------------------------------------------------------------

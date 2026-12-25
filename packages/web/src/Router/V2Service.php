@@ -224,8 +224,10 @@ final class V2Service extends FOGBase
                 ];
             case 'hardwaremodelrule':
                 return [
-                    'conditions' => OpenAPI::ruleConditions('null or an empty list removes them. '
-                        . 'A PATCH that leaves the field out keeps them.'),
+                    'conditions' => OpenAPI::ruleConditions(
+                        'null or an empty list removes them. A PATCH that leaves the field out keeps '
+                        . 'them. Conditions that cannot be read go only with an empty list or a new one.'
+                    ),
                 ];
             case 'webhookattempt':
                 return ['response' => null, 'error' => null];

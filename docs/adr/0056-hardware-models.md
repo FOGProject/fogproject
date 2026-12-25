@@ -185,7 +185,8 @@ when all of them match (AND). The rules stay alternatives of each other (OR).
   `hwrPattern`. The others are a JSON list of `{source, mode, pattern}` in
   `hwrConditions`, NULL for none. `hwrConditionsKey` is the SHA-256 of that text,
   '' for none, and the last column of the unique key `hwrRule`. It has a default
-  because `gh3584-retire-capone` inserts rules with SQL before the column exists.
+  because `gh3584-retire-capone` inserts rules with SQL that does not name it,
+  and the column can be there already when that step runs.
 - **One spelling.** `HardwareModelRule::save()` normalizes the patterns, refuses
   the same condition twice, and sorts the conditions: by the order of the
   sources, then the mode, then the pattern. So A and B is the same rule as B and
@@ -193,8 +194,9 @@ when all of them match (AND). The rules stay alternatives of each other (OR).
   the one that the user typed first.
 - **A list that cannot be read never matches.** The rule must not fall back to its
   first condition, because it would then match more machines than anybody asked
-  for. The pages say that such a rule matches no computer. An edit is refused
-  until it names the other conditions again, or removes them.
+  for. A NULL list with a hash is such a list too. The pages say that the rule
+  matches no computer. An edit is refused until it names the other conditions
+  again, or removes them with an empty list.
 - **Who may change a condition.** As before: each create and edit of a rule passes
   the check of its model. A condition that goes away makes the rule match more,
   and that is an edit. A condition that is added makes it match less, and a rule
@@ -223,7 +225,8 @@ hold a model code, a marketing name, or a family.
 - **D1. Four tables.** `hardwareModels` (the name), `hardwareManufacturers`
   (the vendor name), `hardwareManufacturerAliases` (other spellings of a
   vendor name) and `hardwareModelRules` (one literal pattern that names one
-  model). Named schema step `gh2651-hardware-models`.
+  model; one or more since the amendment of 2026-12-25). Named schema step
+  `gh2651-hardware-models`.
 - **D2. The host holds one model.** `hosts.hostHardwareModelID` is NULL for no
   model. `hosts.hostHardwareModelManual` is 1 when a person chose the model,
   or chose none. Inventory never writes a host with the flag at 1. A host

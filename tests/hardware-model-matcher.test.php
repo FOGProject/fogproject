@@ -288,6 +288,13 @@ $t->check('two patterns that are equal as numbers still have one order', $number
 $t->check('five conditions are usable, two of them on one source', null === M::conditionsRefusal($sorted));
 $t->check('six are refused', null !== M::conditionsRefusal(array_merge($sorted, [$is('sysserial', 'exact', 'S')])));
 $t->check('the same condition twice is refused', null !== M::conditionsRefusal([$tag, $sorted[0], $tag]));
+foreach (['an emoji' => "\u{1F600}", 'text that is no UTF-8' => "AB\xff"] as $label => $pattern) {
+    $t->check(
+        "$label is refused in each place",
+        null !== M::conditionsRefusal([$is('sysproduct', 'exact', $pattern)])
+            && null !== M::conditionsRefusal([$tag, $is('sysproduct', 'exact', $pattern)])
+    );
+}
 $t->check('a short pattern is refused after the first condition too', null !== M::conditionsRefusal([$tag, $is('sysserial', 'suffix', 'ABC')]));
 $t->check('the objects of a REST body are a list too', [$tag] === M::conditionList([(object)$tag]));
 $t->check('the keys may come in any order', [$tag] === M::conditionList([array_reverse($tag, true)]));

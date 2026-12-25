@@ -945,7 +945,8 @@ class HardwareModelManagement extends FOGPage
         foreach (
             HardwareCatalogJson::rows(
                 'SELECT `hwrID`, `hwrModelID`, `hwmName`, `hwrManufacturerID`, '
-                . '`hwfName`, `hwrSource`, `hwrMode`, `hwrPattern`, `hwrConditions` '
+                . '`hwfName`, `hwrSource`, `hwrMode`, `hwrPattern`, '
+                . HardwareModelRule::CONDITIONS_COLUMN . ' '
                 . 'FROM `hardwareModelRules` LEFT JOIN `hardwareManufacturers` '
                 . 'ON `hwfID` = `hwrManufacturerID` LEFT JOIN `hardwareModels` '
                 . 'ON `hwmID` = `hwrModelID` ORDER BY '

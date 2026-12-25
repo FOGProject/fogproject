@@ -95,6 +95,13 @@ final class V2Handler extends FOGBase
      */
     const CONFLICTS = ['exclude', 'replace'];
     /**
+     * Fields that a model sorts together on a save, so a value can move from
+     * one to another: HardwareModelRule::save() and the conditions (#3828).
+     * When a PUT looks again after its write, it takes all of them or none. A
+     * part of them would mix two conditions.
+     */
+    const SORTED = ['hardwaremodelrule' => ['source', 'mode', 'pattern', 'conditions']];
+    /**
      * The 404 of a path whose object is not there, or is one the caller may
      * not see. Null when the operation can run.
      *
@@ -602,11 +609,13 @@ final class V2Handler extends FOGBase
         // the lock (the web interface) can have changed another field since
         // $before was read, and a PUT says what every field is. Write those
         // too. A field written once is left alone: some models normalize it.
+        // Not a SORTED one: each that differs is written again, so the model
+        // sorts the values of the body once more and stores the same.
         if ($replace && !$conditional) {
             $now = RouteRead::_newEntity($class, $id);
             $again = (object)array_diff_key(
                 (array)V2Entity::body($class, $given, $now, true, $read),
-                (array)$body
+                array_diff_key((array)$body, array_flip(self::SORTED[$class] ?? []))
             );
             if ((array)$again) {
                 self::_write($scope, $class, $id, $now, $again);

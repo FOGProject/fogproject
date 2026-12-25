@@ -632,7 +632,7 @@ class HardwareManufacturerManagement extends FOGPage
         foreach (
             HardwareCatalogJson::rows(
                 'SELECT `hwrID`, `hwrModelID`, `hwmName`, `hwrSource`, '
-                . '`hwrMode`, `hwrPattern`, `hwrConditions` '
+                . '`hwrMode`, `hwrPattern`, ' . HardwareModelRule::CONDITIONS_COLUMN . ' '
                 . 'FROM `hardwareModelRules` INNER JOIN `hardwareModels` '
                 . 'ON `hwmID` = `hwrModelID` WHERE `hwrManufacturerID` = ? '
                 . 'ORDER BY `hwmName`, `hwrSource`, `hwrMode`, `hwrPattern`',

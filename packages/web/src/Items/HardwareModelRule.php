@@ -59,6 +59,15 @@ class HardwareModelRule extends FOGController
      */
     const LIST_ORDER = '`hwrOrder` IS NULL, `hwrOrder`, `hwrID`';
     /**
+     * hwrConditions in a SELECT. A NULL with a hash is a list that got lost,
+     * and not a rule with one condition. It reads as '', which is no list, so
+     * the rule never matches.
+     *
+     * @var string
+     */
+    const CONDITIONS_COLUMN = "IF(`hwrConditions` IS NULL AND `hwrConditionsKey` <> '', '', `hwrConditions`) "
+        . 'AS `hwrConditions`';
+    /**
      * The rules table.
      *
      * @var string
@@ -96,10 +105,11 @@ class HardwareModelRule extends FOGController
     /**
      * Stores the rule, with its conditions normalized and sorted.
      *
-     * `conditions` takes a list of `source`, `mode` and `pattern`, and null,
-     * '' or [] for none. A rule whose stored list cannot be read is refused
-     * until a caller sets a new one, so a save never drops a condition that
-     * nobody saw.
+     * `conditions` takes a list of `source`, `mode` and `pattern`, and null or
+     * [] for none. A rule whose stored list cannot be read is refused until a
+     * caller sets a list, [] too. A null is not enough: that is what a client
+     * reads for such a list. So a save never drops a condition that nobody
+     * saw.
      *
      * A new rule goes to the end of the list. With an `order` it goes to that
      * place, and the rules from there on move down. An `order` past the end,
@@ -123,6 +133,60 @@ class HardwareModelRule extends FOGController
      * @return bool|object
      */
     public function save()
+    {
+        if (!$this->wasFound()) {
+            return $this->_saveSettled();
+        }
+        // What the caller set. A run again after a deadlock starts from it.
+        $before = [$this->data, $this->dirty, $this->original];
+        return self::$DB->retryTransaction(function () use ($before) {
+            list($this->data, $this->dirty, $this->original) = $before;
+            $this->_readStored();
+            return $this->_saveSettled();
+        });
+    }
+    /**
+     * Reads the conditions that the row has now, and locks it.
+     *
+     * A save sorts all the conditions and writes them back. Without this it
+     * would write the ones from the load, and a condition that another request
+     * added since then would be gone. A field that the caller set stays.
+     *
+     * @return void
+     */
+    private function _readStored()
+    {
+        if (isset($this->dirty['order'])) {
+            // _saveInList() locks every rule. To lock this one first and the
+            // others later can deadlock with a second writer.
+            self::_lockList();
+        }
+        $rows = self::$DB->query(
+            'SELECT `hwrSource` AS `source`, `hwrMode` AS `mode`, `hwrPattern` AS `pattern`, '
+            . self::CONDITIONS_COLUMN . ', `hwrConditionsKey` AS `conditionsKey` '
+            . 'FROM `hardwareModelRules` WHERE `hwrID` = ' . (int)$this->get('id') . ' FOR UPDATE'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        foreach ((array)$rows as $row) {
+            $row['conditions'] = $row['hwrConditions'];
+            unset($row['hwrConditions']);
+            foreach ($row as $field => $value) {
+                $this->original[$field] = $value;
+                if (!isset($this->dirty[$field])) {
+                    $this->data[$field] = $value;
+                }
+            }
+        }
+    }
+    /**
+     * The checks and the write of save().
+     *
+     * @throws \InvalidArgumentException see save()
+     * @throws DuplicateKey              see save()
+     * @throws \Exception                see save()
+     *
+     * @return bool|object
+     */
+    private function _saveSettled()
     {
         $this->_settleConditions();
         $this->_settleManufacturer();
@@ -174,16 +238,19 @@ class HardwareModelRule extends FOGController
     private function _settleConditions()
     {
         $value = $this->data['conditions'] ?? null;
-        if ('' === $value || [] === $value) {
-            $value = null;
+        if ([] === $value) {
+            $others = [];
+        } elseif (null === $value) {
+            $stored = HardwareModelMatcher::conditionList($this->original['conditions'] ?? null);
+            $others = null === $stored ? null : [];
+        } elseif (is_string($value) && hash('sha256', $value) !== $this->get('conditionsKey')) {
+            // Text is the stored list only when the key is its hash. A client
+            // sends a list, never text.
+            $others = null;
+        } else {
+            $others = HardwareModelMatcher::conditionList($value);
         }
-        $others = HardwareModelMatcher::conditionList($value);
-        // Text is the stored list only when the key is its hash. A client
-        // sends a list, never text.
-        if (null === $others
-            || (is_string($value)
-            && hash('sha256', $value) !== $this->get('conditionsKey'))
-        ) {
+        if (null === $others) {
             throw new \InvalidArgumentException(
                 _(
                     'The other conditions of the rule must be a list. Each one '
@@ -192,39 +259,54 @@ class HardwareModelRule extends FOGController
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
-        $all = array_merge(
-            [[
-                'source' => (string)$this->get('source'),
-                'mode' => (string)$this->get('mode'),
-                'pattern' => (string)$this->get('pattern')
-            ]],
-            $others
+        $all = self::_settled(
+            array_merge(
+                [[
+                    'source' => (string)$this->get('source'),
+                    'mode' => (string)$this->get('mode'),
+                    'pattern' => (string)$this->get('pattern')
+                ]],
+                $others
+            )
         );
-        foreach ($all as $i => $condition) {
-            $all[$i]['pattern'] = HardwareModelMatcher::normalize($condition['pattern']);
+        foreach (array_shift($all) as $field => $first) {
+            $this->set($field, $first);
         }
-        $refusal = HardwareModelMatcher::conditionsRefusal($all);
+        $text = $all ? (string)json_encode($all, JSON_UNESCAPED_SLASHES) : null;
+        $this->set('conditions', $text);
+        $this->set('conditionsKey', null === $text ? '' : hash('sha256', $text));
+    }
+    /**
+     * Puts all the conditions of a rule in the one form that FOG stores:
+     * normalized and sorted.
+     *
+     * @param array $conditions each source, mode and pattern, the first one
+     *                          first
+     *
+     * @throws \InvalidArgumentException with code 400 when they are refused
+     *
+     * @return array
+     */
+    private static function _settled(array $conditions): array
+    {
+        foreach ($conditions as $i => $condition) {
+            // Until it stays: "&amp;amp;" is another text after each round, and
+            // the matcher normalizes the stored pattern once more.
+            $pattern = $condition['pattern'];
+            do {
+                $was = $pattern;
+                $pattern = HardwareModelMatcher::normalize($was);
+            } while ($was !== $pattern);
+            $conditions[$i]['pattern'] = $pattern;
+        }
+        $refusal = HardwareModelMatcher::conditionsRefusal($conditions);
         if (null !== $refusal) {
             throw new \InvalidArgumentException(
                 $refusal,
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
-        $all = HardwareModelMatcher::sortConditions($all);
-        foreach (array_shift($all) as $field => $first) {
-            $this->set($field, $first);
-        }
-        // json_encode() writes every other character as \u, so the utf8mb3
-        // column can hold them all.
-        $text = $all ? json_encode($all, JSON_UNESCAPED_SLASHES) : '';
-        if (false === $text) {
-            throw new \InvalidArgumentException(
-                _('The pattern is not valid text.'),
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
-        }
-        $this->set('conditions', '' === $text ? null : $text);
-        $this->set('conditionsKey', '' === $text ? '' : hash('sha256', $text));
+        return HardwareModelMatcher::sortConditions($conditions);
     }
     /**
      * Writes the row, and moves it in the list when its `order` changed.
@@ -584,6 +666,7 @@ class HardwareModelRule extends FOGController
      * it or removes it.
      *
      * @param array $row hwrSource, hwrMode, hwrPattern and hwrConditions
+     *                   (CONDITIONS_COLUMN)
      *
      * @return array conditions: all of them, each source, mode and pattern.
      *               text: the same for a person, joined by AND.
@@ -600,24 +683,27 @@ class HardwareModelRule extends FOGController
             ]],
             (array)$others
         );
-        $texts = [];
-        foreach ($all as $condition) {
-            $texts[] = sprintf(
+        $text = '';
+        foreach ($all as $i => $condition) {
+            $one = sprintf(
                 /* translators: %1$s is a source such as "Asset tag", %2$s a mode such as "Starts with", %3$s the text to find */
                 _('%1$s: %2$s "%3$s"'),
                 $words['source'][$condition['source']] ?? $condition['source'],
                 $words['mode'][$condition['mode']] ?? $condition['mode'],
                 $condition['pattern']
             );
+            /* translators: two conditions of a rule, and both must match, such as: Asset tag: Starts with "SALE" */
+            $text = 0 === $i ? $one : sprintf(_('%1$s AND %2$s'), $text, $one);
         }
         if (null === $others) {
-            $texts[] = _('conditions that FOG cannot read, so this rule matches no computer');
+            $text = sprintf(
+                /* translators: %s is a condition such as: Asset tag: Starts with "SALE" */
+                _('%s AND conditions that FOG cannot read, so this rule matches no computer'),
+                $text
+            );
             $all[] = ['source' => HardwareModelMatcher::SOURCES[0], 'mode' => 'exact', 'pattern' => ''];
         }
-        return [
-            'conditions' => $all,
-            'text' => implode(' ' . _('AND') . ' ', $texts)
-        ];
+        return ['conditions' => $all, 'text' => $text];
     }
     /**
      * Refuses a create or edit of a rule that the caller may not make, because
