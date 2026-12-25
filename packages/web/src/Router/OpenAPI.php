@@ -3018,6 +3018,50 @@ class OpenAPI extends FOGBase
         return $out;
     }
     /**
+     * The schema of `conditions` of a hardware model rule (#3828), for the
+     * documents of every API version.
+     *
+     * @param string $removes how a client keeps and removes the conditions.
+     *                        The versions do not agree on a null.
+     *
+     * @return array
+     */
+    public static function ruleConditions($removes)
+    {
+        return [
+            'type' => 'array',
+            'nullable' => true,
+            'maxItems' => HardwareModelMatcher::MAX_CONDITIONS - 1,
+            'items' => [
+                'type' => 'object',
+                'properties' => [
+                    'source' => [
+                        'type' => 'string',
+                        'description' => 'As `source` of the rule.',
+                    ],
+                    'mode' => [
+                        'type' => 'string',
+                        'description' => 'As `mode` of the rule.',
+                    ],
+                    'pattern' => [
+                        'type' => 'string',
+                        'description' => 'As `pattern` of the rule.',
+                    ],
+                ],
+                'required' => ['source', 'mode', 'pattern'],
+                'additionalProperties' => false,
+            ],
+            'description' => 'The conditions of the rule after the first one. `source`, `mode` and '
+                . '`pattern` are the first. The rule matches when all of them match. null is a rule '
+                . 'with one condition. A client that reads only `source`, `mode` and `pattern` sees '
+                . 'the first condition only. FOG sorts the conditions, so the first one can be '
+                . 'another than the one sent as the first. The same condition twice, more than '
+                . HardwareModelMatcher::MAX_CONDITIONS . ' conditions, and an entry with another '
+                . 'key are refused with a 400. ' . $removes . ' The answer is null too when the '
+                . 'stored conditions cannot be read. Such a rule matches no machine.',
+        ];
+    }
+    /**
      * What Route::getter() changes on a single GET, beyond the columns.
      *
      * GH-1953. getter() merges extras over the row for a few classes, and
@@ -3113,6 +3157,11 @@ class OpenAPI extends FOGBase
                     'The ping state. A list row carries an HTML badge here.'
                 )
             ];
+        }
+        if ('hardwaremodelrule' === $class) {
+            $shape['retype']['conditions'] = self::ruleConditions(
+                'An edit that leaves the field out or sends null keeps them. An empty list removes them.'
+            );
         }
         if ('scheduledtask' === $class) {
             $shape['retype']['isActive'] = [
@@ -3540,6 +3589,7 @@ class OpenAPI extends FOGBase
             // strings in the column, so the enum is the only place the
             // document can name the values the model accepts.
             'hardwaremodelrule' => [
+                // `conditions` is in _getterShape(): the answer is no text.
                 'manufacturerid' => [
                     'description' => 'The manufacturer whose machines the '
                         . 'rule matches. null is any manufacturer: the rule '
@@ -3551,21 +3601,23 @@ class OpenAPI extends FOGBase
                 ],
                 'source' => [
                     'enum' => HardwareModelMatcher::SOURCES,
-                    'description' => 'The inventory string the pattern is '
-                        . 'compared with. sysserial is the serial number and '
+                    'description' => 'The inventory string that the pattern '
+                        . 'of the first condition is compared with. sysserial is the serial number and '
                         . 'caseasset is the asset tag. The list is open: a '
                         . 'later release can add a value, so a client must '
                         . 'accept a value it does not know.'
                 ],
                 'mode' => [
                     'enum' => ['exact', 'prefix', 'suffix', 'contains'],
-                    'description' => 'How the pattern is compared. The '
+                    'description' => 'How the pattern of the first '
+                        . 'condition is compared. The '
                         . 'comparison is literal: a %, an _ or a * in the '
                         . 'pattern is an ordinary character. No mode beats '
                         . 'another: order decides.'
                 ],
                 'pattern' => [
-                    'description' => 'The pattern. The server stores it '
+                    'description' => 'The pattern of the first condition. '
+                        . 'The server stores it '
                         . 'trimmed, with each run of white space as one '
                         . 'space and the ASCII letters in upper case. The '
                         . 'comparison ignores case. A prefix, suffix or '

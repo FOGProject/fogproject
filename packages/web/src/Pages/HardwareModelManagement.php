@@ -161,7 +161,7 @@ class HardwareModelManagement extends FOGPage
     /**
      * A select element from a value => label map.
      *
-     * @param string $id       the id and the name
+     * @param string $id       the id and the name, '' for neither
      * @param array  $options  value => label
      * @param string $selected the value to select
      * @param string $extra    more attributes, with a leading space
@@ -170,8 +170,10 @@ class HardwareModelManagement extends FOGPage
      */
     private static function _select($id, array $options, $selected = '', $extra = '')
     {
-        $html = '<select class="form-control" id="' . \Initiator::e($id)
-            . '" name="' . \Initiator::e($id) . '"' . $extra . '>';
+        $names = '' === $id
+            ? ''
+            : ' id="' . \Initiator::e($id) . '" name="' . \Initiator::e($id) . '"';
+        $html = '<select class="form-control"' . $names . $extra . '>';
         foreach ($options as $value => $label) {
             $html .= '<option value="' . \Initiator::e((string)$value) . '"'
                 . ((string)$value === (string)$selected ? ' selected' : '')
@@ -198,34 +200,50 @@ class HardwareModelManagement extends FOGPage
         return $out;
     }
     /**
-     * The source and mode labels, one map for the form and the grid.
+     * One line of the rule form: the source, the mode and the pattern of a
+     * condition, and the button that removes it.
      *
-     * @return array source and mode, each value => label
+     * It is a template that the script copies for each condition, so the parts
+     * have data- attributes and no id. The script hides AND on the first line.
+     *
+     * @return string
      */
-    private static function _ruleWords()
+    private static function _conditionLine()
     {
-        return [
-            'source' => [
-                'sysproduct' => _('System product'),
-                'sysversion' => _('System version'),
-                'mbproductname' => _('Board product name'),
-                'sysserial' => _('Serial number'),
-                'caseasset' => _('Asset tag')
-            ],
-            'mode' => [
-                'exact' => _('Equals'),
-                'prefix' => _('Starts with'),
-                'suffix' => _('Ends with'),
-                'contains' => _('Contains')
-            ]
-        ];
+        $words = HardwareModelRule::words();
+        return '<div data-condition class="mb-2">'
+            . '<div data-and class="fw-bold mb-1">'
+            . \Initiator::e(_('AND')) . '</div>'
+            . '<div class="input-group">'
+            . self::_select('', $words['source'], '', ' data-field="source" aria-label="'
+                . \Initiator::e(_('Source')) . '"')
+            . self::_select('', $words['mode'], '', ' data-field="mode" aria-label="'
+                . \Initiator::e(_('Mode')) . '"')
+            . '<input type="text" class="form-control" data-field="pattern"'
+            . ' aria-label="' . \Initiator::e(_('Pattern')) . '" maxlength="'
+            . HardwareModelMatcher::MAX_LENGTH . '" spellcheck="false">'
+            . '<button type="button" class="btn btn-secondary" data-remove'
+            . ' title="' . \Initiator::e(_('Remove condition')) . '"'
+            . ' aria-label="' . \Initiator::e(_('Remove condition')) . '">'
+            . '<i class="fas fa-xmark" aria-hidden="true"></i></button>'
+            . '</div>'
+            . '<p class="form-text text-warning-emphasis d-none" data-placeholder>'
+            . \Initiator::e(
+                _(
+                    'Firmware has this value when nobody set the field, so many '
+                    . 'machines can have it.'
+                )
+            )
+            . '</p>'
+            . '</div>';
     }
     /**
-     * The rule form: manufacturer, source, mode and pattern.
+     * The rule form: the manufacturer and the conditions (#3828).
      *
      * Shared by the Rules tab and the Create rule dialog of the unassigned
      * page, so the two cannot drift apart. The ids carry a prefix so both
-     * can live in one document.
+     * can live in one document. $.registerRuleConditions() (fog.common.js)
+     * draws the lines of the conditions.
      *
      * @param string $prefix  the id prefix
      * @param string $modelID the model, for the dialog's own select
@@ -235,7 +253,6 @@ class HardwareModelManagement extends FOGPage
     private static function _ruleFields($prefix, $modelID = '')
     {
         $labelClass = 'col-sm-3 col-form-label';
-        $words = self::_ruleWords();
         // Any manufacturer is a choice of its own, never the default.
         $makers = [
             '' => '- ' . _('Please select an option') . ' -',
@@ -265,59 +282,36 @@ class HardwareModelManagement extends FOGPage
             $prefix . '-manufacturer',
             _('Manufacturer')
         )] = self::_select($prefix . '-manufacturer', $makers);
-        $fields[self::makeLabel(
-            $labelClass,
-            $prefix . '-source',
-            _('Source')
-        )] = self::_select($prefix . '-source', $words['source']);
-        $fields[self::makeLabel(
-            $labelClass,
-            $prefix . '-mode',
-            _('Mode')
-        )] = self::_select($prefix . '-mode', $words['mode']);
-        $fields[self::makeLabel(
-            $labelClass,
-            $prefix . '-pattern',
-            _('Pattern')
-        )] = self::makeInput(
-            'form-control',
-            $prefix . '-pattern',
-            '',
-            'text',
-            $prefix . '-pattern',
-            '',
-            false,
-            false,
-            -1,
-            HardwareModelMatcher::MAX_LENGTH,
-            'spellcheck="false"'
-        )
-            . '<p class="form-text">'
-            . \Initiator::e(
-                _(
-                    'A plain text, with no wildcard character. Letter case '
-                    . 'and extra spaces do not matter. A mode other than '
-                    . 'Equals needs at least 4 characters.'
-                )
-            )
-            . '</p>'
-            // Shown by $.registerPlaceholderWarning() (fog.common.js). The list
-            // goes with it, as the matcher normalizes it, so the script holds
-            // no copy.
-            . '<p class="form-text text-warning-emphasis d-none" id="'
-            . \Initiator::e($prefix) . '-placeholder"'
+        // For the script: how many lines there can be, and the firmware values
+        // to warn about, in the form the matcher compares.
+        $fields['<span class="' . $labelClass . '" id="' . \Initiator::e($prefix)
+            . '-conditions-label">' . \Initiator::e(_('Conditions')) . '</span>'
+        ] = '<div id="' . \Initiator::e($prefix) . '-conditions" role="group"'
+            . ' aria-labelledby="' . \Initiator::e($prefix) . '-conditions-label"'
             . self::dataAttributes([
-                'values' => (string)json_encode(
+                'max' => (string)HardwareModelMatcher::MAX_CONDITIONS,
+                'placeholders' => (string)json_encode(
                     array_map(
                         [HardwareModelMatcher::class, 'normalize'],
                         SmbiosIdentity::PLACEHOLDERS
                     )
                 )
-            ]) . '>'
+            ]) . '></div>'
+            . '<template id="' . \Initiator::e($prefix) . '-condition">'
+            . self::_conditionLine() . '</template>'
+            . self::makeButton(
+                $prefix . '-condition-add',
+                _('Add condition (AND)'),
+                'btn btn-secondary'
+            )
+            . '<p class="form-text">'
             . \Initiator::e(
                 _(
-                    'Firmware has this value when nobody set the field. The '
-                    . 'rule matches every machine that has it.'
+                    'The rule matches when all of its conditions match. A '
+                    . 'pattern is plain text, with no wildcard character. Letter '
+                    . 'case and extra spaces do not matter. A mode other than '
+                    . 'Equals needs at least 4 characters. A rule can have at '
+                    . 'most 5 conditions.'
                 )
             )
             . '</p>';
@@ -330,7 +324,6 @@ class HardwareModelManagement extends FOGPage
      */
     private static function _scriptTexts()
     {
-        $words = self::_ruleWords();
         $data = [
             'by-rule' => _('Rules'),
             'by-person' => _('A person'),
@@ -350,12 +343,6 @@ class HardwareModelManagement extends FOGPage
                 . 'can keep an old model until the rules run again.'
             )
         ];
-        foreach ($words['source'] as $key => $label) {
-            $data['source-' . $key] = $label;
-        }
-        foreach ($words['mode'] as $key => $label) {
-            $data['mode-' . $key] = $label;
-        }
         return self::dataAttributes($data);
     }
     /**
@@ -448,10 +435,11 @@ class HardwareModelManagement extends FOGPage
      * @param string $title  the modal title
      * @param string $body   the form fields
      * @param string $commit the label of the commit button
+     * @param string $size   the size class of the dialog
      *
      * @return string
      */
-    private static function _addModal($prefix, $title, $body, $commit)
+    private static function _addModal($prefix, $title, $body, $commit, $size = '')
     {
         return self::makeModal(
             $prefix . '-modal',
@@ -469,7 +457,8 @@ class HardwareModelManagement extends FOGPage
                 'btn btn-primary float-end'
             ),
             '',
-            'primary'
+            'primary',
+            $size
         );
     }
     /**
@@ -864,11 +853,9 @@ class HardwareModelManagement extends FOGPage
         $this->headerData = [
             _('Position'),
             _('Manufacturer'),
-            _('Source'),
-            _('Mode'),
-            _('Pattern')
+            _('Conditions')
         ];
-        $this->attributes = [[], [], [], [], []];
+        $this->attributes = [[], [], []];
         // Each button posts to its own sub: addrule needs create, editrule
         // needs edit and deleterule needs delete.
         $mayAdd = self::mayPost('hardwaremodel', 'addrule');
@@ -916,7 +903,8 @@ class HardwareModelManagement extends FOGPage
                 _('Add a rule'),
                 self::_ruleFields('hwm-rule', (string)$this->obj->get('id'))
                 . self::_applyField(),
-                _('Add rule')
+                _('Add rule'),
+                'modal-lg'
             );
         }
         if ($mayRemove) {
@@ -928,13 +916,18 @@ class HardwareModelManagement extends FOGPage
         echo '</div>';
     }
     /**
-     * How FOG uses the rules, for the Rules tab and the Rule order page.
+     * How FOG uses the rules and their conditions, for the Rules tab and the
+     * Rule order page.
      *
      * @return string
      */
     private static function _firstMatchText()
     {
-        return _('FOG tries the rules from the top and stops at the first match.');
+        return _(
+            'Any one rule is enough (OR). All conditions of a rule must match '
+            . '(AND). FOG tries the rules from the top and stops at the first '
+            . 'match.'
+        );
     }
     /**
      * Every rule of every model, in the order FOG tries them.
@@ -943,7 +936,8 @@ class HardwareModelManagement extends FOGPage
      * the list too, because Save order needs the id of every rule.
      *
      * @return array each id, position, modelID, model, manufacturerID (null
-     *               for any), manufacturer, source, mode and pattern
+     *               for any), manufacturer, and conditions and text
+     *               (HardwareModelRule::shown())
      */
     private static function _allRules()
     {
@@ -951,7 +945,7 @@ class HardwareModelManagement extends FOGPage
         foreach (
             HardwareCatalogJson::rows(
                 'SELECT `hwrID`, `hwrModelID`, `hwmName`, `hwrManufacturerID`, '
-                . '`hwfName`, `hwrSource`, `hwrMode`, `hwrPattern` '
+                . '`hwfName`, `hwrSource`, `hwrMode`, `hwrPattern`, `hwrConditions` '
                 . 'FROM `hardwareModelRules` LEFT JOIN `hardwareManufacturers` '
                 . 'ON `hwfID` = `hwrManufacturerID` LEFT JOIN `hardwareModels` '
                 . 'ON `hwmID` = `hwrModelID` ORDER BY '
@@ -967,11 +961,8 @@ class HardwareModelManagement extends FOGPage
                 'manufacturerID' => $any ? null : (int)$row['hwrManufacturerID'],
                 'manufacturer' => $any
                     ? _('Any manufacturer')
-                    : (string)$row['hwfName'],
-                'source' => (string)$row['hwrSource'],
-                'mode' => (string)$row['hwrMode'],
-                'pattern' => (string)$row['hwrPattern']
-            ];
+                    : (string)$row['hwfName']
+            ] + HardwareModelRule::shown($row);
         }
         return $data;
     }
@@ -1005,13 +996,7 @@ class HardwareModelManagement extends FOGPage
     public function ruleorder()
     {
         $this->title = _('Rule order');
-        $words = self::_ruleWords();
-        $rules = [];
-        foreach (self::_allRules() as $rule) {
-            $rule['source'] = $words['source'][$rule['source']] ?? $rule['source'];
-            $rule['mode'] = $words['mode'][$rule['mode']] ?? $rule['mode'];
-            $rules[] = $rule;
-        }
+        $rules = self::_allRules();
         $maySave = self::mayPost('hardwaremodel', 'saveruleorder');
         // Text for the script, so it is translated here.
         $texts = [
@@ -1050,9 +1035,7 @@ class HardwareModelManagement extends FOGPage
             _('Position'),
             _('Model'),
             _('Manufacturer'),
-            _('Source'),
-            _('Mode'),
-            _('Pattern')
+            _('Conditions')
         ];
         if ($maySave) {
             array_unshift($heads, _('Move'));
@@ -1864,6 +1847,29 @@ class HardwareModelManagement extends FOGPage
         return (int)$maker->get('id');
     }
     /**
+     * Puts the posted conditions in a rule.
+     *
+     * `source`, `mode` and `pattern` are the first one, and `conditions` has
+     * the others as JSON text. A post without `conditions` leaves those as
+     * they are.
+     *
+     * @param HardwareModelRule $rule the rule
+     *
+     * @return void
+     */
+    private static function _setPostedConditions(HardwareModelRule $rule)
+    {
+        foreach (['source', 'mode', 'pattern'] as $field) {
+            $rule->set($field, (string)filter_input(INPUT_POST, $field));
+        }
+        $others = filter_input(INPUT_POST, 'conditions');
+        if (null !== $others) {
+            // false is no list, so save() refuses text that is no JSON. A
+            // field sent as an array is false already.
+            $rule->set('conditions', json_decode((string)$others, true) ?? false);
+        }
+    }
+    /**
      * Dispatch anchor for sub=addrule. A GET never does the work.
      *
      * @return void
@@ -1877,8 +1883,8 @@ class HardwareModelManagement extends FOGPage
      *
      * The model and the manufacturer must exist. A manufacturer of 0 is any
      * manufacturer, and an empty one is refused with a 400. The rule refuses
-     * an unknown source or mode, an empty pattern and a short wildcard pattern
-     * with a 400, and a rule that exists with a 409.
+     * its conditions with a 400 (HardwareModelRule::save()), and a rule that
+     * exists with a 409.
      *
      * @return void
      */
@@ -1900,10 +1906,8 @@ class HardwareModelManagement extends FOGPage
             $rule = (new HardwareModelRule())
                 ->plainInsert()
                 ->set('modelID', (int)$model->get('id'))
-                ->set('manufacturerID', $makerID)
-                ->set('source', (string)filter_input(INPUT_POST, 'source'))
-                ->set('mode', (string)filter_input(INPUT_POST, 'mode'))
-                ->set('pattern', (string)filter_input(INPUT_POST, 'pattern'));
+                ->set('manufacturerID', $makerID);
+            self::_setPostedConditions($rule);
             if (!$rule->save()) {
                 throw new \Exception(_('Add rule failed!'));
             }
@@ -1962,11 +1966,8 @@ class HardwareModelManagement extends FOGPage
             }
             $makerID = self::_postedManufacturerID();
             HardwareModelRule::assertWritable($modelID, $makerID);
-            $rule
-                ->set('manufacturerID', $makerID)
-                ->set('source', (string)filter_input(INPUT_POST, 'source'))
-                ->set('mode', (string)filter_input(INPUT_POST, 'mode'))
-                ->set('pattern', (string)filter_input(INPUT_POST, 'pattern'));
+            $rule->set('manufacturerID', $makerID);
+            self::_setPostedConditions($rule);
             if (!$rule->save()) {
                 throw new \Exception(_('Update rule failed!'));
             }
@@ -2149,7 +2150,8 @@ class HardwareModelManagement extends FOGPage
                     'btn btn-primary float-end'
                 ),
                 '',
-                'default'
+                'default',
+                'modal-lg'
             );
         }
     }

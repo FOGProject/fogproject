@@ -3,8 +3,10 @@
 # selection, the rule dialog holds the values of the row, Add rule after an
 # edit opens as before, and the rules run only when the box or the button asks.
 #
-# The shipped page scripts and the two shipped helpers of fog.common.js run in
-# node on a jQuery stand-in with real fields and a small grid.
+# The shipped page scripts and the shipped $.registerApplyRules run in node on
+# a jQuery stand-in with real fields and a small grid. The conditions of the
+# rule are a plain list here: tests/hardware-model-rule-dialog-page-db.test.php
+# runs $.registerRuleConditions on the markup of the page.
 #
 # Usage: sh tests/hardware-model-rule-dialog-js.test.sh
 # Exit status 0 = pass or skip, 1 = fail.
@@ -25,7 +27,7 @@ const lift = name => {
     }
     return common.slice(from, common.indexOf('\n};\n', from) + 4);
 };
-const helpers = lift('registerPlaceholderWarning') + lift('registerApplyRules');
+const helpers = lift('registerApplyRules');
 let fail = 0;
 const same = (what, want, got) => {
     const ok = JSON.stringify(want) === JSON.stringify(got);
@@ -35,12 +37,20 @@ const same = (what, want, got) => {
 };
 
 const ROWS = [
-    { id: 11, manufacturerID: 3, manufacturer: 'LENOVO', source: 'sysversion', mode: 'prefix', pattern: 'THINK' },
-    { id: 12, manufacturerID: null, manufacturer: 'Any manufacturer', source: 'sysserial', mode: 'exact', pattern: 'N/A' },
+    {
+        id: 11, manufacturerID: 3, manufacturer: 'LENOVO', text: '',
+        conditions: [
+            { source: 'sysversion', mode: 'prefix', pattern: 'THINK' }, { source: 'caseasset', mode: 'prefix', pattern: 'SALE' },
+        ],
+    },
+    {
+        id: 12, manufacturerID: null, manufacturer: 'Any manufacturer', text: '',
+        conditions: [{ source: 'sysserial', mode: 'exact', pattern: 'N/A' }],
+    },
 ];
-const FIELDS = {
-    '#hwm-rule-manufacturer': '', '#hwm-rule-source': 'sysproduct', '#hwm-rule-mode': 'exact', '#hwm-rule-pattern': '',
-};
+const MAKER = '#hwm-rule-manufacturer';
+// The conditions as [source, mode, pattern] each.
+const flat = list => list.map(c => [c.source, c.mode, c.pattern]);
 
 // A grid: the rows, which of them are selected, and the events the script binds.
 const makeGrid = () => {
@@ -67,11 +77,10 @@ const makeGrid = () => {
 // the subs that the server refuses.
 const page = (script, root, missing = [], refuse = []) => {
     const els = {}, grids = {}, posts = [], notes = [];
-    let confirmed = null;
+    let confirmed = null, conditions = [];
     const el = sel => els[sel] = els[sel] || {
-        value: sel in FIELDS ? FIELDS[sel] : '', text: '', props: {}, on: {}, classes: { 'd-none': true }, shown: false,
+        value: '', text: '', props: {}, on: {}, classes: { 'd-none': true }, shown: false,
         attrs: {
-            '#hwm-rule-placeholder': { 'data-values': '["N/A"]' },
             '#hardwaremodel-hosts': { 'data-model': '1' },
             [root]: {
                 'data-model': '1', 'data-confirm-apply': 'Run?', 'data-edit-title': 'Edit rule',
@@ -105,6 +114,12 @@ const page = (script, root, missing = [], refuse = []) => {
         };
         return set;
     };
+    $.extend = Object.assign;
+    $.registerRuleConditions = () => ({
+        fill: list => { conditions = list.map(c => Object.assign({}, c)); },
+        values: () => conditions,
+        fields: () => Object.assign({}, conditions[0], { conditions: JSON.stringify(conditions.slice(1)) }),
+    });
     $.escapeHtml = String;
     $.escapedColumn = data => ({ data });
     $.registerGeneralTab = () => {};
@@ -137,12 +152,12 @@ const page = (script, root, missing = [], refuse = []) => {
         ticked: () => !!el('#hwm-rule-apply').props.checked,
         set: (sel, v) => { el(sel).value = v; },
         click: sel => (el(sel).on.click || []).forEach(fn => fn({ preventDefault() {} })),
-        warns: () => !el('#hwm-rule-placeholder').classes['d-none'],
         dialog: () => [
             el('#hardwaremodel-rule-modal').shown, el('#hardwaremodel-rule-modal .modal-title').text,
             el('#hardwaremodel-rule-commit').text,
         ],
-        values: () => Object.keys(FIELDS).map(sel => el(sel).value),
+        type: (name, v) => { conditions[0][name] = v; },
+        values: () => [el(MAKER).value].concat(flat(conditions)),
     };
 };
 const EDIT = '#hardwaremodel-rule-edit', ADD = '#hardwaremodel-rule-add', COMMIT = '#hardwaremodel-rule-commit';
@@ -167,33 +182,33 @@ same('a draw that keeps one row turns Edit on', false, p.off(EDIT));
 // The values of the row, and the save.
 p.click(EDIT);
 same('Edit opens the dialog with its own words', [true, 'Edit rule', 'Update rule'], p.dialog());
-same('Edit loads the row, the manufacturer by its id', ['3', 'sysversion', 'prefix', 'THINK'], p.values());
-same('Edit of a normal pattern shows no warning', false, p.warns());
-p.set('#hwm-rule-pattern', 'THINKPAD');
+same('Edit loads the row, the manufacturer by its id, and every condition',
+    ['3', ['sysversion', 'prefix', 'THINK'], ['caseasset', 'prefix', 'SALE']], p.values());
+p.type('pattern', 'THINKPAD');
 p.click(COMMIT);
 same('one post, to editrule of the page model', ['../management/index.php?node=hardwaremodel&sub=editrule&id=1'], p.posts.map(x => x.url));
 same('the post names the rule and its values',
-    { ruleID: 11, manufacturerID: '3', source: 'sysversion', mode: 'prefix', pattern: 'THINKPAD', apply: 0 },
-    (({ ruleID, manufacturerID, source, mode, pattern, apply }) => ({ ruleID, manufacturerID, source, mode, pattern, apply }))(p.posts[0].body));
+    {
+        modelID: '1', manufacturerID: '3', apply: 0, source: 'sysversion', mode: 'prefix', pattern: 'THINKPAD',
+        conditions: '[{"source":"caseasset","mode":"prefix","pattern":"SALE"}]', ruleID: 11,
+    }, p.posts[0].body);
 same('the box off runs no rules', ['editrule'], p.subs());
 same('a good save closes the dialog and reloads the grid', [false, 1], [p.dialog()[0], p.rules.reloads]);
 
-// Any manufacturer, and the warning on a placeholder.
+// Any manufacturer.
 p.rules.select([12]);
 p.click(EDIT);
-same('Any manufacturer loads as 0', ['0', 'sysserial', 'exact', 'N/A'], p.values());
-same('a loaded placeholder shows the warning', true, p.warns());
+same('Any manufacturer loads as 0', ['0', ['sysserial', 'exact', 'N/A']], p.values());
 
 // Add rule after an edit is the add dialog again.
 p.click(ADD);
 same('Add after Edit has the words of an add', [true, 'Add a rule', 'Add rule'], p.dialog());
-same('Add after Edit holds nothing of the row', ['', 'sysproduct', 'exact', ''], p.values());
-same('Add after Edit shows no warning', false, p.warns());
+same('Add after Edit holds nothing of the row', ['', ['sysproduct', 'exact', '']], p.values());
 p.click(COMMIT);
 same('Add with no manufacturer is refused before a post', [1, [['error', 'Pick']]], [p.posts.length, p.notes]);
-p.set('#hwm-rule-manufacturer', '3');
-p.set('#hwm-rule-mode', 'suffix');
-p.set('#hwm-rule-pattern', 'PAD');
+p.set(MAKER, '3');
+p.type('mode', 'suffix');
+p.type('pattern', 'PAD');
 p.click(COMMIT);
 same('Add after Edit posts to addrule and names no rule',
     ['addrule', '1', false], [p.posts[1].sub, p.posts[1].body.modelID, 'ruleID' in p.posts[1].body]);
@@ -201,7 +216,7 @@ p.rules.select([11]);
 p.click(EDIT);
 p.click(EDIT);
 p.click(ADD);
-same('Add keeps what the last Add had chosen, as before', ['3', 'sysproduct', 'suffix', ''], p.values());
+same('Add keeps what the last Add had chosen, as before', ['3', ['sysproduct', 'suffix', '']], p.values());
 
 // A refused save leaves the dialog open and runs nothing.
 p = tab([], ['editrule']);
@@ -231,7 +246,7 @@ same('a run reloads the Hosts tab', 1, p.grids['#hardwaremodel-hosts-table'].rel
 same('a run that worked adds no message', [], p.notes);
 p = tab();
 p.click(ADD);
-p.set('#hwm-rule-manufacturer', '0');
+p.set(MAKER, '0');
 p.tick();
 p.click(COMMIT);
 same('the box on Add rule runs the rules too', ['addrule', 'applyrules'], p.subs());

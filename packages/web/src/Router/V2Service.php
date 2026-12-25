@@ -18,6 +18,7 @@ use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Exception\WebhookProblem;
 use FOG\Items\BootPin;
+use FOG\Items\HardwareModelRule;
 use FOG\Items\Plugin;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
@@ -221,6 +222,11 @@ final class V2Service extends FOGBase
                     ],
                     'prevSecretExpires' => null,
                 ];
+            case 'hardwaremodelrule':
+                return [
+                    'conditions' => OpenAPI::ruleConditions('null or an empty list removes them. '
+                        . 'A PATCH that leaves the field out keeps them.'),
+                ];
             case 'webhookattempt':
                 return ['response' => null, 'error' => null];
             case 'webhookevent':
@@ -310,6 +316,11 @@ final class V2Service extends FOGBase
                         $row['prevSecretEnc'],
                         $row['prevSecretExpires']
                     );
+                }
+                break;
+            case 'hardwaremodelrule':
+                foreach ($rows as &$row) {
+                    $row['conditions'] = HardwareModelRule::otherConditions($row['conditions']);
                 }
                 break;
             case 'webhookattempt':

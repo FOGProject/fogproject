@@ -17,6 +17,8 @@
  *  - the first match wins, whatever the mode and the manufacturer of the
  *    rules below it;
  *  - each source, each mode, a blank read, `%` and `_` as literals;
+ *  - a rule with several conditions matches only when all of them do, and one
+ *    whose list cannot be read never does (#3828);
  *  - ruleRefusal(): unknown source or mode, an empty pattern, and a wildcard
  *    pattern under 4 characters.
  *
@@ -205,6 +207,91 @@ $t->check('a rule of any matches a serial number beside blank model strings', 68
 $t->check('four blank strings and no serial number are blank', M::BLANK === $any('', [])['reason']);
 $r = $any('Acme', ['sysproduct' => 'STRAY ZERO']);
 $t->check('a stored manufacturer of 0 is not any manufacturer', null === $r['modelID'] && M::NO_MANUFACTURER === $r['reason']);
+
+// --- several conditions in one rule (#3828) ------------------------------------
+$is = static function ($source, $mode, $pattern) {
+    return ['source' => $source, 'mode' => $mode, 'pattern' => $pattern];
+};
+$tag = $is('caseasset', 'prefix', 'SALE');
+$two = ['model' => 6, 'conditions' => (string)json_encode([$tag])] + $exact;
+$sale = $product + ['caseasset' => 'sale-17'];
+$t->check('a rule matches when all of its conditions do', 6 === $list([$two], $sale)['modelID']);
+foreach (
+    [
+        'only the first matches' => ['sysproduct' => 'T580', 'caseasset' => 'LAB-1'],
+        'only the second matches' => ['sysproduct' => 'T490', 'caseasset' => 'SALE-1'],
+        'none matches' => ['sysproduct' => 'T490', 'caseasset' => 'LAB-1'],
+        'the machine has no value for the second' => ['sysproduct' => 'T580'],
+        'the value for the second is blank' => ['sysproduct' => 'T580', 'caseasset' => ' ']
+    ] as $label => $machine
+) {
+    $t->check("a rule with two conditions: $label, no match", M::NO_RULE === $list([$two], $machine)['reason']);
+}
+$t->check('two conditions above one: the upper rule wins', 6 === $list([$two, $exact], $sale)['modelID']);
+$t->check('one condition above two: the upper rule wins', 1 === $list([$exact, $two], $sale)['modelID']);
+$t->check('the machine that misses a condition gets the rule below', 1 === $list([$two, $exact], $product)['modelID']);
+$t->check(
+    'the list may be decoded already',
+    6 === $list([['conditions' => [$tag]] + $two], $sale)['modelID']
+        && null === $list([['conditions' => [$tag]] + $two], $product)['modelID']
+);
+$many = [
+    'model' => 7,
+    'conditions' => (string)json_encode([
+        $is('sysproduct', 'suffix', '7090'), $is('sysversion', 'contains', 'GEN 3'),
+        $is('mbproductname', 'exact', '0ABC12'), $tag
+    ])
+] + ['mode' => 'prefix', 'pattern' => 'OPTIPLEX'] + $exact;
+$machine = [
+    'sysproduct' => 'OptiPlex  7090', 'sysversion' => 'Rev Gen 3 b', 'mbproductname' => '0abc12', 'caseasset' => 'SALE 1'
+];
+$t->check('five conditions, two of them on one source', 7 === $list([$many], $machine)['modelID']);
+foreach (
+    ['sysproduct' => 'OptiPlex 7090 Ultra', 'sysversion' => 'Gen 4', 'mbproductname' => '0ABC123', 'caseasset' => 'X SALE'] as $source => $value
+) {
+    $t->check("five conditions: $source alone does not match", null === $list([$many], [$source => $value] + $machine)['modelID']);
+}
+foreach (
+    [
+        'text that is no JSON' => '[{"source":"caseasset"',
+        'an empty text' => '',
+        'the JSON null' => 'null',
+        'an empty list' => '[]',
+        'one object and no list' => (string)json_encode($tag),
+        'a list of text' => '["SALE"]',
+        'a condition with no pattern' => '[{"source":"caseasset","mode":"prefix"}]',
+        'a pattern that is a number' => '[{"source":"caseasset","mode":"prefix","pattern":1234}]',
+        'a key that this release does not know' => (string)json_encode([$tag + ['not' => true]]),
+        'a source that this release does not know' => (string)json_encode([$is('sysuuid', 'prefix', 'SALE')]),
+        'a mode that this release does not know' => (string)json_encode([$is('caseasset', 'regex', 'SALE')]),
+        'an empty pattern' => (string)json_encode([$is('caseasset', 'prefix', '')]),
+        'false' => false
+    ] as $label => $broken
+) {
+    $t->check(
+        "other conditions that are $label: the rule never matches, and the next one does",
+        1 === $list([['conditions' => $broken] + $two, $exact], $sale)['modelID']
+    );
+}
+$t->check('NULL is no other condition', 6 === $list([['conditions' => null] + $two], $product)['modelID']);
+$ofDell = ['model' => 8, 'manufacturer' => 2] + $two;
+$t->check('the manufacturer still decides which rules apply', null === $list([$ofDell], $sale)['modelID']);
+
+// --- the list of conditions as a save has it ------------------------------------
+$sorted = [
+    $is('sysproduct', 'exact', 'X'), $is('sysproduct', 'prefix', '1E10'), $is('sysproduct', 'prefix', '1E9A'),
+    $is('mbproductname', 'exact', 'A'), $is('caseasset', 'contains', 'AAAA')
+];
+$t->check('conditions sort by source, mode and pattern', $sorted === M::sortConditions(array_reverse($sorted)));
+$numbers = [$is('sysproduct', 'exact', '10'), $is('sysproduct', 'exact', '1E1')];
+$t->check('two patterns that are equal as numbers still have one order', $numbers === M::sortConditions(array_reverse($numbers)));
+$t->check('five conditions are usable, two of them on one source', null === M::conditionsRefusal($sorted));
+$t->check('six are refused', null !== M::conditionsRefusal(array_merge($sorted, [$is('sysserial', 'exact', 'S')])));
+$t->check('the same condition twice is refused', null !== M::conditionsRefusal([$tag, $sorted[0], $tag]));
+$t->check('a short pattern is refused after the first condition too', null !== M::conditionsRefusal([$tag, $is('sysserial', 'suffix', 'ABC')]));
+$t->check('the objects of a REST body are a list too', [$tag] === M::conditionList([(object)$tag]));
+$t->check('the keys may come in any order', [$tag] === M::conditionList([array_reverse($tag, true)]));
+$t->check('a list with keys of its own is no list', null === M::conditionList([1 => $tag]));
 
 // --- the rule refusals --------------------------------------------------------
 $t->check('a good exact rule is not refused', null === M::ruleRefusal('sysproduct', 'exact', 'X1'));

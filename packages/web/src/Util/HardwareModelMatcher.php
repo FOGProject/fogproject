@@ -29,10 +29,12 @@ namespace FOG\Util;
  *    manufacturer: the normalized sysman string must equal the normalized
  *    name of the manufacturer, or one of its aliases. A rule that names none
  *    (NULL, "any manufacturer") applies to every machine.
- *  - A rule names one source (see SOURCES), one mode (exact, prefix, suffix
- *    or contains) and one literal pattern. The comparison is a plain string
- *    comparison. A `%`, an `_` or a `*` in a pattern is a literal character.
- *    There is no LIKE and no regular expression.
+ *  - A rule has one or more conditions, and it matches when every one of
+ *    them does (#3828). Their number gives a rule no priority.
+ *  - A condition names one source (see SOURCES), one mode (exact, prefix,
+ *    suffix or contains) and one literal pattern. The comparison is a plain
+ *    string comparison. A `%`, an `_` or a `*` in a pattern is a literal
+ *    character. There is no LIKE and no regular expression.
  *
  * @category HardwareModelMatcher
  * @package  FOGProject
@@ -67,6 +69,12 @@ final class HardwareModelMatcher
      * @var string[]
      */
     const MODES = ['exact', 'prefix', 'suffix', 'contains'];
+    /**
+     * The most conditions one rule may have.
+     *
+     * @var int
+     */
+    const MAX_CONDITIONS = 5;
     /**
      * The shortest pattern a wildcard rule may hold, after normalizing. A
      * shorter prefix, suffix or substring matches too many machines.
@@ -187,9 +195,9 @@ final class HardwareModelMatcher
     }
 
     /**
-     * Why a rule is refused, or null when it is usable.
+     * Why one condition of a rule is refused, or null when it is usable.
      *
-     * Used by HardwareModelRule::save(), here so a test needs no database.
+     * Here, not in HardwareModelRule, so a test needs no database.
      *
      * @param string $source  the source
      * @param string $mode    the mode
@@ -229,7 +237,135 @@ final class HardwareModelMatcher
     }
 
     /**
-     * Whether one rule matches one normalized source value.
+     * Reads a list of conditions: the ones of a rule after the first, as
+     * hardwareModelRules.hwrConditions holds them or as a client sends them.
+     *
+     * The caller must tell null from []: a rule whose list cannot be read has
+     * conditions that nobody knows, so it is not a rule with one condition.
+     *
+     * @param mixed $value null for none, JSON text, or the list itself
+     *
+     * @return array|null each source, mode and pattern; [] for none; null
+     *                    when it is not such a list
+     */
+    public static function conditionList($value): ?array
+    {
+        if (null === $value) {
+            return [];
+        }
+        if (is_string($value)) {
+            $value = json_decode($value, true);
+        }
+        if (!is_array($value)
+            || !$value
+            || array_keys($value) !== range(0, count($value) - 1)
+        ) {
+            return null;
+        }
+        $list = [];
+        foreach ($value as $sent) {
+            // The body of a REST request has objects.
+            $sent = $sent instanceof \stdClass ? get_object_vars($sent) : $sent;
+            if (!is_array($sent) || 3 !== count($sent)) {
+                return null;
+            }
+            $condition = [];
+            foreach (['source', 'mode', 'pattern'] as $key) {
+                if (!is_string($sent[$key] ?? null)) {
+                    return null;
+                }
+                $condition[$key] = $sent[$key];
+            }
+            $list[] = $condition;
+        }
+        return $list;
+    }
+
+    /**
+     * Puts the conditions of one rule in the one order that FOG stores: by
+     * SOURCES, then the mode, then the pattern. So "A and B" and "B and A"
+     * are one rule.
+     *
+     * @param array $conditions each source, mode and pattern (normalized)
+     *
+     * @return array
+     */
+    public static function sortConditions(array $conditions): array
+    {
+        $places = array_flip(self::SOURCES);
+        usort($conditions, static function (array $a, array $b) use ($places): int {
+            // strcmp(), because <=> compares "10" and "1e1" as numbers.
+            return $places[$a['source']] <=> $places[$b['source']]
+                ?: strcmp($a['mode'], $b['mode'])
+                ?: strcmp($a['pattern'], $b['pattern']);
+        });
+        return $conditions;
+    }
+
+    /**
+     * Why the conditions of a rule are refused, or null when they are usable.
+     *
+     * @param array $conditions all of them, each source, mode and pattern
+     *                          (normalized)
+     *
+     * @return string|null
+     */
+    public static function conditionsRefusal(array $conditions): ?string
+    {
+        if (count($conditions) > self::MAX_CONDITIONS) {
+            return _('A rule can have at most 5 conditions.');
+        }
+        foreach ($conditions as $i => $condition) {
+            $refusal = self::ruleRefusal(
+                $condition['source'],
+                $condition['mode'],
+                $condition['pattern']
+            );
+            if (null !== $refusal) {
+                return $refusal;
+            }
+            if (in_array($condition, array_slice($conditions, 0, $i), true)) {
+                return _('A rule cannot have the same condition twice.');
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether every condition of a rule matches.
+     *
+     * @param array $rule   one rule of the catalog, see match()
+     * @param array $values the normalized source values, by source
+     *
+     * @return bool
+     */
+    private static function _allHit(array $rule, array $values): bool
+    {
+        $hits = static function (array $condition) use ($values): bool {
+            return self::_hit(
+                (string)($condition['mode'] ?? ''),
+                self::normalize((string)($condition['pattern'] ?? '')),
+                $values[(string)($condition['source'] ?? '')] ?? ''
+            );
+        };
+        // The first one decides for most rules, so the list is read after it.
+        if (!$hits($rule)) {
+            return false;
+        }
+        $others = self::conditionList($rule['conditions'] ?? null);
+        if (null === $others) {
+            return false;
+        }
+        foreach ($others as $condition) {
+            if (!$hits($condition)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether one condition matches one normalized source value.
      *
      * An empty value never matches, and an empty pattern never matches.
      *
@@ -289,10 +425,12 @@ final class HardwareModelMatcher
      * The catalog is `['manufacturers' => [id => ['name' => string,
      * 'aliases' => string[]]], 'rules' => [['model' => int, 'manufacturer' =>
      * int or null, 'source' => string, 'mode' => string, 'pattern' =>
-     * string]]]`. The rules are in list order: the first that matches gives
-     * the model. A null manufacturer is any manufacturer; a 0 is none. The
-     * names, aliases and patterns are stored normalized, and normalize() is
-     * applied again here, so a hand-built catalog needs no care.
+     * string, 'conditions' => the others, see conditionList()]]]`. The rules
+     * are in list order: the first that matches gives the model. A null
+     * manufacturer is any manufacturer; a 0 is none. A rule whose
+     * `conditions` cannot be read never matches. The names, aliases and
+     * patterns are stored normalized, and normalize() is applied again here,
+     * so a hand-built catalog needs no care.
      *
      * @param string $sysman  the sysman string
      * @param array  $sources the other strings, keyed by source name (see
@@ -320,11 +458,7 @@ final class HardwareModelMatcher
             if (null !== $of && (int)$of !== $manufacturerID) {
                 continue;
             }
-            if (self::_hit(
-                (string)($rule['mode'] ?? ''),
-                self::normalize((string)($rule['pattern'] ?? '')),
-                $values[(string)($rule['source'] ?? '')] ?? ''
-            )) {
+            if (self::_allHit($rule, $values)) {
                 return [
                     'modelID' => (int)$rule['model'],
                     'reason' => self::MATCHED

@@ -24,13 +24,19 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Util\HardwareModelMatcher;
 
 /**
- * A hardware model rule (ADR 0056 D3, D4): one literal pattern on one SMBIOS
- * source of one manufacturer names one model. A NULL manufacturer is any
- * manufacturer (#3584).
+ * A hardware model rule (ADR 0056 D3, D4): one to five conditions name one
+ * model of one manufacturer, and all of them must match (#3828). A NULL
+ * manufacturer is any manufacturer (#3584).
  *
- * The pattern is stored normalized (HardwareModelMatcher::normalize()), the
- * same form the matcher compares. A wildcard mode needs at least four
- * characters. The source and the mode are plain strings, not enums.
+ * A condition is one literal pattern on one SMBIOS source. The pattern is
+ * stored normalized (HardwareModelMatcher::normalize()), the same form the
+ * matcher compares. A wildcard mode needs at least four characters. The source
+ * and the mode are plain strings, not enums.
+ *
+ * `source`, `mode` and `pattern` are the first condition. `conditions` has the
+ * others as JSON text, NULL for none, and `conditionsKey` is its SHA-256 for
+ * the unique key. save() sorts all of them, so the same conditions in another
+ * order are the same rule.
  *
  * All rules are one list, across every model (#3829). FOG tries them from the
  * top and stops at the first match. `order` is the place in that list, 1 for
@@ -70,7 +76,9 @@ class HardwareModelRule extends FOGController
         'source' => 'hwrSource',
         'mode' => 'hwrMode',
         'pattern' => 'hwrPattern',
-        'order' => 'hwrOrder'
+        'order' => 'hwrOrder',
+        'conditions' => 'hwrConditions',
+        'conditionsKey' => 'hwrConditionsKey'
     ];
     /**
      * The required fields. The manufacturer is not here, because isValid()
@@ -86,7 +94,12 @@ class HardwareModelRule extends FOGController
         'pattern'
     ];
     /**
-     * Stores the rule, with the pattern normalized.
+     * Stores the rule, with its conditions normalized and sorted.
+     *
+     * `conditions` takes a list of `source`, `mode` and `pattern`, and null,
+     * '' or [] for none. A rule whose stored list cannot be read is refused
+     * until a caller sets a new one, so a save never drops a condition that
+     * nobody saw.
      *
      * A new rule goes to the end of the list. With an `order` it goes to that
      * place, and the rules from there on move down. An `order` past the end,
@@ -95,11 +108,13 @@ class HardwareModelRule extends FOGController
      * @throws \InvalidArgumentException with code 400 for an unknown source
      *                                   or mode, an empty pattern, a
      *                                   wildcard pattern under four
-     *                                   characters, a manufacturer that is
-     *                                   missing or is no id, or an order that
-     *                                   is no place in the list
-     * @throws DuplicateKey              for a second rule of any manufacturer
-     *                                   with this source, mode and pattern
+     *                                   characters, too many conditions, the
+     *                                   same one twice, a list that is no
+     *                                   list of conditions, a manufacturer
+     *                                   that is missing or is no id, or an
+     *                                   order that is no place in the list
+     * @throws DuplicateKey              for a second rule of the manufacturer,
+     *                                   or of any, with these conditions
      * @throws \Exception                code 403 for a move that the caller
      *                                   may not make (_assertMayReorder()),
      *                                   and for a new rule before the end by
@@ -109,19 +124,7 @@ class HardwareModelRule extends FOGController
      */
     public function save()
     {
-        $pattern = HardwareModelMatcher::normalize((string)$this->get('pattern'));
-        $refusal = HardwareModelMatcher::ruleRefusal(
-            (string)$this->get('source'),
-            (string)$this->get('mode'),
-            $pattern
-        );
-        if (null !== $refusal) {
-            throw new \InvalidArgumentException(
-                $refusal,
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
-        }
-        $this->set('pattern', $pattern);
+        $this->_settleConditions();
         $this->_settleManufacturer();
         // UNIQUE lets NULL repeat, so the key hwrRule does not stop a second
         // rule of any manufacturer. This gives the answer that key gives.
@@ -129,17 +132,111 @@ class HardwareModelRule extends FOGController
             && self::anyRuleExists(
                 (string)$this->get('source'),
                 (string)$this->get('mode'),
-                $pattern,
+                (string)$this->get('pattern'),
+                (string)$this->get('conditionsKey'),
                 (int)$this->get('id')
             )
         ) {
-            throw new DuplicateKey(
-                $this->databaseTable,
-                'hwrRule',
-                ['hwrManufacturerID', 'hwrSource', 'hwrMode', 'hwrPattern'],
-                ['manufacturerID', 'source', 'mode', 'pattern']
+            throw $this->_sameRule();
+        }
+        try {
+            return $this->_saveInList();
+        } catch (DuplicateKey $e) {
+            // The table has one unique key. The parent names conditionsKey,
+            // which no page and no client knows.
+            throw $this->_sameRule();
+        }
+    }
+    /**
+     * The refusal of a second rule with the same conditions.
+     *
+     * @return DuplicateKey
+     */
+    private function _sameRule(): DuplicateKey
+    {
+        return new DuplicateKey(
+            $this->databaseTable,
+            'hwrRule',
+            [
+                'hwrManufacturerID', 'hwrSource', 'hwrMode', 'hwrPattern',
+                'hwrConditionsKey'
+            ],
+            ['manufacturerID', 'source', 'mode', 'pattern', 'conditions']
+        );
+    }
+    /**
+     * Checks the conditions and puts them in the one form that FOG stores.
+     *
+     * @throws \InvalidArgumentException with code 400
+     *
+     * @return void
+     */
+    private function _settleConditions()
+    {
+        $value = $this->data['conditions'] ?? null;
+        if ('' === $value || [] === $value) {
+            $value = null;
+        }
+        $others = HardwareModelMatcher::conditionList($value);
+        // Text is the stored list only when the key is its hash. A client
+        // sends a list, never text.
+        if (null === $others
+            || (is_string($value)
+            && hash('sha256', $value) !== $this->get('conditionsKey'))
+        ) {
+            throw new \InvalidArgumentException(
+                _(
+                    'The other conditions of the rule must be a list. Each one '
+                    . 'has a source, a mode and a pattern, and nothing else.'
+                ),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
+        $all = array_merge(
+            [[
+                'source' => (string)$this->get('source'),
+                'mode' => (string)$this->get('mode'),
+                'pattern' => (string)$this->get('pattern')
+            ]],
+            $others
+        );
+        foreach ($all as $i => $condition) {
+            $all[$i]['pattern'] = HardwareModelMatcher::normalize($condition['pattern']);
+        }
+        $refusal = HardwareModelMatcher::conditionsRefusal($all);
+        if (null !== $refusal) {
+            throw new \InvalidArgumentException(
+                $refusal,
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $all = HardwareModelMatcher::sortConditions($all);
+        foreach (array_shift($all) as $field => $first) {
+            $this->set($field, $first);
+        }
+        // json_encode() writes every other character as \u, so the utf8mb3
+        // column can hold them all.
+        $text = $all ? json_encode($all, JSON_UNESCAPED_SLASHES) : '';
+        if (false === $text) {
+            throw new \InvalidArgumentException(
+                _('The pattern is not valid text.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $this->set('conditions', '' === $text ? null : $text);
+        $this->set('conditionsKey', '' === $text ? '' : hash('sha256', $text));
+    }
+    /**
+     * Writes the row, and moves it in the list when its `order` changed.
+     *
+     * @throws \InvalidArgumentException with code 400 (_wantedOrder())
+     * @throws DuplicateKey              for a rule that exists
+     * @throws \Exception                code 403, see save()
+     *
+     * @return bool|object
+     */
+    private function _saveInList()
+    {
         if ($this->wasFound() && !isset($this->dirty['order'])) {
             return parent::save();
         }
@@ -414,13 +511,13 @@ class HardwareModelRule extends FOGController
         }
     }
     /**
-     * Whether another rule of any manufacturer has this source, mode and
-     * pattern.
+     * Whether another rule of any manufacturer has these conditions.
      *
-     * @param string $source  the source
-     * @param string $mode    the mode
-     * @param string $pattern the normalized pattern
-     * @param int    $notID   the rule being saved, 0 for a new one
+     * @param string $source        the source of the first condition
+     * @param string $mode          its mode
+     * @param string $pattern       its normalized pattern
+     * @param string $conditionsKey the hash of the others, '' for none
+     * @param int    $notID         the rule being saved, 0 for a new one
      *
      * @return bool
      */
@@ -428,17 +525,99 @@ class HardwareModelRule extends FOGController
         string $source,
         string $mode,
         string $pattern,
+        string $conditionsKey,
         int $notID = 0
     ): bool {
         $q = self::$DB->link()->prepare(
             'SELECT COUNT(*) FROM `hardwareModelRules` '
             . 'WHERE `hwrManufacturerID` IS NULL AND `hwrSource` = ? '
-            . 'AND `hwrMode` = ? AND `hwrPattern` = ? AND `hwrID` <> ?'
+            . 'AND `hwrMode` = ? AND `hwrPattern` = ? '
+            . 'AND `hwrConditionsKey` = ? AND `hwrID` <> ?'
         );
-        $q->execute([$source, $mode, $pattern, $notID]);
+        $q->execute([$source, $mode, $pattern, $conditionsKey, $notID]);
         $found = (int)$q->fetchColumn() > 0;
         $q->closeCursor();
         return $found;
+    }
+    /**
+     * The labels of the sources and the modes, one map for the forms and the
+     * grids.
+     *
+     * @return array source and mode, each value => label
+     */
+    public static function words(): array
+    {
+        return [
+            'source' => [
+                'sysproduct' => _('System product'),
+                'sysversion' => _('System version'),
+                'mbproductname' => _('Board product name'),
+                'sysserial' => _('Serial number'),
+                'caseasset' => _('Asset tag')
+            ],
+            'mode' => [
+                'exact' => _('Equals'),
+                'prefix' => _('Starts with'),
+                'suffix' => _('Ends with'),
+                'contains' => _('Contains')
+            ]
+        ];
+    }
+    /**
+     * The answer of the API for `conditions`.
+     *
+     * @param string|null $stored hwrConditions
+     *
+     * @return array|null the conditions after the first, or null for none and
+     *                    for a list that cannot be read. A client that sends
+     *                    the null back changes nothing.
+     */
+    public static function otherConditions($stored): ?array
+    {
+        return HardwareModelMatcher::conditionList($stored) ?: null;
+    }
+    /**
+     * What a grid and its edit dialog show for the conditions of one rule.
+     *
+     * A stored list that cannot be read is named in the text. In the dialog an
+     * empty condition stands for it, so a save is refused until the user fills
+     * it or removes it.
+     *
+     * @param array $row hwrSource, hwrMode, hwrPattern and hwrConditions
+     *
+     * @return array conditions: all of them, each source, mode and pattern.
+     *               text: the same for a person, joined by AND.
+     */
+    public static function shown(array $row): array
+    {
+        $words = self::words();
+        $others = HardwareModelMatcher::conditionList($row['hwrConditions']);
+        $all = array_merge(
+            [[
+                'source' => (string)$row['hwrSource'],
+                'mode' => (string)$row['hwrMode'],
+                'pattern' => (string)$row['hwrPattern']
+            ]],
+            (array)$others
+        );
+        $texts = [];
+        foreach ($all as $condition) {
+            $texts[] = sprintf(
+                /* translators: %1$s is a source such as "Asset tag", %2$s a mode such as "Starts with", %3$s the text to find */
+                _('%1$s: %2$s "%3$s"'),
+                $words['source'][$condition['source']] ?? $condition['source'],
+                $words['mode'][$condition['mode']] ?? $condition['mode'],
+                $condition['pattern']
+            );
+        }
+        if (null === $others) {
+            $texts[] = _('conditions that FOG cannot read, so this rule matches no computer');
+            $all[] = ['source' => HardwareModelMatcher::SOURCES[0], 'mode' => 'exact', 'pattern' => ''];
+        }
+        return [
+            'conditions' => $all,
+            'text' => implode(' ' . _('AND') . ' ', $texts)
+        ];
     }
     /**
      * Refuses a create or edit of a rule that the caller may not make, because
