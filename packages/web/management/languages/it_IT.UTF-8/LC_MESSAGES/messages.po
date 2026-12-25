@@ -24808,10 +24808,6 @@ msgstr "secondo"
 msgid "seconds"
 msgstr "secondi"
 
-#, fuzzy
-msgid "seconds ago"
-msgstr "secondi"
-
 msgid "sending on base port"
 msgstr "Inviando sulla porta di base"
 
@@ -26528,6 +26524,10 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "previous install if needed"
 #~ msgstr "installazione precedente se necessario"
+
+#, fuzzy
+#~ msgid "seconds ago"
+#~ msgstr "secondi"
 
 #~ msgid "the following command in a terminal"
 #~ msgstr "il seguente comando in un terminale"

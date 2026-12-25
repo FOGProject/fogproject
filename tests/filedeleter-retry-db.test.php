@@ -27,10 +27,13 @@
  *  - (q) an image that is not on a node whose image folder has no .mntcheck
  *    keeps the row queued: the disk may not be mounted (#3682);
  *  - (r) the copies beside an image on a node whose image folder is "/" are
- *    found (#3682).
+ *    found (#3682);
+ *  - (s) the log names when an item that waits is due (#3772).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
+ * FOG_TEST_SERIAL: case (s) asserts a time relative to the clock, so CPU load
+ * from tests running beside it can make it flaky.
  *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/filedeleter-retry-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
@@ -168,6 +171,21 @@ function fdrSeed(\PDO $pdo)
         'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
         . ' `fdqCreateBy`, `fdqState`, `fdqPathType`) VALUES ('
         . "'img1', 1, '2000-01-01 00:00:00', 'tester', 1, 'Image')"
+    );
+}
+
+/**
+ * Queue every row a number of seconds ago, in the storage zone.
+ *
+ * @param \PDO $pdo     the connection
+ * @param int  $seconds how long ago
+ *
+ * @return void
+ */
+function fdrQueuedAgo(\PDO $pdo, $seconds)
+{
+    $pdo->prepare('UPDATE `fileDeleteQueue` SET `fdqCreateDate` = ?')->execute(
+        [\FOG\Base\FOGBase::niceDate('now')->modify("-$seconds seconds")->format('Y-m-d H:i:s')]
     );
 }
 
@@ -554,6 +572,50 @@ $text = fdrRun($ssh, $log);
 $t->check(
     '(r) no .mntcheck in "/": the image waits, and the log names the file',
     '1' === fdrState($pdo) && false !== strpos($text, 'No /.mntcheck on n1 ')
+);
+$ssh->marker = $ssh->absent = [];
+
+// (s) the log names when an item that waits is due (#3772). Each case is
+// [the wait, how long ago the item was queued, what the log says], in
+// seconds. The 30 seconds of margin keep a slow run from rounding down.
+foreach ([
+    'queued an hour ago with a wait of four' => [14400, 3570, 'in 3 hours from now'],
+    'due on another day' => [176400, 60, 'in 2 days from now'],
+    'due in under a minute' => [3600, 3570, 'moments from now']
+] as $what => list($wait, $ago, $due)) {
+    fdrSeed($pdo);
+    FogTestHarness::setStatic('FOGService', 'zzz', $wait);
+    fdrQueuedAgo($pdo, $ago);
+    $text = fdrRun($ssh, $log);
+    $t->check("(s) $what: the log says \"$due\" ($text)", false !== strpos($text, "we will wait on completing $due."));
+    $t->check("(s) $what: the item still waits", [] === $ssh->deleted && '1' === fdrState($pdo));
+}
+fdrSeed($pdo);
+FogTestHarness::setStatic('FOGService', 'zzz', 14400);
+fdrQueuedAgo($pdo, 14460);
+fdrRun($ssh, $log);
+$t->check('(s) an item past its time is deleted', [] !== $ssh->deleted && '4' === fdrState($pdo));
+
+// img2 falls due while the pass deletes img1, which takes 11 seconds here.
+// This pass still waits on img2, and must not name a past time for it.
+fdrSeed($pdo);
+$pdo->exec(
+    'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
+    . ' `fdqCreateBy`, `fdqState`, `fdqPathType`) VALUES '
+    . "('img2', 1, '2000-01-01 00:00:00', 'tester', 1, 'Image')"
+);
+fdrQueuedAgo($pdo, 14390);
+$pdo->exec("UPDATE `fileDeleteQueue` SET `fdqCreateDate` = '2000-01-01 00:00:00' WHERE `fdqPathName` = 'img1'");
+$ssh->during = function () use ($ssh) {
+    $ssh->during = null;
+    sleep(11);
+};
+$text = fdrRun($ssh, $log);
+$ssh->during = null;
+$t->check(
+    "(s) an item that fell due during the pass is \"moments from now\" ($text)",
+    false !== strpos($text, 'we will wait on completing moments from now.')
+        && [] === preg_grep('/img2/', $ssh->deleted)
 );
 
 $t->finish();

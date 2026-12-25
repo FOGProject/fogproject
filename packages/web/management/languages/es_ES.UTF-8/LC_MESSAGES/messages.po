@@ -25204,9 +25204,6 @@ msgstr ""
 msgid "seconds"
 msgstr ""
 
-msgid "seconds ago"
-msgstr ""
-
 #, fuzzy
 msgid "sending on base port"
 msgstr "anfitriones pendientes"

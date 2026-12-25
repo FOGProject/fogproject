@@ -25115,10 +25115,6 @@ msgid "seconds"
 msgstr ""
 
 #, fuzzy
-msgid "seconds ago"
-msgstr "Ícone"
-
-#, fuzzy
 msgid "sending on base port"
 msgstr "Pendente MAC Exportação"
 
@@ -26749,6 +26745,10 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "off means an account must already exist"
 #~ msgstr "Impressora já existe"
+
+#, fuzzy
+#~ msgid "seconds ago"
+#~ msgstr "Ícone"
 
 #, fuzzy
 #~ msgid "there one enabled within this Storage Group"

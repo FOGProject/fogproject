@@ -23536,9 +23536,6 @@ msgstr "秒"
 msgid "seconds"
 msgstr "秒"
 
-msgid "seconds ago"
-msgstr "秒前"
-
 msgid "sending on base port"
 msgstr "ベースポートから送信中"
 
@@ -26623,6 +26620,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "scheduled task(s) to run"
 #~ msgstr "実行予定のスケジュールタスク"
+
+#~ msgid "seconds ago"
+#~ msgstr "秒前"
 
 #~ msgid "see fit"
 #~ msgstr "必要に応じて"
