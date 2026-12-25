@@ -78,6 +78,7 @@ $harness = "namespace FOGTest;\n"
     // None is in Recently Deleted (#3834): that is tested in
     // tests/node-copy-keeps-deleted-items-db.test.php.
     . "    public static function copyRefusal(\$node, \$root, \$path, \$id, \$left, &\$needs) { return null; }\n"
+    . "    public static function isReplicationSource(\$group, \$id) { return true; }\n"
     . "    public static function keptPattern(\$withID = false) { return '\\\\.movetmp'; }\n"
     . "}\n"
     . "class ImageVerificationManager {\n"
