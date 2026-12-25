@@ -20,7 +20,6 @@ use FOG\Boot\WinpeConfig;
 use FOG\Items\Host;
 use FOG\Items\HostFactState;
 use FOG\Items\Image;
-use FOG\Items\Inventory;
 use FOG\Items\PowerManagement;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
@@ -858,7 +857,7 @@ class State extends FOGBase
                     // The Remote FOG export sends the time of the last
                     // hardware report, and this is one (#3089).
                     if ('inventory' === $kind && InventoryFacts::hasHardware($block)) {
-                        Inventory::recordCollected($hostID);
+                        InventoryFacts::recordObservation($hostID, $block);
                     }
                 }
                 // Sent from the current disk, so the stored hash is now fresh.

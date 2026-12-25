@@ -137,7 +137,7 @@ class InventoryFacts extends FOGBase
         $saved = empty($changed) || $Inventory->save();
         // Also when nothing changed: the computer reported its hardware now.
         if ($saved && self::hasHardware($block)) {
-            Inventory::recordCollected($hostID);
+            self::recordObservation($hostID, $block);
         }
         if (empty($changed)) {
             return;
@@ -179,5 +179,14 @@ class InventoryFacts extends FOGBase
                 'authSource' => Principal::AUTH_SOURCE
             ]
         );
+    }
+    /** Record the report itself, including when its content hash is unchanged. */
+    public static function recordObservation(int $hostID, array $block): void
+    {
+        $hardware = [];
+        foreach (array_intersect(self::FIELDS, array_keys($block)) as $field) {
+            $hardware[$field] = self::_value($block, $field);
+        }
+        Inventory::recordCollected($hostID, true, $hardware);
     }
 }

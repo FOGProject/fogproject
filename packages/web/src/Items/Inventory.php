@@ -15,6 +15,8 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Db\DatabaseManager;
+use FOG\Router\V2PeerExport;
+use FOG\Router\V2Name;
 
 /**
  * The inventory class.
@@ -130,18 +132,47 @@ class Inventory extends FOGController
      * @param int  $hostID   the host
      * @param bool $reported false to clear the time, when the hardware it
      *                       belongs to is gone
+     * @param array $hardware normalized hardware values supplied by this report
      *
      * @return bool false when the write failed
      */
-    public static function recordCollected($hostID, $reported = true)
+    public static function recordCollected($hostID, $reported = true, array $hardware = [])
     {
-        if (!in_array('iobservedat', DatabaseManager::tableColumns('inventory'), true)) {
+        $columns = DatabaseManager::tableColumns('inventory');
+        if (!in_array('iobservedat', $columns, true)) {
             return true;
         }
+        $set = [];
+        $params = [':collected' => $reported ? self::storageNow() : null, ':host' => (int)$hostID];
+        if (in_array('iobserverserverid', $columns, true) && in_array('iobservation', $columns, true)) {
+            $local = "COALESCE((SELECT peiServerID FROM peerExportIdentity WHERE peiSlot=1), '')";
+            $snapshot = [];
+            $fields = V2PeerExport::hardwareFields();
+            foreach ($hardware as $field => $value) {
+                $field = V2Name::field($field);
+                if (!isset($fields[$field])) {
+                    continue;
+                }
+                $snapshot[$field] = (string)$value;
+                $column = $fields[$field];
+                $parameter = ':observed_' . count($snapshot);
+                // A report with the same agent hash can follow a received
+                // observation. Restore its own fields if they still have
+                // the received value. A manual edit remains local.
+                $set[] = "`$column` = IF(iObserverServerID <> $local AND iObservation IS NOT NULL"
+                    . " AND BINARY JSON_UNQUOTE(JSON_EXTRACT(iObservation, '$.\"$field\"')) = BINARY `$column`, $parameter, `$column`)";
+                $params[$parameter] = $snapshot[$field];
+            }
+            $set[] = $reported ? "iObserverServerID = $local" : "iObserverServerID = ''";
+            $set[] = 'iObservation = :snapshot';
+            $params[':snapshot'] = $reported && $snapshot
+                ? json_encode($snapshot + ['_collected' => $params[':collected']], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) : null;
+        }
+        $set[] = 'iObservedAt = :collected';
         $result = self::$DB->query(
-            'UPDATE `inventory` SET `iObservedAt` = :collected WHERE `iHostID` = :host',
+            'UPDATE `inventory` SET ' . implode(', ', $set) . ' WHERE `iHostID` = :host',
             [],
-            [':collected' => $reported ? self::storageNow() : null, ':host' => (int)$hostID]
+            $params
         );
         return false === $result->error;
     }

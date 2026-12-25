@@ -234,6 +234,7 @@ try {
     // Whether the post reports hardware: any value that is not blank and is
     // not one of the tags a person gives.
     $reported = false;
+    $reportedValues = [];
     foreach ($allowedFields as $field) {
         if (!FOGCore::hasRequestParam($field)) {
             continue;
@@ -255,6 +256,7 @@ try {
             || (!in_array($field, ['primaryUser', 'other1', 'other2'], true)
             && '' !== trim((string)$value));
         $Inventory->set($field, $value);
+        $reportedValues[$field] = (string)$value;
     }
     // hdinfo is a compound string that is parsed out into separate columns.
     if (FOGCore::hasRequestParam('hdinfo')) {
@@ -300,6 +302,7 @@ try {
             ->set('hdfirmware', $hdfirmware)
             ->set('hdserial', $hdserial);
         $reported = $reported || '' !== $hdmodel . $hdfirmware . $hdserial;
+        $reportedValues += ['hdmodel' => $hdmodel, 'hdfirmware' => $hdfirmware, 'hdserial' => $hdserial];
     }
     if (!$Inventory->save()) {
         Audit::markOutcome(Audit::FAILED, 'inventory save failed');
@@ -309,7 +312,7 @@ try {
     }
     // Also when no value changed: the computer reported its hardware now.
     if ($reported) {
-        Inventory::recordCollected((int)FOGCore::$Host->get('id'));
+        Inventory::recordCollected((int)FOGCore::$Host->get('id'), true, $reportedValues);
     }
     // The model of the host, from the strings now stored (#2651). Only here,
     // after the save succeeded: a post the token gate refused threw above.

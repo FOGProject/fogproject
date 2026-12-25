@@ -169,6 +169,27 @@ $t->check('invalid paging and write requests are refused', 422 === $read('hosts?
     && 422 === $read('hosts?cursor=invalid')['status'] && 405 === $read('hosts', 'site-a', 'host.view', 'POST')['status']);
 $t->check('export requests did not change source data', $baseline === $checksum());
 
+$otherOrigin = str_repeat('b', 32);
+$pdo->prepare("INSERT INTO remoteApplyObjects VALUES (?, 'host', 91, 14, '{}', '{}', 0)")->execute([$otherOrigin]);
+$pdo->prepare("UPDATE inventory SET iObserverServerID=?, iObservation=? WHERE iID IN (41,42,44,45)")
+    ->execute([$serverId, '{"sysSerial":"locally-collected"}']);
+$pdo->prepare("INSERT INTO inventory (iID,iHostID,iObservedAt,iObserverServerID,iObservation) VALUES (46,15,NOW(),?,?)")
+    ->execute([$otherOrigin, '{"sysSerial":"received"}']);
+$obs = $read('inventories?limit=1&observations=1')['json'];
+$obsNext = $read('inventories?limit=1&observations=1&cursor=' . rawurlencode($obs['page']['nextCursor'] ?? ''))['json'];
+$t->check('observation paging keeps scope and gives the imported host its original reference',
+    1 === ($one['inventoryObservations'] ?? null)
+    && 1 === ($obs['inventoryObservations'] ?? null) && 2 === ($obs['page']['total'] ?? null)
+    && 41 === ($obs['data'][0]['id'] ?? null)
+    && 44 === ($obsNext['data'][0]['id'] ?? null)
+    && $serverId === ($obsNext['data'][0]['observerServerId'] ?? null)
+    && ['serverId' => $otherOrigin, 'type' => 'host', 'id' => 91] === ($obsNext['data'][0]['host'] ?? null)
+    && ['sysSerial' => 'locally-collected'] === ($obsNext['data'][0]['hardware'] ?? null));
+$t->check('neither legacy nor observation export shares another observer’s values',
+    [] === ($read('inventories')['json']['data'] ?? null)
+    && [42] === array_column($read('inventories?observations=1', 'site-b')['json']['data'] ?? [], 'id')
+    && 403 === $read('inventories?observations=1', 'group-only')['status']);
+
 $pdo->exec("UPDATE `hosts` SET `hostName` = 'renamed' WHERE `hostID` = 11");
 $renamed = $read('hosts?limit=1')['json'];
 $t->check('server and object IDs persist across a rename and a fresh CGI process',

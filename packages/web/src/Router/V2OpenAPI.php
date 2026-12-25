@@ -367,6 +367,15 @@ final class V2OpenAPI extends FOGBase
                 . 'The cursor pages a live collection.'
                 . (self::PEER_EXPORT_TEXT[$class] ?? '');
             self::_peerExportSchemas($class, $name, $schemas);
+            if ('inventory' === $class) {
+                $operation['description'] .= ' With observations=1, reads hardware collected by this server'
+                    . ' with the canonical host reference and the collecting server ID. Tags are excluded.';
+                $parameters[] = [
+                    'name' => 'observations', 'in' => 'query',
+                    'schema' => ['type' => 'string', 'enum' => ['1']],
+                    'description' => 'Use the observation representation if the host export advertises inventoryObservations.',
+                ];
+            }
         }
         if ($route['secret']) {
             $operation['description'] = ($operation['description'] ?? self::ISSUES[$class]) . self::SECRET_TEXT;
@@ -1563,6 +1572,27 @@ final class V2OpenAPI extends FOGBase
             'links' => ['$ref' => '#/components/schemas/PageLinks'],
         ];
         $schemas[$record . 'Page'] = self::_object($page, array_keys($page));
+        if ('host' === $class) {
+            $schemas[$record . 'Page']['properties']['inventoryObservations'] = ['type' => 'integer', 'enum' => [1]];
+        }
+        if ('inventory' === $class) {
+            $hardware = array_intersect_key($fields, V2PeerExport::hardwareFields());
+            $server = ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$'];
+            $schemas['PeerInventoryObservation'] = self::_object([
+                'id' => $fields['id'],
+                'host' => self::_object(['serverId' => $server, 'type' => ['type' => 'string', 'enum' => ['host']],
+                    'id' => $fields['id']], ['serverId', 'type', 'id']),
+                'observerServerId' => $server,
+                V2PeerExport::COLLECTED => ['type' => 'string', 'format' => 'date-time'],
+                'hardware' => self::_object($hardware, []) + ['minProperties' => 1],
+            ], ['id', 'host', 'observerServerId', V2PeerExport::COLLECTED, 'hardware']);
+            $page['inventoryObservations'] = ['type' => 'integer', 'enum' => [1]];
+            $page['data']['items'] = ['$ref' => '#/components/schemas/PeerInventoryObservation'];
+            $schemas['PeerInventoryObservationPage'] = self::_object($page, array_keys($page));
+            $schemas[$record . 'Page'] = [
+                'oneOf' => [$schemas[$record . 'Page'], ['$ref' => '#/components/schemas/PeerInventoryObservationPage']],
+            ];
+        }
     }
     /**
      * The parameters more than one operation has.

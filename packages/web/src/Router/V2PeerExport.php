@@ -14,6 +14,7 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Db\DatabaseManager;
 
 /**
  * The export wire format is independent of the editable resource fields.
@@ -104,10 +105,22 @@ final class V2PeerExport extends FOGBase
         return $fields;
     }
 
-    /** @return array Export data, origin, and the native v2 page envelope. */
-    public static function read(ReadScope $scope, string $class, int $limit, string $cursor): array
+    /** @return array Hardware wire names and columns, excluding local metadata. */
+    public static function hardwareFields(): array
     {
-        return self::$DB->transaction(static function () use ($scope, $class, $limit, $cursor) {
+        return array_diff_key(self::fields('inventory'), array_flip(['id', 'hostId', 'other1', 'other2', self::COLLECTED]));
+    }
+
+    public static function hasObservations(): bool
+    {
+        $columns = DatabaseManager::tableColumns('inventory');
+        return in_array('iobserverserverid', $columns, true) && in_array('iobservation', $columns, true);
+    }
+
+    /** @return array Export data, origin, and the native v2 page envelope. */
+    public static function read(ReadScope $scope, string $class, int $limit, string $cursor, bool $observations = false): array
+    {
+        return self::$DB->transaction(static function () use ($scope, $class, $limit, $cursor, $observations) {
             $serverId = self::$DB->link()->query(
                 'SELECT `peiServerID` FROM `peerExportIdentity` WHERE `peiSlot` = 1'
             )->fetchColumn();
@@ -115,35 +128,72 @@ final class V2PeerExport extends FOGBase
                 throw new \RuntimeException('The Remote FOG export server ID is absent or invalid.');
             }
             $membership = 'groupassociation' === $class;
-            if ($membership) {
+            if ($membership || $observations) {
                 Authorization::requireApiPermission('host.view', 'host', 0, 'list');
             }
+            $supported = self::hasObservations();
+            $where = $membership ? self::membershipWhere() : self::OWNERSHIP[$class];
+            $fields = self::fields($class);
+            if ($observations) {
+                if (!$supported) {
+                    throw new \RuntimeException(_('The inventory observation schema is not installed.'), 503);
+                }
+                $fields = array_intersect_key($fields, array_flip(['id', 'hostId', self::COLLECTED]))
+                    + ['observation' => 'iObservation'];
+                $visible = Authorization::scopedObjectWhere('host', '`hosts`.`hostID`') ?? '1=1';
+                $where = "`inventory`.`iObserverServerID` = '$serverId' AND `inventory`.`iObservedAt` IS NOT NULL"
+                    . ' AND `inventory`.`iObservation` IS NOT NULL AND JSON_LENGTH(`inventory`.`iObservation`) > 0'
+                    . " AND `inventory`.`iHostID` IN (SELECT `hostID` FROM `hosts` WHERE ($visible) AND `hostPending`=0"
+                    . " AND (`hostExportOrigin`='local' OR (`hostExportOrigin`='imported' AND EXISTS"
+                    . " (SELECT 1 FROM `remoteApplyObjects` WHERE `raoType`='host' AND `raoLocalID`=`hosts`.`hostID`))))";
+            } elseif ('inventory' === $class && $supported) {
+                // A legacy receiver expects every hardware field. Only a
+                // complete local capture or an original legacy row can serve it.
+                $where .= " AND (`inventory`.`iObserverServerID` IN ('', '$serverId'))"
+                    . ' AND (`inventory`.`iObservation` IS NULL OR JSON_LENGTH(`inventory`.`iObservation`) = '
+                    . (count(self::hardwareFields()) + 1) . ')';
+                $fields['observation'] = 'iObservation';
+            }
             $columns = [];
-            foreach (self::fields($class) as $field => $column) {
+            foreach ($fields as $field => $column) {
                 $columns[] = ['db' => $column, 'dt' => $field];
             }
             $scope->useV2List([
                 'filter' => [],
                 'sort' => [],
                 'cursor' => $cursor,
-                'bind' => 'peer export',
+                'bind' => $observations ? 'peer inventory observations' : 'peer export',
                 'limit' => $limit,
                 'columns' => $columns,
-                'where' => $membership ? self::membershipWhere() : self::OWNERSHIP[$class],
+                'where' => $where,
             ]);
             $page = RouteRead::listem($scope, $class);
             $data = [];
             $rows = (array)$page['data'];
             if ($membership) {
                 $data = self::membershipRows($rows, $serverId);
+            } elseif ($observations && $rows) {
+                $refs = self::originRefs('host', $rows, $serverId);
+                foreach ($rows as $row) {
+                    $data[] = [
+                        'id' => (int)$row['id'], 'host' => $refs[(int)$row['hostId']],
+                        'observerServerId' => $serverId,
+                        self::COLLECTED => V1Shape::dateTimeOut($row[self::COLLECTED], V1Shape::TIMESTAMP, RoutePrefixShim::_v1Context()),
+                        'hardware' => array_intersect_key((array)json_decode($row['observation'], true), self::hardwareFields()),
+                    ];
+                }
             } else {
                 foreach ($rows as $row) {
-                    $data[] = self::project($class, $row);
+                    $record = self::project($class, $row);
+                    if (isset($row['observation'])) {
+                        $record = array_intersect_key((array)json_decode($row['observation'], true), self::hardwareFields()) + $record;
+                    }
+                    $data[] = $record;
                 }
             }
             RouteResponse::emitLinkHeader($page);
 
-            return [
+            $result = [
                 'version' => self::VERSION,
                 'serverId' => $serverId,
                 'data' => $data,
@@ -156,6 +206,10 @@ final class V2PeerExport extends FOGBase
                 ],
                 'links' => ['next' => $page['nextUrl'], 'prev' => $page['prevUrl']],
             ];
+            if ($supported && ('host' === $class || $observations)) {
+                $result['inventoryObservations'] = 1;
+            }
+            return $result;
         });
     }
 
@@ -186,20 +240,7 @@ final class V2PeerExport extends FOGBase
         }
         $refs = [];
         foreach (['group', 'host'] as $type) {
-            $ids = array_unique(array_map('intval', array_column($rows, $type . 'Id')));
-            $table = 'host' === $type ? 'hosts' : 'groups';
-            $bound = self::$DB->link()->query(
-                "SELECT `raoLocalID`, `raoServerID`, `raoSourceID` FROM `remoteApplyObjects`"
-                . " JOIN `$table` ON `{$type}ID` = `raoLocalID` AND `{$type}ExportOrigin` = 'imported'"
-                . " WHERE `raoType` = '$type' AND `raoLocalID` IN (" . implode(',', $ids) . ')'
-            )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
-            foreach ($ids as $id) {
-                $refs[$type][$id] = [
-                    'serverId' => $bound[$id]['raoServerID'] ?? $serverId,
-                    'type' => $type,
-                    'id' => (int)($bound[$id]['raoSourceID'] ?? $id),
-                ];
-            }
+            $refs[$type] = self::originRefs($type, $rows, $serverId);
         }
         $out = [];
         foreach ($rows as $row) {
@@ -209,6 +250,26 @@ final class V2PeerExport extends FOGBase
             ];
         }
         return $out;
+    }
+
+    private static function originRefs(string $type, array $rows, string $serverId): array
+    {
+        $ids = array_unique(array_map('intval', array_column($rows, $type . 'Id')));
+        $table = 'host' === $type ? 'hosts' : 'groups';
+        $bound = self::$DB->link()->query(
+            "SELECT `raoLocalID`, `raoServerID`, `raoSourceID` FROM `remoteApplyObjects`"
+            . " JOIN `$table` ON `{$type}ID` = `raoLocalID` AND `{$type}ExportOrigin` = 'imported'"
+            . " WHERE `raoType` = '$type' AND `raoLocalID` IN (" . implode(',', $ids) . ')'
+        )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+        $refs = [];
+        foreach ($ids as $id) {
+            $refs[$id] = [
+                'serverId' => $bound[$id]['raoServerID'] ?? $serverId,
+                'type' => $type,
+                'id' => (int)($bound[$id]['raoSourceID'] ?? $id),
+            ];
+        }
+        return $refs;
     }
 
     /** @return array The closed wire representation of an export row. */

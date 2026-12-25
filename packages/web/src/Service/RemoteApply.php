@@ -29,6 +29,7 @@ final class RemoteApply extends FOGBase
     const PAGE_SIZE = 100;
     /** Seconds the whole read of a source may take. */
     const FETCH_SECONDS = 600;
+    const INVENTORY_CLOCK_SKEW = 300;
 
     /**
      * Read every collection before opening a destination write transaction.
@@ -46,6 +47,7 @@ final class RemoteApply extends FOGBase
         $refused = [];
         $server = $expected;
         $bytes = 0;
+        $observations = false;
         foreach (array_keys(V2PeerExport::KEYS) as $type) {
             $cursor = '';
             $rows = [];
@@ -61,6 +63,7 @@ final class RemoteApply extends FOGBase
                     );
                 }
                 $path = '/api/v2' . V2PeerExport::pathOf($type) . '?limit=' . self::PAGE_SIZE
+                    . ('inventory' === $type && $observations ? '&observations=1' : '')
                     . ('' === $cursor ? '' : '&cursor=' . rawurlencode($cursor));
                 $body = $read($path);
                 $bytes += strlen($body);
@@ -81,6 +84,12 @@ final class RemoteApply extends FOGBase
                     throw new \RuntimeException(_('The remote server ID changed. Apply stopped.'), 409);
                 }
                 $server = $id;
+                if ('host' === $type && '' === $cursor && ($page['inventoryObservations'] ?? null) === 1) {
+                    $observations = V2PeerExport::hasObservations();
+                }
+                if ('inventory' === $type && $observations && ($page['inventoryObservations'] ?? null) !== 1) {
+                    throw self::invalid();
+                }
                 $total = $total ?? $page['page']['total'];
                 if ($total !== $page['page']['total']) {
                     throw self::invalid();
@@ -93,7 +102,9 @@ final class RemoteApply extends FOGBase
                     }
                     $last = $row['id'];
                     ++$count;
-                    [$record, $bad] = self::validate($type, $row, $server);
+                    [$record, $bad] = 'inventory' === $type && $observations
+                        ? self::validateObservation($row, $server)
+                        : self::validate($type, $row, $server);
                     if ($bad) {
                         $refused[$type][$last] = ['fields' => $bad, 'row' => $record];
                     } else {
@@ -115,7 +126,8 @@ final class RemoteApply extends FOGBase
             }
             $collections[$type] = $rows;
         }
-        return ['serverId' => $server, 'collections' => $collections, 'refused' => $refused];
+        return ['serverId' => $server, 'collections' => $collections, 'refused' => $refused]
+            + ($observations ? ['inventoryObservations' => true] : []);
     }
 
     private static function serverId(string $id): bool
@@ -126,6 +138,43 @@ final class RemoteApply extends FOGBase
     private static function invalid(): \RuntimeException
     {
         return new \RuntimeException(_('The source returned an invalid or incomplete export.'), 502);
+    }
+
+    private static function validateObservation(array $row, string $server): array
+    {
+        if ($server !== ($row['observerServerId'] ?? null)) {
+            throw self::invalid();
+        }
+        $host = $row['host'] ?? null;
+        if (!is_array($host) || ($host['type'] ?? null) !== 'host'
+            || !is_string($host['serverId'] ?? null) || !self::serverId($host['serverId'])
+            || !is_int($host['id'] ?? null) || $host['id'] < 1 || $host['id'] > 2147483647
+        ) {
+            return [[], ['host']];
+        }
+        $bad = [];
+        $stamp = $row[V2PeerExport::COLLECTED] ?? null;
+        if (!self::storableTime($stamp)) {
+            $bad[] = V2PeerExport::COLLECTED;
+        }
+        $hardware = $row['hardware'] ?? null;
+        $fields = V2PeerExport::hardwareFields();
+        if (!is_array($hardware) || !$hardware) {
+            $bad[] = 'hardware';
+        } else {
+            foreach ($hardware as $field => $value) {
+                if (!isset($fields[$field]) || !is_string($value)
+                    || !self::storableText($value, self::columnType('inventory', $fields[$field]))
+                ) {
+                    $bad[] = 'hardware';
+                    break;
+                }
+            }
+        }
+        return [
+            ['host' => $host, V2PeerExport::COLLECTED => $stamp] + (!$bad ? $hardware : []),
+            $bad,
+        ];
     }
 
     /** @return array The record, and the names of the fields this server cannot store. */
@@ -441,8 +490,8 @@ final class RemoteApply extends FOGBase
             $pin = (string)$lockPair();
             $server = $snapshot['serverId'];
             $expected = self::expected($remote);
-            if (('' !== $expected && $expected !== $server)
-                || $server === (string)self::query('SELECT peiServerID FROM peerExportIdentity WHERE peiSlot = 1')->fetchColumn()
+            $localServer = (string)self::query('SELECT peiServerID FROM peerExportIdentity WHERE peiSlot = 1')->fetchColumn();
+            if (('' !== $expected && $expected !== $server) || $server === $localServer
             ) {
                 throw new \RuntimeException(_('The remote server ID changed or belongs to this server.'), 409);
             }
@@ -493,7 +542,7 @@ final class RemoteApply extends FOGBase
                 }
             }
             foreach ($data['inventory'] as $id => $row) {
-                self::inventory($server, $id, $row, $export, $summary);
+                self::inventory($server, $id, $row, $export, $summary, $localServer);
             }
             $links = [];
             foreach ($data['groupassociation'] as $id => $row) {
@@ -501,7 +550,7 @@ final class RemoteApply extends FOGBase
             }
             self::link($server, $links, $summary);
             if (!$filtered) {
-                $visibilityChanges = self::markMissing($server, $export, $summary);
+                $visibilityChanges = self::markMissing($server, $export, $summary, !empty($snapshot['inventoryObservations']));
             } else {
                 $visibilityChanges = 0;
             }
@@ -529,15 +578,17 @@ final class RemoteApply extends FOGBase
         }
         if ($groups) {
             $hosts = [];
+            $hostRefs = [];
             $data['groupassociation'] = array_filter(
                 $data['groupassociation'],
-                static function (array $row) use ($server, $groups, &$hosts): bool {
+                static function (array $row) use ($server, $groups, &$hosts, &$hostRefs): bool {
                     if ($row['group']['serverId'] !== $server || !isset($groups[$row['group']['id']])) {
                         return false;
                     }
                     if ($row['host']['serverId'] === $server) {
                         $hosts[$row['host']['id']] = true;
                     }
+                    $hostRefs[$row['host']['serverId']][$row['host']['id']] = true;
                     return true;
                 }
             );
@@ -551,10 +602,13 @@ final class RemoteApply extends FOGBase
                 $refused[$type] = array_intersect_key($refused[$type], $ids);
             }
             foreach (['macaddressassociation', 'inventory'] as $type) {
-                $data[$type] = array_filter($data[$type], static fn (array $row): bool => isset($hosts[$row['hostId']]));
+                $selectedHost = static fn (array $row): bool => isset($row['host'])
+                    ? isset($hostRefs[$row['host']['serverId']][$row['host']['id']])
+                    : isset($hosts[$row['hostId'] ?? 0]);
+                $data[$type] = array_filter($data[$type], $selectedHost);
                 $refused[$type] = array_filter(
                     $refused[$type],
-                    static fn (array $bad): bool => isset($hosts[$bad['row']['hostId'] ?? 0])
+                    static fn (array $bad): bool => $selectedHost($bad['row'])
                 );
             }
         }
@@ -940,52 +994,71 @@ final class RemoteApply extends FOGBase
         }
     }
 
-    private static function inventory(string $server, int $id, array $row, array $export, array &$summary): void
+    private static function inventory(string $server, int $id, array $row, array $export, array &$summary, string $localServer): void
     {
-        $host = self::endpoint($server, 'host', $row['hostId']);
+        $reference = $row['host'] ?? null;
+        if (null === $reference) {
+            $host = self::endpoint($server, 'host', $row['hostId']);
+        } elseif ($reference['serverId'] === $localServer) {
+            $host = (int)self::query("SELECT hostID FROM hosts WHERE hostID=? AND hostExportOrigin='local' AND hostPending=0 FOR UPDATE",
+                [$reference['id']])->fetchColumn();
+        } else {
+            $host = self::endpoint($reference['serverId'], 'host', $reference['id']);
+            if ($host) {
+                $host = (int)self::query('SELECT hostID FROM hosts WHERE hostID=? AND hostPending=0 FOR UPDATE', [$host])->fetchColumn();
+            }
+        }
         if (!$host || null === $row[V2PeerExport::COLLECTED]) {
             return;
         }
         self::authorize('host', 'edit', $host);
-        $stamp = gmdate('Y-m-d H:i:s', (int)strtotime($row[V2PeerExport::COLLECTED]));
+        $time = (int)strtotime($row[V2PeerExport::COLLECTED]);
+        if ($time > time() + self::INVENTORY_CLOCK_SKEW) {
+            self::conflict($summary, $server, 'inventory', $id, $row, [V2PeerExport::COLLECTED]);
+            return;
+        }
+        $stamp = gmdate('Y-m-d H:i:s', $time);
         $current = self::query('SELECT * FROM inventory WHERE iHostID = ? FOR UPDATE', [$host])
             ->fetch(\PDO::FETCH_ASSOC) ?: [];
         $local = (int)($current['iID'] ?? 0);
-        if ($local && !self::rebind($server, 'inventory', $id, $local, $export)) {
+        if (null === $reference && $local && !self::rebind($server, 'inventory', $id, $local, $export)) {
             self::conflict($summary, $server, 'inventory', $id, $row, ['binding']);
             return;
         }
         if ($current && null !== $current['iObservedAt'] && $stamp <= $current['iObservedAt']) {
             // Seeing an older or equal observation still clears a previous visibility mark.
-            if (self::binding($server, 'inventory', $id)) {
+            if (null === $reference && self::binding($server, 'inventory', $id)) {
                 self::query("UPDATE remoteApplyObjects SET raoMissing = 0 WHERE raoServerID = ? AND raoType = 'inventory' AND raoSourceID = ?", [$server, $id]);
             }
             return;
         }
-        $columns = array_diff_key(V2PeerExport::fields('inventory'), array_flip(['id', 'hostId', 'other1', 'other2']));
+        $columns = V2PeerExport::hardwareFields();
         $incoming = array_intersect_key($row, $columns);
-        $incoming[V2PeerExport::COLLECTED] = $stamp;
-        $old = self::binding($server, 'inventory', $id);
-        $applied = $incoming;
-        // The time of the stored row moves only with a hardware report. When it
-        // is still the time of the last apply, a person made the difference.
-        $lastApplied = json_decode($old['raoApplied'] ?? '[]', true)[V2PeerExport::COLLECTED] ?? null;
-        if ($current && $old && $lastApplied === $current['iObservedAt']) {
-            unset($columns[V2PeerExport::COLLECTED], $incoming[V2PeerExport::COLLECTED]);
+        $baseline = self::inventoryBaseline($local, $current);
+        $known = array_intersect_key($incoming, $baseline);
+        $applied = $incoming + $baseline;
+        if ($known) {
             $localValues = [];
-            foreach ($columns as $field => $column) {
-                $localValues[$field] = $current[$column];
+            foreach ($known as $field => $value) {
+                $localValues[$field] = (string)$current[$columns[$field]];
             }
-            [$incoming, $applied, $conflicts] = self::values($incoming, $localValues, $old);
+            $previous = json_encode($baseline, JSON_THROW_ON_ERROR);
+            [$next, $tracked, $conflicts] = self::values($known, $localValues, ['raoSeen' => $previous, 'raoApplied' => $previous]);
             self::conflict($summary, $server, 'inventory', $id, $row, $conflicts);
             if ($conflicts) {
                 return;
             }
-            $columns[V2PeerExport::COLLECTED] = 'iObservedAt';
-            $incoming[V2PeerExport::COLLECTED] = $applied[V2PeerExport::COLLECTED] = $stamp;
+            $incoming = $next + $incoming;
+            $applied = $tracked + $applied;
         }
-        $sets = [];
-        $params = [];
+        $sets = ['iObservedAt = ?'];
+        $params = [$stamp];
+        if (V2PeerExport::hasObservations()) {
+            $sets[] = 'iObserverServerID = ?';
+            $sets[] = 'iObservation = ?';
+            $params[] = $server;
+            $params[] = json_encode($applied + ['_collected' => $stamp], JSON_THROW_ON_ERROR);
+        }
         foreach ($incoming as $field => $value) {
             $sets[] = '`' . $columns[$field] . '` = ?';
             $params[] = $value;
@@ -998,7 +1071,30 @@ final class RemoteApply extends FOGBase
             $local = (int)self::$DB->link()->lastInsertId();
             ++$summary['created'];
         }
-        self::record($server, 'inventory', $id, $local, $row, $applied);
+        if (null === $reference) {
+            self::record($server, 'inventory', $id, $local, $row, $applied + [V2PeerExport::COLLECTED => $stamp]);
+        }
+    }
+
+    /** The last trusted values, before any manual changes to the inventory row. */
+    private static function inventoryBaseline(int $id, array $current): array
+    {
+        if (!$id) {
+            return [];
+        }
+        if (isset($current['iObservation'])) {
+            $snapshot = (array)json_decode($current['iObservation'], true);
+            if (($snapshot['_collected'] ?? null) === $current['iObservedAt']) {
+                return array_intersect_key($snapshot, V2PeerExport::hardwareFields());
+            }
+        }
+        $legacy = (array)json_decode((string)self::query(
+            "SELECT raoApplied FROM remoteApplyObjects WHERE raoType='inventory' AND raoLocalID=?", [$id]
+        )->fetchColumn(), true);
+        if ($legacy && ($legacy[V2PeerExport::COLLECTED] ?? null) === $current['iObservedAt']) {
+            return array_intersect_key($legacy, V2PeerExport::hardwareFields());
+        }
+        return [];
     }
 
     private static function endpoint(string $server, string $type, int $id): int
@@ -1077,7 +1173,7 @@ final class RemoteApply extends FOGBase
     }
 
     /** An object outside the caller's sites is left as it is and is not in the report. */
-    private static function markMissing(string $server, array $export, array &$summary): int
+    private static function markMissing(string $server, array $export, array &$summary, bool $observations = false): int
     {
         $bindings = self::query(
             'SELECT raoType,raoSourceID,raoLocalID,raoMissing FROM remoteApplyObjects WHERE raoServerID = ?',
@@ -1086,6 +1182,9 @@ final class RemoteApply extends FOGBase
         $changed = 0;
         foreach ($bindings as $old) {
             $type = $old['raoType'];
+            if ($observations && 'inventory' === $type) {
+                continue;
+            }
             $id = (int)$old['raoSourceID'];
             $missing = !isset($export[$type][$id]);
             if ($missing) {
