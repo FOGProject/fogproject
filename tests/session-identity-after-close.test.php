@@ -58,10 +58,7 @@ if ('' !== $case) {
 
     $out = ['rows' => [], 'nameReads' => 0, 'done' => false];
     $db = FogTestHarness::fakeDb();
-    // broken: a read of the users table fails.
-    $users = new \stdClass();
-    $users->broken = false;
-    $db->responder = static function ($sql, $params) use (&$out, $users, $db) {
+    $answer = static function ($sql, $params) use (&$out) {
         $names = [1 => 'adminuser', 7 => 'sarah'];
         if (0 === strpos($sql, 'INSERT INTO `auditLog`')) {
             preg_match('/\((.+?)\) VALUES \((.+?)\)/s', $sql, $m);
@@ -80,15 +77,21 @@ if ('' !== $case) {
         }
         $isName = false !== strpos($sql, 'SELECT `uName` FROM `users`');
         $out['nameReads'] += (int)$isName;
-        $db->error = $users->broken ? 'gone away' : false;
         $id = (int)reset($params);
-        if ($users->broken || !isset($names[$id])) {
+        if (!isset($names[$id])) {
             return [];
         }
         $columns = ['uPass', 'uCreateDate', 'uCreateBy', 'uType', 'uDisplay',
             'uAllowAPI', 'uAPIToken', 'uAuthSource', 'uDisabled', 'uAPIOnly'];
         return ['uId' => $id, 'uName' => $names[$id]] + array_fill_keys($columns, 0);
     };
+    // The same, but each read of the users table fails.
+    $gone = static function ($sql, $params) use ($answer, $db) {
+        $isUsers = false !== strpos($sql, 'FROM `users`');
+        $db->error = $isUsers ? 'gone away' : false;
+        return $isUsers ? [] : $answer($sql, $params);
+    };
+    $db->responder = $answer;
     FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 7 => ['*']]);
     $url = new FOGURLRequests();
@@ -220,9 +223,9 @@ if ('' !== $case) {
             $signIn(true);
             // A mask that is not loaded, so its name is a read too.
             FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(0));
-            $users->broken = true;
+            $db->responder = $gone;
             $out['failed'] = [Identity::realUserName(), Identity::impersonatedUserName()];
-            $users->broken = false;
+            $db->responder = $answer;
             $db->error = false;
             // The query works and the fetch fails: [] and no error to see.
             $db->fetchError = 'gone away';
@@ -230,9 +233,9 @@ if ('' !== $case) {
             $db->fetchError = false;
             $db->error = false;
             $act(7);
-            $users->broken = true;
+            $db->responder = $gone;
             $audit('test.failed');
-            $users->broken = false;
+            $db->responder = $answer;
             $db->error = false;
             FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(0));
             $out['nameReads'] = 0;
@@ -291,6 +294,8 @@ $run = static function (string $case) use ($dir, $t): array {
     proc_close($child);
     $err = trim((string)file_get_contents($dir . '/err'));
     $answer = json_decode((string)substr($raw, (int)strrpos($raw, '## ') + 3), true);
+    // Not a deprecation: FOGURLRequests calls curl_close(), which PHP 8.5
+    // deprecates.
     $t->check("$case: the child reports, with no PHP error: $raw $err", is_array($answer)
         && 0 === preg_match('/Warning|Notice|Fatal/', $err));
 
