@@ -53,6 +53,19 @@ class Snapin extends FOGController
     const REBOOT_RERUNS_MIN = 1;
     const REBOOT_RERUNS_MAX = 20;
     /**
+     * Whether an allowRemotePull value of an API create or an import asks to
+     * share the snapin. Any value but an off one does.
+     *
+     * @param mixed $value the value, or null when none was sent
+     *
+     * @return bool
+     */
+    public static function asksToShare($value)
+    {
+        return null !== $value
+            && (!is_scalar($value) || false !== filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE));
+    }
+    /**
      * A posted "Run on" value, or '' (any OS) when it is not in OSES.
      *
      * @param mixed $os the posted value
@@ -139,7 +152,7 @@ class Snapin extends FOGController
     {
         if ((int)$this->get('id') < 1) {
             // Creating a snapin never shares it. The API refuses the field
-            // (RouteEntityWrite); a CSV import of a shared snapin lands here.
+            // (RouteEntityWrite), and an import warns (FOGPage::importText()).
             $this->set('allowRemotePull', 0);
         } elseif ((int)$this->get('allowRemotePull') !== (int)($this->original['allowRemotePull'] ?? 0)) {
             Authorization::assertPermission('snapin.edit', _('Only an editor may share this snapin.'));

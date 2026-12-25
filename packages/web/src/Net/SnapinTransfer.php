@@ -10,7 +10,6 @@ use FOG\Items\APIToken;
 use FOG\Items\StorageNode;
 use FOG\Router\HttpsOnly;
 use FOG\Service\FOGService;
-use FOG\Service\NodeReportClient;
 
 /** Short-lived, read-only grants for an independent server's snapin pull. */
 final class SnapinTransfer extends FOGBase
@@ -225,7 +224,7 @@ final class SnapinTransfer extends FOGBase
         if (!FOGService::onStorageNodeInstall()) {
             return self::check($token);
         }
-        $answer = (new NodeReportClient([]))->send([['op' => 'snapinTransferCheck', 'token' => $token]]);
+        $answer = ContentEndpoint::mainClient()->send([['op' => 'snapinTransferCheck', 'token' => $token]]);
         $result = $answer[0] ?? [];
         return true === ($result['ok'] ?? false) && is_array($result['grant'] ?? null) ? $result['grant'] : null;
     }

@@ -247,6 +247,17 @@ foreach ([
     $t->check("the undo of that gives the grant back ($what)", null !== $allowed());
 }
 
+// The check has no request user. The bound token scope is what keeps the site
+// boundary for an owner with the permission *.
+$perms(['*']);
+$t->check('an owner with * keeps the grant', null !== $allowed());
+foreach (['snapin', 'storagenode'] as $node) {
+    snapinTransferDeny($node);
+    $t->check("the grant of an owner with * ends when the $node leaves the owner's site", null === $allowed());
+    $allow();
+}
+$perms(['snapintransfer.pull']);
+
 // From the grant to the bytes: the real check, on a file of this machine.
 $folder = (string)tempnam(sys_get_temp_dir(), 'snapin-e2e-');
 unlink($folder);
@@ -369,6 +380,32 @@ foreach (['/fog/snapin/create' => [$on, 0], '/fog/api/v1/snapin/create' => [$on,
     $reply = wsafeRequest(__FILE__, $db, 'POST', $uri, (string)json_encode(['name' => "api-$i", 'file' => 'd.bin', 'allowRemotePull' => $off]), $full, false);
     $t->check("POST $uri with allowRemotePull off creates it (" . $reply['status'] . ' ' . substr($reply['body'], 0, 300) . ')',
         in_array($reply['status'], [200, 201], true) && 1 === (int)$pdo->query("SELECT COUNT(*) FROM snapins WHERE sName='api-$i'")->fetchColumn());
+}
+
+// An import makes the snapin, not shared, and says so for a row that asks.
+$import = static function (string $kind, array $row, bool $json): string {
+    if ($json) {
+        $text = (string)json_encode([$row]);
+    } else {
+        $fh = fopen('php://temp', 'r+');
+        fputcsv($fh, array_keys($row), ',', '"', '');
+        fputcsv($fh, array_values($row), ',', '"', '');
+        rewind($fh);
+        $text = (string)stream_get_contents($fh);
+    }
+    return (string)json_encode(\FOG\Router\Route::importExportPage($kind, 'import')->importText($text, $json));
+};
+foreach (['CSV' => false, 'JSON' => true] as $what => $json) {
+    foreach (['1' => true, 'yes' => true, '0' => false, '' => false] as $value => $asks) {
+        $name = 'import-' . $what . '-' . $value;
+        $body = $import('snapin', ['name' => $name, 'file' => $name . '.bin', 'allowRemotePull' => (string)$value], $json);
+        $t->check(
+            "$what import with allowRemotePull '$value': the row is there, not shared, and " . ($asks ? 'a' : 'no') . " warning says so: $body",
+            1 === (int)$pdo->query('SELECT COUNT(*) FROM snapins WHERE sName=' . $pdo->quote($name))->fetchColumn()
+            && 0 === $shared($name)
+            && $asks === (false !== strpos($body, 'Row #') && false !== strpos($body, 'The snapin is not shared with other FOG servers.'))
+        );
+    }
 }
 
 $pdo->exec("DELETE FROM apiTokens WHERE atID=$apiID");

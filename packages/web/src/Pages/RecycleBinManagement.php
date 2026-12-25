@@ -375,7 +375,9 @@ class RecycleBinManagement extends FOGPage
                 : _(
                     'The user is restored and turned off, with no password and no API token. '
                     . 'Set a new password, then turn on Enabled on the General tab.'
-                )
+                ),
+            'image' => _('It is not shared with other FOG servers any more. Turn on "Allow remote pull" again if you want that.'),
+            'snapin' => _('It is not shared with other FOG servers any more. Turn on "Allow remote snapin pull" again if you want that.')
         ];
         if (!empty($report['restoredAs']) && isset($restoredAsText[$report['type'] ?? ''])) {
             $skipped[] = $restoredAsText[$report['type']];

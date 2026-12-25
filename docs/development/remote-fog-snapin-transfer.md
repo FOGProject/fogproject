@@ -1,6 +1,6 @@
 # Remote FOG snapin catalog and transfer
 
-A source operator opens the snapin's General tab and enables **Allow remote snapin pull**. The box starts clear, and only a user with `snapin.edit` can change it. A create through the API cannot share a snapin: `allowRemotePull` that is on answers 400, and the snapin is shared in an edit. A CSV import and a restore from Recently Deleted leave the snapin not shared. An image that is restored comes back not shared too.
+A source operator opens the snapin's General tab and enables **Allow remote snapin pull**. The box starts clear, and only a user with `snapin.edit` can change it. A create through the API cannot share a snapin: `allowRemotePull` that is on answers 400, and the snapin is shared in an edit. A CSV or JSON import of a shared snapin works, but the new snapin is not shared, and the import warns about that row. A restore from Recently Deleted brings a shared snapin back not shared, and the restore note says so. A shared image is restored in the same way. An import of an image keeps its **Allow remote pull** value.
 
 ## The permission
 

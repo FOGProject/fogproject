@@ -7278,6 +7278,14 @@ abstract class FOGPage extends FOGBase
                                 $field,
                                 Snapin::parseRerunLimit($rowVals[$lc])
                             );
+                        } elseif ($Item instanceof Snapin
+                            && 'allowRemotePull' === $field
+                        ) {
+                            // A new snapin is never shared (#3089), so say
+                            // so when the row asks for it.
+                            if (Snapin::asksToShare($rowVals[$lc])) {
+                                $rowWarnings[] = _('The snapin is not shared with other FOG servers. Turn on "Allow remote snapin pull" on its General tab if you want that.');
+                            }
                         } elseif ($Item instanceof Image
                             && in_array(
                                 $field,

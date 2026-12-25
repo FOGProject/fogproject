@@ -541,10 +541,18 @@ $t->check(
 );
 
 // --- A shared snapin or image comes back not shared (#3089) ----------------
-// A restore needs only the create permission, and sharing needs edit.
-$pdo->exec("INSERT INTO snapins (sID,sName,sFilePath,sAllowRemotePull) VALUES (954,'u4-remote','u4r.exe',1)");
+// The person who restores it did not choose to share it. The note is only for
+// one that was shared.
+$pdo->exec("INSERT INTO snapins (sID,sName,sFilePath,sAllowRemotePull) VALUES (954,'u4-remote','u4r.exe',1),(955,'u4-local','u4l.exe',0)");
 $pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID,imageOSID,imageAllowRemotePull)"
-    . " VALUES (908,'u4-remote','u4remote',1,1,1,1)");
+    . " VALUES (908,'u4-remote','u4remote',1,1,1,1),(909,'u4-local','u4local',1,1,1,0)");
+$unshared = 'It is not shared with other FOG servers any more.';
+foreach (['snapin' => 955, 'image' => 909] as $type => $id) {
+    $status("$type $id: one that is not shared is deleted", 200, $pageDelete($type, $id, 'mass', 0));
+    $r = $page('restore', 'remitems[]=' . $entry($type, $id));
+    $status("$type $id: restore", 200, $r);
+    $t->check("$type $id: no note on sharing", false === strpos($r['body'], $unshared));
+}
 $pdo->exec("INSERT INTO snapinTransfers (sptTokenHash,sptSnapinID,sptNodeID,sptAPITokenID,sptHash,sptSize,sptExpires)"
     . " VALUES ('u4',954,8201,1,'',0,'2099-01-01 00:00:00')");
 foreach (['snapin' => [954, 'snapins', 'sID', 'sAllowRemotePull'], 'image' => [908, 'images', 'imageID', 'imageAllowRemotePull']] as $type => [$id, $table, $key, $flag]) {
@@ -558,6 +566,11 @@ foreach (['snapin' => [954, 'snapins', 'sID', 'sAllowRemotePull'], 'image' => [9
     $t->check(
         "$type $id: the answer does not call a transfer grant a sign-in credential (" . $r['body'] . ')',
         false === strpos($r['body'], 'sign-in credential')
+    );
+    $label = 'snapin' === $type ? 'Allow remote snapin pull' : 'Allow remote pull';
+    $t->check(
+        "$type $id: the note says that it is not shared any more, and names the box",
+        false !== strpos($r['body'], $unshared . ' Turn on \"' . $label . '\" again')
     );
 }
 $t->check('snapin 954: its transfer grant is gone', 0 === $count('SELECT COUNT(*) FROM snapinTransfers'));

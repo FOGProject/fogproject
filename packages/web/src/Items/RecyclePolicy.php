@@ -56,8 +56,8 @@ class RecyclePolicy extends FOGBase
      * Columns a restore writes whatever the snapshot holds (D8). A restored
      * user comes back turned off, with no password and no API token: an
      * administrator sets a new password and turns the account on. A restored
-     * image or snapin comes back not shared with other FOG servers: a restore
-     * needs only the create permission, and sharing needs edit (#3089).
+     * image or snapin comes back not shared with other FOG servers: the person
+     * who restores it did not choose to share it (#3089).
      *
      * @var array table => [column => value]
      */

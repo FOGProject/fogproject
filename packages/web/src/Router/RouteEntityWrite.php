@@ -3350,9 +3350,7 @@ final class RouteEntityWrite extends FOGBase
      */
     private static function _refuseSharedSnapin($value)
     {
-        if (null === $value
-            || (is_scalar($value) && false === filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE))
-        ) {
+        if (!Snapin::asksToShare($value)) {
             return;
         }
         $message = _('A new snapin cannot be shared. Create it, then turn on allowRemotePull in an edit.');

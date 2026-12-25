@@ -985,13 +985,13 @@ class ContentEndpoint extends FOGBase
         ];
     }
     /**
-     * The transport a test set for askMainTransfer(); null makes a real one.
+     * The transport a test set for mainClient(); null makes a real one.
      *
      * @var NodeReportClient|null
      */
     private static $_client = null;
     /**
-     * Sets the transport of askMainTransfer() for a test. Call with no
+     * Sets the transport of mainClient() for a test. Call with no
      * argument to put it back.
      *
      * @param NodeReportClient|null $client the transport
@@ -1001,6 +1001,16 @@ class ContentEndpoint extends FOGBase
     public static function useClientForTest(?NodeReportClient $client = null): void
     {
         self::$_client = $client;
+    }
+    /**
+     * The signed channel on which a storage node asks the main server about
+     * an image or a snapin transfer.
+     *
+     * @return NodeReportClient
+     */
+    public static function mainClient(): NodeReportClient
+    {
+        return self::$_client ?? new NodeReportClient([]);
     }
     /**
      * A storage node asks the main server whether a transfer still passes.
@@ -1019,7 +1029,7 @@ class ContentEndpoint extends FOGBase
             return false;
         }
         try {
-            $answer = (self::$_client ?? new NodeReportClient([]))->send(
+            $answer = self::mainClient()->send(
                 [['op' => 'transferCheck', 'token' => $token, 'image' => $imageID]]
             );
         } catch (\Throwable $e) {
