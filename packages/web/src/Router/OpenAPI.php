@@ -4030,7 +4030,8 @@ class OpenAPI extends FOGBase
                     . 'that is not the catch-all. Otherwise the answer is 403 and nothing is deleted.') : '')
                 // assertAdminRemainsAfterDelete() refuses these (#3719).
                 . (in_array($class, Authorization::ADMIN_GUARD_CLASSES, true) ? ' ' . _('A delete that would leave no administrator, or none who can sign in to the web interface, '
-                    . 'answers 406, or 422 on `/api/v1`, and nothing is deleted.') : ''),
+                    . 'answers 406, or 422 on `/api/v1`, and nothing is deleted.') : '')
+                . self::_takesAwayNote($class),
                 self::_emptyResponse() + self::_conflictResponse(
                     _('Another record still refers to this one and the '
                         . 'database refused the delete. The message names '
@@ -6280,8 +6281,30 @@ class OpenAPI extends FOGBase
             . '`path` is not refused.');
     }
     /**
-     * The refusal of an edit of a permission, role or membership row that
-     * takes the last administrator away (#3719). It starts with a space, to
+     * The refusal of a delete that takes away more access than the caller
+     * holds (#3767). It starts with a space, to follow the text before it.
+     * Authorization::assertAdminRemainsAfterDelete() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _takesAwayNote($class)
+    {
+        if ('user' === $class) {
+            return ' ' . _('Deleting an account that holds a permission or a site the caller does not hold '
+                . 'answers 403, and nothing is deleted.');
+        }
+        if ('rolepermission' !== $class && isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
+            return ' ' . _('Taking away a role or a user group that gives a permission or a site the caller '
+                . 'does not hold answers 403, and nothing is deleted.');
+        }
+        return '';
+    }
+    /**
+     * The refusals of an edit of a permission, role or membership row: it
+     * takes more access away than the caller holds (#3767), or it takes the
+     * last administrator away (#3719). It starts with a space, to
      * follow the text before it. Authorization::writeAdminLink() refuses it.
      *
      * @param string $class The class the operation belongs to.
@@ -6293,7 +6316,11 @@ class OpenAPI extends FOGBase
         if (!isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
             return '';
         }
-        return ' ' . _('An edit that would leave no administrator, or none who can sign in to the web interface, '
+        // The edit takes the stored link away (#3767).
+        $takes = 'rolepermission' === $class ? '' : ' ' . _('An edit that changes the link also takes the stored role '
+            . 'or user group away. The caller must hold what that one gives too. '
+            . 'Otherwise the answer is 403 and nothing is written.');
+        return $takes . ' ' . _('An edit that would leave no administrator, or none who can sign in to the web interface, '
             . 'answers 406, or 422 on `/api/v1`, and nothing is written.');
     }
     /**

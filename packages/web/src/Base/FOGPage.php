@@ -7555,9 +7555,14 @@ abstract class FOGPage extends FOGBase
                     $summary . $details :
                     _('All items imported successfully') . "\n" . $summary
                 ),
+                // #3731: "partially" is wrong when no row was imported.
                 'title' => (
                     $notImported > 0 ?
-                    _('Import Partially Succeeded') :
+                    (
+                        0 === $numSuccess ?
+                        _('Import Failed') :
+                        _('Import Partially Succeeded')
+                    ) :
                     (
                         $hasWarnings ?
                         _('Import Succeeded With Warnings') :

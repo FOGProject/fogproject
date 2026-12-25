@@ -817,8 +817,7 @@ final class FirmwareCache
         string $proof,
         string $sha = '',
         string $version = ''
-    )
-    {
+    ) {
         $metadata = in_array($file, self::METADATA, true);
         if (!$metadata && !self::validCab($file, $sha)) {
             return null;

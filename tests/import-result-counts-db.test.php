@@ -142,6 +142,10 @@ $t->check(
     'a taken primary MAC beside another host\'s MAC counts as already exist, got ' . json_encode($body),
     0 === strpos((string)($body['warning'] ?? ''), 'Imported: 0. Already exist: 1. Failed: 0.')
 );
+$t->check(
+    'nothing imported because the row already exists is a failed import (#3731), got ' . json_encode($body),
+    'Import Failed' === ($body['title'] ?? '')
+);
 
 /**
  * Throws from the host import event, which runs after the row is saved.

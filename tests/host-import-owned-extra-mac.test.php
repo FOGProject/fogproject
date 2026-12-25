@@ -93,7 +93,7 @@ $t->check('control: the extra MAC is written (got ' . $macs . ')', 1 === $macs);
 list($body, $hosts, $macs) = importRow($db, "$free|$owned", [$owned], 'row45b');
 $t->check(
     'an owned extra MAC fails the row (got ' . json_encode($body) . ')',
-    'Import Partially Succeeded' === ($body['title'] ?? '')
+    'Import Failed' === ($body['title'] ?? '')
 );
 $t->check(
     'the failure is the duplicate sentence on macs (got ' . json_encode($body) . ')',

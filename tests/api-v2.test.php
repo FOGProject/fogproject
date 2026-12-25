@@ -542,12 +542,14 @@ $t->check('role.create adds: ' . $r['body'], 200 === $r['status'] && [3, 4] === 
 $refused('role.create removes no user', $call('PATCH', '/roles/2', ['userIds' => [3]], $perms($roles . ',role.create')), 403, 'auth.forbidden');
 $t->check('and keeps both', [3, 4] === $members($ofRole));
 $kept = (int)$one('SELECT `ruaID` FROM `roleUserAssoc` WHERE `ruaRoleID` = 2 AND `ruaUserID` = 3');
-$r = $call('PATCH', '/roles/2', ['userIds' => [3]], $perms($roles . ',role.delete'));
+$refused('role.delete takes away no role that grants more than the caller holds (#3767)', $call('PATCH', '/roles/2', ['userIds' => [3]], $perms($roles . ',role.delete')), 403, 'auth.forbidden');
+$t->check('and keeps both users', [3, 4] === $members($ofRole));
+$r = $call('PATCH', '/roles/2', ['userIds' => [3]], $perms($roles . ',role.delete' . $ofRoleHeld));
 $t->check('role.delete removes', 200 === $r['status'] && [3] === $r['json']['userIds'] && [3] === $members($ofRole));
 $t->check('and leaves the row that stays', $kept === (int)$one('SELECT `ruaID` FROM `roleUserAssoc` WHERE `ruaRoleID` = 2'));
 $t->check('v1 still refuses users on a role', 422 === wsafeRequest(__FILE__, $db, 'PUT', '/fog/api/v1/role/2', '{"users":[4]}', ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER], false)['status']);
 $pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (2, 6)');
-$r = $call('PATCH', '/roles/2', ['userIds' => []], $perms($roles . ',role.delete'));
+$r = $call('PATCH', '/roles/2', ['userIds' => []], $perms($roles . ',role.delete' . $ofRoleHeld));
 $t->check('a user of another site is not shown, and stays: ' . $r['status'], 200 === $r['status'] && [] === $r['json']['userIds'] && [6] === $members($ofRole));
 $refused('a permission is not a list of a role', $call('PATCH', '/roles/2', ['permissions' => ['*']]), 422, 'validation.unknown_field');
 
