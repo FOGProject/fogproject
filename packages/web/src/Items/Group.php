@@ -1588,6 +1588,9 @@ class Group extends FOGController
      * hosts a group task would skip, with no second definition to drift
      * (#2259).
      *
+     * The init ids name shipped types only, so the imaging types are added
+     * here, custom types included (#3809).
+     *
      * @param array $hostids The host ids to check.
      * @param array $typeIDs The task type's init ids.
      *
@@ -1601,7 +1604,11 @@ class Group extends FOGController
                 self::getQueuedStates(),
                 (array)self::getProgressState()
             ),
-            'typeID' => $typeIDs
+            'typeID' => array_values(
+                array_unique(
+                    array_merge($typeIDs, TaskType::imagingIDs())
+                )
+            )
         ];
     }
     /**
