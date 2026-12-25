@@ -49,6 +49,10 @@ $db = FogTestHarness::fakeDb();
 $db->responder = function ($sql, $params) {
     return [];
 };
+// ImageVerificationManager::isRefused() reads "SELECT 1": no copy is refused here.
+$db->pdo->rowFactory = function (array $columns, $n) {
+    return ['1'] === $columns ? null : FogFakePdo::defaultRow($columns, $n);
+};
 
 $t = new FogChecks();
 $script = dirname(__DIR__) . '/packages/service/FOGSyncReplicator/imagepull.php';
