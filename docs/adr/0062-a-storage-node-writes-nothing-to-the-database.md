@@ -52,7 +52,7 @@ and fail on a node: see "Known gaps".
   and the new `FOG\Service\NodeWrites` use it. A storage node install
   (`FOGService::onStorageNodeInstall()`) sends each write through
   `NodeWrites::route()`. Each manager has one routing point. The new
-  operations are in `FOG\Net\NodeReportOps`: `verify` (six kinds), `hashStore`
+  operations are in `FOG\Net\NodeReportOps`: `verify` (eight kinds), `hashStore`
   and `hashForget`, `syncState`, `cacheNode` (`record`, `restamp`),
   `syncCycle`, and the multicast operations `mcClaim`, `mcRelease`, `mcState`,
   `mcStats`, `mcCancel` and `mcComplete`. `mcCancel` and `mcComplete` run
@@ -65,7 +65,8 @@ and fail on a node: see "Known gaps".
 - **D3. The main server accepts a row only when the key may write it.** The
   acting set N is the node records the key is bound to.
   - The target rule, for a row about node T and the item it is about
-    (`verify due`, `verify repairing`, `hashStore`, `hashForget`, `syncState`):
+    (`verify due`, `verify repairing`, `verify refused`, `verify unrefused`,
+    `hashStore`, `hashForget`, `syncState`):
     T is in N, or a node of N is the enabled master of a group that holds T, or
     T is the enabled master of a group the item belongs to and a node of N is
     the enabled master of another group of the item. `hashStore`

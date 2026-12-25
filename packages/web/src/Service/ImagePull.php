@@ -605,6 +605,18 @@ class ImagePull extends FOGBase
                 )
             );
         }
+        // A remote pull asks this in its own source, under its locks.
+        $asksHere = $src instanceof ImagePullNodeSource;
+        $taken = $asksHere ? $this->folderRefusal($target, $imageID, (string)$image['path'], $nested) : null;
+        // The copy has the right files, so nothing waits: its row stays. A
+        // Failed row would stop the deploys from this node.
+        if (null !== $taken && $this->isVerified((int)$target->id, $imageID, $generation)) {
+            $this->_line(sprintf(_('Image %1$s: %2$s'), $name, addcslashes($taken, "\0..\37\177")));
+            return 'waiting';
+        }
+        if (null !== $taken) {
+            return $this->_failed($src, $name, $generation, $taken, $started);
+        }
         // The manifest.
         $body = '';
         $tooBig = false;
@@ -885,15 +897,22 @@ class ImagePull extends FOGBase
                 $this->_endChild();
                 return $this->_stopped($name);
             }
-            if (!$src->beforeMove(
-                (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0
-            )) {
+            $changes = (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0;
+            if (!$src->beforeMove($changes)) {
                 // The image is in use or changed here, or its folder is that
                 // of another image. Input that ends at the gate keeps the
                 // staged files, and the next pass asks again.
                 $this->_endChild();
                 $this->_line(sprintf(_('Image %s: not replaced. A task uses it, it changed on this server, or its folder has the files of another image'), $name));
                 return 'waiting';
+            }
+            // Again, directly before the files change: the pull can take
+            // hours, and an image can be deleted or restored in that time.
+            $taken = $asksHere && $changes
+                ? $this->folderRefusal($target, $imageID, (string)$image['path'], $nested)
+                : null;
+            if (null !== $taken) {
+                return $this->_failed($src, $name, $generation, $taken, $started);
             }
             $this->_writeAll(json_encode(['move' => true]) . "\n");
             for (;;) {
@@ -1100,6 +1119,42 @@ class ImagePull extends FOGBase
     protected function nestedFolders(int $imageID, string $path): array
     {
         return array_column(Image::foldersInside($path, $imageID), 'below');
+    }
+    /**
+     * Says why this node may not write into its folder of an image: an image
+     * in Recently Deleted needs the files there (Image::deletedImageRefusal(),
+     * #3834). A test replaces it.
+     *
+     * @param object   $node    The record that pulls.
+     * @param int      $imageID The image.
+     * @param string   $path    The image's path.
+     * @param string[] $nested  The folders that the pull leaves out, from
+     *                          nestedFolders().
+     *
+     * @return string|null null when the pull may go on. Stored for every
+     *                     viewer of the image, so it names no other one
+     */
+    protected function folderRefusal($node, int $imageID, string $path, array $nested): ?string
+    {
+        $place = [(int)$node->storagegroupID, (string)$node->ip, (string)$node->ftppath];
+        return Image::deletedImageRefusal($path, [$place], $path, $imageID, '', false, $nested);
+    }
+    /**
+     * Whether the copy of an image on a node is Verified at a generation. A
+     * test replaces it.
+     *
+     * @param int $nodeID     The record.
+     * @param int $imageID    The image.
+     * @param int $generation The generation.
+     *
+     * @return bool
+     */
+    protected function isVerified(int $nodeID, int $imageID, int $generation): bool
+    {
+        $row = (new ImageVerificationManager())->currentRow($imageID, $nodeID);
+        return null !== $row
+            && ImageIntegrity::VERIFIED === $row['state']
+            && $generation === $row['generation'];
     }
     /**
      * The image folders the child may take chunks from, this image first,

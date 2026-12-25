@@ -611,6 +611,83 @@ class ImageVerificationManager extends FOGManagerController
         return $repair;
     }
     /**
+     * Records that FOG does not copy an image to a node, and why (#3834).
+     *
+     * The row is that of a pull that stopped (ImagePullNodeSource): Failed
+     * with no list of problems. A check that finds a problem always has one.
+     *
+     * @param int    $imageID    The image.
+     * @param int    $nodeID     The storage node that gets no files.
+     * @param int    $generation The image's generation now.
+     * @param string $message    Why. Every viewer of the image reads it.
+     *
+     * @return int|false The rows the write changed; false when it failed.
+     *                   0 on a storage node, which hands the write to the
+     *                   main server.
+     */
+    public function markRefused(int $imageID, int $nodeID, int $generation, string $message)
+    {
+        if (!NodeWrites::route(
+            [
+                'op' => 'verify',
+                'kind' => 'refused',
+                'image' => $imageID,
+                'node' => $nodeID,
+                'generation' => $generation,
+                'message' => $message
+            ]
+        )) {
+            return 0;
+        }
+        return $this->record(
+            $imageID,
+            $nodeID,
+            [
+                'generation' => $generation,
+                'state' => ImageIntegrity::FAILED,
+                'lastAttempt' => self::storageNow(),
+                'failures' => ImageIntegrity::encodeFailures([]),
+                'message' => mb_substr($message, 0, 1000)
+            ]
+        );
+    }
+    /**
+     * Takes back markRefused(), when nothing stops the copy any more.
+     *
+     * The copy is Not Verified until a check has read it. Without this, the
+     * old reason stays until then, and the next copy counts as the repair of
+     * a bad one (markRepairing()). A Failed result of a check has a list of
+     * problems, so it stays.
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The storage node.
+     *
+     * @return int|false The rows the write changed; false when it failed.
+     *                   0 on a storage node, which hands the write to the
+     *                   main server.
+     */
+    public function clearRefused(int $imageID, int $nodeID)
+    {
+        $refused = ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+            . ' AND `ivState` = \'' . ImageIntegrity::FAILED . '\' AND `ivFailures` IS NULL';
+        // Read first: the replicator asks this for every image and node of a
+        // pass, and a storage node would send each one to the main server.
+        $st = self::$DB->link()->prepare('SELECT 1 FROM `imageVerifications`' . $refused);
+        $st->execute([$imageID, $nodeID]);
+        $found = $st->fetchColumn();
+        $st->closeCursor();
+        if (false === $found
+            || !NodeWrites::route(['op' => 'verify', 'kind' => 'unrefused', 'image' => $imageID, 'node' => $nodeID])
+        ) {
+            return 0;
+        }
+        $st = self::$DB->link()->prepare(
+            'UPDATE `imageVerifications` SET `ivState` = \'' . ImageIntegrity::NOT_VERIFIED . '\','
+            . ' `ivMessage` = \'\'' . $refused
+        );
+        return $st->execute([$imageID, $nodeID]) ? $st->rowCount() : false;
+    }
+    /**
      * The repair attempts of one copy at one generation.
      *
      * @param int $imageID    The image.

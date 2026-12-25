@@ -1054,6 +1054,13 @@ class Image extends FOGController
      * @param string $since   a stored time, '' for none
      * @param bool   $named   false for a text that is stored: nobody knows who
      *                        reads it, so it names no image
+     * @param array|null $left the folders of other images in it that the
+     *                        caller leaves alone, each 'below' of
+     *                        foldersInside(). One that is not in the list
+     *                        refuses too: it came after the caller read them,
+     *                        such as by a restore (#3834). null does not ask
+     * @param array  $binNeeds what the items in Recently Deleted need, as
+     *                        RecycleBin::itemNeedingAt() keeps it for a pass
      *
      * @return string|null the text for the user; null when nothing is there
      */
@@ -1063,13 +1070,14 @@ class Image extends FOGController
         string $shown,
         int $imageID = 0,
         string $since = '',
-        bool $named = true
+        bool $named = true,
+        ?array $left = null,
+        array &$binNeeds = []
     ): ?string {
         $folder = StorageNode::plainPath($path);
         if ('' === $folder) {
             return null;
         }
-        $binNeeds = [];
         try {
             foreach ($places as list($group, $ip, $root)) {
                 $live = static function () use ($folder, $group, $ip, $root, $imageID): array {
@@ -1110,6 +1118,16 @@ class Image extends FOGController
                             $shown
                         );
                 }
+            }
+            // After Recently Deleted: a restore in between is then in one of
+            // the two reads.
+            if (null !== $left
+                && array_diff(array_column(self::foldersInside($path, $imageID), 'below'), $left)
+            ) {
+                return sprintf(
+                    _('The folder of another image is now inside the folder %s. The next pass leaves it out. Nothing was moved or deleted.'),
+                    $shown
+                );
             }
         } catch (\Throwable $e) {
             // Not in the text: the cause can name an image in Recently Deleted.

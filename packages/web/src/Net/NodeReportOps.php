@@ -56,6 +56,8 @@ use FOG\Util\ImageIntegrity;
  *
  *  - verify{due,repairing}: the mark of an image on a node T whose files the
  *    replicator changes (target rule, the item is the image).
+ *  - verify{refused,unrefused}: why the replicator does not copy an image to a
+ *    node T, and that nothing stops it any more (the same rule, #3834).
  *  - verify{record,scheduled,demote,clearRequested}: what a node read from its
  *    own files, so nodes of N only.
  *  - hashStore(rows): fileHashes rows of a node T (target rule with no item).
@@ -901,10 +903,11 @@ class NodeReportOps extends FOGBase
         }
         $image = self::int($op['image'] ?? null, 1);
         $node = self::int($op['node'] ?? null, 1);
-        // The replicator marks a copy it changes on another node. Every other
-        // kind is what a node read from its own files.
+        // The replicator marks a copy it changes, or may not change, on
+        // another node. Every other kind is what a node read from its own
+        // files.
         if (null === $image || null === $node
-            || !(in_array($kind, ['due', 'repairing'], true)
+            || !(in_array($kind, ['due', 'repairing', 'refused', 'unrefused'], true)
                 ? self::_mayTarget($nodes, $node, 'image', $image)
                 : in_array($node, $nodes, true))
         ) {
@@ -949,6 +952,20 @@ class NodeReportOps extends FOGBase
                     return self::no();
                 }
                 return self::_wrote($manager->markDue($image, $node));
+            case 'refused':
+                $generation = self::int($op['generation'] ?? null);
+                $message = $op['message'] ?? null;
+                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'generation', 'message'])
+                    || null === $generation || !is_string($message) || strlen($message) > 4096
+                ) {
+                    return self::no();
+                }
+                return self::_wrote($manager->markRefused($image, $node, $generation, $message));
+            case 'unrefused':
+                if (!self::_only($op, ['op', 'kind', 'image', 'node'])) {
+                    return self::no();
+                }
+                return self::_wrote($manager->clearRefused($image, $node));
             case 'repairing':
                 $generation = $op['generation'] ?? null;
                 $generation = null === $generation ? null : self::int($generation);

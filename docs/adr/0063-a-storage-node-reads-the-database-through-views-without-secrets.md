@@ -102,13 +102,17 @@ the scheduler, the status page and `content.php`.
   fails when a boot, content or service read asks for an installer setting that
   is neither listed nor held. `TaskQueue::_moveUpload()` takes the login of the
   node from `TFTP_FTP_*` on a node, as `BootFileMirror` does.
-- **D14. The view of `deletedObjects` holds deleted images only.** The archive
-  sweep of a node keeps the archives of images in Recently Deleted (#3523). The
-  view builds `doSnapshot` again from the saved `imageArchive` rows, the image
-  ID and the image path. It returns `doName`, `doFilePath` and `doFileGroups`
-  (#3781) as empty strings and `doDeletedBy` as NULL. The rest of the saved copy, and the rows of every other
-  type, stay on the main server. A copy that cannot be read stays unreadable, so
-  the sweep stops.
+- **D14. The view of `deletedObjects` holds deleted images and snapins only.**
+  The archive sweep of a node keeps the archives of images in Recently Deleted
+  (#3523). The view builds `doSnapshot` again from the saved `imageArchive`
+  rows, the image ID and the image path. A copy that cannot be read stays
+  unreadable, so the sweep stops. For a snapin, `doSnapshot` is empty.
+  `doFilePath` and `doFileGroups` hold the image path or the snapin file, and
+  the IDs of the storage groups. A node reads them before it sends or pulls
+  files, so that a copy never replaces what a restore needs (#3834). The views
+  of `images` and `snapins` show the same of a live item. The view returns
+  `doName` as an empty string and `doDeletedBy` as NULL. The rest of the saved
+  copy, and the rows of every other type, stay on the main server.
 
 ## Gaps
 

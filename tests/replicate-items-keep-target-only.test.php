@@ -75,6 +75,9 @@ $harness = "namespace FOGTest;\n"
     . "class Image {\n"
     . "    public static function foldersInside(\$f, \$i) { return []; }\n"
     . "    public static function insideFolder(\$f, \$n) { return null; }\n"
+    // None is in Recently Deleted (#3834): that is tested in
+    // tests/node-copy-keeps-deleted-items-db.test.php.
+    . "    public static function deletedImageRefusal(\$p, \$places, \$s) { return null; }\n"
     . "    public static function keptPattern(\$withID = false) { return '\\\\.movetmp'; }\n"
     . "}\n"
     . "class UrlRequests {\n"

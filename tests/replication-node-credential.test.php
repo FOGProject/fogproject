@@ -207,6 +207,18 @@ class Snapin
     }
 }
 
+/**
+ * The snapins in Recently Deleted (#3834): none here. The real check runs in
+ * tests/node-copy-keeps-deleted-items-db.test.php.
+ */
+class RecycleBin
+{
+    public static function itemNeedingAt($type, $path, $group, $ip, $nodePath)
+    {
+        return null;
+    }
+}
+
 class Node
 {
     private $f;

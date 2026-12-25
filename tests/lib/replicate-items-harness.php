@@ -183,7 +183,15 @@ final class ReplicateItemsHarness
             . "    public static \$generation = 3;\n"
             // 'imageID|nodeID' => the ivLastSuccessGeneration of the row.
             . "    public static \$lastSuccess = [];\n"
-            . "    public function currentRow(\$i, \$n) { return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
+            // Why an image is not copied to a node (#3834): each call. A test
+            // with a database sets $real to the real manager; its rows are
+            // then read and written.
+            . "    public static \$real = null;\n"
+            . "    public static \$refused = [];\n"
+            . "    public static \$cleared = [];\n"
+            . "    public function markRefused(int \$i, int \$n, int \$g, string \$m) { self::\$refused[] = [\$i, \$n, \$g, \$m]; return self::\$real ? self::\$real->markRefused(\$i, \$n, \$g, \$m) : 1; }\n"
+            . "    public function clearRefused(int \$i, int \$n) { self::\$cleared[] = [\$i, \$n]; return self::\$real ? self::\$real->clearRefused(\$i, \$n) : 0; }\n"
+            . "    public function currentRow(\$i, \$n) { if (self::\$real) { return self::\$real->currentRow(\$i, \$n); } return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
             . "}\n"
             // The verified copy of the source and the capture and deploy
             // queries (#2429, phase 4): what each one answers is set by the
@@ -313,6 +321,21 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($root . '/Items/Image.php', 'keptPattern')
             . FogTestHarness::liftMethod($root . '/Items/Image.php', 'keptName')
             . "    const ASIDE = \\FOG\\Items\\Image::ASIDE;\n"
+            // The images in Recently Deleted (#3834): a test sets $refusal to
+            // a function with the arguments of the real method, or to the
+            // real method. The rule runs in tests/node-copy-keeps-deleted-
+            // items-db.test.php.
+            . "    public static \$refusal = null;\n"
+            . "    public static function deletedImageRefusal(string \$path, array \$places, string \$shown, int \$imageID = 0, string \$since = '', bool \$named = true, ?array \$left = null, array &\$binNeeds = []): ?string {\n"
+            . "        return self::\$refusal ? (self::\$refusal)(\$path, \$places, \$shown, \$imageID, \$since, \$named, \$left, \$binNeeds) : null;\n"
+            . "    }\n"
+            . "}\n"
+            // The snapins there, in the same way.
+            . "class RecycleBin {\n"
+            . "    public static \$needing = null;\n"
+            . "    public static function itemNeedingAt(string \$type, string \$path, int \$group, string \$ip, string \$nodePath, array &\$read = [], bool \$skipLost = false): ?array {\n"
+            . "        return self::\$needing ? (self::\$needing)(\$type, \$path, \$group, \$ip, \$nodePath, \$read, \$skipLost) : null;\n"
+            . "    }\n"
             . "}\n"
             . "class_alias('FOG\\Util\\ImageArchiveStore', 'FOGTest\\ImageArchiveStore');\n"
             . "Image::\$DB = new Image();\n"
@@ -348,6 +371,8 @@ final class ReplicateItemsHarness
             . "    public \$startedArgv = [];\n"
             . "    public \$startedStdin = [];\n"
             . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"
+            . "    public static \$faults = [];\n"
+            . "    public static function logFault(\$s) { self::\$faults[] = \$s; }\n"
             // Settings the test sets (IMAGEVERIFYREPAIR, #2429, phase 4).
             . "    public static \$settings = [];\n"
             // The audit sink and the once-only memo (FOGService, #2429): a

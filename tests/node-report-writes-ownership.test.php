@@ -173,9 +173,10 @@ foreach (['demote' => [], 'clearRequested' => ['passStart' => '2099-01-01 00:00:
     $r = wrOne('A', ['op' => 'verify', 'kind' => $kind, 'image' => 10, 'node' => 3] + $more);
     $t->check("verify $kind of a member of the mastered group is refused", false === $r['ok'] && 3 === $req3());
 }
-// The marks of the replicator, for a copy it changes: a member of the mastered
-// group, or the master of another group of the image.
-foreach (['due' => [], 'repairing' => ['generation' => 1]] as $kind => $more) {
+// The marks of the replicator, for a copy it changes or may not change: a
+// member of the mastered group, or the master of another group of the image.
+$refusedOp = ['generation' => 1, 'message' => 'why'];
+foreach (['due' => [], 'repairing' => ['generation' => 1], 'refused' => $refusedOp] as $kind => $more) {
     $mark = static function (string $who, int $image, int $node) use ($kind, $more) {
         return wrOne($who, ['op' => 'verify', 'kind' => $kind, 'image' => $image, 'node' => $node] + $more)['ok'];
     };
@@ -192,6 +193,35 @@ foreach (['due' => [], 'repairing' => ['generation' => 1]] as $kind => $more) {
         $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = $off");
     }
 }
+// A copy that a node does not get, and that nothing stops any more (#3834).
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` IN (11, 12)');
+$state = static function (int $image, int $node) use ($pdo) {
+    return $pdo->query(
+        'SELECT CONCAT_WS("|", `ivState`, `ivMessage`, `ivGeneration`, IFNULL(`ivFailures`, "none")) FROM `imageVerifications`'
+        . " WHERE `ivImageID` = $image AND `ivNodeID` = $node"
+    )->fetchColumn();
+};
+$mark = static function (string $who, string $kind, int $node, array $more = []) {
+    return wrOne($who, ['op' => 'verify', 'kind' => $kind, 'image' => 12, 'node' => $node] + $more)['ok'];
+};
+$mark('A', 'refused', 3, $refusedOp);
+$t->check('verify refused stores Failed, the reason and no list of problems', 'failed|why|1|none' === $state(12, 3));
+foreach ([
+    'no generation' => ['message' => 'why'],
+    'no message' => ['generation' => 1],
+    'a message that is no text' => ['generation' => 1, 'message' => ['why']],
+    'a message that is too long' => ['generation' => 1, 'message' => str_repeat('w', 4097)],
+    'an unknown field' => $refusedOp + ['state' => 'verified'],
+] as $what => $more) {
+    $t->check("verify refused with $what is refused", false === $mark('A', 'refused', 3, $more) && 'failed|why|1|none' === $state(12, 3));
+}
+$t->check('verify unrefused for a node of another key is refused', false === $mark('B', 'unrefused', 3) && 'failed|why|1|none' === $state(12, 3));
+$t->check('verify unrefused with an unknown field is refused', false === $mark('A', 'unrefused', 3, ['message' => 'x']) && 'failed|why|1|none' === $state(12, 3));
+$t->check('verify unrefused makes it Not Verified, without the reason', true === $mark('A', 'unrefused', 3) && 'notverified||1|none' === $state(12, 3));
+$pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'failed', `ivMessage` = 'a check', `ivFailures` = '[{}]' WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
+$mark('A', 'unrefused', 3);
+$t->check('verify unrefused leaves the result of a check', 'failed|a check|1|[{}]' === $state(12, 3));
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 12');
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1, 3]]);
 $t->check('verify scheduled names own nodes only', false === $r['ok']);
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1]]);

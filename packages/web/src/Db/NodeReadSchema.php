@@ -20,8 +20,9 @@ namespace FOG\Db;
  * it, so the node's queries run unchanged. A secret column is returned as an
  * empty string (MASK, and any column that SECRET_PATTERN matches). The
  * `globalSettings` view lists the keys in SETTINGS only, and filters in each
- * column too. The `deletedObjects` view lists deleted images only, with a
- * cut-down copy (#3523), and filters in each column too.
+ * column too. The `deletedObjects` view lists deleted images and snapins only,
+ * and filters in each column too. It has the place of their files (#3834),
+ * and of the saved copy of an image a small part (#3523).
  *
  * The views are SQL SECURITY DEFINER, so they read with the rights of the
  * account that made them: the main server's account. rebuild() makes them. It
@@ -74,7 +75,7 @@ class NodeReadSchema
         'imageManifestFiles' => 'The manifest content.php serves and verify checks',
         'imageVerifications' => 'The verify rows of an image on a node',
         'imageArchive' => 'The archive generations a node holds',
-        'deletedObjects' => 'The archives of images in Recently Deleted, which the archive sweep keeps (images only)',
+        'deletedObjects' => 'The images and snapins in Recently Deleted: a sweep keeps their archives, a copy their files',
         'imageArchiveStats' => 'The archive sizes the verify pass reads',
         'imageRestore' => 'The restores of an archive',
         'imageDeploySources' => 'Archived deployment preparation and teardown in the node worker',
@@ -147,8 +148,10 @@ class NodeReadSchema
             'hostADPass', 'hostADPassLegacy', 'hostProductKey', 'hostPubKey',
             'hostSecToken', 'hostSecTokenPrev', 'hostInfoKey'
         ],
-        // The archive sweep reads the saved copy only.
-        'deletedObjects' => ['doName', 'doDeletedBy', 'doFilePath', 'doFileGroups'],
+        // Not doFilePath and doFileGroups: a copy to a node asks where the
+        // files of an entry are (#3834). Without the groups, an entry reads
+        // as one of the lowest storage group, and its files are replaced.
+        'deletedObjects' => ['doName', 'doDeletedBy'],
     ];
     /**
      * A column SECRET_PATTERN matches that the node needs as it is, and why.
@@ -358,14 +361,15 @@ class NodeReadSchema
                 // text that is not JSON. IF() is nested because JSON_TYPE()
                 // of text that is not JSON is an error on MySQL. BINARY,
                 // because MariaDB 11.8 gives JSON_TYPE() a collation that
-                // the text here may not have (error 1267).
-                $list[] = "IFNULL(IF(JSON_VALID(`doSnapshot`), IF(BINARY JSON_TYPE(`doSnapshot`) = 'OBJECT', JSON_OBJECT("
+                // the text here may not have (error 1267). The copy of a
+                // snapin is empty: a node reads the place of its file only.
+                $list[] = "IF(BINARY `doType` <> 'image', '', IFNULL(IF(JSON_VALID(`doSnapshot`), IF(BINARY JSON_TYPE(`doSnapshot`) = 'OBJECT', JSON_OBJECT("
                     . "'root', JSON_OBJECT('row', JSON_OBJECT("
                     . "'imageID', JSON_EXTRACT(`doSnapshot`, '$.root.row.imageID'),"
                     . " 'imagePath', JSON_EXTRACT(`doSnapshot`, '$.root.row.imagePath'))),"
                     . " 'tables', JSON_OBJECT("
                     . "'imageArchive', JSON_EXTRACT(`doSnapshot`, '$.tables.imageArchive'))"
-                    . "), NULL), NULL), '{\"imageArchive\"') AS `doSnapshot`";
+                    . "), NULL), NULL), '{\"imageArchive\"')) AS `doSnapshot`";
             } else {
                 $list[] = '`' . $name . '`';
             }
@@ -378,7 +382,7 @@ class NodeReadSchema
                 $name = (string)$columns[$i]['COLUMN_NAME'];
                 if ('doID' !== $name) {
                     $expression = preg_replace('/ AS `' . $name . '`$/D', '', $expression);
-                    $list[$i] = "IF(BINARY `doType` = 'image', " . $expression . ', NULL) AS `' . $name . '`';
+                    $list[$i] = "IF(BINARY `doType` IN ('image', 'snapin'), " . $expression . ', NULL) AS `' . $name . '`';
                 }
             }
         }
@@ -406,7 +410,7 @@ class NodeReadSchema
         }
         if ('deletedObjects' === $table) {
             // Exact: the column collation matches 'IMAGE' to 'image'.
-            $sql .= " WHERE `doType` = 'image' AND BINARY `doType` = 'image'";
+            $sql .= " WHERE `doType` IN ('image', 'snapin') AND BINARY `doType` IN ('image', 'snapin')";
         }
         return $sql;
     }

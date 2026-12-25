@@ -476,11 +476,12 @@ $probe('the node views the status pages and content.php boot through', function 
 });
 
 // 3b. Recently Deleted (#3523): the archive sweep reads the saved copies of
-// deleted images. A node sees those rows only, and of each copy the archive
-// rows, the image ID and the image path only.
+// deleted images, and the replicator where the files of deleted images and
+// snapins are (#3834). A node sees those rows only, and of the copy of an image
+// the archive rows, the image ID and the image path only.
 $save = $pdo->prepare(
     'INSERT INTO `deletedObjects` (`doID`, `doType`, `doObjectID`, `doName`, `doSnapshot`, `doDeletedBy`, `doDeletedAt`,'
-    . " `doFilePath`, `doFileGroups`) VALUES (?, ?, ?, 'canary-name', ?, 77, '2026-01-02 03:04:05', 'canary-path', '[1]')"
+    . " `doFilePath`, `doFileGroups`) VALUES (?, ?, ?, 'canary-name', ?, 77, '2026-01-02 03:04:05', 'bin/files', '[2]')"
 );
 $archived = [
     ['iaID' => 1, 'iaImageID' => 40, 'iaGeneration' => 1, 'iaNodeID' => 1, 'iaState' => 'archived', 'iaPendingPath' => ''],
@@ -502,7 +503,8 @@ $copy = static function (int $id, array $tables): string {
 $save->execute([1, 'image', 40, $copy(40, ['imageArchive' => $archived])]);
 $save->execute([2, 'image', 41, $copy(41, [])]);
 $save->execute([3, 'image', 42, $copy(42, ['imageArchive' => null])]);
-foreach (['host', 'user', 'setting', 'storagenode', 'IMAGE', 'image '] as $n => $type) {
+$save->execute([4, 'snapin', 43, $copy(43, ['imageArchive' => $archived])]);
+foreach (['host', 'user', 'setting', 'storagenode', 'IMAGE', 'image ', 'SNAPIN', 'snapin '] as $n => $type) {
     $save->execute([10 + $n, $type, 40, $copy(40, ['imageArchive' => $archived])]);
 }
 $binned = [];
@@ -513,19 +515,24 @@ try {
 } catch (\PDOException $e) {
     $t->check('a node reads deletedObjects (' . $e->getMessage() . ')', false);
 }
-$t->check('a node sees the deleted images, and no row of another type', [1, 2, 3] === array_keys($binned));
+$t->check('a node sees the deleted images and snapins, and no row of another type', [1, 2, 3, 4] === array_keys($binned));
 $t->check(
     'the view has every column of deletedObjects, in order',
     $pdo->query('SHOW COLUMNS FROM `deletedObjects`')->fetchAll(\PDO::FETCH_COLUMN) === array_keys($binned[1] ?? [])
 );
 $t->check(
-    'the name and the account of a deleted image are not readable',
-    '' === ($binned[1]['doName'] ?? null) && array_key_exists('doDeletedBy', $binned[1]) && null === $binned[1]['doDeletedBy']
+    'the names and the accounts of the entries are not readable',
+    [''] === array_values(array_unique(array_column($binned, 'doName')))
+        && [null] === array_values(array_unique(array_column($binned, 'doDeletedBy')))
 );
+// Without the groups, a node takes the lowest group for an old entry, and its
+// replicator replaces the files.
 $t->check(
-    'the place of its files is not readable (#3781)',
-    '' === ($binned[1]['doFilePath'] ?? null) && '' === ($binned[1]['doFileGroups'] ?? null)
+    'the place of the files is readable (#3834)',
+    ['bin/files'] === array_values(array_unique(array_column($binned, 'doFilePath')))
+        && ['[2]'] === array_values(array_unique(array_column($binned, 'doFileGroups')))
 );
+$t->check('nothing of the saved copy of a snapin is readable', '' === ($binned[4]['doSnapshot'] ?? null));
 $t->check('nothing else of a saved copy is readable', $binned && false === strpos(serialize($binned), 'canary'));
 $t->check(
     'a saved copy holds the image ID, the image path and the archive rows',
@@ -554,7 +561,7 @@ $seen = static function (string $condition) use ($node): bool {
         return true;
     }
 };
-$hidden = $pdo->query("SELECT * FROM `deletedObjects` WHERE BINARY `doType` <> 'image'")->fetchAll(\PDO::FETCH_ASSOC);
+$hidden = $pdo->query("SELECT * FROM `deletedObjects` WHERE BINARY `doType` NOT IN ('image', 'snapin')")->fetchAll(\PDO::FETCH_ASSOC);
 $t->check('there are hidden rows to ask about', count($hidden) > 0);
 foreach ($hidden as $r) {
     $t->check(
@@ -579,6 +586,23 @@ $t->check(
     'binnedKeep() works on a node, and a copy with no archive rows adds none (' . json_encode($kept) . ')',
     ['keep' => ['40/1', '40/2'], 'pending' => ['pending/ü "q"-2']] === $kept
 );
+// The questions of the replicator before it writes to a node (#3834), on the
+// node connection. The files are in group 2 only.
+$atNode = static function (int $group) use ($tmp): array {
+    $ip = 1 === $group ? '127.0.0.1' : '127.0.0.3';
+    // Called by name, as above.
+    $refusal = call_user_func([\FOG\Items\Image::class, 'deletedImageRefusal'], 'bin/files', [[$group, $ip, '/images']], 'bin/files', 10, '', false);
+    return [
+        null === $refusal ? '' : $refusal,
+        call_user_func([\FOG\Items\RecycleBin::class, 'itemNeedingAt'], 'snapin', 'bin/files', $group, $ip, $tmp . '/snapins')
+    ];
+};
+$t->check(
+    'on a storage node, the folder and the file of a deleted item are refused in its group (' . json_encode($atNode(2)) . ')',
+    false !== strpos($atNode(2)[0], 'An image in Recently Deleted still has its files in the folder bin/files.')
+        && ['id' => 43, 'name' => ''] === $atNode(2)[1]
+);
+$t->check('and nowhere else (' . json_encode($atNode(1)) . ')', ['', null] === $atNode(1));
 $onMain = [];
 foreach ($pdo->query("SELECT `doSnapshot` FROM `deletedObjects` WHERE BINARY `doType` = 'image' ORDER BY `doID`")->fetchAll() as $r) {
     $onMain[] = json_decode((string)$r['doSnapshot'], true)['tables']['imageArchive'] ?? [];

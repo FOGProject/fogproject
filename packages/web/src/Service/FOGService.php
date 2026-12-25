@@ -18,6 +18,7 @@ use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Items\Image;
+use FOG\Items\RecycleBin;
 use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
@@ -1466,6 +1467,86 @@ abstract class FOGService extends FOGBase
         // The same folders for the lftp excludes, as name => true, with each
         // spelling the source has: its disk can ignore letter case.
         $nestedNames = array_fill_keys($nested, true);
+        // Shows on the image page why the image is not copied to a node; null
+        // takes that back. A copy that is right keeps its row: it waits for
+        // nothing, and a Failed row can stop the deploys from the node.
+        $showRefused = function ($nodeID, $reason) use ($Obj) {
+            try {
+                $rows = new ImageVerificationManager();
+                if (null === $reason) {
+                    $rows->clearRefused((int)$Obj->get('id'), $nodeID);
+                } elseif (!self::_copyConfirmed($Obj, $nodeID, true)) {
+                    $rows->markRefused((int)$Obj->get('id'), $nodeID, (int)$Obj->get('generation'), $reason);
+                }
+            } catch (\Throwable $e) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('Could not record the sync state of node %1$d: %2$s'),
+                        $nodeID,
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+            }
+        };
+        // Whether an item in Recently Deleted needs the files that a copy to
+        // this node would replace (#3834): a restore would find other files.
+        // It logs the reason and shows it at the node. The compare takes
+        // minutes, so this is asked again before each delete, and before lftp
+        // starts for an image. The reason names no item: it is stored, and
+        // nobody knows who reads it.
+        $binNeeds = [];
+        $binRefuses = function ($StorageNode) use ($Obj, $objType, $isSnapin, $myFile, $shownName, $nested, $refuseSync, $showRefused, &$binNeeds) {
+            $nodeID = (int)$StorageNode->id;
+            if ($isSnapin) {
+                $reason = null;
+                try {
+                    $needs = null !== RecycleBin::itemNeedingAt(
+                        'snapin',
+                        (string)$myFile,
+                        (int)$StorageNode->storagegroupID,
+                        (string)$StorageNode->ip,
+                        (string)$StorageNode->snapinpath,
+                        $binNeeds,
+                        true
+                    );
+                    if ($needs) {
+                        $reason = _('A snapin in Recently Deleted still needs the file %s on this node. Delete it there for good, or give this snapin a file with another name. If you do not see it there, ask an administrator. The file is not replaced.');
+                    }
+                } catch (\Throwable $e) {
+                    self::logFault(sprintf('Check of Recently Deleted for the snapin file %s: %s', $myFile, $e->getMessage()));
+                    $reason = _('FOG could not check whether a snapin in Recently Deleted needs the file %s on this node. The FOG error log has the cause. The file is not replaced.');
+                }
+                if (null !== $reason) {
+                    $refuseSync(sprintf($reason, $myFile), $StorageNode->name, $nodeID);
+                }
+                return null !== $reason;
+            }
+            if ('Image' !== $objType) {
+                return false;
+            }
+            $reason = Image::deletedImageRefusal(
+                (string)$myFile,
+                [[(int)$StorageNode->storagegroupID, (string)$StorageNode->ip, (string)$StorageNode->ftppath]],
+                (string)$myFile,
+                (int)$Obj->get('id'),
+                '',
+                false,
+                $nested,
+                $binNeeds
+            );
+            if (null !== $reason) {
+                self::outall(
+                    ' | ' . sprintf(
+                        _('%1$s: not copying to %2$s: %3$s'),
+                        $shownName,
+                        addcslashes((string)$StorageNode->name, "\0..\37\177"),
+                        addcslashes($reason, "\0..\37\177")
+                    )
+                );
+                $showRefused($nodeID, $reason);
+            }
+            return null !== $reason;
+        };
         foreach ($StorageNodes as $i => &$StorageNode) {
             if ($StorageNode->id == $myStorageNodeID) {
                 continue;
@@ -1568,6 +1649,15 @@ abstract class FOGService extends FOGBase
                     )
                 );
                 continue;
+            }
+            // Before the running-transfer skip, as for a pending capture: a
+            // transfer that began before the delete still writes there.
+            if ('Image' === $objType) {
+                if ($binRefuses($StorageNode)) {
+                    $this->stopTransfers($itemType, $procKey, $i);
+                    continue;
+                }
+                $showRefused((int)$StorageNode->id, null);
             }
             // Skip an item whose transfer is still going. Without this the
             // checks below see the half-copied remote file, delete it for a
@@ -2372,7 +2462,7 @@ abstract class FOGService extends FOGBase
                     // Verified while the file is gone.
                     // The source or a pending capture may have changed since
                     // the compare began (#2961): stop before the delete.
-                    if ($pushBlocked($StorageNode, $nodename)) {
+                    if ($pushBlocked($StorageNode, $nodename) || $binRefuses($StorageNode)) {
                         continue 2;
                     }
                     if ($repairOn) {
@@ -2633,7 +2723,7 @@ abstract class FOGService extends FOGBase
                 // not say Verified while the file is gone.
                 // The source or a pending capture may have changed since the
                 // compare began (#2961): stop before the delete.
-                if ($pushBlocked($StorageNode, $nodename)) {
+                if ($pushBlocked($StorageNode, $nodename) || $binRefuses($StorageNode)) {
                     continue 2;
                 }
                 if ($repairOn) {
@@ -2918,8 +3008,10 @@ abstract class FOGService extends FOGBase
             );
             // The last look before lftp starts (#2961): the compare above can
             // take minutes, and a capture may be pending into the target's
-            // group, or the source may have moved, since it began.
-            if ($pushBlocked($StorageNode, $nodename)) {
+            // group, or the source may have moved, since it began. A snapin
+            // file that is not there replaces nothing, and the delete above
+            // asked for one that is.
+            if ($pushBlocked($StorageNode, $nodename) || (!$isSnapin && $binRefuses($StorageNode))) {
                 continue;
             }
             unset($includeFile, $remItem, $myAddItem);

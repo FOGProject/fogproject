@@ -1,0 +1,720 @@
+<?php
+/**
+ * A copy to another storage node never takes the files of an image in Recently
+ * Deleted (#3834).
+ *
+ * THE RISK. An image is deleted and goes to Recently Deleted; its files stay on
+ * the nodes of its storage group. A new image with the same path is captured in
+ * another group, and then gets the first group too. The next pass replaced the
+ * old files, and a restore of the deleted image found the wrong ones.
+ *
+ * Runs on a real database and real folders:
+ *
+ *  - FTP: the real replicateItems(), lifted by lib/replicate-items-harness.php,
+ *    with the real Image::deletedImageRefusal(), RecycleBin::itemNeedingAt()
+ *    and ImageVerificationManager. The FTP session is a double on the local
+ *    disk. lftp does not run: this test puts the files there.
+ *  - HTTPS: the real ImagePull with its real child. The master is a double.
+ *
+ *  1. The example of the issue, by both ways. The other nodes get the copy, the
+ *     log and the image page say why and name no image, and the next pass goes
+ *     on when the entry is gone or restored.
+ *  2. Which paths, groups and nodes are refused.
+ *  3. An entry that waits for the delete of its files; a failed read; a node
+ *     that does not answer; a pass inside one storage group.
+ *  4. A delete and a restore during the pass.
+ *  5. A copy that is Verified keeps its row.
+ *  6. The file of a snapin.
+ *
+ * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
+ * Its scratch database is per run: efdBoot() names it with getmypid().
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/node-copy-keeps-deleted-items-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+use FOG\Items\FileDeleteQueue;
+use FOG\Items\Image;
+use FOG\Items\RecycleBin;
+use FOG\Items\User;
+use FOG\Managers\ImageVerificationManager;
+use FOG\Router\Route;
+use FOG\Service\ImagePull;
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP node copy keeps deleted items DB: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
+require_once __DIR__ . '/lib/replicate-items-harness.php';
+
+$pdo = efdBoot('nodecopybin');
+// The fixture rows give only the columns that matter here.
+$pdo->exec("SET SESSION sql_mode = ''");
+$t = new FogChecks();
+
+ReplicateItemsHarness::load(
+    <<<'PHP'
+    /** @var string[] what ran: "connect <address>" and "delete <path>" */
+    public static $did = [];
+    /** @var string the address of a node that does not answer */
+    public static $down = '';
+    /** @var array [address, function]: it runs once, when the files there are listed */
+    public static $onList = [];
+    public $_link;
+    public function connect() {
+        self::$did[] = 'connect ' . $this->host;
+        $this->_link = $this;
+        return $this->host !== self::$down;
+    }
+    public function lastFailure() { return ''; }
+    public function size($p) { return is_file($p) ? filesize($p) : 0; }
+    public function mdtm($p) { return is_file($p) ? filemtime($p) : -1; }
+    public function delete($p) { self::$did[] = 'delete ' . $p; unlink($p); clearstatcache(); }
+    public $cwd = '';
+    public function chdirStub($p) { $this->cwd = $p; return is_dir($p); }
+    public function pwdStub() { return $this->cwd; }
+    public function rawlist($arg) {
+        if (self::$onList && $this->host === self::$onList[0]) {
+            $run = self::$onList[1];
+            self::$onList = [];
+            $run();
+        }
+        // As vsftpd: `LIST -a` of a folder has the line of the folder itself.
+        $all = 0 === strpos($arg, '-a ');
+        $dir = $all ? substr($arg, 3) : $arg;
+        $lines = [];
+        foreach (is_dir($dir) ? array_diff(scandir($dir), $all ? [] : ['.', '..']) : [] as $name) {
+            $full = $dir . '/' . $name;
+            $lines[] = sprintf(
+                '%s    1 1000     1000     %8d Dec 23 09:44 %s',
+                is_dir($full) ? 'drwxr-xr-x' : '-rw-r--r--',
+                filesize($full),
+                $name
+            );
+        }
+        return $lines;
+    }
+PHP
+);
+\FOGTest\Image::$refusal = [Image::class, 'deletedImageRefusal'];
+\FOGTest\Image::$DB = FogTestHarness::getStatic('FOGBase', 'DB');
+\FOGTest\RecycleBin::$needing = [RecycleBin::class, 'itemNeedingAt'];
+$rows = \FOGTest\ImageVerificationManager::$real = new ImageVerificationManager();
+\FOGTest\Route::$filter = true;
+
+/** The pull with a master, a login and a child for the test. */
+class NckPull extends ImagePull
+{
+    /** @var int the image that the node pulls */
+    public static $id = 0;
+
+    protected function remotePass(): void
+    {
+    }
+    protected function remoteKeep(string $root): array
+    {
+        return [];
+    }
+    protected function eligible(int $nodeID, int $imageID): bool
+    {
+        return true;
+    }
+    protected function masterRow(int $groupID): ?array
+    {
+        return ['ngmID' => 2, 'ngmHostname' => '10.9.0.2', 'ngmWebroot' => 'fog', 'ngmTlsPin' => str_repeat('P', 43) . '='];
+    }
+    protected function imageIDs(int $groupID): array
+    {
+        return [self::$id];
+    }
+    protected function secret(): string
+    {
+        return 'test-only';
+    }
+    protected function lookupHash(int $nodeID, string $key): ?array
+    {
+        return null;
+    }
+    protected function storeHash(int $nodeID, string $key, array $stat): void
+    {
+    }
+    protected function flushHashes(): void
+    {
+    }
+    protected function childCommand(): array
+    {
+        return [PHP_BINARY, dirname(__DIR__) . '/packages/service/FOGSyncReplicator/imagepull.php'];
+    }
+}
+
+// ------------------------------------------------------------- the FOG server
+
+$reserved = (string)tempnam(sys_get_temp_dir(), 'nck');
+$root = $reserved . '.d';
+$creator = getmypid();
+register_shutdown_function(static function () use ($root, $reserved, $creator) {
+    if (getmypid() === $creator) {
+        exec('rm -rf ' . escapeshellarg($root));
+        @unlink($reserved);
+    }
+});
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'A'), (2, 'B'), (3, 'C'), (4, 'D')");
+// Node 4 is no master: it pulls. Node 5 is node 2 in another storage group.
+foreach ([1 => [1, 1, 1], 2 => [2, 1, 2], 3 => [3, 1, 3], 4 => [2, 0, 4], 5 => [4, 1, 2]] as $id => list($group, $master, $place)) {
+    foreach (["$root/n$place", "$root/s$place"] as $dir) {
+        is_dir($dir) || mkdir($dir, 0777, true);
+    }
+    $pdo->prepare(
+        'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmRootPath`,'
+        . ' `ngmFTPPath`, `ngmSnapinPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`)'
+        . " VALUES (?, ?, ?, ?, ?, ?, ?, '1', ?, 'u', 'p')"
+    )->execute([$id, "node$id", $group, (string)$master, "$root/n$place", "$root/n$place", "$root/s$place", "10.9.0.$place"]);
+    \FOGTest\Route::$nodes[$id] = (object)[
+        'id' => $id, 'name' => "node$id", 'ip' => "10.9.0.$place", 'online' => true, 'isMaster' => (bool)$master,
+        'storagegroupID' => $group, 'ftpport' => 0, 'bandwidth' => 0, 'user' => 'u', 'pass' => 'p',
+        'ftppath' => "$root/n$place", 'snapinpath' => "$root/s$place"
+    ];
+}
+$pdo->exec("INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`) VALUES (1, 'Single Disk')");
+$pdo->exec("INSERT INTO `imagePartitionTypes` (`imagePartitionTypeID`, `imagePartitionTypeName`) VALUES (1, 'Everything')");
+$pdo->exec("INSERT INTO `os` (`osID`, `osName`) VALUES (9, 'Windows 10')");
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
+
+$last = 0;
+// Every deleted item has a name with "secret" in it: no text may show one.
+$addImage = static function (string $name, string $path, array $groups) use ($pdo, &$last): int {
+    $id = ++$last;
+    $pdo->prepare(
+        'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`, `imageGeneration`)'
+        . ' VALUES (?, ?, ?, 1, 1, 9, 1)'
+    )->execute([$id, $name . $id, $path]);
+    foreach ($groups as $n => $group) {
+        $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`)' . " VALUES ($id, $group, " . (int)(0 === $n) . ')');
+    }
+    return $id;
+};
+// Deletes an item as the API does: its files stay. The ID of the entry.
+$delete = static function (int $id, string $type = 'image') use ($pdo): int {
+    Route::deletemass($type, ['id' => [$id]]);
+    return (int)$pdo->query("SELECT MAX(`doID`) FROM `deletedObjects` WHERE `doType` = '$type' AND `doObjectID` = $id")->fetchColumn();
+};
+// Writes a file, and its hash as the node of that folder has it.
+$put = static function (string $path, string $text) use ($root): void {
+    $file = "$root/$path";
+    is_dir(dirname($file)) || mkdir(dirname($file), 0777, true);
+    file_put_contents($file, $text);
+    touch($file, 1700000000);
+    clearstatcache();
+    FileHashFakes::$rows[FileHashFakes::key((int)$path[1], $file)] = [
+        'size' => strlen($text), 'mtime' => 1700000000, 'ctime' => filectime($file), 'sha256' => hash('sha256', $text)
+    ];
+};
+// The files below a folder, path => content.
+$tree = static function (string $below) use ($root): array {
+    $files = [];
+    if (is_dir("$root/$below")) {
+        $all = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator("$root/$below", \FilesystemIterator::SKIP_DOTS));
+        foreach ($all as $file) {
+            $files[substr($file->getPathname(), strlen("$root/$below") + 1)] = file_get_contents($file->getPathname());
+        }
+    }
+    ksort($files);
+    return $files;
+};
+// "state: message" of an image on a node, '' for no row.
+$shown = static function (int $image, int $node) use ($pdo): string {
+    return (string)$pdo->query(
+        "SELECT CONCAT(`ivState`, ': ', `ivMessage`) FROM `imageVerifications` WHERE `ivImageID` = $image AND `ivNodeID` = $node"
+    )->fetchColumn();
+};
+// Every text that a pass logged, for the check that none names an item.
+$texts = '';
+
+/**
+ * One pass of the replicator for an item, from node 1 to the other masters, or
+ * inside storage group 2.
+ *
+ * What lftp would bring is there after it: the files of the sender.
+ */
+$push = static function (int $id, int $from = 1, string $type = 'Image') use ($pdo, $put, $tree, &$texts): array {
+    if ('Image' === $type) {
+        $row = $pdo->query("SELECT `imageName`, `imagePath` FROM `images` WHERE `imageID` = $id")->fetch(\PDO::FETCH_NUM);
+        $groups = $pdo->query("SELECT `igaStorageGroupID` FROM `imageGroupAssoc` WHERE `igaImageID` = $id")->fetchAll(\PDO::FETCH_COLUMN);
+        $fields = ['name' => $row[0], 'path' => $row[1], 'generation' => 1];
+    } else {
+        $row = $pdo->query("SELECT `sName`, `sFilePath` FROM `snapins` WHERE `sID` = $id")->fetch(\PDO::FETCH_NUM);
+        $groups = [1, 2, 3];
+        $fields = ['name' => $row[0], 'file' => $row[1], 'hash' => ''];
+    }
+    $item = new \FOGTest\Item($type, ['id' => $id, 'storagegroups' => array_map('intval', $groups)] + $fields);
+    \FOGTest\Ftp::$did = \FOGTest\Svc::$out = \FOGTest\Svc::$faults = [];
+    \FOGTest\Svc::$syncCalls = 0;
+    \FOGTest\Svc::$FOGFTP = new \FOGTest\Ftp();
+    \FOGTest\Svc::$FOGURLRequests = new \FOGTest\UrlRequests();
+    $svc = new \FOGTest\Svc();
+    clearstatcache();
+    $svc->replicateItems($from, $from, $item, 1 === $from);
+    $sent = [];
+    foreach ($svc->started as $command) {
+        $node = preg_match('/10\.9\.0\.(\d)/', $command, $m) ? (int)$m[1] : 0;
+        $sent[] = $node;
+        $folder = 'Image' === $type ? '/' . trim($row[1], '/') : '';
+        foreach ($tree(('Image' === $type ? 'n' : 's') . $from . $folder) as $name => $text) {
+            $put(('Image' === $type ? 'n' : 's') . $node . $folder . '/' . $name, $text);
+        }
+    }
+    $texts .= $log = implode("\n", \FOGTest\Svc::$out) . "\n";
+    return ['sent' => $sent, 'did' => \FOGTest\Ftp::$did, 'log' => $log, 'stopped' => count($svc->stopped)];
+};
+
+/** @var string[] $requests what the pull asked for */
+$requests = [];
+/** @var callable|null $onRequest runs once, before the next answer */
+$onRequest = null;
+$account = ['uid' => 4242, 'gid' => 4343, 'name' => 'fogproject', 'dir' => '/home/fogproject'];
+/** One pass of node 4, which pulls the image over HTTPS from a double. */
+$pull = static function (int $id) use ($pdo, $tree, $account, &$requests, &$onRequest, &$texts): array {
+    $path = trim((string)$pdo->query("SELECT `imagePath` FROM `images` WHERE `imageID` = $id")->fetchColumn(), '/');
+    $files = $tree("n1/$path");
+    $requests = [];
+    ImagePull::$fetcher = static function (string $url, array $opt, callable $onBody) use ($id, $files, &$requests, &$onRequest) {
+        parse_str((string)parse_url($url, PHP_URL_QUERY), $q);
+        $requests[] = $q['op'];
+        if ($onRequest) {
+            $run = $onRequest;
+            $onRequest = null;
+            $run();
+        }
+        $body = null;
+        if ('manifest' === $q['op']) {
+            $list = [];
+            foreach ($files as $name => $text) {
+                $list[] = ['path' => $name, 'size' => strlen($text), 'sha256' => hash('sha256', $text)];
+            }
+            $body = (string)json_encode(['image' => $id, 'generation' => 1, 'files' => $list]);
+        } elseif ('file' === $q['op']) {
+            $body = $files[$q['path']] ?? null;
+        }
+        $status = null === $body ? 404 : 200;
+        $onBody(null === $body ? 'Not found' : $body, $status);
+        return ['status' => $status, 'error' => '', 'errno' => 0];
+    };
+    $log = '';
+    NckPull::$id = $id;
+    $service = new NckPull(
+        $account,
+        '/usr/bin/setpriv',
+        [],
+        'not used',
+        static function ($line) use (&$log) {
+            $log .= $line . "\n";
+        }
+    );
+    $service->run([\FOGTest\Route::$nodes[4]]);
+    clearstatcache();
+    $texts .= $log;
+    return ['requests' => count($requests), 'log' => $log];
+};
+$refused = static function (string $path): string {
+    return "An image in Recently Deleted still has its files in the folder $path. Delete it there for good, or change the path"
+        . ' of this image. If you do not see it there, ask an administrator. Nothing was moved or deleted.';
+};
+$unread = static function (string $path): string {
+    return "FOG could not check whether an image in Recently Deleted has its files in the folder $path."
+        . ' The FOG error log has the cause. Nothing was moved or deleted.';
+};
+
+// ------------------------------------------------------------- 1: the example
+
+foreach (['gone for good' => false, 'restored' => true] as $end => $restore) {
+    $path = $restore ? 'win11b' : 'win11';
+    $old = $addImage('secret', $path, [2]);
+    foreach ([2, 4] as $node) {
+        $put("n$node/$path/d1p1.img", 'the files of the deleted image');
+        $put("n$node/$path/only-old.img", 'old');
+    }
+    $entry = $delete($old);
+    $new = $addImage('New', $path, [1, 2, 3]);
+    $put("n1/$path/d1p1.img", 'the new files');
+    $before = [$tree('n2'), $tree('n4')];
+    // The services run with no user. One who may see every image must not get
+    // a name either: the text is stored for all.
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', new User($restore ? 0 : 1));
+    $got = $push($new);
+    $t->check(
+        "FTP, $end: nothing is deleted or sent on the node of the deleted image, no session is opened there ("
+            . json_encode([$got['sent'], $got['did']]) . ')',
+        $entry > 0 && $before[0] === $tree('n2') && [3] === $got['sent'] && ['connect 10.9.0.3'] === $got['did']
+    );
+    $t->check("FTP, $end: the other node gets the copy", ['d1p1.img' => 'the new files'] === $tree("n3/$path"));
+    $t->check("FTP, $end: a transfer that still runs to that node stops", 1 === $got['stopped']);
+    $t->check(
+        "FTP, $end: the log and the image page say why (" . $shown($new, 2) . ')',
+        'failed: ' . $refused($path) === $shown($new, 2) && '' === $shown($new, 1)
+            && 1 === substr_count($got['log'], "New$new: not copying to node2: " . $refused($path))
+            && false === strpos($shown($new, 3), 'failed')
+    );
+    $got = $pull($new);
+    $t->check(
+        "HTTPS, $end: nothing is requested, and the files stay (" . json_encode($got) . ')',
+        0 === $got['requests'] && $before[1] === $tree('n4')
+    );
+    $t->check(
+        "HTTPS, $end: the log and the image page say why (" . $shown($new, 4) . ')',
+        'failed: ' . $refused($path) === $shown($new, 4) && false !== strpos($got['log'], $refused($path))
+    );
+    // Nothing changes on the next pass.
+    $got = $push($new);
+    $t->check(
+        "FTP, $end: the next pass waits too, with one row",
+        $before[0] === $tree('n2') && [] === $got['sent'] && 'failed: ' . $refused($path) === $shown($new, 2)
+    );
+
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
+    RecycleBin::changeObject($entry, $restore);
+    $got = $push($new);
+    $t->check(
+        "FTP, $end: the next pass goes on (" . json_encode($got['sent']) . ')',
+        [2] === $got['sent'] && ['d1p1.img' => 'the new files'] === $tree("n2/$path") && 0 === $got['stopped']
+    );
+    $t->check(
+        "FTP, $end: the reason is gone, and the copy is no repair (" . $shown($new, 2) . ')',
+        'notverified: ' === $shown($new, 2) && false === $rows->markRepairing($new, 2, 1)
+    );
+    $got = $pull($new);
+    $t->check(
+        "HTTPS, $end: the next pass goes on (" . $shown($new, 4) . ')',
+        'verified: ' === $shown($new, 4) && ['d1p1.img' => 'the new files'] === $tree("n4/$path")
+    );
+}
+
+// --------------------------------------- 2: which paths, groups and nodes wait
+
+/** @var array<string, array{string, string, int, int[]}> $places */
+$places = [
+    // the path of the deleted image, that of the new one, the storage group of
+    // the deleted one, and the nodes that get nothing
+    'the entry with a slash behind' => ['p1/', 'p1', 2, [2, 4]],
+    'the entry with a slash in front' => ['/p2', 'p2', 2, [2, 4]],
+    'the image with both slashes, in another case' => ['p3', '/P3/', 2, [2, 4]],
+    'a folder inside the image folder' => ['p4/a/win11', 'p4', 2, [2, 4]],
+    'a folder around the image folder' => ['p5', 'p5/win11', 2, []],
+    'the same start of the name' => ['p6', 'p60', 2, []],
+    'the same path on the disk of another storage group' => ['p7', 'p7', 3, [3]],
+    'a storage group that shares the node' => ['p8', 'p8', 4, [2]],
+    'the entry with no storage group: the lowest one has it' => ['p9', 'p9', 0, []],
+];
+foreach ($places as $what => list($gone, $path, $group, $wait)) {
+    $old = $addImage('secret', $gone, $group ? [$group] : []);
+    foreach ([2 => [2, 4], 3 => [3], 4 => [2]][$group] ?? [] as $node) {
+        $put("n$node/" . trim($gone, '/') . '/d1p1.img', 'the files of the deleted image');
+    }
+    $entry = $delete($old);
+    $new = $addImage('New', $path, [1, 2, 3]);
+    $folder = trim($path, '/');
+    $put("n1/$folder/d1p1.img", 'the new files');
+    $before = [];
+    foreach ([2, 3, 4] as $node) {
+        $before[$node] = $tree("n$node");
+    }
+    $push($new);
+    $pull($new);
+    $new4 = ['d1p1.img' => 'the new files'];
+    foreach ([2 => 'FTP', 3 => 'FTP', 4 => 'HTTPS'] as $node => $by) {
+        $waits = in_array($node, $wait, true);
+        $t->check(
+            "$what, $by to node $node: " . ($waits ? 'waits' : 'goes on') . ' (' . $shown($new, $node) . ')',
+            $entry > 0 && ($waits
+                ? $before[$node] === $tree("n$node") && 'failed: ' . $refused($path) === $shown($new, $node)
+                : $new4 === $tree("n$node/$folder") && 0 !== strpos($shown($new, $node), 'failed'))
+        );
+        if (!$waits && in_array($node, [2 => [2, 4], 3 => [3], 4 => [2]][$group] ?? [], true)) {
+            $kept = $tree("n$node/" . trim($gone, '/'));
+            $t->check("$what, node $node: the files of the deleted image stay", 'the files of the deleted image' === ($kept['d1p1.img'] ?? ''));
+        }
+    }
+    if ($wait) {
+        RecycleBin::changeObject($entry, false);
+        $push($new);
+        $pull($new);
+        $t->check(
+            "$what: every node gets the copy when the entry is gone",
+            [$new4, $new4, $new4] === [$tree("n2/$folder"), $tree("n3/$folder"), $tree("n4/$folder")]
+                && [] === preg_grep('/^failed/', [$shown($new, 2), $shown($new, 3), $shown($new, 4)])
+        );
+    }
+}
+
+// ----------------------- 3: a held delete, a failed read, a node with no answer
+
+$held = $addImage('secret', 'held', [2]);
+$put('n2/held/d1p1.img', 'the files of the deleted image');
+$put('n4/held/d1p1.img', 'the files of the deleted image');
+$entry = $delete($held);
+FileDeleteQueue::queueHeld('Image', 'held', 2, $entry);
+$new = $addImage('New', 'held', [1, 2, 3]);
+$put('n1/held/d1p1.img', 'the new files');
+$before = [$tree('n2'), $tree('n4')];
+$got = $push($new);
+$pull($new);
+$t->check(
+    'an entry that waits for the delete of its files stops the copy by both ways',
+    $before === [$tree('n2'), $tree('n4')] && [3] === $got['sent']
+        && 'failed: ' . $refused('held') === $shown($new, 2) && 'failed: ' . $refused('held') === $shown($new, 4)
+);
+
+// Inside storage group 2: node 2 is the source and is not asked, node 4 waits.
+$got = $push($new, 2);
+$t->check(
+    'a pass inside one storage group: only the node that gets the files is asked (' . json_encode($got['did']) . ')',
+    $before === [$tree('n2'), $tree('n4')] && [] === $got['sent'] && [] === $got['did']
+        && 0 === substr_count($got['log'], 'not copying to node2') && 1 === substr_count($got['log'], 'not copying to node4')
+);
+
+\FOGTest\Ftp::$down = '10.9.0.2';
+RecycleBin::changeObject($entry, false);
+$new = $addImage('New', 'down', [1, 2, 3]);
+$put('n1/down/d1p1.img', 'the new files');
+$got = $push($new);
+\FOGTest\Ftp::$down = '';
+$t->check(
+    'a node that does not answer: the other one gets the copy',
+    [3] === $got['sent'] && [] === $tree('n2/down') && ['d1p1.img' => 'the new files'] === $tree('n3/down')
+);
+
+$new = $addImage('New', 'unread', [1, 2, 3]);
+$put('n1/unread/d1p1.img', 'the new files');
+foreach ([2, 3, 4] as $node) {
+    $put("n$node/unread/d1p1.img", 'any old files');
+}
+$old3 = ['d1p1.img' => 'any old files'];
+$hide = static function () use ($pdo) {
+    $pdo->exec('RENAME TABLE `deletedObjects` TO `gone_deletedObjects`');
+};
+$back = static function () use ($pdo) {
+    $pdo->exec('RENAME TABLE `gone_deletedObjects` TO `deletedObjects`');
+};
+$hide();
+$got = $push($new);
+$pull($new);
+$asked = count($requests);
+$back();
+$t->check(
+    'Recently Deleted cannot be read: nothing is copied or deleted on any node',
+    [] === $got['sent'] && [] === $got['did'] && 0 === $asked
+        && [$old3, $old3, $old3] === [$tree('n2/unread'), $tree('n3/unread'), $tree('n4/unread')]
+);
+$t->check(
+    'and the image page says so (' . $shown($new, 2) . ')',
+    ['failed: ' . $unread('unread')] === array_unique([$shown($new, 2), $shown($new, 3), $shown($new, 4)])
+);
+\FOGTest\Ftp::$onList = ['10.9.0.2', $hide];
+$got = $push($new);
+$back();
+$t->check(
+    'it cannot be read any more when the first file would go: nothing is deleted or sent',
+    ['connect 10.9.0.2'] === $got['did'] && [] === $got['sent'] && $old3 === $tree('n2/unread')
+        && 'failed: ' . $unread('unread') === $shown($new, 2)
+);
+$got = $push($new);
+$pull($new);
+$t->check(
+    'the pass after that goes on by both ways',
+    [2, 3] === $got['sent'] && 'the new files' === $tree('n2/unread')['d1p1.img'] && 'verified: ' === $shown($new, 4)
+);
+
+// ------------------------------------ 4: a delete or a restore during the pass
+
+/** @var array<string, array<string, string>> $first what node 2 has first */
+$first = [
+    'a file that only the node has' => ['a.img' => 'same', 'b.img' => 'the new files', 'x.img' => 'old'],
+    'a file that differs' => ['a.img' => 'same', 'b.img' => 'an old file'],
+    'a file that is not there' => ['a.img' => 'same'],
+];
+$n = 0;
+foreach ($first as $what => $files) {
+    $path = 'during' . ++$n;
+    // Two live images with one folder, until one of them is deleted.
+    $old = $addImage('secret', $path, [2]);
+    $new = $addImage('New', $path, [1, 2, 3]);
+    $put("n1/$path/a.img", 'same');
+    $put("n1/$path/b.img", 'the new files');
+    foreach ($files as $name => $text) {
+        $put("n2/$path/$name", $text);
+    }
+    ksort($files);
+    \FOGTest\Ftp::$onList = ['10.9.0.2', static function () use ($delete, $old, &$entry) {
+        $entry = $delete($old);
+    }];
+    $got = $push($new);
+    $t->check(
+        "a delete while the files are compared, $what: nothing is deleted or sent (" . json_encode($got['did']) . ')',
+        [] === \FOGTest\Ftp::$onList && $files === $tree("n2/$path") && [3] === $got['sent']
+            && 'failed: ' . $refused($path) === $shown($new, 2)
+    );
+    RecycleBin::changeObject($entry, false);
+    $got = $push($new);
+    $t->check(
+        "$what: the next pass goes on when the entry is gone",
+        ['a.img' => 'same', 'b.img' => 'the new files'] === $tree("n2/$path") && 'notverified: ' === $shown($new, 2)
+    );
+}
+
+$old = $addImage('secret', 'pulling', [2]);
+$new = $addImage('New', 'pulling', [1, 2]);
+$put('n1/pulling/d1p1.img', 'the new files');
+$put('n4/pulling/d1p1.img', 'the files of the deleted image');
+$onRequest = static function () use ($delete, $old, &$entry) {
+    $entry = $delete($old);
+};
+$got = $pull($new);
+$t->check(
+    'HTTPS, a delete while the files come: none of them replaces a file (' . json_encode($got) . ')',
+    $got['requests'] > 1 && ['d1p1.img' => 'the files of the deleted image'] === $tree('n4/pulling')
+        && 'failed: ' . $refused('pulling') === $shown($new, 4)
+);
+RecycleBin::changeObject($entry, false);
+$pull($new);
+$t->check(
+    'HTTPS: the next pass goes on when the entry is gone',
+    ['d1p1.img' => 'the new files'] === $tree('n4/pulling') && 'verified: ' === $shown($new, 4)
+);
+
+// The image comes back between two reads of one check.
+foreach (['FTP' => 2, 'HTTPS' => 4] as $by => $node) {
+    $path = strtolower("back$by");
+    $old = $addImage('secret', $path, [2]);
+    $new = $addImage('New', $path, [1, 2]);
+    $put("n1/$path/d1p1.img", 'the new files');
+    $put("n$node/$path/d1p1.img", 'the files of the deleted image');
+    $entry = $delete($old);
+    BinReadStatement::arm($pdo, 0, static function () use ($entry) {
+        RecycleBin::changeObject($entry, true);
+    });
+    'FTP' === $by ? $push($new) : $pull($new);
+    $t->check(
+        "$by, a restore between two reads: nothing changes (" . $shown($new, $node) . ')',
+        BinReadStatement::disarm() && ['d1p1.img' => 'the files of the deleted image'] === $tree("n$node/$path")
+            && 0 === strpos($shown($new, $node), "failed: Another image now has its files in the folder $path.")
+    );
+}
+
+// An image inside the folder comes back after the pass read which folders to
+// leave out. Its entry is of storage group 3, so nodes 2 and 4 did not wait.
+foreach (['FTP' => 3, 'HTTPS' => 4] as $by => $node) {
+    $path = strtolower("outer$by");
+    $old = $addImage('secret', "$path/inner", [3]);
+    $new = $addImage('New', $path, [1, 2, 3]);
+    $put("n1/$path/d1p1.img", 'the new files');
+    $put("n$node/$path/inner/d1p1.img", 'the files of the inner image');
+    $entry = $delete($old);
+    $restore = static function () use ($entry) {
+        RecycleBin::changeObject($entry, true);
+    };
+    if ('FTP' === $by) {
+        \FOGTest\Ftp::$onList = ['10.9.0.2', $restore];
+        $push($new);
+    } else {
+        $onRequest = $restore;
+        $pull($new);
+    }
+    $t->check(
+        "$by, an image inside the folder comes back during the pass: nothing changes (" . $shown($new, $node) . ')',
+        ['inner/d1p1.img' => 'the files of the inner image'] === $tree("n$node/$path")
+            && "failed: The folder of another image is now inside the folder $path. The next pass leaves it out. Nothing was moved or deleted."
+            === $shown($new, $node)
+    );
+    'FTP' === $by ? $push($new) : $pull($new);
+    $t->check(
+        "$by: the next pass goes on, and leaves out the folder of that image (" . $shown($new, $node) . ')',
+        ['d1p1.img' => 'the new files', 'inner/d1p1.img' => 'the files of the inner image'] === $tree("n$node/$path")
+            && 0 !== strpos($shown($new, $node), 'failed')
+    );
+}
+
+// ------------------------------------------------- 5: a copy that is Verified
+
+$old = $addImage('secret', 'right', [2]);
+$new = $addImage('New', 'right', [1, 2]);
+foreach ([1, 2, 4] as $node) {
+    $put("n$node/right/d1p1.img", 'the new files');
+}
+foreach ([2, 4] as $node) {
+    $rows->record($new, $node, ['generation' => 1, 'state' => 'verified', 'lastSuccessGeneration' => 1]);
+}
+$entry = $delete($old);
+$got = $push($new);
+$also = $pull($new);
+$t->check(
+    'a copy that is Verified stays Verified, and the log says why nothing is copied',
+    ['verified: ', 'verified: '] === [$shown($new, 2), $shown($new, 4)] && [] === $got['sent'] && 0 === $also['requests']
+        && false !== strpos($got['log'], $refused('right')) && false !== strpos($also['log'], $refused('right'))
+);
+$pdo->exec("UPDATE `images` SET `imageGeneration` = 2 WHERE `imageID` = $new");
+$pull($new);
+$t->check('after the next capture it is an old copy, and the image page says why', 'failed: ' . $refused('right') === $shown($new, 4));
+// A check that found a problem is no refusal: nothing takes it back.
+RecycleBin::changeObject($entry, false);
+$rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => '[{"path":"d1p1.img","problem":"checksum"}]', 'message' => 'a check']);
+$push($new);
+$t->check('a Failed result of a check stays', 'failed: a check' === $shown($new, 2));
+
+// ---------------------------------------------------- 6: the file of a snapin
+
+$addSnapin = static function (string $name, string $file, int $group) use ($pdo, &$last): int {
+    $id = ++$last;
+    $pdo->prepare('INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`) VALUES (?, ?, ?)')->execute([$id, $name . $id, $file]);
+    $pdo->exec("INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES ($id, $group, 1)");
+    return $id;
+};
+$state = static function (int $id, int $node): array {
+    return \FOGTest\SyncStateManager::$rows["snapin|$id|$node"] ?? ['', ''];
+};
+$old = $addSnapin('secret', 'setup.exe', 2);
+$put('s2/setup.exe', 'the file of the deleted snapin');
+$entry = $delete($old, 'snapin');
+$new = $addSnapin('NewSnapin', 'setup.exe', 1);
+$put('s1/setup.exe', 'the new file');
+$got = $push($new, 1, 'Snapin');
+$why = 'A snapin in Recently Deleted still needs the file setup.exe on this node. Delete it there for good, or give this snapin'
+    . ' a file with another name. If you do not see it there, ask an administrator. The file is not replaced.';
+$t->check(
+    'a snapin: its file does not replace that of a deleted snapin, and the other node gets it (' . json_encode($got['sent']) . ')',
+    $entry > 0 && [3] === $got['sent'] && ['setup.exe' => 'the file of the deleted snapin'] === $tree('s2')
+        && ['setup.exe' => 'the new file'] === $tree('s3')
+);
+$t->check(
+    'a snapin: the log and the Storage Sync overview say why (' . json_encode($state($new, 2)) . ')',
+    ['refused', $why] === $state($new, 2) && 'refused' !== $state($new, 3)[0] && false !== strpos($got['log'], $why)
+);
+$hide();
+$got = $push($new, 1, 'Snapin');
+$back();
+$t->check(
+    'a snapin, a failed read: the file is not replaced (' . $state($new, 2)[1] . ')',
+    [] === $got['sent'] && ['setup.exe' => 'the file of the deleted snapin'] === $tree('s2')
+        && 'refused' === $state($new, 2)[0] && 0 === strpos($state($new, 2)[1], 'FOG could not check whether a snapin in Recently Deleted needs')
+        && 1 === count(\FOGTest\Svc::$faults)
+);
+// The same file needs no copy, and a missing one replaces nothing.
+$put('s2/setup.exe', 'the new file');
+$got = $push($new, 1, 'Snapin');
+$t->check('a snapin: the same file is in sync', [] === $got['sent'] && 'insync' === $state($new, 2)[0]);
+unlink("$root/s2/setup.exe");
+$got = $push($new, 1, 'Snapin');
+$t->check('a snapin: a missing file is sent', [2] === $got['sent'] && ['setup.exe' => 'the new file'] === $tree('s2'));
+$put('s2/setup.exe', 'the file of the deleted snapin');
+RecycleBin::changeObject($entry, false);
+$got = $push($new, 1, 'Snapin');
+$t->check('a snapin: the next pass goes on when the entry is gone', [2] === $got['sent'] && ['setup.exe' => 'the new file'] === $tree('s2'));
+
+$stored = implode("\n", $pdo->query('SELECT `ivMessage` FROM `imageVerifications`')->fetchAll(\PDO::FETCH_COLUMN));
+foreach (\FOGTest\SyncStateManager::$rows as $row) {
+    $stored .= "\n" . $row[1];
+}
+$t->check('no stored text and no log line names an item in Recently Deleted', false === strpos($stored . $texts, 'secret'));
+
+$t->finish();
