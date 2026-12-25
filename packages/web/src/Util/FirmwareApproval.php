@@ -14,11 +14,13 @@
 namespace FOG\Util;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Managers\FirmwareDecisionManager;
+use FOG\Net\FirmwareCache;
 
 /**
  * Decides which firmware releases the Firmware Update task may flash
@@ -417,8 +419,18 @@ class FirmwareApproval extends FOGBase
      */
     public static function modeForHost(int $hostID): string
     {
+        return self::_modeForHost($hostID, false);
+    }
+
+    /**
+     * Temporary writes require an existing host and a readable model policy.
+     * The registered task keeps its existing required-on-read-error behavior.
+     */
+    private static function _modeForHost(int $hostID, bool $maintenance): string
+    {
+        $fallback = $maintenance ? self::NONE : self::REQUIRED;
         try {
-            $global = self::mode();
+            $global = $maintenance ? self::REQUIRED : self::mode();
             $rows = self::$DB->query(
                 'SELECT `hardwareModels`.`hwmFirmwarePolicy` FROM `hosts` '
                 . 'LEFT JOIN `hardwareModels` ON `hardwareModels`.`hwmID` = '
@@ -428,8 +440,8 @@ class FirmwareApproval extends FOGBase
             )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
             // The query swallows a failure unless told to throw, and then
             // get() has no rows array. That is a read error: fail closed.
-            if (!is_array($rows)) {
-                return self::REQUIRED;
+            if (!is_array($rows) || ($maintenance && !is_array($rows[0] ?? null))) {
+                return $fallback;
             }
             $policy = '';
             if (is_array($rows[0] ?? null)) {
@@ -437,7 +449,7 @@ class FirmwareApproval extends FOGBase
             }
             return self::effectiveMode($global, $policy);
         } catch (\Throwable $e) {
-            return self::REQUIRED;
+            return $fallback;
         }
     }
     /**
@@ -564,6 +576,75 @@ class FirmwareApproval extends FOGBase
             }
         }
         return !self::cabAllowed($mode, $states);
+    }
+
+    /**
+     * Checks local policy for a candidate of an already authorized attempt.
+     * The caller supplies the complete GUID set bound to that candidate.
+     * Reevaluate this before delivery and again before granting a write.
+     *
+     * @param int      $hostID  the temporary host for the attempt
+     * @param string[] $guids   all device GUIDs bound to the candidate
+     * @param string   $version the exact release version
+     * @param string   $cab     the exact CAB name
+     * @param string   $sha256  the expected CAB digest
+     * @param bool     $lock    keep the evaluated decisions stable for a write grant
+     *
+     * @return bool whether the candidate has current local approval
+     */
+    public static function maintenanceReleaseApproved(
+        int $hostID,
+        array $guids,
+        string $version,
+        string $cab,
+        string $sha256,
+        bool $lock = false
+    ): bool {
+        if ($hostID < 1 || [] === $guids || '' === $version || strlen($version) > 128
+            || !FirmwareCache::validCab($cab, $sha256)
+            || self::NONE === self::_modeForHost($hostID, true)
+        ) {
+            return false;
+        }
+        $guids = array_map('strtolower', $guids);
+        $params = [':version' => $version, ':sha' => $sha256];
+        $placeholders = [];
+        foreach ($guids as $guid) {
+            $placeholder = ':guid' . count($placeholders);
+            $placeholders[] = $placeholder;
+            $params[$placeholder] = $guid;
+        }
+        $guidParams = implode(', ', $placeholders);
+        try {
+            $rows = self::$DB->query(
+                'SELECT `fdGuid`, `fdVersion`, `fdCab`, `fdSha256`, `fdState` '
+                . 'FROM `firmwareDecision` WHERE (`fdVersion` = :version AND `fdGuid` IN (' . $guidParams . ')) '
+                . 'OR `fdSha256` = :sha' . ($lock ? ' FOR UPDATE' : ''),
+                [],
+                $params
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        } catch (\Throwable $e) {
+            return false;
+        }
+        if (!is_array($rows)) {
+            return false;
+        }
+        $states = [];
+        foreach ($rows as $row) {
+            $sameRelease = $row['fdVersion'] === $version
+                && in_array(strtolower((string)$row['fdGuid']), $guids, true);
+            $sameCab = $row['fdCab'] === $cab && $row['fdSha256'] === $sha256;
+            $state = $row['fdState'];
+            // Keep the native CAB exclusion as well as a device-release
+            // exclusion whose row may have no package facts.
+            if (self::EXCLUDED === $state && ($sameRelease || $sameCab)) {
+                return false;
+            }
+            if ($sameRelease && $sameCab) {
+                $states[] = $state;
+            }
+        }
+        return self::cabAllowed(self::REQUIRED, $states);
     }
     /**
      * Every decision, as the rows stateFor() reads.
@@ -837,7 +918,7 @@ class FirmwareApproval extends FOGBase
      *
      * @return array fwapproval and fwdecisions
      */
-    public static function hostinfoFields($Task): array
+    public static function hostinfoFields($Task, bool $maintenance = false): array
     {
         if (!$Task || !self::isFirmwareTask($Task)) {
             return ['fwapproval' => '', 'fwdecisions' => ''];
@@ -846,7 +927,7 @@ class FirmwareApproval extends FOGBase
         // policy of its hardware model, read now (ADR 0057). `none` is sent
         // as `required` with no decision rows, so an older FOS approves
         // nothing; the CAB gate in FirmwareCache::resolve() is the backstop.
-        $mode = self::modeForHost((int)$Task->get('hostID'));
+        $mode = self::_modeForHost((int)$Task->get('hostID'), $maintenance);
         $list = [];
         if (self::NONE !== $mode) {
             foreach (self::decisionRows() as $row) {
@@ -868,38 +949,74 @@ class FirmwareApproval extends FOGBase
      * The release groups the Firmware page lists for one user.
      *
      * groups() over the offer rows inside the host site limit, without a
-     * decided release that is offered only to hosts outside that limit.
+     * decided release that is offered only to hosts outside that limit. A
+     * release offered to a temporary firmware host (#3146) of the user's sites
+     * is in the list too, or nobody could approve it. That host is not counted.
      *
-     * @param ?string $scope Authorization::scopedObjectWhere() on
+     * @param ?string $scope RouteQuery::_requestScopeWhere() on
      *                       foHostID, or null for no limit
      *
      * @return array rows as groups() returns them
      */
     public static function scopedGroups(?string $scope): array
     {
+        /** @var \FOG\Items\User|null $user */
+        $user = self::$FOGUser;
+        $userID = $user ? (int)$user->get('id') : 0;
+        // The host list does not limit an administrator to their sites.
+        $ownTemporary = self::_temporaryOffers(
+            Authorization::can('*', $userID) ? null : Host::maintenanceSites($userID)
+        );
         $groups = self::groups(
-            self::offerRows($scope),
+            array_merge(self::offerRows($scope), $ownTemporary),
             self::fullDecisionRows()
         );
         if (null === $scope) {
             return $groups;
         }
+        $own = array_flip(array_column(self::groups($ownTemporary, []), 'key'));
+        $temporary = array_flip(array_column(self::groups(self::_temporaryOffers(null), []), 'key'));
         // Decisions are server-wide, so a decided release offered only to
         // hosts outside the user's sites would still list, with Hosts 0 and
         // the other site's approver and date. Drop it. A decided release that
-        // no host is offered anywhere stays: it belongs to no site.
+        // no regular host is offered anywhere stays: it belongs to no site.
+        // An offer to another site's temporary host must not take it out of
+        // the list, so that offer hides only the approver and the date.
         $offeredAnywhere = array_flip(
-            array_column(self::groups(self::offerRows(), []), 'key')
-        );
-        return array_values(
-            array_filter(
-                $groups,
-                function ($group) use ($offeredAnywhere) {
-                    return $group['hosts'] > 0
-                        || !isset($offeredAnywhere[$group['key']]);
-                }
+            array_column(
+                self::groups(self::offerRows(Host::regularHostWhere('`firmwareOffer`.`foHostID`')), []),
+                'key'
             )
         );
+        $listed = [];
+        foreach ($groups as $group) {
+            $key = $group['key'];
+            if ($group['hosts'] < 1 && !isset($own[$key])) {
+                if (isset($offeredAnywhere[$key])) {
+                    continue;
+                }
+                if (isset($temporary[$key])) {
+                    $group['user'] = $group['date'] = '';
+                }
+            }
+            $listed[] = $group;
+        }
+        return $listed;
+    }
+    /**
+     * The offer rows of temporary firmware hosts, marked so that groups()
+     * does not count the hosts.
+     *
+     * @param int[]|null $sites the sites of the hosts, or null for all
+     *
+     * @return array
+     */
+    private static function _temporaryOffers(?array $sites): array
+    {
+        $where = Host::maintenanceHostWhere('`firmwareOffer`.`foHostID`', $sites);
+        return null === $where ? [] : array_map(static function (array $row): array {
+            return ['hostID' => 0] + $row;
+        }, self::offerRows($where));
     }
     /**
      * Group offers and decisions into the rows the Firmware page lists.
@@ -911,7 +1028,8 @@ class FirmwareApproval extends FOGBase
      * Offer rows of a uefi_dbx device are left out.
      *
      * @param array $offers    offer rows: guids, name, vendor, plugin,
-     *                         version, cab, sha256, hostID
+     *                         version, cab, sha256, hostID (0 is a
+     *                         temporary host, which is not counted)
      * @param array $decisions decision rows: guid, version, state, cab,
      *                         sha256, name, vendor, plugin, user, date
      *
@@ -941,7 +1059,10 @@ class FirmwareApproval extends FOGBase
                     'hostIDs' => []
                 ];
             }
-            $groups[$key]['hostIDs'][(int)$offer['hostID']] = true;
+            // 0 is a temporary firmware host, which is not counted.
+            if ((int)$offer['hostID'] > 0) {
+                $groups[$key]['hostIDs'][(int)$offer['hostID']] = true;
+            }
         }
         // The decision rows of one approval share a version and the stored
         // release facts, and they are written together, so they share a date.

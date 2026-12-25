@@ -24,6 +24,7 @@ if (!getenv('FOG_TEST_DSN')) {
 use FOG\Service\FileDeleter;
 
 require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
 $pdo = efdBoot('filedeleter-except');
 $t = new FogChecks();
 
@@ -47,6 +48,11 @@ class FdeSsh
     {
         $this->connects++;
         return $this->up;
+    }
+    public function sftp_stat($path)
+    {
+        // The .mntcheck of the image folder is there (#3682).
+        return ['mode' => 0100775];
     }
     public function sftp_lstat($path)
     {
@@ -146,19 +152,6 @@ $check = static function ($label, array $out, $result, array $deleted, $says = '
             && ([] !== $ssh->tried) === ($out['touched'] ?? null)
     );
 };
-/** Puts an image in Recently Deleted, with its path and its group. */
-$bin = static function ($id, $path) use ($pdo) {
-    $pdo->prepare(
-        'INSERT INTO `deletedObjects` (`doID`, `doType`, `doObjectID`, `doName`, `doDeletedAt`, `doSnapshot`)'
-        . " VALUES (1, 'image', ?, 'binned', '2000-01-01 00:00:00', ?)"
-    )->execute([
-        $id,
-        json_encode([
-            'root' => ['row' => ['imagePath' => $path]],
-            'tables' => ['imageGroupAssoc' => [['igaStorageGroupID' => 1]]]
-        ])
-    ]);
-};
 
 // The image alone uses the folder.
 $seed([5 => 'img5']);
@@ -198,6 +191,73 @@ $ssh->deleted = [];
 $ssh->tree['/images/img5/sub'] = null;
 $check('a folder in it cannot be read: failed, nothing deleted', $run(), FileDeleter::FAILED, [], 'cannot be read');
 
+// A kept copy in the folder while image 9 is in Recently Deleted (#3735).
+$holding = static function (...$copies) use ($seed, $pdo, $ssh) {
+    $seed([5 => 'img5']);
+    binImage($pdo, 9, 'binned', 'elsewhere');
+    foreach ($copies as $copy) {
+        $at = '/images/img5';
+        foreach (explode('/', $copy) as $name) {
+            $ssh->tree[$at][] = $name;
+            $at .= '/' . $name;
+            $ssh->tree += [$at => []];
+        }
+    }
+};
+foreach (['old.movetmp.img9.gen2', 'sub/old.movetmp.img9.gen2', 'sub/Old.MOVETMP.img9.gen2.3'] as $copy) {
+    $holding($copy);
+    $out = $run();
+    $check(
+        "$copy of an image in Recently Deleted: used",
+        $out,
+        FileDeleter::USED,
+        [],
+        "Not deleting image folder img5 on n1: /images/img5/$copy in it is a kept copy of image binned (id 9), which is in Recently Deleted."
+    );
+    $t->check("$copy of an image in Recently Deleted: tried again", $out['retry']);
+}
+foreach (
+    [
+        'old.movetmp' => 'with no ID', 'old.movetmp.img9.gen2.drop' => 'whose delete began', 'old.movetmp.img8.gen2' => 'of an image that is gone'
+    ] as $copy => $which
+) {
+    $holding($copy);
+    $check("a copy $which does not count", $run(), FileDeleter::DELETED, ['/images/img5']);
+}
+$holding('old.movetmp.img5.gen2');
+binImage($pdo, 5, 'itself', 'elsewhere');
+$check('its own copy does not count, whatever is in Recently Deleted', $run(), FileDeleter::DELETED, ['/images/img5']);
+// A live owner decides, wherever its copy is: the row is done, as before.
+foreach ([['a.movetmp.img9.gen1', 'b.movetmp.img7.gen1'], ['b.movetmp.img7.gen1', 'a.movetmp.img9.gen1']] as $copies) {
+    $holding(...$copies);
+    $pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (7, 'live', 'elsewhere')");
+    $out = $run();
+    $check('a copy of each: the live image is named', $out, FileDeleter::USED, [], 'b.movetmp.img7.gen1 in it is a kept copy of image live (id 7).');
+    $t->check('a copy of each: not tried again', !$out['retry']);
+}
+// Between two reads of the check of the copy. The first read is the one of
+// the folder itself.
+foreach (
+    [
+        'a restore' => ["INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (9, 'restored', 'elsewhere')", FileDeleter::USED, 'image restored (id 9).'],
+        'a failure' => ['RENAME TABLE `deletedObjects` TO `gone_deletedObjects`', FileDeleter::FAILED, 'could not check whether another image uses it']
+    ] as $what => list($sql, $result, $says)
+) {
+    $holding('sub/old.movetmp.img9.gen2');
+    $pdo->exec('DELETE FROM `deletedObjects`');
+    BinReadStatement::arm($pdo, 1, static function () use ($pdo, $sql) {
+        $pdo->exec($sql);
+    });
+    $out = $run();
+    $ran = BinReadStatement::disarm();
+    $t->check("$what came between the two reads", $ran);
+    $check("$what between the two reads: the folder stays", $out, $result, [], $says);
+    $t->check("$what between the two reads: retry", ('a failure' === $what) === $out['retry']);
+    if ($ran && 'a failure' === $what) {
+        $pdo->exec('RENAME TABLE `gone_deletedObjects` TO `deletedObjects`');
+    }
+}
+
 // The kept copies beside the folder.
 $beside = ['img5', 'img5.movetmp', 'img5.movetmp.img5.gen1', 'img5.movetmp.img9.gen1'];
 $seed([5 => 'img5', 9 => 'elsewhere']);
@@ -208,6 +268,32 @@ $check(
     FileDeleter::DELETED,
     ['/images/img5', '/images/img5.movetmp', '/images/img5.movetmp.img5.gen1']
 );
+// A copy beside it holds a kept copy of image 9: an old build could capture
+// around one (#3735).
+$nested = '/images/img5.movetmp.img5.gen1';
+foreach (
+    [
+        // The live images, the one in Recently Deleted, the answer, what goes,
+        // the retry, the log lines, and how they name the owner.
+        'in Recently Deleted' => [[], 9, FileDeleter::USED, ['/images/img5'], true, 1, 'binned (id 9), which is in Recently Deleted.'],
+        'live' => [[9 => 'elsewhere'], 8, FileDeleter::DELETED, ['/images/img5'], false, 1, 'image9 (id 9).'],
+        'gone' => [[], 8, FileDeleter::DELETED, ['/images/img5', $nested], false, 0, '']
+    ] as $which => list($live, $binned, $result, $deleted, $retry, $lines, $owner)
+) {
+    $seed([5 => 'img5'] + $live);
+    binImage($pdo, $binned, 'binned', 'elsewhere');
+    $ssh->tree = [
+        '/images' => ['img5', basename($nested)], '/images/img5' => [], $nested => ['old.movetmp.img9.gen2'],
+        "$nested/old.movetmp.img9.gen2" => []
+    ];
+    $out = $run();
+    $check("a copy beside it holds one of an image that is $which", $out, $result, $deleted);
+    $t->check("a copy beside it holds one of an image that is $which: the retry", $retry === $out['retry']);
+    $t->check(
+        "a copy beside it holds one of an image that is $which: the log lines",
+        $lines === substr_count($out['log'], "$nested/old.movetmp.img9.gen2 in it is a kept copy of image $owner")
+    );
+}
 $seed([5 => 'img5', 9 => 'img5.movetmp.img5.gen1']);
 $ssh->tree['/images'] = $beside;
 $out = $run();
@@ -233,11 +319,11 @@ $t->check(
 // Recently Deleted.
 foreach (['img5', 'img5/inner'] as $path) {
     $seed([5 => 'img5']);
-    $bin(9, $path);
+    binImage($pdo, 9, 'binned', $path);
     $check("Recently Deleted needs $path: used", $run(), FileDeleter::USED, [], '(id 9) in Recently Deleted still needs it');
 }
 $seed([5 => 'img5']);
-$bin(9, 'elsewhere');
+binImage($pdo, 9, 'binned', 'elsewhere');
 $ssh->tree['/images'] = $beside;
 $out = $run();
 $t->check(
@@ -274,7 +360,7 @@ foreach (['deletedObjects', 'imageGroupAssoc'] as $table) {
     $pdo->exec("RENAME TABLE `gone_$table` TO `$table`");
 }
 $seed([5 => 'img5']);
-$bin(9, 'img5');
+binImage($pdo, 9, 'binned', 'img5');
 $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{}'");
 $check('an entry of Recently Deleted cannot be read: failed, nothing deleted', $run(), FileDeleter::FAILED, [], 'cannot be read');
 

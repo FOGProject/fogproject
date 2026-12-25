@@ -109,6 +109,17 @@ $second = ['id' => 42, 'host' => ['serverId' => $a, 'type' => 'host', 'id' => 11
 $more = [$second];
 $t->check('a host outside the sites of the user is skipped, and the other rows of the same Apply are written',
     ['created' => 1] + $quiet == $outcome() && $inventory() === $native && 'second-on-b' === $serialOf(11));
+// A temporary firmware host (#3146) is in the site too, but no peer may write to it.
+$pdo->exec("INSERT INTO hosts (hostID,hostName,hostExportOrigin,hostMaintenanceOnly) VALUES (12,'fw-temp','local',1)");
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (10,12)');
+SiteScope::forgetCaches();
+$more = [['id' => 43, 'host' => ['serverId' => $a, 'type' => 'host', 'id' => 12]] + $second];
+$permissions(['*']);
+$row['host']['id'] = 999;
+$t->check('a temporary firmware host is skipped like an unknown host, also for an administrator',
+    $quiet === $outcome() && false === $serialOf(12));
+$row['host']['id'] = 10;
+$permissions(['remoteserver.edit', 'host.view', 'host.edit']);
 $more = [];
 $row['collectedAt'] = gmdate('Y-m-d\TH:i:s\Z', time() + 600);
 $t->check('the report does not tell of a future time for a host outside the sites of the user',

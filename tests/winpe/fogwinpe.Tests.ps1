@@ -688,9 +688,16 @@ $letterR = 'letter R'
 $finish = 'diskpart select volume=T, delete volume, select volume=W, extend, exit'
 $create = 'diskpart select volume=T, delete volume, select volume=W, extend size=4974, select disk {0}, create partition primary, format quick fs=ntfs label="Recovery", assign letter=R, exit'
 $make = $create -f 2
-$copy = @('copy', 'size R:\Recovery\WindowsRE\winre.wim')
+# \Recovery is for Administrators and SYSTEM only, before the file goes in (#3749).
+$acl = @('folder R:\Recovery', 'icacls.exe R:\Recovery /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F')
+$copy = $acl + @('folder R:\Recovery\WindowsRE',
+    'copy W:\Windows\System32\Recovery\winre.wim to R:\Recovery\WindowsRE\winre.wim', 'size R:\Recovery\WindowsRE\winre.wim')
 $set = 'W:\Windows\System32\reagentc.exe /setreimage /path R:\Recovery\WindowsRE /target W:\Windows'
 $info = 'W:\Windows\System32\reagentc.exe /info /target W:\Windows'
+$entry = 'bcdedit.exe /store S:\EFI\Microsoft\Boot\BCD /enum {default} /v'
+$entryBios = 'bcdedit.exe /store S:\Boot\BCD /enum {default} /v'
+$enable = 'W:\Windows\System32\reagentc.exe /enable /osguid {11111111-2222-3333-4444-55555555aaaa}'
+$notOn = 'warning The recovery partition was made, but Windows RE was not enabled (exit {0}). Run reagentc /enable as administrator in Windows.'
 $markUefi = 'diskpart select volume=R, set id=de94bba4-06d1-4d40-a16a-bfd50179d6ac, gpt attributes=0x8000000000000001, remove, exit'
 $markBios = 'diskpart select volume=R, set id=27, remove, exit'
 $undoT = 'diskpart select volume=T, delete volume, exit'
@@ -701,9 +708,9 @@ $is = ' Windows is installed.'
 $lost = ' Some disk space was not given back to Windows.'
 $unsure = 'warning The recovery partition was made, but FOG could not confirm that Windows uses it. Run reagentc /info in Windows.'
 
-CheckRecovery 'UEFI: every step in order, no warning' (@($size, $letterR, $make) + $copy + @($set, $info, $markUefi, 'end'))
-CheckRecovery 'BIOS: every step in order, no warning' (@($size, $letterR, $make) + $copy + @($set, $info, $markBios, 'end')) @('-Firmware', 'BIOS')
-CheckRecovery 'the folder is only in ReAgent.xml: no warning' (@($size, $letterR, $make) + $copy + @($set, $info, $markUefi, 'end')) @('-Fail', 'xml')
+CheckRecovery 'UEFI: every step in order, no warning' (@($size, $letterR, $make) + $copy + @($set, $info, $entry, $enable, $markUefi, 'end'))
+CheckRecovery 'BIOS: every step in order, no warning' (@($size, $letterR, $make) + $copy + @($set, $info, $entryBios, $enable, $markBios, 'end')) @('-Firmware', 'BIOS')
+CheckRecovery 'the folder is only in ReAgent.xml: no warning' (@($size, $letterR, $make) + $copy + @($set, $info, $entry, $enable, $markUefi, 'end')) @('-Fail', 'xml')
 
 # Each step fails once with a result, and once with an exception. An
 # exception has no exit code, so its warning says -1.
@@ -724,18 +731,24 @@ foreach ($throw in $false, $true) {
     CheckRecovery "step 6 ${how}: the undo" (@($size, $letterR, $make) + $copy + @(
             $set, $undoT, $undoR, $undoW, "${none}reagentc failed (exit $(& $code 2)).$is", 'end')) (@('-Fail', 'setreimage') + $more)
     CheckRecovery "step 7 ${how}: the partition stays and is marked" (@($size, $letterR, $make) + $copy + @(
-            $set, $info, $unsure, $markUefi, 'end')) (@('-Fail', 'info') + $more)
+            $set, $info, $unsure, $entry, $enable, $markUefi, 'end')) (@('-Fail', 'info') + $more)
+    CheckRecovery "the permissions of \Recovery ${how}: no copy, the undo" (@($size, $letterR, $make) + $acl + @(
+            $undoT, $undoR, $undoW, "${none}winre.wim could not be copied.$is", 'end')) (@('-Fail', 'acl') + $more)
+    CheckRecovery "the loader entry ${how}: the partition stays, a warning" (@($size, $letterR, $make) + $copy + @(
+            $set, $info, $entry, ($notOn -f -1), $markUefi, 'end')) (@('-Fail', 'noguid') + $more)
+    CheckRecovery "reagentc /enable ${how}: the partition stays, a warning" (@($size, $letterR, $make) + $copy + @(
+            $set, $info, $entry, $enable, ($notOn -f (& $code 4)), $markUefi, 'end')) (@('-Fail', 'enable') + $more)
     CheckRecovery "step 8 ${how}: the partition stays" (@($size, $letterR, $make) + $copy + @(
-            $set, $info, $markUefi, "warning The recovery partition was made, but it could not be hidden (diskpart exit $(& $code 6)).", 'end')) (@('-Fail', 'mark') + $more)
+            $set, $info, $entry, $enable, $markUefi, "warning The recovery partition was made, but it could not be hidden (diskpart exit $(& $code 6)).", 'end')) (@('-Fail', 'mark') + $more)
 }
-CheckRecovery 'step 7: no text names the folder' (@($size, $letterR, $make) + $copy + @($set, $info, $unsure, $markUefi, 'end')) @('-Fail', 'path')
+CheckRecovery 'step 7: no text names the folder' (@($size, $letterR, $make) + $copy + @($set, $info, $unsure, $entry, $enable, $markUefi, 'end')) @('-Fail', 'path')
 # 1778 MiB + 270 MiB is the 2048 MiB of the staging partition, so nothing is left for Windows.
 $tooLarge = "${none}winre.wim is too large for the reserved space.$is"
 CheckRecovery 'step 3 (edge): a recovery size equal to the staging size, the plain finish' @(
     $size, $letterR, $finish, $tooLarge, 'end') @('-Bytes', "$(1778 * 1048576)", '-StagingMiB', '2048')
 CheckRecovery 'step 3 (edge): 1 MiB less is made' (@($size, $letterR,
         'diskpart select volume=T, delete volume, select volume=W, extend size=1, select disk 2, create partition primary, format quick fs=ntfs label="Recovery", assign letter=R, exit') +
-    $copy + @($set, $info, $markUefi, 'end')) @('-Bytes', "$(1777 * 1048576)", '-StagingMiB', '2048')
+    $copy + @($set, $info, $entry, $enable, $markUefi, 'end')) @('-Bytes', "$(1777 * 1048576)", '-StagingMiB', '2048')
 foreach ($case in @(
         @('create', @($undoT, $undoW), 'diskpart failed (exit 5).', @()),
         @('copy', ($copy + @($undoT, $undoR, $undoW)), 'winre.wim could not be copied.', @()),
@@ -758,9 +771,9 @@ foreach ($firmware in 'UEFI', 'BIOS') {
     foreach ($value in 'missing', '0', 'yes') {
         CheckRecovery "deploy $firmware, wimrecovery ${value}: the commands of a deploy without the option" ($start + @($finish, 'end')) @('-Deploy', $value, '-Firmware', $firmware)
     }
-    $mark = if ('UEFI' -eq $firmware) { $markUefi } else { $markBios }
+    $last = if ('UEFI' -eq $firmware) { @($entry, $enable, $markUefi) } else { @($entryBios, $enable, $markBios) }
     CheckRecovery "deploy $firmware, wimrecovery 1: the recovery steps after bcdboot" (
-        $start + @($size, $letterR, ($create -f 0)) + $copy + @($set, $info, $mark, 'end')) @('-Deploy', '1', '-Firmware', $firmware)
+        $start + @($size, $letterR, ($create -f 0)) + $copy + @($set, $info) + $last + @('end')) @('-Deploy', '1', '-Firmware', $firmware)
 }
 
 # ----- the real Invoke-FogCapture: winre.wim from the recovery partition (#3676)

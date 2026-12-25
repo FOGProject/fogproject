@@ -55,7 +55,8 @@ final class V2Handler extends FOGBase
         'removeAgentSeat',
         'uploadSnapinFiles',
         'importWim',
-        'createWimEdition'
+        'createWimEdition',
+        'changeEngine'
     ];
     /**
      * The body of a task start: v1 key => JSON types. The keys of GROUP_TASK
@@ -121,8 +122,11 @@ final class V2Handler extends FOGBase
             case 'peerExport':
                 $observations = self::_text($query, 'observations');
                 if (array_key_exists('observations', $query) && ('inventory' !== $class || '1' !== $observations)) {
-                    throw V2Entity::refuse([V2Entity::fieldError('observations', 'validation.invalid',
-                        _('Inventory observations must be requested with observations=1.'))]);
+                    throw V2Entity::refuse([V2Entity::fieldError(
+                        'observations',
+                        'validation.invalid',
+                        _('Inventory observations must be requested with observations=1.')
+                    )]);
                 }
                 return [
                     HTTPResponseCodes::HTTP_SUCCESS,

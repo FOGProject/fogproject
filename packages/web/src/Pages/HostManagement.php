@@ -62,6 +62,7 @@ use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Router\RouteQuery;
 use FOG\Util\FOGCron;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelAssignment;
@@ -133,6 +134,9 @@ class HostManagement extends FOGPage
     {
         $this->name = _('Host Management');
         parent::__construct($this->name);
+        if ($this->obj instanceof Host && $this->obj->isMaintenanceOnly()) {
+            $this->obj = new Host();
+        }
         if (!($this->obj instanceof Host && $this->obj->isValid())) {
             $this->exitNorm = filter_input(INPUT_POST, 'bootTypeExit');
             $this->exitEfi = filter_input(INPUT_POST, 'efiBootTypeExit');
@@ -317,6 +321,12 @@ class HostManagement extends FOGPage
             return;
         }
         $this->title = _('Hosts Overview');
+        /** @var \FOG\Items\User|null $user */
+        $user = self::$FOGUser;
+        if ($user && Host::maintenanceReservations($user, 1)) {
+            echo '<p><a href="?node=host&amp;sub=firmwareMaintenance">'
+                . \Initiator::e(_('Temporary Firmware Maintenance')) . '</a></p>';
+        }
         // Text for the script, so it is translated here and not in JS.
         $i18n = [
             'never' => _('Never'),
@@ -428,6 +438,115 @@ class HostManagement extends FOGPage
         echo self::overviewListModal(['host']);
     }
     /**
+     * The temporary firmware maintenance hosts, with their read-only report
+     * and a button to release each one (#3146). For administrators only.
+     *
+     * @return void
+     */
+    public function firmwareMaintenance()
+    {
+        $this->title = _('Temporary Firmware Maintenance');
+        if (!Authorization::can('*')) {
+            http_response_code(403);
+            return;
+        }
+        $rows = Host::maintenanceReservations(self::$FOGUser);
+        // fog.host.firmwareMaintenance.js replaces what is in this element
+        // after a release.
+        echo '<div id="maintenanceHosts">';
+        if (!$rows) {
+            echo '<p>' . \Initiator::e(_('There are no temporary firmware maintenance hosts.')) . '</p></div>';
+            return;
+        }
+        echo '<p>' . \Initiator::e(
+            _('FOG removes a temporary host, its report and its MAC reservation no later than 24 hours after its task ends.')
+        ) . '</p>';
+        $ids = array_map('intval', array_column($rows, 'hostID'));
+        $firmware = [];
+        foreach (['hostfirmware' => _('Installed'), 'firmwareoffer' => _('Available')] as $class => $label) {
+            foreach (Route::getList($class, ['hostID' => $ids]) as $item) {
+                $firmware[(int)$item->hostID][] = sprintf('%s · %s %s', $label, $item->name, $item->version);
+            }
+        }
+        echo '<table class="table"><thead><tr><th>' . \Initiator::e(_('Host ID')) . '</th><th>'
+            . \Initiator::e(_('Boot MAC')) . '</th><th>' . \Initiator::e(_('Site ID')) . '</th><th>'
+            . \Initiator::e(_('Firmware Report')) . '</th><th></th></tr></thead><tbody>';
+        $statusLabels = [
+            'firmware.maintenance.inventory-reported' => _('Inventory reported'),
+            'firmware.maintenance.metadata-verified' => _('Signed metadata verified'),
+            'firmware.maintenance.metadata-unavailable' => _('Firmware metadata unavailable'),
+        ];
+        foreach ($rows as $row) {
+            $report = $firmware[(int)$row['hostID']] ?? [];
+            array_unshift($report, $statusLabels[$row['reportStatus'] ?? ''] ?? _('Waiting for a firmware report'));
+            echo '<tr><td>' . (int)$row['hostID'] . '</td><td>' . \Initiator::e((string)$row['hmMAC'])
+                . '</td><td>' . \Initiator::e((string)($row['hostMaintenanceSiteID'] ?? ''))
+                . '</td><td>' . implode('<br>', array_map([\Initiator::class, 'e'], $report))
+                . '</td><td>'
+                . self::makeButton(
+                    '',
+                    \Initiator::e(_('Release Reservation')),
+                    'btn btn-danger float-start maintenance-release',
+                    'type="button" data-id="' . (int)$row['hostID'] . '" data-mac="'
+                    . \Initiator::e((string)$row['hmMAC']) . '"'
+                )
+                . '</td></tr>';
+        }
+        echo '</tbody></table></div>';
+        echo self::makeModal(
+            'maintenanceReleaseModal',
+            _('Release Reservation'),
+            '<p>' . \Initiator::e(_('FOG removes this temporary host, its report and its MAC reservation.'))
+            . '</p><p><strong id="maintenanceReleaseMac"></strong></p>',
+            self::makeButton(
+                'closeMaintenanceReleaseModal',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'confirmMaintenanceRelease',
+                _('Release Reservation'),
+                'btn btn-outline-secondary float-end',
+                'type="button"'
+            ),
+            '',
+            'danger'
+        );
+    }
+    /**
+     * Releases one temporary host, as the button of firmwareMaintenance()
+     * asks. A missing CSRF token, a live task and a host in another site are
+     * refused. The answer is JSON, for $.apiCall() in the page's script.
+     *
+     * @return void
+     */
+    public function firmwareMaintenancePost()
+    {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $id = (int)filter_input(INPUT_POST, 'maintenanceHostID', FILTER_VALIDATE_INT);
+            if (!Host::releaseMaintenance(self::$FOGUser, $id)) {
+                throw new \RuntimeException(
+                    _('Firmware maintenance reservation not found.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+        } catch (\RuntimeException $error) {
+            // 403, 404 and 409 keep their code, any other fault is a 500.
+            self::sendFail($error, _('Release Reservation Fail'));
+        }
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            (string)json_encode([
+                'msg' => _('The reservation is released.'),
+                'title' => _('Release Reservation Success'),
+            ])
+        );
+    }
+    /**
      * The hosts behind the Online or Offline tile, as JSON.
      *
      * The get prefix maps to host.view in Authorization, the permission of
@@ -452,7 +571,7 @@ class HostManagement extends FOGPage
                 [
                     'data' => self::overviewPingHosts(
                         $state,
-                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                        RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`')
                     )
                 ]
             )
@@ -500,7 +619,7 @@ class HostManagement extends FOGPage
      */
     public function getOverviewAgentGrid()
     {
-        $scope = Authorization::scopedObjectWhere('host', '`hosts`.`hostID`');
+        $scope = RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`');
         // Numeric sorting of dot-delimited versions, as in the Overview's
         // original client-side sort. Non-numeric suffixes sort after the head.
         $version = '`hostAgentVersion`';
@@ -532,7 +651,7 @@ class HostManagement extends FOGPage
      */
     public function getOverviewOfflineGrid()
     {
-        $scope = Authorization::scopedObjectWhere('host', '`hosts`.`hostID`');
+        $scope = RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`');
         $refused = defined('SOCKET_ECONNREFUSED') ? (int)constant('SOCKET_ECONNREFUSED') : 111;
         $where = self::$fogpingactive
             ? "`hostPending` = 0 AND `hostPingCode` NOT IN (0, $refused)"
@@ -585,7 +704,7 @@ class HostManagement extends FOGPage
             json_encode(
                 [
                     'data' => self::overviewAgentHosts(
-                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                        RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`')
                     )
                 ]
             )
@@ -645,6 +764,7 @@ class HostManagement extends FOGPage
             Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
             (bool)self::$fogpingactive,
             array_merge(self::getQueuedStates(), [self::getProgressState()]),
+            Host::regularHostWhere('`hosts`.`hostID`'),
             !self::requestParam('overviewGrid')
         );
         $data['agents']['desired'] = self::agentTarget();
@@ -664,12 +784,23 @@ class HostManagement extends FOGPage
      * @param string|null $where        The scope fragment, or null.
      * @param bool        $pingActive   Whether host lookup (ping) is on.
      * @param array       $activeStates The task state ids that are active.
+     * @param string|null $regular      The fragment that hides temporary
+     *                                  firmware hosts (#3146), or null. The
+     *                                  active tasks do not use it: the Active
+     *                                  Tasks page shows the tasks of those
+     *                                  hosts too.
      *
      * @return array the getOverview() JSON, less the agent target
      */
-    public static function overviewData($where, bool $pingActive, array $activeStates, bool $withOffline = true)
-    {
-        $scope = (null === $where) ? '' : ' AND (' . $where . ')';
+    public static function overviewData(
+        $where,
+        bool $pingActive,
+        array $activeStates,
+        ?string $regular = null,
+        bool $withOffline = true
+    ) {
+        $taskScope = (null === $where) ? '' : ' AND (' . $where . ')';
+        $scope = $taskScope . (null === $regular ? '' : ' AND (' . $regular . ')');
 
         // One row per distinct ping code, classified in PHP by the group
         // Overview's own rule, so the two pages cannot count differently.
@@ -700,7 +831,7 @@ class HostManagement extends FOGPage
                     . "WHERE `taskStateID` IN ($stateList)"
                 : "SELECT COUNT(*) AS `n` FROM `tasks` "
                     . "JOIN `hosts` ON `hosts`.`hostID` = `tasks`.`taskHostID` "
-                    . "WHERE `tasks`.`taskStateID` IN ($stateList)" . $scope
+                    . "WHERE `tasks`.`taskStateID` IN ($stateList)" . $taskScope
         )->fetch()->get('n');
 
         $offline = [];
@@ -752,7 +883,7 @@ class HostManagement extends FOGPage
         $diskIssues = count(
             HostDiskHealthManager::issues(
                 HostDiskHealthManager::currentWorst(
-                    HostDiskHealthManager::reportedHostIds($where)
+                    HostDiskHealthManager::reportedHostIds(RouteQuery::_andWhere($where, $regular))
                 )
             )
         );
@@ -2404,6 +2535,12 @@ class HostManagement extends FOGPage
                 (new HostManager())->getHostByMacAddresses(
                     $MAC->__toString()
                 );
+                if (self::$Host->isMaintenanceOnly()) {
+                    // The text of the PXE registration. It names no host.
+                    throw new \Exception(
+                        _('This computer is reserved for firmware maintenance. Register it when the reservation ends.')
+                    );
+                }
                 if (self::$Host->isValid()) {
                     throw new \Exception(
                         sprintf(
@@ -3965,15 +4102,20 @@ class HostManagement extends FOGPage
                 // The target host must exist. objectInScope() alone would
                 // pass an unknown id when no site is in use. wasFound(), not
                 // isValid(): isValid() also applies today's hostname rule,
-                // which an older host's stored name can fail.
+                // which an older host's stored name can fail. A temporary
+                // maintenance host gets the same answer: a user with
+                // host.edit does not learn that it exists (#3146).
                 $target = new Host($newHost);
-                if (!$target->wasFound()) {
+                if (!$target->wasFound() || $target->isMaintenanceOnly()) {
                     throw new \Exception(_('Target host not found'));
                 }
                 // This page's gate checked host.edit and this host's scope.
                 // The target is a second host, so it gets the same scope
                 // check: a user may only move a MAC to a host they can see.
                 Authorization::requirePageObjectScope('host', $newHost);
+                // The second guard of the same rule, as in every other writer:
+                // the bulk update() below does not check it itself.
+                Host::assertRegularAssignments([$newHost]);
                 // The primary MAC stays: a host with no primary MAC cannot
                 // be found at boot. Make another MAC primary first.
                 $isPrimary = Route::getIds(
@@ -4942,7 +5084,8 @@ class HostManagement extends FOGPage
             'application/x-www-form-urlencoded',
             true
         );
-        echo '<div id="' . $node . '-active-directory" class="">';
+        // No ID: the tab pane has $node-active-directory (#3709).
+        echo '<div>';
         echo '<div class="card-body">' . $rendered . '</div>';
         echo '<div class="card-footer">' . $buttons . '</div>';
         echo '</form></div></div>';
@@ -9053,7 +9196,10 @@ class HostManagement extends FOGPage
         $hints = [];
         $shared = SharedHostValues::forHosts(
             $hostIDs,
-            $this->massEditColumnMap($core)
+            $this->massEditColumnMap($core),
+            array_keys(array_filter($core, static function ($spec) {
+                return !empty($spec['secret']);
+            }))
         );
         foreach ($core as $key => $spec) {
             if (!isset($shared[$key])) {
@@ -10410,7 +10556,8 @@ class HostManagement extends FOGPage
             'success'
         );
 
-        echo '<div class="card" id="host-tasks">';
+        // No ID: the tab pane has host-tasks (#3709).
+        echo '<div class="card">';
         echo '<div class="card-body">';
         echo $accordion;
         echo '</div>';
@@ -10826,10 +10973,7 @@ class HostManagement extends FOGPage
             }
             $fields = $this->taskingOptionFields($type, $labelClass, $formHosts);
             if ($TaskType->isMulticast()) {
-                $imageSelect = (new ImageManager())->buildSelectBox(
-                    $defaultID,
-                    'image'
-                );
+                $imageSelect = ImageManagement::multicastImageSelect($defaultID);
                 $fields = self::fastmerge(
                     [
                         self::makeLabel(

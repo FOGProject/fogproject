@@ -487,6 +487,10 @@ class Authorization extends FOGBase
             // #3571. It makes a new image. createwimeditionPost() also asks
             // for image.edit: it reads the file of the owner.
             'createwimedition' => 'image.create',
+            // Change the imaging engine (#3690). POST only, anchored on the
+            // base method. image.edit for the preview too, as for readwim.
+            'enginepreview' => 'image.edit',
+            'changeengine' => 'image.edit',
             // The archive tier (#2331, S3). POST only, each anchored on the
             // base method like verifyimage. Listing is reading the image;
             // restoring makes a new image; deleting removes history.
@@ -809,6 +813,10 @@ class Authorization extends FOGBase
         'imagewimimport' => 'image.edit',
         // #3571. RouteImages::imageWimEdition() also asks for image.edit.
         'imagewimedition' => 'image.create',
+        // Change the imaging engine (#3691). image.edit for the preview too:
+        // it opens an SSH session to each storage node.
+        'imageengine' => 'image.edit',
+        'imageenginechange' => 'image.edit',
         // The archive tier (#2331, S3): list, restore as a new image, delete.
         'imagegenerations' => 'image.view',
         'imagerestore' => 'image.create',
@@ -1116,8 +1124,19 @@ class Authorization extends FOGBase
         'usergroupmember',
     ];
     /**
+     * The classes of ADMIN_GUARD_CLASSES whose row links an owner to a value:
+     * class => [the key of adminExistsGiven(), table, id column, owner
+     * column, value column].
+     */
+    const ADMIN_GUARD_LINKS = [
+        'rolepermission' => ['rolePermissions', 'rolePermissions', 'rpID', 'rpRoleID', 'rpName'],
+        'roleuserassociation' => ['userRoles', 'roleUserAssoc', 'ruaID', 'ruaUserID', 'ruaRoleID'],
+        'roleusergroupassociation' => ['groupRoles', 'roleUserGroupAssoc', 'rugID', 'rugGroupID', 'rugRoleID'],
+        'usergroupmember' => ['userGroups', 'userGroupMembers', 'ugmID', 'ugmUserID', 'ugmGroupID'],
+    ];
+    /**
      * The SQL expression of the MySQL named lock around the
-     * last-administrator guard and the delete it judges. Without it, two
+     * last-administrator guard and the change it judges. Without it, two
      * deletes of the last two administrators' rows each saw the other
      * administrator, and both landed (#3346).
      *
@@ -4044,25 +4063,20 @@ class Authorization extends FOGBase
      *
      * @param string $permission the permission string, e.g. '*'
      *
+     * @throws \Exception when the read fails
+     *
      * @return array role ids
      */
     public static function rolesHolding($permission)
     {
-        $rows = self::$DB
-            ->query(
-                self::guardSql(
-                    'SELECT DISTINCT `rpRoleID` FROM `rolePermissions` '
-                    . 'WHERE `rpName` = :perm'
-                ),
-                [],
-                ['perm' => (string)$permission]
-            )
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
+        $rows = self::_guardRows(
+            'rolePermissions',
+            'SELECT DISTINCT `rpRoleID` FROM `rolePermissions` '
+            . 'WHERE `rpName` = :perm',
+            ['perm' => (string)$permission]
+        );
         $roleIDs = [];
-        // A failed query reads as no rows. (array)false is [false], which
-        // made a phantom row with ID 0 (#2658).
-        foreach ($rows ?: [] as $row) {
+        foreach ($rows as $row) {
             $roleIDs[] = (int)$row['rpRoleID'];
         }
         return $roleIDs;
@@ -4118,8 +4132,7 @@ class Authorization extends FOGBase
      * - 'disabled'         => [userID => bool] proposed users.uDisabled
      *                         values. Consulted unless 'countDisabled'.
      * - 'countDisabled'    => true count disabled administrators too. For
-     *                         the "is there one now?" probe of the
-     *                         PRESERVES guards only.
+     *                         the PRESERVES guards only.
      *
      * A user is an effective administrator when they hold '*', counting
      * roles reached both directly and through any group they belong to, and
@@ -4138,6 +4151,9 @@ class Authorization extends FOGBase
      * somebody may no longer have is not one this guard should call safe.
      *
      * @param array $changes the proposed changes (see above)
+     *
+     * @throws \Exception when a read fails: "none" would let a change
+     *                    through a guard that only preserves (#3719)
      *
      * @return bool
      */
@@ -4183,11 +4199,11 @@ class Authorization extends FOGBase
          * cannot read the flag cannot tell which administrators count, so
          * it refuses: closed, not open (#2659).
          *
-         * 'countDisabled' skips this, for the "is there one now?" probe of
-         * the two PRESERVES guards only. That probe lets a change through
-         * when the answer is no, so excluding disabled administrators there
-         * would let through what was refused before. Counting them keeps the
-         * probe what it was; the "after" check still excludes them.
+         * 'countDisabled' skips this, for the two PRESERVES guards only.
+         * They ask with the disabled administrators and without them, and
+         * refuse a change that takes the last one away in either count. So
+         * the last one is protected while disabled too: the account can be
+         * enabled again. See _onlyDisabledBefore().
          */
         if (empty($changes['countDisabled'])) {
             $disabled = self::_disabledUsers($changes);
@@ -4230,32 +4246,29 @@ class Authorization extends FOGBase
         }
         // Direct membership as roleID => [userIDs].
         $membership = [];
-        $rows = self::$DB
-            ->query(self::guardSql('SELECT `ruaRoleID`, `ruaUserID` FROM `roleUserAssoc`'))
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
-        // A failed query reads as no rows; see rolesHolding() (#2658).
-        foreach ($rows ?: [] as $row) {
+        $rows = self::_guardRows(
+            'roleUserAssoc',
+            'SELECT `ruaRoleID`, `ruaUserID` FROM `roleUserAssoc`'
+        );
+        foreach ($rows as $row) {
             $membership[(int)$row['ruaRoleID']][] = (int)$row['ruaUserID'];
         }
         // Group membership as groupID => [userIDs].
         $groupMembers = [];
-        $rows = self::$DB
-            ->query(self::guardSql('SELECT `ugmGroupID`, `ugmUserID` FROM `userGroupMembers`'))
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
-        // A failed query reads as no rows; see rolesHolding() (#2658).
-        foreach ($rows ?: [] as $row) {
+        $rows = self::_guardRows(
+            'userGroupMembers',
+            'SELECT `ugmGroupID`, `ugmUserID` FROM `userGroupMembers`'
+        );
+        foreach ($rows as $row) {
             $groupMembers[(int)$row['ugmGroupID']][] = (int)$row['ugmUserID'];
         }
         // Group role assignments as groupID => [roleIDs].
         $groupRoles = [];
-        $rows = self::$DB
-            ->query(self::guardSql('SELECT `rugGroupID`, `rugRoleID` FROM `roleUserGroupAssoc`'))
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
-        // A failed query reads as no rows; see rolesHolding() (#2658).
-        foreach ($rows ?: [] as $row) {
+        $rows = self::_guardRows(
+            'roleUserGroupAssoc',
+            'SELECT `rugGroupID`, `rugRoleID` FROM `roleUserGroupAssoc`'
+        );
+        foreach ($rows as $row) {
             $groupRoles[(int)$row['rugGroupID']][] = (int)$row['rugRoleID'];
         }
         $starRoles = self::rolesHolding('*');
@@ -4337,6 +4350,29 @@ class Authorization extends FOGBase
             }
         }
         return false;
+    }
+    /**
+     * Reads the rows of a role, group or permission table for
+     * adminExistsGiven(), or refuses.
+     *
+     * @param string $table  the table read, for the refusal
+     * @param string $sql    the SELECT
+     * @param array  $params its parameters
+     *
+     * @throws \Exception when the read fails
+     *
+     * @return array the rows
+     */
+    private static function _guardRows($table, $sql, array $params = [])
+    {
+        $db = self::$DB->query(self::guardSql($sql), [], $params);
+        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // After the fetch, so that one check covers both halves of the read.
+        if ($db->error) {
+            self::refuseGuardUnreadable($table);
+        }
+        // (array)false is [false], which made a phantom row with ID 0 (#2658).
+        return $rows ?: [];
     }
     /**
      * Every user id, or only those of the given uType values.
@@ -4483,9 +4519,8 @@ class Authorization extends FOGBase
      * The decision half of _apiOnlyUsers(), split out for the same reason
      * externalUsersGiven() is: it is the part with rules in it and the only
      * part testable without a database. A proposed value REPLACES the
-     * stored one, and anything that is not the string '1' means the account
-     * can still sign in -- so an absent column, a null and a '0' all read
-     * as interactive, which is the direction that cannot lock anyone out.
+     * stored one. Every stored number that is not zero is API-only, as for
+     * User::isAPIOnly(): the guard and the sign-in must give one answer.
      *
      * @param array $stored   userID => stored users.uAPIOnly
      * @param array $proposed userID => proposed users.uAPIOnly
@@ -4499,7 +4534,7 @@ class Authorization extends FOGBase
         }
         $apiOnly = [];
         foreach ($stored as $uid => $flag) {
-            if ('1' === (string)$flag) {
+            if (0 !== (int)$flag) {
                 $apiOnly[] = (int)$uid;
             }
         }
@@ -4603,14 +4638,19 @@ class Authorization extends FOGBase
      * When the uAPIOnly column cannot be read, it refuses: it cannot tell
      * whether an interactive administrator exists (#2659).
      *
-     * @param array $changes the proposed changes (see adminExistsGiven())
+     * @param array  $changes the proposed changes (see adminExistsGiven())
+     * @param string $subject the class being changed, for the audit row
+     * @param array  $ids     the rows being changed, for the audit row
      *
      * @throws Exception when the last interactive administrator would be
      *                   lost, or when the uAPIOnly column cannot be read
      * @return void
      */
-    public static function assertInteractiveAdminRemains($changes = [])
-    {
+    public static function assertInteractiveAdminRemains(
+        $changes = [],
+        $subject = '',
+        $ids = []
+    ) {
         // A disabled administrator counts here (see 'countDisabled').
         if (!self::interactiveAdminExists(['countDisabled' => true])) {
             // "No interactive admin" lets the change through. An unreadable
@@ -4619,7 +4659,9 @@ class Authorization extends FOGBase
             if (self::$_adminColumnUnreadable) {
                 self::_auditRefusal(
                     'guard.lastinteractiveadmin',
-                    'the API-only flags could not be read'
+                    'the API-only flags could not be read',
+                    $subject,
+                    $ids
                 );
                 throw new \Exception(
                     _(
@@ -4630,19 +4672,54 @@ class Authorization extends FOGBase
             }
             return;
         }
-        if (self::interactiveAdminExists($changes)) {
+        if (self::interactiveAdminExists($changes)
+            || self::_onlyDisabledBefore('interactiveOnly', $changes)
+        ) {
             return;
         }
-        self::_refuseDisabledUnreadable();
         self::_auditRefusal(
             'guard.lastinteractiveadmin',
-            'no account would be able to sign in and administer FOG'
+            'no account would be able to sign in and administer FOG',
+            $subject,
+            $ids
         );
         throw new \Exception(
             _(
                 'This would leave no account able to sign in and administer '
                 . 'FOG.'
             )
+        );
+    }
+    /**
+     * Were the administrators of one kind all disabled already, and does the
+     * change leave one of them? (#3719)
+     *
+     * The two PRESERVES guards ask this when no enabled administrator would
+     * remain. They refuse when the answer goes from yes to no for one of the
+     * two ways to count, with the disabled accounts or without them. Here it
+     * goes from yes to no for neither, so the change took nothing away: it
+     * is, for example, the delete of an unrelated user.
+     *
+     * @param string $kind    'localOnly' or 'interactiveOnly'
+     * @param array  $changes the proposed changes (see adminExistsGiven())
+     *
+     * @throws \Exception when the disabled flags cannot be read
+     * @return bool false too when a flag cannot be read, so the guard refuses
+     */
+    private static function _onlyDisabledBefore($kind, array $changes)
+    {
+        // The read of the change itself failed: that is not "none remains".
+        self::_refuseDisabledUnreadable();
+        if (self::$_adminColumnUnreadable) {
+            return false;
+        }
+        $now = self::adminExistsGiven([$kind => true]);
+        self::_refuseDisabledUnreadable();
+        if ($now || self::$_adminColumnUnreadable) {
+            return false;
+        }
+        return self::adminExistsGiven(
+            [$kind => true, 'countDisabled' => true] + $changes
         );
     }
     /**
@@ -4701,10 +4778,11 @@ class Authorization extends FOGBase
             }
             return;
         }
-        if (self::localAdminExists($changes)) {
+        if (self::localAdminExists($changes)
+            || self::_onlyDisabledBefore('localOnly', $changes)
+        ) {
             return;
         }
-        self::_refuseDisabledUnreadable();
         self::_auditRefusal(
             'guard.lastlocaladmin',
             'no account would be able to administer FOG without its '
@@ -4721,18 +4799,19 @@ class Authorization extends FOGBase
      * Takes ADMIN_GUARD_LOCK, or refuses (#3346).
      *
      * Also taken around the delete of a site, for the last-site check
-     * (Route::deletemass()).
+     * (Route::deletemass()), around a User::save() that can take a sign-in
+     * away, and around an edit of a link row (writeAdminLink(), #3719).
      *
      * Call it before the guard reads, and call unlockAdminGuard() in a
-     * finally after the DELETE. A second delete then waits, and its guard
+     * finally after the write. A second change then waits, and its guard
      * reads the rows the first one left. The lock belongs to the database
      * connection, so an exit() that skips the finally frees it when the
      * connection closes.
      *
      * Fails closed: a lock that is busy for ADMIN_GUARD_LOCK_SECONDS, or a
-     * database that cannot lock, refuses the delete.
+     * database that cannot lock, refuses the change.
      *
-     * @throws \Exception 503 when the lock is not obtained
+     * @throws \Exception 409 when the lock is not obtained
      * @return void
      */
     public static function lockAdminGuard()
@@ -4806,7 +4885,7 @@ class Authorization extends FOGBase
     /**
      * Builds the adminExistsGiven() change map for deleting rows of an
      * RBAC-relevant class, then refuses the delete if it would leave the
-     * install with no effective administrator.
+     * install with no effective administrator, or with none who can sign in.
      *
      * The guards used to live only in the three management pages, so every
      * path that was not those pages -- the REST API, assocSetter()'s
@@ -4816,13 +4895,18 @@ class Authorization extends FOGBase
      * has to sit on the operations rather than on a model method, which is
      * what makes it a standing property rather than a UI courtesy.
      *
+     * It also asks whether the caller may take that much access away
+     * (_assertCanTakeAway(), #3767), because every top-level delete by id
+     * passes here.
+     *
      * Unrecognized classes are not RBAC-relevant and pass through
      * untouched.
      *
      * @param string $classname the model class being deleted from
      * @param array  $ids       the ids of the rows being removed
      *
-     * @throws Exception when no administrator would remain
+     * @throws Exception when no administrator would remain, 403 when the
+     *                   rows hold more access than the caller
      * @return void
      */
     public static function assertAdminRemainsAfterDelete($classname, $ids)
@@ -4833,6 +4917,7 @@ class Authorization extends FOGBase
         if (count($ids) < 1) {
             return;
         }
+        self::_assertCanTakeAway(strtolower((string)$classname), $ids);
         $changes = [];
         switch (strtolower((string)$classname)) {
             case 'user':
@@ -4844,11 +4929,6 @@ class Authorization extends FOGBase
                 // directory-sourced admins passes it while being one
                 // outage away from locked out.
                 self::assertLocalAdminRemains($changes);
-                // And can be what takes away the last account anybody signs
-                // in as, which the check below equally would not notice: an
-                // install left holding nothing but API-only administrators
-                // passes it while having no way into its own UI.
-                self::assertInteractiveAdminRemains($changes);
                 break;
             case 'role':
                 $changes = ['removeRoles' => $ids];
@@ -4857,52 +4937,22 @@ class Authorization extends FOGBase
                 $changes = ['removeGroups' => $ids];
                 break;
             case 'rolepermission':
-                $changes = [
-                    'rolePermissions' => self::_remaining(
-                        'rolepermission',
-                        $ids,
-                        'roleID',
-                        'name'
-                    )
-                ];
-                break;
             case 'roleuserassociation':
-                $changes = [
-                    'userRoles' => self::_remaining(
-                        'roleuserassociation',
-                        $ids,
-                        'userID',
-                        'roleID'
-                    )
-                ];
-                break;
             case 'roleusergroupassociation':
-                $changes = [
-                    'groupRoles' => self::_remaining(
-                        'roleusergroupassociation',
-                        $ids,
-                        'usergroupID',
-                        'roleID'
-                    )
-                ];
-                break;
             case 'usergroupmember':
-                $changes = [
-                    'userGroups' => self::_remaining(
-                        'usergroupmember',
-                        $ids,
-                        'userID',
-                        'usergroupID'
-                    )
-                ];
+                $changes = self::_remaining(
+                    strtolower((string)$classname),
+                    $ids
+                );
                 break;
             default:
                 return;
         }
-        if (self::adminExistsGiven($changes)) {
-            return;
-        }
-        self::_refuseNoAdmin(strtolower((string)$classname), $ids);
+        self::assertAdminRemains(
+            $changes,
+            strtolower((string)$classname),
+            $ids
+        );
     }
     /**
      * Refuses a disable that would lock someone out (#3158 U5a).
@@ -4947,7 +4997,7 @@ class Authorization extends FOGBase
             self::_refuseNoAdmin('user', [$userID]);
         }
         self::assertLocalAdminRemains($changes);
-        self::assertInteractiveAdminRemains($changes);
+        self::assertInteractiveAdminRemains($changes, 'user', [$userID]);
     }
     /**
      * Refuses a change that would leave no enabled administrator.
@@ -4974,6 +5024,112 @@ class Authorization extends FOGBase
         throw new \Exception(
             _('This would leave no account able to administer FOG.')
         );
+    }
+    /**
+     * Refuses a change that would leave no administrator, or none who can
+     * sign in to the web interface (#3719).
+     *
+     * The plain question is first, so its message is the one shown when
+     * nobody is left at all. The second PRESERVES: see
+     * assertInteractiveAdminRemains().
+     *
+     * The pages ask this before a save, to refuse early. The change itself
+     * asks again under ADMIN_GUARD_LOCK.
+     *
+     * @param array  $changes the proposed changes (see adminExistsGiven())
+     * @param string $subject the class being changed, for the audit row
+     * @param array  $ids     the rows being changed, for the audit row
+     *
+     * @throws \Exception when no such administrator would remain
+     * @return void
+     */
+    public static function assertAdminRemains(
+        array $changes,
+        $subject = '',
+        $ids = []
+    ) {
+        if (!self::adminExistsGiven($changes)) {
+            self::_refuseNoAdmin($subject, $ids);
+        }
+        self::assertInteractiveAdminRemains($changes, $subject, $ids);
+    }
+    /**
+     * Writes one row of an ADMIN_GUARD_LINKS class. An edit of a stored row
+     * is judged like its delete, on the state it leaves (#3719).
+     *
+     * An edit can take the last administrator away as a delete can: it moves
+     * the row to another owner, or changes the value the owner holds. So it
+     * runs under ADMIN_GUARD_LOCK too. A new row, and a save that changes
+     * neither end, take nothing away: no question and no lock.
+     *
+     * @param string   $classname the class of the row, lowercase
+     * @param mixed    $id        the id of the row
+     * @param mixed    $owner     the owner the row will have
+     * @param mixed    $value     the value the row will give the owner
+     * @param callable $write     does the write; its return value is returned
+     *
+     * @throws \Exception when no such administrator would remain, 409 when
+     *                    the lock is not obtained
+     * @return mixed
+     */
+    public static function writeAdminLink(
+        $classname,
+        $id,
+        $owner,
+        $value,
+        callable $write
+    ) {
+        $id = (int)$id;
+        $owner = (int)$owner;
+        $value = trim((string)$value);
+        // A plain read: a row locked here, before the named lock, could make
+        // the edit that holds that lock wait for this one.
+        if ($id < 1
+            || !self::_linkChanges($classname, $id, $owner, $value, false)
+        ) {
+            return $write();
+        }
+        self::lockAdminGuard();
+        try {
+            if (self::_linkChanges($classname, $id, $owner, $value)) {
+                // The edit takes the old link away.
+                self::_assertCanTakeAway($classname, [$id]);
+                self::assertAdminRemains(
+                    self::_remaining($classname, [$id], [$owner => $value]),
+                    $classname,
+                    [$id]
+                );
+            }
+            return $write();
+        } finally {
+            self::unlockAdminGuard();
+        }
+    }
+    /**
+     * Does the stored row have another owner or another value than these?
+     *
+     * @param string $classname the class of the row
+     * @param int    $id        the id of the row
+     * @param int    $owner     the owner the row will have
+     * @param string $value     the value the row will have
+     * @param bool   $latest    as for _guardRead()
+     *
+     * @throws \Exception when the read fails
+     * @return bool false when no such row is stored
+     */
+    private static function _linkChanges($classname, $id, $owner, $value, $latest = true)
+    {
+        list(, $table, $idCol, $ownerCol, $valueCol) = self::ADMIN_GUARD_LINKS[$classname];
+        $rows = self::_guardRead(
+            $table,
+            sprintf('SELECT `%s`, `%s` FROM `%s`', $ownerCol, $valueCol, $table),
+            $idCol,
+            [$id],
+            $latest
+        );
+        return count($rows) > 0
+            && ((int)$rows[0][$ownerCol] !== $owner
+            || (string)$rows[0][$valueCol] !== $value);
     }
     /**
      * Refuses, when the last adminExistsGiven() could not read
@@ -5005,12 +5161,7 @@ class Authorization extends FOGBase
      * rows being deleted we look up every owner they touch and return what
      * that owner would still hold afterward. Owners not named here are
      * left alone by the simulation, which is why only the affected ones
-     * need computing.
-     *
-     * @param string $class   the association class
-     * @param array  $ids     the row ids being deleted
-     * @param string $ownerBy the field naming the owning entity
-     * @param string $valueBy the field holding the value being taken away
+     * need computing. An edited row is a deleted one plus $added.
      *
      * Reads the table directly, not through Route::getIds(), for two
      * reasons (#3346). getIds() turns a rejected query into [], and an
@@ -5018,58 +5169,39 @@ class Authorization extends FOGBase
      * carries the caller's object scope; this guard asks about the whole
      * install, as adminExistsGiven() does.
      *
-     * @param string $class   the association class
-     * @param array  $ids     the row ids being deleted
-     * @param string $ownerBy the field naming the owning entity
-     * @param string $valueBy the field holding the value being taken away
+     * @param string $class the association class
+     * @param array  $ids   the row ids being deleted
+     * @param array  $added ownerID => the value the edited row will give it
      *
      * @throws \Exception when a read fails
-     * @return array ownerID => [remaining values]
+     * @return array the changes for adminExistsGiven():
+     *               [key => [ownerID => [remaining values]]]
      */
-    private static function _remaining($class, $ids, $ownerBy, $valueBy)
+    private static function _remaining($class, $ids, array $added = [])
     {
-        // class => [table, field => column], for the fields read below.
-        $tables = [
-            'rolepermission' => [
-                'rolePermissions',
-                ['id' => 'rpID', 'roleID' => 'rpRoleID', 'name' => 'rpName']
-            ],
-            'roleuserassociation' => [
-                'roleUserAssoc',
-                ['id' => 'ruaID', 'userID' => 'ruaUserID', 'roleID' => 'ruaRoleID']
-            ],
-            'roleusergroupassociation' => [
-                'roleUserGroupAssoc',
-                ['id' => 'rugID', 'usergroupID' => 'rugGroupID', 'roleID' => 'rugRoleID']
-            ],
-            'usergroupmember' => [
-                'userGroupMembers',
-                ['id' => 'ugmID', 'userID' => 'ugmUserID', 'usergroupID' => 'ugmGroupID']
-            ],
-        ];
-        list($table, $columns) = $tables[$class];
-        $idCol = $columns['id'];
-        $ownerCol = $columns[$ownerBy];
-        $valueCol = $columns[$valueBy];
+        list($key, $table, $idCol, $ownerCol, $valueCol) = self::ADMIN_GUARD_LINKS[$class];
         $owners = array_values(
             array_unique(
                 array_map(
                     'intval',
-                    array_column(
-                        self::_guardRead(
-                            $table,
-                            sprintf('SELECT `%s` FROM `%s`', $ownerCol, $table),
-                            $idCol,
-                            $ids
+                    array_merge(
+                        array_column(
+                            self::_guardRead(
+                                $table,
+                                sprintf('SELECT `%s` FROM `%s`', $ownerCol, $table),
+                                $idCol,
+                                $ids
+                            ),
+                            $ownerCol
                         ),
-                        $ownerCol
+                        array_keys($added)
                     )
                 )
             )
         );
         $remaining = [];
         if (!$owners) {
-            return $remaining;
+            return [$key => $remaining];
         }
         foreach ($owners as $owner) {
             $remaining[$owner] = [];
@@ -5092,7 +5224,10 @@ class Authorization extends FOGBase
             }
             $remaining[(int)$row[$ownerCol]][] = $row[$valueCol];
         }
-        return $remaining;
+        foreach ($added as $owner => $value) {
+            $remaining[(int)$owner][] = $value;
+        }
+        return [$key => $remaining];
     }
     /**
      * Runs one read of the last-administrator guard, or refuses (#3346).
@@ -5101,25 +5236,26 @@ class Authorization extends FOGBase
      * @param string $select the SELECT ... FROM part
      * @param string $column the column the WHERE ... IN names
      * @param int[]  $values the values it matches
+     * @param bool   $latest read the latest committed rows inside a
+     *                       transaction (see guardSql())
      *
      * @throws \Exception when the query fails
      * @return array the rows
      */
-    private static function _guardRead($table, $select, $column, array $values)
+    private static function _guardRead($table, $select, $column, array $values, $latest = true)
     {
         $params = [];
         foreach (array_values($values) as $i => $value) {
             $params[':v' . $i] = (int)$value;
         }
+        $sql = sprintf(
+            '%s WHERE `%s` IN (%s)',
+            $select,
+            $column,
+            implode(',', array_keys($params))
+        );
         $db = self::$DB->query(
-            self::guardSql(
-                sprintf(
-                    '%s WHERE `%s` IN (%s)',
-                    $select,
-                    $column,
-                    implode(',', array_keys($params))
-                )
-            ),
+            $latest ? self::guardSql($sql) : $sql,
             [],
             $params
         );
@@ -5158,7 +5294,7 @@ class Authorization extends FOGBase
         return $sql;
     }
     /**
-     * Refuses a delete whose last-administrator check could not read a
+     * Refuses a change whose last-administrator check could not read a
      * table (#3346): closed, not open.
      *
      * @param string $table the table that could not be read
@@ -5336,9 +5472,9 @@ class Authorization extends FOGBase
      *
      * A sign-in through a directory (LDAP, OIDC) stores the roles that the
      * directory grants. Another account can still hold the browser session at
-     * that moment, and its permissions say nothing about that grant. The role
-     * assignment check and the check of the sign-in fields are off for the
-     * call only.
+     * that moment, and its permissions say nothing about that grant. The checks
+     * of a role given or taken away, of the sign-in fields and of an account
+     * delete are off for the call only.
      *
      * @param callable $work the work to run
      *
@@ -5368,13 +5504,14 @@ class Authorization extends FOGBase
      * A role can also grant sites, which are no permission, so they are
      * checked after the permissions (_assertCanGiveSites()).
      *
-     * @param array $roleIDs the roles that a user is about to gain
+     * @param array $roleIDs  the roles that a user is about to gain, or lose
+     * @param bool  $removing true when the user loses them (#3767)
      *
      * @throws \Exception code 403 when a role grants more than the caller
      *                    holds, 500 when the grants cannot be read
      * @return void
      */
-    public static function assertCanAssignRoles(array $roleIDs)
+    public static function assertCanAssignRoles(array $roleIDs, $removing = false)
     {
         $roleIDs = array_values(array_unique(self::positiveIntIds($roleIDs)));
         if (!count($roleIDs)
@@ -5409,7 +5546,9 @@ class Authorization extends FOGBase
                 [(int)$grant['id']]
             );
             self::_throwForbidden(
-                _('You cannot assign a role that grants a permission you do not hold.'),
+                $removing
+                    ? _('You cannot take away a role that grants a permission you do not hold.')
+                    : _('You cannot assign a role that grants a permission you do not hold.'),
                 $perm
             );
         }
@@ -5417,20 +5556,23 @@ class Authorization extends FOGBase
             'SELECT `srgRoleID` AS `id`, `srgSiteID` AS `value` FROM `siteRoleGrants` WHERE `srgRoleID` IN (%s)',
             $roleIDs,
             'role',
-            _('You cannot assign a role that grants a site you do not belong to.')
+            $removing
+                ? _('You cannot take away a role that grants a site you do not belong to.')
+                : _('You cannot assign a role that grants a site you do not belong to.')
         );
     }
     /**
      * The same check for user groups: a new member gains the group's roles
      * and the sites granted to the group.
      *
-     * @param array $groupIDs the user groups that a user is about to join
+     * @param array $groupIDs the user groups that a user is about to join, or leave
+     * @param bool  $removing true when the user leaves them (#3767)
      *
      * @throws \Exception code 403 when a group, or a role of a group, grants
      *                    more than the caller holds
      * @return void
      */
-    public static function assertCanJoinUserGroups(array $groupIDs)
+    public static function assertCanJoinUserGroups(array $groupIDs, $removing = false)
     {
         $groupIDs = array_values(array_unique(self::positiveIntIds($groupIDs)));
         if (!count($groupIDs)) {
@@ -5440,16 +5582,19 @@ class Authorization extends FOGBase
             'SELECT `rugGroupID` AS `id`, `rugRoleID` AS `value` FROM `roleUserGroupAssoc` WHERE `rugGroupID` IN (%s)',
             $groupIDs
         );
-        self::assertCanAssignRoles(array_column($rows, 'value'));
+        self::assertCanAssignRoles(array_column($rows, 'value'), $removing);
         self::_assertCanGiveSites(
             'SELECT `suggGroupID` AS `id`, `suggSiteID` AS `value` FROM `siteUserGroupGrants` WHERE `suggGroupID` IN (%s)',
             $groupIDs,
             'usergroup',
-            _('You cannot add a user to a user group that grants a site you do not belong to.')
+            $removing
+                ? _('You cannot take a user out of a user group that grants a site you do not belong to.')
+                : _('You cannot add a user to a user group that grants a site you do not belong to.')
         );
     }
     /**
-     * Refuses to give a user a site that the caller is not in.
+     * Refuses to give a user a site that the caller is not in, or to take
+     * away what gives one.
      *
      * Not limited: a sign-in, a run with no signed-in user, full access, a
      * member of the catch-all site, and a server that uses no site. A read
@@ -5504,6 +5649,9 @@ class Authorization extends FOGBase
      * No check at a sign-in, or with no signed-in user, as in
      * assertCanAssignRoles().
      *
+     * Turning an account on or off is such a change too: its password and
+     * its tokens work again, or stop.
+     *
      * @param int  $userID          the account, 0 for a new one
      * @param bool $needsFullAccess the change decides which directory person
      *                              gets the account
@@ -5518,28 +5666,15 @@ class Authorization extends FOGBase
             return;
         }
         $userID = (int)$userID;
-        $callerID = (int)self::$FOGUser->get('id');
         $missing = '*';
         if ($needsFullAccess) {
             $why = self::can('*') ? '' : 'only an administrator may change the sign-in source';
             $text = _('Only a user with full access can change the sign-in source of an account, or rename an account that has one.');
-        } elseif ($userID === $callerID) {
-            $held = self::getPermissions();
-            $lost = array_filter(
-                self::ownerPermissions($userID),
-                static function ($perm) use ($held) {
-                    return !self::_holds($held, $perm);
-                }
-            );
-            $missing = (string)reset($lost);
-            $why = count($lost) ? 'the token does not cover the account: ' . $missing : '';
-            if (self::permissionsUnreadable($userID)) {
-                $why = 'the permissions of the account could not be read';
-            }
-            $text = _('This token cannot change how its account signs in, because the account holds more than the token.');
         } else {
-            $why = Identity::subsetRefusal($callerID, $userID);
-            $text = _('You cannot change how an account signs in when it has access that you do not have.');
+            list($why, $missing) = self::_uncovered($userID);
+            $text = $userID === (int)self::$FOGUser->get('id')
+                ? _('This token cannot change how its account signs in, because the account holds more than the token.')
+                : _('You cannot change how an account signs in when it has access that you do not have.');
         }
         if ('' === $why) {
             return;
@@ -5548,8 +5683,95 @@ class Authorization extends FOGBase
         self::_throwForbidden($text, $missing);
     }
     /**
-     * Rows for the assignment check. A read that fails throws, because an
-     * empty answer would let the assignment through.
+     * What the account holds that the caller does not.
+     *
+     * For another account that is Identity::subsetRefusal(): permissions and
+     * sites. For the caller's own account it is what a token with a scope
+     * list leaves out. A read that fails is an answer too, never "nothing".
+     *
+     * @param int $userID the account
+     *
+     * @return array the reason for the audit row, '' when the caller covers
+     *               the account, and the permission a token would need
+     */
+    private static function _uncovered($userID)
+    {
+        $callerID = (int)self::$FOGUser->get('id');
+        if ($userID !== $callerID) {
+            return [Identity::subsetRefusal($callerID, $userID), '*'];
+        }
+        $held = self::getPermissions();
+        $lost = array_filter(
+            self::ownerPermissions($userID),
+            static function ($perm) use ($held) {
+                return !self::_holds($held, $perm);
+            }
+        );
+        $missing = (string)reset($lost);
+        if (self::permissionsUnreadable($userID)) {
+            return ['the permissions of the account could not be read', $missing];
+        }
+        return [count($lost) ? 'the token does not cover the account: ' . $missing : '', $missing];
+    }
+    /**
+     * Refuses to take away more access than the caller holds (#3767).
+     *
+     * An account: the caller holds everything it holds. A link that gives a
+     * user or a user group a role, or a user a group: the caller holds what
+     * it gives, as for making the link. Without the second rule a caller
+     * takes the role off an account first, and then covers the account.
+     *
+     * A role, a user group and a permission row are not judged: role.* and
+     * usergroup.* are given to the people who decide what those hold.
+     *
+     * No check at a sign-in, or with no signed-in user, as in
+     * assertCanAssignRoles().
+     *
+     * @param string $classname the class of the rows, lowercase
+     * @param array  $ids       the rows that go away, positive integers
+     *
+     * @throws \Exception code 403 when the caller may not, 500 when a link
+     *                    cannot be read
+     * @return void
+     */
+    private static function _assertCanTakeAway($classname, array $ids)
+    {
+        if (self::$_signIn || !self::_hasActor()) {
+            return;
+        }
+        if ('user' === $classname) {
+            foreach ($ids as $userID) {
+                list($why, $missing) = self::_uncovered($userID);
+                if ('' === $why) {
+                    continue;
+                }
+                self::_auditRefusal('guard.account', $why, 'user', [$userID]);
+                self::_throwForbidden(
+                    _('You cannot delete an account that has access that you do not have.'),
+                    $missing
+                );
+            }
+            return;
+        }
+        if ('rolepermission' === $classname || !isset(self::ADMIN_GUARD_LINKS[$classname])) {
+            return;
+        }
+        list(, $table, $idCol, , $valueCol) = self::ADMIN_GUARD_LINKS[$classname];
+        // The latest row, not a snapshot from before the lock (#3351).
+        $given = array_column(
+            self::_guardRead($table, "SELECT `$valueCol` FROM `$table`", $idCol, $ids),
+            $valueCol
+        );
+        if ('usergroupmember' === $classname) {
+            self::assertCanJoinUserGroups($given, true);
+            return;
+        }
+        self::assertCanAssignRoles($given, true);
+    }
+    /**
+     * Rows for the checks of a link given or taken away. A read that fails
+     * throws, because an empty answer would let the change through. In a
+     * transaction it reads the latest rows, as the guard does (#3351).
      *
      * @param string $sql the statement, with %s where the id list goes
      * @param array  $ids positive integers
@@ -5559,7 +5781,7 @@ class Authorization extends FOGBase
      */
     private static function _grantRows($sql, array $ids)
     {
-        $res = self::$DB->query(sprintf($sql, implode(',', array_map('intval', $ids))));
+        $res = self::$DB->query(self::guardSql(sprintf($sql, implode(',', array_map('intval', $ids)))));
         $rows = false === $res->error
             ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
             : null;

@@ -358,8 +358,15 @@ $db->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, ia
     (17, 10, 4, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":1}'),
     (18, 10, 5, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":null}'),
     (19, 10, 6, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":99}'),
-    (20, 10, 7, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":0}')");
+    (20, 10, 7, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":0}'),
+    (21, 10, 8, 1, 'archived', '{\"engine\":\"wim\",\"imageTypeID\":1}'),
+    (22, 10, 9, 1, 'archived', '{\"engine\":')");
 $originalArchives = $archives();
+// No form offers these two (#3718). A posted value is still refused.
+$denied('single host: a WIM generation', $single(['archiveGeneration' => 'archive:8']),
+    400, 'does not support native unicast deployment');
+$denied('single host: a generation whose settings cannot be read', $single(['archiveGeneration' => 'archive:9']),
+    500, 'Syntax error');
 $currentArch = static function (int $arch) use ($db): void {
     $db->exec('UPDATE images SET imageArchID = ' . $arch . ' WHERE imageID = 10');
 };

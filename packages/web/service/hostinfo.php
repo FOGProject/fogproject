@@ -56,7 +56,9 @@ try {
     //if (FOGCore::$useragent) {
     //    throw new Exception(_('Cannot view from browser'));
     //}
-    if (!$Task->isValid()) {
+    // Before the token is read: a temporary maintenance host has its variables
+    // on the kernel line and gets nothing here for its MAC (#3146).
+    if (FOGCore::$Host->isMaintenanceOnly() || !$Task->isValid()) {
         throw new \Exception(_('Invalid tasking!'));
     }
     $hosttoken = filter_input(INPUT_POST, 'hosttoken');
@@ -126,7 +128,7 @@ try {
         if ($archived) {
             ArchiveUnicast::assertRunner($runner);
         } elseif (!$TaskType->isMulticast()) {
-            ImagingEngine::assertAllowed($Image, false, $runner);
+            ImagingEngine::assertAllowed($Image, false, $runner, (bool)$TaskType->isCapture());
             // The file of a task of an edition can change after the task was
             // made (#3571).
             $reason = WimEdition::taskRefusal($Task, $Image);

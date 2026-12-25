@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Items\MulticastSession;
 use FOG\Items\TaskLog;
@@ -835,6 +836,11 @@ class TaskManager extends FOGManagerController
      * token and never reports, so the task would stay Queued for ever.
      * reapUnrunnable() leaves such a task alone on purpose.
      *
+     * The read-only firmware task of a temporary host (#3146) ends the same
+     * way, for the same reason: it is found by a boot token only. Its host
+     * goes with Host::reapEndedMaintenance(), which also ends one that
+     * checked in and then went silent.
+     *
      * The state is No Report, not Failed: nothing is known to have broken,
      * the server only never heard back. Only a task still Queued is taken.
      * One that left Queued has been reported on, and the 24 hours are not a
@@ -854,17 +860,22 @@ class TaskManager extends FOGManagerController
         if (!(new TaskState($noReport))->isValid()) {
             return [];
         }
-        $cutoff = self::niceDate('-24 hours')->format('Y-m-d H:i:s');
+        $cutoff = self::niceDate(BootToken::NO_REPORT_AGE)->format('Y-m-d H:i:s');
+        // The mode column comes with a later schema step than this code.
+        $temporary = in_array('taskmaintenancemode', DatabaseManager::tableColumns('tasks'), true)
+            ? ' OR (`tasks`.`taskMaintenanceMode` IS NOT NULL AND `tasks`.`taskCheckIn` IS NULL)'
+            : '';
         $rows = self::$DB->query(
             "SELECT `tasks`.`taskID` AS `taskID`, "
             . "`tasks`.`taskCreateBy` AS `createdBy`, "
+            . "`tasks`.`taskHostID` AS `hostID`, "
             . "`tasks`.`taskMAC` AS `mac`, "
             . "`tasks`.`taskTypeID` AS `typeID`, "
             . "COALESCE(`taskTypes`.`ttName`, '') AS `taskTypeName` "
             . "FROM `tasks` "
             . "LEFT OUTER JOIN `taskTypes` "
             . "ON `taskTypes`.`ttID` = `tasks`.`taskTypeID` "
-            . "WHERE `tasks`.`taskHostID` IS NULL "
+            . "WHERE (`tasks`.`taskHostID` IS NULL" . $temporary . ") "
             . "AND `tasks`.`taskTokenHash` <> '' "
             . "AND `tasks`.`taskStateID` = :state "
             . "AND `tasks`.`taskCreateTime` < :cutoff",
@@ -893,7 +904,7 @@ class TaskManager extends FOGManagerController
                 substr((string)$row['createdBy'], 0, 30),
                 TaskLog::TYPE_ERROR,
                 $text,
-                0,
+                (int)($row['hostID'] ?? 0),
                 '',
                 (string)$row['taskTypeName'],
                 (int)$row['typeID'],

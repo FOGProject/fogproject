@@ -82,7 +82,8 @@ if (false === strpos($rules($twoWrappers), 'position:sticky')) {
 $adCards = 0;
 foreach (['Pages/HostManagement.php', 'Base/FOGPage.php'] as $file) {
     $src = file_get_contents($root . '/packages/web/src/' . $file);
-    $at = strpos($src, '-active-directory" class="">');
+    // The wrapper div has no ID (#3709), so its comment is the marker.
+    $at = strpos($src, 'the tab pane has $node-active-directory (#3709).');
     if (false === $at) {
         continue;
     }

@@ -3581,7 +3581,7 @@ class GroupManagement extends FOGPage
         unset($items);
         $taskModal = $this->_groupTaskModal();
 
-        echo '<div class="card" id="host-tasks">';
+        echo '<div class="card">';
         echo '<div class="card-body">';
         echo '<div id="taskAccordian">';
 
@@ -4166,10 +4166,9 @@ class GroupManagement extends FOGPage
             // own assigned image either way.
             // isDeploy() covers Multi-Cast too.
             if ($TaskType->isDeploy()) {
-                $imageSelect = (new ImageManager())->buildSelectBox(
-                    $defaultID,
-                    'image'
-                );
+                $imageSelect = $TaskType->isMulticast()
+                    ? ImageManagement::multicastImageSelect($defaultID)
+                    : (new ImageManager())->buildSelectBox($defaultID, 'image');
                 $fields = self::fastmerge(
                     [
                         self::makeLabel(

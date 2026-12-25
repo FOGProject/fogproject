@@ -20,6 +20,7 @@ use FOG\Exception\WebhookProblem;
 use FOG\Items\BootPin;
 use FOG\Items\Plugin;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 use FOG\Webhook\Endpoints;
 use FOG\Webhook\EventBody;
@@ -708,6 +709,11 @@ final class V2Service extends FOGBase
 
                 return self::_delivery($id);
             case 'verify':
+                // No files to verify (#3690).
+                $reason = ImagingEngine::dataRefusal($entity, false);
+                if ('' !== $reason) {
+                    throw RouteProblem::coded(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', $reason);
+                }
                 ImageIntegrity::request($id);
                 Audit::record(ImageIntegrity::requestAuditRow($id, $entity->get('name')));
 
@@ -770,6 +776,35 @@ final class V2Service extends FOGBase
                 });
 
                 return [HTTPResponseCodes::HTTP_CREATED, $body, []];
+            case 'previewEngine':
+                $body = self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                    return RouteImages::imageEngine($id);
+                });
+
+                return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
+            case 'changeEngine':
+                $given = RouteRequest::_requestObject();
+                $errors = self::_closedBody($given, ['engine' => 'string', 'token' => 'string']);
+                foreach (['engine', 'token'] as $field) {
+                    if (!property_exists($given, $field)) {
+                        $errors[] = V2Entity::fieldError($field, 'validation.required', _('This field is required.'));
+                    }
+                }
+                if ('' === ($given->token ?? null)) {
+                    $errors[] = V2Entity::fieldError('token', 'validation.invalid', _('token must be the text that the preview gave.'));
+                }
+                if (count($errors)) {
+                    throw V2Entity::refuse($errors);
+                }
+                RouteRequest::useBody($given);
+                // The token is checked, so a 400 is about the engine.
+                $body = self::_asField('engine', HTTPResponseCodes::HTTP_BAD_REQUEST, static function () use ($id) {
+                    return self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                        return RouteImages::imageEngineChange($id);
+                    });
+                });
+
+                return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
             case 'install':
                 // The request is right: the state of the plugin refuses it.
                 self::_asConflict(HTTPResponseCodes::HTTP_BAD_REQUEST, static function () use ($id) {

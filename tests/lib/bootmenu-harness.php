@@ -1170,6 +1170,17 @@ class NodeAddress
  */
 class StubHost extends StubModel
 {
+    const MAINTENANCE_ENABLED = 'FOG_FIRMWARE_MAINTENANCE_HOSTS';
+    public function isMaintenanceOnly(): bool
+    {
+        return !empty($this->data['maintenanceOnly']);
+    }
+    // The stub is reserved for a task that runs, so its MAC stays with it.
+    public function hasMaintenanceWork(): bool
+    {
+        return $this->isMaintenanceOnly();
+    }
+
     /**
      * The host's task, built once. The real Host loads its task once and
      * hands back the same object, so a write the boot menu makes to it is

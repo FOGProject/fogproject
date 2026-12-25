@@ -25,6 +25,7 @@ use FOG\Items\Task;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Net\LeaseImport;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
 
 class Route extends FOGBase
 {
@@ -191,6 +192,7 @@ class Route extends FOGBase
         'imageverify' => true,
         'imagewimimport' => true,
         'imagewimedition' => true,
+        'imageenginechange' => true,
         'networkleaseimport' => true,
         'webhooktest' => true,
         'webhookredeliver' => true,
@@ -808,6 +810,10 @@ class Route extends FOGBase
             // The image that holds the WIM file of an edition (#3571). Only
             // WimEdition writes it.
             'wimSourceID',
+            // Whether the image waits for data after its imaging engine was
+            // changed (#3690). A caller that clears it would let FOG deploy
+            // an image with no files.
+            'dataState',
         ],
         // The group that holds the newest copy of an image (#2961). Only a
         // capture landing (ImageSource::promote()) sets it. A caller choosing
@@ -2052,6 +2058,10 @@ class Route extends FOGBase
         self::_registerRoute($r, 'GET', '/image/[i:id]/wim', [__CLASS__, 'imageWim'], 'imagewim');
         self::_registerRoute($r, 'POST', '/image/[i:id]/wim', [__CLASS__, 'imageWimImport'], 'imagewimimport');
         self::_registerRoute($r, 'POST', '/image/[i:id]/wim/editions', [__CLASS__, 'imageWimEdition'], 'imagewimedition');
+        // Change the imaging engine of an image that has no data (#3691): ask
+        // what stops it, or do it.
+        self::_registerRoute($r, 'GET', '/image/[i:id]/engine', [__CLASS__, 'imageEngine'], 'imageengine');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/engine', [__CLASS__, 'imageEngineChange'], 'imageenginechange');
         // The archive tier (#2331, S3). The archived generations of an
         // image: list them, ask for one to be deleted, or ask for one to be
         // restored as a new image. The service does the work. ImageArchive
@@ -3147,6 +3157,14 @@ class Route extends FOGBase
                 Problem::notFound('image')
             );
         }
+        // No files to verify (#3690).
+        $reason = ImagingEngine::dataRefusal($Image, false);
+        if ('' !== $reason) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_CONFLICT,
+                json_encode(['error' => $reason, 'code' => 'request.conflict'])
+            );
+        }
         ImageIntegrity::request((int)$id);
         // As the page does (ImageManagement::verifyimagePost()): the request
         // gets its own row, with the API caller as the actor (#2429).
@@ -3196,6 +3214,32 @@ class Route extends FOGBase
             return RouteImages::imageWimEdition($id);
         });
         self::printer($body, HTTPResponseCodes::HTTP_CREATED);
+    }
+    /**
+     * The handler of RouteImages::imageEngine() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imageEngine($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageEngine($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteImages::imageEngineChange() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imageEngineChange($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageEngineChange($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }
     /**
      * The handler of RouteImages::imageGenerations() (ADR 0066).

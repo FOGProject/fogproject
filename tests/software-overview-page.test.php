@@ -68,6 +68,10 @@ class SoftwareOverviewDb
 }
 
 $db = new SoftwareOverviewDb();
+// The columns of `hosts` are read once for each request. Read them here, so
+// the statements below are the page's own.
+\FOG\Items\Host::regularHostWhere('`hosts`.`hostID`');
+$db->reset();
 
 // 1. The entry list: scope, search, cap.
 $frag = '`hosts`.`hostID` IN (SELECT 7)';

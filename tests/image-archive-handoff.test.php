@@ -80,6 +80,8 @@ $queue = dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskQueue.php';
 // resolves Audit, Image, ImageArchive and the managers to them.
 eval(
     'namespace FOGTest;'
+    // The value that the move stores in dataState (#3690).
+    . 'use FOG\Util\ImagingEngine;'
     . 'class Audit extends \FOG\Audit\Audit {'
     . '  public static $outcomes = [];'
     . '  public static function markOutcome($outcome, $detail = "") { self::$outcomes[] = [$outcome, $detail]; }'

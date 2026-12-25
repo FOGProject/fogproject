@@ -221,7 +221,10 @@ if (getenv('FOG_TEST_DSN')) {
     $imageKeys = array_keys((new \ReflectionClass(\FOG\Items\Image::class))->getDefaultProperties()['databaseFields']);
     $imageKeys = array_values(array_diff(
         $imageKeys,
-        ['id', 'engine', 'wimCompress', 'cleanBootEntries', 'wimIndex', 'wimAppliedBytes', 'wimRecovery', 'wimSourceID']
+        [
+            'id', 'engine', 'wimCompress', 'cleanBootEntries', 'wimIndex', 'wimAppliedBytes', 'wimRecovery',
+            'wimSourceID', 'dataState'
+        ]
     ));
     $old = array_fill_keys($imageKeys, '');
     $old['name'] = 'impeng4';
@@ -233,6 +236,16 @@ if (getenv('FOG_TEST_DSN')) {
     rewind($oldRow);
     $r = $importImage('', rtrim((string)stream_get_contents($oldRow)), 'impeng4');
     $t->check('a headerless pre-engine image row imports as partclone, got ' . json_encode($r), 'partclone' === $r);
+    // The state of the data (#3690): a file without the cell, and one with it.
+    $r = $importImage('name,path,osID,imageTypeID', 'impstate1,/images/impstate1,1,1', 'impstate1', 'imageDataState');
+    $t->check('an image row without dataState imports with state 0, got ' . json_encode($r), null !== $r && '0' === (string)$r);
+    $r = $importImage(
+        'name,path,osID,imageTypeID,dataState',
+        'impstate2,/images/impstate2,1,1,1',
+        'impstate2',
+        'imageDataState'
+    );
+    $t->check('a CSV does not set dataState, got ' . json_encode($r), null === $r || '0' === (string)$r);
     // A host row under the header a host export writes, Other Tags included.
     $cells = ['primac' => '00:11:22:33:44:66', 'name' => 'exphost', 'kernelArgs' => 'kept', 'otherTag1' => 'A-1'];
     $line = [];

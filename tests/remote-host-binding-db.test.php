@@ -105,7 +105,24 @@ $snapshot['collections']['host'][31]['name'] = 'renamed-source';
 $t->check('stale comparison refuses confirmation', $rejects(static fn() => $bind($review['review'], true), 409));
 $snapshot['collections']['macaddressassociation'][42]['mac'] = '02:00:00:00:11:03';
 $t->check('a source MAC belonging to another host refuses the bind', $rejects($bind, 409));
+$message = static function () use ($bind): string {
+    try {
+        $bind();
+    } catch (\RuntimeException $error) {
+        return $error->getMessage();
+    }
+    return '';
+};
+$t->check('the refusal names that host', false !== strpos($message(), 'second'));
+$pdo->exec('UPDATE hosts SET hostMaintenanceOnly=1 WHERE hostID=12');
+$t->check('a source MAC on a temporary firmware host refuses the bind, and does not name the host',
+    $rejects($bind, 409) && 'A source MAC address belongs to another host.' === $message());
+$pdo->exec('UPDATE hosts SET hostMaintenanceOnly=0 WHERE hostID=12');
 $snapshot['collections']['macaddressassociation'][42]['mac'] = '02:00:00:00:11:04';
+$pdo->exec('UPDATE hosts SET hostMaintenanceOnly=1 WHERE hostID=11');
+$t->check('a temporary firmware host cannot be compared or bound', $rejects($bind, 404)
+    && $rejects(static fn() => $bind($review['review'], true), 404) && 'local' === $ownership());
+$pdo->exec('UPDATE hosts SET hostMaintenanceOnly=0 WHERE hostID=11');
 $t->check('a different host with no shared MAC cannot be attached', $rejects(static fn() => $bind('', false, 12), 409));
 foreach (['local', 'source'] as $side) {
     $snapshot['collections']['macaddressassociation'][41]['pending'] = 'source' === $side;

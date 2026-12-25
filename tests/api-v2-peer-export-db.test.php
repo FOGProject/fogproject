@@ -35,6 +35,10 @@ $pdo->exec(
 $pdo->exec(
     "INSERT INTO `hosts` (`hostID`, `hostName`, `hostExportOrigin`, `hostPending`) VALUES (16, 'waits', 'local', 1)"
 );
+// A temporary firmware host (#3146). It is never a host that this server owns.
+$pdo->exec(
+    "INSERT INTO `hosts` (`hostID`, `hostName`, `hostExportOrigin`, `hostMaintenanceOnly`) VALUES (17, 'fw-temp', 'local', 1)"
+);
 $pdo->exec(
     "UPDATE `hosts` SET `hostADUser` = 'ad-user-example', `hostADPass` = 'ad-password-example',"
     . " `hostSecToken` = 'client-token-example', `hostPubKey` = 'public-key-example',"
@@ -50,17 +54,17 @@ $pdo->exec(
     . " (31, 11, '02:00:00:00:00:01', 1, 0), (32, 11, '02:00:00:00:00:02', 0, 0),"
     . " (33, 11, '02:00:00:00:00:03', 0, 1), (34, 12, '02:00:00:00:00:04', 1, 0),"
     . " (35, 13, '02:00:00:00:00:05', 1, 0), (36, 14, '02:00:00:00:00:06', 1, 0),"
-    . " (37, 16, '02:00:00:00:00:07', 1, 0)"
+    . " (37, 16, '02:00:00:00:00:07', 1, 0), (38, 17, '02:00:00:00:00:08', 1, 0)"
 );
 $pdo->exec(
     "INSERT INTO `inventory` (`iID`, `iHostID`, `iOtherTag`, `iSysserial`, `iObservedAt`) VALUES"
     . " (41, 11, 'sample tag', 'sample serial', '2026-01-02 03:04:05'),"
     . " (42, 12, 'offsite tag', '', NOW()), (43, 13, 'old tag', '', NOW()), (44, 14, 'imported tag', '', NOW()),"
-    . " (45, 16, 'pending tag', '', NOW())"
+    . " (45, 16, 'pending tag', '', NOW()), (46, 17, 'temporary tag', '', NOW())"
 );
 $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (1, 'A'), (2, 'B')");
 $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (1, 1), (2, 2)');
-$pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (1, 11), (2, 12), (1, 13), (1, 14), (1, 15), (1, 16)');
+$pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (1, 11), (2, 12), (1, 13), (1, 14), (1, 15), (1, 16), (1, 17)');
 $pdo->exec('INSERT INTO `siteGroupMembers` (`sgmSiteID`, `sgmGroupID`) VALUES (1, 21), (2, 22), (1, 23), (1, 24)');
 $pdo->exec('INSERT INTO groupMembers (gmID, gmGroupID, gmHostID) VALUES (51,21,11),(52,21,12),(53,21,16),(54,22,11),(55,21,15)');
 $pdo->prepare("INSERT INTO remoteApplyObjects VALUES (?, 'groupassociation', 81, 55, '{}', '{}', 0)")
@@ -171,9 +175,9 @@ $t->check('export requests did not change source data', $baseline === $checksum(
 
 $otherOrigin = str_repeat('b', 32);
 $pdo->prepare("INSERT INTO remoteApplyObjects VALUES (?, 'host', 91, 14, '{}', '{}', 0)")->execute([$otherOrigin]);
-$pdo->prepare("UPDATE inventory SET iObserverServerID=?, iObservation=? WHERE iID IN (41,42,44,45)")
+$pdo->prepare("UPDATE inventory SET iObserverServerID=?, iObservation=? WHERE iID IN (41,42,44,45,46)")
     ->execute([$serverId, '{"sysSerial":"locally-collected"}']);
-$pdo->prepare("INSERT INTO inventory (iID,iHostID,iObservedAt,iObserverServerID,iObservation) VALUES (46,15,NOW(),?,?)")
+$pdo->prepare("INSERT INTO inventory (iID,iHostID,iObservedAt,iObserverServerID,iObservation) VALUES (47,15,NOW(),?,?)")
     ->execute([$otherOrigin, '{"sysSerial":"received"}']);
 $obs = $read('inventories?limit=1&observations=1')['json'];
 $obsNext = $read('inventories?limit=1&observations=1&cursor=' . rawurlencode($obs['page']['nextCursor'] ?? ''))['json'];

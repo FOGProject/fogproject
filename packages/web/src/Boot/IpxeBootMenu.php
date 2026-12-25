@@ -49,6 +49,7 @@ use FOG\Net\TaskBootArm;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
+use FOG\TaskHandling\MaintenanceInventory;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\HardwareCatalogJson;
@@ -831,9 +832,19 @@ class IpxeBootMenu extends BootMenuBase
         // Before anything else uses it: the machine has just told us
         // what it is, and this is the only moment FOG ever hears it.
         // Identity first -- the two records below write onto the host.
-        self::_applySmbiosIdentity();
-        self::_recordHostArch();
-        self::_recordSecureBootState();
+        // A temporary firmware host with live or unresolved work keeps its
+        // MAC. When it has no such work, the firmware may name a registered
+        // computer that uses the same adapter. Nothing is recorded on a
+        // temporary host.
+        if (null === self::_maintenanceMode()
+            && !(self::$Host->isMaintenanceOnly() && self::$Host->hasMaintenanceWork())
+        ) {
+            self::_applySmbiosIdentity();
+            if (!self::$Host->isMaintenanceOnly()) {
+                self::_recordHostArch();
+                self::_recordSecureBootState();
+            }
+        }
         $arch = self::_arch();
         /**
          * GH: the arch-specific grub binary used to be swapped in AFTER the
@@ -998,7 +1009,11 @@ class IpxeBootMenu extends BootMenuBase
             'set setmacto ${netX/mac}',
         ];
         if (self::$Host->isValid()) {
-            self::_recordBootIdentifiers();
+            // The machine behind the MAC of a temporary firmware host may be
+            // a registered one, so its identity is not stored there either.
+            if (!self::$Host->isMaintenanceOnly()) {
+                self::_recordBootIdentifiers();
+            }
             // getItem(), not indiv(): a miss answers null rather than
             // reaching breakHead()'s exit, which on a boot request means the
             // machine gets a truncated iPXE script instead of a menu.
@@ -1956,6 +1971,35 @@ class IpxeBootMenu extends BootMenuBase
             'exit',
         ])]);
     }
+    /** A reserved MAC with a granted write boots only into readback. */
+    public function getTasking()
+    {
+        if (!self::$renderOnly && self::$Host->isMaintenanceOnly()
+            && 'https' === parse_url($this->_kernelWeb[0], PHP_URL_SCHEME)
+        ) {
+            $mac = (string)(self::$requestMacs[0] ?? '');
+            try {
+                $proof = MaintenanceInventory::resume(self::$Host, $mac);
+            } catch (\Throwable $e) {
+                self::logFault('FOG: could not resume temporary firmware verification: ' . self::shortName($e));
+                $proof = null;
+            }
+            if ($proof !== null) {
+                $this->_kernel = str_replace($this->_storage, '', $this->_kernel);
+                // Without mac=, FOS sends the MAC of every card it has, and
+                // the proof is bound to this one.
+                $this->_printTasking([
+                    'mac=' . $mac,
+                    'mode=fwmaintenanceverify',
+                    'fwmaintenance=verify',
+                    BootToken::FIELD . '=' . $proof,
+                ]);
+                return;
+            }
+        }
+        parent::getTasking();
+    }
+
     /**
      * Prints the current tasking for the host
      *
@@ -1963,7 +2007,7 @@ class IpxeBootMenu extends BootMenuBase
      *
      * @return void
      */
-    protected function _printTasking($kernelArgsArray)
+    protected function _printTasking($kernelArgsArray, array $messages = [])
     {
         $kernelArgs = self::flattenKernelArgs($kernelArgsArray);
         $Send['task'][(
@@ -1971,6 +2015,7 @@ class IpxeBootMenu extends BootMenuBase
             self::$Host->get('task')->get('typeID') :
             1
         )] = array_merge(
+            $messages,
             $this->_kernelLines("$this->_kernel $kernelArgs"),
             [$this->_initrdLine(), 'boot']
         );
@@ -3338,6 +3383,12 @@ class IpxeBootMenu extends BootMenuBase
         $username = null,
         $askDisk = true
     ) {
+        /** @var Host|null $host */
+        $host = self::$Host;
+        if ($host && $host->isMaintenanceOnly()) {
+            $this->_say('maintenanceonly', ['echo This host is reserved for firmware maintenance.']);
+            return false;
+        }
         $this->_kernel = str_replace(
             $this->_storage,
             '',
@@ -3380,7 +3431,9 @@ class IpxeBootMenu extends BootMenuBase
             $Image,
             (int)$TaskType->get('id'),
             (bool)$mc,
-            false
+            false,
+            false,
+            (bool)$TaskType->isCapture()
         );
         if ('' !== $reason) {
             $this->_printDeployRefused($reason);
@@ -4608,6 +4661,121 @@ class IpxeBootMenu extends BootMenuBase
             );
         }
     }
+
+    /**
+     * The mode of a request for a temporary firmware task, or null for any
+     * other request. The constructor and verifyCreds() both ask here.
+     *
+     * @return string|null
+     */
+    private static function _maintenanceMode(): ?string
+    {
+        if (!self::requestParam('fwTask')) {
+            return null;
+        }
+        // These credential targets take priority in verifyCreds(). A host
+        // cannot turn off their usual identity handling by adding fwTask.
+        foreach (['advLog', 'keyreg', 'key', 'qihost', 'sessionJoin'] as $earlier) {
+            if (self::hasRequestParam($earlier)) {
+                return null;
+            }
+        }
+        return MaintenanceInventory::requestedMode(IpxeForm::param('fwtype', ''));
+    }
+    /**
+     * Authenticate under the existing menu rules and boot the allowed task.
+     * A pending or registered host cannot take the temporary path.
+     *
+     * @param User   $technician Authenticated FOG user.
+     * @param string $mode       The requested maintenance mode.
+     */
+    private function _maintenanceFirmware($technician, string $mode): void
+    {
+        if (self::$Host->isValid() || !MaintenanceInventory::enabled($mode)) {
+            $this->_menuRefused();
+            return;
+        }
+        if ($mode === MaintenanceInventory::UPDATE
+            && 'https' !== parse_url($this->_kernelWeb[0], PHP_URL_SCHEME)
+        ) {
+            $this->_say('fwmaintenancetransport', ['echo Temporary firmware updates require HTTPS.']);
+            return;
+        }
+        // The same order as the firmware tasks of a registered host.
+        $item = MaintenanceInventory::MENUS[$mode];
+        if ($this->_refuseNotVisible($item)
+            || $this->_refuseUnregistered($item)
+            || $this->_refuseMenuPassword($item)
+            || !$this->_mayStart($technician, MaintenanceInventory::taskType($mode))
+        ) {
+            return;
+        }
+        $visitor = self::$Host;
+        $args = [];
+        $queued = null;
+        try {
+            // The kernel line is built before the commit: a failure there
+            // leaves no temporary host and no task.
+            $prepare = static function (Host $host, Task $task, string $proof) use (&$args, $mode): void {
+                self::$Host = $host;
+                // No node: the task reads no image, so FOS uses the FOG server.
+                $args = array_values(array_filter(
+                    self::taskKernelArgs($task, $task->getTaskType(), $task->getImage(), new StorageNode(), null, ''),
+                    static function ($arg) use ($mode): bool {
+                        return 'taskinfo=1' !== $arg
+                            && !($mode === MaintenanceInventory::UPDATE && $arg === 'mode=fwupdate');
+                    }
+                ));
+                $args[] = $mode === MaintenanceInventory::UPDATE ? 'mode=fwmaintenanceupdate' : 'mode=firmware';
+                $args[] = 'fwmaintenance=' . $mode;
+                $args[] = BootToken::FIELD . '=' . $proof;
+            };
+            $identity = self::_requestedIdentity();
+            if ($mode === MaintenanceInventory::UPDATE) {
+                foreach (['sysman' => 'manufacturer', 'sysproduct' => 'product',
+                    'sysversion' => 'sysversion', 'mbproductname' => 'mbproductname'] as $name => $field
+                ) {
+                    $identity[$name] = IpxeForm::param($field, '');
+                }
+            }
+            [, $queued, , $sameIdentity] = MaintenanceInventory::start(
+                $technician,
+                self::$requestMacs,
+                $mode,
+                $identity,
+                $prepare
+            );
+            $this->_kernel = str_replace($this->_storage, '', $this->_kernel);
+            $messages = $sameIdentity ? ['echo Warning: another host reports a matching SMBIOS identity.'] : [];
+            $this->_printTasking($args, $messages);
+        } catch (\Throwable $e) {
+            self::$Host = $visitor;
+            $faults = [$e];
+            if ($queued) {
+                // A plugin hook can fail after the commit. This machine does
+                // not boot the task, so end it: a canceled task with no
+                // report lets its temporary host and MAC go at once. When
+                // this fails too, the task scheduler ends them later.
+                try {
+                    $queued->cancel();
+                    Host::reapEndedMaintenance();
+                } catch (\Throwable $cleanup) {
+                    $faults[] = $cleanup;
+                }
+            }
+            foreach ($faults as $fault) {
+                // The class and the place only: a message can hold SQL values.
+                self::logFault(sprintf(
+                    'FOG: temporary firmware task failed: %s at %s:%d',
+                    self::shortName($fault),
+                    basename($fault->getFile()),
+                    $fault->getLine()
+                ));
+            }
+            // The raw proof and SQL errors are never shown on the menu.
+            $this->_say('fwmaintenancefailed', ['echo Could not start temporary firmware maintenance.']);
+        }
+    }
     /**
      * Verifies credentials for us
      *
@@ -4615,6 +4783,12 @@ class IpxeBootMenu extends BootMenuBase
      */
     public function verifyCreds()
     {
+        /** @var Host|null $host */
+        $host = self::$Host;
+        if ($host && $host->isMaintenanceOnly()) {
+            $this->_say('maintenanceonly', ['echo This host is reserved for firmware maintenance.']);
+            return;
+        }
         list(
             $advLogin,
             $noMenu
@@ -4718,6 +4892,11 @@ class IpxeBootMenu extends BootMenuBase
                 // The type is read first: it names the item and the task
                 // type, so an unknown value is refused before any check that
                 // needs them and before any task exists.
+                $maintenanceMode = self::_maintenanceMode();
+                if (null !== $maintenanceMode) {
+                    $this->_maintenanceFirmware($tmpUser, $maintenanceMode);
+                    return;
+                }
                 $fw = self::_firmwareItem(IpxeForm::param('fwtype', ''));
                 if (null === $fw) {
                     $this->_say(
@@ -5461,10 +5640,13 @@ class IpxeBootMenu extends BootMenuBase
                 break;
             default:
                 if (!$params) {
-                    if (preg_match('/(?:^|\s)mode=(?:manreg|autoreg)(?:\s|$)/', $type)
-                        && '1' === self::getSetting('FOG_REGISTRATION_SB_CONFIRM_REBOOT')
-                    ) {
-                        $type .= ' sbregconfirmreboot=1';
+                    $confirmReboot = self::intermediateRebootArg();
+                    if ($confirmReboot !== '') {
+                        $type .= " $confirmReboot";
+                        // Keep the registration-only flag for FOS with #303.
+                        if (preg_match('/(?:^|\s)mode=(?:manreg|autoreg)(?:\s|$)/', $type)) {
+                            $type .= ' sbregconfirmreboot=1';
+                        }
                     }
                     $Send = self::fastmerge(
                         $Send,
@@ -5820,6 +6002,15 @@ class IpxeBootMenu extends BootMenuBase
          */
         $hideIDs = [];
         foreach ((array)$Menus as $Menu) {
+            $maintenanceMode = array_search($Menu->name, MaintenanceInventory::MENUS, true);
+            if ($maintenanceMode !== false
+                && (self::$Host->isValid() || !MaintenanceInventory::enabled($maintenanceMode)
+                    || ($maintenanceMode === MaintenanceInventory::UPDATE
+                        && 'https' !== parse_url($this->_kernelWeb[0], PHP_URL_SCHEME)))
+            ) {
+                $hideIDs[(int)$Menu->id] = true;
+                continue;
+            }
             $winpeID = (int)($Menu->winpeID ?? 0);
             if ($winpeID < 1) {
                 continue;
@@ -7452,7 +7643,8 @@ class IpxeBootMenu extends BootMenuBase
         $macHost = self::$Host;
         $macID = $macHost->isValid() ? (int)$macHost->get('id') : 0;
         $smbiosID = (int)HostManager::resolveHostBySmbios($smbios);
-        if ($mode === 'register' && $smbiosID < 1 && $macID > 0) {
+        // A temporary firmware host stores no serial, so none can contradict it.
+        if ($mode === 'register' && $smbiosID < 1 && $macID > 0 && !$macHost->isMaintenanceOnly()) {
             // The firmware names no host. If the serial contradicts the
             // serial of the MAC host, another machine uses that host's MAC.
             // So the MAC's answer is dropped. The machine gets the

@@ -316,8 +316,8 @@ $fs = new class extends FakeSshFs {
 $fs->tree = $roots + ['/images/kept' => 'dir'];
 $t->check('a path that the parent still lists is not gone', false === $fs->isGone('/images/kept') && true === $fs->isGone('/images/other'));
 $fs = new FakeSshFs();
-$fs->tree = ['/' => 'dir', '/images' => 'file'];
-$t->check('a parent that cannot be listed and is still there: not gone', false === $fs->isGone('/images/kept'));
+$fs->tree = ['/' => 'dir', '/srv' => 'dir', '/srv/images' => 'file'];
+$t->check('a parent that cannot be listed and is still there: not gone', false === $fs->isGone('/srv/images/kept'));
 
 /*
  * 6. The return type itself. filedeleter.class.php tests

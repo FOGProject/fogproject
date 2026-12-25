@@ -132,6 +132,9 @@ class Enrollment extends FOGBase
             }
         }
         $macs = self::_macs($identity['macs'] ?? []);
+        if (Host::hasReservedMacs($macs)) {
+            return [409, ['status' => 'conflict', 'reason' => 'firmware-maintenance']];
+        }
         $token = trim((string)($body['token'] ?? ''));
 
         $ids = Route::getIds('agentenrollment', ['fingerprint' => $fingerprint], 'id');
@@ -724,6 +727,13 @@ class Enrollment extends FOGBase
             // A host took the name after the loop above (#2928). Nothing is
             // written yet, so the agent's next poll picks a free name.
             throw new \RuntimeException('enrollment_host_name_taken', 409);
+        } catch (\RuntimeException $e) {
+            // A temporary maintenance host reserved the primary MAC after the
+            // check in handle() (#3146). No host row is written.
+            if (409 !== $e->getCode()) {
+                throw $e;
+            }
+            throw new \RuntimeException('enrollment_host_save_failed', 409, $e);
         }
         if (!$hostSaved) {
             // The host or its primary MAC did not store (#2968): do not bind
@@ -745,7 +755,7 @@ class Enrollment extends FOGBase
         // addPriMAC() is different: it only stages the primary, and
         // Host::save() writes that row itself once the id exists.
         if (!empty($macs)) {
-            $Host->addMAC($macs);
+            $Host->addUnreservedMacs($macs);
         }
 
         $ids = [];
@@ -966,7 +976,7 @@ class Enrollment extends FOGBase
         self::guardDirectoryIdentity($Row);
         $hostID = (int)$Row->get('hostID');
         $Host = new Host($hostID);
-        if (!$Host->isValid()) {
+        if (!$Host->isValid() || $Host->isMaintenanceOnly()) {
             throw new \RuntimeException('host no longer exists', 409);
         }
         // Before signing, so no signing call is wasted: a key that is

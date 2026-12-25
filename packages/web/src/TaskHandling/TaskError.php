@@ -163,6 +163,7 @@ class TaskError extends FOGBase
             $Task = BootToken::resolve();
             if (null === $Task) {
                 self::getHostItem(false);
+                MaintenanceInventory::requireProof(self::$Host);
                 $Task = self::$Host->get('task');
             }
             if (!$Task->isValid()) {

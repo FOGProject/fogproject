@@ -336,7 +336,7 @@ $hostless = static function (int $sessionID, int $hostID = 0) use ($db): string 
         {
             $this->answer .= '[preparing]';
         }
-        protected function _printTasking($kernelArgsArray)
+        protected function _printTasking($kernelArgsArray, array $messages = [])
         {
             $this->answer .= '[boot] ' . BootMenuBase::flattenKernelArgs($kernelArgsArray);
         }
@@ -452,7 +452,7 @@ $boot = static function () use ($bootHost): string {
         {
             $this->answer .= '[preparing]';
         }
-        protected function _printTasking($kernelArgsArray)
+        protected function _printTasking($kernelArgsArray, array $messages = [])
         {
             $this->answer .= '[boot] ' . BootMenuBase::flattenKernelArgs($kernelArgsArray);
         }

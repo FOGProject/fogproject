@@ -3463,8 +3463,9 @@ class OpenAPI extends FOGBase
                     'default' => ImagingEngine::PARTCLONE,
                     'description' => 'The imaging engine of the image: '
                         . 'partclone or wim. It is set when the image is '
-                        . 'created and cannot change later: a PUT that '
-                        . 'names a different engine is refused with a 400. '
+                        . 'created. A PUT that names a different engine is '
+                        . 'refused with a 400. POST /image/{id}/engine '
+                        . 'changes it when the image has no data. '
                         . 'Any other value is refused with a 400. An image '
                         . 'created without it uses partclone. A wim image '
                         . 'is captured and deployed through WinPE: only a '
@@ -3518,6 +3519,14 @@ class OpenAPI extends FOGBase
                         . '`POST /image/{id}/wim/editions` sets it. null '
                         . 'means that this image has its own files, or that '
                         . 'the other image is outside your sites.'
+                ],
+                // Read-only too (#3690).
+                'datastate' => [
+                    'description' => 'Whether the image waits for data. '
+                        . 'Read-only. 0: normal. 1: the imaging engine was '
+                        . 'changed, and no capture, WIM import or remote pull '
+                        . 'is complete since then. A deploy is refused. Any '
+                        . 'other value: the image cannot be used now.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
@@ -3985,7 +3994,8 @@ class OpenAPI extends FOGBase
                         _('Also reachable as /update and /edit. Send only the fields '
                             . 'being changed. On 1.x PUT is also a partial update. '
                             . 'That is a known deviation from RFC 9110, and PATCH '
-                            . 'is the verb to use for it.') . self::_writeRuleNote($class),
+                            . 'is the verb to use for it.') . self::_writeRuleNote($class)
+                            . self::_lastAdminNote($class),
                         self::_withHeaders(
                             self::_withDeprecationHeaders(self::_entityResponse($ref)),
                             '200',
@@ -3999,6 +4009,7 @@ class OpenAPI extends FOGBase
                             . self::_nodeAddressTaken($class)
                             . self::_stateEnded($class)
                             . self::_wimPathInUse($class)
+                            . self::_adminCheckBusy($class)
                             . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
@@ -4016,7 +4027,11 @@ class OpenAPI extends FOGBase
                     . '200 with no object or message; the body is a '
                     . 'placeholder to ignore.')
                 . ('site' === $class ? ' ' . _('Only a caller with full access can delete the last site '
-                    . 'that is not the catch-all. Otherwise the answer is 403 and nothing is deleted.') : ''),
+                    . 'that is not the catch-all. Otherwise the answer is 403 and nothing is deleted.') : '')
+                // assertAdminRemainsAfterDelete() refuses these (#3719).
+                . (in_array($class, Authorization::ADMIN_GUARD_CLASSES, true) ? ' ' . _('A delete that would leave no administrator, or none who can sign in to the web interface, '
+                    . 'answers 406, or 422 on `/api/v1`, and nothing is deleted.') : '')
+                . self::_takesAwayNote($class),
                 self::_emptyResponse() + self::_conflictResponse(
                     _('Another record still refers to this one and the '
                         . 'database refused the delete. The message names '
@@ -4264,7 +4279,8 @@ class OpenAPI extends FOGBase
                         . 'than replaces. It never creates anything, and it '
                         . 'matches on nothing but the ids given: a body with '
                         . 'no ids matches nothing and succeeds without '
-                        . 'changing anything.') . self::_writeRuleNote($class),
+                        . 'changing anything.') . self::_writeRuleNote($class)
+                        . self::_lastAdminNote($class),
                     self::_acceptedResponse()
                     + self::_errorResponse(
                         '400',
@@ -4281,6 +4297,7 @@ class OpenAPI extends FOGBase
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
                         . ltrim(self::_nodeAddressTaken($class) . ' ')
                         . ltrim(self::_stateEnded($class) . ' ')
+                        . ltrim(self::_adminCheckBusy($class) . ' ')
                         . ltrim(self::_duplicateUpdate(true))
                     ),
                     [],
@@ -4726,6 +4743,8 @@ class OpenAPI extends FOGBase
             'imagewim' => 'GetWim',
             'imagewimimport' => 'ImportWim',
             'imagewimedition' => 'CreateWimEdition',
+            'imageengine' => 'GetEngineChange',
+            'imageenginechange' => 'ChangeEngine',
             'imagegenerations' => 'ListGenerations',
             'imagerestore' => 'RestoreGeneration',
             'imagegenerationdelete' => 'DeleteGeneration',
@@ -4803,6 +4822,8 @@ class OpenAPI extends FOGBase
             'imagewim' => 'Image',
             'imagewimimport' => 'Image',
             'imagewimedition' => 'Image',
+            'imageengine' => 'Image',
+            'imageenginechange' => 'Image',
             'imagegenerations' => 'Image',
             'imagerestore' => 'Image',
             'imagegenerationdelete' => 'Image',
@@ -5997,11 +6018,12 @@ class OpenAPI extends FOGBase
                 . 'the answer is 406, or 422 on `/api/v1`.');
         }
         if ('user' === $class) {
-            return ' ' . _('To change the name, password, type or API fields of another account, '
+            return ' ' . _('To change the name, password, type, API fields or `disabled` of another account, '
                 . 'the caller must hold every permission and site of that account. '
                 . 'The sign-in source, and the name of an account that has one, need full access. '
                 . 'A token with a scope list can change these fields of its own account only when the list covers the whole account. '
-                . 'Otherwise the answer is 403 and nothing is written.');
+                . 'Otherwise the answer is 403 and nothing is written. '
+                . 'No caller can disable their own account.');
         }
         if ('setting' === $class) {
             return ' ' . _('A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. '
@@ -6258,6 +6280,73 @@ class OpenAPI extends FOGBase
         return ' ' . _('Another `path` for a wim image that has an active '
             . 'task answers this too, and nothing is written. The same '
             . '`path` is not refused.');
+    }
+    /**
+     * The refusal of a delete that takes away more access than the caller
+     * holds (#3767). It starts with a space, to follow the text before it.
+     * Authorization::assertAdminRemainsAfterDelete() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _takesAwayNote($class)
+    {
+        if ('user' === $class) {
+            return ' ' . _('Deleting an account that holds a permission or a site the caller does not hold '
+                . 'answers 403, and nothing is deleted.');
+        }
+        if ('rolepermission' !== $class && isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
+            return ' ' . _('Taking away a role or a user group that gives a permission or a site the caller '
+                . 'does not hold answers 403, and nothing is deleted.');
+        }
+        return '';
+    }
+    /**
+     * The refusals of an edit of a permission, role or membership row: it
+     * takes more access away than the caller holds (#3767), or it takes the
+     * last administrator away (#3719). It starts with a space, to
+     * follow the text before it. Authorization::writeAdminLink() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _lastAdminNote($class)
+    {
+        if (!isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
+            return '';
+        }
+        // The edit takes the stored link away (#3767).
+        $takes = 'rolepermission' === $class ? '' : ' ' . _('An edit that changes the link also takes the stored role '
+            . 'or user group away. The caller must hold what that one gives too. '
+            . 'Otherwise the answer is 403 and nothing is written.');
+        return $takes . ' ' . _('An edit that would leave no administrator, or none who can sign in to the web interface, '
+            . 'answers 406, or 422 on `/api/v1`, and nothing is written.');
+    }
+    /**
+     * The sentence an edit adds when it can take an administrator away while
+     * another change holds the administrator check (#3719). It starts with a
+     * space, to follow the text before it. User::save() and
+     * Authorization::writeAdminLink() refuse it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _adminCheckBusy($class)
+    {
+        if (isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
+            return ' ' . _('An edit that changes the row answers this too while another '
+                . 'change to administrator access is in progress. '
+                . 'Nothing is written; try again.');
+        }
+        if ('user' !== $class) {
+            return '';
+        }
+        return ' ' . _('An edit that sets `apionly`, `authsource` or `disabled` answers this '
+            . 'too while another change to administrator access is in progress. '
+            . 'Nothing is written; try again.');
     }
     /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no
@@ -6526,6 +6615,18 @@ class OpenAPI extends FOGBase
             BootPin::MIN_MINUTES,
             BootPin::DEFAULT_MAX_MINUTES
         );
+    }
+    /**
+     * The schema of an imaging engine, in a body of the two engine routes.
+     *
+     * @return array
+     */
+    private static function _engineSchema()
+    {
+        return [
+            'type' => 'string',
+            'enum' => [ImagingEngine::PARTCLONE, ImagingEngine::WIM]
+        ];
     }
     /**
      * The optional request body of the two boot PIN routes.
@@ -7839,14 +7940,129 @@ class OpenAPI extends FOGBase
                         . 'recorded checksums. The request sets each node to '
                         . 'pending and returns at once. The service does the '
                         . 'work on its next pass, so read '
-                        . '`GET /image/{id}/integrity` for the result.'),
+                        . '`GET /image/{id}/integrity` for the result. An '
+                        . 'image that waits for data after a change of its '
+                        . 'imaging engine (`dataState` is not 0) is refused '
+                        . 'with 409.'),
                     [
                         '202' => self::_integrityRowsResponse(
                             _('Requested. The rows show the nodes as pending.')
                         ),
                         '404' => ['description' => _('No such image.')]
-                    ],
+                    ] + (self::$_v1 ? self::_conflictResponse(
+                        _('The image has no data: its imaging engine was changed. Nothing was requested.')
+                    ) : []),
                     [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/engine' => [
+                'get' => self::_op(
+                    '',
+                    'imageengine',
+                    _('Check if the imaging engine of an image can change'),
+                    _('Asks every enabled storage node if it holds data of '
+                        . 'the image, and changes nothing. A refused check is '
+                        . 'a 200 too: `allowed` is false, `token` is empty '
+                        . 'and `refusals` says why. Send the `token` with '
+                        . '`POST /image/{id}/engine`. Needs image.edit, '
+                        . 'because it opens an SSH session to each storage '
+                        . 'node.'),
+                    [
+                        '200' => [
+                            'description' => _('The answer of the check.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'from' => self::_engineSchema(),
+                                    'to' => self::_engineSchema(),
+                                    'allowed' => ['type' => 'boolean'],
+                                    'token' => [
+                                        'type' => 'string',
+                                        'description' => _('Identifies the state that the preview saw. Send it with the change. Do not parse it.')
+                                    ],
+                                    'refusals' => [
+                                        'type' => 'array',
+                                        'description' => _('Everything that stops the change.'),
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'code' => [
+                                                    'type' => 'string',
+                                                    'description' => _('A client must accept a code it does not know.')
+                                                ],
+                                                'text' => ['type' => 'string']
+                                            ]
+                                        ]
+                                    ],
+                                    'warnings' => [
+                                        'type' => 'array',
+                                        'description' => _('What to check before the next capture. A warning stops nothing.'),
+                                        'items' => ['type' => 'string']
+                                    ],
+                                    'schedules' => [
+                                        'type' => 'array',
+                                        'description' => _('The names of the active schedules that cannot run with the new engine.'),
+                                        'items' => ['type' => 'string']
+                                    ],
+                                    'notChecked' => [
+                                        'type' => 'array',
+                                        'description' => _('The disabled storage nodes that FOG did not check. '
+                                            . 'Old files can still be there. Delete them before you enable the node again.'),
+                                        'items' => ['type' => 'string']
+                                    ]
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('This version of FOG does not know the imaging engine of the image.')
+                    ),
+                    [self::_idParameter()]
+                ),
+                'post' => self::_op(
+                    '',
+                    'imageenginechange',
+                    _('Change the imaging engine of an image that has no data'),
+                    _('Stores the new engine, resets the capture settings to '
+                        . 'their defaults, revokes the boot PINs of the image, '
+                        . 'ends its open transfers and raises its generation. '
+                        . 'Then the image waits for data: capture it, or '
+                        . 'import a WIM file, before you deploy it. Every '
+                        . 'check of `GET /image/{id}/engine` runs again. '
+                        . 'Needs image.edit.'),
+                    [
+                        '200' => [
+                            'description' => _('The engine is changed.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'engine' => self::_engineSchema(),
+                                    'from' => self::_engineSchema(),
+                                    'generation' => ['type' => 'integer']
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The image has data or is in use, it already has this engine, or it changed after the preview. '
+                            . '`error` holds every reason.')
+                    ),
+                    [self::_idParameter()],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['engine', 'token'],
+                            'properties' => [
+                                'engine' => self::_engineSchema() + ['description' => _('The new engine.')],
+                                'token' => [
+                                    'type' => 'string',
+                                    'minLength' => 1,
+                                    'description' => _('The `token` of the `GET /image/{id}/engine` answer.')
+                                ]
+                            ]
+                        ]]]
+                    ]
                 )
             ],
             '/image/{id}/wim' => [
@@ -7973,7 +8189,7 @@ class OpenAPI extends FOGBase
                         ],
                         '404' => ['description' => _('No such image.')]
                     ] + self::_conflictResponse(
-                        _('The name is used, or the file is not the one that was imported and verified.')
+                        _('The name is used, or the file is not the one that was imported, or FOG has not verified it yet.')
                     ),
                     [self::_idParameter()],
                     [

@@ -1558,6 +1558,19 @@ abstract class FOGController extends FOGBase
             }
         }
     }
+    /** Refuse writes that would assign ordinary settings to maintenance hosts. */
+    protected function assertRegularHostAssignment(): void
+    {
+        if (isset($this->databaseFields['hostID'])
+            && \FOG\Items\Host::isRegularAssignmentTable($this->databaseTable)
+        ) {
+            \FOG\Items\Host::assertRegularAssignments([
+                $this->get('hostID'),
+                $this->original['hostID'] ?? null,
+            ]);
+        }
+    }
+
     /**
      * Stores data into the database.
      *
@@ -1576,6 +1589,7 @@ abstract class FOGController extends FOGBase
      */
     public function save()
     {
+        $this->assertRegularHostAssignment();
         // Before the try: the refusal is the caller's to answer, not a
         // failed write to log.
         $this->assertRequiredWhen();
@@ -3450,10 +3464,36 @@ abstract class FOGController extends FOGBase
      */
     protected function assocAdded($assocItem, $alterItem = '', $implicitCall = false)
     {
+        return $this->_assocChange($assocItem, $alterItem, $implicitCall)[0];
+    }
+    /**
+     * The ids assocSetter() would unlink, for a check before the save.
+     *
+     * @param string $assocItem    as for assocSetter()
+     * @param string $alterItem    as for assocSetter()
+     * @param bool   $implicitCall as for assocSetter()
+     *
+     * @return array
+     */
+    protected function assocDropped($assocItem, $alterItem = '', $implicitCall = false)
+    {
+        return $this->_assocChange($assocItem, $alterItem, $implicitCall)[1];
+    }
+    /**
+     * What assocSetter() would do now.
+     *
+     * @param string $assocItem    as for assocSetter()
+     * @param string $alterItem    as for assocSetter()
+     * @param bool   $implicitCall as for assocSetter()
+     *
+     * @return array the ids to link, and the ids to unlink
+     */
+    private function _assocChange($assocItem, $alterItem, $implicitCall)
+    {
         $alterItem = strtolower($alterItem ?: $assocItem);
         $plural = "{$alterItem}s";
         if (!$this->isDirty($plural)) {
-            return [];
+            return [[], []];
         }
         $id = (int)$this->get('id');
         $cur = $id < 1 ? [] : Route::getIds(
@@ -3461,8 +3501,12 @@ abstract class FOGController extends FOGBase
             [strtolower(self::shortName($this)) . 'ID' => $id],
             "{$alterItem}ID"
         );
+        $items = self::positiveIntIds($this->get($plural));
 
-        return $this->_assocToAdd($plural, self::positiveIntIds($this->get($plural)), $cur);
+        return [
+            $this->_assocToAdd($plural, $items, $cur),
+            $this->_assocToRemove($plural, $items, $cur)
+        ];
     }
     /**
      * The ids to add to an association: what the caller added to the list as
@@ -3482,6 +3526,25 @@ abstract class FOGController extends FOGBase
                 : (array)$items,
             (array)$cur
         );
+    }
+    /**
+     * The ids to unlink: in the table and not in $items. With a list as
+     * first read, only what this object dropped; see assocSetter().
+     *
+     * @param string $plural the association list
+     * @param array  $items  the list this object holds, positive integers
+     * @param array  $cur    the ids linked in the database now
+     *
+     * @return array
+     */
+    private function _assocToRemove($plural, $items, $cur)
+    {
+        return array_key_exists($plural, $this->assocBaseline)
+            ? array_intersect(
+                array_diff(self::positiveIntIds($this->assocBaseline[$plural]), $items),
+                (array)$cur
+            )
+            : array_diff((array)$cur, (array)$items);
     }
     /**
      * Sets values for associative fields.
@@ -3547,19 +3610,14 @@ abstract class FOGController extends FOGBase
         // list was read lazily and edited in memory, so any link another
         // writer added after that read is in $cur and not in $items: diffing
         // $cur against $items would delete it. With the list as first read
-        // ($base) the caller's own work is $items against $base: the links
+        // (assocBaseline) the caller's own work is $items against it: the links
         // it dropped, and the links it added. A link it dropped that is
         // already gone, or one it added that is already there, is left alone.
         // An object with no read of this list (new, or built from an array)
-        // has no $base and diffs the whole table as it always did.
-        $base = array_key_exists($plural, $this->assocBaseline)
-            ? self::positiveIntIds($this->assocBaseline[$plural])
-            : null;
-
+        // has no baseline and diffs the whole table as it always did.
+        //
         // Determine items to remove (in $cur but not in $items).
-        $rem = null === $base
-            ? array_diff((array)$cur, (array)$items)
-            : array_intersect(array_diff($base, $items), (array)$cur);
+        $rem = $this->_assocToRemove($plural, $items, $cur);
         if (count($rem ?: [])) {
             Route::deletemass(
                 $classCall,

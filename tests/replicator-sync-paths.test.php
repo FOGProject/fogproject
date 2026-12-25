@@ -494,6 +494,8 @@ FOGService::$DB = new StampDb();
 $svc = dirname(__DIR__) . '/packages/web/src/Service';
 require_once $svc . '/NodeReportClient.php';
 require_once $svc . '/NodeWrites.php';
+// The data state that the image list asks for (#3690).
+require_once dirname($svc) . '/Util/ImagingEngine.php';
 require_once $svc . '/FOGReplicator.php';
 require_once $svc . '/SyncReplicator.php';
 

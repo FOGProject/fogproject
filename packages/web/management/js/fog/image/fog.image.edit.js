@@ -601,6 +601,7 @@
         wimCall('importwim', {index: wimSelected(), fileId: wimFileId}, function(answer) {
             if (answer) {
                 wimStatus(answer.index);
+                $('#image-note-srvsize, #image-info-srvsize').text(answer.serverSize);
                 wimAgain();
             }
         });
@@ -620,6 +621,120 @@
                     + '</td><td class="image-wim-again">' + (wimGone ? $.escapeHtml(wimI18n.again || '') : '') + '</td></tr>'
             );
         }, true);
+    });
+
+    // ---------------------------------------------------------------
+    // CHANGE ENGINE (#3690). The button and its modal are there only for a
+    // user who may edit the image. The modal asks the server first, and
+    // offers the change only when nothing stops it. The text comes from PHP
+    // in a data attribute.
+    var engineModal = $('#image-engine-modal'),
+        engineI18n = $('#image-engine-text').data('i18n') || {},
+        engineSend = $('#image-engine-send'),
+        // Raised by each request and when the modal closes: an answer that is
+        // older than that is dropped.
+        engineSeq = 0,
+        // The answer that the modal shows, null when it offers no change.
+        engineAnswer = null;
+
+    function engineList(selector, texts) {
+        var html = '';
+        $.each(texts || [], function(i, text) {
+            html += '<li>' + $.escapeHtml(text) + '</li>';
+        });
+        $(selector).html(html).toggleClass('d-none', html === '');
+    }
+
+    // Draws the modal. What is not given is empty, so no part of an older
+    // answer stays.
+    function engineShow(parts) {
+        var skipped = parts.notChecked || [],
+            schedules = parts.schedules || [];
+        engineAnswer = parts.answer || null;
+        $('#image-engine-question').text(parts.question || '');
+        engineList('#image-engine-refusals', parts.refusals);
+        engineList('#image-engine-warnings', parts.warnings);
+        $('#image-engine-schedules-text').text(schedules.length ? engineI18n.schedules : '');
+        engineList('#image-engine-schedules', schedules);
+        $('#image-engine-not-checked').text(
+            // A function: a "$&" in a name is no pattern then.
+            skipped.length ? String(engineI18n.notChecked || '').replace('%s', function() {
+                return skipped.join(', ');
+            }) : ''
+        );
+        $('#image-engine-error').text(parts.error || '').toggleClass('d-none', !parts.error);
+        engineSend.toggleClass('d-none', !engineAnswer).prop('disabled', !engineAnswer);
+    }
+
+    function enginePreview(answer) {
+        var names = {name: answer.name, from: answer.fromName, to: answer.toName};
+        if (!answer.allowed) {
+            engineShow({
+                question: engineI18n.refused,
+                refusals: $.map(answer.refusals || [], function(refusal) {
+                    return refusal.text;
+                }),
+                notChecked: answer.notChecked
+            });
+            return;
+        }
+        engineShow({
+            answer: answer,
+            // In one pass, so a name with "{to}" in it stays as it is.
+            question: String((answer.to === 'wim' ? engineI18n.toWim : engineI18n.toPartclone) || '')
+                .replace(/\{(name|from|to)\}/g, function(all, key) {
+                    return names[key];
+                }),
+            warnings: [engineI18n.reset, engineI18n.unsaved].concat(answer.warnings || []),
+            schedules: answer.schedules,
+            notChecked: answer.notChecked
+        });
+    }
+
+    function engineCall(sub, data, done) {
+        var mySeq = ++engineSeq;
+        $.apiCall(
+            'post',
+            '../management/index.php?node=' + Common.node + '&sub=' + sub,
+            // NOT "id", for the reason the boot PIN request gives above.
+            $.extend({imageid: Common.id}, data),
+            function(err, answer) {
+                if (!err && answer) {
+                    done(answer, mySeq !== engineSeq);
+                    return;
+                }
+                if (mySeq === engineSeq) {
+                    engineShow({error: (answer && answer.error) || engineI18n.failed});
+                }
+            }
+        );
+    }
+
+    $('#image-engine-change').on('click', function(e) {
+        e.preventDefault();
+        engineShow({question: engineI18n.loading});
+        engineModal.modal('show');
+        engineCall('enginepreview', {}, function(answer, stale) {
+            if (!stale) {
+                enginePreview(answer);
+            }
+        });
+    });
+    engineSend.on('click', function(e) {
+        e.preventDefault();
+        if (!engineAnswer) {
+            return;
+        }
+        engineSend.prop('disabled', true);
+        engineCall('changeengine', {engine: engineAnswer.to, token: engineAnswer.token}, function() {
+            // Also when the modal is closed by now: the engine is changed, so
+            // this page shows the old one.
+            window.location.reload();
+        });
+    });
+    engineModal.on('hidden.bs.modal', function() {
+        engineSeq++;
+        engineShow({});
     });
 
     // ---------------------------------------------------------------

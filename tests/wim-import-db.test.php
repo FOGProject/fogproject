@@ -19,6 +19,8 @@
  *  2. Each refusal: its text, its code, and nothing changed.
  *  3. Two at once: a held folder lock, an active task, an edit of the path.
  *  4. A call that fails, on SSH or in the database, rolls back all of it.
+ *     An image that waits for data (#3690) leaves that state only with a
+ *     successful import, in the write that raises its generation.
  *  5. A capture sets the values back. Another path does it too, and raises
  *     the generation of every WIM image that has one. A restore takes the
  *     values of its own generation. An archived import whose file changed
@@ -800,6 +802,62 @@ $pdo->exec("CREATE TRIGGER `wid_no_save` BEFORE UPDATE ON `images` FOR EACH ROW 
 $got = $import(2);
 $pdo->exec('DROP TRIGGER `wid_no_save`');
 $t->check('a save that fails is a 500, and nothing is changed: ' . json_encode($got), $general === $got && $before === $world());
+
+// --------------------------------- an image that waits for data (#3690)
+
+$awaiting = static function () use ($seed, $pdo) {
+    $seed();
+    $pdo->exec('UPDATE `images` SET `imageDataState` = 1 WHERE `imageID` = 1');
+};
+$dataState = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT `imageDataState` FROM `images` WHERE `imageID` = 1')->fetchColumn();
+};
+// Every write of the images table, as it changes the two columns.
+$pdo->exec('CREATE TABLE `wid_writes` (`g0` INT, `g1` INT, `s0` INT, `s1` INT)');
+$awaiting();
+$pdo->exec(
+    'CREATE TRIGGER `wid_log` BEFORE UPDATE ON `images` FOR EACH ROW INSERT INTO `wid_writes`'
+    . ' VALUES (OLD.`imageGeneration`, NEW.`imageGeneration`, OLD.`imageDataState`, NEW.`imageDataState`)'
+);
+$got = $import(2);
+$pdo->exec('DROP TRIGGER `wid_log`');
+$t->check(
+    'an import of an image that waits for data sets the data state to 0: ' . json_encode($got),
+    is_array($got) && 0 === $dataState() && 5 === $row()[2]
+);
+$writes = $pdo->query('SELECT * FROM `wid_writes`')->fetchAll(\PDO::FETCH_NUM);
+$moved = array_values(array_filter($writes, static function ($w) {
+    return $w[0] !== $w[1] || $w[2] !== $w[3];
+}));
+$t->check(
+    'the data state and the generation change in one write: ' . json_encode($moved),
+    1 === count($moved) && [4, 5, 1, 0] === array_map('intval', $moved[0])
+);
+$pdo->exec('DROP TABLE `wid_writes`');
+foreach ([
+    'a file that does not parse' => [$write(['magic' => 'MZ345678']), 1],
+    'an index that is not there' => [static function () {
+    }, 6],
+] as $what => list($change, $index)) {
+    $awaiting();
+    $change();
+    $got = $import($index);
+    $t->check(
+        "$what: the import is refused and the image still waits for data: " . json_encode($got),
+        is_string($got) && 1 === $dataState() && 4 === $row()[2]
+    );
+}
+// Both tables are written after the save of the image, in its transaction.
+foreach (['imageManifestFiles', 'imageVerifications'] as $table) {
+    $awaiting();
+    $pdo->exec("RENAME TABLE `$table` TO `wid_away`");
+    $got = $import(2);
+    $pdo->exec("RENAME TABLE `wid_away` TO `$table`");
+    $t->check(
+        "a database error at $table: the image still waits for data: " . json_encode($got),
+        $general === $got && 1 === $dataState() && 4 === $row()[2]
+    );
+}
 
 // ---------------------------------------------- 5. what resets the values
 
@@ -1686,6 +1744,11 @@ $t->check(
         && [2, 20000000000, 5, 'win11'] === $row()
 );
 $t->check('the page writes the same audit row', [$rowOf2] === $audits());
+$size = (int)$pdo->query('SELECT `imageServerSize` FROM `images` WHERE `imageID` = 1')->fetchColumn();
+$t->check(
+    "the page answers the stored size on server, so it needs no reload (#3730): $size " . json_encode($body['serverSize'] ?? null),
+    $size > 1024 && sprintf('%.2f KiB', $size / 1024) === ($body['serverSize'] ?? null)
+);
 $seed();
 $before = $world();
 foreach ([0 => [400, 'index must be a whole number, 1 or more.'], 6 => [400, 'image.wim has no index 6.'], 3 => [409, 'Index 3 has no Windows installation that FOG can deploy.']] as $index => $want) {

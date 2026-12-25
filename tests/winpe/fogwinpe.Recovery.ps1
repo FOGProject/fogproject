@@ -9,10 +9,11 @@
 #   -Bytes     the size of winre.wim in the image
 #   -StagingMiB  the size of the staging partition (Add-FogRecovery runs)
 #   -Fail      the step that fails, '' for none:
-#              size, letter, create, copy (the copy has another size),
+#              size, letter, create, acl (icacls, its exit code), copy (the
+#              copy has another size),
 #              setreimage, info (its exit code), path (neither the output nor
 #              ReAgent.xml names the folder), xml (only ReAgent.xml names it:
-#              a success), mark
+#              a success), noguid (bcdedit names no loader entry), enable, mark
 #   -Throw     the step of -Fail throws an exception instead
 #   -UndoFails the last undo script fails
 #   -FinishFails  the plain finish fails
@@ -82,6 +83,21 @@ function Invoke-FogNative {
         if ('path' -eq $Fail -or 'xml' -eq $Fail) { $path = '' }
         return @('Windows RE status:         Disabled', "Windows RE location:       $path")
     }
+    if ('icacls.exe' -eq $Exe) {
+        if (Failing 'acl') { $global:LASTEXITCODE = 1337 }
+        return @('processed file: R:\Recovery')
+    }
+    if ('bcdedit.exe' -eq $Exe) {
+        # As bcdedit /v prints an entry: its own identifier first, then others.
+        $id = '{11111111-2222-3333-4444-55555555aaaa}'
+        if (Failing 'noguid') { return @('The boot configuration data store could not be opened.') }
+        return @('Windows Boot Loader', '-------------------', "identifier              $id",
+            'inherit                 {6efb52bf-1766-41db-a6b3-0ee5eff72bd7}')
+    }
+    if ('/enable' -eq $Arguments[0]) {
+        if (Failing 'enable') { $global:LASTEXITCODE = 4 }
+        return @('REAGENTC.EXE: Operation Successful.')
+    }
 }
 function Get-FogFileSize {
     param([string]$Path)
@@ -94,7 +110,9 @@ function Get-FogFileSize {
     return $script:Bytes
 }
 function Test-FogDriveLetter { param([string]$Letter) Note "letter $Letter"; return (Failing 'letter') }
-function Copy-FogRecoveryFile { Note 'copy' }
+# The two file commands of the real Copy-FogRecoveryFile: Linux has no drive R:.
+function New-Item { param($ItemType, [switch]$Force, $Path) Note "folder $Path" }
+function Copy-Item { param($LiteralPath, $Destination, [switch]$Force) Note "copy $LiteralPath to $Destination" }
 function Send-FogWarning { param([string]$Text) Note "warning $Text" }
 function Stop-FogTask { param([string]$Message) Note "stop $Message"; exit 1 }
 

@@ -463,7 +463,7 @@ class RemotePull extends FOGBase
      * friendly key => images column.
      *
      * The engine is not here. ImagePullRemoteSource::done() writes these
-     * columns on every pull, and the engine is fixed at creation (#3577).
+     * columns on every pull, and a pull never changes the engine (#3577).
      * wimRecovery is not here either: only the pick copies it (#3578).
      *
      * @var array
@@ -665,13 +665,10 @@ class RemotePull extends FOGBase
         if ('.' === $path || '..' === $path || \FOG\Util\SyncPathRules::hasDotFolder($path)) {
             return _('The image path has a . or .. folder. Use a path without them.');
         }
-        $reserved = [
-            'dev',
-            'postdownloadscripts',
-            'postinitscripts',
-            ImagePull::PULL_DIR,
-            \FOG\Util\ImageChunker::CHUNK_DIR
-        ];
+        $reserved = array_merge(
+            Image::RESERVED_FOLDERS,
+            [ImagePull::PULL_DIR, \FOG\Util\ImageChunker::CHUNK_DIR]
+        );
         if (in_array(strtolower($path), $reserved, true)) {
             return _('Please choose a different filename/path as this is reserved');
         }

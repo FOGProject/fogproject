@@ -98,6 +98,7 @@ abstract class TaskingElement extends FOGBase
                     header('X-FOG-Task: none');
                 }
                 self::getHostItem(false);
+                MaintenanceInventory::requireProof(self::$Host);
                 $this->Task = self::$Host
                     ->get('task');
                 // Only the host flow can come back without a task. A task

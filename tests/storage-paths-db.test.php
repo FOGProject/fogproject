@@ -155,6 +155,17 @@ try {
 }
 $t->check('the image still resolves to its assigned pool and alias',
     ['path' => '/separate-pool', 'ftppath' => '/separate-ftp'] === StoragePaths::resolve($explicit, $node));
+$t->check('legacy pulls permit a legacy unassigned image and refuse assigned images',
+    StoragePaths::usesLegacyImageRoot(1, 1) && !StoragePaths::usesLegacyImageRoot(2, 1));
+try {
+    StoragePaths::resolve($explicit, $node, true);
+    $t->check('a local read refuses a pool without its recorded filesystem', false);
+} catch (\RuntimeException $e) {
+    $t->check('a local read refuses a pool without its recorded filesystem',
+        strpos($e->getMessage(), '/separate-pool') !== false);
+}
+$t->check('local reads keep the legacy root behavior',
+    '/edited/images' === StoragePaths::resolve($image, $node, true)['path']);
 
 $pdo->exec("CREATE TRIGGER refuse_default_switch BEFORE UPDATE ON storageNodePaths "
     . "FOR EACH ROW BEGIN IF NEW.snpID = $new AND NEW.snpDefault = 1 THEN SIGNAL SQLSTATE '45000' "
@@ -174,6 +185,13 @@ StoragePaths::changeDefault(1, $new);
 StoragePaths::changeDefault(1, $new);
 $t->check('implicit image is explicitly preserved on its old root and alias',
     ['path' => '/edited/images', 'ftppath' => '/edited/ftp'] === StoragePaths::resolve($image, $node));
+try {
+    StoragePaths::resolve($image, $node, true);
+    $t->check('a preserved explicit assignment on the legacy root still checks the filesystem', false);
+} catch (\RuntimeException $error) {
+    $t->check('a preserved explicit assignment on the legacy root still checks the filesystem',
+        strpos($error->getMessage(), '/edited/images') !== false);
+}
 $t->check('existing explicit assignment is preserved',
     ['path' => '/separate-pool', 'ftppath' => '/separate-ftp'] === StoragePaths::resolve($explicit, $node));
 $t->check('known copy outside the current group stays on its old root', '/edited/images' === StoragePaths::resolve(new Image(5), $node)['path']);
@@ -200,4 +218,37 @@ try {
 } catch (\RuntimeException $e) {
     $t->check('moving copy refuses new use', strpos($e->getMessage(), 'being moved') !== false);
 }
+
+// The refusals of a local read, on a real directory. Each asserts its own
+// message, so that a later refusal cannot stand in for a removed one.
+$base = realpath(sys_get_temp_dir()) . '/storage-paths-' . getmypid() . '-' . bin2hex(random_bytes(3));
+mkdir($base . '/real', 0777, true);
+symlink($base . '/real', $base . '/link');
+register_shutdown_function(static function () use ($base) {
+    @unlink($base . '/link');
+    @rmdir($base . '/real');
+    @rmdir($base);
+});
+$pdo->exec(
+    "INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmRootPath, ngmFTPPath, "
+    . "ngmHostname, ngmIsExternal, ngmUser) VALUES (4, 'local', 2, '/legacy4', '/legacy4', '192.0.2.40', 0, 'test')"
+);
+$pdo->prepare(
+    'INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpDefault, snpEnabled) VALUES (4, ?, ?, 1, 1)'
+)->execute([$base . '/real', $base . '/real']);
+$refusal = static function (): string {
+    try {
+        StoragePaths::resolve(new Image(3), new StorageNode(4), true);
+        return '';
+    } catch (\RuntimeException $e) {
+        return $e->getMessage();
+    }
+};
+$t->check('a local read refuses a pool that has no recorded UUID',
+    "No filesystem UUID recorded for storage path $base/real" === $refusal());
+$pdo->prepare('UPDATE storageNodePaths SET snpPath = ?, snpFilesystemUUID = ? WHERE snpNodeID = 4')
+    ->execute([$base . '/link', 'ffff-0000']);
+$t->check('a local read refuses a symlinked pool root', "Storage path $base/link is unavailable" === $refusal());
+$t->check('a default pool away from the legacy root does not count as the legacy root',
+    !StoragePaths::usesLegacyImageRoot(3, 4));
 $t->finish();

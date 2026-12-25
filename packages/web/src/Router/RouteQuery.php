@@ -21,6 +21,7 @@ use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Db\DatabaseManager;
+use FOG\Items\Host;
 use FOG\Items\MulticastSession;
 use FOG\Items\User;
 
@@ -78,6 +79,12 @@ final class RouteQuery extends FOGBase
      * @var string|null
      */
     private static $_requestFilter = null;
+    /**
+     * The routed classes whose rows describe one host. A row of a temporary
+     * maintenance host is hidden as the host is (#3146). Its tasks stay in
+     * the lists: an administrator cancels them there.
+     */
+    const HOST_DETAIL_CLASSES = ['macaddressassociation', 'inventory'];
     /**
      * Records the dispatched route's ?filter=, if it takes one.
      *
@@ -222,6 +229,14 @@ final class RouteQuery extends FOGBase
             );
             if (null !== $part) {
                 $parts[] = $part;
+            }
+        }
+        // Reads only: a bulk write asks for each of its rows to match, and a
+        // row that is gone would then refuse a write that passes today.
+        if (!$write && in_array($classname, self::HOST_DETAIL_CLASSES, true)) {
+            $regular = Host::regularHostWhere($col($fields['hostID']));
+            if (null !== $regular) {
+                $parts[] = sprintf('(%s IS NULL OR %s)', $col($fields['hostID']), $regular);
             }
         }
         return count($parts) ? implode(' AND ', $parts) : null;
@@ -402,15 +417,17 @@ final class RouteQuery extends FOGBase
         $classname = strtolower((string)$class);
         $classVars = RouteRead::_classVars($classname);
         $table = $table ?? $classVars['databaseTable'];
-        return self::_andWhere(
-            Authorization::scopedObjectWhere(
-                $classname,
-                sprintf('`%s`.`%s`', $table, $classVars['databaseFields']['id'])
-            ),
+        $id = sprintf('`%s`.`%s`', $table, $classVars['databaseFields']['id']);
+        $where = self::_andWhere(
+            Authorization::scopedObjectWhere($classname, $id),
             $scope->ownerRuleOn()
                 ? self::_ownerScopeWhere($classname, $classVars, $table, $write)
                 : null
         );
+        // Reports that use the shared site boundary still hide temporary
+        // reservations, including from unscoped administrators.
+        return !$write && 'host' === $classname
+            ? self::_andWhere($where, Host::regularHostWhere($id)) : $where;
     }
     /**
      * Whether the caller may see and change every row a bulk action names.
@@ -542,6 +559,14 @@ final class RouteQuery extends FOGBase
             foreach (RouteEntityWrite::_hopHostIDs($classname, [$class->get($hop)]) as $id) {
                 $owners['host'][] = $id;
             }
+        }
+        if (in_array($classname, self::HOST_DETAIL_CLASSES, true)
+            && (new Host())->set('id', (int)$class->get('hostID'))->isMaintenanceOnly()
+        ) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound(Problem::entity())
+            );
         }
         foreach ($owners as $node => $ids) {
             foreach (RouteEntityWrite::_positiveIds($ids) as $id) {
@@ -1695,10 +1720,9 @@ final class RouteQuery extends FOGBase
      */
     public static function _requestScopeWhere($classname, $idExpr)
     {
-        if ('cli' === PHP_SAPI) {
-            return null;
-        }
-        return Authorization::scopedObjectWhere($classname, $idExpr);
+        $where = 'cli' === PHP_SAPI ? null : Authorization::scopedObjectWhere($classname, $idExpr);
+        return 'host' === $classname
+            ? self::_andWhere($where, Host::regularHostWhere($idExpr)) : $where;
     }
     /**
      * Builds the sql statement.

@@ -297,6 +297,11 @@ class TaskQueue extends TaskingElement
             return '##@GO nofirmware';
         }
         $answer = '##@GO';
+        $start = [
+            'stateID' => self::getProgressState(),
+            'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
+            'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+        ];
         $saved = null;
         $Session = $this->_multicastSession();
         if (FirmwareApproval::STAGE_RUNNING !== $stage
@@ -317,6 +322,7 @@ class TaskQueue extends TaskingElement
             // A host back from a capsule reboot is never held.
             try {
                 FirmwareHold::assertMayStart($this->Task);
+                $saved = $this->_startFirmware($start);
             } catch (\Exception $e) {
                 if (0 !== strpos($e->getMessage(), FirmwareHold::PREFIX)) {
                     throw $e;
@@ -326,13 +332,8 @@ class TaskQueue extends TaskingElement
                     substr($e->getMessage(), strlen(FirmwareHold::PREFIX))
                 );
             }
-        }
-        if ('##@GO' === $answer) {
-            $saved = $this->Task->saveLive([
-                'stateID' => self::getProgressState(),
-                'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
-                'firmwareStage' => FirmwareApproval::STAGE_RUNNING
-            ]);
+        } else {
+            $saved = $this->Task->saveLive($start);
         }
         if (false === $saved) {
             throw $this->_taskEnded();
@@ -341,6 +342,36 @@ class TaskQueue extends TaskingElement
             throw new \Exception(_('Failed to update Task'));
         }
         return $answer;
+    }
+    /**
+     * Save the start of a firmware task.
+     *
+     * A write grant of a temporary host shares the firmware limit (#3146).
+     * With those updates on, the limit is read again and the start is saved
+     * under one lock, so two hosts cannot take the last place. Only these
+     * two run under it: the node checks of a check-in can wait on the
+     * network, and would hold every other firmware check-in.
+     *
+     * @param array $fields the fields that start the task
+     * @param callable|null $also a database write in the same start transaction
+     *
+     * @throws \Exception the hold message when the task must wait
+     *
+     * @return bool|null as Task::saveLive()
+     */
+    private function _startFirmware(array $fields, ?callable $also = null)
+    {
+        if (!MaintenanceInventory::enabled(MaintenanceInventory::UPDATE)) {
+            return $this->Task->saveLive($fields, $also);
+        }
+        $saved = null;
+        if (!FirmwareHold::withMaintenanceAdmission(function () use ($fields, $also, &$saved): void {
+            FirmwareHold::assertMayStart($this->Task);
+            $saved = $this->Task->saveLive($fields, $also);
+        })) {
+            throw new \Exception(FirmwareHold::PREFIX . _('Firmware admission is busy; retry in a moment.'));
+        }
+        return $saved;
     }
     /**
      * Handles task checkin
@@ -366,7 +397,12 @@ class TaskQueue extends TaskingElement
                 ) {
                     ArchiveUnicast::assertRunner($runner);
                 } else {
-                    ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
+                    ImagingEngine::assertAllowed(
+                        $this->Image,
+                        $this->Task->isMulticast(),
+                        $runner,
+                        (bool)$this->Task->isCapture()
+                    );
                 }
             }
             // A multicast host updates its firmware before it joins (#3147).
@@ -714,14 +750,31 @@ class TaskQueue extends TaskingElement
                 }
             }
             // Only a committed admission can supply the generation to checkout.
-            $saved = $this->Task->saveLive($fields, function () use ($join, $deployment) {
-                if (null !== $join) {
-                    $join();
-                }
-                if (null !== $deployment && !TaskLog::recordState($this->Task, '', $deployment)) {
+            $recordDeployment = null === $deployment ? null : function () use ($deployment): void {
+                if (!TaskLog::recordState($this->Task, '', $deployment)) {
                     throw new \PDOException('the deployment handoff was not logged');
                 }
-            });
+            };
+            if (null === $MulticastSession
+                && FirmwareHold::appliesTo($this->Task)
+                && $priorState !== (int)self::getProgressState()
+            ) {
+                try {
+                    $saved = $this->_startFirmware($fields, $recordDeployment);
+                } catch (\Exception $e) {
+                    Audit::markOutcome(Audit::FAILED, 'the firmware start was held or failed; it was not started');
+                    throw $e;
+                }
+            } else {
+                $saved = $this->Task->saveLive($fields, function () use ($join, $recordDeployment) {
+                    if (null !== $join) {
+                        $join();
+                    }
+                    if (null !== $recordDeployment) {
+                        $recordDeployment();
+                    }
+                });
+            }
             if (null === $saved) {
                 Audit::markOutcome(Audit::FAILED, 'task save failed');
                 throw new \Exception(_('Failed to update Task'));
@@ -1717,14 +1770,15 @@ class TaskQueue extends TaskingElement
      * files there. So an inner image that is not at this location counts when
      * its folder is on the node. A lookup that fails counts as "it is there".
      *
-     * A kept copy of another image in the folder counts too: see
-     * Image::keptCopyInside().
+     * A kept copy of another image in the folder counts too, also when that
+     * image is in Recently Deleted: see Image::keptCopyInside().
      *
      * The text names the outer path as the one to change. A path change moves
      * no files, so with a new path for the inner image its files would stay in
      * this folder with nothing to protect them.
      *
-     * @throws \Exception also when the images or the node cannot be read
+     * @throws \Exception also when the images, Recently Deleted or the node
+     *                    cannot be read
      *
      * @return void
      */
@@ -1751,7 +1805,14 @@ class TaskQueue extends TaskingElement
                         break;
                     }
                 }
-                $copy = $found ? null : Image::keptCopyInside(self::$FOGSSH, $dest, $imageID);
+                $copy = $found ? null : Image::keptCopyInside(
+                    self::$FOGSSH,
+                    $dest,
+                    (int)$this->StorageNode->get('storagegroupID'),
+                    (string)$this->StorageNode->get('ip'),
+                    $root,
+                    $imageID
+                );
             } catch (\Throwable $e) {
                 // The text that captureDestinationExists() has for this.
                 throw new \Exception(
@@ -1775,7 +1836,9 @@ class TaskQueue extends TaskingElement
         if ($copy) {
             throw new \Exception(
                 sprintf(
-                    _('The folder of image %1$s contains %2$s, a kept copy of image %3$s, so this capture would remove that copy. Nothing was moved or deleted. Move the copy out of that folder, or change the image path of %1$s to a folder of its own.'),
+                    $copy['binned']
+                        ? _('The folder of image %1$s contains %2$s, a kept copy of image %3$s, which is in Recently Deleted. This capture would remove that copy. Nothing was moved or deleted. Move the copy out of that folder, or change the image path of %1$s to a folder of its own.')
+                        : _('The folder of image %1$s contains %2$s, a kept copy of image %3$s, so this capture would remove that copy. Nothing was moved or deleted. Move the copy out of that folder, or change the image path of %1$s to a folder of its own.'),
                     $this->Image->get('name'),
                     $copy['path'],
                     $copy['name']
@@ -2159,8 +2222,11 @@ class TaskQueue extends TaskingElement
         $generation = (int)$this->Image->get('generation') + 1;
         $this->Image->set('generation', $generation);
         // #3574: the capture replaced an imported WIM file. Its own file has
-        // one index and an image.json.
-        $this->Image->set('wimIndex', 1)->set('wimAppliedBytes', 0);
+        // one index and an image.json. The image has data of its engine again
+        // (#3690).
+        $this->Image->set('wimIndex', 1)
+            ->set('wimAppliedBytes', 0)
+            ->set('dataState', ImagingEngine::DATA_READY);
         $generationSaved = $this->Image
             ->set(
                 'deployed',
@@ -2281,7 +2347,10 @@ class TaskQueue extends TaskingElement
                 ) {
                     ArchiveUnicast::assertRunner($runner);
                 } else {
-                    ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
+                    // true: the data state does not matter here (#3690). The
+                    // disk is written already, and FOS repeats a refused
+                    // checkout with no end. The check-in is the gate.
+                    ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner, true);
                 }
             }
             Audit::record([

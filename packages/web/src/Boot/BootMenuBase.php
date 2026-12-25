@@ -73,7 +73,7 @@ abstract class BootMenuBase extends FOGBase
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
         'diskselect', 'fwfirst', 'fwafter', 'captureautorepair', 'wimcompress',
-        'cleanbootentries',
+        'cleanbootentries', 'confirmreboot',
         'wimindex', 'wimappliedbytes', 'wimrecovery',
     ];
     /**
@@ -206,7 +206,8 @@ abstract class BootMenuBase extends FOGBase
         $reason = ImagingEngine::refusal(
             $Image,
             false,
-            ImagingEngine::RUNNER_WINPE
+            ImagingEngine::RUNNER_WINPE,
+            (bool)$TaskType->isCapture()
         );
         if ('' !== $reason) {
             return $reason;
@@ -233,6 +234,12 @@ abstract class BootMenuBase extends FOGBase
      */
     public function getTasking()
     {
+        // A temporary task's boot proof goes only to the authenticated
+        // menu request that reserved it. A MAC-only boot cannot resume it.
+        if (self::$Host->isMaintenanceOnly()) {
+            $this->printDefault();
+            return;
+        }
         $Task = self::$Host->get('task');
         if (!$Task->isValid() || $Task->isSnapinTasking()) {
             $this->printDefault();
@@ -303,8 +310,12 @@ abstract class BootMenuBase extends FOGBase
                     } elseif (!$archived && !$archiveMulticast) {
                         // A task of an edition is a WIM task (#3571). FOS must
                         // not run it when its image has another engine now.
-                        $reason = ImagingEngine::refusal($Image, $TaskType->isMulticast())
-                            ?: WimEdition::taskRefusal($Task, $Image);
+                        $reason = ImagingEngine::refusal(
+                            $Image,
+                            $TaskType->isMulticast(),
+                            ImagingEngine::RUNNER_FOS,
+                            (bool)$TaskType->isCapture()
+                        ) ?: WimEdition::taskRefusal($Task, $Image);
                         if ('' !== $reason) {
                             $this->_printDeployRefused($reason);
                             return;
@@ -1233,7 +1244,7 @@ abstract class BootMenuBase extends FOGBase
         if (null !== $archive) {
             ArchiveUnicast::assertRunner($runner);
         } elseif ($imagingTasks || $TaskType->isMulticast()) {
-            ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner);
+            ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner, (bool)$TaskType->isCapture());
         }
         if ($TaskType->isInitNeededTasking()) {
             // No OS (a task with no image, or an image with no OS set) sends
@@ -1635,11 +1646,22 @@ abstract class BootMenuBase extends FOGBase
             // path (falseTasking) builds its own array, so it never
             // carries it.
             'taskinfo=1',
+            self::intermediateRebootArg(),
             $TaskType->get('kernelArgs'),
             isset($kargs) ? $kargs : '',
             self::$Host->get('kernelArgs'),
         ];
         return array_merge($args, $archiveArgs);
+    }
+
+    /**
+     * The same Boot Setting applies to menu boots and to FOS tasks.
+     */
+    protected static function intermediateRebootArg(): string
+    {
+        return '1' === self::getSetting('FOG_REGISTRATION_SB_CONFIRM_REBOOT')
+            ? 'confirmreboot=1'
+            : '';
     }
 
     /**

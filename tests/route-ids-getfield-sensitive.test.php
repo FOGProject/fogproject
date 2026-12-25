@@ -115,6 +115,11 @@ class FakeDB
     public $log = [];
     private $_result;
 
+    public function link()
+    {
+        return null;
+    }
+
     public function query($sql, $a = [], $params = [])
     {
         $this->log[] = $sql;

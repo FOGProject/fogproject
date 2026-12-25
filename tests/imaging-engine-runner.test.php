@@ -17,6 +17,8 @@
  *  - edge input: case, an empty engine, an unknown engine, an array, the
  *    query string only, winpever 0, 999, 01, empty or an array. (Edge
  *    spaces never reach here: Initiator::sanitizeItems() trims $_POST.)
+ *  - the data state (#3690): state x engine x capture through
+ *    dataRefusal(), refusal(), assertAllowed() and hostTaskRefusal();
  *
  * Needs no database.
  *
@@ -238,5 +240,160 @@ $got = runnerTry(function () use ($partclone, $winpe) {
     return 'ADMITTED';
 });
 $t->check('assertAllowed: WinPE, partclone throws (got ' . json_encode($got) . ')', is_string($got) && 0 === strpos($got, 'THROWN ') && false !== strpos($got, 'Partclone'));
+
+// ----- the data state (#3690)
+
+$noDataPc = 'This image has no data. Capture it before you deploy it. For files that you copied by hand, make a new image with this path.';
+$noDataWim = 'This image has no data. Capture or import it before you deploy it.';
+$unusable = 'This image cannot be used now. Its imaging engine is being changed.';
+$withState = function (string $engine, $state) {
+    return new RunnerTestImage(['engine' => $engine, 'dataState' => $state]);
+};
+// [the engine, its text in state 1, the runner that takes it]
+$engines = [['partclone', $noDataPc, $fos], ['wim', $noDataWim, $winpe]];
+
+foreach ($engines as [$engine, $text, $runner]) {
+    // [the stored state, the answer to a deploy, the answer to a capture]
+    foreach ([
+        [null, '', ''], ['', '', ''], ['0', '', ''], [0, '', ''],
+        ['1', $text, ''], [1, $text, ''],
+        [2, $unusable, $unusable], ['2', $unusable, $unusable],
+        [-1, $unusable, $unusable], ['x', $unusable, $unusable],
+    ] as [$state, $deploy, $capture]) {
+        $image = $withState($engine, $state);
+        $named = "$engine, state " . json_encode($state);
+        foreach (['deploy' => [false, $deploy], 'capture' => [true, $capture]] as $task => [$flag, $want]) {
+            $got = runnerTry(function () use ($image, $flag) {
+                return ImagingEngine::dataRefusal($image, $flag);
+            });
+            $t->check("dataRefusal: $named, $task (got " . json_encode($got) . ')', $want === $got);
+        }
+        // With three arguments the caller names no task, so it is refused.
+        $got = $refuse($image, false, $runner);
+        $t->check("refusal: $named, no capture argument (got " . json_encode($got) . ')', $deploy === $got);
+        $got = runnerTry(function () use ($image, $runner) {
+            return ImagingEngine::refusal($image, false, $runner, true);
+        });
+        $t->check("refusal: $named, capture true (got " . json_encode($got) . ')', $capture === $got);
+        foreach (['no capture argument' => [null, $deploy], 'capture true' => [true, $capture]] as $how => [$flag, $want]) {
+            $got = runnerTry(function () use ($image, $runner, $flag) {
+                null === $flag
+                    ? ImagingEngine::assertAllowed($image, false, $runner)
+                    : ImagingEngine::assertAllowed($image, false, $runner, $flag);
+                return '';
+            });
+            $want = '' === $want ? '' : "THROWN $want";
+            $t->check("assertAllowed: $named, $how (got " . json_encode($got) . ')', $want === $got);
+        }
+    }
+}
+
+// An older reason keeps its place before the data state.
+foreach ([
+    'WinPE, partclone' => [$withState('partclone', 2), false, $winpe, $says('Partclone')],
+    'FOS, wim' => [$withState('wim', 2), false, $fos, $says('it boots WinPE, not FOS')],
+    'wim, multicast' => [$withState('wim', 1), true, $winpe, $says('do not support multicast')],
+    'an unknown engine' => [$withState('dism', 2), false, $fos, $says('Unknown imaging engine.')],
+] as $label => [$image, $multicast, $runner, $want]) {
+    $got = $refuse($image, $multicast, $runner);
+    $t->check("refusal: $label keeps its own reason (got " . json_encode($got) . ')', $want($got));
+}
+
+// ----- hostTaskRefusal(): the task type says whether it captures
+
+/**
+ * A stand-in for a host, a task or a task type: get() over an array.
+ */
+class RunnerTestRow
+{
+    /** @var array */
+    private $_fields;
+
+    /** @var bool */
+    private $_capture;
+
+    /**
+     * @param array $fields  the fields
+     * @param bool  $capture what isCapture() answers
+     */
+    public function __construct(array $fields, bool $capture = false)
+    {
+        $this->_fields = $fields;
+        $this->_capture = $capture;
+    }
+
+    /**
+     * @param string $key the field
+     *
+     * @return mixed
+     */
+    public function get($key)
+    {
+        return $this->_fields[$key] ?? null;
+    }
+
+    /**
+     * @return bool
+     */
+    public function isCapture()
+    {
+        return $this->_capture;
+    }
+}
+
+/**
+ * An image that hostTaskRefusal() asks whether it is valid.
+ */
+class RunnerTestStoredImage extends RunnerTestImage
+{
+    /** @var bool */
+    public $valid = true;
+
+    /**
+     * @return bool
+     */
+    public function isValid()
+    {
+        return $this->valid;
+    }
+}
+
+$host = new RunnerTestRow(['id' => 3, 'pending' => 0]);
+$task = new RunnerTestRow(['hostID' => 3]);
+// A custom capture type: its id is not 2 or 16, only isCapture() knows it.
+$types = [
+    'capture' => new RunnerTestRow(['id' => 2], true),
+    'custom capture' => new RunnerTestRow(['id' => 101], true),
+    'deploy' => new RunnerTestRow(['id' => 1], false),
+];
+foreach (['partclone' => $noDataPc, 'wim' => $noDataWim] as $engine => $text) {
+    foreach ($types as $name => $type) {
+        // WIM refuses a custom type for itself.
+        if ('wim' === $engine && 'custom capture' === $name) {
+            continue;
+        }
+        $image = new RunnerTestStoredImage(['engine' => $engine, 'dataState' => 1, 'isEnabled' => 1]);
+        $got = runnerTry(function () use ($task, $type, $image, $host) {
+            return ImagingEngine::hostTaskRefusal($task, $type, $image, $host);
+        });
+        $want = 'deploy' === $name ? $text : '';
+        $t->check("hostTaskRefusal: $engine, state 1, $name (got " . json_encode($got) . ')', $want === $got);
+    }
+}
+
+// An image that is not valid still gives the old answer.
+foreach ([0, 1] as $state) {
+    $image = new RunnerTestStoredImage(['engine' => 'partclone', 'dataState' => $state, 'isEnabled' => 1]);
+    $image->valid = false;
+    $got = runnerTry(function () use ($task, $types, $image, $host) {
+        return ImagingEngine::hostTaskRefusal($task, $types['capture'], $image, $host);
+    });
+    $t->check(
+        "hostTaskRefusal: an image that is not valid, state $state, capture (got " . json_encode($got) . ')',
+        'Image is not enabled' === $got
+    );
+}
+$got = $refuse(null, false, $fos);
+$t->check('refusal: no image keeps its answer (got ' . json_encode($got) . ')', $says('Image is not valid')($got));
 
 $t->finish();

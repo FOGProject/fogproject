@@ -467,13 +467,16 @@ class UpdateInformation
     }
 
     /**
-     * List the local FOS boot files using the native read-only inspection.
+     * List the local FOS boot files.
      *
      * @param string $directory Configured boot file directory
+     * @param bool   $readOnly  inspect only. false also reads a missing
+     *                          release tag and stores it, for a page of
+     *                          this server
      *
      * @return array
      */
-    public static function installedFos(string $directory): array
+    public static function installedFos(string $directory, bool $readOnly = true): array
     {
         $files = $directory !== '' && is_dir($directory) ? @scandir($directory) : false;
         $rows = [];
@@ -482,7 +485,7 @@ class UpdateInformation
             if (!is_file($path)) {
                 continue;
             }
-            $info = FOGPage::bootFileInfo($path, true);
+            $info = FOGPage::bootFileInfo($path, $readOnly);
             if (in_array($info['role'], [FOGPage::BOOT_ROLE_KERNEL, FOGPage::BOOT_ROLE_INIT], true)) {
                 $rows[] = $info;
             }

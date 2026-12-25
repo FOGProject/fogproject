@@ -39,6 +39,7 @@ use FOG\Items\RowSnapshot;
 use FOG\Items\Setting;
 use FOG\Items\Site;
 use FOG\Items\SyncPath;
+use FOG\Items\TaskState;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\SnapinJobManager;
@@ -421,7 +422,16 @@ final class RouteEntityDelete extends FOGBase
     private static function _cascadeMapFor($classname, $itemIDs)
     {
         switch ($classname) {
+            case 'macaddressassociation':
+            case 'sitehostmember':
+                if ($itemIDs) {
+                    \FOG\Items\Host::assertRegularAssignments(
+                        Route::getIds($classname, ['id' => $itemIDs], 'hostID')
+                    );
+                }
+                return [];
             case 'host':
+                \FOG\Items\Host::assertRegularAssignments((array)$itemIDs);
                 $snapinjobIDs = ['jobID' => Route::getIds('snapinjob', ['hostID' => $itemIDs])];
                 $findWhere = ['hostID' => $itemIDs];
                 $removeItems = [
@@ -597,6 +607,7 @@ final class RouteEntityDelete extends FOGBase
                 ];
                 break;
             case 'site':
+                \FOG\Items\Host::assertSitesWithoutMaintenance((array)$itemIDs);
                 // Deleting a site clears its four membership lists.
                 // The CATCH-ALL site may be deleted, but only by an
                 // unrestricted user: deleting it clears the flag, and
@@ -617,6 +628,17 @@ final class RouteEntityDelete extends FOGBase
                     // to nothing, which reads as deny-all.
                     'siterolegrant' => $findWhere,
                     'siteusergroupgrant' => $findWhere
+                ];
+                break;
+            case 'storagegroup':
+                // The records of file deletions that ended (#3727). One that
+                // must still run stays, and its RESTRICT key refuses the
+                // delete: the files are on the nodes of this group.
+                $removeItems = [
+                    'filedeletequeue' => [
+                        'storagegroupID' => $itemIDs,
+                        'stateID' => TaskState::getTerminalStates()
+                    ]
                 ];
                 break;
             default:
@@ -1120,8 +1142,9 @@ final class RouteEntityDelete extends FOGBase
             'group' => [Group::class, 'assertDeleteInScope'],
             'image' => static function (array $ids) {
                 self::assertNoneProtected('image', $ids);
-                // An image that holds the WIM file of others stays (#3571).
-                // The foreign key refuses it too, with no count.
+                // An image that holds the WIM file of others stays (#3571),
+                // unless this delete removes those too (#3730). The foreign
+                // key refuses it too, with no count.
                 WimEdition::assertNoEditions($ids);
                 // A bounded caller cannot delete an image that a host
                 // outside their sites uses (#3299): the cascade clears
@@ -1527,6 +1550,14 @@ final class RouteEntityDelete extends FOGBase
                             if ($late) {
                                 self::_removeDependents(self::_cascadeMapFor($classname, $late));
                             }
+                        }
+                        // #3730: the foreign key refuses an image that holds
+                        // a WIM file while another image uses it, also when
+                        // one DELETE names both. The event of all of them is
+                        // sent by the DELETE after this one.
+                        $editions = 'image' === $classname ? WimEdition::editionRows($rows) : [];
+                        if ($editions) {
+                            self::_deleteRows($classVars, ['id' => $editions], 'AND', $orderby, [null, [], []]);
                         }
                         $deleted = self::_deleteRows(
                             $classVars,

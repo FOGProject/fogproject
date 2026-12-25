@@ -638,6 +638,12 @@ final class RouteRead extends FOGBase
                 $classname,
                 sprintf('`%s`.`%s`', $table, $tableID)
             );
+            if ('host' === $classname) {
+                $scopeWhere = RouteQuery::_andWhere(
+                    $scopeWhere,
+                    Host::regularHostWhere('`hosts`.`hostID`')
+                );
+            }
             // A list a person sees also hides rows on another site's host or
             // group (#2719, #3414). An internal read opts out by name.
             // V2Scope alone holds the rule of a v2 service class.
@@ -1745,6 +1751,10 @@ final class RouteRead extends FOGBase
                     'formatter' => function ($d, $row) {
                         $start = $d;
                         $end = $row['stCompleteDate'];
+                        // An unfinished run has no duration (#3744).
+                        if (!self::validDate($start) || !self::validDate($end)) {
+                            return '';
+                        }
                         return self::diff($start, $end);
                     }
                 ];
@@ -2170,6 +2180,9 @@ final class RouteRead extends FOGBase
                 RoutePrefixShim::_armV1($scope, 'single', $classname);
             }
             $class = self::_newEntity($class, $id);
+            if ($class instanceof Host && $class->isMaintenanceOnly()) {
+                $class = new Host();
+            }
             RouteTasking::_requireFound($class);
             // A row on another site's host or group reads as missing (#2719).
             if ($ownerScope) {

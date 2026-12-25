@@ -232,6 +232,10 @@ foreach ($secret as $path) {
     $holders = array_keys(array_filter($schemas, static function ($schema) use ($member) {
         return isset($schema['properties'][$member]);
     }));
+    if ('token' === $member) {
+        // The token of an engine preview is no secret: it names a state (#3691).
+        $holders = array_values(array_diff($holders, ['ImageEnginePreview', 'ImageEngineChange']));
+    }
     $t->check("no other schema has $member: " . implode(',', $holders), [$noun] === $holders);
 }
 $t->check('x-fog-version is the release', FOG_VERSION === ($doc['info']['x-fog-version'] ?? null));
@@ -268,7 +272,8 @@ foreach (V2Routes::all() as $route) {
 }
 $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'ImageVerificationFailuresItem', 'ImageVerificationFailuresItemProblem',
     'AgentEnrollmentConflictHost', 'AgentEnrollmentDecision', 'AgentSeatRemoval', 'AgentTokenIssued', 'BootPinCreate', 'BootPinIssued', 'WebhookIssued',
-    'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported', 'ImageWimEditionCreate', 'ImageWimEditionCreated']);
+    'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported', 'ImageWimEditionCreate', 'ImageWimEditionCreated',
+    'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged']);
 $wires = array_merge(\FOG\Webhook\Endpoints::WIRE_NAMES, [\FOG\Webhook\Endpoints::TEST_WIRE]);
 foreach ($wires as $wire) {
     $event = 'Event' . V2Name::pascal(str_replace('.', '-', $wire));
