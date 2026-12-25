@@ -22,8 +22,8 @@
 - [ ] T10 — Reboot persistence and task continuation. Bind staging and readback to the same attempt, with a protected resume path and no repeated write.
 - [ ] T11 — Audit persistence and abandoned session cleanup. Ship the finalizer, site-scoped audit access, and bounded cleanup with recovery for uncertain writes.
 - [ ] T12 — Automated regression tests. Exercise real callers, concurrent transitions, failure injection, and mixed-version behavior.
-- [ ] T13 — Hardware qualification. The physical T580 temporary-host read-only inventory passed. Qualify the remaining applicable cases and record installed commits and build identity in the [test matrix](TEST-PLAN.md#t13-physical-results-and-remaining-cases).
-- [ ] T14 — Documentation and final integration review. Document configuration, permissions, transport requirements, and recovery. Verify registered behavior, rebase and rerun affected checks, and keep the Draft until applicable qualification is complete.
+- [ ] T13 — Hardware qualification. The five physical read-only PXE cases passed. The sole open case is a native write and reboot on a device with Capsule-on-Disk and an applicable update. See the [test matrix](TEST-PLAN.md#t13-physical-results-and-remaining-cases).
+- [x] T14 — Documentation and final integration review. Record the operator settings, authorization, HTTPS boot and recovery requirements, matched Core/FOS revisions, existing registered-host results, and the final Core verification.
 
 ## Database and upgrade contract
 
@@ -101,8 +101,10 @@ The pinned Core source and FOS reference were read and matched to the upstream a
 
 Leave temporary maintenance disabled during normal upgrades. For a serving site that enables it, configure the site through the native server settings and give technicians only the permissions needed for their work. Inventory and availability are read-only. Availability uses the serving cache's signed metadata. Firmware Update requires separate authorization, an exact locally approved release, verified package content and the native model, power, maintenance-window and concurrency checks.
 
+Temporary firmware tasks require HTTPS with a trusted server identity and a per-task boot proof. Use a matched FOS image that supports the server's write and readback protocol. Keep the approved CAB in the serving cache, especially for an offline profile. Report cache, transport or authorization failures through the native task flow.
+
 Use the same PXE adapter after a capsule reboot so FOG can resume the original task. Keep the reservation until native verification or expiry resolves the attempt. The verification boot reads back the installed version and cannot request another write. After the temporary host is removed, review its result in the audit history under the existing retention setting.
 
 Final integration review covers registered-host behavior, task scoping, cache and approval enforcement, the firmware device grid, and Remote FOG export and apply. The firmware grid continues to use the scoped server-side query. Remote export excludes temporary hosts. Remote manual apply reports a conflict when an incoming permanent host's MAC is reserved by a temporary host. [Maintainer revalidation of Remote FOG](https://github.com/FOGProject/fogproject/pull/3182#issuecomment-8036795505) · [Maintainer revalidation of the firmware grid](https://github.com/FOGProject/fogproject/pull/3182#issuecomment-8037689680)
 
-T14 stays open until the remaining T13 write and reboot case, the Core/FOS compatibility record and final CI are complete. Record exact revisions and observed outcomes in the [test plan](TEST-PLAN.md).
+The final Core review preserves maintainer merge `3c3bb90261542f71481c279170bd4d7b2dd8d7d3`, including temporary-host filtering in the new Overview grids. Its database regression checks that those views exclude a temporary host. The five physical read-only results and matched Core/FOS revisions are recorded in the [test plan](TEST-PLAN.md). The only open physical case is the T13 Capsule-on-Disk write and reboot. Core review can proceed while that hardware is unavailable. NVRAM support has a separate [FOS issue](https://github.com/FOGProject/fos/issues/318) and [design Draft](https://github.com/FOGProject/fos/pull/319). [Maintainer decision](https://github.com/FOGProject/fogproject/pull/3182#issuecomment-8052143122) · [Core merge CI](https://github.com/FOGProject/fogproject/actions/runs/51701091042)
