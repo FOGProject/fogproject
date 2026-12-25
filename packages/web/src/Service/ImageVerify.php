@@ -979,6 +979,7 @@ class ImageVerify extends FOGService
             // same look.
             $this->_markSchedule();
             $this->_serveRequests();
+            ReplicaFileHash::process(self::_readLimit(), ReplicaFileHash::directory());
         } catch (\Throwable $e) {
             self::outall(sprintf(' * %s', $e->getMessage()));
         }
@@ -1200,6 +1201,7 @@ class ImageVerify extends FOGService
     private function _commonOutput()
     {
         try {
+            ReplicaFileHash::process(self::_readLimit(), ReplicaFileHash::directory());
             // Re-read every pass: a daemon must notice the setting being
             // turned off without needing a restart.
             if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') < 1) {

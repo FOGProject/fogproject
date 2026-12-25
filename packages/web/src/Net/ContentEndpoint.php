@@ -30,7 +30,9 @@ use FOG\Service\FOGService;
 use FOG\Service\NodeCredsCache;
 use FOG\Service\NodeReportClient;
 use FOG\Service\NodeWrites;
+use FOG\Service\ReplicaFileHash;
 use FOG\Util\ArchiveUnicast;
+use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
@@ -99,6 +101,8 @@ class ContentEndpoint extends FOGBase
      * @var int
      */
     const MAX_SKEW = 300;
+
+    const REPLICA_FILE_INFO = 'replicaFileInfo';
     /**
      * The operations of a capture upload (#3028). Each takes the upload token.
      *
@@ -168,6 +172,11 @@ class ContentEndpoint extends FOGBase
         }
         if ('' !== $kind) {
             return self::_text(404, 'not found');
+        }
+        if (self::REPLICA_FILE_INFO === ($query['op'] ?? null)) {
+            return null === $token
+                ? self::_nodeRequest($query, $io, $peer)
+                : self::_text(401, 'unauthorized');
         }
         // A request with no Bearer token and a node header is a node's
         // HTTPS pull (ADR 0046, step 2). A Bearer request keeps the task
@@ -589,7 +598,8 @@ class ContentEndpoint extends FOGBase
      */
     private static function _nodeRequest(array $query, array $io, array $peer): array
     {
-        $secret = (string)$io['secret']();
+        $replica = self::REPLICA_FILE_INFO === ($query['op'] ?? null);
+        $secret = $replica ? '' : (string)$io['secret']();
         $id = (string)($peer['id'] ?? '');
         $time = (string)($peer['time'] ?? '');
         $mac = (string)($peer['mac'] ?? '');
@@ -597,6 +607,9 @@ class ContentEndpoint extends FOGBase
         // A node signs the pull with its own report key (X-FOG-Node-Sig,
         // #2998). The main server alone still takes the old shared-secret MAC,
         // for a node that has no enrolled key (one release, ADR 0063).
+        if ($replica && '' === $sig) {
+            return self::_text(401, 'unauthorized');
+        }
         if ('' === $sig && '' === $secret) {
             return self::_text(503, 'unavailable');
         }
@@ -664,6 +677,9 @@ class ContentEndpoint extends FOGBase
         ) {
             return self::_text(403, 'forbidden');
         }
+        if ($replica) {
+            return self::_replicaFileInfo($requester, $imageID, $nodeID, $path, $io);
+        }
         $master = StorageNode::groupMasterRow((int)$requester['ngmGroupID'], $io['rows']);
         if (null === $master
             || 1 !== preg_match(self::ID_PATTERN, $nodeID)
@@ -730,6 +746,165 @@ class ContentEndpoint extends FOGBase
             $io,
             $poolRoot
         );
+    }
+
+    /**
+     * Confirm a file on the recipient after authorizing a master of the image.
+     *
+     * @return array{status: int, type: string, body: string}
+     */
+    private static function _replicaFileInfo(
+        array $requester,
+        string $imageID,
+        string $recipientID,
+        string $path,
+        array $io
+    ): array {
+        if (1 !== preg_match(self::ID_PATTERN, $imageID) || 1 !== preg_match(self::ID_PATTERN, $recipientID)) {
+            return self::_text(403, 'forbidden');
+        }
+        $sourceGroup = (int)$requester['ngmGroupID'];
+        $master = StorageNode::groupMasterRow($sourceGroup, $io['rows']);
+        if (null === $master || (int)$master['ngmID'] !== (int)$requester['ngmID']) {
+            return self::_text(403, 'forbidden');
+        }
+        $recipient = $io['rows'](
+            'SELECT `ngmHostname`, `ngmIsEnabled`, `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmID` = :id',
+            [':id' => (int)$recipientID]
+        )[0] ?? null;
+        if (null === $recipient || 1 !== (int)$recipient['ngmIsEnabled']
+            || !$io['isLocal'](trim((string)$recipient['ngmHostname']))
+        ) {
+            return self::_text(403, 'forbidden');
+        }
+        $groups = $io['rows'](
+            'SELECT `igaStorageGroupID` FROM `imageGroupAssoc` WHERE `igaImageID` = :image',
+            [':image' => (int)$imageID]
+        );
+        if (!$groups) {
+            $groups = $io['rows']('SELECT MIN(`ngID`) AS `igaStorageGroupID` FROM `nfsGroups`', []);
+        }
+        $imageGroups = array_map('intval', array_column($groups, 'igaStorageGroupID'));
+        if (!in_array($sourceGroup, $imageGroups, true) || !in_array((int)$recipient['ngmGroupID'], $imageGroups, true)) {
+            return self::_text(403, 'forbidden');
+        }
+        if (!ImageArchiveStore::validNewPath($path)) {
+            return self::_text(400, 'invalid file path');
+        }
+        try {
+            $snapshot = self::replicaSnapshot((int)$imageID, (int)$recipientID, $path, $io);
+            if (null === $snapshot) {
+                return self::_text(503, 'unavailable');
+            }
+            $info = ReplicaFileHash::request($snapshot, $io['replicaHashDir']());
+        } catch (\RuntimeException $error) {
+            self::logFault('FOG content: replica confirmation: ' . $error->getMessage());
+            return self::_text(503, 'unavailable');
+        }
+        return null === $info
+            ? self::_text(503, 'unavailable')
+            : ['status' => isset($info['sha256']) ? 200 : 202, 'type' => 'application/json', 'body' => (string)json_encode($info)];
+    }
+
+    /**
+     * Resolve a local replica and take the file identity used for confirmation.
+     * The worker calls this again to reject stale queue entries before reading.
+     *
+     * @return array|null node, image, path, generation, root, folder, and file identity
+     */
+    public static function replicaSnapshot(int $imageID, int $nodeID, string $path, array $io = []): ?array
+    {
+        $io += self::defaultIo();
+        if (!ImageArchiveStore::validNewPath($path)) {
+            return null;
+        }
+        $image = $io['rows'](
+            'SELECT `imagePath`, `imageGeneration`, `imageDataState` FROM `images` WHERE `imageID` = :id',
+            [':id' => $imageID]
+        )[0] ?? null;
+        if (null === $image || '' !== ImagingEngine::stateRefusal($image['imageDataState'] ?? null)) {
+            return null;
+        }
+        $node = $io['rows'](
+            'SELECT `ngmHostname`, `ngmIsEnabled`, `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmID` = :id',
+            [':id' => $nodeID]
+        )[0] ?? null;
+        if (null === $node || 1 !== (int)$node['ngmIsEnabled'] || !$io['isLocal'](trim((string)$node['ngmHostname']))) {
+            return null;
+        }
+        $root = rtrim($io['readPool']($imageID, $nodeID), '/');
+        $relativeFolder = trim((string)$image['imagePath'], '/');
+        if ('' === $root || !ImageArchiveStore::validNewPath($relativeFolder)
+            || $io['replicaForeign']($imageID, $relativeFolder, $path)
+        ) {
+            return null;
+        }
+        $folder = $root . '/' . $relativeFolder;
+        $file = $folder . '/' . $path;
+        clearstatcache(true);
+        if (realpath($folder) !== $folder || realpath($file) !== $file) {
+            return null;
+        }
+        $entry = self::_lstat($file);
+        if (null === $entry || 'file' !== self::_kind($entry)) {
+            return null;
+        }
+        return [
+            'node' => $nodeID, 'image' => $imageID, 'path' => $path,
+            'generation' => (int)$image['imageGeneration'], 'root' => $root, 'folder' => $folder,
+            'size' => $entry['size'], 'mtime' => $entry['mtime'], 'ctime' => $entry['ctime'],
+            'dev' => $entry['dev'], 'ino' => $entry['ino']
+        ];
+    }
+
+    /**
+     * The size and whole hash of one stable file within the caller's root.
+     *
+     * @return array{size: int, sha256: string}|null
+     */
+    public static function fileInfo(string $file, string $prefix, int $readLimit = 0): ?array
+    {
+        $entry = self::_lstat($file);
+        if (null === $entry || 'file' !== self::_kind($entry)) {
+            return null;
+        }
+        $handle = @fopen($file, 'rb');
+        if (false === $handle) {
+            return null;
+        }
+        try {
+            if (!self::confined($handle, $prefix, $file)) {
+                return null;
+            }
+            $before = fstat($handle);
+            if (false === $before) {
+                return null;
+            }
+            $hash = hash_init('sha256');
+            $size = 0;
+            $started = microtime(true);
+            do {
+                $read = hash_update_stream($hash, $handle, $readLimit > 0 ? 4194304 : -1);
+                $size += $read;
+                if ($readLimit > 0 && $read > 0) {
+                    $delay = $size / ($readLimit * 1048576) - (microtime(true) - $started);
+                    if ($delay > 0) {
+                        usleep((int)($delay * 1000000));
+                    }
+                }
+            } while ($readLimit > 0 && $read > 0 && !feof($handle));
+            $after = fstat($handle);
+            $identity = array_flip(['dev', 'ino', 'size', 'mtime', 'ctime']);
+            if (false === $after || $size !== $before['size']
+                || array_intersect_key($before, $identity) !== array_intersect_key($after, $identity)
+                || !self::confined($handle, $prefix, $file)
+            ) {
+                return null;
+            }
+            return ['size' => $size, 'sha256' => hash_final($hash)];
+        } finally {
+            fclose($handle);
+        }
     }
 
     /** Resolve an authorized Current read and confirm its web-server mapping. */
@@ -816,6 +991,11 @@ class ContentEndpoint extends FOGBase
         return [
             'readPool' => static function (int $imageID, int $nodeID): string {
                 return StoragePaths::resolve(new Image($imageID), new StorageNode($nodeID), true)['path'];
+            },
+            'replicaHashDir' => [ReplicaFileHash::class, 'directory'],
+            'replicaForeign' => static function (int $imageID, string $folder, string $path): bool {
+                $nested = array_column(Image::foldersInside($folder, $imageID), 'below');
+                return null !== Image::insideFolder($path, $nested);
             },
             'rows' => [ContentToken::class, 'rows'],
             'poolWrite' => [StoragePaths::class, 'assertPoolWrite'],

@@ -4508,6 +4508,14 @@ installFOGServices() {
     # a session file on an enforcing host -- which does not degrade, it means
     # nobody can log in at all, with only an AVC denial to say so.
     setSELinuxContext "$fogprogramdir/sessions" httpd_sys_rw_content_t
+    # Signed replica probes queue reads with the web account. ImageVerify
+    # publishes the results in a directory that account can only read.
+    dots "Creating FOG replica hash spool"
+    install -d -m 0755 -o root -g root "$fogprogramdir/replica-hash" "$fogprogramdir/replica-hash/results" >>"$error_log" 2>&1 &&
+        install -d -m 0700 -o "$apacheuser" -g "$apacheuser" "$fogprogramdir/replica-hash/queue" >>"$error_log" 2>&1
+    errorStat $?
+    setSELinuxContext "$fogprogramdir/replica-hash/results" httpd_sys_content_t
+    setSELinuxContext "$fogprogramdir/replica-hash/queue" httpd_sys_rw_content_t
     # The LVFS firmware cache (#2465), FirmwareCache::storeDir() in PHP.
     # service/firmware-cache.php fetches the fwupd metadata and the firmware
     # CABs from cdn.fwupd.org into it, and sends them to FOS during a

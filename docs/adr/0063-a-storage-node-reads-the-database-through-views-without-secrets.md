@@ -117,7 +117,10 @@ the scheduler, the status page and `content.php`.
   in an image group, then resolves the local image pool. It returns the size
   and whole-file SHA-256 from the same file. The operation has its own access
   checks. The legacy status probes and signed pull operations keep their
-  existing contracts. An unavailable or unconfirmed comparison prevents
+  existing contracts. FOGImageVerify computes managed confirmation hashes in
+  the background and the signed operation reports pending until a result for
+  the same placement, generation and file identity is ready. The source
+  uses its generation manifest when it has that file. An unavailable result prevents
   deletion and hand-back. [Maintainer decision](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8073951061)
 
 ## Gaps

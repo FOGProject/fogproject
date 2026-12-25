@@ -15,14 +15,19 @@ namespace FOG\Service;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Items\Image;
 use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\SyncStateManager;
+use FOG\Net\ContentEndpoint;
+use FOG\Net\ContentToken;
+use FOG\Net\NodeIdentity;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageIntegrity;
@@ -919,6 +924,76 @@ abstract class FOGService extends FOGBase
         return $placement;
     }
 
+    /** Read the source generation's authoritative whole-file hashes. */
+    protected function replicaSourceManifest(int $imageID, int $generation): array
+    {
+        return (new ImageManifestFileManager())->forGeneration($imageID, $generation);
+    }
+
+    /**
+     * Ask the selected recipient to confirm one managed replica file.
+     *
+     * @return array{size: int, sha256: string}|null
+     */
+    protected function replicaFileInfo($source, $target, int $imageID, string $path): ?array
+    {
+        $pin = trim((string)$target->tlsPin);
+        $sourceIP = trim((string)$source->ip);
+        if (!FosTlsPin::isPin($pin) || !filter_var($sourceIP, FILTER_VALIDATE_IP)) {
+            return null;
+        }
+        $op = ContentEndpoint::REPLICA_FILE_INFO;
+        $senderID = (string)(int)$source->id;
+        $recipientID = (string)(int)$target->id;
+        $time = (string)time();
+        $signature = NodeIdentity::signText(
+            NodeIdentity::keyFile(),
+            ContentEndpoint::nodeText($op, (string)$imageID, $recipientID, $path, $senderID, $time)
+        );
+        if (null === $signature) {
+            return null;
+        }
+        $query = ['op' => $op, 'imageid' => $imageID, 'nodeid' => $recipientID, 'path' => $path];
+        $url = ContentToken::urlFor(trim((string)$target->ip), (string)$target->webroot)
+            . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+        $body = '';
+        $answer = ImagePull::fetch(
+            $url,
+            [
+                CURLOPT_PINNEDPUBLICKEY => 'sha256//' . $pin,
+                CURLOPT_SSL_VERIFYPEER => false,
+                CURLOPT_SSL_VERIFYHOST => 0,
+                CURLOPT_CONNECTTIMEOUT => ImagePull::CONNECT_TIMEOUT,
+                CURLOPT_TIMEOUT => 20,
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_INTERFACE => $sourceIP,
+                CURLOPT_NOPROXY => '*',
+                CURLOPT_HTTPHEADER => [
+                    'X-FOG-Node-Id: ' . $senderID,
+                    'X-FOG-Node-Time: ' . $time,
+                    'X-FOG-Node-Sig: ' . $signature
+                ]
+            ],
+            static function (string $chunk, int $status) use (&$body): bool {
+                if (200 !== $status || strlen($body) + strlen($chunk) > 1024) {
+                    return false;
+                }
+                $body .= $chunk;
+                return true;
+            }
+        );
+        if (200 !== ($answer['status'] ?? 0) || 0 !== ($answer['errno'] ?? 0)) {
+            return null;
+        }
+        $result = json_decode($body, true);
+        $size = $result['size'] ?? null;
+        $sha256 = $result['sha256'] ?? null;
+        if (!is_int($size) || $size < 0 || !is_string($sha256) || 1 !== preg_match('/\A[0-9a-f]{64}\z/', $sha256)) {
+            return null;
+        }
+        return ['size' => $size, 'sha256' => $sha256];
+    }
+
     /**
      * Replicates data without having to keep repeating
      *
@@ -1352,6 +1427,7 @@ abstract class FOGService extends FOGBase
             )
             : 0;
         $generationAtCompare = (int)$Obj->get('generation');
+        $sourceManifest = null;
         // A landing flag (2) that never confirmed stays the source and never
         // hands back, so the image is not copied to the other groups. Say so
         // once per cycle, on the master of the stuck group (#2961). This only
@@ -2378,6 +2454,51 @@ abstract class FOGService extends FOGBase
             $transfer = false;
             // Files that matched in size and in the compared part only.
             $unconfirmedCount = 0;
+            // Confirm all managed target files before doing any deletions.
+            // A later unavailable hash must not leave the target half updated.
+            $managed = $destination['managed'] ?? false;
+            $managedComparisons = [];
+            if ($managed) {
+                $sourceFolder = realpath($path);
+                if (false === $sourceFolder) {
+                    continue;
+                }
+                $sourceManifest = $sourceManifest ?? $this->replicaSourceManifest($imageIDForPush, $generationAtCompare);
+                $waitingForConfirmation = false;
+                foreach ($remotefilescheck as $filename) {
+                    $common = in_array($filename, $localfilescheck, true);
+                    if (!$common && (!$deleteTargetOnlyFiles || '' !== $keepReason
+                        || $isNotFile($filename) || $lftpSkips($filename))
+                    ) {
+                        continue;
+                    }
+                    $remote = $this->replicaFileInfo($myStorageNode, $StorageNode, $imageIDForPush, $filename);
+                    if (null === $remote) {
+                        $waitingForConfirmation = true;
+                        continue;
+                    }
+                    $local = $sourceManifest[$filename] ?? null;
+                    if ($common) {
+                        $localFile = $sourceFolder . '/' . $filename;
+                        if (null === $local) {
+                            $local = ContentEndpoint::fileInfo($localFile, $sourceFolder . '/');
+                        } elseif ($local['size'] !== self::getFilesize($localFile)) {
+                            $local = null;
+                        }
+                    }
+                    if ($common && null === $local) {
+                        $waitingForConfirmation = true;
+                        continue;
+                    }
+                    $managedComparisons[$filename] = ['local' => $local, 'remote' => $remote];
+                }
+                if ($waitingForConfirmation) {
+                    $reason = _('Managed replica file confirmation is pending or unavailable');
+                    self::outall(' | ' . $shownName . ': ' . $reason . ' - ' . $nodename);
+                    $recordState($StorageNode->id, 'pending', $reason);
+                    continue;
+                }
+            }
             foreach ($filescheck as $j => &$filename) {
                 $filesequal = false;
                 // True when the hashes agree but only a part of the file was
@@ -2485,8 +2606,8 @@ abstract class FOGService extends FOGBase
                     $allsynced = false;
                     continue;
                 }
-                $localsize = self::getFilesize($localfilename);
-                $remotesize = null;
+                $localsize = $managed ? $managedComparisons[$filename]['local']['size'] : self::getFilesize($localfilename);
+                $remotesize = $managed ? $managedComparisons[$filename]['remote']['size'] : null;
                 if ($avail) {
                     $rsize = self::$FOGURLRequests->process(
                         $sizeurl,
@@ -2524,7 +2645,15 @@ abstract class FOGService extends FOGBase
                 // The hash of this file, once the compare has read it.
                 $localhash = null;
                 $fresh = false;
-                if (false === $remotesize) {
+                if ($managed) {
+                    $local = $managedComparisons[$filename]['local'];
+                    $remote = $managedComparisons[$filename]['remote'];
+                    $localhash = $local['sha256'];
+                    $filesequal = $local === $remote;
+                    $errorMsg = '  # ' . $shownName . ': '
+                        . ($localsize === $remotesize ? _('File hash mismatch') : _('File size mismatch'))
+                        . ' - ' . $filename;
+                } elseif (false === $remotesize) {
                     // The listing failed, so there is no size to compare.
                     $unconfirmed = true;
                 } elseif ($localsize == $remotesize) {
@@ -2793,6 +2922,9 @@ abstract class FOGService extends FOGBase
             if (!$transfer) {
                 // Nothing to copy. "All files synced" is true only when no
                 // file was left unconfirmed.
+                if ($managed && $allsynced && $pushBlocked($StorageNode, $nodename, $destination)) {
+                    continue;
+                }
                 if ($allsynced) {
                     self::outall(
                         ' * ' . _('All files synced for this item')

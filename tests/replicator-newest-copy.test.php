@@ -693,4 +693,46 @@ $t->check(
     [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks
 );
 
+// Both copies have the same size, but they differ beyond the partial window.
+$managedMaster = "$work/n11";
+file_put_contents("$managedMaster/.mntcheck", '');
+$large = str_repeat('a', 24 * 1024 * 1024);
+$changed = substr_replace($large, 'b', 12 * 1024 * 1024, 1);
+file_put_contents("$work/n51/img1/disk.img", $large);
+file_put_contents("$managedMaster/img1/disk.img", $changed);
+@unlink("$managedMaster/img1/only-old.bin");
+\FOGTest\Svc::$replicaPools = [
+    11 => ['path' => $managedMaster, 'ftppath' => $managedMaster, 'managed' => true]
+];
+\FOGTest\Svc::$replicaManifest = ['disk.img' => ['size' => strlen($large), 'sha256' => hash('sha256', $large)]];
+[$rep, $ftp] = runPass(51, 2);
+$t->check(
+    'the managed full hash notices different middle bytes and starts a replacement with no hand-back',
+    in_array("$managedMaster/img1/disk.img", $ftp->deleted, true) && [11] === groupPass($rep)
+        && [] === \FOGTest\ImageSource::$handBacks
+);
+file_put_contents("$managedMaster/img1/disk.img", $large);
+[$rep, $ftp] = runPass(51, 2);
+$t->check(
+    'a confirmed identical managed copy permits hand-back',
+    [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks && [] === groupPass($rep) && [] === $ftp->deleted
+);
+file_put_contents("$managedMaster/img1/only-old.bin", 'old');
+\FOGTest\Svc::$replicaProbe = static function ($source, $target, $image, $path) use ($managedMaster) {
+    if ('disk.img' === $path) {
+        return null;
+    }
+    $file = "$managedMaster/img1/$path";
+    return ['size' => filesize($file), 'sha256' => hash_file('sha256', $file)];
+};
+[$rep, $ftp] = runPass(51, 2);
+$t->check(
+    'a still-pending hash preserves target-only files and blocks hand-back for this image',
+    [] === $ftp->deleted && [] === \FOGTest\ImageSource::$handBacks && [] === groupPass($rep)
+        && logHas('/Managed replica file confirmation is pending or unavailable/')
+);
+\FOGTest\Svc::$replicaProbe = null;
+\FOGTest\Svc::$replicaPools = [];
+\FOGTest\Svc::$replicaManifest = [];
+
 $t->finish();
