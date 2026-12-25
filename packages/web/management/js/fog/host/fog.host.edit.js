@@ -1855,7 +1855,6 @@
             {
                 responsivePriority: -1,
                 render: function(data, type, row) {
-                    console.log(row);
                     return data;
                 },
                 targets: 0
