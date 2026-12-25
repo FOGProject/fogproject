@@ -263,23 +263,24 @@ $texts = '';
 
 /** @var array $pools node ID => the storage pool there of the image that a pass copies, false for one that is not available */
 $pools = [];
-/** The replicator, with nodes that confirm the files of their storage pool. */
-$confirming = static function () use ($root): \FOGTest\Svc {
-    return new class($root) extends \FOGTest\Svc {
-        /** @var string */
-        private $_root;
+// The replicator, with nodes that confirm the files of their storage pool. Its
+// parent is made at run time, so this class is too.
+eval(<<<'PHP'
+class NckReplicator extends \FOGTest\Svc
+{
+    public static $root = '';
 
-        public function __construct(string $root)
-        {
-            $this->_root = $root;
-        }
-        public function replicaFileInfo($source, $target, int $imageID, string $path): array
-        {
-            $file = $this->_root . '/p' . (int)$target->id . '/' . (new \FOG\Items\Image($imageID))->get('path') . '/' . $path;
-            return ['size' => (int)filesize($file), 'sha256' => (string)hash_file('sha256', $file), 'why' => '', 'all' => false];
-        }
-    };
-};
+    public function replicaFileInfo($source, $target, int $imageID, string $path): array
+    {
+        $image = new \FOG\Items\Image($imageID);
+        $file = self::$root . '/p' . (int)$target->id . '/' . $image->get('path') . '/' . $path;
+        return ['size' => (int)filesize($file), 'sha256' => (string)hash_file('sha256', $file), 'why' => '', 'all' => false];
+    }
+}
+NckReplicator::$root = $root;
+PHP
+);
+$replicator = 'NckReplicator';
 /** @var \FOGTest\Svc|null $service the replicator of the next copies, for more than one in a pass; null for a new one each */
 $service = null;
 /**
@@ -288,7 +289,7 @@ $service = null;
  *
  * What lftp would bring is there after it: the files of the sender.
  */
-$push = static function (int $id, int $from = 1, string $type = 'Image', bool $toGroups = false, int $generation = 1) use ($pdo, $put, $tree, $confirming, &$texts, &$pools, &$service): array {
+$push = static function (int $id, int $from = 1, string $type = 'Image', bool $toGroups = false, int $generation = 1) use ($pdo, $put, $tree, $replicator, &$texts, &$pools, &$service): array {
     if ('Image' === $type) {
         $row = $pdo->query("SELECT `imageName`, `imagePath` FROM `images` WHERE `imageID` = $id")->fetch(\PDO::FETCH_NUM);
         $groups = $pdo->query("SELECT `igaStorageGroupID` FROM `imageGroupAssoc` WHERE `igaImageID` = $id")->fetchAll(\PDO::FETCH_COLUMN);
@@ -303,7 +304,7 @@ $push = static function (int $id, int $from = 1, string $type = 'Image', bool $t
     \FOGTest\Svc::$syncCalls = 0;
     \FOGTest\Svc::$FOGFTP = new \FOGTest\Ftp();
     \FOGTest\Svc::$FOGURLRequests = new \FOGTest\UrlRequests();
-    $svc = $service ?: $confirming();
+    $svc = $service ?: new $replicator();
     foreach (['started', 'stopped', 'procRef'] as $list) {
         $svc->$list = [];
     }
