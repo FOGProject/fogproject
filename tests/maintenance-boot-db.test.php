@@ -715,7 +715,8 @@ $t->check('the native check-in accepts the update proof' . $show($r), false !== 
 $r = $cache($identity + ['action' => 'policy']);
 $t->check('the task always receives required approval policy', $r['status'] === 200
     && (json_decode($r['body'], true)['fwapproval'] ?? '') === 'required'
-    && (json_decode($r['body'], true)['nvramTask'] ?? 0) === (int)$task['taskID']);
+    && (json_decode($r['body'], true)['nvramTask'] ?? 0) === (int)$task['taskID']
+    && (json_decode($r['body'], true)['nvramScope'] ?? 0) === 1);
 $guid = '1c842681-4a14-42bf-9b74-4babda850a12';
 $report = json_encode(['Devices' => [[
     'DeviceId' => str_repeat('a', 40), 'Name' => 'Fixture BIOS', 'Plugin' => 'uefi_capsule',
@@ -743,7 +744,10 @@ $r = $send('service/firmware-cache.php', [], [
 ]);
 $t->check('temporary update cannot use the registered MAC-only CAB path', $r['status'] === 404);
 $pdo->exec("UPDATE firmwareDecision SET fdState = 'excluded' WHERE fdGuid = '$guid'");
-$grant = $identity + $file + ['action' => 'grant', 'device' => str_repeat('a', 40), 'delivery' => 'nvram'];
+$scopeHash = hash('sha256', 'https://192.0.2.1/fog/|' . $updateMac . '|' . $task['taskID']);
+$grant = $identity + $file + [
+    'action' => 'grant', 'device' => str_repeat('a', 40), 'delivery' => 'nvram', 'nvramScopeHash' => $scopeHash,
+];
 $t->check('revocation after download refuses the write grant', $cache($grant)['status'] === 404);
 $pdo->exec("UPDATE firmwareDecision SET fdState = 'approved' WHERE fdGuid = '$guid'");
 $setting->execute(['FOG_FIRMWARE_MAX_CONCURRENT', '1']);
@@ -753,9 +757,18 @@ $pdo->exec(
 );
 $t->check('an existing registered firmware task consumes the shared cap', $cache($grant)['status'] === 404);
 $pdo->exec("DELETE FROM tasks WHERE taskName = 'cap fixture'");
+$t->check('an empty or malformed EFI directory hash and a hash on a disk grant are refused',
+    $cache(['nvramScopeHash' => ''] + $grant)['status'] === 404
+    && $cache(['nvramScopeHash' => [$scopeHash]] + $grant)['status'] === 404
+    && $cache(['nvramScopeHash' => '../' . $scopeHash] + $grant)['status'] === 404
+    && $cache(['delivery' => ''] + $grant)['status'] === 404);
 $r = $cache($grant);
 $t->check('an approved active attempt receives one grant' . $show($r),
-    $r['status'] === 204 && $cache($grant)['status'] === 404);
+    $r['status'] === 204 && $cache($grant)['status'] === 404
+    && $cache(['nvramScopeHash' => str_repeat('c', 64)] + $grant)['status'] === 404);
+$stored = $pdo->query('SELECT taskMaintenanceGrants FROM tasks WHERE taskID = ' . (int)$task['taskID'])->fetchColumn();
+$t->check('the original directory hash is stored with the grant after replay attempts',
+    json_decode((string)$stored, true) === [$digest => [$cab, '2.0', str_repeat('a', 40), 'nvram', $scopeHash]]);
 
 // The lock of the shared limit covers the start of a task only. A host that
 // the limit holds is answered while another host has the lock.
@@ -782,8 +795,10 @@ $bootReadback = static function (string $address) use ($send, $tls): array {
     return $send('service/ipxe/boot.php', ['mac0' => $address, 'arch' => 'x86_64', 'platform' => 'efi'], $tls);
 };
 $r = $bootReadback('02:00:00:00:24:09');
-$t->check('an unrelated MAC cannot resume the write', false === strpos($r['body'], 'mode=fwmaintenanceverify'));
+$t->check('an unrelated MAC cannot resume the write or obtain the hash',
+    false === strpos($r['body'], 'mode=fwmaintenanceverify') && false === strpos($r['body'], $scopeHash));
 $setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '0']);
+$setting->execute(['FOG_WEB_HOST', '192.0.2.7']);
 $r = $bootReadback($updateMac);
 preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $resume);
 $t->check('PXE boots verification on the same host and task with a fresh proof' . $show($r),
@@ -791,12 +806,15 @@ $t->check('PXE boots verification on the same host and task with a fresh proof' 
     && false !== strpos($r['body'], 'mode=fwmaintenanceverify')
     && false !== strpos($r['body'], 'mac=' . $updateMac . ' ')
     && preg_match('/ fwnvramtask=' . (int)$task['taskID'] . '(\s|$)/', $r['body']) === 1
+    && preg_match('/ fwnvramhash=' . $scopeHash . '(\s|$)/', $r['body']) === 1
     && 1 === $count('tasks', 'taskID = ' . (int)$task['taskID'] . " AND taskMaintenanceMode = 'verify'"));
 $verifier = ['mac' => $updateMac, 'fogtoken' => $resume[1] ?? ''];
 $r = $bootReadback($updateMac);
 preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $resume);
 $latest = ['mac' => $updateMac, 'fogtoken' => $resume[1] ?? ''];
-$t->check('repeated PXE boots replace the previous verification proof', $latest['fogtoken'] !== $verifier['fogtoken']);
+$t->check('repeated PXE boots rotate the proof and retain the original directory hash',
+    $latest['fogtoken'] !== $verifier['fogtoken'] && false !== strpos($r['body'], 'fwnvramhash=' . $scopeHash));
+$setting->execute(['FOG_WEB_HOST', '192.0.2.1']);
 $setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '1']);
 $t->check('neither proof can download or grant firmware in verification',
     $cache($identity + $file)['status'] === 404 && $cache($latest + $file)['status'] === 404
@@ -925,6 +943,8 @@ $t->check('an unsupported delivery cannot consume the native write grant',
     $cache(['delivery' => 'unknown'] + $failedGrant)['status'] === 404
     && $cache($failedGrant)['status'] === 204);
 $r = $bootReadback($failedMac);
+$t->check('a legacy NVRAM grant still resumes with the task argument alone',
+    false !== strpos($r['body'], 'fwnvramtask=') && false === strpos($r['body'], 'fwnvramhash='));
 preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $failedProof);
 $failedVerifier = ['mac' => $failedMac, 'fogtoken' => $failedProof[1] ?? ''];
 $t->check('a rejected NVRAM capsule records the observed old version without authorizing another write',

@@ -212,15 +212,21 @@ final class MaintenanceInventory extends FOGBase
      * computer whose readback can never succeed. Its reservation stays until
      * the deadline.
      */
-    public static function resume(Host $host, string $mac, ?int &$nvramTask = null): ?string
+    public static function resume(
+        Host $host,
+        string $mac,
+        ?int &$nvramTask = null,
+        ?string &$nvramScopeHash = null
+    ): ?string
     {
         $nvramTask = null;
+        $nvramScopeHash = null;
         if (NodeWrites::active() || !self::hasRecoverySchema() || !$host->isMaintenanceOnly()
             || $host->get('pending') || !self::inServingSite($host)
         ) {
             return null;
         }
-        return self::$DB->transaction(static function () use ($host, $mac, &$nvramTask): ?string {
+        return self::$DB->transaction(static function () use ($host, $mac, &$nvramTask, &$nvramScopeHash): ?string {
             $hostID = (int)$host->get('id');
             if (!self::lockHost($hostID) || !self::inServingSite($host)) {
                 return null;
@@ -249,8 +255,15 @@ final class MaintenanceInventory extends FOGBase
                 [':proof' => hash('sha256', $raw), ':task' => (int)$row['taskID']]
             );
             $grants = json_decode((string)$row['taskMaintenanceGrants'], true);
-            if (is_array($grants) && in_array('nvram', array_column($grants, 3), true)) {
+            $nvramGrants = is_array($grants) ? array_filter($grants, static function ($grant): bool {
+                return ($grant[3] ?? null) === 'nvram';
+            }) : [];
+            if ($nvramGrants) {
                 $nvramTask = (int)$row['taskID'];
+                $hash = reset($nvramGrants)[4] ?? null;
+                if (count($grants) === 1 && is_string($hash) && preg_match('/^[0-9a-f]{64}$/D', $hash)) {
+                    $nvramScopeHash = $hash;
+                }
             }
             return $raw;
         });
@@ -505,9 +518,17 @@ final class MaintenanceInventory extends FOGBase
         string $file,
         string $sha,
         string $device,
-        string $delivery = ''
+        string $delivery = '',
+        ?string $nvramScopeHash = null
     ): bool {
         if (!in_array($delivery, ['', 'nvram'], true) || !self::hasRecoverySchema() || !preg_match('/^[0-9a-f]{40}$/D', $device)) {
+            return false;
+        }
+        // A missing hash is the legacy NVRAM request. An explicit hash is
+        // valid only for NVRAM and must be safe to return as a boot argument.
+        if ($nvramScopeHash !== null
+            && ($delivery !== 'nvram' || !preg_match('/^[0-9a-f]{64}$/D', $nvramScopeHash))
+        ) {
             return false;
         }
         $task = self::requestTask($mac, $proof);
@@ -516,7 +537,7 @@ final class MaintenanceInventory extends FOGBase
         }
         $id = (int)$task->get('id');
         $host = self::$Host;
-        $grant = static function () use ($id, $host, $mac, $proof, $version, $file, $sha, $device, $delivery): bool {
+        $grant = static function () use ($id, $host, $mac, $proof, $version, $file, $sha, $device, $delivery, $nvramScopeHash): bool {
             $row = self::$DB->query(
                 'SELECT taskMaintenanceGrants FROM tasks WHERE taskID = :task AND taskStateID = :state FOR UPDATE',
                 [],
@@ -563,6 +584,9 @@ final class MaintenanceInventory extends FOGBase
                 return false;
             }
             $grants[$sha] = $delivery === 'nvram' ? [$file, $version, $device, $delivery] : [$file, $version, $device];
+            if ($nvramScopeHash !== null) {
+                $grants[$sha][] = $nvramScopeHash;
+            }
             self::$DB->query(
                 'UPDATE tasks SET taskMaintenanceGrants = :grants, taskCheckIn = :fresh, '
                 . 'taskMaintenanceDeadline = :deadline WHERE taskID = :task',

@@ -1980,7 +1980,8 @@ class IpxeBootMenu extends BootMenuBase
             $mac = (string)(self::$requestMacs[0] ?? '');
             try {
                 $nvramTask = null;
-                $proof = MaintenanceInventory::resume(self::$Host, $mac, $nvramTask);
+                $nvramScopeHash = null;
+                $proof = MaintenanceInventory::resume(self::$Host, $mac, $nvramTask, $nvramScopeHash);
             } catch (\Throwable $e) {
                 self::logFault('FOG: could not resume temporary firmware verification: ' . self::shortName($e));
                 $proof = null;
@@ -1997,6 +1998,9 @@ class IpxeBootMenu extends BootMenuBase
                 ];
                 if ($nvramTask !== null) {
                     $args[] = 'fwnvramtask=' . $nvramTask;
+                    if ($nvramScopeHash !== null) {
+                        $args[] = 'fwnvramhash=' . $nvramScopeHash;
+                    }
                 }
                 $this->_printTasking($args);
                 return;
