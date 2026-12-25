@@ -7,19 +7,28 @@ A capture on an additional pool is a prerequisite for pool-backed archives. On c
 - `TaskQueue::_lockLanding()`, `_assertNoImageInside()` and `_moveUpload()` use the node's legacy FTP root. `_archiveCopy()` also uses this root for the preceding generation.
 - The task records the selected node and the upload token hash. It has no persistent capture pool identity. Reading the image's current assignment independently at upload and checkout would allow the two operations to disagree.
 
-## Proposed capture slice
+## Approved capture slice
 
-Persist the resolver's selected pool on the task when admitting a managed capture. A nullable capture pool FK can preserve the legacy contract, with existing in-flight captures staying on their admitted legacy path. Use the existing task ID, node, authorization and token checks. A task that has handed off its capture context keeps that store across retries.
+[Maintainer approval](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8078767379) places this work in its own pull request before the archive changes.
 
-Use the admitted local root and verified mount for the upload worker, the admitted FTP alias for SFTP, and the admitted NFS path for the existing FOS capture arguments. Keep the existing HTTPS eligibility check when the transport paths do not name the same place. Recheck the admitted placement, node, mount and engine before checkout, within the existing landing protections. Fail closed if its store becomes ambiguous or unavailable, preserving the upload and existing Current bytes. A managed capture can park its previous copy on the same store until the archive writer supports the historical binding.
+- Store the capture pool on the task when admitting it, in the same write as the selected node. The server resolves the placement. Requests do not accept a pool ID or path. The nullable task column references storageNodePaths.snpID with ON DELETE RESTRICT. NULL keeps existing tasks on the legacy route.
+- Pool removal refuses while an active task references the pool. The removal transaction clears references from finished tasks before deleting the pool. A competing admission must not be able to publish a task on the removed pool.
+- Keep the upload token's task, node, state and expiry checks. Select the local upload root from the task pin. The pinned pool must be enabled, owned by that node and mounted with its expected UUID. Use the same admitted store for FOS NFS and the SFTP checkout alias.
+- Before the first checkout rename, recheck node, pool, engine, mount and current image placement under the existing locks. Refuse changes, leave the upload and existing Current bytes intact, and report the upload location when placement has changed.
+- Refuse a managed capture if the image keeps archived generations until the archive slice lands. Reject admission on a node that predates pinned capture support. Legacy tasks and pool captures with archives off follow their existing capture policy.
 
-The change would touch the task schema, the storage-node read view and the authenticated upload's root selection. Confirm the capture pin and mixed-version rules before implementation. This is separate from the single new `imageArchive.iaPathID` field that Tom approved.
+## Capture qualification
 
-## Qualification
-
-1. Trace the normal capture admission to FOS or HTTPS staging and checkout on an additional pool. Verify the managed file digest and the legacy decoy.
-2. Run the existing image ownership, row-state and checkout regressions. Cover NFS and HTTPS, path aliases, a missing or disabled store, wrong UUID, engine change and a placement change after token issue. Preserve data on every refused or interrupted checkout.
-3. Prove an older worker and an existing capture task continue using the legacy root. Preserve task, upload and deployment identities.
+| ID | Regression |
+| --- | --- |
+| C01 | Native NFS and HTTPS captures on an additional pool write and promote their expected bytes. The legacy decoy is unchanged. |
+| C02 | Path aliases select the same store. Disabled, absent, foreign and wrong-UUID pools refuse without fallback. |
+| C03 | Moving the image or changing its engine after admission prevents checkout before the first rename. The old file and upload remain available. |
+| C04 | Existing NULL-pin tasks keep their legacy route. An older node cannot receive a managed capture. |
+| C05 | Removing a pool with active capture tasks is refused, including capture admission racing with deletion. |
+| C06 | Removing a pool after capture completes clears finished task references inside the removal transaction. |
+| C07 | A WIM capture uses the admitted store through upload and checkout. |
+| C08 | A managed capture with archives enabled is refused before an upload is issued. An otherwise equivalent capture with archives off proceeds. |
 
 ## Archive foreign-key probe
 
