@@ -289,6 +289,11 @@ $fs = new class extends FakeSshFs {
         $this->listed[] = $remote_dir;
         return parent::listDir($remote_dir);
     }
+    /** @phpstan-impure */
+    public function walked(string $path): bool
+    {
+        return in_array($path, $this->listed, true);
+    }
 };
 $fs->tree = $roots + ['/images/link' => 'link'];
 list($answer, $error) = tryDelete($fs, '/images/link');
@@ -297,7 +302,7 @@ $fs->tree = $roots + ['/images/link' => 'link'];
 $fs->refuse = ['/images/link'];
 $fs->listed = [];
 list($answer, $error) = tryDelete($fs, '/images/link');
-$t->check('a link that cannot be removed is not walked', false === $answer && !in_array('/images/link', $fs->listed, true));
+$t->check('a link that cannot be removed is not walked', false === $answer && !$fs->walked('/images/link'));
 
 /*
  * 4. One unremovable file inside an otherwise removable directory. The
