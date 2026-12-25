@@ -69,6 +69,7 @@ class ImagePullNodeSource implements ImagePullSource
     /**
      * Whether the pull still writes to the image's selected pool. A pool that
      * cannot be read now is a no: a throw would end the pass for every image.
+     * A database error is a no too (a PDOException is a RuntimeException).
      *
      * @return bool
      */

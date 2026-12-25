@@ -133,12 +133,13 @@ class ContentEndpoint extends FOGBase
      *                           and nodeid for a node request; kind and task
      *                           for a snapin download; task, path, offset,
      *                           size and sha256 for a capture upload
-     * @param array       $io    seams: rows, isLocal, liveStates, secret,
-     *                           now, pulls, storageNow, transferAllowed,
-     *                           snapinStates, snapinSecret, openSnapin,
-     *                           markSnapin, sendSnapin, log; for a capture
-     *                           upload method, length (the CONTENT_LENGTH
-     *                           text) and input (a reader of the body)
+     * @param array       $io    seams: rows, readPool, isLocal, liveStates,
+     *                           secret, now, pulls, storageNow,
+     *                           transferAllowed, snapinStates, snapinSecret,
+     *                           openSnapin, markSnapin, sendSnapin, log; for
+     *                           a capture upload method, length (the
+     *                           CONTENT_LENGTH text) and input (a reader of
+     *                           the body)
      * @param array       $peer  a node request's id, time and mac (the
      *                           X-FOG-Node-* headers) and addr (REMOTE_ADDR)
      *

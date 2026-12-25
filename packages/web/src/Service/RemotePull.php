@@ -1009,7 +1009,7 @@ class RemotePull extends FOGBase
             try {
                 $this->_link($srv, $link, $listed[(int)$link['riRemoteImageID']] ?? null, $target);
             } catch (\Throwable $e) {
-                $this->_message((int)$link['riID'], sprintf(_('Stopped: %s'), $e->getMessage()));
+                $this->_message((int)$link['riID'], sprintf(_('Stopped: %s'), ImagePull::reasonText($e)));
                 $this->_puller->line(
                     sprintf(
                         _('Image pull from %1$s: image %2$d stopped: %3$s'),

@@ -179,6 +179,13 @@ class ImagePull extends FOGBase
      */
     private $_chunkRoots = [];
     /**
+     * The record and the image of the pull in progress, once its receiver is
+     * resolved: _failed() asks for the pool again. Null before that.
+     *
+     * @var array|null
+     */
+    private $_receiving = null;
+    /**
      * The storage account, or null when there is none.
      *
      * @var array|null
@@ -588,6 +595,7 @@ class ImagePull extends FOGBase
      */
     private function _pullImage($target, ImagePullSource $src, int $imageID): string
     {
+        $this->_receiving = null;
         $started = $this->now();
         $image = $this->imageRow($imageID);
         if (null === $image) {
@@ -616,8 +624,9 @@ class ImagePull extends FOGBase
         try {
             $receiver = $this->_receiver($target, $imageID);
         } catch (\RuntimeException $error) {
-            return $this->_waiting($src, $name, $error->getMessage());
+            return $this->_waiting($src, $name, $this->_reason($error, $name));
         }
+        $this->_receiving = [$target, $imageID];
         $this->noteRoot($receiver);
         $folder = ImageVerify::imageFolder((string)$receiver->ftppath, (string)$image['path']);
         if (null === $folder) {
@@ -630,14 +639,14 @@ class ImagePull extends FOGBase
         try {
             $nested = $this->nestedFolders($imageID, (string)$image['path']);
         } catch (\Throwable $e) {
-            $this->_line(
+            return $this->_waiting(
+                $src,
+                $name,
                 sprintf(
-                    _('Image %1$s: waiting, could not check whether the folder of another image is inside its folder: %2$s'),
-                    $name,
-                    addcslashes($e->getMessage(), "\0..\37\177")
+                    _('could not check whether the folder of another image is inside its folder: %s'),
+                    $this->_reason($e, $name)
                 )
             );
-            return 'waiting';
         }
         if ([] !== $nested) {
             $this->_line(
@@ -1039,8 +1048,37 @@ class ImagePull extends FOGBase
         return 'waiting';
     }
     /**
-     * Ends an image that cannot be pulled now, before any request. No result
-     * is recorded, and the next pass tries again.
+     * The text of an error for a link message. Every viewer of the link reads
+     * it, so a database error gives a fixed sentence and not its own text.
+     *
+     * @param \Throwable $error The error.
+     *
+     * @return string
+     */
+    public static function reasonText(\Throwable $error): string
+    {
+        return $error instanceof \PDOException
+            ? _('the database could not be read')
+            : $error->getMessage();
+    }
+    /**
+     * reasonText(), with the detail of a database error in the log only.
+     *
+     * @param \Throwable $error The error.
+     * @param string     $name  The image name, escaped.
+     *
+     * @return string
+     */
+    private function _reason(\Throwable $error, string $name): string
+    {
+        if ($error instanceof \PDOException) {
+            $this->_line(sprintf(_('Image %1$s: %2$s'), $name, addcslashes($error->getMessage(), "\0..\37\177")));
+        }
+        return self::reasonText($error);
+    }
+    /**
+     * Ends an image that cannot be pulled now. No result is recorded, the
+     * sweep keeps its staged files, and the next pass tries again.
      *
      * @param ImagePullSource $src    The source.
      * @param string          $name   The image name, escaped.
@@ -1489,7 +1527,7 @@ class ImagePull extends FOGBase
      *                                    the same, the result differs, and
      *                                    the staged files stay.
      *
-     * @return string failed, cut or stopped
+     * @return string failed, cut, stopped, or waiting when the pool went away
      */
     private function _failed(
         ImagePullSource $src,
@@ -1500,6 +1538,16 @@ class ImagePull extends FOGBase
         bool $cut = false
     ): string {
         $this->_killChild();
+        // The pool can go away during the pull, and the child then fails on
+        // its files. That is a wait. Only a throw says so: a pool that is
+        // there, also another one than before, leaves the failure as it is.
+        if (!$cut && null !== $this->_receiving) {
+            try {
+                $this->receiverRoot(...$this->_receiving);
+            } catch (\RuntimeException $error) {
+                return $this->_waiting($src, $name, $this->_reason($error, $name));
+            }
+        }
         $message = addcslashes($message, "\0..\37\177");
         $result = $cut
             ? $src->cut($message, $generation, $started)

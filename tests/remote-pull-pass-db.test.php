@@ -1419,6 +1419,12 @@ class RpfPoolPull extends RpfPull
     public static $ids = [];
     /** @var int the image whose pool goes away at the next file request; 0 for none */
     public static $breakAt = 0;
+    /** @var bool the node's master sends B.img with other bytes than its manifest says */
+    public static $corrupt = false;
+    /** @var string|null another root that every image is on now */
+    public static $placed = null;
+    /** @var bool the read of the other images fails */
+    public static $nestedFails = false;
     /** @var string[] each receiverRoot() call: "node:image" */
     private static $_asked = [];
     /** @var string[] the lines of the last pass */
@@ -1443,10 +1449,21 @@ class RpfPoolPull extends RpfPull
     {
         return in_array($line, self::$_lines, true);
     }
+    public static function loggedLike(string $regex): bool
+    {
+        return [] !== preg_grep($regex, self::$_lines);
+    }
     public function receiverRoot($node, int $imageID): string
     {
         self::$_asked[] = $node->id . ':' . $imageID;
-        return ImagePull::receiverRoot($node, $imageID);
+        return self::$placed ?? ImagePull::receiverRoot($node, $imageID);
+    }
+    protected function nestedFolders(int $imageID, string $path): array
+    {
+        if (self::$nestedFails) {
+            throw new \PDOException('SQLSTATE[HY000] raw text');
+        }
+        return parent::nestedFolders($imageID, $path);
     }
     public function sources(object $node, int $imageID, string $path): array
     {
@@ -1568,6 +1585,77 @@ $t->check(
     'remote, the pool is back: the next pass finishes the pull with no Pull now (' . $link()['riState'] . ' ' . $link()['riMessage'] . ')',
     'idle' === $link()['riState'] && $gen2 === rpfLive($root . '/win11')
 );
+// The child fails during the download, because B.img is not what the manifest
+// says. $during runs at the first file request.
+$gen3 = ['A.img' => str_repeat('a3', 40), 'B.img' => str_repeat('b3', 50)];
+$badDownload = static function (callable $during) use ($pdo, $world, $gen3, $poolPuller): void {
+    $pdo->exec('UPDATE remoteImages SET riPullRequested = 1 WHERE riID = 1');
+    $world->generation = 3;
+    $world->files = $gen3;
+    $world->onRequest = static function ($kind) use ($world, $during): void {
+        if ('file' === $kind) {
+            $world->onRequest = null;
+            $world->files['B.img'] = str_repeat('xx', 50);
+            $during();
+        }
+    };
+    $poolPuller()->run([]);
+    $world->onRequest = null;
+    $world->files = $gen3;
+};
+$badDownload(static function () use ($pdo): void {
+    $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (10, 7, 7)');
+});
+$t->check(
+    'remote, the pool goes away while the child works: the link still pulls and shows why (' . $link()['riState'] . ': ' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && $waits === $link()['riMessage'] && $gen2 === rpfLive($root . '/win11')
+);
+$pdo->exec('DELETE FROM `imageOnNode`');
+foreach ([
+    'the pool is there' => static function (): void {
+    },
+    'the image is on another pool now' => static function () use ($ctx): void {
+        RpfPoolPull::$placed = $ctx['work'] . '/another';
+    }
+] as $label => $during) {
+    $badDownload($during);
+    RpfPoolPull::$placed = null;
+    $t->check(
+        "remote, the child fails and $label: the pull failed (" . $link()['riState'] . ': ' . $link()['riMessage'] . ')',
+        'failed' === $link()['riState'] && 0 !== strpos((string)$link()['riMessage'], 'Waiting')
+    );
+}
+// A database error: the link shows a fixed sentence, the log has the detail.
+$fixed = 'the database could not be read';
+$pullNow = static function () use ($pdo, $poolPuller): void {
+    $pdo->exec('UPDATE remoteImages SET riPullRequested = 1 WHERE riID = 1');
+    $poolPuller()->run([]);
+};
+$pdo->exec('RENAME TABLE `storageNodePaths` TO `storageNodePathsGone`');
+$pullNow();
+$pdo->exec('RENAME TABLE `storageNodePathsGone` TO `storageNodePaths`');
+$t->check(
+    'remote, the placement query fails: no database text in the message (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && "Waiting: $fixed" === $link()['riMessage'] && RpfPoolPull::loggedLike('/SQLSTATE.*storageNodePaths/')
+);
+RpfPoolPull::$nestedFails = true;
+$pullNow();
+RpfPoolPull::$nestedFails = false;
+$t->check(
+    'remote, the read of the other images fails: the link shows why, with no database text (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState']
+    && "Waiting: could not check whether the folder of another image is inside its folder: $fixed" === $link()['riMessage']
+    && RpfPoolPull::loggedLike('/raw text/')
+);
+RpfSource::$taskHook = static function () {
+    throw new \PDOException('SQLSTATE[HY000] raw text');
+};
+$pullNow();
+RpfSource::$taskHook = null;
+$t->check(
+    'remote, a query fails at the move: no database text in the message (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && "Stopped: $fixed" === $link()['riMessage'] && RpfPoolPull::loggedLike('/raw text/')
+);
 
 // The node pull: a replica on node 8.
 $pdo->exec('UPDATE remoteServers SET rsEnabled = 0');
@@ -1587,7 +1675,7 @@ ImagePull::$fetcher = static function (string $url, array $options, callable $on
             $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (' . RpfPoolPull::$breakAt . ', 8, 8)');
             RpfPoolPull::$breakAt = 0;
         }
-        $body = $gen2[$q['path']];
+        $body = RpfPoolPull::$corrupt && 'B.img' === $q['path'] ? str_repeat('xx', 50) : $gen2[$q['path']];
     }
     $status = '' === $body ? 404 : 200;
     $onBody($body, $status);
@@ -1644,6 +1732,17 @@ $t->check(
     && 2 === count(glob($replica . '/.fog-pull/10/*.ok') ?: [])
 );
 $t->check('node, the pool goes away before the move: the next image is pulled', 'verified 2' === $verified(12, 8));
+// The same, and the child fails on the files.
+$nodeScene();
+RpfPoolPull::$breakAt = 10;
+RpfPoolPull::$corrupt = true;
+$ended = $runNode();
+RpfPoolPull::$corrupt = false;
+$t->check(
+    'node, the pool goes away while the child works: the Verified copy stays Verified (' . $verified(10, 8) . '); a failure with the pool there is a failure ('
+    . $verified(12, 8) . ')',
+    '' === $ended && 'verified 1' === $verified(10, 8) && 'failed 2' === $verified(12, 8)
+);
 // Image 10 looked up the pool of image 12 for its chunks. The pull of image
 // 12 must not use that answer.
 $nodeScene();
