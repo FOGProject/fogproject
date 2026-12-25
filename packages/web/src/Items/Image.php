@@ -58,6 +58,12 @@ class Image extends FOGController
      */
     const FOLDER_BYTES = 255;
     /**
+     * The folders of the image store that FOG itself uses: the captures in
+     * progress, and the scripts of the administrator (#3695). Every check for
+     * these names, and the file lists of a node, read this one list.
+     */
+    const RESERVED_FOLDERS = ['dev', 'postdownloadscripts', 'postinitscripts'];
+    /**
      * The image table
      *
      * @var string
@@ -946,6 +952,15 @@ class Image extends FOGController
         if (ImagePull::PULL_DIR === explode('/', trim($path, '/'))[0]) {
             throw new \InvalidArgumentException(
                 _('The image path .fog-pull is reserved for image replication'),
+                400
+            );
+        }
+        // A capture or a delete of an image in one of these folders would
+        // replace or remove it (#3695). Before the overlap check of save(),
+        // so every writer gives the text of New Image.
+        if (in_array(explode('/', $path)[0], self::RESERVED_FOLDERS, true)) {
+            throw new \InvalidArgumentException(
+                _('Please choose a different filename/path as this is reserved'),
                 400
             );
         }

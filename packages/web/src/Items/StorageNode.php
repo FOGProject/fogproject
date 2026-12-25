@@ -512,7 +512,9 @@ class StorageNode extends FOGController
                 $this->_getData('logfiles')
             )
         );
-        @natcasesort($paths);
+        // The order of natcasesort(), which keeps the keys: the API documents
+        // a list (#3695).
+        usort($paths, 'strnatcasecmp');
         $this->set('logfiles', (array)$paths);
     }
     /**
@@ -899,6 +901,8 @@ class StorageNode extends FOGController
      * filter, while `images` looked fine only because it is mapped
      * through Route::getIds() and rebuilt on the way out.
      *
+     * The whole last name counts, so `win-dev` and `ssl-kiosk` stay (#3695).
+     *
      * @param array $paths The full paths of a listing.
      *
      * @return array a list
@@ -907,7 +911,7 @@ class StorageNode extends FOGController
     {
         return array_values(
             preg_grep(
-                '#dev|postdownloadscripts|ssl#',
+                '#(^|/)(ssl|' . implode('|', Image::RESERVED_FOLDERS) . ')$#D',
                 $paths,
                 PREG_GREP_INVERT
             )
