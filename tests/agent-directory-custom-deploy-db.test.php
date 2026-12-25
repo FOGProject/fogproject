@@ -336,7 +336,11 @@ foreach ([1702 => $shipped, 1703 => $custom] + array_map('current', $ready) as $
 // The time of the update cannot be read, or is not there.
 foreach ([
     ['RENAME TABLE `schemaNamedSteps` TO `stepsAway`', 'RENAME TABLE `stepsAway` TO `schemaNamedSteps`'],
-    ["UPDATE `schemaNamedSteps` SET `snsID` = 'away'", "UPDATE `schemaNamedSteps` SET `snsID` = '" . CUSTOM_STEP . "'"]
+    ["UPDATE `schemaNamedSteps` SET `snsID` = 'away'", "UPDATE `schemaNamedSteps` SET `snsID` = '" . CUSTOM_STEP . "'"],
+    [
+        "UPDATE `schemaNamedSteps` SET `snsAppliedAt` = '1969-01-01 00:00:00'",
+        'UPDATE `schemaNamedSteps` SET `snsAppliedAt` = UTC_TIMESTAMP() - INTERVAL 20 MINUTE'
+    ]
 ] as list($break, $repair)) {
     $pdo->exec($break);
     $got = $status($custom);

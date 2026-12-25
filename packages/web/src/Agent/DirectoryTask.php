@@ -141,7 +141,9 @@ class DirectoryTask extends \FOG\Base\FOGBase
         $q->execute(['gh3854-custom-deploys-count']);
         $since = $q->fetchColumn();
         $q->closeCursor();
-        if (false === $since) {
+        // 0 is a date that the database cannot convert. It would let every old
+        // Deploy count.
+        if ((int)$since < 1) {
             throw new \RuntimeException('custom_since_unreadable');
         }
         return (int)$since;
