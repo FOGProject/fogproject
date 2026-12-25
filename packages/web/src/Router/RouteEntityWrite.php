@@ -3339,6 +3339,30 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * Refuses a snapin create that asks to share the file (#3089). A create
+     * needs only snapin.create, and sharing needs snapin.edit.
+     *
+     * @param mixed $value The allowRemotePull of the request, or null.
+     *
+     * @throws RouteProblem 400 for any value but an off one.
+     *
+     * @return void
+     */
+    private static function _refuseSharedSnapin($value)
+    {
+        if (!Snapin::asksToShare($value)) {
+            return;
+        }
+        $message = _('A new snapin cannot be shared. Create it, then turn on allowRemotePull in an edit.');
+        // request.invalid, so the answer is a 400 on the versioned prefixes
+        // too, where a validation code is a 422.
+        throw RouteProblem::message(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            ['code' => 'request.invalid'] + self::_fieldProblem('allowRemotePull', 'validation.invalid', $message)
+        );
+    }
+    /**
      * Copies the request body onto a new object, field by field.
      *
      * Deliberately NOT shared with _applyEditFields(); see the note there
@@ -3386,6 +3410,9 @@ final class RouteEntityWrite extends FOGBase
         // set() would store any value. An empty value becomes the default.
         if ('snapin' === $classname && isset($vars->rerunLimit)) {
             $vars->rerunLimit = Snapin::parseRerunLimit($vars->rerunLimit);
+        }
+        if ('snapin' === $classname) {
+            self::_refuseSharedSnapin($vars->allowRemotePull ?? null);
         }
         $serverOwned = RouteFieldPolicy::serverOwnedFields($classname);
         // The loop below rewrites the column names in $classVars into keys;
@@ -4203,6 +4230,7 @@ final class RouteEntityWrite extends FOGBase
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
             }
+            self::_refuseSharedSnapin($_POST['allowRemotePull'] ?? null);
             $Snapin = Snapin::uploadAndCreate($_POST, $_FILES);
             return (int)$Snapin->get('id');
         } catch (RouteProblem $e) {

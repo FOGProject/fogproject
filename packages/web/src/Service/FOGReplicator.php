@@ -310,13 +310,12 @@ abstract class FOGReplicator extends FOGService
             return;
         }
         try {
-            $done = self::$DB->query(
-                'DELETE FROM `contentTransfers` WHERE `ctExpires` < :now',
-                [],
-                [':now' => self::storageNow()]
-            );
-            if (false === $done) {
-                throw new \RuntimeException(_('the query failed'));
+            $now = self::storageNow();
+            foreach (['contentTransfers' => 'ctExpires', 'snapinTransfers' => 'sptExpires'] as $table => $column) {
+                $done = self::$DB->query("DELETE FROM `$table` WHERE `$column` < :now", [], [':now' => $now]);
+                if (false === $done || false !== $done->error) {
+                    throw new \RuntimeException(_('the query failed'));
+                }
             }
         } catch (\Throwable $e) {
             self::outall(

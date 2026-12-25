@@ -316,6 +316,11 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $t->check("$label createwithfile: that refusal touched no node", false === strpos((string)file_get_contents($sshLog), 'put'));
     $t->check("$label createwithfile: the stored snapin is unchanged", $before === $dump('snapins'));
 
+    // A create cannot share the file with other FOG servers (#3089).
+    $r = $upload($prefix, $random('shared-'), 'new.bin', null, ['allowRemotePull' => '1']);
+    $t->check("$label createwithfile: allowRemotePull is refused with 400", 400 === $r['status'] && false !== strpos($r['body'], 'in an edit'));
+    $t->check("$label createwithfile: that refusal made no node call and no row", '' === (string)file_get_contents($sshLog) && $before === $dump('snapins'));
+
     // A rival create lands between the name check and the INSERT: 409, and the
     // uploaded file is taken back off the node.
     $pdo->exec('DELETE FROM `snapins`');

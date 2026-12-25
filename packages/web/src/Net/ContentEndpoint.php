@@ -150,7 +150,8 @@ class ContentEndpoint extends FOGBase
      *                           X-FOG-Node-* headers) and addr (REMOTE_ADDR)
      *
      * @return array status, type and body. A 200 file answer has an empty
-     *               body: ContentSender has emitted its headers.
+     *               body: ContentSender has emitted its headers. A 429 also
+     *               has retryAfter, the seconds of its Retry-After header.
      */
     public static function handle(
         ?string $token,
@@ -163,12 +164,21 @@ class ContentEndpoint extends FOGBase
         // and never falls through to the read, transfer, snapin or node
         // paths. Those paths never accept the upload token either.
         if (in_array((string)($query['op'] ?? ''), self::UPLOAD_OPS, true)) {
+            if (SnapinTransfer::isToken((string)$token)) {
+                return self::_text(401, 'unauthorized');
+            }
             return self::_upload((string)$token, $query, $io);
         }
         // A snapin download (ADR 0046, step 5a) takes its own credential and
         // never falls through to the task, transfer or node paths. An
         // unknown kind is a 404; an absent kind keeps the paths below.
         $kind = (string)($query['kind'] ?? '');
+        if (SnapinTransfer::isToken((string)$token) && 'peer-snapin' !== $kind) {
+            return self::_text(401, 'unauthorized');
+        }
+        if ('peer-snapin' === $kind) {
+            return self::_peerSnapin((string)$token, $io);
+        }
         if ('snapin' === $kind) {
             return self::_snapinRequest((string)$token, $query, $io);
         }
@@ -247,6 +257,46 @@ class ContentEndpoint extends FOGBase
             $archive
         );
     }
+    /** Read a peer grant without entering a task path or writing task state. */
+    private static function _peerSnapin(string $token, array $io): array
+    {
+        if ('GET' !== $io['method']() || !$io['peerSnapinHttps']() || !SnapinTransfer::isToken($token)) {
+            return self::_text(401, 'unauthorized');
+        }
+        try {
+            $grant = $io['peerSnapinGrant']($token);
+        } catch (\Throwable $e) {
+            return self::_text(401, 'unauthorized');
+        }
+        if (null === $grant) {
+            return self::_text(401, 'unauthorized');
+        }
+        $node = $io['rows'](
+            'SELECT ngmHostname,ngmSnapinPath FROM nfsGroupMembers WHERE ngmID=:id AND ngmIsEnabled=1 AND ngmServeHttps=1',
+            [':id' => (int)$grant['node']]
+        )[0] ?? null;
+        if (null === $node || !$io['isLocal'](trim((string)$node['ngmHostname']))) {
+            return self::_text(401, 'unauthorized');
+        }
+        // Before the hash, which reads the whole file.
+        $free = $io['peerSnapinSlot']($token, $grant);
+        if (null === $free) {
+            return self::_text(429, 'too many downloads') + ['retryAfter' => SnapinTransfer::RETRY_AFTER];
+        }
+        try {
+            $file = SnapinTransfer::verifiedFile((string)$node['ngmSnapinPath'], $grant);
+            if (false === $file) {
+                return self::_text(409, 'snapin contents unavailable or changed');
+            }
+            if (!$io['sendSnapin']($file, stream_get_meta_data($file)['uri'])) {
+                return self::_text(500, 'server error');
+            }
+        } finally {
+            $free();
+        }
+        return ['status' => 200, 'type' => '', 'body' => ''];
+    }
+
     /**
      * Answer one snapin download (ADR 0046, step 5a): kind=snapin&task=N.
      *
@@ -1086,6 +1136,9 @@ class ContentEndpoint extends FOGBase
                 }
                 return Snapins::markInProgress(new Host($hostID), new SnapinTask($taskID));
             },
+            'peerSnapinHttps' => [SnapinTransfer::class, 'isHttps'],
+            'peerSnapinGrant' => [SnapinTransfer::class, 'downloadGrant'],
+            'peerSnapinSlot' => [SnapinTransfer::class, 'slot'],
             'openSnapin' => function (string $path) {
                 return @fopen($path, 'rb');
             },
@@ -1095,7 +1148,8 @@ class ContentEndpoint extends FOGBase
                 }
                 set_time_limit(0);
                 header('Content-Type: application/octet-stream');
-                header('Content-Length: ' . (string)filesize($path));
+                // The size of the open file: the path can name another one by now.
+                header('Content-Length: ' . (string)(fstat($fh)['size'] ?? filesize($path)));
                 // fpassthru() answers false when the read fails, so the
                 // caller's "could not send" line can fire.
                 $sent = fpassthru($fh) !== false;
@@ -1160,13 +1214,13 @@ class ContentEndpoint extends FOGBase
         ];
     }
     /**
-     * The transport a test set for askMainTransfer(); null makes a real one.
+     * The transport a test set for mainClient(); null makes a real one.
      *
      * @var NodeReportClient|null
      */
     private static $_client = null;
     /**
-     * Sets the transport of askMainTransfer() for a test. Call with no
+     * Sets the transport of mainClient() for a test. Call with no
      * argument to put it back.
      *
      * @param NodeReportClient|null $client the transport
@@ -1176,6 +1230,16 @@ class ContentEndpoint extends FOGBase
     public static function useClientForTest(?NodeReportClient $client = null): void
     {
         self::$_client = $client;
+    }
+    /**
+     * The signed channel on which a storage node asks the main server about
+     * an image or a snapin transfer.
+     *
+     * @return NodeReportClient
+     */
+    public static function mainClient(): NodeReportClient
+    {
+        return self::$_client ?? new NodeReportClient([]);
     }
     /**
      * A storage node asks the main server whether a transfer still passes.
@@ -1194,7 +1258,7 @@ class ContentEndpoint extends FOGBase
             return false;
         }
         try {
-            $answer = (self::$_client ?? new NodeReportClient([]))->send(
+            $answer = self::mainClient()->send(
                 [['op' => 'transferCheck', 'token' => $token, 'image' => $imageID]]
             );
         } catch (\Throwable $e) {
