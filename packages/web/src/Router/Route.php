@@ -19951,6 +19951,13 @@ class Route extends FOGBase
                     'siteusergroupgrant' => $findWhere
                 ];
                 break;
+            case 'storagegroup':
+                // Not in $removeItems: which rows go depends on more than a
+                // column filter (#3727). StorageGroup::destroy() does the same
+                // for the UI path.
+                FileDeleteQueue::forgetEnded((array)$itemIDs);
+                $removeItems = [];
+                break;
             default:
                 $findWhere = [];
                 $removeItems = [];
