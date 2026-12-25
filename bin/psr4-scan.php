@@ -196,6 +196,8 @@ const TABLE = [
     // FOGBase only for the database handle and the settings, so no RULES
     // ancestry rule places it. Util, beside DeployPolicy.
     'FirmwareApproval' => 'Util',
+    // Firmware minimum comparison and model-level report evaluation.
+    'FirmwareCompliance' => 'Util',
     // The firmware update that follows a deploy (#3147). It sits beside
     // FirmwareApproval, whose setting it reads.
     'FirmwareAfterDeploy' => 'Util',

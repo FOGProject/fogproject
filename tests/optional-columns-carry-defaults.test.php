@@ -214,6 +214,11 @@ $storageRequired = [
     // StoragePaths always writes both transport roots. An omitted root must
     // not turn a configured image pool into an empty path.
     'storagenodepaths' => ['snppath' => true, 'snpftppath' => true],
+    // Composite model and GUID key. A minimum has meaning only with both
+    // its version and its comparison format, so they have no default.
+    'hardwaremodelfirmwareminimums' => [
+        'hfmmodelid' => true, 'hfmguid' => true, 'hfmversion' => true, 'hfmversionformat' => true,
+    ],
     // ImageArchiveManager::holdForDeployment() writes this internal row in
     // one INSERT. An archive, owner, resolved root and settings are required.
     'imagedeploysources' => [

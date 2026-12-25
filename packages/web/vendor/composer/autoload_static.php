@@ -654,6 +654,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\FOGLogPaths' => __DIR__ . '/../..' . '/src/Util/FOGLogPaths.php',
         'FOG\\Util\\FirmwareAfterDeploy' => __DIR__ . '/../..' . '/src/Util/FirmwareAfterDeploy.php',
         'FOG\\Util\\FirmwareApproval' => __DIR__ . '/../..' . '/src/Util/FirmwareApproval.php',
+        'FOG\\Util\\FirmwareCompliance' => __DIR__ . '/../..' . '/src/Util/FirmwareCompliance.php',
         'FOG\\Util\\FirmwareHold' => __DIR__ . '/../..' . '/src/Util/FirmwareHold.php',
         'FOG\\Util\\FosScriptImport' => __DIR__ . '/../..' . '/src/Util/FosScriptImport.php',
         'FOG\\Util\\FosScriptStore' => __DIR__ . '/../..' . '/src/Util/FosScriptStore.php',

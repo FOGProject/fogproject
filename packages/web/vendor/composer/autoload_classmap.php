@@ -617,6 +617,7 @@ return array(
     'FOG\\Util\\FOGLogPaths' => $baseDir . '/src/Util/FOGLogPaths.php',
     'FOG\\Util\\FirmwareAfterDeploy' => $baseDir . '/src/Util/FirmwareAfterDeploy.php',
     'FOG\\Util\\FirmwareApproval' => $baseDir . '/src/Util/FirmwareApproval.php',
+    'FOG\\Util\\FirmwareCompliance' => $baseDir . '/src/Util/FirmwareCompliance.php',
     'FOG\\Util\\FirmwareHold' => $baseDir . '/src/Util/FirmwareHold.php',
     'FOG\\Util\\FosScriptImport' => $baseDir . '/src/Util/FosScriptImport.php',
     'FOG\\Util\\FosScriptStore' => $baseDir . '/src/Util/FosScriptStore.php',
