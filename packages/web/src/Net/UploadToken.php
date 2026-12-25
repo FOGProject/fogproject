@@ -15,6 +15,7 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Util\StoragePaths;
 
 /**
  * Mints the upload token that service/content.php accepts for op=reset,
@@ -133,7 +134,7 @@ class UploadToken extends FOGBase
             return $clear();
         }
         $mac = self::macDir((string)$io['mac']($Task));
-        if ('' === $mac || !$io['prepare']($StorageNode, $mac)) {
+        if ('' === $mac || !$io['prepare']($StorageNode, $mac, $offer['pool'] ?? null)) {
             return $clear();
         }
         $token = bin2hex(random_bytes(32));
@@ -172,6 +173,7 @@ class UploadToken extends FOGBase
                 return FosTlsPin::localPin($url);
             },
             'prepare' => [self::class, 'prepareFolder'],
+            'capturePool' => [StoragePaths::class, 'capturePool'],
         ];
     }
     /**
@@ -218,10 +220,11 @@ class UploadToken extends FOGBase
      *
      * @param object $StorageNode the node: get(), sshPort()
      * @param string $mac         the folder name from macDir()
+     * @param array|null $pool    pinned store paths and UUID, or NULL for legacy
      *
      * @return bool whether both folders exist and the second one is empty
      */
-    public static function prepareFolder($StorageNode, string $mac): bool
+    public static function prepareFolder($StorageNode, string $mac, ?array $pool = null): bool
     {
         $root = rtrim((string)$StorageNode->get('ftppath'), '/');
         if ('' === $root) {
@@ -233,6 +236,9 @@ class UploadToken extends FOGBase
             $ssh->password = $StorageNode->get('pass');
             $ssh->host = $StorageNode->get('ip');
             if (!$ssh->connect('', $StorageNode->sshPort())) {
+                return false;
+            }
+            if (null !== $pool && !$ssh->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
                 return false;
             }
             $staging = $root . '/' . self::STAGING;
@@ -290,7 +296,8 @@ class UploadToken extends FOGBase
         $StorageNode,
         array $io = []
     ): ?array {
-        return self::_offer($Task, $TaskType, $StorageNode, $io + self::defaultIo());
+        $offer = self::_offer($Task, $TaskType, $StorageNode, $io + self::defaultIo());
+        return null === $offer ? null : ['url' => $offer['url'], 'pin' => $offer['pin']];
     }
 
     /**
@@ -337,6 +344,20 @@ class UploadToken extends FOGBase
         if ('' === $ip) {
             return null;
         }
-        return ContentToken::nodeConnection($StorageNode, $ip, $io);
+        $connection = ContentToken::nodeConnection($StorageNode, $ip, $io);
+        if (null === $connection || (int)$Task->get('capturePathID') < 1) {
+            return $connection;
+        }
+        try {
+            $pool = $io['capturePool']((int)$StorageNode->get('id'), (int)$Task->get('capturePathID'));
+        } catch (\RuntimeException $e) {
+            return null;
+        }
+        if ($pool['path'] !== rtrim((string)$StorageNode->get('path'), '/')
+            || $pool['ftppath'] !== rtrim((string)$StorageNode->get('ftppath'), '/')
+        ) {
+            return null;
+        }
+        return $connection + ['pool' => $pool];
     }
 }

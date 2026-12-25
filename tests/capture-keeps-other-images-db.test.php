@@ -123,10 +123,10 @@ function ckoCheckout($id, $wait, bool $winpe = false)
     FogTestHarness::setStatic('FOGBase', 'Host', new Host($id));
     $_POST = ['mac' => sprintf('aa:bb:cc:dd:ee:%02d', $id)];
     if ($winpe) {
-        $_POST += ['engine' => 'wim', 'winpever' => FOGUtilImagingEngine::WINPE_PROTOCOLS[0]];
+        $_POST += ['engine' => 'wim', 'winpever' => \FOG\Util\ImagingEngine::WINPE_PROTOCOLS[0]];
     }
     $task = new Task($id);
-    $queue = (new ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor();
+    $queue = (new \ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor();
     foreach (['Task' => $task, 'Image' => $task->getImage(), 'StorageNode' => new StorageNode(1), 'imagingTask' => $winpe] as $name => $value) {
         $property = new \ReflectionProperty(TaskingElement::class, $name);
         if (PHP_VERSION_ID < 80100) {
@@ -838,18 +838,18 @@ $pdo->exec("UPDATE images SET imageArchiveKeep = 0 WHERE imageID = $id");
 $nodeForAdmission = new StorageNode(1);
 try {
     CkoSsh::$pinnedCapture = false;
-    FOGUtilStoragePaths::assertCaptureAdmission(new Image($id), $nodeForAdmission, 10);
+    \FOG\Util\StoragePaths::assertCaptureAdmission(new Image($id), $nodeForAdmission, 10);
     $t->check('an older node refuses admission', false);
-} catch (RuntimeException $e) {
+} catch (\RuntimeException $e) {
     $t->check('an older node refuses admission', false !== strpos($e->getMessage(), 'does not confirm support'));
 } finally {
     CkoSsh::$pinnedCapture = true;
 }
 $pdo->exec("UPDATE images SET imageArchiveKeep = 3 WHERE imageID = $id");
 try {
-    FOGUtilStoragePaths::assertCaptureAdmission(new Image($id), $nodeForAdmission, 10);
+    \FOG\Util\StoragePaths::assertCaptureAdmission(new Image($id), $nodeForAdmission, 10);
     $t->check('archive retention blocks admission', false);
-} catch (RuntimeException $e) {
+} catch (\RuntimeException $e) {
     $t->check('archive retention blocks admission', false !== strpos($e->getMessage(), 'keeps archived generations'));
 }
 
