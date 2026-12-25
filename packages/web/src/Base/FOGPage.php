@@ -486,13 +486,15 @@ abstract class FOGPage extends FOGBase
      * A request can also name its handler (sub=editPost). With no id that
      * would create an object, with only the permission to edit.
      *
+     * FOGPageManager decodes the sub once more, after the page is made.
+     *
      * @param mixed $sub the sub from the request
      *
      * @return bool
      */
     protected static function subNeedsObjectID($sub)
     {
-        return 1 === preg_match('/^edit(?:ajax|post)*$/iD', trim((string)$sub));
+        return 1 === preg_match('/^edit(?:ajax|post)*$/iD', trim(urldecode((string)$sub)));
     }
     /**
      * Initializes the page class
@@ -4971,9 +4973,12 @@ abstract class FOGPage extends FOGBase
         }
         if ($groupid < 1) {
             // The dispatcher checks the id against the node of the request,
-            // and every node has this sub.
-            Authorization::requirePageObjectScope('host', (int)$id);
-            $hosts = $id;
+            // and every node has this sub. A % in the id would be a wildcard.
+            $hosts = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (false === $hosts) {
+                return;
+            }
+            Authorization::requirePageObjectScope('host', $hosts);
         } else {
             // Only the members the user can reach (#2384).
             $hosts = (new Group($groupid))

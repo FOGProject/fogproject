@@ -240,8 +240,8 @@ if ('clearaes' === ($argv[1] ?? '')) {
     // Built before the globals are set: the constructor redirects when the
     // page names a group the request did not load.
     $page = new GroupManagement();
-    $GLOBALS['id'] = (int)($argv[3] ?? 0);
-    $GLOBALS['groupid'] = $GLOBALS['id'] > 0 ? 0 : 9;
+    $GLOBALS['id'] = (string)($argv[3] ?? '0');
+    $GLOBALS['groupid'] = '0' === $GLOBALS['id'] ? 9 : 0;
     FogTestHarness::setStatic('FOGBase', 'ajax', true);
     register_shutdown_function(function () use (&$calls) {
         $updates = 0;
@@ -415,14 +415,14 @@ $t = new FogChecks();
  * Runs the real FOGPage::clearAES() on a saved group in a child process.
  *
  * @param string $reachable comma list of the host ids the user can reach
- * @param int    $hostID    a host to reset instead of the group, 0 for none
+ * @param string $hostID    a host to reset instead of the group, '0' for none
  *
  * @return array [body, status code, UPDATE `hosts` count]
  */
-function runClearAES($reachable, $hostID = 0)
+function runClearAES($reachable, $hostID = '0')
 {
     $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__)
-        . ' clearaes ' . escapeshellarg($reachable) . ' ' . (int)$hostID . ' 2>&1';
+        . ' clearaes ' . escapeshellarg($reachable) . ' ' . escapeshellarg($hostID) . ' 2>&1';
     $out = (string)shell_exec($cmd);
     preg_match('/CODE=(\d+)/', $out, $code);
     preg_match('/UPDATES=(\d+)/', $out, $upd);
@@ -576,10 +576,14 @@ $t->check(
 
 // --- caller: FOGPage::clearAES() on one host -------------------------------
 
-list($body, $code, $updates) = runClearAES('1,2', 2);
+list($body, $code, $updates) = runClearAES('1,2', '2');
 $t->check('clearAES() resets a host inside the boundary', 202 === $code && 1 === $updates);
-list($body, $code, $updates) = runClearAES('1,2', 5);
+list($body, $code, $updates) = runClearAES('1,2', '5');
 $t->check('clearAES() refuses a host outside the boundary', 403 === $code && 0 === $updates);
+foreach (['2%', '_%', '%', '2e1'] as $notID) {
+    list($body, $code, $updates) = runClearAES('1,2', $notID);
+    $t->check("clearAES() writes nothing for the id $notID", 0 === $updates);
+}
 
 // --- caller: Route::cancel() on a group ------------------------------------
 

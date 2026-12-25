@@ -501,7 +501,7 @@ $check(
     'and is case-insensitive about it',
     true === $needsID->invoke(null, 'Edit')
 );
-foreach (['editPost', 'EDITPOST', 'editAjax', 'editAjaxPost'] as $handler) {
+foreach (['editPost', 'EDITPOST', 'editAjax', 'editAjaxPost', '%65ditPost', '%65dit', ' edit '] as $handler) {
     $check(
         "and for the name of its handler: $handler",
         true === $needsID->invoke(null, $handler)
