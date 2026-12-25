@@ -6837,6 +6837,10 @@ msgstr ""
 msgid "FOG cannot store this subject."
 msgstr ""
 
+#, php-format
+msgid "FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine: one of them does not resolve, or one has only IPv4 and the other only IPv6. Correct the address, add the missing address to the storage node, or delete the storage node if it is gone."
+msgstr ""
+
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
@@ -12586,6 +12590,10 @@ msgstr ""
 
 #, php-format
 msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it."
+msgstr ""
+
+#, php-format
+msgid "Not deleting image folder %1$s on %2$s: it is, or holds, the image store of storage node %3$s."
 msgstr ""
 
 #, php-format
