@@ -11,12 +11,13 @@
 # webroot), so "no dump" is a state that really happens and the wrong behavior
 # there is an unbootable server rather than an inconvenience.
 #
-# Three cases, run against a fake install under a temporary directory with
+# Four cases, run against a fake install under a temporary directory with
 # stub mysql/mysqldump/systemctl on PATH, so nothing real is touched:
 #
 #   A  no dump at all      -> exits non-zero having invoked NOTHING
 #   B  only a 1.6-era dump -> refuses, naming the marker that gave it away
 #   C  a 1.5-era dump      -> --dry-run prints the whole plan and changes nothing
+#   D  three newer installs -> the 1.5 pair was pruned, and it says so (#3796)
 #
 # A and B run WITHOUT --dry-run and with --yes, on purpose. A dry run would
 # prove only that --dry-run works; what is being pinned is that the guards stop
@@ -296,6 +297,42 @@ hasnt "$calls" "mysqldump" "C18. mysqldump was not run"
 # The only thing a dry run may do is the read-only credential probe, which has
 # to happen for the plan to be honest about whether the revert can work.
 has "$calls" "--execute=SELECT 1" "C19. the read-only credential probe still ran"
+
+# ---------------------------------------------------------------------------
+# D. Three newer versions were installed since, so the installer's own prune
+#    removed the 1.5 pair (#3796). The script says that it found none.
+# ---------------------------------------------------------------------------
+echo "  D. the 1.5 pair is gone after three newer versions"
+eval "$(awk '
+    /^(pruneInstallBackups|_pruneBackupSet)\(\) \{/ { grab = 1 }
+    grab { print }
+    /^\}$/ { grab = 0 }
+' "$REPO/lib/common/functions.sh")"
+cp "$FIFTEEN" "$WORK/copied-elsewhere.sql"
+touch -d '2026-08-29 01:00:00' "$WEBBAK"
+touch -d '2026-08-30 02:00:00' "$DUMPS/fog_sql_1.6.0-beta_20260830_020000.sql"
+for n in 1 2 3; do
+    mkdir -p "$BACKUPS/fog_web_1.6.$n.BACKUP/src/Base"
+    echo "<?php" > "$BACKUPS/fog_web_1.6.$n.BACKUP/src/Base/System.php"
+    touch -d "2026-09-0$n 01:00:00" "$BACKUPS/fog_web_1.6.$n.BACKUP"
+    mk16 "$DUMPS/fog_sql_1.6.${n}_2026090${n}_010000.sql"
+    touch -d "2026-09-0$n 01:00:00" "$DUMPS/fog_sql_1.6.${n}_2026090${n}_010000.sql"
+done
+error_log="$WORK/prune.log" DB_backup_path="$BACKUPS/" version="1.6.3" pruneInstallBackups >/dev/null
+absent "$FIFTEEN" "D1. the 1.5 dump is gone"
+absent "$WEBBAK" "D2. the 1.5 web copy is gone"
+runrevert --list
+hasnt "$out" "USABLE" "D3. --list calls nothing usable"
+has "$out" "rejected fog_web_1.6.3.BACKUP  -- not a 1.5 tree" "D4. --list says why a web copy is not usable"
+runrevert --yes
+[[ $rc -ne 0 ]] && ok "D5. exits non-zero" || bad "D5. exits non-zero (got $rc)"
+has "$out" "no stored dump is a 1.5-era dump" "D6. says that it found no 1.5 dump"
+has "$out" "keeps only the 3 most recent dumps" "D7. says why it is gone"
+is  "$calls" "" "D8. invoked no external command at all"
+runrevert --dry-run --dump "$WORK/copied-elsewhere.sql"
+is "$rc" "0" "D9. a 1.5 dump that was copied elsewhere still works with --dump"
+has "$out" "SKIP the web tree -- no 1.5-era fog_web_*.BACKUP was found" "D10. says that it found no 1.5 web copy"
+has "$out" "keeps only the 3 most recent web" "D11. says why it is gone"
 
 echo
 echo "  $PASS passed, $FAIL failed"
