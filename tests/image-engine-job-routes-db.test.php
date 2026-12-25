@@ -36,8 +36,9 @@ require_once __DIR__ . '/lib/api-write-safety-db.php';
 /**
  * The rig of a request in a child process.
  *
- * IEJR_CONNECTS names the file that gets a line for each SSH connect, and
- * IEJR_DENY the objects that the user may not see, each as node:ID.
+ * IEJR_CONNECTS names the file that gets a line for each SSH connect,
+ * IEJR_DENY the objects that the user may not see, each as node:ID, and
+ * IEJR_ZONE the zone of the stored times.
  *
  * @return void
  */
@@ -55,6 +56,9 @@ function apiRouteRigHook()
     }
     FogTestHarness::setStatic('FOGBase', 'FOGSSH', new IejrSsh());
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new IejProbe());
+    if (getenv('IEJR_ZONE')) {
+        FogTestHarness::setStatic('FOGBase', 'TimeZone', getenv('IEJR_ZONE'));
+    }
     // No node is this server, so each one is asked for its SSH port.
     FogTestHarness::setStatic('FOGBase', 'ips', []);
     FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
@@ -369,6 +373,17 @@ foreach (['unversioned' => '', 'v1' => '', 'v2' => null] as $api => $none) {
             $body['job']['createdBy'], $body['job']['created'], $body['job']['updated']
         ]
     );
+}
+
+// The times, on a server that stores them in its own zone (5:30 ahead of UTC).
+$job("`iejCreated` = '2026-06-01 03:00:00', `iejUpdated` = '2026-06-01 12:30:00'");
+foreach ([
+    'unversioned' => ['2026-06-01 03:00:00', '2026-06-01 12:30:00'],
+    'v1' => ['2026-06-01 03:00:00', '2026-06-01 12:30:00'],
+    'v2' => ['2026-05-31T21:30:00Z', '2026-06-01T07:00:00Z']
+] as $api => $times) {
+    $body = $ask($api, 'read', '', 'full', ['IEJR_ZONE' => 'Asia/Kolkata'])[1];
+    $t->check("$api, the times of a job: " . json_encode($body['job']), $times === [$body['job']['created'], $body['job']['updated']]);
 }
 
 // ------------------------------------------------------------- 4. the start
@@ -706,6 +721,13 @@ $t->check(
         && $fields === array_slice($schemas['ImageEnginePreview']['required'], -4) && ['engine', 'token'] === $schemas['ImageEngineChange']['required']
         && $allowed === $schemas['ImageEnginePreview']['properties']['allowed']['description']
         && false !== strpos($schemas['ImageEngineJob']['properties']['state']['description'], 'A client must accept a state it does not know.')
+);
+$types = array_map(static function (array $field): array {
+    return [$field['type'] ?? '', $field['format'] ?? ''];
+}, array_intersect_key($schemas['ImageEngineJob']['properties'], ['createdBy' => 1, 'created' => 1, 'updated' => 1]));
+$t->check(
+    'the v2 document says that a time of the job is a date-time or null: ' . json_encode($types),
+    ['createdBy' => [['string', 'null'], ''], 'created' => [['string', 'null'], 'date-time'], 'updated' => [['string', 'null'], 'date-time']] === $types
 );
 foreach ([
     'change-engine' => ['202' => 'ImageEngineJobAnswer', '200' => 'ImageEngineChanged'],
