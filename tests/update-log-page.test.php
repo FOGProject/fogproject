@@ -173,6 +173,12 @@ foreach (['Installed FOS boot files', 'id="nodekernvers"'] as $box) {
     $t->check("the version page still has $box", false !== strpos($r['body'], $box));
 }
 
+$r = ulpRun('home', ULP_VIEW, true);
+$t->check(
+    'the address of the menu entry, sub=home, still shows the version page',
+    200 === $r['status'] && false !== strpos($r['body'], 'id="fog-update-information"')
+);
+
 // ------------------------------------------------------- without settings.view
 foreach (['updatelog', 'version'] as $sub) {
     $r = ulpRun($sub, ULP_NONE, true);

@@ -78,6 +78,7 @@ foreach ($versions as $channel => $version) {
             : ($version === null ? _('Not published') : VersionLabel::label($version, $channel)),
         'commit' => $version === '' || $version === null ? '' : ($commits[$channel] ?? ''),
         'status' => $status,
+        'command' => UpdateInformation::updateCommand($channel),
     ];
 }
 echo json_encode(['rows' => $rows]);
