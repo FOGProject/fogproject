@@ -97,11 +97,12 @@ foreach (['hardwareManufacturers', 'hardwareManufacturerAliases', 'hardwareModel
             $table['create']
         );
     }
-    // And gh3584-rule-any-manufacturer made this column nullable.
+    // And gh3584-rule-any-manufacturer made this column nullable, and
+    // gh3829-hardware-rule-order added the order.
     if ('hardwareModelRules' === $name && null !== $table) {
         $table['create'] = str_replace(
-            '`hwrManufacturerID` int(11) DEFAULT NULL,',
-            '`hwrManufacturerID` int(11) NOT NULL,',
+            ['`hwrManufacturerID` int(11) DEFAULT NULL,', ' `hwrOrder` int(11) DEFAULT NULL,'],
+            ['`hwrManufacturerID` int(11) NOT NULL,', ''],
             $table['create']
         );
     }

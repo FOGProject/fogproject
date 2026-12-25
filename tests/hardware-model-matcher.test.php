@@ -1,20 +1,21 @@
 <?php
 /**
  * HardwareModelMatcher finds the model of a machine from its SMBIOS strings
- * (#2651, ADR 0056 D3 to D5).
+ * (#2651, ADR 0056 D3 to D5). The rules are one list, and the first that
+ * matches wins (#3829).
  *
  * THE RISK. The model of a host is chosen by strings the machine reports. A
- * matcher that depends on the order of the rules, that lets a wildcard beat
- * an exact rule, that treats `%` as a wildcard, or that reads another
- * manufacturer's rules, gives a host the wrong model without any error. Unit
- * 2 hangs a firmware policy on the model.
+ * matcher that ranks one rule over another, that goes on after a match, that
+ * treats `%` as a wildcard, or that reads another manufacturer's rules, gives
+ * a host the wrong model without any error. Unit 2 hangs a firmware policy on
+ * the model.
  *
  * WHAT THIS PINS, with no database:
  *  - normalize(): entities decoded, trimmed, one space, ASCII upper case, a
  *    multibyte character kept;
  *  - the manufacturer resolves by name or alias, and only its rules apply;
- *  - exact beats wildcard; ties across two models are ambiguous; the same
- *    model twice is not;
+ *  - the first match wins, whatever the mode and the manufacturer of the
+ *    rules below it;
  *  - each source, each mode, a blank read, `%` and `_` as literals;
  *  - ruleRefusal(): unknown source or mode, an empty pattern, and a wildcard
  *    pattern under 4 characters.
@@ -54,12 +55,9 @@ $catalog = [
         ['model' => 12, 'manufacturer' => 1, 'source' => 'sysproduct', 'mode' => 'prefix', 'pattern' => '20L8'],
         ['model' => 13, 'manufacturer' => 1, 'source' => 'mbproductname', 'mode' => 'suffix', 'pattern' => 'T580 BOARD'],
         ['model' => 14, 'manufacturer' => 1, 'source' => 'sysproduct', 'mode' => 'contains', 'pattern' => '100%_X'],
-        // Two models match the same wildcard.
-        ['model' => 20, 'manufacturer' => 1, 'source' => 'sysversion', 'mode' => 'contains', 'pattern' => 'YOGA'],
-        ['model' => 21, 'manufacturer' => 1, 'source' => 'sysversion', 'mode' => 'contains', 'pattern' => 'YOGA 9'],
-        // Two models match the same exact value.
-        ['model' => 22, 'manufacturer' => 1, 'source' => 'sysproduct', 'mode' => 'exact', 'pattern' => 'TWIN'],
-        ['model' => 23, 'manufacturer' => 1, 'source' => 'sysversion', 'mode' => 'exact', 'pattern' => 'TWIN'],
+        // Two models match the same wildcard. The second has the lower id.
+        ['model' => 21, 'manufacturer' => 1, 'source' => 'sysversion', 'mode' => 'contains', 'pattern' => 'YOGA'],
+        ['model' => 20, 'manufacturer' => 1, 'source' => 'sysversion', 'mode' => 'contains', 'pattern' => 'YOGA 9'],
         // The same product text under another manufacturer.
         ['model' => 30, 'manufacturer' => 2, 'source' => 'sysproduct', 'mode' => 'exact', 'pattern' => '20L9'],
         ['model' => 31, 'manufacturer' => 2, 'source' => 'sysversion', 'mode' => 'exact', 'pattern' => 'ThinkPad T580'],
@@ -70,9 +68,9 @@ $answer = function ($man, array $src) use ($catalog) {
 };
 
 $r = $answer('LENOVO', ['sysversion' => 'ThinkPad T580']);
-$t->check('an exact rule beats a prefix rule that also matches', 10 === $r['modelID'] && M::MATCHED === $r['reason']);
+$t->check('the first of two rules that match wins', 10 === $r['modelID'] && M::MATCHED === $r['reason']);
 $r = $answer('LENOVO', ['sysversion' => 'ThinkPad T490']);
-$t->check('a prefix rule matches when no exact rule does', 11 === $r['modelID']);
+$t->check('a rule lower in the list matches when none above it does', 11 === $r['modelID']);
 $r = $answer('lenovo', ['sysversion' => '  thinkpad   t580 ']);
 $t->check('case and white space do not matter', 10 === $r['modelID']);
 $r = $answer('LENOVO GROUP LIMITED', ['sysversion' => 'ThinkPad T580']);
@@ -82,7 +80,7 @@ $t->check('an alias matches in any case', 10 === $r['modelID']);
 $r = $answer('LENOVO', ['sysproduct' => '20L9CTO1WW']);
 $t->check('the sysproduct source is read', 12 === $r['modelID']);
 $r = $answer('LENOVO', ['sysproduct' => '20L8XYZ']);
-$t->check('two rules of the same model are not ambiguous', 12 === $r['modelID'] && [] === $r['candidates']);
+$t->check('the second rule of a model gives the model too', 12 === $r['modelID']);
 $r = $answer('LENOVO', ['mbproductname' => '20L9 T580 Board']);
 $t->check('the mbproductname source is read, with a suffix rule', 13 === $r['modelID']);
 $r = $answer('LENOVO', ['sysproduct' => 'A 100%_X B']);
@@ -92,11 +90,37 @@ $t->check('a % and an _ match no other character', null === $r['modelID'] && M::
 $r = $answer('LENOVO', ['sysproduct' => '20l9x', 'sysversion' => 'ThinkPad T580']);
 $t->check('a rule on another source does not read this source', 10 === $r['modelID']);
 $r = $answer('LENOVO', ['sysversion' => 'Yoga 9i']);
-$t->check('two models on one wildcard tier are ambiguous', null === $r['modelID'] && M::AMBIGUOUS === $r['reason'] && [20, 21] === $r['candidates']);
-$r = $answer('LENOVO', ['sysproduct' => 'TWIN', 'sysversion' => 'TWIN']);
-$t->check('two models on one exact tier are ambiguous', null === $r['modelID'] && M::AMBIGUOUS === $r['reason'] && [22, 23] === $r['candidates']);
+$t->check('two models that match give the first, not none', ['modelID' => 21, 'reason' => M::MATCHED] === $r);
 $r = $answer('Dell Inc.', ['sysproduct' => '20L9', 'sysversion' => 'ThinkPad T580']);
-$t->check('another manufacturer applies only its own rules, and two exact models tie', M::AMBIGUOUS === $r['reason'] && [30, 31] === $r['candidates']);
+$t->check('another manufacturer applies only its own rules', 30 === $r['modelID']);
+
+// The same rules in another order (#3829). Nothing but the order decides.
+$list = static function (array $rules, array $src, $man = 'LENOVO') use ($catalog) {
+    return M::match($man, $src, ['rules' => $rules] + $catalog);
+};
+$exact = ['model' => 1, 'manufacturer' => 1, 'source' => 'sysproduct', 'mode' => 'exact', 'pattern' => 'T580'];
+$product = ['sysproduct' => 'T580', 'sysserial' => 'LAB-7'];
+foreach (['prefix', 'suffix', 'contains'] as $mode) {
+    $wild = ['model' => 2, 'mode' => $mode] + $exact;
+    $t->check("a $mode rule wins over an Equals rule below it", 2 === $list([$wild, $exact], $product)['modelID']);
+    $t->check("an Equals rule wins over a $mode rule below it", 1 === $list([$exact, $wild], $product)['modelID']);
+}
+$anyMaker = ['model' => 3, 'manufacturer' => null] + $exact;
+$t->check('a rule of any manufacturer wins over a named one below it', 3 === $list([$anyMaker, $exact], $product)['modelID']);
+$t->check('a named rule wins over a rule of any manufacturer below it', 1 === $list([$exact, $anyMaker], $product)['modelID']);
+$anyWild = ['mode' => 'prefix'] + $anyMaker;
+$t->check('any manufacturer and a wildcard, on top of a named Equals rule', 3 === $list([$anyWild, $exact], $product)['modelID']);
+$lab = ['model' => 4, 'manufacturer' => 1, 'source' => 'sysserial', 'mode' => 'prefix', 'pattern' => 'LAB-'];
+$t->check(
+    'a rule for lab machines above the general rule of the product takes them, and leaves the others',
+    [4, 1] === [
+        $list([$lab, $exact], $product)['modelID'],
+        $list([$lab, $exact], ['sysproduct' => 'T580', 'sysserial' => 'X-1'])['modelID']
+    ]
+);
+$other = ['model' => 5, 'manufacturer' => 2] + $exact;
+$t->check('a rule of another manufacturer on top is passed over', 1 === $list([$other, $exact], $product)['modelID']);
+$t->check('the keys of the list do not matter, only its order', 2 === $list([9 => ['model' => 2] + $exact, 1 => $exact], $product)['modelID']);
 $r = $answer('Dell Inc.', ['sysproduct' => '20L9']);
 $t->check('a Lenovo product string under Dell gives the Dell model', 30 === $r['modelID']);
 $r = $answer('Acme Corp', ['sysproduct' => '20L9']);
@@ -106,7 +130,7 @@ $t->check('a blank sysman with other strings is an unknown manufacturer', M::NO_
 $r = $answer('LENOVO', ['sysversion' => 'Something else']);
 $t->check('no rule gives no model', null === $r['modelID'] && M::NO_RULE === $r['reason']);
 $r = $answer('', []);
-$t->check('four blank strings are blank', M::BLANK === $r['reason'] && null === $r['modelID']);
+$t->check('four blank strings are blank', ['modelID' => null, 'reason' => M::BLANK] === $r);
 $r = $answer('  ', ['sysproduct' => ' ', 'sysversion' => '&nbsp;', 'mbproductname' => "\t"]);
 $t->check('white space and an empty entity are blank too', M::BLANK === $r['reason']);
 $r = $answer('LENOVO', ['sysversion' => 'ThinkPad T580&amp;']);
@@ -145,9 +169,6 @@ $anyCatalog = [
     'rules' => [
         $anyRule(60, 'sysproduct', 'prefix', 'OWNWILD', 1),
         $anyRule(61, 'sysproduct', 'exact', 'OWNWILD 1'),
-        $anyRule(62, 'sysproduct', 'exact', 'TIE', 1),
-        $anyRule(63, 'sysversion', 'exact', 'TIE', 1),
-        $anyRule(64, 'sysproduct', 'exact', 'TIE'),
         $anyRule(65, 'sysproduct', 'exact', 'ANY EXACT'),
         $anyRule(66, 'sysproduct', 'prefix', 'ANY '),
         $anyRule(67, 'sysversion', 'prefix', 'ANY '),
@@ -161,23 +182,17 @@ $any = static function ($man, array $src) use ($anyCatalog) {
     return M::match($man, $src, $anyCatalog);
 };
 $r = $any('LENOVO', ['sysproduct' => 'OWNWILD 1']);
-$t->check('a wildcard rule of its own manufacturer beats an exact rule of any', 60 === $r['modelID']);
+$t->check('a rule of its own manufacturer wins when it is above a rule of any', 60 === $r['modelID']);
 $r = $any('Acme', ['sysproduct' => 'OWNWILD 1']);
 $t->check('an unknown manufacturer reaches a rule of any', 61 === $r['modelID'] && M::MATCHED === $r['reason']);
 $r = $any('', ['sysproduct' => 'OWNWILD 1']);
 $t->check('a blank manufacturer reaches a rule of any', 61 === $r['modelID']);
-$r = $any('LENOVO', ['sysproduct' => 'TIE', 'sysversion' => 'TIE']);
-$t->check(
-    'an ambiguous first try stays ambiguous, whatever a rule of any says',
-    null === $r['modelID'] && M::AMBIGUOUS === $r['reason'] && [62, 63] === $r['candidates']
-);
 $r = $any('LENOVO', ['sysproduct' => 'any exact']);
 $t->check('a known manufacturer with no rule that matches reaches a rule of any', 65 === $r['modelID']);
-$t->check('an exact rule of any beats a wildcard rule of any', 65 === $any('Acme', ['sysproduct' => 'ANY EXACT'])['modelID']);
 $r = $any('Acme', ['sysproduct' => 'ANY ONE', 'sysversion' => 'ANY TWO']);
-$t->check('two models on one tier of any are ambiguous', null === $r['modelID'] && M::AMBIGUOUS === $r['reason'] && [66, 67] === $r['candidates']);
-$t->check('no match in either try keeps the reason of the first: no rule', M::NO_RULE === $any('LENOVO', ['sysproduct' => 'ZZZ'])['reason']);
-$t->check('no match in either try keeps the reason of the first: no manufacturer', M::NO_MANUFACTURER === $any('Acme', ['sysproduct' => 'ZZZ'])['reason']);
+$t->check('two rules of any that match give the first', 66 === $r['modelID']);
+$t->check('no match for a manufacturer in the catalog is no rule', M::NO_RULE === $any('LENOVO', ['sysproduct' => 'ZZZ'])['reason']);
+$t->check('no match for another manufacturer is no manufacturer', M::NO_MANUFACTURER === $any('Acme', ['sysproduct' => 'ZZZ'])['reason']);
 $t->check('the serial number is matched', 68 === $any('Acme', ['sysproduct' => 'X', 'sysserial' => 'ser-1'])['modelID']);
 $t->check('the asset tag is matched', 69 === $any('LENOVO', ['sysproduct' => 'X', 'caseasset' => 'Lab-0042'])['modelID']);
 $t->check('a rule of the manufacturer reads the serial number too', 70 === $any('LENOVO', ['sysproduct' => 'X', 'sysserial' => 'SER-2'])['modelID']);
