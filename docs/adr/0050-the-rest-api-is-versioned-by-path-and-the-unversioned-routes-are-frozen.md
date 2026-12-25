@@ -158,6 +158,12 @@ version and does not nest.
   of links the generic routes do not write, an empty or null list included
   (#3365). Before, the routes answered 200 and wrote no link. The lists are in
   `Route::$_unwrittenLists`.
+- Approved for 1.8: Tom approved on 2026-12-25 that a create, edit or join of a
+  scheduled task answers 400 `validation.invalid` (422 on v1) when
+  `isGroupTask` is not a clear yes or no, such as `2` or `ab` (#3697). Before,
+  a value of one or two characters was stored, and the task ran on a group.
+  `1`, `0`, `true`, `false`, `yes`, `no`, `y`, `n`, `on` and `off` are clear. `n`
+  and `no` now mean a host. The rule is in `ScheduledTask::groupFlag()`.
 
 ### 3. What `v1` adds over the unversioned routes
 
