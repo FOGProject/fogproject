@@ -77,7 +77,33 @@ The managed push target can currently leave a same-size replacement undetected f
 
 Legacy status probes remain available for existing consumers. An older receiver that does not implement the signed operation leaves managed confirmation pending. Further verification, indexing and archive changes remain separate.
 
-The [background hash review](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8074137702) adds a request-lifetime constraint. Serve pending while the existing FOGImageVerify service reads the recipient file in the background. Keep one result for the recipient image, node, pool, generation and observed file metadata. Reuse the source manifest hash when its generation records one. Qualify an actual recipient hash that takes more than 600 seconds, then confirm that a later signed request gets a usable result and requires no new read. [Implementation draft #3876](https://github.com/FOGProject/fogproject/pull/3876).
+The [background hash review](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8074137702) adds a request-lifetime constraint. Serve pending while the existing FOGImageVerify service reads the recipient file in the background. Keep one result for the recipient image, node, pool, generation and observed file metadata. Reuse the source manifest hash when its generation records one. Qualify an actual recipient hash that takes more than 600 seconds, then confirm that a later signed request gets a usable result and requires no new read. [Implementation #3876](https://github.com/FOGProject/fogproject/pull/3876).
+
+### Phase 4.3 Step 2 — verification and chunk indexes
+
+Start from working-1.9 after #3876 merges and Tom approves the scope below. Recheck #3879 and the final diffs of #3883 and #3896 before coding. Reuse the resulting shared-folder ownership and node-identity rules, including Recently Deleted entries and work deferred by the imaging engine. Keep #3089, NFSv4 pools, and Phase 4.4 on their separate tracks.
+
+1. **Verification.** Route scheduled and requested verification through the same placement check for the receiving node. Replace the image root derived from `ftppath` in `ImageVerify::_verifyImage()` and `serveImage()` and bind the local hash cache to the resolved root. Preserve the legacy root for unmanaged images and the existing node eligibility rules. Keep capture, imaging-engine, source/landing, path and ownership checks. Revalidate placement and generation after acquiring the existing work slot and before reporting verification, manifest or repair results. A disabled or missing assigned pool defers that image and leaves other images eligible.
+2. **Chunk indexing.** Resolve image placement in `_chunkIndexNode()`, `chunkIndexImages()` and `chunkIndexTarget()`. Pass the checked root and target to the existing unprivileged worker and keep the launch and reap paths bound to the same placement and generation. Preserve the shared worker slot and parent guard. Sweep only proven pool roots after a full pass. Retain live, archive and deferred references, and process aliases of the same physical root once. A missing root or an incomplete inventory prevents cleanup on that root.
+3. **Archive inventory and follow-up.** `TaskQueue::_archiveCopy()` and the archive/restore worker paths in `ImageVerify` still use legacy roots for capture, ingest, rebuild or restore. `ImageArchiveManager` also matches statistics and node summaries by legacy path. `ImageArchive` records a node and relative pending path, while `ImageArchiveStore` keeps root-local chunks and references. Review these as a follow-up slice requiring an explicit historical-source binding. A current image placement, the root holding its archived generation, and the restore destination can each differ. Preserve the pinned source for ready archive deployments, existing deployment holds and cleanup checks. Ask Tom to confirm the archive boundary before any metadata or writer changes.
+
+#### Step 2 regression matrix
+
+| ID | Regression | Expected result |
+| --- | --- | --- |
+| S2-R01 | Scheduled and requested verification with two nodes assigned different pools, plus a legacy-root decoy | Each node reads its assigned copy and reports only that generation. |
+| S2-R02 | Legacy image, single-file image, unusual filenames and symlink escape | Legacy and valid single-file reads work. An escape is rejected. |
+| S2-R03 | Missing, disabled or unmounted assigned pool, then recovery | The image waits, never reads a decoy, and resumes automatically. Other images continue. |
+| S2-R04 | Capture, imageDataState=2, or a generation or pool change while waiting for the work slot or before publishing | Existing guards run in order. Stale results never publish, clear another request or trigger repair. |
+| S2-R05 | Shared folder, Recently Deleted owner and same-machine alias | Keep upstream ownership decisions and preserve data while any owner still needs it. |
+| S2-R06 | Identical relative filenames on distinct pools, and two aliases of one mounted root | Indexes and cache entries stay with their own pool. Sweep the aliased physical root once. |
+| S2-R07 | Placement change, worker failure or worker reap on an unavailable root | Preserve the worker slot and parent checks. Discard stale output and keep previous valid references. |
+| S2-R08 | Partial inventory and unavailable, moving or held references during sweep | Cleanup waits until the root and owner inventory are proven. |
+| S2-R09 | Archive deployment and holds after Current moves to another pool | Deploy from the pinned archive source and preserve the hold until normal release. Retain existing archive evidence and rerun affected coverage if shared paths change. |
+| S2-R10 | Native LAB verification and indexing on independent pools | Qualify changed paths on the existing LAB pair, record the exact revision and CI, and preserve the baseline and PXE entries. |
+
+Extend the existing ImageVerify, StoragePaths, imaging-engine, chunker and archive regression suites. Preserve the signed Step 1 operation, the legacy size and hash endpoints, and the prior native installer, long-running hash and archive evidence. Publish Step 2 in a separate draft after approval.
+
 
 ## Phase 5 follow-up
 
