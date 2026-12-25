@@ -344,7 +344,13 @@ class HardwareModelManagement extends FOGPage
             'noun' => _('hardware model'),
             'confirm-apply' => _('Run the rules now over every host that is set to Automatic?'),
             'pick-model' => _('Choose a hardware model first.'),
-            'pick-maker' => _('Choose a manufacturer first.')
+            'pick-maker' => _('Choose a manufacturer first.'),
+            'edit-title' => _('Edit rule'),
+            'edit-commit' => _('Update rule'),
+            'apply-failed' => _(
+                'The rule is saved, but applying the rules failed. Hosts '
+                . 'can keep an old model until the rules run again.'
+            )
         ];
         foreach ($words['source'] as $key => $label) {
             $data['source-' . $key] = $label;
@@ -353,6 +359,40 @@ class HardwareModelManagement extends FOGPage
             $data['mode-' . $key] = $label;
         }
         return self::dataAttributes($data);
+    }
+    /**
+     * The box in the rule dialog of the Rules tab that runs the rules after
+     * the save, or '' for a user who may not run them.
+     *
+     * @return string
+     */
+    private static function _applyField()
+    {
+        if (!self::canApply()) {
+            return '';
+        }
+        return self::formFields([
+            self::makeLabel(
+                'col-sm-3 col-form-label',
+                'hwm-rule-apply',
+                _('Apply the rules to existing hosts now')
+            ) => self::makeInput(
+                '',
+                'hwm-rule-apply',
+                '',
+                'checkbox',
+                'hwm-rule-apply'
+            )
+                . '<p class="form-text">'
+                . \Initiator::e(
+                    _(
+                        'Runs all rules, not only this one, on every host '
+                        . 'that is set to Automatic. A host keeps a model '
+                        . 'that a person chose.'
+                    )
+                )
+                . '</p>'
+        ]);
     }
     /**
      * The Apply rules now button, or '' for a user who may not run it.
@@ -798,7 +838,8 @@ class HardwareModelManagement extends FOGPage
         $model->set('firmwarePolicy', $posted);
     }
     /**
-     * Displays the Rules tab: the grid, and the form that adds a rule.
+     * Displays the Rules tab: the grid, and the dialog that adds or edits a
+     * rule.
      *
      * @return void
      */
@@ -830,9 +871,10 @@ class HardwareModelManagement extends FOGPage
             _('Pattern')
         ];
         $this->attributes = [[], [], [], []];
-        // Add rule posts to sub=addrule, which needs create, and Remove
-        // selected to sub=deleterule, which needs delete. Neither needs edit.
+        // Each button posts to its own sub: addrule needs create, editrule
+        // needs edit and deleterule needs delete.
         $mayAdd = self::mayPost('hardwaremodel', 'addrule');
+        $mayEdit = self::mayPost('hardwaremodel', 'editrule');
         $mayRemove = self::mayPost('hardwaremodel', 'deleterule');
         // Add is emitted first: of two bare float-end siblings the first
         // lands rightmost, and the destructive button sits on the left.
@@ -844,6 +886,14 @@ class HardwareModelManagement extends FOGPage
                 'btn btn-primary float-end'
             );
         }
+        if ($mayEdit) {
+            $buttons .= self::makeButton(
+                'hardwaremodel-rule-edit',
+                _('Edit selected'),
+                'btn btn-secondary float-end'
+            );
+        }
+        $buttons .= self::_applyButton();
         if ($mayRemove) {
             $buttons .= self::makeButton(
                 'hardwaremodel-rule-remove',
@@ -860,12 +910,14 @@ class HardwareModelManagement extends FOGPage
         );
         echo '</div>';
         echo '</div>';
-        // Outside any form: the modals post through the page script.
-        if ($mayAdd) {
+        // Outside any form: the modals post through the page script. One
+        // dialog adds and edits: the script sets the words of an edit.
+        if ($mayAdd || $mayEdit) {
             echo self::_addModal(
                 'hardwaremodel-rule',
                 _('Add a rule'),
-                self::_ruleFields('hwm-rule', (string)$this->obj->get('id')),
+                self::_ruleFields('hwm-rule', (string)$this->obj->get('id'))
+                . self::_applyField(),
                 _('Add rule')
             );
         }
@@ -1624,6 +1676,37 @@ class HardwareModelManagement extends FOGPage
         );
     }
     /**
+     * The manufacturer a rule form posted.
+     *
+     * @throws \InvalidArgumentException 400 when it is empty, 404 when it
+     *                                   does not exist
+     *
+     * @return int the manufacturer id, 0 for any manufacturer
+     */
+    private static function _postedManufacturerID()
+    {
+        $posted = trim((string)filter_input(INPUT_POST, 'manufacturerID'));
+        if ('' === $posted) {
+            throw new \InvalidArgumentException(
+                _('Choose a manufacturer first.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        if ('0' === $posted) {
+            return 0;
+        }
+        $maker = new HardwareManufacturer(
+            (int)filter_input(INPUT_POST, 'manufacturerID', FILTER_VALIDATE_INT)
+        );
+        if (!$maker->isValid()) {
+            throw new \InvalidArgumentException(
+                _('The manufacturer does not exist.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        return (int)$maker->get('id');
+    }
+    /**
      * Dispatch anchor for sub=addrule. A GET never does the work.
      *
      * @return void
@@ -1655,26 +1738,7 @@ class HardwareModelManagement extends FOGPage
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
             }
-            $posted = trim((string)filter_input(INPUT_POST, 'manufacturerID'));
-            if ('' === $posted) {
-                throw new \InvalidArgumentException(
-                    _('Choose a manufacturer first.'),
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                );
-            }
-            $makerID = 0;
-            if ('0' !== $posted) {
-                $maker = new HardwareManufacturer(
-                    (int)filter_input(INPUT_POST, 'manufacturerID', FILTER_VALIDATE_INT)
-                );
-                if (!$maker->isValid()) {
-                    throw new \InvalidArgumentException(
-                        _('The manufacturer does not exist.'),
-                        HTTPResponseCodes::HTTP_NOT_FOUND
-                    );
-                }
-                $makerID = (int)$maker->get('id');
-            }
+            $makerID = self::_postedManufacturerID();
             HardwareModelRule::assertWritable($model->get('id'), $makerID);
             $rule = (new HardwareModelRule())
                 ->plainInsert()
@@ -1700,6 +1764,71 @@ class HardwareModelManagement extends FOGPage
                 _('Hardware Model Rule Create Success'),
                 [],
                 HTTPResponseCodes::HTTP_CREATED
+            )
+        );
+    }
+    /**
+     * Dispatch anchor for sub=editrule. A GET never does the work.
+     *
+     * @return void
+     */
+    public function editrule()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Changes one rule of this model. The model of the rule stays.
+     *
+     * A rule that does not exist or belongs to another model is a 404. The
+     * refusals of addrulePost() apply. The hosts keep their model until the
+     * rules run again, and the message says so, unless the page runs them
+     * after this save (apply=1).
+     *
+     * @return void
+     */
+    public function editrulePost()
+    {
+        self::checkAuthAndCSRF();
+        try {
+            $modelID = (int)$this->obj->get('id');
+            $rule = new HardwareModelRule(
+                (int)filter_input(INPUT_POST, 'ruleID', FILTER_VALIDATE_INT)
+            );
+            if (!$this->obj->isValid()
+                || !$rule->isValid()
+                || $modelID !== (int)$rule->get('modelID')
+            ) {
+                throw new \InvalidArgumentException(
+                    _('The rule does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $makerID = self::_postedManufacturerID();
+            HardwareModelRule::assertWritable($modelID, $makerID);
+            $rule
+                ->set('manufacturerID', $makerID)
+                ->set('source', (string)filter_input(INPUT_POST, 'source'))
+                ->set('mode', (string)filter_input(INPUT_POST, 'mode'))
+                ->set('pattern', (string)filter_input(INPUT_POST, 'pattern'));
+            if (!$rule->save()) {
+                throw new \Exception(_('Update rule failed!'));
+            }
+        } catch (\Throwable $e) {
+            $this->jsonSend(
+                ...HardwareCatalogJson::failure(
+                    $e,
+                    _('Hardware Model Rule Update Fail')
+                )
+            );
+        }
+        $applies = self::canApply()
+            && '1' === (string)filter_input(INPUT_POST, 'apply');
+        $this->jsonSend(
+            ...HardwareCatalogJson::done(
+                $applies
+                    ? _('Rule updated!')
+                    : _('Rule updated! Hosts keep their model until the rules run again.'),
+                _('Hardware Model Rule Update Success')
             )
         );
     }

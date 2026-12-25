@@ -1052,10 +1052,10 @@ class DeployModelBoundHooks extends \FOG\Base\HookManager
     }
 }
 
-$page = static function ($method, array $post, array $perms, $bound = false) {
+$page = static function ($method, array $post, array $perms, $bound = false, $id = 5) {
     efdRequest('hardwaremodel', '', $post);
     $GLOBALS['sub'] = strtolower(preg_replace('/Post$/', '', $method));
-    $GLOBALS['id'] = 5;
+    $GLOBALS['id'] = $id;
     $GLOBALS['filter_input_array_fixture']['remitems'] = $post['remitems'] ?? null;
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => $perms]);
     FogTestHarness::setStatic('FOGBase', 'HookManager', $bound ? new DeployModelBoundHooks() : new \FOG\Base\HookManager());
@@ -1176,6 +1176,24 @@ list($status, $body) = $page('addrulePost', $anyPost, $perms, true);
 $t->check('page: bounded cannot add a rule of any manufacturer: 403, got ' . $status . ' ' . json_encode($body), 403 === $status && 0 === $anyRules(30));
 list($status, $body) = $page('addrulePost', $anyPost, $perms);
 $t->check('page: an allowed caller adds it: 201, got ' . $status . ' ' . json_encode($body), 201 === $status && 1 === $anyRules(30));
+// editrule (#3827): the page edits a rule of the model of its URL.
+$ruleOf = static function ($pattern) use ($pdo) {
+    $q = $pdo->prepare('SELECT `hwrID` FROM `hardwareModelRules` WHERE `hwrModelID` = 30 AND `hwrPattern` = ?');
+    $q->execute([$pattern]);
+    return (int)$q->fetchColumn();
+};
+$editPost = ['ruleID' => $ruleOf('PAGE'), 'pattern' => 'page edit'] + $post;
+foreach (['its pattern' => $editPost, 'to any manufacturer' => ['manufacturerID' => '0'] + $editPost] as $label => $sent) {
+    list($status, $body) = $page('editrulePost', $sent, $perms, true, 30);
+    $t->check(
+        "page: bounded cannot edit a rule of a model with an image ($label): 403, got $status " . json_encode($body),
+        403 === $status && $editPost['ruleID'] === $ruleOf('PAGE') && 0 === $ruleOf('PAGE EDIT') && 1 === $anyRules(30)
+    );
+}
+list($status) = $page('editrulePost', $editPost, array_values(array_diff($perms, ['image.edit'])), false, 30);
+$t->check('page: a caller without image.edit cannot edit it: 403, got ' . $status, 403 === $status && 0 === $ruleOf('PAGE EDIT'));
+list($status, $body) = $page('editrulePost', $editPost, $perms, false, 30);
+$t->check('page: an allowed caller edits it: 200, got ' . $status . ' ' . json_encode($body), 200 === $status && $editPost['ruleID'] === $ruleOf('PAGE EDIT'));
 // Model 31 has a rule of any manufacturer.
 $t->check('setup: model 31 has a rule of any manufacturer and no image', 1 === $anyRules(31) && 0 === $links(31));
 list($status) = $page('addimagePost', ['modelID' => 31, 'imageID' => 950], $full, true);

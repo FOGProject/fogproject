@@ -14,7 +14,6 @@
   var root = $('#hardwaremodel-unassigned'),
     modal = $('#hardwaremodel-unassigned-modal'),
     commit = $('#hardwaremodel-unassigned-commit'),
-    applyBtn = $('#hardwaremodel-apply'),
     createBtn = $('#hardwaremodel-create-rule'),
     assignBtn = $('#hardwaremodel-assign'),
     assignModal = $('#hardwaremodel-assign-modal'),
@@ -177,19 +176,5 @@
     });
   });
 
-  applyBtn.on('click', function(ev) {
-    ev.preventDefault();
-    bootbox.confirm(t('confirm-apply'), function(ok) {
-      if (!ok) {
-        return;
-      }
-      applyBtn.prop('disabled', true);
-      $.apiCall('post', base + 'applyrules', {}, function(err) {
-        applyBtn.prop('disabled', false);
-        if (!err) {
-          reload();
-        }
-      });
-    });
-  });
+  $.registerApplyRules(t('confirm-apply'), reload);
 })(jQuery);
