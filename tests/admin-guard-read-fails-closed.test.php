@@ -92,7 +92,7 @@ $db->responder = function ($sql, $params) use ($fx, $db) {
     }
     if (0 === strpos($flat, 'SELECT `uID`') && false !== strpos($flat, 'FROM `users`')) {
         $column = 'uID';
-        foreach (['uAuthSource', 'uAPIOnly'] as $extra) {
+        foreach (['uAuthSource', 'uAPIOnly', 'uType', 'uDisabled'] as $extra) {
             if (false !== strpos($flat, '`' . $extra . '`')) {
                 $column = $extra;
             }
@@ -106,6 +106,12 @@ $db->responder = function ($sql, $params) use ($fx, $db) {
         }
         if ('uAPIOnly' === $column) {
             return [['uID' => 1, 'uAPIOnly' => '0'], ['uID' => 2, 'uAPIOnly' => '0']];
+        }
+        if ('uDisabled' === $column) {
+            return [['uID' => 1, 'uDisabled' => '0'], ['uID' => 2, 'uDisabled' => '0']];
+        }
+        if ('uType' === $column) {
+            return [['uID' => 1, 'uType' => '0'], ['uID' => 2, 'uType' => '0']];
         }
         return [['uID' => 1], ['uID' => 2]];
     }
@@ -183,7 +189,7 @@ $t->check("the read of the owner's rows fails: the delete is refused, got '$got'
 $fx->fail = '';
 
 // The reads of `users` that the user delete's guard makes: the user ids,
-// the sign-in sources, the API-only flags. Each fails with ->error set and
+// the sign-in sources, the API-only flags, the account types. Each fails with ->error set and
 // no rows. Before the fix, an empty read of either column counted every
 // administrator as local and interactive, and the delete went on.
 $userGuard = static function () {
@@ -197,12 +203,12 @@ $userGuard = static function () {
 $fx->failUsers = '';
 $got = $userGuard();
 $t->check("healthy read: deleting one of two administrators is allowed, got '$got'", '' === $got);
-foreach (['uID', 'uAuthSource', 'uAPIOnly'] as $column) {
+foreach (['uID', 'uAuthSource', 'uAPIOnly', 'uType', 'uDisabled'] as $column) {
     $fx->failUsers = $column;
     $got = $userGuard();
     $t->check(
         "the users read of $column fails: the delete is refused for that reason, got '$got'",
-        false !== strpos($got, 'could not read users')
+        false !== strpos($got, 'uDisabled' === $column ? 'disabled flags could not be read' : 'could not read users')
     );
 }
 $fx->failUsers = '';

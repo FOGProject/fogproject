@@ -185,7 +185,7 @@ $t->check(
 $t->check(
     'User::save() runs the interactive-login guard',
     (bool)preg_match(
-        "/function save\(\)\s*\{.{0,1100}?"
+        "/function save\(\)\s*\{.{0,1800}?"
         . "_assertApiOnlyKeepsInteractiveLogin\(\\\$taken\);/s",
         $userSrc
     )
