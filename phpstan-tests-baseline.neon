@@ -1237,12 +1237,6 @@ parameters:
 			path: tests/storagenode-listings-shape.test.php
 
 		-
-			message: '#^Strict comparison using \=\=\= between non\-empty\-string and '''' will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: tests/storagenode-listings-shape.test.php
-
-		-
 			message: '#^Unreachable statement \- code above always terminates\.$#'
 			identifier: deadCode.unreachable
 			count: 1
