@@ -72,9 +72,9 @@ class FirmwareCompliance extends FOGBase
     }
 
     /**
-     * Evaluate all configured GUIDs against one verified scan. Each GUID must
-     * identify exactly one reported row. An ambiguous GUID cannot satisfy a
-     * minimum. Pending verification takes precedence over any supplied rows.
+     * Evaluate all configured GUIDs against one verified scan. Two devices can
+     * report one GUID, such as two equal disks. Each of them must then meet
+     * the minimum. Pending verification takes precedence over any supplied rows.
      *
      * @param array      $requirements rows with guid, version and versionFormat
      * @param array|null $devices      HostFirmware::parse() rows, or null
@@ -94,35 +94,36 @@ class FirmwareCompliance extends FOGBase
                 $byGuid[$guid][] = $device;
             }
         }
+        $rank = [self::COMPLIANT => 0, self::UNKNOWN => 1, self::BELOW => 2, self::PENDING => 3];
         $results = [];
         $summary = self::COMPLIANT;
         foreach ($requirements as $requirement) {
             $guid = strtolower($requirement['guid']);
-            $matches = $byGuid[$guid] ?? [];
-            $device = 1 === count($matches) ? $matches[0] : null;
             $format = $requirement['versionFormat'];
             $minimum = $requirement['version'];
-            $installed = $device['version'] ?? null;
-            $order = null;
-            if (self::isGuid($guid) && null !== $installed && ($device['versionFormat'] ?? '') === $format) {
-                $order = self::compareVersions($installed, $minimum, $format);
-            }
+            // The result names the device that is furthest from passing.
+            $device = null;
             $status = self::UNKNOWN;
+            foreach ($byGuid[$guid] ?? [] as $match) {
+                $order = self::isGuid($guid) && ($match['versionFormat'] ?? '') === $format
+                    ? self::compareVersions($match['version'], $minimum, $format)
+                    : null;
+                $found = null === $order ? self::UNKNOWN : ($order < 0 ? self::BELOW : self::COMPLIANT);
+                if (null === $device || $rank[$found] > $rank[$status]) {
+                    $device = $match;
+                    $status = $found;
+                }
+            }
             if ($pending) {
                 $status = self::PENDING;
                 $summary = self::PENDING;
-            } elseif (null !== $order) {
-                $status = $order < 0 ? self::BELOW : self::COMPLIANT;
-                if (self::BELOW === $status) {
-                    $summary = self::BELOW;
-                }
-            } elseif (self::COMPLIANT === $summary) {
-                $summary = self::UNKNOWN;
+            } elseif ($rank[$status] > $rank[$summary]) {
+                $summary = $status;
             }
             $results[] = [
                 'guid' => $guid,
                 'name' => $device['name'] ?? null,
-                'installed' => $installed,
+                'installed' => $device['version'] ?? null,
                 'minimum' => $minimum,
                 'versionFormat' => $format,
                 'status' => $status,

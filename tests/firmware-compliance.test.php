@@ -82,12 +82,21 @@ $check(
     [$required],
     $scan([array_replace($reported, ['VersionFormat' => 'plain'])])
 );
-$check(
-    'two devices claiming the same GUID are ambiguous',
-    FirmwareCompliance::UNKNOWN,
-    [$required],
-    $scan([$reported, array_replace($reported, ['DeviceId' => str_repeat('b', 40)])])
-);
+// Two equal disks report one GUID. Each of them must pass.
+$twin = ['DeviceId' => str_repeat('b', 40)];
+foreach ([
+    ['both at the minimum', FirmwareCompliance::COMPLIANT, []],
+    ['one below the minimum', FirmwareCompliance::BELOW, ['Version' => '1.2.9']],
+    ['one with a version that cannot be compared', FirmwareCompliance::UNKNOWN, ['VersionFormat' => 'plain']],
+] as [$what, $status, $change]) {
+    $pair = [$reported, array_replace($reported, $twin, $change)];
+    $check('two devices with one GUID, ' . $what, $status, [$required], $scan($pair));
+    $result = $check('in the other order, ' . $what, $status, [$required], $scan(array_reverse($pair)));
+    $t->check(
+        'the result shows the device that fails, ' . $what,
+        ($change['Version'] ?? '1.2.10') === $result['devices'][0]['installed']
+    );
+}
 $result = $check(
     'an unmet minimum and an unknown device retain separate results',
     FirmwareCompliance::BELOW,
