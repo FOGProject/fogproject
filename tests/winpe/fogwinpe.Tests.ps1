@@ -476,7 +476,8 @@ Check 'capture safety: ignorepg=1 deletes the hibernation file instead (FOS pari
 $r = Get-FogCaptureRefusal $vols @{ Exists = $true; Head = (Bytes 'wake') } $true $true
 Check 'capture safety: bitlockerbypass does not skip the hibernation test' ($r.DeleteHiberfil)
 Check 'capture space: 70 % of the used bytes free captures' ('' -eq (Get-FogCaptureSpaceRefusal 70 100))
-Check 'capture space: less stops with the numbers' ((Get-FogCaptureSpaceRefusal 69 100) -like '*69 bytes free*needs 70*')
+Check 'capture space: one byte less stops' ('' -ne (Get-FogCaptureSpaceRefusal 69 100))
+Check 'capture space: the text has the numbers in GiB and what to do' ((Get-FogCaptureSpaceRefusal 8353711227 59163174502) -ceq 'The Windows volume has 7.7 GiB free, and the capture needs 38.6 GiB (70 % of the 55.1 GiB used) for a temporary copy. Free some space in Windows and capture again, or use an image with the Partclone engine, which needs no local copy.')
 Check 'capture safety (who asks): no offline files captures' ('' -eq (Get-FogOfflineRefusal @()))
 Check 'capture safety (fails open): dir printing nothing but blank lines captures' ('' -eq (Get-FogOfflineRefusal @('', '  ')))
 $r = Get-FogOfflineRefusal @('C:\Users\a\OneDrive\Documents\x.pptx', 'C:\Users\b\OneDrive\y.docx')
@@ -819,7 +820,7 @@ CheckCapture 'space: one byte less captures without the copy, with a warning' (@
         'warning The Windows volume has no room for a copy of winre.wim (1000 bytes) from the recovery partition, so a deploy of this image makes no recovery partition.') +
     $asBefore) @('-Free', '8699')
 CheckCapture 'space: too little for the capture itself still stops' @(
-    $clean, 'stop The Windows volume has 6999 bytes free; the capture needs 7000 (70 % of the 10000 used bytes).', $gone) @('-Free', '6999')
+    $clean, 'stop The Windows volume has 0.0 GiB free, and the capture needs 0.1 GiB (70 % of the 0.0 GiB used) for a temporary copy. Free some space in Windows and capture again, or use an image with the Partclone engine, which needs no local copy.', $gone) @('-Free', '6999')
 $failed = 'warning winre.wim could not be copied from the recovery partition ({0}), so a deploy of this image makes no recovery partition.'
 CheckCapture 'the copy has another size: a warning, no copy stays, and the capture goes on' (
     @($clean, ($taking -f 4), ($failed -f 'the copy has 999 of 1000 bytes')) + $asBefore) @('-Fail', 'short')
