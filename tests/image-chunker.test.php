@@ -868,8 +868,12 @@ $serviceSrc = $repo . '/packages/web/src/Service/FOGService.php';
 eval(
     "namespace FOGTestChunk;\n"
     . "use FOG\\Util\\ImageChunker;\n"
+    . "class Image { public function __construct(\$id) {} public static function foldersInside(\$path, \$id) { return []; } }\n"
+    . "class StorageNode { public static function lockImageFiles(...\$args) { return static function () {}; } }\n"
     . "class Svc {\n"
     . "    public \$chunkIndexProc = null;\n"
+    . "    private \$startingIndex = null;\n"
+    . "    private \$verifiedPlacements = [];\n"
     . "    public \$chunkIndexFailed = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$_chunkSweepDue = [];\n"
@@ -895,7 +899,8 @@ eval(
     . "    private function _verifyNode(\$n) { \$this->_chunkIndexNode(\$n, [1]); }\n"
     // The archive step (#2331) has its own test, image-archive-ingest.
     . "    private function _archivePass(array \$n) { }\n"
-    . "    protected function chunkIndexImages(\$nodeID, array \$ids) { return []; }\n"
+    . "    protected function chunkIndexImages(\$nodeID, array \$ids) { foreach (self::\$nodes as \$n) { if (\$n->id === \$nodeID && isset(self::\$targets[\$n->ftppath])) { \$target = self::\$targets[\$n->ftppath]; return [\$target['id'] => ['path' => \$target['path'], 'generation' => 1]]; } } return []; }\n"
+    . "    protected function imageWorkPlacement(\$image, \$node) { \$path = self::\$targets[\$node->ftppath]['path']; return ['root' => \$node->ftppath, 'folder' => \$node->ftppath . '/' . \$path, 'path' => \$path, 'managed' => false, 'generation' => 1]; }\n"
     . "    public static function chunkIndexTarget(\$ftppath, array \$images) { return self::\$targets[\$ftppath] ?? null; }\n"
     . "    public static function logFor(...\$a) { return self::_chunkIndexLog(...\$a); }\n"
     . "    public function pass() { \$this->_commonOutput(); }\n"
@@ -1129,7 +1134,7 @@ foreach ([$rootN1, $rootN2, $rootN3] as $dir) {
     mkdir($dir);
 }
 $node = function ($id, $root, $name) {
-    return (object)['id' => $id, 'ftppath' => $root, 'name' => $name];
+    return (object)['id' => $id, 'ftppath' => $root, 'name' => $name, 'ip' => '127.0.0.1'];
 };
 \FOGTestChunk\Svc::$setpriv = stubSetpriv($stubs, 'pass', 2, 0);
 \FOGTestChunk\Svc::$log = [];
@@ -1239,6 +1244,34 @@ if ($asRoot) {
     );
 }
 
+// The real child and parent exchange a placement check before publication.
+if (!$asRoot) {
+    $guardRoot = $work . '/root-guard-protocol';
+    put($guardRoot . '/imgGuard/d1p1.img', seeded('fog-guard-protocol-', 100000));
+    $guardNode = $node(7, $guardRoot, 'node');
+    \FOGTestChunk\Svc::$nodes = [$guardNode];
+    \FOGTestChunk\Svc::$targets = [
+        $guardRoot => ['id' => 8, 'path' => 'imgGuard', 'files' => ['d1p1.img']]
+    ];
+    $guardedService = new \FOGTestChunk\Svc();
+    $guardedService->pass();
+    $t->check(
+        'the checked worker publishes after the parent confirms its placement',
+        reapUntilGone($guardedService, 30)
+            && is_file($guardRoot . '/.chunks/index/imgGuard/d1p1.img.idx')
+    );
+
+    unlink($guardRoot . '/.chunks/index/imgGuard/d1p1.img.idx');
+    $guardedService = new \FOGTestChunk\Svc();
+    $guardedService->pass();
+    \FOGTestChunk\Svc::$targets[$guardRoot]['path'] = 'moved';
+    $t->check(
+        'the checked worker leaves no index when the parent reports a changed placement',
+        reapUntilGone($guardedService, 30)
+            && !file_exists($guardRoot . '/.chunks/index/imgGuard/d1p1.img.idx')
+    );
+}
+
 // The real _chunkIndexScript(): <service dir>/lib/chunk-index.php, from the
 // daemon's own path; never a link.
 $svcDir = $work . '/svc';
@@ -1256,6 +1289,18 @@ $_SERVER['SCRIPT_FILENAME'] = $savedScript;
 $t->check(
     '_chunkIndexScript() finds lib/chunk-index.php beside the daemon folder, and refuses a link or no file',
     $svcDir . '/lib/chunk-index.php' === $found && null === $linked && null === $missing
+);
+
+// The parent can refuse an index publication after the read.
+$guarded = $work . '/guarded-index';
+put($guarded . '/single.img', seeded('guarded-index', 50000));
+$checked = new ImageChunker($guarded);
+$t->check(
+    'single-file indexing stays unpublished after a stale placement and succeeds on retry',
+    null === $checked->indexFile('single.img', '', true, static function () { return false; })
+        && !file_exists($guarded . '/.chunks/index/single.img.idx')
+        && is_array($checked->indexFile('single.img', '', true, static function () { return true; }))
+        && is_file($guarded . '/.chunks/index/single.img.idx')
 );
 
 // The choice of the image (the root daemon reads only header lines).
@@ -1306,6 +1351,14 @@ $t->check(
     'the choice writes nothing and skips a folder that is a link (chunk-index.php would refuse it)',
     ['index/selA/d1.mbr.idx', 'index/selA/d1p1.img.idx', 'index/selB/d1p1.img.idx']
         === filesBelow($selRoot . '/.chunks')
+);
+
+put($selRoot . '/parent/owned-by-other/disk.img', seeded('nested-owner', 50000));
+put($selRoot . '/parent/own.img', seeded('parent-owner', 50000));
+$selChunker->indexFile('parent', 'own.img');
+$t->check(
+    'the parent does not queue indexing for files in a nested image it does not own',
+    null === ImageVerify::chunkIndexTarget($selRoot, [4 => 'parent'], ['owned-by-other'])
 );
 
 // Source checks: where the hook is, and where it is not.

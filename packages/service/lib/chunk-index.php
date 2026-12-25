@@ -103,13 +103,28 @@ $pendingAt = array_search('--delete-pending', $args, true);
 $restoreAt = array_search('--delete-restore', $args, true);
 if ('sweep' === $command && 4 === count($args)) {
     $chunker->sweep();
-} elseif ('index' === $command && count($args) > 5) {
+} elseif (in_array($command, ['index', 'index-checked'], true) && count($args) > 5) {
+    $guard = 'index-checked' === $command ? @fopen('php://fd/3', 'r+') : null;
+    if (false === $guard) {
+        exit(1);
+    }
+    $current = true;
+    $isCurrent = null === $guard ? null : static function () use ($guard, &$current): bool {
+        $current = 1 === fwrite($guard, '?') && '+' === fread($guard, 1);
+        return $current;
+    };
     foreach (array_slice($args, 5) as $file) {
         if ($chunker->parentGone()) {
             fwrite(STDERR, $goneMessage);
             exit(1);
         }
-        $chunker->indexFile((string)$args[4], (string)$file);
+        if (null !== $isCurrent && !$isCurrent()) {
+            exit(1);
+        }
+        $chunker->indexFile((string)$args[4], (string)$file, null !== $guard && '' === $file, $isCurrent);
+        if (!$current) {
+            exit(1);
+        }
     }
 } elseif (null !== $archive
     && 'archive-ingest' === $command
