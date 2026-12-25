@@ -23157,6 +23157,10 @@ msgstr "空いています"
 msgid "is there one enabled"
 msgstr "有効なものがあるかどうか"
 
+#, fuzzy
+msgid "isGroupTask must be true or false"
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
 msgid "it is not known which files the storage account can read on this node"
 msgstr ""
 
