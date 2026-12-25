@@ -545,7 +545,8 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             // The lock went with a lost database connection, or a writer does
             // not take it. The generation and the file list of that copy stay.
             $done = !$changing
-                && (null === $this->_generation || RemotePull::imageGeneration($imageID) === $this->_generation);
+                && (null === $this->_generation || RemotePull::imageGeneration($imageID) === $this->_generation)
+                && null !== $this->_receiverIsCurrent && ($this->_receiverIsCurrent)();
             if (!$done) {
                 if (RemoteImage::STATE_MOVING === (string)$row['riState']) {
                     RemotePull::set('images', 'imageID', $imageID, ['imageEnabled' => (int)$row['riWasEnabled']]);

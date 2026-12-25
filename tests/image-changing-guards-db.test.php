@@ -1113,4 +1113,36 @@ foreach (['a node pull that moves files' => true, 'a node pull with nothing to m
     $t->check("12 $what, a read that fails: it stops, and nothing is written: " . $short($got), false === $got && $before === $world());
 }
 
+$locations = [];
+$recorded = [];
+$allowed = false;
+$source = new ImagePullNodeSource((object)['id' => 2], [], 3, [
+    'eligible' => static function () use (&$locations, &$allowed): bool {
+        $locations[] = 'eligibility';
+        return $allowed;
+    },
+    'record' => static function () use (&$locations, &$recorded): void {
+        $locations[] = 'record';
+        $recorded[] = true;
+    }
+]);
+$matches = false;
+$source->setReceiverCheck(static function () use (&$locations, &$matches): bool {
+    $locations[] = 'placement';
+    return $matches;
+});
+$t->check('12 refusal never resolves placement', !$source->beforeMove(true) && ['eligibility'] === $locations);
+$allowed = true;
+$locations = [];
+$t->check('12 an eligible pull checks placement before recording a move',
+    !$source->beforeMove(true) && ['eligibility', 'placement'] === $locations && [] === $recorded);
+$matches = true;
+$locations = [];
+$t->check('12 matching placement follows eligibility and precedes publication',
+    $source->beforeMove(true) && ['eligibility', 'placement', 'record'] === $locations);
+$matches = false;
+$locations = [];
+$t->check('12 a moved pool is never marked verified',
+    'stopped' === $source->done(1, [], []) && ['eligibility', 'placement'] === $locations);
+
 $t->finish();

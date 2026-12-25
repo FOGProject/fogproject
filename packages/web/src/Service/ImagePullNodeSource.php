@@ -57,6 +57,15 @@ class ImagePullNodeSource implements ImagePullSource
      * @var array
      */
     private $_seams;
+
+    /** @var callable|null */
+    private $_receiverIsCurrent = null;
+
+    /** Check the receiver placement after the live eligibility check. */
+    public function setReceiverCheck(callable $isCurrent): void
+    {
+        $this->_receiverIsCurrent = $isCurrent;
+    }
     /**
      * Builds the source of one image.
      *
@@ -225,7 +234,7 @@ class ImagePullNodeSource implements ImagePullSource
         // The state is read again before anything is written: FOG deletes the
         // files of an image whose engine it changes, and no file may come in
         // (#3806). A read that fails is not eligible, so it refuses too.
-        if (!$this->eligible()) {
+        if (!$this->eligible() || (null !== $this->_receiverIsCurrent && !($this->_receiverIsCurrent)())) {
             return false;
         }
         // Nothing to move and nothing to delete: no row.
@@ -249,7 +258,7 @@ class ImagePullNodeSource implements ImagePullSource
      */
     public function done(int $generation, array $files, array $stats): string
     {
-        if (!$this->eligible()) {
+        if (!$this->eligible() || (null !== $this->_receiverIsCurrent && !($this->_receiverIsCurrent)())) {
             return 'stopped';
         }
         ($this->_seams['record'])(
@@ -312,7 +321,7 @@ class ImagePullNodeSource implements ImagePullSource
      */
     private function _fail(string $result, string $message, int $generation, int $started): string
     {
-        if (!$this->eligible()) {
+        if (!$this->eligible() || (null !== $this->_receiverIsCurrent && !($this->_receiverIsCurrent)())) {
             return 'stopped';
         }
         ($this->_seams['record'])(

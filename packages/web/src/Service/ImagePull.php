@@ -913,12 +913,13 @@ class ImagePull extends FOGBase
                     && '' === ImagingEngine::stateRefusal($latest['dataState'] ?? null)
                     && $this->receiverRoot($target, $imageID) === $receiver->ftppath;
             };
-            if (!$sameReceiver()) {
+            if ($src instanceof ImagePullNodeSource) {
+                $src->setReceiverCheck($sameReceiver);
+            } elseif ($src instanceof ImagePullRemoteSource) {
+                $src->setReceiverFolder($folder, $sameReceiver);
+            } elseif (!$sameReceiver()) {
                 $this->_endChild();
                 return $this->_stopped($name);
-            }
-            if ($src instanceof ImagePullRemoteSource) {
-                $src->setReceiverFolder($folder, $sameReceiver);
             }
             if (!$src->beforeMove(
                 (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0
