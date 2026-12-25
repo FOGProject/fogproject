@@ -111,9 +111,21 @@ final class V2PeerExport extends FOGBase
         return array_diff_key(self::fields('inventory'), array_flip(['id', 'hostId', 'other1', 'other2', self::COLLECTED]));
     }
 
+    /**
+     * Whether this database has the observation columns. An older one has not.
+     *
+     * @throws \RuntimeException 503 when the columns cannot be read. An empty
+     *                           list is no answer, so it must not look like an
+     *                           older database.
+     *
+     * @return bool
+     */
     public static function hasObservations(): bool
     {
         $columns = DatabaseManager::tableColumns('inventory');
+        if (!$columns) {
+            throw new \RuntimeException(_('The columns of the inventory table could not be read.'), 503);
+        }
         return in_array('iobserverserverid', $columns, true) && in_array('iobservation', $columns, true);
     }
 
@@ -252,6 +264,17 @@ final class V2PeerExport extends FOGBase
         return $out;
     }
 
+    /**
+     * The stable reference of each host or group that the rows name: the
+     * server that owns it and its ID there. An object with no binding is this
+     * server's own.
+     *
+     * @param string $type     host or group.
+     * @param array  $rows     Export rows with a hostId or a groupId. Not empty.
+     * @param string $serverId The export ID of this server.
+     *
+     * @return array Local ID => serverId, type and id.
+     */
     private static function originRefs(string $type, array $rows, string $serverId): array
     {
         $ids = array_unique(array_map('intval', array_column($rows, $type . 'Id')));

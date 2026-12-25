@@ -189,6 +189,11 @@ $t->check('neither legacy nor observation export shares another observer’s val
     [] === ($read('inventories')['json']['data'] ?? null)
     && [42] === array_column($read('inventories?observations=1', 'site-b')['json']['data'] ?? [], 'id')
     && 403 === $read('inventories?observations=1', 'group-only')['status']);
+foreach (['inventories?observations=2', 'inventories?observations=', 'hosts?observations=1'] as $path) {
+    $refused = $read($path);
+    $t->check("$path is refused: " . $refused['body'], 422 === $refused['status']
+        && false !== strpos($refused['body'], 'observations=1'));
+}
 
 $pdo->exec("UPDATE `hosts` SET `hostName` = 'renamed' WHERE `hostID` = 11");
 $renamed = $read('hosts?limit=1')['json'];

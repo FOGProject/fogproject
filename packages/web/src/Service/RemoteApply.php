@@ -140,6 +140,17 @@ final class RemoteApply extends FOGBase
         return new \RuntimeException(_('The source returned an invalid or incomplete export.'), 502);
     }
 
+    /**
+     * Check one row of the observation representation. The hardware values
+     * come out beside the host reference, by the names validate() gives them.
+     *
+     * @param array  $row    The row as the source sent it.
+     * @param string $server The server ID of the source.
+     *
+     * @throws \RuntimeException 502 when another server collected the row.
+     *
+     * @return array The record, and the names of the fields this server cannot store.
+     */
     private static function validateObservation(array $row, string $server): array
     {
         if ($server !== ($row['observerServerId'] ?? null)) {
@@ -314,7 +325,7 @@ final class RemoteApply extends FOGBase
                         throw new \RuntimeException(_('The selected source host has an invalid MAC record.'), 409);
                     }
                 }
-                [$comparison, $shared] = self::hostEvidence($snapshot['collections'], $source, $host, $row['name'], $local['hostName']);
+                [$comparison, $shared] = self::hostEvidence($snapshot['collections'], $server, $source, $host, $row['name'], $local['hostName']);
             } catch (\RuntimeException $e) {
                 // The MACs can change after the bind. The refusal then still says that the pair is bound.
                 if ($already && 409 === $e->getCode()) {
@@ -357,7 +368,18 @@ final class RemoteApply extends FOGBase
         });
     }
 
-    private static function hostEvidence(array $data, int $source, int $host, string $sourceName, string $localName): array
+    /**
+     * Whether an export row belongs to this host of the source. A row names
+     * its host by hostId, or by a reference that has the owning server too.
+     */
+    private static function ofHost(array $row, string $server, int $source): bool
+    {
+        return isset($row['host'])
+            ? $server === $row['host']['serverId'] && $source === $row['host']['id']
+            : $source === $row['hostId'];
+    }
+
+    private static function hostEvidence(array $data, string $server, int $source, int $host, string $sourceName, string $localName): array
     {
         $localMacs = [];
         foreach (self::query('SELECT hmID,hmMAC,hmPrimary,hmPending FROM hostMAC WHERE hmHostID=? ORDER BY hmID FOR UPDATE', [$host])
@@ -397,7 +419,7 @@ final class RemoteApply extends FOGBase
         }
         $remoteInventory = [];
         foreach ($data['inventory'] as $observation) {
-            if ($observation['hostId'] === $source) {
+            if (self::ofHost($observation, $server, $source)) {
                 $remoteInventory = $observation;
                 break;
             }
@@ -736,10 +758,7 @@ final class RemoteApply extends FOGBase
     {
         foreach (['macaddressassociation', 'inventory', 'groupassociation'] as $type) {
             foreach ($data[$type] ?? [] as $id => $row) {
-                $own = 'groupassociation' === $type
-                    ? $server === $row['host']['serverId'] && $source === $row['host']['id']
-                    : $source === $row['hostId'];
-                if ($own && !self::liveBinding($server, $type, $id)) {
+                if (self::ofHost($row, $server, $source) && !self::liveBinding($server, $type, $id)) {
                     self::query(
                         'DELETE FROM remoteApplyObjects WHERE raoServerID = ? AND raoType = ? AND raoSourceID = ?',
                         [$server, $type, $id]
@@ -1054,8 +1073,10 @@ final class RemoteApply extends FOGBase
         if (null === $reference) {
             $host = self::endpoint($server, 'host', $row['hostId']);
         } elseif ($reference['serverId'] === $localServer) {
-            $host = (int)self::query("SELECT hostID FROM hosts WHERE hostID=? AND hostExportOrigin='local' AND hostPending=0 FOR UPDATE",
-                [$reference['id']])->fetchColumn();
+            $host = (int)self::query(
+                "SELECT hostID FROM hosts WHERE hostID=? AND hostExportOrigin='local' AND hostPending=0 FOR UPDATE",
+                [$reference['id']]
+            )->fetchColumn();
         } else {
             $host = self::endpoint($reference['serverId'], 'host', $reference['id']);
             if ($host) {
@@ -1065,7 +1086,13 @@ final class RemoteApply extends FOGBase
         if (!$host || null === $row[V2PeerExport::COLLECTED]) {
             return;
         }
-        self::authorize('host', 'edit', $host);
+        if (null === $reference) {
+            self::authorize('host', 'edit', $host);
+        } elseif (!self::allows('host', 'edit', $host)) {
+            // Any server can observe any host. One that this user may not edit
+            // is skipped like an unknown one, so it does not stop the others.
+            return;
+        }
         $time = (int)strtotime($row[V2PeerExport::COLLECTED]);
         if ($time > time() + self::INVENTORY_CLOCK_SKEW) {
             self::conflict(
@@ -1152,7 +1179,8 @@ final class RemoteApply extends FOGBase
             }
         }
         $legacy = (array)json_decode((string)self::query(
-            "SELECT raoApplied FROM remoteApplyObjects WHERE raoType='inventory' AND raoLocalID=?", [$id]
+            "SELECT raoApplied FROM remoteApplyObjects WHERE raoType='inventory' AND raoLocalID=?",
+            [$id]
         )->fetchColumn(), true);
         if ($legacy && ($legacy[V2PeerExport::COLLECTED] ?? null) === $current['iObservedAt']) {
             return array_intersect_key($legacy, V2PeerExport::hardwareFields());

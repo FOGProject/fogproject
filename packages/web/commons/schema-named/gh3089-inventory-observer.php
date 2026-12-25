@@ -37,10 +37,10 @@ return [
                         . " WHERE i.iObserverServerID=''"
                     );
                     // A legacy timestamp establishes provenance, not which individual fields were reported.
+                    // So ask the agent again, also for a received row: its host can report here too.
                     $pdo->exec(
                         "UPDATE hostFactState f JOIN inventory i ON i.iHostID=f.hfsHostID"
-                        . " JOIN peerExportIdentity p ON p.peiSlot=1"
-                        . " SET f.hfsHash='' WHERE f.hfsKind='inventory' AND i.iObserverServerID=p.peiServerID"
+                        . " SET f.hfsHash='' WHERE f.hfsKind='inventory' AND i.iObserverServerID<>''"
                         . " AND i.iObservation IS NULL"
                     );
                 });

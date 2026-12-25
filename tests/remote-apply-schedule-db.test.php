@@ -276,6 +276,22 @@ $pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'host.create
     (1,'group.create'),(1,'group.edit'),(1,'group.view')");
 $pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (8,1)');
 SiteScope::forgetCaches();
+// The source collected the hardware of two hosts of this server. One is outside the site of the operator.
+$pdo->exec("INSERT INTO hosts (hostID,hostName,hostExportOrigin) VALUES (501,'outside','local'),(502,'inside','local')");
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (9,501),(8,502)');
+$observed = array_map(static fn (int $id): array => ['id' => $id, 'observerServerId' => $source,
+    'host' => ['serverId' => str_repeat('a', 32), 'type' => 'host', 'id' => $id], 'collectedAt' => '2026-01-02T03:04:05Z',
+    'hardware' => ['sysSerial' => 'collected-by-the-source']], [501, 502]);
+$arm(['site' => 8, 'groups' => false, 'groupIds' => []]);
+RemoteApplySchedule::runDue(static function (array $unused, string $path) use ($observed, $source): string {
+    $rows = 0 === strpos($path, '/api/v2' . V2PeerExport::pathOf('inventory') . '?') ? $observed : [];
+    return (string)json_encode(['version' => 1, 'serverId' => $source, 'inventoryObservations' => 1, 'data' => $rows,
+        'page' => ['returned' => count($rows), 'total' => count($rows), 'nextCursor' => null]]);
+});
+$t->check('an observation of a host outside the site does not pause the schedule, and the others are written: ' . $status()['status'],
+    $status()['enabled'] && 'success' === $status()['status']
+    && ['502'] === array_map('strval', $pdo->query("SELECT iHostID FROM inventory WHERE iSysserial='collected-by-the-source'")
+        ->fetchAll(\PDO::FETCH_COLUMN)));
 $arm(['site' => 8]);
 $pdo->exec('DELETE FROM siteUserMembers');
 $pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (9,1)');

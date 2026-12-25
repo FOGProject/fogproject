@@ -33,7 +33,8 @@ $pdo->prepare("INSERT INTO remoteApplyObjects VALUES (?, 'inventory', 1, 2, '{}'
     (?, 'inventory', 2, 3, '{}', ?, 0)")->execute([
         $b,'{"collectedAt":"2026-01-02 03:04:05"}',$b,'{"collectedAt":"2026-01-02 03:04:05"}',
     ]);
-$pdo->exec("INSERT INTO hostFactState (hfsHostID,hfsKind,hfsHash) VALUES (11,'inventory','previous'),(12,'inventory','previous')");
+$pdo->exec("INSERT INTO hostFactState (hfsHostID,hfsKind,hfsHash) VALUES
+    (11,'inventory','previous'),(12,'inventory','previous'),(14,'inventory','previous')");
 $step = null;
 foreach (\FOG\Items\Schema::namedSteps() as $candidate) {
     if ($candidate['id'] === 'gh3089-inventory-observer') {
@@ -62,12 +63,18 @@ $t->check('upgrade classifies a received row, a newer native report and an unobs
     $error === null && [$a,$b,$a,''] === $pdo->query('SELECT iObserverServerID FROM inventory ORDER BY iID')->fetchAll(\PDO::FETCH_COLUMN));
 $t->check('upgrade preserves tags and does not invent a snapshot',
     ['local','received','reported again','no report'] === $pdo->query('SELECT iOtherTag FROM inventory ORDER BY iID')->fetchAll(\PDO::FETCH_COLUMN)
-    && 4 === (int)$pdo->query('SELECT COUNT(*) FROM inventory WHERE iObservation IS NULL')->fetchColumn()
-    && ['','previous'] === $pdo->query('SELECT hfsHash FROM hostFactState ORDER BY hfsHostID')->fetchAll(\PDO::FETCH_COLUMN));
+    && 4 === (int)$pdo->query('SELECT COUNT(*) FROM inventory WHERE iObservation IS NULL')->fetchColumn());
+$t->check('upgrade asks the agent of a local and of a received row without a snapshot again',
+    ['','','previous'] === $pdo->query('SELECT hfsHash FROM hostFactState ORDER BY hfsHostID')->fetchAll(\PDO::FETCH_COLUMN));
 $pdo->exec("UPDATE inventory SET iObservation='{}' WHERE iID=1");
+// An observation has no binding, so only its observer says that it is received.
+$pdo->prepare("INSERT INTO inventory (iID,iHostID,iObservedAt,iObserverServerID,iObservation)
+    VALUES (5,15,'2026-01-02 03:04:05',?,'{}')")->execute([$b]);
 $pdo->exec("UPDATE hostFactState SET hfsHash='fresh' WHERE hfsHostID=11");
 $error = $run();
 $t->check('replay keeps current provenance and a hash from a later receipt', $error === null
     && '{}' === $pdo->query('SELECT iObservation FROM inventory WHERE iID=1')->fetchColumn()
     && 'fresh' === $pdo->query('SELECT hfsHash FROM hostFactState WHERE hfsHostID=11')->fetchColumn());
+$t->check('replay keeps the observer of a received observation',
+    $b === $pdo->query('SELECT iObserverServerID FROM inventory WHERE iID=5')->fetchColumn());
 $t->finish();

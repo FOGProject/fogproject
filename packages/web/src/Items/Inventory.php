@@ -127,7 +127,8 @@ class Inventory extends FOGController
      * user and the firmware identity of a boot or a registration are no
      * hardware report. The column is not in $databaseFields, so no form, API
      * body or import can set it. A database whose schema update still waits
-     * has no column, and then this writes nothing.
+     * has no column, and then this writes nothing. An empty column list means
+     * that the read failed, so this writes nothing and answers false.
      *
      * @param int  $hostID   the host
      * @param bool $reported false to clear the time, when the hardware it
@@ -139,6 +140,9 @@ class Inventory extends FOGController
     public static function recordCollected($hostID, $reported = true, array $hardware = [])
     {
         $columns = DatabaseManager::tableColumns('inventory');
+        if (!$columns) {
+            return false;
+        }
         if (!in_array('iobservedat', $columns, true)) {
             return true;
         }
