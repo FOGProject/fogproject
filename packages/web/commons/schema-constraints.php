@@ -606,6 +606,11 @@ return [
     ['child' => 'contentTransfers', 'column' => 'ctImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
     ['child' => 'contentTransfers', 'column' => 'ctNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
     ['child' => 'contentTransfers', 'column' => 'ctAPITokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
+    // Snapin transfer grants (named step gh3089-snapin-transfer, #3089), as
+    // the image grants above. The table is new, so there is nothing to sweep.
+    ['child' => 'snapinTransfers', 'column' => 'sptSnapinID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
+    ['child' => 'snapinTransfers', 'column' => 'sptNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
+    ['child' => 'snapinTransfers', 'column' => 'sptAPITokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
     // The puller's tables (schema 563, ADR 0055, slice 3b). A remoteImages row
     // means nothing once its server or its local image is gone, so each goes
     // with its parent (`satellite`, CASCADE). The storage group of a server is

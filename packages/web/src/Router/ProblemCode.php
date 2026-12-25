@@ -39,7 +39,7 @@ class ProblemCode extends FOGBase
     /**
      * Objects the API names in a 404 that are not in Route::$validClasses.
      */
-    const EXTRA_ENTITIES = ['bootpin', 'webhook', 'imagetransfer'];
+    const EXTRA_ENTITIES = ['bootpin', 'webhook', 'imagetransfer', 'snapintransfer'];
     /**
      * The service classes that only v2 names in a 404. v1 answers one of its
      * own codes there, and keeps it.
@@ -133,6 +133,8 @@ class ProblemCode extends FOGBase
                 'imagetransfer.not_verified' => [409, _('No server holds a verified copy of this image')],
                 'imagetransfer.no_serving_node' => [409, _('No server that holds this image can serve it over HTTPS')],
                 'imagetransfer.engine_unsupported' => [409, _('The pulling server did not name the imaging engine of this image')],
+                // The snapin transfer grant (#3089).
+                'snapintransfer.no_serving_node' => [409, _('No server can serve this snapin over HTTPS')],
             ];
         }
 

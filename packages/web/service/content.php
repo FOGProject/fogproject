@@ -102,6 +102,9 @@ if (!headers_sent()) {
     if (401 === $answer['status']) {
         header('WWW-Authenticate: Bearer');
     }
+    if (isset($answer['retryAfter'])) {
+        header('Retry-After: ' . (int)$answer['retryAfter']);
+    }
 }
 // A file answer has no body: ContentSender sent its own headers, and the
 // web server substitutes the file.

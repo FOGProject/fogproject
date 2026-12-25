@@ -230,9 +230,11 @@ $t->check('unversioned info has no data-layer paragraph', false === strpos($old[
 $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
 // And /oauth/token, which only /api/v1 has: /fog/oauth/token answers 404
 // (ADR 0054 D1).
-// The image transfer and paired server paths are v1-only, as are peer
-// approval and the metrics (ADR 0067 D1).
+// The image and snapin transfer and paired server paths are v1-only, as are
+// peer approval and the metrics (ADR 0067 D1).
 $v1Only = [
+    '/snapintransfer',
+    '/snapintransfer/{id}',
     '/imagetransfer',
     '/imagetransfer/{id}',
     '/imagetransfer/versions',
@@ -256,6 +258,18 @@ $t->check(
     array_keys($v1['paths']['/imagetransfer/versions'] ?? []) === ['get']
     && ($v1['paths']['/imagetransfer/versions']['get']['x-fog-permission'] ?? null) === 'imagetransfer.pull'
     && !isset($old['paths']['/imagetransfer/versions'])
+);
+foreach (['/snapintransfer' => 'get', '/snapintransfer/{id}' => 'post'] as $path => $method) {
+    $answers = $v1['paths'][$path][$method]['responses'] ?? [];
+    $t->check(
+        "$path names the codes of its 401 and 403",
+        false !== strpos(json_encode($answers['401'] ?? ''), 'auth.bearer_required')
+        && false !== strpos(json_encode($answers['403'] ?? ''), 'auth.tls_required')
+    );
+}
+$t->check(
+    'the snapin grant names the code of its 409',
+    false !== strpos(json_encode($v1['paths']['/snapintransfer/{id}']['post']['responses']['409'] ?? ''), 'snapintransfer.no_serving_node')
 );
 foreach (['/imagetransfer' => 'get', '/imagetransfer/{id}' => 'post'] as $path => $method) {
     $engines = array_values(array_filter(

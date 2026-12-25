@@ -663,6 +663,7 @@ snapin	24	sAnon3	anon3	-	-
 snapin	25	sRerunLimit	rerunLimit	-	-
 snapin	26	sFileMtime	fileMtime	-	-
 snapin	27	sFileSource	fileSource	-	-
+snapin	28	sAllowRemotePull	allowRemotePull	-	-
 snapinassociation	0	saID	id	-	-
 snapinassociation	1	saID	DT_RowId	f	-
 snapinassociation	2	saHostID	hostID	-	-

@@ -81,6 +81,7 @@ const EFS_KEY = [
     'timeout' => 'timeout',
     'returnCodes' => 'returnCodes',
     'rerunLimit' => 'rerunLimit',
+    'allowRemotePull' => 'allowRemotePull',
 ];
 // A tag whose post also writes more keys: the file select resets the hash and
 // size of a file that is not the stored one.

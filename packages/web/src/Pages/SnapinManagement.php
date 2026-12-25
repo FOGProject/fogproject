@@ -1231,6 +1231,12 @@ class SnapinManagement extends FOGPage
                 $labelClass,
                 'allowRemotePull',
                 _('Allow remote snapin pull')
+                . '&nbsp;&nbsp;'
+                . self::makeInfoTooltip(
+                    'icon fas fa-circle-info fa-lg hand',
+                    'snapin-allow-remote-pull-info',
+                    _('Another FOG server whose token has the snapin transfer permission can download this file.')
+                )
             ) => self::makeInput(
                 '',
                 'allowRemotePull',

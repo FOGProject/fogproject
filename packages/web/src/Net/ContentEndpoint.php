@@ -144,7 +144,8 @@ class ContentEndpoint extends FOGBase
      *                           X-FOG-Node-* headers) and addr (REMOTE_ADDR)
      *
      * @return array status, type and body. A 200 file answer has an empty
-     *               body: ContentSender has emitted its headers.
+     *               body: ContentSender has emitted its headers. A 429 also
+     *               has retryAfter, the seconds of its Retry-After header.
      */
     public static function handle(
         ?string $token,
@@ -258,12 +259,21 @@ class ContentEndpoint extends FOGBase
         if (null === $node || !$io['isLocal'](trim((string)$node['ngmHostname']))) {
             return self::_text(401, 'unauthorized');
         }
-        $snapshot = SnapinTransfer::verifiedFile((string)$node['ngmSnapinPath'], $grant);
-        if (false === $snapshot) {
-            return self::_text(409, 'snapin contents unavailable or changed');
+        // Before the hash, which reads the whole file.
+        $free = $io['peerSnapinSlot']($token, $grant);
+        if (null === $free) {
+            return self::_text(429, 'too many downloads') + ['retryAfter' => SnapinTransfer::RETRY_AFTER];
         }
-        if (!$io['sendSnapin']($snapshot, stream_get_meta_data($snapshot)['uri'])) {
-            return self::_text(500, 'server error');
+        try {
+            $file = SnapinTransfer::verifiedFile((string)$node['ngmSnapinPath'], $grant);
+            if (false === $file) {
+                return self::_text(409, 'snapin contents unavailable or changed');
+            }
+            if (!$io['sendSnapin']($file, stream_get_meta_data($file)['uri'])) {
+                return self::_text(500, 'server error');
+            }
+        } finally {
+            $free();
         }
         return ['status' => 200, 'type' => '', 'body' => ''];
     }
@@ -899,6 +909,7 @@ class ContentEndpoint extends FOGBase
             },
             'peerSnapinHttps' => [SnapinTransfer::class, 'isHttps'],
             'peerSnapinGrant' => [SnapinTransfer::class, 'downloadGrant'],
+            'peerSnapinSlot' => [SnapinTransfer::class, 'slot'],
             'openSnapin' => function (string $path) {
                 return @fopen($path, 'rb');
             },
@@ -908,7 +919,8 @@ class ContentEndpoint extends FOGBase
                 }
                 set_time_limit(0);
                 header('Content-Type: application/octet-stream');
-                header('Content-Length: ' . (string)filesize($path));
+                // The size of the open file: the path can name another one by now.
+                header('Content-Length: ' . (string)(fstat($fh)['size'] ?? filesize($path)));
                 // fpassthru() answers false when the read fails, so the
                 // caller's "could not send" line can fire.
                 $sent = fpassthru($fh) !== false;

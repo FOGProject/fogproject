@@ -5929,6 +5929,7 @@ class OpenAPI extends FOGBase
             . 'is missing or empty, or a string is longer than its column '
             . '(see maxLength). One answer names every missing or refused '
             . 'field, each in `errors`.')
+            . ('snapin' === $class ? ' ' . _('Also answered when allowRemotePull is on: share a snapin in an edit.') : '')
             . self::_badReferenceNote($class, true)
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
@@ -9572,7 +9573,16 @@ class OpenAPI extends FOGBase
                 'hasArguments' => ['type' => 'boolean'],
             ],
         ];
+        // The catalog also says whether a grant can name a node now.
+        $listed = $item;
+        $listed['required'][] = 'transferable';
+        $listed['properties']['transferable'] = [
+            'type' => 'boolean',
+            'description' => _('True when a node can serve the file over HTTPS.'),
+        ];
         $transport = _('Requires HTTPS and an API token with the explicit snapintransfer.pull scope.');
+        $refused = _('`auth.tls_required`: the request did not use HTTPS. `auth.forbidden`: the token or its user does not have the snapintransfer.pull permission by name.');
+        $bearer = _('`auth.bearer_required`: this route needs a Bearer API token.');
         return [
             '/snapintransfer' => [
                 'get' => self::_op(
@@ -9586,14 +9596,15 @@ class OpenAPI extends FOGBase
                             'type' => 'object',
                             'required' => ['data', 'next'],
                             'properties' => [
-                                'data' => ['type' => 'array', 'items' => $item],
+                                'data' => ['type' => 'array', 'items' => $listed],
                                 'next' => ['type' => 'integer', 'nullable' => true],
                             ],
                         ]]],
                     ]] + self::_errorResponse('400', _('Invalid cursor or limit.'))
-                    + self::_errorResponse('403', $transport),
+                    + self::_errorResponse('401', $bearer)
+                    + self::_errorResponse('403', $refused),
                     [
-                        ['name' => 'after', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 0]],
+                        ['name' => 'after', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1]],
                         ['name' => 'limit', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100]],
                     ]
                 ),
@@ -9616,12 +9627,14 @@ class OpenAPI extends FOGBase
                                 'url' => ['type' => 'string', 'format' => 'uri'],
                                 'pin' => ['type' => 'string'],
                                 'token' => ['type' => 'string'],
-                                'expires' => ['type' => 'string', 'format' => 'date-time'],
+                                // Nullable as every v1 date-time is. The grant always sends a value.
+                                'expires' => ['type' => 'string', 'format' => 'date-time', 'nullable' => true],
                             ],
                         ]]],
-                    ]] + self::_errorResponse('403', $transport)
+                    ]] + self::_errorResponse('401', $bearer)
+                    + self::_errorResponse('403', $refused)
                     + self::_errorResponse('404', _('No shared snapin is available to this token.'))
-                    + self::_errorResponse('409', _('No server can serve this snapin over HTTPS.'))
+                    + self::_errorResponse('409', _('`snapintransfer.no_serving_node`: no server can serve this snapin over HTTPS.'))
                 ),
             ],
         ];

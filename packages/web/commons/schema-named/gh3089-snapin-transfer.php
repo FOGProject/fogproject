@@ -17,6 +17,9 @@ return [
                 return false === $result->error ? true : (string)$db->error;
             },
             $tables['snapinTransfers']['create'],
+            static function () {
+                return \FOG\Db\SchemaReconciler::applyConstraints(34);
+            },
         ];
     },
 ];

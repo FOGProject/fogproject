@@ -54,7 +54,7 @@ const CFX_ROWS = 4;
 const CFX_DANGLING_IMAGE_ROW = 4;
 const CFX_DANGLING_IMAGE = '999999';
 /** Tables seeded besides the class tables: the fixed routes and the agent lists read them. */
-const CFX_EXTRA_TABLES = ['apiTokens', 'oauthClients', 'webhookEndpoints', 'webhookEvents', 'webhookDeliveries', 'webhookAttempts', 'savedFilters', 'userPrefs', 'agentEnrollment', 'agentEnrollToken', 'contentTransfers', 'remoteServers', 'nodeIdentities'];
+const CFX_EXTRA_TABLES = ['apiTokens', 'oauthClients', 'webhookEndpoints', 'webhookEvents', 'webhookDeliveries', 'webhookAttempts', 'savedFilters', 'userPrefs', 'agentEnrollment', 'agentEnrollToken', 'contentTransfers', 'snapinTransfers', 'remoteServers', 'nodeIdentities'];
 /** Datetimes by row: k 1 after, k 2 before, k 3 inside the window. */
 const CFX_DATETIMES = [1 => '2026-09-15 12:00:00', 2 => '2026-05-20 12:00:00', 3 => '2026-06-01 01:30:00'];
 
@@ -666,7 +666,8 @@ function cfxSeedTable(\PDO $pdo, array $manifest, array $fks, $table, array &$id
 {
     $spec = $manifest['tables'][$table];
     preg_match('/PRIMARY KEY \(`([^`]+)`\)/', $spec['create'], $pk);
-    $pkCol = $pk[1] ?? null;
+    // Only a counted key fills itself: the key of snapinTransfers is a hash.
+    $pkCol = false === strpos($spec['create'], 'AUTO_INCREMENT') ? null : ($pk[1] ?? null);
     $over = cfxOverrides($table);
     $sensitive = cfxSecretColumns();
     // A table other tables point at gets one spare row nothing points at, so
@@ -860,7 +861,8 @@ const CFX_SECRET_UNSEEDED_COUNT = 15;
 // 7 with remoteServers.rsPeerApprovalTokenID (#3089): the id of the API token
 // a paired server's peer approvals use, an int and not a secret, as
 // ctAPITokenID is.
-const CFX_SECRET_CANNOT_COUNT = 7;
+// 8 with snapinTransfers.sptAPITokenID (#3089): an id, as ctAPITokenID is.
+const CFX_SECRET_CANNOT_COUNT = 8;
 
 /**
  * Every manifest column whose name matches CFX_SECRET_NAME_PATTERN, sorted

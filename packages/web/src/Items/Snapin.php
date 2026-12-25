@@ -137,8 +137,9 @@ class Snapin extends FOGController
      */
     public function save()
     {
-        if ((int)$this->get('id') < 1 && (int)$this->get('allowRemotePull') !== 0) {
-            // Creating a snapin never shares it, including through the API.
+        if ((int)$this->get('id') < 1) {
+            // Creating a snapin never shares it. The API refuses the field
+            // (RouteEntityWrite); a CSV import of a shared snapin lands here.
             $this->set('allowRemotePull', 0);
         } elseif ((int)$this->get('allowRemotePull') !== (int)($this->original['allowRemotePull'] ?? 0)) {
             Authorization::assertPermission('snapin.edit', _('Only an editor may share this snapin.'));

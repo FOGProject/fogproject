@@ -3,6 +3,7 @@
 namespace FOG\Router;
 
 use FOG\Auth\Authorization;
+use FOG\Base\FOGBase;
 use FOG\Items\APIToken;
 use FOG\Net\ContentToken;
 use FOG\Net\SnapinTransfer;
@@ -15,8 +16,9 @@ final class RouteSnapinTransfer
         if (!Problem::$strict) {
             throw new RouteProblem(404, Problem::notFound('snapintransfer'));
         }
-        if (!SnapinTransfer::isHttps()) {
-            throw RouteProblem::coded(403, 'auth.https_required', _('This route needs HTTPS.'));
+        // FOG_API_ALLOW_HTTP does not open this route: the grant is a credential.
+        if (!HttpsOnly::requestIsHttps($_SERVER, (string)FOGBase::getSetting('FOG_API_TRUSTED_PROXIES'))) {
+            throw RouteProblem::coded(403, 'auth.tls_required', _('This route needs HTTPS.'));
         }
         $id = RouteAuth::bearerTokenID();
         if ($id < 1) {
@@ -28,19 +30,35 @@ final class RouteSnapinTransfer
         return $id;
     }
 
+    /**
+     * The value of a query parameter that must be a positive whole number.
+     *
+     * @param mixed $value   What the request sent, or null.
+     * @param int   $default The value when the request does not send it.
+     * @param int   $max     The largest value.
+     *
+     * @throws RouteProblem 400 for any other value.
+     */
+    private static function positive($value, int $default, int $max): int
+    {
+        if (null === $value) {
+            return $default;
+        }
+        if (!is_string($value) || 1 !== preg_match('/\A[1-9][0-9]{0,9}\z/', $value) || (int)$value > $max) {
+            throw RouteProblem::coded(400, 'request.invalid', _('Use a valid cursor and a limit from 1 to 100.'));
+        }
+        return (int)$value;
+    }
+
     public static function catalog(): array
     {
         self::authorize();
-        $after = filter_input(INPUT_GET, 'after', FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]);
-        $limit = filter_input(INPUT_GET, 'limit', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100]]);
-        if (false === $after || false === $limit || is_array($_GET['after'] ?? null) || is_array($_GET['limit'] ?? null)) {
-            throw RouteProblem::coded(400, 'request.invalid', _('Use a valid cursor and a limit from 1 to 100.'));
-        }
-        $cursor = $after ?? 0;
-        $limit = $limit ?? 100;
+        $cursor = self::positive(RouteRequest::queryParam('after'), 0, 2147483647);
+        $limit = self::positive(RouteRequest::queryParam('limit'), 100, 100);
         $scope = Authorization::scopedObjectWhere('snapin', 'sID');
         $where = null === $scope || '' === $scope ? '' : ' AND (' . $scope . ')';
         $items = [];
+        $next = null;
         do {
             $rows = ContentToken::rows(
                 'SELECT sID,sName,sSize,sHash,(sArgs <> \'\' OR sRunWithArgs <> \'\') AS hasArguments'
@@ -50,16 +68,22 @@ final class RouteSnapinTransfer
             );
             foreach ($rows as $row) {
                 $cursor = (int)$row['sID'];
-                if (Authorization::objectInScope('snapin', $cursor)) {
-                    $items[] = SnapinTransfer::summary($row);
-                    if (count($items) > $limit) {
-                        array_pop($items);
-                        return ['data' => $items, 'next' => $items[$limit - 1]['id']];
-                    }
+                if (!Authorization::objectInScope('snapin', $cursor)) {
+                    continue;
                 }
+                if (count($items) === $limit) {
+                    $next = $items[$limit - 1]['id'];
+                    break 2;
+                }
+                $items[] = SnapinTransfer::summary($row);
             }
         } while (count($rows) === 100);
-        return ['data' => $items, 'next' => null];
+        $offers = SnapinTransfer::offers(array_column($items, 'id'));
+        foreach ($items as &$item) {
+            $item['transferable'] = isset($offers[$item['id']]);
+        }
+        unset($item);
+        return ['data' => $items, 'next' => $next];
     }
 
     public static function grant(int $id): array
@@ -69,7 +93,7 @@ final class RouteSnapinTransfer
         if (null === $row || !Authorization::objectInScope('snapin', $id)) {
             throw new RouteProblem(404, Problem::notFound('snapin'));
         }
-        $offer = SnapinTransfer::offer($id);
+        $offer = SnapinTransfer::offers([$id])[$id] ?? null;
         if (null === $offer) {
             throw RouteProblem::coded(409, 'snapintransfer.no_serving_node', _('No server can serve this snapin over HTTPS.'));
         }

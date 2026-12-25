@@ -18,15 +18,24 @@ final class SnapinTransfer extends FOGBase
     const PERMISSION = 'snapintransfer.pull';
     const PREFIX = 'fogsnapin_';
     const TTL = 300;
+    /** Downloads that one API token may run at the same time. */
+    const MAX_PER_TOKEN = 2;
+    /** Seconds in the Retry-After of a 429. */
+    const RETRY_AFTER = 30;
 
     public static function isToken(string $token): bool
     {
         return 1 === preg_match('/\Afogsnapin_[a-f0-9]{64}\z/', $token);
     }
 
+    /**
+     * Whether the content request arrived over TLS on this machine. The grant
+     * names the node's own HTTPS address, so no proxy setting is read: a
+     * storage node does not have it.
+     */
     public static function isHttps(): bool
     {
-        return HttpsOnly::requestIsHttps($_SERVER, (string)self::getSetting('FOG_API_TRUSTED_PROXIES'));
+        return HttpsOnly::requestIsHttps($_SERVER, '');
     }
 
     /** Wildcard and legacy unscoped tokens do not opt a pairing into this grant. */
@@ -55,33 +64,68 @@ final class SnapinTransfer extends FOGBase
         ];
     }
 
-    /** Reuse the primary storage group used by the snapin hash scanner. */
-    private static function nodes(int $id): array
+    /**
+     * The serving nodes of each snapin, in one query. Reuse the primary
+     * storage group used by the snapin hash scanner.
+     *
+     * @param int[] $ids The snapins.
+     *
+     * @return array snapin ID => node rows
+     */
+    private static function nodes(array $ids): array
     {
-        return ContentToken::rows(
-            'SELECT ngmID, ngmHostname, ngmSnapinPath FROM nfsGroupMembers'
-            . ' WHERE ngmGroupID=(SELECT sgaStorageGroupID FROM snapinGroupAssoc WHERE sgaSnapinID=:id'
+        $marks = [];
+        $binds = [];
+        foreach (array_values($ids) as $i => $id) {
+            $marks[] = ':s' . $i;
+            $binds[':s' . $i] = (int)$id;
+        }
+        $out = [];
+        if ([] === $marks) {
+            return $out;
+        }
+        foreach (ContentToken::rows(
+            'SELECT sID, ngmID, ngmHostname FROM snapins JOIN nfsGroupMembers'
+            . ' ON ngmGroupID=(SELECT sgaStorageGroupID FROM snapinGroupAssoc WHERE sgaSnapinID=sID'
             . ' ORDER BY (sgaPrimary=1) DESC, sgaStorageGroupID LIMIT 1)'
+            . ' WHERE sID IN (' . implode(',', $marks) . ')'
             . ' AND ngmIsMasterNode=1 AND ngmIsEnabled=1 AND ngmServeHttps=1 ORDER BY ngmID',
-            [':id' => $id]
-        );
+            $binds
+        ) as $row) {
+            $out[(int)$row['sID']][] = $row;
+        }
+        return $out;
     }
 
-    public static function offer(int $id): ?array
+    /**
+     * The node that serves each snapin. The catalog and the grant both use it.
+     *
+     * @param int[] $ids The snapins.
+     *
+     * @return array snapin ID => nodeID, url and pin; no entry without a node
+     */
+    public static function offers(array $ids): array
     {
         $io = ContentToken::defaultIo();
-        foreach (self::nodes($id) as $node) {
-            $nodeID = (int)$node['ngmID'];
-            $address = trim((string)$node['ngmHostname']);
-            if ('' === $address || !Authorization::objectInScope('storagenode', $nodeID)) {
-                continue;
-            }
-            $offer = ContentToken::nodeConnection(new StorageNode($nodeID), $address, $io);
-            if (null !== $offer) {
-                return ['nodeID' => $nodeID] + $offer;
+        $checked = [];
+        $out = [];
+        foreach (self::nodes($ids) as $id => $nodes) {
+            foreach ($nodes as $node) {
+                $nodeID = (int)$node['ngmID'];
+                // A node is loaded, and its TLS key read, once.
+                if (!array_key_exists($nodeID, $checked)) {
+                    $address = trim((string)$node['ngmHostname']);
+                    $checked[$nodeID] = '' === $address || !Authorization::objectInScope('storagenode', $nodeID)
+                        ? null
+                        : ContentToken::nodeConnection(new StorageNode($nodeID), $address, $io);
+                }
+                if (null !== $checked[$nodeID]) {
+                    $out[$id] = ['nodeID' => $nodeID] + $checked[$nodeID];
+                    break;
+                }
             }
         }
-        return null;
+        return $out;
     }
 
     public static function mint(array $row, array $offer, int $apiTokenID): ?array
@@ -156,7 +200,7 @@ final class SnapinTransfer extends FOGBase
             ) {
                 return null;
             }
-            foreach (self::nodes($id) as $node) {
+            foreach (self::nodes([$id])[$id] ?? [] as $node) {
                 if ((int)$node['ngmID'] === $nodeID
                     && (null !== $servingNodes || FosTlsPin::isLocalHost(trim((string)$node['ngmHostname'])))
                 ) {
@@ -165,6 +209,7 @@ final class SnapinTransfer extends FOGBase
                         'file' => basename((string)$current['sFilePath']),
                         'sha512' => (string)$grant['sptHash'],
                         'size' => (int)$grant['sptSize'],
+                        'slot' => self::slotKey((int)$grant['sptAPITokenID']),
                     ];
                 }
             }
@@ -185,7 +230,80 @@ final class SnapinTransfer extends FOGBase
         return true === ($result['ok'] ?? false) && is_array($result['grant'] ?? null) ? $result['grant'] : null;
     }
 
-    /** Snapshot and verify the exact bytes that the web process will send. */
+    /**
+     * The name of an API token in the download locks. Lock names are shared
+     * by every database of a server, so the name holds the database too.
+     */
+    private static function slotKey(int $apiTokenID): string
+    {
+        return md5(self::$DB->link()->query('SELECT DATABASE()')->fetchColumn() . '|snapinTransfers|' . $apiTokenID);
+    }
+
+    /**
+     * Takes the locks of one download, without a wait: one for the grant, and
+     * one of the MAX_PER_TOKEN of its API token. Every node shares the
+     * database, so the limits hold across nodes. The locks also end with the
+     * database connection of the request.
+     *
+     * @param string $token The peer grant.
+     * @param array  $grant What check() answered.
+     *
+     * @return callable|null releases the locks; null when the download must wait
+     */
+    public static function slot(string $token, array $grant): ?callable
+    {
+        $link = self::$DB->link();
+        $held = [];
+        $take = static function (string $name) use ($link, &$held): bool {
+            $lock = $link->prepare('SELECT GET_LOCK(:name, 0)');
+            $lock->execute([':name' => $name]);
+            $got = '1' === (string)$lock->fetchColumn();
+            $lock->closeCursor();
+            if ($got) {
+                $held[] = $name;
+            }
+            return $got;
+        };
+        $free = static function () use ($link, &$held): void {
+            try {
+                foreach ($held as $name) {
+                    $lock = $link->prepare('SELECT RELEASE_LOCK(:name)');
+                    $lock->execute([':name' => $name]);
+                    $lock->closeCursor();
+                }
+            } catch (\Throwable $e) {
+                // The locks go with the connection.
+                unset($e);
+            }
+            $held = [];
+        };
+        $key = (string)($grant['slot'] ?? '');
+        if ('' === $key) {
+            return null;
+        }
+        try {
+            if ($take('fog_snapin_pull_' . md5($token))) {
+                for ($i = 1; $i <= self::MAX_PER_TOKEN; $i++) {
+                    if ($take('fog_snapin_pull_' . $key . '_' . $i)) {
+                        return $free;
+                    }
+                }
+            }
+            $free();
+        } catch (\Throwable $e) {
+            // No lock, no download.
+            self::logFault('Snapin transfer lock: ' . $e->getMessage());
+            $free();
+        }
+        return null;
+    }
+
+    /**
+     * Open the file once and hash that handle. The caller sends the same
+     * handle, so a file put at the path later is never sent.
+     *
+     * @return resource|false the handle at its start, or false
+     */
     public static function verifiedFile(string $directory, array $grant)
     {
         $name = $grant['file'] ?? '';
@@ -212,34 +330,35 @@ final class SnapinTransfer extends FOGBase
         if (false === $source) {
             return false;
         }
+        $good = false;
         try {
-            if (!ContentEndpoint::confined($source, $prefix, $path)) {
+            $before = fstat($source);
+            if (false === $before || $size !== $before['size']
+                || !ContentEndpoint::confined($source, $prefix, $path)
+            ) {
                 return false;
             }
-            $snapshot = tmpfile();
-            if (false === $snapshot) {
+            // A large file takes longer to hash than max_execution_time.
+            set_time_limit(0);
+            $digest = hash_init('sha512');
+            if ($size !== hash_update_stream($digest, $source, $size + 1)
+                || !hash_equals($hash, hash_final($digest))
+            ) {
                 return false;
             }
-            try {
-                if ($size !== stream_copy_to_stream($source, $snapshot, $size + 1) || !rewind($snapshot)) {
+            // A write during the hash can change bytes that were read already.
+            $after = fstat($source);
+            foreach (['ino', 'size', 'mtime', 'ctime'] as $field) {
+                if (false === $after || $before[$field] !== $after[$field]) {
                     return false;
-                }
-                $digest = hash_init('sha512');
-                if ($size !== hash_update_stream($digest, $snapshot)
-                    || !hash_equals($hash, hash_final($digest)) || !rewind($snapshot)
-                ) {
-                    return false;
-                }
-                $file = $snapshot;
-                $snapshot = null;
-                return $file;
-            } finally {
-                if (is_resource($snapshot)) {
-                    fclose($snapshot);
                 }
             }
+            $good = rewind($source);
+            return $good ? $source : false;
         } finally {
-            fclose($source);
+            if (!$good) {
+                fclose($source);
+            }
         }
     }
 }

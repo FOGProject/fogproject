@@ -186,7 +186,9 @@ const CFW_LOG_ALLOWED = [];
  * with the reason. "POST /path: field". Any other drop is a finding. May only
  * shrink: an entry that was not dropped this run fails until it is removed.
  */
-const CFW_DROP_ALLOWED = [];
+const CFW_DROP_ALLOWED = [
+    'POST /snapin: allowRemotePull' => 'A new snapin cannot be shared: a create needs only snapin.create, and sharing needs snapin.edit (#3089).',
+];
 /**
  * Operations whose body may carry a stored secret, by design, with the reason.
  * Their child log is still scanned.
@@ -849,6 +851,8 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         try {
             $bearer = ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
             yield from $walk('GET', '/snapintransfer', '/snapintransfer', null, $bearer);
+            // The token pair: a documented 401.
+            yield from $walk('GET', '/snapintransfer', '/snapintransfer');
             yield from $walk('POST', '/snapintransfer/{id}', '/snapintransfer/1', null, $bearer);
         } finally {
             $pdo->prepare('UPDATE apiTokens SET atScopes=NULL WHERE atHash=?')->execute([hash('sha256', WSAFE_BEARER)]);
