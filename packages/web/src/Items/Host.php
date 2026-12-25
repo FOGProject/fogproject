@@ -1142,9 +1142,9 @@ class Host extends FOGController
         $type = trim($type);
         if (in_array($type, $types)) {
             if ($type === 'up') {
-                $find['typeID'] = TaskType::CAPTURETASKS;
+                $find['typeID'] = TaskType::captureIDs();
             } else {
-                $find['typeID'] = TaskType::DEPLOYTASKS;
+                $find['typeID'] = TaskType::deployIDs();
             }
         }
         $taskID = Route::getIds(

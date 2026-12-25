@@ -808,7 +808,7 @@ class State extends FOGBase
     {
         $q = self::$DB->link()->prepare(
             'SELECT taskStateID, taskStateChangedTime FROM tasks WHERE taskHostID = ? AND taskTypeID IN ('
-            . implode(',', array_map('intval', TaskType::DEPLOYTASKS))
+            . implode(',', TaskType::deployIDs())
             . ') ORDER BY taskID DESC LIMIT 1'
         );
         $q->execute([(int)$hostID]);
