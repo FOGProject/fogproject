@@ -314,7 +314,7 @@ class User extends FOGController
      */
     public function isDisabled()
     {
-        return 0 !== (int)$this->get('disabled');
+        return 1 === self::_flag($this->get('disabled'));
     }
     /**
      * Whether the stored account with this id is disabled.
@@ -379,10 +379,10 @@ class User extends FOGController
      */
     public function isAPIOnly()
     {
-        return 1 === self::_apiOnlyFlag($this->get('apionly'));
+        return 1 === self::_flag($this->get('apionly'));
     }
     /**
-     * An API-only value as it is stored: 1 or 0.
+     * An API-only or disabled value as it is stored: 1 or 0.
      *
      * MySQL stores '01', ' 1' and '1e0' as 1, so a test for '1' alone let
      * them pass the last-administrator guard (#3719). Every number that is
@@ -394,7 +394,7 @@ class User extends FOGController
      *
      * @return int|null null when the value is not one
      */
-    private static function _apiOnlyFlag($value)
+    private static function _flag($value)
     {
         if (is_string($value)) {
             // is_numeric() accepts a space at the end only from PHP 8 on.
@@ -1204,8 +1204,8 @@ class User extends FOGController
             $value = self::generateHash($value);
         }
         // A value that is no flag stays as it came: the API and save() refuse it.
-        if ('apionly' === $this->key($key)) {
-            $value = self::_apiOnlyFlag($value) ?? $value;
+        if (in_array($this->key($key), ['apionly', 'disabled'], true)) {
+            $value = self::_flag($value) ?? $value;
         }
         // The API token is stored as its hash (#3169). Loading a row writes
         // $this->data directly, not through set(), so a stored hash is never
@@ -1656,12 +1656,19 @@ class User extends FOGController
     public function save()
     {
         // A user built from an array did not pass through set().
-        if (isset($this->data['apionly'])) {
-            $flag = self::_apiOnlyFlag($this->data['apionly']);
-            if (null === $flag) {
-                throw new \Exception(_('The API-only setting must be 0 or 1.'));
+        $refusals = [
+            'apionly' => _('The API-only setting must be 0 or 1.'),
+            'disabled' => _('The disabled setting must be 0 or 1.')
+        ];
+        foreach ($refusals as $key => $refusal) {
+            if (!isset($this->data[$key])) {
+                continue;
             }
-            $this->data['apionly'] = $flag;
+            $flag = self::_flag($this->data[$key]);
+            if (null === $flag) {
+                throw new \Exception($refusal);
+            }
+            $this->data[$key] = $flag;
         }
         // #3719: two saves at once must not each count the other account.
         $taken = $this->_signInTaken();
@@ -1672,7 +1679,7 @@ class User extends FOGController
         try {
             $this->_assertAuthSourceKeepsBreakGlass($taken);
             $this->_assertApiOnlyKeepsInteractiveLogin($taken);
-            $this->_assertDisableAllowed();
+            $this->_assertDisableAllowed($taken);
             // Before the row is written, so a refusal leaves no half-made user.
             $this->assertAssignable();
             // Captured before the save, because that is what stamps the id on.
@@ -1697,18 +1704,19 @@ class User extends FOGController
         }
     }
     /**
-     * The sign-in source, or API-only, that this save newly sets on an account
-     * that exists. The two guards below judge exactly these, and only they
-     * need the last-administrator lock.
+     * The sign-in source, API-only or disabled, that this save newly sets on an
+     * account that exists. The three guards below judge exactly these, and only
+     * they need the last-administrator lock.
      *
      * Compared with the stored row, not with isDirty() alone: set() marks a
-     * field dirty when it holds the same value. Clearing either one only gives
-     * a sign-in back, so it is never here.
+     * field dirty when it holds the same value. Clearing one only gives a
+     * sign-in back, so it is never here.
      *
      * @throws \Exception code 500 when the account cannot be read
      *
      * @return array the changes for Authorization::adminExistsGiven():
-     *               'authSources' => [id => source], 'apiOnly' => [id => true]
+     *               'authSources' => [id => source], 'apiOnly' => [id => true],
+     *               'disabled' => [id => true]
      */
     private function _signInTaken()
     {
@@ -1718,12 +1726,15 @@ class User extends FOGController
             ? trim((string)$this->get('authsource'))
             : '';
         $apiOnly = ($whole || $this->isDirty('apionly')) && $this->isAPIOnly();
-        if ('' === $source && !$apiOnly) {
+        $disabled = ($whole || $this->isDirty('disabled')) && $this->isDisabled();
+        if ('' === $source && !$apiOnly && !$disabled) {
             return [];
         }
         $id = $this->_storedID();
+        // Every column: a database that has not yet run gh3158-user-disabled
+        // has no uDisabled to name.
         $rows = $id < 1 ? [] : self::_accountRows(
-            'SELECT `uAuthSource`, `uAPIOnly` FROM `users` WHERE `uId` = :value',
+            'SELECT * FROM `users` WHERE `uId` = :value',
             $id
         );
         $taken = [];
@@ -1735,6 +1746,9 @@ class User extends FOGController
         }
         if ($apiOnly && 0 === (int)$rows[0]['uAPIOnly']) {
             $taken['apiOnly'] = [$id => true];
+        }
+        if ($disabled && 0 === (int)($rows[0]['uDisabled'] ?? 0)) {
+            $taken['disabled'] = [$id => true];
         }
         return $taken;
     }
@@ -1828,18 +1842,21 @@ class User extends FOGController
      * enabled administrator.
      *
      * A new account cannot lock anybody out, so it may be created disabled.
-     * Enabling only ever gives a way in back.
+     * Enabling only ever gives a way in back. A new object with a taken name
+     * is judged as that account, for the reason given on the auth-source
+     * guard.
+     *
+     * @param array $taken the answer of _signInTaken()
      *
      * @throws \Exception when the disable is refused
      * @return void
      */
-    private function _assertDisableAllowed()
+    private function _assertDisableAllowed(array $taken)
     {
-        $id = (int)$this->get('id');
-        if ($id < 1 || !$this->isDirty('disabled') || !$this->isDisabled()) {
+        if (empty($taken['disabled'])) {
             return;
         }
-        Authorization::assertMayDisable($id);
+        Authorization::assertMayDisable(key($taken['disabled']));
     }
     /**
      * Adds roles to the user.

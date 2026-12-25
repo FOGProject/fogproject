@@ -93,13 +93,13 @@ $t->check(
 $t->check(
     'isAPIOnly() and set() read the flag the same way (#3719)',
     (bool)preg_match(
-        "/function isAPIOnly\(\)\s*\{\s*return 1 === self::_apiOnlyFlag\("
+        "/function isAPIOnly\(\)\s*\{\s*return 1 === self::_flag\("
         . "\\\$this->get\('apionly'\)\);/s",
         $userSrc
     )
     && (bool)preg_match(
-        "/if \('apionly' === \\\$this->key\(\\\$key\)\) \{\s*"
-        . "\\\$value = self::_apiOnlyFlag\(\\\$value\) \?\? \\\$value;/s",
+        "/if \(in_array\(\\\$this->key\(\\\$key\), \['apionly', 'disabled'\], true\)\) \{\s*"
+        . "\\\$value = self::_flag\(\\\$value\) \?\? \\\$value;/s",
         $userSrc
     )
 );
@@ -185,7 +185,7 @@ $t->check(
 $t->check(
     'User::save() runs the interactive-login guard',
     (bool)preg_match(
-        "/function save\(\)\s*\{.{0,700}?"
+        "/function save\(\)\s*\{.{0,1100}?"
         . "_assertApiOnlyKeepsInteractiveLogin\(\\\$taken\);/s",
         $userSrc
     )

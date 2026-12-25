@@ -6303,7 +6303,7 @@ class OpenAPI extends FOGBase
         if ('user' !== $class) {
             return '';
         }
-        return ' ' . _('An edit that sets `apionly` or `authsource` answers this '
+        return ' ' . _('An edit that sets `apionly`, `authsource` or `disabled` answers this '
             . 'too while another change to administrator access is in progress. '
             . 'Nothing is written; try again.');
     }

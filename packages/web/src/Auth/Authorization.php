@@ -4124,8 +4124,7 @@ class Authorization extends FOGBase
      * - 'disabled'         => [userID => bool] proposed users.uDisabled
      *                         values. Consulted unless 'countDisabled'.
      * - 'countDisabled'    => true count disabled administrators too. For
-     *                         the "is there one now?" probe of the
-     *                         PRESERVES guards only.
+     *                         the PRESERVES guards only.
      *
      * A user is an effective administrator when they hold '*', counting
      * roles reached both directly and through any group they belong to, and
@@ -4192,11 +4191,11 @@ class Authorization extends FOGBase
          * cannot read the flag cannot tell which administrators count, so
          * it refuses: closed, not open (#2659).
          *
-         * 'countDisabled' skips this, for the "is there one now?" probe of
-         * the two PRESERVES guards only. That probe lets a change through
-         * when the answer is no, so excluding disabled administrators there
-         * would let through what was refused before. Counting them keeps the
-         * probe what it was; the "after" check still excludes them.
+         * 'countDisabled' skips this, for the two PRESERVES guards only.
+         * They ask with the disabled administrators and without them, and
+         * refuse a change that takes the last one away in either count. So
+         * the last one is protected while disabled too: the account can be
+         * enabled again. See _onlyDisabledBefore().
          */
         if (empty($changes['countDisabled'])) {
             $disabled = self::_disabledUsers($changes);
@@ -4665,7 +4664,9 @@ class Authorization extends FOGBase
             }
             return;
         }
-        if (self::interactiveAdminExists($changes)) {
+        if (self::interactiveAdminExists($changes)
+            || self::_onlyDisabledBefore('interactiveOnly', $changes)
+        ) {
             return;
         }
         self::_refuseDisabledUnreadable();
@@ -4680,6 +4681,38 @@ class Authorization extends FOGBase
                 'This would leave no account able to sign in and administer '
                 . 'FOG.'
             )
+        );
+    }
+    /**
+     * Were the administrators of one kind all disabled already, and does the
+     * change leave one of them? (#3719)
+     *
+     * The two PRESERVES guards ask this when no enabled administrator would
+     * remain. They refuse when the answer goes from yes to no for one of the
+     * two ways to count, with the disabled accounts or without them. Here it
+     * goes from yes to no for neither, so the change took nothing away: it
+     * is, for example, the delete of an unrelated user.
+     *
+     * @param string $kind    'localOnly' or 'interactiveOnly'
+     * @param array  $changes the proposed changes (see adminExistsGiven())
+     *
+     * @throws \Exception when the disabled flags cannot be read
+     * @return bool false too when a flag cannot be read, so the guard refuses
+     */
+    private static function _onlyDisabledBefore($kind, array $changes)
+    {
+        // The read of the change itself failed: that is not "none remains".
+        self::_refuseDisabledUnreadable();
+        if (self::$_adminColumnUnreadable) {
+            return false;
+        }
+        $now = self::adminExistsGiven([$kind => true]);
+        self::_refuseDisabledUnreadable();
+        if ($now || self::$_adminColumnUnreadable) {
+            return false;
+        }
+        return self::adminExistsGiven(
+            [$kind => true, 'countDisabled' => true] + $changes
         );
     }
     /**
@@ -4738,7 +4771,9 @@ class Authorization extends FOGBase
             }
             return;
         }
-        if (self::localAdminExists($changes)) {
+        if (self::localAdminExists($changes)
+            || self::_onlyDisabledBefore('localOnly', $changes)
+        ) {
             return;
         }
         self::_refuseDisabledUnreadable();
