@@ -43,7 +43,7 @@ class PlacementVerifier extends ImageVerify
 
 $t = new FogChecks();
 $worker = new PlacementVerifier();
-$index = new ReflectionMethod(ImageVerify::class, '_chunkIndexNode');
+$index = new \ReflectionMethod(ImageVerify::class, '_chunkIndexNode');
 $index->setAccessible(true);
 $node = static function (int $id) use ($rig): object {
     return (object)[
