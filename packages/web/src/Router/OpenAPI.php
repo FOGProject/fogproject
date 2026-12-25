@@ -3540,6 +3540,7 @@ class OpenAPI extends FOGBase
                             self::_nameTaken() . self::_macOwned($class, true)
                             . self::_nodeAddressTaken($class)
                             . self::_stateEnded($class)
+                            . self::_adminCheckBusy($class)
                             . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
@@ -3822,6 +3823,7 @@ class OpenAPI extends FOGBase
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
                         . ltrim(self::_nodeAddressTaken($class) . ' ')
                         . ltrim(self::_stateEnded($class) . ' ')
+                        . ltrim(self::_adminCheckBusy($class) . ' ')
                         . ltrim(self::_duplicateUpdate(true))
                     ),
                     [],
@@ -5653,6 +5655,24 @@ class OpenAPI extends FOGBase
         return $text . ' ' . _('Create a new task instead. An edit to canceled '
             . 'changes the task only: it does not end the snapin job or the '
             . 'multicast session of the task.');
+    }
+    /**
+     * The sentence an edit adds for a user whose sign-in it takes away while
+     * another change holds the administrator check (#3719). It starts with a
+     * space, to follow the text before it. User::save() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _adminCheckBusy($class)
+    {
+        if ('user' !== $class) {
+            return '';
+        }
+        return ' ' . _('An edit that sets `apionly` or `authsource` answers this '
+            . 'too while another change to administrator access is in progress. '
+            . 'Nothing is written; try again.');
     }
     /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no

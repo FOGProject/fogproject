@@ -2533,6 +2533,9 @@ msgstr ""
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
 msgstr ""
 
+msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr ""
+
 msgid "An empty list is every event."
 msgstr ""
 
@@ -14048,12 +14051,6 @@ msgstr "Nie udało się zapisać kolejności!"
 msgid "Removing the password failed!"
 msgstr "Nie udało się zapisać kolejności!"
 
-msgid "Removing this group would leave no user with administrator access."
-msgstr "Usunięcie tej grupy pozostawiłoby system bez użytkownika z uprawnieniami administratora."
-
-msgid "Removing this role would leave no user with administrator access."
-msgstr "Usunięcie tej roli pozostawiłoby system bez użytkownika z uprawnieniami administratora."
-
 #, fuzzy
 msgid "Rename"
 msgstr "Nazwa użytkownika"
@@ -19924,9 +19921,6 @@ msgstr "Tej operacji nie można cofnąć."
 msgid "This cannot be undone. Every token the client issued is deleted with it."
 msgstr ""
 
-msgid "This change would leave no user with administrator access."
-msgstr "Ta zmiana pozostawiłaby system bez użytkownika z uprawnieniami administratora."
-
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."
 msgstr "Ta zmiana zablokowałaby Ci dostęp: Twój aktualny adres nie należy do sieci dozwolonych przez żadną z przypisanych Ci ról."
 
@@ -24104,6 +24098,12 @@ msgstr[2] "Problem"
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "Błąd usuwania"
 
+#~ msgid "Removing this group would leave no user with administrator access."
+#~ msgstr "Usunięcie tej grupy pozostawiłoby system bez użytkownika z uprawnieniami administratora."
+
+#~ msgid "Removing this role would leave no user with administrator access."
+#~ msgstr "Usunięcie tej roli pozostawiłoby system bez użytkownika z uprawnieniami administratora."
+
 #~ msgid "Replicating"
 #~ msgstr "Replikowanie"
 
@@ -24250,6 +24250,9 @@ msgstr[2] "Problem"
 
 #~ msgid "There are no snapins associated with this host"
 #~ msgstr "Do tego komputera nie przypisano żadnych pakietów"
+
+#~ msgid "This change would leave no user with administrator access."
+#~ msgstr "Ta zmiana pozostawiłaby system bez użytkownika z uprawnieniami administratora."
 
 #, fuzzy
 #~ msgid "This links the identity to the account."

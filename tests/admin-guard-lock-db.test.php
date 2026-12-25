@@ -22,6 +22,12 @@
  * at the end of deletemass(), a second request could pass the guard before
  * this delete commits.
  *
+ * #3719 adds the last administrator who can sign in to the web interface:
+ * the delete of a role, a group, a permission or a membership may not take
+ * them away, the page checks refuse with the same text, and a User::save()
+ * that makes an account API-only or hands it to a directory takes the same
+ * lock, so two saves cannot each count the other account.
+ *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
  *
@@ -44,6 +50,75 @@ if (!getenv('FOG_TEST_DSN')) {
     exit(0);
 }
 
+/**
+ * Binds this process to the scratch database, signed in as an administrator.
+ *
+ * @param string $db the scratch database
+ *
+ * @return void
+ */
+function guardBoot($db)
+{
+    FogTestHarness::boot('admin-guard-lock-db');
+    FogTestHarness::fakeDb();
+    apiRouteBindRealDb($db);
+    FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+    $caller = (new \FOG\Items\User())->set('id', 10)->set('name', 'u10');
+    foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', $caller);
+    }
+    FogTestHarness::setStatic('Authorization', '_permCache', [10 => ['*']]);
+}
+/**
+ * Runs one check of a page class. Answers the refusal text, or ''.
+ *
+ * @param string      $class  the page class
+ * @param string      $method the check, private or public
+ * @param object|null $obj    the object of the page
+ * @param array       $args   the arguments of the check
+ *
+ * @return string
+ */
+function guardPage($class, $method, $obj, array $args = [])
+{
+    $page = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+    $prop = new \ReflectionProperty($class, 'obj');
+    $prop->setAccessible(true);
+    $prop->setValue($page, $obj);
+    $call = new \ReflectionMethod($class, $method);
+    $call->setAccessible(true);
+    try {
+        $call->invokeArgs($page, $args);
+    } catch (\Exception $e) {
+        return $e->getMessage();
+    }
+    return '';
+}
+// A page's delete check answers with exit, so it runs in a child.
+if (getenv('GUARD_PAGE')) {
+    guardBoot((string)getenv('GUARD_DB'));
+    if ('role' === getenv('GUARD_PAGE')) {
+        guardPage(\FOG\Pages\RoleManagement::class, '_guardRoleRemoval', null, [[1]]);
+    } else {
+        guardPage(\FOG\Pages\UserGroupManagement::class, '_guardGroupRemoval', null, [[5]]);
+    }
+    echo 'allowed';
+    exit(0);
+}
+// One User::save() as a page or a plugin does it, with no transaction.
+if (getenv('GUARD_SAVE')) {
+    guardBoot((string)getenv('GUARD_DB'));
+    try {
+        $saved = (new \FOG\Items\User((int)getenv('GUARD_SAVE')))
+            ->set((string)getenv('GUARD_KEY'), (string)getenv('GUARD_VALUE'))
+            ->save();
+        echo $saved ? "stored\n" : "failed\n";
+    } catch (\Exception $e) {
+        echo $e->getMessage() . "\n";
+    }
+    exit(0);
+}
+
 $t = new FogChecks();
 $db = wsafeSetup();
 $pdo = wsafePdo($db);
@@ -54,7 +129,7 @@ $pdo = wsafePdo($db);
  * (1 and 2) hold no role, so they do not count.
  */
 $reset = static function () use ($pdo) {
-    foreach (['roleUserAssoc', 'rolePermissions', 'roles'] as $table) {
+    foreach (['roleUserAssoc', 'rolePermissions', 'roles', 'userGroups', 'userGroupMembers', 'roleUserGroupAssoc'] as $table) {
         $pdo->exec('DELETE FROM `' . $table . '`');
     }
     $pdo->exec('DELETE FROM `users` WHERE `uId` IN (20, 21)');
@@ -153,20 +228,161 @@ $t->check(
 );
 $holder->query('SELECT RELEASE_LOCK(' . $holder->quote($other) . ')')->fetchColumn();
 
+/*
+ * #3719: user 20 is the only administrator who can sign in. User 21 is
+ * API-only and holds '*' through role 2. With $group, user 20 holds role 1
+ * through user group 5 instead of directly.
+ */
+$plain = 'This would leave no account able to administer FOG';
+$signIn = 'This would leave no account able to sign in and administer FOG';
+$mixed = static function ($group = false) use ($reset, $pdo) {
+    $reset();
+    $pdo->exec('UPDATE `users` SET `uAPIOnly` = 1 WHERE `uId` = 21');
+    $pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (2, 'Service')");
+    $pdo->exec("INSERT INTO `rolePermissions` (`rpID`, `rpRoleID`, `rpName`) VALUES (2, 2, '*')");
+    $pdo->exec('UPDATE `roleUserAssoc` SET `ruaRoleID` = 2 WHERE `ruaID` = 2');
+    if ($group) {
+        $pdo->exec('DELETE FROM `roleUserAssoc` WHERE `ruaID` = 1');
+        $pdo->exec("INSERT INTO `userGroups` (`ugID`, `ugName`) VALUES (5, 'admins')");
+        $pdo->exec('INSERT INTO `userGroupMembers` (`ugmID`, `ugmGroupID`, `ugmUserID`) VALUES (1, 5, 20)');
+        $pdo->exec('INSERT INTO `roleUserGroupAssoc` (`rugID`, `rugGroupID`, `rugRoleID`) VALUES (1, 5, 1)');
+    }
+};
+$deletes = [
+    // class, id, table, id column, through a user group
+    ['role', 1, 'roles', 'rID', false],
+    ['rolepermission', 1, 'rolePermissions', 'rpID', false],
+    ['roleuserassociation', 1, 'roleUserAssoc', 'ruaID', false],
+    ['usergroup', 5, 'userGroups', 'ugID', true],
+    ['usergroupmember', 1, 'userGroupMembers', 'ugmID', true],
+    ['roleusergroupassociation', 1, 'roleUserGroupAssoc', 'rugID', true],
+];
+foreach ($deletes as list($class, $id, $table, $column, $group)) {
+    $there = static function () use ($pdo, $table, $column, $id) {
+        return (int)$pdo->query("SELECT COUNT(*) FROM `$table` WHERE `$column` = $id")->fetchColumn();
+    };
+    $mixed($group);
+    $r = wsafeRequest(__FILE__, $db, 'DELETE', "/fog/$class/$id");
+    $t->check(
+        "DELETE $class of the only administrator who can sign in: refused, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+        $r['status'] >= 400 && false !== strpos($r['body'], $signIn) && 1 === $there()
+    );
+    // No administrator can sign in now, so there is nothing to protect.
+    $mixed($group);
+    $pdo->exec('UPDATE `users` SET `uAPIOnly` = 1');
+    $r = wsafeRequest(__FILE__, $db, 'DELETE', "/fog/$class/$id");
+    $t->check(
+        "DELETE $class when no administrator can sign in now: allowed, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+        200 === $r['status'] && 0 === $there()
+    );
+    // The other administrator is gone as well: the plain message comes first.
+    $mixed($group);
+    $pdo->exec('DELETE FROM `rolePermissions` WHERE `rpID` = 2');
+    $r = wsafeRequest(__FILE__, $db, 'DELETE', "/fog/$class/$id");
+    $t->check(
+        "DELETE $class of the last administrator: the plain message, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+        $r['status'] >= 400 && false !== strpos($r['body'], $plain) && 1 === $there()
+    );
+}
+// The local question is not asked here: this is how all administrators move
+// to a directory on purpose.
+$mixed();
+$pdo->exec("UPDATE `users` SET `uAPIOnly` = 0, `uAuthSource` = 'ldap' WHERE `uId` = 21");
+$r = wsafeRequest(__FILE__, $db, 'DELETE', '/fog/roleuserassociation/1');
+$t->check('the role of the last local administrator can go when a directory one stays, got ' . $r['status'], 200 === $r['status'] && 1 === $rows());
+
+// Two changes at once, each of which counts the other administrator.
+$slow = ['SNAP_SLOW_SQL' => '/^(UPDATE .users. SET|DELETE FROM .roleUserAssoc.)/', 'SNAP_SLOW_MS' => '500'];
+$left = static function () use ($pdo) {
+    return (int)$pdo->query(
+        "SELECT COUNT(*) FROM `roleUserAssoc` JOIN `users` ON `uId` = `ruaUserID` WHERE `uAPIOnly` = 0 AND `uAuthSource` = ''"
+    )->fetchColumn();
+};
+$races = [
+    'two saves that each make an administrator API-only' => [
+        ['PUT', '/fog/user/20', '{"apionly":1}', []],
+        ['PUT', '/fog/user/21', '{"apionly":1}', []],
+    ],
+    'two saves that each hand an administrator to a directory' => [
+        ['PUT', '/fog/user/20', '{"authsource":"ldap"}', []],
+        ['PUT', '/fog/user/21', '{"authsource":"ldap"}', []],
+    ],
+    'a save that makes one API-only and a delete of the role of the other' => [
+        ['PUT', '/fog/user/20', '{"apionly":1}', []],
+        ['DELETE', '/fog/roleuserassociation/2', '', []],
+    ],
+];
+foreach ($races as $label => $requests) {
+    $bad = [];
+    for ($round = 1; $round <= 3; $round++) {
+        $reset();
+        $res = wsafeConcurrent(__FILE__, $db, $requests, $slow);
+        $wins = ($res[0]['status'] < 300 ? 1 : 0) + ($res[1]['status'] < 300 ? 1 : 0);
+        if (1 !== $wins || 1 !== $left()) {
+            $bad[] = "round $round: " . $res[0]['status'] . '/' . $res[1]['status'] . ' left ' . $left()
+                . ' ' . substr($res[0]['body'], 0, 120) . ' ' . substr($res[1]['body'], 0, 120);
+        }
+    }
+    $t->check("$label: exactly one lands and one administrator remains (" . implode('; ', $bad) . ')', [] === $bad);
+}
+
+// The same two saves outside a transaction, as the user page and a sign-in
+// plugin do them. The REST edit above has a transaction, whose locking reads
+// make the two collide even without the named lock.
+foreach (['apionly' => ['1', $signIn], 'authsource' => ['ldap', 'This would leave no account able to administer FOG without its identity provider']] as $key => list($value, $want)) {
+    $reset();
+    $one = 'GUARD_DB=' . escapeshellarg($db) . " GUARD_KEY=$key GUARD_VALUE=$value"
+        . " SNAP_SLOW_SQL='/^UPDATE .users. SET/' SNAP_SLOW_MS=2000 GUARD_SAVE=%d "
+        . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' 2>/dev/null';
+    $out = (string)shell_exec(sprintf($one, 20) . ' & ' . sprintf($one, 21) . ' & wait');
+    $t->check(
+        "two User::save() at once that each set $key: one is stored, the other is refused, got $out left " . $left(),
+        1 === substr_count($out, "stored\n") && false !== strpos($out, $want) && 1 === $left()
+    );
+}
+
+// The lock is busy: a save that the guards judge is refused, and every
+// other save does not ask for the lock.
+$holder->query('SELECT GET_LOCK(' . $holder->quote($lockName) . ', 30)')->fetchColumn();
+foreach (['{"apionly":1}' => false, '{"authsource":"ldap"}' => false, '{"apionly":0}' => true, '{"display":"x"}' => true] as $body => $allowed) {
+    $reset();
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', $body);
+    $t->check(
+        "PUT user $body while the lock is busy: " . ($allowed ? 'stored' : '409 and unchanged') . ', got ' . $r['status'] . ' ' . substr($r['body'], 0, 160),
+        $allowed ? $r['status'] < 300 : 409 === $r['status'] && 2 === $left()
+    );
+}
+$holder->query('SELECT RELEASE_LOCK(' . $holder->quote($lockName) . ')')->fetchColumn();
+
+// A bulk edit judges each account after the one before it.
+$reset();
+$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/join', '{"ids":[20,21],"apionly":1}');
+$t->check('a bulk edit that makes both API-only is refused and writes neither, got ' . $r['status'], $r['status'] >= 400 && 2 === $left());
+
+// The delete checks of the two pages.
+foreach (['role' => false, 'usergroup' => true] as $page => $group) {
+    foreach ([$signIn, $plain] as $want) {
+        $mixed($group);
+        if ($plain === $want) {
+            $pdo->exec('DELETE FROM `rolePermissions` WHERE `rpID` = 2');
+        }
+        $out = (string)shell_exec(
+            'GUARD_PAGE=' . $page . ' GUARD_DB=' . escapeshellarg($db) . ' '
+            . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' 2>/dev/null'
+        );
+        $t->check(
+            "the $page page delete check refuses with the text of the guard, got " . substr($out, 0, 160),
+            false !== strpos($out, '"error":"' . $want . '."') && false !== strpos($out, '"title":"Delete Fail"')
+        );
+    }
+}
+
 // deletemass() inside an outer transaction, in this process. The lock is
 // still held when deletemass() returns, and is free after the COMMIT.
 $reset();
 // Quiet first: the request cases above already loaded init.php's constants.
 error_reporting(E_ERROR | E_PARSE);
-FogTestHarness::boot('admin-guard-lock-db');
-FogTestHarness::fakeDb();
-apiRouteBindRealDb($db);
-FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
-$caller = (new \FOG\Items\User())->set('id', 10)->set('name', 'u10');
-foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
-    FogTestHarness::setStatic($cls, 'FOGUser', $caller);
-}
-FogTestHarness::setStatic('Authorization', '_permCache', [10 => ['*']]);
+guardBoot($db);
 $usedBy = static function () use ($holder, $lockName) {
     return $holder->query('SELECT IS_USED_LOCK(' . $holder->quote($lockName) . ')')->fetchColumn();
 };
@@ -235,5 +451,80 @@ $t->check(
     'the last administrator\'s row is still there',
     1 === (int)$pdo->query('SELECT COUNT(*) FROM `roleUserAssoc` WHERE `ruaID` = 1')->fetchColumn()
 );
+
+// A User::save() in a transaction holds the lock until the COMMIT too.
+$reset();
+$during = 'not run';
+FogTestHarness::getStatic('FOGBase', 'DB')->transaction(
+    function () use ($usedBy, &$during) {
+        (new \FOG\Items\User(20))->set('apionly', 1)->save();
+        $during = $usedBy();
+    }
+);
+$t->check(
+    'User::save() in a transaction: the lock is held until the COMMIT, got ' . var_export($during, true),
+    null !== $during && 'not run' !== $during && null === $usedBy() && 1 === $left()
+);
+// A write that the database refuses releases the lock.
+$reset();
+$pdo->exec("CREATE TRIGGER `guard_no_write` BEFORE UPDATE ON `users` FOR EACH ROW SIGNAL SQLSTATE '45000'");
+$saved = true;
+try {
+    $saved = (new \FOG\Items\User(20))->set('apionly', 1)->save();
+} catch (\Exception $e) {
+    $saved = false;
+}
+$pdo->exec('DROP TRIGGER `guard_no_write`');
+$t->check('a failed User::save() releases the lock', false === $saved && null === $usedBy());
+
+// The checks of the edit pages, which run before the save: the same texts
+// as the delete, and the same audit row.
+$user = \FOG\Pages\UserManagement::class;
+$role = \FOG\Pages\RoleManagement::class;
+$userGroup = \FOG\Pages\UserGroupManagement::class;
+$pages = [
+    // page, check, through a user group, the edited object, arguments
+    [$user, 'userRolePost', false, function () {
+        return (new \FOG\Items\User(20))->removeRole([1]);
+    }],
+    [$user, 'userGroupPost', true, function () {
+        return (new \FOG\Items\User(20))->removeGroup([5]);
+    }],
+    [$role, '_setPermissionsGuarded', false, function () {
+        return new \FOG\Items\Role(1);
+    }, [[]]],
+    [$role, 'roleUserPost', false, function () {
+        return (new \FOG\Items\Role(1))->removeUser([20]);
+    }],
+    [$role, 'roleUserGroupPost', true, function () {
+        return (new \FOG\Items\Role(1))->removeUserGroup([5]);
+    }],
+    [$userGroup, 'usergroupMemberPost', true, function () {
+        return (new \FOG\Items\UserGroup(5))->removeUser([20]);
+    }],
+    [$userGroup, 'usergroupRolePost', true, function () {
+        return (new \FOG\Items\UserGroup(5))->removeRole([1]);
+    }],
+];
+foreach ($pages as $page) {
+    list($class, $method, $group, $make) = $page;
+    foreach (['guard.lastinteractiveadmin' => $signIn, 'guard.lastadmin' => $plain] as $type => $want) {
+        $mixed($group);
+        if ($plain === $want) {
+            $pdo->exec('DELETE FROM `rolePermissions` WHERE `rpID` = 2');
+        }
+        $pdo->exec('DELETE FROM `auditLog`');
+        $got = guardPage($class, $method, $make(), $page[4] ?? []);
+        $audit = $pdo->query('SELECT `alType` FROM `auditLog`')->fetchAll(\PDO::FETCH_COLUMN);
+        $t->check(
+            "$method refuses with the text and the audit row of the guard, got '$got' " . json_encode($audit),
+            $want . '.' === $got && [$type] === $audit
+        );
+    }
+    $mixed($group);
+    $pdo->exec('UPDATE `users` SET `uAPIOnly` = 1');
+    $got = guardPage($class, $method, $make(), $page[4] ?? []);
+    $t->check("$method when no administrator can sign in now: allowed, got '$got'", '' === $got);
+}
 
 $t->finish();

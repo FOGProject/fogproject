@@ -2333,18 +2333,13 @@ class UserManagement extends FOGPage
         $this->assocPost('addRole', 'removeRole');
         // assocPost only mutates the in-memory list; the save happens in
         // editPost after this returns, so throwing here aborts the change.
-        $adminRemains = Authorization::adminExistsGiven(
+        Authorization::assertAdminRemains(
             [
                 'userRoles' => [
                     (int)$this->obj->get('id') => (array)$this->obj->get('roles')
                 ]
             ]
         );
-        if (!$adminRemains) {
-            throw new \Exception(
-                _('This change would leave no user with administrator access.')
-            );
-        }
     }
     /**
      * Present the user groups tab.
@@ -2370,18 +2365,13 @@ class UserManagement extends FOGPage
         $this->assocPost('addGroup', 'removeGroup');
         // assocPost only mutates the in-memory list; the save happens in
         // editPost after this returns, so throwing here aborts the change.
-        $adminRemains = Authorization::adminExistsGiven(
+        Authorization::assertAdminRemains(
             [
                 'userGroups' => [
                     (int)$this->obj->get('id') => (array)$this->obj->get('usergroups')
                 ]
             ]
         );
-        if (!$adminRemains) {
-            throw new \Exception(
-                _('This change would leave no user with administrator access.')
-            );
-        }
     }
     /**
      * Enable user to edit a user.

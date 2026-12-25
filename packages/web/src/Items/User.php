@@ -1380,25 +1380,51 @@ class User extends FOGController
      */
     public function save()
     {
-        $this->_assertAuthSourceKeepsBreakGlass();
-        $this->_assertApiOnlyKeepsInteractiveLogin();
-        // Before the row is written, so a refusal leaves no half-made user.
-        $this->assertAssignable();
-        // Captured before the save, because that is what stamps the id on.
-        $isNew = (int)$this->get('id') < 1;
-        // Propagate a failed write rather than reporting success; the
-        // association work below has no row to attach to either. See
-        // tests/save-propagates-failure.test.php.
-        if (!parent::save()) {
+        // #3719: two saves at once must not each count the other account.
+        $adminLocked = $this->_takesSignInAway();
+        if ($adminLocked) {
+            Authorization::lockAdminGuard();
+        }
+        try {
+            $this->_assertAuthSourceKeepsBreakGlass();
+            $this->_assertApiOnlyKeepsInteractiveLogin();
+            // Before the row is written, so a refusal leaves no half-made user.
+            $this->assertAssignable();
+            // Captured before the save, because that is what stamps the id on.
+            $isNew = (int)$this->get('id') < 1;
+            // Propagate a failed write rather than reporting success; the
+            // association work below has no row to attach to either. See
+            // tests/save-propagates-failure.test.php.
+            if (!parent::save()) {
+                return false;
+            }
+            if ($isNew && !SiteScope::sitesInUse()) {
+                SiteScope::joinCatchAll((int)$this->get('id'));
+            }
+            return $this
+                ->assocSetter('RoleUser', 'role')
+                ->assocSetter('UserGroupMember', 'usergroup', true)
+                ->load();
+        } finally {
+            if ($adminLocked) {
+                Authorization::unlockAdminGuard();
+            }
+        }
+    }
+    /**
+     * Does this save set a sign-in source, or API-only, on an account that
+     * exists? The two guards below judge exactly these saves, and only they
+     * need the last-administrator lock.
+     *
+     * @return bool
+     */
+    private function _takesSignInAway()
+    {
+        if ((int)$this->get('id') < 1) {
             return false;
         }
-        if ($isNew && !SiteScope::sitesInUse()) {
-            SiteScope::joinCatchAll((int)$this->get('id'));
-        }
-        return $this
-            ->assocSetter('RoleUser', 'role')
-            ->assocSetter('UserGroupMember', 'usergroup', true)
-            ->load();
+        return ($this->isDirty('authsource') && '' !== trim((string)$this->get('authsource')))
+            || ($this->isDirty('apionly') && $this->isAPIOnly());
     }
     /**
      * Refuses to hand the last local administrator to a directory.

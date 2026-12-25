@@ -2420,6 +2420,9 @@ msgstr ""
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
 msgstr ""
 
+msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr ""
+
 msgid "An empty list is every event."
 msgstr ""
 
@@ -13205,12 +13208,6 @@ msgstr ""
 msgid "Removing the password failed!"
 msgstr ""
 
-msgid "Removing this group would leave no user with administrator access."
-msgstr ""
-
-msgid "Removing this role would leave no user with administrator access."
-msgstr ""
-
 msgid "Rename"
 msgstr ""
 
@@ -18626,9 +18623,6 @@ msgid "This cannot be undone."
 msgstr ""
 
 msgid "This cannot be undone. Every token the client issued is deleted with it."
-msgstr ""
-
-msgid "This change would leave no user with administrator access."
 msgstr ""
 
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."

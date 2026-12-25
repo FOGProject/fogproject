@@ -2504,6 +2504,9 @@ msgstr ""
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
 msgstr ""
 
+msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr ""
+
 msgid "An empty list is every event."
 msgstr ""
 
@@ -14115,12 +14118,6 @@ msgstr "サイトの更新に失敗しました！"
 msgid "Removing the password failed!"
 msgstr "サイトの更新に失敗しました！"
 
-msgid "Removing this group would leave no user with administrator access."
-msgstr "このグループを削除すると、管理者権限を持つユーザーがいなくなります。"
-
-msgid "Removing this role would leave no user with administrator access."
-msgstr "このロールを削除すると、管理者権限を持つユーザーがいなくなります。"
-
 #, fuzzy
 msgid "Rename"
 msgstr "ユーザー名"
@@ -20016,9 +20013,6 @@ msgstr "この操作は元に戻せません。"
 msgid "This cannot be undone. Every token the client issued is deleted with it."
 msgstr ""
 
-msgid "This change would leave no user with administrator access."
-msgstr "この変更を行うと、管理者権限を持つユーザーがいなくなります。"
-
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."
 msgstr ""
 
@@ -25618,6 +25612,12 @@ msgstr[0] "数値ではありません"
 #~ msgid "Remove selected printers"
 #~ msgstr "選択したプリンターを削除"
 
+#~ msgid "Removing this group would leave no user with administrator access."
+#~ msgstr "このグループを削除すると、管理者権限を持つユーザーがいなくなります。"
+
+#~ msgid "Removing this role would leave no user with administrator access."
+#~ msgstr "このロールを削除すると、管理者権限を持つユーザーがいなくなります。"
+
 #~ msgid "Replay from journal"
 #~ msgstr "ジャーナルから再実行"
 
@@ -26026,6 +26026,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "This area will allow the host checking in to tell"
 #~ msgstr "この項目では、チェックインしてきたホストから"
+
+#~ msgid "This change would leave no user with administrator access."
+#~ msgstr "この変更を行うと、管理者権限を持つユーザーがいなくなります。"
 
 #~ msgid "This file will only work on Windows"
 #~ msgstr "このファイルは Windows でのみ使用できます"

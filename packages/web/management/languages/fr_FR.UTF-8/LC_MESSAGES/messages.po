@@ -2527,6 +2527,9 @@ msgstr ""
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
 msgstr ""
 
+msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr ""
+
 msgid "An empty list is every event."
 msgstr ""
 
@@ -14111,12 +14114,6 @@ msgstr "La mise à jour du site a échoué !"
 msgid "Removing the password failed!"
 msgstr "La mise à jour du site a échoué !"
 
-msgid "Removing this group would leave no user with administrator access."
-msgstr "La suppression de ce groupe ne laisserait aucun utilisateur disposant d'un accès administrateur."
-
-msgid "Removing this role would leave no user with administrator access."
-msgstr "La suppression de ce rôle ne laisserait aucun utilisateur avec un accès administrateur."
-
 #, fuzzy
 msgid "Rename"
 msgstr "Nom d'utilisateur"
@@ -20009,9 +20006,6 @@ msgstr "Cela est irréversible."
 msgid "This cannot be undone. Every token the client issued is deleted with it."
 msgstr ""
 
-msgid "This change would leave no user with administrator access."
-msgstr "Cette modification ne laisserait aucun utilisateur avec des droits d'administrateur."
-
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."
 msgstr "Cette modification vous empêcherait de vous connecter : votre adresse IP actuelle n’appartient pas aux réseaux autorisés d’un de vos rôles."
 
@@ -24740,6 +24734,12 @@ msgstr[1] "Problème"
 #~ msgid "Remove Selected"
 #~ msgstr "Retirer snapins sélectionnés"
 
+#~ msgid "Removing this group would leave no user with administrator access."
+#~ msgstr "La suppression de ce groupe ne laisserait aucun utilisateur disposant d'un accès administrateur."
+
+#~ msgid "Removing this role would leave no user with administrator access."
+#~ msgstr "La suppression de ce rôle ne laisserait aucun utilisateur avec un accès administrateur."
+
 #~ msgid "Replicating"
 #~ msgstr "Réplication"
 
@@ -24969,6 +24969,9 @@ msgstr[1] "Problème"
 
 #~ msgid "This FOG server"
 #~ msgstr "Ce serveur FOG"
+
+#~ msgid "This change would leave no user with administrator access."
+#~ msgstr "Cette modification ne laisserait aucun utilisateur avec des droits d'administrateur."
 
 #, fuzzy
 #~ msgid "This links the identity to the account."

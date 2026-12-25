@@ -4360,7 +4360,8 @@ class Authorization extends FOGBase
      * Takes ADMIN_GUARD_LOCK, or refuses (#3351).
      *
      * Also taken around the delete of a site, for the last-site check
-     * (Route::deletemass()).
+     * (Route::deletemass()), and around a User::save() that can take a
+     * sign-in away (#3719).
      *
      * Call it before the guard reads, and call unlockAdminGuard() in a
      * finally after the DELETE. A second delete then waits, and its guard
@@ -4450,7 +4451,7 @@ class Authorization extends FOGBase
     /**
      * Builds the adminExistsGiven() change map for deleting rows of an
      * RBAC-relevant class, then refuses the delete if it would leave the
-     * install with no effective administrator.
+     * install with no effective administrator, or with none who can sign in.
      *
      * The guards used to live only in the three management pages, so every
      * path that was not those pages -- the REST API, assocSetter()'s
@@ -4543,18 +4544,47 @@ class Authorization extends FOGBase
             default:
                 return;
         }
-        if (self::adminExistsGiven($changes)) {
-            return;
-        }
-        self::_auditRefusal(
-            'guard.lastadmin',
-            'no account would be able to administer FOG',
+        self::assertAdminRemains(
+            $changes,
             strtolower((string)$classname),
             $ids
         );
-        throw new \Exception(
-            _('This would leave no account able to administer FOG.')
-        );
+    }
+    /**
+     * Refuses a change that would leave no administrator, or none who can
+     * sign in to the web interface (#3719).
+     *
+     * The plain question is first, so its message is the one shown when
+     * nobody is left at all. The second PRESERVES: see
+     * assertInteractiveAdminRemains().
+     *
+     * The pages ask this before a save, to refuse early. The delete itself
+     * asks again under ADMIN_GUARD_LOCK.
+     *
+     * @param array  $changes the proposed changes (see adminExistsGiven())
+     * @param string $subject the class being deleted, for the audit row
+     * @param array  $ids     the rows being deleted, for the audit row
+     *
+     * @throws \Exception when no such administrator would remain
+     * @return void
+     */
+    public static function assertAdminRemains(
+        array $changes,
+        $subject = '',
+        $ids = []
+    ) {
+        if (!self::adminExistsGiven($changes)) {
+            self::_auditRefusal(
+                'guard.lastadmin',
+                'no account would be able to administer FOG',
+                $subject,
+                $ids
+            );
+            throw new \Exception(
+                _('This would leave no account able to administer FOG.')
+            );
+        }
+        self::assertInteractiveAdminRemains($changes);
     }
     /**
      * The state an association/permission table would be left in.
