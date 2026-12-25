@@ -323,6 +323,7 @@ image	31	imageWimAppliedBytes	wimAppliedBytes	-	-
 image	32	imageWimRecovery	wimRecovery	-	-
 image	33	imageWimSourceID	wimSourceID	-	-
 image	34	imageDataState	dataState	-	-
+image	35	imageWimFastStartupOff	wimFastStartupOff	-	-
 imageassociation	0	igaID	id	-	-
 imageassociation	1	igaID	DT_RowId	f	-
 imageassociation	2	igaImageID	imageID	-	-

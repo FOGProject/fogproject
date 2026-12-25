@@ -775,6 +775,7 @@ class ImageEngineChange extends FOGBase
             'cleanBootEntries' => 0,
             'wimCompress' => ImagingEngine::WIM_COMPRESS_DEFAULT,
             'wimRecovery' => 0,
+            'wimFastStartupOff' => 0,
             'wimIndex' => 1,
             'wimAppliedBytes' => 0,
             'size' => '',

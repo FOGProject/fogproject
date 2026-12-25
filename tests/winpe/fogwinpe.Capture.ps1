@@ -1,5 +1,5 @@
 # fogwinpe.Capture.ps1 - one run of the real Invoke-FogCapture of the FOG
-# WinPE script, with the Windows calls and the server stubbed (#3676).
+# WinPE script, with the Windows calls and the server stubbed (#3676, #3790).
 #
 # Run by tests/winpe/fogwinpe.Tests.ps1, one process for each run, because
 # Stop-FogTask ends the process. Each stubbed call appends one line to -Out.
@@ -15,6 +15,9 @@
 #              short (the copy has another size), move (the name is taken
 #              before the copy gets it), dism (Stop-FogTask), upload (an
 #              exception)
+#   -FastStartup  the wimfaststartupoff value, as -Recovery
+#   -ControlSet, -Hiberboot, and more values of -Fail: see fogwinpe.Hive.ps1
+#   -ShowHive  also note the reg.exe calls
 #
 # The files are real: on Linux 'C:\Windows\...' is a plain file name in -Root.
 # FOGWINPE_SCRIPT names the script.
@@ -26,7 +29,11 @@ param(
     [int]$Windows = -1,
     [string]$Parts = 'gpt',
     [long]$Free = 20000,
-    [string]$Fail = ''
+    [string]$Fail = '',
+    [string]$FastStartup = 'missing',
+    [int]$ControlSet = 1,
+    [string]$Hiberboot = '0',
+    [switch]$ShowHive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,10 +43,16 @@ $ErrorActionPreference = 'Stop'
 $script:FogLog = Join-Path $Root 'fogwinpe.log'
 $script:FogInfo = @{ imagename = 'win11'; wimcompress = 'fast' }
 if ('missing' -ne $Recovery) { $script:FogInfo['wimrecovery'] = $Recovery }
+if ('missing' -ne $FastStartup) { $script:FogInfo['wimfaststartupoff'] = $FastStartup }
 
 # The stubs read the parameters as $script:, because the functions under test
 # have variables of the same names ($out, $parts, $windows).
-function Note { param([string]$Text) Add-Content -LiteralPath $script:Out -Value $Text }
+function Note {
+    param([string]$Text)
+    if ($Text -like 'reg.exe *' -and -not $script:ShowHive) { return }
+    Add-Content -LiteralPath $script:Out -Value $Text
+}
+. (Join-Path $PSScriptRoot 'fogwinpe.Hive.ps1')
 
 $folder = 'C:\Windows\System32\Recovery'
 $winre = "$folder\winre.wim"
@@ -101,7 +114,6 @@ function Get-Partition { return $script:disk }
 function Get-Volume { return [pscustomobject]@{ Size = 10000 + $script:Free; SizeRemaining = $script:Free } }
 function Test-Path { param([string]$LiteralPath) return $LiteralPath -like '*\config\SYSTEM' }
 function Read-FogSector { return , (New-Object byte[] 512) }
-function Test-FogFastStartup { }
 function New-Item { }
 function Remove-Item { param($LiteralPath) Note "remove $($LiteralPath -join ', ')" }
 function Send-FogProgress { }
@@ -118,7 +130,7 @@ function Get-State {
 }
 function Stop-FogTask { param([string]$Message) Note "stop $Message"; exit 1 }
 function Send-FogWarning { param([string]$Text) Note "warning $Text" }
-function Write-FogLog { param([string]$Text) if ($Text -match 'winre') { Note "log $Text" } }
+function Write-FogLog { param([string]$Text) if ($Text -match 'winre|Fast Startup|reg unload') { Note "log $Text" } }
 function Invoke-FogDism {
     param([string[]]$Arguments, [long]$Total)
     $more = ''
@@ -128,6 +140,7 @@ function Invoke-FogDism {
 }
 function Invoke-FogNative {
     param([string]$Exe, [string[]]$Arguments)
+    if ('reg.exe' -eq $Exe) { return Invoke-FakeReg $Arguments }
     if ('dism.exe' -eq $Exe) { return @('Size : 9,000 bytes', 'Version : 10.0.26100', 'Edition : <undefined>') }
 }
 function Invoke-FogRetry { return @{ Status = 200 } }
