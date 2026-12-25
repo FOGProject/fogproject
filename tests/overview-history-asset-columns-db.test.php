@@ -160,6 +160,15 @@ foreach (['recent', 'runs', 'login', 'image', 'snapin', 'software', 'logs'] as $
     $t->check("$case keeps the orphan row with empty assets", count($rows) === 1);
 }
 
+// A temporary firmware host (#3146) is not an ordinary host.
+$pdo->exec('UPDATE hosts SET hostMaintenanceOnly = 1 WHERE hostID = 2');
+foreach (['offline', 'agent'] as $case) {
+    $grid = $call($case);
+    $t->check("$case leaves out a temporary firmware host",
+        ($grid['recordsTotal'] ?? null) === 1 && array_column($grid['data'] ?? [], 'name') === ['example-a']);
+}
+$pdo->exec('UPDATE hosts SET hostMaintenanceOnly = 0 WHERE hostID = 2');
+
 $pdo->exec('RENAME TABLE hardwareModels TO disabledModels, inventory TO disabledInventory');
 try {
     foreach ($cases as $case => $config) {

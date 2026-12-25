@@ -7375,7 +7375,10 @@ abstract class FOGPage extends FOGBase
                         // carrying more than one mac failed the insertBatch
                         // foreign-key guard and aborted the import.
                         if ($isHost && count($macs ?: [])) {
-                            $Item->addMAC($macs);
+                            $added = $Item->addUnreservedMacs($macs);
+                            if (count($added) < count($macs)) {
+                                $rowWarnings[] = _('A MAC address is already in use and was not added');
+                            }
                         }
                         // Apply any associations (lenient: warn and skip
                         // unresolved references rather than failing the row).

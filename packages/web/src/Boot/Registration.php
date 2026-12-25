@@ -128,6 +128,15 @@ class Registration extends FOGBase
                 true
             );
             $this->PriMAC = array_shift($this->MACs);
+            /** @var Host|null $host */
+            $host = self::$Host;
+            if ($host && $host->isMaintenanceOnly()) {
+                // The catch below prints this for the technician, and
+                // ##refused for the completion protocol.
+                throw new \Exception(
+                    _('This computer is reserved for firmware maintenance. Register it when the reservation ends.')
+                );
+            }
             if (null !== $completion) {
                 echo !$check && 'sb-v1' === $completion
                     ? $this->_completeSecureBootRegistration()
@@ -362,6 +371,11 @@ class Registration extends FOGBase
             (new HostManager())->getHostByMacAddresses($this->PriMAC);
             if (!self::$Host->isValid()) {
                 (new HostManager())->getHostByMacAddresses($this->MACs);
+            } elseif (self::$Host->isMaintenanceOnly()) {
+                // The first MAC is a shared adapter that is reserved for
+                // firmware maintenance (#3146). The constructor found a
+                // registered host with all of the MACs.
+                (new HostManager())->getHostByMacAddresses(array_merge([$this->PriMAC], $this->MACs));
             }
             if (self::$Host->isValid()) {
                 $macID = (int)self::$Host->get('id');
@@ -516,24 +530,54 @@ class Registration extends FOGBase
         }
         if ($action === 'attach') {
             // Attach only a MAC no other host owns: addMAC() would move it.
-            $macs = $this->_dropOwnedMacs($SmbiosHost, $macs);
-            Audit::record([
+            // Written before the audit row, so the row names what was stored.
+            $audit = [
                 'type' => 'host.register',
                 'authSource' => Audit::SOURCE_ANONYMOUS,
                 'subjectType' => 'host',
                 'subjectID' => $smbiosID,
                 'subjectLabel' => (string)$SmbiosHost->get('name'),
-                'renderable' => 1,
+                'renderable' => 1
+            ];
+            try {
+                $macs = $SmbiosHost->addUnreservedMacs(
+                    $this->_dropOwnedMacs($SmbiosHost, $macs)
+                );
+            } catch (\Exception $e) {
+                Audit::record($audit + [
+                    'outcome' => Audit::FAILED,
+                    'text' => 'firmware identity: attach failed'
+                ]);
+                throw $e;
+            }
+            Audit::record($audit + [
                 'text' => $macs
                     ? sprintf('firmware identity: attached %s', implode(',', $macs))
                     : 'firmware identity: attached none (every MAC is owned by another host)'
             ]);
-            if ($macs) {
-                $SmbiosHost->addMAC($macs);
-            }
             self::$Host = $SmbiosHost;
         }
         return $action;
+    }
+    /**
+     * Saves the new host.
+     *
+     * A temporary maintenance host can reserve the primary MAC after the
+     * lookup (#3146). The save then answers 409 and writes no host row, and
+     * the audit header says that the registration failed.
+     *
+     * @return bool|object
+     */
+    private static function _saveNewHost()
+    {
+        try {
+            return self::$Host->save();
+        } catch (\RuntimeException $e) {
+            if (409 === $e->getCode()) {
+                Audit::markOutcome(Audit::FAILED, 'primary MAC in use');
+            }
+            throw $e;
+        }
     }
     /**
      * Drops the MACs that another host owns.
@@ -755,7 +799,7 @@ class Registration extends FOGBase
                 self::$Host->set('siteScopeID', $siteID);
             }
             try {
-                $hostSaved = self::$Host->save();
+                $hostSaved = self::_saveNewHost();
             } catch (DuplicateKey $e) {
                 // A host took the name after the check above: refuse it
                 // rather than merge into that host (#2928). The name is
@@ -782,7 +826,7 @@ class Registration extends FOGBase
             // (the insertBatch guard now rejects that outright). The
             // primary is unaffected -- addPriMAC() stages it and save()
             // writes it once the id exists.
-            self::$Host->addMAC(
+            self::$Host->addUnreservedMacs(
                 $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
             );
             Audit::identify(
@@ -1328,7 +1372,7 @@ class Registration extends FOGBase
                 self::$Host->set('productKey', $productKey);
             }
             try {
-                $hostSaved = self::$Host->save();
+                $hostSaved = self::_saveNewHost();
             } catch (DuplicateKey $e) {
                 // A host already has this name: refuse it rather than merge
                 // the caller's MAC, image and groups into that host (#2928).
@@ -1352,7 +1396,7 @@ class Registration extends FOGBase
             // Only after the save, as in _quickReg() and _fullReg():
             // addMAC() writes the hostMAC rows at once with the id the
             // object holds. Without it the secondary MACs were dropped.
-            self::$Host->addMAC(
+            self::$Host->addUnreservedMacs(
                 $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
             );
             Audit::identify(
@@ -1402,7 +1446,7 @@ class Registration extends FOGBase
                 self::$Host->set('productKey', $productKey);
             }
             try {
-                $hostSaved = self::$Host->save();
+                $hostSaved = self::_saveNewHost();
             } catch (DuplicateKey $e) {
                 // A host is already named after this MAC: refuse it rather
                 // than merge into that host (#2928). Same answer and text
@@ -1429,7 +1473,7 @@ class Registration extends FOGBase
             // (the insertBatch guard now rejects that outright). The
             // primary is unaffected -- addPriMAC() stages it and save()
             // writes it once the id exists.
-            self::$Host->addMAC(
+            self::$Host->addUnreservedMacs(
                 $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
             );
             Audit::identify(

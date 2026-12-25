@@ -27,10 +27,12 @@ use FOG\Items\HardwareModel;
 use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\HardwareModelImageAssociation;
 use FOG\Items\HardwareModelRule;
+use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Router\RouteQuery;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareCatalogJson;
 use FOG\Util\HardwareModelAssignment;
@@ -470,6 +472,19 @@ class HardwareModelManagement extends FOGPage
         echo '</div>';
     }
     /**
+     * The hosts this page counts and lists: inside the host scope of the
+     * caller, and no temporary firmware host (#3146), which is in no list.
+     *
+     * @return string|null a WHERE fragment on `hosts`.`hostID`, or null
+     */
+    private static function _hostScope(): ?string
+    {
+        return RouteQuery::_andWhere(
+            Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
+            Host::regularHostWhere('`hosts`.`hostID`')
+        );
+    }
+    /**
      * Serves the models with their rule and host counts as one JSON list.
      *
      * The host count is inside the host scope of the caller.
@@ -479,10 +494,7 @@ class HardwareModelManagement extends FOGPage
     public function getModelList()
     {
         $hosts = [];
-        $scope = Authorization::scopedObjectWhere(
-            'host',
-            '`hosts`.`hostID`'
-        );
+        $scope = self::_hostScope();
         foreach (
             HardwareCatalogJson::rows(
                 'SELECT `hostHardwareModelID` AS `m`, COUNT(*) AS `n` '
@@ -1507,10 +1519,7 @@ class HardwareModelManagement extends FOGPage
     public function getModelHosts()
     {
         $this->_requireHostView();
-        $scope = Authorization::scopedObjectWhere(
-            'host',
-            '`hosts`.`hostID`'
-        );
+        $scope = self::_hostScope();
         $data = [];
         foreach (
             HardwareCatalogJson::rows(
@@ -1878,10 +1887,7 @@ class HardwareModelManagement extends FOGPage
     public function getUnassignedList()
     {
         $this->_requireHostView();
-        $scope = Authorization::scopedObjectWhere(
-            'host',
-            '`hosts`.`hostID`'
-        );
+        $scope = self::_hostScope();
         $catalog = HardwareModelAssignment::catalog();
         $names = [];
         foreach ($catalog['manufacturers'] as $id => $maker) {

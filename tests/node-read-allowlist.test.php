@@ -190,6 +190,11 @@ $masterOnly = [
     'FOG_SNAPIN_LIMIT' => 'Host::addSnapin(), a write of the main server',
     'FOG_CLIENT_AUTOLOGOFF_MIN' => 'Host, the auto log off time the agent API answers',
     'FOG_FIRMWARECACHE_NODES' => 'FirmwareCache::hostinfoFields(), service/hostinfo.php of the main server',
+    'FOG_FIRMWARE_MAINTENANCE_HOSTS' => 'Host maintenance reservation and expiry run on the main server',
+    'FOG_FIRMWARE_MAINTENANCE_SITE' => 'The main server resolves the site for maintenance reservations',
+    'FOG_FIRMWARE_MAINTENANCE_INVENTORY' => 'Admission runs only on the main server',
+    'FOG_FIRMWARE_MAINTENANCE_AVAILABILITY' => 'Admission and metadata delivery run on the main server',
+    'FOG_FIRMWARE_MAINTENANCE_UPDATE' => 'Temporary update admission and grants run on the main server',
 ];
 $files = [];
 foreach ([

@@ -159,6 +159,11 @@ class EntityEvents extends FOGBase
             if (null === $key || $id < 1) {
                 return;
             }
+            // A temporary maintenance host is not in the host list, and its
+            // removal sends no event either (#3146).
+            if ($obj instanceof Host && $obj->isMaintenanceOnly()) {
+                return;
+            }
             if ($isNew) {
                 self::_write($key . '.created', $key, [$id], null);
                 return;

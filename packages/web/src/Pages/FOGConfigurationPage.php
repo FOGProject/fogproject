@@ -2657,6 +2657,10 @@ class FOGConfigurationPage extends FOGPage
             // 1/0 flag, so a checkbox.
             'FOG_FIRMWARECACHE_NODES' => true,
             'FOG_FIRMWARECACHE_OFFLINE' => true,
+            'FOG_FIRMWARE_MAINTENANCE_HOSTS' => true,
+            'FOG_FIRMWARE_MAINTENANCE_INVENTORY' => true,
+            'FOG_FIRMWARE_MAINTENANCE_AVAILABILITY' => true,
+            'FOG_FIRMWARE_MAINTENANCE_UPDATE' => true,
             'FOG_ENABLE_SHOW_PASSWORDS' => true,
             'FOG_IMAGE_LIST_MENU' => true,
             'FOG_LOG_INFO' => true,

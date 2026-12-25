@@ -217,6 +217,7 @@ class HostReplace extends FOGBase
                 '#!no No host named ' . $name . ' in your sites.'
             );
         }
+        Host::assertRegularAssignments([$hostID]);
         $name = $this->_nameOf($hostID, $name);
         $macs = $this->_newMacs();
         // A retry of a commit whose answer was lost. It comes before the

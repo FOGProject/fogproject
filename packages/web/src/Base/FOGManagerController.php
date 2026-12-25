@@ -2325,6 +2325,10 @@ abstract class FOGManagerController extends FOGBase
         if ($valuelength < 1) {
             throw new \Exception(_('No values passed'));
         }
+        $hostIndex = array_search('hostID', $fields, true);
+        if ($hostIndex !== false && \FOG\Items\Host::isRegularAssignmentTable($table ?? $this->databaseTable)) {
+            \FOG\Items\Host::assertRegularAssignments(array_column($values, $hostIndex));
+        }
         // Before the loop below, which rewrites $fields from friendly names
         // to column names in place.
         $this->_assertBatchForeignKeys($fields, $values);

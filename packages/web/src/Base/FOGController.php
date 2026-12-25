@@ -1558,6 +1558,19 @@ abstract class FOGController extends FOGBase
             }
         }
     }
+    /** Refuse writes that would assign ordinary settings to maintenance hosts. */
+    protected function assertRegularHostAssignment(): void
+    {
+        if (isset($this->databaseFields['hostID'])
+            && \FOG\Items\Host::isRegularAssignmentTable($this->databaseTable)
+        ) {
+            \FOG\Items\Host::assertRegularAssignments([
+                $this->get('hostID'),
+                $this->original['hostID'] ?? null,
+            ]);
+        }
+    }
+
     /**
      * Stores data into the database.
      *
@@ -1576,6 +1589,7 @@ abstract class FOGController extends FOGBase
      */
     public function save()
     {
+        $this->assertRegularHostAssignment();
         // Before the try: the refusal is the caller's to answer, not a
         // failed write to log.
         $this->assertRequiredWhen();

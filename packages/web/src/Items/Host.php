@@ -15,10 +15,14 @@ namespace FOG\Items;
 
 use FOG\Agent\WakeRelay;
 use FOG\Assign\Resolver;
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\ServerFault;
@@ -36,6 +40,9 @@ use FOG\Net\NodeIdentity;
 use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Service\NodeWrites;
+use FOG\TaskHandling\BootToken;
+use FOG\TaskHandling\MaintenanceInventory;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageSource;
@@ -58,6 +65,672 @@ class Host extends FOGController
      * The codes of a failed client authentication (recordAuthFailure()).
      */
     const AUTH_FAIL_CODES = ['ist', 'dec'];
+    const MAINTENANCE_ENABLED = 'FOG_FIRMWARE_MAINTENANCE_HOSTS';
+    const MAINTENANCE_SITE = 'FOG_FIRMWARE_MAINTENANCE_SITE';
+
+    /**
+     * Internal classification of the loaded row.
+     *
+     * @var bool|null
+     */
+    private $maintenanceOnly;
+
+    /**
+     * Whether the database does not have the maintenance column yet. An
+     * update puts the new files in place before it runs the schema step, and
+     * machines register and finish tasks in between. No host is reserved then.
+     *
+     * @return bool False also when the columns cannot be read.
+     */
+    private static function _beforeMaintenanceColumn(): bool
+    {
+        $columns = DatabaseManager::tableColumns('hosts');
+        return $columns && !in_array('hostmaintenanceonly', $columns, true);
+    }
+
+    /**
+     * SQL boundary for ordinary host lists and pickers. Internal firmware
+     * lookups bind their maintenance host by MAC and boot proof.
+     *
+     * @param string $idExpr Trusted SQL expression for the host ID.
+     */
+    public static function regularHostWhere(string $idExpr): ?string
+    {
+        return self::_beforeMaintenanceColumn() ? null
+            : $idExpr . ' NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)';
+    }
+
+    /**
+     * SQL for the temporary hosts, as regularHostWhere() is for the others.
+     *
+     * @param string     $idExpr Trusted SQL expression for the host ID.
+     * @param int[]|null $sites  Only the hosts of these sites, or null for all.
+     *                           A host with no recorded site is in no list.
+     *
+     * @return string|null Null when there can be no such host.
+     */
+    public static function maintenanceHostWhere(string $idExpr, ?array $sites = null): ?string
+    {
+        if ([] === $sites || self::_beforeMaintenanceColumn()) {
+            return null;
+        }
+        return $idExpr . ' IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1'
+            . (null === $sites ? '' : ' AND hostMaintenanceSiteID IN ('
+                . implode(',', array_map('intval', $sites)) . ')') . ')';
+    }
+
+    /**
+     * The sites whose temporary hosts a user may know of.
+     *
+     * @return int[]|null Null for no limit. A failed read gives no site.
+     */
+    public static function maintenanceSites(int $userID): ?array
+    {
+        return SiteScope::sitesInUse() && !SiteScope::isUnscoped($userID)
+            ? array_map('intval', SiteScope::userSiteIDs($userID)) : null;
+    }
+
+    /**
+     * Leaves the temporary hosts out of a list that has a regular host too.
+     * A shared USB or dock adapter can be reserved while a registered
+     * computer uses it, and that computer is the regular host.
+     *
+     * @param array $hostIDs Host IDs that one request matched.
+     *
+     * @return array The list as it was when only temporary hosts are in it,
+     *               or when they cannot be read.
+     */
+    public static function preferRegular(array $hostIDs): array
+    {
+        $where = self::maintenanceHostWhere('hostID');
+        $ids = self::positiveIntIds($hostIDs);
+        if (null === $where || !$ids) {
+            return $hostIDs;
+        }
+        try {
+            $rows = self::$DB->query(
+                'SELECT hostID FROM hosts WHERE hostID IN (' . implode(',', $ids) . ') AND ' . $where
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        } catch (\Throwable $e) {
+            return $hostIDs;
+        }
+        return array_diff($hostIDs, is_array($rows) ? array_column($rows, 'hostID') : []) ?: $hostIDs;
+    }
+
+    /**
+     * Whether this temporary host has a live task or a firmware write with no
+     * known result. A failed read answers yes, so the reservation stays.
+     */
+    public function hasMaintenanceWork(): bool
+    {
+        try {
+            $unresolved = self::_unresolvedMaintenanceCondition();
+            $count = self::$DB->query(
+                'SELECT COUNT(*) AS n FROM tasks WHERE taskHostID = :host AND (taskStateID IN ('
+                . self::_liveTaskStates() . ')' . ('' === $unresolved ? '' : ' OR (' . $unresolved . ')') . ')',
+                [],
+                [':host' => (int)$this->get('id')]
+            )->fetch(\PDO::FETCH_ASSOC)->get('n');
+        } catch (\Throwable $e) {
+            return true;
+        }
+        return !is_numeric($count) || (int)$count > 0;
+    }
+
+    /** Refuse ordinary identity operations before they claim a reserved MAC. */
+    public static function hasReservedMacs(array $macs, bool $currentRead = false): bool
+    {
+        if (!$macs || self::_beforeMaintenanceColumn()) {
+            return false;
+        }
+        $params = [];
+        foreach (array_values($macs) as $index => $mac) {
+            $params[':mac' . $index] = self::macToLower($mac);
+        }
+        $result = self::$DB->query(
+            'SELECT m.hmHostID FROM hostMAC m JOIN hosts h ON h.hostID = m.hmHostID '
+            . 'WHERE h.hostMaintenanceOnly = 1 AND m.hmMAC IN (' . implode(',', array_keys($params)) . ') LIMIT 1'
+            . ($currentRead ? ' FOR UPDATE' : ''),
+            [],
+            $params
+        )->fetch()->get();
+        if (self::$DB->error !== false) {
+            throw new \RuntimeException(_('Could not check the firmware maintenance MAC reservation.'), 503);
+        }
+        return (bool)$result;
+    }
+
+    /**
+     * Serialize the regular MAC upserts with temporary admission. The locks
+     * are taken in one order, so two batches cannot wait for each other.
+     *
+     * @param string[] $macs The MACs the work writes.
+     */
+    public static function withMaintenanceMacLock(array $macs, callable $work)
+    {
+        $macs = array_unique(array_map('strtolower', $macs));
+        sort($macs);
+        $db = self::$DB->link();
+        $held = [];
+        try {
+            foreach ($macs as $mac) {
+                $name = 'fog_fw_mac.' . substr(hash('sha256', self::$DB->dbName() . ':' . $mac), 0, 40);
+                $lock = $db->prepare('SELECT GET_LOCK(:name, 5)');
+                $lock->execute([':name' => $name]);
+                $got = (int)$lock->fetchColumn();
+                $lock->closeCursor();
+                if ($got !== 1) {
+                    throw new \RuntimeException(_('The MAC is being assigned. Retry in a moment.'), 409);
+                }
+                $held[] = $name;
+            }
+            return $work();
+        } finally {
+            foreach ($held as $name) {
+                $release = $db->prepare('SELECT RELEASE_LOCK(:name)');
+                $release->execute([':name' => $name]);
+                $release->closeCursor();
+            }
+        }
+    }
+
+    /**
+     * Run a write that gives MACs to a regular host. The write is an upsert,
+     * so without this check it takes a MAC from its temporary host. Every
+     * hostMAC writer of the ORM comes through here.
+     *
+     * @param array    $macs  The MACs the write names.
+     * @param callable $write The write.
+     *
+     * @throws \RuntimeException 409 when a temporary host holds one of them.
+     *
+     * @return mixed What the write returns.
+     */
+    public static function withUnreservedMacs(array $macs, callable $write)
+    {
+        $macs = array_values(array_diff(array_map([self::class, 'macToLower'], $macs), ['']));
+        if (!$macs || self::_beforeMaintenanceColumn()) {
+            return $write();
+        }
+        return self::withMaintenanceMacLock($macs, static function () use ($macs, $write) {
+            if (self::hasReservedMacs($macs, true)) {
+                // The text does not say that a temporary host holds the MAC.
+                throw new \RuntimeException(_('A MAC address is already in use.'), 409);
+            }
+            return $write();
+        });
+    }
+
+    /**
+     * The separate maintenance view is restricted to administrators and
+     * their sites. Ordinary host view rights never expose these records.
+     *
+     * @return array[]
+     */
+    public static function maintenanceReservations(User $user, int $limit = 100): array
+    {
+        $userID = (int)$user->get('id');
+        if (!Authorization::can('*', $userID) || self::_beforeMaintenanceColumn()) {
+            return [];
+        }
+        $where = '';
+        $ids = self::maintenanceSites($userID);
+        if (null !== $ids) {
+            if (!$ids) {
+                return [];
+            }
+            $where = ' AND h.hostMaintenanceSiteID IN (' . implode(',', $ids) . ')';
+        }
+        $rows = self::$DB->query(
+            'SELECT h.hostID, h.hostMaintenanceSiteID, m.hmMAC, '
+            . "(SELECT alType FROM auditLog WHERE alSubjectType = 'site' "
+            . 'AND alSubjectID = COALESCE(h.hostMaintenanceSiteID, 0) AND alSubjectLabel = CAST(h.hostID AS CHAR) '
+            . "AND alType IN ('firmware.maintenance.inventory-reported', 'firmware.maintenance.metadata-verified', "
+            . "'firmware.maintenance.metadata-unavailable') ORDER BY alID DESC LIMIT 1) AS reportStatus FROM hosts h "
+            . 'JOIN hostMAC m ON m.hmHostID = h.hostID AND m.hmPrimary = 1 '
+            . 'WHERE h.hostMaintenanceOnly = 1' . $where . ' ORDER BY h.hostID LIMIT ' . max(1, min(100, $limit))
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return is_array($rows) ? $rows : [];
+    }
+
+    /** Release an idle or ended reservation while retaining native audit. */
+    public static function releaseMaintenance(User $user, int $id): bool
+    {
+        $userID = (int)$user->get('id');
+        if (!Authorization::can('*', $userID)) {
+            throw new \RuntimeException(_('Administrator permission is required.'), 403);
+        }
+        if ($id < 1 || self::_beforeMaintenanceColumn() || NodeWrites::active()) {
+            return false;
+        }
+        return self::$DB->transaction(static function () use ($user, $userID, $id): bool {
+            $host = self::$DB->query(
+                'SELECT hostMaintenanceSiteID FROM hosts WHERE hostID = :host AND hostMaintenanceOnly = 1 FOR UPDATE',
+                [],
+                [':host' => $id]
+            )->fetch()->get();
+            if (!$host) {
+                return false;
+            }
+            $site = $host['hostMaintenanceSiteID'] === null ? null : (int)$host['hostMaintenanceSiteID'];
+            $sites = self::maintenanceSites($userID);
+            if (null !== $sites && !in_array($site, $sites, true)) {
+                return false;
+            }
+            $active = self::$DB->query(
+                'SELECT taskID FROM tasks WHERE taskHostID = :host AND taskStateID IN (' . self::_liveTaskStates() . ') '
+                . 'LIMIT 1 FOR UPDATE',
+                [],
+                [':host' => $id]
+            )->fetch()->get();
+            if ($active) {
+                throw new \RuntimeException(_('Finish or cancel the live firmware task before releasing the host.'), 409);
+            }
+            $unresolved = self::_unresolvedMaintenanceCondition();
+            if ($unresolved !== '' && self::$DB->query(
+                'SELECT taskID FROM tasks WHERE taskHostID = :host AND ' . $unresolved . ' LIMIT 1 FOR UPDATE',
+                [],
+                [':host' => $id]
+            )->fetch()->get()) {
+                throw new \RuntimeException(_('The firmware write still needs readback or recovery timeout.'), 409);
+            }
+            self::recordMaintenance($id, $site, (string)$user->get('name'), 'released');
+            self::_removeMaintenance($id);
+            return true;
+        });
+    }
+
+    /** The states of a queued or running task, as an SQL list of integers. */
+    private static function _liveTaskStates(): string
+    {
+        return implode(',', array_map(
+            'intval',
+            array_merge((array)TaskState::getQueuedStates(), [TaskState::getProgressState()])
+        ));
+    }
+
+    /**
+     * An unreadable table must not look like one with no write to protect.
+     *
+     * @throws \RuntimeException
+     */
+    private static function _assertTasksReadable(): void
+    {
+        if (!DatabaseManager::tableColumns('tasks')) {
+            // The empty answer is kept for the life of the scheduler.
+            DatabaseManager::forgetTableColumns();
+            throw new \RuntimeException(_('The firmware tasks could not be read. Try again.'), 503);
+        }
+    }
+
+    /**
+     * On a web-first upgrade, hold previous grants until the named step
+     * gives them a deadline. Neither manual release nor reaping may erase them.
+     */
+    private static function _unresolvedMaintenanceCondition(): string
+    {
+        self::_assertTasksReadable();
+        if (MaintenanceInventory::hasRecoverySchema()) {
+            return 'taskMaintenanceDeadline IS NOT NULL AND taskMaintenanceResult IS NULL';
+        }
+        return in_array('taskmaintenancegrants', DatabaseManager::tableColumns('tasks'), true)
+            ? 'taskMaintenanceGrants IS NOT NULL' : '';
+    }
+
+    /** Site administrators must release reservations before deleting the site. */
+    public static function assertSitesWithoutMaintenance(array $ids): void
+    {
+        $ids = self::positiveIntIds($ids);
+        if (!$ids || self::_beforeMaintenanceColumn()) {
+            return;
+        }
+        $found = self::$DB->query(
+            'SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1 AND hostMaintenanceSiteID IN ('
+            . implode(',', $ids) . ') LIMIT 1'
+        )->fetch()->get();
+        if ($found) {
+            throw new \RuntimeException(_('Release the site’s firmware maintenance hosts before deleting it.'), 409);
+        }
+    }
+
+    /** Delete the disposable identity and its native membership in one transaction. */
+    private static function _removeMaintenance(int $id): void
+    {
+        self::$DB->query('DELETE FROM siteHostMembers WHERE shmHostID = :host', [], [':host' => $id]);
+        self::$DB->query('DELETE FROM hostMAC WHERE hmHostID = :host', [], [':host' => $id]);
+        self::$DB->query('DELETE FROM hosts WHERE hostID = :host AND hostMaintenanceOnly = 1', [], [':host' => $id]);
+    }
+
+    /**
+     * Whether this record belongs exclusively to firmware maintenance.
+     *
+     * @return bool
+     */
+    public function isMaintenanceOnly(): bool
+    {
+        $id = (int)$this->get('id');
+        if ($id < 1 || self::_beforeMaintenanceColumn()) {
+            return false;
+        }
+        if ($this->maintenanceOnly === null) {
+            $row = self::$DB->query(
+                'SELECT hostMaintenanceOnly FROM hosts WHERE hostID = :host',
+                [],
+                [':host' => $id]
+            )->fetch(\PDO::FETCH_ASSOC)->get();
+            $this->maintenanceOnly = (int)($row['hostMaintenanceOnly'] ?? 0) === 1;
+        }
+        return $this->maintenanceOnly;
+    }
+
+    /**
+     * Refuse host-bound writes shared by the API, pages and batch writers.
+     *
+     * @param array $hostIDs Target host IDs
+     *
+     * @return void
+     */
+    public static function assertRegularAssignments(array $hostIDs): void
+    {
+        $ids = array_filter(array_unique(array_map('intval', $hostIDs)), static function (int $id): bool {
+            return $id > 0;
+        });
+        if (!$ids || self::_beforeMaintenanceColumn()) {
+            return;
+        }
+        $result = self::$DB->query(
+            'SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1 AND hostID IN (' . implode(',', $ids) . ') LIMIT 1'
+        );
+        if ($result->error !== false) {
+            throw new \RuntimeException(_('Unable to check whether the host accepts regular assignments.'), 503);
+        }
+        $fetched = $result->fetch(\PDO::FETCH_ASSOC);
+        $found = $fetched->get();
+        if ($fetched->error !== false) {
+            throw new \RuntimeException(_('Unable to check whether the host accepts regular assignments.'), 503);
+        }
+        if ($found) {
+            throw new \RuntimeException(_('A temporary maintenance host cannot receive a regular assignment.'), 409);
+        }
+    }
+
+    /**
+     * Native tables that cannot assign work or policy to a temporary host.
+     *
+     * @param string $table Persistent table
+     *
+     * @return bool
+     */
+    public static function isRegularAssignmentTable(string $table): bool
+    {
+        return in_array(
+            $table,
+            [
+                'tasks', 'groupMembers', 'snapinAssoc', 'snapinJobs', 'softwareAssoc',
+                'bundleAssoc', 'hostMAC', 'siteHostMembers', 'powerManagement',
+                'printerAssoc', 'moduleStatusByHost', 'hostAutoLogOut',
+            ],
+            true
+        );
+    }
+
+    /**
+     * Reserve a record for an authenticated firmware maintenance request.
+     * The caller supplies MACs from the native PXE identity lookup.
+     *
+     * @param User  $technician Authenticated menu user
+     * @param array $macs       Boot MAC first, followed by other observed MACs
+     * @param int   $taskType   Native Inventory or Update permission
+     *
+     * @return self
+     */
+    public static function reserveMaintenance(
+        User $technician,
+        array $macs,
+        int $taskType = TaskType::FIRMWARE_INVENTORY
+    ): self {
+        $userID = (int)$technician->get('id');
+        if (NodeWrites::active() || '1' !== (string)self::getSetting(self::MAINTENANCE_ENABLED)
+            || !$technician->isValid()
+            || !in_array($taskType, [TaskType::FIRMWARE_INVENTORY, TaskType::FIRMWARE_UPDATE], true)
+            || !Authorization::canTaskType($taskType, $userID)
+        ) {
+            throw new \RuntimeException(_('Temporary firmware maintenance is unavailable.'), 403);
+        }
+        $addresses = [];
+        foreach ($macs as $value) {
+            $mac = new MACAddress($value);
+            if (!$mac->isValid()) {
+                throw new \InvalidArgumentException(_('A valid boot MAC is required.'), 400);
+            }
+            $addresses[] = (string)$mac;
+        }
+        $addresses = array_values(array_unique($addresses));
+        if (!$addresses) {
+            throw new \InvalidArgumentException(_('A valid boot MAC is required.'), 400);
+        }
+        return self::$DB->transaction(static function () use ($technician, $userID, $addresses): self {
+            $site = null;
+            if (SiteScope::sitesInUse()) {
+                $site = filter_var(
+                    self::getSetting(self::MAINTENANCE_SITE),
+                    FILTER_VALIDATE_INT,
+                    ['options' => ['min_range' => 1]]
+                );
+                $found = $site ? self::$DB->query(
+                    'SELECT siteID FROM sites WHERE siteID = :site AND siteCatchAll IS NULL FOR UPDATE',
+                    [],
+                    [':site' => $site]
+                )->fetch()->get() : false;
+                if (!$found || (!SiteScope::isUnscoped($userID)
+                    && !in_array($site, SiteScope::userSiteIDs($userID), true))
+                ) {
+                    throw new \RuntimeException(_('The firmware maintenance site is unavailable.'), 403);
+                }
+            }
+            self::assertMacsAvailableForMaintenance($addresses);
+            $host = new self();
+            // Set before the save, so the save reports no new host to webhooks.
+            $host->maintenanceOnly = true;
+            $host->set('name', 'fw-' . bin2hex(random_bytes(6)));
+            if (!$host->save()) {
+                throw new \RuntimeException(_('Failed to save the temporary maintenance host.'));
+            }
+            $hostID = (int)$host->get('id');
+            self::$DB->query(
+                'UPDATE hosts SET hostMaintenanceOnly = 1, hostMaintenanceSiteID = :site WHERE hostID = :host',
+                [],
+                [':site' => $site, ':host' => $hostID]
+            );
+            // Reserve the boot MAC only. The native unique MAC key
+            // arbitrates a concurrent reservation or regular registration.
+            $wasQuiet = PDODB::$quietDuplicateKey;
+            PDODB::$quietDuplicateKey = true;
+            try {
+                self::$DB->query(
+                    "INSERT INTO hostMAC (hmHostID, hmMAC, hmDesc, hmPrimary, hmIgnoreClient) "
+                    . "VALUES (:host, :mac, '', 1, 1)",
+                    [],
+                    [':host' => $hostID, ':mac' => $addresses[0]]
+                );
+            } catch (\PDOException $e) {
+                if ((int)($e->errorInfo[1] ?? 0) !== 1062) {
+                    throw $e;
+                }
+                throw new \RuntimeException(_('A host already owns a requested maintenance MAC.'), 409);
+            } finally {
+                PDODB::$quietDuplicateKey = $wasQuiet;
+            }
+            if ($site !== null) {
+                self::$DB->query(
+                    'INSERT INTO siteHostMembers (shmSiteID, shmHostID) VALUES (:site, :host)',
+                    [],
+                    [':site' => $site, ':host' => $hostID]
+                );
+            }
+            self::recordMaintenance($hostID, $site, (string)$technician->get('name'), 'reserved', $addresses[0]);
+            return new self($hostID);
+        });
+    }
+
+    /**
+     * An already owned MAC, including a pending association, is unavailable.
+     *
+     * @param array $addresses Normalized boot MACs
+     *
+     * @return void
+     */
+    private static function assertMacsAvailableForMaintenance(array $addresses): void
+    {
+        $params = [];
+        foreach ($addresses as $index => $address) {
+            $params[':mac' . $index] = $address;
+        }
+        $existing = self::$DB->query(
+            'SELECT hmID FROM hostMAC WHERE hmMAC IN (' . implode(',', array_keys($params)) . ') LIMIT 1',
+            [],
+            $params
+        )->fetch()->get();
+        if ($existing) {
+            throw new \RuntimeException(_('A host already owns a requested maintenance MAC.'), 409);
+        }
+    }
+
+    /**
+     * Record site scope independently of the disposable host row. The one
+     * writer of the firmware.maintenance.* audit rows.
+     *
+     * @param int      $hostID Maintenance host ID
+     * @param int|null $site   Recorded site, if scoping is enabled
+     * @param string   $actor  Acting account
+     * @param string   $event  Lifecycle event
+     * @param string   $detail Event details, such as the reserved MAC
+     *
+     * @return void
+     */
+    public static function recordMaintenance(
+        int $hostID,
+        ?int $site,
+        string $actor,
+        string $event,
+        string $detail = ''
+    ): void {
+        if (!Audit::recordAside([
+            'type' => 'firmware.maintenance.' . $event,
+            'createdBy' => $actor,
+            'subjectType' => 'site',
+            'subjectID' => $site ?? 0,
+            'subjectLabel' => (string)$hostID,
+            'text' => $detail,
+        ])) {
+            throw new \RuntimeException(_('Failed to record the firmware maintenance event.'));
+        }
+    }
+
+    /**
+     * Remove the temporary hosts that are over, and so release their MACs.
+     *
+     * A queued or running task with no write grant ends 24 hours after its last
+     * check-in, or after it was made. A granted write keeps its own deadline.
+     * A host with any other live task is not touched. The others end:
+     *  - no task: 24 hours after the reservation;
+     *  - a completed task, or a firmware report: 24 hours after the last task
+     *    ended. The report is stored on the host only, so the administrator
+     *    can read it until then, or release the host earlier. FOS can also
+     *    acknowledge a lost checkout for that time;
+     *  - a canceled, failed or unreported task and no report: at once, because
+     *    nothing is left to read.
+     * One host that fails does not keep the others.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException Names each host that failed, after every host was tried.
+     */
+    public static function reapEndedMaintenance(): void
+    {
+        if (NodeWrites::active()
+            || !in_array((string)self::getSetting(self::MAINTENANCE_ENABLED), ['0', '1'], true)
+        ) {
+            return;
+        }
+        self::_assertTasksReadable();
+        $cutoff = self::niceDate(BootToken::NO_REPORT_AGE)->format('Y-m-d H:i:s');
+        $recovery = MaintenanceInventory::hasRecoverySchema();
+        $now = self::niceDate()->format('Y-m-d H:i:s');
+        // No task still holds the host: none is live, and none ended lately
+        // with a completion or a report to keep.
+        $over = 'hostMaintenanceOnly = 1 '
+            . 'AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.taskHostID = hosts.hostID '
+            . 'AND (t.taskStateID IN (' . self::_liveTaskStates() . ') '
+            . 'OR (COALESCE(t.taskStateChangedTime, t.taskCreateTime) >= :ended '
+            . 'AND (t.taskStateID = ' . (int)TaskState::getCompleteState()
+            . ($recovery ? ' OR t.taskMaintenanceResult IS NOT NULL' : '')
+            . ' OR EXISTS (SELECT 1 FROM hostFirmware f WHERE f.hfHostID = hosts.hostID))))) '
+            . 'AND (hostCreateDate < :created OR EXISTS (SELECT 1 FROM tasks n WHERE n.taskHostID = hosts.hostID))';
+        $times = [':ended' => $cutoff, ':created' => $cutoff];
+        if ($recovery) {
+            $unresolved = 'SELECT 1 FROM tasks w WHERE w.taskHostID = hosts.hostID '
+                . 'AND w.taskMaintenanceDeadline IS NOT NULL AND w.taskMaintenanceResult IS NULL';
+            $over = '((' . $over . ') AND NOT EXISTS (' . $unresolved . ')) '
+                . 'OR (hostMaintenanceOnly = 1 AND EXISTS (' . $unresolved . ' AND w.taskMaintenanceDeadline <= :now) '
+                . 'AND NOT EXISTS (' . $unresolved . ' AND w.taskMaintenanceDeadline > :waiting)) '
+                . 'OR (hostMaintenanceOnly = 1 AND NOT EXISTS (' . $unresolved . ') '
+                . 'AND EXISTS (SELECT 1 FROM tasks i WHERE i.taskHostID = hosts.hostID '
+                . 'AND i.taskMaintenanceMode IS NOT NULL AND i.taskMaintenanceGrants IS NULL '
+                . 'AND i.taskStateID IN (' . self::_liveTaskStates() . ') '
+                . 'AND GREATEST(i.taskCreateTime, COALESCE(i.taskCheckIn, i.taskCreateTime)) < :idle))';
+            $times += [':now' => $now, ':waiting' => $now, ':idle' => $cutoff];
+        } elseif (($unresolved = self::_unresolvedMaintenanceCondition()) !== '') {
+            $over .= ' AND NOT EXISTS (SELECT 1 FROM tasks WHERE taskHostID = hosts.hostID AND ' . $unresolved . ')';
+        }
+        $rows = self::$DB->query(
+            'SELECT hostID FROM hosts WHERE ' . $over . ' ORDER BY hostID LIMIT 100',
+            [],
+            $times
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $failed = [];
+        foreach ((array)$rows as $row) {
+            $id = (int)$row['hostID'];
+            try {
+                self::$DB->transaction(static function () use ($id, $over, $times, $recovery, $now, $cutoff): void {
+                    // Both locks in the order of releaseMaintenance(), then
+                    // the same test again: a state change waits for this.
+                    foreach (['SELECT hostID FROM hosts WHERE hostID', 'SELECT taskID FROM tasks WHERE taskHostID'] as $rows) {
+                        self::$DB->query($rows . ' = :host FOR UPDATE', [], [':host' => $id])
+                            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                    }
+                    $host = self::$DB->query(
+                        'SELECT hostMaintenanceSiteID FROM hosts WHERE hostID = :host AND (' . $over . ')',
+                        [],
+                        [':host' => $id] + $times
+                    )->fetch(\PDO::FETCH_ASSOC)->get();
+                    if (!$host) {
+                        return;
+                    }
+                    $site = $host['hostMaintenanceSiteID'];
+                    if ($recovery) {
+                        $reservation = new self($id);
+                        $expired = MaintenanceInventory::expireGrantedWrites($reservation, $now);
+                        $idle = MaintenanceInventory::expireUnwritten($reservation, $cutoff);
+                        if (!$expired && $idle && self::$DB->query(
+                            'SELECT hfHostID FROM hostFirmware WHERE hfHostID = :host LIMIT 1',
+                            [],
+                            [':host' => $id]
+                        )->fetch()->get()) {
+                            return; // Give the administrator the usual day to read the report.
+                        }
+                    }
+                    self::recordMaintenance($id, $site === null ? null : (int)$site, 'FOG', 'expired');
+                    self::_removeMaintenance($id);
+                });
+            } catch (\Throwable $e) {
+                $failed[] = $id . ': ' . $e->getMessage();
+            }
+        }
+        if ($failed) {
+            throw new \RuntimeException(implode('; ', $failed));
+        }
+    }
     /**
      * A host name. `$` also matches before a final newline: add the D modifier
      * for a value that nothing trims first.
@@ -633,6 +1306,19 @@ class Host extends FOGController
      */
     public function save()
     {
+        // The primary MAC is checked before the host row is written.
+        $macs = array_key_exists('mac', $this->data) ? [$this->get('mac')] : [];
+        return self::withUnreservedMacs($macs, function () {
+            return $this->_saveRegistered();
+        });
+    }
+
+    /** Store an ordinary host and its native associations. */
+    private function _saveRegistered()
+    {
+        if ($this->isMaintenanceOnly()) {
+            throw new \RuntimeException(_('A temporary maintenance host cannot be edited.'), 409);
+        }
         if (!$this->isHostnameSafe()) {
             throw new \Exception(
                 _('Invalid hostname; must be 1-15 of these characters: ')
@@ -2016,6 +2702,9 @@ class Host extends FOGController
         $firmwareFirst = false,
         ?int $archiveGeneration = null
     ) {
+        if ($this->isMaintenanceOnly()) {
+            throw new DeployRefused(_('A temporary maintenance host cannot receive a regular task.'));
+        }
         // Only a unicast Deploy takes a picked image: a capture writes INTO
         // the host's image, and a multicast session carries its own.
         $isUnicastDeploy = $TaskType->isDeploy && !$TaskType->isMulticast;
@@ -3275,6 +3964,46 @@ class Host extends FOGController
         }
 
         return $this;
+    }
+    /**
+     * Adds MACs to a stored host, without one that is reserved just now.
+     *
+     * A temporary maintenance host can reserve a MAC between the caller's own
+     * check and this write (#3146). The write then answers 409 and stores
+     * nothing. The host row exists already, so the reserved MAC is left out
+     * and the rest is stored. When the reservation is gone again, the write is
+     * tried once more. Every other error is thrown as it is.
+     *
+     * @param array $macs    the MACs to add
+     * @param bool  $pending whether an administrator must approve them
+     *
+     * @return array the MACs that were added
+     */
+    public function addUnreservedMacs(array $macs, bool $pending = false): array
+    {
+        $retried = false;
+        while (true) {
+            try {
+                $pending ? $this->addPendMAC($macs) : $this->addMAC($macs);
+                return $macs;
+            } catch (\RuntimeException $e) {
+                if (409 !== $e->getCode()) {
+                    throw $e;
+                }
+                $free = array_values(array_filter($macs, static function ($mac): bool {
+                    return !self::hasReservedMacs([$mac]);
+                }));
+                // Nothing to leave out: the reservation ended, or the 409
+                // has another reason.
+                if (count($free) === count($macs)) {
+                    if ($retried) {
+                        throw $e;
+                    }
+                    $retried = true;
+                }
+                $macs = $free;
+            }
+        }
     }
     /**
      * Refuses a MAC that another host owns (#2763).

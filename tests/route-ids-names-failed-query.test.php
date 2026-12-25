@@ -93,6 +93,11 @@ class FakeDB
     public $error = false;
     private $_result = false;
 
+    public function link()
+    {
+        return null;
+    }
+
     public function query($sql, $a = [], $params = [])
     {
         // HookManager::processEvent() reads the known event names through

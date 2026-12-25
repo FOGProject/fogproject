@@ -72,6 +72,7 @@ const WIDENED = [
     'web/src/Boot/IpxeBootMenu.php' => [13, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The six createImagePackage() calls and the product key change need an account that only the main server can check: main server only, login-gated, redirected (every chain that leads to them goes to the main server on a node; the check below)'],
     'web/src/TaskHandling/TaskingElement.php' => [1, false, 'FOS check-in and error endpoints, main server (web=)'],
     'web/src/TaskHandling/BootToken.php' => [6, true, 'issue() routes as bootToken; issueArchive() creates and logs the hostless archive task on the main server after the authenticated PXE hop'],
+    'web/src/TaskHandling/MaintenanceInventory.php' => [4, false, 'admission, proof rotation, grants and terminal readback or expiry are main server only'],
     // Not routed, and the node's web server does not run them: the agent, FOS
     // and the web UI name the main server (web= and the agent address; the
     // node's kernel line points FOS at the main server, FosTlsPin).
@@ -157,7 +158,7 @@ foreach ([
 }
 sort($files);
 $fail = [];
-$write = '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE\s+`|DELETE\s+FROM|REPLACE\s+INTO)|->\s*(?:save|destroy)\s*\(\)|Manager\(\)\)?\s*->\s*(?:update|add|delete)\s*\(|deletemass\s*\(|(?:->|::)\s*(?:createImagePackage|addMAC|addPendMAC|addSnapin|setAD|taskCheckIn|expireTaskCheckin|leaveMulticastSession|recordState|recordStates)\s*\(/i';
+$write = '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE\s+`|DELETE\s+FROM|REPLACE\s+INTO)|->\s*(?:save|destroy)\s*\(\)|Manager\(\)\)?\s*->\s*(?:update|add|delete)\s*\(|deletemass\s*\(|(?:->|::)\s*(?:createImagePackage|addMAC|addPendMAC|addUnreservedMacs|addSnapin|setAD|taskCheckIn|expireTaskCheckin|leaveMulticastSession|recordState|recordStates)\s*\(/i';
 // The methods of src/Items that save, as a write: the call is a write at its
 // call site, not only inside the model (which the scan does not read).
 $counts = [];

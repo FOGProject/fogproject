@@ -14,6 +14,7 @@
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
+use FOG\TaskHandling\MaintenanceInventory;
 
 /**
  * Holds a Firmware Update or dbx Update task at check-in (#2457, phase 3).
@@ -193,6 +194,58 @@ class FirmwareHold extends FOGBase
         }
     }
     /**
+     * Rechecks the native window and cap before issuing a new write grant.
+     * The caller must hold the shared admission lock while it checks and
+     * reserves capacity. A prior check-in only authorizes continuing a task.
+     */
+    public static function assertMayGrantMaintenanceWrite(
+        \FOG\Items\Task $task,
+        ?\DateTimeImmutable $now = null
+    ): void {
+        $id = (int)$task->get('id');
+        if ($id < 1 || (int)$task->get('typeID') !== FirmwareApproval::FIRMWARE_UPDATE_TASK
+            || (int)$task->get('stateID') !== (int)self::getProgressState()
+        ) {
+            throw new \Exception(self::PREFIX . _('Firmware update is not in progress'));
+        }
+        $reason = self::_closedReason($id, $now, true);
+        if (null !== $reason) {
+            throw new \Exception(self::PREFIX . $reason);
+        }
+    }
+
+    /**
+     * Serialize admission while temporary updates use the native cap.
+     * The same lock covers registered check-in and temporary grant issuance.
+     *
+     * @return bool Whether the operation acquired the lock and ran.
+     */
+    public static function withMaintenanceAdmission(callable $work): bool
+    {
+        if (self::_cap() < 1) {
+            $work();
+            return true;
+        }
+        $db = self::$DB->link();
+        $name = 'fog_fw_admission.' . substr(hash('sha256', self::$DB->dbName()), 0, 40);
+        $lock = $db->prepare('SELECT GET_LOCK(:name, 5)');
+        $lock->execute([':name' => $name]);
+        $held = (int)$lock->fetchColumn() === 1;
+        $lock->closeCursor();
+        if (!$held) {
+            return false;
+        }
+        try {
+            $work();
+            return true;
+        } finally {
+            $release = $db->prepare('SELECT RELEASE_LOCK(:name)');
+            $release->execute([':name' => $name]);
+            $release->closeCursor();
+        }
+    }
+
+    /**
      * Which of these tasks are held now, and why.
      *
      * The one rule: assertMayStart() and the image queue count both ask it
@@ -239,15 +292,17 @@ class FirmwareHold extends FOGBase
      * (the defaults) cost nothing and change nothing. A stored value that is
      * not valid reads as off, because the settings page refuses it.
      *
-     * @param int                     $taskID the task the running count
-     *                                        leaves out
-     * @param \DateTimeImmutable|null $now    the time, null for the current
-     *                                        time
+     * @param int                     $taskID       the task to leave out
+     * @param \DateTimeImmutable|null $now          the time, null for now
+     * @param bool                    $requireCount whether a cap check must return a count
      *
      * @return string|null
      */
-    private static function _closedReason(int $taskID, ?\DateTimeImmutable $now): ?string
-    {
+    private static function _closedReason(
+        int $taskID,
+        ?\DateTimeImmutable $now,
+        bool $requireCount = false
+    ): ?string {
         $window = self::parseWindow((string)self::getSetting(self::WINDOW));
         if (null !== $window) {
             // The display zone, not niceDate(), which is the storage zone:
@@ -266,7 +321,10 @@ class FirmwareHold extends FOGBase
         if ($cap < 1) {
             return null;
         }
-        $running = self::_count($taskID, false);
+        $running = self::_count($taskID, false, $requireCount);
+        if ($running === null) {
+            return _('Firmware update concurrency could not be verified');
+        }
         return $running < $cap ? null : sprintf(
             _('%d firmware updates are running; the limit is %d'),
             $running,
@@ -305,13 +363,16 @@ class FirmwareHold extends FOGBase
      *                      than SLOT_SECONDS ago does not count: its host may
      *                      be off for good
      *
-     * @return int
+     * @param bool $requireCount whether a cap check must return a count
+     *
+     * @return int|null
      */
-    private static function _count(int $taskID, bool $waiting): int
+    private static function _count(int $taskID, bool $waiting, bool $requireCount = false): ?int
     {
         $cutoff = self::niceDate()
             ->modify('-' . self::SLOT_SECONDS . ' seconds')
             ->format('Y-m-d H:i:s');
+        $recovery = MaintenanceInventory::hasRecoverySchema();
         $rows = self::$DB->query(
             'SELECT COUNT(*) AS `n` FROM `tasks` '
             . 'WHERE (`taskTypeID` IN (:fw, :dbx) '
@@ -321,6 +382,13 @@ class FirmwareHold extends FOGBase
             . 'OR (`taskTypeID` = :multicast AND `taskFirmwareStage` = :running)) '
             . 'AND `taskStateID` = :state '
             . 'AND `taskID` <> :id AND `taskCheckIn` >= :cutoff'
+            // A temporary write with no known result keeps its slot. Cancel
+            // gives the slot back: the limit is about load. The reservation
+            // of the host does not read this count and stays.
+            . ($recovery
+                ? ' OR (`taskMaintenanceDeadline` > :recoveryNow AND `taskMaintenanceResult` IS NULL '
+                    . 'AND `taskStateID` <> :canceled AND `taskID` <> :recoveryTask)'
+                : '')
             . ($waiting
                 ? ' OR `taskTypeID` IN (' . implode(',', self::TYPES) . ') '
                 . 'AND `taskStateID` IN (' . implode(',', array_map('intval', self::getQueuedStates())) . ') '
@@ -337,8 +405,15 @@ class FirmwareHold extends FOGBase
                 ':state' => (int)self::getProgressState(),
                 ':id' => $taskID,
                 ':cutoff' => $cutoff
-            ]
+            ] + ($recovery ? [
+                ':recoveryNow' => self::niceDate()->format('Y-m-d H:i:s'),
+                ':recoveryTask' => $taskID,
+                ':canceled' => (int)self::getCancelledState(),
+            ] : [])
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if ($requireCount && !isset($rows[0]['n'])) {
+            return null;
+        }
         return (int)($rows[0]['n'] ?? 0);
     }
 }

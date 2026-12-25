@@ -60,6 +60,14 @@ class BootToken extends FOGBase
      * @var string
      */
     const FIELD = 'fogtoken';
+    const NO_REPORT_AGE = '-24 hours';
+
+    /** Generate a native boot proof, returned to the booting client once. */
+    public static function newProof(): string
+    {
+        return bin2hex(random_bytes(32));
+    }
+
     /**
      * Issues a hostless Queued task and returns the raw token.
      *
@@ -123,7 +131,7 @@ class BootToken extends FOGBase
                     ? $result['token']
                     : null;
             }
-            $raw = bin2hex(random_bytes(32));
+            $raw = self::newProof();
             $Task = self::_hostlessTask($TaskType, $Image, $StorageNode, $mac, (string)$createdBy, $raw);
             // The task flag matches what the kernel line carried for the
             // session. TaskQueue::checkout() sends the flag to FOS, so an
@@ -346,17 +354,107 @@ class BootToken extends FOGBase
         $Task = new Task($taskID);
         return $Task->isValid() ? $Task : new Task();
     }
+
     /**
-     * Finds the newest hostless task for a token, a MAC and a state clause.
+     * Resolve a temporary host's firmware task for its exact boot MAC.
+     * Cache and report callers accept only an already checked-in task.
+     */
+    public static function taskForMaintenance(
+        Host $host,
+        string $mac,
+        string $raw,
+        bool $checkedIn = false,
+        bool $completed = false
+    ): ?Task {
+        if (!$host->isValid() || $host->get('pending') || !$host->isMaintenanceOnly()
+            || !MaintenanceInventory::inServingSite($host)
+        ) {
+            return null;
+        }
+        $progress = (int)TaskState::getProgressState();
+        $states = $checkedIn ? [$progress] : array_merge(
+            array_map('intval', (array)TaskState::getQueuedStates()),
+            [$progress]
+        );
+        if ($completed) {
+            $states = [(int)TaskState::getCompleteState()];
+        }
+        $id = self::_findTaskID(
+            [$mac],
+            $raw,
+            '`taskStateID` IN (' . implode(',', $states) . ')',
+            [],
+            (int)$host->get('id')
+        );
+        $task = $id > 0 ? new Task($id) : null;
+        $mode = $task ? MaintenanceInventory::mode($task) : '';
+        if (!$task || !MaintenanceInventory::enabled($mode)
+            || ($mode === MaintenanceInventory::UPDATE && self::$httpproto !== 'https')
+        ) {
+            return null;
+        }
+        if ($mode === MaintenanceInventory::UPDATE && MaintenanceInventory::hasRecoverySchema()) {
+            $row = self::$DB->query(
+                'SELECT taskMaintenanceDeadline FROM tasks WHERE taskID = :task',
+                [],
+                [':task' => $id]
+            )->fetch(\PDO::FETCH_ASSOC)->get();
+            if (!$row || ($row['taskMaintenanceDeadline'] !== null
+                && $row['taskMaintenanceDeadline'] <= self::niceDate()->format('Y-m-d H:i:s'))
+            ) {
+                return null;
+            }
+        }
+        if ($completed) {
+            $checked = (string)$task->get('checkInTime');
+            if (!self::validDate($checked) || self::niceDate($checked) < self::niceDate(self::NO_REPORT_AGE)) {
+                return null;
+            }
+        }
+        return $task;
+    }
+
+    /**
+     * Resolve only an update's readback authority. Ended attempts can still
+     * report before their recovery deadline, even with new updates switched off.
+     */
+    public static function maintenanceReadback(Host $host, string $mac, string $raw): ?Task
+    {
+        if (self::$httpproto !== 'https' || !MaintenanceInventory::hasRecoverySchema()
+            || !$host->isValid() || $host->get('pending') || !$host->isMaintenanceOnly()
+            || !MaintenanceInventory::inServingSite($host)
+        ) {
+            return null;
+        }
+        $id = self::_findTaskID(
+            [$mac],
+            $raw,
+            '((taskMaintenanceResult IS NULL AND (taskMaintenanceDeadline > :now OR taskMaintenanceDeadline IS NULL)) '
+            . 'OR (taskMaintenanceResult IS NOT NULL AND taskStateChangedTime > :recent))',
+            [
+                ':now' => self::niceDate()->format('Y-m-d H:i:s'),
+                ':recent' => self::niceDate(self::NO_REPORT_AGE)->format('Y-m-d H:i:s'),
+            ],
+            (int)$host->get('id'),
+            true
+        );
+        return $id > 0 ? new Task($id) : null;
+    }
+    /**
+     * Finds the newest task for a token, a MAC and a state clause: a hostless
+     * task, or with $hostID the firmware task of that temporary
+     * host.
      *
      * The one place that normalizes the MACs, checks the token is 64 hex
-     * characters, binds the values and builds the SELECT, so taskFor() and
-     * completedTask() cannot drift. Only the state clause differs.
+     * characters, binds the values and builds the SELECT, so taskFor(),
+     * taskForMaintenance() and completedTask() cannot drift.
      *
      * @param array  $macs        the MACs the request names.
      * @param string $raw         the raw token FOS sent.
      * @param string $stateClause SQL for the state test, no user data in it.
      * @param array  $stateParams values bound for the state clause.
+     * @param int    $hostID      Exact temporary host ID, or zero for hostless.
+     * @param bool   $readback    Only the update or verification task of that host.
      *
      * @return int the task id, or 0 when nothing matches.
      */
@@ -364,7 +462,9 @@ class BootToken extends FOGBase
         array $macs,
         $raw,
         $stateClause,
-        array $stateParams
+        array $stateParams,
+        int $hostID = 0,
+        bool $readback = false
     ) {
         $raw = strtolower(trim((string)$raw));
         $lowered = [];
@@ -386,10 +486,23 @@ class BootToken extends FOGBase
             $holders[] = ':mac' . $i;
             $params[':mac' . $i] = $mac;
         }
+        $hostClause = '`taskHostID` IS NULL';
+        if ($readback) {
+            $hostClause = "`taskHostID` = :host AND `taskTypeID` = :update AND `taskMaintenanceMode` IN ('update', 'verify')";
+            $params[':host'] = $hostID;
+            $params[':update'] = TaskType::FIRMWARE_UPDATE;
+        } elseif ($hostID > 0) {
+            $hostClause = '`taskHostID` = :host AND ((`taskTypeID` = :inventory '
+                . "AND `taskMaintenanceMode` IN ('inventory', 'availability')) "
+                . "OR (`taskTypeID` = :update AND `taskMaintenanceMode` = 'update'))";
+            $params[':host'] = $hostID;
+            $params[':inventory'] = TaskType::FIRMWARE_INVENTORY;
+            $params[':update'] = TaskType::FIRMWARE_UPDATE;
+        }
         $rows = self::$DB->query(
             'SELECT `taskID` FROM `tasks` '
             . 'WHERE `taskTokenHash` = :hash '
-            . 'AND `taskHostID` IS NULL '
+            . 'AND ' . $hostClause . ' '
             . 'AND ' . $stateClause . ' '
             . 'AND `taskMAC` IN (' . implode(',', $holders) . ') '
             . 'ORDER BY `taskID` DESC LIMIT 1',
@@ -428,11 +541,13 @@ class BootToken extends FOGBase
         // ignore flag can drop the address of the task (#3599). The token and
         // the address of the task must still match.
         $Task = self::taskFor(self::$postedMacs, $raw);
-        if (!$Task->isValid()) {
-            return null;
+        if ($Task->isValid()) {
+            self::$Host = new Host();
+            return $Task;
         }
-        self::$Host = new Host();
-        return $Task;
+        return self::$Host->isMaintenanceOnly()
+            ? self::taskForMaintenance(self::$Host, (string)(self::$requestMacs[0] ?? ''), $raw)
+            : null;
     }
     /**
      * Finds the token's hostless deploy that already completed.

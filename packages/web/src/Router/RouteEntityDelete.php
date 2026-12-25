@@ -422,7 +422,16 @@ final class RouteEntityDelete extends FOGBase
     private static function _cascadeMapFor($classname, $itemIDs)
     {
         switch ($classname) {
+            case 'macaddressassociation':
+            case 'sitehostmember':
+                if ($itemIDs) {
+                    \FOG\Items\Host::assertRegularAssignments(
+                        Route::getIds($classname, ['id' => $itemIDs], 'hostID')
+                    );
+                }
+                return [];
             case 'host':
+                \FOG\Items\Host::assertRegularAssignments((array)$itemIDs);
                 $snapinjobIDs = ['jobID' => Route::getIds('snapinjob', ['hostID' => $itemIDs])];
                 $findWhere = ['hostID' => $itemIDs];
                 $removeItems = [
@@ -598,6 +607,7 @@ final class RouteEntityDelete extends FOGBase
                 ];
                 break;
             case 'site':
+                \FOG\Items\Host::assertSitesWithoutMaintenance((array)$itemIDs);
                 // Deleting a site clears its four membership lists.
                 // The CATCH-ALL site may be deleted, but only by an
                 // unrestricted user: deleting it clears the flag, and

@@ -17,6 +17,7 @@ use FOG\Auth\SiteScope;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
+use FOG\Items\Host;
 use FOG\Items\NodeAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
@@ -226,6 +227,18 @@ class TaskScheduler extends FOGService
                             _('Marked no report, task'),
                             $taskID,
                             $why
+                        )
+                    );
+                }
+                // A failure here must not stop the scheduled tasks below.
+                try {
+                    Host::reapEndedMaintenance();
+                } catch (\Throwable $e) {
+                    self::outall(
+                        sprintf(
+                            ' * %s: %s',
+                            _('A temporary maintenance host could not be removed'),
+                            $e->getMessage()
                         )
                     );
                 }

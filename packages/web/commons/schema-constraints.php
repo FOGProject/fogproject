@@ -212,6 +212,7 @@ return [
     ['child' => 'taskLog', 'column' => 'taskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'taskLog', 'column' => 'taskStateID', 'parent' => 'taskStates', 'pcolumn' => 'tsID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'taskLog', 'column' => 'logHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'audit', 'action' => 'none'],
+    ['child' => 'hosts', 'column' => 'hostMaintenanceSiteID', 'parent' => 'sites', 'pcolumn' => 'siteID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'taskLog', 'column' => 'logTaskTypeID', 'parent' => 'taskTypes', 'pcolumn' => 'ttID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'taskLog', 'column' => 'logImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'taskLog', 'column' => 'logStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'audit', 'action' => 'none'],

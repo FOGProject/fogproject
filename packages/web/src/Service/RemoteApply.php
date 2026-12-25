@@ -241,7 +241,10 @@ final class RemoteApply extends FOGBase
                 throw new \RuntimeException(_('Apply a verified export from this pairing before binding a host.'), 409);
             }
             self::authorize('host', 'edit', $host);
-            $local = self::query('SELECT hostName,hostExportOrigin,hostPending FROM hosts WHERE hostID = ? FOR UPDATE', [$host])
+            // A temporary firmware host is not a computer an admin manages, so it is never a match.
+            $regular = Host::regularHostWhere('hostID');
+            $local = self::query('SELECT hostName,hostExportOrigin,hostPending FROM hosts WHERE hostID = ?'
+                . ($regular ? " AND $regular" : '') . ' FOR UPDATE', [$host])
                 ->fetch(\PDO::FETCH_ASSOC);
             $row = $snapshot['collections']['host'][$source] ?? null;
             if (!$local || !$row) {
@@ -325,10 +328,11 @@ final class RemoteApply extends FOGBase
             }
             unset($row['hostId']);
             $mac = $row['mac'];
-            $other = self::query('SELECT h.hostID,h.hostName FROM hostMAC m JOIN hosts h ON h.hostID=m.hmHostID
+            $regular = Host::regularHostWhere('h.hostID') ?? '1';
+            $other = self::query('SELECT h.hostID,h.hostName,(' . $regular . ') AS regular FROM hostMAC m JOIN hosts h ON h.hostID=m.hmHostID
                 WHERE m.hmMAC=? AND m.hmHostID<>? LIMIT 1 FOR UPDATE', [$mac, $host])->fetch(\PDO::FETCH_ASSOC);
             if ($other) {
-                throw new \RuntimeException(self::allows('host', 'view', (int)$other['hostID'])
+                throw new \RuntimeException($other['regular'] && self::allows('host', 'view', (int)$other['hostID'])
                     ? sprintf(_('A source MAC address belongs to another host: %s.'), $other['hostName'])
                     : _('A source MAC address belongs to another host.'), 409);
             }
@@ -821,7 +825,8 @@ final class RemoteApply extends FOGBase
 
     /**
      * The local host that has a MAC of this source host. The primary MAC is
-     * tried first. A host that the caller may not see is never named.
+     * tried first. A host that the caller may not see is never named, and a
+     * temporary firmware host is never named to anyone.
      *
      * @param int $except The local host that is bound already, or 0.
      *
@@ -830,9 +835,10 @@ final class RemoteApply extends FOGBase
     private static function macOwner(array $macs, int $except = 0): array
     {
         usort($macs, static fn (array $a, array $b): int => $b['primary'] <=> $a['primary']);
+        $regular = Host::regularHostWhere('hmHostID') ?? '1';
         foreach ($macs as $mac) {
-            foreach (self::query('SELECT hostID, hostName FROM hostMAC JOIN hosts ON hostID = hmHostID
-                WHERE hmMAC = ? AND hmHostID <> ? ORDER BY hostID', [$mac['mac'], $except])->fetchAll(\PDO::FETCH_ASSOC) as $host) {
+            foreach (self::query("SELECT hostID, hostName FROM hostMAC JOIN hosts ON hostID = hmHostID
+                WHERE hmMAC = ? AND hmHostID <> ? AND $regular ORDER BY hostID", [$mac['mac'], $except])->fetchAll(\PDO::FETCH_ASSOC) as $host) {
                 if (self::allows('host', 'view', (int)$host['hostID'])) {
                     return ['id' => (int)$host['hostID'], 'name' => $host['hostName']];
                 }

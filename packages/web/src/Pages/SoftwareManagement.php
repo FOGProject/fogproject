@@ -17,6 +17,7 @@ use FOG\Agent\SoftwareCache;
 use FOG\Assign\Resolver;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Items\Host;
 use FOG\Items\Software;
 use FOG\Managers\SoftwareManager;
 use FOG\Router\HTTPResponseCodes;
@@ -1503,6 +1504,9 @@ class SoftwareManagement extends FOGPage
      */
     private static function _overviewTargetWhere($softwareExpr)
     {
+        // A temporary firmware host can hold a model, and so match its
+        // bundles, but it gets no software (#3146).
+        $regular = Host::regularHostWhere('`hosts`.`hostID`');
         return '(`hosts`.`hostID` IN (SELECT `swaHostID` FROM `softwareAssoc` '
             . 'WHERE `swaSoftwareID` = ' . $softwareExpr . ') '
             . 'OR `hosts`.`hostID` IN (SELECT `gmHostID` FROM `groupMembers` '
@@ -1538,7 +1542,8 @@ class SoftwareManagement extends FOGPage
             . '`hmi` WHERE `hmi`.`imageID` = `hosts`.`hostImage`)) '
             . 'AND `hma`.`hmbaBundleID` IN (SELECT `biBundleID` FROM '
             . '`bundleItems` WHERE `biType` = \'software\' '
-            . 'AND `biItemID` = ' . $softwareExpr . ')))';
+            . 'AND `biItemID` = ' . $softwareExpr . ')))'
+            . (null === $regular ? '' : ' AND ' . $regular);
     }
     /**
      * Whether another enabled entry has this entry's backend and package.

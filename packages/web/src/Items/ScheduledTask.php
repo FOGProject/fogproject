@@ -115,6 +115,9 @@ class ScheduledTask extends FOGController
      */
     public function save()
     {
+        if (!$this->isGroupBased()) {
+            Host::assertRegularAssignments([$this->get('hostID')]);
+        }
         if (!$this->isActive()
             && ((int)$this->get('id') > 0 || isset($this->dirty['isActive']))
         ) {

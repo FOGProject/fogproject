@@ -439,6 +439,14 @@ function cfxOverrides($table)
             },
         ],
         'hosts' => [
+            // The generic rows exercise ordinary host operations. A
+            // maintenance reservation can only be created by its lifecycle.
+            'hostMaintenanceOnly' => static function ($k) {
+                return 0;
+            },
+            'hostMaintenanceSiteID' => static function ($k) {
+                return null;
+            },
             'hostName' => static function ($k) {
                 return 'cfhost' . $k;
             },
