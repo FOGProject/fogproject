@@ -306,4 +306,39 @@ $t->check('the same image has independently resolved sender and receiver paths a
     ['path' => '/separate-pool', 'ftppath' => '/separate-ftp', 'managed' => true] === StoragePaths::placement($copy, $node)
     && ['path' => '/receiver-pool', 'ftppath' => '/receiver-alias', 'managed' => true] === StoragePaths::placement($copy, $target));
 
+$capturePool = StoragePaths::addPool(1, '/capture-pool', 'abcd-7551');
+$pdo->exec('ALTER TABLE tasks ADD CONSTRAINT fk_tasks_taskCapturePathID '
+    . 'FOREIGN KEY (taskCapturePathID) REFERENCES storageNodePaths (snpID) ON DELETE RESTRICT');
+$pdo->exec('INSERT INTO tasks (taskID, taskStateID, taskTypeID, taskNFSMemberID, taskCapturePathID) VALUES '
+    . "(901, 3, 2, 1, $capturePool), (902, 4, 2, 1, $capturePool), (903, 3, 2, 1, NULL)");
+$t->check('capture pool is resolved by its pin and owner', [
+    'path' => '/capture-pool', 'ftppath' => '/capture-pool', 'uuid' => 'abcd-7551',
+] === StoragePaths::capturePool(1, $capturePool));
+foreach ([3, 2] as $foreignNode) {
+    try {
+        StoragePaths::capturePool($foreignNode, $capturePool);
+        $t->check('a capture pin is refused on a different node', false);
+    } catch (\RuntimeException $e) {
+        $t->check('a capture pin is refused on a different node', true);
+    }
+}
+try {
+    StoragePaths::removePool(1, $capturePool);
+    $t->check('an active capture protects its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('an active capture protects its pool and finished pins stay intact',
+        2 === (int)$pdo->query("SELECT COUNT(*) FROM tasks WHERE taskCapturePathID = $capturePool")->fetchColumn());
+}
+try {
+    $pdo->exec("DELETE FROM storageNodePaths WHERE snpID = $capturePool");
+    $t->check('the foreign key never turns a pinned capture into legacy', false);
+} catch (\PDOException $e) {
+    $t->check('the foreign key never turns a pinned capture into legacy', 1451 === (int)$e->errorInfo[1]);
+}
+$pdo->exec('UPDATE tasks SET taskStateID = 4 WHERE taskID = 901');
+StoragePaths::removePool(1, $capturePool);
+$t->check('removal clears finished pins and preserves all task records',
+    3 === (int)$pdo->query('SELECT COUNT(*) FROM tasks WHERE taskCapturePathID IS NULL AND taskID IN (901,902,903)')->fetchColumn()
+    && 0 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $capturePool")->fetchColumn());
+
 $t->finish();
