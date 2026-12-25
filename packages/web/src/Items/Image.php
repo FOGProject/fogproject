@@ -917,8 +917,13 @@ class Image extends FOGController
      * in it.
      *
      * FOGFileDeleter asks this before it deletes an image folder on a node.
-     * StorageNode::itemsAt() says which images count: disabled ones and those
-     * of any site do. Letter case does not matter: see plainPath().
+     * It compares full paths with the image path and the FTP path of every node
+     * record of the same machine (StorageNode::sameMachine()), disabled ones
+     * too, because one store can be in another (#3882). A folder that is a
+     * store, or holds one, is used. In a store, the images of the record's
+     * group count, disabled ones and those of any site too. An image with no
+     * group row is on the lowest group id. Letter case does not matter: see
+     * plainPath().
      * The copies a capture kept beside an image (keptName()) are used too
      * (#3494). The ID in the name says whose copy it is: that image uses it
      * for as long as it is there, whatever its path is now. A name with no ID
@@ -931,10 +936,13 @@ class Image extends FOGController
      * @param bool   $kept    false to ask only for the folders themselves,
      *                        not for the copies kept beside them
      *
-     * @throws \Exception when the read fails, so the caller refuses
+     * @throws \Exception when the read fails, or when nobody can tell whether a
+     *                    record that needs the folder is the same machine, so
+     *                    the caller refuses
      *
-     * @return array|null ['id' => int, 'name' => string] of the lowest match,
-     *                    or null
+     * @return array|null ['id' => int, 'name' => string] of an image that uses
+     *                    it; for a store, ID 0 and the name of its node; or
+     *                    null
      */
     public static function folderUsedAt(
         string $folder,
@@ -953,12 +961,53 @@ class Image extends FOGController
                 return ['id' => $copy['image'], 'name' => (string)$name];
             }
         }
-        foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
-            if (0 === strpos($row['path'] . '/', $folder . '/')
-                || ($copy && $copy['image'] < 1 && null !== self::keptName($folder, $row['path']))
-            ) {
-                return ['id' => $row['id'], 'name' => $row['name']];
+        $rows = self::$DB->link()->query(
+            'SELECT COALESCE(`igaStorageGroupID`, (SELECT MIN(`ngID`) FROM `nfsGroups`)), `imageID`, `imageName`, `imagePath`'
+            . ' FROM `images` LEFT JOIN `imageGroupAssoc` ON `igaImageID` = `imageID` ORDER BY `imageID`'
+        )->fetchAll(\PDO::FETCH_NUM);
+        $images = [];
+        foreach ($rows as list($group, $id, $name, $imagePath)) {
+            $images[(int)$group][] = [(int)$id, (string)$name, StorageNode::plainPath((string)$imagePath)];
+        }
+        $nodes = self::$DB->link()->query(
+            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath`, `ngmMemberName` FROM `nfsGroupMembers`'
+            . ' UNION SELECT `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmMemberName` FROM `nfsGroupMembers`'
+        )->fetchAll(\PDO::FETCH_NUM);
+        // First the node of the caller: its answer needs no name lookup, and it
+        // counts when its record is gone by now.
+        array_unshift($nodes, [$groupId, $ip, $path, '']);
+        $full = ltrim(StorageNode::plainPath($path) . '/' . $folder, '/');
+        $unknown = null;
+        foreach ($nodes as list($group, $host, $root, $nodeName)) {
+            $store = StorageNode::plainPath((string)$root);
+            $usedBy = null;
+            if (0 === strpos($store . '/', $full . '/')) {
+                $usedBy = ['id' => 0, 'name' => (string)$nodeName];
+            } elseif ('' === $store || 0 === strpos($full, $store . '/')) {
+                $below = ltrim(substr($full, strlen($store)), '/');
+                foreach ($images[(int)$group] ?? [] as list($id, $name, $imagePath)) {
+                    if (0 === strpos($imagePath . '/', $below . '/')
+                        || ($copy && $copy['image'] < 1 && null !== self::keptName($below, $imagePath))
+                    ) {
+                        $usedBy = ['id' => $id, 'name' => $name];
+                        break;
+                    }
+                }
             }
+            // Only now, because a name that does not resolve can take seconds.
+            $same = $usedBy ? StorageNode::sameMachine($ip, (string)$host) : false;
+            if ($same) {
+                return $usedBy;
+            }
+            $unknown = $unknown ?? (null === $same ? [$ip, (string)$host, (string)$nodeName] : null);
+        }
+        if ($unknown) {
+            throw new \Exception(
+                vsprintf(
+                    _('FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine: one of them does not resolve, or one has only IPv4 and the other only IPv6. Correct the address, add the missing address to the storage node, or delete the storage node if it is gone.'),
+                    $unknown
+                )
+            );
         }
         return null;
     }
