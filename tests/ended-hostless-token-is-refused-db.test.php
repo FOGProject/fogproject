@@ -243,6 +243,20 @@ $got = $ask('checkout', $raw);
 $t->check("the token's own finished deploy is acknowledged ({$got['body']})", '##' === $got['body']);
 $t->check('and nothing is written', $before === $stored());
 
+// The token's own deploy still runs, and the host finished one today.
+$fresh(4, 3, [], ['taskCheckIn' => $now]);
+$before = $stored()['tasks'];
+$got = $ask('checkout', $raw);
+$after = array_column($stored()['tasks'], null, 'taskID');
+$t->check(
+    "the check-out of an active deploy completes it ({$got['body']})",
+    '##' === $got['body'] && '4' === (string)$after[HOSTLESS_TASK]['taskStateID']
+);
+$t->check(
+    'and not the finished deploy of the host',
+    array_column($before, null, 'taskID')[HOST_TASK] === $after[HOST_TASK]
+);
+
 // -------------------------------------------------------------- 4. Unchanged
 
 // What each report does to the task it is about: the answer, the state and the

@@ -72,7 +72,8 @@ correct MAC with no token takes the host path.
 
 **The token dies when the Task leaves the active states.** There is no other
 expiry and no revoke call. A Complete, Canceled, or Failed Task no longer
-matches the lookup. The one exception is the duplicate-completion check
+matches the lookup of an active Task. The refusal above finds it, and does
+nothing else with it. One check answers for it: the duplicate-completion check
 (`TaskQueue::ackIfAlreadyComplete`). It acknowledges a repeat completion
 for the newest hostless Complete Task with that hash and MAC within 86400
 seconds. That keeps a FOS retry from reading as an error.

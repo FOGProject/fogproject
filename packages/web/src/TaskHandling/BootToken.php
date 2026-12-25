@@ -322,6 +322,8 @@ class BootToken extends FOGBase
             // below when the token wins.
             self::getHostItem(false, false, true);
         } catch (\Exception $e) {
+            // Not a way around the token: a host lookup that fails ends the
+            // request in Route, and the caller does the same lookup again.
             return null;
         }
         // What the machine sent, not requestMacs: the pending filter or an
