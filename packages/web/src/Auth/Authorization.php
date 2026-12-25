@@ -5649,8 +5649,8 @@ class Authorization extends FOGBase
      * No check at a sign-in, or with no signed-in user, as in
      * assertCanAssignRoles().
      *
-     * Turning a disabled account on is such a change too: its password and
-     * its tokens work again.
+     * Turning an account on or off is such a change too: its password and
+     * its tokens work again, or stop.
      *
      * @param int  $userID          the account, 0 for a new one
      * @param bool $needsFullAccess the change decides which directory person

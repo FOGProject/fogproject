@@ -3,8 +3,8 @@
  * A caller changes how another account signs in only when they hold
  * everything that account holds.
  *
- * The fields are the name, the password, the API switches and the sign-in
- * source. The REST half builds the real router in a php-cgi child, for a
+ * The fields are the name, the password, the API switches, the sign-in
+ * source, and whether the account is on. The REST half builds the real router in a php-cgi child, for a
  * single edit, a bulk edit and a create. The page half calls User::save(),
  * which the user page calls. Both use one scratch database
  * (tests/lib/api-write-safety-db.php).
@@ -103,25 +103,43 @@ foreach ($cases as list($label, $id, $body, $perms, $allowed)) {
     }
 }
 
-// --- a disabled account that is turned on ------------------------------------
+// --- an account that is turned on or off ------------------------------------
 foreach ([
-    ['an administrator', 10, 0, $held, false],
-    ['an administrator, by an administrator', 10, 0, '*', true],
-    ['a user the caller covers', 11, 0, $held, true],
-    ['an administrator who stays disabled', 10, 1, $held, true],
-] as list($label, $id, $value, $perms, $allowed)) {
+    // label, user, disabled before, disabled sent, permissions, allowed
+    ['an administrator', 10, 1, 0, $held, false],
+    ['an administrator, by an administrator', 10, 1, 0, '*', true],
+    ['a user the caller covers', 11, 1, 0, $held, true],
+    ['an administrator who stays disabled', 10, 1, 1, $held, true],
+    ['an administrator who is on', 10, 0, 1, $held, false],
+    ['an administrator who is on, by an administrator', 10, 0, 1, '*', true],
+    ['a user who is on and the caller covers', 11, 0, 1, $held, true],
+    ['an administrator who stays on', 10, 0, 0, $held, true],
+] as list($label, $id, $was, $value, $perms, $allowed)) {
     foreach (["user/$id" => [], "api/v1/user/$id" => [], 'user/join' => ['ids' => [$id]]] as $path => $ids) {
-        $pdo->exec("UPDATE `users` SET `uDisabled` = 1 WHERE `uId` = $id");
+        $pdo->exec("UPDATE `users` SET `uDisabled` = $was WHERE `uId` = $id");
         $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/' . $path, json_encode($ids + ['disabled' => $value, 'display' => 'seen']), ['SNAP_PERMS' => $perms]);
         $now = $row($id);
         $t->check(
             "PUT $path disabled $value on $label: " . ($allowed ? 'stored' : '403 and unchanged') . ', got ' . $r['status'] . ' ' . substr($r['body'], 0, 220),
-            ($allowed ? [false, (string)$value, 'seen'] : [true, '1', ''])
+            ($allowed ? [false, (string)$value, 'seen'] : [true, (string)$was, ''])
                 === [403 === $r['status'], (string)$now['uDisabled'], (string)$now['uDisplay']]
         );
         $pdo->exec("UPDATE `users` SET `uDisabled` = 0, `uDisplay` = '' WHERE `uId` = $id");
     }
 }
+
+// v2 takes only a token, over HTTPS.
+$pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (1, ?, ?, 1, ?), (1, ?, ?, 1, NULL)')
+    ->execute(['v2-narrow', hash('sha256', 'fog_v2_narrow'), '["user.*","host.view"]', 'v2-full', hash('sha256', 'fog_v2_full')]);
+foreach (['fog_v2_narrow' => 403, 'fog_v2_full' => 200] as $token => $want) {
+    $r = wsafeRequest(__FILE__, $db, 'PATCH', '/fog/api/v2/users/10', json_encode(['disabled' => true]), ['HTTP_AUTHORIZATION' => 'Bearer ' . $token, 'HTTPS' => 'on'], false);
+    $t->check(
+        "PATCH v2 users/10 turns an administrator off: $want, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
+        (403 === $want ? 403 === $r['status'] && false !== strpos($r['body'], 'You cannot change how an account signs in') : $r['status'] < 300)
+        && (403 === $want ? '0' : '1') === (string)$row(10)['uDisabled']
+    );
+}
+$pdo->exec('UPDATE `users` SET `uDisabled` = 0 WHERE `uId` = 10');
 
 // --- a new account -----------------------------------------------------------
 foreach (['' => 201, 'ldap' => 403] as $source => $want) {
@@ -229,6 +247,7 @@ $as($held);
 $pdo->exec('UPDATE `users` SET `uDisabled` = 1 WHERE `uId` = 10');
 $t->check('User::save() does not turn an administrator on', 403 === $save(10, 'disabled', 0) && 1 === (int)$row(10)['uDisabled']);
 $pdo->exec('UPDATE `users` SET `uDisabled` = 0 WHERE `uId` = 10');
+$t->check('User::save() does not turn an administrator off', 403 === $save(10, 'disabled', 1) && 0 === (int)$row(10)['uDisabled']);
 $t->check('User::save() leaves a save with no sign-in change free', 0 === $save(10, 'display', 'again'));
 
 // An old MD5 password is hashed again at sign-in, while another account is

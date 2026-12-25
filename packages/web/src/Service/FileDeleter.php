@@ -200,7 +200,8 @@ class FileDeleter extends FOGService
      * name that Image::keptName() knows goes. The queue row has no image ID,
      * so the ID in the name decides: a copy of an image that is still there
      * stays, whatever path it has now. So does a folder that an image has as
-     * its own path.
+     * its own path, and one that holds a kept copy of another image, also when
+     * that image is in Recently Deleted (_copyInside()).
      *
      * @param int    $storagegroupID the node's group
      * @param object $StorageNode    the node; the session to it is open
@@ -211,8 +212,8 @@ class FileDeleter extends FOGService
      * @param bool   $touched        set to true before the first delete
      *
      * @return array{result: string, text: string, retry: bool, touched: bool}|null the first
-     *         one that is still there or cannot be told: the row stays queued.
-     *         null when there is none
+     *         one that must be tried again: the row stays queued. null when
+     *         there is none. A copy that stays for a live image is only logged
      */
     private static function _deleteKept(
         int $storagegroupID,
@@ -296,6 +297,12 @@ class FileDeleter extends FOGService
                 $left = $left ?? (null !== $binned ? $outcome : null);
                 continue;
             }
+            // It was an image folder, so a copy of another image can be in it.
+            $inside = self::_copyInside($storagegroupID, $StorageNode, $copy, $copy, $binNeeds, $exceptImageID);
+            if (null !== $inside) {
+                $left = $left ?? ($inside['retry'] ? $inside : null);
+                continue;
+            }
             $gone = self::_delete($copy, $touched);
             $outcome = self::_outcome(
                 $gone ? self::DELETED : self::FAILED,
@@ -314,44 +321,68 @@ class FileDeleter extends FOGService
     }
     /**
      * Says why an image folder must stay: it holds a kept copy of an image
-     * that still exists (Image::keptCopyInside(), #3531).
+     * that still exists or is in Recently Deleted (Image::keptCopyInside(),
+     * #3531, #3735).
      *
-     * @param object $StorageNode   the node, with the SSH session open
-     * @param string $queued        the path of the queue row
-     * @param string $deleteFile    the full path of the folder
-     * @param int    $exceptImageID an image whose own copies do not count, 0
-     *                              for none
+     * @param int    $storagegroupID the node's group
+     * @param object $StorageNode    the node, with the SSH session open
+     * @param string $shown          the folder as the log line names it
+     * @param string $deleteFile     the full path of the folder
+     * @param array  $binNeeds       what the items in Recently Deleted need, as
+     *                               the main check read it in this pass
+     * @param int    $exceptImageID  an image whose own copies do not count, 0
+     *                               for none
      *
-     * @return array|null ['text' => the log line, 'retry' => bool, true when
-     *                    the folder could not be read]; null to delete it
+     * @return array{result: string, text: string, retry: bool, touched: bool}|null
+     *         retry is true when the check failed, or the image is in Recently
+     *         Deleted. null to delete the folder
      */
-    private static function _copyInside($StorageNode, $queued, $deleteFile, int $exceptImageID)
-    {
+    private static function _copyInside(
+        int $storagegroupID,
+        $StorageNode,
+        $shown,
+        $deleteFile,
+        array &$binNeeds,
+        int $exceptImageID
+    ): ?array {
         try {
-            $copy = Image::keptCopyInside(self::$FOGSSH, $deleteFile, $exceptImageID);
+            $copy = Image::keptCopyInside(
+                self::$FOGSSH,
+                $deleteFile,
+                $storagegroupID,
+                (string)$StorageNode->ip,
+                (string)$StorageNode->ftppath,
+                $exceptImageID,
+                $binNeeds
+            );
         } catch (\Throwable $e) {
             // Fail closed: no check, no delete.
-            return [
-                'text' => sprintf(
+            return self::_outcome(
+                self::FAILED,
+                sprintf(
                     _('Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s'),
-                    $queued,
+                    $shown,
                     $StorageNode->name,
                     $e->getMessage()
                 ),
-                'retry' => true
-            ];
+                true
+            );
         }
-        return null === $copy ? null : [
-            'text' => sprintf(
-                _('Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d).'),
-                $queued,
+        return null === $copy ? null : self::_outcome(
+            self::USED,
+            sprintf(
+                $copy['binned']
+                    ? _('Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d), which is in Recently Deleted.')
+                    : _('Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d).'),
+                $shown,
                 $StorageNode->name,
                 $copy['path'],
                 $copy['name'],
                 $copy['id']
             ),
-            'retry' => false
-        ];
+            // Tried again: a purge of that entry lets it delete (#3158).
+            $copy['binned']
+        );
     }
     /**
      * Looks for the .mntcheck file in the image folder of a node (#3682).
@@ -608,7 +639,9 @@ class FileDeleter extends FOGService
      *
      * @return array{result: string, text: string, retry: bool, touched: bool}
      *         result: DELETED or GONE (it was not there) only when nothing is
-     *         left to delete; USED or FAILED otherwise.
+     *         left to delete; USED or FAILED otherwise. One exception: a copy
+     *         beside the folder stays when a live image uses it or has a kept
+     *         copy in it, and only the log says so.
      *         text: the log line, which says why.
      *         retry: true when the queue must try the row again.
      *         touched: true from just before the first delete of anything on
@@ -839,13 +872,9 @@ class FileDeleter extends FOGService
                     $deleteFile
                 );
             } elseif (!$isSnapin
-                && null !== ($inside = self::_copyInside($StorageNode, $queued, $deleteFile, $exceptImageID))
+                && null !== ($inside = self::_copyInside($storagegroupID, $StorageNode, $queued, $deleteFile, $binNeeds, $exceptImageID))
             ) {
-                $outcome = self::_outcome(
-                    $inside['retry'] ? self::FAILED : self::USED,
-                    $inside['text'],
-                    $inside['retry']
-                );
+                $outcome = $inside;
             } elseif (!self::_delete($deleteFile, $touched)) {
                 // This branch was unreachable until FOGSSH::delete()
                 // started answering with a bool: it returned $this,
