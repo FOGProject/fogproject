@@ -74,8 +74,9 @@ $manager->record(1, 1, ['generation' => 4, 'state' => ImageIntegrity::VERIFIED])
 $rig->sql('UPDATE imageVerifications SET ivRequested = 1 WHERE ivImageID = 1 AND ivNodeID = 1');
 $worker->verify($master, 1, true);
 $worker->verify($master, 2, false);
-$t->check('S2-R11 retains the verification request and skips the changing image',
-    1 === $manager->requestedFlag(1, 1)
+$t->check('S2-R11 acknowledges the request without checking the changing image',
+    0 === $manager->requestedFlag(1, 1)
+    && ImageIntegrity::VERIFIED === ($manager->currentRow(1, 1)['state'] ?? null)
     && ImageIntegrity::VERIFIED === ($manager->currentRow(2, 1)['state'] ?? null)
     && 1 === (int)$rig->one('SELECT COUNT(*) FROM fileHashes'));
 $index->invoke($worker, $master, [1, 2]);

@@ -3646,11 +3646,6 @@ class ImageVerify extends FOGService
             );
             return true;
         }
-        // An active engine-change job owns the image. Keep outstanding
-        // requests untouched until the job finishes.
-        if ('' !== Image::changingRefusal($imageID)) {
-            return true;
-        }
         // Files in the folder are not of the image's engine, so a manifest
         // of them would let a deploy run (#3690). The request is answered:
         // without the clear, each look comes here again.
