@@ -21,7 +21,9 @@ use FOG\Base\FOGBase;
  * Root writes these files and this class reads them (#3122, #3667). Nothing
  * here starts or changes an update, and there is no path the other way. Every
  * value is checked, because a file can be damaged or from another version: a
- * value or a file that does not pass shows "No information". The paths are
+ * value or a file that does not pass shows "No information". An update.conf
+ * that does not exist is not such a file: nothing runs without it, so the
+ * updates are off (#3692). The paths are
  * fixed. The status file also names the raw installer log, which can hold
  * secrets, so that key is not read.
  *
@@ -90,7 +92,8 @@ class UpdateStatus
      * It takes the lines loadUpdateConf() in bin/updatefog.sh takes. One line
      * that is not such a line makes the whole file damaged, as it does there.
      *
-     * @return array{enabled: string, channel: string, fos_channel: string} '' for an unknown value
+     * @return array{enabled: string, channel: string, fos_channel: string} '' for an unknown value,
+     *                                                                     and enabled '0' with no file
      */
     public function conf(): array
     {
@@ -101,6 +104,10 @@ class UpdateStatus
         ];
         $none = ['enabled' => '', 'channel' => '', 'fos_channel' => ''];
         $conf = $none;
+        // With no file nothing runs, so this answer is known (#3692).
+        if (self::_absent($this->_confFile)) {
+            return ['enabled' => '0'] + $none;
+        }
         $raw = (string)OwnedFile::read($this->_confFile, $this->_owner, self::SMALL_LIMIT);
         foreach (explode("\n", $raw) as $line) {
             if ('' === $line || '#' === $line[0]) {
@@ -191,6 +198,12 @@ class UpdateStatus
         $channels = ['stable' => _('Stable'), 'patches' => _('Patches'), 'beta' => _('Beta')];
         $fosChannels = ['release' => _('FOS Release'), 'latest' => _('Latest')];
         $states = ['0' => _('Off'), '1' => _('On')];
+        // The timer is persistent, so a missed run is not lost. The schedule
+        // says nothing about a timer that is off or unknown (#3692).
+        $schedules = [
+            '0' => _('None'),
+            '1' => _('Daily, between 03:00 and 04:00 server time. A missed run starts after the next boot.'),
+        ];
         $results = [
             'success' => _('Success'),
             'failure' => _('Failed'),
@@ -205,7 +218,7 @@ class UpdateStatus
             [_('Automatic updates'), self::_label($states, $conf['enabled'])],
             [_('FOG channel'), self::_label($channels, $conf['channel'])],
             [_('FOS channel'), self::_label($fosChannels, $conf['fos_channel'])],
-            [_('Schedule'), _('Daily, between 03:00 and 04:00 server time')],
+            [_('Schedule'), self::_label($schedules, $conf['enabled'])],
             [_('Next window'), self::_window($conf['enabled'], $status['started'])],
             [_('Last run'), self::_time($status['ended'])],
             [_('Result'), $result],
@@ -304,6 +317,34 @@ class UpdateStatus
             self::_time($start->format('c'), 'datetime-short'),
             self::_time($start->modify('+1 hour')->format('c'), 'datetime-short')
         );
+    }
+
+    /**
+     * Whether nothing has the name of the file.
+     *
+     * A failed lstat() alone does not say that: it also fails in a folder that
+     * cannot be searched. So the nearest folder that exists must list its
+     * names, without this one. A link is a name, with or without a target.
+     *
+     * @param string $file the path
+     *
+     * @return bool false when it exists, and when that cannot be known
+     */
+    private static function _absent(string $file): bool
+    {
+        clearstatcache(true, $file);
+        if (false !== @lstat($file)) {
+            return false;
+        }
+        $dir = dirname($file);
+        if ($dir === $file) {
+            return false;
+        }
+        if (!is_dir($dir)) {
+            return self::_absent($dir);
+        }
+        $names = @scandir($dir);
+        return false !== $names && !in_array(basename($file), $names, true);
     }
 
     /**

@@ -717,7 +717,7 @@ class ImageManagement extends FOGPage
                     );
                 }
                 // The folder, not the text: `dev/` is `dev` too.
-                if (in_array(implode('/', StorageNode::pathParts($path)), ['postdownloadscripts','dev'], true)) {
+                if (in_array(implode('/', StorageNode::pathParts($path)), Image::RESERVED_FOLDERS, true)) {
                     throw new \Exception(
                         _('Please choose a different filename/path as this is reserved')
                     );

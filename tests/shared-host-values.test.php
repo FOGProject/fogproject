@@ -345,6 +345,18 @@ $check(
     false === $got['image']['uniform']
 );
 
+// The collation ignores case, and a password does not. A column named as
+// sealed is compared byte by byte.
+$pdo->exec("INSERT INTO `hosts` (`hostID`,`hostAD`) VALUES (61,'Secret'),(62,'secret'),(63,'secret')");
+foreach ([[[61, 62], false], [[62, 63], true]] as list($ids, $same)) {
+    $stub->resetRow();
+    $got = \FOG\Util\SharedHostValues::forHosts($ids, ['ad' => 'hostAD'], ['ad']);
+    $check(
+        'a sealed column tells Secret from secret: ' . implode(',', $ids),
+        $same === $got['ad']['uniform']
+    );
+}
+
 // The rendering half.
 $check(
     'mixed values render as (varies)',

@@ -9444,6 +9444,12 @@ function clearAllIntervals(){
       },
       data: { 'contentOnly': true }
     }).done(function(data, status, req){
+      // A signed-out response has no page assets. Let a full navigation
+      // run the normal login flow before touching the current page.
+      if (req.getResponseHeader('X-FOG-Stylesheets') === null) {
+        window.location.assign(targetPage);
+        return;
+      }
       var ajaxPageWrapper = $("#ajaxPageWrapper");
       ajaxPageWrapper.empty().html(data);
 

@@ -44,6 +44,7 @@ const RATCHET_OPTOUTS = [
         'agentseats' => ['server-owned, shown disabled, never posted', 'none'],
         'sbstate' => ['server-owned report of the machine, no editable rendering (ADR 0029)', 'none'],
         'sbenrollfresh' => ['server-owned, shown read-only', 'none'],
+        'remotesource' => ['the binding of the host, shown read-only', 'none'],
         'newMac' => ['adds a row to another model (hostMAC)', 'tables: hostMAC'],
         'newMacDesc' => ['adds a row to another model (hostMAC)', 'tables: hostMAC'],
         'macadd' => ['posts a MAC action, not a host column', 'tables: hostMAC'],

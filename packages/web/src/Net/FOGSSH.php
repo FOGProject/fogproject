@@ -65,7 +65,9 @@ class FOGSSH
         'username' => '',
         'password' => '',
         'port' => 22,
-        'timeout' => 90,
+        // Seconds ssh2_connect() waits for the TCP connection; the port
+        // test uses the same 30.
+        'timeout' => 30,
         'usekey' => true,
     ];
     /**
@@ -307,7 +309,20 @@ class FOGSSH
                     _('The PHP ssh2 extension is not loaded')
                 );
             }
-            $this->_link = ssh2_connect($host, $port);
+            // ssh2_connect() takes no limit of its own: it uses
+            // default_socket_timeout for the TCP connection. Set it for this
+            // call only, so other streams in the request keep their value.
+            $oldTimeout = ini_set(
+                'default_socket_timeout',
+                (string)$this->data['timeout']
+            );
+            try {
+                $this->_link = ssh2_connect($host, $port);
+            } finally {
+                if ($oldTimeout !== false) {
+                    ini_set('default_socket_timeout', $oldTimeout);
+                }
+            }
             if ($this->_link === false) {
                 trigger_error(_('SSH Connection Failed'), E_USER_NOTICE);
                 $this->ssherror($this->data);
@@ -455,7 +470,8 @@ class FOGSSH
      * lstat answers false for a missing name and for a failed lookup, such
      * as a dropped session. So the parent must also be listed without the
      * name, and be searchable. A parent that cannot be listed counts when it
-     * is itself really gone. Any doubt answers false.
+     * is itself really gone, unless it is directly in "/". Any doubt answers
+     * false.
      *
      * @param string $path The absolute path on the node.
      *
@@ -463,15 +479,17 @@ class FOGSSH
      */
     public function isGone(string $path): bool
     {
-        $path = rtrim($path, '/');
+        $path = rtrim(preg_replace('~/+~', '/', $path), '/');
         $slash = strrpos($path, '/');
         if (false === $slash || false !== @$this->sftp_lstat($path)) {
             return false;
         }
         $parent = substr($path, 0, $slash);
-        $names = $this->listDir('' === $parent ? '/' : $parent);
+        $names = $this->listDir($parent);
         if (null === $names) {
-            return $this->isGone($parent);
+            // A missing folder directly in "/" proves nothing: the path can be
+            // wrong for an SFTP user that is locked into one folder (#3682).
+            return 0 !== strrpos($parent, '/') && $this->isGone($parent);
         }
         return !in_array(substr($path, $slash + 1), $names, true)
             && false !== @$this->sftp_lstat($parent . '/.');
@@ -824,7 +842,8 @@ class FOGSSH
      * one level at a time and an lstat() of each entry (sftp_lstat), so it can
      * refuse a link.
      *
-     * @param string $remote_dir the directory on the node
+     * @param string $remote_dir the directory on the node; an empty path is
+     *                           "/", the parent of what is directly in it
      *
      * @return string[]|null the names without . and .., null when the
      *                       directory cannot be read
@@ -832,7 +851,9 @@ class FOGSSH
     public function listDir($remote_dir)
     {
         $this->sftp();
-        $names = @scandir("ssh2.sftp://{$this->_sftp}{$remote_dir}");
+        // The ssh2 wrapper cannot open "/" or an empty path, only "/." (#3682).
+        $dir = '' === rtrim($remote_dir, '/') ? '/.' : $remote_dir;
+        $names = @scandir("ssh2.sftp://{$this->_sftp}{$dir}");
         if (false === $names) {
             return null;
         }
@@ -962,6 +983,10 @@ class FOGSSH
      */
     public function delete($path)
     {
+        // Never "/": listDir() can list it, so this would empty the node.
+        if ('' === rtrim($path, '/')) {
+            return false;
+        }
         // lstat, not exists(): exists() follows a symlink, so a link whose
         // target is gone reads as "not there" and was never unlinked, and a
         // directory holding one then failed its rmdir (#2613). lstat sees the
