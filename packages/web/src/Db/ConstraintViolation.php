@@ -148,7 +148,7 @@ class ConstraintViolation extends FOGBase
             ? _('this record')
             : sprintf(_('this %s'), (string)$noun);
 
-        if ('fileDeleteQueue' === $rel['child']) {
+        if ('fileDeleteQueue' === $rel['child'] && 'nfsGroups' === $rel['parent']) {
             // It can only be canceled or waited for, never reassigned (#3727).
             return sprintf(
                 /* translators: %1$s what is being deleted (e.g. "this storage
