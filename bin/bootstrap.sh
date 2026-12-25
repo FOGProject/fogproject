@@ -121,9 +121,10 @@ shellWords() {
     printf '%s' "${out[*]}"
 }
 
-# The last KEY= line of a settings file, unquoted as sourcing it would read it.
-# Stripping every quote and space, as this did, mangled a path that has one.
-# writeUpdateFile writes a ' inside a value as '\'' (#3885).
+# The last KEY= line of a settings file, without the quoting writeUpdateFile
+# adds: outer single quotes, and '\'' for a ' inside (#3885). Stripping every
+# quote and space, as this did, mangled a path that has one. Outer double quotes
+# are removed too; backslash escapes are not read.
 settingsValue() {
     local value quote="'" escaped="'\\''"
     value=$(sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n1)
