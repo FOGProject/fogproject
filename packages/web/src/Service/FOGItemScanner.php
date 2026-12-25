@@ -493,16 +493,6 @@ abstract class FOGItemScanner extends FOGService
     private function _scanRemoteGroup($nodeID, array $scanned)
     {
         $StorageNode = new \FOG\Items\StorageNode($nodeID);
-        if ('' === trim((string)$StorageNode->get('ftppath'))) {
-            self::outall(
-                sprintf(
-                    ' * %s: %s',
-                    _('Skipping, no storage path'),
-                    $StorageNode->get('name')
-                )
-            );
-            return;
-        }
         self::outall(
             sprintf(
                 ' * %s: %s',
@@ -577,9 +567,15 @@ abstract class FOGItemScanner extends FOGService
                 $Item->id
             )
         );
+        try {
+            $root = $this->itemRoot($StorageNode, $Item);
+        } catch (\RuntimeException $error) {
+            self::outall(sprintf(' | %s: %s', $Item->name, $error->getMessage()));
+            return;
+        }
         $filepath = sprintf(
             '/%s/%s',
-            trim($StorageNode->{$this->d('nodePathField')}, '/'),
+            trim($root, '/'),
             basename($Item->{$field})
         );
         // The guard SnapinHash never had. Without it hash_file() on a
@@ -604,6 +600,18 @@ abstract class FOGItemScanner extends FOGService
             )
         );
         $this->updateItem($Item, $filepath);
+    }
+
+    /**
+     * The directory on the local node that owns this item.
+     *
+     * @param object $node The serialized local node record.
+     * @param object $item The scanner's item row.
+     * @return string
+     */
+    protected function itemRoot($node, $item): string
+    {
+        return (string)$node->{$this->d('nodePathField')};
     }
     /**
      * Runs the service.

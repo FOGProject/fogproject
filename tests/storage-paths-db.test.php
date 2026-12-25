@@ -13,6 +13,7 @@ require __DIR__ . '/lib/edit-field-db.php';
 
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
+use FOG\Service\ImageSize;
 use FOG\Util\StoragePaths;
 
 $pdo = efdBoot('storage_paths');
@@ -166,6 +167,47 @@ try {
 }
 $t->check('local reads keep the legacy root behavior',
     '/edited/images' === StoragePaths::resolve($image, $node, true)['path']);
+
+$scanner = new class extends ImageSize {
+    public function __construct()
+    {
+        static::$log = FOG_LOG_DIR . '/image-size.log';
+    }
+
+    public function measure($ssh, StorageNode $node, Image $image): void
+    {
+        $this->updateItemRemote($ssh, $node, (object)[
+            'id' => $image->get('id'),
+            'name' => $image->get('name'),
+            'path' => $image->get('path')
+        ]);
+    }
+};
+$ssh = new class {
+    public $paths = [];
+
+    public function sftp_stat(string $path): array
+    {
+        $this->paths[] = $path;
+        return ['size' => 128, 'mode' => 0100644];
+    }
+};
+$scanner->measure($ssh, $node, $explicit);
+$scanner->measure($ssh, $external, $image);
+$t->check('image sizing uses the explicit FTP alias and the external legacy alias',
+    ['/separate-ftp/explicit', '/nas-ftp/implicit'] === $ssh->paths
+    && 128 === (int)$pdo->query('SELECT imageServerSize FROM images WHERE imageID = 2')->fetchColumn());
+$pdo->exec("UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = $separate");
+try {
+    $scanner->measure($ssh, $node, $explicit);
+    $t->check('image sizing refuses a disabled explicit assignment', false);
+} catch (\RuntimeException $error) {
+    $t->check('image sizing refuses a disabled explicit assignment without an SFTP read or size change',
+        2 === count($ssh->paths)
+        && 128 === (int)$pdo->query('SELECT imageServerSize FROM images WHERE imageID = 2')->fetchColumn());
+} finally {
+    $pdo->exec("UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = $separate");
+}
 
 $pdo->exec("CREATE TRIGGER refuse_default_switch BEFORE UPDATE ON storageNodePaths "
     . "FOR EACH ROW BEGIN IF NEW.snpID = $new AND NEW.snpDefault = 1 THEN SIGNAL SQLSTATE '45000' "

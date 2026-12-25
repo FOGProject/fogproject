@@ -87,7 +87,7 @@ $row['host']['id'] = 999;
 $t->check('an unknown host is skipped without records or pending state',
     $apply()['updated'] === 0 && $inventory() === $native && 1 === (int)$pdo->query('SELECT COUNT(*) FROM hosts')->fetchColumn());
 $row['host']['id'] = 10;
-$quiet = ['confirmed' => false, 'created' => 0, 'updated' => 0, 'conflicts' => [], 'pending' => [], 'missing' => []];
+$quiet = ['confirmed' => false, 'created' => 0, 'updated' => 0, 'conflicts' => [], 'pending' => [], 'missing' => [], 'unshared' => 0];
 // The report of an Apply, or the text of its refusal.
 $outcome = static function () use ($apply) {
     try {
