@@ -311,7 +311,8 @@ DB_backup_path="$box/file/backups/"
 backup="$box/file/backups/fog_web_${version}.BACKUP"
 run
 stopped "$webdirdest"
-[[ $out == *"Error:"*"$box/file"*"Not a directory"* ]]
+# The reason after the path depends on the coreutils version.
+[[ $out == *"Error:"*"mkdir: "*"$box/file"* ]]
 check "the message shows the error" $?
 
 # --- the marker cannot be written --------------------------------------------
