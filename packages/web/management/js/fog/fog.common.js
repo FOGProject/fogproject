@@ -4206,7 +4206,7 @@ function fogRememberColWidths(parts, widths) {
 // Rebuild a width row from what was remembered, or null when this table has
 // nothing stored for any column currently showing.
 //
-// The shares are renormalized over the showing columns, and that renormalizing
+// The shares are renormalized over the remembered columns that show, and that
 // is the whole trick for carrying a layout across a breakpoint: hide two of
 // five columns and the surviving three keep the same proportions to each other
 // that the user gave them, spread over the full table width.
@@ -4215,15 +4215,16 @@ function fogRememberColWidths(parts, widths) {
 // happens routinely in normal use -- searching the host list down to a few
 // rows narrows the content enough that Responsive brings a previously hidden
 // column BACK, and refusing to restore then meant a search silently undid the
-// user's sizing. Such a column is given its own freshly measured width as its
-// share, so it slots in at its natural size while every remembered column
-// keeps its proportions relative to the others.
+// user's sizing. Such a column keeps its own freshly measured width, and the
+// remembered columns split the rest in their own proportions. It must keep that
+// width exactly: this runs on every sizing pass, and a column that gives up a
+// part of its width each time shrinks to the floor (#3802).
 function fogRestoredColWidths(parts, widths) {
   var store = fogColWidthStore[fogTableKey(parts)],
     shares = [],
     sumShare = 0,
     total = 0,
-    known = 0,
+    rest = 0,
     out = [],
     widest = 0,
     drift,
@@ -4243,19 +4244,19 @@ function fogRestoredColWidths(parts, widths) {
     ck = fogColKey(parts, i);
     if (ck !== undefined && store[ck] !== undefined) {
       shares[i] = store[ck];
-      known++;
-    } else {
-      shares[i] = widths[i] / total;
+      sumShare += shares[i];
+      rest += widths[i];
     }
-    sumShare += shares[i];
   }
   // Nothing remembered about any showing column: leave the seeded widths be.
-  if (!known || sumShare <= 0 || total <= 0) {
+  if (sumShare <= 0) {
     return null;
   }
   drift = total;
   for (i = 0; i < widths.length; i++) {
-    out[i] = Math.max(40, Math.round(total * shares[i] / sumShare));
+    out[i] = Math.max(40, Math.round(
+      shares[i] === undefined ? widths[i] : rest * shares[i] / sumShare
+    ));
     drift -= out[i];
     if (out[i] > out[widest]) {
       widest = i;
@@ -4495,6 +4496,34 @@ $.fn.makeColumnsResizable = function(api) {
       parts.tables.removeClass('fog-table-fixed')
         .find('colgroup > col').css('width', '');
       return;
+    }
+
+    // A column switched on since the last pass has no share of a fixed layout:
+    // the other columns hold the full width, so it measures as nothing. Release
+    // the table before the seeding below, so that it measures real widths
+    // (#3802).
+    //
+    // Under 1px, not only empty: on a scrolling table DataTables measures the
+    // body and writes that nothing (0px, 0.015625px) into the <col> before this
+    // runs. A drag stops at 40px, so no user width is this small.
+    //
+    // A table in a tab that is not visible measures zero for every column.
+    // Leave it alone: the pass that fires when the tab is shown handles it.
+    if (parts.tables.hasClass('fog-table-fixed') &&
+      parts.body.is(':visible') &&
+      fogCurrentColWidths(parts).some(function(width) {
+        return width < 1;
+      })
+    ) {
+      fogReleaseColWidths(this);
+      // Let DataTables measure: on a scrolling table it reads the rows, and the
+      // header table that the seeding reads has only the headings. The
+      // column-sizing event it fires runs this function again, now with no
+      // fixed layout to release, and that run does the rest.
+      if (api) {
+        api.columns.adjust();
+        return;
+      }
     }
 
     // Seed BEFORE switching to a fixed layout, never after. A fixed layout
