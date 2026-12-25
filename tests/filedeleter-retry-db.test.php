@@ -27,7 +27,8 @@
  *  - (q) an image that is not on a node whose image folder has no .mntcheck
  *    keeps the row queued: the disk may not be mounted (#3682);
  *  - (r) the copies beside an image on a node whose image folder is "/" are
- *    found (#3682).
+ *    found (#3682);
+ *  - (s) the log names when an item that waits is due (#3772).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -555,5 +556,31 @@ $t->check(
     '(r) no .mntcheck in "/": the image waits, and the log names the file',
     '1' === fdrState($pdo) && false !== strpos($text, 'No /.mntcheck on n1 ')
 );
+$ssh->marker = $ssh->absent = [];
+
+// (s) the log names when an item that waits is due (#3772). Each case is
+// [the wait, how long ago the item was queued, what the log says], in
+// seconds. The 30 seconds of margin keep a slow run from rounding down.
+foreach ([
+    'queued an hour ago with a wait of four' => [14400, 3570, 'in 3 hours from now'],
+    'due on another day' => [176400, 60, 'in 2 days from now'],
+    'due in under a minute' => [3600, 3570, 'moments from now']
+] as $what => list($wait, $ago, $due)) {
+    fdrSeed($pdo);
+    FogTestHarness::setStatic('FOGService', 'zzz', $wait);
+    $pdo->prepare('UPDATE `fileDeleteQueue` SET `fdqCreateDate` = ?')->execute(
+        [\FOG\Base\FOGBase::niceDate('now')->modify("-$ago seconds")->format('Y-m-d H:i:s')]
+    );
+    $text = fdrRun($ssh, $log);
+    $t->check("(s) $what: the log says \"$due\" ($text)", false !== strpos($text, "we will wait on completing $due."));
+    $t->check("(s) $what: the item still waits", [] === $ssh->deleted && '1' === fdrState($pdo));
+}
+fdrSeed($pdo);
+FogTestHarness::setStatic('FOGService', 'zzz', 14400);
+$pdo->prepare('UPDATE `fileDeleteQueue` SET `fdqCreateDate` = ?')->execute(
+    [\FOG\Base\FOGBase::niceDate('now')->modify('-14460 seconds')->format('Y-m-d H:i:s')]
+);
+fdrRun($ssh, $log);
+$t->check('(s) an item past its time is deleted', [] !== $ssh->deleted && '4' === fdrState($pdo));
 
 $t->finish();
