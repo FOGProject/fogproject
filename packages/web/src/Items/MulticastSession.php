@@ -1660,10 +1660,8 @@ class MulticastSession extends FOGController
             $archives = new ImageArchiveManager();
             $archive = $archives->lockDeploymentArchive($imageID, $generation, $nodeID);
             $legacy = ImageArchiveManager::captureSettings($image);
-            $settings = null === $archive['iaCaptureSettings']
-                ? $legacy
-                : json_decode((string)$archive['iaCaptureSettings'], true, 512, JSON_THROW_ON_ERROR);
-            if (!is_array($settings) || ImagingEngine::PARTCLONE !== ($settings['engine'] ?? $legacy['engine'])
+            $settings = ImageArchiveManager::partcloneSettings($archive['iaCaptureSettings'], $legacy);
+            if (null === $settings
                 || !(new ImageManifestFileManager())->forGeneration($imageID, $generation)
             ) {
                 throw new DeployRefused(_('The archived generation is unavailable for native multicast'));

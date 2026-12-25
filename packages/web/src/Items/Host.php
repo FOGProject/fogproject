@@ -2738,10 +2738,8 @@ class Host extends FOGController
                         self::lockRows([(int)$this->get('id')]);
                         $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
                         $legacy = ImageArchiveManager::captureSettings($Image);
-                        $settings = null === $archive['iaCaptureSettings']
-                            ? $legacy
-                            : json_decode((string)$archive['iaCaptureSettings'], true, 512, JSON_THROW_ON_ERROR);
-                        if (!is_array($settings) || ImagingEngine::PARTCLONE !== ($settings['engine'] ?? $legacy['engine'])) {
+                        $settings = ImageArchiveManager::partcloneSettings($archive['iaCaptureSettings'], $legacy);
+                        if (null === $settings) {
                             throw new DeployRefused(_('The archived generation does not support native unicast deployment'));
                         }
                         // FOS ignores the disk choice for a multiple-disk
