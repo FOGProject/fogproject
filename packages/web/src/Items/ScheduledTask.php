@@ -15,7 +15,9 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Util\FOGCron;
+use FOG\Util\ImagingEngine;
 use FOG\Util\Timer;
+use FOG\Util\WimEdition;
 
 /**
  * Scheduled task class.
@@ -28,6 +30,10 @@ use FOG\Util\Timer;
  */
 class ScheduledTask extends FOGController
 {
+    /**
+     * The schedule types: S is once (delayed), C is cron.
+     */
+    const TYPES = ['S', 'C'];
     /**
      * The scheduled task table.
      *
@@ -102,6 +108,75 @@ class ScheduledTask extends FOGController
     {
         return new Image($this->get('imageID'));
     }
+    /**
+     * A schedule and its eventual task must both admit the imaging engine.
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        if (!$this->isActive()
+            && ((int)$this->get('id') > 0 || isset($this->dirty['isActive']))
+        ) {
+            return parent::save();
+        }
+        $type = $this->getTaskType();
+        if (!$type->isImagingTask() && !$type->isMulticast()) {
+            return parent::save();
+        }
+        // The task the schedule creates must pass the creation rule (#3029
+        // U5): a WIM image needs a registered host. Judge the image the
+        // scheduler's task will carry: a group deploy takes the picked
+        // image (Group::createImagePackage()); a host task and a group
+        // capture take each host's own image.
+        if ($this->isGroupBased()) {
+            $hostIDs = array_map('intval', (array)$this->getGroup()->get('hosts'));
+            // A stored schedule of a group with no hosts can be older than
+            // the check of its image (#3592). An edit of its name or its
+            // time is still saved.
+            if ($hostIDs || $this->_taskChanged()) {
+                Group::assertTaskImagesAllowed(
+                    $hostIDs,
+                    $type,
+                    $type->isDeploy() ? (int)$this->get('imageID') : 0
+                );
+            }
+        } else {
+            $Host = $this->getHost();
+            $Image = new Image((int)$Host->get('imageID'));
+            // The task names the image that holds the file (#3571).
+            if (WimEdition::isUnicastDeploy($type)) {
+                $Image = WimEdition::forTask($Image)['image'];
+            }
+            ImagingEngine::assertTaskAllowed(
+                $Image,
+                (int)$type->get('id'),
+                (bool)$type->isMulticast(),
+                $Host->isValid() && !$Host->get('pending')
+            );
+        }
+        return parent::save();
+    }
+    /**
+     * Does this save make a new schedule, or change what the schedule runs?
+     *
+     * @return bool
+     */
+    private function _taskChanged(): bool
+    {
+        // The flags are read as bool elsewhere: 'y' is on, but (int)'y' is 0.
+        foreach (['imageID' => 'intval', 'taskTypeID' => 'intval', 'hostID' => 'intval',
+            'isGroupTask' => 'boolval', 'isActive' => 'boolval'] as $field => $read
+        ) {
+            if (!array_key_exists($field, $this->original)
+                || $read($this->original[$field]) !== $read($this->get($field))
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Get's the timer (specific to cron really.
      *

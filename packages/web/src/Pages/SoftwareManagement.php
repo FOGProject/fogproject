@@ -325,6 +325,18 @@ class SoftwareManagement extends FOGPage
             'latest' => _('Latest (upgrade at each check)'),
             'pinned' => _('Pinned')
         ];
+        $snapin = ['backend' => Software::BACKEND_SNAPIN];
+        $pinned = ['versionPolicy' => 'pinned'];
+        $snapinOnly = self::fieldWhen($snapin);
+        $snapinNeeds = self::fieldWhen($snapin, $snapin);
+        // The model checks the two snapin columns only on a new entry and on
+        // a save that changes them, so that a deleted snapin blocks no later
+        // save. The form requires them on the same rows.
+        $required = function ($key) use ($edit) {
+            return !$edit
+                || Software::BACKEND_SNAPIN !== (string)$this->obj->get('backend')
+                || (int)$this->obj->get($key) > 0;
+        };
 
         return [
             self::makeLabel(
@@ -410,7 +422,7 @@ class SoftwareManagement extends FOGPage
             )
             . '<div class="softwareversion-pinned'
             . ('pinned' === $v['versionPolicy'] ? '' : ' d-none')
-            . '">'
+            . '"' . self::fieldWhen($pinned) . '>'
             . self::makeInput(
                 'form-control softwareversion-input',
                 'version',
@@ -418,7 +430,8 @@ class SoftwareManagement extends FOGPage
                 'text',
                 'version',
                 $v['version'],
-                false,
+                // Required, unless its section is hidden.
+                true,
                 false,
                 -1,
                 -1,
@@ -616,6 +629,10 @@ class SoftwareManagement extends FOGPage
                 $v['installSnapin'],
                 _('Please select an option'),
                 self::fogFieldIf($edit, 'installSnapin')
+                . self::fieldWhen(
+                    $snapin,
+                    $required('installSnapin') ? $snapin : []
+                )
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
             self::makeLabel(
@@ -627,6 +644,12 @@ class SoftwareManagement extends FOGPage
                 $v['uninstallSnapin'],
                 _('None'),
                 self::fogFieldIf($edit, 'uninstallSnapin')
+                . self::fieldWhen(
+                    $snapin,
+                    $required('uninstallSnapin')
+                        ? $snapin + ['state' => 'absent']
+                        : []
+                )
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
             self::makeLabel(
@@ -640,7 +663,7 @@ class SoftwareManagement extends FOGPage
                 true,
                 '',
                 false,
-                self::fogFieldIf($edit, 'detectType')
+                self::fogFieldIf($edit, 'detectType') . $snapinNeeds
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
             self::makeLabel(
@@ -655,7 +678,7 @@ class SoftwareManagement extends FOGPage
                 $v['detectValue'],
                 false,
                 false,
-                'rows="5"' . self::fogFieldIf($edit, 'detectValue')
+                'rows="5"' . self::fogFieldIf($edit, 'detectValue') . $snapinNeeds
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
             self::makeLabel(
@@ -673,7 +696,7 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::fogFieldIf($edit, 'revision')
+                self::fogFieldIf($edit, 'revision') . $snapinOnly
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>'
         ];
@@ -1113,7 +1136,8 @@ class SoftwareManagement extends FOGPage
                 []
             ],
             _('Software Status'),
-            'software-status-table'
+            'software-status-table',
+            true
         );
     }
     /**
@@ -1214,7 +1238,7 @@ class SoftwareManagement extends FOGPage
     public function getStatusList()
     {
         header('Content-type: application/json');
-        Route::listem(
+        Route::listemGrid(
             'softwarestatus',
             ['softwareID' => $this->obj->get('id')]
         );
@@ -1355,7 +1379,6 @@ class SoftwareManagement extends FOGPage
         $i18n = [
             'noHosts' => _('No host is targeted by this entry.'),
             'noVersions' => _('No targeted host has reported an installed version.'),
-            'moreHosts' => _('Showing the first %d hosts. Problems come first.'),
             'never' => _('Never')
         ];
         // The line under the title: backend, package, desired state, the
@@ -1442,9 +1465,8 @@ class SoftwareManagement extends FOGPage
         ) {
             echo '<th>' . \Initiator::e($heading) . '</th>';
         }
+        self::renderOverviewAssetHeaders();
         echo '</tr></thead><tbody></tbody></table>';
-        echo '<p class="small text-muted mb-0 mt-2" '
-            . 'id="software-overview-more"></p>';
         echo '</div>';
         echo '</div>';
         echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
@@ -1502,7 +1524,21 @@ class SoftwareManagement extends FOGPage
             . 'WHERE `gmGroupID` IN (SELECT `gbaGroupID` FROM '
             . '`groupBundleAssoc` WHERE `gbaBundleID` IN (SELECT '
             . '`biBundleID` FROM `bundleItems` WHERE `biType` = \'software\' '
-            . 'AND `biItemID` = ' . $softwareExpr . '))))';
+            . 'AND `biItemID` = ' . $softwareExpr . '))) '
+            // The same bundle granted by the host's hardware model (#3178).
+            // A grant that names an OS reaches only a host whose image has
+            // that OS: a host with no image has no OS, so the subquery gives
+            // NULL and the comparison is not true. The image is read in a
+            // subquery, not a join: an outer column in the ON clause of a
+            // join inside this subquery is an unknown column on MySQL.
+            . 'OR EXISTS (SELECT 1 FROM `hardwareModelBundleAssoc` `hma` '
+            . 'WHERE `hma`.`hmbaModelID` = `hosts`.`hostHardwareModelID` '
+            . 'AND (`hma`.`hmbaOSID` IS NULL '
+            . 'OR `hma`.`hmbaOSID` = (SELECT `hmi`.`imageOSID` FROM `images` '
+            . '`hmi` WHERE `hmi`.`imageID` = `hosts`.`hostImage`)) '
+            . 'AND `hma`.`hmbaBundleID` IN (SELECT `biBundleID` FROM '
+            . '`bundleItems` WHERE `biType` = \'software\' '
+            . 'AND `biItemID` = ' . $softwareExpr . ')))';
     }
     /**
      * Whether another enabled entry has this entry's backend and package.
@@ -1698,7 +1734,7 @@ class SoftwareManagement extends FOGPage
      * @return array ['targeted' => int, 'buckets' => key => int,
      *               'versions' => [[version, count]], 'rows' => [...]]
      */
-    public static function overviewSummary(array $hosts, array $statuses)
+    public static function overviewSummary(array $hosts, array $statuses, bool $withRows = true)
     {
         $buckets = self::overviewBuckets();
         $counts = array_fill_keys(array_keys($buckets), 0);
@@ -1711,6 +1747,9 @@ class SoftwareManagement extends FOGPage
             $version = null === $stat ? '' : (string)$stat['version'];
             if ('' !== $version) {
                 $versions[$version] = ($versions[$version] ?? 0) + 1;
+            }
+            if (!$withRows) {
+                continue;
             }
             $rows[] = [
                 'id' => (int)$host['id'],
@@ -1782,6 +1821,62 @@ class SoftwareManagement extends FOGPage
         );
     }
     /**
+     * Paged targeted hosts and their most recent recorded status.
+     *
+     * @return void
+     */
+    public function getOverviewHostGrid()
+    {
+        $id = (int)$this->obj->get('id');
+        $scope = Authorization::scopedObjectWhere('host', '`hosts`.`hostID`');
+        if (self::_overviewHasSibling($id)) {
+            // Duplicate packages require the same precedence as the agent.
+            $ids = array_column(self::overviewTargets($id, $scope), 'id');
+            $where = '`hostID` IN (' . implode(',', $ids ?: [0]) . ')';
+        } else {
+            $where = self::_overviewTargetWhere((string)$id);
+        }
+        $buckets = self::overviewBuckets();
+        $status = "CASE COALESCE(`sstStatus`, '')";
+        $tone = "CASE COALESCE(`sstStatus`, '')";
+        $rank = "CASE COALESCE(`sstStatus`, '')";
+        foreach ($buckets as $key => $bucket) {
+            if ($key === 'other') {
+                continue;
+            }
+            $value = $key === 'not_reported' ? '' : $key;
+            $label = self::overviewSqlText($bucket['label']);
+            $status .= " WHEN '$value' THEN $label";
+            $tone .= " WHEN '$value' THEN '{$bucket['tone']}'";
+            $rank .= " WHEN '$value' THEN {$bucket['rank']}";
+        }
+        $status .= ' ELSE `sstStatus` END';
+        $tone .= " ELSE 'secondary' END";
+        $rank .= ' ELSE 0 END';
+        $this->sendOverviewAssetGrid(
+            [
+                'id' => '`hostID`',
+                'name' => '`hostName`',
+                'status' => $status,
+                'statusOrder' => "CONCAT($rank, ' ', `hostName`)",
+                'tone' => $tone,
+                'version' => "COALESCE(`sstInstalledVersion`, '')",
+                'code' => '`sstReturnCode`',
+                'checked' => '`sstChecked`'
+            ],
+            "`hosts` LEFT JOIN `softwareStatus` ON `sstHostID` = `hostID` AND `sstSoftwareID` = $id",
+            "$id > 0 AND ($where)" . ($scope === null ? '' : ' AND (' . $scope . ')'),
+            ['checked' => static function ($value) {
+                return self::validDate($value)
+                    ? self::formatTime($value, self::displayFormat('datetime-short'))
+                    : '';
+            }],
+            ['status' => 'statusOrder'],
+            "$rank, `hostName`, `hostID` LIMIT " . self::OVERVIEW_HOST_ROWS
+        );
+    }
+
+    /**
      * The rows of overviewSummary(), uncapped: the pane list stops at
      * OVERVIEW_HOST_ROWS, the tile counts do not.
      *
@@ -1829,7 +1924,8 @@ class SoftwareManagement extends FOGPage
         );
         $summary = self::overviewSummary(
             $hosts,
-            self::overviewStatuses($softwareID, array_column($hosts, 'id'))
+            self::overviewStatuses($softwareID, array_column($hosts, 'id')),
+            !self::requestParam('overviewGrid')
         );
         $rows = array_slice($summary['rows'], 0, self::OVERVIEW_HOST_ROWS);
         foreach ($rows as &$row) {

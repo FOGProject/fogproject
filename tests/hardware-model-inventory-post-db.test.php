@@ -157,6 +157,30 @@ $r = $post(1, $match);
 $t->check('auto host, same post again: Done', 'Done' === trim($r['body']));
 $t->check('auto host, same post again: still model 1, still one audit row', 1 === $model(1) && 1 === $audits(1));
 
+// The time of the last hardware report (#3089). An old time stands in for an
+// earlier report, so no check depends on two posts in one second.
+$old = '2020-01-02 03:04:05';
+$collected = static function ($id) use ($pdo) {
+    return $pdo->query('SELECT `iObservedAt` FROM `inventory` WHERE `iHostID` = ' . (int)$id)->fetchColumn();
+};
+$age = static function ($id) use ($pdo, $old) {
+    $pdo->exec("UPDATE `inventory` SET `iObservedAt` = '$old' WHERE `iHostID` = " . (int)$id);
+};
+$isNew = static function ($id) use ($collected, $old) {
+    return is_string($collected($id)) && $collected($id) > $old;
+};
+$t->check('collected: a hardware post sets the time, got ' . var_export($collected(1), true), $isNew(1));
+$age(1);
+$r = $post(1, $match);
+$t->check('collected: the same post again sets a new time', 'Done' === trim($r['body']) && $isNew(1));
+$age(1);
+$r = $post(1, ['primaryUser' => 'jdoe', 'other1' => 'A-1', 'other2' => 'Room 4']);
+$t->check('collected: a post of the tags only is saved and leaves the time', 'Done' === trim($r['body'])
+    && 'A-1' === $pdo->query('SELECT `iOtherTag` FROM `inventory` WHERE `iHostID` = 1')->fetchColumn()
+    && $old === $collected(1));
+$r = $post(1, ['sysproduct' => '', 'cpuman' => ' ']);
+$t->check('collected: a post of blank hardware leaves the time', 'Done' === trim($r['body']) && $old === $collected(1));
+
 // A host already holding the matching model: no audit row.
 $r = $post(6, $match);
 $t->check('same-model host: Done and the model is unchanged', 'Done' === trim($r['body']) && 1 === $model(6));
@@ -187,6 +211,18 @@ $r = $post(5, $match);
 $t->check('refused post: no Done, got ' . substr($r['body'], 0, 120), 'Done' !== trim($r['body']));
 $t->check('refused post: nothing saved and no model', 0 === $inventoryRows(5) && null === $model(5));
 $t->check('refused post: no audit row', 0 === $audits(5));
+
+// A rule of any manufacturer reads the serial number and the asset tag (#3584).
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) VALUES '
+    . "(2, NULL, 'sysserial', 'exact', 'ANY-SERIAL'), (3, NULL, 'caseasset', 'exact', 'ANY-ASSET')"
+);
+foreach ([10 => ['sysserial', 'any-serial', 2], 11 => ['caseasset', 'any-asset', 3]] as $id => $h) {
+    $host->execute([$id, 'any-' . $id, $fresh, null, 0]);
+    $mac->execute([$id, sprintf('aa:bb:cc:dd:ee:%02x', $id)]);
+    $r = $post($id, ['sysman' => 'Nobody', 'sysproduct' => 'X', $h[0] => $h[1]]);
+    $t->check("a rule of any on $h[0] gives the model, got " . var_export($model($id), true) . ' ' . substr($r['log'], 0, 200), $h[2] === $model($id));
+}
 
 // Register mode: the MAC belongs to host 8, but the firmware serial is the one
 // of host 9. The post is stored on host 9, and the model goes to host 9, not to

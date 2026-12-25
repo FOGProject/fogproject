@@ -133,7 +133,8 @@ $got = $code(static function () {
     (new Site(2))->destroy();
 });
 $t->check("Site::destroy() of the last site is refused, got $got", 403 === $got && '1,2' === $left());
-// A count of the sites left that cannot be read refuses. Only that query fails.
+// A count of the sites left that cannot be read refuses. Only that query
+// fails, and the transaction of the delete turns it into an error (#3158).
 $reset([2, 3]);
 $real = FogTestHarness::getStatic('FOGBase', 'DB');
 $failing = new class extends \FOG\Db\PDODB {
@@ -152,7 +153,7 @@ $got = $mass([3]);
 FogTestHarness::setStatic('FOGBase', 'DB', $real);
 $t->check(
     "a failed count of the sites left refuses, got $got",
-    403 === $got && 1 === $failing->failed && '1,2,3' === $left() && 1 === $denied()
+    406 === $got && 1 === $failing->failed && '1,2,3' === $left()
 );
 // A cascade (a plugin's DELETEMASS_API listener can add 'site') holds the
 // guard lock too. A second connection asks for it during the count.
@@ -178,9 +179,9 @@ foreach ([0, 1] as $depth) {
     $reset([2, 3]);
     $watching->free = [];
     FogTestHarness::setStatic('FOGBase', 'DB', $watching);
-    FogTestHarness::setStatic('Route', '_deleteDepth', $depth);
+    FogTestHarness::setStatic('RouteEntityDelete', '_deleteDepth', $depth);
     $got = $mass([3]);
-    FogTestHarness::setStatic('Route', '_deleteDepth', 0);
+    FogTestHarness::setStatic('RouteEntityDelete', '_deleteDepth', 0);
     FogTestHarness::setStatic('FOGBase', 'DB', $real);
     $after = (int)$pdo->query("SELECT IS_FREE_LOCK(CONCAT('fog_admin_guard_', MD5(DATABASE())))")->fetchColumn();
     $t->check(
@@ -188,6 +189,45 @@ foreach ([0, 1] as $depth) {
         0 === $got && [0] === $free() && 1 === $after && '1,2' === $left()
     );
 }
+// A cascade of a class that is not archived has no transaction of its own:
+// the site delete opens one, so the check and the DELETE see one state.
+$inside = new class extends \FOG\Db\PDODB {
+    /** @var bool[] */
+    public $open = [];
+    public function query($sql, $data = [], $paramvals = [])
+    {
+        if (false !== strpos((string)$sql, '`siteID` NOT IN') || 0 === strpos((string)$sql, 'DELETE FROM `sites`')) {
+            $this->open[] = $this->hasActiveTransaction();
+        }
+        return parent::query($sql, $data, $paramvals);
+    }
+};
+$opened = static function () use ($inside): array {
+    return $inside->open;
+};
+$reset([2, 3]);
+FogTestHarness::setStatic('FOGBase', 'DB', $inside);
+FogTestHarness::setStatic('RouteEntityDelete', '_deleteDepth', 1);
+$got = $mass([3]);
+FogTestHarness::setStatic('RouteEntityDelete', '_deleteDepth', 0);
+FogTestHarness::setStatic('FOGBase', 'DB', $real);
+$t->check(
+    "a cascade checks and deletes a site in one transaction, got $got " . json_encode($opened()),
+    0 === $got && [true, true] === $opened() && '1,2' === $left() && !$real->link()->inTransaction()
+);
+// A cascade counts in a transaction that is open already. A site that another
+// request deleted after its first read does not count as one that remains.
+$reset([2, 3]);
+$real->link()->beginTransaction();
+$real->link()->query('SELECT COUNT(*) FROM `sites`')->fetchColumn();
+$pdo->exec('DELETE FROM `sites` WHERE `siteID` = 3');
+FogTestHarness::setStatic('RouteEntityDelete', '_deleteDepth', 1);
+$got = $mass([2]);
+FogTestHarness::setStatic('RouteEntityDelete', '_deleteDepth', 0);
+if ($real->link()->inTransaction()) {
+    $real->link()->rollBack();
+}
+$t->check("a count in an open transaction sees a site that is gone, got $got", 403 === $got && '1,2' === $left());
 $as('*');
 $reset([2, 3]);
 $got = $mass([2, 3]);
