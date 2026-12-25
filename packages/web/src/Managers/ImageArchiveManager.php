@@ -1261,7 +1261,8 @@ class ImageArchiveManager extends FOGManagerController
      * node is disabled and FOGImageVerify deletes the folder when the node is
      * enabled again, because no row keeps it (ImageEngineJob).
      *
-     * @param array $row ['id', 'imageID', 'generation'], from rowsInState().
+     * @param array $row ['id', 'imageID', 'generation'], as rowsInState()
+     *                   gives them.
      *
      * @return void
      */

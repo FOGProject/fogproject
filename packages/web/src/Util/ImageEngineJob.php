@@ -515,9 +515,15 @@ class ImageEngineJob extends FOGBase
                     $what,
                     $node
                 );
-            case 'pool':
+            case 'copy_inside':
                 return sprintf(
-                    _('%1$s on %2$s is not below the FTP path of the node any more, so FOG did not delete it. Set the old FTP path and retry, or cancel this change.'),
+                    _('%1$s on %2$s holds a kept copy of another image, so FOG did not delete it. Move that copy out, then retry.'),
+                    $what,
+                    $node
+                );
+            case 'node_changed':
+                return sprintf(
+                    _('FOG cannot delete %1$s on %2$s, because the address, the SSH port or the FTP path of that node changed. Set the old values and retry, or cancel this change.'),
                     $what,
                     $node
                 );
@@ -638,7 +644,7 @@ class ImageEngineJob extends FOGBase
             'survey' => $survey,
             'places' => $job['iejPlaces'],
             'delete' => [],
-            'stop' => null,
+            'stop' => self::_lostPlace($job, $survey),
             'wait' => [] === $survey['nodes'] ? self::_reason('unknown') : null
         ];
         foreach ($survey['nodes'] as $nodeID => $asked) {
@@ -656,9 +662,9 @@ class ImageEngineJob extends FOGBase
                 } elseif (in_array('unknown', array_column($findings, 'code'), true)) {
                     $seen['wait'] = $seen['wait'] ?? self::_reason('unknown', $nodeID);
                 } elseif (null !== $folder && $key !== self::_ftpPlace($asked['node'])) {
-                    // The node got another FTP path after the request.
-                    // deleteOnNode() would delete below that one.
-                    $seen['stop'] = $seen['stop'] ?? self::_reason('pool', $nodeID, $folder);
+                    // It is another storage pool of the node now, and
+                    // deleteOnNode() would delete below the new FTP path.
+                    $seen['stop'] = $seen['stop'] ?? self::_reason('node_changed', $nodeID, $folder);
                 } elseif (null !== $folder) {
                     $seen['delete'][$key] = $folder;
                 } else {
@@ -670,6 +676,32 @@ class ImageEngineJob extends FOGBase
             }
         }
         return $seen;
+    }
+    /**
+     * The reason to stop for a place that nobody asks any more, but its
+     * storage node is still in use: an admin changed the address, the SSH port
+     * or the FTP path of the node. The confirmed files can still be there. A
+     * place of a node that was disabled or removed is left out.
+     *
+     * @param array $job    The job.
+     * @param array $survey The answer of ImageEngineChange::survey().
+     *
+     * @return array|null null for no such place
+     */
+    private static function _lostPlace(array $job, array $survey): ?array
+    {
+        $used = array_merge($survey['enabled'], array_keys($survey['nodes']));
+        foreach (array_diff_key($job['iejPlaces'], array_flip($survey['keys'])) as $key => $place) {
+            if (self::PLACE_DELETE === $place['state'] && in_array($place['nodeID'], $used, true)) {
+                $root = ImageEngineChange::placeOf($key)[1];
+                return self::_reason(
+                    'node_changed',
+                    $place['nodeID'],
+                    ImageVerify::imageFolder($root, $job['iejPath']) ?? $root
+                );
+            }
+        }
+        return null;
     }
     /**
      * The first path with data in the findings for one place.
@@ -699,7 +731,7 @@ class ImageEngineJob extends FOGBase
      */
     private static function _otherCopyIn(array $findings, int $nodeID): ?array
     {
-        $codes = ['copy_inside' => 'used', 'needed' => 'used', 'copy_beside' => 'other_copy'];
+        $codes = ['copy_inside' => 'copy_inside', 'needed' => 'used', 'copy_beside' => 'other_copy'];
         foreach ($findings as $found) {
             if (isset($codes[$found['code']])) {
                 return self::_reason($codes[$found['code']], $nodeID, $found['what']);
@@ -1145,7 +1177,8 @@ class ImageEngineJob extends FOGBase
      */
     private static function _wait(array $job, array $reason, string $state = '')
     {
-        // A pass runs each minute: one line for a reason that stays.
+        // A pass runs each minute, so a reason that stays gives one line. A
+        // delete that fails gives one each time, as deleteOnNode() does.
         if ($reason !== $job['iejReason']) {
             self::_log(_('Change of the imaging engine of image %1$d waits: %2$s'), $job, self::_logText($reason));
         }

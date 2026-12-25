@@ -219,7 +219,7 @@ foreach ([
         }),
         'failed used 1 n1/win11.movetmp.img7.gen3'
     ],
-    'a kept copy of a live image is in a folder' => [$put('n5/win11/sub/office.movetmp.img2.gen3/f'), 'failed used 5 n5/win11'],
+    'a kept copy of a live image is in a folder' => [$put('n5/win11/sub/office.movetmp.img2.gen3/f'), 'failed copy_inside 5 n5/win11'],
     'no storage node is left' => [$sql('DELETE FROM `nfsGroupMembers`'), 'queued unknown'],
     'a disabled node with files is enabled' => [$both($put('n4/win11/f'), $enable), 'failed new_data 4 n4/win11'],
     'files on a node that had none' => [$put('n2/win11/f'), 'failed new_data 2 n2/win11'],
@@ -231,10 +231,17 @@ foreach ([
         'failed new_data 1 p2/win11'
     ],
     'the FTP path of a node is another one now' => [
+        $both($put('p2/.mntcheck'), $node(1, "`ngmFTPPath` = '$root/p2'")), 'failed node_changed 1 n1/win11'
+    ],
+    'the address of a node is another one now' => [$node(5, "`ngmHostname` = '10.0.0.55'"), 'failed node_changed 5 n5/win11'],
+    'a node is a second name of another one now' => [
+        $node(5, "`ngmHostname` = '10.0.0.1', `ngmFTPPath` = '$root/n1'"), 'failed node_changed 5 n5/win11'
+    ],
+    'the store of a node is another pool of it now' => [
         $both($put('p2/.mntcheck'), $node(1, "`ngmFTPPath` = '$root/p2'"), $sql(
             "INSERT INTO `storageNodePaths` (`snpNodeID`, `snpPath`, `snpFtpPath`, `snpEnabled`) VALUES (1, '$root/n1', '$root/n1', 1)"
         )),
-        'failed pool 1 n1/win11'
+        'failed node_changed 1 n1/win11'
     ],
     'another path' => [$sql("UPDATE `images` SET `imagePath` = 'win12' WHERE `imageID` = 1"), 'failed changed'],
     'another engine' => [$sql("UPDATE `images` SET `imageEngine` = 'wim' WHERE `imageID` = 1"), 'failed changed'],
@@ -296,6 +303,21 @@ $rig->pass();
 $rig->node(5, "`ngmIsEnabled` = '1'");
 $rig->pass();
 $t->check('a confirmed node that is enabled again is deleted then: ' . $rig->now(), ['n5/win11'] === $deletes() && 'settling -' === $rig->now());
+// So is the one for a node whose values are the old ones again.
+$start(...$three);
+$rig->node(5, "`ngmHostname` = '10.0.0.55'");
+$rig->pass();
+$rig->node(5, "`ngmHostname` = '10.0.0.5'");
+$rig->call('retry');
+$rig->pass();
+$t->check('a node with its old address again is deleted then: ' . $rig->now(), 'settling -' === $rig->now() && !$rig->has('n5/win11'));
+// A place that was seen clean does not hold the job.
+$start(...$three);
+$rig->pass();
+$rig->node(5, "`ngmHostname` = '10.0.0.55'");
+$rig->settled();
+$rig->pass();
+$t->check('a node gets another address after it was clean: ' . $engine(), DONE === $engine());
 // Two nodes with one address and one store are one place.
 $rig->seed();
 $rig->node(2, "`ngmHostname` = '10.0.0.1', `ngmFTPPath` = '$root/n1/'");

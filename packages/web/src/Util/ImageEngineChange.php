@@ -523,8 +523,8 @@ class ImageEngineChange extends FOGBase
      *
      * @internal
      *
-     * @return string[] the address and the path of the image store, '' for
-     *                  what it does not have
+     * @return string[] the address ('node ' and its ID for a node with none)
+     *                  and the path of the image store
      */
     public static function placeOf(string $key): array
     {
@@ -654,7 +654,7 @@ class ImageEngineChange extends FOGBase
         } catch (\InvalidArgumentException $e) {
             $add(
                 !$isOther,
-                'path',
+                'reserved',
                 _('FOG keeps the folder of this image for itself, so it does not delete it. Move the files to another folder on each storage node, and change the path of the image first.')
             );
         }
@@ -711,20 +711,54 @@ class ImageEngineChange extends FOGBase
                 );
                 continue;
             }
-            $where = [
-                ltrim(substr($found['folder'], strlen(rtrim($found['store'], '/'))), '/'),
-                (int)$Node->get('storagegroupID'),
-                (string)$Node->get('ip'),
-                (string)$Node->get('ftppath')
-            ];
+            // FileDeleter::deleteOnNode() refuses it each time.
             $add(
-                null !== Image::folderUsedAt($where[0], $where[1], $where[2], $where[3], true, $imageID)
-                || null !== RecycleBin::itemNeedingAt('image', $where[0], $where[1], $where[2], $where[3], $binNeeds),
+                in_array('..', StorageNode::pathParts((string)$Node->get('ftppath')), true),
+                'node_path',
+                sprintf(
+                    _('The FTP path of the storage node %s has a .. part, so FOG deletes nothing there. Correct that path first.'),
+                    $name
+                )
+            );
+            $add(
+                '' !== self::_userOf($Image, $Node, $found['store'], $found['folder'], $binNeeds),
                 'needed',
                 self::_neededText($found['folder'], $name)
             );
         }
         return $refusals;
+    }
+    /**
+     * Who needs a folder on a storage node, this image aside. It is the
+     * question of FileDeleter::deleteOnNode().
+     *
+     * @param Image       $Image    The image.
+     * @param StorageNode $Node     The node.
+     * @param string      $store    The image store.
+     * @param string      $folder   The full path of a folder in it.
+     * @param array       $binNeeds as RecycleBin::itemNeedingAt()
+     *
+     * @throws \Exception when it cannot be read
+     *
+     * @return string 'image' for an image that exists, 'deleted' for one in
+     *                Recently Deleted, '' for none
+     */
+    private static function _userOf(
+        Image $Image,
+        StorageNode $Node,
+        string $store,
+        string $folder,
+        array &$binNeeds
+    ): string {
+        $path = ltrim(substr($folder, strlen(rtrim($store, '/'))), '/');
+        $groupID = (int)$Node->get('storagegroupID');
+        $address = (string)$Node->get('ip');
+        if (null !== Image::folderUsedAt($path, $groupID, $address, $store, true, (int)$Image->get('id'))) {
+            return 'image';
+        }
+        return null === RecycleBin::itemNeedingAt('image', $path, $groupID, $address, $store, $binNeeds)
+            ? ''
+            : 'deleted';
     }
     /**
      * The text for an archived generation that a deploy uses.
@@ -978,20 +1012,26 @@ class ImageEngineChange extends FOGBase
         if ([] === $data) {
             return [];
         }
-        $imageID = (int)$Image->get('id');
-        $at = [(int)$Node->get('storagegroupID'), (string)$Node->get('ip'), $place];
         $binNeeds = [];
-        $inside = static function (string $folder) use ($imageID, $at, &$binNeeds): string {
-            $copy = Image::keptCopyInside(self::$FOGSSH, $folder, $at[0], $at[1], $at[2], $imageID, $binNeeds);
-            return null === $copy ? '' : 'copy_inside';
-        };
-        $beside = static function (string $copy) use ($imageID, $at, &$binNeeds): string {
-            $path = ltrim(substr($copy, strlen(rtrim($at[2], '/'))), '/');
-            if (null !== Image::folderUsedAt($path, $at[0], $at[1], $at[2], true, $imageID)) {
+        $inside = static function (string $folder) use ($Image, $Node, $place, &$binNeeds): string {
+            $copy = Image::keptCopyInside(
+                self::$FOGSSH,
+                $folder,
+                (int)$Node->get('storagegroupID'),
+                (string)$Node->get('ip'),
+                $place,
+                (int)$Image->get('id'),
+                $binNeeds
+            );
+            if (null === $copy) {
                 return '';
             }
-            $item = RecycleBin::itemNeedingAt('image', $path, $at[0], $at[1], $at[2], $binNeeds);
-            return null === $item ? 'copy_beside' : 'needed';
+            self::_log((string)$Node->get('name'), $copy['path'] . ' is a kept copy of another image');
+            return 'copy_inside';
+        };
+        $beside = static function (string $copy) use ($Image, $Node, $place, &$binNeeds): string {
+            $codes = ['image' => '', 'deleted' => 'needed', '' => 'copy_beside'];
+            return $codes[self::_userOf($Image, $Node, $place, $copy, $binNeeds)];
         };
         $copies = [];
         foreach ([[$data, $inside], [$others, $beside]] as list($folders, $codeOf)) {

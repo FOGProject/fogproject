@@ -232,8 +232,12 @@ $cases = [
     'a path that the delete reads in another way' => [$both($rename('a\\b'), $put('n1/a\\b/f')), $reason('path')],
     'a path with a . folder' => [$both($rename('a/./b'), $put('n1/a/b/f')), $reason('path')],
     'a path with a slash at both ends' => [$rename('/win11/'), []],
-    'a path in a folder that FOG keeps' => [$both($rename('dev/win10'), $put('n1/dev/win10/f')), ['path' => RESERVED]],
-    'a path that is a kept name' => [$both($rename('free.movetmp'), $put('n1/free.movetmp/f')), ['path' => RESERVED]],
+    'a path in a folder that FOG keeps' => [$both($rename('dev/win10'), $put('n1/dev/win10/f')), ['reserved' => RESERVED]],
+    'a path that is a kept name' => [$both($rename('free.movetmp'), $put('n1/free.movetmp/f')), ['reserved' => RESERVED]],
+    'an FTP path with a .. part' => [
+        $sql("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '$root/n2/../n1' WHERE `ngmID` = 1"),
+        ['node_path' => 'The FTP path of the storage node node1 has a .. part, so FOG deletes nothing there. Correct that path first.']
+    ],
     'two reasons at once' => [
         $both($off('FILEDELETEQUEUEGLOBALENABLED'), $archive(2, 1, 'pending')), $reason('queue_off', 'generation_pending')
     ],
@@ -531,7 +535,8 @@ foreach ([
     ['failed', 'left', 'Files are left in %2$s on %1$s after the delete. Look at the folder on the node, then retry.'],
     ['failed', 'used', 'Another image, or an image in Recently Deleted, needs %2$s on %1$s, so FOG did not delete it. Correct that, then retry.'],
     ['failed', 'other_copy', 'FOG found an old copy of another image, %2$s on %1$s. The delete would take it too, so FOG did not delete the files there. Move or delete that copy on the node, then retry.'],
-    ['failed', 'pool', '%2$s on %1$s is not below the FTP path of the node any more, so FOG did not delete it. Set the old FTP path and retry, or cancel this change.'],
+    ['failed', 'copy_inside', '%2$s on %1$s holds a kept copy of another image, so FOG did not delete it. Move that copy out, then retry.'],
+    ['failed', 'node_changed', 'FOG cannot delete %2$s on %1$s, because the address, the SSH port or the FTP path of that node changed. Set the old values and retry, or cancel this change.'],
     ['failed', 'refused', 'This image is protected.'],
     ['failed', 'of a later version', 'This change stopped. The log of the file delete queue says why. Retry it, or cancel this change.'],
 ] as list($state, $code, $want)) {
