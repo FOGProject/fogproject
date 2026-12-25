@@ -788,11 +788,14 @@ run
 [[ $rc -eq 0 && $out != *"Failed"* ]] && unmarked "$backup"
 check "the install goes on (exit $rc)" $?
 
-reset "the first install of a node"
-full=node
-run
-[[ $rc -eq 0 && $out != *"Failed"* ]]
-check "the install goes on (exit $rc)" $?
+for reads in fog_node ""; do
+    reset "the first install of a node that reads the database '$reads'"
+    full=node
+    nodereads=$reads
+    run
+    [[ $rc -eq 0 && $out != *"Failed"* && $out != *"could not be backed up"* ]]
+    check "the install goes on and names no backup (exit $rc)" $?
+done
 
 reset "a customization cannot be restored"
 mkcustom

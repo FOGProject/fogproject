@@ -612,7 +612,7 @@ backupPreservedCustomizations() {
     done
     # No database answered, so the name can be another one than the default
     # below. The web backup then keeps its marker.
-    [[ $? -ne 0 && -n $node ]] && warn=1
+    [[ $? -ne 0 && -n $node && -d $ipxedir ]] && warn=1
     # Strip surrounding whitespace, and treat mysql's literal NULL output as
     # empty -- an unset settingValue comes back as the four characters "NULL"
     # under -N, which would otherwise be looked for as a filename.
@@ -18844,7 +18844,7 @@ _dateKeptWebBackups() {
 # run does not name them again. The date of the folder stays, because
 # bin/revertfog.sh picks the newest backup by it. After a failed restore, or a
 # failed copy in backupReports() or backupPreservedCustomizations(), all markers
-# stay.
+# stay. They also stay on a node that cannot read the name of its background.
 _finishWebBackup() {
     local kept own="${DB_backup_path%/}/fog_web_${version}.BACKUP"
     [[ -z $webrestorefailed && -z $asidefailed ]] || return 0
@@ -21444,8 +21444,7 @@ _resignKernels() {
 # followed rEFInd's own Secure Boot documentation may have enrolled Rod's
 # certificate. Removing it would break them for no gain.
 #
-# Master only. Storage nodes get configureMinHttpd, which never lays down the
-# web package's service/ipxe tree, so there is no rEFInd there to sign.
+# Master only. The storage-node path of installfog.sh does not call it.
 #
 # PEM path of the certificate an image signed by this server VERIFIES against,
 # which in split-PKI mode is NOT the certificate it is signed WITH.
