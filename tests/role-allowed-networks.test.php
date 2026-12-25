@@ -406,7 +406,7 @@ $t->check(
 $t->check(
     'validatePw() passes false to passwordValidate()',
     (bool)preg_match(
-        '/passwordValidate\(\$username, \$password, false\)/',
+        '/passwordValidate\(\$username, \$password, false, \$domain\)/',
         $vpBody
     )
 );

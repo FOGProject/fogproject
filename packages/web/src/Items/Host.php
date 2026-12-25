@@ -1162,11 +1162,6 @@ class Host extends FOGController
     /**
      * Validates the site scope pin before a save (#2959).
      *
-     * An empty value ('', '0', 0, null) clears the pin. Any other value must
-     * name an existing network scope, enabled or not: site-only scopes are
-     * stored disabled. The foreign key refuses a missing scope too, but this
-     * answers with a 400 and a plain message.
-     *
      * @throws \InvalidArgumentException with code 400 for a scope that does
      *                                   not exist
      *
@@ -1177,13 +1172,30 @@ class Host extends FOGController
         if (!$this->isDirty('siteScopeID')) {
             return;
         }
-        $value = $this->data['siteScopeID'] ?? null;
-        if ('' === $value || '0' === $value || 0 === $value) {
+        if (null === self::siteScopeResolve($this->data['siteScopeID'] ?? null)) {
             $this->set('siteScopeID', null);
-            return;
         }
-        if (null === $value) {
-            return;
+    }
+    /**
+     * A site scope pin, as `hostSiteScopeID` stores it (#2959).
+     *
+     * An empty value ('', '0', 0, null) is no pin. Any other value must name
+     * an existing network scope, enabled or not: site-only scopes are stored
+     * disabled. The foreign key refuses a missing scope too, but this answers
+     * with a 400 and a plain message. Static because the host mass edit writes
+     * the column with no save().
+     *
+     * @param mixed $value the posted or set value
+     *
+     * @throws \InvalidArgumentException with code 400 for a scope that does
+     *                                   not exist
+     *
+     * @return int|null
+     */
+    public static function siteScopeResolve($value): ?int
+    {
+        if (null === $value || '' === $value || '0' === $value || 0 === $value) {
+            return null;
         }
         // A boolean is no id: filter_var(true, FILTER_VALIDATE_INT) is 1.
         $id = is_bool($value) ? false : filter_var(
@@ -1206,6 +1218,8 @@ class Host extends FOGController
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
+
+        return $id;
     }
     /**
      * Stores data into the database

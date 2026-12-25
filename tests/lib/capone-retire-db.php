@@ -1,7 +1,8 @@
 <?php
 /**
  * The scratch database and the seeds of the two tests of the named schema step
- * gh3584-retire-capone (#3584).
+ * gh3584-retire-capone (#3584). tests/lib/plugin-retire-db.php extends it for
+ * the steps that retire location and ou (#3688).
  *
  * Included, never run. Needs FOG_TEST_DSN; the test file checks it.
  */
@@ -54,8 +55,8 @@ class CaponeRetireRig
         foreach (\FOG\Items\Schema::namedSteps() as $step) {
             $this->steps[$step['id']] = $step;
         }
-        $this->t->check('the step ' . self::STEP . ' is there', isset($this->steps[self::STEP]));
-        if (!isset($this->steps[self::STEP])) {
+        $this->t->check('the step ' . static::STEP . ' is there', isset($this->steps[static::STEP]));
+        if (!isset($this->steps[static::STEP])) {
             $this->t->finish();
         }
 
@@ -69,7 +70,7 @@ class CaponeRetireRig
             'the positional steps build the cutoff: ' . implode('; ', $built['errors']),
             [] === $built['errors'] && FOG_SCHEMA === $built['landed']
         );
-        $this->_need(self::STEP);
+        $this->_need(static::STEP);
     }
 
     /**
@@ -91,14 +92,15 @@ class CaponeRetireRig
     /**
      * Runs a step as the updater does.
      *
-     * @param string   $id   the step
-     * @param int|null $only how many statements run before the interruption,
-     *                       null for all
+     * @param string|null $id   the step, null for the one under test
+     * @param int|null    $only how many statements run before the
+     *                          interruption, null for all
      *
      * @return string|null the error
      */
-    public function runStep(string $id = self::STEP, ?int $only = null): ?string
+    public function runStep(?string $id = null, ?int $only = null): ?string
     {
+        $id = $id ?? static::STEP;
         // The step runs in the server's own mode, as the updater runs it.
         $this->pdo->exec('SET SESSION sql_mode=' . $this->pdo->quote($this->_serverMode));
         \FOG\Db\DatabaseManager::forgetTableColumns();
@@ -226,7 +228,7 @@ class CaponeRetireRig
     public function report(): array
     {
         $rows = $this->pdo->query(
-            'SELECT `alText`, `alOutcome`, `alAffectedCount` FROM ' . self::AUDITS
+            'SELECT `alText`, `alOutcome`, `alAffectedCount` FROM ' . static::AUDITS
         )->fetchAll(\PDO::FETCH_NUM);
         return 1 === count($rows) ? $rows[0] : ['no single report', count($rows), 0];
     }

@@ -259,9 +259,9 @@ foreach ($map as $rel) {
  * Group 7 -- user preferences, schema step 392. The only group whose table
  *   was created by the release that constrains it, so the only one with no
  *   orphan sweep before it.
- * Groups 'location', 'ou', 'directorygroups', 'windowskey', 'ldap', 'oidc',
- *   and 'subnetgroup' -- the plugin tables, each applied by a step appended to
- *   that plugin's own schema() in the fog-plugins repo, not by a core step.
+ * Groups 'directorygroups', 'windowskey', 'ldap', 'oidc' and 'subnetgroup'
+ *   -- the plugin tables, each applied by a step appended to that plugin's
+ *   own schema() in the fog-plugins repo, not by a core step.
  */
 $expected = [
     // Group 1
@@ -578,14 +578,6 @@ $expected = [
     // lands in that plugin's own repo, in an appended step of its
     // manager's schema(); see fog-plugins tests/foreign-keys.test.php,
     // which pins the call and its order from the other side.
-    // Group 'location'
-    'locationAssoc.laLocationID',
-    'locationAssoc.laHostID',
-    'location.lStorageGroupID',
-    'location.lStorageNodeID',
-    // Group 'ou'
-    'ouAssoc.oaOUID',
-    'ouAssoc.oaHostID',
     // Group 'directorygroups' (GH-1879, the ou plugin's replacement)
     'directoryOUs.doDomainID',
     'directoryOUs.doGroupID',
@@ -633,8 +625,6 @@ $expected = [
  * unswept.
  */
 $corePlugins = [
-    'location',
-    'ou',
     'directorygroups',
     'windowskey',
     'ldap',

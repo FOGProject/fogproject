@@ -19073,17 +19073,19 @@ createSSLCA() {
 # to reinstall what this upgrade just removed.
 #
 # capone (#3584) left fog-plugins in v1.6.50; FOG 1.8 pins a release that has it.
+# location and ou (#3688) leave it in a later release.
 # A retired plugin that this release still bundles is left alone: every tree
 # holds it, so its notice would show on every install.
-retiredplugins="accesscontrol persistentgroups capone"
+retiredplugins="accesscontrol persistentgroups capone location ou"
 # Remove each RETIRED bundled plugin from the backup, remembering which were
 # there.
 #
 # The removal itself is old behavior and is right: 1.6 replaces these plugins
 # with core, their registration rows are deleted by schema steps (307 for
-# accesscontrol, 402 for persistentgroups, gh3584-retire-capone for capone),
-# and --oldcopy restoring their PHP into a 1.6 tree would lay a retired plugin
-# back down beside the core that retired it.
+# accesscontrol, 402 for persistentgroups, gh3584-retire-capone for capone,
+# gh3688-retire-location for location and gh3688-retire-ou for ou), and
+# --oldcopy restoring their PHP into a 1.6 tree would lay a retired plugin back
+# down beside the core that retired it.
 #
 # What was missing is the record. This runs inside the backup step, which is
 # BEFORE _warnUnrecognizedPlugins scans that same backup -- so by the time
@@ -19154,6 +19156,26 @@ _warnUnrecognizedPlugins() {
                 echo "  If the plugin is active, the database update converts its rules to"
                 echo "  hardware models. The Audit Log then says what it did not convert."
                 echo "  Your old rules stay in the capone database table."
+                echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: FOG does not"
+                echo "  activate it."
+                ;;
+            location)
+                echo "  The retired location plugin was in the old web tree."
+                echo "  1.9 replaces it with sites on the DHCP Scopes page. A site needs no"
+                echo "  network, and a host page has a site setting."
+                echo "  If the plugin is active, the database update converts its locations"
+                echo "  to sites. The Audit Log then says what it did not convert."
+                echo "  Your old locations stay in the location database table."
+                echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: FOG does not"
+                echo "  activate it."
+                ;;
+            ou)
+                echo "  The retired ou plugin was in the old web tree."
+                echo "  1.9 replaces it with the Organizational Unit of the host and with the"
+                echo "  Directory Groups plugin."
+                echo "  If the plugin is active, the database update writes its OUs into the"
+                echo "  hosts. The Audit Log then says what it did not convert."
+                echo "  Your old OUs stay in the ou database table."
                 echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: FOG does not"
                 echo "  activate it."
                 ;;

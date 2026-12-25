@@ -2039,6 +2039,11 @@ class HostManagement extends FOGPage
             ) => $imageSelector,
             self::makeLabel(
                 $labelClass,
+                'sitescope',
+                _('Site scope')
+            ) => self::_siteScopeSelect(filter_input(INPUT_POST, 'sitescope')),
+            self::makeLabel(
+                $labelClass,
                 'kernel',
                 _('Host Kernel')
             ) => self::kernelFileSelect(
@@ -2290,6 +2295,11 @@ class HostManagement extends FOGPage
             ) => $imageSelector,
             self::makeLabel(
                 $labelClass,
+                'sitescope',
+                _('Site scope')
+            ) => self::_siteScopeSelect(filter_input(INPUT_POST, 'sitescope')),
+            self::makeLabel(
+                $labelClass,
                 'kernel',
                 _('Host Kernel')
             ) => self::kernelFileSelect(
@@ -2475,6 +2485,8 @@ class HostManagement extends FOGPage
                     ->set('efiexit', $efiBootTypeExit)
                     ->set('productKey', $productKey)
                     ->set('enforce', $enforce)
+                    // save() refuses a scope that does not exist.
+                    ->set('siteScopeID', trim((string)filter_input(INPUT_POST, 'sitescope')))
                     ->addPriMAC($MAC)
                     ->setAD(
                         $useAD,
@@ -2530,7 +2542,12 @@ class HostManagement extends FOGPage
             filter_input(INPUT_POST, 'sitescope') ?:
             ($this->obj->get('siteScopeID') ?: '')
         );
-        $siteScopeSelector = self::_siteScopeSelect($siteScope);
+        $siteScopeSelector = self::_siteScopeSelect(
+            $siteScope,
+            'sitescope',
+            'sitescope',
+            self::fogField('siteScopeID')
+        );
         // Either use the passed in or get the objects info.
         $host = (
             filter_input(INPUT_POST, 'host') ?:
@@ -3453,21 +3470,29 @@ class HostManagement extends FOGPage
             );
     }
     /**
-     * The site scope pick list of the host form (#2959).
+     * The site scope pick list of the host forms and the mass edit (#2959).
      *
      * One option per network scope, by name, plus a blank option that
      * means the host's own address picks the site. Every holder of
-     * host.edit sees every scope's name and nothing else about it: scopes
-     * are server config, not site-scoped objects (ADR 0006). Hand built,
-     * because buildSelectBox() lists a manager's rows and the scope
-     * manager is not one.
+     * host.create or host.edit sees every scope's name and nothing else
+     * about it: scopes are server config, not site-scoped objects (ADR
+     * 0006). Hand built, because buildSelectBox() lists a manager's rows and
+     * the scope manager is not one.
      *
-     * @param mixed $selected the scope id the host holds, '' for none
+     * @param mixed  $selected the scope id the host holds, '' for none
+     * @param string $name     the control name
+     * @param string $id       the control id
+     * @param string $extra    raw attribute text for the select, such as
+     *                         fogField('siteScopeID'). Not escaped.
      *
      * @return string
      */
-    private static function _siteScopeSelect($selected)
-    {
+    private static function _siteScopeSelect(
+        $selected,
+        $name = 'sitescope',
+        $id = 'sitescope',
+        $extra = ''
+    ) {
         $scopes = (new NetworkScopeManager())->all();
         usort(
             $scopes,
@@ -3475,8 +3500,8 @@ class HostManagement extends FOGPage
                 return strcasecmp($a['name'], $b['name']);
             }
         );
-        $html = '<select name="sitescope" id="sitescope" '
-            . 'class="form-control"' . self::fogField('siteScopeID') . '>'
+        $html = '<select name="' . $name . '" id="' . $id . '" '
+            . 'class="form-control"' . $extra . '>'
             . '<option value="">'
             . \Initiator::e(_('None: use the host address'))
             . '</option>';
@@ -8270,8 +8295,8 @@ class HostManagement extends FOGPage
      * decision 10).
      *
      * It also carries the rest of what a single host's General tab can set:
-     * description, architecture, desired agent version and the Secure Boot
-     * enrollment record. The group page never pushed those, so ADR 0038 did
+     * description, site scope, architecture, desired agent version and the
+     * Secure Boot enrollment record. The group page never pushed those, so ADR 0038 did
      * not size them, and a setting you could change on one host had no bulk
      * path at all. The hostname is the one General field left out: it is
      * unique, so no single value fits two hosts.
@@ -8347,6 +8372,19 @@ class HostManagement extends FOGPage
                 'kind' => 'image',
                 'normalize' => static function ($value) {
                     return '' === $value ? null : $value;
+                },
+                'tab' => 'general'
+            ],
+            // A foreign key, so it clears to NULL: the host's address picks
+            // the site. The update() here skips Host::save(), so the save's
+            // check of the scope runs as the normalizer.
+            'sitescope' => [
+                'field' => 'siteScopeID',
+                'empty' => null,
+                'label' => _('Site scope'),
+                'kind' => 'sitescope',
+                'normalize' => static function ($value) {
+                    return Host::siteScopeResolve($value);
                 },
                 'tab' => 'general'
             ],
@@ -8858,6 +8896,8 @@ class HostManagement extends FOGPage
                 return Setting::buildExitSelector($name, '', true, $id);
             case 'arch':
                 return self::hostArchSelector('', $name, $id);
+            case 'sitescope':
+                return self::_siteScopeSelect('', $name, $id);
             case 'textarea':
                 return self::makeTextarea('form-control', $name, '', $id);
             case 'datetime':
@@ -9022,6 +9062,19 @@ class HostManagement extends FOGPage
                 $shared[$key]['value'] = self::toDisplayStored(
                     $shared[$key]['value']
                 )->format('Y-m-d H:i:s');
+            }
+            // The column holds an id, and a scope is picked by name.
+            if ('sitescope' === ($spec['kind'] ?? '')
+                && !empty($shared[$key]['uniform'])
+                && '' !== $shared[$key]['value']
+            ) {
+                $names = array_column(
+                    (new NetworkScopeManager())->all(),
+                    'name',
+                    'id'
+                );
+                $shared[$key]['value'] = $names[(int)$shared[$key]['value']]
+                    ?? $shared[$key]['value'];
             }
             // A credential reports agreement and not the value. Both
             // secrets here match Redaction::CREDENTIAL_PATTERN, and a form

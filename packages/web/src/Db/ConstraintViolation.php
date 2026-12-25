@@ -23,12 +23,12 @@ use FOG\Base\FOGBase;
  * text:
  *
  *     Cannot delete or update a parent row: a foreign key constraint fails
- *     (`fog`.`location`, CONSTRAINT `fk_location_lStorageGroupID` FOREIGN
- *     KEY (`lStorageGroupID`) REFERENCES `nfsGroups` (`ngID`))
+ *     (`fog`.`nfsGroupMembers`, CONSTRAINT `fk_nfsGroupMembers_ngmGroupID`
+ *     FOREIGN KEY (`ngmGroupID`) REFERENCES `nfsGroups` (`ngID`))
  *
  * Everything needed is in there, but it is written for whoever wrote the
- * schema. An admin deleting a storage group needs to be told that a location
- * still uses it.
+ * schema. An admin deleting a storage group needs to be told that a storage
+ * node still uses it.
  *
  * The pairing is read out of commons/schema-constraints.php rather than
  * parsed out of the message, so it cannot drift from the declaration: the
@@ -53,7 +53,7 @@ class ConstraintViolation extends FOGBase
      * ugly but never wrong.
      *
      * Singular only, and the messages below put an article in front of it.
-     * "a location still refers to it" reads correctly whether one location
+     * "a storage node still refers to it" reads correctly whether one node
      * does or five do, so the plural is not needed and neither is a count --
      * which would otherwise mean a second query on an error path, and the id
      * plumbed into it from two callers that do not agree on how many ids
@@ -64,7 +64,6 @@ class ConstraintViolation extends FOGBase
     private static $_labels = [
         // Tables that block a delete.
         'nfsGroupMembers' => 'storage node',
-        'location' => 'location',
         'fileDeleteQueue' => 'queued file deletion',
         'images' => 'image',
         'imageOnNode' => 'pool image assignment',

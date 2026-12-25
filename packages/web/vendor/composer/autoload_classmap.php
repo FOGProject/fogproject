@@ -105,6 +105,7 @@ return array(
     'FOG\\Db\\Mysqldump' => $baseDir . '/src/Db/Mysqldump.php',
     'FOG\\Db\\NodeReadSchema' => $baseDir . '/src/Db/NodeReadSchema.php',
     'FOG\\Db\\PDODB' => $baseDir . '/src/Db/PDODB.php',
+    'FOG\\Db\\PluginRetirement' => $baseDir . '/src/Db/PluginRetirement.php',
     'FOG\\Db\\SchemaReconciler' => $baseDir . '/src/Db/SchemaReconciler.php',
     'FOG\\Events\\HostList' => $baseDir . '/src/Events/HostList.php',
     'FOG\\Exception\\ArchivePreparing' => $baseDir . '/src/Exception/ArchivePreparing.php',

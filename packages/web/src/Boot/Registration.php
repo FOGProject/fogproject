@@ -787,6 +787,12 @@ class Registration extends FOGBase
                     $productKey
                 )
                 ->plainInsert();
+            // Before the save, so the deploy below already uses the site's
+            // node.
+            $siteID = self::_postedSiteID($stripped['location'] ?? '');
+            if ($siteID > 0) {
+                self::$Host->set('siteScopeID', $siteID);
+            }
             try {
                 $hostSaved = self::_saveNewHost();
             } catch (DuplicateKey $e) {
@@ -858,6 +864,25 @@ class Registration extends FOGBase
         } catch (\Exception $e) {
             echo $e->getMessage();
         }
+    }
+    /**
+     * The site chosen at the FOS prompt, which FOS posts as `location`.
+     *
+     * Only a site with no network can be chosen (#3688), the ones that
+     * service/locationlisting.php lists. A site with a network is chosen by
+     * address. Any other value is ignored, so the registration goes on.
+     *
+     * @param mixed $posted the decoded value
+     *
+     * @return int the scope id, or 0 for none
+     */
+    private static function _postedSiteID($posted): int
+    {
+        if (!is_string($posted) || !ctype_digit($posted)) {
+            return 0;
+        }
+        $ids = array_column((new NetworkScopeManager())->withoutNetwork(), 'id');
+        return in_array((int)$posted, $ids, true) ? (int)$posted : 0;
     }
     /**
      * The FOG username and password the registering operator typed.

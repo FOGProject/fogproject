@@ -108,7 +108,6 @@ instead.
 
 Because the hooks live inside `StorageGroup` itself, *every* caller of these
 two methods is covered, including paths that don't fire the surrounding
-`*_NEW_SETTINGS` events — e.g. host tasking, the boot menu, the task queue, and
-the Location plugin.
+`*_NEW_SETTINGS` events — e.g. host tasking, the boot menu and the task queue.
 
 See [`packages/web/lib/fog/storagegroup.class.php`](../packages/web/lib/fog/storagegroup.class.php).

@@ -63,6 +63,36 @@ msgstr ""
 msgid "\"%1$s\": A rule with a manufacturer matches this value too: %2$s. It wins for the machines of that manufacturer, so set the images of that model by hand."
 msgstr ""
 
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Directory Groups manages this host, so it keeps the OU \"%2$s\". The OU plugin gave it \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s is the name of an OU, %3$s is its DN
+#, php-format
+msgid "\"%1$s\": It does not get the OU \"%2$s\" (DN \"%3$s\"), because that OU has no name or no DN."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts scopes
+#, php-format
+msgid "\"%1$s\": It has no hosts, and FOG has %2$d scopes, the most that the DHCP Scopes page can manage."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts hosts
+#, php-format
+msgid "\"%1$s\": It has no storage node and no storage group that exist. Its %2$d host(s) do not get a site from it."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Its own OU was \"%2$s\", but the OU plugin won over it. It is now \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are sites
+#, php-format
+msgid "\"%1$s\": Its site was \"%2$s\", but Location won over it. Its site is now \"%3$s\"."
+msgstr ""
+
 #. translators: %1$s is a Capone key, %2$s the value of a rule
 #, php-format
 msgid "\"%1$s\": The database treats this value as equal to the rule \"%2$s\", so it cannot have its own rule. A computer that reports it does not match that rule."
@@ -140,6 +170,11 @@ msgstr "%1$s de %2$s sur %3$s : %4$s"
 msgid "%1$d of %2$d complete"
 msgstr "n'a pas pu être terminé"
 
+#. translators: %1$d and %2$d count locations, %3$d counts hosts
+#, php-format
+msgid "%1$d of %2$d location(s) converted to sites with no network. %3$d host(s) are pinned to them."
+msgstr ""
+
 #, php-format
 msgid "%1$d scope(s) created. They are disabled. %2$d host(s) were taken out of their location, so the scope now decides for them. %3$d host(s) outside the new scopes were pinned to their site."
 msgstr ""
@@ -204,6 +239,10 @@ msgstr ""
 #, php-format
 msgid "%1$s (the %2$s plugin is not installed)"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s (the %2$s plugin is retired)"
+msgstr "%1$s (ID %2$s) a été supprimé"
 
 #, php-format
 msgid "%1$s (the global setting is stricter)"
@@ -491,6 +530,11 @@ msgstr "%d hôtes se voient attribuer une image qu'ils ne peuvent pas exécuter.
 
 #, php-format
 msgid "%d host(s) could not leave their location, so Location still decides for them."
+msgstr ""
+
+#. translators: %d counts hosts
+#, php-format
+msgid "%d host(s) have the OU of the OU plugin as their own Organizational Unit."
 msgstr ""
 
 #. translators: %d is a host count
@@ -1372,15 +1416,8 @@ msgstr "Une entrée désactivée cesse d'être gérée ; cela ne supprime pas le
 msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
-msgid "A dmi field must be set!"
-msgstr "Un champ DMI doit être défini !"
-
 msgid "A domain already exists with this name!"
 msgstr "Un domaine existe déjà sous ce nom !"
-
-#, php-format
-msgid "A domain has letters, digits, and single dots or hyphens between them, and at most %d characters"
-msgstr ""
 
 msgid "A field is missing or out of range. The reason names it."
 msgstr ""
@@ -1676,7 +1713,7 @@ msgstr ""
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
 msgstr ""
 
-msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it does so only while two or more LDAP servers have a domain."
+msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it reserves nothing."
 msgstr ""
 
 #, fuzzy
@@ -2413,9 +2450,6 @@ msgstr "L'ajout de la diffusion a échoué !"
 #, fuzzy
 msgid "Add bundle failed!"
 msgstr "Ajouter SnapIn a échoué!"
-
-msgid "Add capone failed!"
-msgstr "L'ajout de capone a échoué !"
 
 msgid "Add domain failed!"
 msgstr "L'ajout du domaine a échoué !"
@@ -3174,13 +3208,6 @@ msgstr "Annuellement"
 #, fuzzy
 msgid "Another DHCP server"
 msgstr "Saisissez un nom %s valide"
-
-msgid "Another LDAP server has a domain. With a domain here too, people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
-#, fuzzy
-msgid "Another LDAP server has this domain already"
-msgstr "Un rôle portant ce nom existe déjà !"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
@@ -4508,30 +4535,6 @@ msgstr "Impossible d'écrire"
 msgid "Capability"
 msgstr "Capacité"
 
-msgid "Capone"
-msgstr "Capone"
-
-msgid "Capone Create Fail"
-msgstr "Échec de la création de Capone"
-
-msgid "Capone Create Success"
-msgstr "Création de Capone réussie"
-
-msgid "Capone Deploy"
-msgstr "Déploiement Capone"
-
-msgid "Capone Management"
-msgstr "Gestion Capone"
-
-msgid "Capone Update Fail"
-msgstr "Échec de la mise à jour de Capone"
-
-msgid "Capone Update Success"
-msgstr "Mise à jour de Capone réussie"
-
-msgid "Capone added!"
-msgstr "Capone ajouté !"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4547,15 +4550,6 @@ msgstr "Échec de la suppression"
 #, fuzzy
 msgid "Capone rules"
 msgstr "Créer un nouveau"
-
-msgid "Capone schema"
-msgstr "Schéma de Capone"
-
-msgid "Capone update failed!"
-msgstr "La mise à jour de Capone a échoué !"
-
-msgid "Capone updated!"
-msgstr "Capone a été mis à jour !"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -4795,6 +4789,10 @@ msgstr ""
 #, fuzzy
 msgid "Choose a destination site that you can manage."
 msgstr "L'image n'est pas activée."
+
+#, fuzzy
+msgid "Choose a domain"
+msgstr "images vers un groupe de stockage"
 
 #, fuzzy
 msgid "Choose a file name that does not end in .php."
@@ -5735,9 +5733,6 @@ msgstr "Créer une nouvelle diffusion"
 msgid "Create New Bundle"
 msgstr "Créer un nouveau %s"
 
-msgid "Create New Capone"
-msgstr "Créer un nouveau Capone"
-
 msgid "Create New Domain"
 msgstr "Créer un nouveau domaine"
 
@@ -6116,9 +6111,6 @@ msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
 msgstr ""
-
-msgid "DMI Field"
-msgstr "Champ DMI"
 
 msgid "DNF Log"
 msgstr "Journal DNF"
@@ -6652,6 +6644,10 @@ msgstr "Résultat de réintégration à l’annuaire : domaine auquel le poste a
 msgid "Directory rejoin result: true is required for verified."
 msgstr "Résultat de la jonction de répertoire : la valeur « true » est requise pour la vérification."
 
+#, fuzzy
+msgid "Directory sign-in"
+msgstr "Domaines d'annuaire"
+
 msgid "Directory-task-operations-v1 plan; absent or null when no operation is planned."
 msgstr "Plan Directory-task-operations-v1 ; absent ou nul lorsqu’aucune opération n’est prévue."
 
@@ -6926,12 +6922,6 @@ msgstr ""
 msgid "Edit"
 msgstr "Modifier"
 
-msgid "Edit Capone"
-msgstr "Modifier Capone"
-
-msgid "Edit Capone ID"
-msgstr "Modifier l'identifiant de Capone"
-
 #, fuzzy
 msgid "Edit MAC Address"
 msgstr "Adresse MAC"
@@ -6960,12 +6950,6 @@ msgstr "Il n'y a pas de %s sur ce serveur"
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr "Modification de %d hôtes sélectionnés. Les champs restent inchangés par défaut."
-
-msgid "Editing Capone ID"
-msgstr "Modification de l'identifiant Capone"
-
-msgid "Editing Global Capone Settings"
-msgstr "Modifier les paramètres globaux de Capone"
 
 msgid "Editing Global LDAP Settings"
 msgstr "Modification des paramètres LDAP globaux"
@@ -7320,9 +7304,6 @@ msgstr "Exporter %s"
 msgid "Export Broadcasts"
 msgstr "Exporter les diffusions"
 
-msgid "Export Capones"
-msgstr "Exporter les entrées Capone"
-
 msgid "Export Complete"
 msgstr "Exportation terminée"
 
@@ -7362,10 +7343,6 @@ msgstr "hôte Lieu"
 
 msgid "Export LDAP Servers"
 msgstr "Exporter les serveurs LDAP"
-
-#, fuzzy
-msgid "Export Location"
-msgstr "Exporter les emplacements"
 
 msgid "Export Locations"
 msgstr "Exporter les emplacements"
@@ -7562,12 +7539,6 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
-msgid "FOG cannot run a task with these images yet. You can make them now and deploy them after a later update."
-msgstr ""
-
-msgid "FOG cannot run a task with this image yet."
-msgstr ""
-
 msgid "FOG cannot store this subject."
 msgstr ""
 
@@ -7578,7 +7549,13 @@ msgstr "Canal"
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
+msgid "FOG could not set the domain of every LDAP server now."
+msgstr ""
+
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
+msgstr ""
+
+msgid "FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -7617,6 +7594,11 @@ msgstr "%s n'a pas pu être supprimé."
 msgid "FOG found no link to remove. Load the page again."
 msgstr "%s n'a pas pu être supprimé."
 
+#. translators: %1$d and %2$d count scopes
+#, php-format
+msgid "FOG has %1$d scopes. The DHCP Scopes page shows only the first %2$d, and it saves no scope until you delete some. Every host still uses its site."
+msgstr ""
+
 #, fuzzy
 msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr "%s n'existe pas. Veuillez relancer le programme d'installation de FOG."
@@ -7651,9 +7633,6 @@ msgstr ""
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
 msgstr ""
 
-msgid "FOG no longer serves this network after the next service pass."
-msgstr ""
-
 msgid "FOG records the checksum of every file of this image when the image is captured."
 msgstr ""
 
@@ -7679,6 +7658,14 @@ msgid "FOG sends all email through this command. It is sendmail_path in php.ini.
 msgstr ""
 
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
+
+#. translators: %s is a list of server names, each with its domain
+#, fuzzy, php-format
+msgid "FOG set the domain of these LDAP servers: %s."
+msgstr "Ce fichier est trop volumineux pour être un certificat."
+
+msgid "FOG sets the domain from the search base when you save."
 msgstr ""
 
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
@@ -8395,6 +8382,10 @@ msgstr "accès"
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
+
+#, fuzzy
+msgid "Full build number"
+msgstr "Numéro de série"
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr "Vous trouverez des instructions détaillées pour cette procédure et pour l'inscription directe depuis le menu de démarrage PXE, sans clé USB, dans le guide de démarrage sécurisé :"
@@ -9700,7 +9691,7 @@ msgid "Image %s uses the WIM file of another image, so it cannot have a storage 
 msgstr ""
 
 #, php-format
-msgid "Image %s uses the WIM file of another image. FOG cannot run a task with it yet."
+msgid "Image %s uses the WIM file of another image, so only a unicast deploy can use it."
 msgstr ""
 
 #, php-format
@@ -10068,9 +10059,6 @@ msgstr "Importer les diffusions"
 msgid "Import CSV or JSON"
 msgstr "Importer un fichier CSV"
 
-msgid "Import Capones"
-msgstr "Importer des capones"
-
 msgid "Import Database"
 msgstr "Importer la base de données"
 
@@ -10102,10 +10090,6 @@ msgstr "Importer les images"
 #, fuzzy
 msgid "Import LDAP"
 msgstr "hôte Lieu"
-
-#, fuzzy
-msgid "Import Location"
-msgstr "Importer les emplacements"
 
 msgid "Import Locations"
 msgstr "Importer les emplacements"
@@ -10862,9 +10846,6 @@ msgstr "La clé doit être une chaîne de caractères ou un index"
 msgid "Key must be an array of keys or a string."
 msgstr "La clé doit être un tableau de clés ou une chaîne de caractères."
 
-msgid "Key to match"
-msgstr "Clé de correspondance"
-
 msgid "Keys cached"
 msgstr "Clés mises en cache"
 
@@ -10969,11 +10950,6 @@ msgstr "Serveur LDAP mis à jour !"
 
 msgid "LDAP Servers"
 msgstr "Serveurs LDAP"
-
-#. translators: %d is a number of accounts
-#, php-format
-msgid "LDAP accounts that are not linked to a directory entry yet: %d. These people must sign in with the domain. FOG refuses them if another LDAP server has, or may have, a person with the same username."
-msgstr ""
 
 msgid "Label"
 msgstr ""
@@ -11367,10 +11343,6 @@ msgstr "Afficher tous les hôtes"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "Lister tous les %s"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "Lister tous les snapins"
 
 #, fuzzy
 msgid "List All Domains"
@@ -11833,7 +11805,7 @@ msgstr "Définir par défaut"
 msgid "Make primary"
 msgstr "Définir comme principal"
 
-msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, and FOG cannot run a task with it yet. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
+msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, so only a unicast deploy can use it. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
 msgstr ""
 
 msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
@@ -13375,16 +13347,6 @@ msgstr "Aucune adresse MAC utilisable"
 msgid "No viable storage groups found"
 msgstr "Aucun groupe de stockage viable trouvé"
 
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can sign in through these LDAP servers, because they have no domain and other servers do: %s."
-msgstr ""
-
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can then sign in through these LDAP servers, because they have no domain: %s."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
 msgstr "%1$s de %2$s sur %3$s : %4$s"
@@ -13439,6 +13401,9 @@ msgid "None of the selected hosts can be retried."
 msgstr "Hôtes sur Task"
 
 msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
+msgstr ""
+
+msgid "None yet. FOG sets it when somebody opens the sign-in page."
 msgstr ""
 
 #, fuzzy
@@ -13524,6 +13489,10 @@ msgstr "Non confirmé. MokManager a été ouvert pour ce certificat, mais aucun 
 #, fuzzy
 msgid "Not converted:"
 msgstr "Non enregistré"
+
+#, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
 
 #, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
@@ -13824,6 +13793,10 @@ msgstr "Aucun élément à purger selon la durée de conservation"
 msgid "Nothing to check against"
 msgstr "Aucun élément à purger selon la durée de conservation"
 
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
+
 msgid "Nothing to do on Storage Node Named"
 msgstr "Rien à faire sur le nœud de stockage nommé"
 
@@ -13841,6 +13814,9 @@ msgstr "Aucun élément à purger selon la durée de conservation"
 
 #, php-format
 msgid "Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here."
+msgstr ""
+
+msgid "Nothing was canceled. The request has no cancelconfirm field."
 msgstr ""
 
 msgid "Nothing was deleted. The items may already be gone."
@@ -13953,6 +13929,10 @@ msgstr "OU ajouté !"
 
 msgid "OU is a plugin that allows you to predefine OU's and associate with hosts."
 msgstr "OU est un plugin qui vous permet de prédéfinir des unités organisationnelles (OU) et de les associer à des hôtes."
+
+#, fuzzy
+msgid "OU plugin"
+msgstr "Téléverser un plugin"
 
 msgid "OU update failed!"
 msgstr "La mise à jour de l'OU a échoué !"
@@ -14361,9 +14341,6 @@ msgid "Optional. Leave empty to derive it from the type and address above. Examp
 msgstr "Facultatif. Laissez ce champ vide pour que la valeur soit déduite du type et de l'adresse ci-dessus. Exemples :"
 
 msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
-msgstr ""
-
-msgid "Optional. People add it to their name to sign in here, for example kim@example.com. When two or more servers have a domain, only servers with a domain are used."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
@@ -15674,9 +15651,6 @@ msgstr "Redémarrer"
 msgid "Reboot After Deploy"
 msgstr "Redémarrer après le déploiement"
 
-msgid "Reboot after deploy"
-msgstr "Redémarrer après le déploiement"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -15921,7 +15895,7 @@ msgid "Relay scopes and the route to each relay."
 msgstr ""
 
 #, php-format
-msgid "Relay: %1$d. Direct: %2$d."
+msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
 
 msgid "Release a host whose pairing was deleted"
@@ -17109,9 +17083,6 @@ msgstr "DN de recherche"
 msgid "Search DN did not return any results"
 msgstr "La recherche DN n'a renvoyé aucun résultat"
 
-msgid "Search Key"
-msgstr "Clé de recherche"
-
 msgid "Search Method"
 msgstr "Méthode de recherche"
 
@@ -17995,6 +17966,14 @@ msgstr "Connectez-vous avec %s"
 
 #, fuzzy
 msgid "Sign in with Kerberos"
+msgstr "Connectez-vous avec %s"
+
+#, fuzzy
+msgid "Sign in with a FOG account"
+msgstr "Connectez-vous avec %s"
+
+#, fuzzy
+msgid "Sign in with your directory account"
 msgstr "Connectez-vous avec %s"
 
 msgid "Sign-in failed"
@@ -19809,6 +19788,10 @@ msgstr "L’archive ne s’est pas extraite comme prévu."
 msgid "The LDAP server or the link was removed."
 msgstr "qui est vide"
 
+#, fuzzy
+msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr "Le plugin est installé et son schéma est à jour."
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -19820,6 +19803,10 @@ msgstr ""
 
 msgid "The OS the snapin runs on. Empty means any OS."
 msgstr ""
+
+#, fuzzy
+msgid "The OU plugin was not installed and active, so no OU was converted."
+msgstr "Le plugin est installé et son schéma est à jour."
 
 msgid "The PHP sockets extension is required to ping hosts"
 msgstr "L'extension PHP sockets est nécessaire pour effectuer un ping sur les hôtes."
@@ -19901,6 +19888,14 @@ msgstr ""
 msgid "The URL points at this server (%s)"
 msgstr "Il n'y a pas de %s sur ce serveur"
 
+#, php-format
+msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
+msgstr ""
+
+#, fuzzy
+msgid "The WIM file changed after this task was created. Create the task again."
+msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
+
 #, fuzzy
 msgid "The WIM file changed while FOG read it. Try again."
 msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
@@ -19942,9 +19937,6 @@ msgid "The account sign-in sources could not be read, so this change is refused.
 msgstr "Le compte rendu n'a pas pu être établi."
 
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
-msgstr ""
-
-msgid "The account stays reserved, and nobody can get this link back, because this LDAP server has no domain and other servers do. The account keeps its roles and its API tokens."
 msgstr ""
 
 #, fuzzy
@@ -20381,6 +20373,10 @@ msgstr "Impossible de lire l’archive."
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
+
+#, fuzzy
+msgid "The database did not store the change. Try again."
+msgstr "Impossible de lire l’archive."
 
 #, fuzzy
 msgid "The database refused a read. Nothing was restored."
@@ -20836,6 +20832,9 @@ msgstr ""
 msgid "The hosts changed. Reload the page and try again."
 msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
 
+msgid "The hosts that are pinned to this scope lose the pin. If FOG serves the network of the scope, it stops after the next service pass."
+msgstr ""
+
 #. translators: %1$d is a number of storage
 #. groups, %2$s the groups and their host counts
 #, php-format
@@ -20953,9 +20952,6 @@ msgstr "L'autorité de certification racine importée a été supprimée."
 #, fuzzy
 msgid "The image OS does not exist."
 msgstr "Le fichier n'existe pas."
-
-msgid "The image associated does not have a valid OS!"
-msgstr "L'image associée ne possède pas de système d'exploitation valide !"
 
 msgid "The image changed during the check, so no result is written"
 msgstr ""
@@ -21090,6 +21086,14 @@ msgstr "Le groupe de stockage attribué à l’image n’est pas valide."
 
 #, fuzzy, php-format
 msgid "The image that holds the WIM file of %s has no imported file."
+msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
+
+#, fuzzy, php-format
+msgid "The image that holds the WIM file of %s is missing or not enabled."
+msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
+
+#, fuzzy
+msgid "The image that was deployed, also when it uses the WIM file of another image."
 msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 
 #, fuzzy
@@ -21914,6 +21918,14 @@ msgstr "La recherche de cibles est indisponible."
 
 msgid "The plugin system is disabled"
 msgstr "Le système de plugins est désactivé"
+
+#, fuzzy
+msgid "The plugin system was turned off, so no OU was converted."
+msgstr "Le plugin est installé et son schéma est à jour."
+
+#, fuzzy
+msgid "The plugin system was turned off, so no location was converted."
+msgstr "Le plugin est installé et son schéma est à jour."
 
 msgid "The plugin system was turned off, so no rule was converted."
 msgstr ""
@@ -24035,6 +24047,10 @@ msgstr "qu’occupe cette image sur le serveur."
 msgid "This table then shows a past link. Remove it too to release the account."
 msgstr ""
 
+#, php-format
+msgid "This task deploys one edition of a WIM file. Its type cannot change to %s."
+msgstr ""
+
 msgid "This task is a Partclone image; it boots FOS, not WinPE."
 msgstr ""
 
@@ -24093,9 +24109,6 @@ msgstr "Ce nom est trop long."
 #, fuzzy
 msgid "This version is the same as the text in the editor."
 msgstr "Le nom d'hôte de ce serveur, tel qu'il est indiqué dans son certificat."
-
-msgid "This version of FOG cannot use a domain. Update FOG first, or clear the domain"
-msgstr ""
 
 #, fuzzy
 msgid "This version of FOG has no network scopes."
@@ -24348,9 +24361,6 @@ msgstr ""
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
 msgstr ""
 
-msgid "Two or more servers now have a domain, so people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr "Deux méthodes sont décrites dans le guide mentionné ci-dessus : une clé USB live avec le kit ci-dessus, ou le démarrage PXE du client et le choix de « Enregistrer la clé de démarrage sécurisé », qui récupère désormais MOK.der sur le réseau automatiquement, sans clé USB."
 
@@ -24532,12 +24542,6 @@ msgstr "Impossible de supprimer les éléments protégés"
 
 msgid "Unable to set LDAP role mapping."
 msgstr "Impossible de configurer le mappage des rôles LDAP."
-
-msgid "Unable to set action field"
-msgstr "Impossible de définir le champ d'action"
-
-msgid "Unable to set dmi field"
-msgstr "Impossible de définir le champ dmi"
 
 msgid "Unable to set ldap ports."
 msgstr "Impossible de configurer les ports LDAP."
@@ -25880,12 +25884,6 @@ msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: up
 msgstr ""
 
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
-msgstr ""
-
-msgid "With this change no administrator could sign in to FOG any more, because two or more LDAP servers would have a domain. First create a local administrator, or give a domain to the server that an administrator signs in with."
-msgstr ""
-
-msgid "With this change you could not sign in to FOG any more, because two or more LDAP servers would have a domain. Sign out and in again, so that FOG links your account to your LDAP server. Then give that server a domain first. If FOG still refuses, use a local administrator account."
 msgstr ""
 
 msgid "Within 30 days"
@@ -27586,6 +27584,12 @@ msgstr "Cette fonctionnalité a été supprimée dans FOG 1.6. Désormais, un gr
 msgid "was retired in FOG 1.9. \"Deploy by Hardware Model\" on the boot menu replaces it: put images on a hardware model. The upgrade to FOG 1.9 converts the rules of an active Capone, and the Audit Log says what it did not convert."
 msgstr ""
 
+msgid "was retired in FOG 1.9. A site on the DHCP Scopes page replaces it: give the site its storage nodes, and choose the site on the host. The upgrade to FOG 1.9 converts the locations of an active Location plugin, and the Audit Log says what it did not convert."
+msgstr ""
+
+msgid "was retired in FOG 1.9. The Organizational Unit of the host replaces it, and Directory Groups can set it for you. The upgrade to FOG 1.9 writes the OUs of an active OU plugin into its hosts."
+msgstr ""
+
 msgid "webhook attempt"
 msgstr ""
 
@@ -27660,6 +27664,9 @@ msgstr[1] "Problème"
 #, php-format
 #~ msgid "%s is required"
 #~ msgstr "%s est requis"
+
+#~ msgid "A dmi field must be set!"
+#~ msgstr "Un champ DMI doit être défini !"
 
 #, fuzzy
 #~ msgid "A filter must be specified"
@@ -27793,6 +27800,9 @@ msgstr[1] "Problème"
 #~ msgid "Add accesscontrol failed!"
 #~ msgstr "Ajouter SnapIn a échoué!"
 
+#~ msgid "Add capone failed!"
+#~ msgstr "L'ajout de capone a échoué !"
+
 #~ msgid "Advanced"
 #~ msgstr "Avancé"
 
@@ -27831,6 +27841,10 @@ msgstr[1] "Problème"
 #~ msgid "An image was created."
 #~ msgstr "L'image attribuée est protégée"
 
+#, fuzzy
+#~ msgid "Another LDAP server has this domain already"
+#~ msgstr "Un rôle portant ce nom existe déjà !"
+
 #~ msgid "Applications"
 #~ msgstr "Applications"
 
@@ -27868,6 +27882,39 @@ msgstr[1] "Problème"
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Impossible de se connecter à la base de données"
 
+#~ msgid "Capone"
+#~ msgstr "Capone"
+
+#~ msgid "Capone Create Fail"
+#~ msgstr "Échec de la création de Capone"
+
+#~ msgid "Capone Create Success"
+#~ msgstr "Création de Capone réussie"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "Déploiement Capone"
+
+#~ msgid "Capone Management"
+#~ msgstr "Gestion Capone"
+
+#~ msgid "Capone Update Fail"
+#~ msgstr "Échec de la mise à jour de Capone"
+
+#~ msgid "Capone Update Success"
+#~ msgstr "Mise à jour de Capone réussie"
+
+#~ msgid "Capone added!"
+#~ msgstr "Capone ajouté !"
+
+#~ msgid "Capone schema"
+#~ msgstr "Schéma de Capone"
+
+#~ msgid "Capone update failed!"
+#~ msgstr "La mise à jour de Capone a échoué !"
+
+#~ msgid "Capone updated!"
+#~ msgstr "Capone a été mis à jour !"
+
 #~ msgid "Channel not found"
 #~ msgstr "Canal introuvable"
 
@@ -27902,6 +27949,9 @@ msgstr[1] "Problème"
 #~ msgid "Could not read snapin file"
 #~ msgstr "Impossible de lire le fichier tmp."
 
+#~ msgid "Create New Capone"
+#~ msgstr "Créer un nouveau Capone"
+
 #, fuzzy
 #~ msgid "Create New Host Ext"
 #~ msgstr "Créer un nouveau %s"
@@ -27916,6 +27966,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Currently imported"
 #~ msgstr "Enregistrements courants"
+
+#~ msgid "DMI Field"
+#~ msgstr "Champ DMI"
 
 #, fuzzy
 #~ msgid "Database connection unavailable"
@@ -27955,9 +28008,21 @@ msgstr[1] "Problème"
 #~ msgid "Domain username"
 #~ msgstr "Domaine Nom d'utilisateur"
 
+#~ msgid "Edit Capone"
+#~ msgstr "Modifier Capone"
+
+#~ msgid "Edit Capone ID"
+#~ msgstr "Modifier l'identifiant de Capone"
+
 #, fuzzy
 #~ msgid "Edit MAC Address Description"
 #~ msgstr "Description du site"
+
+#~ msgid "Editing Capone ID"
+#~ msgstr "Modification de l'identifiant Capone"
+
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Modifier les paramètres globaux de Capone"
 
 #~ msgid "End"
 #~ msgstr "Fin"
@@ -27977,12 +28042,19 @@ msgstr[1] "Problème"
 #~ msgid "Estimated FOG Sites"
 #~ msgstr "Sites FOG estimés"
 
+#~ msgid "Export Capones"
+#~ msgstr "Exporter les entrées Capone"
+
 #~ msgid "Export Configuration"
 #~ msgstr "Exporter la configuration"
 
 #, fuzzy
 #~ msgid "Export LDAP Settings"
 #~ msgstr "hôte Lieu"
+
+#, fuzzy
+#~ msgid "Export Location"
+#~ msgstr "Exporter les emplacements"
 
 #, fuzzy
 #~ msgid "Export Rules"
@@ -28306,12 +28378,19 @@ msgstr[1] "Problème"
 #~ msgid "Imaging History"
 #~ msgstr "Hôte Histoire Imaging"
 
+#~ msgid "Import Capones"
+#~ msgstr "Importer des capones"
+
 #~ msgid "Import Configuration"
 #~ msgstr "Importer la configuration"
 
 #, fuzzy
 #~ msgid "Import LDAP Settings"
 #~ msgstr "hôte Lieu"
+
+#, fuzzy
+#~ msgid "Import Location"
+#~ msgstr "Importer les emplacements"
 
 #, fuzzy
 #~ msgid "Import Reports"
@@ -28373,6 +28452,9 @@ msgstr[1] "Problème"
 #~ msgid "Kernels present on disk"
 #~ msgstr "Kernel versions"
 
+#~ msgid "Key to match"
+#~ msgstr "Clé de correspondance"
+
 #~ msgid "Kill"
 #~ msgstr "Terminer le processus"
 
@@ -28399,6 +28481,10 @@ msgstr[1] "Problème"
 
 #~ msgid "List"
 #~ msgstr "Liste"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "Lister tous les snapins"
 
 #~ msgid "Log contents."
 #~ msgstr "Contenu du journal."
@@ -28567,6 +28653,9 @@ msgstr[1] "Problème"
 #~ msgid "RESOURCES"
 #~ msgstr "RESSOURCES"
 
+#~ msgid "Reboot after deploy"
+#~ msgstr "Redémarrer après le déploiement"
+
 #, fuzzy
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "Échec de la suppression"
@@ -28651,6 +28740,9 @@ msgstr[1] "Problème"
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Par défaut Taux de rafraîchissement"
 
+#~ msgid "Search Key"
+#~ msgstr "Clé de recherche"
+
 #~ msgid "Server Shell"
 #~ msgstr "Shell du serveur"
 
@@ -28659,6 +28751,14 @@ msgstr[1] "Problème"
 
 #~ msgid "Should anything go wrong"
 #~ msgstr "Si quelque chose tourne mal"
+
+#, fuzzy
+#~ msgid "Sign in to"
+#~ msgstr "Connectez-vous avec %s"
+
+#, fuzzy
+#~ msgid "Sign in to (optional)"
+#~ msgstr "Expire"
 
 #, fuzzy
 #~ msgid "Site Association"
@@ -28788,6 +28888,9 @@ msgstr[1] "Problème"
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "Il n'y a pas de groupes sur ce serveur."
 
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "L'image associée ne possède pas de système d'exploitation valide !"
+
 #~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 #~ msgstr "Les objets auxquels appliquer ces valeurs. Une liste vide ou absente ne correspond à rien et ne modifie rien."
 
@@ -28825,6 +28928,10 @@ msgstr[1] "Problème"
 
 #~ msgid "There are no snapins associated with this host"
 #~ msgstr "Aucun snapin n'est associé à cet hôte."
+
+#, fuzzy
+#~ msgid "This FOG server"
+#~ msgstr "Ce serveur FOG"
 
 #, fuzzy
 #~ msgid "This links the identity to the account."
@@ -28867,6 +28974,12 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
 #~ msgstr "Impossible de définir la profondeur des groupes imbriqués."
+
+#~ msgid "Unable to set action field"
+#~ msgstr "Impossible de définir le champ d'action"
+
+#~ msgid "Unable to set dmi field"
+#~ msgstr "Impossible de définir le champ dmi"
 
 #, fuzzy
 #~ msgid "Unable to set user filter."
