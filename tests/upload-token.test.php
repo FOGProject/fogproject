@@ -175,10 +175,10 @@ $t->check(
     [[7, '001122334455']] === $prep
 );
 
-$pinnedPool = ['path' => '/pool', 'ftppath' => '/pool', 'uuid' => 'pool-id'];
+$pinnedPool = ['path' => '/pool', 'ftppath' => '/pool-alias', 'uuid' => 'pool-id'];
 $pinnedTask = ['capturePathID' => 23];
 list($v, , , $prep) = $run([
-    'node' => ['path' => '/pool', 'ftppath' => '/pool'],
+    'node' => ['path' => '/pool', 'ftppath' => '/pool-alias'],
     'task' => $pinnedTask,
     'pool' => $pinnedPool,
 ]);

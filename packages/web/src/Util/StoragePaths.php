@@ -668,7 +668,9 @@ class StoragePaths extends FOGBase
         $local = FosTlsPin::isLocalHost((string)$node->get('ip'));
         $pool = self::capturePool($nodeID, $poolID, $local);
         if ($local) {
-            if (realpath($pool['ftppath']) !== $pool['path']) {
+            $root = @stat($pool['path']);
+            $alias = @stat($pool['ftppath']);
+            if (!$root || !$alias || $root['dev'] !== $alias['dev'] || $root['ino'] !== $alias['ino']) {
                 throw new \RuntimeException(_('The capture pool and its SFTP alias do not name the same folder'));
             }
             self::assertPoolWrite($nodeID, $pool['path']);

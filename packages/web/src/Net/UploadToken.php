@@ -327,12 +327,11 @@ class UploadToken extends FOGBase
         if ((int)$StorageNode->get('id') !== (int)$Task->get('storagenodeID')) {
             return null;
         }
-        // The endpoint writes under the root path, and the mint and the move
-        // use the FTP path. When they name different folders, the move would
-        // never find what the endpoint wrote.
-        if (rtrim((string)$StorageNode->get('ftppath'), '/')
-            !== rtrim((string)$StorageNode->get('path'), '/')
-        ) {
+        // Legacy tasks have no filesystem identity to prove that distinct
+        // names reach one folder. For a pinned task prepareFolder verifies
+        // the mount and that both names reach the same directory.
+        $pin = (int)$Task->get('capturePathID');
+        if (!$pin && rtrim((string)$StorageNode->get('ftppath'), '/') !== rtrim((string)$StorageNode->get('path'), '/')) {
             return null;
         }
         if (1 !== (int)$StorageNode->get('acceptUpload')
@@ -345,11 +344,11 @@ class UploadToken extends FOGBase
             return null;
         }
         $connection = ContentToken::nodeConnection($StorageNode, $ip, $io);
-        if (null === $connection || (int)$Task->get('capturePathID') < 1) {
+        if (null === $connection || !$pin) {
             return $connection;
         }
         try {
-            $pool = $io['capturePool']((int)$StorageNode->get('id'), (int)$Task->get('capturePathID'));
+            $pool = $io['capturePool']((int)$StorageNode->get('id'), $pin);
         } catch (\RuntimeException $e) {
             return null;
         }
