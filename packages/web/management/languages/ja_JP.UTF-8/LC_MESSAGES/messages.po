@@ -587,6 +587,11 @@ msgstr "スナップイン転送ログ"
 msgid "%s Sync Path Transfer Log"
 msgstr "スナップイン転送ログ"
 
+#. translators: %s is the sentence that gives the reason
+#, php-format
+msgid "%s This upload is kept in the capture folder, and nothing was moved or deleted."
+msgstr ""
+
 #, php-format
 msgid "%s added. Install it to set up its database."
 msgstr "%s を追加しました。データベースを設定するにはインストールしてください。"
@@ -18141,6 +18146,14 @@ msgstr ""
 
 #, php-format
 msgid "The folder of image %1$s contains the folder of image %2$s, so this capture would remove the files of %2$s. Nothing was moved or deleted. Change the image path of %1$s to a folder of its own."
+msgstr ""
+
+#, php-format
+msgid "The folder of image %1$s is, holds or is part of the image store of storage node %2$s, so a capture of %1$s would remove files that this store needs. Change the image path of %1$s to a folder of its own."
+msgstr ""
+
+#, php-format
+msgid "The folder of image %1$s is, or contains, the folder of image %2$s in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own."
 msgstr ""
 
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
