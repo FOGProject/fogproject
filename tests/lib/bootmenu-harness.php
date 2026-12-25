@@ -259,7 +259,7 @@ class StubTask extends StubModel
     /**
      * Returns the image being deployed or captured.
      *
-     * @return Image
+     * @return BootMenuImageStub
      */
     public function getImage()
     {
@@ -267,9 +267,9 @@ class StubTask extends StubModel
         // task loads its image by that column.
         $imageID = $this->data['imageID'] ?? null;
         if (null !== $imageID && isset(Route::$rows['imagesbyid'][$imageID])) {
-            return new Image($imageID);
+            return new BootMenuImageStub($imageID);
         }
-        return new Image((array)($this->data['image'] ?? []));
+        return new BootMenuImageStub((array)($this->data['image'] ?? []));
     }
     /**
      * Returns the node the task records: the one its storagenodeID names.
@@ -382,7 +382,7 @@ class TaskType extends StubModel
 /**
  * Image stub, with the two type lookups getTasking() chains through.
  */
-class Image extends StubModel
+class BootMenuImageStub extends StubModel
 {
     /**
      * Instantiates the image from its fields, or from an id a scenario named
@@ -490,6 +490,8 @@ class Image extends StubModel
         );
     }
 }
+
+class_alias(BootMenuImageStub::class, 'FOG\\Items\\Image');
 
 /**
  * Storage group stub.
@@ -1106,7 +1108,7 @@ class MulticastSession extends StubModel implements \JsonSerializable
     /**
      * The image the session streams, from the scenario's image fields.
      *
-     * @return Image
+     * @return BootMenuImageStub
      */
     public function getImage()
     {
@@ -1331,11 +1333,11 @@ class StubHost extends StubModel
      *
      * An Image, not a bare record: the boot menu asks it for its type (#2640).
      *
-     * @return Image
+     * @return BootMenuImageStub
      */
     public function getImage()
     {
-        return new Image((array)($this->data['image'] ?? []));
+        return new BootMenuImageStub((array)($this->data['image'] ?? []));
     }
     /**
      * Every MAC on the host.
@@ -2625,7 +2627,7 @@ class StoragePaths
     /** @var array<int, string|false|null> Root, a database fault, or a refusal by node ID. */
     public static $roots = [];
 
-    public static function resolve(Image $image, StorageNode $node, bool $checkLocalMount = false): array
+    public static function resolve(BootMenuImageStub $image, StorageNode $node, bool $checkLocalMount = false): array
     {
         $id = (int)$node->get('id');
         $path = array_key_exists($id, self::$roots) ? self::$roots[$id] : (string)$node->get('path');
