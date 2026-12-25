@@ -74,7 +74,7 @@ function hostHeaderRow($pingActive)
     $page = new HostManagement();
     $row = $page->buildHeaderRow();
     preg_match_all('/<th\b[^>]*>/', $row, $ths);
-    preg_match_all('/data-col="([^"]+)"/', $row, $cols);
+    preg_match_all('/data-(?:col|host-asset)="([^"]+)"/', $row, $cols);
 
     return [count($ths[0]), $cols[1]];
 }

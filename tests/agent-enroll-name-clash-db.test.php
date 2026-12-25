@@ -101,6 +101,11 @@ $t->check('control: a free name enrolls as pending (got: ' . $answer . ')', 0 ==
 $row = $hostByName('free-agent');
 $t->check('control: the pending host exists', false !== $row && 1 === (int)$row['hostPending']);
 $t->check('control: the enrollment row is stored', 1 === $enrollRows($fp));
+// #3089: it enrolled here, so it belongs to this server.
+$t->check(
+    'control: the pending host is marked local',
+    'local' === $pdo->query("SELECT `hostExportOrigin` FROM `hosts` WHERE `hostName` = 'free-agent'")->fetchColumn()
+);
 
 // The race, last: the name is free when the loop looks, taken when the host
 // is inserted.

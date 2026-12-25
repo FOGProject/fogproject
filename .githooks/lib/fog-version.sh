@@ -71,6 +71,15 @@ release_base() {
     esac
 }
 
+# Where the Beta count starts: the 1.6.0 release commit. It must never move.
+# Counted from master, the number DROPPED at every release, because a release
+# moves master forward: 1.9.0-beta.1923 would have become about 1060 (GH-3648),
+# and a Beta server on 1923 would have seen no update until the count passed
+# 1923 again. Every working-* line contains this commit, so a new line needs no
+# change here. UpdateInformation::BETA_BASE and tools/fetch-versions.sh in
+# FOGProject/fogproject.org carry the same value.
+beta_base=e445a422e9512ffe1a8e8ab57490dde1165f7de5
+
 branchon=$(echo "$gitbranch" | awk -F'-' '{print $1}')
 branchend=$(echo "$gitbranch" | awk -F'-' '{print $2}')
 
@@ -84,7 +93,8 @@ branchend=$(echo "$gitbranch" | awk -F'-' '{print $2}')
 # ignores a failure. master sits on the release commit, so the two counts
 # agree when master is current.
 #
-# The other count-based arms count from master. So does the dev arm when no
+# The working arm counts from beta_base, above. The feature arm counts from
+# master. So does the working arm without that commit, and the dev arm when no
 # tag has the base's name, or HEAD does not reach that tag (a pull request's
 # merge ref).
 gitcount=""
@@ -96,6 +106,11 @@ case "$branchon" in
             && git rev-parse -q --verify "refs/tags/${devbase}^{commit}" >/dev/null \
             && git merge-base --is-ancestor "refs/tags/${devbase}" HEAD; then
             gitcount=$(git rev-list "refs/tags/${devbase}..HEAD" --count)
+        fi
+        ;;
+    working)
+        if git merge-base --is-ancestor "$beta_base" HEAD 2>/dev/null; then
+            gitcount=$(git rev-list "$beta_base..HEAD" --count)
         fi
         ;;
 esac

@@ -17,7 +17,9 @@
  *   - only the newest Deploy counts: an older complete one followed by a newer
  *     one that is not complete answers want false;
  *   - a Deploy that ended before the hash was stored answers want false;
- *   - the pure helper State::factPredatesDeploy() on its edge inputs.
+ *   - the pure helper State::factPredatesDeploy() on its edge inputs;
+ *   - an identical hardware block moves the time of the last hardware report,
+ *     and a blank one does not (#3089).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * The database is fog_factsdeploy_test_<pid>.
@@ -75,6 +77,8 @@ foreach ($manifest['tables'] as $table => $spec) {
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 
+// The name the application asks information_schema about must be this one.
+putenv('FOG_DIRECTORY_TEST_DB=' . $db);
 directoryTestBindPdodb($pdo);
 FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
 $pdo->exec("INSERT INTO hosts (hostID, hostName) VALUES (1, 'reimaged')");
@@ -190,6 +194,48 @@ $t->check('helper: an empty stored time with a real end is true', true === State
 $t->check('helper: an unreadable stored time is true', true === State::factPredatesDeploy('not a date', $mid));
 $t->check('helper: a stored time before the end is true', true === State::factPredatesDeploy($old, $mid));
 $t->check('helper: a stored time after the end is false', false === State::factPredatesDeploy('2020-08-01 00:00:00', $mid));
+
+// ---------------------------------------------------------------------------
+// 7. The time of the last hardware report (#3089). An identical block never
+// reaches InventoryFacts::report(), and it is a report all the same.
+// ---------------------------------------------------------------------------
+$reset();
+$pdo->exec('DELETE FROM inventory');
+$hardware = ['sysman' => 'Lenovo', 'sysserial' => 'S-1'];
+$collected = static function () use ($pdo) {
+    return $pdo->query('SELECT iObservedAt FROM inventory WHERE iHostID = 1')->fetchColumn();
+};
+$age = static function () use ($pdo, $old) {
+    $pdo->exec("UPDATE inventory SET iObservedAt = '$old' WHERE iHostID = 1");
+};
+$hash = static function () use ($pdo) {
+    return $pdo->query("SELECT hfsHash FROM hostFactState WHERE hfsKind = 'inventory'")->fetchColumn();
+};
+$first = State::facts($hostFor(), ['inventory' => $hardware]);
+$t->check('collected: the first block sets the time', is_string($collected()) && false === $first['want_inventory']);
+$age();
+$before = $hash();
+State::facts($hostFor(), ['inventory' => $hardware]);
+$t->check('collected: the same block again moves the time', $collected() > $old && $before === $hash());
+$age();
+State::facts($hostFor(), []);
+$t->check('collected: a poll without the block leaves the time', $old === $collected());
+State::facts($hostFor(), ['software' => $block]);
+State::facts($hostFor(), ['software' => $block]);
+$t->check('collected: the same block of another kind leaves the time', $old === $collected());
+$blank = ['sysman' => '', 'sysserial' => ' '];
+State::facts($hostFor(), ['inventory' => $blank]);
+$age();
+State::facts($hostFor(), ['inventory' => $blank]);
+$t->check('collected: the same blank block again leaves the time', $old === $collected());
+// What the schema step does to the hash: the server asks, once.
+$pdo->exec("UPDATE hostFactState SET hfsHash = '' WHERE hfsKind = 'inventory'");
+$asked = State::facts($hostFor(), []);
+$sent = State::facts($hostFor(), ['inventory' => $hardware]);
+$t->check(
+    'collected: an emptied hash makes the server ask, and the answer sets the time',
+    true === $asked['want_inventory'] && false === $sent['want_inventory'] && $collected() > $old
+);
 
 Seat::$current = null;
 
