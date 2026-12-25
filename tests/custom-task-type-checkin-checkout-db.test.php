@@ -290,10 +290,12 @@ foreach ([
     $t->check("also when it is forced ($got)", false !== strpos($got, 'is not verified'));
     $setting->execute(['IMAGEVERIFYDEPLOYPOLICY', 'off']);
 
+    // Still in force. Near, because a TIMESTAMP ends in 2038 on MariaDB 10.5 and MySQL.
     $id = $add($typeID, 1);
+    $until = FOGBase::niceDate('+1 day')->format('Y-m-d H:i:s');
     $pdo->exec(
         'INSERT INTO `nfsFailures` (`nfNodeID`, `nfTaskID`, `nfHostID`, `nfGroupID`, `nfDateTime`)'
-        . " VALUES (1, $id, $id, 1, '2099-01-01 00:00:00')"
+        . " VALUES (1, $id, $id, 1, '$until')"
     );
     $got = $ask('checkin', $id, $kind);
     $t->check(
