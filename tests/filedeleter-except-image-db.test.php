@@ -331,6 +331,163 @@ $t->check(
     FileDeleter::USED === $out['result'] && $out['retry'] && !in_array('/images/img5.movetmp.img9.gen1', $ssh->deleted, true)
 );
 
+// The same folder through another storage node record of the machine. Record 2
+// is in group 2. Its image store can be in the one of record 1, the folder can
+// be in it, and it can have another name of the machine.
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (2, 'g2')");
+/**
+ * Seed image 5 with a path, and record 2.
+ *
+ * @param string $path    the path of image 5, '' for no such image
+ * @param string $store   the FTP path of record 2
+ * @param array  $images  the images of group 2, id => path
+ * @param string $host    the address of record 2
+ * @param int    $enabled 1 for an enabled record 2
+ *
+ * @return void
+ */
+$second = static function (string $path, string $store, array $images = [], string $host = '10.9.0.1', int $enabled = 1) use ($seed, $pdo, $ssh) {
+    $seed(('' === $path ? [] : [5 => $path]) + $images);
+    $pdo->exec('DELETE FROM `imageOnNode`');
+    $pdo->exec('DELETE FROM `storageNodePaths`');
+    $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` <> 1');
+    foreach (array_keys($images) as $id) {
+        $pdo->exec("UPDATE `imageGroupAssoc` SET `igaStorageGroupID` = 2 WHERE `igaImageID` = $id");
+    }
+    $pdo->prepare(
+        'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`,'
+        . " `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`) VALUES (2, 'n2', 2, '/', ?, ?, ?, 'u', 'p')"
+    )->execute([$store, (string)$enabled, $host]);
+    $ssh->tree = ['/images' => ['img5', 'branch'], '/images/img5' => [], '/images/branch' => ['win'], '/images/branch/win' => []];
+};
+$pool = static function (int $id, int $nodeID, string $ftpPath, int $enabled = 1) use ($pdo) {
+    $pdo->prepare('INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`, `snpEnabled`) VALUES (?, ?, ?, ?, ?)')
+        ->execute([$id, $nodeID, "/web$ftpPath", $ftpPath, $enabled]);
+};
+$place = static function (int $imageID, int $nodeID, int $poolID, int $moving = 0) use ($pdo) {
+    $pdo->exec("INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`, `ionMoving`) VALUES ($imageID, $nodeID, $poolID, $moving)");
+};
+$live9 = 'image image9 (id 9) still uses it';
+$holds = 'it holds the image store /images/branch of the storage node n2';
+$none = static function () {
+};
+// what => [record 2, the path, more rows, the answer, the text]
+foreach ([
+    'a store in the store, its image has the folder' => [['branch/win', '/images/branch', [9 => 'win']], 'branch/win', $none, FileDeleter::USED, $live9],
+    'a store in the store, its image is in the folder' => [['branch/win', '/images/branch', [9 => 'WIN/x']], 'branch/win', $none, FileDeleter::USED, $live9],
+    'a store in the store, its image has another folder' => [['branch/win', '/images/branch', [9 => 'wi']], 'branch/win', $none, FileDeleter::DELETED, ''],
+    'the folder is a store' => [['branch', '/images/branch/', [9 => 'win']], 'branch', $none, FileDeleter::USED, $holds],
+    'the folder is a store that has no image' => [['branch', '/images/branch'], 'branch', $none, FileDeleter::USED, $holds],
+    'the folder is a disabled store' => [['branch', '/images/branch', [], '10.9.0.1', 0], 'branch', $none, FileDeleter::USED, $holds],
+    'a store is in the folder' => [['branch', '/images/branch/x/y'], 'branch', $none, FileDeleter::USED, 'the image store /images/branch/x/y of'],
+    'a store with a longer name' => [['branch', '/images/branch2', [9 => 'win']], 'branch', $none, FileDeleter::DELETED, ''],
+    'a store with a shorter name' => [['branch/win', '/images/bran', [9 => 'ch/win']], 'branch/win', $none, FileDeleter::DELETED, ''],
+    'the store is in the other one' => [['img5', '/', [9 => 'images/img5']], 'img5', $none, FileDeleter::USED, $live9],
+    'a store in the store, on another machine' => [['branch', '/images/branch', [9 => 'win'], '10.9.0.2'], 'branch', $none, FileDeleter::DELETED, ''],
+    'a record with no FTP path' => [['branch', '', [9 => 'branch']], 'branch', $none, FileDeleter::DELETED, ''],
+    'a pool in the store, its image has the folder' => [['branch/win', '/other', [9 => 'win']], 'branch/win', static function () use ($pool, $place) {
+        $pool(1, 2, '/images/branch');
+        $place(9, 2, 1);
+    }, FileDeleter::USED, $live9],
+    'the folder is a disabled pool of this record' => [['branch', '/other'], 'branch', static function () use ($pool) {
+        $pool(1, 1, '/images/branch', 0);
+    }, FileDeleter::USED, 'the image store /images/branch of the storage node n1'],
+    'the image is on another pool of the record' => [['img5', '/images', [9 => 'img5'], 'other.invalid'], 'img5', static function () use ($pdo, $pool, $place) {
+        $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.9.0.1', `ngmFTPPath` = '/' WHERE `ngmID` = 2");
+        $pool(1, 2, '/images');
+        $pool(2, 2, '/far');
+        $place(9, 2, 2);
+    }, FileDeleter::DELETED, ''],
+    'the image moves between two pools' => [['img5', '/', [9 => 'img5']], 'img5', static function () use ($pool, $place) {
+        $pool(1, 2, '/images');
+        $pool(2, 2, '/far');
+        $place(9, 2, 2, 1);
+    }, FileDeleter::USED, $live9],
+    'an image that is on the record and not in its group' => [['img5', '/far', [9 => 'img5']], 'img5', static function () use ($pdo, $pool, $place) {
+        $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (3, 'g3')");
+        $pdo->exec('UPDATE `imageGroupAssoc` SET `igaStorageGroupID` = 3 WHERE `igaImageID` = 9');
+        $pool(1, 1, '/images');
+        $place(9, 1, 1);
+    }, FileDeleter::USED, $live9],
+    'an image in Recently Deleted, in a store in the store' => [['branch/win', '/images/branch'], 'branch/win', static function () use ($pdo) {
+        binImage($pdo, 9, 'binned', 'win', 2);
+    }, FileDeleter::USED, 'image binned (id 9) in Recently Deleted still needs it'],
+    'an image in Recently Deleted, in a pool' => [['branch/win', '/other'], 'branch/win', static function () use ($pdo, $pool) {
+        $pool(1, 2, '/images/branch');
+        binImage($pdo, 9, 'binned', 'win', 2);
+    }, FileDeleter::USED, 'image binned (id 9) in Recently Deleted still needs it'],
+    'only the image itself, on two records' => [['img5', '/images'], 'img5', static function () use ($pdo) {
+        $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (5, 2, 0)');
+    }, FileDeleter::DELETED, ''],
+] as $what => list($of, $path, $more, $result, $says)) {
+    // The job of image 5, then a normal delete: its image row is gone.
+    foreach ([5, 0] as $except) {
+        $second(...array_replace($of, 0 === $except ? [''] : []));
+        if (0 !== $except || 'only the image itself, on two records' !== $what) {
+            $more();
+        }
+        $out = $run($path, $except);
+        $check("$what, with the ID $except", $out, $result, FileDeleter::DELETED === $result ? ["/images/$path"] : [], $says);
+        $t->check("$what, with the ID $except: the retry", $out['retry'] === (false !== strpos($says, 'Recently Deleted')));
+        $pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` = 3');
+    }
+}
+// One machine by address and by name. Record 2 is disabled.
+$node->ip = '127.0.0.1';
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '127.0.0.1' WHERE `ngmID` = 1");
+$second('img5', '/images', [9 => 'img5'], 'localhost', 0);
+$check('a disabled record with the name of the machine, a live image', $run(), FileDeleter::USED, [], $live9);
+foreach ([5 => 'img5', 0 => ''] as $except => $path) {
+    $second($path, '/images', [], 'localhost', 0);
+    binImage($pdo, 9, 'binned', 'img5', 2);
+    $out = $run('img5', $except);
+    $check(
+        "a disabled record with the name of the machine, an image in Recently Deleted, with the ID $except",
+        $out,
+        FileDeleter::USED,
+        [],
+        'image binned (id 9) in Recently Deleted still needs it'
+    );
+    $t->check("that row is tried again, with the ID $except", $out['retry']);
+}
+$node->ip = '10.9.0.1';
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.9.0.1' WHERE `ngmID` = 1");
+// A restore between the two reads.
+$second('branch/win', '/images/branch');
+binImage($pdo, 9, 'binned', 'win', 2);
+BinReadStatement::arm($pdo, 0, static function () use ($pdo) {
+    $pdo->exec('DELETE FROM `deletedObjects`');
+    $pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (9, 'image9', 'win')");
+    $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (9, 2, 1)');
+});
+$out = $run('branch/win');
+$t->check('the restore came between the two reads', BinReadStatement::disarm());
+$check('a restore on the other record between the two reads: the folder stays', $out, FileDeleter::USED, [], $live9);
+// A kept copy beside the folder that is the folder of an image there.
+$second('img5', '/images/', [9 => 'img5.movetmp.img5.gen1'], '10.9.0.1');
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/' WHERE `ngmID` = 2");
+$pdo->exec("UPDATE `images` SET `imagePath` = 'images/img5.movetmp.img5.gen1' WHERE `imageID` = 9");
+$ssh->tree['/images'] = ['img5', 'img5.movetmp', 'img5.movetmp.img5.gen1'];
+$out = $run();
+$t->check(
+    'a kept copy that an image has as its folder through another record stays: ' . json_encode($ssh->deleted),
+    ['/images/img5', '/images/img5.movetmp'] === $ssh->deleted && false !== strpos($out['log'], $live9)
+);
+// A copy with no ID goes by the path of the image, also there.
+$second('', '/', [9 => 'images/img5']);
+$ssh->tree['/images/img5.movetmp'] = [];
+$check('a kept copy with no ID of an image on another record', $run('img5.movetmp', 0), FileDeleter::USED, [], $live9);
+// A read that fails.
+foreach (['storageNodePaths', 'imageOnNode'] as $table) {
+    $second('branch/win', '/images/branch');
+    $pdo->exec("RENAME TABLE `$table` TO `gone_$table`");
+    $out = $run('branch/win');
+    $check("$table cannot be read: failed, nothing deleted", $out, FileDeleter::FAILED, [], 'could not check whether another image uses it');
+    $t->check("$table cannot be read: retry", $out['retry']);
+    $pdo->exec("RENAME TABLE `gone_$table` TO `$table`");
+}
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` <> 1');
+
 // A path that could be the image store itself, or leave it. Each is refused
 // before the node is asked for anything.
 foreach (['', ' ', '/', '/images/img5', '\\img5', '.', '..', './img5', 'img5/.', 'img5/..', '../img5', 'a/../img5', 'a\\..\\img5'] as $path) {

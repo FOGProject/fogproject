@@ -220,9 +220,9 @@ class ImageEngineChange extends FOGBase
      *
      * @internal
      *
-     * @return array ['preview' => as preview(), 'places' => the keys of
-     *               survey() with data that a job may delete, [] without
-     *               $withData]
+     * @return array ['preview' => as preview(), 'folders' => the key of each
+     *               place of survey() with data that a job may delete => the
+     *               full paths of that data, [] without $withData]
      */
     public static function look(Image $Image, bool $withData): array
     {
@@ -243,13 +243,16 @@ class ImageEngineChange extends FOGBase
         foreach ($survey['skipped'] as $nodeID => $name) {
             $notChecked[] = self::mayNameNode($nodeID) ? $name : _('a storage node that you cannot see');
         }
-        $places = array_values(array_unique(array_column($data, 'key')));
+        $folders = [];
+        foreach ($data as $found) {
+            $folders[$found['key']][] = $found['folder'];
+        }
         $preview = [
             'from' => (string)$Image->get('engine'),
             'to' => $to,
             'name' => (string)$Image->get('name'),
             'allowed' => [] === $refusals,
-            'token' => [] === $refusals ? self::token($Image, $survey, $places, $generations) : '',
+            'token' => [] === $refusals ? self::token($Image, $survey, $folders, $generations) : '',
             'refusals' => $refusals,
             'warnings' => self::_warnings($Image, $to),
             'schedules' => ImagingEngine::WIM === $to ? self::_schedules((int)$Image->get('id')) : [],
@@ -267,7 +270,7 @@ class ImageEngineChange extends FOGBase
             }, $data);
             $preview['generations'] = array_values(array_unique(array_column($generations, 'generation')));
         }
-        return ['preview' => $preview, 'places' => $places];
+        return ['preview' => $preview, 'folders' => $folders];
     }
     /**
      * The engine that an image does not have.
@@ -285,18 +288,19 @@ class ImageEngineChange extends FOGBase
     /**
      * Names what the admin saw. Anything else at change() is refused.
      *
-     * @param Image    $Image       The image.
-     * @param array    $survey      The answer of survey().
-     * @param string[] $data        The place keys with data.
-     * @param array[]  $generations The archived generations, as
-     *                              ImageArchiveManager::forImage(). An image
-     *                              with neither has the token of change().
+     * @param Image   $Image       The image.
+     * @param array   $survey      The answer of survey().
+     * @param array[] $folders     The 'folders' of look(). A place is not
+     *                             enough: the admin confirms each folder.
+     * @param array[] $generations The archived generations, as
+     *                             ImageArchiveManager::forImage(). An image
+     *                             with neither has the token of change().
      *
      * @internal
      *
      * @return string
      */
-    public static function token(Image $Image, array $survey, array $data = [], array $generations = []): string
+    public static function token(Image $Image, array $survey, array $folders = [], array $generations = []): string
     {
         $places = $survey['keys'];
         $skipped = array_keys($survey['skipped']);
@@ -312,11 +316,15 @@ class ImageEngineChange extends FOGBase
             $places,
             $skipped
         ];
-        if ([] !== $data || [] !== $generations) {
-            sort($data, SORT_STRING);
+        if ([] !== $folders || [] !== $generations) {
+            ksort($folders, SORT_STRING);
+            foreach ($folders as &$inPlace) {
+                sort($inPlace, SORT_STRING);
+            }
+            unset($inPlace);
             $archives = array_column($generations, 'generation', 'id');
             ksort($archives);
-            $seen[] = $data;
+            $seen[] = $folders;
             $seen[] = $archives;
         }
         return hash('sha256', (string)json_encode($seen, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
@@ -446,8 +454,10 @@ class ImageEngineChange extends FOGBase
      * @return array ['nodes' => node ID => ['node', 'enabled', 'outside' (in
      *               no storage group of the image), 'places' => the key of
      *               each place => its path],
-     *               'keys' => string[], 'skipped' => node ID => name,
-     *               'enabled' => the IDs of all enabled nodes]
+     *               'keys' => string[], 'nodeIDs' => the key of each place =>
+     *               the IDs of all nodes above that have it, 'skipped' =>
+     *               node ID => name, 'enabled' => the IDs of all enabled
+     *               nodes]. 'nodes' has each place once, for its first node
      */
     public static function survey(Image $Image): array
     {
@@ -467,7 +477,7 @@ class ImageEngineChange extends FOGBase
                 $served[] = (int)$groupID;
             }
         }
-        $survey = ['nodes' => [], 'keys' => [], 'skipped' => [], 'enabled' => []];
+        $survey = ['nodes' => [], 'keys' => [], 'nodeIDs' => [], 'skipped' => [], 'enabled' => []];
         foreach ($rows as list($nodeID, $name, $groupID, $enabled)) {
             $nodeID = (int)$nodeID;
             $enabled = 1 === (int)$enabled;
@@ -486,6 +496,9 @@ class ImageEngineChange extends FOGBase
                 StoragePaths::ftpPathsForNodes([$nodeID])
             ) as $path) {
                 $key = self::placeKey($nodeID, (string)$Node->get('ip'), $Node->sshPort(), $path);
+                if (!in_array($nodeID, $survey['nodeIDs'][$key] ?? [], true)) {
+                    $survey['nodeIDs'][$key][] = $nodeID;
+                }
                 if (in_array($key, $survey['keys'], true)) {
                     continue;
                 }
@@ -698,10 +711,13 @@ class ImageEngineChange extends FOGBase
         foreach ($data as $found) {
             $Node = $survey['nodes'][$found['nodeID']]['node'];
             $name = (string)$Node->get('name');
+            // First: the text for 'pool' has the admin delete the folder.
+            $isNeeded = '' !== self::_userOf($Image, $Node, $found['store'], $found['folder'], $binNeeds);
+            $add($isNeeded, 'needed', self::_neededText($found['folder'], $name));
             // FileDeleter::deleteOnNode() knows only this path.
             if ($found['store'] !== self::_root((string)$Node->get('ftppath'))) {
                 $add(
-                    true,
+                    !$isNeeded,
                     'pool',
                     sprintf(
                         _('%1$s on the storage node %2$s is in another storage pool. FOG can delete only below the FTP path of the node. Delete that folder on the node first.'),
@@ -720,17 +736,13 @@ class ImageEngineChange extends FOGBase
                     $name
                 )
             );
-            $add(
-                '' !== self::_userOf($Image, $Node, $found['store'], $found['folder'], $binNeeds),
-                'needed',
-                self::_neededText($found['folder'], $name)
-            );
         }
         return $refusals;
     }
     /**
      * Who needs a folder on a storage node, this image aside. It is the
-     * question of FileDeleter::deleteOnNode().
+     * question of FileDeleter::deleteOnNode(), for each record and pool of the
+     * machine too.
      *
      * @param Image       $Image    The image.
      * @param StorageNode $Node     The node.
@@ -740,8 +752,9 @@ class ImageEngineChange extends FOGBase
      *
      * @throws \Exception when it cannot be read
      *
-     * @return string 'image' for an image that exists, 'deleted' for one in
-     *                Recently Deleted, '' for none
+     * @return string 'image' for an image that exists or an image store in the
+     *                folder, 'deleted' for an image in Recently Deleted, ''
+     *                for none
      */
     private static function _userOf(
         Image $Image,
@@ -753,8 +766,16 @@ class ImageEngineChange extends FOGBase
         $path = ltrim(substr($folder, strlen(rtrim($store, '/'))), '/');
         $groupID = (int)$Node->get('storagegroupID');
         $address = (string)$Node->get('ip');
-        if (null !== Image::folderUsedAt($path, $groupID, $address, $store, true, (int)$Image->get('id'))) {
+        $imageID = (int)$Image->get('id');
+        if (null !== Image::folderUsedAt($path, $groupID, $address, $store, true, $imageID)) {
             return 'image';
+        }
+        $record = (object)[
+            'id' => (int)$Node->get('id'), 'ip' => $address, 'storagegroupID' => $groupID, 'ftppath' => (string)$Node->get('ftppath')
+        ];
+        $other = StoragePaths::folderNeededBy($record, $store, $path, $imageID, $binNeeds);
+        if (null !== $other) {
+            return $other['deleted'] ? 'deleted' : 'image';
         }
         return null === RecycleBin::itemNeedingAt('image', $path, $groupID, $address, $store, $binNeeds)
             ? ''

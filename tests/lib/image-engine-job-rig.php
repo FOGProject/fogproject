@@ -367,13 +367,17 @@ class IejRig
     /**
      * The state of the place of each node in the job.
      *
-     * @return array node ID => state
+     * @return array node ID => state, the first node for a place of more
      *
      * @phpstan-impure
      */
     public function places(): array
     {
-        return array_column($this->job()['iejPlaces'] ?? [], 'state', 'nodeID');
+        $states = [];
+        foreach ($this->job()['iejPlaces'] ?? [] as $place) {
+            $states[$place['nodeIDs'][0]] = $place['state'];
+        }
+        return $states;
     }
     /**
      * The state of the job and its reason, as 'state code node what'.

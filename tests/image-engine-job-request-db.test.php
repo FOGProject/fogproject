@@ -188,6 +188,13 @@ $rename = static function (string $path) use ($rig) {
         $rig->db->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 1')->execute([$path]);
     };
 };
+// A disabled record in group 3 with the address of node 1.
+$record = static function (string $store) use ($sql) {
+    return $sql(
+        'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`)'
+        . " VALUES (6, 'node6', 3, '$store', '0', '10.0.0.1')"
+    );
+};
 // what => [setup, the code of each refusal => its text]. Image 1 has a file.
 $cases = [
     'the delete queue is off' => [$off('FILEDELETEQUEUEGLOBALENABLED'), $reason('queue_off')],
@@ -211,6 +218,31 @@ $cases = [
     ],
     'an image in Recently Deleted with the same folder' => [$bin('win11'), $reason('needed')],
     'an image in Recently Deleted with another folder' => [$bin('win12'), []],
+    // Record 6 is a second one of the machine of node 1.
+    'an image store in the folder' => [$record("$root/n1/win11"), $reason('needed')],
+    'another image has the folder through a second record of the machine' => [
+        $both($rename('branch/win'), $put('n1/branch/win/f'), $record("$root/n1/branch"), $sql(
+            "UPDATE `images` SET `imagePath` = 'win' WHERE `imageID` = 2",
+            'UPDATE `imageGroupAssoc` SET `igaStorageGroupID` = 3 WHERE `igaImageID` = 2'
+        )),
+        ['needed' => str_replace('win11 on', 'branch/win on', $text['needed'])]
+    ],
+    'an image in Recently Deleted has the folder through a second record of the machine' => [
+        $both($record("$root/n1"), static function () use ($rig) {
+            binImage($rig->db, 7, 'secret-binned', 'win11', 3);
+        }),
+        $reason('needed')
+    ],
+    'only this image has the folder through a second record of the machine' => [
+        $both($record("$root/n1"), $sql('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`) VALUES (1, 3)')), []
+    ],
+    // Not the text for 'pool', which has the admin delete the folder.
+    'files in another storage pool that someone needs' => [
+        $both($put('p2/win11/f', 'p2/.mntcheck'), $record("$root/p2/win11"), $sql(
+            "INSERT INTO `storageNodePaths` (`snpNodeID`, `snpPath`, `snpFtpPath`, `snpEnabled`) VALUES (1, '$root/p2', '$root/p2', 1)"
+        )),
+        ['needed' => str_replace('n1/win11', 'p2/win11', $text['needed'])]
+    ],
     'an image whose path is a kept copy' => [
         $both($put('n1/win11.movetmp/f'), $sql("UPDATE `images` SET `imagePath` = 'win11.movetmp' WHERE `imageID` = 2")),
         ['needed' => str_replace('win11 on', 'win11.movetmp on', $text['needed'])]
@@ -334,10 +366,10 @@ foreach ([0, 1] as $prior) {
         $job['iejStarted'], $job['iejCleaned'], $job['iejReason']
     ]);
     $t->check("$what: the state of each place: " . json_encode($job['iejPlaces']), [
-        "10.0.0.1|22|$root/n1" => ['nodeID' => 1, 'state' => 'delete'],
-        "10.0.0.2|22|$root/n2" => ['nodeID' => 2, 'state' => 'empty'],
-        "10.0.0.3|22|$root/n3" => ['nodeID' => 3, 'state' => 'empty'],
-        "10.0.0.5|22|$root/n5" => ['nodeID' => 5, 'state' => 'delete']
+        "10.0.0.1|22|$root/n1" => ['nodeIDs' => [1], 'state' => 'delete'],
+        "10.0.0.2|22|$root/n2" => ['nodeIDs' => [2], 'state' => 'empty'],
+        "10.0.0.3|22|$root/n3" => ['nodeIDs' => [3], 'state' => 'empty'],
+        "10.0.0.5|22|$root/n5" => ['nodeIDs' => [5], 'state' => 'delete']
     ] === $job['iejPlaces']);
     $after = $rig->world();
     $t->check(
@@ -395,6 +427,20 @@ foreach ([
     $got = $rig->request($token);
     $t->check("the token is old after $what: " . json_encode($got), CHANGED === $got && $before === $rig->world());
 }
+
+// The admin confirms folders, not nodes. The image folder comes to a node that
+// had only a kept copy.
+$rig->seed();
+$rig->put('n1/win11.movetmp.img1.gen3/f');
+$token = $rig->preview()['token'];
+$rig->put($folder);
+$before = $rig->world();
+$got = $rig->request($token);
+$t->check(
+    'the token is old after one more folder on the same node: ' . json_encode($got),
+    CHANGED === $got && $before === $rig->world() && [] === IejSsh::$deletes
+);
+$t->check('a new token has both folders', is_array($rig->request()));
 
 // ----- 4. two at once
 

@@ -57,7 +57,11 @@ if ('--child' === ($argv[1] ?? '')) {
         exit(1);
     }
     foreach (explode(' ', $argv[3]) as $method) {
-        fwrite(STDOUT, json_encode('request' === $method ? $rig->request() : $rig->call($method)) . "\n");
+        // 'again' is a request with an old token.
+        $calls = ['request' => [$rig, 'request'], 'again' => static function () use ($rig) {
+            return $rig->request('old');
+        }];
+        fwrite(STDOUT, json_encode(isset($calls[$method]) ? $calls[$method]() : $rig->call($method)) . "\n");
     }
     exit(0);
 }
@@ -101,6 +105,7 @@ $changed = ['image.engine.changed', 'allowed', '(system)', 'file-deleter', ''];
 // What image 1 is while FOG deletes, and after it.
 const BUSY = 'partclone 2';
 const DONE = 'wim 1';
+const RUNS = '409 FOG deletes files of this image now. Try again in a minute.';
 
 // ----- 1. a whole job
 
@@ -219,6 +224,10 @@ foreach ([
         }),
         'failed used 1 n1/win11.movetmp.img7.gen3'
     ],
+    // Whether a copy of another image is in it cannot be told.
+    'a folder in the folder of the image cannot be listed' => [$both($put('n1/win11/sub/f'), static function () use ($root) {
+        IejSsh::$fault['list'] = ["$root/n1/win11/sub"];
+    }), 'queued unknown 1'],
     'a kept copy of a live image is in a folder' => [$put('n5/win11/sub/office.movetmp.img2.gen3/f'), 'failed copy_inside 5 n5/win11'],
     'no storage node is left' => [$sql('DELETE FROM `nfsGroupMembers`'), 'queued unknown'],
     'a disabled node with files is enabled' => [$both($put('n4/win11/f'), $enable), 'failed new_data 4 n4/win11'],
@@ -318,6 +327,48 @@ $rig->node(5, "`ngmHostname` = '10.0.0.55'");
 $rig->settled();
 $rig->pass();
 $t->check('a node gets another address after it was clean: ' . $engine(), DONE === $engine());
+// Nor does it hold a retry, which would ask for the old address for ever.
+$start(...$three);
+$rig->pass();
+$rig->node(5, "`ngmHostname` = '10.0.0.55'");
+$rig->put('n1/win11/f');
+$rig->pass();
+$t->check('files came back on another node: ' . $rig->now(), 'failed data_back 1 n1/win11' === $rig->now());
+$rig->call('retry');
+$t->check(
+    'a retry is no order for a place that is not asked any more: ' . json_encode($rig->places()),
+    'clean' === ($rig->job()['iejPlaces']["10.0.0.5|22|$root/n5"]['state'] ?? '') && 'delete' === $rig->places()[1]
+);
+$rig->pass();
+$rig->settled();
+$rig->pass();
+$t->check('and the job ends: ' . $rig->now(), DONE === $engine() && !$rig->has('n1/win11'));
+// Two nodes have the place. The first one goes, the second one gets another
+// path, so nobody asks for the files any more.
+foreach (['the first node' => [1, 2], 'the second node' => [2, 1]] as $what => list($goes, $moves)) {
+    $rig->seed();
+    $rig->node(2, "`ngmHostname` = '10.0.0.1', `ngmFTPPath` = '$root/n1'");
+    $rig->put('n1/win11/f', 'p2/.mntcheck');
+    $rig->request();
+    $rig->sql("DELETE FROM `nfsGroupMembers` WHERE `ngmID` = $goes");
+    $rig->node($moves, "`ngmFTPPath` = '$root/p2'");
+    $rig->pass();
+    $t->check(
+        "a place of two nodes, $what is removed and the other one gets another path: " . $rig->now(),
+        "failed node_changed $moves n1/win11" === $rig->now() && [] === IejSsh::$deletes && $rig->has('n1/win11/f')
+    );
+}
+// A node that got the place after the request counts too.
+$start(...$three);
+IejProbe::$silent = ['10.0.0.3'];
+$rig->node(2, "`ngmHostname` = '10.0.0.1', `ngmFTPPath` = '$root/n1'");
+$rig->pass();
+IejProbe::$silent = [];
+$rig->sql('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 1');
+$rig->put('p2/.mntcheck');
+$rig->node(2, "`ngmFTPPath` = '$root/p2'");
+$rig->pass();
+$t->check('a node that got the place later: ' . $rig->now(), 'failed node_changed 2 n1/win11' === $rig->now() && $rig->has('n1/win11/d1p1.img'));
 // Two nodes with one address and one store are one place.
 $rig->seed();
 $rig->node(2, "`ngmHostname` = '10.0.0.1', `ngmFTPPath` = '$root/n1/'");
@@ -356,6 +407,13 @@ foreach ([
     'USED with retry false: an image took the folder just now' => [
         $sql("CREATE TRIGGER `iej_take` AFTER UPDATE ON `imageEngineJobs` FOR EACH ROW UPDATE `images` SET `imagePath` = 'win11' WHERE `imageID` = 2 AND NEW.`iejStarted` IS NOT NULL"),
         'failed used 1 n1/win11', [1 => 'delete', 3 => 'delete', 5 => 'delete'], []
+    ],
+    'USED: a disabled record has its store in the folder now' => [
+        $sql(
+            'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`)'
+            . " VALUES (6, 'node6', 3, '$root/n1/win11', '0', '10.0.0.1')"
+        ),
+        'failed used 1 n1/win11', [1 => 'delete', 3 => 'clean', 5 => 'delete'], ['n3/win11']
     ],
     'FAILED with retry false: a path that it does not take' => [
         $both($sql("UPDATE `images` SET `imagePath` = './win11' WHERE `imageID` = 1", "UPDATE `imageEngineJobs` SET `iejPath` = './win11'")),
@@ -448,6 +506,7 @@ foreach ([
         $want === $rig->now() && $places + [2 => 'empty'] == $rig->places() && $tried === $deletes()
     );
     $t->check("$what: the engine stays", BUSY === $engine());
+    $t->check("$what: the job does not say that a delete runs", null === ($rig->job()['iejBusy'] ?? null));
     $isStop = 0 === strpos($want, 'failed');
     $t->check("$what: a stop has an audit row, a wait has none", $isStop === ([] !== $rig->audits()));
     if (0 === strpos($want, 'files')) {
@@ -493,10 +552,14 @@ $t->check('an old reason to wait goes when a delete starts: ' . json_encode($see
 $start(...$three);
 $seen = [];
 IejSsh::$onDelete = static function () use ($rig, &$seen) {
-    $seen[] = $rig->one('SELECT `iejStarted` FROM `imageEngineJobs`');
+    $seen[] = $rig->job()['iejStarted'];
+    $seen[] = $rig->job()['iejBusy'] ?? null;
 };
 $rig->pass();
-$t->check('the start is committed before each delete: ' . json_encode($seen), 3 === count($seen) && [] === array_filter($seen, 'is_null'));
+$t->check(
+    'the start, and that a delete runs, are committed before each delete: ' . json_encode($seen),
+    6 === count($seen) && [] === array_filter($seen, 'is_null')
+);
 $start(...$three);
 $rig->failing('UPDATE', 'imageEngineJobs', 'NEW.`iejStarted` IS NOT NULL', [$rig, 'pass']);
 $t->check(
@@ -515,6 +578,9 @@ $t->check(
     'the job knows that it started, and the place is still to delete: ' . json_encode($rig->places()),
     null !== $rig->job()['iejStarted'] && 'delete' === $rig->places()[3] && 0 === strpos($rig->now(), 'files')
 );
+$t->check('nobody knows that it ended, so a cancel is refused: ' . json_encode($rig->call('cancel')), RUNS === $rig->call('cancel') && BUSY === $engine());
+$rig->pass();
+$t->check('the next pass goes on: ' . $rig->now(), 'settling -' === $rig->now() && null === ($rig->job()['iejBusy'] ?? null));
 $t->check('a cancel then gives an image that waits for data', ['state' => 1, 'deleted' => true] === $rig->call('cancel') && 'partclone 1' === $engine());
 $start(...$three);
 $rig->sql("UPDATE `imageEngineJobs` SET `iejStarted` = '2030-01-01 00:00:00'");
@@ -536,6 +602,17 @@ IejStatement::arm($rig->link, 'GET_LOCK', 2, static function () use ($rig, $name
 });
 $rig->pass();
 $t->check('the lock is busy before a delete: ' . $rig->now(), IejStatement::disarm() && 'queued busy' === $rig->now() && [] === IejSsh::$deletes);
+$rig->one("SELECT RELEASE_LOCK($name)");
+// Another image can have the folder of a node: its capture has the lock of
+// the folder, and not that of image 1.
+$start(...$three);
+$name = $rig->db->quote('fog_landing_' . md5('10.0.0.5|' . strtolower(trim("$root/n5/win11", '/'))));
+$rig->one("SELECT GET_LOCK($name, 0)");
+$rig->pass();
+$t->check(
+    'the folder of one node is busy: ' . json_encode([$rig->now(), $deletes()]),
+    'files busy' === $rig->now() && ['n3/win11', 'n1/win11'] === $deletes() && $rig->has('n5/win11')
+);
 $rig->one("SELECT RELEASE_LOCK($name)");
 
 $start(...$three);
@@ -634,6 +711,20 @@ $t->check(
 IejProbe::$silent = [];
 $rig->pass();
 $t->check('the 120 seconds start again after it', 'settling -' === $rig->now() && BUSY === $engine());
+// A confirmed node that was disabled is enabled just before the last look. The
+// first look has three sessions then.
+$start(...$three);
+$rig->node(5, "`ngmIsEnabled` = '0'");
+$rig->pass();
+$rig->settled();
+IejSsh::$onClose[3] = $node(5, "`ngmIsEnabled` = '1'");
+$rig->pass();
+$t->check(
+    'files that may go are there at the last look: ' . json_encode([$rig->now(), $deletes()]),
+    BUSY === $engine() && null === $rig->job()['iejCleaned'] && $rig->has('n5/win11') && [] === $deletes()
+);
+$rig->pass();
+$t->check('the next pass deletes them', ['n5/win11'] === $deletes() && BUSY === $engine());
 $settling();
 mkdir("$root/n1/win11");
 $rig->settled();
@@ -683,6 +774,14 @@ foreach ([
         $t->check("generation, $what: the engine never changes while it is there", BUSY === $engine() && $want === $rig->now());
     }
 }
+$rig->seed();
+$rig->archive(2);
+$rig->request();
+$rig->failing('UPDATE', 'imageEngineJobs', 'NEW.`iejStarted` IS NOT NULL', [$rig, 'pass']);
+$t->check(
+    'the start is not stored: no generation is marked: ' . $rig->now(),
+    'queued internal' === $rig->now() && ['archived'] === array_column($rig->world()['imageArchive'], 'iaState')
+);
 // What happens to the second generation after the first one was marked.
 foreach ([
     'protected' => ['UPDATE `imageArchive` SET `iaProtected` = 1 WHERE `iaGeneration` = 3', 'failed refused', ['deleting', 'archived']],
@@ -825,5 +924,40 @@ $t->check(
 $connect();
 $rig->pass();
 $t->check('the next pass goes on: ' . json_encode([$rig->now(), $deletes()]), 'settling -' === $rig->now() && ['n1/win11', 'n5/win11'] === $deletes());
+// The locks go with the connection, and the delete goes on without it.
+foreach (['is lost' => false, 'is another one now' => true] as $what => $isNew) {
+    $start(...$three);
+    $id = (int)$connect()->query('SELECT CONNECTION_ID()')->fetchColumn();
+    $said = $seen = null;
+    IejSsh::$onDelete = static function () use ($rig, $id, $isNew, $connect, $child, &$said, &$seen) {
+        IejSsh::$onDelete = null;
+        $rig->sql("KILL $id");
+        if ($isNew) {
+            $connect();
+        }
+        $said = $child('cancel retry again');
+        $seen = $rig->job();
+    };
+    $rig->pass();
+    $t->check(
+        "the connection $what in a delete: a cancel, a retry and a request are refused: " . json_encode($said),
+        array_fill(0, 3, json_encode(RUNS)) === $said
+    );
+    if (!$t->check("the connection $what: the job is still there", null !== $rig->job())) {
+        continue;
+    }
+    $t->check(
+        "the connection $what: the worker has no lock, so it writes no more: " . json_encode([$rig->job(), $deletes()]),
+        $seen === $rig->job() && null !== $seen['iejBusy'] && 'delete' === $rig->places()[3] && ['n3/win11'] === $deletes()
+    );
+    $connect();
+    $t->check("the connection $what: a cancel is refused until the next pass", RUNS === $rig->call('cancel') && RUNS === $rig->call('retry'));
+    $rig->pass();
+    $t->check(
+        "the connection $what: the next pass goes on: " . json_encode([$rig->now(), $deletes()]),
+        'settling -' === $rig->now() && ['n1/win11', 'n5/win11'] === $deletes() && null === $rig->job()['iejBusy']
+    );
+    $t->check("the connection $what: a cancel works then", ['state' => 1, 'deleted' => true] === $rig->call('cancel'));
+}
 
 $t->finish();

@@ -66,6 +66,7 @@ $t->check('the columns: ' . json_encode($columns), [
     'iejPlaces' => 'mediumtext',
     'iejState' => 'varchar(16) default queued',
     'iejStarted' => 'datetime null',
+    'iejBusy' => 'datetime null',
     'iejCleaned' => 'datetime null',
     'iejReason' => 'text null',
     'iejCreatedBy' => 'varchar(255)',
@@ -101,9 +102,9 @@ $t->check('each image can have a job', $add(1) && $add(2));
 $t->check('a second job of one image is refused', !$add(1));
 $row = $pdo->query('SELECT * FROM `imageEngineJobs` WHERE `iejImageID` = 1')->fetch(\PDO::FETCH_ASSOC);
 $t->check(
-    'a new job is queued, not started and not clean: ' . json_encode($row),
-    ['queued', '0', null, null, null] === [
-        $row['iejState'], (string)$row['iejPriorState'], $row['iejStarted'], $row['iejCleaned'], $row['iejReason']
+    'a new job is queued, not started, not busy and not clean: ' . json_encode($row),
+    ['queued', '0', null, null, null, null] === [
+        $row['iejState'], (string)$row['iejPriorState'], $row['iejStarted'], $row['iejBusy'], $row['iejCleaned'], $row['iejReason']
     ]
 );
 

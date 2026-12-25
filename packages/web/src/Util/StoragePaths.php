@@ -12,6 +12,7 @@ namespace FOG\Util;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 use FOG\Items\Image;
+use FOG\Items\RecycleBin;
 use FOG\Items\StorageNode;
 
 class StoragePaths extends FOGBase
@@ -119,9 +120,13 @@ class StoragePaths extends FOGBase
     private static function nodesAt(object $target): array
     {
         $address = self::resolveHostname((string)$target->ip, 300);
-        $nodes = [(int)$target->id => ['group' => (int)$target->storagegroupID, 'path' => '', 'ftpPath' => (string)$target->ftppath]];
+        $nodes = [(int)$target->id => [
+            'group' => (int)$target->storagegroupID, 'path' => '', 'ftpPath' => (string)$target->ftppath,
+            'host' => (string)$target->ip, 'name' => (string)($target->name ?? '')
+        ]];
         $rows = self::statement(
-            'SELECT ngmID, ngmGroupID AS `group`, ngmRootPath AS path, ngmFTPPath AS ftpPath, ngmHostname AS host FROM nfsGroupMembers'
+            'SELECT ngmID, ngmGroupID AS `group`, ngmRootPath AS path, ngmFTPPath AS ftpPath, ngmHostname AS host,'
+            . ' ngmMemberName AS name FROM nfsGroupMembers'
         )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
         foreach ($rows as $nodeID => $row) {
             if ((string)$target->ip === (string)$row['host'] || $address === self::resolveHostname((string)$row['host'], 300)) {
@@ -201,14 +206,7 @@ class StoragePaths extends FOGBase
         foreach (self::nodesAt($target) as $nodeID => $node) {
             // An image can have files on a node that is not in its group.
             $images = StorageNode::itemsAt('image', (int)$node['group'], (string)$target->ip, $root, false);
-            $placed = self::statement(
-                'SELECT imageID, imageName, imagePath FROM images JOIN imageOnNode ON ionImageID = imageID WHERE ionNodeID = ?',
-                [$nodeID]
-            )->fetchAll(\PDO::FETCH_NUM);
-            foreach ($placed as list($id, $name, $path)) {
-                $images[] = ['id' => (int)$id, 'name' => (string)$name, 'path' => StorageNode::plainPath((string)$path)];
-            }
-            foreach ($images as $image) {
+            foreach (array_merge($images, self::placedImages((int)$nodeID)) as $image) {
                 if ($image['id'] === $exclude || isset($found[$image['id']])
                     || 0 !== strpos($image['path'] . '/', $folder . '/')
                 ) {
@@ -222,6 +220,118 @@ class StoragePaths extends FOGBase
             }
         }
         return array_values($found);
+    }
+
+    /**
+     * The images that are assigned to a pool of a node, also when the node is
+     * not in their group.
+     *
+     * @return array<int, array{id: int, name: string, path: string}>
+     */
+    private static function placedImages(int $nodeID): array
+    {
+        $rows = self::statement(
+            'SELECT imageID, imageName, imagePath FROM images JOIN imageOnNode ON ionImageID = imageID WHERE ionNodeID = ?',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_NUM);
+        return array_map(static function (array $row): array {
+            return ['id' => (int)$row[0], 'name' => (string)$row[1], 'path' => StorageNode::plainPath((string)$row[2])];
+        }, $rows);
+    }
+
+    /**
+     * Who else needs a folder on the machine of a node, through any of its
+     * storage node records and pools (#3643). Two records can name one disk:
+     * one store can be inside the other one, or a record can have another name
+     * of the machine. A disabled record or pool counts too: its files are there.
+     *
+     * Only the FTP paths are compared, because a delete works on those.
+     *
+     * Image::folderUsedAt() and RecycleBin::itemNeedingAt() answer for the
+     * group and the store of $node itself, and for a kept copy with the ID of
+     * an image. Ask them too.
+     *
+     * @param object $node          The node record: id, ip, storagegroupID, ftppath.
+     * @param string $root          The image store of the folder.
+     * @param string $path          The folder, relative to $root.
+     * @param int    $exceptImageID An image that does not count, 0 for none.
+     * @param array  $binNeeds      as RecycleBin::itemNeedingAt()
+     *
+     * @throws \Exception When a read fails, so the caller keeps the folder.
+     *
+     * @return array|null ['id', 'name', 'deleted' => bool, true for an image
+     *                    in Recently Deleted]. For an image store in the folder
+     *                    the ID and the name are those of its node, and 'store'
+     *                    is its path
+     */
+    public static function folderNeededBy(
+        object $node,
+        string $root,
+        string $path,
+        int $exceptImageID,
+        array &$binNeeds
+    ): ?array {
+        $folder = StorageNode::plainPath($root . '/' . $path);
+        $nodes = self::nodesAt($node);
+        $stores = self::statement(
+            'SELECT snpNodeID, snpFtpPath FROM storageNodePaths WHERE snpNodeID IN (' . implode(',', array_keys($nodes)) . ')'
+        )->fetchAll(\PDO::FETCH_NUM);
+        foreach ($nodes as $nodeID => $record) {
+            $stores[] = [$nodeID, $record['ftpPath']];
+        }
+        $around = [];
+        foreach ($stores as list($nodeID, $store)) {
+            // A record with no path has no store. '/' is one.
+            if ('' === trim((string)$store)) {
+                continue;
+            }
+            $plain = StorageNode::plainPath((string)$store);
+            if (0 === strpos($plain . '/', $folder . '/')) {
+                return [
+                    'id' => (int)$nodeID, 'name' => (string)$nodes[$nodeID]['name'], 'deleted' => false,
+                    'store' => rtrim((string)$store, '/')
+                ];
+            }
+            if ('' === $plain || 0 === strpos($folder, $plain . '/')) {
+                // A default pool often has the path of its node.
+                $around[$nodeID . '|' . $plain] = [(int)$nodeID, (string)$store, ltrim(substr($folder, strlen($plain)), '/')];
+            }
+        }
+        foreach ($around as list($nodeID, $store, $inner)) {
+            $record = $nodes[$nodeID];
+            // The other two questions read these. With one store on the
+            // machine nothing is read twice.
+            $isOwn = $nodeID === (int)$node->id && StorageNode::plainPath($store) === StorageNode::plainPath($root);
+            $images = $isOwn ? [] : StorageNode::itemsAt('image', (int)$record['group'], (string)$record['host'], $store, false);
+            // A copy with no ID in its name goes by the path, as in
+            // Image::folderUsedAt().
+            $copy = Image::keptName($inner, (string)substr($inner, 0, (int)strripos($inner, Image::ASIDE)));
+            foreach (array_merge($images, self::placedImages($nodeID)) as $image) {
+                if ($image['id'] === $exceptImageID
+                    || (0 !== strpos($image['path'] . '/', $inner . '/')
+                    && (!$copy || $copy['image'] > 0 || null === Image::keptName($inner, $image['path'])))
+                ) {
+                    continue;
+                }
+                $configured = self::configuredRoots($image['id'], $nodeID);
+                // Old or incomplete data cannot establish that the image is elsewhere.
+                if (!$configured || self::shareRoot($configured, [$store])) {
+                    return ['id' => $image['id'], 'name' => $image['name'], 'deleted' => false];
+                }
+            }
+            $binned = $isOwn ? null : RecycleBin::itemNeedingAt(
+                'image',
+                $inner,
+                (int)$record['group'],
+                (string)$record['host'],
+                $store,
+                $binNeeds
+            );
+            if (null !== $binned) {
+                return $binned + ['deleted' => true];
+            }
+        }
+        return null;
     }
 
     /** A Phase 4 consumer may read the legacy root only while it is authoritative. */

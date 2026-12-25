@@ -1025,7 +1025,7 @@ return [
             ],
         ],
         'imageEngineJobs' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `imageEngineJobs` ( `iejID` int(11) NOT NULL AUTO_INCREMENT, `iejImageID` int(11) NOT NULL, `iejFrom` varchar(16) NOT NULL, `iejTo` varchar(16) NOT NULL, `iejPriorState` tinyint(1) NOT NULL DEFAULT 0, `iejPath` text NOT NULL, `iejPlaces` mediumtext NOT NULL, `iejState` varchar(16) NOT NULL DEFAULT \'queued\', `iejStarted` datetime DEFAULT NULL, `iejCleaned` datetime DEFAULT NULL, `iejReason` text DEFAULT NULL, `iejCreatedBy` varchar(255) NOT NULL, `iejCreated` datetime NOT NULL, `iejUpdated` datetime NOT NULL, PRIMARY KEY (`iejID`), UNIQUE KEY `iejImageID` (`iejImageID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageEngineJobs` ( `iejID` int(11) NOT NULL AUTO_INCREMENT, `iejImageID` int(11) NOT NULL, `iejFrom` varchar(16) NOT NULL, `iejTo` varchar(16) NOT NULL, `iejPriorState` tinyint(1) NOT NULL DEFAULT 0, `iejPath` text NOT NULL, `iejPlaces` mediumtext NOT NULL, `iejState` varchar(16) NOT NULL DEFAULT \'queued\', `iejStarted` datetime DEFAULT NULL, `iejBusy` datetime DEFAULT NULL, `iejCleaned` datetime DEFAULT NULL, `iejReason` text DEFAULT NULL, `iejCreatedBy` varchar(255) NOT NULL, `iejCreated` datetime NOT NULL, `iejUpdated` datetime NOT NULL, PRIMARY KEY (`iejID`), UNIQUE KEY `iejImageID` (`iejImageID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'iejID' => 'int(11) NOT NULL',
                 'iejImageID' => 'int(11) NOT NULL',
@@ -1036,6 +1036,7 @@ return [
                 'iejPlaces' => 'mediumtext NOT NULL',
                 'iejState' => 'varchar(16) NOT NULL DEFAULT \'queued\'',
                 'iejStarted' => 'datetime DEFAULT NULL',
+                'iejBusy' => 'datetime DEFAULT NULL',
                 'iejCleaned' => 'datetime DEFAULT NULL',
                 'iejReason' => 'text DEFAULT NULL',
                 'iejCreatedBy' => 'varchar(255) NOT NULL',
