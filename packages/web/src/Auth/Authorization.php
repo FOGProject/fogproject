@@ -4326,6 +4326,8 @@ class Authorization extends FOGBase
     /**
      * Is there an administrator who can sign in without a directory?
      *
+     * An API-only account is not one: it cannot sign in at all (#3747).
+     *
      * @param array $changes the proposed changes (see adminExistsGiven())
      *
      * @return bool
@@ -4333,6 +4335,7 @@ class Authorization extends FOGBase
     public static function localAdminExists($changes = [])
     {
         $changes['localOnly'] = true;
+        $changes['interactiveOnly'] = true;
         return self::adminExistsGiven($changes);
     }
     /**
@@ -4525,13 +4528,6 @@ class Authorization extends FOGBase
         switch (strtolower((string)$classname)) {
             case 'user':
                 $changes = ['excludeUsers' => $ids];
-                // Deleting an administrator can also be what takes away the
-                // last account able to sign in without the directory, and
-                // the check below would not notice: it counts every
-                // administrator, so an install left with nothing but
-                // directory-sourced admins passes it while being one
-                // outage away from locked out.
-                self::assertLocalAdminRemains($changes);
                 break;
             case 'role':
                 $changes = ['removeRoles' => $ids];
@@ -4556,6 +4552,13 @@ class Authorization extends FOGBase
             strtolower((string)$classname),
             $ids
         );
+        if (isset($changes['excludeUsers'])) {
+            // Deleting an administrator can also be what takes away the last
+            // account able to sign in without the directory. The check above
+            // does not notice: an install left with nothing but directory
+            // administrators passes it, one outage away from locked out.
+            self::assertLocalAdminRemains($changes);
+        }
     }
     /**
      * Refuses a change that would leave no administrator, or none who can
