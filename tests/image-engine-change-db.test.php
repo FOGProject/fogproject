@@ -360,7 +360,7 @@ $mount = static function (int $id, string $path = '') use ($root): array {
     return ['code' => 'unknown', 'text' => 'The folder ' . ($path ?: "$root/n$id") . " on the storage node node$id has no .mntcheck file. Mount the disk. If it is mounted, create that empty file."];
 };
 $noPath = static function (int $id): array {
-    return ['code' => 'unknown', 'text' => "The storage node node$id has no image path, so FOG cannot check it for data. Set its image path first."];
+    return ['code' => 'unknown', 'text' => "The storage node node$id has no FTP path, so FOG cannot check it for data. Set its FTP path first."];
 };
 $closed = static function (int $id, string $path): array {
     return ['code' => 'unknown', 'text' => "FOG cannot read $path on the storage node node$id. Check its permissions."];
@@ -610,7 +610,7 @@ $cases = [
     'a session that ends' => [$fault('session', "$root/n1/win11"), [$connect(1)], $all, ['node3']],
     'a node with no address' => [$node(2, "`ngmHostname` = ' '"), [$connect(2)], ['10.0.0.1'], ['node3']],
     'a node with no user' => [$node(2, "`ngmUser` = ''"), [$connect(2)], ['10.0.0.1'], ['node3']],
-    'a node with no image path' => [$node(2, "`ngmFTPPath` = ''"), [$noPath(2)], $all, ['node3']],
+    'a node with no FTP path' => [$node(2, "`ngmFTPPath` = ''"), [$noPath(2)], $all, ['node3']],
     'a disk that is not mounted' => [
         $do(static function ($root) {
             unlink("$root/n1/.mntcheck");

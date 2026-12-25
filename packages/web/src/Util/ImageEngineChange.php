@@ -545,11 +545,11 @@ class ImageEngineChange extends FOGBase
         };
         // $folder would name a path that nobody set.
         if ('' === $place) {
-            self::_log($name, 'it has no image path');
+            self::_log($name, 'it has no FTP path');
             return [[
                 'code' => 'unknown',
                 'text' => sprintf(
-                    _('The storage node %s has no image path, so FOG cannot check it for data. Set its image path first.'),
+                    _('The storage node %s has no FTP path, so FOG cannot check it for data. Set its FTP path first.'),
                     $name
                 )
             ]];

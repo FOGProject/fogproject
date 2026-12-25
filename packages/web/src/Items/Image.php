@@ -599,7 +599,7 @@ class Image extends FOGController
                 && $engine !== ($this->original['engine'] ?? ImagingEngine::PARTCLONE)
             ) {
                 throw new \InvalidArgumentException(
-                    _('The imaging engine cannot change in a save. Use "Change engine" on the page of the image.'),
+                    _('A save cannot change the imaging engine of an image.'),
                     400
                 );
             }
