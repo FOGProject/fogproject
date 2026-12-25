@@ -751,8 +751,28 @@ reset "a node cannot read the name of the background"
 mkcustom node
 nodereads=""
 run
-[[ $rc -eq 0 ]] && mine "$webdirdest" bg.png refind.conf && unmarked "$backup"
+[[ $rc -eq 0 ]] && mine "$webdirdest" bg.png refind.conf
 check "the default background is back and the install goes on (exit $rc)" $?
+[[ -f $backup/$marker && $out == *"some optional files could not be backed up, look in $backup"* ]]
+check "the backup keeps the marker, because another file can be the background" $?
+
+for path in 1 node; do
+    reset "a planted link in the kernel snapshot, path '$path'"
+    mkcustom $path
+    echo secret > "$box/victim"
+    chmod 0600 "$box/victim"
+    ln -s "$box/victim" "$webdirdest/service/ipxe/planted"
+    run
+    [[ -L $fogprogramdir/customizations/kernel-backups/gen-1/planted ]]
+    check "run 1 stores the link" $?
+    # The same bytes, so the snapshot is not rotated, and an open mode.
+    rm -f "$webdirdest/service/ipxe/planted"
+    echo secret > "$webdirdest/service/ipxe/planted"
+    chmod 0666 "$webdirdest/service/ipxe/planted"
+    run
+    [[ $rc -eq 0 && $(stat -c %a "$box/victim") == 600 ]]
+    check "run 2 does not write through it (exit $rc)" $?
+done
 
 reset "a node whose program folder is closed to the storage account"
 mkcustom node
