@@ -74,7 +74,7 @@ $pdo->exec("INSERT INTO hosts (hostID, hostName, hostHardwareModelID, hostPingCo
     VALUES (1, 'example-a', 1, '113', 'example'), (2, 'example-b', 2, '113', 'example')");
 $pdo->exec("INSERT INTO inventory (iHostID, iOtherTag, iOtherTag1)
     VALUES (1, 'ASSET-Z', 'aux-a'), (2, 'ASSET-A', 'aux-b')");
-$pdo->exec("INSERT INTO groups (groupID, groupName) VALUES (1, 'Example Group')");
+$pdo->exec("INSERT INTO `groups` (groupID, groupName) VALUES (1, 'Example Group')");
 $pdo->exec('INSERT INTO groupMembers (gmGroupID, gmHostID) VALUES (1,1), (1,2), (1,9)');
 $pdo->exec("INSERT INTO snapins (sID, sName, sFilePath) VALUES (1, 'Example Snapin', 'example.snapin')");
 $pdo->exec('INSERT INTO snapinJobs (sjID, sjHostID, sjStateID) VALUES (1,1,4), (2,2,4), (9,9,4)');
@@ -139,12 +139,17 @@ foreach ($cases as $case => $config) {
     $t->check("$case sorts the full result on a hidden column", ($sorted['data'][0]['otherTag1'] ?? null) === 'ASSET-Z');
 
     if (!in_array($case, ['offline', 'agent'], true)) {
-        $restricted = $call($case, ['search' => ['value' => 'ASSET-A']], 'denied');
+        // ASSET-Z is on a host in the user's own site, so only the
+        // permission check can hide it.
+        $restricted = $call($case, ['search' => ['value' => 'ASSET-Z']], 'denied');
         $t->check("$case refuses a requested asset field without host.view",
             isset($restricted['recordsFiltered']) && $restricted['recordsFiltered'] === 0);
     }
     $scoped = $call($case, ['search' => ['value' => 'ASSET-A']], 'site');
     $t->check("$case never matches an asset from another site", ($scoped['recordsFiltered'] ?? null) === 0);
+    $own = $call($case, ['search' => ['value' => 'ASSET-Z']], 'site');
+    $t->check("$case matches an asset from the user's site", ($own['recordsFiltered'] ?? null) === 1);
+    $t->check("$case counts only the user's site", ($own['recordsTotal'] ?? null) === 1);
 }
 
 foreach (['recent', 'runs', 'login', 'image', 'snapin', 'software', 'logs'] as $case) {
@@ -166,5 +171,54 @@ try {
 } finally {
     $pdo->exec('RENAME TABLE disabledModels TO hardwareModels, disabledInventory TO inventory');
 }
+
+// More rows than each pane's cap. The added hosts are in the user's site.
+// The one failed host sorts last by name, but a problem comes first.
+$hosts = $links = $sites = $jobs = $runs = $members = $logs = [];
+for ($i = 100; $i < 305; ++$i) {
+    $hosts[] = "($i, 'cap-$i')";
+    $links[] = "($i, 1)";
+    $sites[] = "(1, $i)";
+}
+for ($i = 100; $i < 115; ++$i) {
+    $jobs[] = "($i, $i, 4)";
+    $runs[] = "($i, 1, 4, NOW())";
+    $members[] = "(1, $i)";
+    $logs[] = "($i, 4, $i, 'cap-$i', 'Deploy')";
+}
+$hosts[] = "(400, 'zzz-failed')";
+$links[] = '(400, 1)';
+$sites[] = '(1, 400)';
+$pdo->exec('INSERT INTO hosts (hostID, hostName) VALUES ' . implode(',', $hosts));
+$pdo->exec('INSERT INTO softwareAssoc (swaHostID, swaSoftwareID) VALUES ' . implode(',', $links));
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID, shmHostID) VALUES ' . implode(',', $sites));
+$pdo->exec("INSERT INTO softwareStatus (sstHostID, sstSoftwareID, sstStatus) VALUES (400, 1, 'failed')");
+$pdo->exec('INSERT INTO snapinJobs (sjID, sjHostID, sjStateID) VALUES ' . implode(',', $jobs));
+$pdo->exec('INSERT INTO snapinTasks (stJobID, stSnapinID, stState, stCompleteDate) VALUES ' . implode(',', $runs));
+$pdo->exec('INSERT INTO groupMembers (gmGroupID, gmHostID) VALUES ' . implode(',', $members));
+$pdo->exec('INSERT INTO taskLog (taskID, taskStateID, logHostID, logHostName, logTaskTypeName) VALUES '
+    . implode(',', $logs));
+
+// Site rows: targets 207 (host 1 and the 206 added), runs and recent 16.
+$caps = [
+    'targets' => [SoftwareManagement::OVERVIEW_HOST_ROWS, 207],
+    'runs' => [SnapinManagement::OVERVIEW_RECENT_RUNS, 16],
+    'recent' => [GroupManagement::OVERVIEW_RECENT_TASKS, 16]
+];
+foreach ($caps as $case => [$cap, $all]) {
+    $capped = $call($case, ['length' => -1], 'denied');
+    $t->check("$case keeps its cap without host.view",
+        count($capped['data'] ?? []) === $cap
+        && ($capped['recordsTotal'] ?? null) === $cap
+        && ($capped['recordsFiltered'] ?? null) === $cap);
+    $full = $call($case, ['length' => -1], 'site');
+    $t->check("$case lists every row with host.view",
+        count($full['data'] ?? []) === $all
+        && ($full['recordsTotal'] ?? null) === $all
+        && ($full['recordsFiltered'] ?? null) === $all);
+}
+$capped = $call('targets', ['length' => -1], 'denied');
+$t->check('the capped targets keep the problem hosts',
+    in_array('zzz-failed', array_column($capped['data'] ?? [], 'name'), true));
 
 $t->finish();

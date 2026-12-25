@@ -852,6 +852,8 @@ trait FOGPageRender
      * @param string $scope  trusted WHERE predicate, applied to all counts
      * @param array  $format display formatters keyed by grid key
      * @param array  $order  alternate order aliases keyed by grid key
+     * @param string $cap    trusted "<order> LIMIT <n>" that bounds the rows and
+     *                       counts of a user without host.view
      *
      * @return void
      */
@@ -860,10 +862,12 @@ trait FOGPageRender
         string $from,
         string $scope,
         array $format = [],
-        array $order = []
+        array $order = [],
+        string $cap = ''
     ) {
         parse_str(file_get_contents('php://input'), $request);
-        $assets = Authorization::can('host.view') ? Host::assetGridColumns($request) : [];
+        $viewsHosts = Authorization::can('host.view');
+        $assets = $viewsHosts ? Host::assetGridColumns($request) : [];
         $columns = [];
         $select = [];
         foreach ($fields as $key => $expression) {
@@ -883,7 +887,8 @@ trait FOGPageRender
         }
         $query = '(SELECT ' . implode(', ', $select) . ' FROM ' . $from
             . ($assets === [] ? '' : Host::ASSET_JOINS)
-            . ' WHERE ' . $scope . ')';
+            . ' WHERE ' . $scope
+            . ($viewsHosts || $cap === '' ? '' : ' ORDER BY ' . $cap) . ')';
         $query = str_replace('%', '%%', $query) . ' AS `%s`';
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
             FOGManagerController::complex(

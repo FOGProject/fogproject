@@ -138,12 +138,6 @@
         return table;
     }
 
-    function reloadGrid(table, done) {
-        table.ready(function() {
-            table.ajax.reload(done, false);
-        });
-    }
-
     function load(done) {
         // doPageLoad() clears intervals, but a request in flight can land
         // after the page is gone, so end quietly when the page is not here.
@@ -184,14 +178,14 @@
         agentTable = agentHostsTable();
     load();
     refreshButton('#host-overview-offline-refresh', [
-        load, function(done) { reloadGrid(offlineTable, done); }
+        load, function(done) { $.fogOverview.reloadGrid(offlineTable, done); }
     ]);
     refreshButton('#host-overview-agents-refresh', [
-        load, function(done) { reloadGrid(agentTable, done); }
+        load, function(done) { $.fogOverview.reloadGrid(agentTable, done); }
     ]);
     // doPageLoad() clears intervals.
     setInterval(function() {
         load();
-        reloadGrid(offlineTable);
+        $.fogOverview.reloadGrid(offlineTable);
     }, POLL_MS);
 })(jQuery);

@@ -41,7 +41,7 @@
 
     function renderRuns(i18n, id) {
         if (runsTable) {
-            runsTable.ajax.reload(null, false);
+            $.fogOverview.reloadGrid(runsTable);
             return;
         }
         runsTable = $.fogOverview.registerGrid('#snapin-overview-runs', 'snapin', 'getOverviewRunsGrid', id, {
@@ -128,9 +128,10 @@
     var overview = $.fogOverview({
         root: ROOT,
         beforePane: function() {
-            if (runsTable) {
-                runsTable.destroy();
-                runsTable = null;
+            var table = runsTable;
+            runsTable = null;
+            if (table) {
+                $.fogOverview.destroyGrid(table);
             }
         },
         onPane: function() {

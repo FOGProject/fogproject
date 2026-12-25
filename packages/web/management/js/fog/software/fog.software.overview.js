@@ -39,7 +39,7 @@
 
     function renderHosts(i18n, id) {
         if (hostsTable) {
-            hostsTable.ajax.reload(null, false);
+            $.fogOverview.reloadGrid(hostsTable);
             return;
         }
         hostsTable = $.fogOverview.registerGrid('#software-overview-hosts', 'software', 'getOverviewHostGrid', id, {
@@ -119,9 +119,10 @@
     var overview = $.fogOverview({
         root: ROOT,
         beforePane: function() {
-            if (hostsTable) {
-                hostsTable.destroy();
-                hostsTable = null;
+            var table = hostsTable;
+            hostsTable = null;
+            if (table) {
+                $.fogOverview.destroyGrid(table);
             }
         },
         onPane: function() {

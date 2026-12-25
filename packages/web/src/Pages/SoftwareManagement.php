@@ -1379,7 +1379,6 @@ class SoftwareManagement extends FOGPage
         $i18n = [
             'noHosts' => _('No host is targeted by this entry.'),
             'noVersions' => _('No targeted host has reported an installed version.'),
-            'moreHosts' => _('Showing the first %d hosts. Problems come first.'),
             'never' => _('Never')
         ];
         // The line under the title: backend, package, desired state, the
@@ -1872,7 +1871,8 @@ class SoftwareManagement extends FOGPage
                     ? self::formatTime($value, self::displayFormat('datetime-short'))
                     : '';
             }],
-            ['status' => 'statusOrder']
+            ['status' => 'statusOrder'],
+            "$rank, `hostName`, `hostID` LIMIT " . self::OVERVIEW_HOST_ROWS
         );
     }
 

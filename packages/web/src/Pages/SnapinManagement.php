@@ -2338,9 +2338,7 @@ class SnapinManagement extends FOGPage
             'noRun' => _('None in the last year'),
             'noRate' => _('No runs'),
             'noRecent' => _('No run has completed on a host you can see.'),
-            'primary' => _('Primary'),
-            'success' => _('Success'),
-            'failed' => _('Failed')
+            'primary' => _('Primary')
         ];
         echo '<h3 class="h5 mb-3">';
         echo '<a href="?node=snapin&sub=edit&id=' . $snapinID . '">'
@@ -2459,7 +2457,8 @@ class SnapinManagement extends FOGPage
             ['completed' => static function ($value) {
                 return self::formatTime($value, self::displayFormat('datetime-short'));
             }],
-            ['completed' => 'completedOrder']
+            ['completed' => 'completedOrder'],
+            '`st`.`stCompleteDate` DESC, `st`.`stID` DESC LIMIT ' . self::OVERVIEW_RECENT_RUNS
         );
     }
 

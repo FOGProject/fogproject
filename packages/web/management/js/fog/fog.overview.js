@@ -490,8 +490,48 @@
         }
         $(legendSel).html(legend.join(' &nbsp; '));
     };
+    // Whether DataTables has built the table. ready() is not the test for
+    // that: on a server-side grid it stays false when the first request fails.
+    function gridIsBuilt(table) {
+        return table.settings()[0].bInitialised;
+    }
+    // Reloads a pane grid. registerTable() builds the table only after the
+    // saved layout loads, and a reload before that throws, so wait then.
+    $.fogOverview.reloadGrid = function(table, done) {
+        if (gridIsBuilt(table)) {
+            table.ajax.reload(done, false);
+            return;
+        }
+        table.ready(function() {
+            table.ajax.reload(done, false);
+        });
+    };
+    // Tears down a pane grid before its markup goes. destroy() throws on a
+    // table that is not built yet, and an answer that comes after it throws
+    // too, so wait for the open request. Replacing the pane removes the event
+    // handlers of its nodes: take the grid out of the pane first. The whole
+    // wrapper goes, if there is one: DataTables still lays it out.
+    $.fogOverview.destroyGrid = function(table) {
+        function isBusy() {
+            var request = table.settings()[0].jqXHR;
+            return !gridIsBuilt(table) || (request && request.readyState !== 4);
+        }
+        if (!isBusy()) {
+            table.destroy();
+            return;
+        }
+        $(table.table().container() || table.table().node()).detach();
+        // xhr fires before the rows are drawn, for a failed request too.
+        table.on('xhr', function() {
+            setTimeout(function() {
+                if (!isBusy()) {
+                    table.destroy();
+                }
+            }, 0);
+        });
+    };
     // A paged grid inside an Overview pane. The pane owns its lifetime and
-    // calls ajax.reload(null, false) on its usual refresh.
+    // reloads it with reloadGrid() on its usual refresh.
     $.fogOverview.registerGrid = function(selector, node, sub, id, options) {
         return $(selector).registerTable(null, $.extend({
             scroller: false,

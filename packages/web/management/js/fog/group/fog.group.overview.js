@@ -23,13 +23,14 @@
     // The old pane's DataTable is destroyed before its markup goes, so a
     // group switch does not leave an instance and its listeners behind.
     function dropPaneTable() {
-        if (overviewTable) {
-            overviewTable.destroy();
-            overviewTable = null;
+        var hosts = overviewTable,
+            recent = recentTable;
+        overviewTable = recentTable = null;
+        if (hosts) {
+            $.fogOverview.destroyGrid(hosts);
         }
-        if (recentTable) {
-            recentTable.destroy();
-            recentTable = null;
+        if (recent) {
+            $.fogOverview.destroyGrid(recent);
         }
     }
 
@@ -93,18 +94,17 @@
                 },
                 {
                     targets: 3,
-                    render: function(data, type) {
+                    render: function(data, type, row) {
                         // Ping off: nothing to show, so a dash.
-                        if (data === 'off') {
+                        if (row.pingKey === 'off') {
                             return type === 'display'
                                 ? '<span class="text-muted">&mdash;</span>' : '';
                         }
-                        var label = String(i18n[data] || data);
                         if (type !== 'display') {
-                            return label;
+                            return data;
                         }
-                        return '<span class="badge ' + pingBadge[data] + '">'
-                            + $.escapeHtml(label) + '</span>';
+                        return '<span class="badge ' + pingBadge[row.pingKey] + '">'
+                            + $.escapeHtml(data) + '</span>';
                     }
                 },
                 {
@@ -144,22 +144,21 @@
                     targets: 7,
                     render: function(data, type, row) {
                         var badge = {
-                                failing: ['text-bg-danger', i18n.diskFailing],
-                                hot: ['text-bg-warning', i18n.diskHot],
-                                passed: ['text-bg-success', i18n.diskPassed],
-                                unknown: ['text-bg-secondary', i18n.diskUnknown]
-                            }[data];
+                                failing: 'text-bg-danger',
+                                hot: 'text-bg-warning',
+                                passed: 'text-bg-success',
+                                unknown: 'text-bg-secondary'
+                            }[row.diskKey];
                         if (!badge) {
                             return '';
                         }
                         if (type !== 'display') {
-                            return String(badge[1] || '');
+                            return data;
                         }
                         return '<a href="../management/index.php?node=host'
                             + '&sub=edit&id=' + parseInt(row.id, 10)
                             + '#host-diskhealth"><span class="badge '
-                            + badge[0] + '">'
-                            + $.escapeHtml(String(badge[1] || ''))
+                            + badge + '">' + $.escapeHtml(data)
                             + '</span></a>';
                     }
                 }
@@ -263,9 +262,10 @@
         $('#group-overview-profiles').html(profiles || none);
 
         var id = $('#group-overview-card').data('group-id');
+        // The recent tasks load with the pane. The poll leaves them alone:
+        // the grid's own Refresh button reloads them.
         if (overviewTable) {
-            overviewTable.ajax.reload(null, false);
-            recentTable.ajax.reload(null, false);
+            $.fogOverview.reloadGrid(overviewTable);
         } else {
             overviewTable = overviewHostsTable(i18n, id);
             recentTable = $.fogOverview.registerGrid('#group-overview-recent', 'group', 'getOverviewRecentGrid', id, {
@@ -275,9 +275,7 @@
                     $.escapedColumn('host'),
                     $.escapedColumn('type'),
                     $.escapedColumn('image'),
-                    {data: 'state', render: function(data, type) {
-                        return type === 'display' ? $.escapeHtml(i18n[data] || data) : data;
-                    }}
+                    $.escapedColumn('state')
                 ],
                 language: {emptyTable: i18n.noDeploys || ''}
             });

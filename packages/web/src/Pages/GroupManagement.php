@@ -1360,14 +1360,8 @@ class GroupManagement extends FOGPage
             'outsideSites' => _('This group has hosts outside your sites'),
             'none' => _('None'),
             'notSet' => _('Not set'),
-            'online' => _('Online'),
-            'offline' => _('Offline'),
-            'unknown' => _('Not checked'),
             'queued' => _('Queued'),
             'running' => _('Running'),
-            'complete' => _('Complete'),
-            'failed' => _('Failed'),
-            'canceled' => _('Canceled'),
             'noDeploys' => _('No finished tasks yet.'),
             'restartConfirm' => _('Restart all %d hosts in this group?'),
             'shutdownConfirm' => _('Shut down all %d hosts in this group?'),
@@ -1377,13 +1371,7 @@ class GroupManagement extends FOGPage
             // The Agent Versions card, the same words as Hosts -> Overview.
             'onTarget' => _('%1$d of %2$d agents on %3$s'),
             'noAgents' => _('No agent has reported a version yet.'),
-            'unknownVersion' => _('unknown'),
-            // The Disk health column badge, the words the host's Disk
-            // Health tab shows (#2354).
-            'diskFailing' => HostDiskHealth::resultLabel('failing'),
-            'diskHot' => HostDiskHealth::resultLabel('hot'),
-            'diskPassed' => HostDiskHealth::resultLabel('passed'),
-            'diskUnknown' => HostDiskHealth::resultLabel('unknown')
+            'unknownVersion' => _('unknown')
         ];
         // data-group-id: the page polls only while this group's pane is
         // on screen (fog.group.overview.js).
@@ -2099,7 +2087,7 @@ class GroupManagement extends FOGPage
                     . 'WHERE `logHostID` IN (' . implode(',', $hostMarks) . ') '
                     . 'AND `logType` = :type '
                     . 'AND `taskStateID` IN (' . implode(',', $stateMarks) . ') '
-                    . 'ORDER BY `createTime` DESC, `id` DESC LIMIT 5',
+                    . 'ORDER BY `createTime` DESC, `id` DESC LIMIT ' . self::OVERVIEW_RECENT_TASKS,
                     [],
                     $params
                 )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
@@ -2199,19 +2187,29 @@ class GroupManagement extends FOGPage
         $progress = (int)TaskState::getProgressState();
         $states = implode(',', array_merge($queued, [$progress]));
         $refused = defined('SOCKET_ECONNREFUSED') ? (int)constant('SOCKET_ECONNREFUSED') : 111;
-        $ping = self::$fogpingactive
+        $pingKey = self::$fogpingactive
             ? "CASE WHEN NULLIF(`hostPingCode`, '') IS NULL THEN 'unknown'"
                 . " WHEN `hostPingCode` IN (0, $refused) THEN 'online' ELSE 'offline' END"
             : "'off'";
+        // Search and sort use the label on the screen. The key sets the badge.
+        $ping = "CASE $pingKey WHEN 'online' THEN " . self::overviewSqlText(_('Online'))
+            . " WHEN 'offline' THEN " . self::overviewSqlText(_('Offline'))
+            . " WHEN 'unknown' THEN " . self::overviewSqlText(_('Not checked')) . " ELSE '' END";
         $noImage = self::overviewSqlText(_('No image'));
         $queuedLabel = self::overviewSqlText(_('Queued'));
         $runningLabel = self::overviewSqlText(_('Running'));
         $taskType = "COALESCE(`ttName`, CONCAT('#', `taskTypeID`))";
         $taskLabel = "CONCAT($taskType, ' (', IF(`taskStateID` = $progress, $runningLabel, $queuedLabel), ')')";
-        $disk = "(SELECT CASE WHEN `hdhResult` IN ('passed','hot','failing') THEN `hdhResult` ELSE 'unknown' END"
+        $diskKey = "(SELECT CASE WHEN `hdhResult` IN ('passed','hot','failing') THEN `hdhResult` ELSE 'unknown' END"
             . " FROM `hostDiskHealth` WHERE `hdhHostID` = `hostID`"
             . " ORDER BY `hdhTaskID` DESC, CASE `hdhResult` WHEN 'failing' THEN 3 WHEN 'hot' THEN 2"
             . " WHEN 'passed' THEN 0 ELSE 1 END DESC LIMIT 1)";
+        // No report gives NULL: an empty cell.
+        $disk = "CASE $diskKey";
+        foreach (['failing', 'hot', 'passed', 'unknown'] as $result) {
+            $disk .= " WHEN '$result' THEN " . self::overviewSqlText(HostDiskHealth::resultLabel($result));
+        }
+        $disk .= ' END';
         $taskTypes = new TaskType();
         $imaging = array_merge($taskTypes->isDeploy(true), $taskTypes->isCapture(true));
         $from = "`hosts`
@@ -2221,6 +2219,7 @@ class GroupManagement extends FOGPage
                 WHERE `candidate`.`taskHostID` = `hostID` AND `candidate`.`taskStateID` IN ($states)
                 ORDER BY (`candidate`.`taskStateID` = $progress) DESC,
                     CASE WHEN `candidate`.`taskStateID` = $progress THEN `candidate`.`taskName` END DESC,
+                    CASE WHEN `candidate`.`taskStateID` = $progress THEN `candidate`.`taskID` END DESC,
                     `candidate`.`taskName`, `candidate`.`taskID`
                 LIMIT 1
             )
@@ -2233,6 +2232,7 @@ class GroupManagement extends FOGPage
                     . " ORDER BY `hmPrimary` DESC, `hmID` LIMIT 1), '')",
                 'ip' => '`hostIP`',
                 'ping' => $ping,
+                'pingKey' => $pingKey,
                 'image' => "CASE WHEN COALESCE(`hostImage`, 0) < 1 THEN $noImage"
                     . " ELSE COALESCE(`imageName`, CONCAT('#', `hostImage`)) END",
                 'task' => $taskLabel,
@@ -2242,7 +2242,8 @@ class GroupManagement extends FOGPage
                 'taskPercent' => '`taskPercentText`',
                 'taskPct' => '`taskPCT`',
                 'deployed' => '`hostLastDeploy`',
-                'disk' => $disk
+                'disk' => $disk,
+                'diskKey' => $diskKey
             ],
             $from,
             $where,
@@ -2273,6 +2274,11 @@ class GroupManagement extends FOGPage
     }
 
     /**
+     * Rows in the Recent Tasks pane for a user without host.view.
+     */
+    const OVERVIEW_RECENT_TASKS = 5;
+
+    /**
      * Paged recent finished tasks of the group's members.
      *
      * @return void
@@ -2284,6 +2290,10 @@ class GroupManagement extends FOGPage
         $completed = (int)TaskState::getCompleteState();
         $failed = (int)TaskState::getFailedState();
         $canceled = (int)TaskState::getCancelledState();
+        // Search and sort use the label on the screen, as the members grid.
+        $state = "CASE `taskStateID` WHEN $completed THEN " . self::overviewSqlText(_('Complete'))
+            . " WHEN $failed THEN " . self::overviewSqlText(_('Failed'))
+            . ' ELSE ' . self::overviewSqlText(_('Canceled')) . ' END';
         $this->sendOverviewAssetGrid(
             [
                 'id' => '`taskLog`.`id`',
@@ -2292,8 +2302,7 @@ class GroupManagement extends FOGPage
                 'host' => '`logHostName`',
                 'type' => '`logTaskTypeName`',
                 'image' => '`logImageName`',
-                'state' => "CASE `taskStateID` WHEN $completed THEN 'complete'"
-                    . " WHEN $failed THEN 'failed' ELSE 'canceled' END"
+                'state' => $state
             ],
             '`taskLog` LEFT JOIN `hosts` ON `hosts`.`hostID` = `taskLog`.`logHostID`',
             "EXISTS (SELECT 1 FROM `groupMembers` WHERE `gmGroupID` = $groupID AND `gmHostID` = `logHostID`)"
@@ -2302,7 +2311,8 @@ class GroupManagement extends FOGPage
             ['time' => static function ($value) {
                 return self::formatTime($value, self::displayFormat('datetime-short'));
             }],
-            ['time' => 'timeOrder']
+            ['time' => 'timeOrder'],
+            '`taskLog`.`createTime` DESC, `taskLog`.`id` DESC LIMIT ' . self::OVERVIEW_RECENT_TASKS
         );
     }
 

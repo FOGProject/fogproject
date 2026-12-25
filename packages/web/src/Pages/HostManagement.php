@@ -320,7 +320,6 @@ class HostManagement extends FOGPage
         $i18n = [
             'never' => _('Never'),
             'noOffline' => _('No host is offline.'),
-            'more' => _('%d more offline hosts are not listed.'),
             'onTarget' => _('%1$d of %2$d agents on %3$s'),
             'noAgents' => _('No agent has reported a version yet.'),
             'unknown' => _('unknown')
