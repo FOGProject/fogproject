@@ -203,6 +203,31 @@ if (class_exists('Normalizer')) {
     $t->check('the same bucket: an accent', $blocked($form("al\u{ED}ce", 'right')));
 }
 $t->check('another domain gives no new tries', $blocked($form('alice', 'right', [], ['domain' => 'example1'])));
+foreach ([' alice', "al\tice", "alice\n", "al\u{AD}ice", "al\u{200B}ice", 'al  ice', 'alice@corp.example', 'alice@other.example'] as $variant) {
+    $t->check('the same bucket: ' . json_encode($variant), $blocked($form($variant, 'right')));
+}
+if (class_exists('Normalizer')) {
+    $t->check('the same bucket: full-width letters', $blocked($form("\u{FF41}\u{FF4C}\u{FF49}\u{FF43}\u{FF45}", 'right')));
+} else {
+    echo "SKIP full-width letters: intl is not installed\n";
+}
+$t->check(
+    'an allowed sign-in does ask the plugins',
+    isset($form('robert', 'right')['headers']['x-asked-user_logging_in'])
+);
+
+// ---- a name that fails PATTERN -----------------------------------------------
+foreach (['a trailing space' => 'alice ', 'a final newline' => "alice\n"] as $label => $typed) {
+    $reset();
+    $r = $form($typed, 'right');
+    $t->check("$label is refused (got: " . $r['body'] . ')', $refused === $say($r) && !$in($r));
+    $t->check(
+        "$label: no plugin sees it, and LoginFail fires",
+        !isset($r['headers']['x-asked-user_logging_in']) && isset($r['headers']['x-asked-loginfail'])
+    );
+    $same("$label: it counts", 1, $failed());
+    $same("$label: one failed login is audited", 1, $count("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'auth.login.failed'"));
+}
 
 // ---- one audit row -----------------------------------------------------------
 $reset();
@@ -210,6 +235,10 @@ foreach ([1, 2, 3] as $i) {
     $form('alice', 'wrong');
 }
 $pdo->exec('DELETE FROM `auditLog`');
+// One row a minute: the two blocked requests must be in the same minute.
+if (time() % 60 > 40) {
+    sleep(61 - time() % 60);
+}
 $form('alice', 'secret-guess');
 $form('alice', 'secret-guess');
 $form('robert', 'right');
@@ -318,6 +347,7 @@ foreach (['boot menu' => $menu, 'advanced menu' => $advanced] as $label => $sign
     $reset();
     $r = $sign('alice', 'right');
     $t->check("$label: the right password passes (got: " . $r['body'] . substr($r['log'], -600) . ')', $ok($r));
+    $t->check("$label: and it is tested", isset($r['headers']['x-asked-user_logging_in']));
     $first = $sign('alice', 'wrong');
     $t->check("$label: a wrong password is refused", false !== strpos($first['body'], 'Invalid login!') && !$ok($first));
     foreach (range(2, 5) as $i) {
@@ -356,6 +386,14 @@ foreach (['boot menu' => $menu, 'advanced menu' => $advanced] as $label => $sign
         $sign('', '');
     }
     $same("$label: a request without credentials does not count", 0, $locks());
+
+    $reset();
+    $post(
+        'boot menu' === $label ? 'menu' : 'advanced',
+        ['username' => 'alice', 'password' => 'right', 'keyreg' => '1'],
+        ['SIGNIN_THROW' => 'exception']
+    );
+    $same("$label: a test that throws counts", 1, $locks());
 }
 
 // ---- the settings text -------------------------------------------------------

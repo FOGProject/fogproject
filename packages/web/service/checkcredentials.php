@@ -57,13 +57,14 @@ if (LoginRateLimit::locked($remoteIP)) {
     exit;
 }
 
+// The name that is tested, for the lockout. '' until it is decoded.
+$username = '';
+
 /**
  * Read the original POST body, before Initiator::sanitizeItems() changes
  * the superglobals. Credentials in the query string can appear in access logs.
  */
 
-// The name that is tested, for the lockout. '' until it is decoded.
-$username = '';
 try {
     /*
      * Through FOGBase::decodeCredential(), which is this decode lifted out so

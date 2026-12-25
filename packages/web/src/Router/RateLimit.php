@@ -52,9 +52,9 @@ use FOG\Base\FOGBase;
  * asks blockedFor() and calls authFailed() itself (#3633). It uses the same
  * bucket as basic auth, so the form and the API share the tries of an address
  * and a user name. The boot menu has its own lockout, Auth\LoginRateLimit.
- * These are the callers of the router. The sizes are the assumptions this model was written for:
- * 10,000 hosts running fog-agent, 50 storage nodes, 500 FOS sessions in an
- * hour, 50 administrators in the web interface.
+ * These are the callers of the router. The sizes are the assumptions this
+ * model was written for: 10,000 hosts running fog-agent, 50 storage nodes,
+ * 500 FOS sessions in an hour, 50 administrators in the web interface.
  *
  *   | Caller                         | Reaches the router?           | Rate at that size                  | Counted? |
  *   |--------------------------------|-------------------------------|------------------------------------|----------|
@@ -107,9 +107,10 @@ use FOG\Base\FOGBase;
  * at least 1 second.
  *
  * SECURITY. This class sits in the authentication path and can only refuse
- * EARLIER. Every public gate returns void: none returns a verdict that the
- * caller could read as "authenticated", and none changes who is allowed. The
- * credential tests run, unchanged, whenever the gate does not answer 429.
+ * EARLIER. Every public gate returns void, except blockedFor(), which returns
+ * the seconds to wait and never "authenticated": none returns a verdict that
+ * the caller could read as "authenticated", and none changes who is allowed.
+ * The credential tests run, unchanged, whenever the gate does not answer 429.
  *
  * FAIL OPEN. If the settings or the table cannot be read, no limit applies
  * and one error_log line names the failure. A broken limiter must never take
@@ -559,13 +560,19 @@ class RateLimit extends FOGBase
     }
     /**
      * The identity of a user name that signs in with a password: basic auth
-     * and the web sign-in form, which therefore share one bucket (#3633).
+     * and the web sign-in form, which therefore share one bucket (#3633), and
+     * the name counts of Auth\LoginRateLimit.
      *
-     * The name is normalized to match what the `uName` lookup in
-     * passwordValidate() treats as one account on a utf8mb3_general_ci
-     * column: trailing spaces are dropped and case is folded. Accents are
-     * folded too when the intl extension is loaded (Normalizer); FOG does
-     * not require intl, so without it `admín` and `admin` keep two buckets.
+     * It folds everything that a directory or the `uName` lookup (a
+     * utf8mb3_general_ci column) can take for the same name: compatibility
+     * forms (NFKD, with the intl extension), marks, control and format
+     * characters, white space anywhere, case, and the part from the first
+     * `@`. So two people can share a bucket at one address. That is accepted:
+     * two buckets for one account is not. FOG does not require intl, so
+     * without it a precomposed `admín` and `admin` keep two buckets.
+     *
+     * A name that is not UTF-8 is folded as bytes. Every name that folds to
+     * nothing is the one empty identity.
      *
      * @param string $name The presented user name. '' is its own identity.
      *
@@ -573,16 +580,22 @@ class RateLimit extends FOGBase
      */
     public static function nameIdentity($name)
     {
-        $name = mb_strtolower(rtrim((string)$name, ' '), 'UTF-8');
-        if (class_exists('Normalizer')) {
-            $folded = \Normalizer::normalize($name, \Normalizer::FORM_D);
-            if (is_string($folded)) {
-                $stripped = preg_replace('/\p{Mn}+/u', '', $folded);
-                $name = is_string($stripped) ? $stripped : $name;
+        $name = (string)$name;
+        if (mb_check_encoding($name, 'UTF-8')) {
+            if (class_exists('Normalizer')) {
+                $folded = \Normalizer::normalize($name, \Normalizer::FORM_KD);
+                $name = is_string($folded) ? $folded : $name;
             }
+            $name = mb_strtolower(
+                (string)preg_replace('/[\p{M}\p{C}\p{Z}\s]+/u', '', $name),
+                'UTF-8'
+            );
+        } else {
+            // The bytes that trim() drops, anywhere in the name.
+            $name = strtolower(str_replace([" ", "\t", "\n", "\r", "\0", "\x0B"], '', $name));
         }
 
-        return 'basic:' . $name;
+        return 'basic:' . explode('@', $name, 2)[0];
     }
     /**
      * The seconds until the window ends when this IP and ANY of the

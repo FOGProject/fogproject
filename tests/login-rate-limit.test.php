@@ -20,6 +20,8 @@
  * DB-free. The address is unique per run, so parallel tests never share a
  * lockout file.
  *
+ * FOG_TEST_SERIAL: holds a lock against 10 processes and times the wait; CPU load from tests beside it makes the timing flaky.
+ *
  * Usage: php tests/login-rate-limit.test.php
  * Exit status 0 = pass, 1 = fail.
  */
@@ -32,7 +34,23 @@ FogTestHarness::boot('login-rate-limit');
 // A child of the case "guesses at the same moment": one bad login.
 if ('child' === ($argv[1] ?? '')) {
     touch($argv[3] . '.' . getmypid());
+    $until = microtime(true) + 60;
+    while (!file_exists($argv[4]) && microtime(true) < $until) {
+        usleep(5000);
+    }
     LoginRateLimit::recordBad($argv[2], 'alice');
+    FogTestHarness::markVerdict();
+    exit(0);
+}
+// Another process that holds the exclusive lock, until told or for 8 s.
+if ('hold' === ($argv[1] ?? '')) {
+    $held = fopen($argv[2], 'c+');
+    flock($held, LOCK_EX);
+    touch($argv[3]);
+    $until = microtime(true) + 8;
+    while (!file_exists($argv[4]) && microtime(true) < $until) {
+        usleep(10000);
+    }
     FogTestHarness::markVerdict();
     exit(0);
 }
@@ -55,8 +73,13 @@ LoginRateLimit::recordBad($ip, 'alice');
 $t->check('the 5th bad login locks', true === LoginRateLimit::locked($ip));
 $data = json_decode((string)file_get_contents($file), true);
 $t->check(
-    'the file keeps the original {attempts, timestamp} format',
+    'the file is {attempts, timestamp, names}',
     is_array($data) && 5 === $data['attempts'] && isset($data['timestamp'])
+);
+$names = $data['names'] ?? [];
+$t->check(
+    'names counts the failures by a hash of the name',
+    [5] === array_values($names) && 1 === preg_match('/^[0-9a-f]{32}$/', (string)key($names))
 );
 $t->check('the file holds no name', false === strpos((string)file_get_contents($file), 'alice'));
 LoginRateLimit::clear($ip, 'alice');
@@ -116,7 +139,7 @@ flock($held, LOCK_EX);
 $children = [];
 for ($i = 0; $i < 10; $i++) {
     $children[] = proc_open(
-        [PHP_BINARY, __FILE__, 'child', $ip, $ready],
+        [PHP_BINARY, __FILE__, 'child', $ip, $ready, $file . '.go'],
         [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes
     );
@@ -125,13 +148,17 @@ $until = microtime(true) + 60;
 while (count(glob($ready . '.*')) < 10 && microtime(true) < $until) {
     usleep(10000);
 }
-usleep(500000);
+// All are booted. They start together, and the lock goes before their one
+// second of tries ends.
+touch($file . '.go');
+usleep(300000);
 flock($held, LOCK_UN);
 fclose($held);
 foreach ($children as $child) {
     proc_close($child);
 }
 array_map('unlink', (array)glob($ready . '.*'));
+@unlink($file . '.go');
 $t->check('10 guesses at the same moment count 10 (got: ' . json_encode($stored()['attempts'] ?? null) . ')', 10 === ($stored()['attempts'] ?? null));
 @unlink($file);
 
@@ -149,6 +176,132 @@ $t->check('a window of 5 before expiry is still locked', true === LoginRateLimit
 file_put_contents($file, 'not json');
 $t->check('a damaged file is not locked', false === LoginRateLimit::locked($ip));
 @unlink($file);
+
+// Any other content that is not a window reads as fresh too, with no warning
+// and no Error. A time in the future would otherwise lock without end.
+/** @var \ArrayObject<int, string> $warnings */
+$warnings = new \ArrayObject();
+set_error_handler(static function ($level, $message) use ($warnings) {
+    if (error_reporting() & $level) {
+        $warnings[] = $message;
+    }
+    return true;
+});
+$now = time();
+$window = static function (array $fields) use ($now) {
+    return json_encode($fields + ['attempts' => 5, 'timestamp' => $now]);
+};
+$damaged = [
+    'empty' => '',
+    'a text' => '"five"',
+    'a number' => '5',
+    'an empty list' => '[]',
+    'attempts as a text' => $window(['attempts' => '5']),
+    'attempts as a list' => $window(['attempts' => [5]]),
+    'attempts below 0' => $window(['attempts' => -1]),
+    'attempts with a fraction' => $window(['attempts' => 5.5]),
+    'no attempts' => json_encode(['timestamp' => $now]),
+    'no timestamp' => json_encode(['attempts' => 5]),
+    'a timestamp as a text' => $window(['timestamp' => 'now']),
+    'a timestamp as a list' => $window(['timestamp' => [$now]]),
+    'a future timestamp' => $window(['timestamp' => $now + 100000]),
+    'names as a text' => $window(['names' => 'x']),
+    'a name count as a text' => $window(['names' => ['x' => '1']]),
+    'a name count as a list' => $window(['names' => ['x' => []]]),
+    'a name count below 0' => $window(['names' => ['x' => -1]]),
+];
+foreach ($damaged as $label => $content) {
+    $warnings->exchangeArray([]);
+    $thrown = '';
+    $got = [];
+    try {
+        file_put_contents($file, $content);
+        $got[] = LoginRateLimit::locked($ip);
+        LoginRateLimit::clear($ip, 'alice');
+        file_put_contents($file, $content);
+        LoginRateLimit::recordBad($ip, 'alice');
+        $got[] = $stored()['attempts'] ?? null;
+    } catch (\Throwable $e) {
+        $thrown = get_class($e) . ': ' . $e->getMessage();
+    }
+    $t->check(
+        "damaged, $label: a fresh window (got: " . json_encode([$got, $thrown, $warnings->getArrayCopy()]) . ')',
+        [false, 1] === $got && '' === $thrown && 0 === count($warnings)
+    );
+    @unlink($file);
+}
+restore_error_handler();
+
+// The file is for the PHP user only.
+$mask = umask(0022);
+LoginRateLimit::recordBad($ip, 'alice');
+umask($mask);
+clearstatcache();
+$t->check('a new file has mode 0600', 0600 === (fileperms($file) & 0777));
+@unlink($file);
+
+// Another process holds the lock: no sign-in waits for it. locked() reads
+// without it, and recordBad() and clear() write nothing.
+$content = $window(['names' => [substr(hash('sha256', 'basic:alice'), 0, 32) => 5]]);
+file_put_contents($file, $content);
+$holder = proc_open(
+    [PHP_BINARY, __FILE__, 'hold', $file, $file . '.held', $file . '.go'],
+    [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+    $pipes
+);
+$until = microtime(true) + 60;
+while (!file_exists($file . '.held') && microtime(true) < $until) {
+    usleep(10000);
+}
+$start = microtime(true);
+$locked = LoginRateLimit::locked($ip);
+LoginRateLimit::recordBad($ip, 'alice');
+LoginRateLimit::clear($ip, 'alice');
+$took = microtime(true) - $start;
+$t->check('a held lock: locked() reads without it', true === $locked);
+$t->check('a held lock: nothing is written', $content === file_get_contents($file));
+$t->check('a held lock: no wait without end (took ' . round($took, 1) . ' s)', $took < 6);
+touch($file . '.go');
+proc_close($holder);
+@unlink($file . '.held');
+@unlink($file . '.go');
+@unlink($file);
+
+// The identity of a name: one for everything that can be the same account.
+$same = \FOG\Router\RateLimit::nameIdentity('alice');
+$t->check('an ordinary name keeps its identity', 'basic:alice' === $same);
+$variants = [
+    'a leading space' => ' alice',
+    'a tab' => "al\tice",
+    'a newline' => "alice\n",
+    'a soft hyphen' => "al\u{AD}ice",
+    'a zero-width space' => "al\u{200B}ice",
+    'two spaces' => 'al  ice',
+    'a no-break space' => "alice\u{A0}",
+    'capitals' => 'ALICE',
+    'a domain' => 'alice@corp.example',
+    'another domain' => 'alice@other.example'
+];
+if (class_exists('Normalizer')) {
+    $variants['full-width letters'] = "\u{FF41}\u{FF4C}\u{FF49}\u{FF43}\u{FF45}";
+    $variants['an accent'] = "al\u{ED}ce";
+} else {
+    echo "SKIP full-width letters and a precomposed accent: intl is not installed\n";
+}
+foreach ($variants as $label => $variant) {
+    $got = \FOG\Router\RateLimit::nameIdentity($variant);
+    $t->check("$label is the same name (got: " . json_encode($got) . ')', $same === $got);
+}
+$t->check(
+    'a name that is not UTF-8 is folded as bytes',
+    "basic:al\xFFice" === \FOG\Router\RateLimit::nameIdentity(" AL\xFFICE\t\n@corp")
+);
+$t->check(
+    'every name that folds to nothing is the empty identity',
+    'basic:' === \FOG\Router\RateLimit::nameIdentity(" \t")
+        && 'basic:' === \FOG\Router\RateLimit::nameIdentity('@corp.example')
+        && 'basic:' === \FOG\Router\RateLimit::nameIdentity("\u{200B}")
+);
 
 $t->check(
     'with no REMOTE_ADDR the address is 0.0.0.0',

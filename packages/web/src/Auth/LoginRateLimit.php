@@ -22,8 +22,8 @@ use FOG\Router\RateLimit;
  * does. The two must share ONE lockout, or a guesser gets five tries at each
  * endpoint. So this class uses the same file and the same constants: 5 bad
  * logins in 300 seconds lock an address. A bad login on one endpoint counts on
- * the other. Registration, Replace Existing Host, the boot menu and the
- * advanced menu use it too (#3633).
+ * the other. Registration and Replace Existing Host use it too, and the boot
+ * menu and the advanced menu through FOGBase::authenticateOnly() (#3633).
  *
  * The file is {attempts, timestamp, names}. `attempts` is every bad login of
  * the address, and it alone locks. `names` counts them by the hash of
@@ -34,7 +34,9 @@ use FOG\Router\RateLimit;
  *
  * Every change holds one exclusive lock from the read to the write, so
  * guesses at the same moment each count. A file that cannot be opened or
- * locked counts nothing and shows no error.
+ * locked counts nothing and shows no error. No sign-in waits more than one
+ * second for a lock. Only the PHP user can read the file. Content that is not
+ * a window of this shape is a fresh window.
  *
  * @category LoginRateLimit
  * @package  FOGProject
@@ -78,7 +80,8 @@ class LoginRateLimit
     /**
      * The stored window. A file that is missing or unreadable reads as no
      * attempts, as in checkcredentials.php. The shared lock keeps a read out
-     * of the middle of a write, which would read as no attempts.
+     * of the middle of a write, which would read as no attempts. A lock that
+     * cannot be had in time is not waited for: the file is read without it.
      *
      * @param string $file the lockout file
      *
@@ -90,22 +93,69 @@ class LoginRateLimit
         if (false === $handle) {
             return self::_decode('');
         }
-        @flock($handle, LOCK_SH);
-        $data = self::_decode((string)stream_get_contents($handle));
+        self::_lock($handle, LOCK_SH);
+        $data = self::_contents($handle);
         fclose($handle);
         return $data;
     }
     /**
-     * The window a file holds. Anything that is not one reads as fresh.
+     * The window of an open file. A window is a few names, so the read has a
+     * limit: a huge file is cut and reads as fresh.
      *
-     * @param string $json the file contents
+     * @param resource $handle the open file
      *
      * @return array
      */
+    private static function _contents($handle): array
+    {
+        return self::_decode((string)stream_get_contents($handle, 65536));
+    }
+    /**
+     * Takes a lock, with a few short tries, one second in all.
+     *
+     * @param resource $handle the open file
+     * @param int      $type   LOCK_SH or LOCK_EX
+     *
+     * @return bool
+     */
+    private static function _lock($handle, int $type): bool
+    {
+        for ($try = 0; $try < 50; $try++) {
+            if (@flock($handle, $type | LOCK_NB)) {
+                return true;
+            }
+            usleep(20000);
+        }
+        return false;
+    }
+    /**
+     * The window a file holds. Anything that is not one reads as fresh: a
+     * count that is not a whole number of 0 or more, or a time that is
+     * missing, not a whole number or in the future.
+     *
+     * @param string $json the file contents
+     *
+     * @return array attempts, timestamp and, when it holds any, names
+     */
     private static function _decode(string $json): array
     {
+        $fresh = ['attempts' => 0, 'timestamp' => time()];
         $data = json_decode($json, true);
-        return is_array($data) ? $data : ['attempts' => 0, 'timestamp' => time()];
+        if (!is_array($data)) {
+            return $fresh;
+        }
+        $time = $data['timestamp'] ?? null;
+        $names = $data['names'] ?? [];
+        if (!is_int($time) || $time > $fresh['timestamp'] || !is_array($names)) {
+            return $fresh;
+        }
+        foreach (array_merge([$data['attempts'] ?? null], array_values($names)) as $count) {
+            if (!is_int($count) || $count < 0) {
+                return $fresh;
+            }
+        }
+        $window = ['attempts' => $data['attempts'], 'timestamp' => $time];
+        return $names ? $window + ['names' => $names] : $window;
     }
     /**
      * Changes the window of a file, under one exclusive lock from the read to
@@ -122,11 +172,14 @@ class LoginRateLimit
         // Again when clear() removed the file while this waited for its lock:
         // a count written to the removed file would be lost.
         for ($try = 0; $try < 10; $try++) {
+            // A new file is readable for the PHP user only.
+            $mask = umask(0077);
             $handle = @fopen($file, 'c+');
+            umask($mask);
             if (false === $handle) {
                 return;
             }
-            if (!@flock($handle, LOCK_EX)) {
+            if (!self::_lock($handle, LOCK_EX)) {
                 fclose($handle);
                 return;
             }
@@ -136,7 +189,7 @@ class LoginRateLimit
                 fclose($handle);
                 continue;
             }
-            $data = $change(self::_decode((string)stream_get_contents($handle)));
+            $data = $change(self::_contents($handle));
             if (null === $data) {
                 @unlink($file);
             } else {

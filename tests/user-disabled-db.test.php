@@ -261,6 +261,8 @@ $before = $audit('auth.login.failed', 'disuser');
 $t->check('password: a disabled user with the right password fails', false === (new User())->passwordValidate('disuser', U5A_PW));
 $t->check('password: audited, text names disabled', $before + 1 === $audit('auth.login.failed', 'disuser'));
 $t->check('password: authenticateOnly() (iPXE) refuses it', !\FOG\Base\FOGCore::authenticateOnly('disuser', U5A_PW)->isValid());
+// That refusal counted toward the lockout of this address (#3633). Forget it.
+\FOG\Auth\LoginRateLimit::clear(\FOG\Auth\LoginRateLimit::remoteIP(), 'disuser');
 $t->check('password: attemptLogin() (the form) refuses it', !\FOG\Base\FOGCore::attemptLogin('disuser', U5A_PW)->isValid());
 
 // LDAP: the plugin vouches through USER_LOGGING_IN, handing over an account
