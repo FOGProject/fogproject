@@ -106,9 +106,10 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
         ) {
             foreach ([[], ['HTTP_IF_MATCH' => '"x"']] as $match) {
                 $what = "$prefix $verb $path$id " . json_encode($body) . ($match ? ' with If-Match' : '');
-                $pdo->query("SELECT GET_LOCK('fog_etag_{$table}_{$id}', 5)")->fetchAll();
+                $lock = 'fog_etag_' . md5("$db.$table.$id");
+                $pdo->query("SELECT GET_LOCK('$lock', 5)")->fetchAll();
                 $r = $call($verb, $path . $id, $body, $scoped + $match);
-                $pdo->query("SELECT RELEASE_LOCK('fog_etag_{$table}_{$id}')")->fetchAll();
+                $pdo->query("SELECT RELEASE_LOCK('$lock')")->fetchAll();
                 $gone = $call($verb, $path . '99999', $body, $scoped + $match);
                 $t->check("$what is the 404 of a missing row: " . $r['status'] . ' ' . $r['body'], 404 === $r['status'] && $plain($r) === $plain($gone));
             }
