@@ -50,3 +50,22 @@ Phase 4.1 merged in c2e049ba and is present in working-1.9. The start gate is me
 | Image replication | Keep _stopChangedImages() after expired-transfer cleanup and before the disabled or not-master exits. Preserve the existing freshness and eligibility checks before resolving the source or any destination. | Use the merged replicator-stops-changed-image and image-changing-guards-db suites. Verify that a state-2 image never enters storage resolution and that an in-flight image push stops without altering a snapin or sync-path job. |
 
 For native qualification, use an HTTPS pull and the existing FTP push replication with different assigned pools on the two LAB nodes. Run a separate authenticated SFTP transfer against the assigned alias and compare its bytes with the same fixture. Keep the existing replication transport and record the transport used on each leg. Use distinct payloads as decoys in both legacy roots. Verify source hashes, target hashes, whole and resumed transfers, and refusal behavior for a wrong filesystem or a missing send mapping. Reuse the completed Phase 4.1 and #3129 cases.
+
+## Phase 4.2 review handoff
+
+The implementation is in [PR #3855](https://github.com/FOGProject/fogproject/pull/3855). The native LAB-MASTER receiving worker downloaded manifests and files from LAB-NODE over pinned HTTPS, using a fixture for catalog and grant discovery. It waited when the assigned pool was unavailable and at imageDataState 2. A second image finished while the first waited, and the next eligible pass resumed the first without a new request. The test verified source, receiver, and legacy decoy hashes. Native SFTP was exercised separately. The push tests covered independent recipient pools and stopped before deleting when placement changed during comparison.
+
+The final ownership review covers filesystem roots and FTP aliases, node records keyed by hostname or address, images in motion, explicit placements outside the image group, and groups that share a node path or pool for Recently Deleted images. Switching the default pool keeps existing ungrouped images assigned to their previous pool. [Maintainer review](https://github.com/FOGProject/fogproject/pull/3855#issuecomment-8073605443) and [final CI](https://github.com/FOGProject/fogproject/actions/runs/51830257238).
+
+## Phase 4.3 preparation
+
+The managed push target can currently leave a same-size replacement undetected for files of at least 10 MiB. A correct hand-back requires a positive match for the recipient copy of the generation being compared. Keep getsize.php and gethash.php unchanged until Tom approves the pool-aware read design.
+
+1. Inventory callers, legacy image and snapin response contracts, and the existing signed node content route. Review with Tom whether the managed-image case should use that route or a scoped replacement for the existing status probes.
+2. Resolve the authorized recipient image, generation and node with the shared resolver. Use a relative filename inside that placement and preserve ownership, engine-state and filesystem checks. Cache confirmation under the recipient, pool, generation and file identity.
+3. Cover a matching file and an equal-size changed file, including the 10 MiB threshold. A changed file must transfer. An unavailable or stale result must leave the image unconfirmed and prevent hand-back. Exercise a placement or generation change between comparison and hand-back.
+4. Verify legacy status consumers, a missing or disabled explicit pool, and a decoy at the old location. Run the existing LAB pair with separate target pools and qualify the exact CI head after approval.
+
+## Phase 5 follow-up
+
+Show when a node replica waits for its assigned storage pool to be enabled. Derive the message from the waiting state, retain the last verified generation, and clear the message after successful resumption. An unavailable pool for one image must not make unrelated images appear stopped.
