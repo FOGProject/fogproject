@@ -3529,6 +3529,10 @@ abstract class FOGBase
      * shape goes to aesdecrypt(), and one it cannot decrypt comes back as ''.
      * Any other text with a `|` in it is a password that somebody typed.
      *
+     * FOG 1.9 seals with a key file and marks the value `fogsec1:`. A server
+     * that went back to this release cannot open it, so it reads as '': a
+     * client must not try to join a domain with the ciphertext.
+     *
      * The base64 test is STRICT, deliberately. The older copies of this idiom
      * asked `if ($x = base64_decode($test))`, and non-strict base64_decode
      * does not fail on a non-base64 string: it skips the characters outside
@@ -3548,6 +3552,9 @@ abstract class FOGBase
     {
         $pass = trim((string)$stored);
         if ('' === $pass) {
+            return '';
+        }
+        if (1 === preg_match('/^fogsec1:[0-9a-f]{32}\|/i', $pass)) {
             return '';
         }
         if (1 === preg_match('/^[0-9a-f]{32}\|/i', $pass)) {

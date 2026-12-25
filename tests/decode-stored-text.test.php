@@ -63,6 +63,11 @@ $iv = str_repeat('0a', 16);
 foreach (["$iv|zz|" . $iv, "$iv|01|$iv", "$iv|", "$iv|abc|$iv", "$iv|$iv|zz"] as $text) {
     $t->check("a damaged sealed value gives an empty string: $text", '' === $decode($text));
 }
+$t->check(
+    'a value that FOG 1.9 sealed is not sent as a password',
+    '' === $decode("fogsec1:$iv|" . str_repeat('1b', 16))
+);
+$t->check('a typed fogsec1:a|b stays as it is', 'fogsec1:a|b' === $decode('fogsec1:a|b'));
 foreach (['zyxw|tail', 'zz|zz|zz'] as $text) {
     $t->check("aesdecrypt() refuses $text", '' === \FOG\Base\FOGBase::aesdecrypt($text));
 }
