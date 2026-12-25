@@ -14,6 +14,7 @@ namespace FOG\Service;
 
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
+use FOG\Net\FOGSSH;
 use FOG\Util\ImageSource;
 use FOG\Util\StoragePaths;
 use FOG\Util\SyncPathRules;
@@ -170,11 +171,8 @@ class ImageSize extends FOGItemScanner
         if (SyncPathRules::isPoolAliasPath($ftppath) || SyncPathRules::isPoolAliasPath($itemPath)) {
             return null;
         }
-        return self::_sumRemote(
-            $ssh,
-            self::remoteImagePath($ftppath, $itemPath),
-            true
-        );
+        $path = self::remoteImagePath($ftppath, $itemPath);
+        return $ssh instanceof FOGSSH && $ssh->isPoolAliasPath($path) ? null : self::_sumRemote($ssh, $path, true);
     }
     /**
      * Sums a remote tree: a file is its size, a directory the sum of its

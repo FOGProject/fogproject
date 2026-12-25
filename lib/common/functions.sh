@@ -7398,6 +7398,13 @@ installSELinuxModule() {
     rm -rf "$workdir"
     errorStat 0
 }
+_storagePoolAliasName() {
+    local name class="${BASH_SOURCE[0]%/*}/../../packages/web/src/Util/ImageChunker.php"
+    name=$(sed -nE "s/^[[:space:]]*public const POOL_ALIAS_PREFIX = '([.a-z-]+)';$/\1/p" "$class") || return 1
+    [[ $name =~ ^\.[a-z][a-z-]*-$ ]] || return 1
+    printf '%s\n' "$name"
+}
+
 setSELinuxContext() {
     # setSELinuxContext <directory> <type-to-register> <acceptable-type>...
     #
@@ -7418,18 +7425,19 @@ setSELinuxContext() {
     shift 2
     # $register is by definition acceptable -- it is what we are aiming for.
     local acceptable=" $register $* "
-    local -a excluded=()
-    if [[ $register == fog_share_t ]]; then
-        local alias
-        for alias in "${dir%/}"/.fog-pools-*; do
-            [[ -e $alias ]] && excluded+=(-e "$alias")
-        done
-    fi
     # No SELinux at all -- Debian/Ubuntu/Arch/Alpine as shipped, or explicitly
     # disabled. Silent: this is the common case and not a problem.
     command -v selinuxenabled >>$error_log 2>&1 || return 0
     selinuxenabled || return 0
     [[ -d $dir ]] || return 0
+    local -a excluded=()
+    local alias aliasName
+    if [[ $register == fog_share_t ]]; then
+        aliasName=$(_storagePoolAliasName) || return 1
+        for alias in "${dir%/}/$aliasName"*; do
+            [[ $alias != "${dir%/}/$aliasName*" ]] && excluded+=(-e "$alias")
+        done
+    fi
     # No path in the label: dots() pads to a fixed 60 columns, and a relocated
     # $tftpdirdst -- the very case this branch exists for -- can overflow it and
     # collide with the OK/Failed. The failure output below names the path.
@@ -7461,7 +7469,7 @@ setSELinuxContext() {
             # module that failed to load makes chcon fail outright and
             # reporting OK would hide it.
             if [[ ${#excluded[@]} -gt 0 ]]; then
-                find "$dir" -name '.fog-pools-*' -prune -o \
+                find "$dir" -name "$aliasName*" -prune -o ! -type l \
                     -exec chcon -h -t "$register" {} + >>$error_log 2>&1
             else
                 chcon -R -t "$register" "$dir" >>$error_log 2>&1

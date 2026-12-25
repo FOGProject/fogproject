@@ -5333,7 +5333,7 @@ abstract class FOGBase
     public static function getFilesize($path)
     {
         $real = realpath($path);
-        if (false !== $real && preg_match('~(?:^|/)[.]fog-pools-~', $real)) {
+        if (false !== $real && \FOG\Util\ImageChunker::isPoolAliasPath($real)) {
             return 0;
         }
         $size = filesize($path);
@@ -5353,7 +5353,7 @@ abstract class FOGBase
             $visible = new \RecursiveCallbackFilterIterator(
                 $di,
                 static function (\SplFileInfo $entry): bool {
-                    return 0 !== strpos($entry->getFilename(), '.fog-pools-');
+                    return !\FOG\Util\ImageChunker::isPoolAliasPath($entry->getFilename());
                 }
             );
             $rii = new \RecursiveIteratorIterator($visible);

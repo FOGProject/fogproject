@@ -34,12 +34,12 @@ _poolAliasBind() (
 )
 
 _restorePoolAliases() {
-    local state="$1" prefix="$2" id source uuid target identity boot
+    local state="$1" prefix="$2" id source uuid target identity boot aliasName="${2##*/}"
     boot=$(< /proc/sys/kernel/random/boot_id)
     [[ $(realpath -e -- "${prefix%/*}") == "${prefix%/*}" ]] || return 1
     while IFS=$'\t' read -r id source uuid; do
         [[ $id =~ ^[1-9][0-9]*$ && $uuid =~ ^[a-z0-9][a-z0-9-]{0,127}$ &&
-            $source == /* && /$source/ != */.fog-pools-*/* ]] || continue
+            $source == /* && /$source/ != */"$aliasName"*/* ]] || continue
         if ! _poolAliasUuidMatches "$source" "$uuid" || ! _poolAliasUuidMatches "$source/dev" "$uuid"; then
             printf 'FOG NFSv4 pool %s unavailable: filesystem UUID check failed for %s\n' "$id" "$source" >&2
             continue
@@ -222,7 +222,7 @@ EOF
 
 _configurePoolAliases() (
     local state="$1" namespace="$2" file="$3"
-    local plan aliases='' id source uuid old next previousNamespace
+    local plan aliases='' id source uuid old next previousNamespace aliasName="${namespace##*/}"
     if [[ -L $file || -e $file ]]; then
         _installerOwnsPoolAliasLink "$file" "$state" &&
             ! grep -qvE '^[[:space:]]*(#|$)' "$file" || return 1
@@ -262,7 +262,7 @@ _configurePoolAliases() (
     ' "$nfsfogexports" || return 1
     while IFS=$'\t' read -r id source uuid; do
         _storagePoolPlanLineValid "$id" "$source" || return 1
-        [[ /$source/ != */.fog-pools-*/* && $namespace/ != "$source/"* ]] || return 1
+        [[ /$source/ != */"$aliasName"*/* && $namespace/ != "$source/"* ]] || return 1
         aliases+="$id"$'\t'"$namespace$id"$'\n'
     done <<< "$plan"
     old="$state/exports"
@@ -289,17 +289,25 @@ _configurePoolAliases() (
 )
 
 configureAdditionalPoolAliases() {
-    local file state=/etc/fog/storage-pool-aliases
+    local file aliasName state=/etc/fog/storage-pool-aliases
     file=$(_poolAliasExportFile)
     if [[ $STORAGE_rebuild_nfs_exports != yes ]]; then
         if _installerOwnsPoolAliasLink "$file"; then
             printf 'Keeping FOG NFSv4 aliases in %s.\n' "$file"
             awk '!/^#/ { print "  " $1 }' "$state/exports"
-            printf 'To retire these aliases, disable fog-pool-aliases, remove its export link and reload NFS, then unmount dev before each pool root. See the native storage pool documentation.\n'
+            printf 'Before retiring these aliases, disconnect their NFS clients. Then run:\n'
+            if [[ $FOG_os_id == 3 ]]; then
+                printf '  rc-update del fog-pool-aliases default\n'
+            else
+                printf '  systemctl disable fog-pool-aliases.service\n'
+            fi
+            printf '  rm -- %q\n  exportfs -ra\n' "$file"
+            awk '!/^#/ && $1 ~ /\/dev$/ { print "  umount -- " $1; root=$1; sub(/\/dev$/, "", root); print "  umount -- " root }' +                "$state/exports"
         fi
         return 0
     fi
-    if ! _configurePoolAliases "$state" "${STORAGE_image_share_path%/}/.fog-pools-" "$file" >> "$error_log" 2>&1; then
+    if ! aliasName=$(_storagePoolAliasName) ||
+        ! _configurePoolAliases "$state" "${STORAGE_image_share_path%/}/$aliasName" "$file" >> "$error_log" 2>&1; then
         printf 'Warning: FOG NFSv4 pool alias configuration failed. See %s.\n' "$error_log"
     fi
 }

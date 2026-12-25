@@ -102,6 +102,25 @@ class ImageChunker
      * @var string
      */
     const CHUNK_DIR = '.chunks';
+
+    // The installer reads this declaration from the shipped file.
+    public const POOL_ALIAS_PREFIX = '.fog-pools-';
+
+    /**
+     * Whether a file or directory path crosses the reserved NFS alias space.
+     *
+     * @param string $path Absolute or relative path.
+     * @return bool
+     */
+    public static function isPoolAliasPath(string $path): bool
+    {
+        foreach (explode('/', str_replace('\\', '/', $path)) as $part) {
+            if (0 === strpos($part, self::POOL_ALIAS_PREFIX)) {
+                return true;
+            }
+        }
+        return false;
+    }
     /**
      * The folder of the index files, below CHUNK_DIR.
      *
@@ -832,7 +851,7 @@ class ImageChunker
         }
         $names = [];
         while (false !== ($name = readdir($dh))) {
-            if ('.' !== $name && '..' !== $name && 0 !== strpos($name, '.fog-pools-')) {
+            if ('.' !== $name && '..' !== $name && !self::isPoolAliasPath($name)) {
                 $names[] = $name;
             }
         }
@@ -920,7 +939,7 @@ class ImageChunker
             }
             $kept = [];
             foreach (explode('/', $text) as $part) {
-                if ('..' === $part || 0 === strpos($part, '.fog-pools-')) {
+                if ('..' === $part || self::isPoolAliasPath($part)) {
                     return null;
                 }
                 if ('' !== $part && '.' !== $part) {
@@ -952,7 +971,7 @@ class ImageChunker
     private function _realRoot(): ?string
     {
         $real = realpath($this->_root);
-        return false === $real || !is_dir($real) || preg_match('~(?:^|/)[.]fog-pools-~', $real) ? null : $real;
+        return false === $real || !is_dir($real) || self::isPoolAliasPath($real) ? null : $real;
     }
     /**
      * The size and mtime of an image file, after clearstatcache(). The file

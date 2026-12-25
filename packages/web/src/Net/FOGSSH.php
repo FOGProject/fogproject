@@ -860,9 +860,21 @@ class FOGSSH
         }
         return array_values(array_diff($names, ['.', '..']));
     }
+    /**
+     * Whether a remote path names or resolves into the reserved alias space.
+     *
+     * @param string $path Remote file or directory.
+     * @return bool
+     */
+    public function isPoolAliasPath(string $path): bool
+    {
+        return SyncPathRules::isPoolAliasPath($path)
+            || SyncPathRules::isPoolAliasPath((string)@$this->sftp_realpath($path));
+    }
+
     public function scanFilesystem($remote_file)
     {
-        if (SyncPathRules::isPoolAliasPath($remote_file) || !$this->exists($remote_file)) {
+        if ($this->isPoolAliasPath($remote_file) || !$this->exists($remote_file)) {
             return [];
         }
         $sftp = $this->_sftp;
@@ -910,7 +922,7 @@ class FOGSSH
      */
     public function size($path)
     {
-        if (SyncPathRules::isPoolAliasPath($path) || !$this->exists($path)) {
+        if ($this->isPoolAliasPath($path) || !$this->exists($path)) {
             return 0;
         }
         $files = $this->scanFilesystem($path) ?: [$path];
@@ -984,8 +996,14 @@ class FOGSSH
      */
     public function delete($path)
     {
-        // Never "/": listDir() can list it, so this would empty the node.
-        if ('' === rtrim($path, '/') || SyncPathRules::isPoolAliasPath($path)) {
+        // A symlink at the final component can still be unlinked. Its parent
+        // must not resolve inside a reserved alias.
+        return '' !== rtrim($path, '/') && !$this->isPoolAliasPath(dirname($path)) && $this->_deleteTree($path);
+    }
+
+    private function _deleteTree($path): bool
+    {
+        if (SyncPathRules::isPoolAliasPath($path)) {
             return false;
         }
         // lstat, not exists(): exists() follows a symlink, so a link whose
@@ -1015,7 +1033,7 @@ class FOGSSH
         // retry below answers.
         $emptied = true;
         foreach ((array)$this->listDir($path) as $name) {
-            if (!$this->delete(rtrim($path, '/') . '/' . $name)) {
+            if (!$this->_deleteTree(rtrim($path, '/') . '/' . $name)) {
                 $emptied = false;
             }
         }

@@ -243,6 +243,14 @@ check('auto: a root listed twice is printed once, with the first id', null === $
 [$out, $err] = runPlan([poolRow(13, $bad)], 'auto');
 check('auto: a root that fails the path pattern is refused', null !== $err && '' === $out && false !== strpos($err, 'not ready'));
 
+// The boot plan carries the verified UUID without changing the v3 plan.
+[$out, $err] = runPlan([poolRow(7, $good), poolRow(12, $good)], 'aliases');
+check('aliases: retain the canonical id and its verified UUID', null === $err && "7\t$good\tu-1\n" === $out);
+StoragePaths::$mounted["$good/dev"] = 'u-other';
+[$out, $err] = runPlan([poolRow(7, $good)], 'aliases');
+check('aliases: refuse the whole pair when dev has a different UUID', null !== $err && '' === $out);
+StoragePaths::$mounted["$good/dev"] = 'u-1';
+
 // Manual mode.
 [$out, $err] = runPlan([poolRow(7, $good), poolRow(8, $link), poolRow(9, $nodev), poolRow(10, $nouuid, null)], 'manual');
 check(

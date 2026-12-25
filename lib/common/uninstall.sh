@@ -518,7 +518,12 @@ uninstallFOG() {
         echo
     fi
 
-    local aliasPrefix="${STORAGE_image_share_path%/}/.fog-pools-"
+    local aliasName aliasPrefix
+    if ! aliasName=$(_storagePoolAliasName); then
+        echo 'FOG uninstall could not determine the reserved storage pool alias name.' >&2
+        exit 1
+    fi
+    aliasPrefix="${STORAGE_image_share_path%/}/$aliasName"
     local -a aliasPaths=("$aliasPrefix"*)
     if [[ -d /etc/fog/storage-pool-aliases || -e ${aliasPaths[0]} ]]; then
         if ! _removePoolAliases "$aliasPrefix"; then

@@ -26,6 +26,7 @@
 use FOG\Net\ContentSender;
 
 $repo = dirname(__DIR__);
+require_once $repo . '/packages/web/src/Util/ImageChunker.php';
 require_once $repo . '/packages/web/src/Util/SyncPathRules.php';
 require_once $repo . '/packages/web/src/Net/ContentSender.php';
 

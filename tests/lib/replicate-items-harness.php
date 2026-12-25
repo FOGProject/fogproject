@@ -165,7 +165,7 @@ final class ReplicateItemsHarness
             . "use FOG\\Util\\SyncPathRules;\n";
         // FOGTest\ftp_chdir() and ftp_pwd() call chdirStub() and pwdStub()
         // on the link, so the real realDir() runs on the stub.
-        $code .= "function ftp_chdir(\$link, \$path) { return \$link->chdirStub(\$path); }\n"
+        $code .= "function ftp_chdir(\$link, \$path) { return method_exists(\$link, 'chdirStub') && \$link->chdirStub(\$path); }\n"
             . "function ftp_pwd(\$link) { return \$link->pwdStub(); }\n"
             . "class Route {\n"
             . "    public static \$nodes = [];\n"

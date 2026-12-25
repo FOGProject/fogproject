@@ -42,8 +42,6 @@ namespace FOG\Util;
  */
 final class SyncPathRules
 {
-    public const POOL_ALIAS_PREFIX = '.fog-pools-';
-
     /**
      * Whether a FOG file operation names a reserved NFSv4 pool alias.
      *
@@ -52,12 +50,7 @@ final class SyncPathRules
      */
     public static function isPoolAliasPath(string $path): bool
     {
-        foreach (explode('/', str_replace('\\', '/', $path)) as $part) {
-            if (0 === strpos($part, self::POOL_ALIAS_PREFIX)) {
-                return true;
-            }
-        }
-        return false;
+        return ImageChunker::isPoolAliasPath($path);
     }
 
     /**
