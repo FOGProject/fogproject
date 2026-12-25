@@ -8950,7 +8950,10 @@ class HostManagement extends FOGPage
         $hints = [];
         $shared = SharedHostValues::forHosts(
             $hostIDs,
-            $this->massEditColumnMap($core)
+            $this->massEditColumnMap($core),
+            array_keys(array_filter($core, static function ($spec) {
+                return !empty($spec['secret']);
+            }))
         );
         foreach ($core as $key => $spec) {
             if (!isset($shared[$key])) {

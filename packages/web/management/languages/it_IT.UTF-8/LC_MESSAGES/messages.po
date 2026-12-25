@@ -4086,6 +4086,10 @@ msgid "Background Operations"
 msgstr "Opzioni di avvio:"
 
 #, fuzzy
+msgid "Backup boot files"
+msgstr "Opzioni di avvio:"
+
+#, fuzzy
 msgid "Bad request"
 msgstr "è richiesto"
 
@@ -14151,6 +14155,10 @@ msgstr "Host non registrati"
 msgid "Not Verified"
 msgstr "Consigliato"
 
+#, fuzzy
+msgid "Not a FOS release file"
+msgstr "Consigliato"
+
 msgid "Not a WinGet MSZIP file"
 msgstr ""
 
@@ -17667,6 +17675,9 @@ msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
 msgstr ""
 
 msgid "Run the rules now over every host that is set to Automatic?"
+msgstr ""
+
+msgid "Run the update command as root, in the bin folder of the FOG source on this server."
 msgstr ""
 
 msgid "Run this task again"
@@ -26066,6 +26077,10 @@ msgid "Update available"
 msgstr "Non disponibile"
 
 #, fuzzy
+msgid "Update command"
+msgstr "Snapin comando"
+
+#, fuzzy
 msgid "Update firmware first"
 msgstr "Aggiornamento gruppo primario"
 
@@ -26514,6 +26529,10 @@ msgstr "Versione"
 #, fuzzy
 msgid "Versions"
 msgstr "Versione"
+
+#, fuzzy
+msgid "Versions & Updates"
+msgstr "registrazione Host"
 
 msgid "View"
 msgstr ""

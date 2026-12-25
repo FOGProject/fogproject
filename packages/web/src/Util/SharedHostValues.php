@@ -57,6 +57,9 @@ class SharedHostValues extends FOGBase
      *
      * @param array $hostIDs the hosts to look at
      * @param array $columns map of friendly key => `hosts` table column
+     * @param array $sealed  the friendly keys of columns that hold sealed
+     *                       secrets. One value seals to another text on each
+     *                       write, so SQL cannot compare them.
      *
      * @return array friendly key => ['uniform' => bool, 'value' => string].
      *               EVERY key in $columns is present, so a caller rendering a
@@ -65,7 +68,7 @@ class SharedHostValues extends FOGBase
      *               renders as "(varies)" and is the safe thing for a form
      *               that is about to offer to overwrite them.
      */
-    public static function forHosts(array $hostIDs, array $columns)
+    public static function forHosts(array $hostIDs, array $columns, array $sealed = [])
     {
         $result = [];
         foreach ($columns as $key => $col) {
@@ -118,12 +121,46 @@ class SharedHostValues extends FOGBase
             $safe = self::_alias($key);
             $distinct = (int)$row->get('d_' . $safe);
             $result[$key] = [
-                'uniform' => ($n > 0 && $distinct <= 1),
+                'uniform' => $n > 0 && (
+                    $distinct <= 1
+                    || (in_array($key, $sealed, true) && self::_sameSecret($hostIDs, $col))
+                ),
                 'value' => (string)$row->get('v_' . $safe),
             ];
         }
 
         return $result;
+    }
+
+    /**
+     * Whether the hosts hold one secret under different sealed texts.
+     *
+     * A value that does not open counts as different: nothing says that it is
+     * the same. No value leaves this method.
+     *
+     * @param array  $hostIDs the hosts, as clean ints
+     * @param string $col     the `hosts` column
+     *
+     * @return bool
+     */
+    private static function _sameSecret(array $hostIDs, $col)
+    {
+        $rows = self::$DB->query(
+            sprintf(
+                "SELECT DISTINCT COALESCE(`%s`, '') AS `v` FROM `hosts` WHERE `hostID` IN (%s)",
+                $col,
+                implode(',', $hostIDs)
+            )
+        )->fetch('', 'fetch_all')->get('v');
+        $first = null;
+        foreach ((array)$rows as $stored) {
+            $plain = (string)StoredSecret::open((string)$stored);
+            if ('' === $plain || ($first ?? $plain) !== $plain) {
+                return false;
+            }
+            $first = $plain;
+        }
+        return null !== $first;
     }
 
     /**

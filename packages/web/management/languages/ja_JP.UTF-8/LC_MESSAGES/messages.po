@@ -3914,6 +3914,10 @@ msgid "Background Operations"
 msgstr "ブートオプション"
 
 #, fuzzy
+msgid "Backup boot files"
+msgstr "ブートファイル"
+
+#, fuzzy
 msgid "Bad request"
 msgstr "不正なリクエストです。"
 
@@ -13402,6 +13406,10 @@ msgstr "未登録ホスト"
 msgid "Not Verified"
 msgstr "更新日時"
 
+#, fuzzy
+msgid "Not a FOS release file"
+msgstr "未記録"
+
 msgid "Not a WinGet MSZIP file"
 msgstr ""
 
@@ -16752,6 +16760,9 @@ msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
 msgstr ""
 
 msgid "Run the rules now over every host that is set to Automatic?"
+msgstr ""
+
+msgid "Run the update command as root, in the bin folder of the FOG source on this server."
 msgstr ""
 
 msgid "Run this task again"
@@ -24926,6 +24937,10 @@ msgid "Update available"
 msgstr "利用不可"
 
 #, fuzzy
+msgid "Update command"
+msgstr "スナップインコマンド"
+
+#, fuzzy
 msgid "Update firmware first"
 msgstr "%s を更新"
 
@@ -25340,6 +25355,10 @@ msgstr "バージョンポリシー"
 
 msgid "Versions"
 msgstr "バージョン"
+
+#, fuzzy
+msgid "Versions & Updates"
+msgstr "生成"
 
 msgid "View"
 msgstr "表示"
