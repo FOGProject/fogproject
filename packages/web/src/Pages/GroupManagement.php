@@ -3991,9 +3991,21 @@ class GroupManagement extends FOGPage
 
             $labelClass = 'col-sm-3 col-form-label';
 
+            // The image the form preselects for every host; 0 when the
+            // members do not share one.
+            $defaultID = '';
+            if ($TaskType->isDeploy()) {
+                $defaultID = self::sharedMemberImageID($hosts) ?: '';
+            }
+
             // Shared with HostManagement::deploy() and deployMulti(); the
             // three forms differ only in which hosts they apply to.
-            $fields = $this->taskingOptionFields($type, $labelClass);
+            $fields = $this->taskingOptionFields(
+                $type,
+                $labelClass,
+                (array)$hosts,
+                (int)$defaultID
+            );
             // A scheduled task row holds one host or one group, so a set of
             // groups cannot be scheduled.
             if (!$this->_deploySet) {
@@ -4010,7 +4022,6 @@ class GroupManagement extends FOGPage
             // own assigned image either way.
             // isDeploy() covers Multi-Cast too.
             if ($TaskType->isDeploy()) {
-                $defaultID = self::sharedMemberImageID($hosts) ?: '';
                 $imageSelect = (new ImageManager())->buildSelectBox(
                     $defaultID,
                     'image'

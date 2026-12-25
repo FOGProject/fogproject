@@ -10652,7 +10652,6 @@ class HostManagement extends FOGPage
             $this->title = $TaskType->get('name');
 
             $labelClass = 'col-sm-3 col-form-label';
-            $fields = $this->taskingOptionFields($type, $labelClass);
 
             // A Multi-Cast task carries one image for every selected host,
             // so the admin picks it, first in the form. The selection's
@@ -10661,6 +10660,9 @@ class HostManagement extends FOGPage
             // image either way. Unicast can offer an archived generation
             // of the image the selected hosts share.
             $defaultID = '';
+            // The hosts whose images decide the options; empty unless the
+            // form was sent every one of them.
+            $formHosts = [];
             if ($TaskType->isMulticast() || $TaskType->isDeploy()) {
                 $selected = filter_input(
                     INPUT_GET,
@@ -10675,12 +10677,18 @@ class HostManagement extends FOGPage
                         )
                     )
                 );
-                if ($selected && ($TaskType->isMulticast() || !array_filter($selected, static function ($id): bool {
+                $inScope = $selected && !array_filter($selected, static function ($id): bool {
                     return !Authorization::objectInScope('host', $id);
-                }))) {
+                });
+                if ($selected && ($TaskType->isMulticast() || $inScope)) {
                     $defaultID = GroupManagement::sharedMemberImageID($selected) ?: '';
                 }
+                // A large selection sends a sample of its ids.
+                if ($inScope && count($selected) === $count) {
+                    $formHosts = $selected;
+                }
             }
+            $fields = $this->taskingOptionFields($type, $labelClass, $formHosts);
             if ($TaskType->isMulticast()) {
                 $imageSelect = (new ImageManager())->buildSelectBox(
                     $defaultID,
@@ -11165,7 +11173,12 @@ class HostManagement extends FOGPage
             $labelClass = 'col-sm-3 col-form-label';
             // Shared with GroupManagement::deploy() and deployMulti(); the
             // three forms differ only in which hosts they apply to.
-            $fields = $this->taskingOptionFields($type, $labelClass);
+            $fields = $this->taskingOptionFields(
+                $type,
+                $labelClass,
+                [],
+                (int)$image->get('id')
+            );
             // #2419: a single-host unicast Deploy can let the person at the
             // client choose the target disk. Shown on a debug Deploy too: it
             // reads the disk through the same FOS path.
