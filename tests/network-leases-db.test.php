@@ -267,6 +267,15 @@ $t->check('listing() has the 3 leases, with the host name where one matches', 3 
     && '' === $by['192.0.2.52']['hostName']
     && !$by['192.0.2.50']['hostHidden']
     && !$by['192.0.2.52']['hostHidden']);
+// A temporary firmware host is hidden from an administrator too (#3146).
+$pdo->exec('UPDATE `hosts` SET `hostMaintenanceOnly` = 1 WHERE `hostID` = 1');
+$hosts = $mgr->hostsByMAC(['02:00:00:aa:bb:01', '02:00:00:aa:bb:02']);
+$t->check(
+    'a temporary firmware host is matched but has no id and no name, and the other host is as before',
+    ['id' => 0, 'name' => '', 'visible' => false] === $hosts['02:00:00:aa:bb:01']
+    && ['id' => 2, 'name' => 'labpc02', 'visible' => true] === $hosts['02:00:00:aa:bb:02']
+);
+$pdo->exec('UPDATE `hosts` SET `hostMaintenanceOnly` = 0 WHERE `hostID` = 1');
 
 // A user who is not unrestricted sees only hosts Route::getIds() allows. The
 // fake database answers it with no host id, so every host is out of scope.

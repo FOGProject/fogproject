@@ -175,6 +175,12 @@ class GrantsTestDB
         $this->pdo = $pdo;
     }
 
+    // No link: the columns of a table are then "not known".
+    public function link()
+    {
+        return null;
+    }
+
     public function query($sql = null, $data = [], $params = [])
     {
         $this->error = false;
