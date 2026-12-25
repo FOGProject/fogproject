@@ -1132,8 +1132,9 @@ final class RouteEntityDelete extends FOGBase
             'group' => [Group::class, 'assertDeleteInScope'],
             'image' => static function (array $ids) {
                 self::assertNoneProtected('image', $ids);
-                // An image that holds the WIM file of others stays (#3571).
-                // The foreign key refuses it too, with no count.
+                // An image that holds the WIM file of others stays (#3571),
+                // unless this delete removes those too (#3730). The foreign
+                // key refuses it too, with no count.
                 WimEdition::assertNoEditions($ids);
                 // A bounded caller cannot delete an image that a host
                 // outside their sites uses (#3299): the cascade clears
@@ -1539,6 +1540,14 @@ final class RouteEntityDelete extends FOGBase
                             if ($late) {
                                 self::_removeDependents(self::_cascadeMapFor($classname, $late));
                             }
+                        }
+                        // #3730: the foreign key refuses an image that holds
+                        // a WIM file while another image uses it, also when
+                        // one DELETE names both. The event of all of them is
+                        // sent by the DELETE after this one.
+                        $editions = 'image' === $classname ? WimEdition::editionRows($rows) : [];
+                        if ($editions) {
+                            self::_deleteRows($classVars, ['id' => $editions], 'AND', $orderby, [null, [], []]);
                         }
                         $deleted = self::_deleteRows(
                             $classVars,

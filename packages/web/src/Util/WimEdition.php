@@ -503,8 +503,11 @@ class WimEdition extends FOGBase
     /**
      * Refuses to delete an image that holds the WIM file of others.
      *
-     * One plain statement, not through Route, so that a scope hides no
-     * edition. An edition that the same request deletes counts too.
+     * An edition that the same request deletes does not count (#3730). One
+     * that the user may not see still counts, because the user could not
+     * delete it alone. One plain statement, not through Route, so that a scope
+     * hides no edition. The text names the image that holds the file, and
+     * only counts the editions.
      *
      * @param array $imageIDs The images about to be deleted.
      *
@@ -515,27 +518,47 @@ class WimEdition extends FOGBase
     public static function assertNoEditions(array $imageIDs): void
     {
         $rows = self::_rowsOf(
-            'SELECT `o`.`imageName`, COUNT(*) FROM `images` `e`'
+            'SELECT `e`.`imageID`, `o`.`imageID`, `o`.`imageName` FROM `images` `e`'
             . ' INNER JOIN `images` `o` ON `o`.`imageID` = `e`.`imageWimSourceID`'
-            . ' WHERE `e`.`imageWimSourceID` IN (%s)'
-            . ' GROUP BY `o`.`imageID`, `o`.`imageName` ORDER BY `o`.`imageID` LIMIT 1',
+            . ' WHERE `e`.`imageWimSourceID` IN (%s) ORDER BY `o`.`imageID`',
             $imageIDs
         );
+        $deleted = self::positiveIntIds($imageIDs);
+        $rows = array_values(array_filter($rows, static function (array $row) use ($deleted) {
+            return !in_array((int)$row[0], $deleted, true)
+                || !Authorization::objectInScope('image', (int)$row[0]);
+        }));
         if (count($rows) < 1) {
             return;
         }
-        list($name, $count) = $rows[0];
+        // The text is about the first image that cannot go.
+        list(, $ownerID, $name) = $rows[0];
+        $count = count(array_keys(array_column($rows, 1), $ownerID));
         throw self::_refuse(
             sprintf(
                 ngettext(
                     '%1$d image uses the WIM file of image %2$s. Delete it first.',
                     '%1$d images use the WIM file of image %2$s. Delete them first.',
-                    (int)$count
+                    $count
                 ),
-                (int)$count,
+                $count,
                 (string)$name
             )
         );
+    }
+    /**
+     * The editions in these rows whose owner is in them too.
+     *
+     * @param array[] $rows Rows of the images table.
+     *
+     * @return int[] their IDs
+     */
+    public static function editionRows(array $rows): array
+    {
+        $ownerIDs = array_column($rows, 'imageWimSourceID', 'imageID');
+        return array_keys(array_filter($ownerIDs, static function ($ownerID) use ($ownerIDs) {
+            return null !== $ownerID && array_key_exists((int)$ownerID, $ownerIDs);
+        }));
     }
     /**
      * Refuses a storage group for an edition.
@@ -785,9 +808,12 @@ class WimEdition extends FOGBase
         // generation again.
         $manifest = (new ImageManifestFileManager())->forGeneration($ownerID, (int)$Owner->get('generation'));
         $sizes = array_column($file['editions'], 'appliedBytes', 'index');
-        if ($file['fileBytes'] !== ($manifest[WimImport::FILE]['size'] ?? null)
-            || $imported !== ($sizes[(int)$Owner->get('wimIndex')] ?? null)
-        ) {
+        $sameEdition = $imported === ($sizes[(int)$Owner->get('wimIndex')] ?? null);
+        // The normal state of the first minutes after an import (#3730).
+        if ([] === $manifest && $sameEdition && WimImport::isImportedFile($Owner, $file['fileId'])) {
+            throw self::_refuse(_('FOG has not verified the imported file yet. Try again in a few minutes.'));
+        }
+        if (!$sameEdition || $file['fileBytes'] !== ($manifest[WimImport::FILE]['size'] ?? null)) {
             throw self::_refuse(
                 _('image.wim is not the file that was imported and verified. Import it and wait for the verification.')
             );

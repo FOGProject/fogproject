@@ -4166,10 +4166,9 @@ class GroupManagement extends FOGPage
             // own assigned image either way.
             // isDeploy() covers Multi-Cast too.
             if ($TaskType->isDeploy()) {
-                $imageSelect = (new ImageManager())->buildSelectBox(
-                    $defaultID,
-                    'image'
-                );
+                $imageSelect = $TaskType->isMulticast()
+                    ? ImageManagement::multicastImageSelect($defaultID)
+                    : (new ImageManager())->buildSelectBox($defaultID, 'image');
                 $fields = self::fastmerge(
                     [
                         self::makeLabel(

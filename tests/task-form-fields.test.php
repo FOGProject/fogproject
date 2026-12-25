@@ -60,10 +60,12 @@ $db->responder = function ($sql, $params) use ($row) {
             : array_map($type, range(1, 32));
     }
     if (false !== strpos($sql, 'FROM `images`')) {
-        return $row('images', [
+        $image = $row('images', [
             'imageID' => 10, 'imageName' => 'img', 'imagePath' => 'img',
             'imageEnabled' => '1', 'imageTypeID' => 1, 'imageOSID' => 1
         ]);
+        // The image select asks for the IDs of the Partclone images.
+        return 0 === strpos($sql, 'SELECT `imageID`') ? [$image] : $image;
     }
     return null;
 };

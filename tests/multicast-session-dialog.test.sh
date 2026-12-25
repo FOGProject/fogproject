@@ -195,8 +195,8 @@ const options = function(page) {
 const close = function(page) { page.$('#session-create-modal').modal('hide'); };
 
 // ---------------------------------------------------------------- the list
-const rows = {5: {id: 5, name: 'five'}, 9: {id: 9, name: 'nine'},
-  12: {id: 12, name: 'off'}};
+const rows = {5: {id: 5, name: 'five', engine: 'partclone'}, 9: {id: 9, name: 'nine', engine: 'partclone'},
+  12: {id: 12, name: 'off', engine: 'partclone'}, 14: {id: 14, name: 'win11', engine: 'wim'}};
 let ticked = [], onSelect = null;
 const list = newPage('http://localhost/fog/management/index.php?node=image&sub=list',
   '<table id="dataTable"><thead><tr><th data-col="mainlink"></th></tr></thead></table>'
@@ -205,14 +205,11 @@ const list = newPage('http://localhost/fog/management/index.php?node=image&sub=l
   + '</div></div>');
 list.$.fn.slider = function() { return this; };
 list.$.fn.mirror = function() { return this; };
-const listTable = {
-  rows: function() {
-    return {
-      data: function() { return ticked.map(function(id) { return rows[id]; }); },
-      count: function() { return ticked.length; }
-    };
-  }
+const selected = {
+  data: function() { return ticked.map(function(id) { return rows[id]; }); },
+  count: function() { return ticked.length; }
 };
+const listTable = {rows: function() { return selected; }};
 list.$.registerListPage = function(opts) {
   onSelect = opts.onSelect;
   return listTable;
@@ -220,7 +217,7 @@ list.$.registerListPage = function(opts) {
 list.run('fog/image/fog.image.list.js');
 const tick = function(ids) {
   ticked = ids;
-  onSelect({count: function() { return ids.length; }}, listTable);
+  onSelect(selected, listTable);
 };
 const button = list.$('#quicktask-8');
 const location = list.w.location.href;
@@ -231,6 +228,8 @@ tick([5, 9]);
 check('two ticks disable it', button.prop('disabled'));
 tick([]);
 check('no tick disables it', button.prop('disabled'));
+tick([14]);
+check('a WIM image disables it, because FOG refuses a multicast of one', button.prop('disabled'));
 check('nothing is fetched before the dialog opens', list.gets.length === 0);
 
 tick([5]);

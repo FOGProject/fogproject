@@ -15,7 +15,8 @@
  *  4. The fixed fields of an edition: model, page and API. An edition is not
  *     the local image of a remote pull link.
  *  5. An edition gets no storage group row, by any writer or any reader.
- *  6. The deletes of an owner and of an edition.
+ *  6. The deletes of an owner and of an edition, one by one and in one
+ *     request (#3730).
  *  7. A restore from Recently Deleted.
  *  8. The lists that must not return an edition, and the Storage Report.
  *
@@ -47,6 +48,9 @@ if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP WIM edition DB: FOG_TEST_DSN not set\n";
     exit(0);
 }
+// The page ends the request for an image out of scope, so that case runs in
+// a child process, on the database of its parent.
+$deleteCase = (array)json_decode((string)getenv('WED_DELETE'), true);
 
 require_once __DIR__ . '/lib/edit-field-db.php';
 require_once __DIR__ . '/lib/filter-input-fixture.php';
@@ -66,7 +70,7 @@ use FOG\Util\WimEdition;
 use FOG\Util\WimImport;
 
 $t = new FogChecks();
-$database = wsafeSetup();
+$database = $deleteCase ? (string)getenv('WED_DELETE_DB') : wsafeSetup();
 $pdo = wsafePdo($database);
 FogTestHarness::boot('wim-edition-db');
 error_reporting(E_ERROR | E_PARSE);
@@ -75,7 +79,9 @@ wedRig();
 $root = wedRoot();
 // The fixture rows give only the columns that matter here.
 $pdo->exec("SET SESSION sql_mode = ''");
-wedLookups($pdo);
+if (!$deleteCase) {
+    wedLookups($pdo);
+}
 
 /** The real image page. Only the request around it is a stand-in. */
 class WedPage extends \FOG\Pages\ImageManagement
@@ -87,6 +93,25 @@ class WedPage extends \FOG\Pages\ImageManagement
 class WedGroupPage extends \FOG\Pages\StorageGroupManagement
 {
     use EfdPageStub;
+}
+
+if ($deleteCase) {
+    wedDeny($deleteCase['deny']);
+    wedCan('image.*');
+    FogTestHarness::setStatic('FOGBase', 'ajax', true);
+    efdRequest('image', '', []);
+    $GLOBALS['sub'] = 'deletemulti';
+    $GLOBALS['filter_input_array_fixture'] = ['remitems' => $deleteCase['ids']];
+    register_shutdown_function(static function () {
+        echo 'WED:' . (int)http_response_code();
+    });
+    try {
+        (new WedPage())->deletemulti();
+    } catch (EfdSent $sent) {
+        http_response_code((int)$sent->status);
+        echo json_encode($sent->body);
+    }
+    exit(0);
 }
 
 $seed = static function () use ($pdo, $root) {
@@ -185,6 +210,7 @@ $t->check('choose() keeps the name and the path', 'Win11 Pro|' . WED_PATH === $o
 $file = "$root/win11/image.wim";
 $noFile = '409 The image that holds the WIM file of %s has no imported file.';
 $notImported = '409 image.wim is not the file that was imported and verified. Import it and wait for the verification.';
+$pending = '409 FOG has not verified the imported file yet. Try again in a few minutes.';
 $changed = '409 The WIM file changed while FOG read it. Try again.';
 $lost = '409 The storage node node1 could not be read over SSH. Nothing was changed.';
 $fail = static function ($call) {
@@ -201,12 +227,40 @@ $onRead = static function ($statement) use ($pdo) {
 };
 $nothing = static function () {
 };
+// The state after an import, before the verification: generation 5 has no
+// manifest (#3730). $change then makes it another state.
+$imported = static function (?callable $change = null) {
+    return static function () use ($change) {
+        WimImport::import(1, 1);
+        if ($change) {
+            $change();
+        }
+        clearstatcache();
+    };
+};
 $cases = [
+    'an imported file that is not verified yet' => [$pending, $imported()],
+    'an imported file, then a file of another size' => [$notImported, $imported(static function () use ($file) {
+        $time = filemtime($file);
+        file_put_contents($file, wimFile(wedFile()) . 'x');
+        touch($file, $time);
+    })],
+    // The verification refuses it for good, so to wait would not help.
+    'an imported file, then a file of the same size at another time' => [$notImported, $imported(static function () use ($file) {
+        touch($file, time() + 60);
+    })],
+    'an imported file, and another index of the owner' => [$notImported, $imported($sql('UPDATE `images` SET `imageWimIndex` = 2 WHERE `imageID` = 1'))],
+    'an imported file, and a manifest of another file' => [$notImported, $imported($sql(
+        "INSERT INTO `imageManifestFiles` (`imfImageID`, `imfGeneration`, `imfPath`, `imfSize`, `imfSha256`, `imfCreatedAt`) VALUES (1, 5, 'other.wim', 9, 'x', NOW())"
+    ))],
+    'an imported file, and a verified file of another size' => [$notImported, $imported($sql(
+        "INSERT INTO `imageManifestFiles` (`imfImageID`, `imfGeneration`, `imfPath`, `imfSize`, `imfSha256`, `imfCreatedAt`) VALUES (1, 5, 'image.wim', 9, 'x', NOW())"
+    ))],
     'a captured file' => [$noFile, $sql('UPDATE `images` SET `imageWimAppliedBytes` = 0, `imageWimIndex` = 1 WHERE `imageID` = 1')],
     'a file of another size' => [$notImported, static function () use ($file) {
         file_put_contents($file, wimFile(array_slice(wedFile(), 0, 5)) . 'x');
     }],
-    'no verified file yet' => [$notImported, $sql('DELETE FROM `imageManifestFiles`')],
+    'no verified file, and no import on record' => [$notImported, $sql('DELETE FROM `imageManifestFiles`')],
     'a verified file of an older generation' => [$notImported, $sql('UPDATE `imageManifestFiles` SET `imfGeneration` = 3')],
     'another file in the manifest' => [$notImported, $sql("UPDATE `imageManifestFiles` SET `imfPath` = 'other.wim'")],
     'an index of the owner with another size' => [$notImported, $sql('UPDATE `images` SET `imageWimAppliedBytes` = 999 WHERE `imageID` = 1')],
@@ -374,7 +428,7 @@ foreach ($ways as $what => $change) {
         continue;
     }
     $got = $choose();
-    $t->check("$what: a choice is refused until the file is verified: " . json_encode($got), $notImported === $got);
+    $t->check("$what: a choice is refused until the file is verified: " . json_encode($got), $pending === $got);
     $pdo->exec(
         'INSERT INTO `imageManifestFiles` (`imfImageID`, `imfGeneration`, `imfPath`, `imfSize`, `imfSha256`, `imfCreatedAt`)'
         . ' VALUES (1, 5, \'image.wim\', ' . filesize($file) . ", 'x', NOW())"
@@ -462,6 +516,21 @@ $http = static function ($method, $uri, $body = '', array $env = []) use ($datab
     $r = wsafeRequest(__FILE__, $database, $method, $uri, '' === $body ? '' : (string)json_encode($body), $env, false);
     return [$r['status'], $r['body'], $r['log']];
 };
+// The REST answers have the same text (#3730).
+foreach ([
+    'unversioned, a new image' => ['/fog/image/1/wim/editions', ['name' => 'New', 'index' => 5]],
+    'unversioned, a choice' => ['/fog/image/2/wim', ['index' => 5]],
+    'v1, a new image' => ['/fog/api/v1/image/1/wim/editions', ['name' => 'New', 'index' => 5]],
+] as $what => list($uri, $body)) {
+    $seed();
+    WimImport::import(1, 1);
+    $before = $world();
+    list($status, $text) = $http('POST', $uri, $body);
+    $t->check(
+        "$what, a file that is not verified yet: $status $text",
+        409 === $status && false !== strpos($text, substr($pending, 4)) && $before === $world()
+    );
+}
 foreach ([
     'unversioned' => ['PUT', '/fog/image/2', 'imageTypeID'],
     'v1' => ['PATCH', '/fog/api/v1/image/2', 'imageTypeID'],
@@ -599,6 +668,15 @@ ob_start();
 $html = (string)ob_get_clean();
 $t->check('the page of an edition writes no storage group row', false !== strpos($html, 'Win11 Pro') && 0 === wedGroupRows($pdo) && $before === $world());
 
+// The script writes the size of an import into these two (#3730).
+$GLOBALS['id'] = 1;
+ob_start();
+(new WedPage())->edit();
+$html = (string)ob_get_clean();
+foreach (['image-note-srvsize', 'image-info-srvsize'] as $id) {
+    $t->check("the page shows the size on server in #$id", 1 === preg_match('/id="' . $id . '"[^>]*>\s*7\.00 /', $html));
+}
+
 // ------------------------------------------------------- 6. the deletes
 
 $delete = static function ($path, array $ids) {
@@ -646,12 +724,132 @@ foreach (['the page', 'the list', 'the model', 'the router'] as $path) {
         "$code 2 images use the WIM file of image Win11 Home. Delete them first." === $got && $before === $world()
     );
 }
-foreach (['the list', 'the router'] as $path) {
+// One request for the owner and its editions (#3730). It must leave what the
+// single deletes leave: rows, tasks, copies, events and queued files.
+$withTasks = static function () use ($seed, $create, $pdo) {
     $seed();
-    $before = $world();
-    $got = $delete($path, [1, 2]);
-    $t->check("$path: a delete of the edition in the same request counts too: $got", false !== strpos($got, '1 image uses the WIM file of image Win11 Home.') && $before === $world());
+    $pdo->exec('DELETE FROM `webhookEvents`');
+    // A second edition, with an ID and a path that are the same each time.
+    $pdo->exec("UPDATE `images` SET `imageID` = 77, `imagePath` = 'wim-edition-00000000000000b7' WHERE `imageID` = " . (int)$create('Second'));
+    // Host 1 deploys image 2, which has a schedule. A task of an edition has
+    // the owner as its image.
+    $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`) VALUES (1, 'h1', 2), (2, 'h2', 1), (3, 'h3', 3)");
+    $pdo->exec(
+        'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`, `taskWimEditionID`) VALUES'
+        . " (8, 'edition', 1, 1, 1, 1, 2), (9, 'other', 3, 1, 1, 3, NULL)"
+    );
+};
+$left = static function () use ($one) {
+    return implode('|', [
+        $one('SELECT `imageID` FROM `images` ORDER BY 1'),
+        $one("SELECT CONCAT_WS(':', `hostID`, COALESCE(`hostImage`, '-')) FROM `hosts` ORDER BY 1"),
+        $one("SELECT CONCAT_WS(':', `taskID`, `taskStateID`, COALESCE(`taskImageID`, '-')) FROM `tasks` ORDER BY 1"),
+        $one("SELECT CONCAT_WS(':', `doObjectID`, `doName`) FROM `deletedObjects` WHERE `doType` = 'image' ORDER BY `doObjectID`"),
+        $one('SELECT `fdqPathName` FROM `fileDeleteQueue` ORDER BY 1'),
+        $one("SELECT CONCAT_WS(':', `wevWireName`, JSON_EXTRACT(`wevPayload`, '$.data.imageID')) FROM `webhookEvents` WHERE `wevWireName` = 'image.deleted' ORDER BY 1"),
+    ]);
+};
+foreach (['the list', 'the router'] as $path) {
+    $withTasks();
+    foreach ([77, 2, 1] as $id) {
+        $delete($path, [$id]);
+    }
+    $single = $left();
+    // The task of the edition is canceled, and that of image 3 is not.
+    $t->check("$path: the deletes one by one: $single", 0 === strpos($single, '3,4|') && false !== strpos($single, '8:5') && false !== strpos($single, '9:1'));
+    foreach ([[1, 2, 77], [2, 77, 1], [77, 1, 2]] as $ids) {
+        $withTasks();
+        $got = $delete($path, $ids);
+        $now = $left();
+        $t->check("$path: a delete of " . implode(',', $ids) . " in one request leaves the same: $got $now", '200 ' === $got && $single === $now);
+    }
 }
+// One edition is not in the request.
+foreach (['the list' => 400, 'the router' => 409] as $path => $code) {
+    foreach ([[1, 2], [2, 1], [2, 1, 3]] as $ids) {
+        $withTasks();
+        $before = [$world(), $one('SELECT CONCAT_WS(\':\', `taskID`, `taskStateID`) FROM `tasks` ORDER BY 1')];
+        $got = $delete($path, $ids);
+        $t->check(
+            "$path: a delete of " . implode(',', $ids) . " with an edition that stays: $got",
+            "$code 1 image uses the WIM file of image Win11 Home. Delete it first." === $got
+                && $before === [$world(), $one('SELECT CONCAT_WS(\':\', `taskID`, `taskStateID`) FROM `tasks` ORDER BY 1')]
+        );
+    }
+}
+// An owner alone, beside a pair that can go, refuses the pair too.
+$seed();
+$pdo->exec("UPDATE `images` SET `imageWimAppliedBytes` = 5, `imageGeneration` = 4 WHERE `imageID` = 4");
+$pdo->exec(
+    'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageEngine`, `imageWimSourceID`)'
+    . " VALUES (6, 'Of Captured', 'wim-edition-00000000000000a6', 1, 1, 'wim', 4)"
+);
+$before = $world();
+$got = $delete('the router', [1, 2, 4]);
+$t->check("the refusal names the image that cannot go: $got", '409 1 image uses the WIM file of image Captured. Delete it first.' === $got && $before === $world());
+$got = $delete('the router', [6, 1, 4, 2]);
+$t->check("two WIM files with all their images go in one request: $got", '200 ' === $got && '3' === $one('SELECT `imageID` FROM `images`'));
+// An edition that cannot be deleted alone cannot go with its owner.
+$seed();
+$pdo->exec('UPDATE `images` SET `imageProtect` = 1 WHERE `imageID` = 2');
+$before = $world();
+foreach (['the list', 'the router'] as $path) {
+    $alone = $delete($path, [2]);
+    $got = $delete($path, [1, 2]);
+    $t->check("$path: a protected edition: $got", $alone === $got && 0 === strpos($got, '4') && $before === $world());
+}
+// The owner has an open deployment of a stored generation.
+$seed();
+$pdo->exec("INSERT INTO `imageArchive` (`iaID`, `iaImageID`, `iaNodeID`) VALUES (7, 1, 1)");
+$pdo->exec("INSERT INTO `imageDeploySources` (`idsID`, `idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsState`) VALUES (1, 7, 'task', 8, 'ready')");
+$before = $world();
+$got = $delete('the router', [1, 2]);
+$t->check("an open deployment refuses the set as it refuses one image: $got", 0 === strpos($got, '409') && $before === $world() && $got === $delete('the router', [1]));
+$pdo->exec('DELETE FROM `imageDeploySources`');
+// Out of scope: the page ends the request, and the router counts it.
+$page = static function (array $ids, array $deny) use ($database) {
+    $proc = proc_open(
+        [PHP_BINARY, __FILE__],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+        null,
+        ['WED_DELETE_DB' => $database, 'WED_DELETE' => (string)json_encode(['ids' => $ids, 'deny' => $deny])] + getenv()
+    );
+    $out = (string)stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    proc_close($proc);
+    return $out;
+};
+$seed();
+$before = $world();
+foreach ([
+    'the edition is hidden, and is in the request' => [[1, 2], [2]],
+    'the edition is hidden, and is first in the request' => [[2, 1], [2]],
+    'the owner is hidden' => [[2, 1], [1]],
+] as $what => list($ids, $deny)) {
+    $got = $page($ids, $deny);
+    $t->check(
+        "the list, $what: $got",
+        '{"error":"You do not have permission to perform this action."}WED:403' === $got && $before === $world()
+    );
+}
+$got = $page([1], [2]);
+$t->check(
+    "the list, the edition is hidden, and is not in the request: $got",
+    false !== strpos($got, '1 image uses the WIM file of image Win11 Home. Delete it first.') && false === strpos($got, 'Win11 Pro')
+        && 'WED:409' === substr($got, -7) && $before === $world()
+);
+$got = $page([1, 2], []);
+$t->check("the list, a user with no * who sees both: $got", 'WED:200' === substr($got, -7) && '3,4' === $one('SELECT `imageID` FROM `images` ORDER BY 1'));
+$seed();
+$before = $world();
+wedDeny([2]);
+wedCan('image.*');
+$got = $delete('the router', [1, 2]);
+$t->check(
+    "the router, a hidden edition in the request counts, with no name: $got",
+    '409 1 image uses the WIM file of image Win11 Home. Delete it first.' === $got && $before === $world()
+);
 // The user does not see the edition, and it counts all the same.
 $seed();
 wedDeny([2]);
@@ -693,11 +891,11 @@ foreach (['the page', 'the list'] as $path) {
 
 // ------------------------------------------ 7. a restore of an edition
 
-$bin = static function () use ($pdo) {
-    return (int)$pdo->query("SELECT MAX(`doID`) FROM `deletedObjects` WHERE `doType` = 'image' AND `doObjectID` = 2")->fetchColumn();
+$bin = static function ($imageID = 2) use ($pdo) {
+    return (int)$pdo->query("SELECT MAX(`doID`) FROM `deletedObjects` WHERE `doType` = 'image' AND `doObjectID` = $imageID")->fetchColumn();
 };
-$restore = static function () use ($bin) {
-    $entry = $bin();
+$restore = static function ($imageID = 2) use ($bin) {
+    $entry = $bin($imageID);
     return wedAsk(static function () use ($entry) {
         RecycleBin::changeObject($entry, true);
         return 'restored';
@@ -725,6 +923,18 @@ $got = $delete('the router', [1]);
 $t->check("an edition in Recently Deleted does not block a delete of the owner: $got", 0 === strpos($got, '200') && '3,4' === $one('SELECT `imageID` FROM `images` ORDER BY 1'));
 $got = $restore();
 $t->check("an owner that is gone refuses the restore: $got", $hidden === $got && '3,4' === $one('SELECT `imageID` FROM `images` ORDER BY 1'));
+
+// A set that one request deleted (#3730). Recently Deleted restores one item
+// at a time: the owner first, then its editions.
+$seed();
+$got = $delete('the list', [1, 2]);
+$t->check("the set is deleted: $got", '200 ' === $got && '3,4' === $one('SELECT `imageID` FROM `images` ORDER BY 1'));
+$got = $restore();
+$t->check("the edition before its owner is refused with the reason: $got", $hidden === $got && '3,4' === $one('SELECT `imageID` FROM `images` ORDER BY 1'));
+$got = $restore(1);
+$t->check("the owner is restored: $got", 'restored' === $got && '1,3,4' === $one('SELECT `imageID` FROM `images` ORDER BY 1'));
+$got = $restore();
+$t->check("then the edition, and it is current: $got", 'restored' === $got && [1, 2, 20000000000, 4] === $row(2) && 2 === $current() && 0 === wedGroupRows($pdo));
 
 // ------------------------------- 8. the lists, and the Storage Report
 

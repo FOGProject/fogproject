@@ -158,6 +158,30 @@ class WimImport extends FOGBase
         );
     }
     /**
+     * Is this the file that the last import read (#3730)?
+     *
+     * The size and the time must both be those of the import, as the first
+     * verification asks (ImageVerify::verifyFolder()). It refuses a file with
+     * another time for good, so to wait would not help.
+     *
+     * @param Image  $Image  The image that holds the file.
+     * @param string $fileId The 'fileId' of the file as it is now.
+     *
+     * @throws \Exception as read()
+     *
+     * @return bool false too when no file is on record for this generation
+     */
+    public static function isImportedFile(Image $Image, string $fileId): bool
+    {
+        $imageID = (int)$Image->get('id');
+        $file = (new ImageArchiveManager())->importedWimFile($imageID, (int)$Image->get('generation'));
+        if ([] === $file) {
+            return false;
+        }
+        $Node = self::_node($imageID);
+        return $fileId === self::_fileId($Node, self::_folder($Image, $Node), $file);
+    }
+    /**
      * Refuses an index that was selected in another file.
      *
      * @param string|null $given The 'fileId' that the caller has. null does

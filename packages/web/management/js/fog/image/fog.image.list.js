@@ -102,7 +102,7 @@
         });
     }
 
-    // Multi-Cast makes one session of one image.
+    // Multi-Cast makes one session of one image. FOG refuses a WIM image.
     var multicast = $('.btn-actionbox .quicktask');
     var table = $.registerListPage({
         order: [
@@ -112,7 +112,7 @@
         rowId: 'id',
         columnDefs: columnDefs,
         onSelect: function(selected) {
-            multicast.prop('disabled', selected.count() !== 1);
+            multicast.prop('disabled', selected.count() !== 1 || selected.data()[0].engine === 'wim');
         }
     });
     if (multicast.length) {

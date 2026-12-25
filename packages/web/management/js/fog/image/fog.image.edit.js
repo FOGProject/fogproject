@@ -601,6 +601,7 @@
         wimCall('importwim', {index: wimSelected(), fileId: wimFileId}, function(answer) {
             if (answer) {
                 wimStatus(answer.index);
+                $('#image-note-srvsize, #image-info-srvsize').text(answer.serverSize);
                 wimAgain();
             }
         });
