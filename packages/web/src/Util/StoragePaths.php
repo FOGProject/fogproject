@@ -14,6 +14,7 @@ use FOG\Boot\FosTlsPin;
 use FOG\Items\Image;
 use FOG\Items\RecycleBin;
 use FOG\Items\StorageNode;
+use FOG\Items\TaskState;
 
 class StoragePaths extends FOGBase
 {
@@ -897,6 +898,32 @@ class StoragePaths extends FOGBase
             );
             self::statement('UPDATE storageNodePaths SET snpDefault = NULL WHERE snpID = ?', [(int)$old]);
             self::statement('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = ?', [$pathID]);
+        });
+    }
+
+    /** Remove an unused additional pool without changing a live capture's route. */
+    public static function removePool(int $nodeID, int $pathID): void
+    {
+        self::$DB->transaction(static function () use ($nodeID, $pathID): void {
+            self::lockNativeNode($nodeID);
+            $pool = self::statement(
+                'SELECT snpDefault FROM storageNodePaths WHERE snpID = ? AND snpNodeID = ? FOR UPDATE',
+                [$pathID, $nodeID]
+            )->fetch(\PDO::FETCH_ASSOC);
+            if (!$pool || null !== $pool['snpDefault']) {
+                throw new \RuntimeException(_('Only an additional pool on this storage node can be removed'));
+            }
+            $states = TaskState::getLiveStates();
+            $marks = implode(',', array_fill(0, count($states), '?'));
+            $active = self::statement(
+                'SELECT taskID FROM tasks WHERE taskCapturePathID = ? AND taskStateID IN (' . $marks . ') LIMIT 1 FOR UPDATE',
+                [$pathID, ...$states]
+            )->fetchColumn();
+            if (false !== $active) {
+                throw new \RuntimeException(_('An active capture is using this storage pool'));
+            }
+            self::statement('UPDATE tasks SET taskCapturePathID = NULL WHERE taskCapturePathID = ?', [$pathID]);
+            self::statement('DELETE FROM storageNodePaths WHERE snpID = ? AND snpNodeID = ?', [$pathID, $nodeID]);
         });
     }
 
