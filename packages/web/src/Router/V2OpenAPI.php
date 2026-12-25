@@ -152,8 +152,9 @@ final class V2OpenAPI extends FOGBase
         'macaddressassociation' => ' The addresses of a host that waits for approval are not here. An address that '
             . 'waits for approval on an approved host is here, with pending set to true.',
         'inventory' => ' The inventory of a host that waits for approval is not here. The inventory that this server '
-            . 'collects for a host it pulled from another server is not here yet. A later version adds the ID of '
-            . 'the origin server and the ID of the origin host to the row.',
+            . 'collects for a host it pulled from another server is here only with observations=1. The same is true for '
+            . 'a host of this server whose last report did not have every hardware field. Hardware that another '
+            . 'server collected is never here.',
     ];
     /**
      * What each secret is, by the class that has it.
@@ -374,6 +375,15 @@ final class V2OpenAPI extends FOGBase
                 . 'The cursor pages a live collection.'
                 . (self::PEER_EXPORT_TEXT[$class] ?? '');
             self::_peerExportSchemas($class, $name, $schemas);
+            if ('inventory' === $class) {
+                $operation['description'] .= ' With observations=1, reads hardware collected by this server'
+                    . ' with the canonical host reference and the collecting server ID. Tags are excluded.';
+                $parameters[] = [
+                    'name' => 'observations', 'in' => 'query',
+                    'schema' => ['$ref' => '#/components/schemas/PeerInventoryObservationVersion'],
+                    'description' => 'Use the observation representation if the host export advertises inventoryObservations.',
+                ];
+            }
         }
         if ($route['secret']) {
             $operation['description'] = ($operation['description'] ?? self::ISSUES[$class]) . self::SECRET_TEXT;
@@ -544,7 +554,8 @@ final class V2OpenAPI extends FOGBase
                 $out = ['200' => ['description' => 'One page.', 'content' => $ref($name . 'List')]];
                 break;
             case 'peerExport':
-                $out = ['200' => ['description' => 'One export page.', 'content' => $ref('PeerExport' . $name . 'Page')]];
+                $page = 'inventory' === $class ? 'PeerExportInventoryResponse' : 'PeerExport' . $name . 'Page';
+                $out = ['200' => ['description' => 'One export page.', 'content' => $ref($page)]];
                 break;
             case 'get':
                 $out = [
@@ -1620,6 +1631,38 @@ final class V2OpenAPI extends FOGBase
             'links' => ['$ref' => '#/components/schemas/PageLinks'],
         ];
         $schemas[$record . 'Page'] = self::_object($page, array_keys($page));
+        $observationVersion = ['$ref' => '#/components/schemas/PeerInventoryObservationVersion'];
+        if ('host' === $class) {
+            $schemas[$record . 'Page']['properties']['inventoryObservations'] = $observationVersion;
+        }
+        if ('inventory' === $class) {
+            $hardware = array_intersect_key($fields, V2PeerExport::hardwareFields());
+            $server = ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$', 'example' => str_repeat('a', 32)];
+            $schemas['PeerInventoryObservationVersion'] = ['type' => 'integer', 'enum' => [1]];
+            $schemas['PeerInventoryObservationHostType'] = ['type' => 'string', 'enum' => ['host']];
+            $schemas['PeerInventoryObservationHost'] = self::_object([
+                'serverId' => $server,
+                'type' => ['$ref' => '#/components/schemas/PeerInventoryObservationHostType'],
+                'id' => $fields['id'],
+            ], ['serverId', 'type', 'id']);
+            $schemas['PeerInventoryObservationHardware'] = self::_object($hardware, []) + ['minProperties' => 1];
+            $schemas['PeerInventoryObservation'] = self::_object([
+                'id' => $fields['id'],
+                'host' => ['$ref' => '#/components/schemas/PeerInventoryObservationHost'],
+                'observerServerId' => $server,
+                V2PeerExport::COLLECTED => ['type' => 'string', 'format' => 'date-time'],
+                'hardware' => ['$ref' => '#/components/schemas/PeerInventoryObservationHardware'],
+            ], ['id', 'host', 'observerServerId', V2PeerExport::COLLECTED, 'hardware']);
+            $page['inventoryObservations'] = $observationVersion;
+            $page['data']['items'] = ['$ref' => '#/components/schemas/PeerInventoryObservation'];
+            $schemas['PeerInventoryObservationPage'] = self::_object($page, array_keys($page));
+            $schemas['PeerExportInventoryResponse'] = [
+                'oneOf' => [
+                    ['$ref' => '#/components/schemas/' . $record . 'Page'],
+                    ['$ref' => '#/components/schemas/PeerInventoryObservationPage'],
+                ],
+            ];
+        }
     }
     /**
      * The parameters more than one operation has.

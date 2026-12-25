@@ -2777,7 +2777,12 @@ class RemoteServerManagement extends FOGPage
             $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
             foreach ($result['conflicts'] as $item) {
                 $source = $snapshot['collections'][$item['type']][$item['id']] ?? [];
-                $line = [$item['type'], $item['id'], $source['name'] ?? '', implode(', ', $item['fields'])];
+                $line = [
+                    $item['type'],
+                    $item['id'],
+                    $source['name'] ?? '',
+                    $item['reason'] ?? implode(', ', $item['fields']),
+                ];
                 $lines[] = isset($item['local'])
                     ? sprintf(
                         _('Conflict: %1$s %2$d %3$s (%4$s). Local host %5$d %6$s has the same MAC address.'),

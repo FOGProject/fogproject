@@ -40,7 +40,7 @@ final class V2Handler extends FOGBase
      */
     const QUERY = [
         'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
-        'peerExport' => ['limit', 'cursor'],
+        'peerExport' => ['limit', 'cursor', 'observations'],
         'get' => ['fields'],
     ];
     /**
@@ -175,9 +175,17 @@ final class V2Handler extends FOGBase
             case 'list':
                 return self::_list($scope, $class, $query);
             case 'peerExport':
+                $observations = self::_text($query, 'observations');
+                if (array_key_exists('observations', $query) && ('inventory' !== $class || '1' !== $observations)) {
+                    throw V2Entity::refuse([V2Entity::fieldError(
+                        'observations',
+                        'validation.invalid',
+                        _('Inventory observations must be requested with observations=1.')
+                    )]);
+                }
                 return [
                     HTTPResponseCodes::HTTP_SUCCESS,
-                    V2PeerExport::read($scope, $class, self::_limit($query), self::_text($query, 'cursor')),
+                    V2PeerExport::read($scope, $class, self::_limit($query), self::_text($query, 'cursor'), '1' === $observations),
                     ['Cache-Control: no-store'],
                 ];
             case 'get':

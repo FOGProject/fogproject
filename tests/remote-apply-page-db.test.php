@@ -321,6 +321,22 @@ session_destroy();
 array_map('unlink', glob($sessions . '/sess_*') ?: []);
 rmdir($sessions);
 $t->check("a reviewed host is bound ($status)", 202 === $status && [11] === $bound());
+$wire['inventory'] = [[
+    'id' => 51,
+    'hostId' => 31,
+    'collectedAt' => gmdate('Y-m-d\TH:i:s\Z', time() + 600),
+] + array_fill_keys(array_keys(V2PeerExport::fields('inventory')), '')];
+[$status, $body] = $call('applyexportPost', ['id' => 4]);
+$reason = 'The collection time is more than five minutes ahead of this server.';
+$t->check("the Apply report shows the source inventory ID and clock skew reason ($status)",
+    202 === $status
+    && in_array('Conflict: inventory 51  (' . $reason . ')', $body['details'] ?? [], true)
+    && in_array(
+        ['type' => 'inventory', 'id' => 51, 'fields' => ['collectedAt'], 'reason' => $reason],
+        $body['conflicts'] ?? [],
+        true
+    ));
+$wire['inventory'] = [];
 [$status, $body] = $call('bindexistinghostPost', $one);
 $t->check("a comparison of a bound pair says that it is bound ($status)", 200 === $status
     && true === ($body['comparison']['bound'] ?? null) && 'These hosts are bound to each other already.' === ($body['msg'] ?? ''));

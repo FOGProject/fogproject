@@ -79,6 +79,27 @@ $t->check('comparison includes both inventories and all MACs without binding', $
     && $review['source']['uuid'] === 'source-uuid' && $review['local']['serial'] === 'local-serial'
     && count($review['source']['macs']) === 2 && count($review['local']['macs']) === 2
     && 'local' === $ownership() && $before === $rows());
+// The same export from a source that sends observations. Host 31 of another server is another host.
+$observations = static function (string $uuid, string $serial) use ($origin): array {
+    $row = static fn (int $id, string $owner, array $hardware): array => ['id' => $id, 'observerServerId' => $origin,
+        'host' => ['serverId' => $owner, 'type' => 'host', 'id' => 31], 'collectedAt' => '2026-01-02T03:04:05Z', 'hardware' => $hardware];
+    $inventory = [
+        $row(50, str_repeat('c', 32), ['sysUuid' => 'other-uuid', 'sysSerial' => 'other-serial']),
+        $row(51, $origin, ['sysUuid' => $uuid, 'sysSerial' => $serial]),
+    ];
+    return RemoteApply::fetch(static function (string $path) use ($origin, $inventory): string {
+        $rows = 0 === strpos($path, '/api/v2' . V2PeerExport::pathOf('inventory') . '?') ? $inventory : [];
+        return (string)json_encode(['version' => 1, 'serverId' => $origin, 'inventoryObservations' => 1, 'data' => $rows,
+            'page' => ['returned' => count($rows), 'total' => count($rows), 'nextCursor' => null]]);
+    })['collections']['inventory'];
+};
+$oldShape = $snapshot['collections']['inventory'];
+$snapshot['collections']['inventory'] = $observations('source-uuid', 'source-serial');
+$observed = $bind();
+$t->check('a comparison with observation rows shows the same evidence', $review['source'] === $observed['source'] && $observed['warning']);
+$snapshot['collections']['inventory'] = $observations('LOCAL-UUID', 'local-serial');
+$t->check('a comparison with observation rows does not warn when the hardware is the same', false === $bind()['warning']);
+$snapshot['collections']['inventory'] = $oldShape;
 $t->check('an unacknowledged mismatch cannot bind', $rejects(static fn() => $bind($review['review']), 409));
 $snapshot['collections']['host'][31]['name'] = 'renamed-source';
 $t->check('stale comparison refuses confirmation', $rejects(static fn() => $bind($review['review'], true), 409));
@@ -291,4 +312,16 @@ $review = $bind('', false, 14);
 $bind($review['review'], true, 14);
 $t->check('a MAC that was deleted and added again can be bound',
     ['host' => 14, 'macaddressassociation' => 25] === array_map('intval', $binding()));
+// The same again with observation rows: 50 is of a host of another server.
+foreach ([['inventory', 50, 905], ['inventory', 51, 906]] as $values) {
+    $object->execute(array_merge([$origin], $values));
+}
+$snapshot['collections']['inventory'] = $observations('source-uuid', 'source-serial');
+$pdo->exec('DELETE FROM hosts WHERE hostID=14');
+$pdo->exec('DELETE FROM hostMAC WHERE hmHostID=14');
+$pdo->exec("INSERT INTO hosts (hostID,hostName,hostExportOrigin) VALUES (15,'third','local')");
+$pdo->exec("INSERT INTO hostMAC (hmID,hmHostID,hmMAC,hmPrimary,hmPending) VALUES (26,15,'02:00:00:00:11:01',1,0)");
+$review = $bind('', false, 15);
+$bind($review['review'], true, 15);
+$t->check('a new bind of a deleted host forgets the inventory binding of its observation row only', [31, 41, 50] === $sources());
 $t->finish();
