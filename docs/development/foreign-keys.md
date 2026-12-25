@@ -304,7 +304,6 @@ before deleting an image, and the error the admin gets would be an InnoDB
 | `scheduledTasks.stImageID` → `images` | **RESTRICT** | yes |
 | `multicastSessions.msNFSGroupID`, `msSenderNode` | **RESTRICT** | yes |
 | `fileDeleteQueue.fdqStorageGroupID` | **RESTRICT** | yes |
-| `location.lStorageGroupID`, `lStorageNodeID` (plugin) | **RESTRICT** | yes |
 
 The RESTRICT rows are all cases where PHP does nothing today, so the current
 behavior is "the reference silently dangles". Each is a real behavior change
@@ -603,7 +602,7 @@ half-converted column.
 ## Phase D — plugins, and the direction rule
 
 18 plugin tables ship in `FOGProject/fog-plugins`. All 18 clone cleanly into
-the survey and 30 of the map's 255 relationships live in them.
+the survey and 24 of the map's 249 relationships live in them.
 
 ### Direction is the whole rule
 

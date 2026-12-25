@@ -162,8 +162,27 @@ $db->error = false;
 $db->responder = null;
 
 // ---- F: the other readers -------------------------------------------------------
-$keys = array_column(NetworkCounts::networks([], [], [$none, $real]), 'key');
-$t->check('the counts have no line for it', ['scope1'] === $keys);
+$rows = NetworkCounts::networks([], [], [$none, $real]);
+$siteKey = 'scope' . (int)$none['id'];
+// Host 5 is on the network of the other scope and pinned to the site. Host 6
+// has no address. Host 7 is pinned to the scope with a network.
+$counts = NetworkCounts::count(
+    [5 => '10.20.0.9', 7 => '10.99.0.1'],
+    [5, 6, 6],
+    ['10.20.0.9'],
+    [],
+    $rows,
+    [5 => (int)$none['id'], 6 => (int)$none['id'], 7 => 1]
+);
+$t->check(
+    'the counts of a site with no network are its pinned hosts and their tasks: ' . json_encode($counts),
+    2 === $counts[$siteKey]['hosts'] && 3 === $counts[$siteKey]['tasks']
+    && 0 === $counts[$siteKey]['leases'] && null === $counts[$siteKey]['pool']
+);
+$t->check(
+    'a scope with a network still counts by address only',
+    1 === $counts['scope1']['hosts'] && 1 === $counts['scope1']['tasks'] && 1 === $counts['scope1']['leases']
+);
 $t->check('a label says no network', 'Annex (no network)' === N::label($none) && 'Branch 10.20.0.0/24' === N::label($real));
 $full = ['name' => 'Lab', 'description' => '', 'vlan' => '', 'kind' => 'relay', 'interface' => '', 'network' => '', 'prefix' => '',
     'rangeStart' => '10.50.0.10', 'rangeEnd' => '10.50.0.20', 'router' => '10.50.0.1', 'dns' => '', 'leaseTime' => '', 'family' => 'v4'];

@@ -141,6 +141,14 @@ $t->check(
     ($rows['Stable']['version'] ?? null) === '1.8.1-Stable'
     && ($rows['Stable']['commit'] ?? null) === str_repeat('a', 40)
 );
+$t->check(
+    'each channel has its own update command',
+    array_column($rows, 'command', 'channel') === [
+        'Stable' => './updatefog.sh --channel stable --fos-channel release -y',
+        'Patches' => './updatefog.sh --channel patches --fos-channel latest -y',
+        'Beta' => './updatefog.sh --channel beta --fos-channel latest -y',
+    ]
+);
 $t->check('an unpublished channel has no commit', ($rows['Beta']['commit'] ?? null) === '');
 $t->check('an unpublished channel reads "Not published"', ($rows['Beta']['version'] ?? null) === 'Not published');
 $t->check('an unpublished channel has no status', ($rows['Beta']['status'] ?? null) === '');

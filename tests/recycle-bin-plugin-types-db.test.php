@@ -74,10 +74,20 @@ require_once __DIR__ . '/lib/api-write-safety-db.php';
  * Registers the fixture plugin's REST classes, permission nodes and
  * DELETEMASS_API listener, as the real plugin's hooks do.
  *
+ * It also declares a plugin link that the database clears (SET NULL). No
+ * shipped plugin has one since the location plugin was retired (#3688).
+ *
  * @return void
  */
 function pluginTypesFixtureHooks()
 {
+    $relations = \FOG\Db\SchemaReconciler::constraints();
+    $relations[] = [
+        'child' => 'location', 'column' => 'lStorageNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID',
+        'class' => 'config', 'action' => 'SET NULL', 'sentinel' => 0, 'enabled' => true, 'group' => 'location'
+    ];
+    $memo = FogTestHarness::getStatic('FOG\Db\SchemaReconciler', '_constraintsMemo');
+    FogTestHarness::setStatic('FOG\Db\SchemaReconciler', '_constraintsMemo', array_fill_keys(array_keys($memo), $relations));
     $hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
     $hooks->register('API_VALID_CLASSES', static function ($arguments) {
         array_push(

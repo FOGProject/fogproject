@@ -716,7 +716,8 @@ function ratchetPageScan(
         'adFieldsToDisplay' => ['$declare'],
         'newPMDisplay' => ['$noField'],
         'renderSiteTab' => [],
-        'hostArchSelector' => ['$extra']
+        'hostArchSelector' => ['$extra'],
+        '_siteScopeSelect' => ['$extra']
     ],
     $class = 'FOG\\Pages\\HostManagement'
 ) {
@@ -781,7 +782,7 @@ function ratchetScanPlans()
                 'hostSoftware', 'hostModules', 'hostPowermanagement', 'hostInventory',
                 '_enforceControl', '_softwareLevelCard', '_legacyClientVouchPanel',
                 'rejoinCandidateHtml', 'hostArchSelector', 'adFieldsToDisplay',
-                'newPMDisplay', 'renderSiteTab']
+                'newPMDisplay', 'renderSiteTab', '_siteScopeSelect']
         ],
         // The create forms share _printerFormSections(); the edit call
         // passes $edit, which the helper turns into $f and $none.

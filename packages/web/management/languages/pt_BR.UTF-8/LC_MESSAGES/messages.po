@@ -65,6 +65,36 @@ msgstr ""
 msgid "\"%1$s\": A rule with a manufacturer matches this value too: %2$s. It wins for the machines of that manufacturer, so set the images of that model by hand."
 msgstr ""
 
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Directory Groups manages this host, so it keeps the OU \"%2$s\". The OU plugin gave it \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s is the name of an OU, %3$s is its DN
+#, php-format
+msgid "\"%1$s\": It does not get the OU \"%2$s\" (DN \"%3$s\"), because that OU has no name or no DN."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts scopes
+#, php-format
+msgid "\"%1$s\": It has no hosts, and FOG has %2$d scopes, the most that the DHCP Scopes page can manage."
+msgstr ""
+
+#. translators: %1$s is a location, %2$d counts hosts
+#, php-format
+msgid "\"%1$s\": It has no storage node and no storage group that exist. Its %2$d host(s) do not get a site from it."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are OUs
+#, php-format
+msgid "\"%1$s\": Its own OU was \"%2$s\", but the OU plugin won over it. It is now \"%3$s\"."
+msgstr ""
+
+#. translators: %1$s is a host, %2$s and %3$s are sites
+#, php-format
+msgid "\"%1$s\": Its site was \"%2$s\", but Location won over it. Its site is now \"%3$s\"."
+msgstr ""
+
 #. translators: %1$s is a Capone key, %2$s the value of a rule
 #, php-format
 msgid "\"%1$s\": The database treats this value as equal to the rule \"%2$s\", so it cannot have its own rule. A computer that reports it does not match that rule."
@@ -142,6 +172,11 @@ msgstr "Impressora já existe"
 msgid "%1$d of %2$d complete"
 msgstr "Não foi possível ler arquivo temporário"
 
+#. translators: %1$d and %2$d count locations, %3$d counts hosts
+#, php-format
+msgid "%1$d of %2$d location(s) converted to sites with no network. %3$d host(s) are pinned to them."
+msgstr ""
+
 #, php-format
 msgid "%1$d scope(s) created. They are disabled. %2$d host(s) were taken out of their location, so the scope now decides for them. %3$d host(s) outside the new scopes were pinned to their site."
 msgstr ""
@@ -205,6 +240,10 @@ msgstr ""
 
 #, php-format
 msgid "%1$s (the %2$s plugin is not installed)"
+msgstr ""
+
+#, php-format
+msgid "%1$s (the %2$s plugin is retired)"
 msgstr ""
 
 #, php-format
@@ -493,6 +532,11 @@ msgstr ""
 
 #, php-format
 msgid "%d host(s) could not leave their location, so Location still decides for them."
+msgstr ""
+
+#. translators: %d counts hosts
+#, php-format
+msgid "%d host(s) have the OU of the OU plugin as their own Organizational Unit."
 msgstr ""
 
 #. translators: %d is a host count
@@ -4063,6 +4107,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Background Operations"
+msgstr "Opções de inicialização:"
+
+#, fuzzy
+msgid "Backup boot files"
 msgstr "Opções de inicialização:"
 
 #, fuzzy
@@ -7683,10 +7731,6 @@ msgid "Export LDAP Servers"
 msgstr "Servidor LDAP"
 
 #, fuzzy
-msgid "Export Location"
-msgstr "anfitrião Localização"
-
-#, fuzzy
 msgid "Export Locations"
 msgstr "anfitrião Localização"
 
@@ -7956,6 +8000,11 @@ msgstr "foi atualizado com sucesso"
 msgid "FOG found no link to remove. Load the page again."
 msgstr "foi atualizado com sucesso"
 
+#. translators: %1$d and %2$d count scopes
+#, php-format
+msgid "FOG has %1$d scopes. The DHCP Scopes page shows only the first %2$d, and it saves no scope until you delete some. Every host still uses its site."
+msgstr ""
+
 msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr ""
 
@@ -7987,9 +8036,6 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
-msgstr ""
-
-msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -10671,10 +10717,6 @@ msgstr "Import Images"
 
 #, fuzzy
 msgid "Import LDAP"
-msgstr "anfitrião Localização"
-
-#, fuzzy
-msgid "Import Location"
 msgstr "anfitrião Localização"
 
 #, fuzzy
@@ -14278,6 +14320,10 @@ msgstr "Hosts não registrada"
 msgid "Not Verified"
 msgstr "Inventário"
 
+#, fuzzy
+msgid "Not a FOS release file"
+msgstr "Não permitido aqui"
+
 msgid "Not a WinGet MSZIP file"
 msgstr ""
 
@@ -14798,6 +14844,10 @@ msgstr "Nome da impressora"
 
 msgid "OU is a plugin that allows you to predefine OU's and associate with hosts."
 msgstr ""
+
+#, fuzzy
+msgid "OU plugin"
+msgstr "Plugar"
 
 #, fuzzy
 msgid "OU update failed!"
@@ -17811,6 +17861,9 @@ msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
 msgstr ""
 
 msgid "Run the rules now over every host that is set to Automatic?"
+msgstr ""
+
+msgid "Run the update command as root, in the bin folder of the FOG source on this server."
 msgstr ""
 
 msgid "Run this task again"
@@ -21088,6 +21141,9 @@ msgstr ""
 msgid "The LDAP server or the link was removed."
 msgstr "tipo de tarefa não é válido"
 
+msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr ""
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -21098,6 +21154,9 @@ msgid "The OAuth 2.0 token endpoint: the client credentials grant."
 msgstr ""
 
 msgid "The OS the snapin runs on. Empty means any OS."
+msgstr ""
+
+msgid "The OU plugin was not installed and active, so no OU was converted."
 msgstr ""
 
 msgid "The PHP sockets extension is required to ping hosts"
@@ -22120,6 +22179,9 @@ msgid "The hostname mask needs at least one * for the host number."
 msgstr ""
 
 msgid "The hosts changed. Reload the page and try again."
+msgstr ""
+
+msgid "The hosts that are pinned to this scope lose the pin. If FOG serves the network of the scope, it stops after the next service pass."
 msgstr ""
 
 #. translators: %1$d is a number of storage
@@ -23201,6 +23263,12 @@ msgstr "Nenhum de hash disponíveis"
 #, fuzzy
 msgid "The plugin system is disabled"
 msgstr "As doações são deficientes"
+
+msgid "The plugin system was turned off, so no OU was converted."
+msgstr ""
+
+msgid "The plugin system was turned off, so no location was converted."
+msgstr ""
 
 msgid "The plugin system was turned off, so no rule was converted."
 msgstr ""
@@ -26275,6 +26343,10 @@ msgid "Update available"
 msgstr "Não disponível"
 
 #, fuzzy
+msgid "Update command"
+msgstr "Snapin Command"
+
+#, fuzzy
 msgid "Update firmware first"
 msgstr "Grupo primário de actualização"
 
@@ -26734,6 +26806,10 @@ msgstr "Versão"
 #, fuzzy
 msgid "Versions"
 msgstr "Versão"
+
+#, fuzzy
+msgid "Versions & Updates"
+msgstr "Registro de acolhimento"
 
 msgid "View"
 msgstr ""
@@ -29087,6 +29163,12 @@ msgstr ""
 msgid "was retired in FOG 1.9. \"Deploy by Hardware Model\" on the boot menu replaces it: put images on a hardware model. The upgrade to FOG 1.9 converts the rules of an active Capone, and the Audit Log says what it did not convert."
 msgstr ""
 
+msgid "was retired in FOG 1.9. A site on the DHCP Scopes page replaces it: give the site its storage nodes, and choose the site on the host. The upgrade to FOG 1.9 converts the locations of an active Location plugin, and the Audit Log says what it did not convert."
+msgstr ""
+
+msgid "was retired in FOG 1.9. The Organizational Unit of the host replaces it, and Directory Groups can set it for you. The upgrade to FOG 1.9 writes the OUs of an active OU plugin into its hosts."
+msgstr ""
+
 msgid "webhook attempt"
 msgstr ""
 
@@ -29551,6 +29633,10 @@ msgstr[1] "Não é um número"
 #~ msgstr "anfitrião Localização"
 
 #, fuzzy
+#~ msgid "Export Location"
+#~ msgstr "anfitrião Localização"
+
+#, fuzzy
 #~ msgid "Export Rules"
 #~ msgstr "Bem sucedido"
 
@@ -29847,6 +29933,10 @@ msgstr[1] "Não é um número"
 
 #, fuzzy
 #~ msgid "Import LDAP Settings"
+#~ msgstr "anfitrião Localização"
+
+#, fuzzy
+#~ msgid "Import Location"
 #~ msgstr "anfitrião Localização"
 
 #, fuzzy
