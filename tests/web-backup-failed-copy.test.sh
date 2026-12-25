@@ -748,6 +748,30 @@ run
 [[ $rc -eq 0 && $out != *"An earlier run"* && -d $first && -d $second ]]
 check "run 4 names nothing and deletes neither" $?
 
+reset "a stopped run of one build, a complete one of the next, then the first again"
+mkweb "$webdirdest" live 1.8.1.289
+full=1
+oldversion=$version
+build() {
+    version=$1
+    backup="$box/backups/fog_web_$1.BACKUP"
+    printf "define('FOG_VERSION', '%s');\n" "$1" > "$webdirsrc/commons/version.php"
+}
+build 1.8.1.289
+failcp=new
+run
+failcp=""
+build 1.8.1.290
+run
+kept=$(dated 1.8.1.289)
+[[ $rc -eq 0 ]] && named "$kept" "...OK" && unmarked "$kept"
+check "the next build gives the kept backup a dated name and says so (exit $rc)" $?
+build 1.8.1.289
+run
+[[ $rc -eq 0 && -d $kept && $(cat "$kept/management/other/logo.png") == live ]]
+check "the first build does not replace it (exit $rc)" $?
+build "$oldversion"
+
 reset "two backups set aside in one second"
 mkweb "$webdirdest" live
 mkweb "$backup" earlier

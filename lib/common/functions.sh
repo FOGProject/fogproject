@@ -18776,6 +18776,21 @@ _datedWebBackup() {
 # It must never be in a live web folder. --oldcopy copies with a *, which skips
 # a dot name, and bin/revertfog.sh removes it from the folder it restores.
 webbackupmarker=".fog-web-incomplete"
+# The end of a name that _datedWebBackup() gave. No run replaces such a backup.
+webbackupdated='_[0-9]{8}_[0-9]{6}\.BACKUP$'
+# _dateKeptWebBackups <backup of this run>
+#
+# Gives every other marked backup a dated name. _setAsideOtherVersionWebBackup()
+# does that only for the name of this release, and a stopped run of another
+# build leaves its own. That build would replace it once the marker is gone.
+_dateKeptWebBackups() {
+    local kept held
+    for kept in "${DB_backup_path%/}"/fog_web_*.BACKUP; do
+        [[ -f $kept/$webbackupmarker && $kept != "$1" && ! $kept =~ $webbackupdated ]] || continue
+        held="${kept##*/fog_web_}"
+        mv "$kept" "$(_datedWebBackup "${held%.BACKUP}")" >>$error_log 2>&1
+    done
+}
 # Removes $webbackupmarker, so the next run of the same release can replace the
 # backup. bin/installfog.sh calls it directly after the last step that puts the
 # admin's files back: restorePreservedCustomizations() on a full server,
@@ -18783,12 +18798,16 @@ webbackupmarker=".fog-web-incomplete"
 # backup, because the next run makes the other copies of those files again from
 # the half-built web folder.
 #
-# Also from the older backups, which this run named: a later run does not name
+# Also from the dated backups, which this run named: a later run does not name
 # them again. After a failed restore, or a failed copy in backupReports() or
 # backupPreservedCustomizations(), all markers stay.
 _finishWebBackup() {
-    [[ -z $webrestorefailed && -z $asidefailed ]] \
-        && rm -f "${DB_backup_path%/}"/fog_web_*.BACKUP/"$webbackupmarker" >>$error_log 2>&1
+    local kept own="${DB_backup_path%/}/fog_web_${version}.BACKUP"
+    [[ -z $webrestorefailed && -z $asidefailed ]] || return 0
+    for kept in "${DB_backup_path%/}"/fog_web_*.BACKUP; do
+        [[ $kept == "$own" || $kept =~ $webbackupdated ]] || continue
+        rm -f "$kept/$webbackupmarker" >>$error_log 2>&1
+    done
     return 0
 }
 # _reportKeptWebBackup [backup of this run]
@@ -19421,6 +19440,7 @@ configureHttpd() {
     else
         echo "Skipped"
     fi
+    _dateKeptWebBackups "${DB_backup_path%/}/fog_web_${version}.BACKUP"
     _reportKeptWebBackup "${DB_backup_path%/}/fog_web_${version}.BACKUP"
     # Independent of --oldcopy: the backup this step just took is where a
     # hand-placed plugin now only exists, whether or not anything copies it
