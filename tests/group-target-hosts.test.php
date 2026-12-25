@@ -225,7 +225,8 @@ function boundHostIDs(array $stmt, $column)
 // clearAES() ends in jsonSend(), which exits, so it runs in a child process
 // (as disk-health-history.test.php does). argv[2] is the comma list of host
 // ids the user can reach. The child prints the reply and, at shutdown, the
-// status code and the number of UPDATE `hosts` statements it ran.
+// status code and the number of UPDATE `hosts` statements it ran. argv[3] is
+// one host id, for the reset of a host and not of the group.
 if ('clearaes' === ($argv[1] ?? '')) {
     $GLOBALS['saved_group'] = true;
     // clearAES() refuses a non-POST request (#2627), as the button's POST is.
@@ -239,8 +240,9 @@ if ('clearaes' === ($argv[1] ?? '')) {
     // Built before the globals are set: the constructor redirects when the
     // page names a group the request did not load.
     $page = new GroupManagement();
-    $GLOBALS['groupid'] = 9;
-    $GLOBALS['id'] = 0;
+    $GLOBALS['id'] = (int)($argv[3] ?? 0);
+    $GLOBALS['groupid'] = $GLOBALS['id'] > 0 ? 0 : 9;
+    FogTestHarness::setStatic('FOGBase', 'ajax', true);
     register_shutdown_function(function () use (&$calls) {
         $updates = 0;
         foreach ($calls as $c) {
@@ -413,13 +415,14 @@ $t = new FogChecks();
  * Runs the real FOGPage::clearAES() on a saved group in a child process.
  *
  * @param string $reachable comma list of the host ids the user can reach
+ * @param int    $hostID    a host to reset instead of the group, 0 for none
  *
  * @return array [body, status code, UPDATE `hosts` count]
  */
-function runClearAES($reachable)
+function runClearAES($reachable, $hostID = 0)
 {
     $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__)
-        . ' clearaes ' . escapeshellarg($reachable) . ' 2>&1';
+        . ' clearaes ' . escapeshellarg($reachable) . ' ' . (int)$hostID . ' 2>&1';
     $out = (string)shell_exec($cmd);
     preg_match('/CODE=(\d+)/', $out, $code);
     preg_match('/UPDATES=(\d+)/', $out, $upd);
@@ -570,6 +573,13 @@ $t->check(
     'clearAES() for a user who reaches no member still answers 202 + JSON',
     202 === $code && false !== strpos($body, 'Encryption Data Reset')
 );
+
+// --- caller: FOGPage::clearAES() on one host -------------------------------
+
+list($body, $code, $updates) = runClearAES('1,2', 2);
+$t->check('clearAES() resets a host inside the boundary', 202 === $code && 1 === $updates);
+list($body, $code, $updates) = runClearAES('1,2', 5);
+$t->check('clearAES() refuses a host outside the boundary', 403 === $code && 0 === $updates);
 
 // --- caller: Route::cancel() on a group ------------------------------------
 

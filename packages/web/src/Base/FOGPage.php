@@ -483,6 +483,8 @@ abstract class FOGPage extends FOGBase
      * by a test against the sub names that actually exist, rather than
      * grepped for. `sub=edit` is the only object sub in the tree -- 27 URLs
      * spell it, and nothing else containing "edit" is an object page.
+     * A request can also name its handler (sub=editPost). With no id that
+     * would create an object, with only the permission to edit.
      *
      * @param mixed $sub the sub from the request
      *
@@ -490,7 +492,7 @@ abstract class FOGPage extends FOGBase
      */
     protected static function subNeedsObjectID($sub)
     {
-        return 'edit' === strtolower(trim((string)$sub));
+        return 1 === preg_match('/^edit(?:ajax|post)*$/iD', trim((string)$sub));
     }
     /**
      * Initializes the page class
@@ -4968,6 +4970,9 @@ abstract class FOGPage extends FOGBase
             return;
         }
         if ($groupid < 1) {
+            // The dispatcher checks the id against the node of the request,
+            // and every node has this sub.
+            Authorization::requirePageObjectScope('host', (int)$id);
             $hosts = $id;
         } else {
             // Only the members the user can reach (#2384).

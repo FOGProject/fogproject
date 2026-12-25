@@ -501,7 +501,13 @@ $check(
     'and is case-insensitive about it',
     true === $needsID->invoke(null, 'Edit')
 );
-foreach (['massedit', 'masseditform'] as $listSub) {
+foreach (['editPost', 'EDITPOST', 'editAjax', 'editAjaxPost'] as $handler) {
+    $check(
+        "and for the name of its handler: $handler",
+        true === $needsID->invoke(null, $handler)
+    );
+}
+foreach (['massedit', 'masseditform', 'masseditPost', 'editor'] as $listSub) {
     $check(
         "the object guard does NOT fire for sub=$listSub,"
         . ' which acts on a POSTed selection and has no id',
