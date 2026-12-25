@@ -39,8 +39,6 @@ abstract class ImportCsvProbe extends \FOG\Base\FOGPage
 
     /**
      * @param mixed $row
-     * @param array $tokens
-     * @param array $map
      *
      * @return bool
      */

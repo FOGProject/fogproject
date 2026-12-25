@@ -41,10 +41,6 @@ class ImportUploadProbe extends \FOG\Base\FOGPage
 abstract class ImportJsonProbe extends \FOG\Base\FOGPage
 {
     /**
-     * @param string $type
-     * @param array  $headers
-     * @param array  $data
-     *
      * @return string
      */
     public static function exportDoc(string $type, array $headers, array $data)
@@ -53,7 +49,6 @@ abstract class ImportJsonProbe extends \FOG\Base\FOGPage
     }
 
     /**
-     * @param string $text
      * @param string|string[] $type
      *
      * @return array
@@ -76,10 +71,6 @@ abstract class ImportJsonProbe extends \FOG\Base\FOGPage
 
     /**
      * The header check importPost() runs on a JSON header: forced.
-     *
-     * @param array $row
-     * @param array $tokens
-     * @param array $unknown
      *
      * @return bool
      */
