@@ -15,8 +15,10 @@ namespace FOG\Items;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Boot\FosTlsPin;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
+use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
@@ -1315,6 +1317,54 @@ class StorageNode extends FOGController
             ];
         }
         return $rows;
+    }
+    /**
+     * Whether two node addresses are one machine (#3882).
+     *
+     * A name is resolved, and the extra addresses of a node (NodeAddress) are
+     * its own too. All addresses of the server that asks are one machine, with
+     * loopback: a hosts file can give its own name 127.0.1.1.
+     *
+     * Two addresses of another machine look like two machines, unless a record
+     * with one of them has the other as an extra address.
+     *
+     * @param string $one a node's address or name, as stored
+     * @param string $two the other one
+     *
+     * @throws \PDOException when the read fails, so the caller refuses
+     *
+     * @return bool|null null when nobody can tell: one does not resolve, or
+     *                   one is known by IPv4 only and the other by IPv6 only
+     */
+    public static function sameMachine(string $one, string $two): ?bool
+    {
+        if (0 === strcasecmp(self::canonicalIP($one), self::canonicalIP($two))) {
+            return true;
+        }
+        $extra = self::$DB->link()->prepare(
+            'SELECT `naAddress` FROM `nodeAddresses`'
+            . ' JOIN `nfsGroupMembers` ON `ngmID` = `naStorageNodeID` WHERE `ngmHostname` = ?'
+        );
+        // One spelling, and an IPv4-mapped address is the IPv4 address in it.
+        $binary = [NetworkScopes::class, 'addressBinary'];
+        $known = [];
+        $resolved = true;
+        foreach ([$one, $two] as $host) {
+            $found = NetworkScopes::nodeAddresses(self::canonicalIP($host));
+            $resolved = $resolved && $found;
+            $extra->execute([$host]);
+            $all = array_merge($found, $extra->fetchAll(\PDO::FETCH_COLUMN));
+            $known[] = array_map('inet_ntop', array_filter(array_map($binary, $all)));
+        }
+        list($ones, $twos) = $known;
+        $isHere = [FosTlsPin::class, 'ownsAddress'];
+        if (array_intersect($ones, $twos)
+            || (array_filter($ones, $isHere) && array_filter($twos, $isHere))
+        ) {
+            return true;
+        }
+        $family = [NodeAddress::class, 'familyOf'];
+        return $resolved && array_intersect(array_map($family, $ones), array_map($family, $twos)) ? false : null;
     }
     /**
      * Takes the locks for writing the files of an image: one for the image,

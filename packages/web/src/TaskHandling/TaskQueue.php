@@ -869,7 +869,7 @@ class TaskQueue extends TaskingElement
      *
      * @param bool $dropped true for those that a delete began on instead
      *
-     * @throws \Exception when the images cannot be read
+     * @throws \Exception when _isImageFolder() cannot tell
      *
      * @return array|null each ['path' => the absolute path, 'generation' =>
      *                    int, 'number' => int]; null when the folder that
@@ -907,11 +907,12 @@ class TaskQueue extends TaskingElement
         return $copies;
     }
     /**
-     * Whether an image has this folder, or one in it, as its own (#3494).
+     * Whether an image has this folder, or one in it, as its own (#3494), or a
+     * storage node has its image store there (#3882).
      *
      * @param string $rel the folder, relative to the node's ftppath
      *
-     * @throws \Exception when the images cannot be read
+     * @throws \Exception when Image::folderUsedAt() cannot tell
      *
      * @return bool
      */

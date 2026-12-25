@@ -16,7 +16,9 @@
  *  - a failed check (the association table is gone) refuses the delete and
  *    logs it;
  *  - an image item asks about images, never about snapins;
- *  - an image item has the same rule: (f) to (i).
+ *  - an image item has the same rule: (f) to (i);
+ *  - an image folder stays when another record of the machine has an image path
+ *    in it or around it that needs it (#3882): (j) to (m).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -291,6 +293,160 @@ foreach (['win11.movetmp', 'win11.movetmp.drop'] as $kept) {
         sort($deleted);
         $t->check("(i) image 7 at $path: $kept goes where no image uses win11", $want === $deleted);
     }
+}
+
+/**
+ * Two storage node records and their image paths (#3882). Node n1 of group 1
+ * has the queued delete. Node n2 of group 2 has image 7.
+ *
+ * @param \PDO  $pdo  the connection
+ * @param array $case what differs from the case of the issue
+ *
+ * @return void
+ */
+function fdSeedStores(\PDO $pdo, array $case)
+{
+    $case += [
+        'queued' => 'branch/win', 'on' => '10.9.0.1', 'root' => '/images',
+        'host' => '10.9.0.1', 'store' => '/images/branch', 'path' => '/', 'image' => 'win', 'enabled' => '1', 'extra' => []
+    ];
+    // More addresses of a node, by its group.
+    $pdo->exec('DELETE FROM `nodeAddresses`');
+    $extra = $pdo->prepare(
+        'INSERT INTO `nodeAddresses` (`naStorageNodeID`, `naAddress`, `naFamily`)'
+        . ' SELECT `ngmID`, ?, 4 FROM `nfsGroupMembers` WHERE `ngmGroupID` = ?'
+    );
+    fdSeedImage($pdo, $case['image']);
+    $pdo->exec('DELETE FROM `fileDeleteQueue` WHERE `fdqStorageGroupID` = 2');
+    $pdo->prepare('UPDATE `fileDeleteQueue` SET `fdqPathName` = ?')->execute([$case['queued']]);
+    $node = $pdo->prepare(
+        'UPDATE `nfsGroupMembers` SET `ngmHostname` = ?, `ngmFTPPath` = ?, `ngmRootPath` = ?, `ngmIsEnabled` = ?'
+        . ' WHERE `ngmGroupID` = ?'
+    );
+    $node->execute([$case['on'], $case['root'], $case['root'], '1', 1]);
+    $node->execute([$case['host'], $case['store'], $case['path'], $case['enabled'], 2]);
+    foreach ($case['extra'] as $group => $address) {
+        $extra->execute([$address, $group]);
+    }
+}
+/**
+ * @param \PDO $pdo the connection
+ *
+ * @return string the state of the one queue row
+ */
+function fdState(\PDO $pdo)
+{
+    return (string)$pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchColumn();
+}
+$image = ': image keeper (id 7) still uses it.';
+$store = ': it is, or holds, the image store of storage node n2.';
+
+// (j) the folder is in the store of another record of the machine, or it holds
+// that store: nothing is deleted, and the row is done.
+foreach ([
+    'the folder of an image of a store in this one' => [[], $image],
+    'an image has its folder in it' => [['image' => 'win/office'], $image],
+    'the folder is the store' => [['queued' => 'branch'], $store],
+    'the folder holds the store' => [['queued' => 'branch', 'store' => '/images/branch/deep'], $store],
+    'the other store is around this one' => [
+        ['queued' => 'win', 'root' => '/images/branch', 'store' => '/images', 'image' => 'branch/win'], $image
+    ],
+    'the other store is "/"' => [['store' => '/', 'image' => 'images/branch/win'], $image],
+    'another spelling of the paths' => [['store' => '//Images/Branch/', 'image' => '/WIN/'], $image],
+    'only the image path of the other record is in this store' => [['store' => '/images', 'path' => '/images/branch'], $image],
+    'the folder is the image path of the other record only' => [
+        ['store' => '/images', 'path' => '/images/branch', 'queued' => 'branch'], $store
+    ],
+    'one name that does not resolve' => [['on' => 'node.invalid', 'host' => 'NODE.invalid'], $image],
+    'a disabled record' => [['enabled' => '0'], $image],
+    'a disabled record, the folder is the store' => [['enabled' => '0', 'queued' => 'branch'], $store],
+    'an address, and a name in the other record' => [['on' => '127.0.0.1', 'host' => 'localhost'], $image],
+    'a name, and an address in the other record' => [['on' => 'LocalHost', 'host' => '127.0.0.1'], $image],
+    'a name of this server that resolves to loopback' => [['on' => '127.0.0.2', 'host' => 'localhost'], $image],
+    'two addresses of this server' => [['on' => '127.0.0.2', 'host' => '127.0.0.3', 'queued' => 'branch'], $store],
+    'two spellings of an IPv6 address' => [['on' => 'fd00::1', 'host' => '[FD00:0:0::1]'], $image],
+    'an IPv4-mapped address' => [['host' => '::ffff:10.9.0.1'], $image],
+    'an extra address of the other record' => [['host' => '10.9.0.7', 'extra' => [2 => '10.9.0.1']], $image],
+    'an extra address of this record' => [['host' => '10.9.0.7', 'extra' => [1 => '10.9.0.7'], 'queued' => 'branch'], $store],
+    'the copy that a capture put beside the image' => [['queued' => 'branch/win.movetmp'], $image]
+] as $what => list($case, $why)) {
+    fdSeedStores($pdo, $case);
+    list($deleted, $text) = fdRun($ssh, $log);
+    $t->check("(j) $what: nothing is deleted (" . json_encode($deleted) . ')', [] === $deleted);
+    $t->check("(j) $what: the log says why", false !== strpos($text, " on n1$why"));
+    $t->check("(j) $what: the row is done", '4' === fdState($pdo));
+}
+
+// (k) nobody else uses the folder: it goes.
+foreach ([
+    'two records with one image path' => ['queued' => 'win', 'store' => '/images', 'image' => 'win10'],
+    'a store in this one that has another image' => ['image' => 'win10'],
+    'a store that only starts the same as the folder' => ['queued' => 'win', 'store' => '/images/wi', 'image' => 'n'],
+    'a folder that only starts the same as the store' => ['queued' => 'win', 'store' => '/images/win2'],
+    'the store is on another machine' => ['host' => '10.9.0.2'],
+    'the folder is a store of another machine' => ['host' => '10.9.0.2', 'queued' => 'branch'],
+    'this server and another machine' => ['on' => '127.0.0.2', 'host' => '10.9.0.2', 'queued' => 'branch'],
+    'IPv4 against IPv6 with an extra IPv4 address' => ['host' => 'fd00::1', 'extra' => [2 => '10.9.0.8']],
+    'extra addresses of two machines' =>['host' => '10.9.0.2', 'extra' => [1 => '10.9.0.7', 2 => '10.9.0.8']],
+    'a name that does not resolve, with another image' => ['host' => 'node.invalid', 'image' => 'win10']
+] as $what => $case) {
+    fdSeedStores($pdo, $case);
+    list($deleted, $text) = fdRun($ssh, $log);
+    $want = [($case['on'] ?? '10.9.0.1') . ' /images/' . ($case['queued'] ?? 'branch/win')];
+    $t->check("(k) $what: the folder is deleted (" . json_encode($deleted) . " $text)", $want === $deleted);
+    $t->check("(k) $what: the row is done", '4' === fdState($pdo));
+}
+// Group 2 is on this machine with /images, and on another one with the store.
+fdSeedStores($pdo, ['host' => '10.9.0.2']);
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmMemberName`, `ngmGroupID`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`)'
+    . " VALUES ('n3', 2, '/images', '1', '10.9.0.1')"
+);
+list($deleted, $text) = fdRun($ssh, $log);
+$t->check("(k) each record goes with its own path ($text)", ['10.9.0.1 /images/branch/win'] === $deleted);
+
+// (l) FOG cannot tell whether the other record is this machine: nothing is
+// deleted, and the row is tried again. A lookup that fails for one address
+// family only looks like the case of IPv4 against IPv6.
+foreach ([
+    'IPv4 against IPv6' => ['host' => 'fd00::1'],
+    'a name that does not resolve, with an extra address' => ['host' => 'node.invalid', 'extra' => [2 => '10.9.0.7']],
+    'a name that does not resolve' => ['host' => 'node.invalid'],
+    'a name that does not resolve, the folder is the store' => ['host' => 'node.invalid', 'queued' => 'branch']
+] as $what => $case) {
+    fdSeedStores($pdo, $case);
+    list($deleted, $text) = fdRun($ssh, $log);
+    $t->check("(l) $what: nothing is deleted", [] === $deleted);
+    $t->check("(l) $what: the row stays queued", '1' === fdState($pdo));
+    $t->check(
+        "(l) $what: the log names the record and both addresses",
+        false !== strpos(
+            $text,
+            "uses it: FOG cannot tell whether 10.9.0.1 and {$case['host']} (storage node n2) are one machine"
+        )
+    );
+}
+// A third record is this machine for sure: no need to try again.
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmMemberName`, `ngmGroupID`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`)'
+    . " VALUES ('n3', 2, '/images/branch', '1', '10.9.0.1')"
+);
+list($deleted, $text) = fdRun($ssh, $log);
+$t->check('(l) another record answers it: nothing is deleted, and the row is done', [] === $deleted && '4' === fdState($pdo));
+
+// (m) a failed read in the case of the issue: nothing goes, and the row waits.
+foreach ([
+    'images' => [],
+    'imageGroupAssoc' => [],
+    'nodeAddresses' => ['on' => '127.0.0.1', 'host' => 'localhost']
+] as $table => $case) {
+    fdSeedStores($pdo, $case);
+    $pdo->exec("RENAME TABLE `$table` TO `away`");
+    list($deleted, $text) = fdRun($ssh, $log);
+    $pdo->exec("RENAME TABLE `away` TO `$table`");
+    $t->check("(m) $table cannot be read: nothing is deleted, and the row stays queued", [] === $deleted && '1' === fdState($pdo));
+    list($deleted, $text) = fdRun($ssh, $log);
+    $t->check("(m) $table can be read again: the folder of image 7 stays", [] === $deleted && '4' === fdState($pdo));
 }
 
 // (h) a failed check refuses every delete, and logs it.

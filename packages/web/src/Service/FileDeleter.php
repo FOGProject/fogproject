@@ -180,6 +180,27 @@ class FileDeleter extends FOGService
         return self::validDate($stored) ? max($queued, self::viewerDate($shown)) : $queued;
     }
     /**
+     * Says which image or image store keeps an image folder.
+     *
+     * @param string $folder      the folder that stays
+     * @param object $StorageNode the node it is on
+     * @param array  $other       what Image::folderUsedAt() found
+     *
+     * @return string
+     */
+    private static function _usedText($folder, $StorageNode, array $other)
+    {
+        return sprintf(
+            0 === $other['id']
+                ? _('Not deleting image folder %1$s on %2$s: it is, or holds, the image store of storage node %3$s.')
+                : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.'),
+            $folder,
+            $StorageNode->name,
+            $other['name'],
+            $other['id']
+        );
+    }
+    /**
      * Deletes the copies that captures kept beside a deleted image folder on
      * a node (#3494). The folder that holds the image is listed, and only a
      * name that Image::keptName() knows goes. The queue row has no image ID,
@@ -241,15 +262,7 @@ class FileDeleter extends FOGService
                 continue;
             }
             if (null !== $other) {
-                self::outall(
-                    sprintf(
-                        _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.'),
-                        $copy,
-                        $StorageNode->name,
-                        $other['name'],
-                        $other['id']
-                    )
-                );
+                self::outall(self::_usedText($copy, $StorageNode, $other));
                 continue;
             }
             $gone = self::$FOGSSH->delete($copy);
@@ -489,15 +502,15 @@ class FileDeleter extends FOGService
                     }
                     if (null !== $other) {
                         self::outall(
-                            sprintf(
-                                $isSnapin
-                                    ? _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it.')
-                                    : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.'),
-                                $queued,
-                                $StorageNode->name,
-                                $other['name'],
-                                $other['id']
-                            )
+                            $isSnapin
+                                ? sprintf(
+                                    _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it.'),
+                                    $queued,
+                                    $StorageNode->name,
+                                    $other['name'],
+                                    $other['id']
+                                )
+                                : self::_usedText($queued, $StorageNode, $other)
                         );
                         continue;
                     }

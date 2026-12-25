@@ -323,6 +323,12 @@ offerRevert() {
 
     head=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
     [[ -z $head || $head == $recorded ]] && return 0
+    # An admin pastes the commands below, so each path is quoted for the shell.
+    # %q leaves a path with only plain characters as it is (#3861).
+    local gitarg binarg dumparg
+    printf -v gitarg '%q' "${FOG_git_path}"
+    printf -v binarg '%q' "${FOG_git_path}/bin"
+    printf -v dumparg '%q' "$fogPreUpgradeDump"
     echo
     # --detach, not `reset --hard`. The case this exists for is an update that
     # switched channels and then failed, so the checkout is on (say)
@@ -338,8 +344,8 @@ offerRevert() {
     echo " * This install did not finish, and the checkout has moved since the"
     echo " | last one that did. To put the code back where it was and re-run:"
     echo " |"
-    echo " |     git -C ${FOG_git_path} checkout --detach ${recorded}"
-    echo " |     cd ${FOG_git_path}/bin && ./installfog.sh"
+    echo " |     git -C ${gitarg} checkout --detach ${recorded}"
+    echo " |     cd ${binarg} && ./installfog.sh"
     echo " |"
     echo " | bin/revertupdate.sh does the same checkout for you, and it can be run"
     echo " | later -- this message appears only now, the script reads the same record."
@@ -381,9 +387,9 @@ offerRevert() {
             echo " | Restore the dump taken immediately before the migration, after"
             echo " | the checkout above so the code matches it:"
             echo " |"
-            echo " |     cd ${FOG_git_path}/bin && ./revertupdate.sh --checkout --restore-db ${fogPreUpgradeDump}"
+            echo " |     cd ${binarg} && ./revertupdate.sh --checkout --restore-db ${dumparg}"
             echo " |"
-            echo " | or by hand:  ${sqlclient} -u ${DB_user} -p ${DB_name} < ${fogPreUpgradeDump}"
+            echo " | or by hand:  ${sqlclient} -u ${DB_user} -p ${DB_name} < ${dumparg}"
         else
             echo " |"
             echo " | No pre-migration dump was written for this run, so there is"
@@ -587,17 +593,35 @@ backupPreservedCustomizations() {
     #
     # On a first-ever install globalSettings does not exist yet -- updateDB()
     # runs after configureHttpd() -- so this errors into $error_log and leaves
-    # $bgfile empty, which is treated exactly like "nothing customized". No
-    # special-casing needed for a fresh install.
-    bgfile=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
-        --execute="SELECT settingValue FROM globalSettings WHERE settingKey='FOG_IPXE_BG_FILE'" \
-        ${DB_name} 2>>$error_log)
+    # $bgfile empty, which a full server treats exactly like "nothing
+    # customized". No special-casing needed for a fresh install.
+    #
+    # A storage node reads the settings from the views in ${DB_name}_node, and
+    # from ${DB_name} only while the main server has not built the views
+    # (ADR 0063).
+    local db node="" warn=0
+    local -a settingsdbs=("${DB_name}")
+    if [[ ${FOG_install_type} == [Ss] ]]; then
+        node=1
+        settingsdbs=("${DB_name}_node" "${DB_name}")
+    fi
+    for db in "${settingsdbs[@]}"; do
+        bgfile=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
+            --execute="SELECT settingValue FROM globalSettings WHERE settingKey='FOG_IPXE_BG_FILE'" \
+            "$db" 2>>$error_log) && break
+    done
+    # No database answered, so the name can be another one than the default
+    # below. The web backup then keeps its marker.
+    [[ $? -ne 0 && -n $node && -d $ipxedir ]] && warn=1
     # Strip surrounding whitespace, and treat mysql's literal NULL output as
     # empty -- an unset settingValue comes back as the four characters "NULL"
     # under -N, which would otherwise be looked for as a filename.
     bgfile="${bgfile#"${bgfile%%[![:space:]]*}"}"
     bgfile="${bgfile%"${bgfile##*[![:space:]]}"}"
     [[ $bgfile == NULL ]] && bgfile=""
+    # A node that gets no name keeps the file with the default name. FOG ships
+    # one too, so the kernel snapshot below skips it and it would be lost.
+    [[ -z $bgfile && -n $node ]] && bgfile="bg.png"
     # basename guards against a settingValue containing a path: this string
     # reaches a cp destination, and "../../something" would write outside the
     # backup directory entirely.
@@ -609,7 +633,6 @@ backupPreservedCustomizations() {
         _svcCopyOut "${ipxedir}/${bgfile}" "${customizationsDir}/ipxe-bg/${bgfile}" || st=1
     fi
 
-    local warn=0
     for f in refind.conf refind.efi refind_x64.efi refind_ia32.efi refind_aa64.efi; do
         [[ -f "${ipxedir}/${f}" ]] && { _svcCopyOut "${ipxedir}/${f}" "${customizationsDir}/ipxe-legacy/${f}" || warn=1; }
     done
@@ -738,6 +761,9 @@ backupPreservedCustomizations() {
             case $bn in
                 bzImage.*|bzImage32.*|arm_Image.*|init.xz.*|init_32.xz.*|arm_init.cpio.gz.*) continue ;;
             esac
+            # cp -a kept a link that the storage account planted. A later copy
+            # of a plain file would write through it, as root.
+            [[ -L "${kbdir}/gen-1/${bn}" ]] && rm -f -- "${kbdir}/gen-1/${bn}"
             cp -a "$kf" "${kbdir}/gen-1/${bn}" >>$error_log 2>&1 || warn=1
         done
         # A custom kernel installed under a DEFAULT name is the case none of
@@ -784,6 +810,11 @@ restorePreservedCustomizations() {
     _resolveCustomizationsDir
     local ipxedir="${webdirdest}service/ipxe"
     local f st=0
+
+    # The storage account reads the copies through $fogprogramdir, which an
+    # install under umask 027 left closed. installFOGServices() opens it, but on
+    # a storage node that runs after this step.
+    chmod a+x "$fogprogramdir" >>$error_log 2>&1
 
     # Every copy into $ipxedir runs as the storage account, which owns it
     # (configureTFTPandPXE). cp writes through a link at its destination, so a
@@ -2066,16 +2097,21 @@ backupDB() {
     # ${DB_password} are settled; a fresh install has no tables and still skips.
     local dbhastables=""
     dbhastables=$($sqlclient $sqloptionsuser --password="${DB_password}" --skip-column-names --execute="SHOW TABLES" ${DB_name} 2>>$error_log | head -n 1)
-    if [[ -n $dbhastables ]]; then
-        [[ ! -d ${DB_backup_path}/fogDBbackups ]] && mkdir -p ${DB_backup_path}/fogDBbackups >>$error_log 2>&1
+    local dbdumpdir="${DB_backup_path}/fogDBbackups"
+    local dbmkdirerr=""
+    if [[ -n $dbhastables ]] && ! dbmkdirerr=$(mkdir -p "$dbdumpdir" 2>&1); then
+        dbbackupstat=1
+        dbwhy="could not make the folder ${dbdumpdir}: ${dbmkdirerr}"
+        echo "Database backup failed: $dbwhy" >>$error_log 2>&1
+    elif [[ -n $dbhastables ]]; then
         # Root-only: each dump is the whole database, users and hashes
         # included. Set every run, so a directory an older install left open
         # is closed too. revertfog.sh and revertupdate.sh read it as root.
-        chmod 0700 "${DB_backup_path}/fogDBbackups" >>$error_log 2>&1
+        chmod 0700 "$dbdumpdir" >>$error_log 2>&1
         # %H, not %I: %I is the 12-hour clock with no AM/PM marker, so an
         # update run at 05:57 and one at 17:57 on the same day produced the
         # same filename and the second silently overwrote the first.
-        dbbackupfile="${DB_backup_path}/fogDBbackups/fog_sql_${version}_$(date +"%Y%m%d_%H%M%S").sql"
+        dbbackupfile="${dbdumpdir}/fog_sql_${version}_$(date +"%Y%m%d_%H%M%S").sql"
         # GH-2529: mysqldump directly, with the credentials this installer
         # already holds, the same way the SHOW TABLES probe above reaches the
         # database. This used to fetch maintenance/backup_db.php over HTTPS --
@@ -2117,7 +2153,7 @@ backupDB() {
         fi
         rm -f "$dbdumperr" >/dev/null 2>&1
     fi
-    if [[ -z $dbbackupfile ]]; then
+    if [[ -z $dbbackupfile && $dbbackupstat -eq 0 ]]; then
         # No prior install to back up. Saying "Done" over a step that never ran
         # is the same misreport this function was just fixed for.
         echo "Skipped"
@@ -2135,6 +2171,9 @@ backupDB() {
             echo "    restore from. Press [Enter] to proceed anyway, or Ctrl+C"
             echo "    to stop the installer."
             read
+        else
+            # -y asks nothing, but the reason still belongs on screen.
+            echo "    Reason: $dbwhy"
         fi
     else
         # Published for offerRevert(). A failed install AFTER updateDB() cannot
@@ -18797,16 +18836,15 @@ _dateKeptWebBackups() {
 }
 # Removes $webbackupmarker, so the next run of the same release can replace the
 # backup. bin/installfog.sh calls it directly after the last step that puts the
-# admin's files back: restorePreservedCustomizations() on a full server,
-# restoreReports() on a storage node. Until then a stopped run keeps its
-# backup, because the next run makes the other copies of those files again from
-# the half-built web folder.
+# admin's files back, restorePreservedCustomizations(). Until then a stopped
+# run keeps its backup, because the next run makes the other copies of those
+# files again from the half-built web folder.
 #
 # In the dated backups, which this run named, it becomes $webbackupkept: a later
 # run does not name them again. The date of the folder stays, because
 # bin/revertfog.sh picks the newest backup by it. After a failed restore, or a
 # failed copy in backupReports() or backupPreservedCustomizations(), all markers
-# stay.
+# stay. They also stay on a node that cannot read the name of its background.
 _finishWebBackup() {
     local kept own="${DB_backup_path%/}/fog_web_${version}.BACKUP"
     [[ -z $webrestorefailed && -z $asidefailed ]] || return 0
@@ -21406,8 +21444,7 @@ _resignKernels() {
 # followed rEFInd's own Secure Boot documentation may have enrolled Rod's
 # certificate. Removing it would break them for no gain.
 #
-# Master only. Storage nodes get configureMinHttpd, which never lays down the
-# web package's service/ipxe tree, so there is no rEFInd there to sign.
+# Master only. The storage-node path of installfog.sh does not call it.
 #
 # PEM path of the certificate an image signed by this server VERIFIES against,
 # which in split-PKI mode is NOT the certificate it is signed WITH.
