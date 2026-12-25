@@ -31,7 +31,7 @@ FogTestHarness::boot('role-networks-failed-read');
 /**
  * PDODB, with reads of the roles that fail on request.
  */
-class RefusingDb extends PDODB
+class FailingRolesDb extends PDODB
 {
     /**
      * The MySQL error code of the next read of the roles, 0 for none.
@@ -95,7 +95,7 @@ foreach ([
 }
 FogTestHarness::setStatic(PDODB::class, '_link', $lite);
 FogTestHarness::setStatic(PDODB::class, '_dbName', 'main');
-$db = new RefusingDb();
+$db = new FailingRolesDb();
 FogTestHarness::setStatic('FOGBase', 'DB', $db);
 
 /**
