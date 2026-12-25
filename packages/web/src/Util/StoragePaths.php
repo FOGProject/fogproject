@@ -92,12 +92,13 @@ class StoragePaths extends FOGBase
      * alias. One folder can have both names, so an owner is compared on both.
      * The assignment still owns its files when its pool is unavailable.
      *
-     * @return string[] empty when old or incomplete data gives no root
+     * @return string[] empty when old or incomplete data gives no root, and
+     *                  for an image that moves: it can have files on two roots
      */
     private static function configuredRoots(int $imageID, int $nodeID): array
     {
         $row = self::selection($imageID, $nodeID);
-        if (!$row) {
+        if (!$row || (int)$row['moving']) {
             return [];
         }
         $pool = self::selectedPool($row);
@@ -110,9 +111,30 @@ class StoragePaths extends FOGBase
         return [] !== array_intersect(array_map($plain, $one), array_map($plain, $two));
     }
     /**
+     * The storage nodes at the address of a node. One machine can have a
+     * record by name and one by address.
+     *
+     * @return array<int, array<string, mixed>> by node ID
+     */
+    private static function nodesAt(object $target): array
+    {
+        $address = self::resolveHostname((string)$target->ip, 300);
+        $nodes = [(int)$target->id => ['group' => (int)$target->storagegroupID, 'path' => '', 'ftpPath' => (string)$target->ftppath]];
+        $rows = self::statement(
+            'SELECT ngmID, ngmGroupID AS `group`, ngmRootPath AS path, ngmFTPPath AS ftpPath, ngmHostname AS host FROM nfsGroupMembers'
+        )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+        foreach ($rows as $nodeID => $row) {
+            if ((string)$target->ip === (string)$row['host'] || $address === self::resolveHostname((string)$row['host'], 300)) {
+                $nodes[(int)$nodeID] = $row;
+            }
+        }
+        return $nodes;
+    }
+    /**
      * Where an image in Recently Deleted can have files that a pull into $root
      * would replace, for Image::deletedImageRefusal(). Its pool assignment is
-     * gone with its row, so every group with a pool at this root counts.
+     * gone with its row, so every group with a pool or a node path at this root
+     * counts.
      *
      * @param object $target  The node record.
      * @param string $root    The root the pull writes to.
@@ -124,14 +146,17 @@ class StoragePaths extends FOGBase
     {
         $names = array_unique(array_merge([$root], self::configuredRoots($imageID, (int)$target->id)));
         $groups = [(int)$target->storagegroupID];
+        $nodes = self::nodesAt($target);
         $pools = self::statement(
-            'SELECT n.ngmGroupID, p.snpPath, p.snpFtpPath FROM nfsGroupMembers n '
-            . 'JOIN storageNodePaths p ON p.snpNodeID = n.ngmID WHERE n.ngmHostname = ?',
-            [(string)$target->ip]
+            'SELECT snpNodeID, snpPath, snpFtpPath FROM storageNodePaths WHERE snpNodeID IN ('
+            . implode(',', array_keys($nodes)) . ')'
         )->fetchAll(\PDO::FETCH_NUM);
-        foreach ($pools as list($group, $path, $ftpPath)) {
-            if (self::shareRoot([(string)$path, (string)$ftpPath], $names)) {
-                $groups[] = (int)$group;
+        foreach ($nodes as $nodeID => $node) {
+            $pools[] = [$nodeID, $node['path'], $node['ftpPath']];
+        }
+        foreach ($pools as list($nodeID, $path, $ftpPath)) {
+            if (self::shareRoot(array_diff([(string)$path, (string)$ftpPath], ['']), $names)) {
+                $groups[] = (int)$nodes[(int)$nodeID]['group'];
             }
         }
         $places = [];
@@ -170,14 +195,20 @@ class StoragePaths extends FOGBase
      */
     public static function imagesAtRoot(object $target, string $root, string $folder, int $exclude): array
     {
-        $nodes = self::statement('SELECT ngmID, ngmGroupID FROM nfsGroupMembers WHERE ngmHostname = ?', [(string)$target->ip])
-            ->fetchAll(\PDO::FETCH_KEY_PAIR);
-        $nodes += [(int)$target->id => (int)$target->storagegroupID];
         $found = [];
         $names = array_merge([$root], self::configuredRoots($exclude, (int)$target->id));
         $folder = StorageNode::plainPath($folder);
-        foreach ($nodes as $nodeID => $groupID) {
-            foreach (StorageNode::itemsAt('image', (int)$groupID, (string)$target->ip, $root, false) as $image) {
+        foreach (self::nodesAt($target) as $nodeID => $node) {
+            // An image can have files on a node that is not in its group.
+            $images = StorageNode::itemsAt('image', (int)$node['group'], (string)$target->ip, $root, false);
+            $placed = self::statement(
+                'SELECT imageID, imageName, imagePath FROM images JOIN imageOnNode ON ionImageID = imageID WHERE ionNodeID = ?',
+                [$nodeID]
+            )->fetchAll(\PDO::FETCH_NUM);
+            foreach ($placed as list($id, $name, $path)) {
+                $images[] = ['id' => (int)$id, 'name' => (string)$name, 'path' => StorageNode::plainPath((string)$path)];
+            }
+            foreach ($images as $image) {
                 if ($image['id'] === $exclude || isset($found[$image['id']])
                     || 0 !== strpos($image['path'] . '/', $folder . '/')
                 ) {
@@ -541,12 +572,15 @@ class StoragePaths extends FOGBase
                 'INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) '
                 . 'SELECT copies.imageID, ?, ? FROM ('
                 . 'SELECT igaImageID AS imageID FROM imageGroupAssoc WHERE igaStorageGroupID = ? '
+                // An image with no group row is on the lowest group.
+                . 'UNION SELECT imageID FROM images LEFT JOIN imageGroupAssoc ON igaImageID = imageID '
+                . 'WHERE igaImageID IS NULL AND ? = (SELECT MIN(ngID) FROM nfsGroups) '
                 . 'UNION SELECT ivImageID FROM imageVerifications WHERE ivNodeID = ? '
                 . 'UNION SELECT iaImageID FROM imageArchive WHERE iaNodeID = ?'
                 . ') copies INNER JOIN images ON images.imageID = copies.imageID '
                 . 'LEFT JOIN imageOnNode i ON i.ionImageID = copies.imageID AND i.ionNodeID = ? '
                 . 'WHERE i.ionImageID IS NULL',
-                [$nodeID, (int)$old, (int)$node['ngmGroupID'], $nodeID, $nodeID, $nodeID]
+                [$nodeID, (int)$old, (int)$node['ngmGroupID'], (int)$node['ngmGroupID'], $nodeID, $nodeID, $nodeID]
             );
             self::statement('UPDATE storageNodePaths SET snpDefault = NULL WHERE snpID = ?', [(int)$old]);
             self::statement('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = ?', [$pathID]);

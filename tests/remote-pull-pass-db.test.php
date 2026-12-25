@@ -62,6 +62,7 @@ use FOG\Items\Image;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\WimImport;
+use FOG\Util\StoragePaths;
 
 $ctx = rpfBoot('rppass');
 $t = new FogChecks();
@@ -1725,6 +1726,43 @@ $t->check(
 );
 $pdo->exec('DELETE FROM `deletedObjects`');
 $pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID = 9');
+// The owners that the pull must find, by the read that it uses.
+$owners = static function () use ($selectedPool, $root): array {
+    $target = (object)['id' => 7, 'ip' => '127.0.0.1', 'storagegroupID' => 1, 'ftppath' => $root];
+    return array_column(StoragePaths::imagesAtRoot($target, $selectedPool, 'win11', 10), 'id');
+};
+$pdo->exec("UPDATE images SET imagePath = 'win11' WHERE imageID = 51");
+$place = static function (int $nodeID, int $pathID, int $moving = 0) use ($pdo): void {
+    $pdo->exec('DELETE FROM imageOnNode WHERE ionImageID = 51');
+    $pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID, ionMoving) VALUES (51, $nodeID, $pathID, $moving)");
+};
+$addPool->execute([73, 7, $ctx['work'] . '/third-pool', '/third-alias', 'abcd-1234']);
+$place(7, 73);
+$t->check('an image on another pool is no owner', [] === $owners());
+$place(7, 73, 1);
+$t->check('an image that moves is an owner on every pool', [51] === $owners());
+$place(7, 70);
+$pdo->exec('UPDATE imageGroupAssoc SET igaStorageGroupID = 2 WHERE igaImageID = 51');
+$t->check('an image placed on the node, but not in its group, is an owner', [51] === $owners());
+$pdo->exec('UPDATE imageGroupAssoc SET igaStorageGroupID = 1 WHERE igaImageID = 51');
+// One machine with a record by address and one by name.
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '127.0.0.1' WHERE ngmID = 7");
+$addNode->execute([9, 'pool-node9', $ctx['work'] . '/node9', $ctx['work'] . '/node9', 'localhost']);
+$addPool->execute([72, 9, $selectedPool, '/selected-alias', 'abcd-1234']);
+$place(9, 72);
+$t->check('an image on the same pool through the other name of the machine is an owner', [51] === $owners());
+// A node of another group, with this folder as its own path and no pool row.
+$pdo->exec('DELETE FROM imageOnNode WHERE ionImageID = 51');
+$pdo->exec('DELETE FROM storageNodePaths WHERE snpNodeID = 9');
+$pdo->prepare('UPDATE nfsGroupMembers SET ngmGroupID = 2, ngmRootPath = ?, ngmFTPPath = ? WHERE ngmID = 9')->execute([$selectedPool, '/']);
+$target = (object)['id' => 7, 'ip' => '127.0.0.1', 'storagegroupID' => 1, 'ftppath' => $root];
+$t->check(
+    'a deleted image: the group of a node with this path and no pool row counts',
+    in_array(2, array_column(StoragePaths::deletedPlaces($target, $selectedPool, 10), 0), true)
+);
+$pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID = 9');
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '127.0.0.7' WHERE ngmID = 7");
+$pdo->exec('DELETE FROM storageNodePaths WHERE snpID = 73');
 $pdo->exec("DELETE FROM imageOnNode WHERE ionImageID IN (10, 51)");
 $pdo->exec("UPDATE images SET imagePath = 'elsewhere' WHERE imageID = 51");
 RpfPoolPull::$placed = null;
