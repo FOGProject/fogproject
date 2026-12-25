@@ -238,6 +238,9 @@ class Audit extends FOGBase
     // again. The subject is the image; the text names the group.
     const IMAGE_NEWEST_COPY_CONFIRMED = 'image.newestcopy.confirmed';
     const IMAGE_NEWEST_COPY_PRIMARY_USED = 'image.newestcopy.primary';
+    // The button "Turn on for WIM imaging" turned a switch on (#3670). One row
+    // for each storage node, the subject; the text names the settings.
+    const STORAGENODE_WIM_TURNED_ON = 'storagenode.wim.turnedon';
     // The authSource of those service rows: the daemon that wrote them.
     const SOURCE_IMAGE_VERIFY = 'image-verify';
     const SOURCE_REPLICATOR = 'replicator';

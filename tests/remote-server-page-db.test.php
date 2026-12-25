@@ -253,7 +253,7 @@ $expected = [
     'applysharedsettings' => 'settings.edit',
     'getremoteimages' => 'remoteserver.view', 'getremotegroups' => 'remoteserver.view',
     'testserver' => 'remoteserver.view',
-    'pullgroup' => 'remoteserver.edit', 'applyexport' => 'remoteserver.edit',
+    'pullgroup' => 'remoteserver.edit', 'applyexport' => 'remoteserver.edit', 'saveapplyschedule' => 'remoteserver.edit',
     'bindexistinghost' => 'remoteserver.edit', 'releaseboundhost' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
     'confirmpin' => 'remoteserver.edit', 'settoken' => 'remoteserver.edit', 'editserver' => 'remoteserver.edit',
     'pullnow' => 'remoteserver.edit', 'pullfirmware' => 'remoteserver.edit',
@@ -1492,7 +1492,7 @@ list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
     'test: a token that cannot read hosts warns and names every action that needs host.view',
     200 === $status && 'warn' === ($levels($body)[3] ?? '') && 'The token cannot read host.view. '
-        . 'Pull group, Apply source export and Compare hosts need it.' === ($body['data'][3]['message'] ?? '')
+        . 'Pull group, Apply source export, Scheduled Apply and Compare hosts need it.' === ($body['data'][3]['message'] ?? '')
 );
 $hostCheck = $body['data'][3] ?? [];
 $t->check(
@@ -1505,7 +1505,7 @@ list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
     'test: a token that cannot read groups warns and names every action that needs group.view',
     200 === $status && 'warn' === ($levels($body)[2] ?? '') && 'The token cannot read group.view. '
-        . 'Show source groups, Pull group, Apply source export and Compare hosts need it.' === ($body['data'][2]['message'] ?? '')
+        . 'Show source groups, Pull group, Apply source export, Scheduled Apply and Compare hosts need it.' === ($body['data'][2]['message'] ?? '')
 );
 $world->exportDenied = [];
 RspPage::$pin = RSP_PIN_B;
@@ -1597,6 +1597,7 @@ $pdo->prepare(
 )->execute(['apply fixture', RSP_URL, RSP_PIN_A, RemoteSecret::encrypt(RPF_API_TOKEN)]);
 $sourceId = str_repeat('b', 32);
 $requested = [];
+$schedule = ['id' => 23, 'interval' => 15, 'site' => 0, 'hosts' => '0', 'groups' => '1', 'enabled' => '1'];
 ImagePull::$fetcher = static function ($url, $options, $receive) use (&$requested, $sourceId) {
     $path = (string)parse_url($url, PHP_URL_PATH);
     $requested[$path] = $options[CURLOPT_PINNEDPUBLICKEY] ?? null;
@@ -1611,7 +1612,11 @@ ImagePull::$fetcher = static function ($url, $options, $receive) use (&$requeste
 $setPerms(['remoteserver.view']);
 list($denied) = $call('applyexportPost', ['id' => 23]);
 $t->check('apply denies a viewer before contacting the source', 403 === $denied && [] === $requested);
+list($denied) = $call('saveapplyschedulePost', $schedule);
+$t->check('a viewer cannot create a schedule', 403 === $denied);
 $setPerms(['remoteserver.edit', 'group.create']);
+list($premature) = $call('saveapplyschedulePost', $schedule);
+$t->check('a schedule cannot be enabled before manual Apply', 409 === $premature && [] === $requested);
 list($status, $body) = $call('applyexportPost', ['id' => 23]);
 $t->check(
     'apply reads all five exports with the confirmed pin and binds the imported group',
@@ -1621,5 +1626,10 @@ $t->check(
     && 'imported' === $pdo->query("SELECT groupExportOrigin FROM `groups` WHERE groupName = 'apply fixture group'")->fetchColumn()
     && $sourceId === $pdo->query('SELECT rapServerID FROM remoteApplyPeers WHERE rapRemoteID = 23')->fetchColumn()
 );
+list($badGroups) = $call('saveapplyschedulePost', $schedule + ['groupsids' => '81, nope']);
+list($saved) = $call('saveapplyschedulePost', $schedule + ['groupsids' => '81, 81']);
+$t->check('the schedule page validates group IDs and accepts a previously applied pairing',
+    400 === $badGroups && 202 === $saved
+    && 1 === (int)$pdo->query('SELECT rasEnabled FROM remoteApplySchedules WHERE rasRemoteID=23')->fetchColumn());
 
 $t->finish();

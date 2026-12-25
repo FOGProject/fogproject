@@ -17,6 +17,7 @@ namespace FOG\Base;
 
 use FOG\Auth\Authorization;
 use FOG\Auth\CSRF;
+use FOG\Auth\LoginRateLimit;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
@@ -5487,6 +5488,10 @@ abstract class FOGBase
      * Returns a User either way, exactly like attemptLogin(), so callers
      * MUST test isValid(). A returned object is never itself the answer.
      *
+     * The lockout of the boot sign-ins applies here (#3633). A locked address
+     * gets a user that is not valid, and no password is tested. A request
+     * with no name and no password is no attempt. A test that throws counts.
+     *
      * @param string $username the username to attempt
      * @param string $password the password to attempt
      *
@@ -5494,8 +5499,23 @@ abstract class FOGBase
      */
     public static function authenticateOnly($username, $password)
     {
-        return (new User())
-            ->authenticate($username, $password);
+        $ip = LoginRateLimit::remoteIP();
+        if (LoginRateLimit::locked($ip)) {
+            return new User();
+        }
+        $signedIn = false;
+        try {
+            $user = (new User())
+                ->authenticate($username, $password);
+            $signedIn = $user->isValid();
+            return $user;
+        } finally {
+            if ($signedIn) {
+                LoginRateLimit::clear($ip, (string)$username);
+            } elseif ('' !== (string)$username || '' !== (string)$password) {
+                LoginRateLimit::recordBad($ip, (string)$username);
+            }
+        }
     }
     /**
      * Clears the mac lookup table

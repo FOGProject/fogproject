@@ -1264,9 +1264,12 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 $acceptUpload . self::fogField('acceptUpload')
-                . self::fieldWhen(
-                    ['serveHttps' => 'checked', 'tlsPin' => ['not' => ['']]]
-                )
+                // Also while it is on: "Turn on for WIM imaging" can set it on
+                // this server's own node, which can have no stored pin.
+                . self::fieldWhen([
+                    ['serveHttps' => 'checked', 'tlsPin' => ['not' => ['']]],
+                    ['acceptUpload' => 'checked']
+                ])
             ),
             self::makeLabel(
                 $labelClass,

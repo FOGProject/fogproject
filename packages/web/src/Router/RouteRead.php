@@ -474,7 +474,8 @@ final class RouteRead extends FOGBase
             $fltrstr = $classman->getFilterStr();
             $ttlstr = $classman->getTotalStr();
             $assetColumns = [];
-            if ($managementGrid && in_array($classname, ['host', 'scheduledtask'], true)) {
+            $historyGrids = ['usertracking', 'tasklog', 'snapintask', 'softwarestatus'];
+            if ($managementGrid && in_array($classname, array_merge(['host', 'scheduledtask'], $historyGrids), true)) {
                 $assetColumns = Host::assetGridColumns($pass_vars ?? []);
                 // Asked only for a request that names an asset column.
                 if ($assetColumns !== [] && 'host' !== $classname && !Authorization::can('host.view')) {
@@ -485,12 +486,15 @@ final class RouteRead extends FOGBase
                 if ($classname === 'host') {
                     [$sqlstr, $fltrstr] = Host::assetListQueries();
                 } else {
-                    // Group schedules can have the same numeric id as a host.
-                    [$sqlstr, $fltrstr] = Host::assetGridQueries(
-                        $sqlstr,
-                        $fltrstr,
-                        ' LEFT JOIN `hosts` ON `stIsGroup` = 0 AND `stGroupHostID` = `hostID`'
-                    );
+                    $hostJoin = '';
+                    if ($classname === 'scheduledtask') {
+                        // Group schedules can have the same numeric id as a host.
+                        $hostJoin = ' LEFT JOIN `hosts` ON `stIsGroup` = 0 AND `stGroupHostID` = `hostID`';
+                    } elseif ($classname === 'softwarestatus') {
+                        $hostJoin = ' LEFT JOIN `hosts` ON `sstHostID` = `hostID`';
+                    }
+                    // The other history models already join the host by its stored id.
+                    [$sqlstr, $fltrstr] = Host::assetGridQueries($sqlstr, $fltrstr, $hostJoin);
                 }
             }
             $tmpcolumns = $classman->getColumns();

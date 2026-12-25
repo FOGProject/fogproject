@@ -1136,7 +1136,8 @@ class SoftwareManagement extends FOGPage
                 []
             ],
             _('Software Status'),
-            'software-status-table'
+            'software-status-table',
+            true
         );
     }
     /**
@@ -1237,7 +1238,7 @@ class SoftwareManagement extends FOGPage
     public function getStatusList()
     {
         header('Content-type: application/json');
-        Route::listem(
+        Route::listemGrid(
             'softwarestatus',
             ['softwareID' => $this->obj->get('id')]
         );
@@ -1378,7 +1379,6 @@ class SoftwareManagement extends FOGPage
         $i18n = [
             'noHosts' => _('No host is targeted by this entry.'),
             'noVersions' => _('No targeted host has reported an installed version.'),
-            'moreHosts' => _('Showing the first %d hosts. Problems come first.'),
             'never' => _('Never')
         ];
         // The line under the title: backend, package, desired state, the
@@ -1465,9 +1465,8 @@ class SoftwareManagement extends FOGPage
         ) {
             echo '<th>' . \Initiator::e($heading) . '</th>';
         }
+        self::renderOverviewAssetHeaders();
         echo '</tr></thead><tbody></tbody></table>';
-        echo '<p class="small text-muted mb-0 mt-2" '
-            . 'id="software-overview-more"></p>';
         echo '</div>';
         echo '</div>';
         echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
@@ -1735,7 +1734,7 @@ class SoftwareManagement extends FOGPage
      * @return array ['targeted' => int, 'buckets' => key => int,
      *               'versions' => [[version, count]], 'rows' => [...]]
      */
-    public static function overviewSummary(array $hosts, array $statuses)
+    public static function overviewSummary(array $hosts, array $statuses, bool $withRows = true)
     {
         $buckets = self::overviewBuckets();
         $counts = array_fill_keys(array_keys($buckets), 0);
@@ -1748,6 +1747,9 @@ class SoftwareManagement extends FOGPage
             $version = null === $stat ? '' : (string)$stat['version'];
             if ('' !== $version) {
                 $versions[$version] = ($versions[$version] ?? 0) + 1;
+            }
+            if (!$withRows) {
+                continue;
             }
             $rows[] = [
                 'id' => (int)$host['id'],
@@ -1819,6 +1821,62 @@ class SoftwareManagement extends FOGPage
         );
     }
     /**
+     * Paged targeted hosts and their most recent recorded status.
+     *
+     * @return void
+     */
+    public function getOverviewHostGrid()
+    {
+        $id = (int)$this->obj->get('id');
+        $scope = Authorization::scopedObjectWhere('host', '`hosts`.`hostID`');
+        if (self::_overviewHasSibling($id)) {
+            // Duplicate packages require the same precedence as the agent.
+            $ids = array_column(self::overviewTargets($id, $scope), 'id');
+            $where = '`hostID` IN (' . implode(',', $ids ?: [0]) . ')';
+        } else {
+            $where = self::_overviewTargetWhere((string)$id);
+        }
+        $buckets = self::overviewBuckets();
+        $status = "CASE COALESCE(`sstStatus`, '')";
+        $tone = "CASE COALESCE(`sstStatus`, '')";
+        $rank = "CASE COALESCE(`sstStatus`, '')";
+        foreach ($buckets as $key => $bucket) {
+            if ($key === 'other') {
+                continue;
+            }
+            $value = $key === 'not_reported' ? '' : $key;
+            $label = self::overviewSqlText($bucket['label']);
+            $status .= " WHEN '$value' THEN $label";
+            $tone .= " WHEN '$value' THEN '{$bucket['tone']}'";
+            $rank .= " WHEN '$value' THEN {$bucket['rank']}";
+        }
+        $status .= ' ELSE `sstStatus` END';
+        $tone .= " ELSE 'secondary' END";
+        $rank .= ' ELSE 0 END';
+        $this->sendOverviewAssetGrid(
+            [
+                'id' => '`hostID`',
+                'name' => '`hostName`',
+                'status' => $status,
+                'statusOrder' => "CONCAT($rank, ' ', `hostName`)",
+                'tone' => $tone,
+                'version' => "COALESCE(`sstInstalledVersion`, '')",
+                'code' => '`sstReturnCode`',
+                'checked' => '`sstChecked`'
+            ],
+            "`hosts` LEFT JOIN `softwareStatus` ON `sstHostID` = `hostID` AND `sstSoftwareID` = $id",
+            "$id > 0 AND ($where)" . ($scope === null ? '' : ' AND (' . $scope . ')'),
+            ['checked' => static function ($value) {
+                return self::validDate($value)
+                    ? self::formatTime($value, self::displayFormat('datetime-short'))
+                    : '';
+            }],
+            ['status' => 'statusOrder'],
+            "$rank, `hostName`, `hostID` LIMIT " . self::OVERVIEW_HOST_ROWS
+        );
+    }
+
+    /**
      * The rows of overviewSummary(), uncapped: the pane list stops at
      * OVERVIEW_HOST_ROWS, the tile counts do not.
      *
@@ -1866,7 +1924,8 @@ class SoftwareManagement extends FOGPage
         );
         $summary = self::overviewSummary(
             $hosts,
-            self::overviewStatuses($softwareID, array_column($hosts, 'id'))
+            self::overviewStatuses($softwareID, array_column($hosts, 'id')),
+            !self::requestParam('overviewGrid')
         );
         $rows = array_slice($summary['rows'], 0, self::OVERVIEW_HOST_ROWS);
         foreach ($rows as &$row) {

@@ -428,6 +428,9 @@ Check 'dism: Get-WimInfo gives the size, version and edition' (12884901888 -eq $
 Check 'dism: a size with dots as group marks' (1234567 -eq (ConvertFrom-FogWimInfo @('Size : 1.234.567 bytes')).Bytes)
 Check 'dism: no size gives 0' (0 -eq (ConvertFrom-FogWimInfo @('Error: 87')).Bytes)
 
+$info = ConvertFrom-FogWimInfo @('Size : 5 bytes', 'Version : <undefined>', 'Edition : <undefined>')
+Check 'dism: the edition and version <undefined> are empty (#3676)' (5 -eq $info.Bytes -and '' -ceq $info.Edition -and '' -ceq $info.Version)
+
 # ----- capture safety guard
 
 function Bytes([string]$s) { , [Text.Encoding]::ASCII.GetBytes($s) }
@@ -480,6 +483,7 @@ $r = Get-FogOfflineRefusal @('C:\Users\a\OneDrive\Documents\x.pptx', 'C:\Users\b
 Check 'capture safety (edge): OneDrive placeholders stop, with the count and a path' ($r -like '2 files*only in the cloud*C:\Users\a\OneDrive\Documents\x.pptx*capture again.')
 Check 'capture safety (two at once): a text line from dir is not counted as a file' ((Get-FogOfflineRefusal @('File Not Found', 'C:\x')) -like '1 files*')
 Check 'capture: the exclusion list leaves out the capture folders and the staged WinPE' ("[ExclusionList]`r`n\`$ntfs.log`r`n\hiberfil.sys`r`n\pagefile.sys`r`n\swapfile.sys`r`n\System Volume Information`r`n\RECYCLER`r`n\Windows\CSC`r`n\fog-capture`r`n\fog-scratch`r`n\Program Files\FOG\agent\winpe`r`n" -ceq (New-FogDismExclusion))
+Check 'capture: with -ReAgent the exclusion list has ReAgent.xml too (#3676)' (((New-FogDismExclusion) + "\Windows\System32\Recovery\ReAgent.xml`r`n") -ceq (New-FogDismExclusion -ReAgent))
 
 # ----- integrity guard: the manifest
 
@@ -553,10 +557,6 @@ foreach ($bad in 'lzms', 'recovery', 'FAST', 'fast /Verify') {
 }
 $captureText = (Get-Command Invoke-FogCapture).Definition
 Check 'compress: the capture passes the hostinfo value to dism' ($captureText.Contains('"/Compress:$(Get-FogWimCompress $script:FogInfo[''wimcompress''])"'))
-$found = $captureText.IndexOf('$letter = [string]$windows[0].DriveLetter')
-$asked = $captureText.IndexOf('if (''1'' -ceq [string]$script:FogInfo[''wimrecovery''] -and (Get-FogFileSize "${letter}:\Windows\System32\Recovery\winre.wim") -lt 1)')
-$warned = $captureText.IndexOf("Send-FogWarning 'This Windows volume has no winre.wim, so a deploy of this image makes no recovery partition.'")
-Check 'recovery: a capture with the option on warns when the volume has no winre.wim' ($found -gt 0 -and $asked -gt $found -and $warned -gt $asked)
 
 # ----- a commit that timed out
 
@@ -762,6 +762,61 @@ foreach ($firmware in 'UEFI', 'BIOS') {
     CheckRecovery "deploy $firmware, wimrecovery 1: the recovery steps after bcdboot" (
         $start + @($size, $letterR, ($create -f 0)) + $copy + @($set, $info, $mark, 'end')) @('-Deploy', '1', '-Firmware', $firmware)
 }
+
+# ----- the real Invoke-FogCapture: winre.wim from the recovery partition (#3676)
+
+$captureRunner = Join-Path $PSScriptRoot 'fogwinpe.Capture.ps1'
+function CheckCapture {
+    param([string]$Label, [string[]]$Want, [string[]]$Arguments = @())
+    $got = Invoke-Run $Arguments $captureRunner
+    Check "capture, $Label [$got]" (($Want -join '; ') -ceq $got)
+}
+# The capture removes what is its own before it starts and when it ends.
+$clean = 'remove C:\fog-capture, C:\fog-scratch, C:\Windows\System32\Recovery\winre.wim.fog'
+$taking = 'log Taking winre.wim from the recovery partition (partition {0}).'
+$with = 'dism /Capture-Image of 11000, no ReAgent.xml, winre.wim: 1000 bytes of the source'
+$without = 'dism /Capture-Image of 10000, winre.wim: none'
+$gone = 'after: winre.wim: none, ReAgent.xml: True'
+$noWinre = 'warning This Windows volume has no winre.wim, so a deploy of this image makes no recovery partition.'
+$taken = @($clean, ($taking -f 4), $with, 'json 11000 used', $clean, 'end', $gone)
+$asBefore = @($without, 'json 10000 used', $clean, 'end', $gone)
+CheckCapture 'one recovery partition: its winre.wim is captured, and the copy is removed' $taken
+CheckCapture 'one recovery partition on an MBR disk' $taken @('-Parts', 'mbr')
+CheckCapture 'a winre.wim on the Windows volume: it is used, and it stays' @(
+    $clean, 'dism /Capture-Image of 10000, winre.wim: 700 bytes', 'json 10000 used', $clean, 'end', 'after: winre.wim: 700 bytes, ReAgent.xml: True') @('-Windows', '700')
+foreach ($value in 'missing', '0', 'yes') {
+    CheckCapture "wimrecovery ${value}: nothing is taken, no warning" (@($clean) + $asBefore) @('-Recovery', $value)
+}
+CheckCapture 'no recovery partition: the warning' (@($noWinre, $clean) + $asBefore) @('-Parts', '')
+$log = 'log   No winre.wim from recovery partition {0}: {1}'
+$locked = 'CreateFile: This drive is locked by BitLocker Drive Encryption.'
+foreach ($case in @(@('locked', $locked), @('nopath', 'it has no volume path'), @('empty', 'winre.wim is empty'))) {
+    CheckCapture "a recovery partition that is $($case[0]) does not count: the warning" (@(($log -f 4, $case[1]), $noWinre, $clean) + $asBefore) @('-Parts', $case[0])
+}
+$got = Invoke-Run @('-Parts', 'nofile') $captureRunner
+Check "capture, a recovery partition with no winre.wim does not count: the warning [$got]" (
+    $got -clike 'log   No winre.wim from recovery partition 4: *' -and $got.EndsWith((@('', $noWinre, $clean) + $asBefore) -join '; '))
+CheckCapture 'a locked one and a good one: the good one counts' (
+    @(($log -f 4, $locked), $clean, ($taking -f 5)) + $taken[2..6]) @('-Parts', 'locked,gpt')
+CheckCapture 'two: the warning says so, and nothing is taken' (
+    @("$noWinre 2 recovery partitions of the disk have one, and FOG cannot tell which one is right.", $clean) + $asBefore) @('-Parts', 'gpt,gpt')
+# 70 % of 11000 is 7700, and the copy itself needs 1000: 8700.
+CheckCapture 'space (edge): exactly enough for the copy' $taken @('-Free', '8700')
+CheckCapture 'space: one byte less captures without the copy, with a warning' (@($clean,
+        'warning The Windows volume has no room for a copy of winre.wim (1000 bytes) from the recovery partition, so a deploy of this image makes no recovery partition.') +
+    $asBefore) @('-Free', '8699')
+CheckCapture 'space: too little for the capture itself still stops' @(
+    $clean, 'stop The Windows volume has 6999 bytes free; the capture needs 7000 (70 % of the 10000 used bytes).', $gone) @('-Free', '6999')
+$failed = 'warning winre.wim could not be copied from the recovery partition ({0}), so a deploy of this image makes no recovery partition.'
+CheckCapture 'the copy has another size: a warning, no copy stays, and the capture goes on' (
+    @($clean, ($taking -f 4), ($failed -f 'the copy has 999 of 1000 bytes')) + $asBefore) @('-Fail', 'short')
+CheckCapture 'the source does not open for the copy: a warning, and the capture goes on' (
+    @($clean, ($taking -f 4), ($failed -f $locked)) + $asBefore) @('-Parts', 'gone')
+$got = Invoke-Run @('-Fail', 'move') $captureRunner
+Check "capture, a file that is not the copy of this capture is not replaced and not removed [$got]" (
+    $got -clike "*; $($failed -f '*'); dism /Capture-Image of 10000, winre.wim: 1 bytes; *; after: winre.wim: 1 bytes, ReAgent.xml: True")
+CheckCapture 'dism fails and the task stops: the copy is removed' @($clean, ($taking -f 4), $with, 'stop dism failed', $clean, $gone) @('-Fail', 'dism')
+CheckCapture 'the upload throws: the copy is removed' @($clean, ($taking -f 4), $with, $clean, 'threw the upload failed', $gone) @('-Fail', 'upload')
 
 # The header, read by the real Get-FogAnswer from a real response.
 foreach ($value in 'none', '') {

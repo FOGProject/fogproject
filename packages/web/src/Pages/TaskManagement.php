@@ -1832,6 +1832,9 @@ class TaskManagement extends FOGPage
             [],
             []
         ];
+        if (Authorization::can('host.view')) {
+            $this->appendHostAssetHeaders();
+        }
         echo '<!-- Task Logs -->';
         echo '<div class="row mb-3">';
         echo '<div class="col-sm-6">';
@@ -1928,13 +1931,18 @@ class TaskManagement extends FOGPage
      *
      * @return string a FROM clause with one %s for the derived table alias
      */
-    private static function _logQueryFrom()
+    private static function _logQueryFrom(array $assets = [])
     {
         $visible = Route::visibleWhere('tasklog');
         // The result is a sprintf() template.
         $visible = null === $visible
             ? ''
             : ' WHERE ' . str_replace('%', '%%', $visible);
+        $select = '';
+        foreach ($assets as $asset) {
+            $select .= ', `' . $asset['db'] . '`';
+        }
+        $joins = $assets === [] ? '' : Host::ASSET_JOINS;
         return "FROM (
             SELECT `taskLog`.`id` AS `id`,
                 `taskLog`.`createTime` AS `logTime`,
@@ -1957,7 +1965,7 @@ class TaskManagement extends FOGPage
                     NULLIF(`taskLog`.`logHostName`, ''),
                     `hosts`.`hostName`
                 ) AS `logHostName`,
-                `taskLog`.`logMAC` AS `logMAC`
+                `taskLog`.`logMAC` AS `logMAC`$select
             FROM `taskLog`
             LEFT OUTER JOIN `taskStates`
             ON `taskLog`.`taskStateID` = `taskStates`.`tsID`
@@ -1971,7 +1979,7 @@ class TaskManagement extends FOGPage
             ON `hosts`.`hostID` = COALESCE(
                 `taskLog`.`logHostID`,
                 `tasks`.`taskHostID`
-            )$visible
+            )$joins$visible
         ) AS `%s`";
     }
     /**
@@ -2016,7 +2024,11 @@ class TaskManagement extends FOGPage
             $where = "`logType` IN ('" . implode("','", $types) . "')";
         }
 
-        $from = self::_logQueryFrom();
+        $assets = Host::assetGridColumns($pass_vars);
+        if ($assets !== [] && !Authorization::can('host.view')) {
+            $assets = [];
+        }
+        $from = self::_logQueryFrom($assets);
         $logsSqlStr = "SELECT `%s` $from %s %s %s";
         $logsFilterStr = "SELECT COUNT(`%s`) $from %s";
         $logsTotalStr = "SELECT COUNT(`%s`) $from";
@@ -2051,7 +2063,7 @@ class TaskManagement extends FOGPage
                 $pass_vars,
                 'taskLogView',
                 'id',
-                $columns,
+                array_merge($columns, $assets),
                 $logsSqlStr,
                 $logsFilterStr,
                 $logsTotalStr,

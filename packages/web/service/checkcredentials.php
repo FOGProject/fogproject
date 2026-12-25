@@ -57,6 +57,9 @@ if (LoginRateLimit::locked($remoteIP)) {
     exit;
 }
 
+// The name that is tested, for the lockout. '' until it is decoded.
+$username = '';
+
 /**
  * Read the original POST body, before Initiator::sanitizeItems() changes
  * the superglobals. Credentials in the query string can appear in access logs.
@@ -90,10 +93,10 @@ try {
     }
     $account = new User();
     if (!$account->passwordValidate($username, $password)) {
-        LoginRateLimit::recordBad($remoteIP);
+        LoginRateLimit::recordBad($remoteIP, (string)$username);
         throw new \Exception('#!il');
     }
-    LoginRateLimit::clear($remoteIP);
+    LoginRateLimit::clear($remoteIP, (string)$username);
     // A credential proved with no session behind it. passwordValidate()
     // records the refusals, including this endpoint's, but it cannot record
     // the acceptances: it is also the funnel for the web login form, where
@@ -116,7 +119,7 @@ try {
     echo '#!ok';
 } catch (\Exception $e) {
     if ($e->getMessage() !== '#!il') {
-        LoginRateLimit::recordBad($remoteIP);
+        LoginRateLimit::recordBad($remoteIP, (string)$username);
     }
     echo $e->getMessage();
 }

@@ -120,6 +120,92 @@
     return html;
   }
 
+  /** The settings and the last result of the scheduled Apply. */
+  function scheduleSection(s) {
+    var config = s.schedule;
+    if (!config || !Object.keys(config).length) {
+      return '';
+    }
+    var status = [e(t('schedule-state-' + config.status))];
+    if (config.user) {
+      status.push(e(t('schedule-user')) + ' ' + e(config.user));
+    }
+    ['attempt', 'success', 'next'].forEach(function(key) {
+      if (config[key]) {
+        status.push(e(t('schedule-' + key)) + ' ' + e(new Date(config[key] * 1000).toLocaleString()));
+      }
+    });
+    ['created', 'updated', 'conflicts', 'pending', 'missing'].forEach(function(key) {
+      if (config.summary && Object.prototype.hasOwnProperty.call(config.summary, key)) {
+        status.push(e(t('schedule-' + key)) + ' ' + e(config.summary[key]));
+      }
+    });
+    var sites = JSON.parse(t('apply-sites') || '[]');
+    // A site that this user cannot choose must not turn into "no site" on save.
+    var known = !config.site || sites.some(function(site) {
+      return Number(site.id) === config.site;
+    });
+    var options = (known ? '' : '<option value="" selected disabled>' + e(t('schedule-choose-site')) + '</option>')
+      + '<option value="0">' + e(t('apply-no-site')) + '</option>';
+    sites.forEach(function(site) {
+      options += '<option value="' + e(site.id) + '"' + (Number(site.id) === config.site ? ' selected' : '')
+        + '>' + e(site.name) + '</option>';
+    });
+    return '<details class="remoteserver-schedule-details mt-3"><summary>' + e(t('schedule-title')) + '</summary>'
+      + '<p class="text-muted">' + status.join(' &middot; ') + '</p>'
+      + (!config.ready ? '<p>' + e(t('schedule-first')) + '</p>' : '')
+      + '<form class="remoteserver-schedule clearfix">'
+      + '<label class="form-check"><input class="form-check-input" type="checkbox" name="enabled" value="1"'
+      + (config.enabled ? ' checked' : (config.ready ? '' : ' disabled')) + '> ' + e(t('schedule-enabled')) + '</label>'
+      + '<label class="d-block">' + e(t('schedule-interval'))
+      + '<input class="form-control" type="number" name="interval" min="5" max="1440" step="1" required value="'
+      + e(config.interval) + '"></label>'
+      + '<label class="form-check"><input class="form-check-input" type="checkbox" name="hosts" value="1"'
+      + (config.hosts ? ' checked' : '') + '> ' + e(t('schedule-hosts')) + '</label>'
+      + '<label class="form-check"><input class="form-check-input" type="checkbox" name="groups" value="1"'
+      + (config.groups ? ' checked' : '') + '> ' + e(t('schedule-groups')) + '</label>'
+      + '<label class="d-block">' + e(t('schedule-group-ids'))
+      + '<input class="form-control" type="text" name="groupsids" value="' + e(config.groupIds.join(', ')) + '">'
+      + '<span class="form-text">' + e(t('schedule-group-help')) + '</span></label>'
+      + '<label class="d-block">' + e(t('apply-site')) + '<select class="form-select" name="site" required>'
+      + options + '</select></label>'
+      + '<button class="btn btn-primary float-end mt-2" type="submit">' + e(t('schedule-save')) + '</button></form></details>';
+  }
+
+  root.on('submit', '.remoteserver-schedule', function(event) {
+    event.preventDefault();
+    var form = $(this);
+    var data = form.serializeArray();
+    var card = form.closest('.remoteserver-card');
+    data.push({name: 'id', value: card.attr('data-id')});
+    var body = {};
+    data.forEach(function(field) {
+      body[field.name] = field.value;
+    });
+    var button = form.find('button[type="submit"]').prop('disabled', true);
+    post('saveapplyschedule', body, function(err) {
+      button.prop('disabled', false);
+      if (!err) {
+        refreshSchedule(card);
+      }
+    });
+  });
+
+  function refreshSchedule(card) {
+    get('getRemoteServerList', function(err, response) {
+      if (err) {
+        return;
+      }
+      var config = (response.data || []).find(function(s) {
+        return Number(s.id) === Number(card.data('id'));
+      });
+      if (config) {
+        var old = card.find('.remoteserver-schedule-details');
+        old.replaceWith($(scheduleSection(config)).prop('open', old.prop('open')));
+      }
+    });
+  }
+
   /** Release needs no contact with the source, so it stays when the pin or the token is not ready. */
   function bindingSection(s) {
     if (!t('may-bind-host')) {
@@ -211,7 +297,7 @@
         + '" data-peer-token="' + e(s.peerApprovalTokenID) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
         + '<div class="card-body">' + settingsTabs(s,
-          status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s) + bindingSection(s))
+          status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s) + bindingSection(s) + scheduleSection(s))
         + '</div>'
         + '<div class="card-footer">'
         + (t('may-delete')
@@ -579,6 +665,7 @@
     }, function(err, response) {
       btn.prop('disabled', false);
       if (!err) {
+        refreshSchedule(card);
         $.each(response.details || [], function(i, line) {
           $('<li>').text(line).appendTo(result);
         });

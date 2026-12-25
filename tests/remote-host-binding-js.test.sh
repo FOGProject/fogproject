@@ -60,9 +60,9 @@ const compare = bound => {
 const conflict = local => {
     const {$, seen} = page();
     const item = Object.assign({type: 'host', id: 928, fields: ['mac']}, local ? {local: {id: local, name: 'x'}} : {});
-    new Function('$', 't', 'post', 'root', cut('  function applyExport(', '\n  }\n')
+    new Function('$', 't', 'post', 'root', 'refreshSchedule', cut('  function applyExport(', '\n  }\n')
         + cut("  root.on('click', '.remoteserver-review-host'", '\n  });\n') + '; return applyExport;')(
-        $, key => key, (sub, fields, done) => done(null, {details: [], conflicts: [item]}), $('root')
+        $, key => key, (sub, fields, done) => done(null, {details: [], conflicts: [item]}), $('root'), () => {}
     )($('button'), '');
     seen.click['.remoteserver-review-host'].call('link');
     return seen;

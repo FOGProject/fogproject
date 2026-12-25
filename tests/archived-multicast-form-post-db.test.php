@@ -260,6 +260,8 @@ foreach ($forms as $name => $form) {
     $result = $form('archive:0');
     $checks->check("$name: a Partclone generation is accepted when Current is WIM" . $told($result) . ' ' . $written(),
         201 === $result['status'] && '1,' . $taskCount[$name] . ',1' === $written());
+    $checks->check("$name: that generation runs in FOS, so there is no WIM readiness warning" . $told($result),
+        !isset(((array)json_decode($result['body'], true))['warning']));
     $clear();
     $result = $form('current');
     $checks->check("$name: Current is refused with 400 when it is WIM" . $told($result),
