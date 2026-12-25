@@ -254,6 +254,7 @@ class RemoteServerManagement extends FOGPage
                     'local-host-id' => _('Local host ID'),
                     'compare-hosts' => _('Compare hosts'),
                     'bind-host' => _('Bind existing host'),
+                    'hosts-bound' => _('These hosts are bound to each other already. To undo it, click Release host binding.'),
                     'release-host' => _('Release host binding'),
                     'release-host-no-pairing' => _('Release a host whose pairing was deleted'),
                     'confirm-release-host' => _('Release this host so that it belongs to this server again?'),
@@ -1748,12 +1749,17 @@ class RemoteServerManagement extends FOGPage
                         $sourceUsers
                     );
                 }
-                // Pull group reads both exports. A name no one has answers
+                // Pull group, both kinds of Apply and Compare hosts read both
+                // exports. A name no one has answers
                 // 404 with an error body when the token may read the class;
                 // a 401 or 403 (409 here) when it may not. Anything else, such
                 // as a source that ignores ?group=, cannot be judged.
                 $probe = bin2hex(random_bytes(16));
                 $groupReadable = false;
+                $unreadable = [
+                    'group' => _('The token cannot read group.view. Show source groups, Pull group, Apply source export, Scheduled Apply and Compare hosts need it.'),
+                    'host' => _('The token cannot read host.view. Pull group, Apply source export, Scheduled Apply and Compare hosts need it.')
+                ];
                 foreach (['group' => 'group.view', 'host' => 'host.view'] as $class => $perm) {
                     try {
                         $answer = json_decode(
@@ -1771,7 +1777,7 @@ class RemoteServerManagement extends FOGPage
                             $add(
                                 'warn',
                                 'source',
-                                sprintf(_('The token cannot read %s. Only Pull group needs it.'), $perm),
+                                $unreadable[$class],
                                 sprintf(_('On the source, give the token\'s user %s.'), $perm),
                                 $sourceUsers
                             );
@@ -2613,9 +2619,7 @@ class RemoteServerManagement extends FOGPage
                 session_write_close();
             }
             $token = self::_readyToken($row);
-            $snapshot = RemoteApply::fetch(static function (string $path) use ($row, $token): string {
-                return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX);
-            }, $expected);
+            $snapshot = RemoteApply::fetch(self::_applyReader($row, $token), $expected);
             $comparison = RemoteApply::existingHost(
                 $remote,
                 $snapshot,
@@ -2641,7 +2645,10 @@ class RemoteServerManagement extends FOGPage
                 ];
                 $comparison['review'] = $ref;
                 static::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode([
-                    'comparison' => $comparison, 'msg' => _('Review both hosts before binding.'), 'title' => $title,
+                    'comparison' => $comparison, 'title' => $title,
+                    'msg' => $comparison['bound']
+                        ? _('These hosts are bound to each other already.')
+                        : _('Review both hosts before binding.'),
                 ], JSON_INVALID_UTF8_SUBSTITUTE));
             }
             self::_sendDone(_('Host bound.'), $title);
@@ -2690,6 +2697,14 @@ class RemoteServerManagement extends FOGPage
         return $host;
     }
 
+    /** The read of the source that Apply and Compare hosts share. It needs both permissions. */
+    private static function _applyReader(array $row, string $token): callable
+    {
+        return static function (string $path) use ($row, $token): string {
+            return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX, 'group.view, host.view');
+        };
+    }
+
     private static function _applyPairLock(int $id, array $row): callable
     {
         return static function () use ($id, $row): string {
@@ -2726,9 +2741,7 @@ class RemoteServerManagement extends FOGPage
                     throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
                 }
                 $token = self::_readyToken($row);
-                $snapshot = RemoteApply::fetch(static function (string $path) use ($row, $token): string {
-                    return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX);
-                }, RemoteApply::expected($id));
+                $snapshot = RemoteApply::fetch(self::_applyReader($row, $token), RemoteApply::expected($id));
                 $lockPair = self::_applyPairLock($id, $row);
                 $result = RemoteApply::apply(
                     $id,
@@ -2764,13 +2777,18 @@ class RemoteServerManagement extends FOGPage
             $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
             foreach ($result['conflicts'] as $item) {
                 $source = $snapshot['collections'][$item['type']][$item['id']] ?? [];
-                $lines[] = sprintf(
-                    _('Conflict: %s %d %s (%s)'),
+                $line = [
                     $item['type'],
                     $item['id'],
                     $source['name'] ?? '',
-                    $item['reason'] ?? implode(', ', $item['fields'])
-                );
+                    $item['reason'] ?? implode(', ', $item['fields']),
+                ];
+                $lines[] = isset($item['local'])
+                    ? sprintf(
+                        _('Conflict: %1$s %2$d %3$s (%4$s). Local host %5$d %6$s has the same MAC address.'),
+                        ...array_merge($line, [$item['local']['id'], $item['local']['name']])
+                    )
+                    : sprintf(_('Conflict: %s %d %s (%s)'), ...$line);
             }
             foreach ($result['pending'] as $item) {
                 $lines[] = sprintf(
@@ -3424,11 +3442,19 @@ class RemoteServerManagement extends FOGPage
      * @param string $method HTTP method
      * @param int    $okCode Expected HTTP status
      * @param int    $max    Maximum response bytes
+     * @param string $needs  The permissions that a refusal names, or ''
      *
      * @return string
      */
-    private static function _request(array $row, string $token, string $path, string $method, int $okCode, int $max): string
-    {
+    private static function _request(
+        array $row,
+        string $token,
+        string $path,
+        string $method,
+        int $okCode,
+        int $max,
+        string $needs = ''
+    ): string {
         $answer = self::_pinnedResponse($row, $token, $path, $method, $okCode, $max, self::REQUEST_TIMEOUT);
         $status = (int)($answer['status'] ?? 0);
         $errno = (int)($answer['errno'] ?? 0);
@@ -3441,7 +3467,13 @@ class RemoteServerManagement extends FOGPage
         }
         if (401 === $status || 403 === $status) {
             throw new \Exception(
-                sprintf(_('The source server refused the token (HTTP %d).'), $status),
+                '' === $needs
+                    ? sprintf(_('The source server refused the token (HTTP %d).'), $status)
+                    : sprintf(
+                        _('The source server refused the token (HTTP %1$d). On the source server, the token\'s user needs %2$s.'),
+                        $status,
+                        $needs
+                    ),
                 // 409, not the source's code: a 401 or 403 here would read as
                 // this server refusing the administrator.
                 HTTPResponseCodes::HTTP_CONFLICT
@@ -3492,7 +3524,7 @@ class RemoteServerManagement extends FOGPage
         $path = '/api/v1/' . $class . '/export'
             . ('' === $group ? '' : '?group=' . rawurlencode($group));
         $doc = json_decode(
-            self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX),
+            self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX, $class . '.view'),
             true
         );
         if (!is_array($doc) || 'fog-export' !== ($doc['format'] ?? null)

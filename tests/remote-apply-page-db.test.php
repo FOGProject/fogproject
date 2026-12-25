@@ -20,6 +20,7 @@
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
 use FOG\Items\User;
+use FOG\Pages\HostManagement;
 use FOG\Pages\RemoteServerManagement;
 use FOG\Router\V2PeerExport;
 use FOG\Service\ImagePull;
@@ -199,7 +200,43 @@ $active = static function (): bool {
 $bound = static function () use ($pdo): array {
     return array_map('intval', $pdo->query("SELECT raoLocalID FROM remoteApplyObjects WHERE raoType = 'host'")->fetchAll(\PDO::FETCH_COLUMN));
 };
+// The report of Apply: a source host whose MAC a local host has.
+$pdo->exec("INSERT INTO sites (siteID, siteName) VALUES (10, 'Site A'), (20, 'Site B')");
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID, sumUserID) VALUES (10, 2)');
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID, shmHostID) VALUES (10, 11), (20, 12)');
+\FOG\Auth\SiteScope::forgetCaches();
+$as(2, ['remoteserver.view', 'remoteserver.edit', 'host.view', 'host.create', 'host.edit', 'group.create', 'group.edit']);
+$pdo->exec("UPDATE remoteApplyObjects SET raoLocalID = NULL WHERE raoType = 'group'");
+$wire['group'] = [];
+[$status, $body] = $call('applyexportPost', ['id' => 4]);
+$t->check("the conflict line names the local host, and not one that the user may not see ($status) " . json_encode($body),
+    202 === $status && [
+        'Conflict: host 31 source-host (mac). Local host 11 existing has the same MAC address.',
+        'Conflict: host 32 source-second (mac)',
+    ] === array_values(preg_grep('/^Conflict/', $body['details'] ?? []))
+    && [11, null] === array_map(static function (array $item) {
+        return $item['local']['id'] ?? null;
+    }, $body['conflicts'] ?? []));
+$t->check('no part of the answer holds the hidden host', false === strpos((string)json_encode($body), 'second"')
+    && false === strpos((string)json_encode($body), '"id":12'));
+$as(1, []);
+$pdo->exec('DELETE FROM siteHostMembers');
+$pdo->exec('DELETE FROM siteUserMembers');
+$pdo->exec('DELETE FROM sites');
+\FOG\Auth\SiteScope::forgetCaches();
 $one = ['id' => 4, 'source' => 31, 'host' => 11];
+// A refused token: the text names both permissions.
+$open = ImagePull::$fetcher;
+ImagePull::$fetcher = static function (): array {
+    return ['status' => 403, 'error' => '', 'errno' => 0, 'headers' => []];
+};
+foreach (['applyexportPost' => ['id' => 4], 'bindexistinghostPost' => $one] as $method => $post) {
+    [$status, $body] = $call($method, $post);
+    $text = (string)($body['error'] ?? '');
+    $t->check("$method: a refused token names the permissions ($status) $text", 409 === $status
+        && false !== strpos($text, 'refused the token (HTTP 403)') && false !== strpos($text, 'group.view, host.view'));
+}
+ImagePull::$fetcher = $open;
 $compare = static function () use ($call, $one): string {
     [$status, $body] = $call('bindexistinghostPost', $one);
     return 200 === $status ? (string)$body['comparison']['review'] : '';
@@ -284,6 +321,51 @@ session_destroy();
 array_map('unlink', glob($sessions . '/sess_*') ?: []);
 rmdir($sessions);
 $t->check("a reviewed host is bound ($status)", 202 === $status && [11] === $bound());
+$wire['inventory'] = [[
+    'id' => 51,
+    'hostId' => 31,
+    'collectedAt' => gmdate('Y-m-d\TH:i:s\Z', time() + 600),
+] + array_fill_keys(array_keys(V2PeerExport::fields('inventory')), '')];
+[$status, $body] = $call('applyexportPost', ['id' => 4]);
+$reason = 'The collection time is more than five minutes ahead of this server.';
+$t->check("the Apply report shows the source inventory ID and clock skew reason ($status)",
+    202 === $status
+    && in_array('Conflict: inventory 51  (' . $reason . ')', $body['details'] ?? [], true)
+    && in_array(
+        ['type' => 'inventory', 'id' => 51, 'fields' => ['collectedAt'], 'reason' => $reason],
+        $body['conflicts'] ?? [],
+        true
+    ));
+$wire['inventory'] = [];
+[$status, $body] = $call('bindexistinghostPost', $one);
+$t->check("a comparison of a bound pair says that it is bound ($status)", 200 === $status
+    && true === ($body['comparison']['bound'] ?? null) && 'These hosts are bound to each other already.' === ($body['msg'] ?? ''));
+/** The real host page, as edit-field-host-db.test.php stubs it. */
+class RapHostPage extends HostManagement
+{
+    use EfdPageStub;
+}
+$general = static function (int $host): string {
+    efdRequest('host', '', []);
+    $GLOBALS['id'] = $host;
+    $page = new RapHostPage();
+    ob_start();
+    try {
+        $page->hostGeneral();
+    } finally {
+        $html = (string)ob_get_clean();
+    }
+    return $html;
+};
+$line = 'Source host ID 31 on peer';
+$as(2, ['host.view', 'host.edit', 'remoteserver.view']);
+$t->check('the General tab of a bound host names its source', false !== strpos($general(11), $line));
+$t->check('and the tab of another host has no such line', false === strpos($general(12), 'remotesource')
+    && false !== strpos($general(12), 'general-send'));
+$as(2, ['host.view', 'host.edit']);
+$t->check('a user without remoteserver.view does not see it', false === strpos($general(11), 'remotesource')
+    && false === strpos($general(11), 'peer') && false !== strpos($general(11), 'general-send'));
+$as(1, []);
 [$status] = $call('releaseboundhostPost', ['id' => 4, 'host' => 11]);
 $t->check("a release needs the confirmation ($status)", 400 === $status && [11] === $bound());
 [$status] = $call('releaseboundhostPost', ['id' => 0, 'host' => 11, 'confirmed' => 1]);

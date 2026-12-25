@@ -3131,6 +3131,35 @@ class HostManagement extends FOGPage
                 true
             );
         }
+        // Shown only for a bound host (#3680). The Remote FOG Servers page
+        // releases it, so this line has no control.
+        $source = Authorization::can('remoteserver.view')
+            ? PeerExportOrigin::sourceOf((int)$this->obj->get('id')) : [];
+        if ($source) {
+            $fields[
+                self::makeLabel(
+                    $labelClass,
+                    'remotesource',
+                    _('Bound to Remote FOG host')
+                )
+            ] = self::makeInput(
+                'form-control hostremotesource-input',
+                'remotesource',
+                '',
+                'text',
+                'remotesource',
+                '' === $source['server']
+                    ? sprintf(_('Source host ID %d on a server whose pairing was deleted'), $source['id'])
+                    : sprintf(_('Source host ID %1$d on %2$s'), $source['id'], $source['server']),
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField(),
+                true,
+                true
+            );
+        }
 
         $buttons = self::makeButton(
             'general-send',
