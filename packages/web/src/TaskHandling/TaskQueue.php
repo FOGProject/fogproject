@@ -129,8 +129,8 @@ class TaskQueue extends TaskingElement
             return;
         }
         $typeIDs = ($type === 'up')
-            ? TaskType::CAPTURETASKS
-            : TaskType::DEPLOYTASKS;
+            ? TaskType::captureIDs()
+            : TaskType::deployIDs();
         $taskIDs = Route::getIds(
             'task',
             [

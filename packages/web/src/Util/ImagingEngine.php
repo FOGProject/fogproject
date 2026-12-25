@@ -134,11 +134,34 @@ final class ImagingEngine
      */
     public static function assertWimRecovery($value): void
     {
+        self::_assertZeroOrOne($value, _('The recovery partition option must be 0 or 1.'));
+    }
+
+    /**
+     * Validate an explicitly supplied Fast Startup option (#3790), as
+     * assertWimRecovery() does.
+     *
+     * @param mixed $value The supplied value
+     *
+     * @return void
+     */
+    public static function assertWimFastStartupOff($value): void
+    {
+        self::_assertZeroOrOne($value, _('The Fast Startup option must be 0 or 1.'));
+    }
+
+    /**
+     * Refuse a value that is not a form of 0 or 1.
+     *
+     * @param mixed  $value   The supplied value
+     * @param string $message The refusal
+     *
+     * @return void
+     */
+    private static function _assertZeroOrOne($value, string $message): void
+    {
         if (!in_array($value, [0, 1, '0', '1', true, false], true)) {
-            throw new \InvalidArgumentException(
-                _('The recovery partition option must be 0 or 1.'),
-                400
-            );
+            throw new \InvalidArgumentException($message, 400);
         }
     }
 

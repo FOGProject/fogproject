@@ -74,7 +74,7 @@ abstract class BootMenuBase extends FOGBase
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
         'diskselect', 'fwfirst', 'fwafter', 'captureautorepair', 'wimcompress',
         'cleanbootentries', 'confirmreboot',
-        'wimindex', 'wimappliedbytes', 'wimrecovery',
+        'wimindex', 'wimappliedbytes', 'wimrecovery', 'wimfaststartupoff',
     ];
     /**
      * True while a file is rendered for TFTP, with no client behind it (#2991).
@@ -1361,9 +1361,9 @@ abstract class BootMenuBase extends FOGBase
                     );
                 }
                 // The DISM /Compress level, for the WinPE script only
-                // (#3384), the index to apply (#3574), and the recovery
-                // partition option (#3578). FOS never gets them: its kernel
-                // line is unchanged.
+                // (#3384), the index to apply (#3574), the recovery partition
+                // option (#3578) and the Fast Startup option (#3790). FOS
+                // never gets them: its kernel line is unchanged.
                 if (!$archiveMulticast && ImagingEngine::WIM === $Image->get('engine')) {
                     $wimcompress = (string)$Image->get('wimCompress');
                     // The task of an edition has its own index and size
@@ -1373,6 +1373,7 @@ abstract class BootMenuBase extends FOGBase
                     $wimindex = (int)$wimValues->get('wimIndex');
                     $wimappliedbytes = (int)$wimValues->get('wimAppliedBytes');
                     $wimrecovery = 1 === (int)$Image->get('wimRecovery');
+                    $wimfaststartupoff = 1 === (int)$Image->get('wimFastStartupOff');
                 }
             } else {
                 // These setup so postinit scripts can operate.
@@ -1504,6 +1505,10 @@ abstract class BootMenuBase extends FOGBase
             [
                 'value' => 'wimrecovery=1',
                 'active' => isset($wimrecovery) && $wimrecovery,
+            ],
+            [
+                'value' => 'wimfaststartupoff=1',
+                'active' => isset($wimfaststartupoff) && $wimfaststartupoff,
             ],
             [
                 'value' => 'shutdown=1',

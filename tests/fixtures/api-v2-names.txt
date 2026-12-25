@@ -377,6 +377,7 @@ image.wimAppliedBytes wimAppliedBytes
 image.wimRecovery wimRecovery
 image.wimSourceID wimSourceId
 image.dataState dataState
+image.wimFastStartupOff wimFastStartupOff
 imageassociation.id id
 imageassociation.imageID imageId
 imageassociation.storagegroupID storageGroupId

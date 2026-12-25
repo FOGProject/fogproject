@@ -2005,6 +2005,9 @@ while [[ -z $blGo ]]; do
                     # Warn only, never fails.
                     _warnSshPasswordAuth
                     [[ -n ${DB_host} ]] && fogserver=${DB_host} || fogserver="fog-server"
+                    # #3796: after every step that can stop the install, so a
+                    # run that fails keeps every backup.
+                    pruneInstallBackups
                     echo
                     echo " * Setup complete"
                     echo
@@ -2237,11 +2240,13 @@ while [[ -z $blGo ]]; do
                     # certificate on disk for _resolveNetbootHost to read.
                     recordNetbootWebHost
                     setupFogReporting
-                    # Last, so it is the part still on screen. An admin who
+                    # Near the end, so it is easy to find. An admin who
                     # asked for HTTPS and got HTTP netboot has to be told; the
                     # resolution used to happen silently in the middle of
                     # writing default.ipxe.
                     _reportNetbootProto
+                    # #3796: see the storage branch.
+                    pruneInstallBackups
                     echo
                     echo " * Setup complete"
                     echo

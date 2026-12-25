@@ -2157,7 +2157,7 @@ foreach ($classes as $class => $model) {
         'Image' => ['name', 'description', 'path', 'compress', 'osID',
             'imageTypeID', 'imagePartitionTypeID', 'archID', 'format',
             'protected', 'isEnabled', 'toReplicate', 'wimCompress',
-            'cleanBootEntries', 'wimRecovery'],
+            'cleanBootEntries', 'wimRecovery', 'wimFastStartupOff'],
         'Snapin' => ['name', 'description', 'packtype', 'runWith', 'runWithArgs',
             'file', 'args', 'protected', 'isEnabled', 'toReplicate', 'hide',
             'beforeSoftware', 'os', 'timeout', 'returnCodes', 'rerunLimit'],
