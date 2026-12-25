@@ -21,7 +21,8 @@ the 3 most recent web copies, and removes the older ones. A run that installs
 the same version again makes a new dump. So does a run that fails after the
 dump. The 1.5 dump goes when there are three newer dumps. The 1.5 web copy goes
 when there are three newer web copies. `revertfog.sh` then says that it found
-none. Copy both to another folder to keep them longer.
+none. Copy both to another folder to keep them longer. The web copy of a run
+that stopped is the exception: it is never removed and does not count (#3824).
 
 ## What it does, in order
 

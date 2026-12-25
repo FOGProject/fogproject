@@ -220,7 +220,7 @@ unmarked() { [[ -d $1 && -z $(find "$1" -name "$marker") ]]; }
 # result of the backup step.
 named() {
     [[ $(grep -c "An earlier run of the installer did not finish" <<< "$out") -eq 1 \
-        && $(grep -cFx "     $1" <<< "$out") -eq 1 \
+        && $(grep -cF "     $1 (" <<< "$out") -eq 1 \
         && $out == *"Backing up old data"*"$2"*"An earlier run"*"$1"*"a logo or a report, can be only there."* ]]
 }
 
@@ -739,6 +739,8 @@ failcp=""
 run
 first=$(dated 1.7.9)
 second=$(dated)
+[[ -f $first/$webbackupkept && -f $second/$webbackupkept && ! -e $backup/$webbackupkept && ! -e $webdirdest/$webbackupkept ]]
+check "run 3 marks both as kept, so 1.9 never removes them" $?
 [[ $rc -eq 0 && -d $first && -d $second && $(entries) -eq 3 ]]
 check "run 3 is complete and keeps both backups (exit $rc)" $?
 named "$first" "...OK" && named "$second" "...OK"
@@ -750,6 +752,12 @@ check "run 3 marks both as kept, so no install removes them" $?
 run
 [[ $rc -eq 0 && $out != *"An earlier run"* && -d $first && -d $second ]]
 check "run 4 names nothing and deletes neither" $?
+# bin/revertfog.sh picks the newest backup by the date of the folder.
+touch -d '2026-01-01 00:00:00' "$first"
+mv "$first/$webbackupkept" "$first/$marker" && touch -d '2026-01-01 00:00:00' "$first"
+webrestorefailed="" asidefailed="" _finishWebBackup
+[[ -f $first/$webbackupkept && $(date -r "$first" +%Y%m%d) == 20260101 ]]
+check "the new mark does not change the date of the backup" $?
 
 reset "a stopped run of one build, a complete one of the next, then the first again"
 mkweb "$webdirdest" live 1.8.1.289

@@ -19382,8 +19382,10 @@ _dateKeptWebBackups() {
 # the half-built web folder.
 #
 # In the dated backups, which this run named, it becomes $webbackupkept: a later
-# run does not name them again, and none removes them. After a failed restore, or a failed copy in backupReports() or
-# backupPreservedCustomizations(), all markers stay.
+# run does not name them again. The date of the folder stays, because
+# bin/revertfog.sh picks the newest backup by it. After a failed restore, or a
+# failed copy in backupReports() or backupPreservedCustomizations(), all markers
+# stay.
 _finishWebBackup() {
     local kept own="${DB_backup_path%/}/fog_web_${version}.BACKUP"
     [[ -z $webrestorefailed && -z $asidefailed ]] || return 0
@@ -19391,7 +19393,10 @@ _finishWebBackup() {
         if [[ $kept == "$own" ]]; then
             rm -f "$kept/$webbackupmarker" >>$error_log 2>&1
         elif [[ $kept =~ $webbackupdated && -f $kept/$webbackupmarker ]]; then
-            mv -f "$kept/$webbackupmarker" "$kept/$webbackupkept" >>$error_log 2>&1
+            # The marker holds the date of the folder while the rename changes it.
+            touch -r "$kept" "$kept/$webbackupmarker" >>$error_log 2>&1
+            mv -f "$kept/$webbackupmarker" "$kept/$webbackupkept" >>$error_log 2>&1 \
+                && touch -r "$kept/$webbackupkept" "$kept" >>$error_log 2>&1
         fi
     done
     return 0
@@ -19409,7 +19414,7 @@ _reportKeptWebBackup() {
             echo "   before that run are in:"
         fi
         found=1
-        echo "     $kept"
+        echo "     $kept ($(du -sh "$kept" 2>/dev/null | cut -f1))"
     done
     [[ -n $found ]] || return 0
     echo "   Files that you added, such as a logo or a report, can be only there."

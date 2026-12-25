@@ -28,6 +28,7 @@
 # The installer keeps only the 3 most recent dumps and the 3 most recent web
 # copies (pruneInstallBackups, #3796). So the 1.5 dump or the 1.5 web copy goes
 # when there are three newer ones, and this script then says that it found none.
+# The web copy of a run that did not finish stays, and it does not count (#3824).
 #
 # WHY THERE IS NO DOWN-MIGRATION, AND WHY THERE NEVER WILL BE
 # -----------------------------------------------------------
