@@ -103,20 +103,27 @@ foreach ($cases as list($label, $id, $body, $perms, $allowed)) {
     }
 }
 
-// --- a disabled account that is turned on ------------------------------------
+// --- an account that is turned on or off ------------------------------------
 foreach ([
     ['an administrator', 10, 0, $held, false],
     ['an administrator, by an administrator', 10, 0, '*', true],
     ['a user the caller covers', 11, 0, $held, true],
     ['an administrator who stays disabled', 10, 1, $held, true],
-] as list($label, $id, $value, $perms, $allowed)) {
+    // Off, from here on (#3767).
+    ['an administrator who is on', 10, 1, $held, false, 0],
+    ['an administrator who is on, by an administrator', 10, 1, '*', true, 0],
+    ['a user who is on and the caller covers', 11, 1, $held, true, 0],
+    ['an administrator who stays on', 10, 0, $held, true, 0],
+] as $case) {
+    list($label, $id, $value, $perms, $allowed) = $case;
+    $was = $case[5] ?? 1;
     foreach (["user/$id" => [], "api/v1/user/$id" => [], 'user/join' => ['ids' => [$id]]] as $path => $ids) {
-        $pdo->exec("UPDATE `users` SET `uDisabled` = 1 WHERE `uId` = $id");
+        $pdo->exec("UPDATE `users` SET `uDisabled` = $was WHERE `uId` = $id");
         $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/' . $path, json_encode($ids + ['disabled' => $value, 'display' => 'seen']), ['SNAP_PERMS' => $perms]);
         $now = $row($id);
         $t->check(
             "PUT $path disabled $value on $label: " . ($allowed ? 'stored' : '403 and unchanged') . ', got ' . $r['status'] . ' ' . substr($r['body'], 0, 220),
-            ($allowed ? [false, (string)$value, 'seen'] : [true, '1', ''])
+            ($allowed ? [false, (string)$value, 'seen'] : [true, (string)$was, ''])
                 === [403 === $r['status'], (string)$now['uDisabled'], (string)$now['uDisplay']]
         );
         $pdo->exec("UPDATE `users` SET `uDisabled` = 0, `uDisplay` = '' WHERE `uId` = $id");
@@ -229,6 +236,7 @@ $as($held);
 $pdo->exec('UPDATE `users` SET `uDisabled` = 1 WHERE `uId` = 10');
 $t->check('User::save() does not turn an administrator on', 403 === $save(10, 'disabled', 0) && 1 === (int)$row(10)['uDisabled']);
 $pdo->exec('UPDATE `users` SET `uDisabled` = 0 WHERE `uId` = 10');
+$t->check('User::save() does not turn an administrator off', 403 === $save(10, 'disabled', 1) && 0 === (int)$row(10)['uDisabled']);
 $t->check('User::save() leaves a save with no sign-in change free', 0 === $save(10, 'display', 'again'));
 
 // An old MD5 password is hashed again at sign-in, while another account is

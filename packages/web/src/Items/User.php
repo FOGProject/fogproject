@@ -1585,11 +1585,9 @@ class User extends FOGController
         ) {
             Authorization::assertCanChangeSignIn($id, true);
         }
-        // Only the way on: a disable gives nobody a sign-in.
-        $enabled = !$this->isDisabled() && $differs('disabled');
+        // Off as well as on: a disable takes away what the account holds (#3767).
         if ($id > 0
-            && ($enabled
-            || count(array_filter(['name', 'password', 'type', 'api', 'token', 'apionly'], $differs)))
+            && count(array_filter(['name', 'password', 'type', 'api', 'token', 'apionly', 'disabled'], $differs))
         ) {
             Authorization::assertCanChangeSignIn($id);
         }
