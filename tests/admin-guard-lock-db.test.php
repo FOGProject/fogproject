@@ -17,7 +17,7 @@
  * (SNAP_SLOW_SQL): without the lock both answer 200. With it, exactly one
  * does.
  *
- * The last case runs deletemass() in this process inside an outer
+ * One case runs deletemass() in this process inside an outer
  * PDODB::transaction(). The lock must stay held until the COMMIT: released
  * at the end of deletemass(), a second request could pass the guard before
  * this delete commits.
@@ -253,6 +253,7 @@ $mixed = static function ($group = false) use ($reset, $pdo) {
 };
 $deletes = [
     // class, id, table, id column, through a user group
+    ['user', 20, 'users', 'uId', false],
     ['role', 1, 'roles', 'rID', false],
     ['rolepermission', 1, 'rolePermissions', 'rpID', false],
     ['roleuserassociation', 1, 'roleUserAssoc', 'ruaID', false],
@@ -268,7 +269,12 @@ foreach ($deletes as list($class, $id, $table, $column, $group)) {
     $r = wsafeRequest(__FILE__, $db, 'DELETE', "/fog/$class/$id");
     $t->check(
         "DELETE $class of the only administrator who can sign in: refused, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
-        $r['status'] >= 400 && false !== strpos($r['body'], $signIn) && 1 === $there()
+        406 === $r['status'] && false !== strpos($r['body'], $signIn) && 1 === $there()
+    );
+    $r = wsafeRequest(__FILE__, $db, 'DELETE', "/fog/api/v1/$class/$id");
+    $t->check(
+        "DELETE v1 $class of the only administrator who can sign in: 422, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+        422 === $r['status'] && 1 === $there()
     );
     // No administrator can sign in now, so there is nothing to protect.
     $mixed($group);
@@ -355,7 +361,50 @@ foreach (['{"apionly":1}' => false, '{"authsource":"ldap"}' => false, '{"apionly
         $allowed ? $r['status'] < 300 : 409 === $r['status'] && 2 === $left()
     );
 }
+// The value that is stored already takes nothing away.
+foreach (['uAPIOnly' => '{"apionly":1}', 'uAuthSource' => '{"authsource":"ldap"}'] as $column => $body) {
+    $reset();
+    $pdo->exec("UPDATE `users` SET `uAPIOnly` = 1, `uAuthSource` = 'ldap' WHERE `uId` = 20");
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', $body);
+    $t->check(
+        "PUT user $body with $column stored so already needs no lock, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+        200 === $r['status']
+    );
+}
 $holder->query('SELECT RELEASE_LOCK(' . $holder->quote($lockName) . ')')->fetchColumn();
+
+// Every spelling that is a number and not zero is API-only: MySQL stores
+// "01" as 1, so the guard must not read it as something else.
+$flag = static function ($id = 20) use ($pdo) {
+    return (string)$pdo->query("SELECT `uAPIOnly` FROM `users` WHERE `uId` = $id")->fetchColumn();
+};
+foreach (['"01"', '"1.0"', '" 1"', '"1 "', '"+1"', '"1e0"', '"001"', '"2"', '2', '-1', 'true'] as $spelling) {
+    $body = '{"apionly":' . $spelling . '}';
+    foreach (['/fog/user/20' => 406, '/fog/api/v1/user/20' => 422] as $uri => $status) {
+        $mixed();
+        $r = wsafeRequest(__FILE__, $db, 'PUT', $uri, $body);
+        $t->check(
+            "PUT $uri $body of the only administrator who can sign in: $status and unchanged, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
+            $status === $r['status'] && false !== strpos($r['body'], $signIn) && '0' === $flag()
+        );
+    }
+    $mixed();
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/join', '{"ids":[20],"apionly":' . $spelling . '}');
+    $t->check("a bulk edit with apionly $spelling is refused, got " . $r['status'], $r['status'] >= 400 && '0' === $flag());
+    $reset();
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', $body);
+    $t->check("PUT $body with another administrator left stores 1, got " . $r['status'] . ' ' . $flag(), 200 === $r['status'] && '1' === $flag());
+}
+foreach (['0', '"0"', '"0.0"', '""', 'false', 'null'] as $spelling) {
+    $mixed();
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"apionly":' . $spelling . '}');
+    $t->check("PUT apionly $spelling is allowed and stores 0, got " . $r['status'] . ' ' . $flag(), 200 === $r['status'] && '0' === $flag());
+}
+// A row that holds 2 is API-only for the guard too.
+$mixed();
+$pdo->exec('UPDATE `users` SET `uAPIOnly` = 2 WHERE `uId` = 21');
+$r = wsafeRequest(__FILE__, $db, 'DELETE', '/fog/roleuserassociation/1');
+$t->check('an administrator whose stored flag is 2 cannot sign in, so the delete is refused, got ' . $r['status'], $r['status'] >= 400 && 2 === $rows());
 
 // A bulk edit judges each account after the one before it.
 $reset();
@@ -378,18 +427,18 @@ $row = static function ($table, $column, $id = 1) use ($pdo) {
 };
 $links = [
     // class, model, table, id column, through a group, an owner who does not
-    // help, a value that does not help, and an edit that keeps an
-    // administrator with the SQL it needs first
+    // help, a value that does not help, an edit that keeps an administrator
+    // with the SQL it needs first, and the column of the value
     ['rolepermission', 'RolePermission', 'rolePermissions', 'rpID', false, ['roleID' => 3], ['name' => 'host.view'],
-        ['roleID' => 3], "INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (3, 22)"],
+        ['roleID' => 3], "INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (3, 22)", 'rpName'],
     ['roleuserassociation', 'RoleUserAssociation', 'roleUserAssoc', 'ruaID', false, ['userID' => 21], ['roleID' => 3],
-        ['userID' => 22], ''],
+        ['userID' => 22], '', 'ruaRoleID'],
     ['roleusergroupassociation', 'RoleUserGroupAssociation', 'roleUserGroupAssoc', 'rugID', true, ['usergroupID' => 6], ['roleID' => 3],
-        ['usergroupID' => 6], 'INSERT INTO `userGroupMembers` (`ugmGroupID`, `ugmUserID`) VALUES (6, 22)'],
+        ['usergroupID' => 6], 'INSERT INTO `userGroupMembers` (`ugmGroupID`, `ugmUserID`) VALUES (6, 22)', 'rugRoleID'],
     ['usergroupmember', 'UserGroupMember', 'userGroupMembers', 'ugmID', true, ['userID' => 21], ['usergroupID' => 6],
-        ['userID' => 22], ''],
+        ['userID' => 22], '', 'ugmGroupID'],
 ];
-foreach ($links as list($class, $model, $table, $column, $group, $owner, $value, $move, $before)) {
+foreach ($links as list($class, $model, $table, $column, $group, $owner, $value, $move, $before, $valueColumn)) {
     foreach ([$owner, $value] as $body) {
         $linked($group);
         $was = $row($table, $column);
@@ -430,8 +479,7 @@ foreach ($links as list($class, $model, $table, $column, $group, $owner, $value,
     // The busy lock: only a changed grant asks for it.
     $linked($group);
     $was = $row($table, $column);
-    $key = (string)key($value);
-    $same = [$key => $was[['name' => 'rpName', 'roleID' => 'ruaRoleID', 'usergroupID' => 'ugmGroupID'][$key]] ?? 1];
+    $same = [(string)key($value) => $was[$valueColumn]];
     $holder->query('SELECT GET_LOCK(' . $holder->quote($lockName) . ', 60)')->fetchColumn();
     $r = wsafeRequest(__FILE__, $db, 'PUT', "/fog/$class/1", json_encode($value));
     $t->check(
@@ -602,6 +650,94 @@ try {
 }
 $pdo->exec('DROP TRIGGER `guard_no_write`');
 $t->check('a failed User::save() releases the lock', false === $saved && null === $usedBy());
+
+/*
+ * A save that did not load its row writes every column, so it is judged by
+ * the row it lands on: the id it was built with, or the account that holds
+ * the name (users.uName is unique).
+ */
+$local = 'This would leave no account able to administer FOG without its identity provider';
+$directory = static function () use ($reset, $pdo) {
+    $reset();
+    $pdo->exec("UPDATE `users` SET `uAuthSource` = 'ldap' WHERE `uId` = 21");
+};
+$unloaded = [
+    'a new User with a taken name' => function ($key, $value) {
+        return (new \FOG\Items\User())->set('name', 'admin20')->set('password', 'x')->set($key, $value);
+    },
+    'a new User with a taken name in spaces and capitals' => function ($key, $value) {
+        return (new \FOG\Items\User())->set('name', ' Admin20 ')->set('password', 'x')->set($key, $value);
+    },
+    'a User built from an array' => function ($key, $value) {
+        return new \FOG\Items\User(['id' => 20, 'name' => 'admin20', 'password' => 'x', $key => $value]);
+    },
+];
+foreach ($unloaded as $label => $make) {
+    foreach ([['apionly', 1, $mixed, $signIn], ['apionly', '01', $mixed, $signIn], ['authsource', 'ldap', $directory, $local]] as list($key, $value, $seed, $want)) {
+        $seed();
+        $was = $row('users', 'uId', 20);
+        $got = '';
+        try {
+            $got = $make($key, $value)->save() ? 'stored' : 'failed';
+        } catch (\Exception $e) {
+            $got = $e->getMessage();
+        }
+        $t->check(
+            "$label and $key " . json_encode($value) . " is refused, got '$got'",
+            $want . '.' === $got && $was === $row('users', 'uId', 20) && null === $usedBy()
+        );
+    }
+}
+// One answer for a stored 2.
+$reset();
+$pdo->exec('UPDATE `users` SET `uAPIOnly` = 2 WHERE `uId` = 21');
+$t->check('isAPIOnly() is true for a stored 2', true === (new \FOG\Items\User(21))->isAPIOnly() && false === (new \FOG\Items\User(20))->isAPIOnly());
+
+// The audit row of the sign-in refusal names what was refused.
+$subject = static function () use ($pdo) {
+    return $pdo->query('SELECT `alType`, `alSubjectType`, `alSubjectID`, `alAffectedCount` FROM `auditLog`')->fetchAll(\PDO::FETCH_NUM);
+};
+$refused = [
+    'user' => [20, function () {
+        (new \FOG\Items\User(20))->set('apionly', 1)->save();
+    }],
+    'roleuserassociation' => [1, function () {
+        \FOG\Auth\Authorization::assertAdminRemainsAfterDelete('roleuserassociation', [1]);
+    }],
+];
+foreach ($refused as $class => list($id, $change)) {
+    $mixed();
+    $pdo->exec('DELETE FROM `auditLog`');
+    try {
+        $change();
+    } catch (\Exception $e) {
+        // The audit row is the answer.
+    }
+    $t->check(
+        "the refusal of $class $id names it in the audit row, got " . json_encode($subject()),
+        [['guard.lastinteractiveadmin', $class, $id, 1]] == $subject()
+    );
+}
+
+// A read that fails is not "no administrator now", which would let the
+// change through.
+foreach (['roleUserAssoc', 'userGroupMembers', 'roleUserGroupAssoc', 'rolePermissions'] as $table) {
+    foreach (['assertInteractiveAdminRemains', 'assertLocalAdminRemains'] as $guard) {
+        $mixed();
+        $pdo->exec("RENAME TABLE `$table` TO `guardAway`");
+        $got = 'allowed';
+        try {
+            (new \ReflectionMethod(\FOG\Auth\Authorization::class, $guard))->invoke(null, ['excludeUsers' => [20]]);
+        } catch (\Exception $e) {
+            $got = $e->getMessage();
+        }
+        $pdo->exec("RENAME TABLE `guardAway` TO `$table`");
+        $t->check(
+            "$guard() when $table cannot be read: refused for that reason, got '$got'",
+            'The administrator check could not read ' . $table . ', so this change is refused.' === $got
+        );
+    }
+}
 
 // An edit whose table cannot be read is refused, and releases the lock.
 foreach ($links as list($class, $model, $table, $column, $group, $owner, $value)) {

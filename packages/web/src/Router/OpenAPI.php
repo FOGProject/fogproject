@@ -3559,7 +3559,10 @@ class OpenAPI extends FOGBase
                     . '200 with no object or message; the body is a '
                     . 'placeholder to ignore.')
                 . ('site' === $class ? ' ' . _('Only a caller with full access can delete the last site '
-                    . 'that is not the catch-all. Otherwise the answer is 403 and nothing is deleted.') : ''),
+                    . 'that is not the catch-all. Otherwise the answer is 403 and nothing is deleted.') : '')
+                // assertAdminRemainsAfterDelete() refuses these (#3719).
+                . (in_array($class, Authorization::ADMIN_GUARD_CLASSES, true) ? ' ' . _('A delete that would leave no administrator, or none who can sign in to the web interface, '
+                    . 'answers 406, or 422 on `/api/v1`, and nothing is deleted.') : ''),
                 self::_emptyResponse() + self::_conflictResponse(
                     _('Another record still refers to this one and the '
                         . 'database refused the delete. The message names '

@@ -91,10 +91,15 @@ $t->check(
     (bool)preg_match("/'apionly' => 'uAPIOnly'/", $userSrc)
 );
 $t->check(
-    "isAPIOnly() tests for the string '1' rather than truthiness",
+    'isAPIOnly() and set() read the flag the same way (#3719)',
     (bool)preg_match(
-        "/function isAPIOnly\(\)\s*\{\s*return '1' === \(string\)"
-        . "\\\$this->get\('apionly'\);/s",
+        "/function isAPIOnly\(\)\s*\{\s*return 1 === self::_apiOnlyFlag\("
+        . "\\\$this->get\('apionly'\)\);/s",
+        $userSrc
+    )
+    && (bool)preg_match(
+        "/if \('apionly' === \\\$this->key\(\\\$key\)\) \{\s*"
+        . "\\\$value = self::_apiOnlyFlag\(\\\$value\);/s",
         $userSrc
     )
 );
@@ -174,33 +179,42 @@ $t->check(
 $t->check(
     'User::save() runs the interactive-login guard',
     (bool)preg_match(
-        "/function save\(\)\s*\{.{0,400}?"
-        . "_assertApiOnlyKeepsInteractiveLogin\(\);/s",
+        "/function save\(\)\s*\{.{0,700}?"
+        . "_assertApiOnlyKeepsInteractiveLogin\(\\\$taken\);/s",
         $userSrc
     )
 );
 $t->check(
     'the guard only fires when the flag is actually being SET',
     (bool)preg_match(
-        "/function _assertApiOnlyKeepsInteractiveLogin\(\).*?"
-        . "!\\\$this->isDirty\('apionly'\).*?"
-        . "if \(!\\\$this->isAPIOnly\(\)\) \{\s*return;/s",
+        "/function _signInTaken\(\).*?"
+        . "\\\$apiOnly = \(\\\$whole \|\| \\\$this->isDirty\('apionly'\)\)"
+        . " && \\\$this->isAPIOnly\(\);.*?"
+        . "if \(\\\$apiOnly && 0 === \(int\)\\\$rows\[0\]\['uAPIOnly'\]\) \{\s*"
+        . "\\\$taken\['apiOnly'\] = \[\\\$id => true\];/s",
         $userSrc
     )
 );
 $t->check(
     'the guard delegates to Authorization::assertInteractiveAdminRemains',
     (bool)preg_match(
-        "/function _assertApiOnlyKeepsInteractiveLogin\(\).*?"
+        "/function _assertApiOnlyKeepsInteractiveLogin\(array \\\$taken\).*?"
         . "Authorization::assertInteractiveAdminRemains\(\s*"
-        . "\['apiOnly' => \[\\\$id => true\]\]/s",
+        . "\['apiOnly' => \\\$taken\['apiOnly'\]\]/s",
         $userSrc
     )
 );
+// Through assertAdminRemains(), which the delete guard ends in for every
+// class. tests/admin-guard-lock-db.test.php runs the delete.
 $t->check(
     'deleting a user is guarded too',
     (bool)preg_match(
-        "/case 'user':.{0,1200}?assertInteractiveAdminRemains\(\\\$changes\);/s",
+        "/case 'user':.{0,1200}?self::assertAdminRemains\(\s*\\\$changes,/s",
+        substr($authSrc, (int)strpos($authSrc, 'function assertAdminRemainsAfterDelete('), 3000)
+    )
+    && (bool)preg_match(
+        "/function assertAdminRemains\(.{0,900}?"
+        . "self::assertInteractiveAdminRemains\(\\\$changes, \\\$subject, \\\$ids\);/s",
         $authSrc
     )
 );
@@ -222,7 +236,7 @@ $t->check(
         // Anchored: the bail is the first statement. Inside it the only
         // throw sits behind the unreadable-column flag (#2659), and the
         // block ends in return. [^{}]* keeps the guard to one brace level.
-        '/function assertInteractiveAdminRemains\(\$changes = \[\]\)\s*\{\s*'
+        '/function assertInteractiveAdminRemains\([^{]*\)\s*\{\s*'
         . 'if \(!self::interactiveAdminExists\(\)\) \{\s*'
         . '(?:\/\/[^\n]*\s*)*'
         . 'if \(self::\$_adminColumnUnreadable\) \{[^{}]*throw new[^{}]*\}\s*'
@@ -240,19 +254,16 @@ $t->check(
     is_callable($given)
 );
 if (is_callable($given)) {
-    // The 'x' case is the one that carries this check. '0', '' and null are
-    // all falsy in PHP, so they cannot tell a strict '1' comparison apart
-    // from plain truthiness -- a mutation to (bool)$flag passes on them. A
-    // value that is truthy and is NOT '1' is what separates the two, and the
-    // strict form is required because this must agree with User::isAPIOnly(),
-    // which is also strict. If the guard's model of who can sign in disagrees
-    // with the refusal that actually stops them, the guard protects the wrong
-    // set of accounts.
+    // This must agree with User::isAPIOnly(). If the guard's model of who can
+    // sign in disagrees with the refusal that actually stops them, the guard
+    // protects the wrong set of accounts. Both read "a number that is not
+    // zero" (#3719): the 'x' case fails plain truthiness, and the '2' case
+    // fails a test for '1' alone.
     $t->check(
-        "only the string '1' bars an account",
-        [2] === call_user_func(
+        'every number that is not zero bars an account, and nothing else',
+        [2, 6] === call_user_func(
             $given,
-            [1 => '0', 2 => '1', 3 => '', 4 => null, 5 => 'x'],
+            [1 => '0', 2 => '1', 3 => '', 4 => null, 5 => 'x', 6 => '2'],
             []
         )
     );
