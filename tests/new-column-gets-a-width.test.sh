@@ -232,7 +232,10 @@ for (const split of [false, true]) {
   t.visible = false;
   t.adjust();
   check(t.fixed(), kind + 'a hidden table keeps its layout');
-  check(split || same(t.widths(), [600, 200, 400, 0]), kind + 'a hidden table keeps its widths');
+  if (!split) {
+    // On a scrolling table DataTables itself writes 0px while it is hidden.
+    check(same(t.widths(), [600, 200, 400, 0]), kind + 'a hidden table keeps its widths');
+  }
   t.showTab();
   check(same(t.widths(), [300, 100, 200, 600]), kind + 'shown again, it measures, got ' + t.widths());
 }

@@ -4504,8 +4504,8 @@ $.fn.makeColumnsResizable = function(api) {
     // (#3802).
     //
     // Under 1px, not only empty: on a scrolling table DataTables measures the
-    // body and writes that nothing (0px, 0.015625px) into the <col> before this
-    // runs. A drag stops at 40px, so no user width is this small.
+    // body and writes the near-zero width (0px, 0.015625px) into the <col>
+    // before this runs. A drag stops at 40px, so no user width is this small.
     //
     // A table in a tab that is not visible measures zero for every column.
     // Leave it alone: the pass that fires when the tab is shown handles it.
