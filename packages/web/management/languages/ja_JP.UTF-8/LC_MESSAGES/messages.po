@@ -556,10 +556,6 @@ msgid "%d module"
 msgid_plural "%d modules"
 msgstr[0] "%d 件のモジュール"
 
-#, php-format
-msgid "%d more offline hosts are not listed."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "%d more outside your sites"
 msgstr "このモジュールには設定可能な項目がありません。"
@@ -4063,6 +4059,10 @@ msgid "Boot options"
 msgstr "ブートオプション"
 
 #, fuzzy
+msgid "Bound to Remote FOG host"
+msgstr "ホストの削除に失敗しました"
+
+#, fuzzy
 msgid "Branch Copy Confirmed"
 msgstr "確認"
 
@@ -4373,6 +4373,12 @@ msgstr "一時ファイルを作成できませんでした。"
 #. refer to it.
 #, php-format
 msgid "Cannot delete %1$s because a %2$s still refers to it. Reassign or remove it first."
+msgstr "%2$s がまだ %1$s を参照しているため、削除できません。先に参照先を変更するか、参照元を削除してください。"
+
+#. translators: %1$s what is being deleted (e.g. "this storage
+#. group"), %2$s the tab of the Tasks page, translated
+#, fuzzy, php-format
+msgid "Cannot delete %1$s because a queued file deletion still refers to it. Wait for it, or cancel it in Tasks, %2$s."
 msgstr "%2$s がまだ %1$s を参照しているため、削除できません。先に参照先を変更するか、参照元を削除してください。"
 
 msgid "Cannot delete the primary mac address, please reselect"
@@ -5313,6 +5319,10 @@ msgstr "確認"
 #, fuzzy
 msgid "Conflict"
 msgstr "確認"
+
+#, php-format
+msgid "Conflict: %1$s %2$d %3$s (%4$s). Local host %5$d %6$s has the same MAC address."
+msgstr ""
 
 #, php-format
 msgid "Conflict: %s %d %s (%s)"
@@ -12483,6 +12493,10 @@ msgstr "いいえ"
 msgid "No %1$s exists with ID %2$s"
 msgstr "ID %2$s の %1$s は存在しません"
 
+#, php-format
+msgid "No %1$s on %2$s (is the image disk mounted?), so FOG cannot tell whether %3$s is gone. Will retry on the next cycle."
+msgstr ""
+
 msgid "No Action"
 msgstr "操作なし"
 
@@ -17840,10 +17854,6 @@ msgid "Showing the first %d groups. Search to narrow the list."
 msgstr ""
 
 #, php-format
-msgid "Showing the first %d hosts. Problems come first."
-msgstr ""
-
-#, php-format
 msgid "Showing the first %d images."
 msgstr ""
 
@@ -18468,6 +18478,14 @@ msgstr "ソース"
 #, fuzzy
 msgid "Source host ID"
 msgstr "イメージ処理に失敗しました"
+
+#, fuzzy, php-format
+msgid "Source host ID %1$d on %2$s"
+msgstr "イメージ処理に失敗しました"
+
+#, php-format
+msgid "Source host ID %d on a server whose pairing was deleted"
+msgstr ""
 
 msgid "Source or database unavailable. A retry is scheduled."
 msgstr ""
@@ -22770,6 +22788,10 @@ msgid "The source server refused the API token (HTTP 401)."
 msgstr ""
 
 #, fuzzy, php-format
+msgid "The source server refused the token (HTTP %1$d). On the source server, the token's user needs %2$s."
+msgstr "ID プロバイダーがサインインを拒否しました（%s）"
+
+#, fuzzy, php-format
 msgid "The source server refused the token (HTTP %d)."
 msgstr "ID プロバイダーがサインインを拒否しました（%s）"
 
@@ -22901,8 +22923,10 @@ msgstr ""
 msgid "The token cannot carry a permission that its owner, or you, do not hold."
 msgstr ""
 
-#, php-format
-msgid "The token cannot read %s. Only Pull group needs it."
+msgid "The token cannot read group.view. Show source groups, Pull group, Apply source export, Scheduled Apply and Compare hosts need it."
+msgstr ""
+
+msgid "The token cannot read host.view. Pull group, Apply source export, Scheduled Apply and Compare hosts need it."
 msgstr ""
 
 #, fuzzy
@@ -23228,6 +23252,17 @@ msgid "These decide what the NEXT installer run does. Nothing here takes effect 
 msgstr "これらの設定は、次回のインストーラー実行時の動作を決定します。インストーラーを再実行するまで変更は反映されません。このページでは設定内容を記録するだけで、Web サーバーの設定ファイルを書き換えたり、証明書を再発行したりはしません。"
 
 msgid "These hosts already have a task and are not included. Choose what to do with them."
+msgstr ""
+
+#, fuzzy
+msgid "These hosts are bound to each other already."
+msgstr "この名前のロールは既に存在します！"
+
+#, fuzzy, php-format
+msgid "These hosts are bound to each other already. %s"
+msgstr "この名前のロールは既に存在します！"
+
+msgid "These hosts are bound to each other already. To undo it, click Release host binding."
 msgstr ""
 
 msgid "These hosts have an inventory and no model. Select a host and press Create rule from selected to open a rule with the strings of the host filled in. Select hosts and press Assign model to selected to give them a model by hand."

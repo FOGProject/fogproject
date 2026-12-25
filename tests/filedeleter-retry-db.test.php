@@ -28,7 +28,11 @@
  *  - (o) a node whose SFTP does not open keeps its own row queued, and the
  *    pass goes on with the next node and the next row;
  *  - (p) a disabled service changes no row;
- *  - (q) a failed "is it still used" check keeps the row queued (#3663).
+ *  - (q) a failed "is it still used" check keeps the row queued (#3663);
+ *  - (r) an image that is not on a node whose image folder has no .mntcheck
+ *    keeps the row queued: the disk may not be mounted (#3682);
+ *  - (s) the copies beside an image on a node whose image folder is "/" are
+ *    found (#3682).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -92,6 +96,14 @@ class FdrSsh
             return $this->folders[$path];
         }
         return in_array($this->host, array_merge($this->noList, $this->dropped), true) ? null : $this->names[$this->host] ?? [];
+    }
+    /** @var array what stat says of .mntcheck, by host; false when it is not there */
+    public $marker = [];
+    public function sftp_stat($path)
+    {
+        return in_array($path, ['/images/.mntcheck', '/.mntcheck'], true)
+            ? $this->marker[$this->host] ?? ['mode' => 0100775]
+            : false;
     }
     public function isGone($path)
     {
@@ -509,5 +521,97 @@ $pdo->exec("UPDATE `globalSettings` SET `settingValue` = '0' WHERE `settingKey` 
 FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
 fdrRun($ssh, $log);
 $t->check('(p) a disabled service leaves the row as it is', [] === $ssh->deleted && '3' === fdrState($pdo));
+
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = '1' WHERE `settingKey` = 'FILEDELETEQUEUEGLOBALENABLED'");
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+
+// (r) the image disk of node 1 is not mounted: its mount point is an empty
+// folder with no .mntcheck (#3682). A folder with that name is no marker.
+$waits = 'No /images/.mntcheck on n1 (is the image disk mounted?), so FOG cannot tell whether /images/img1 is gone.';
+foreach (['is missing' => false, 'is a folder' => ['mode' => 0040775]] as $what => $marker) {
+    fdrSeed($pdo);
+    // A snapin folder has no .mntcheck, so a snapin that is gone is done.
+    $pdo->exec(
+        'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
+        . ' `fdqCreateBy`, `fdqState`, `fdqPathType`) VALUES '
+        . "('f.exe', 1, '2000-01-01 00:00:00', 'tester', 1, 'Snapin')"
+    );
+    $ssh->marker = ['10.9.0.1' => $marker];
+    $ssh->absent = ['10.9.0.1'];
+    $text = fdrRun($ssh, $log);
+    $states = $pdo->query('SELECT `fdqPathName`, `fdqState` FROM `fileDeleteQueue`')->fetchAll(\PDO::FETCH_KEY_PAIR);
+    $t->check(
+        "(r) .mntcheck $what: the image waits, and the next row is done (" . json_encode($states) . ')',
+        ['img1' => '1', 'f.exe' => '4'] === array_map('strval', $states)
+    );
+    $t->check("(r) .mntcheck $what: that node keeps its hash rows, the other one is done", [1] === fdrNodes($pdo));
+    $t->check("(r) .mntcheck $what: one log line names the node and the file", 1 === substr_count($text, $waits));
+    $t->check(
+        "(r) .mntcheck $what: only the snapin is logged as not there",
+        1 === substr_count($text, 'Nothing to do') && false !== strpos($text, 'should have been: /opt/fog/snapins/f.exe')
+    );
+}
+// The disk is mounted again: the next pass deletes the files.
+$ssh->marker = $ssh->absent = [];
+fdrRun($ssh, $log);
+$t->check(
+    '(r) with the disk back, the files go and the row is done',
+    in_array('10.9.0.1 /images/img1', $ssh->deleted, true) && '4' === fdrState($pdo) && [] === fdrNodes($pdo)
+);
+// The files are there: the delete does not need the marker.
+fdrSeed($pdo);
+$ssh->marker = ['10.9.0.1' => false];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(r) no .mntcheck and the files are there: they go and the row is done',
+    in_array('10.9.0.1 /images/img1', $ssh->deleted, true) && '4' === fdrState($pdo) && [] === fdrNodes($pdo)
+        && false === strpos($text, '.mntcheck')
+);
+// A new image takes the name while the row waits.
+fdrSeed($pdo);
+$ssh->absent = ['10.9.0.1'];
+fdrRun($ssh, $log);
+$waited = fdrState($pdo);
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (11, 'again', 'img1')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (11, 1, 1)');
+$ssh->marker = $ssh->absent = [];
+$text = fdrRun($ssh, $log);
+$t->check(
+    "(r) a new image has the name of a row that waited ($waited): its files stay and the row is done",
+    '1' === $waited && [] === $ssh->deleted && '4' === fdrState($pdo)
+        && false !== strpos($text, 'Not deleting image folder img1 on n1: image again (id 11) still uses it.')
+);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 11');
+
+// (s) the image folder of node 1 is "/", for an SFTP user that is locked into
+// one folder. The parent of the image is an empty path there (#3682). That
+// FOGSSH::listDir() lists "/" for it is in fogssh-scanfilesystem.test.php.
+fdrSeed($pdo);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/' WHERE `ngmID` = 1");
+$ssh->names = ['10.9.0.1' => ['img1.movetmp.img5.gen1']];
+fdrRun($ssh, $log);
+$t->check(
+    '(s) the image and its copies go from "/", and the row is done (' . json_encode($ssh->deleted) . ')',
+    ['10.9.0.1 /img1', '10.9.0.1 /img1.movetmp.img5.gen1'] === array_values(preg_grep('/^10\.9\.0\.1 /', $ssh->deleted))
+        && '4' === fdrState($pdo)
+);
+fdrSeed($pdo);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/' WHERE `ngmID` = 1");
+$ssh->noList = ['10.9.0.1'];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(s) a "/" that cannot be listed: the row stays queued, and the log names "/"',
+    '1' === fdrState($pdo) && false !== strpos($text, 'Cannot list / on n1')
+);
+fdrSeed($pdo);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/' WHERE `ngmID` = 1");
+$ssh->noList = $ssh->names = [];
+$ssh->absent = ['10.9.0.1'];
+$ssh->marker = ['10.9.0.1' => false];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(s) no .mntcheck in "/": the image waits, and the log names the file',
+    '1' === fdrState($pdo) && false !== strpos($text, 'No /.mntcheck on n1 ')
+);
 
 $t->finish();

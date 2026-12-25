@@ -57,6 +57,11 @@ class U4Ssh
     {
         return true;
     }
+    public function sftp_stat($path)
+    {
+        // The .mntcheck of the image folder is there (#3682).
+        return ['mode' => 0100775];
+    }
     public function sftp_lstat($path)
     {
         return ['size' => 1];

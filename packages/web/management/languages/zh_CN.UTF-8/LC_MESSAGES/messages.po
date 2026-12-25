@@ -585,10 +585,6 @@ msgstr[0] "模块名称"
 msgstr[1] "模块名称"
 
 #, php-format
-msgid "%d more offline hosts are not listed."
-msgstr ""
-
-#, php-format
 msgid "%d more outside your sites"
 msgstr ""
 
@@ -4261,6 +4257,10 @@ msgid "Boot options"
 msgstr "启动选项："
 
 #, fuzzy
+msgid "Bound to Remote FOG host"
+msgstr "无法创建主机"
+
+#, fuzzy
 msgid "Branch Copy Confirmed"
 msgstr "任务无效"
 
@@ -4600,6 +4600,12 @@ msgstr "无法读取tmp文件。"
 #. refer to it.
 #, php-format
 msgid "Cannot delete %1$s because a %2$s still refers to it. Reassign or remove it first."
+msgstr ""
+
+#. translators: %1$s what is being deleted (e.g. "this storage
+#. group"), %2$s the tab of the Tasks page, translated
+#, php-format
+msgid "Cannot delete %1$s because a queued file deletion still refers to it. Wait for it, or cancel it in Tasks, %2$s."
 msgstr ""
 
 msgid "Cannot delete the primary mac address, please reselect"
@@ -5575,6 +5581,10 @@ msgstr "任务无效"
 #, fuzzy
 msgid "Conflict"
 msgstr "任务无效"
+
+#, php-format
+msgid "Conflict: %1$s %2$d %3$s (%4$s). Local host %5$d %6$s has the same MAC address."
+msgstr ""
 
 #, php-format
 msgid "Conflict: %s %d %s (%s)"
@@ -13333,6 +13343,10 @@ msgstr "节点"
 msgid "No %1$s exists with ID %2$s"
 msgstr ""
 
+#, php-format
+msgid "No %1$s on %2$s (is the image disk mounted?), so FOG cannot tell whether %3$s is gone. Will retry on the next cycle."
+msgstr ""
+
 #, fuzzy
 msgid "No Action"
 msgstr "行动"
@@ -18974,10 +18988,6 @@ msgid "Showing the first %d groups. Search to narrow the list."
 msgstr ""
 
 #, php-format
-msgid "Showing the first %d hosts. Problems come first."
-msgstr ""
-
-#, php-format
 msgid "Showing the first %d images."
 msgstr ""
 
@@ -19677,6 +19687,14 @@ msgstr "主办"
 #, fuzzy
 msgid "Source host ID"
 msgstr "加载失败： %s"
+
+#, fuzzy, php-format
+msgid "Source host ID %1$d on %2$s"
+msgstr "加载失败： %s"
+
+#, php-format
+msgid "Source host ID %d on a server whose pairing was deleted"
+msgstr ""
 
 msgid "Source or database unavailable. A retry is scheduled."
 msgstr ""
@@ -24095,6 +24113,10 @@ msgid "The source server refused the API token (HTTP 401)."
 msgstr ""
 
 #, php-format
+msgid "The source server refused the token (HTTP %1$d). On the source server, the token's user needs %2$s."
+msgstr ""
+
+#, php-format
 msgid "The source server refused the token (HTTP %d)."
 msgstr ""
 
@@ -24226,8 +24248,10 @@ msgstr ""
 msgid "The token cannot carry a permission that its owner, or you, do not hold."
 msgstr ""
 
-#, php-format
-msgid "The token cannot read %s. Only Pull group needs it."
+msgid "The token cannot read group.view. Show source groups, Pull group, Apply source export, Scheduled Apply and Compare hosts need it."
+msgstr ""
+
+msgid "The token cannot read host.view. Pull group, Apply source export, Scheduled Apply and Compare hosts need it."
 msgstr ""
 
 #, fuzzy
@@ -24562,6 +24586,17 @@ msgid "These decide what the NEXT installer run does. Nothing here takes effect 
 msgstr ""
 
 msgid "These hosts already have a task and are not included. Choose what to do with them."
+msgstr ""
+
+#, fuzzy
+msgid "These hosts are bound to each other already."
+msgstr "使用此名称的主机名已经存在。"
+
+#, fuzzy, php-format
+msgid "These hosts are bound to each other already. %s"
+msgstr "使用此名称的主机名已经存在。"
+
+msgid "These hosts are bound to each other already. To undo it, click Release host binding."
 msgstr ""
 
 msgid "These hosts have an inventory and no model. Select a host and press Create rule from selected to open a rule with the strings of the host filled in. Select hosts and press Assign model to selected to give them a model by hand."

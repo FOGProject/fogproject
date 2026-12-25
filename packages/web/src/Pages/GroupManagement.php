@@ -3581,7 +3581,7 @@ class GroupManagement extends FOGPage
         unset($items);
         $taskModal = $this->_groupTaskModal();
 
-        echo '<div class="card" id="host-tasks">';
+        echo '<div class="card">';
         echo '<div class="card-body">';
         echo '<div id="taskAccordian">';
 

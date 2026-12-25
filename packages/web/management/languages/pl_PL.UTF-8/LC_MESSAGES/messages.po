@@ -596,10 +596,6 @@ msgstr[0] "%d moduł"
 msgstr[1] "%d moduły"
 msgstr[2] "%d modułów"
 
-#, php-format
-msgid "%d more offline hosts are not listed."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "%d more outside your sites"
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
@@ -4126,6 +4122,10 @@ msgid "Boot options"
 msgstr "Opcje rozruchu"
 
 #, fuzzy
+msgid "Bound to Remote FOG host"
+msgstr "Nie udało się usunąć komputerów"
+
+#, fuzzy
 msgid "Branch Copy Confirmed"
 msgstr "Potwierdź"
 
@@ -4434,6 +4434,12 @@ msgstr "Nie udało się utworzyć pliku tymczasowego."
 #. refer to it.
 #, php-format
 msgid "Cannot delete %1$s because a %2$s still refers to it. Reassign or remove it first."
+msgstr "Nie można usunąć %1$s, ponieważ %2$s nadal się do niego odwołuje. Najpierw zmień przypisanie lub usuń zależność."
+
+#. translators: %1$s what is being deleted (e.g. "this storage
+#. group"), %2$s the tab of the Tasks page, translated
+#, fuzzy, php-format
+msgid "Cannot delete %1$s because a queued file deletion still refers to it. Wait for it, or cancel it in Tasks, %2$s."
 msgstr "Nie można usunąć %1$s, ponieważ %2$s nadal się do niego odwołuje. Najpierw zmień przypisanie lub usuń zależność."
 
 msgid "Cannot delete the primary mac address, please reselect"
@@ -5368,6 +5374,10 @@ msgstr "Potwierdź"
 #, fuzzy
 msgid "Conflict"
 msgstr "Potwierdź"
+
+#, php-format
+msgid "Conflict: %1$s %2$d %3$s (%4$s). Local host %5$d %6$s has the same MAC address."
+msgstr ""
 
 #, php-format
 msgid "Conflict: %s %d %s (%s)"
@@ -12504,6 +12514,10 @@ msgstr "Nie"
 msgid "No %1$s exists with ID %2$s"
 msgstr "Brak obiektu %1$s o ID %2$s"
 
+#, php-format
+msgid "No %1$s on %2$s (is the image disk mounted?), so FOG cannot tell whether %3$s is gone. Will retry on the next cycle."
+msgstr ""
+
 msgid "No Action"
 msgstr "Brak działania"
 
@@ -17810,10 +17824,6 @@ msgid "Showing the first %d groups. Search to narrow the list."
 msgstr ""
 
 #, php-format
-msgid "Showing the first %d hosts. Problems come first."
-msgstr ""
-
-#, php-format
 msgid "Showing the first %d images."
 msgstr ""
 
@@ -18433,6 +18443,14 @@ msgstr "Źródło"
 #, fuzzy
 msgid "Source host ID"
 msgstr "Obrazowanie nie powiodło się"
+
+#, fuzzy, php-format
+msgid "Source host ID %1$d on %2$s"
+msgstr "Obrazowanie nie powiodło się"
+
+#, php-format
+msgid "Source host ID %d on a server whose pairing was deleted"
+msgstr ""
 
 msgid "Source or database unavailable. A retry is scheduled."
 msgstr ""
@@ -22734,6 +22752,10 @@ msgid "The source server refused the API token (HTTP 401)."
 msgstr ""
 
 #, fuzzy, php-format
+msgid "The source server refused the token (HTTP %1$d). On the source server, the token's user needs %2$s."
+msgstr "Dostawca tożsamości odrzucił logowanie (%s)"
+
+#, fuzzy, php-format
 msgid "The source server refused the token (HTTP %d)."
 msgstr "Dostawca tożsamości odrzucił logowanie (%s)"
 
@@ -22866,8 +22888,10 @@ msgstr ""
 msgid "The token cannot carry a permission that its owner, or you, do not hold."
 msgstr ""
 
-#, php-format
-msgid "The token cannot read %s. Only Pull group needs it."
+msgid "The token cannot read group.view. Show source groups, Pull group, Apply source export, Scheduled Apply and Compare hosts need it."
+msgstr ""
+
+msgid "The token cannot read host.view. Pull group, Apply source export, Scheduled Apply and Compare hosts need it."
 msgstr ""
 
 #, fuzzy
@@ -23195,6 +23219,17 @@ msgstr "Te opcje określają zachowanie NASTĘPNEGO uruchomienia instalatora. Ni
 
 msgid "These hosts already have a task and are not included. Choose what to do with them."
 msgstr "Te komputery mają już zadanie i nie zostały uwzględnione. Wybierz, co z nimi zrobić."
+
+#, fuzzy
+msgid "These hosts are bound to each other already."
+msgstr "Rola o tej nazwie już istnieje!"
+
+#, fuzzy, php-format
+msgid "These hosts are bound to each other already. %s"
+msgstr "Rola o tej nazwie już istnieje!"
+
+msgid "These hosts are bound to each other already. To undo it, click Release host binding."
+msgstr ""
 
 msgid "These hosts have an inventory and no model. Select a host and press Create rule from selected to open a rule with the strings of the host filled in. Select hosts and press Assign model to selected to give them a model by hand."
 msgstr ""
