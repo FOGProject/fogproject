@@ -105,7 +105,7 @@ is the only residual ambiguity and it is benign by construction.
 schema page it can never satisfy.
 
 The web-tree backup is checked the same way and for the same reason:
-`configureHttpd()` *removes* an existing `fog_web_<ver>.BACKUP` before writing a
+`configureHttpd()` *replaces* an existing `fog_web_<ver>.BACKUP` with a
 new one, so a second `installfog.sh` run after a failed upgrade replaces the 1.5
 copy with the 1.6 one under an identical directory name. A backup counts as 1.5
 only if it has `lib/fog/system.class.php` and no `src/Base/System.php`.

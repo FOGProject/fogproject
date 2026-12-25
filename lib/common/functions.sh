@@ -18597,8 +18597,8 @@ _stripRetiredPlugins() {
         [[ -d $dir ]] && retiredpluginsstripped="${retiredpluginsstripped} ${name}"
         rm -rf "$dir"
     done
-    # Never fatal, and never the step's exit status: this sits between a cp and
-    # an errorStat $? that is reporting on the BACKUP, not on this.
+    # Never fatal: _backupWebTree has already checked the backup, and this
+    # reports nothing about it.
     return 0
 }
 # Detection only -- nothing here copies, deletes or blocks anything.
@@ -18704,8 +18704,8 @@ _setAsideOtherVersionWebBackup() {
 # _backupWebTree <web folder>
 #
 # Copies the web folder to fog_web_${version}.BACKUP, or stops the installer
-# with that folder untouched (#3824). The caller deletes the live folder next,
-# so a return from here means that the backup is complete.
+# with that folder untouched (#3824). The caller can delete the live folder
+# next, so a return from here means that the backup is complete.
 #
 # The copy is made inside a folder of this run. The name of that folder does
 # not match fog_web_*.BACKUP, the pattern bin/revertfog.sh reads, so a copy
@@ -18738,7 +18738,7 @@ _backupWebTree() {
     echo "     Error:      ${err##*$'\n'}"
     echo
     echo "   The web folder was not changed. The web service is stopped."
-    echo "   Free disk space, then run the installer again."
+    echo "   Free disk space, or fix the error above, then run the installer again."
     exit 1
 }
 # _replaceWebBackup <web folder> <work folder> <backup>
@@ -19203,9 +19203,6 @@ configureHttpd() {
     # $webdirdest may not exist at all, and $priorwebdir is only set when
     # ${WEB_docroot}fog is a symlink. See the report at the end of this step for
     # why that has to be said out loud.
-    #
-    # An earlier fog_web_<ver>.BACKUP stays when there is nothing to copy, so
-    # the steps below that restore from the backup ask this and not the disk.
     webbackedup=""
     # Which retired plugins were actually in the tree just backed up. Set by
     # _stripRetiredPlugins below, read by _warnUnrecognizedPlugins, because by
@@ -19217,6 +19214,9 @@ configureHttpd() {
         _backupWebTree "$webdirdest"
         webbackedup=1
         _stripRetiredPlugins
+        # Here a link can only be inside $webdirdest: ${WEB_docroot} is the web
+        # folder itself. --oldcopy would lay it over the link made below.
+        [[ -h ${WEB_docroot}fog ]] && rm -f "${DB_backup_path}/fog_web_${version}.BACKUP/fog" >>$error_log 2>&1
         rm -rf "$webdirdest" >>$error_log 2>&1
     elif [[ -n $priorwebdir && -d $priorwebdir ]]; then
         # Copy only, no removal. The branch above deletes $webdirdest because
@@ -19227,6 +19227,15 @@ configureHttpd() {
         _backupWebTree "$priorwebdir"
         webbackedup=1
         _stripRetiredPlugins
+    else
+        # Nothing to copy, so an earlier backup may be the only copy left, and
+        # it is not deleted (#3824). It gets a dated name, because the steps
+        # below read fog_web_<ver>.BACKUP as the web folder of this run.
+        _setAsideOtherVersionWebBackup >>$error_log 2>&1
+        if [[ -d ${DB_backup_path}/fog_web_${version}.BACKUP ]]; then
+            mv "${DB_backup_path}/fog_web_${version}.BACKUP" \
+                "${DB_backup_path}/fog_web_${version}_$(date +%Y%m%d_%H%M%S).BACKUP" >>$error_log 2>&1
+        fi
     fi
     [[ -h ${WEB_docroot}fog ]] && rm -f ${WEB_docroot}fog >>$error_log 2>&1
     [[ -h ${WEB_docroot}${WEB_root} ]] && rm -f ${WEB_docroot}${WEB_root} >>$error_log 2>&1
@@ -19272,9 +19281,9 @@ configureHttpd() {
     # Independent of --oldcopy: the backup this step just took is where a
     # hand-placed plugin now only exists, whether or not anything copies it
     # back automatically.
-    [[ -n $webbackedup ]] && _warnUnrecognizedPlugins
+    _warnUnrecognizedPlugins
     if [[ ${FOG_copy_back_old} == yes ]]; then
-        if [[ -n $webbackedup ]]; then
+        if [[ -d ${DB_backup_path}/fog_web_${version}.BACKUP ]]; then
             dots "Copying back old web folder as is";
             cp -Rf ${DB_backup_path}/fog_web_${version}.BACKUP/* $webdirdest/
             errorStat $?
@@ -19463,7 +19472,7 @@ configureHttpd() {
     # in the same commit that removes the file from packages/web.
     local retired_web_other=(_variables.scss)
     local otherfile
-    for i in $([[ -n $webbackedup ]] && find ${DB_backup_path}/fog_web_${version}.BACKUP/management/other/ -maxdepth 1 -type f -not -name 'ca.*' 2>>$error_log); do
+    for i in $(find ${DB_backup_path}/fog_web_${version}.BACKUP/management/other/ -maxdepth 1 -type f -not -name 'ca.*' 2>>$error_log); do
         otherfile=$(basename "$i")
         if [[ -e ${webdirsrc}/management/other/${otherfile} ]]; then
             continue

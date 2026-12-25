@@ -33,6 +33,8 @@ check() {
     fi
 }
 
+# The mode of the backup is one of the checks, and cp applies the umask to it.
+umask 022
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -138,7 +140,7 @@ stopped() {
     check "the step is reported as failed, not as OK" $?
     [[ $out == *"Web folder: $1"* && $out == *"$backup"* ]]
     check "the message names both folders" $?
-    [[ $out == *"Free disk space, then run the installer again."* ]]
+    [[ $out == *"Free disk space, or fix the error above, then run the installer again."* ]]
     check "the message says what to do" $?
 }
 
@@ -285,6 +287,31 @@ check "nothing is copied" $?
 [[ $(cat "${WEB_docroot}index.php") == site ]]
 check "the document root stays" $?
 
+# --- the document root is the web folder, with a link inside it --------------
+for failcp_case in half ""; do
+    reset "a link inside the web folder, copy ${failcp_case:-good}"
+    WEB_docroot="$box/fogsite/"
+    webdirdest="${WEB_docroot}/"
+    mkweb "$box/fogsite" live
+    mkweb "$box/elsewhere" other
+    ln -s "$box/elsewhere" "${WEB_docroot}fog"
+    FOG_copy_back_old=yes
+    failcp=$failcp_case
+    run
+    if [[ -n $failcp ]]; then
+        stopped "$webdirdest"
+        [[ $(readlink "${WEB_docroot}fog") == "$box/elsewhere" ]]
+        check "the link stays" $?
+        continue
+    fi
+    [[ $rc -eq 42 ]] && holds "$backup" live && holds "$webdirdest" new
+    check "the web folder is backed up, not the folder behind the link" $?
+    holds "${WEB_docroot}fog" new
+    check "--oldcopy does not bring the old link back" $?
+    holds "$box/elsewhere" other
+    check "the folder behind the link stays" $?
+done
+
 # --- first install -----------------------------------------------------------
 reset "first install"
 run
@@ -300,11 +327,19 @@ FOG_copy_back_old=yes
 run
 [[ $rc -eq 42 && $out == *"Backing up old data"*"...Skipped"* ]]
 check "the step is skipped and the installer goes on" $?
-holds "$backup" earlier
-check "the only copy left is not deleted" $?
+holds "$(echo "$box/backups/fog_web_${version}_"*.BACKUP)" earlier && [[ $(entries) -eq 1 ]]
+check "the only copy left is kept, under a dated name" $?
+[[ ! -e $backup ]]
+check "no later step can read it as the backup of this run" $?
 [[ ! -e $webdirdest/management/other/logo.png && ! -e $webdirdest/lib/plugins/mycompanytool \
     && $out != *mycompanytool* && $out != *"Copying back"* ]]
-check "it is not read as the backup of this run" $?
+check "nothing is restored from it" $?
+
+reset "no web folder, with a backup of another release"
+mkweb "$backup" other 1.7.9
+run
+holds "$box/backups/fog_web_1.7.9.BACKUP" other && [[ $rc -eq 42 && $(entries) -eq 1 ]]
+check "it is renamed after its own version" $?
 
 # --- the good case -----------------------------------------------------------
 for os in 1 2; do

@@ -304,8 +304,8 @@ _candidateDumps() {
 # ---------------------------------------------------------------------------
 # Is this web-tree backup a 1.5 tree?
 # ---------------------------------------------------------------------------
-# Same problem as the dump and the same answer. configureHttpd() REMOVES an
-# existing fog_web_<ver>.BACKUP before writing a new one, so a second
+# Same problem as the dump and the same answer. configureHttpd() REPLACES an
+# existing fog_web_<ver>.BACKUP with a new one, so a second
 # installfog.sh run after a failed upgrade used to overwrite the 1.5 tree with
 # the 1.6 one it just laid down -- and the directory name, which carries the
 # version being installed, looks identical either way. The installer now
