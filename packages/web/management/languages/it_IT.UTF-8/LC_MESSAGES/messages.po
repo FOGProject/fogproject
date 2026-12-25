@@ -2643,8 +2643,9 @@ msgstr ""
 msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
 msgstr "Impossibile leggere il file temporaneo"
 
-msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
-msgstr ""
+#, fuzzy
+msgid "An edit that sets `apionly`, `authsource` or a `type` that cannot sign in answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "Impossibile leggere il file temporaneo"
 
 msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
 msgstr ""
@@ -18366,10 +18367,6 @@ msgstr "Il valore predefinito è disabilitato"
 msgid "The API token is not valid."
 msgstr "Tipo di attività non è valido"
 
-#, fuzzy
-msgid "The API-only flags could not be read, so this change is refused."
-msgstr "Impossibile leggere il file temporaneo"
-
 msgid "The API-only setting must be 0 or 1."
 msgstr ""
 
@@ -26221,6 +26218,10 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "The 'Is Master Node' setting defines which"
 #~ msgstr "L'impostazione \"nodo master\" definisce quale"
+
+#, fuzzy
+#~ msgid "The API-only flags could not be read, so this change is refused."
+#~ msgstr "Impossibile leggere il file temporaneo"
 
 #, fuzzy
 #~ msgid "The FOG account no longer exists"

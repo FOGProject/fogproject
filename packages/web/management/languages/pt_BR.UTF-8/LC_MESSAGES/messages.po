@@ -2668,8 +2668,9 @@ msgstr ""
 msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
 msgstr "Não foi possível ler arquivo temporário"
 
-msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
-msgstr ""
+#, fuzzy
+msgid "An edit that sets `apionly`, `authsource` or a `type` that cannot sign in answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "Não foi possível ler arquivo temporário"
 
 msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
 msgstr ""
@@ -18614,10 +18615,6 @@ msgstr "As doações são deficientes"
 msgid "The API token is not valid."
 msgstr "tipo de tarefa não é válido"
 
-#, fuzzy
-msgid "The API-only flags could not be read, so this change is refused."
-msgstr "Não foi possível ler arquivo temporário"
-
 msgid "The API-only setting must be 0 or 1."
 msgstr ""
 
@@ -26491,6 +26488,10 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "The 'Is Master Node' setting defines which"
 #~ msgstr "Esta configuração define "
+
+#, fuzzy
+#~ msgid "The API-only flags could not be read, so this change is refused."
+#~ msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
 #~ msgid "The FOG account no longer exists"
