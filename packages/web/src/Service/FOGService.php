@@ -1219,6 +1219,7 @@ abstract class FOGService extends FOGBase
             // The source is trusted again: a later skip is a new event.
             self::_auditForget($noSourceKey);
             if (ImageIntegrity::isBeingCaptured((int)$Obj->get('id'))) {
+                $showWaiting();
                 self::outall(
                     ' * ' . sprintf(
                         _('%s: a capture is queued or running; it is not replicated until the capture ends'),

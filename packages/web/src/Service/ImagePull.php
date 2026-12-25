@@ -612,6 +612,10 @@ class ImagePull extends FOGBase
         if (null !== $taken) {
             return $this->_refused($src, (int)$target->id, $imageID, $name, $generation, $taken);
         }
+        if ($asksHere) {
+            // A large image takes several passes: do not show an old reason.
+            (new ImageVerificationManager())->clearRefused($imageID, (int)$target->id);
+        }
         // The manifest.
         $body = '';
         $tooBig = false;

@@ -674,9 +674,9 @@ class ImageVerificationManager extends FOGManagerController
             . ' AND `ivState` = ? AND `ivFailures` = ?'
         );
         $st->execute([$imageID, $nodeID, ImageIntegrity::FAILED, self::REFUSED]);
-        $found = $st->fetchColumn();
+        $found = (int)$st->fetchColumn();
         $st->closeCursor();
-        return false !== $found;
+        return 1 === $found;
     }
     /**
      * Takes back markRefused(), when nothing stops the copy any more.

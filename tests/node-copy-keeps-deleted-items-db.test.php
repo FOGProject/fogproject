@@ -507,10 +507,18 @@ RecycleBin::changeObject($entry, false);
 // is Verified. The members lose the old reason at once.
 \FOGTest\Svc::$settings['IMAGEVERIFYREPAIR'] = '1';
 $got = $push($new, 2);
-\FOGTest\Svc::$settings = [];
 $t->check(
     'the entry is gone, and the master is not verified yet: the member does not wait for the entry any more (' . $shown($new, 4) . ')',
     'notverified: ' === $shown($new, 4) && 1 === substr_count($got['log'], 'not verified') && 0 === $got['stopped']
+);
+// The same while a capture is queued.
+$rows->markRefused($new, 4, 1, 'an old reason');
+\FOGTest\DeployPolicy::$verified["$new|2"] = \FOGTest\ImageIntegrity::$capturing[$new] = true;
+$got = $push($new, 2);
+\FOGTest\Svc::$settings = \FOGTest\DeployPolicy::$verified = \FOGTest\ImageIntegrity::$capturing = [];
+$t->check(
+    'and so it is while a capture is queued (' . $shown($new, 4) . ')',
+    'notverified: ' === $shown($new, 4) && 1 === substr_count($got['log'], 'a capture is queued or running')
 );
 $new = $addImage('New', 'down', [1, 2, 3]);
 $put('n1/down/d1p1.img', 'the new files');
@@ -615,7 +623,12 @@ $t->check(
 // The files that came wait too, for as long as the entry is there.
 $pull($new);
 RecycleBin::changeObject($entry, false);
+$during = '';
+$onRequest = static function () use ($shown, $new, &$during) {
+    $during = $shown($new, 4);
+};
 $got = $pull($new);
+$t->check("HTTPS: the old reason is gone when the pull goes on ($during)", 'notverified: ' === $during);
 $t->check(
     'HTTPS: a later pass goes on when the entry is gone, with the files that came before (' . json_encode($got) . ')',
     ['d1p1.img' => 'the new files'] === $tree('n4/pulling') && 'verified: ' === $shown($new, 4) && 1 === $got['requests']
