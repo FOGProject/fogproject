@@ -58,6 +58,7 @@ $t = new FogChecks();
 const CHANGED = '409 The image or a storage node changed after the preview. Open the preview again.';
 const NO_DATA = '409 This image has no data now. Open the preview again.';
 const FAILS = '500 An internal error occurred. Quote the reference in instance to the administrator.';
+const RESERVED = 'FOG keeps the folder of this image for itself, so it does not delete it. Move the files to another folder on each storage node, and change the path of the image first.';
 const NOT_STOPPED = '409 This change is not stopped.';
 const HTTPS = 'A WIM image needs HTTPS: turn on "Serve images over HTTPS" on its storage nodes, and "Accept captures over HTTPS" on the node that takes the capture.';
 const WINPE = 'A WIM image needs WinPE boot media, and FOG found no complete one that is set to "Use for WIM imaging". Turn on that setting for one on the WinPE Boot Media page.';
@@ -77,31 +78,13 @@ $old = static function () use ($rig) {
     });
 };
 // Steps that change the rig, for the tables below.
-$put = static function (string ...$files) use ($rig) {
-    return static function () use ($rig, $files) {
-        $rig->put(...$files);
-    };
-};
-$sql = static function (string ...$statements) use ($rig) {
-    return static function () use ($rig, $statements) {
-        array_map([$rig, 'sql'], $statements);
-    };
-};
-$archive = static function (...$of) use ($rig) {
-    return static function () use ($rig, $of) {
-        $rig->archive(...$of);
-    };
-};
+$put = $rig->step('put');
+$sql = $rig->step('sql');
+$archive = $rig->step('archive');
+$both = \Closure::fromCallable([IejRig::class, 'steps']);
 $off = static function (string $key) use ($rig) {
     return static function () use ($rig, $key) {
         $rig->setting([$key => '0']);
-    };
-};
-$both = static function (callable ...$steps) {
-    return static function () use ($steps) {
-        foreach ($steps as $step) {
-            $step();
-        }
     };
 };
 $source = static function (string $state) use ($sql) {
@@ -194,6 +177,8 @@ $text = [
     'pool' => "$root/p2/win11 on the storage node node1 is in another storage pool. FOG can delete only below the FTP path of the node. Delete that folder on the node first.",
     'needed' => "Another image, or an image in Recently Deleted, still needs $root/n1/win11 on the storage node node1.",
     'copy_inside' => "$root/n1/win11 on the storage node node1 holds a kept copy of another image. Move that copy out first.",
+    'copy_beside' => "$root/n1/win11.movetmp.img99.gen3 on the storage node node1 is an old copy of another image, and the delete would take it too. Move or delete that copy on the node first.",
+    'unknown' => "FOG cannot read $root/n1/win11 on the storage node node1. Check its permissions.",
 ];
 $reason = static function (string ...$codes) use ($text): array {
     return array_intersect_key($text, array_flip($codes));
@@ -235,9 +220,20 @@ $cases = [
     'a kept copy of this image in the folder' => [$put('n1/win11/sub/win11.movetmp.img1.gen3/f'), []],
     'a kept copy that names no image in the folder' => [$put('n1/win11/sub/office.movetmp/f'), []],
     'a kept copy of another image beside the folder' => [$put('n1/win11.movetmp.img2.gen3/f'), []],
+    'a kept copy of a deleted image beside the folder' => [$put('n1/win11.movetmp.img99.gen3/f'), $reason('copy_beside')],
+    'a kept copy of a deleted image on a node with no files' => [$put('n2/win11.movetmp.img99.gen3/f'), []],
+    'a kept copy of an image in Recently Deleted beside the folder' => [
+        $both($bin('win12'), $put('n1/win11.movetmp.img7.gen3/f')),
+        ['needed' => str_replace('win11 on', 'win11.movetmp.img7.gen3 on', $text['needed'])]
+    ],
+    'a folder that cannot be read' => [static function () use ($root) {
+        IejSsh::$fault['lstat'] = ["$root/n1/win11"];
+    }, $reason('unknown')],
     'a path that the delete reads in another way' => [$both($rename('a\\b'), $put('n1/a\\b/f')), $reason('path')],
     'a path with a . folder' => [$both($rename('a/./b'), $put('n1/a/b/f')), $reason('path')],
     'a path with a slash at both ends' => [$rename('/win11/'), []],
+    'a path in a folder that FOG keeps' => [$both($rename('dev/win10'), $put('n1/dev/win10/f')), ['path' => RESERVED]],
+    'a path that is a kept name' => [$both($rename('free.movetmp'), $put('n1/free.movetmp/f')), ['path' => RESERVED]],
     'two reasons at once' => [
         $both($off('FILEDELETEQUEUEGLOBALENABLED'), $archive(2, 1, 'pending')), $reason('queue_off', 'generation_pending')
     ],
@@ -277,6 +273,9 @@ foreach ($cases as $what => list($setup, $want)) {
 $rig->seed();
 $rig->setting(['FILEDELETEQUEUEGLOBALENABLED' => '0', 'IMAGEVERIFYGLOBALENABLED' => '0']);
 $t->check('an empty image needs no delete queue', true === $rig->preview()['allowed']);
+$rig->put('n1/win11.movetmp.img99.gen3/f');
+$got = $rig->preview();
+$t->check('a kept copy of a deleted image is no data: ' . json_encode($got), $got['allowed'] && !$got['hasData'] && $got['token'] === $oldToken());
 
 // A storage node that the user may not see.
 $hidden = 'This image has data on a storage node that you cannot see. Ask an administrator.';
@@ -531,6 +530,8 @@ foreach ([
     ['failed', 'data_back', 'Files came back in %2$s on %1$s after FOG deleted them. Find what writes them. A retry deletes them too.'],
     ['failed', 'left', 'Files are left in %2$s on %1$s after the delete. Look at the folder on the node, then retry.'],
     ['failed', 'used', 'Another image, or an image in Recently Deleted, needs %2$s on %1$s, so FOG did not delete it. Correct that, then retry.'],
+    ['failed', 'other_copy', 'FOG found an old copy of another image, %2$s on %1$s. The delete would take it too, so FOG did not delete the files there. Move or delete that copy on the node, then retry.'],
+    ['failed', 'pool', '%2$s on %1$s is not below the FTP path of the node any more, so FOG did not delete it. Set the old FTP path and retry, or cancel this change.'],
     ['failed', 'refused', 'This image is protected.'],
     ['failed', 'of a later version', 'This change stopped. The log of the file delete queue says why. Retry it, or cancel this change.'],
 ] as list($state, $code, $want)) {

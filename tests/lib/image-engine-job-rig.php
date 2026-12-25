@@ -173,15 +173,15 @@ class IejRig
         ]);
     }
     /**
-     * Runs a statement.
+     * Runs statements.
      *
-     * @param string $statement the SQL
+     * @param string ...$statements the SQL of each
      *
      * @return void
      */
-    public function sql(string $statement): void
+    public function sql(string ...$statements): void
     {
-        $this->db->exec($statement);
+        array_map([$this->db, 'exec'], $statements);
     }
     /**
      * Reads one value.
@@ -285,6 +285,36 @@ class IejRig
             'INSERT INTO `imageManifestFiles` (`imfImageID`, `imfGeneration`, `imfPath`, `imfSize`, `imfSha256`, `imfCreatedAt`)'
             . " VALUES (1, $generation, 'd1p1.img', 7, 'x', NOW())"
         );
+    }
+    /**
+     * A call of a method of this rig that waits: a step for a table of cases.
+     *
+     * @param string $method the method, such as put, sql or archive
+     *
+     * @return \Closure it takes the arguments, and gives the step
+     */
+    public function step(string $method): \Closure
+    {
+        return function (...$of) use ($method): \Closure {
+            return function () use ($method, $of): void {
+                $this->$method(...$of);
+            };
+        };
+    }
+    /**
+     * Several steps as one.
+     *
+     * @param callable ...$steps the steps, in order
+     *
+     * @return \Closure
+     */
+    public static function steps(callable ...$steps): \Closure
+    {
+        return static function () use ($steps): void {
+            foreach ($steps as $step) {
+                $step();
+            }
+        };
     }
     /**
      * Every row that a refusal must not change.

@@ -180,23 +180,10 @@ $node = static function (int $id, string $set) use ($rig) {
         $rig->node($id, $set);
     };
 };
-$put = static function (string ...$files) use ($rig) {
-    return static function () use ($rig, $files) {
-        $rig->put(...$files);
-    };
-};
-$sql = static function (string ...$statements) use ($rig) {
-    return static function () use ($rig, $statements) {
-        array_map([$rig, 'sql'], $statements);
-    };
-};
-$both = static function (callable ...$steps) {
-    return static function () use ($steps) {
-        foreach ($steps as $step) {
-            $step();
-        }
-    };
-};
+$put = $rig->step('put');
+$sql = $rig->step('sql');
+$archive = $rig->step('archive');
+$both = \Closure::fromCallable([IejRig::class, 'steps']);
 $silent = static function (string $address) {
     return static function () use ($address) {
         IejProbe::$silent = [$address];
@@ -219,6 +206,20 @@ foreach ([
     'a folder cannot be listed' => [static function () use ($root) {
         IejSsh::$fault['list'] = ["$root/n1/win11"];
     }, 'queued unknown 1'],
+    'a folder cannot be read' => [static function () use ($root) {
+        IejSsh::$fault['lstat'] = ["$root/n1/win11"];
+    }, 'queued unknown 1'],
+    // The delete would take the first one too, and keep the second one.
+    'a kept copy of a deleted image is beside the folder' => [
+        $put('n1/win11.movetmp.img99.gen3/f'), 'failed other_copy 1 n1/win11.movetmp.img99.gen3'
+    ],
+    'a kept copy of an image in Recently Deleted is beside the folder' => [
+        $both($put('n1/win11.movetmp.img7.gen3/f'), static function () use ($rig) {
+            binImage($rig->db, 7, 'secret-binned', 'win12');
+        }),
+        'failed used 1 n1/win11.movetmp.img7.gen3'
+    ],
+    'a kept copy of a live image is in a folder' => [$put('n5/win11/sub/office.movetmp.img2.gen3/f'), 'failed used 5 n5/win11'],
     'no storage node is left' => [$sql('DELETE FROM `nfsGroupMembers`'), 'queued unknown'],
     'a disabled node with files is enabled' => [$both($put('n4/win11/f'), $enable), 'failed new_data 4 n4/win11'],
     'files on a node that had none' => [$put('n2/win11/f'), 'failed new_data 2 n2/win11'],
@@ -233,7 +234,7 @@ foreach ([
         $both($put('p2/.mntcheck'), $node(1, "`ngmFTPPath` = '$root/p2'"), $sql(
             "INSERT INTO `storageNodePaths` (`snpNodeID`, `snpPath`, `snpFtpPath`, `snpEnabled`) VALUES (1, '$root/n1', '$root/n1', 1)"
         )),
-        'failed left 1 n1/win11'
+        'failed pool 1 n1/win11'
     ],
     'another path' => [$sql("UPDATE `images` SET `imagePath` = 'win12' WHERE `imageID` = 1"), 'failed changed'],
     'another engine' => [$sql("UPDATE `images` SET `imageEngine` = 'wim' WHERE `imageID` = 1"), 'failed changed'],
@@ -267,6 +268,9 @@ foreach ([
     'an empty folder on a node that had no files' => [static function () use ($root) {
         mkdir("$root/n2/win11");
     }, [1 => 'clean', 2 => 'empty', 3 => 'clean', 5 => 'clean']],
+    'a kept copy of a deleted image on a node that had no files' => [
+        $put('n2/win11.movetmp.img99.gen3/f'), [1 => 'clean', 2 => 'empty', 3 => 'clean', 5 => 'clean']
+    ],
     'the files of one node are gone already' => [static function () use ($root) {
         widRemove("$root/n3/win11");
     }, [1 => 'clean', 2 => 'empty', 3 => 'clean', 5 => 'clean']],
@@ -281,6 +285,10 @@ foreach ([
     $rig->pass();
     $t->check("$what: the engine changes", DONE === $engine());
 }
+$start(...$three);
+$rig->put('n2/win11.movetmp.img99.gen3/f');
+$rig->pass();
+$t->check('a copy of a deleted image on a node that had no files stays', $rig->has('n2/win11.movetmp.img99.gen3/f') && !$rig->has('n1/win11'));
 // The consent for a node that was disabled is still known.
 $start(...$three);
 $rig->node(5, "`ngmIsEnabled` = '0'");
@@ -321,7 +329,7 @@ $clean = [1 => 'clean', 2 => 'empty', 3 => 'clean', 5 => 'clean'];
 foreach ([
     'USED: Recently Deleted needs the folder' => [$bin, 'failed used 1 n1/win11', [1 => 'delete', 3 => 'clean', 5 => 'delete'], ['n3/win11']],
     'USED with retry false: a kept copy of a live image is in it' => [
-        $put('n3/win11/sub/office.movetmp.img2.gen3/f'), 'failed used 3 n3/win11', [1 => 'delete', 3 => 'delete', 5 => 'delete'], []
+        $late($put('n3/win11/sub/office.movetmp.img2.gen3/f')), 'failed used 3 n3/win11', [1 => 'delete', 3 => 'delete', 5 => 'delete'], []
     ],
     'USED with retry false: an image took the folder just now' => [
         $sql("CREATE TRIGGER `iej_take` AFTER UPDATE ON `imageEngineJobs` FOR EACH ROW UPDATE `images` SET `imagePath` = 'win11' WHERE `imageID` = 2 AND NEW.`iejStarted` IS NOT NULL"),
@@ -446,6 +454,17 @@ $t->check(
 );
 $rig->pass();
 $t->check('and the job waits for it', 'files unknown 3' === $rig->now() && BUSY === $engine() && $rig->has('n3/win11'));
+// The reason of a wait that is over must not have an admin disable the node.
+$start(...$three);
+IejProbe::$silent = ['10.0.0.5'];
+$rig->pass();
+IejProbe::$silent = [];
+$seen = [$rig->now()];
+IejSsh::$onDelete = static function () use ($rig, &$seen) {
+    $seen[] = $rig->now();
+};
+$rig->pass();
+$t->check('an old reason to wait goes when a delete starts: ' . json_encode($seen), ['queued unknown 5', 'files -', 'files -', 'files -'] === $seen);
 
 // ----- 4. the start is stored before the delete
 
@@ -601,11 +620,6 @@ $t->check('an empty folder is no data', DONE === $engine());
 
 // ----- 7. the archived generations
 
-$archive = static function (...$of) use ($rig) {
-    return static function () use ($rig, $of) {
-        $rig->archive(...$of);
-    };
-};
 $source = 'INSERT INTO `imageDeploySources` (`idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsRoot`, `idsSettings`, `idsState`)'
     . " SELECT `iaID`, 'task', 99, 'x', '{}', 'preparing' FROM `imageArchive`";
 $none = $both();
@@ -752,7 +766,7 @@ $t->check(
     null === $got && 'queued internal' === $rig->now() && ['settling', null] === $second && ['n1/office'] === $deletes()
 );
 $log = (string)file_get_contents($rig->log);
-$t->check('the log of the queue says why: ' . $log, 1 === preg_match('/Change of the imaging engine of image 1: an error stopped this try: .*1644/', $log));
+$t->check('the log of the queue says why: ' . $log, 1 === preg_match('/An error stopped this try to change the imaging engine of image 1: .*1644/', $log));
 $start(...$three);
 $rig->db->exec("UPDATE `imageEngineJobs` SET `iejPlaces` = 'no JSON'");
 $rig->pass();
@@ -764,7 +778,7 @@ $rig->pass();
 $rig->pass();
 $rig->pass();
 $log = (string)file_get_contents($rig->log);
-$t->check('the log has one line for a reason that stays: ' . $log, 1 === substr_count($log, 'it waits: unknown, storage node 1'));
+$t->check('the log has one line for a reason that stays: ' . $log, 1 === substr_count($log, 'image 1 waits: unknown, storage node 1'));
 $t->check('no name of another image is in the log or the job', false === strpos($log . json_encode($rig->job()), 'secret-'));
 
 // The database ends the connection in a long delete. The next pass has a new

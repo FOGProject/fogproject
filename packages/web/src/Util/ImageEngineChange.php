@@ -153,12 +153,13 @@ class ImageEngineChange extends FOGBase
             throw self::refuse(self::_noNodeText());
         }
         $first = reset($nodes);
+        $store = reset($first['places']);
         // With a wrong path there is no folder, and the preview of the work
         // says so.
         $free = StorageNode::lockImageFiles(
             $imageID,
             (string)$first['node']->get('ip'),
-            ImageVerify::imageFolder($first['places'][0], $Image->get('path')) ?? $first['places'][0],
+            ImageVerify::imageFolder($store, $Image->get('path')) ?? $store,
             WimImport::LOCK_WAIT
         );
         if (null === $free) {
@@ -443,8 +444,8 @@ class ImageEngineChange extends FOGBase
      * @internal
      *
      * @return array ['nodes' => node ID => ['node', 'enabled', 'outside' (in
-     *               no storage group of the image), 'places' => string[],
-     *               'keys' => string[], one for each place],
+     *               no storage group of the image), 'places' => the key of
+     *               each place => its path],
      *               'keys' => string[], 'skipped' => node ID => name,
      *               'enabled' => the IDs of all enabled nodes]
      */
@@ -484,16 +485,14 @@ class ImageEngineChange extends FOGBase
                 [(string)$Node->get('ftppath')],
                 StoragePaths::ftpPathsForNodes([$nodeID])
             ) as $path) {
-                $place = self::_root($path);
                 $key = self::placeKey($nodeID, (string)$Node->get('ip'), $Node->sshPort(), $path);
                 if (in_array($key, $survey['keys'], true)) {
                     continue;
                 }
                 $survey['keys'][] = $key;
                 $survey['nodes'][$nodeID] = $survey['nodes'][$nodeID]
-                    ?? ['node' => $Node, 'enabled' => $enabled, 'outside' => $outside, 'places' => [], 'keys' => []];
-                $survey['nodes'][$nodeID]['places'][] = $place;
-                $survey['nodes'][$nodeID]['keys'][] = $key;
+                    ?? ['node' => $Node, 'enabled' => $enabled, 'outside' => $outside, 'places' => []];
+                $survey['nodes'][$nodeID]['places'][$key] = self::_root($path);
             }
         }
         return $survey;
@@ -516,6 +515,21 @@ class ImageEngineChange extends FOGBase
         $address = strtolower(trim($ip));
         // A node with no address is no place that another one has.
         return implode('|', ['' === $address ? 'node ' . $nodeID : $address, $port, self::_root($path)]);
+    }
+    /**
+     * Reads a name of placeKey() back.
+     *
+     * @param string $key The name.
+     *
+     * @internal
+     *
+     * @return string[] the address and the path of the image store, '' for
+     *                  what it does not have
+     */
+    public static function placeOf(string $key): array
+    {
+        $parts = explode('|', $key, 3);
+        return [$parts[0], $parts[2] ?? ''];
     }
     /**
      * The path of an image store with no slash at its end, '' for none.
@@ -552,12 +566,11 @@ class ImageEngineChange extends FOGBase
         foreach ($nodes as $nodeID => $asked) {
             $named = self::mayNameNode($nodeID);
             $name = (string)$asked['node']->get('name');
-            $places = array_combine($asked['keys'], $asked['places']);
             foreach (self::askNode($Image, $asked, $withData && $named) as $key => $findings) {
                 foreach ($findings as $found) {
                     if ($withData && $named && 'data' === $found['code']) {
                         $data[] = [
-                            'nodeID' => $nodeID, 'key' => $key, 'store' => $places[$key], 'folder' => $found['what']
+                            'nodeID' => $nodeID, 'key' => $key, 'store' => $asked['places'][$key], 'folder' => $found['what']
                         ];
                         continue;
                     }
@@ -593,6 +606,14 @@ class ImageEngineChange extends FOGBase
                 $found['what'],
                 $name
             );
+        } elseif ('copy_beside' === $found['code']) {
+            $text = sprintf(
+                _('%1$s on the storage node %2$s is an old copy of another image, and the delete would take it too. Move or delete that copy on the node first.'),
+                $found['what'],
+                $name
+            );
+        } elseif ('needed' === $found['code']) {
+            $text = self::_neededText($found['what'], $name);
         } else {
             $text = sprintf(
                 _('This image has data: %1$s on the storage node %2$s. FOG does not delete it. Capture into a new image with the other engine instead.'),
@@ -626,11 +647,17 @@ class ImageEngineChange extends FOGBase
         // The nodes were asked for this folder. FileDeleter::deleteOnNode()
         // reads another one from such a path, or refuses it each time.
         $path = trim((string)$Image->get('path'), '/');
-        $add(
-            $path !== trim(str_replace('\\', '/', $path)) || SyncPathRules::hasDotFolder($path),
-            'path',
-            self::_pathText()
-        );
+        $isOther = $path !== trim(str_replace('\\', '/', $path)) || SyncPathRules::hasDotFolder($path);
+        $add($isOther, 'path', self::_pathText());
+        try {
+            Image::assertNotReserved($path);
+        } catch (\InvalidArgumentException $e) {
+            $add(
+                !$isOther,
+                'path',
+                _('FOG keeps the folder of this image for itself, so it does not delete it. Move the files to another folder on each storage node, and change the path of the image first.')
+            );
+        }
         $add(
             (int)self::getSetting('FILEDELETEQUEUEGLOBALENABLED') < 1,
             'queue_off',
@@ -694,11 +721,7 @@ class ImageEngineChange extends FOGBase
                 null !== Image::folderUsedAt($where[0], $where[1], $where[2], $where[3], true, $imageID)
                 || null !== RecycleBin::itemNeedingAt('image', $where[0], $where[1], $where[2], $where[3], $binNeeds),
                 'needed',
-                sprintf(
-                    _('Another image, or an image in Recently Deleted, still needs %1$s on the storage node %2$s.'),
-                    $found['folder'],
-                    $name
-                )
+                self::_neededText($found['folder'], $name)
             );
         }
         return $refusals;
@@ -724,6 +747,22 @@ class ImageEngineChange extends FOGBase
         return _('The path of this image is not a folder inside the image store. Correct the path first.');
     }
     /**
+     * The text for a folder that another image needs.
+     *
+     * @param string $folder The full path of it.
+     * @param string $name   The name of the node.
+     *
+     * @return string
+     */
+    private static function _neededText(string $folder, string $name): string
+    {
+        return sprintf(
+            _('Another image, or an image in Recently Deleted, still needs %1$s on the storage node %2$s.'),
+            $folder,
+            $name
+        );
+    }
+    /**
      * The text for data on a node that the user may not see.
      *
      * @return string
@@ -741,20 +780,20 @@ class ImageEngineChange extends FOGBase
      * @param Image $Image  The image.
      * @param array $asked  One row of the 'nodes' of survey().
      * @param bool  $copies True to look also for kept copies of other images
-     *                      in the data (Image::keptCopyInside())
+     *                      that a delete of the data must not take
      *
      * @internal
      *
      * @return array[] the key of each place => its findings, each 'code' and
-     *                 'what': 'unknown' and a text that can name the node,
-     *                 'data' and the full path of it, or 'copy_inside' and
-     *                 that path. [] for a place with no data
+     *                 'what': 'unknown' and a text that can name the node, or
+     *                 'data' and the full path of it. With $copies also the
+     *                 ones of _copiesOfOthers(). [] for a place with no data
      */
     public static function askNode(Image $Image, array $asked, bool $copies = false): array
     {
         $Node = $asked['node'];
         $name = (string)$Node->get('name');
-        $silent = array_fill_keys($asked['keys'], [[
+        $silent = array_fill_keys(array_keys($asked['places']), [[
             'code' => 'unknown',
             'what' => sprintf(
                 $asked['enabled']
@@ -777,10 +816,11 @@ class ImageEngineChange extends FOGBase
                 return $silent;
             }
             $answer = [];
-            foreach ($asked['places'] as $at => $place) {
-                $findings = self::_askPlace($Image, $name, $place);
-                $answer[$asked['keys'][$at]] = $copies
-                    ? array_merge($findings, self::_copiesInside($Image, $Node, $place, $findings))
+            foreach ($asked['places'] as $key => $place) {
+                $others = [];
+                $findings = self::_askPlace($Image, $name, $place, $others);
+                $answer[$key] = $copies
+                    ? array_merge($findings, self::_copiesOfOthers($Image, $Node, $place, $findings, $others))
                     : $findings;
             }
             return $answer;
@@ -823,13 +863,16 @@ class ImageEngineChange extends FOGBase
     /**
      * Looks for data of the image in one image store of a connected node.
      *
-     * @param Image  $Image The image.
-     * @param string $name  The name of the node.
-     * @param string $place The image store.
+     * @param Image    $Image  The image.
+     * @param string   $name   The name of the node.
+     * @param string   $place  The image store.
+     * @param string[] $others It gets the full path of each kept copy beside
+     *                         the folder that has the ID of another image.
+     *                         They are no data of this one.
      *
      * @return array[] the findings, as askNode() gives them
      */
-    private static function _askPlace(Image $Image, string $name, string $place): array
+    private static function _askPlace(Image $Image, string $name, string $place, array &$others): array
     {
         $folder = (string)ImageVerify::imageFolder($place, $Image->get('path'));
         // $folder would name a path that nobody set.
@@ -886,49 +929,85 @@ class ImageEngineChange extends FOGBase
         }
         foreach ($names as $file) {
             $kept = Image::keptName($file, substr($folder, $slash + 1));
-            if (null !== $kept && in_array($kept['image'], [0, (int)$Image->get('id')], true)) {
-                $findings[] = ['code' => 'data', 'what' => rtrim($parent, '/') . '/' . $file];
+            if (null === $kept) {
+                continue;
+            }
+            $copy = rtrim($parent, '/') . '/' . $file;
+            if (in_array($kept['image'], [0, (int)$Image->get('id')], true)) {
+                $findings[] = ['code' => 'data', 'what' => $copy];
+            } else {
+                $others[] = $copy;
             }
         }
         return $findings;
     }
     /**
-     * Looks for kept copies of other images in the data of an image, over the
-     * open session. A delete of the data would take them too.
+     * Looks for kept copies of other images that a delete of the data of an
+     * image must not take, over the open session.
+     *
+     * FileDeleter::deleteOnNode() takes the copies beside the folder too,
+     * also one whose image is gone, and the admin did not confirm that. It
+     * keeps one of an image in Recently Deleted, but then it says USED after
+     * it deleted the folder. It keeps one of an image that exists and says
+     * nothing, so such a copy is no finding.
      *
      * @param Image       $Image    The image.
      * @param StorageNode $Node     The node.
      * @param string      $place    The image store.
      * @param array[]     $findings The answer of _askPlace().
+     * @param string[]    $others   The copies beside the folder, from there.
      *
-     * @return array[] more findings, as askNode() gives them
+     * @return array[] [] when there is no data. Else more findings, as
+     *                 askNode() gives them: 'copy_inside' and the folder that
+     *                 holds a copy, 'copy_beside' and the copy, or 'needed'
+     *                 and the copy
      */
-    private static function _copiesInside(Image $Image, StorageNode $Node, string $place, array $findings): array
-    {
-        $inside = $binNeeds = [];
-        foreach ($findings as $found) {
-            if ('data' !== $found['code']) {
-                continue;
+    private static function _copiesOfOthers(
+        Image $Image,
+        StorageNode $Node,
+        string $place,
+        array $findings,
+        array $others
+    ): array {
+        $data = array_column(
+            array_filter($findings, static function (array $found): bool {
+                return 'data' === $found['code'];
+            }),
+            'what'
+        );
+        if ([] === $data) {
+            return [];
+        }
+        $imageID = (int)$Image->get('id');
+        $at = [(int)$Node->get('storagegroupID'), (string)$Node->get('ip'), $place];
+        $binNeeds = [];
+        $inside = static function (string $folder) use ($imageID, $at, &$binNeeds): string {
+            $copy = Image::keptCopyInside(self::$FOGSSH, $folder, $at[0], $at[1], $at[2], $imageID, $binNeeds);
+            return null === $copy ? '' : 'copy_inside';
+        };
+        $beside = static function (string $copy) use ($imageID, $at, &$binNeeds): string {
+            $path = ltrim(substr($copy, strlen(rtrim($at[2], '/'))), '/');
+            if (null !== Image::folderUsedAt($path, $at[0], $at[1], $at[2], true, $imageID)) {
+                return '';
             }
-            try {
-                $copy = Image::keptCopyInside(
-                    self::$FOGSSH,
-                    $found['what'],
-                    (int)$Node->get('storagegroupID'),
-                    (string)$Node->get('ip'),
-                    $place,
-                    (int)$Image->get('id'),
-                    $binNeeds
-                );
-            } catch (\Exception $e) {
-                $inside[] = self::_unreadable((string)$Node->get('name'), $found['what'], $e->getMessage());
-                continue;
-            }
-            if (null !== $copy) {
-                $inside[] = ['code' => 'copy_inside', 'what' => $found['what']];
+            $item = RecycleBin::itemNeedingAt('image', $path, $at[0], $at[1], $at[2], $binNeeds);
+            return null === $item ? 'copy_beside' : 'needed';
+        };
+        $copies = [];
+        foreach ([[$data, $inside], [$others, $beside]] as list($folders, $codeOf)) {
+            foreach ($folders as $folder) {
+                try {
+                    $code = $codeOf($folder);
+                } catch (\Exception $e) {
+                    $copies[] = self::_unreadable((string)$Node->get('name'), $folder, $e->getMessage());
+                    continue;
+                }
+                if ('' !== $code) {
+                    $copies[] = ['code' => $code, 'what' => $folder];
+                }
             }
         }
-        return $inside;
+        return $copies;
     }
     /**
      * The finding for a folder that cannot be read.

@@ -14,13 +14,10 @@
 namespace FOG\Util;
 
 use FOG\Audit\Audit;
-use FOG\Auth\Identity;
 use FOG\Base\FOGBase;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
-use FOG\Items\User;
 use FOG\Managers\ImageArchiveManager;
-use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\FileDeleter;
 use FOG\Service\ImageVerify;
@@ -40,8 +37,10 @@ use FOG\Service\ImageVerify;
  * never cleared: from then on files can be missing, so cancel() gives an
  * image that waits for data.
  *
- * A pass works in short steps, each under StorageNode::lockImageFiles(). A
- * step reads the job again first, so an admin can cancel between two of them.
+ * A pass asks the storage nodes, and writes in steps. Each step takes
+ * StorageNode::lockImageFiles() and reads the job again first, so an admin can
+ * cancel between two of them. A step can take long: it holds the lock while it
+ * deletes the files on one storage node.
  *
  * A refusal is an \Exception with code 404, 409 or 400 and a text for the
  * admin, as in ImageEngineChange. No method checks a permission: its docblock
@@ -325,7 +324,7 @@ class ImageEngineJob extends FOGBase
         }
         $stored = [];
         foreach ($survey['nodes'] as $nodeID => $asked) {
-            foreach ($asked['keys'] as $key) {
+            foreach (array_keys($asked['places']) as $key) {
                 $stored[$key] = [
                     'nodeID' => $nodeID,
                     'state' => in_array($key, $places, true) ? self::PLACE_DELETE : self::PLACE_NONE
@@ -345,7 +344,7 @@ class ImageEngineJob extends FOGBase
                 (string)$Image->get('path'),
                 self::_encode($stored),
                 self::QUEUED,
-                self::_user(),
+                Audit::actor(),
                 $now,
                 $now
             ]
@@ -464,7 +463,7 @@ class ImageEngineJob extends FOGBase
      */
     private static function _message(string $state, ?array $reason): string
     {
-        list($node, $what) = self::_place((int)($reason['nodeID'] ?? 0), (string)($reason['what'] ?? ''));
+        list($node, $what) = self::_shownNames((int)($reason['nodeID'] ?? 0), (string)($reason['what'] ?? ''));
         switch ($reason['code'] ?? '') {
             case 'unknown':
                 return sprintf(
@@ -510,6 +509,18 @@ class ImageEngineJob extends FOGBase
                     $what,
                     $node
                 );
+            case 'other_copy':
+                return sprintf(
+                    _('FOG found an old copy of another image, %1$s on %2$s. The delete would take it too, so FOG did not delete the files there. Move or delete that copy on the node, then retry.'),
+                    $what,
+                    $node
+                );
+            case 'pool':
+                return sprintf(
+                    _('%1$s on %2$s is not below the FTP path of the node any more, so FOG did not delete it. Set the old FTP path and retry, or cancel this change.'),
+                    $what,
+                    $node
+                );
             case 'refused':
                 return (string)($reason['text'] ?? '');
             case 'internal':
@@ -535,7 +546,7 @@ class ImageEngineJob extends FOGBase
      *
      * @return string[] the node and the folder
      */
-    private static function _place(int $nodeID, string $what): array
+    private static function _shownNames(int $nodeID, string $what): array
     {
         if ($nodeID < 1) {
             return [_('any storage node'), $what];
@@ -581,7 +592,7 @@ class ImageEngineJob extends FOGBase
             return;
         }
         self::_locked($job, static function (array $job) {
-            return self::_isSettled($job) ? self::_change($job) : null;
+            return self::_settle($job) ? self::_change($job) : null;
         });
     }
     /**
@@ -631,7 +642,7 @@ class ImageEngineJob extends FOGBase
             'wait' => [] === $survey['nodes'] ? self::_reason('unknown') : null
         ];
         foreach ($survey['nodes'] as $nodeID => $asked) {
-            foreach (ImageEngineChange::askNode($Image, $asked) as $key => $findings) {
+            foreach (ImageEngineChange::askNode($Image, $asked, true) as $key => $findings) {
                 // A place of the list that is not asked any more stays there
                 // as it is, so the consent for it is still known when its
                 // node is enabled again.
@@ -640,12 +651,14 @@ class ImageEngineJob extends FOGBase
                 if (null !== $folder && self::PLACE_DELETE !== $was) {
                     $code = self::PLACE_CLEAN === $was ? 'data_back' : 'new_data';
                     $seen['stop'] = $seen['stop'] ?? self::_reason($code, $nodeID, $folder);
+                } elseif (null !== ($copy = self::_otherCopyIn($findings, $nodeID))) {
+                    $seen['stop'] = $seen['stop'] ?? $copy;
                 } elseif (in_array('unknown', array_column($findings, 'code'), true)) {
                     $seen['wait'] = $seen['wait'] ?? self::_reason('unknown', $nodeID);
                 } elseif (null !== $folder && $key !== self::_ftpPlace($asked['node'])) {
                     // The node got another FTP path after the request.
                     // deleteOnNode() would delete below that one.
-                    $seen['stop'] = $seen['stop'] ?? self::_reason('left', $nodeID, $folder);
+                    $seen['stop'] = $seen['stop'] ?? self::_reason('pool', $nodeID, $folder);
                 } elseif (null !== $folder) {
                     $seen['delete'][$key] = $folder;
                 } else {
@@ -670,6 +683,26 @@ class ImageEngineJob extends FOGBase
         foreach ($findings as $found) {
             if ('data' === $found['code']) {
                 return $found['what'];
+            }
+        }
+        return null;
+    }
+    /**
+     * The reason not to delete the data in one place: a kept copy of another
+     * image, which the preview refuses too.
+     *
+     * @param array[] $findings as ImageEngineChange::askNode() gives them
+     *                          with $copies
+     * @param int     $nodeID   The node.
+     *
+     * @return array|null null for no such copy
+     */
+    private static function _otherCopyIn(array $findings, int $nodeID): ?array
+    {
+        $codes = ['copy_inside' => 'used', 'needed' => 'used', 'copy_beside' => 'other_copy'];
+        foreach ($findings as $found) {
+            if (isset($codes[$found['code']])) {
+                return self::_reason($codes[$found['code']], $nodeID, $found['what']);
             }
         }
         return null;
@@ -773,7 +806,7 @@ class ImageEngineJob extends FOGBase
         foreach ($seen['survey']['nodes'] as $nodeID => $asked) {
             $isMaster = 1 === (int)$asked['node']->get('isMaster');
             $isSource = $source === (int)$asked['node']->get('storagegroupID');
-            foreach (array_intersect($asked['keys'], array_keys($seen['delete'])) as $key) {
+            foreach (array_keys(array_intersect_key($asked['places'], $seen['delete'])) as $key) {
                 $order[$key] = $asked;
                 $rank[$key] = [$isMaster ? ($isSource ? 0 : 1) : 2, $nodeID];
             }
@@ -929,14 +962,14 @@ class ImageEngineJob extends FOGBase
         return [] === $numbers ? null : self::_reason('archives', 0, implode(', ', $numbers));
     }
     /**
-     * Was every place clean for long enough? The first time it only stores
-     * when that began, by the clock of the database.
+     * Stores that every place is clean, and since when, by the clock of the
+     * database. The time stays until a place is not clean.
      *
      * @param array $job The job.
      *
-     * @return bool
+     * @return bool true when that is long enough
      */
-    private static function _isSettled(array $job): bool
+    private static function _settle(array $job): bool
     {
         $job = self::_write(
             $job,
@@ -1068,18 +1101,19 @@ class ImageEngineJob extends FOGBase
      */
     private static function _lock(?array $job, Image $Image, int $wait): ?callable
     {
-        $place = explode('|', (string)array_key_first($job['iejPlaces'] ?? []), 3);
-        $root = $place[2] ?? '/';
+        list($address, $root) = ImageEngineChange::placeOf((string)array_key_first($job['iejPlaces'] ?? []));
+        $root = '' === $root ? '/' : $root;
         return StorageNode::lockImageFiles(
             (int)$Image->get('id'),
-            $place[0],
+            $address,
             ImageVerify::imageFolder($root, $job['iejPath'] ?? $Image->get('path')) ?? $root,
             $wait
         );
     }
     /**
      * Stores that the job deletes from now on. No delete may run before this
-     * is stored: cancel() reads it to tell whether files can be gone.
+     * is stored: cancel() reads it to tell whether files can be gone. The
+     * reason of an earlier wait goes, because the job does not wait now.
      *
      * @param array  $job   The job.
      * @param string $state FILES or ARCHIVES.
@@ -1092,7 +1126,7 @@ class ImageEngineJob extends FOGBase
     {
         $job = self::_write(
             $job,
-            '`iejState` = ?, `iejStarted` = COALESCE(`iejStarted`, NOW()), `iejCleaned` = NULL',
+            '`iejState` = ?, `iejStarted` = COALESCE(`iejStarted`, NOW()), `iejCleaned` = NULL, `iejReason` = NULL',
             [$state]
         );
         if (null !== $job && null === $job['iejStarted']) {
@@ -1113,7 +1147,7 @@ class ImageEngineJob extends FOGBase
     {
         // A pass runs each minute: one line for a reason that stays.
         if ($reason !== $job['iejReason']) {
-            self::_log($job, sprintf(_('it waits: %s'), self::_logText($reason)));
+            self::_log(_('Change of the imaging engine of image %1$d waits: %2$s'), $job, self::_logText($reason));
         }
         self::_write(
             $job,
@@ -1138,7 +1172,7 @@ class ImageEngineJob extends FOGBase
             [self::FAILED, self::_encode($reason), self::storageNow(), $job['iejID'], self::FAILED]
         );
         if (1 === $stopped->rowCount()) {
-            self::_log($job, sprintf(_('it stopped: %s'), self::_logText($reason)));
+            self::_log(_('Change of the imaging engine of image %1$d stopped: %2$s'), $job, self::_logText($reason));
             self::_record(
                 Audit::IMAGE_ENGINE_DELETE_STOPPED,
                 $job,
@@ -1162,7 +1196,7 @@ class ImageEngineJob extends FOGBase
             // The error can be a lost connection. This lets the next
             // statement, and the next job, open a new one.
             self::$DB->ping();
-            self::_log($job, sprintf(_('an error stopped this try: %s'), $why));
+            self::_log(_('An error stopped this try to change the imaging engine of image %1$d: %2$s'), $job, $why);
             self::_wait($job, self::_reason('internal'));
         } catch (\Throwable $again) {
             self::logFault(self::LABEL . ': ' . $why . '; ' . $again->getMessage());
@@ -1290,23 +1324,6 @@ class ImageEngineJob extends FOGBase
         return '' !== ImagingEngine::stateRefusal($state);
     }
     /**
-     * Who asks, as Audit names the actor: never the user that an admin
-     * impersonates.
-     *
-     * @return string
-     */
-    private static function _user(): string
-    {
-        if (Identity::isImpersonating()) {
-            $name = Identity::realUserName();
-        } else {
-            $name = self::$FOGUser instanceof User && self::$FOGUser->isValid()
-                ? (string)self::$FOGUser->get('name')
-                : '';
-        }
-        return '' === $name ? Audit::MACHINE_ACTOR : $name;
-    }
-    /**
      * Writes an audit row as the service. A row that fails is not a failure
      * of the job.
      *
@@ -1331,25 +1348,30 @@ class ImageEngineJob extends FOGBase
                 )
             );
         } catch (\Throwable $e) {
-            self::_log($job, 'the audit row was not stored: ' . $e->getMessage());
+            self::_log(
+                _('The audit row for the change of the imaging engine of image %1$d was not stored: %2$s'),
+                $job,
+                $e->getMessage()
+            );
         }
     }
     /**
      * Writes one line to the log of the file delete queue.
      *
+     * @param string $text What happened, with %1$d for the image and %2$s for
+     *                     the detail.
      * @param array  $job  The job.
-     * @param string $text What happened.
+     * @param string $why  The detail.
      *
      * @return void
      */
-    private static function _log(array $job, string $text): void
+    private static function _log(string $text, array $job, string $why): void
     {
-        FileDeleter::outall(
-            sprintf(' * %s: %s', sprintf(_('Change of the imaging engine of image %d'), $job['iejImageID']), $text)
-        );
+        FileDeleter::outall(' * ' . sprintf($text, $job['iejImageID'], $why));
     }
     /**
-     * A reason for the log, which only an admin of the server reads.
+     * A reason for the log, which only an admin of the server reads. It has
+     * the code, not a text for a page.
      *
      * @param array $reason The reason.
      *
@@ -1357,7 +1379,7 @@ class ImageEngineJob extends FOGBase
      */
     private static function _logText(array $reason): string
     {
-        $node = $reason['nodeID'] > 0 ? sprintf(_('storage node %d'), $reason['nodeID']) : '';
+        $node = $reason['nodeID'] > 0 ? 'storage node ' . $reason['nodeID'] : '';
         return implode(', ', array_diff([$reason['code'], $node, $reason['what'], $reason['text']], ['']));
     }
     /**

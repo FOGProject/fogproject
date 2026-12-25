@@ -50,9 +50,10 @@ final class ImagingEngine
     const WIM_TASKS = [TaskType::DEPLOY, TaskType::DEPLOY_NO_SNAPINS, TaskType::CAPTURE];
     /**
      * Image::$dataState (#3690). READY is normal. AWAITING: the engine was
-     * changed (ImageEngineChange), and no capture, WIM import or remote pull
-     * is complete since then. CHANGING (#3643): FOG deletes the files of the
-     * image, and then changes its engine. An image in CHANGING, or in a value
+     * changed (ImageEngineChange), or that change was canceled after FOG began
+     * to delete the files (ImageEngineJob::cancel()), and no capture, WIM
+     * import or remote pull is complete since then. CHANGING (#3643): FOG
+     * deletes the files of the image, and then changes its engine. An image in CHANGING, or in a value
      * that is not here, cannot be used.
      */
     const DATA_READY = 0;

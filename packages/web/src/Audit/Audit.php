@@ -265,7 +265,7 @@ class Audit extends FOGBase
     const MAX_DETAIL = 512;
     /**
      * The synthetic actor for a write no person made. Also for one made during
-     * an impersonation when the administrator's name cannot be read (_actor()).
+     * an impersonation when the administrator's name cannot be read (actor()).
      *
      * FOGController::save()'s createdBy auto-fill uses this same constant
      * when no user is valid, so every table names the server the same way.
@@ -345,7 +345,7 @@ class Audit extends FOGBase
     {
         return [
             'correlationID' => self::correlationID(),
-            'createdBy' => $row['createdBy'] ?? self::_actor(),
+            'createdBy' => $row['createdBy'] ?? self::actor(),
             'ip' => (string)self::$remoteaddr,
             'authSource' => $row['authSource'] ?? self::_authSource(),
             'type' => (string)($row['type'] ?? ''),
@@ -734,11 +734,12 @@ class Audit extends FOGBase
         return $stored;
     }
     /**
-     * Who is acting, as far as this request knows.
+     * Who is acting, as far as this request knows. A row that names a user
+     * outside the audit log (ImageEngineJob) asks here too.
      *
      * @return string
      */
-    private static function _actor()
+    public static function actor()
     {
         // THE REAL ADMINISTRATOR, NEVER THE MASK. self::$FOGUser is a
         // reference to $GLOBALS['currentUser'], and Identity::bind() points

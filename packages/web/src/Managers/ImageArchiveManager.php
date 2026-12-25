@@ -1257,7 +1257,9 @@ class ImageArchiveManager extends FOGManagerController
     }
     /**
      * Deletes a `deleting` generation's rows: its manifest rows, then its
-     * archive row. The caller has seen its recipe folder gone.
+     * archive row. The caller has seen its recipe folder gone, or its storage
+     * node is disabled and FOGImageVerify deletes the folder when the node is
+     * enabled again, because no row keeps it (ImageEngineJob).
      *
      * @param array $row ['id', 'imageID', 'generation'], from rowsInState().
      *
