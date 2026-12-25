@@ -524,7 +524,6 @@ class User extends FOGController
                 );
             }
         );
-        $typeIsValid = true;
         $ident = (int)$tmpUser->get('id');
         if (!$tmpUser->isValid()) {
             $tmpUser = (new User())
@@ -587,20 +586,7 @@ class User extends FOGController
             $tmpUser->get('password')
         );
         $type = $tmpUser->get('type');
-        self::$HookManager->processEvent(
-            'USER_TYPE_HOOK',
-            ['type' => &$type]
-        );
-        self::$HookManager->processEvent(
-            'USER_TYPE_VALID',
-            [
-                'type' => &$type,
-                'typeIsValid' => &$typeIsValid
-            ]
-        );
-        if ($typeIsValid && !in_array($type, [0, 1])) {
-            $typeIsValid = false;
-        }
+        $typeIsValid = self::typeSignsIn($type);
         if (!$test
             || $ident < 0
             || !$tmpUser->isValid()
@@ -1548,6 +1534,7 @@ class User extends FOGController
         try {
             $this->_assertAuthSourceKeepsBreakGlass($taken);
             $this->_assertApiOnlyKeepsInteractiveLogin($taken);
+            $this->_assertTypeKeepsSignIn($taken);
             // Before the row is written, so a refusal leaves no half-made user.
             $this->assertAssignable();
             // Captured before the save, because that is what stamps the id on.
@@ -1572,18 +1559,47 @@ class User extends FOGController
         }
     }
     /**
-     * The sign-in source, or API-only, that this save newly sets on an account
-     * that exists. The two guards below judge exactly these, and only they
-     * need the last-administrator lock.
+     * Does a sign-in accept this account type?
+     *
+     * Plugins see it first: one maps its own types to 0 or 1, or refuses.
+     * The sign-in and the last-administrator guard both ask here, so they
+     * give one answer (#3791).
+     *
+     * @param mixed $type the stored users.uType; a plugin may rewrite it
+     *
+     * @return bool
+     */
+    public static function typeSignsIn(&$type)
+    {
+        $typeIsValid = true;
+        self::$HookManager->processEvent(
+            'USER_TYPE_HOOK',
+            ['type' => &$type]
+        );
+        self::$HookManager->processEvent(
+            'USER_TYPE_VALID',
+            [
+                'type' => &$type,
+                'typeIsValid' => &$typeIsValid
+            ]
+        );
+        return $typeIsValid && in_array($type, [0, 1]);
+    }
+    /**
+     * The sign-in source, API-only, or account type that no sign-in accepts,
+     * that this save newly sets on an account that exists. The three guards
+     * below judge exactly these, and only they need the last-administrator
+     * lock.
      *
      * Compared with the stored row, not with isDirty() alone: set() marks a
-     * field dirty when it holds the same value. Clearing either one only gives
-     * a sign-in back, so it is never here.
+     * field dirty when it holds the same value. A change that only gives a
+     * sign-in back is never here.
      *
      * @throws \Exception code 500 when the account cannot be read
      *
      * @return array the changes for Authorization::adminExistsGiven():
-     *               'authSources' => [id => source], 'apiOnly' => [id => true]
+     *               'authSources' => [id => source], 'apiOnly' => [id => true],
+     *               'types' => [id => type]
      */
     private function _signInTaken()
     {
@@ -1593,12 +1609,16 @@ class User extends FOGController
             ? trim((string)$this->get('authsource'))
             : '';
         $apiOnly = ($whole || $this->isDirty('apionly')) && $this->isAPIOnly();
-        if ('' === $source && !$apiOnly) {
+        // The column is an integer, so this is the value it will hold.
+        $type = $whole || $this->isDirty('type') ? (int)$this->get('type') : 0;
+        $asked = $type;
+        $typeBlocks = !self::typeSignsIn($asked);
+        if ('' === $source && !$apiOnly && !$typeBlocks) {
             return [];
         }
         $id = $this->_storedID();
         $rows = $id < 1 ? [] : self::_accountRows(
-            'SELECT `uAuthSource`, `uAPIOnly` FROM `users` WHERE `uId` = :value',
+            'SELECT `uAuthSource`, `uAPIOnly`, `uType` FROM `users` WHERE `uId` = :value',
             $id
         );
         $taken = [];
@@ -1610,6 +1630,9 @@ class User extends FOGController
         }
         if ($apiOnly && 0 === (int)$rows[0]['uAPIOnly']) {
             $taken['apiOnly'] = [$id => true];
+        }
+        if ($typeBlocks && $type !== (int)$rows[0]['uType']) {
+            $taken['types'] = [$id => $type];
         }
         return $taken;
     }
@@ -1697,6 +1720,29 @@ class User extends FOGController
         Authorization::assertLocalAdminRemains(
             ['apiOnly' => $taken['apiOnly']]
         );
+    }
+    /**
+     * Refuses to give the last administrator who can sign in, or the last one
+     * who needs no directory, an account type that no sign-in accepts
+     * (#3791). The result is the same as for API-only above.
+     *
+     * @param array $taken the answer of _signInTaken()
+     *
+     * @throws \Exception when that administrator would be lost
+     * @return void
+     */
+    private function _assertTypeKeepsSignIn(array $taken)
+    {
+        if (empty($taken['types'])) {
+            return;
+        }
+        $changes = ['types' => $taken['types']];
+        Authorization::assertInteractiveAdminRemains(
+            $changes,
+            'user',
+            array_keys($taken['types'])
+        );
+        Authorization::assertLocalAdminRemains($changes);
     }
     /**
      * Adds roles to the user.

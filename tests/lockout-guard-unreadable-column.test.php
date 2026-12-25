@@ -134,6 +134,8 @@ class ColumnFakeDB
             ];
         } elseif (false !== strpos($sql, '`uAPIOnly`')) {
             $this->_result = [['uID' => '1', 'uAPIOnly' => self::$apiOnly]];
+        } elseif (false !== strpos($sql, '`uType`')) {
+            $this->_result = [['uID' => '1', 'uType' => '0']];
         } elseif (false !== strpos($sql, 'FROM `users`')) {
             $this->_result = [['uID' => '1']];
         } elseif (false !== strpos($sql, 'FROM `roleUserAssoc`')) {
@@ -323,6 +325,13 @@ check(
 check(
     'uAPIOnly read fails: assertLocalAdminRemains throws too (#3747)',
     true === lockoutThrew($makeLocal),
+    $failures,
+    $checks
+);
+ColumnFakeDB::$failColumn = '`uType`';
+check(
+    'uType read fails: both asserts throw (#3791)',
+    true === lockoutThrew($makeInteractive) && true === lockoutThrew($makeLocal),
     $failures,
     $checks
 );

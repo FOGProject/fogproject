@@ -32,7 +32,8 @@
  *
  * #3747 adds the last administrator who can sign in without a directory: an
  * API-only account does not count as one, and that administrator cannot
- * become API-only.
+ * become API-only. #3791 adds an account type that no sign-in accepts, with the
+ * same two rules.
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
@@ -333,6 +334,34 @@ foreach ([
     $pdo->exec('UPDATE `users` SET `uAPIOnly` = 0 WHERE `uId` = 22');
     $r = wsafeRequest(__FILE__, $db, $method, $uri, $body);
     $t->check("allowed when a second one can sign in: $label, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $r['status'] < 300 && 0 === $there());
+}
+// An account type that no sign-in accepts locks the account out (#3791).
+$typeOf = static function ($id = 20) use ($pdo) {
+    return (int)$pdo->query("SELECT `uType` FROM `users` WHERE `uId` = $id")->fetchColumn();
+};
+foreach (['/fog/user/20' => '{"type":2}', '/fog/api/v1/user/20' => '{"type":2}', '/fog/user/join' => '{"ids":[20],"type":2}'] as $uri => $body) {
+    // The other administrator is API-only, so nobody could sign in.
+    $reset();
+    $pdo->exec('UPDATE `users` SET `uAPIOnly` = 1 WHERE `uId` = 21');
+    $r = wsafeRequest(__FILE__, $db, 'PUT', $uri, $body);
+    $t->check("PUT $uri type 2 on the last administrator who can sign in: refused, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $r['status'] >= 400 && false !== strpos($r['body'], $signIn) && 0 === $typeOf());
+    $apiLocal();
+    $r = wsafeRequest(__FILE__, $db, 'PUT', $uri, $body);
+    $t->check("PUT $uri type 2 on the last local administrator: refused, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $r['status'] >= 400 && false !== strpos($r['body'], $break) && 0 === $typeOf());
+    $reset();
+    $r = wsafeRequest(__FILE__, $db, 'PUT', $uri, $body);
+    $t->check("PUT $uri type 2 with a second administrator is stored, got " . $r['status'], $r['status'] < 300 && 2 === $typeOf());
+}
+// An administrator with such a type is not the one who remains.
+$reset();
+$pdo->exec('UPDATE `users` SET `uType` = 2 WHERE `uId` = 21');
+$r = wsafeRequest(__FILE__, $db, 'DELETE', '/fog/user/20');
+$t->check('DELETE user when the other administrator has type 2: refused, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), $r['status'] >= 400 && 1 === $there());
+// A type that signs in, and a type that is stored already, take nothing away.
+$apiLocal();
+foreach (['{"type":1}' => 1, '{"type":0,"display":"x"}' => 0] as $body => $want) {
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', $body);
+    $t->check("PUT $body on the last administrator is stored, got " . $r['status'], 200 === $r['status'] && $want === $typeOf());
 }
 // Nothing left to protect: an install with only directory administrators.
 $apiLocal();
