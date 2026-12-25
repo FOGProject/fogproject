@@ -5640,10 +5640,13 @@ class IpxeBootMenu extends BootMenuBase
                 break;
             default:
                 if (!$params) {
-                    if (preg_match('/(?:^|\s)mode=(?:manreg|autoreg)(?:\s|$)/', $type)
-                        && '1' === self::getSetting('FOG_REGISTRATION_SB_CONFIRM_REBOOT')
-                    ) {
-                        $type .= ' sbregconfirmreboot=1';
+                    $confirmReboot = self::intermediateRebootArg();
+                    if ($confirmReboot !== '') {
+                        $type .= " $confirmReboot";
+                        // Keep the registration-only flag for FOS with #303.
+                        if (preg_match('/(?:^|\s)mode=(?:manreg|autoreg)(?:\s|$)/', $type)) {
+                            $type .= ' sbregconfirmreboot=1';
+                        }
                     }
                     $Send = self::fastmerge(
                         $Send,

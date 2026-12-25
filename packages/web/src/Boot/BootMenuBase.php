@@ -73,7 +73,7 @@ abstract class BootMenuBase extends FOGBase
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
         'diskselect', 'fwfirst', 'fwafter', 'captureautorepair', 'wimcompress',
-        'cleanbootentries',
+        'cleanbootentries', 'confirmreboot',
         'wimindex', 'wimappliedbytes', 'wimrecovery',
     ];
     /**
@@ -1646,11 +1646,22 @@ abstract class BootMenuBase extends FOGBase
             // path (falseTasking) builds its own array, so it never
             // carries it.
             'taskinfo=1',
+            self::intermediateRebootArg(),
             $TaskType->get('kernelArgs'),
             isset($kargs) ? $kargs : '',
             self::$Host->get('kernelArgs'),
         ];
         return array_merge($args, $archiveArgs);
+    }
+
+    /**
+     * The same Boot Setting applies to menu boots and to FOS tasks.
+     */
+    protected static function intermediateRebootArg(): string
+    {
+        return '1' === self::getSetting('FOG_REGISTRATION_SB_CONFIRM_REBOOT')
+            ? 'confirmreboot=1'
+            : '';
     }
 
     /**
