@@ -276,7 +276,7 @@ $seed = static function () use ($pdo, $root) {
     foreach ([
         'nfsGroupMembers', 'storageNodePaths', 'images', 'imageGroupAssoc', 'tasks', 'imageManifestFiles',
         'imageVerifications', 'imageArchive', 'imageRestore', 'imageOnNode', 'multicastSessions', 'remoteImages',
-        'bootPins', 'contentTransfers', 'scheduledTasks', 'auditLog', 'globalSettings',
+        'bootPins', 'contentTransfers', 'scheduledTasks', 'auditLog', 'globalSettings', 'winpeMedia',
     ] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
@@ -366,9 +366,11 @@ $closed = static function (int $id, string $path): array {
     return ['code' => 'unknown', 'text' => "FOG cannot read $path on the storage node node$id. Check its permissions."];
 };
 $data = static function (int $id, string $path) use ($root): array {
-    return ['code' => 'data', 'text' => "This image has data: $root/$path on the storage node node$id. FOG cannot delete it here yet. Capture into a new image with the other engine instead."];
+    return ['code' => 'data', 'text' => "This image has data: $root/$path on the storage node node$id. FOG does not delete it. Capture into a new image with the other engine instead."];
 };
 $noNode = ['code' => 'no_node', 'text' => 'FOG found no enabled storage node to check.'];
+$https = 'A WIM image needs HTTPS: turn on "Serve images over HTTPS" on its storage nodes, and "Accept captures over HTTPS" on the node that takes the capture.';
+$winpe = 'A WIM image needs WinPE boot media, and FOG found no complete one that is set to "Use for WIM imaging". Turn on that setting for one on the WinPE Boot Media page.';
 $changedText = '409 The image or a storage node changed after the preview. Open the preview again.';
 
 // ----- 1. the preview of an image with no file
@@ -382,7 +384,7 @@ $t->check('from, to and name', ['partclone', 'wim', 'Win11'] === [$got['from'], 
 $t->check('the disabled node is named as not checked', ['node3'] === $got['notChecked']);
 $t->check(
     'the warning to WIM: ' . json_encode($got['warnings']),
-    ['A WIM image needs HTTPS: turn on "Serve images over HTTPS" on its storage nodes, and "Accept captures over HTTPS" on the node that takes the capture.'] === $got['warnings']
+    [$https, $winpe] === $got['warnings']
 );
 $t->check('a node of another storage group is asked too, the disabled one is not', ['10.0.0.1', '10.0.0.2'] === IecSsh::$hosts);
 $t->check(
@@ -399,6 +401,46 @@ $t->check(
     'the warning to Partclone names the kept values: ' . json_encode($got['warnings']),
     ['Image Type: Single Disk. Image Partition: Everything. Check them before the capture.'] === $got['warnings']
 );
+
+// The WinPE media (#3773): the check of the readiness box, to WIM only.
+$media = $sql(
+    'INSERT INTO `winpeMedia` (`wpmID`, `wpmName`, `wpmBcdSHA256`, `wpmBcdSize`, `wpmSdiSHA256`, `wpmSdiSize`,'
+    . ' `wpmWimSHA256`, `wpmWimSize`, `wpmWimImaging`)'
+    . " VALUES (1, 'pe', REPEAT('a', 64), 1, REPEAT('b', 64), 1, REPEAT('c', 64), 1, 1)"
+);
+foreach ([
+    'no media' => [static function () {
+    }, true],
+    'media that is set' => [$media, false],
+    'media that is not set' => [static function () use ($media, $pdo) {
+        $media();
+        $pdo->exec('UPDATE `winpeMedia` SET `wpmWimImaging` = 0');
+    }, true],
+    'media that is not complete' => [static function () use ($media, $pdo) {
+        $media();
+        $pdo->exec("UPDATE `winpeMedia` SET `wpmWimSHA256` = ''");
+    }, true],
+    'a failed read of the media' => [$sql('RENAME TABLE `winpeMedia` TO `winpeMedia_gone`'), true],
+] as $what => list($set, $warns)) {
+    $seed();
+    $set();
+    $got = $preview();
+    $t->check(
+        "to WIM, $what: " . json_encode($got),
+        is_array($got) && true === $got['allowed'] && ($warns ? [$https, $winpe] : [$https]) === $got['warnings']
+    );
+    $done = $change('wim', $got['token'] ?? '');
+    $t->check("to WIM, $what: a warning stops nothing: " . json_encode($done), 'wim' === ($done['engine'] ?? ''));
+    $got = $preview();
+    $t->check(
+        "to Partclone, $what: no warning about WinPE: " . json_encode($got),
+        is_array($got) && 1 === count($got['warnings']) && 0 === strpos($got['warnings'][0], 'Image Type: ')
+    );
+    if ('a failed read of the media' === $what) {
+        $pdo->exec('RENAME TABLE `winpeMedia_gone` TO `winpeMedia`');
+    }
+}
+$seed();
 $t->check('a missing image: 404', '404 No such image.' === $preview(99) && '404 No such image.' === $change('wim', 'x', 99));
 $pdo->exec("UPDATE `images` SET `imageEngine` = 'foo' WHERE `imageID` = 1");
 $t->check('an engine that FOG does not know: 409', '409 Unknown imaging engine.' === $preview() && '409 Unknown imaging engine.' === $change('wim', 'x'));
@@ -818,7 +860,7 @@ foreach ([
     $again = $change($to, $token);
     $t->check(
         "$what: a second post of the same token is refused: " . json_encode($again),
-        '409 This image already uses this imaging engine.' === $again && $after === $world()
+        '409 This image already uses this imaging engine. Reload the page.' === $again && $after === $world()
     );
     $t->check("$what: it can change back", '' !== $token && is_array($change($from, $preview()['token'])));
 }
@@ -832,7 +874,7 @@ foreach (['WIM', '', 'foo', 'partclone '] as $bad) {
     $got = $change($bad, $token);
     $t->check('the engine ' . json_encode($bad) . ' is refused: ' . $got, '400 Imaging engine must be partclone or wim.' === $got);
 }
-$t->check('the engine that it has is refused', '409 This image already uses this imaging engine.' === $change('partclone', $token));
+$t->check('the engine that it has is refused', '409 This image already uses this imaging engine. Reload the page.' === $change('partclone', $token));
 $t->check('no token is refused', '400 Open the preview first.' === $change('wim', ''));
 $t->check('a wrong token is refused', $changedText === $change('wim', str_repeat('0', 64)) && $changedText === $change('wim', 'x'));
 $t->check('none of them changes a thing', $before === $world());
@@ -969,7 +1011,7 @@ $mine = $change('wim', $token);
 $theirs = json_decode((string)fgets($pipes[1]), true);
 array_map('fclose', $pipes);
 proc_close($proc);
-$refusedTexts = ['409 This image already uses this imaging engine.', $changedText];
+$refusedTexts = ['409 This image already uses this imaging engine. Reload the page.', $changedText];
 $t->check(
     'of two changes at once one is done, and the other is refused: ' . json_encode([$mine, $theirs]),
     1 === count(array_filter([$mine, $theirs], 'is_array'))

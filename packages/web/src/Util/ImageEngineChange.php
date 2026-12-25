@@ -106,7 +106,7 @@ class ImageEngineChange extends FOGBase
             }
             $Image = self::_image($imageID);
             if ($engine === $Image->get('engine')) {
-                throw self::_refuse(_('This image already uses this imaging engine.'));
+                throw self::_refuse(_('This image already uses this imaging engine. Reload the page.'));
             }
             $nodes = self::_survey($Image)['nodes'];
             if ([] === $nodes) {
@@ -207,7 +207,7 @@ class ImageEngineChange extends FOGBase
             'allowed' => [] === $refusals,
             'token' => [] === $refusals ? self::_token($Image, $survey) : '',
             'refusals' => $refusals,
-            'warnings' => [self::_warning($Image, $to)],
+            'warnings' => self::_warnings($Image, $to),
             'schedules' => ImagingEngine::WIM === $to ? self::_schedules((int)$Image->get('id')) : [],
             'notChecked' => array_values(array_unique($notChecked))
         ];
@@ -571,7 +571,7 @@ class ImageEngineChange extends FOGBase
             return [
                 'code' => 'data',
                 'text' => sprintf(
-                    _('This image has data: %1$s on the storage node %2$s. FOG cannot delete it here yet. Capture into a new image with the other engine instead.'),
+                    _('This image has data: %1$s on the storage node %2$s. FOG does not delete it. Capture into a new image with the other engine instead.'),
                     $what,
                     $name
                 )
@@ -619,17 +619,28 @@ class ImageEngineChange extends FOGBase
      * @param Image  $Image The image.
      * @param string $to    The new engine.
      *
-     * @return string
+     * @return string[]
      */
-    private static function _warning(Image $Image, string $to): string
+    private static function _warnings(Image $Image, string $to): array
     {
-        return ImagingEngine::WIM === $to
-            ? _('A WIM image needs HTTPS: turn on "Serve images over HTTPS" on its storage nodes, and "Accept captures over HTTPS" on the node that takes the capture.')
-            : sprintf(
-                _('Image Type: %1$s. Image Partition: %2$s. Check them before the capture.'),
-                (string)$Image->getImageType()->get('name'),
-                (string)$Image->getImagePartitionType()->get('name')
-            );
+        if (ImagingEngine::WIM !== $to) {
+            return [
+                sprintf(
+                    _('Image Type: %1$s. Image Partition: %2$s. Check them before the capture.'),
+                    (string)$Image->getImageType()->get('name'),
+                    (string)$Image->getImagePartitionType()->get('name')
+                )
+            ];
+        }
+        $warnings = [
+            _('A WIM image needs HTTPS: turn on "Serve images over HTTPS" on its storage nodes, and "Accept captures over HTTPS" on the node that takes the capture.')
+        ];
+        // A read that failed is not READY, so it warns too. The text is true
+        // for both.
+        if (WimReadiness::READY !== WimReadiness::media()['state']) {
+            $warnings[] = _('A WIM image needs WinPE boot media, and FOG found no complete one that is set to "Use for WIM imaging". Turn on that setting for one on the WinPE Boot Media page.');
+        }
+        return $warnings;
     }
     /**
      * The active schedules of the image that a WIM image cannot run

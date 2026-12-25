@@ -691,9 +691,33 @@
         });
     }
 
-    function engineCall(sub, data, done) {
+    // As $.apiCall, but with no toast for an answer that worked: the dialog
+    // shows the preview (#3773). An error still shows its toast.
+    function engineAsk(method, url, data, cb) {
+        $.ajax({
+            type: method,
+            url: url,
+            cache: false,
+            data: data,
+            success: function(answer) {
+                // A page in place of JSON is an error too.
+                if (!answer || typeof answer !== 'object') {
+                    $.notifyFromAPI(answer);
+                    cb(true);
+                    return;
+                }
+                cb(null, answer);
+            },
+            error: function(jqXHR) {
+                $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+                cb(jqXHR, jqXHR.responseJSON);
+            }
+        });
+    }
+
+    function engineCall(call, sub, data, done) {
         var mySeq = ++engineSeq;
-        $.apiCall(
+        call(
             'post',
             '../management/index.php?node=' + Common.node + '&sub=' + sub,
             // NOT "id", for the reason the boot PIN request gives above.
@@ -714,7 +738,7 @@
         e.preventDefault();
         engineShow({question: engineI18n.loading});
         engineModal.modal('show');
-        engineCall('enginepreview', {}, function(answer, stale) {
+        engineCall(engineAsk, 'enginepreview', {}, function(answer, stale) {
             if (!stale) {
                 enginePreview(answer);
             }
@@ -726,7 +750,7 @@
             return;
         }
         engineSend.prop('disabled', true);
-        engineCall('changeengine', {engine: engineAnswer.to, token: engineAnswer.token}, function() {
+        engineCall($.apiCall, 'changeengine', {engine: engineAnswer.to, token: engineAnswer.token}, function() {
             // Also when the modal is closed by now: the engine is changed, so
             // this page shows the old one.
             window.location.reload();

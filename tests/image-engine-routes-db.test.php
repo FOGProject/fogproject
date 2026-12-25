@@ -228,9 +228,11 @@ $change = static function (string $api, $body, $id = 1, string $who = 'all', arr
 $why = static function (array $body): string {
     return (string)($body['errors'][0]['message'] ?? $body['error'] ?? $body['detail'] ?? '');
 };
-$data = "This image has data: $root/n1/linux on the storage node Main node. FOG cannot delete it here yet. Capture into a new image with the other engine instead.";
+$data = "This image has data: $root/n1/linux on the storage node Main node. FOG does not delete it. Capture into a new image with the other engine instead.";
 $changed = 'The image or a storage node changed after the preview. Open the preview again.';
-$same = 'This image already uses this imaging engine.';
+$same = 'This image already uses this imaging engine. Reload the page.';
+$https = 'A WIM image needs HTTPS: turn on "Serve images over HTTPS" on its storage nodes, and "Accept captures over HTTPS" on the node that takes the capture.';
+$winpe = 'A WIM image needs WinPE boot media, and FOG found no complete one that is set to "Use for WIM imaging". Turn on that setting for one on the WinPE Boot Media page.';
 $dead = 'FOG cannot connect to the storage node Main node, so it cannot check it for data. Start the node, or disable it in FOG if it is retired.';
 
 // ------------------------------------------- 1. the permissions and the routes
@@ -330,10 +332,21 @@ foreach (array_keys($apis) as $api) {
     list($status, $body, $ssh) = $preview($api);
     $want = [
         'from' => 'partclone', 'to' => 'wim', 'allowed' => true, 'token' => $body['token'] ?? null, 'refusals' => [],
-        'warnings' => ['A WIM image needs HTTPS: turn on "Serve images over HTTPS" on its storage nodes, and "Accept captures over HTTPS" on the node that takes the capture.'],
+        'warnings' => [$https, $winpe],
         'schedules' => ['Nightly lab'], 'notChecked' => ['Old node']
     ];
     $t->check("$api, the preview: $status " . json_encode($body), 200 === $status && $want === $body && $ssh);
+    $pdo->exec(
+        'INSERT INTO `winpeMedia` (`wpmID`, `wpmName`, `wpmBcdSHA256`, `wpmBcdSize`, `wpmSdiSHA256`, `wpmSdiSize`,'
+        . ' `wpmWimSHA256`, `wpmWimSize`, `wpmWimImaging`)'
+        . " VALUES (1, 'pe', REPEAT('a', 64), 1, REPEAT('b', 64), 1, REPEAT('c', 64), 1, 1)"
+    );
+    $with = $preview($api)[1];
+    $t->check(
+        "$api, with WinPE media only that warning is gone: " . json_encode($with),
+        array_merge($want, ['warnings' => [$https]]) === $with
+    );
+    $pdo->exec('DELETE FROM `winpeMedia`');
     $t->check("$api, the token names the state", $token === ($body['token'] ?? ''));
     list($status, $body, , $raw) = $preview($api, 1, 'edit');
     $t->check(

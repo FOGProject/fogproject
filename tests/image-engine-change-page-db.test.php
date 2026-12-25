@@ -378,8 +378,27 @@ $t->check(
     true === ($body['allowed'] ?? null) && 1 === preg_match('/\A[0-9a-f]{64}\z/', (string)($body['token'] ?? ''))
         && [] === ($body['refusals'] ?? null)
 );
-$t->check('a title and a message', 'Change Imaging Engine' === ($body['title'] ?? '') && '' !== (string)($body['msg'] ?? ''));
+// $.notifyFromAPI() reads these five.
+$toast = ['title' => 1, 'msg' => 1, 'error' => 1, 'info' => 1, 'warning' => 1];
+$t->check('no toast text (#3773): ' . json_encode($body), [] === array_intersect_key($body, $toast));
 $t->check('the preview changes no row and writes no audit row', $before === $rows() && 0 === $allAudits());
+$aboutWinpe = static function (array $body) {
+    return count(array_filter($body['warnings'] ?? [], static function ($text) {
+        return false !== strpos($text, 'set to "Use for WIM imaging"');
+    }));
+};
+$t->check('no WinPE media: one warning names the setting', 1 === $aboutWinpe($body) && 2 === count($body['warnings']));
+$pdo->exec(
+    'INSERT INTO `winpeMedia` (`wpmID`, `wpmName`, `wpmBcdSHA256`, `wpmBcdSize`, `wpmSdiSHA256`, `wpmSdiSize`,'
+    . ' `wpmWimSHA256`, `wpmWimSize`, `wpmWimImaging`)'
+    . " VALUES (1, 'pe', REPEAT('a', 64), 1, REPEAT('b', 64), 1, REPEAT('c', 64), 1, 1)"
+);
+$body = $preview()[1];
+$t->check('with WinPE media: only the HTTPS warning', 0 === $aboutWinpe($body) && 1 === count($body['warnings'] ?? []));
+$pdo->exec('DELETE FROM `winpeMedia`');
+$seed('Win11', 0, 'wim');
+$body = $preview()[1];
+$t->check('to Partclone: no WinPE warning', 'partclone' === ($body['to'] ?? '') && 0 === $aboutWinpe($body));
 
 $seed();
 $putData();
@@ -389,6 +408,7 @@ $t->check(
     'a file in the image folder: 200, not allowed, no token: ' . json_encode([$status, $body]),
     200 === $status && false === ($body['allowed'] ?? null) && '' === ($body['token'] ?? null)
 );
+$t->check('no toast text beside a refusal', [] === array_intersect_key($body, $toast));
 $t->check('with one refusal of code data', ['data'] === array_column($body['refusals'] ?? [], 'code'));
 $t->check('and nothing changed', $before === $rows() && 0 === $allAudits());
 
@@ -434,7 +454,7 @@ foreach ([
     'an empty engine' => ['', $token, 400, $engineText],
     // filter_input() answers false for an array.
     'an array as the engine' => [false, $token, 400, $engineText],
-    'the same engine' => ['partclone', $token, 409, 'This image already uses this imaging engine.'],
+    'the same engine' => ['partclone', $token, 409, 'This image already uses this imaging engine. Reload the page.'],
 ] as $what => list($engine, $sent, $code, $text)) {
     list($status, $body) = $change($engine, $sent);
     $t->check(
@@ -552,6 +572,15 @@ if (null !== $modal) {
     $send = $doc->getElementById('image-engine-send');
     $t->check('the send button is hidden at first', null !== $send && in_array('d-none', $classes($send), true));
 }
+$i18n = $doc->getElementById('image-engine-text');
+$i18n = null === $i18n ? [] : (array)json_decode($i18n->getAttribute('data-i18n'), true);
+$t->check(
+    'the dialog says what happens to the copies of other FOG servers: ' . json_encode($i18n['reset'] ?? null),
+    false !== strpos(
+        (string)($i18n['reset'] ?? ''),
+        'stops the copies of this image that other FOG servers make now.'
+    )
+);
 $t->check('state 0 has no banner', null === $doc->getElementById('image-no-data'));
 
 $html = $render(['image.view']);
