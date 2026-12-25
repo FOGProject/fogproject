@@ -452,7 +452,13 @@ foreach ([
         ['img5', '/far', [9 => 'img5']], 'img5', static function () use ($pdo) {
             $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/disk' WHERE `ngmID` = 1");
             $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/images' WHERE `ngmID` = 2");
-        }, FileDeleter::DELETED, ''
+        }, FileDeleter::USED, $live9
+    ],
+    'the FTP path of this record is a link, and the FTP user of the other one is chrooted' => [
+        ['branch/win', '/branch', [9 => 'win']], 'branch/win', static function () use ($pdo) {
+            $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/data/images' WHERE `ngmID` = 1");
+            $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/images/branch' WHERE `ngmID` = 2");
+        }, FileDeleter::USED, $live9
     ],
     'only the image itself, on two records' => [['img5', '/images'], 'img5', static function () use ($pdo) {
         $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (5, 2, 0)');
@@ -503,19 +509,14 @@ $second('img5', '/images/img5/x');
 $check('this record has a chrooted FTP user, a store is in the folder', $run(), FileDeleter::USED, [], 'the image store /images/img5/x of');
 $node->ftppath = '/images';
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/images' WHERE `ngmID` = 1");
-// A name that nobody can resolve hides that two records are one machine. The
-// log names the record, once, and nothing is refused.
-$faults = (string)ini_get('error_log');
+// A name that nobody can resolve hides that two records are one machine. When
+// that record needs the folder, it stays (#3882). Else the name is not asked.
 $second('img5', '/images', [9 => 'img5'], 'gone.invalid');
-ini_set('error_log', $log . '.faults');
 $out = $run();
-$second('img5', '/images', [9 => 'img5'], 'gone.invalid');
-$run();
-$said = (string)@file_get_contents($log . '.faults');
-@unlink($log . '.faults');
-ini_set('error_log', $faults);
-$check('a record whose name does not resolve: no refusal', $out, FileDeleter::DELETED, ['/images/img5']);
-$t->check("one line names that record: $said", 1 === substr_count($said, 'gone.invalid') && 1 === substr_count($said, ' n2 '));
+$check('a record whose name does not resolve needs the folder', $out, FileDeleter::FAILED, [], 'gone.invalid (storage node n2) are one machine');
+$t->check('that is tried again', $out['retry']);
+$second('img5', '/images', [9 => 'other'], 'gone.invalid');
+$check('a record whose name does not resolve does not need it', $run(), FileDeleter::DELETED, ['/images/img5'], '');
 // A restore between the two reads.
 $second('branch/win', '/images/branch');
 binImage($pdo, 9, 'binned', 'win', 2);

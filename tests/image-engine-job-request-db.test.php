@@ -188,11 +188,11 @@ $rename = static function (string $path) use ($rig) {
         $rig->db->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 1')->execute([$path]);
     };
 };
-// A disabled record in group 3 with the address of node 1.
-$record = static function (string $store) use ($sql) {
+// A disabled record in group 3, with the address of node 1 by default.
+$record = static function (string $store, string $host = '10.0.0.1') use ($sql) {
     return $sql(
         'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`)'
-        . " VALUES (6, 'node6', 3, '$store', '0', '10.0.0.1')"
+        . " VALUES (6, 'node6', 3, '$store', '0', '$host')"
     );
 };
 // what => [setup, the code of each refusal => its text]. Image 1 has a file.
@@ -236,6 +236,12 @@ $cases = [
     'only this image has the folder through a second record of the machine' => [
         $both($record("$root/n1"), $sql('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`) VALUES (1, 3)')), []
     ],
+    'an image store in the folder, through a record that nobody can place' => [
+        $record("$root/n1/win11", 'gone.invalid'),
+        ['unknown' => 'FOG cannot tell whether another storage node is the same machine as node1 and still needs '
+            . "$root/n1/win11. The FOG log names that storage node. Correct its address first."]
+    ],
+    'a record that nobody can place, with another folder' => [$record("$root/n1/win12", 'gone.invalid'), []],
     // Not the text for 'pool', which has the admin delete the folder.
     'files in another storage pool that someone needs' => [
         $both($put('p2/win11/f', 'p2/.mntcheck'), $record("$root/p2/win11"), $sql(

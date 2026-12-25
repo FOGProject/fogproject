@@ -6,7 +6,7 @@
  * own. It creates the database fog_directory_test_<pid> on the server FOG_TEST_DSN
  * names, builds the tables the directory code reads (hosts, hostDirectory as
  * schema 446 had it plus the schema 447 ALTERs, directoryPlacementIntent from
- * schema 448, tasks, agentEnrollment) and
+ * schema 448, tasks, an empty taskTypes, agentEnrollment) and
  * leaves host 7 ("B") with an empty hostDirectory row. It never touches any
  * other database: every statement below runs after DATABASE() is checked.
  *
@@ -63,11 +63,11 @@ $fake->pdo = $pdo;
 
 $manifest = require dirname(__DIR__, 2) . '/packages/web/commons/schema-expected.php';
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
-foreach (['hostDirectory', 'hosts', 'hostAgents', 'multicastSessions', 'tasks', 'agentEnrollment', 'globalSettings', 'directoryPlacementIntent'] as $table) {
+foreach (['hostDirectory', 'hosts', 'hostAgents', 'multicastSessions', 'tasks', 'taskTypes', 'agentEnrollment', 'globalSettings', 'directoryPlacementIntent'] as $table) {
     $pdo->exec('DROP TABLE IF EXISTS `' . $table . '`');
 }
 // globalSettings: the application's own PDODB reads it on every model load.
-foreach (['hosts', 'hostAgents', 'multicastSessions', 'tasks', 'agentEnrollment', 'globalSettings'] as $table) {
+foreach (['hosts', 'hostAgents', 'multicastSessions', 'tasks', 'taskTypes', 'agentEnrollment', 'globalSettings'] as $table) {
     $pdo->exec(portableCreate($pdo, $manifest['tables'][$table]['create']));
 }
 if (!function_exists('directorySeat')) {

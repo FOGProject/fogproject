@@ -715,7 +715,13 @@ class ImageEngineJob extends FOGBase
                     $code = 'data_back';
                     if (self::PLACE_CLEAN !== $was) {
                         // The text for 'new_data' has the admin remove them.
-                        $isNeeded = '' !== ImageEngineChange::userOf($Image, $asked['node'], $store, $folder, $binNeeds);
+                        try {
+                            $isNeeded = '' !== ImageEngineChange::userOf($Image, $asked['node'], $store, $folder, $binNeeds);
+                        } catch (\Exception $e) {
+                            // Nobody can tell, so nobody may remove them.
+                            self::logFault(sprintf('Engine change of image %d: %s', $job['iejImageID'], $e->getMessage()));
+                            $isNeeded = true;
+                        }
                         $code = $isNeeded ? 'used' : 'new_data';
                     }
                     $seen['stop'] = $seen['stop'] ?? self::_reason($code, $nodeID, $folder);

@@ -399,19 +399,22 @@ $rig->settled();
 $rig->pass();
 $t->check('and the engine stays: ' . $engine(), BUSY === $engine());
 // New files that something else needs: the admin must not remove them.
-$rig->seed();
-$rig->put('n1/win11/f');
-$rig->request();
-$rig->put('n2/win11/f');
-$rig->sql(
-    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`)'
-    . " VALUES (6, 'node6', 3, '$root/n2/win11', '0', '10.0.0.2')"
-);
-$rig->pass();
-$t->check(
-    'new files that something else needs: ' . $rig->now(),
-    'failed used 2 n2/win11' === $rig->now() && [] === $deletes() && $rig->has('n2/win11/f')
-);
+// The same when nobody can tell whether that node is this machine.
+foreach (['10.0.0.2', 'gone.invalid'] as $host) {
+    $rig->seed();
+    $rig->put('n1/win11/f');
+    $rig->request();
+    $rig->put('n2/win11/f');
+    $rig->sql(
+        'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`)'
+        . " VALUES (6, 'node6', 3, '$root/n2/win11', '0', '$host')"
+    );
+    $rig->pass();
+    $t->check(
+        "new files that something else needs ($host): " . $rig->now(),
+        'failed used 2 n2/win11' === $rig->now() && [] === $deletes() && $rig->has('n2/win11/f')
+    );
+}
 // Two nodes with one address and one store are one place.
 $rig->seed();
 $rig->node(2, "`ngmHostname` = '10.0.0.1', `ngmFTPPath` = '$root/n1/'");

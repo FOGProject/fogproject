@@ -59,11 +59,24 @@ writeFogConfig() { exit 42; }
 # to.
 repoGit() { echo 2222222; }
 schemaStateInDB() { :; }
-# The storage account owns service/ipxe on a server. Here one user owns all.
-_asSvc() { "$@"; }
-# The only query of the steps below: the name of the iPXE background.
+# The storage account owns service/ipxe on a server. Here one user owns all. The
+# account reaches the copies in $fogprogramdir only when others may enter it.
+_asSvc() {
+    [[ $* != *"$fogprogramdir"/* || $(stat -c %A "$fogprogramdir") == *x ]] || return 1
+    "$@"
+}
+# The only query of the steps below: the name of the iPXE background. The last
+# argument is the database, and the account of this server can read only
+# $readabledb.
+DB_name=fog
 sqlclient=sqlstub
-sqlstub() { echo bg.png; }
+sqlstub() {
+    if [[ ${*: -1} != "$readabledb" ]]; then
+        echo "ERROR 1044 (42000): Access denied to database '${*: -1}'" >&2
+        return 1
+    fi
+    echo "$bgsetting"
+}
 
 # The web steps of the two install paths, in the order of installfog.sh.
 steps() {
@@ -71,7 +84,7 @@ steps() {
         NF != 1 { next }
         $1 == "configureMySql" { full = 1 }
         (path == "full") != (full == 1) { next }
-        $1 ~ /^(backupReports|backupPreservedCustomizations|configure(Min)?Httpd|installFOGServices|restoreReports|updateDB|restorePreservedCustomizations|_finishWebBackup)$/ { print $1 }'
+        $1 ~ /^(backupReports|backupPreservedCustomizations|configure(Min)?Httpd|installFOGServices|restoreReports|updateDB|configureTFTPandPXE|restorePreservedCustomizations|_finishWebBackup)$/ { print $1 }'
 }
 fullsteps=$(steps full)
 nodesteps=$(steps node)
@@ -103,7 +116,10 @@ reset() {
     failssl=""
     failservices=""
     faildb=""
+    failtftp=""
     full=""
+    bgsetting=bg.png
+    nodereads=fog_node
     customizationsDir=""
     apachelogdir="$box"
     apacheerrlog="$box"
@@ -133,9 +149,14 @@ mkweb() {
 # bin/revertfog.sh would list as a backup while the copy runs. With $full all
 # web steps of a full server run, or those of a storage node when it is "node".
 # $failssl then stops them at createSSLCA, the last step that reads the backup,
-# $failservices at installFOGServices, before restoreReports, and $faildb at
-# updateDB, before restorePreservedCustomizations.
+# $failservices at installFOGServices, before restoreReports, $faildb at
+# updateDB, and $failtftp at configureTFTPandPXE, the step before
+# restorePreservedCustomizations on both paths.
 run() {
+    # A full server reads its own database. A storage node reads $nodereads.
+    FOG_install_type=N
+    readabledb=$DB_name
+    [[ $full == node ]] && FOG_install_type=S && readabledb=$nodereads
     seen="$work/seen"
     : > "$seen"
     rm -f "$work/marked-at-ssl"
@@ -151,6 +172,7 @@ run() {
             }
             installFOGServices() { [[ -z $failservices ]] || exit 1; }
             updateDB() { [[ -z $faildb ]] || exit 1; }
+            configureTFTPandPXE() { [[ -z $failtftp ]] || exit 1; }
             _warnPhpUploadOverrides() { :; }
             _phpScanDir() { :; }
             chown() { :; }
@@ -656,27 +678,124 @@ for path in 1 node; do
 done
 
 # --- the admin's iPXE files, which restorePreservedCustomizations() puts back -
-# A web folder with an iPXE background of the admin, and a release that ships
-# another one.
+# A web folder with the admin's own iPXE files, and a release that ships another
+# background and another refind.conf. $1 is the install path, as in $full.
 mkcustom() {
+    local ipxe="$webdirdest/service/ipxe"
     mkweb "$webdirdest" live
-    mkdir -p "$webdirdest/service/ipxe" "$webdirsrc/service/ipxe"
-    echo mine > "$webdirdest/service/ipxe/bg.png"
-    echo stock > "$webdirsrc/service/ipxe/bg.png"
-    full=1
+    mkdir -p "$ipxe" "$webdirsrc/service/ipxe"
+    echo mine | tee "$ipxe/bg.png" "$ipxe/refind.conf" "$ipxe/mykernel" "$ipxe/myinit.xz" > /dev/null
+    echo stock | tee "$webdirsrc/service/ipxe/bg.png" "$webdirsrc/service/ipxe/refind.conf" > /dev/null
+    full=${1:-1}
 }
-reset "a stop before the customizations are restored"
+# Each file of $2... in the web folder $1 holds the admin's bytes.
+mine() {
+    local f
+    for f in "${@:2}"; do
+        [[ $(cat "$1/service/ipxe/$f" 2>/dev/null) == mine ]] || return 1
+    done
+}
+for path in 1 node; do
+    reset "a stop before the customizations are restored, path '$path'"
+    mkcustom $path
+    failtftp=1
+    run
+    [[ $rc -eq 1 && $(cat "$webdirdest/service/ipxe/bg.png") == stock && -f $backup/$marker ]]
+    check "run 1 stops without the background, and its backup keeps the marker (exit $rc)" $?
+    failtftp=""
+    run
+    [[ $rc -eq 0 ]] && mine "$(dated)" bg.png refind.conf mykernel myinit.xz
+    check "after run 2 the files are still in the kept backup (exit $rc)" $?
+    named "$(dated)" "...OK"
+    check "run 2 says where that is" $?
+
+    reset "the customizations are restored, path '$path'"
+    mkcustom $path
+    run
+    [[ $rc -eq 0 ]] && mine "$webdirdest" bg.png
+    check "the background is back (exit $rc)" $?
+    mine "$webdirdest" refind.conf
+    check "refind.conf is back" $?
+    mine "$webdirdest" mykernel myinit.xz
+    check "the kernel and the init are back" $?
+    unmarked "$backup"
+    check "the marker is gone" $?
+done
+
+reset "a stop at the schema update"
 mkcustom
 faildb=1
 run
-[[ $rc -eq 1 && $(cat "$webdirdest/service/ipxe/bg.png") == stock && -f $backup/$marker ]]
-check "run 1 stops without the background, and its backup keeps the marker (exit $rc)" $?
-faildb=""
+[[ $rc -eq 1 && -f $backup/$marker ]]
+check "the marker stays (exit $rc)" $?
+
+# --- what a storage node does not have ---------------------------------------
+# The setting names a file that FOG ships too, so no other step brings it back.
+mkrenamed() {
+    mkcustom node
+    bgsetting=bgdark.png
+    echo mine > "$webdirdest/service/ipxe/bgdark.png"
+    echo stock > "$webdirsrc/service/ipxe/bgdark.png"
+}
+# The main server of a node that reads "fog" has not built the views yet.
+for reads in fog_node fog; do
+    reset "a node reads the name of the background from the database '$reads'"
+    mkrenamed
+    nodereads=$reads
+    run
+    [[ $rc -eq 0 ]] && mine "$webdirdest" bgdark.png && unmarked "$backup"
+    check "that background is back (exit $rc)" $?
+done
+
+reset "a node cannot read the name of the background"
+mkcustom node
+nodereads=""
 run
-[[ $rc -eq 0 && $(cat "$(dated)/service/ipxe/bg.png" 2>/dev/null) == mine ]]
-check "after run 2 the background is still in the kept backup (exit $rc)" $?
-named "$(dated)" "...OK"
-check "run 2 says where that is" $?
+[[ $rc -eq 0 ]] && mine "$webdirdest" bg.png refind.conf
+check "the default background is back and the install goes on (exit $rc)" $?
+[[ -f $backup/$marker && $out == *"some optional files could not be backed up, look in $backup"* ]]
+check "the backup keeps the marker, because another file can be the background" $?
+
+for path in 1 node; do
+    reset "a planted link in the kernel snapshot, path '$path'"
+    mkcustom $path
+    echo secret > "$box/victim"
+    chmod 0600 "$box/victim"
+    ln -s "$box/victim" "$webdirdest/service/ipxe/planted"
+    run
+    [[ -L $fogprogramdir/customizations/kernel-backups/gen-1/planted ]]
+    check "run 1 stores the link" $?
+    # The same bytes, so the snapshot is not rotated, and an open mode.
+    rm -f "$webdirdest/service/ipxe/planted"
+    echo secret > "$webdirdest/service/ipxe/planted"
+    chmod 0666 "$webdirdest/service/ipxe/planted"
+    run
+    [[ $rc -eq 0 && $(stat -c %a "$box/victim") == 600 ]]
+    check "run 2 does not write through it (exit $rc)" $?
+done
+
+reset "a node whose program folder is closed to the storage account"
+mkcustom node
+chmod 0750 "$fogprogramdir"
+run
+[[ $rc -eq 0 ]] && mine "$webdirdest" bg.png refind.conf mykernel && unmarked "$backup"
+check "the files are back (exit $rc)" $?
+
+reset "a node with no iPXE folder"
+mkweb "$webdirdest" live
+full=node
+run
+[[ $rc -eq 0 && $out != *"Failed"* ]] && unmarked "$backup"
+check "the install goes on (exit $rc)" $?
+
+for reads in fog_node ""; do
+    reset "the first install of a node that reads the database '$reads'"
+    full=node
+    nodereads=$reads
+    run
+    [[ $rc -eq 0 && $out != *"Failed"* && $out != *"could not be backed up"* ]]
+    check "the install goes on and names no backup (exit $rc)" $?
+done
 
 reset "a customization cannot be restored"
 mkcustom
@@ -691,7 +810,6 @@ check "all markers stay" $?
 
 reset "an optional iPXE file cannot be copied aside"
 mkcustom
-echo mine > "$webdirdest/service/ipxe/refind.conf"
 failcp=legacy
 run
 [[ $rc -eq 0 && $out == *"some optional files could not be backed up, look in $backup"* ]]
@@ -699,20 +817,14 @@ check "the installer goes on and names the backup (exit $rc)" $?
 [[ -f $backup/$marker && $(cat "$backup/service/ipxe/refind.conf") == mine ]]
 check "the backup holds the file and keeps the marker" $?
 
-reset "the customizations are restored"
-mkcustom
-run
-[[ $rc -eq 0 && $(cat "$webdirdest/service/ipxe/bg.png") == mine ]] && unmarked "$backup"
-check "the background is back and the marker is gone (exit $rc)" $?
-
 # On both paths the marker is removed directly after the last restore.
 scenario="bin/installfog.sh"
-[[ $(echo $nodesteps) == "backupReports configureMinHttpd restoreReports _finishWebBackup installFOGServices" ]]
-check "a storage node removes the marker after restoreReports" $?
-[[ $(echo $fullsteps) == "backupReports backupPreservedCustomizations configureHttpd installFOGServices restoreReports updateDB restorePreservedCustomizations _finishWebBackup" ]]
+[[ $(echo $nodesteps) == "backupReports backupPreservedCustomizations configureMinHttpd restoreReports configureTFTPandPXE restorePreservedCustomizations _finishWebBackup installFOGServices" ]]
+check "a storage node removes the marker after restorePreservedCustomizations" $?
+[[ $(echo $fullsteps) == "backupReports backupPreservedCustomizations configureHttpd installFOGServices restoreReports updateDB configureTFTPandPXE restorePreservedCustomizations _finishWebBackup" ]]
 check "a full server removes the marker after restorePreservedCustomizations" $?
 before=$(sed 's/#.*//' "$root/bin/installfog.sh" | awk 'NF { if ($1 == "_finishWebBackup") print last; last = $1 }')
-[[ $(echo $before) == "restoreReports restorePreservedCustomizations" ]]
+[[ $(echo $before) == "restorePreservedCustomizations restorePreservedCustomizations" ]]
 check "nothing is between the two" $?
 
 # --- more than one stopped run -----------------------------------------------

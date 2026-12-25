@@ -712,7 +712,12 @@ class ImageEngineChange extends FOGBase
             $Node = $survey['nodes'][$found['nodeID']]['node'];
             $name = (string)$Node->get('name');
             // First: the text for 'pool' has the admin delete the folder.
-            $isNeeded = '' !== self::userOf($Image, $Node, $found['store'], $found['folder'], $binNeeds);
+            try {
+                $isNeeded = '' !== self::userOf($Image, $Node, $found['store'], $found['folder'], $binNeeds);
+            } catch (\DomainException $e) {
+                $add(true, 'unknown', self::_unsure($name, $found['folder'], $e)['what']);
+                continue;
+            }
             $add($isNeeded, 'needed', self::_neededText($found['folder'], $name));
             // FileDeleter::deleteOnNode() knows only this path.
             if ($found['store'] !== self::_root((string)$Node->get('ftppath'))) {
@@ -1061,6 +1066,9 @@ class ImageEngineChange extends FOGBase
             foreach ($folders as $folder) {
                 try {
                     $code = $codeOf($folder);
+                } catch (\DomainException $e) {
+                    $copies[] = self::_unsure((string)$Node->get('name'), $folder, $e);
+                    continue;
                 } catch (\Exception $e) {
                     $copies[] = self::_unreadable((string)$Node->get('name'), $folder, $e->getMessage());
                     continue;
@@ -1087,6 +1095,29 @@ class ImageEngineChange extends FOGBase
         return [
             'code' => 'unknown',
             'what' => sprintf(_('FOG cannot read %1$s on the storage node %2$s. Check its permissions.'), $what, $name)
+        ];
+    }
+    /**
+     * The finding for a folder that a storage node record needs, when nobody
+     * can tell whether that record is the same machine (#3882). Only the log
+     * names the record: the user may not be allowed to see it.
+     *
+     * @param string           $name The name of the node.
+     * @param string           $what The folder.
+     * @param \DomainException $e    From StoragePaths::folderNeededBy().
+     *
+     * @return array 'code' and 'what'
+     */
+    private static function _unsure(string $name, string $what, \DomainException $e): array
+    {
+        self::_log($name, "$what: " . $e->getMessage());
+        return [
+            'code' => 'unknown',
+            'what' => sprintf(
+                _('FOG cannot tell whether another storage node is the same machine as %2$s and still needs %1$s. The FOG log names that storage node. Correct its address first.'),
+                $what,
+                $name
+            )
         ];
     }
     /**
