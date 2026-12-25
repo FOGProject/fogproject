@@ -23328,9 +23328,21 @@ writeKeaSample() {
     optdata="${optdata}$(_keaListOptions)"
     # Full reference: base classes + Apple BSDP, plus the commented-out
     # boot-file fallbacks. The admin can trim as needed.
-    _writeKeaConfig "$target" "$(_keaBaseClasses),
+    # #3731: the web user owns the web folder, so it can put a link at this
+    # name, and root would write through it. Remove the name first, and let
+    # noclobber refuse a link that comes back before the write.
+    (
+        if [[ -n $webdirdest ]]; then
+            rm -f -- "$target"
+            set -C
+        fi
+        _writeKeaConfig "$target" "$(_keaBaseClasses),
 $(_keaAppleClass)
 $(_keaBootFileFallbackComment)"
+    )
+    # #3731: this write runs after configureHttpd set the owner of the web
+    # folder. -h: change the name itself, never the target of a link.
+    [[ -n $webdirdest && -e $target ]] && chown -h ${apacheuser}:${apacheuser} "$target" >>$error_log 2>&1
     if [[ -s $target ]]; then
         echo
         echo " * A sample Kea DHCP config for a dedicated/external DHCP server was"
