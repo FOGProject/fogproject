@@ -595,15 +595,27 @@ backupPreservedCustomizations() {
     # runs after configureHttpd() -- so this errors into $error_log and leaves
     # $bgfile empty, which is treated exactly like "nothing customized". No
     # special-casing needed for a fresh install.
-    bgfile=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
-        --execute="SELECT settingValue FROM globalSettings WHERE settingKey='FOG_IPXE_BG_FILE'" \
-        ${DB_name} 2>>$error_log)
+    #
+    # A storage node reads the settings from the views in ${DB_name}_node, and
+    # from ${DB_name} only while the main server has not built the views
+    # (ADR 0063). The node's web server uses the same order.
+    local db
+    local -a settingsdbs=("${DB_name}")
+    [[ ${FOG_install_type} == [Ss] ]] && settingsdbs=("${DB_name}_node" "${DB_name}")
+    for db in "${settingsdbs[@]}"; do
+        bgfile=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
+            --execute="SELECT settingValue FROM globalSettings WHERE settingKey='FOG_IPXE_BG_FILE'" \
+            "$db" 2>>$error_log) && break
+    done
     # Strip surrounding whitespace, and treat mysql's literal NULL output as
     # empty -- an unset settingValue comes back as the four characters "NULL"
     # under -N, which would otherwise be looked for as a filename.
     bgfile="${bgfile#"${bgfile%%[![:space:]]*}"}"
     bgfile="${bgfile%"${bgfile##*[![:space:]]}"}"
     [[ $bgfile == NULL ]] && bgfile=""
+    # A node that gets no name keeps the file with the default name. FOG ships
+    # one too, so the kernel snapshot below skips it and it would be lost.
+    [[ -z $bgfile && ${FOG_install_type} == [Ss] ]] && bgfile="bg.png"
     # basename guards against a settingValue containing a path: this string
     # reaches a cp destination, and "../../something" would write outside the
     # backup directory entirely.
@@ -790,6 +802,11 @@ restorePreservedCustomizations() {
     _resolveCustomizationsDir
     local ipxedir="${webdirdest}service/ipxe"
     local f st=0
+
+    # The storage account reads the copies through $fogprogramdir, which an
+    # install under umask 027 left closed. installFOGServices() opens it, but on
+    # a storage node that runs after this step.
+    chmod a+x "$fogprogramdir" >>$error_log 2>&1
 
     # Every copy into $ipxedir runs as the storage account, which owns it
     # (configureTFTPandPXE). cp writes through a link at its destination, so a
@@ -18811,10 +18828,9 @@ _dateKeptWebBackups() {
 }
 # Removes $webbackupmarker, so the next run of the same release can replace the
 # backup. bin/installfog.sh calls it directly after the last step that puts the
-# admin's files back: restorePreservedCustomizations() on a full server,
-# restoreReports() on a storage node. Until then a stopped run keeps its
-# backup, because the next run makes the other copies of those files again from
-# the half-built web folder.
+# admin's files back, restorePreservedCustomizations(). Until then a stopped
+# run keeps its backup, because the next run makes the other copies of those
+# files again from the half-built web folder.
 #
 # In the dated backups, which this run named, it becomes $webbackupkept: a later
 # run does not name them again. The date of the folder stays, because
