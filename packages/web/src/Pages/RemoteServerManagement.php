@@ -217,6 +217,7 @@ class RemoteServerManagement extends FOGPage
                     'schedule-enabled' => _('Enable scheduled Apply'),
                     'schedule-interval' => _('Interval in minutes'),
                     'schedule-hosts' => _('Hosts, MAC addresses, and inventory'),
+                    'apply-image-assignments' => _('Apply host image assignments'),
                     'schedule-groups' => _('Groups'),
                     'schedule-group-ids' => _('Source group IDs'),
                     'schedule-group-help' => _('Leave empty for all visible records. When hosts are selected, the chosen groups include their visible hosts.'),
@@ -231,6 +232,7 @@ class RemoteServerManagement extends FOGPage
                     'schedule-conflicts' => _('Conflicts'),
                     'schedule-pending' => _('Pending'),
                     'schedule-missing' => _('No longer visible'),
+                    'schedule-unshared' => _('Image assignments not shared'),
                     'schedule-state-off' => _('Off'),
                     'schedule-state-waiting' => _('Waiting'),
                     'schedule-state-due' => _('Due'),
@@ -2738,13 +2740,19 @@ class RemoteServerManagement extends FOGPage
             }
             $id = (int)self::requestParam('id', 0);
             $site = (int)self::requestParam('site', 0);
-            [$row, $snapshot, $result] = RemoteApplySchedule::withPeer($id, static function (callable $held) use ($id, $site): array {
+            $assignments = '1' === (string)self::requestParam('imageAssignments', '');
+            [$row, $snapshot, $result] = RemoteApplySchedule::withPeer($id, static function (callable $held) use ($id, $site, $assignments): array {
                 $row = self::_serverRow($id);
                 if (1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
                     throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
                 }
                 $token = self::_readyToken($row);
-                $snapshot = RemoteApply::fetch(self::_applyReader($row, $token), RemoteApply::expected($id));
+                $snapshot = RemoteApply::fetch(
+                    self::_applyReader($row, $token),
+                    RemoteApply::expected($id),
+                    RemoteApply::FETCH_SECONDS,
+                    $assignments
+                );
                 $lockPair = self::_applyPairLock($id, $row);
                 $result = RemoteApply::apply(
                     $id,
@@ -2778,6 +2786,16 @@ class RemoteServerManagement extends FOGPage
                 Audit::markOutcome(Audit::ALLOWED, 'confirmed a new certificate for server ID ' . $snapshot['serverId']);
             }
             $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
+            if ($result['unshared'] > 0) {
+                $lines[] = sprintf(
+                    ngettext(
+                        'The source did not share the image assignment of %d host. Check there that the image is enabled and allows remote pull, and check the token permissions.',
+                        'The source did not share the image assignment of %d hosts. Check there that the image is enabled and allows remote pull, and check the token permissions.',
+                        $result['unshared']
+                    ),
+                    $result['unshared']
+                );
+            }
             foreach ($result['conflicts'] as $item) {
                 $source = $snapshot['collections'][$item['type']][$item['id']] ?? [];
                 $line = [
@@ -2837,6 +2855,7 @@ class RemoteServerManagement extends FOGPage
                 [
                     'interval' => $interval, 'site' => $site,
                     'hosts' => '1' === (string)self::requestParam('hosts', ''),
+                    'imageAssignments' => '1' === (string)self::requestParam('imageAssignments', ''),
                     'groups' => '1' === (string)self::requestParam('groups', ''),
                     'groupIds' => array_map(static fn (string $id) => filter_var($id, FILTER_VALIDATE_INT), $groups),
                 ]
