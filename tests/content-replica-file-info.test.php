@@ -127,14 +127,20 @@ $t->check('one job is queued and Pending carries no file metadata', 202 === $pen
     && 202 === $send()['status'] && 1 === count(glob($root . '/spool/queue/*.json') ?: []));
 
 $again = null;
-ReplicaFileHash::process(0, $root . '/spool', static function ($image, $nodeID, $path) use ($resolved, &$again, &$now, $send): ?array {
+$secondWorkerReads = 0;
+ReplicaFileHash::process(0, $root . '/spool', static function ($image, $nodeID, $path) use ($resolved, &$again, &$now, $send, $root, &$secondWorkerReads): ?array {
     if (null === $again) {
         $now += 601;
         $again = $send();
+        ReplicaFileHash::process(0, $root . '/spool', static function ($i, $n, $p) use (&$secondWorkerReads, $resolved): ?array {
+            $secondWorkerReads++;
+            return $resolved($i, $n, $p);
+        });
     }
     return $resolved($image, $nodeID, $path);
 });
 $t->check('a new request can still poll Pending after a simulated 601 seconds', 202 === ($again['status'] ?? null));
+$t->check('a second worker cannot hash the pending file while the first worker holds its slot', 0 === $secondWorkerReads);
 $confirmed = $send();
 $t->check('the next request confirms the actual assigned pool bytes', 200 === $confirmed['status']
     && ['size' => 11, 'sha256' => hash('sha256', 'target data')] === json_decode($confirmed['body'], true));
@@ -151,4 +157,9 @@ ReplicaFileHash::process(0, $root . '/spool', $resolved);
 $confirmed = $send();
 $t->check('the changed bytes are confirmed after one new background read', 200 === $confirmed['status']
     && hash('sha256', 'new target data') === json_decode($confirmed['body'], true)['sha256']);
+$pool = $root . '/legacy';
+$t->check('a reassigned pool never returns a cached hash from the previous pool', 202 === $send()['status']);
+ReplicaFileHash::process(0, $root . '/spool', $resolved);
+$t->check('the next confirmation reflects the reassigned pool',
+    hash('sha256', 'legacy data') === json_decode($send()['body'], true)['sha256']);
 $t->finish();
