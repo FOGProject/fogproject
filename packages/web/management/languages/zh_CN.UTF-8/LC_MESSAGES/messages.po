@@ -2661,6 +2661,9 @@ msgstr ""
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
 msgstr ""
 
+msgid "An edit that changes the link also takes the stored role or user group away. The caller must hold what that one gives too. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 #, fuzzy
 msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
 msgstr "无法读取临时文件"
@@ -5771,6 +5774,9 @@ msgstr ""
 #, fuzzy
 msgid "Deleting"
 msgstr "删除"
+
+msgid "Deleting an account that holds a permission or a site the caller does not hold answers 403, and nothing is deleted."
+msgstr ""
 
 #, fuzzy
 msgid "Deleting remote file"
@@ -18144,6 +18150,9 @@ msgstr ""
 msgid "Takes a list of names and returns an id for each: the existing object where the name is already taken, a newly created one otherwise. That pattern is often called an upsert -- update or insert -- and because the object may not exist yet it matches on the name rather than on an id. Safe to send repeatedly: the same names give the same ids back and no duplicates are made. Group only; every other class answers 400."
 msgstr ""
 
+msgid "Taking away a role or a user group that gives a permission or a site the caller does not hold answers 403, and nothing is deleted."
+msgstr ""
+
 msgid "Target"
 msgstr ""
 
@@ -23808,6 +23817,10 @@ msgstr "没有连接到数据库"
 msgid "You cannot change how an account signs in when it has access that you do not have."
 msgstr ""
 
+#, fuzzy
+msgid "You cannot delete an account that has access that you do not have."
+msgstr "没有连接到数据库"
+
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
 msgstr "没有连接到数据库"
@@ -23820,6 +23833,18 @@ msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot take a user out of a user group that grants a site you do not belong to."
+msgstr "没有连接到数据库"
+
+#, fuzzy
+msgid "You cannot take away a role that grants a permission you do not hold."
+msgstr "没有连接到数据库"
+
+#, fuzzy
+msgid "You cannot take away a role that grants a site you do not belong to."
+msgstr "没有连接到数据库"
 
 msgid "You do not have permission to access this item."
 msgstr ""

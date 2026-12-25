@@ -2507,6 +2507,9 @@ msgstr ""
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
 msgstr ""
 
+msgid "An edit that changes the link also takes the stored role or user group away. The caller must hold what that one gives too. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 #, fuzzy
 msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
 msgstr "レコードを書き込めませんでした。"
@@ -5417,6 +5420,9 @@ msgstr ""
 #, fuzzy
 msgid "Deleting"
 msgstr "削除"
+
+msgid "Deleting an account that holds a permission or a site the caller does not hold answers 403, and nothing is deleted."
+msgstr ""
 
 msgid "Deleting remote file"
 msgstr "リモートファイルを削除しています"
@@ -16825,6 +16831,9 @@ msgstr ""
 msgid "Takes a list of names and returns an id for each: the existing object where the name is already taken, a newly created one otherwise. That pattern is often called an upsert -- update or insert -- and because the object may not exist yet it matches on the name rather than on an id. Safe to send repeatedly: the same names give the same ids back and no duplicates are made. Group only; every other class answers 400."
 msgstr "名前の一覧を受け取り、それぞれの ID を返します。同じ名前のオブジェクトが既に存在する場合はその ID を、存在しない場合は新規作成したオブジェクトの ID を返します。この処理は一般にアップサート（更新または挿入）と呼ばれます。対象がまだ存在しない場合があるため、ID ではなく名前で照合します。同じ名前を繰り返し送信しても同じ ID が返され、重複したオブジェクトは作成されません。グループにのみ対応し、ほかのクラスでは 400 を返します。"
 
+msgid "Taking away a role or a user group that gives a permission or a site the caller does not hold answers 403, and nothing is deleted."
+msgstr ""
+
 msgid "Target"
 msgstr ""
 
@@ -22311,6 +22320,10 @@ msgstr "これは展開先ホストに必要な最小ディスク容量です。
 msgid "You cannot change how an account signs in when it has access that you do not have."
 msgstr ""
 
+#, fuzzy
+msgid "You cannot delete an account that has access that you do not have."
+msgstr "これは展開先ホストに必要な最小ディスク容量です。"
+
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
 msgstr "この項目にアクセスする権限がありません。"
@@ -22323,6 +22336,18 @@ msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot take a user out of a user group that grants a site you do not belong to."
+msgstr "これは展開先ホストに必要な最小ディスク容量です。"
+
+#, fuzzy
+msgid "You cannot take away a role that grants a permission you do not hold."
+msgstr "この項目にアクセスする権限がありません。"
+
+#, fuzzy
+msgid "You cannot take away a role that grants a site you do not belong to."
+msgstr "これは展開先ホストに必要な最小ディスク容量です。"
 
 msgid "You do not have permission to access this item."
 msgstr "この項目にアクセスする権限がありません。"
