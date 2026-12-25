@@ -86,6 +86,18 @@ $index->invoke($worker, $master, [1, 2]);
 $t->check('S2-R11 indexes the other image while the job owns the first',
     [[$master->ftppath, 2, ['index-checked', 'office', 'd1p1.img']]] === $worker->launches);
 
+// A node with no FTP path gets a result that says so, not silence.
+$rig->seed();
+$rig->sql('DELETE FROM imageVerifications');
+$rig->node(1, "ngmFTPPath = ''");
+$manager->record(2, 1, ['generation' => 4, 'state' => ImageIntegrity::NOT_VERIFIED]);
+$rig->sql('UPDATE imageVerifications SET ivRequested = 1, ivRequestedAt = NOW() - INTERVAL 1 MINUTE');
+$worker->verify($master, 2, true);
+$t->check('an unmanaged node with an empty FTP path records Unavailable and answers the request',
+    ImageIntegrity::UNAVAILABLE === ($manager->currentRow(2, 1)['state'] ?? null)
+    && 0 === $manager->requestedFlag(2, 1)
+    && 'The image folder cannot be read on this node.' === $rig->one('SELECT ivMessage FROM imageVerifications WHERE ivImageID = 2'));
+
 $bin = (string)tempnam(sys_get_temp_dir(), 'fmnt');
 unlink($bin);
 mkdir($bin);

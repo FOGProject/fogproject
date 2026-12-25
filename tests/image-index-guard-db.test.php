@@ -339,6 +339,31 @@ $worker->verify($node, 2);
 FileHashCache::$sleeper = null;
 $t->check('3 the lock is busy during the hash only: the image is verified', $slept > 0 && ImageIntegrity::VERIFIED === $state());
 
+// Another process has the lock on the folder for 2.5 seconds. It counts how
+// often it finds the lock on the image free in that time.
+$worker = $fresh();
+file_put_contents(
+    $bin . '/holder.php',
+    '<?php $db = new \PDO(getenv("FOG_TEST_DSN"), false === getenv("FOG_TEST_USER") ? "root" : getenv("FOG_TEST_USER"),'
+    . ' (string)getenv("FOG_TEST_PASS"), [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);'
+    . ' echo $db->query("SELECT GET_LOCK(\'$argv[1]\', 0)")->fetchColumn(), "\n"; usleep(500000); $free = 0;'
+    . ' for ($i = 0; $i < 20; $i++) { $free += $db->query("SELECT IS_FREE_LOCK(\'$argv[2]\')")->fetchColumn(); usleep(100000); }'
+    . ' echo $free, "\n";'
+);
+$folderLock = 'fog_landing_' . md5('10.0.0.1|' . strtolower(ltrim($pool, '/') . '/office'));
+$holder = proc_open([PHP_BINARY, $bin . '/holder.php', $folderLock, $lock], [1 => ['pipe', 'w']], $pipes);
+$held = 1 === (int)fgets($pipes[1]);
+$inTransaction = null;
+$worker->before(static function (int $call) use (&$inTransaction): void {
+    $inTransaction = FogTestHarness::getStatic(PDODB::class, '_link')->inTransaction();
+});
+$worker->verify($node, 2);
+$free = (int)fgets($pipes[1]);
+fclose($pipes[1]);
+proc_close($holder);
+$t->check('3 the files are busy for a moment after the hash: the result is kept', $held && ImageIntegrity::VERIFIED === $state());
+$t->check("3 the wait keeps no lock on the image and no transaction: free $free of 20 times", $free > 15 && false === $inTransaction);
+
 $worker = $fresh();
 $manager->record(2, 1, ['generation' => 4, 'state' => ImageIntegrity::NOT_VERIFIED]);
 $rig->sql('UPDATE imageVerifications SET ivRequested = 1');

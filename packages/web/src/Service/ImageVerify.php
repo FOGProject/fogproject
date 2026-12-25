@@ -106,6 +106,13 @@ class ImageVerify extends FOGService
      */
     const SLOT_WAIT = 15;
     /**
+     * Seconds a verification waits for busy image files before it drops its
+     * result, so a clash of a moment does not cost a hash of hours.
+     *
+     * @var int
+     */
+    const FILES_WAIT = 5;
+    /**
      * The most times one look serves an image: once, and once more for a
      * REQUESTED flag that is still set (serveNodeRequests()).
      *
@@ -3768,12 +3775,19 @@ class ImageVerify extends FOGService
             // files. The hash before them does not: it can take hours, and a
             // capture or an engine change must not wait for it.
             $lockCurrent = function () use ($StorageNode, $imageID, $nodeID, $placement, $isCurrent, &$free, &$isBusy) {
-                $free = $free ?? StorageNode::lockImageFiles(
-                    $imageID,
-                    (string)$StorageNode->ip,
-                    $placement['folder'] ?? $placement['root'],
-                    0
-                );
+                // A wait inside lockImageFiles() keeps the lock on the image while
+                // it waits for the one on the folder. Here nothing is kept.
+                for ($waited = 0; $waited <= self::FILES_WAIT && null === $free; $waited++) {
+                    if ($waited > 0) {
+                        sleep(1);
+                    }
+                    $free = StorageNode::lockImageFiles(
+                        $imageID,
+                        (string)$StorageNode->ip,
+                        $placement['folder'] ?? $placement['root'],
+                        0
+                    );
+                }
                 if (null === $free) {
                     $isBusy = true;
                     throw new \RuntimeException(
@@ -3901,9 +3915,7 @@ class ImageVerify extends FOGService
             return null;
         }
         $root = $pool['managed'] ? $pool['path'] : $pool['ftppath'];
-        if ('' === trim($root)) {
-            return null;
-        }
+        // A node with no FTP path goes on: its result is Unavailable.
         $stat = @stat($root);
         if ($pool['managed'] && (false === $stat || !is_dir($root))) {
             return null;
