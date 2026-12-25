@@ -49,14 +49,14 @@ class SealedValuesDb extends FogFakeDb
     public function query($sql, $a = [], $params = [])
     {
         $this->_last = [];
-        if (1 === preg_match('/^SELECT DISTINCT COALESCE\(`(\w+)`/', $sql, $m)) {
+        if (1 === preg_match('/^SELECT DISTINCT CAST\(COALESCE\(`(\w+)`, \'\'\) AS BINARY\)/', $sql, $m)) {
             foreach (array_unique(array_column($this->hosts, $m[1])) as $text) {
                 $this->_last[] = ['v' => $text];
             }
             return $this;
         }
         $this->_last['_n'] = count($this->hosts);
-        preg_match_all("/(COUNT\(DISTINCT|MIN\()\s*COALESCE\(`(\w+)`, ''\)\) AS `(\w+)`/", $sql, $all, PREG_SET_ORDER);
+        preg_match_all("/(COUNT\(DISTINCT|MIN\()\s*(?:CAST\()?COALESCE\(`(\w+)`, ''\)(?: AS BINARY\))?\) AS `(\w+)`/", $sql, $all, PREG_SET_ORDER);
         foreach ($all as $m) {
             $texts = array_unique(array_column($this->hosts, $m[2]));
             $this->_last[$m[3]] = 'MIN(' === $m[1] ? min($texts ?: ['']) : count($texts);

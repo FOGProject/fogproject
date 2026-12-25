@@ -90,8 +90,11 @@ class SharedHostValues extends FOGBase
         $selects = ['COUNT(*) AS `_n`'];
         foreach ($columns as $key => $col) {
             $safe = self::_alias($key);
+            // The collation of the table ignores case. A password does not.
             $selects[] = sprintf(
-                "COUNT(DISTINCT COALESCE(`%s`, '')) AS `d_%s`",
+                in_array($key, $sealed, true)
+                    ? "COUNT(DISTINCT CAST(COALESCE(`%s`, '') AS BINARY)) AS `d_%s`"
+                    : "COUNT(DISTINCT COALESCE(`%s`, '')) AS `d_%s`",
                 $col,
                 $safe
             );
@@ -152,7 +155,7 @@ class SharedHostValues extends FOGBase
     {
         $rows = self::$DB->query(
             sprintf(
-                "SELECT DISTINCT COALESCE(`%s`, '') AS `v` FROM `hosts` WHERE `hostID` IN (%s)",
+                "SELECT DISTINCT CAST(COALESCE(`%s`, '') AS BINARY) AS `v` FROM `hosts` WHERE `hostID` IN (%s)",
                 $col,
                 implode(',', $hostIDs)
             )
