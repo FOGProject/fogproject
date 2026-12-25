@@ -18804,8 +18804,9 @@ _dateKeptWebBackups() {
 #
 # In the dated backups, which this run named, it becomes $webbackupkept: a later
 # run does not name them again. The date of the folder stays, because
-# bin/revertfog.sh picks the newest backup by it. After a failed restore, or a failed copy in backupReports() or
-# backupPreservedCustomizations(), all markers stay.
+# bin/revertfog.sh picks the newest backup by it. After a failed restore, or a
+# failed copy in backupReports() or backupPreservedCustomizations(), all markers
+# stay.
 _finishWebBackup() {
     local kept stamp own="${DB_backup_path%/}/fog_web_${version}.BACKUP"
     [[ -z $webrestorefailed && -z $asidefailed ]] || return 0
