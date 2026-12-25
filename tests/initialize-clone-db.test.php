@@ -68,11 +68,12 @@ $pdo->exec("INSERT INTO remoteImages (riRemoteServerID, riRemoteImageID, riLocal
     . " VALUES (1, 7, 9, 1, 1)");
 $pdo->exec("INSERT INTO remoteApplyPeers (rapServerID, rapRemoteID) VALUES ('" . str_repeat('c', 32) . "', 1)");
 $pdo->exec("INSERT INTO remoteApplyObjects VALUES ('" . str_repeat('c', 32) . "', 'host', 7, 2, '{}', '{}', 0)");
+$pdo->exec("INSERT INTO remoteApplySchedules (rasRemoteID,rasEnabled) VALUES (1,1)");
 
 $checksums = static function () use ($pdo): array {
     return $pdo->query(
         'CHECKSUM TABLE peerExportIdentity, hosts, `groups`, deletedObjects, remoteServers, remoteImages,'
-        . ' remoteApplyPeers, remoteApplyObjects,'
+        . ' remoteApplyPeers, remoteApplyObjects, remoteApplySchedules,'
         . ' apiTokens, oauthClients, users, globalSettings'
     )->fetchAll(\PDO::FETCH_KEY_PAIR);
 };
@@ -119,6 +120,8 @@ $t->check('the copied pairing has no confirmed pin, credential, or automatic pul
 $t->check('the clone holds no server ID and no binding of a peer',
     0 === (int)$pdo->query('SELECT COUNT(*) FROM remoteApplyPeers')->fetchColumn()
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM remoteApplyObjects')->fetchColumn());
+$t->check('the independent clone inherits no scheduled Apply configuration or approval',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM remoteApplySchedules')->fetchColumn());
 $after = $checksums();
 $t->check('repeating the command with the former server ID leaves the clone alone', $refused($pdo, $oldId) && $after === $checksums());
 if (preg_match('/(?:^mysql:|;)unix_socket=([^;]+)/', (string)getenv('FOG_TEST_DSN'), $match)) {

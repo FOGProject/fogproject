@@ -300,6 +300,7 @@ class Authorization extends FOGBase
             'testserver' => 'remoteserver.view',
             'pullgroup' => 'remoteserver.edit',
             'applyexport' => 'remoteserver.edit',
+            'saveapplyschedule' => 'remoteserver.edit',
             'bindexistinghost' => 'remoteserver.edit',
             'releaseboundhost' => 'remoteserver.edit',
             'addserver' => 'remoteserver.create',
