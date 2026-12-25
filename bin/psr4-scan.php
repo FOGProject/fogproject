@@ -288,6 +288,7 @@ const TABLE = [
     'RouteJoining' => 'Router',
     'RouteSystem' => 'Router',
     'RouteImages' => 'Router',
+    'RouteSnapinTransfer' => 'Router',
     'RouteAgent' => 'Router',
     'RoutePreferences' => 'Router',
     'RouteImportExport' => 'Router',
@@ -398,6 +399,8 @@ const TABLE = [
     // ancestry rule places. Net.
     'ContentToken' => 'Net',
     'ContentEndpoint' => 'Net',
+    // Peer snapin grants are read by the HTTPS content endpoint.
+    'SnapinTransfer' => 'Net',
     // The decisions of service/fosscripts.php: it serves the FOS root scripts
     // from the script store, and extends FOGBase for the fault log. Net,
     // beside ContentEndpoint.

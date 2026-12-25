@@ -245,6 +245,10 @@ $storageRequired = [
     'contenttransfers' => [
         'cttokenhash' => true, 'ctgeneration' => true, 'ctexpires' => true
     ],
+    // SnapinTransfer::mint() always writes the file identity and expiry.
+    'snapintransfers' => [
+        'spttokenhash' => true, 'spthash' => true, 'sptsize' => true, 'sptexpires' => true
+    ],
     // Two more raw-SQL stores, not models (#2974, ADR 0059):
     // NodeIdentity::enroll() writes nodeIdentities with one INSERT that
     // always names the key and its fingerprint, and NodeIdentity's nonce
