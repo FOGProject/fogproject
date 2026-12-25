@@ -1570,6 +1570,7 @@ abstract class FOGPage extends FOGBase
                 // Authorization::SUB_OVERRIDES.
                 return ['list' => _('List All Hardware Models'),
                         'add' => _('Create New Hardware Model'),
+                        'ruleorder' => _('Rule order'),
                         'manufacturers' => _('Manufacturers and Aliases'),
                         'unassigned' => _('Hosts With No Model')];
             case 'role':

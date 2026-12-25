@@ -624,7 +624,7 @@ return [
             ],
         ],
         'hardwareModelRules' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelRules` ( `hwrID` int(11) NOT NULL AUTO_INCREMENT, `hwrModelID` int(11) NOT NULL, `hwrManufacturerID` int(11) DEFAULT NULL, `hwrSource` varchar(20) NOT NULL, `hwrMode` varchar(10) NOT NULL, `hwrPattern` varchar(250) NOT NULL, PRIMARY KEY (`hwrID`), UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`), KEY `hwrModelID` (`hwrModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelRules` ( `hwrID` int(11) NOT NULL AUTO_INCREMENT, `hwrModelID` int(11) NOT NULL, `hwrManufacturerID` int(11) DEFAULT NULL, `hwrSource` varchar(20) NOT NULL, `hwrMode` varchar(10) NOT NULL, `hwrPattern` varchar(250) NOT NULL, `hwrOrder` int(11) DEFAULT NULL, PRIMARY KEY (`hwrID`), UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`), KEY `hwrModelID` (`hwrModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'hwrID' => 'int(11) NOT NULL',
                 'hwrModelID' => 'int(11) NOT NULL',
@@ -632,6 +632,7 @@ return [
                 'hwrSource' => 'varchar(20) NOT NULL',
                 'hwrMode' => 'varchar(10) NOT NULL',
                 'hwrPattern' => 'varchar(250) NOT NULL',
+                'hwrOrder' => 'int(11) DEFAULT NULL',
             ],
         ],
         'hardwareModels' => [

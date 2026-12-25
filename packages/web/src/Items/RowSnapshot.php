@@ -805,6 +805,7 @@ class RowSnapshot extends FOGBase
         self::_insertRestored($table, $row, $entry, $pluginKeys);
         $restored = [$table => [$row]];
         $mayHold = [];
+        $ruleOrder = [];
         foreach (self::_order(array_keys($tables), $table, $relations) as $child) {
             foreach ($tables[$child] as $dependent) {
                 $reason = self::_dependentReason($child, $dependent, $edges[$child], $tables, $restored, $relations, $live);
@@ -848,9 +849,19 @@ class RowSnapshot extends FOGBase
                     ];
                     continue;
                 }
+                // A rule comes back at the end of the list, not at a place
+                // that another rule may have now (#3829).
+                if ('hardwareModelRules' === $child) {
+                    $ruleOrder[(int)$dependent['hwrID']] = $dependent['hwrOrder'] ?? PHP_INT_MAX;
+                    $dependent['hwrOrder'] = null;
+                }
                 self::_insertRestored($child, $dependent, null, $pluginKeys);
                 $restored[$child][] = $dependent;
             }
+        }
+        if ($ruleOrder) {
+            asort($ruleOrder);
+            HardwareModelRule::settleOrder(array_keys($ruleOrder));
         }
         foreach ($links as $child => $rows) {
             $linksLeft['taken'] += self::_insertLinks((string)$child, $rows);

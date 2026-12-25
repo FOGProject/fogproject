@@ -17,6 +17,7 @@ namespace FOG\Util;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Items\HardwareModelRule;
 
 /**
  * Gives a host the hardware model its inventory strings match (ADR 0056 D6,
@@ -43,7 +44,6 @@ final class HardwareModelAssignment extends FOGBase
      */
     const CHANGED = 'changed';
     const UNCHANGED = 'unchanged';
-    const AMBIGUOUS = 'ambiguous';
     const SKIPPED = 'skipped';
     // A count of applyAll(), not an answer of forHost().
     const NOMATCH = 'nomatch';
@@ -67,7 +67,7 @@ final class HardwareModelAssignment extends FOGBase
     }
     /**
      * Loads the catalog the matcher reads: the manufacturers with their
-     * aliases, the rules, and the model names.
+     * aliases, the rules in list order, and the model names.
      *
      * One read of each table.
      *
@@ -97,7 +97,8 @@ final class HardwareModelAssignment extends FOGBase
         }
         $rows = self::_all(
             'SELECT `hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, '
-            . '`hwrPattern` FROM `hardwareModelRules`'
+            . '`hwrPattern` FROM `hardwareModelRules` '
+            . 'ORDER BY ' . HardwareModelRule::LIST_ORDER
         );
         foreach ($rows as $row) {
             $catalog['rules'][] = [
@@ -134,11 +135,11 @@ final class HardwareModelAssignment extends FOGBase
      * Sets the model of one host from the inventory strings it just reported.
      *
      * Nothing changes when the catalog holds no rule, or when a person chose
-     * the model of the host. A machine that matches no model, or two, is
-     * given no model. When the manufacturer and the model strings are all
-     * blank, the read says too little: a host that has a model keeps it,
-     * whatever the rules of any manufacturer say, and a host with none gets
-     * one only when they name exactly one. The write is one UPDATE that names
+     * the model of the host. A machine that no rule matches is given no
+     * model. When the manufacturer and the model strings are all blank, the
+     * read says too little: a host that has a model keeps it, whatever the
+     * rules of any manufacturer say, and a host with none gets the model of
+     * the first one that matches. The write is one UPDATE that names
      * the Manual flag in its WHERE, so a choice a person makes between the
      * read and the write wins. One audit row (host.hardwaremodel) is written
      * when the model changed, and none otherwise.
@@ -152,7 +153,7 @@ final class HardwareModelAssignment extends FOGBase
      * @param array  $loaded a catalog applyAll() already read, so a run over
      *                       many hosts reads the tables once; empty reads it
      *
-     * @return string CHANGED, UNCHANGED, AMBIGUOUS or SKIPPED
+     * @return string CHANGED, UNCHANGED or SKIPPED
      */
     public static function forHost(
         int $hostID,
@@ -234,9 +235,7 @@ final class HardwareModelAssignment extends FOGBase
                 );
                 return self::CHANGED;
             }
-            return HardwareModelMatcher::AMBIGUOUS === $found['reason']
-                ? self::AMBIGUOUS
-                : self::UNCHANGED;
+            return self::UNCHANGED;
         } catch (\Throwable $e) {
             self::error(
                 'Hardware model assignment failed for host '
@@ -262,15 +261,14 @@ final class HardwareModelAssignment extends FOGBase
      *                                 reaches none
      * @param string     $source       the Audit auth source of the caller
      *
-     * @return array the counts: changed, unchanged, nomatch, ambiguous
+     * @return array the counts: changed, unchanged, nomatch
      */
     public static function applyAll(?array $scopeHostIDs, string $source): array
     {
         $counts = [
             self::CHANGED => 0,
             self::UNCHANGED => 0,
-            self::NOMATCH => 0,
-            self::AMBIGUOUS => 0
+            self::NOMATCH => 0
         ];
         if (null !== $scopeHostIDs && !count($scopeHostIDs)) {
             return $counts;
@@ -313,8 +311,6 @@ final class HardwareModelAssignment extends FOGBase
             $answer = self::forHost($hostID, $fields, $source, $catalog);
             if (self::CHANGED === $answer) {
                 ++$counts[self::CHANGED];
-            } elseif (self::AMBIGUOUS === $answer) {
-                ++$counts[self::AMBIGUOUS];
             } elseif (null === $found['modelID']) {
                 ++$counts[self::NOMATCH];
             } else {

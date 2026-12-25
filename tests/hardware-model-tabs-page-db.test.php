@@ -135,7 +135,7 @@ list(, , $html) = $run('hardwaremodelRules', 1, [], $full);
 $t->check('rules: the grid is drawn', false !== strpos($html, 'id="hardwaremodel-rules-table"'));
 $t->check(
     'rules: no empty action column header, got ' . $emptyTh($html) . ' empty',
-    0 === $emptyTh($html) && 4 === $th($html)
+    0 === $emptyTh($html) && 5 === $th($html)
 );
 $t->check(
     'rules: Remove selected is btn-danger float-start after the rows',
