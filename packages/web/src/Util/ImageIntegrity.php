@@ -693,7 +693,7 @@ class ImageIntegrity extends FOGBase
                 'task',
                 [
                     'imageID' => $imageID,
-                    'typeID' => [TaskType::CAPTURE, TaskType::CAPTURE_DEBUG],
+                    'typeID' => TaskType::captureIDs(),
                     'stateID' => $states
                 ]
             )
@@ -721,7 +721,7 @@ class ImageIntegrity extends FOGBase
                 [
                     'imageID' => $imageID,
                     'storagenodeID' => $nodeID,
-                    'typeID' => TaskType::DEPLOYTASKS,
+                    'typeID' => TaskType::deployIDs(),
                     'stateID' => [
                         TaskState::getCheckedInState(),
                         TaskState::getProgressState()
