@@ -46,6 +46,7 @@ use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\SnapinJobManager;
 use FOG\Managers\TaskManager;
 use FOG\Util\DebugSshKeys;
+use FOG\Util\FirmwareCompliance;
 use FOG\Util\WebLogo;
 use FOG\Util\WimEdition;
 use FOG\Webhook\EntityEvents;
@@ -1131,6 +1132,7 @@ final class RouteEntityDelete extends FOGBase
             'hardwaremodel' => static function (array $ids) {
                 HardwareModelBundleAssociation::assertModelsDeletable($ids);
                 HardwareModelImageAssociation::assertModelsDeletable($ids);
+                FirmwareCompliance::assertModelsDeletable($ids);
             },
             // A rule that still names the manufacturer refuses the delete
             // with a 409 that counts them (#2651). The foreign key is

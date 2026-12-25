@@ -16,6 +16,7 @@ namespace FOG\Util;
 
 use FOG\Base\FOGBase;
 use FOG\Items\HostFirmware;
+use FOG\Router\HTTPResponseCodes;
 
 /**
  * Applies the same minimums to manually assigned and automatically matched
@@ -44,6 +45,35 @@ class FirmwareCompliance extends FOGBase
         'intel-me2' => 4,
         'intel-csme19' => 4,
     ];
+
+    /**
+     * Explain why a model with minimums cannot be deleted. Its minimums
+     * are removed separately through the authorized, audited settings path.
+     *
+     * @param int[] $modelIDs the models being deleted
+     *
+     * @return void
+     */
+    public static function assertModelsDeletable(array $modelIDs): void
+    {
+        $modelIDs = HardwareModelMatcher::positiveIDs($modelIDs);
+        if (!$modelIDs) {
+            return;
+        }
+        $query = self::$DB->link()->prepare(
+            'SELECT 1 FROM `hardwareModelFirmwareMinimums` WHERE `hfmModelID` IN ('
+            . implode(',', array_fill(0, count($modelIDs), '?')) . ') LIMIT 1'
+        );
+        if (false === $query || !$query->execute($modelIDs)) {
+            throw new \RuntimeException(_('Could not check the model firmware minimums.'));
+        }
+        if (false !== $query->fetchColumn()) {
+            throw new \InvalidArgumentException(
+                _('Remove the firmware minimums before deleting the hardware model.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+    }
 
     /**
      * Read the model's current requirements and evaluate them. A read
