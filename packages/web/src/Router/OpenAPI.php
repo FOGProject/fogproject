@@ -2703,7 +2703,7 @@ class OpenAPI extends FOGBase
             'macaddressassociation' => ['mac_vendor'],
             'plugin' => ['hash'],
             'pxemenuoptions' => ['regMenuText', 'networks'],
-            'scheduledtask' => ['group', 'tasktype', 'runtime', 'starttime', 'taskTypeName'],
+            'scheduledtask' => ['group', 'host', 'tasktype', 'runtime', 'starttime', 'taskTypeName'],
             'storagenode' => ['storagegroupName', 'clientload'],
             'site' => ['hostcount', 'usercount', 'groupcount', 'usergroupcount'],
             'snapin' => ['storagegroupname'],
@@ -3150,6 +3150,18 @@ class OpenAPI extends FOGBase
                         . 'profile owns, or null. The server maintains it: a '
                         . 'PUT or a create that sends it is accepted but the '
                         . 'value is ignored.'
+                ]
+            ],
+            // The column is a varchar, so its type names no values (#3697).
+            'scheduledtask' => [
+                'isgrouptask' => [
+                    'enum' => ['0', '1'],
+                    'description' => 'What hostID names: a group (1) or a '
+                        . 'host (0). A write also takes true, yes, y and on '
+                        . 'for 1, and false, no, n, off and an empty string '
+                        . 'for 0, in any letter case. A create without it '
+                        . 'stores 0. Any other value answers 400 '
+                        . '`validation.invalid` (422 on /api/v1).'
                 ]
             ]
         ];

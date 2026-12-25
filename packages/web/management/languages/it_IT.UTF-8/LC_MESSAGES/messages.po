@@ -24446,6 +24446,10 @@ msgstr "è aperto"
 msgid "is there one enabled"
 msgstr "C'è uno abilitato"
 
+#, fuzzy
+msgid "isGroupTask must be true or false"
+msgstr "fallito il salvataggio"
+
 msgid "it is not known which files the storage account can read on this node"
 msgstr ""
 

@@ -24757,6 +24757,10 @@ msgstr ""
 msgid "is there one enabled"
 msgstr "Image is not enabled"
 
+#, fuzzy
+msgid "isGroupTask must be true or false"
+msgstr "has failed to save"
+
 msgid "it is not known which files the storage account can read on this node"
 msgstr ""
 
