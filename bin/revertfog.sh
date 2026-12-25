@@ -293,12 +293,29 @@ _dumpSchemaCount() {
     ' "$1" 2>/dev/null
 }
 
-# Every stored dump, newest first. find/sort rather than `ls -t` so a
-# DB_backup_path containing a space still works.
+# Prints the given paths newest first, one on each line. $1 is the `test`
+# operator a path must pass (-f or -d); a path that is itself a link is left
+# out. Two paths with the same time come out in reverse name order: a glob
+# hands them over in name order, and each goes in front of its equals.
+#
+# No find -printf: BusyBox find (Alpine) does not have it (#3825).
+_newestFirst() {
+    local kind="$1" f i
+    local -a sorted=()
+    shift
+    for f in "$@"; do
+        [[ ! -L $f ]] && test "$kind" "$f" || continue
+        for ((i = 0; i < ${#sorted[@]}; i++)); do
+            [[ ${sorted[i]} -nt $f ]] || break
+        done
+        sorted=("${sorted[@]:0:i}" "$f" "${sorted[@]:i}")
+    done
+    [[ ${#sorted[@]} -eq 0 ]] || printf '%s\n' "${sorted[@]}"
+}
+
+# Every stored dump, newest first.
 _candidateDumps() {
-    [[ -d $dbbackupdir ]] || return 0
-    find "$dbbackupdir" -maxdepth 1 -type f -name 'fog_sql_*.sql' -printf '%T@\t%p\n' 2>/dev/null \
-        | sort -rn | cut -f2-
+    _newestFirst -f "$dbbackupdir"/fog_sql_*.sql
 }
 
 # ---------------------------------------------------------------------------
@@ -318,10 +335,11 @@ _isFifteenWebTree() {
     [[ -f "$1/lib/fog/system.class.php" && ! -e "$1/src/Base/System.php" ]]
 }
 _candidateWebBackups() {
-    [[ -d ${DB_backup_path%/} ]] || return 0
-    find "${DB_backup_path%/}" -maxdepth 1 -type d -name 'fog_web_*.BACKUP' -printf '%T@\t%p\n' 2>/dev/null \
-        | sort -rn | cut -f2-
+    _newestFirst -d "${DB_backup_path%/}"/fog_web_*.BACKUP
 }
+# What stops this script from listing either folder, or nothing.
+dumpsUnreadable=$(_unreadableFolder "$dbbackupdir")
+websUnreadable=$(_unreadableFolder "${DB_backup_path%/}")
 
 # ---------------------------------------------------------------------------
 # --list
@@ -340,7 +358,11 @@ if [[ $doList -eq 1 ]]; then
             echo "   rejected $(basename "$d")  -- $why"
         fi
     done < <(_candidateDumps)
-    [[ $listed -eq 0 ]] && echo "   (none)"
+    if [[ -n $dumpsUnreadable ]]; then
+        echo "   cannot read $dumpsUnreadable"
+    elif [[ $listed -eq 0 ]]; then
+        echo "   (none)"
+    fi
     echo
     echo " * Web tree backups under ${DB_backup_path%/}:"
     listed=0
@@ -353,7 +375,11 @@ if [[ $doList -eq 1 ]]; then
             echo "   rejected $(basename "$w")  -- not a 1.5 tree (no lib/fog/system.class.php, or it carries src/)"
         fi
     done < <(_candidateWebBackups)
-    [[ $listed -eq 0 ]] && echo "   (none)"
+    if [[ -n $websUnreadable ]]; then
+        echo "   cannot read $websUnreadable"
+    elif [[ $listed -eq 0 ]]; then
+        echo "   (none)"
+    fi
     exit 0
 fi
 
@@ -392,7 +418,11 @@ command -v $sqlclient >/dev/null 2>&1 || fail \
 # server that boots to a schema page it can never satisfy.
 dumpfile=""
 if [[ -n $dumpArg ]]; then
-    [[ -f $dumpArg ]] || fail "--dump names a file that does not exist: $dumpArg"
+    if [[ ! -f $dumpArg ]]; then
+        unreadable=$(_unreadableFolder "$(dirname "$dumpArg")")
+        [[ -n $unreadable ]] && fail "--dump names a file in a folder that cannot be read: $unreadable"
+        fail "--dump names a file that does not exist: $dumpArg"
+    fi
     why=$(_dumpNotFifteenReason "$dumpArg")
     [[ -n $why ]] && fail "the dump you named is not a 1.5-era dump -- $why" \
         "$(basename "$dumpArg")" \
@@ -410,7 +440,14 @@ else
         rejects="${rejects}     $(basename "$d") -- ${why}"$'\n'
     done < <(_candidateDumps)
     if [[ -z $dumpfile ]]; then
-        if [[ -z $rejects ]]; then
+        if [[ -n $dumpsUnreadable ]]; then
+            fail "the backup folder cannot be read: $dumpsUnreadable" \
+                 "Looked for dumps in: $dbbackupdir" \
+                 "" \
+                 "A dump may well be there. Check that the disk or share is mounted" \
+                 "and that root can read it, then run this again. If you have the" \
+                 "dump somewhere else, name it with --dump."
+        elif [[ -z $rejects ]]; then
             fail "there is no pre-upgrade database dump on this server." \
                  "Looked in: $dbbackupdir" \
                  "" \
@@ -524,6 +561,10 @@ if [[ -n $webbackup ]]; then
     echo "        ${webaside}"
     echo "      and restore the 1.5 tree from"
     echo "        ${webbackup}"
+elif [[ -n $websUnreadable ]]; then
+    echo "   4. SKIP the web tree -- cannot read ${websUnreadable}, so there"
+    echo "      is no telling whether a 1.5 copy is stored. Re-run"
+    echo "      bin/installfog.sh from your 1.5 checkout after this finishes."
 else
     echo "   4. SKIP the web tree -- no 1.5-era fog_web_*.BACKUP was found under"
     echo "      ${DB_backup_path%/}. An older installer that ran twice can have"
@@ -682,6 +723,8 @@ if [[ -n $webbackup ]]; then
         errorStat 0
         note "moved the 1.6 web tree to ${webaside} and restored ${webbackup} into ${webdirdest}"
     fi
+elif [[ -n $websUnreadable ]]; then
+    skip "the web tree -- cannot read ${websUnreadable}; re-run bin/installfog.sh from your 1.5 checkout"
 else
     skip "the web tree -- no 1.5-era fog_web_*.BACKUP found; re-run bin/installfog.sh from your 1.5 checkout"
 fi
