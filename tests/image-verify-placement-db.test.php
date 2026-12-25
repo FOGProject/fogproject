@@ -16,6 +16,8 @@ require_once __DIR__ . '/lib/findmnt-stub.php';
 
 use FOG\Managers\ImageVerificationManager;
 use FOG\Service\ImageVerify;
+use FOG\Service\NodeReportClient;
+use FOG\Service\NodeWrites;
 use FOG\Service\VerifySlots;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\StoragePaths;
@@ -86,10 +88,15 @@ $index->invoke($worker, $master, [1, 2]);
 $t->check('S2-R11 indexes the other image while the job owns the first',
     [[$master->ftppath, 2, ['index-checked', 'office', 'd1p1.img']]] === $worker->launches);
 
-// A node with no FTP path gets a result that says so, not silence.
+// A node with no FTP path gets a result that says so, not silence. The image
+// path is there below the current directory, which is / for the service.
 $rig->seed();
 $rig->sql('DELETE FROM imageVerifications');
 $rig->node(1, "ngmFTPPath = ''");
+$rig->put('n1/office/d1p1.img');
+touch($rig->root . '/n1/office/d1p1.img', time() - 180);
+$rig->sql("UPDATE images SET imagePath = '" . ltrim($rig->root, '/') . "/n1/office' WHERE imageID = 2");
+chdir('/');
 $manager->record(2, 1, ['generation' => 4, 'state' => ImageIntegrity::NOT_VERIFIED]);
 $rig->sql('UPDATE imageVerifications SET ivRequested = 1, ivRequestedAt = NOW() - INTERVAL 1 MINUTE');
 $worker->verify($master, 2, true);
@@ -168,4 +175,106 @@ try {
 }
 $t->check('S2-R04 slot wait rechecks the placement and preserves a newer request',
     $waited && 1 === $manager->requestedFlag(1, 3));
+
+// Image 2 (office) has a pool of its own on node 1, and an old Verified row.
+$pooled = static function (string $file = 'd1p1.img') use ($rig, $manager, $uuid, $hash): PlacementVerifier {
+    $rig->seed();
+    $rig->sql('DELETE FROM imageVerifications');
+    $rig->setting(['IMAGEVERIFYGLOBALENABLED' => 1, 'IMAGECHUNKINDEX' => 1, 'IMAGEVERIFYMAXJOBS' => 0]);
+    $path = 'office' === $file ? 'pool-a/office' : 'pool-a/office/' . $file;
+    $rig->put($path);
+    touch($rig->root . '/' . $path, time() - 180);
+    $rig->sql("UPDATE imageManifestFiles SET imfSize = 1, imfSha256 = '$hash', imfPath = '$file' WHERE imfImageID = 2");
+    $pool = StoragePaths::addPool(1, $rig->root . '/pool-a', $uuid);
+    $rig->sql("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (2, 1, $pool)");
+    $manager->record(2, 1, ['generation' => 4, 'state' => ImageIntegrity::VERIFIED]);
+    return new PlacementVerifier();
+};
+$logged = static function (string $text) use ($rig): int {
+    return substr_count((string)file_get_contents($rig->log), $text);
+};
+$sweeps = static function (PlacementVerifier $worker): array {
+    $due = new \ReflectionProperty(ImageVerify::class, '_chunkSweepDue');
+    if (PHP_VERSION_ID < 80100) {
+        $due->setAccessible(true);
+    }
+    return array_keys($due->getValue($worker));
+};
+
+$worker = $pooled();
+$index->invoke($worker, $master, [2]);
+$t->check('an old Verified row alone starts no index of a pool', [] === $worker->launches);
+
+/**
+ * The main server, as a storage node sees it.
+ */
+class PlacementMain extends NodeReportClient
+{
+    /** @var bool */
+    public $accepts = true;
+
+    public function __construct()
+    {
+        parent::__construct([]);
+    }
+
+    public function send(array $ops, array $ok = []): ?array
+    {
+        return array_fill(0, count($ops), ['ok' => $this->accepts, 'changed' => false]);
+    }
+}
+$main = new PlacementMain();
+foreach ([
+    'a Verified result that the main server refuses starts no index' => [false, $hash, 'verified', 0],
+    'a Failed result over an old Verified row starts no index' => [true, hash('sha256', 'y'), 'failed', 0],
+    'a Verified result that the main server accepts starts the index' => [true, $hash, 'verified', 1]
+] as $text => list($accepts, $sha, $result, $launches)) {
+    $worker = $pooled();
+    $rig->sql("UPDATE imageManifestFiles SET imfSha256 = '$sha'");
+    $main->accepts = $accepts;
+    NodeWrites::useForTest($main, true);
+    $worker->verify($master, 2, false);
+    NodeWrites::useForTest();
+    $index->invoke($worker, $master, [2]);
+    $t->check($text, 1 === $logged(" | secret-image: $result ") && $launches === count($worker->launches)
+        && ImageIntegrity::VERIFIED === ($manager->currentRow(2, 1)['state'] ?? null));
+}
+
+// The sweep reads the legacy root only.
+$worker = $pooled();
+$rig->sql('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpNodeID = 1 AND snpDefault IS NULL');
+$index->invoke($worker, $master, [2]);
+$t->check('a disabled pool of one image does not stop the sweep of the legacy root', [1] === $sweeps($worker) && [] === $worker->launches);
+$worker = $pooled();
+$rig->sql('DELETE FROM imageOnNode');
+$rig->sql('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpNodeID = 1 AND snpDefault = 1');
+$index->invoke($worker, $master, [2]);
+$t->check('an image without its own pool and with no placement stops the sweep', [] === $sweeps($worker) && [] === $worker->launches);
+
+// An unusable pool: one line for the reason, one try for each look.
+$serve = new \ReflectionMethod(ImageVerify::class, 'serveNodeRequests');
+$serve->setAccessible(true);
+$disabled = 'secret-image: Assigned storage path ' . $rig->root . '/pool-a is unavailable on this node';
+$worker = $pooled();
+$rig->sql('UPDATE imageVerifications SET ivRequested = 1, ivRequestedAt = NOW() - INTERVAL 1 MINUTE');
+$rig->sql('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpNodeID = 1 AND snpDefault IS NULL');
+$serve->invoke($worker, $manager, $master, 3600);
+$t->check('a look tries an image with an unusable pool once, and the request stays',
+    1 === $logged('Trying image verification for') && 1 === $manager->requestedFlag(2, 1));
+$serve->invoke($worker, $manager, $master, 3600);
+$t->check('two looks log the reason once, with the image name', 2 === $logged('Trying image verification for') && 1 === $logged($disabled));
+$rig->sql('UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpNodeID = 1');
+$serve->invoke($worker, $manager, $master, 3600);
+$t->check('the pool is back: the request is served', 0 === $manager->requestedFlag(2, 1));
+$rig->sql('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpNodeID = 1 AND snpDefault IS NULL');
+$worker->verify($master, 2, false);
+$t->check('the pool is gone again: the log says so again', 2 === $logged($disabled));
+
+// An image that is one file, not a folder.
+$worker = $pooled('office');
+$rig->sql('DELETE FROM imageVerifications');
+$worker->verify($master, 2, false);
+$t->check('an image that is a single file is verified, and its hash has the path of the file',
+    ImageIntegrity::VERIFIED === ($manager->currentRow(2, 1)['state'] ?? null)
+    && $rig->root . '/pool-a/office' === $rig->one('SELECT fhPath FROM fileHashes'));
 $t->finish();

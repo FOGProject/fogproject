@@ -12,6 +12,7 @@
  *  3. Another connection holds the lock during a read, or at the publication.
  *  4. The placement or the engine changes at the worst moment.
  *  5. A killed child leaves no lock.
+ *  6. A storage node and the main server take the same locks.
  *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/image-index-guard-db.test.php
  *
@@ -31,8 +32,10 @@ if (0 === posix_geteuid()) {
 require_once __DIR__ . '/lib/image-engine-job-rig.php';
 require_once __DIR__ . '/lib/findmnt-stub.php';
 
+use FOG\Db\NodeReadSchema;
 use FOG\Db\PDODB;
 use FOG\Items\Image;
+use FOG\Items\StorageNode;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Service\FileHashCache;
 use FOG\Service\ImageVerify;
@@ -56,12 +59,24 @@ class GuardWorker extends ImageVerify
     public $before = null;
     /** @var int looks at a placement since $before was set */
     public $looks = 0;
+    /** @var callable|null fn(int $wait): void after each wait for the database */
+    public $ready = null;
+    /** @var int waits for the database */
+    public $waits = 0;
 
     public function __construct()
     {
     }
 
     public function waitDbReady()
+    {
+        $this->_connect();
+        if (null !== $this->ready) {
+            ($this->ready)(++$this->waits);
+        }
+    }
+
+    private function _connect(): void
     {
         if (!PDODB::isConnected()) {
             $this->connects++;
@@ -464,6 +479,73 @@ $t->check(
     && 1 === $logged('The image has no data: the imaging engine was changed')
 );
 
+// The pool is another folder after the first look, with the same files.
+$worker = $fresh();
+$worker->before(static function (int $call) use ($rig, $pool): void {
+    if (2 === $call) {
+        rename($pool, $pool . '-old');
+        $rig->put('pool-a/office/d1p1.img');
+        touch($pool . '/office/d1p1.img', time() - 180);
+    }
+});
+$worker->verify($node, 2);
+$t->check('4 another folder is mounted at the pool: no result', null === $state() && 1 === $logged($changedCheck));
+
+$worker = $fresh();
+$rig->sql("UPDATE storageNodePaths SET snpFilesystemUUID = 'beef-0001' WHERE snpDefault IS NULL");
+$worker->verify($node, 2);
+$t->check(
+    '4 another filesystem is mounted at the pool: no result, and the log says why',
+    null === $state() && 1 === $logged('secret-image: Filesystem UUID does not match storage path')
+);
+
+// Looks: at the start, in the slot, with the lock after the hash, before the write.
+$worker = $fresh();
+$worker->before(static function (int $call) use ($rig): void {
+    if (4 === $call) {
+        $rig->sql('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpNodeID = 1');
+    }
+});
+$worker->verify($node, 2);
+$t->check('4 the pool is disabled right before the write: no result', 4 === $worker->looks && null === $state() && 1 === $logged($changedCheck));
+
+$worker = $fresh();
+$started($worker);
+$worker->before(static function (int $call) use ($pool): void {
+    // The file was read, and the child waits for the answer to '!'.
+    if (2 === $call) {
+        file_put_contents($pool . '/office/d1p1.img', 'xy');
+    }
+});
+$t->check(
+    '4 the file changes before the answer: no index is published',
+    $worker->finish() > 0 && 2 === $worker->looks && [] === glob($pool . '/.chunks/index/office/*')
+);
+
+// The database goes away before the lock for the publication.
+$worker = $fresh();
+$started($worker);
+$worker->waits = 0;
+$worker->ready = static function (int $wait) use ($rig): void {
+    if (2 === $wait) {
+        $link = FogTestHarness::getStatic(PDODB::class, '_link');
+        $rig->sql('KILL ' . (int)$link->query('SELECT CONNECTION_ID()')->fetchColumn());
+        usleep(200000);
+    }
+};
+for ($i = 0; $i < 100 && $worker->waits < 2; $i++) {
+    usleep(50000);
+    $worker->look();
+}
+$worker->ready = null;
+$t->check(
+    '4 the database cannot lock: that is not busy, and the child waits',
+    2 === $worker->waits && null !== $worker->child() && 0 === $logged($busyIndex) && !$rig->has($idx)
+);
+$worker->idle();
+$t->check('4 the database is back: the index is published', $worker->finish() > 0 && $rig->has($idx));
+$worker->waitDbReady();
+
 // ------------------------------------------------------ 5. a killed child
 $worker = $fresh();
 $worker->verify($node, 2);
@@ -484,5 +566,39 @@ if (null !== $child) {
     proc_terminate($child['proc'], 9);
 }
 $t->check('5 the child is killed: the lock is free', $worker->finish() > 0 && $isFree());
+
+// --------------------------------- 6. a storage node and the main server
+// A node reads the views of <database>_node. The name of a main database can
+// end the same way.
+$likeNode = $rig->database . 'x_node';
+$databases = [$rig->database . '_node', $likeNode, $likeNode . '_node'];
+register_shutdown_function(static function () use ($rig, $databases): void {
+    foreach ($databases as $database) {
+        $rig->db->exec("DROP DATABASE IF EXISTS `$database`");
+    }
+});
+$rig->db->exec("CREATE DATABASE `$likeNode`");
+$rig->db->exec("CREATE TABLE `$likeNode`.`images` LIKE `{$rig->database}`.`images`");
+NodeReadSchema::rebuild($rig->db, $rig->database);
+NodeReadSchema::rebuild($rig->db, $likeNode);
+$link = FogTestHarness::getStatic(PDODB::class, '_link');
+foreach ([
+    [$rig->database, $rig->database, 'the main server'],
+    [$databases[0], $rig->database, 'a storage node'],
+    [$likeNode, $likeNode, 'a main server with a name like a node database'],
+    [$databases[2], $likeNode, 'its storage node']
+] as list($database, $name, $text)) {
+    $link->exec("USE `$database`");
+    $free = FogTestHarness::callStatic(StorageNode::class, 'lockImageFiles', [9, '10.0.0.1', '/pool/office', 0]);
+    $isHeld = null !== $free;
+    foreach ([$name . '|image|9', '10.0.0.1|pool/office'] as $key) {
+        $isHeld = $isHeld && 0 === (int)$rig->one("SELECT IS_FREE_LOCK('fog_landing_" . md5($key) . "')");
+    }
+    $t->check("6 $text takes the locks with the name of the main database", $isHeld);
+    if (null !== $free) {
+        $free();
+    }
+}
+$link->exec("USE `{$rig->database}`");
 
 $t->finish();

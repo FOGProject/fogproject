@@ -173,6 +173,9 @@ class ImageVerify extends FOGService
     /** @var array<int, array<int, bool>> Images whose busy files are logged, by node id. */
     private $busyLogged = [];
 
+    /** @var array<int, array<int, string>> Why the pool of an image is unusable, as logged, by node id. */
+    private $poolRefused = [];
+
     /** @var array<int, array<int, array>> Managed placements verified in this pass. */
     private $verifiedPlacements = [];
 
@@ -529,7 +532,8 @@ class ImageVerify extends FOGService
         ?array $imported = null,
         string $engine = ImagingEngine::PARTCLONE
     ) {
-        $realRoot = realpath((string)$root);
+        // realpath('') is the current directory.
+        $realRoot = '' === trim((string)$root) ? false : realpath((string)$root);
         $realFolder = realpath((string)$folder);
         if (false === $realRoot || false === $realFolder) {
             return [
@@ -1383,7 +1387,9 @@ class ImageVerify extends FOGService
                 || $path !== $placement['path']
                 || $candidate['generation'] !== $placement['generation']
             ) {
-                $deferred = true;
+                // The sweep reads the legacy root only, so an image with a
+                // pool of its own does not stop it.
+                $deferred = $deferred || !StoragePaths::isAssigned($imageID, $nodeID);
                 continue;
             }
             if ($placement['managed'] && $placement !== ($this->verifiedPlacements[$nodeID][$imageID] ?? null)) {
@@ -3766,7 +3772,8 @@ class ImageVerify extends FOGService
         try {
             $placement = $this->imageWorkPlacement($Image, $StorageNode);
             if (null === $placement) {
-                return true;
+                // An unusable pool is not tried again in this look.
+                return !isset($this->poolRefused[$nodeID][$imageID]);
             }
             $isCurrent = function () use ($StorageNode, $imageID, $placement) {
                 return $placement === $this->imageWorkPlacement(new Image($imageID), $StorageNode);
@@ -3829,9 +3836,9 @@ class ImageVerify extends FOGService
                             && 1 === (int)$StorageNode->isMaster
                             && ImageSource::isSource((int)$StorageNode->storagegroupID, $imageID)
                             && !ImageSource::isLanding($imageID);
-                        $verifications = new ImageVerificationManager();
+                        $written = null;
                         $recorded = self::serveImage(
-                            $verifications,
+                            new ImageVerificationManager(),
                             $manifests,
                             $nodeID,
                             $imageID,
@@ -3847,13 +3854,12 @@ class ImageVerify extends FOGService
                             WimImport::importedIndex($Image) > 0
                                 ? (new ImageArchiveManager())->importedWimFile($imageID, $generation)
                                 : null,
-                            $placement['engine']
+                            $placement['engine'],
+                            $written
                         );
-                        // An older Verified row alone cannot qualify work on
-                        // a different pool after Current has been moved.
-                        if ($placement['managed'] && $recorded
-                            && ImageIntegrity::VERIFIED === ($verifications->currentRow($imageID, $nodeID)['state'] ?? null)
-                        ) {
+                        // Only what this pass wrote: the row can still hold
+                        // the Verified result of another pool.
+                        if ($placement['managed'] && ImageIntegrity::VERIFIED === $written) {
                             $this->verifiedPlacements[$nodeID][$imageID] = $placement;
                         }
                         return $recorded;
@@ -3900,6 +3906,7 @@ class ImageVerify extends FOGService
             || '' !== ImagingEngine::dataRefusal($image, false)
             || ImageIntegrity::isBeingCaptured($id)
         ) {
+            unset($this->poolRefused[(int)$node->id][$id]);
             return null;
         }
         // Managed storage uses the proven local mount. Unmanaged storage has
@@ -3907,19 +3914,24 @@ class ImageVerify extends FOGService
         clearstatcache(true);
         try {
             $pool = StoragePaths::placement($image, new StorageNode((int)$node->id), true);
+            $root = $pool['managed'] ? $pool['path'] : $pool['ftppath'];
+            // A node with no FTP path goes on: its result is Unavailable.
+            $stat = @stat($root);
+            if ($pool['managed'] && (false === $stat || !is_dir($root))) {
+                throw new \RuntimeException(sprintf(_('Storage path %s is unavailable'), $root));
+            }
         } catch (\PDOException $e) {
             // A database error says nothing about the placement.
             throw $e;
         } catch (\RuntimeException $e) {
-            self::outall(sprintf(' | %s', $e->getMessage()));
+            // Every look comes here, so the reason is logged once.
+            if ($e->getMessage() !== ($this->poolRefused[(int)$node->id][$id] ?? null)) {
+                $this->poolRefused[(int)$node->id][$id] = $e->getMessage();
+                self::outall(sprintf(' | %s: %s', (string)$image->get('name'), $e->getMessage()));
+            }
             return null;
         }
-        $root = $pool['managed'] ? $pool['path'] : $pool['ftppath'];
-        // A node with no FTP path goes on: its result is Unavailable.
-        $stat = @stat($root);
-        if ($pool['managed'] && (false === $stat || !is_dir($root))) {
-            return null;
-        }
+        unset($this->poolRefused[(int)$node->id][$id]);
         $path = (string)$image->get('path');
         return [
             'root' => $root,
@@ -4029,6 +4041,9 @@ class ImageVerify extends FOGService
      * @param array         $nested        See verifyFolder().
      * @param array|null    $imported      See verifyFolder().
      * @param string        $engine        See verifyFolder().
+     * @param string|null   $written       Set to the state that this pass
+     *                                     wrote; null when it wrote none, or
+     *                                     the main server did not accept it.
      *
      * @return bool True when a row was written
      */
@@ -4047,8 +4062,10 @@ class ImageVerify extends FOGService
         $nodeName,
         array $nested = [],
         ?array $imported = null,
-        string $engine = ImagingEngine::PARTCLONE
+        string $engine = ImagingEngine::PARTCLONE,
+        ?string &$written = null
     ) {
+        $written = null;
         // The clock of the database, taken before the flag is read: a
         // request that arrives later than this keeps its flag (R6).
         $passStart = $verifications->dbNow();
@@ -4237,7 +4254,7 @@ class ImageVerify extends FOGService
             );
             return false;
         }
-        $verifications->record(
+        $isAccepted = false !== $verifications->record(
             $imageID,
             $nodeID,
             $values,
@@ -4255,6 +4272,7 @@ class ImageVerify extends FOGService
             );
             return false;
         }
+        $written = $isAccepted ? $result['state'] : null;
         self::auditResult(
             $before,
             $result['state'],

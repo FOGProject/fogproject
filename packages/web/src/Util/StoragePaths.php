@@ -88,6 +88,13 @@ class StoragePaths extends FOGBase
         return ['path' => $path, 'ftppath' => $ftpPath, 'managed' => $managed];
     }
 
+    /** Does this node have a pool chosen for this image, usable or not? */
+    public static function isAssigned(int $imageID, int $nodeID): bool
+    {
+        $row = self::selection($imageID, $nodeID);
+        return $row && 'pool' === self::selectedPool($row);
+    }
+
     /**
      * The names of an image's configured root on a node: the path and the FTP
      * alias. One folder can have both names, so an owner is compared on both.
