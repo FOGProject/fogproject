@@ -4498,13 +4498,18 @@ class Authorization extends FOGBase
      * has to sit on the operations rather than on a model method, which is
      * what makes it a standing property rather than a UI courtesy.
      *
+     * It also asks whether the caller may take that much access away
+     * (_assertCanTakeAway(), #3767), because every top-level delete by id
+     * passes here.
+     *
      * Unrecognized classes are not RBAC-relevant and pass through
      * untouched.
      *
      * @param string $classname the model class being deleted from
      * @param array  $ids       the ids of the rows being removed
      *
-     * @throws Exception when no administrator would remain
+     * @throws Exception when no administrator would remain, 403 when the
+     *                   rows hold more access than the caller
      * @return void
      */
     public static function assertAdminRemainsAfterDelete($classname, $ids)
@@ -4515,6 +4520,7 @@ class Authorization extends FOGBase
         if (count($ids) < 1) {
             return;
         }
+        self::_assertCanTakeAway(strtolower((string)$classname), $ids);
         $changes = [];
         switch (strtolower((string)$classname)) {
             case 'user':
@@ -4626,6 +4632,8 @@ class Authorization extends FOGBase
         self::lockAdminGuard();
         try {
             if (self::_linkChanges($classname, $id, $owner, $value)) {
+                // The edit takes the old link away.
+                self::_assertCanTakeAway($classname, [$id]);
                 self::assertAdminRemains(
                     self::_remaining($classname, [$id], [$owner => $value]),
                     $classname,
@@ -4980,9 +4988,9 @@ class Authorization extends FOGBase
      *
      * A sign-in through a directory (LDAP, OIDC) stores the roles that the
      * directory grants. Another account can still hold the browser session at
-     * that moment, and its permissions say nothing about that grant. The role
-     * assignment check and the check of the sign-in fields are off for the
-     * call only.
+     * that moment, and its permissions say nothing about that grant. The checks
+     * of a role given or taken away, of the sign-in fields and of an account
+     * delete are off for the call only.
      *
      * @param callable $work the work to run
      *
@@ -5012,13 +5020,14 @@ class Authorization extends FOGBase
      * A role can also grant sites, which are no permission, so they are
      * checked after the permissions (_assertCanGiveSites()).
      *
-     * @param array $roleIDs the roles that a user is about to gain
+     * @param array $roleIDs  the roles that a user is about to gain, or lose
+     * @param bool  $removing true when the user loses them (#3767)
      *
      * @throws \Exception code 403 when a role grants more than the caller
      *                    holds, 500 when the grants cannot be read
      * @return void
      */
-    public static function assertCanAssignRoles(array $roleIDs)
+    public static function assertCanAssignRoles(array $roleIDs, $removing = false)
     {
         $roleIDs = array_values(array_unique(self::positiveIntIds($roleIDs)));
         if (!count($roleIDs)
@@ -5053,7 +5062,9 @@ class Authorization extends FOGBase
                 [(int)$grant['id']]
             );
             self::_throwForbidden(
-                _('You cannot assign a role that grants a permission you do not hold.'),
+                $removing
+                    ? _('You cannot take away a role that grants a permission you do not hold.')
+                    : _('You cannot assign a role that grants a permission you do not hold.'),
                 $perm
             );
         }
@@ -5061,20 +5072,23 @@ class Authorization extends FOGBase
             'SELECT `srgRoleID` AS `id`, `srgSiteID` AS `value` FROM `siteRoleGrants` WHERE `srgRoleID` IN (%s)',
             $roleIDs,
             'role',
-            _('You cannot assign a role that grants a site you do not belong to.')
+            $removing
+                ? _('You cannot take away a role that grants a site you do not belong to.')
+                : _('You cannot assign a role that grants a site you do not belong to.')
         );
     }
     /**
      * The same check for user groups: a new member gains the group's roles
      * and the sites granted to the group.
      *
-     * @param array $groupIDs the user groups that a user is about to join
+     * @param array $groupIDs the user groups that a user is about to join, or leave
+     * @param bool  $removing true when the user leaves them (#3767)
      *
      * @throws \Exception code 403 when a group, or a role of a group, grants
      *                    more than the caller holds
      * @return void
      */
-    public static function assertCanJoinUserGroups(array $groupIDs)
+    public static function assertCanJoinUserGroups(array $groupIDs, $removing = false)
     {
         $groupIDs = array_values(array_unique(self::positiveIntIds($groupIDs)));
         if (!count($groupIDs)) {
@@ -5084,16 +5098,19 @@ class Authorization extends FOGBase
             'SELECT `rugGroupID` AS `id`, `rugRoleID` AS `value` FROM `roleUserGroupAssoc` WHERE `rugGroupID` IN (%s)',
             $groupIDs
         );
-        self::assertCanAssignRoles(array_column($rows, 'value'));
+        self::assertCanAssignRoles(array_column($rows, 'value'), $removing);
         self::_assertCanGiveSites(
             'SELECT `suggGroupID` AS `id`, `suggSiteID` AS `value` FROM `siteUserGroupGrants` WHERE `suggGroupID` IN (%s)',
             $groupIDs,
             'usergroup',
-            _('You cannot add a user to a user group that grants a site you do not belong to.')
+            $removing
+                ? _('You cannot take a user out of a user group that grants a site you do not belong to.')
+                : _('You cannot add a user to a user group that grants a site you do not belong to.')
         );
     }
     /**
-     * Refuses to give a user a site that the caller is not in.
+     * Refuses to give a user a site that the caller is not in, or to take
+     * away what gives one.
      *
      * Not limited: a sign-in, a run with no signed-in user, full access, a
      * member of the catch-all site, and a server that uses no site. A read
@@ -5162,28 +5179,15 @@ class Authorization extends FOGBase
             return;
         }
         $userID = (int)$userID;
-        $callerID = (int)self::$FOGUser->get('id');
         $missing = '*';
         if ($needsFullAccess) {
             $why = self::can('*') ? '' : 'only an administrator may change the sign-in source';
             $text = _('Only a user with full access can change the sign-in source of an account, or rename an account that has one.');
-        } elseif ($userID === $callerID) {
-            $held = self::getPermissions();
-            $lost = array_filter(
-                self::ownerPermissions($userID),
-                static function ($perm) use ($held) {
-                    return !self::_holds($held, $perm);
-                }
-            );
-            $missing = (string)reset($lost);
-            $why = count($lost) ? 'the token does not cover the account: ' . $missing : '';
-            if (self::permissionsUnreadable($userID)) {
-                $why = 'the permissions of the account could not be read';
-            }
-            $text = _('This token cannot change how its account signs in, because the account holds more than the token.');
         } else {
-            $why = Identity::subsetRefusal($callerID, $userID);
-            $text = _('You cannot change how an account signs in when it has access that you do not have.');
+            list($why, $missing) = self::_uncovered($userID);
+            $text = $userID === (int)self::$FOGUser->get('id')
+                ? _('This token cannot change how its account signs in, because the account holds more than the token.')
+                : _('You cannot change how an account signs in when it has access that you do not have.');
         }
         if ('' === $why) {
             return;
@@ -5192,8 +5196,95 @@ class Authorization extends FOGBase
         self::_throwForbidden($text, $missing);
     }
     /**
-     * Rows for the assignment check. A read that fails throws, because an
-     * empty answer would let the assignment through.
+     * What the account holds that the caller does not.
+     *
+     * For another account that is Identity::subsetRefusal(): permissions and
+     * sites. For the caller's own account it is what a token with a scope
+     * list leaves out. A read that fails is an answer too, never "nothing".
+     *
+     * @param int $userID the account
+     *
+     * @return array the reason for the audit row, '' when the caller covers
+     *               the account, and the permission a token would need
+     */
+    private static function _uncovered($userID)
+    {
+        $callerID = (int)self::$FOGUser->get('id');
+        if ($userID !== $callerID) {
+            return [Identity::subsetRefusal($callerID, $userID), '*'];
+        }
+        $held = self::getPermissions();
+        $lost = array_filter(
+            self::ownerPermissions($userID),
+            static function ($perm) use ($held) {
+                return !self::_holds($held, $perm);
+            }
+        );
+        $missing = (string)reset($lost);
+        if (self::permissionsUnreadable($userID)) {
+            return ['the permissions of the account could not be read', $missing];
+        }
+        return [count($lost) ? 'the token does not cover the account: ' . $missing : '', $missing];
+    }
+    /**
+     * Refuses to take away more access than the caller holds (#3767).
+     *
+     * An account: the caller holds everything it holds. A link that gives a
+     * user or a user group a role, or a user a group: the caller holds what
+     * it gives, as for making the link. Without the second rule a caller
+     * takes the role off an account first, and then covers the account.
+     *
+     * A role, a user group and a permission row are not judged: role.* and
+     * usergroup.* are given to the people who decide what those hold.
+     *
+     * No check at a sign-in, or with no signed-in user, as in
+     * assertCanAssignRoles().
+     *
+     * @param string $classname the class of the rows, lowercase
+     * @param array  $ids       the rows that go away, positive integers
+     *
+     * @throws \Exception code 403 when the caller may not, 500 when a link
+     *                    cannot be read
+     * @return void
+     */
+    private static function _assertCanTakeAway($classname, array $ids)
+    {
+        if (self::$_signIn || !self::_hasActor()) {
+            return;
+        }
+        if ('user' === $classname) {
+            foreach ($ids as $userID) {
+                list($why, $missing) = self::_uncovered($userID);
+                if ('' === $why) {
+                    continue;
+                }
+                self::_auditRefusal('guard.account', $why, 'user', [$userID]);
+                self::_throwForbidden(
+                    _('You cannot delete an account that has access that you do not have.'),
+                    $missing
+                );
+            }
+            return;
+        }
+        if ('rolepermission' === $classname || !isset(self::ADMIN_GUARD_LINKS[$classname])) {
+            return;
+        }
+        list(, $table, $idCol, , $valueCol) = self::ADMIN_GUARD_LINKS[$classname];
+        // The latest row, not a snapshot from before the lock (#3351).
+        $given = array_column(
+            self::_guardRead($table, "SELECT `$valueCol` FROM `$table`", $idCol, $ids),
+            $valueCol
+        );
+        if ('usergroupmember' === $classname) {
+            self::assertCanJoinUserGroups($given, true);
+            return;
+        }
+        self::assertCanAssignRoles($given, true);
+    }
+    /**
+     * Rows for the checks of a link given or taken away. A read that fails
+     * throws, because an empty answer would let the change through. In a
+     * transaction it reads the latest rows, as the guard does (#3351).
      *
      * @param string $sql the statement, with %s where the id list goes
      * @param array  $ids positive integers
@@ -5203,7 +5294,7 @@ class Authorization extends FOGBase
      */
     private static function _grantRows($sql, array $ids)
     {
-        $res = self::$DB->query(sprintf($sql, implode(',', array_map('intval', $ids))));
+        $res = self::$DB->query(self::_guardSql(sprintf($sql, implode(',', array_map('intval', $ids)))));
         $rows = false === $res->error
             ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
             : null;
