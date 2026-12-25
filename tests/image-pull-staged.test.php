@@ -139,6 +139,11 @@ PHP
  */
 class StagedPull extends ImagePull
 {
+    public function receiverRoot($node, int $imageID): string
+    {
+        return (string)$node->ftppath;
+    }
+
     public static $records = [];
     public static $hashes = [];
     public static $onRecord = null;

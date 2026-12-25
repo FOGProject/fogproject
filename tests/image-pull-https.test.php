@@ -59,6 +59,11 @@ require_once $script;
  */
 class TestPull extends ImagePull
 {
+    public function receiverRoot($node, int $imageID): string
+    {
+        return (string)$node->ftppath;
+    }
+
     public static $clock = 1800000000;
     public static $eligible = true;
     public static $master = null;

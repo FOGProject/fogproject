@@ -815,11 +815,15 @@ class RemotePull extends FOGBase
                 continue;
             }
             if (!array_key_exists($group, $roots)) {
-                $master = $this->master($group);
-                $roots[$group] = null === $master ? null : ImagePull::sweepKey($master);
+                $roots[$group] = $this->master($group);
             }
-            if ($roots[$group] === $root) {
-                $keep[] = (int)$row['riLocalImageID'];
+            if (null === $roots[$group]) {
+                continue;
+            }
+            $imageID = (int)$row['riLocalImageID'];
+            $selected = $this->_puller->receiverRoot($roots[$group], $imageID);
+            if ((realpath($selected) ?: rtrim($selected, '/')) === $root) {
+                $keep[] = $imageID;
             }
         }
         return $keep;

@@ -124,7 +124,7 @@ function putImage($root, array $files)
  * @return array [count of lftp runs, deleted names, missing names]; the log
  *               is in FOGTest\Svc::$out
  */
-function compare(array $here, array $there, $delete = true, $extra = null)
+function compare(array $here, array $there, $delete = true, $extra = null, array $assignments = [])
 {
     global $mdir, $tdir;
     putImage($mdir, $here);
@@ -157,6 +157,7 @@ function compare(array $here, array $there, $delete = true, $extra = null)
     \FOGTest\Svc::$out = [];
     \FOGTest\Svc::$syncCalls = 0;
     $svc = new \FOGTest\Svc();
+    $svc->selectedPools = $assignments;
     $item = new \FOGTest\Item('Image', ['name' => 'img1', 'path' => 'img1']);
     try {
         @$svc->replicateItems(1, 1, $item, false, $delete);
@@ -349,5 +350,30 @@ if (0 !== posix_geteuid()) {
         );
     }
 }
+
+$otherHere = $work . '/source-pool';
+$otherThere = $work . '/target-alias';
+mkdir($otherHere);
+mkdir($otherThere);
+putImage($otherHere, ['assigned.img' => 'assigned source']);
+putImage($otherThere, ['assigned.img' => 'stale destination']);
+$placements = [
+    1 => ['path' => $otherHere, 'ftppath' => '/sender-alias', 'managed' => true],
+    2 => ['path' => '/destination-root', 'ftppath' => $otherThere, 'managed' => true]
+];
+$t->check(
+    'the push skips an unavailable assigned receiver even when its legacy folder is usable',
+    [0, [], []] === compare(['legacy.img' => 'source'], ['legacy.img' => 'target'], true, null, $placements)
+        && 1 === logged('/assigned storage pool is unavailable/')
+);
+touch($otherThere . '/.mntcheck');
+$t->check(
+    'the push compares the selected source and target instead of same-named legacy content',
+    1 === compare(['legacy.img' => 'same'], ['legacy.img' => 'same'], false, null, $placements)[0]
+);
+$t->check(
+    'a missing explicit source never runs a push using the legacy tree',
+    [0, [], []] === compare(['legacy.img' => 'from'], ['legacy.img' => 'to'], false, null, [1 => false])
+);
 
 $t->finish();

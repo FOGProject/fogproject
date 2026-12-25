@@ -40,6 +40,17 @@ class StoragePaths extends FOGBase
      */
     public static function resolve(Image $image, StorageNode $node, bool $checkLocalMount = false): array
     {
+        $placement = self::placement($image, $node, $checkLocalMount);
+        return ['path' => $placement['path'], 'ftppath' => $placement['ftppath']];
+    }
+
+    /**
+     * Resolve the paths and whether the caller must check a managed mount.
+     *
+     * @return array{path: string, ftppath: string, managed: bool}
+     */
+    public static function placement(Image $image, StorageNode $node, bool $checkLocalMount = false): array
+    {
         $row = self::selection((int)$image->get('id'), (int)$node->get('id'));
         if (!$row) {
             throw new \RuntimeException(_('Storage node does not exist'));
@@ -72,9 +83,9 @@ class StoragePaths extends FOGBase
         // The unassigned legacy root keeps its existing read behavior.
         // An explicit assignment still needs its recorded filesystem when
         // it names a pool backed by the legacy path.
-        if ($checkLocalMount && (null !== $row['imageID']
-            || rtrim($path, '/') !== rtrim((string)$row['legacyPath'], '/'))
-        ) {
+        $managed = null !== $row['imageID']
+            || rtrim($path, '/') !== rtrim((string)$row['legacyPath'], '/');
+        if ($checkLocalMount && $managed) {
             $root = rtrim($path, '/');
             if (realpath($root) !== $root) {
                 throw new \RuntimeException(sprintf(_('Storage path %s is unavailable'), $path));
@@ -84,7 +95,7 @@ class StoragePaths extends FOGBase
             }
             self::assertFilesystem($path, $uuid);
         }
-        return ['path' => $path, 'ftppath' => $ftpPath];
+        return ['path' => $path, 'ftppath' => $ftpPath, 'managed' => $managed];
     }
 
     /** A Phase 4 consumer may read the legacy root only while it is authoritative. */

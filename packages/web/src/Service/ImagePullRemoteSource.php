@@ -76,6 +76,18 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * @var object
      */
     private $_target;
+
+    private ?string $_receiverFolder = null;
+
+    /** @var callable|null */
+    private $_receiverIsCurrent = null;
+
+    /** Bind the lock and the final placement check to the file worker's destination. */
+    public function setReceiverFolder(string $folder, callable $isCurrent): void
+    {
+        $this->_receiverFolder = $folder;
+        $this->_receiverIsCurrent = $isCurrent;
+    }
     /**
      * Whether the move phase had a staged file to move or an extra file to
      * delete (beforeMove()). True until beforeMove() says otherwise.
@@ -334,13 +346,13 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             'SELECT `imageEnabled`, `imagePath` FROM `images` WHERE `imageID` = :id',
             [':id' => $imageID]
         )[0] ?? null;
-        if (null === $row || null === $image) {
+        if (null === $row || null === $image || null === $this->_receiverFolder) {
             return false;
         }
         $this->_unlock = StorageNode::lockImageFiles(
             $imageID,
             (string)$this->_target->ip,
-            $this->_target->ftppath . '/' . $image['imagePath'],
+            $this->_receiverFolder,
             0
         );
         if (null === $this->_unlock) {
@@ -356,6 +368,9 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         // this image, and no file may come in (#3643). A failed read throws,
         // and release() frees the locks.
         $refusal = Image::changingRefusal($imageID);
+        if ('' === $refusal && !($this->_receiverIsCurrent)()) {
+            $refusal = _('Waiting: the image storage placement changed');
+        }
         if ('' === $refusal && $changes) {
             $refusal = (string)$this->_otherImage($imageID, (string)$image['imagePath'], (string)$row['riLastAttempt']);
         }

@@ -22,6 +22,8 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimFile;
 use FOG\Util\WimImport;
 
@@ -292,13 +294,16 @@ class ImagePull extends FOGBase
         try {
             foreach ($nodes as $node) {
                 $this->noteRoot($node);
-                $root = self::sweepKey($node);
-                // A node the time bound skipped keeps the staged files of
-                // every image it would pull.
-                $this->_roots[$root]['keep'] = array_merge(
-                    $this->_roots[$root]['keep'],
-                    $this->_timeUp() ? $this->eligibleIDs($node) : $this->pullNode($node)
-                );
+                // Keep an interrupted image in its receiver pool.
+                foreach ($this->_timeUp() ? $this->eligibleIDs($node) : $this->pullNode($node) as $imageID) {
+                    try {
+                        $receiver = $this->_receiver($node, (int)$imageID);
+                    } catch (\RuntimeException $error) {
+                        continue;
+                    }
+                    $this->noteRoot($receiver);
+                    $this->_roots[self::sweepKey($receiver)]['keep'][] = (int)$imageID;
+                }
             }
             // The pull from independent FOG servers (ADR 0055). It runs when
             // no node pulls too.
@@ -308,7 +313,13 @@ class ImagePull extends FOGBase
         } finally {
             $this->_killChild();
             foreach ($this->_roots as $root => $entry) {
-                $this->sweep($entry['node'], array_merge($entry['keep'], $this->remoteKeep((string)$root)));
+                try {
+                    $keep = $this->remoteKeep((string)$root);
+                } catch (\RuntimeException $error) {
+                    $this->_line(_('The staged pulls could not be checked. The cleanup was skipped.'));
+                    continue;
+                }
+                $this->sweep($entry['node'], array_merge($entry['keep'], $keep));
             }
         }
     }
@@ -576,7 +587,17 @@ class ImagePull extends FOGBase
         if ('' !== $refusal) {
             return $this->_failed($src, $name, $generation, $refusal, $started);
         }
-        $folder = ImageVerify::imageFolder((string)$target->ftppath, (string)$image['path']);
+        $refusal = ImagingEngine::stateRefusal($image['dataState'] ?? null);
+        if ('' !== $refusal) {
+            return $this->_failed($src, $name, $generation, $refusal, $started);
+        }
+        try {
+            $receiver = $this->_receiver($target, $imageID);
+        } catch (\RuntimeException $error) {
+            return $this->_failed($src, $name, $generation, $error->getMessage(), $started);
+        }
+        $this->noteRoot($receiver);
+        $folder = ImageVerify::imageFolder((string)$receiver->ftppath, (string)$image['path']);
         if (null === $folder) {
             return $this->_failed($src, $name, $generation, _('The image path cannot be used'), $started);
         }
@@ -705,13 +726,13 @@ class ImagePull extends FOGBase
                     [
                         'job' => [
                             'image' => $imageID,
-                            'root' => (string)$target->ftppath,
+                            'root' => (string)$receiver->ftppath,
                             'folder' => trim((string)$image['path'], '/'),
                             'manifest' => $files,
                             'nested' => array_map([StorageNode::class, 'plainPath'], $nested),
                             'foreign' => Image::foreignPatterns($nested),
                             'cached' => (object)$cached,
-                            'sources' => $this->chunkSources($target, $imageID, (string)$image['path']),
+                            'sources' => $this->chunkSources($receiver, $imageID, (string)$image['path']),
                             'class' => $this->chunkerClassFile(),
                             'vacant' => $src->keepsLocalFiles(),
                             'wim' => $this->_wimJob($src->wimEdition())
@@ -749,7 +770,7 @@ class ImagePull extends FOGBase
                         $generation,
                         sprintf(
                             _('Not enough free space on %1$s for the pull: it needs %2$s and %3$s is free'),
-                            addcslashes((string)$target->ftppath, "\0..\37\177"),
+                            addcslashes((string)$receiver->ftppath, "\0..\37\177"),
                             self::formatByteSize((int)($msg['nospace']['need'] ?? 0) + self::FREE_RESERVE),
                             self::formatByteSize((int)($msg['nospace']['free'] ?? 0))
                         ),
@@ -884,6 +905,20 @@ class ImagePull extends FOGBase
             if (!$src->eligible()) {
                 $this->_endChild();
                 return $this->_stopped($name);
+            }
+            $sameReceiver = function () use ($target, $imageID, $image, $receiver): bool {
+                $latest = $this->imageRow($imageID);
+                return null !== $latest
+                    && (string)$latest['path'] === (string)$image['path']
+                    && '' === ImagingEngine::stateRefusal($latest['dataState'] ?? null)
+                    && $this->receiverRoot($target, $imageID) === $receiver->ftppath;
+            };
+            if (!$sameReceiver()) {
+                $this->_endChild();
+                return $this->_stopped($name);
+            }
+            if ($src instanceof ImagePullRemoteSource) {
+                $src->setReceiverFolder($folder, $sameReceiver);
             }
             if (!$src->beforeMove(
                 (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0
@@ -1083,9 +1118,34 @@ class ImagePull extends FOGBase
         return [
             'name' => (string)$Image->get('name'),
             'path' => (string)$Image->get('path'),
-            'generation' => (int)$Image->get('generation')
+            'generation' => (int)$Image->get('generation'),
+            'dataState' => $Image->get('dataState')
         ];
     }
+    /** Resolve the local receiver before the child accesses its files. */
+    public function receiverRoot($node, int $imageID): string
+    {
+        $image = new Image($imageID);
+        $refusal = ImagingEngine::dataRefusal($image, true);
+        if ('' !== $refusal) {
+            throw new \RuntimeException($refusal);
+        }
+        $placement = StoragePaths::placement($image, new StorageNode((int)$node->id), true);
+        $root = $placement['managed'] ? $placement['path'] : $placement['ftppath'];
+        if ('' === trim($root)) {
+            throw new \RuntimeException(_('The image storage path is unavailable'));
+        }
+        return $root;
+    }
+
+    /** Give the file worker the selected root without changing the caller's node. */
+    private function _receiver($node, int $imageID): object
+    {
+        $receiver = clone $node;
+        $receiver->ftppath = $this->receiverRoot($node, $imageID);
+        return $receiver;
+    }
+
     /**
      * The folders of the other images of this server inside the folder of an
      * image (Image::foldersInside()). A test replaces it.
@@ -1130,8 +1190,15 @@ class ImagePull extends FOGBase
         $add($path);
         foreach ($this->imageIDs((int)$node->storagegroupID) as $other) {
             $row = (int)$other === $imageID ? null : $this->imageRow((int)$other);
-            if (null !== $row) {
-                $add((string)$row['path']);
+            if (null === $row || '' !== ImagingEngine::stateRefusal($row['dataState'] ?? null)) {
+                continue;
+            }
+            try {
+                if ($this->receiverRoot($node, (int)$other) === (string)$node->ftppath) {
+                    $add((string)$row['path']);
+                }
+            } catch (\RuntimeException $error) {
+                continue;
             }
         }
         return $out;

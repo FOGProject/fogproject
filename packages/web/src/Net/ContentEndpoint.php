@@ -436,8 +436,9 @@ class ContentEndpoint extends FOGBase
         if (null === $image) {
             return self::_text(404, 'not found');
         }
-        $poolRoot = $archive['root']
-            ?? self::_readablePool((int)$imageID, $nodeID, $image, $who, $io);
+        $poolRoot = null === $archive
+            ? self::_readablePool((int)$imageID, $nodeID, $image, $who, $io)
+            : ($archive['root'] ?? null);
         if (null === $poolRoot) {
             return self::_text(503, 'unavailable');
         }
