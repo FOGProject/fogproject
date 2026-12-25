@@ -862,6 +862,22 @@ function fogExcelFilename() {
   });
 }
 
+/**
+ * The toolbar's Refresh: one request for each click.
+ *
+ * On a server-side grid every draw is a request, so emptying it first sent
+ * two (#3744). Any other grid is emptied and then loaded again, which the
+ * Agent Activity page depends on.
+ *
+ * @param {Object} dt the DataTables API of the grid.
+ */
+function fogRefreshGrid(dt) {
+  if (!dt.page.info().serverSide) {
+    dt.clear().draw();
+  }
+  dt.ajax.reload();
+}
+
 var deleteConfirmModal,
   deleteConfirmButton,
   deleteLang,
@@ -1027,8 +1043,7 @@ var deleteConfirmModal,
     {
       text: '<i class="fas fa-arrows-rotate"></i> Refresh',
       action: function(e, dt, node, config) {
-        dt.clear().draw();
-        dt.ajax.reload();
+        fogRefreshGrid(dt);
       }
     }
   ],
@@ -1069,8 +1084,7 @@ var deleteConfirmModal,
     {
       text: '<i class="fas fa-arrows-rotate"></i> Refresh',
       action: function(e, dt, node, config) {
-        dt.clear().draw();
-        dt.ajax.reload();
+        fogRefreshGrid(dt);
       }
     }
   ],
@@ -7105,8 +7119,7 @@ $.fn.registerTable = function(onSelect, opts) {
         name: 'fogRefresh',
         text: '<i class="fas fa-arrows-rotate"></i> Refresh',
         action: function(e, dt, node, config) {
-          dt.clear().draw();
-          dt.ajax.reload();
+          fogRefreshGrid(dt);
         }
       }
     ],

@@ -149,6 +149,7 @@ function idleRequest(array $cookie, $idle, $uid = 3)
 {
     $_COOKIE = $cookie;
     $_SESSION = [
+        'FOG_USER' => $uid,
         'sessioncreated' => time(),
         'lastactivity' => time() - $idle,
     ];

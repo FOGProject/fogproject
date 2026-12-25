@@ -1068,7 +1068,7 @@ class User extends FOGController
                 _('Your role does not allow sign-in from this network.')
             );
         }
-        $_SESSION['FOG_USER'] = $this->get('id');
+        $this->_startSignIn();
         $_SESSION['FOG_AUTH_SOURCE'] = $source;
         // Every sign-in comes through here, so this is where the account's
         // preferred language replaces the default the login page was shown
@@ -1114,7 +1114,7 @@ class User extends FOGController
             0,
             $this
         );
-        $this->_isLoggedIn();
+        $this->_isLoggedIn(false);
         return $this;
     }
     /**
@@ -1234,23 +1234,107 @@ class User extends FOGController
         return true;
     }
     /**
+     * The number of the sign-in that this request uses, or ''.
+     *
+     * @var string
+     */
+    private static $_signIn = '';
+    /**
+     * The user that the current session is signed in as, or 0.
+     *
+     * session_regenerate_id(false) leaves a copy of the session under each
+     * old ID, for the requests that still send it. A logout deletes one copy
+     * only. So all copies carry the number of their sign-in, and the logout
+     * marks that number as ended (#3771).
+     *
+     * @return int
+     */
+    public static function sessionUserID(): int
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE || empty($_SESSION['FOG_USER'])) {
+            return 0;
+        }
+        if (!isset($_SESSION['FOG_SIGNIN'])) {
+            // A session from before this check.
+            $_SESSION['FOG_SIGNIN'] = bin2hex(random_bytes(16));
+        }
+        self::$_signIn = (string)$_SESSION['FOG_SIGNIN'];
+        if (file_exists(self::_endedFile())) {
+            $_SESSION = [];
+            self::$_signIn = '';
+        }
+
+        return (int)($_SESSION['FOG_USER'] ?? 0);
+    }
+    /**
+     * Signs this user in to the current session, with a new session ID. Only
+     * the messages and the language go along: the form token, a mask of
+     * Impersonate and the rest belong to whoever used the session before.
+     *
+     * @return void
+     */
+    private function _startSignIn(): void
+    {
+        self::_endSignIn();
+        $_SESSION = array_intersect_key($_SESSION, ['FOG_MESSAGES' => 1, 'FOG_LANG' => 1]);
+        if (!headers_sent()) {
+            session_regenerate_id(false);
+        }
+        self::$_signIn = $_SESSION['FOG_SIGNIN'] = bin2hex(random_bytes(16));
+        $_SESSION['FOG_USER'] = $this->get('id');
+        $_SESSION['sessioncreated'] = time();
+    }
+    /**
+     * Ends the sign-in of this request in each copy of the session. A sign-in
+     * plugin can have emptied $_SESSION before, so the number is kept apart.
+     *
+     * @return void
+     */
+    private static function _endSignIn(): void
+    {
+        // One hour ahead: the mark must not go before the last copy does.
+        if ('' !== self::$_signIn && !@touch(self::_endedFile(), time() + 3600)) {
+            error_log('FOG: cannot store the end of a sign-in in the session directory. An older session ID of this browser can stay signed in.');
+        }
+    }
+    /**
+     * The file that marks the sign-in of this request as ended. It is
+     * in the session directory and has the name of a session, so PHP removes
+     * it by the same rule as the sessions.
+     *
+     * @return string
+     */
+    private static function _endedFile(): string
+    {
+        // The setting can be "depth;mode;directory".
+        $parts = explode(';', (string)session_save_path());
+        $dir = end($parts);
+
+        return ('' === $dir ? sys_get_temp_dir() : $dir) . '/sess_ended' . self::$_signIn;
+    }
+    /**
      * Returns this user if logged in, else an invalid User(0).
      *
      * An OBJECT either way, so it is always truthy: test the result's
      * isValid(), never the return itself.
      *
+     * @param bool $signIn true signs the user in when the session has nobody:
+     *                     the remember-me cookie is checked already
+     *
      * @return User
      */
-    public function isLoggedIn()
+    public function isLoggedIn($signIn = false)
     {
-        return $this->_isLoggedIn() ? $this : new User(0);
+        return $this->_isLoggedIn($signIn) ? $this : new User(0);
     }
     /**
      * Tests if user is logged in
      *
+     * @param bool $signIn see isLoggedIn()
+     *
      * @return bool
      */
-    private function _isLoggedIn()
+    private function _isLoggedIn($signIn)
     {
         if (!$this->isValid() || session_status() !== PHP_SESSION_ACTIVE) {
             return false;
@@ -1332,7 +1416,12 @@ class User extends FOGController
             }
         }
         if (!isset($_SESSION['FOG_USER'])) {
-            $_SESSION['FOG_USER'] = $this->get('id');
+            if (!$signIn) {
+                // Another request logged out while this one ran without its
+                // session. Do not sign the empty session in (#3771).
+                return false;
+            }
+            $this->_startSignIn();
         }
         if (!$ali) {
             $timeout = $ist * 60 * 60;
@@ -1453,6 +1542,7 @@ class User extends FOGController
             ->set('name', '')
             ->set('password', '', true);
 
+        self::_endSignIn();
         // If the session is already gone, return. Still hands back whatever
         // the hook asked for: a listener that recorded its provider's
         // end-session URL from a cookie rather than the session is still

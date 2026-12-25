@@ -46,7 +46,7 @@ $body = $methodBody($user, 'public function establishSession(');
 if (null === $body) {
     $fails[] = 'User::establishSession() not found';
 } else {
-    $stamp = strpos($body, "\$_SESSION['FOG_USER'] = ");
+    $stamp = strpos($body, '$this->_startSignIn();');
     $apply = strpos($body, '$this->applyLanguagePref();');
     if (false === $apply) {
         $fails[] = 'establishSession() does not apply the language preference';
@@ -64,7 +64,7 @@ $login = (string)file_get_contents(
     $root . '/packages/web/src/Pages/ProcessLogin.php'
 );
 if (!preg_match(
-    '#isLoggedIn\(\)->isValid\(\)\)\s*\{[^}]*applyLanguagePref\(\);[^}]*return;#s',
+    '#isLoggedIn\(true\)->isValid\(\)\)\s*\{[^}]*applyLanguagePref\(\);[^}]*return;#s',
     $login
 )) {
     $fails[] = 'the remember-me return does not apply the language preference';

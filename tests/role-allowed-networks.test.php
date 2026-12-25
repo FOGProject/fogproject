@@ -226,7 +226,7 @@ $t->check('an empty address is refused when a list is in force', !$stub(['10.0.0
 // 4. The gates exist where they must.
 // ---------------------------------------------------------------------------
 $esBody = $bodyOf($userSrc, 'public function establishSession(');
-$liBody = $bodyOf($userSrc, 'private function _isLoggedIn()');
+$liBody = $bodyOf($userSrc, 'private function _isLoggedIn(');
 $pwBody = $bodyOf($userSrc, 'public function passwordValidate(');
 $auBody = $bodyOf($userSrc, 'public function authenticate(');
 $vpBody = $bodyOf($userSrc, 'public function validatePw(');
@@ -246,7 +246,7 @@ $t->check(
     'Gate A runs after the FOGUser rebind and before the session is stamped',
     false !== strpos($esBody, 'networkAllows(')
     && strpos($esBody, 'self::$FOGUser->isValid()') < strpos($esBody, 'networkAllows(')
-    && strpos($esBody, 'networkAllows(') < strpos($esBody, "\$_SESSION['FOG_USER'] =")
+    && strpos($esBody, 'networkAllows(') < strpos($esBody, '$this->_startSignIn();')
 );
 // LoadGlobals is where an EXISTING session becomes the acting user, for the
 // UI, AJAX and session-authed REST alike. _isLoggedIn() returning false is
@@ -276,7 +276,7 @@ $t->check(
         // [^}]* before return: the accepted arm may do work first (it
         // applies the account's language preference); what is pinned is
         // that a refusal falls through to the unbind.
-        '/if \(self::\$FOGUser->isLoggedIn\(\)->isValid\(\)\) \{[^}]*'
+        '/if \(self::\$FOGUser->isLoggedIn\(true\)->isValid\(\)\) \{[^}]*'
         . 'return;\s*\}(?:\s*\/\/[^\n]*)*\s*self::\$FOGUser = new User\(0\);\s*'
         . 'self::mainLoginForm\(\);/',
         $plSrc
@@ -304,8 +304,8 @@ foreach ($it as $file) {
     }
     // (?<!\w): the private _isLoggedIn() returns a real bool and is not this.
     // (?!->): a chained call, ->isValid(), is the correct use.
-    $before = '/(?:!|&&|\|\||\(bool\))\s*[$\w:>-]*->isLoggedIn\(\)(?!->)/';
-    $after = '/(?<!\w)isLoggedIn\(\)\s*(?:&&|\|\||\?|[!=]=|\))/';
+    $before = '/(?:!|&&|\|\||\(bool\))\s*[$\w:>-]*->isLoggedIn\((?:true)?\)(?!->)/';
+    $after = '/(?<!\w)isLoggedIn\((?:true)?\)\s*(?:&&|\|\||\?|[!=]=|\))/';
     if (preg_match($before, $code) || preg_match($after, $code)) {
         $boolUses[] = $file->getPathname();
     }

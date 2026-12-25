@@ -239,7 +239,7 @@ class ProcessLogin extends FOGPage
                 // isValid(). Testing the return as a boolean accepted every
                 // account the cookie named, which made the API-only and role
                 // network refusals in _isLoggedIn() dead on this path.
-                if (self::$FOGUser->isLoggedIn()->isValid()) {
+                if (self::$FOGUser->isLoggedIn(true)->isValid()) {
                     // A remember-me return starts a fresh session without
                     // establishSession(), so the preferred language is
                     // applied here too. This page was already built in the

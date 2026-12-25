@@ -404,6 +404,13 @@ abstract class FOGManagerController extends FOGBase
                 if (!self::validDate($row[$key])) {
                     continue;
                 }
+                // A date column's formatter can return other text, such as a
+                // duration. validDate() reads "1 second" as a time relative
+                // to now, so only a value shaped like a stored date is
+                // converted (#3744).
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}(?:[ T]|$)/', (string)$row[$key])) {
+                    continue;
+                }
                 // The flag goes in BEFORE the value is rewritten, because
                 // isPreBoundary() classifies the STORED value and the next
                 // line replaces it with a display one.

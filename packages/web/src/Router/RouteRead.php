@@ -1751,6 +1751,10 @@ final class RouteRead extends FOGBase
                     'formatter' => function ($d, $row) {
                         $start = $d;
                         $end = $row['stCompleteDate'];
+                        // An unfinished run has no duration (#3744).
+                        if (!self::validDate($start) || !self::validDate($end)) {
+                            return '';
+                        }
                         return self::diff($start, $end);
                     }
                 ];
