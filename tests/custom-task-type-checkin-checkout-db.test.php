@@ -296,7 +296,7 @@ foreach ([1 => 'Deploy', 102 => 'a custom type=down', 104 => 'a custom multicast
     $pdo->prepare('UPDATE `tasks` SET `taskCheckIn` = ? WHERE `taskID` = ?')
         ->execute([FOGBase::niceDate('-2 days')->format('Y-m-d H:i:s'), $id]);
     $got = $ask('checkout', $id, 'down', $asked);
-    $t->check("and not two days later ($got)", 'Invalid Host' === $got);
+    $t->check("and not two days later ($got)", "No Active Task found for Host:  ({$asked['mac']})" === $got);
 }
 // Type 199 is a custom deploy type that was deleted after the deploy.
 foreach ([
@@ -308,7 +308,10 @@ foreach ([
 ] as list($typeID, $kind, $what)) {
     list($id, $asked) = $retry($typeID, $kind);
     $got = $ask('checkout', $id, $kind, $asked);
-    $t->check("a second checkout of $what with no host record is refused ($got)", 'Invalid Host' === $got);
+    $t->check(
+        "a second checkout of $what with no host record is refused ($got)",
+        "No Active Task found for Host:  ({$asked['mac']})" === $got
+    );
 }
 
 // ------------------------------------------------------- 4. The refusals
