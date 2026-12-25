@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\HostFirmware;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Service\NodeWrites;
 
 /**
  * Applies the same minimums to manually assigned and automatically matched
@@ -62,6 +63,9 @@ class FirmwareCompliance extends FOGBase
      */
     public static function setMinimum(int $modelID, string $guid, ?string $version, string $format = ''): void
     {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Edit firmware minimums on the main server.'), HTTPResponseCodes::HTTP_FORBIDDEN);
+        }
         Authorization::assertPermission('hardwaremodel.edit');
         Authorization::assertPermission('firmware.approve');
         if (!self::isGuid($guid)) {

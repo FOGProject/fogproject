@@ -7,6 +7,7 @@
  * @package FOGProject
  */
 
+use FOG\Service\NodeWrites;
 use FOG\Util\FirmwareCompliance;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -50,6 +51,9 @@ foreach ([[], [$model], [$firmware]] as $permissions) {
     $t->check('each incomplete permission set refuses a write', 403 === $write('1.2.3') && [] === $rows());
 }
 $grant([$model, $firmware]);
+NodeWrites::useForTest(null, true);
+$t->check('even an authorized write must go to the main server', 403 === $write('1.2.3') && [] === $rows());
+NodeWrites::useForTest();
 $t->check('a value must match the declared format', 400 === $write('1.2') && [] === $rows());
 $t->check('an unknown format is refused', 400 === $write('1.2.3', 'unknown') && [] === $rows());
 try {
