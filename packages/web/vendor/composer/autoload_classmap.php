@@ -634,6 +634,7 @@ return array(
     'FOG\\Util\\ImageEngineJob' => $baseDir . '/src/Util/ImageEngineJob.php',
     'FOG\\Util\\ImageGenerations' => $baseDir . '/src/Util/ImageGenerations.php',
     'FOG\\Util\\ImageIntegrity' => $baseDir . '/src/Util/ImageIntegrity.php',
+    'FOG\\Util\\ImageReplicationOverview' => $baseDir . '/src/Util/ImageReplicationOverview.php',
     'FOG\\Util\\ImageRestoreOverview' => $baseDir . '/src/Util/ImageRestoreOverview.php',
     'FOG\\Util\\ImageSource' => $baseDir . '/src/Util/ImageSource.php',
     'FOG\\Util\\ImageVerificationOverview' => $baseDir . '/src/Util/ImageVerificationOverview.php',
