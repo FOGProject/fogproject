@@ -620,19 +620,50 @@ $t->check(
     $got['requests'] > 1 && ['d1p1.img' => 'the files of the deleted image'] === $tree('n4/pulling')
         && 'failed: ' . $refused('pulling') === $shown($new, 4)
 );
-// The files that came wait too, for as long as the entry is there.
-$pull($new);
+// The files that came wait too, for as long as the entry is there. A row that
+// cannot be written must not end the pass: its sweep would empty them.
+$away = static function (bool $gone) use ($pdo) {
+    $pdo->exec(
+        $gone ? 'RENAME TABLE `imageVerifications` TO `awayVerifications`'
+            : 'RENAME TABLE `awayVerifications` TO `imageVerifications`'
+    );
+};
+$noRow = 'Could not record the sync state of node 4';
+$away(true);
+try {
+    $got = $pull($new);
+} catch (\Throwable $e) {
+    $got = ['requests' => -1, 'log' => $e->getMessage()];
+}
+$away(false);
+$t->check(
+    'HTTPS: the reason cannot be stored, and the pass goes on (' . json_encode($got) . ')',
+    0 === $got['requests'] && 1 === substr_count($got['log'], $noRow)
+);
 RecycleBin::changeObject($entry, false);
+$away(true);
+$onRequest = static function () use ($away) {
+    $away(false);
+};
+try {
+    $got = $pull($new);
+} catch (\Throwable $e) {
+    $away(false);
+    $got = ['requests' => -1, 'log' => $e->getMessage()];
+}
+$onRequest = null;
+$t->check(
+    'HTTPS: a later pass goes on when the entry is gone, with the files that came before (' . json_encode($got) . ')',
+    ['d1p1.img' => 'the new files'] === $tree('n4/pulling') && 'verified: ' === $shown($new, 4) && 1 === $got['requests']
+        && 1 === substr_count($got['log'], $noRow)
+);
+$rows->markRefused($new, 4, 1, 'an old reason');
 $during = '';
 $onRequest = static function () use ($shown, $new, &$during) {
     $during = $shown($new, 4);
 };
-$got = $pull($new);
-$t->check("HTTPS: the old reason is gone when the pull goes on ($during)", 'notverified: ' === $during);
-$t->check(
-    'HTTPS: a later pass goes on when the entry is gone, with the files that came before (' . json_encode($got) . ')',
-    ['d1p1.img' => 'the new files'] === $tree('n4/pulling') && 'verified: ' === $shown($new, 4) && 1 === $got['requests']
-);
+$pull($new);
+$t->check("HTTPS: an old reason is gone when the pull goes on ($during)", 'notverified: ' === $during);
 
 // The image comes back between two reads of one check.
 foreach (['FTP' => 2, 'HTTPS' => 4] as $by => $node) {

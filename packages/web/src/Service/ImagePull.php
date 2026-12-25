@@ -614,7 +614,7 @@ class ImagePull extends FOGBase
         }
         if ($asksHere) {
             // A large image takes several passes: do not show an old reason.
-            (new ImageVerificationManager())->clearRefused($imageID, (int)$target->id);
+            $this->showRefused($imageID, (int)$target->id, $generation, null);
         }
         // The manifest.
         $body = '';
@@ -1139,6 +1139,42 @@ class ImagePull extends FOGBase
         return Image::deletedImageRefusal($path, [$place], $path, $imageID, '', false, $nested);
     }
     /**
+     * Shows on the image page why this node gets no files, or takes that back
+     * (#3834), as for an FTP push that waits. A test replaces it.
+     *
+     * A copy that is right keeps its row: it waits for nothing, and a Failed
+     * row can stop the deploys from this node.
+     *
+     * A failed write is only logged. An exception would end the pass, and the
+     * sweep of run() would then empty the staged files.
+     *
+     * @param int         $imageID    The image.
+     * @param int         $nodeID     The record that pulls.
+     * @param int         $generation The image's generation.
+     * @param string|null $why        The answer of folderRefusal().
+     *
+     * @return void
+     */
+    protected function showRefused(int $imageID, int $nodeID, int $generation, ?string $why): void
+    {
+        try {
+            $rows = new ImageVerificationManager();
+            if (null === $why) {
+                $rows->clearRefused($imageID, $nodeID);
+            } elseif (!FOGService::copyConfirmed($imageID, $nodeID, $generation, true)) {
+                $rows->markRefused($imageID, $nodeID, $generation, $why);
+            }
+        } catch (\Throwable $e) {
+            $this->_line(
+                sprintf(
+                    _('Could not record the sync state of node %1$d: %2$s'),
+                    $nodeID,
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+        }
+    }
+    /**
      * The image folders the child may take chunks from, this image first,
      * then every other image of the node's group by id. Folder text only:
      * root opens nothing under the storage tree (A19), the child does. A
@@ -1386,10 +1422,6 @@ class ImagePull extends FOGBase
      * Ends a pull that may not write into the image folder (#3834). The staged
      * files stay for the pass that may.
      *
-     * The image page says why, as for an FTP push that waits. A copy that is
-     * right keeps its row: it waits for nothing, and a Failed row can stop the
-     * deploys from this node.
-     *
      * @param ImagePullSource $src        The source.
      * @param int             $nodeID     The record that pulls.
      * @param int             $imageID    The image.
@@ -1411,9 +1443,7 @@ class ImagePull extends FOGBase
         if (!$src->eligible()) {
             return $this->_stopped($name);
         }
-        if (!FOGService::copyConfirmed($imageID, $nodeID, $generation, true)) {
-            (new ImageVerificationManager())->markRefused($imageID, $nodeID, $generation, $why);
-        }
+        $this->showRefused($imageID, $nodeID, $generation, $why);
         $this->_line(sprintf(_('Image %1$s: %2$s'), $name, addcslashes($why, "\0..\37\177")));
         return 'waiting';
     }

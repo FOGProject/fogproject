@@ -50,10 +50,6 @@ $db = FogTestHarness::fakeDb();
 $db->responder = function ($sql, $params) {
     return [];
 };
-// ImageVerificationManager::isRefused() reads "SELECT 1": no copy is refused here.
-$db->pdo->rowFactory = function (array $columns, $n) {
-    return ['1'] === $columns ? null : FogFakePdo::defaultRow($columns, $n);
-};
 
 $t = new FogChecks();
 /**
@@ -174,6 +170,9 @@ class StagedPull extends ImagePull
     protected function folderRefusal($node, int $imageID, string $path, array $nested): ?string
     {
         return null;
+    }
+    protected function showRefused(int $imageID, int $nodeID, int $generation, ?string $why): void
+    {
     }
     protected function eligible(int $nodeID, int $imageID): bool
     {
