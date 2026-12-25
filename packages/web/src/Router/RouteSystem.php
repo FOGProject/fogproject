@@ -19,6 +19,7 @@ namespace FOG\Router;
 use FOG\Auth\Authorization;
 use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
+use FOG\Base\FOGPage;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Plugin;
 use FOG\Items\StorageNode;
@@ -342,9 +343,7 @@ final class RouteSystem extends FOGBase
         if ($type != 'kernel' && $type != 'initrd') {
             return [];
         }
-        $architectures = $type === 'kernel'
-            ? ['arm_Image' => 'arm64', 'bzImage' => '64', 'bzImage32' => '32']
-            : ['arm_init.cpio.gz' => 'arm64', 'init.xz' => '64', 'init_32.xz' => '32'];
+        $architectures = FOGPage::FOS_FILES[$type === 'kernel' ? FOGPage::BOOT_ROLE_KERNEL : FOGPage::BOOT_ROLE_INIT];
         $jsonData = [];
         foreach ((array)$data as $release) {
             if (!is_object($release)

@@ -18,6 +18,7 @@ use FOG\Audit\ImagingStats;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
+use FOG\Base\WimReadinessPage;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Architecture;
 use FOG\Items\BootPin;
@@ -57,6 +58,7 @@ use FOG\Util\WimImport;
  */
 class ImageManagement extends FOGPage
 {
+    use WimReadinessPage;
     /**
      * The node this works off of.
      *
@@ -1767,6 +1769,18 @@ class ImageManagement extends FOGPage
             ];
         }
 
+        // WIM imaging readiness (#3670).
+        $hasReadiness = $this->_hasWimReadiness();
+        if ($hasReadiness) {
+            $tabData[] = [
+                'name' => _('WIM imaging readiness'),
+                'id' => 'image-wimreadiness',
+                'generator' => function () {
+                    $this->wimReadinessBox();
+                }
+            ];
+        }
+
         // Associations
         $assocTabs = [
             [
@@ -1843,6 +1857,41 @@ class ImageManagement extends FOGPage
         if (self::mayCreateSession()) {
             echo self::sessionCreateDialog();
         }
+        if ($hasReadiness) {
+            $this->wimReadinessDialog();
+        }
+    }
+    /**
+     * Whether this image has the box "WIM imaging readiness" (#3670).
+     *
+     * The storage nodes of an edition are those of the image that holds its
+     * file. A user who may not see that image cannot deploy the edition, and
+     * gets no box for it.
+     *
+     * @return bool
+     */
+    private function _hasWimReadiness(): bool
+    {
+        return $this->obj->isValid()
+            && ImagingEngine::WIM === $this->obj->get('engine')
+            && WimEdition::mayGive((int)$this->obj->get('id'));
+    }
+    /**
+     * This image, when FOG can run a WIM task with it (#3670).
+     *
+     * @throws \Exception 404 for any other image
+     *
+     * @return Image|null never null
+     */
+    protected function wimReadinessImage(): ?Image
+    {
+        if (!$this->_hasWimReadiness()) {
+            throw new \Exception(
+                _('No such image.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        return $this->obj;
     }
     /**
      * The image list's Multi-Cast button and its dialog. The list toolbar

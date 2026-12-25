@@ -1668,6 +1668,21 @@ return [
                 'rapPin' => 'varchar(64) NOT NULL DEFAULT \'\'',
             ],
         ],
+        'remoteApplySchedules' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `remoteApplySchedules` ( `rasRemoteID` int(11) NOT NULL, `rasManual` char(64) NOT NULL DEFAULT \'\', `rasConfig` longtext NOT NULL DEFAULT \'{}\', `rasEnabled` tinyint(1) NOT NULL DEFAULT 0, `rasNext` bigint(20) NOT NULL DEFAULT 0, `rasAttempt` bigint(20) NOT NULL DEFAULT 0, `rasSuccess` bigint(20) NOT NULL DEFAULT 0, `rasFailures` int(11) NOT NULL DEFAULT 0, `rasStatus` varchar(24) NOT NULL DEFAULT \'\', `rasSummary` longtext NOT NULL DEFAULT \'{}\', PRIMARY KEY (`rasRemoteID`), KEY `rasDue` (`rasEnabled`,`rasNext`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'rasRemoteID' => 'int(11) NOT NULL',
+                'rasManual' => 'char(64) NOT NULL DEFAULT \'\'',
+                'rasConfig' => 'longtext NOT NULL DEFAULT \'{}\'',
+                'rasEnabled' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'rasNext' => 'bigint(20) NOT NULL DEFAULT 0',
+                'rasAttempt' => 'bigint(20) NOT NULL DEFAULT 0',
+                'rasSuccess' => 'bigint(20) NOT NULL DEFAULT 0',
+                'rasFailures' => 'int(11) NOT NULL DEFAULT 0',
+                'rasStatus' => 'varchar(24) NOT NULL DEFAULT \'\'',
+                'rasSummary' => 'longtext NOT NULL DEFAULT \'{}\'',
+            ],
+        ],
         'remoteImages' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `remoteImages` ( `riID` int(11) NOT NULL AUTO_INCREMENT, `riRemoteServerID` int(11) NOT NULL, `riRemoteImageID` int(11) NOT NULL, `riRemoteName` varchar(255) NOT NULL DEFAULT \'\', `riLocalImageID` int(11) NOT NULL, `riRemoteGeneration` int(11) DEFAULT NULL, `riLocalGeneration` int(11) DEFAULT NULL, `riPullGeneration` int(11) DEFAULT NULL, `riManifestSha256` char(64) NOT NULL DEFAULT \'\', `riAuto` tinyint(1) NOT NULL DEFAULT 0, `riPullRequested` tinyint(1) NOT NULL DEFAULT 0, `riWasEnabled` tinyint(1) NOT NULL DEFAULT 1, `riState` varchar(16) NOT NULL DEFAULT \'new\', `riMessage` varchar(1000) NOT NULL DEFAULT \'\', `riLastAttempt` datetime DEFAULT NULL, `riLastSuccess` datetime DEFAULT NULL, `riCreated` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`riID`), UNIQUE KEY `riLocalImageID` (`riLocalImageID`), UNIQUE KEY `riServerImage` (`riRemoteServerID`,`riRemoteImageID`), KEY `riState` (`riState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

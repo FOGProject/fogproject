@@ -270,10 +270,10 @@ class HostReplace extends FOGBase
         }
         $User = (new User())->authenticate($username, $password);
         if (!$User->isValid() || (int)$User->get('id') < 1) {
-            LoginRateLimit::recordBad($ip);
+            LoginRateLimit::recordBad($ip, (string)$username);
             throw self::_refuse('#!il');
         }
-        LoginRateLimit::clear($ip);
+        LoginRateLimit::clear($ip, (string)$username);
         $this->_uid = (int)$User->get('id');
         $this->_username = (string)($User->get('name') ?: $username);
     }

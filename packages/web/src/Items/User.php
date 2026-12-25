@@ -1115,21 +1115,19 @@ class User extends FOGController
         if (session_status() !== PHP_SESSION_ACTIVE) {
             session_start();
         }
-        /**
-         * Test the username for funky characters and return
-         * immediately if found.
-         */
+        // A name with funky characters is refused before passwordValidate(),
+        // so no plugin sees it (#3633). D: the `$` of PATTERN would allow a
+        // final newline.
         $test = preg_match(
-            self::PATTERN,
-            $username
+            self::PATTERN . 'D',
+            (string)$username
         );
         // $remember is passed as false: the remember-me credential is issued
         // below, after establishSession() has accepted the sign-in, so a
         // sign-in refused by the role network gate leaves none behind.
-        if ($this->passwordValidate($username, $password, false, $domain)) {
-            if (!$test) {
-                return new self(0);
-            }
+        if (!$test) {
+            self::_auditLoginFailure($username);
+        } elseif ($this->passwordValidate($username, $password, false, $domain)) {
             $session = $this->establishSession();
             if ($remember) {
                 $this->_issueRememberMe();
@@ -1158,7 +1156,8 @@ class User extends FOGController
                 'password' => &$password
             ]
         );
-        return $this;
+        // A refused name is never an account, also on a loaded object.
+        return $test ? $this : new self(0);
     }
     /**
      * Sets the passed value

@@ -232,14 +232,21 @@ class FOGConfigurationPage extends FOGPage
             // Advisories name a fixed build by this number.
             . '<p class="text-body-secondary">' . _('Full build number') . ' '
             . \Initiator::e(FOG_VERSION) . '</p>'
-            . '<div id="fog-update-information" aria-live="polite">'
+            . '<div id="fog-update-information" aria-live="polite" data-copy="' . \Initiator::e(_('Copy'))
+            . '" data-command="' . \Initiator::e(_('Update command'))
+            . '" data-copied="' . \Initiator::e(_('Copied.'))
+            . '" data-copy-failed="' . \Initiator::e(_('Could not copy. Select and copy the value manually.')) . '">'
             . '<p class="fog-update-loading">' . _('Checking available versions…') . '</p>'
             . '<p class="fog-update-unavailable d-none">' . _('Available versions could not be loaded.') . '</p>'
             . '<div class="table-responsive"><table class="table table-striped d-none"><thead><tr>'
             . '<th scope="col">' . _('Channel') . '</th>'
             . '<th scope="col">' . _('Available FOG version') . '</th>'
             . '<th scope="col">' . _('Status') . '</th>'
-            . '</tr></thead><tbody></tbody></table></div></div>';
+            . '<th scope="col">' . _('Update command') . '</th>'
+            . '</tr></thead><tbody></tbody></table></div>'
+            . '<p class="form-text d-none" id="fog-update-command-help">'
+            . _('Run the update command as root, in the bin folder of the FOG source on this server.')
+            . ' <span id="fog-update-command-status" role="status"></span></p></div>';
     }
 
     /**
@@ -279,7 +286,10 @@ class FOGConfigurationPage extends FOGPage
     }
 
     /**
-     * Render the installed local FOS inventory alongside the channel panel.
+     * The installed FOS files beside the FOS Release and Latest builds.
+     *
+     * The browser fills the last two columns from the FOS catalog. The backup
+     * copies are in a closed section of their own.
      *
      * @return string
      */
@@ -291,20 +301,48 @@ class FOGConfigurationPage extends FOGPage
             return '<p class="text-body-secondary mb-0">'
                 . _('No readable FOS boot files found in the configured boot directory.') . '</p>';
         }
-        $html = '<div class="table-responsive"><table class="table table-striped">'
-            . '<thead><tr><th scope="col">' . _('File') . '</th>'
-            . '<th scope="col">' . _('Role') . '</th>'
-            . '<th scope="col">' . _('Version') . '</th>'
-            . '<th scope="col">' . _('FOS Release') . '</th></tr></thead><tbody>';
+        $backups = self::backupBootFiles(array_column($rows, 'name'));
         $unavailable = '<span class="text-body-secondary">' . _('Unavailable') . '</span>';
+        $active = '';
+        $old = '';
         foreach ($rows as $row) {
-            $role = $row['role'] === self::BOOT_ROLE_KERNEL ? _('FOS Kernel') : _('FOS Init');
-            $html .= '<tr><th scope="row">' . \Initiator::e($row['name']) . '</th>'
-                . '<td>' . $role . '</td>'
-                . '<td>' . ($row['kernelVersion'] !== '' ? \Initiator::e($row['kernelVersion']) : $unavailable) . '</td>'
-                . '<td>' . ($row['releaseTag'] !== '' ? \Initiator::e($row['releaseTag']) : $unavailable) . '</td></tr>';
+            $file = '<th scope="row">' . \Initiator::e($row['name']) . '</th><td>'
+                . ($row['role'] === self::BOOT_ROLE_KERNEL ? _('FOS Kernel') : _('FOS Init')) . '</td>';
+            $version = $row['kernelVersion'] !== '' ? \Initiator::e($row['kernelVersion']) : $unavailable;
+            $tag = $row['releaseTag'] !== '' ? \Initiator::e($row['releaseTag']) : $unavailable;
+            if (in_array($row['name'], $backups, true)) {
+                $old .= '<tr>' . $file . '<td>' . $version . '</td><td>' . $tag . '</td></tr>';
+                continue;
+            }
+            // A kernel names its builder after the version. That does not fit
+            // here, and the storage node table still shows all of it.
+            $version = explode(' ', $row['kernelVersion'])[0];
+            $arch = self::FOS_FILES[$row['role']][self::fosFileOf($row['name'])] ?? '';
+            $published = $arch !== ''
+                ? _('Checking…')
+                : '<span class="text-body-secondary">' . _('Not a FOS release file') . '</span>';
+            $active .= '<tr data-fos-role="' . $row['role'] . '" data-fos-arch="' . $arch
+                . '" data-version="' . \Initiator::e($version) . '" data-tag="' . \Initiator::e($row['releaseTag']) . '">' . $file
+                . '<td>' . ($version !== '' ? \Initiator::e($version) : $unavailable)
+                . '<div>' . _('Release tag') . ': ' . $tag . '</div></td>'
+                . '<td class="fos-release">' . $published . '</td>'
+                . '<td class="fos-latest">' . $published . '</td></tr>';
         }
-        return $html . '</tbody></table></div>';
+        $table = static function (array $columns, string $body): string {
+            $head = '';
+            foreach (array_merge([_('File'), _('Role')], $columns) as $column) {
+                $head .= '<th scope="col">' . $column . '</th>';
+            }
+            return '<div class="table-responsive"><table class="table table-striped"><thead><tr>'
+                . $head . '</tr></thead><tbody>' . $body . '</tbody></table></div>';
+        };
+        return '<div id="fog-fos-versions" aria-live="polite" data-unavailable="' . \Initiator::e(_('Unavailable'))
+            . '" data-missing="' . \Initiator::e(_('Not published'))
+            . '" data-tag-label="' . \Initiator::e(_('Release tag'))
+            . '" data-update="' . \Initiator::e(_('Update available')) . '">'
+            . $table([_('Installed'), _('FOS Release'), _('Latest')], $active) . '</div>'
+            . ($old === '' ? '' : '<details><summary>' . _('Backup boot files') . '</summary>'
+                . $table([_('Version'), _('Release tag')], $old) . '</details>');
     }
 
     /**

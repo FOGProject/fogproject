@@ -4802,6 +4802,8 @@ class IpxeBootMenu extends BootMenuBase
         // authenticated session nobody owns. The isValid() test below is
         // the whole point of the call.
         // iPXE sends "+" unescaped and PHP would read it as a space (#2445).
+        // It holds the lockout of the boot sign-ins (#3633): a locked address
+        // gets the answer of a wrong password.
         $tmpUser = self::authenticateOnly(
             IpxeForm::param('username', ''),
             IpxeForm::param('password', '')

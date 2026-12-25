@@ -19073,7 +19073,7 @@ createSSLCA() {
 # to reinstall what this upgrade just removed.
 #
 # capone (#3584) left fog-plugins in v1.6.50; FOG 1.8 pins a release that has it.
-# location and ou (#3688) leave it in a later release.
+# location and ou (#3688) left it in v1.6.53.
 # A retired plugin that this release still bundles is left alone: every tree
 # holds it, so its notice would show on every install.
 retiredplugins="accesscontrol persistentgroups capone location ou"

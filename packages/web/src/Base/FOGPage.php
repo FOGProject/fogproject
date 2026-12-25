@@ -39,6 +39,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteEntityDelete;
+use FOG\Service\BootFileProbe;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\PeerExportOrigin;
 use FOG\Util\UploadLimit;
@@ -1826,7 +1827,7 @@ abstract class FOGPage extends FOGBase
                 break;
             case 'about':
                 $menu = [
-                    'home' => _('Home'),
+                    'home' => _('Versions & Updates'),
                     'certificates' => _('Certificates'),
                     'maclist' => _('MAC Address List'),
                     'settings' => _('FOG Settings'),
@@ -8263,6 +8264,16 @@ abstract class FOGPage extends FOGBase
     const BOOT_ROLE_PAYLOAD = 'payload';
     const BOOT_ROLE_OTHER = 'unclassified';
     /**
+     * The files of a FOS release by role, each with the short name of its
+     * architecture.
+     *
+     * @var array
+     */
+    const FOS_FILES = [
+        self::BOOT_ROLE_KERNEL => ['arm_Image' => 'arm64', 'bzImage' => '64', 'bzImage32' => '32'],
+        self::BOOT_ROLE_INIT => ['arm_init.cpio.gz' => 'arm64', 'init.xz' => '64', 'init_32.xz' => '32']
+    ];
+    /**
      * Every bootFile row, keyed by filename, loaded at most once per request.
      *
      * bootFileInfo() is called once per file in the boot directory, and a
@@ -8283,6 +8294,51 @@ abstract class FOGPage extends FOGBase
      * fog.common.js -- change it in both places or in neither.
      */
     const BOOT_MANUAL_VALUE = '__fog_manual__';
+    /**
+     * The FOS release file that a boot file is, or is a backup copy of.
+     *
+     * An update leaves the outgoing file beside the new one, named for its
+     * release: bzImage.20260806-111046, or bzImage.prev when the release is
+     * not known (restorePreservedCustomizations() in the installer).
+     *
+     * @param string $name filename in the boot directory
+     *
+     * @return string a file name of FOS_FILES, or '' for a file of another name
+     */
+    public static function fosFileOf($name)
+    {
+        foreach (array_keys(array_merge(...array_values(self::FOS_FILES))) as $file) {
+            if ($name === $file || 0 === strpos($name, $file . '.')) {
+                return $file;
+            }
+        }
+
+        return '';
+    }
+    /**
+     * The files that are backup copies and that nothing boots.
+     *
+     * A copy that a boot setting or a host names is active, not a backup.
+     *
+     * @param array $names filenames in the boot directory
+     *
+     * @return array the names of the backup copies
+     */
+    public static function backupBootFiles(array $names)
+    {
+        $copies = array_filter($names, function ($name) {
+            return !in_array(self::fosFileOf($name), ['', $name], true);
+        });
+        if (!$copies) {
+            return [];
+        }
+        try {
+            return array_values(array_diff($copies, BootFileProbe::namesInUse()));
+        } catch (\Throwable $e) {
+            // Unknown use: set nothing apart, so no active file is hidden.
+            return [];
+        }
+    }
     /**
      * Decides what a boot directory file is, by reading it.
      *

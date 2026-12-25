@@ -178,6 +178,9 @@ try {
     $check('replacement still requires host.edit', '#!no That FOG account may not edit hosts.', $send($replace, $preview . '&' . $viewer));
     $t->check('replacement permission denial is audited', 1 === $auditCount('host.replace', 'denied', 'replace-target'));
 
+    // The requests above with no user name left failures that no good login
+    // forgets (#3633). Count the lockout from a clean window.
+    array_map('unlink', glob($dir . '/fog_auth_ratelimit_*') ?: []);
     for ($i = 0; $i < 4; $i++) {
         $check('credential failure below the limit', '#!il', $send($login, $invalid));
     }

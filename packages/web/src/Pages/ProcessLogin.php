@@ -13,9 +13,11 @@
 
 namespace FOG\Pages;
 
+use FOG\Audit\Audit;
 use FOG\Base\FOGPage;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\RateLimit;
 use FOG\Router\Route;
 use FOG\Util\WebLogo;
 
@@ -62,10 +64,20 @@ class ProcessLogin extends FOGPage
     public static function loginPost()
     {
         header('Content-type: application/json');
+        // The failed sign-in limit of the API, on the bucket basic auth uses
+        // for this name (#3633). The domain is not in the key, so another
+        // domain gives no new tries. Asked before any password or plugin is
+        // tested. A missing name or an array reads as ''.
+        $uname = filter_input(INPUT_POST, 'uname');
+        $identity = RateLimit::nameIdentity((string)$uname);
+        $wait = RateLimit::blockedFor(User::requestAddress(), [$identity]);
+        if ($wait > 0) {
+            self::_refuseBlockedSignIn((string)$uname, $wait);
+        }
+        $signedIn = false;
         try {
             // No language field: the language is each user's preference,
             // applied by establishSession(), or FOG_DEFAULT_LOCALE.
-            $uname = filter_input(INPUT_POST, 'uname');
             $upass = filter_input(INPUT_POST, 'upass');
             $rememberme = isset($_POST['remember-me']);
             // An array reads as false, and passwordValidate() refuses it.
@@ -90,6 +102,7 @@ class ProcessLogin extends FOGPage
             if (!self::$FOGUser->isValid()) {
                 throw new \Exception(_('Invalid Login'));
             }
+            $signedIn = true;
             // Setup language stuff
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $msg = json_encode(
@@ -112,8 +125,64 @@ class ProcessLogin extends FOGPage
                     'title' => _('Login Failed')
                 ]
             );
+        } finally {
+            // Every sign-in that does not succeed counts, also one that
+            // throws. A success counts nothing and clears nothing.
+            if (!$signedIn) {
+                RateLimit::authFailed($identity);
+            }
         }
         self::jsonSend($code, $msg);
+    }
+    /**
+     * Answers a sign-in from a blocked address and name, and ends the request.
+     *
+     * The same answer for every name, whether it exists or not. No password is
+     * tested, so LoginFail does not fire. One audit row a minute per address.
+     *
+     * @param string $name the typed user name
+     * @param int    $wait the seconds until the window ends
+     *
+     * @return never
+     */
+    private static function _refuseBlockedSignIn($name, $wait)
+    {
+        $reason = 'too many failed sign-ins';
+        $suppressed = RateLimit::auditSlot(User::requestAddress(), $reason);
+        if (null !== $suppressed) {
+            // The fields of User::_auditLoginFailure(). Never the password.
+            Audit::record(
+                [
+                    'type' => Audit::LOGIN_FAILED,
+                    'outcome' => Audit::DENIED,
+                    'subjectType' => 'user',
+                    'subjectID' => 0,
+                    'subjectLabel' => $name,
+                    'createdBy' => $name,
+                    'authSource' => '',
+                    'text' => $suppressed > 0 ? "$reason suppressed=$suppressed" : $reason,
+                    'renderable' => 1
+                ]
+            );
+        }
+        header('Retry-After: ' . $wait);
+        $minutes = max(1, (int)ceil($wait / 60));
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_TOO_MANY_REQUESTS,
+            json_encode(
+                [
+                    'error' => sprintf(
+                        ngettext(
+                            'Too many failed sign-ins. Try again in %d minute.',
+                            'Too many failed sign-ins. Try again in %d minutes.',
+                            $minutes
+                        ),
+                        $minutes
+                    ),
+                    'title' => _('Login Failed')
+                ]
+            )
+        );
     }
     /**
      * Processes the login.

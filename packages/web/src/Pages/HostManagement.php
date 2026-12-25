@@ -71,6 +71,7 @@ use FOG\Util\MassEdit;
 use FOG\Util\PeerExportOrigin;
 use FOG\Util\SharedHostValues;
 use FOG\Util\WimEdition;
+use FOG\Util\WimReadiness;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -330,7 +331,6 @@ class HostManagement extends FOGPage
         $i18n = [
             'never' => _('Never'),
             'noOffline' => _('No host is offline.'),
-            'more' => _('%d more offline hosts are not listed.'),
             'onTarget' => _('%1$d of %2$d agents on %3$s'),
             'noAgents' => _('No agent has reported a version yet.'),
             'unknown' => _('unknown')
@@ -404,8 +404,8 @@ class HostManagement extends FOGPage
         echo '<th>' . _('Host') . '</th>';
         echo '<th>' . _('IP') . '</th>';
         echo '<th>' . _('Last Seen') . '</th>';
+        self::renderOverviewAssetHeaders();
         echo '</tr></thead><tbody></tbody></table>';
-        echo '<p class="mb-0 small text-muted" id="host-overview-offline-more"></p>';
         echo '</div>';
         echo '</div>';
         echo '</div>';
@@ -427,6 +427,7 @@ class HostManagement extends FOGPage
         echo '<th>' . _('Host') . '</th>';
         echo '<th>' . _('Version') . '</th>';
         echo '<th>' . _('Update State') . '</th>';
+        self::renderOverviewAssetHeaders();
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
@@ -612,6 +613,83 @@ class HostManagement extends FOGPage
         return $out;
     }
     /**
+     * Server-side Agent Versions table. The count opens the existing list.
+     *
+     * @return void
+     */
+    public function getOverviewAgentGrid()
+    {
+        $scope = RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`');
+        // Numeric sorting of dot-delimited versions, as in the Overview's
+        // original client-side sort. Non-numeric suffixes sort after the head.
+        $version = '`hostAgentVersion`';
+        $parts = [];
+        for ($i = 1; $i <= 4; ++$i) {
+            $part = "SUBSTRING_INDEX(SUBSTRING_INDEX($version, '.', $i), '.', -1)";
+            $parts[] = "IF(LENGTH($version) - LENGTH(REPLACE($version, '.', '')) >= " . ($i - 1)
+                . ", LPAD(REGEXP_SUBSTR($part, '^[0-9]+'), 10, '0'), '')";
+        }
+        $this->sendOverviewAssetGrid(
+            [
+                'id' => '`hostID`',
+                'name' => '`hostName`',
+                'version' => $version,
+                'versionOrder' => 'CONCAT_WS(\'.\', ' . implode(', ', $parts) . ", $version)",
+                'state' => '`hostAgentUpdateState`'
+            ],
+            '`hosts`',
+            "`hostAgentFingerprint` <> ''" . ($scope === null ? '' : ' AND (' . $scope . ')'),
+            [],
+            ['version' => 'versionOrder']
+        );
+    }
+
+    /**
+     * Server-side Offline Hosts table.
+     *
+     * @return void
+     */
+    public function getOverviewOfflineGrid()
+    {
+        $scope = RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`');
+        $refused = defined('SOCKET_ECONNREFUSED') ? (int)constant('SOCKET_ECONNREFUSED') : 111;
+        $where = self::$fogpingactive
+            ? "`hostPending` = 0 AND `hostPingCode` NOT IN (0, $refused)"
+            : '1 = 0';
+        $this->sendOverviewAssetGrid(
+            [
+                'id' => '`hostID`',
+                'name' => '`hostName`',
+                'ip' => '`hostIP`',
+                'lastseen' => self::overviewLastSeenSql()
+            ],
+            '`hosts`',
+            $where . ($scope === null ? '' : ' AND (' . $scope . ')'),
+            [
+                'lastseen' => static function ($value) {
+                    return self::validDate($value)
+                        ? self::toDisplayStored($value)->format(self::displayFormat('datetime'))
+                        : '';
+                }
+            ]
+        );
+    }
+
+    /**
+     * SQL for the latest ping or agent/client check-in.
+     *
+     * @return string
+     */
+    private static function overviewLastSeenSql(): string
+    {
+        $columns = [];
+        foreach (['hostLastPing', 'hostLastCheckin', 'hostAgentCheckin'] as $column) {
+            $columns[] = 'IF(' . self::noDateSql("`$column`") . ", '', `$column`)";
+        }
+        return 'NULLIF(GREATEST(' . implode(', ', $columns) . "), '')";
+    }
+
+    /**
      * The enrolled agent hosts for the Agent Versions table, as JSON
      * (#2385). Bounded by the user's site scope, as getOverview() is. One
      * query of four columns, not a Host object per row.
@@ -626,7 +704,7 @@ class HostManagement extends FOGPage
             json_encode(
                 [
                     'data' => self::overviewAgentHosts(
-                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                        RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`')
                     )
                 ]
             )
@@ -686,7 +764,8 @@ class HostManagement extends FOGPage
             Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
             (bool)self::$fogpingactive,
             array_merge(self::getQueuedStates(), [self::getProgressState()]),
-            Host::regularHostWhere('`hosts`.`hostID`')
+            Host::regularHostWhere('`hosts`.`hostID`'),
+            !self::requestParam('overviewGrid')
         );
         $data['agents']['desired'] = self::agentTarget();
         $this->jsonSend(
@@ -713,8 +792,13 @@ class HostManagement extends FOGPage
      *
      * @return array the getOverview() JSON, less the agent target
      */
-    public static function overviewData($where, bool $pingActive, array $activeStates, ?string $regular = null)
-    {
+    public static function overviewData(
+        $where,
+        bool $pingActive,
+        array $activeStates,
+        ?string $regular = null,
+        bool $withOffline = true
+    ) {
         $taskScope = (null === $where) ? '' : ' AND (' . $where . ')';
         $scope = $taskScope . (null === $regular ? '' : ' AND (' . $regular . ')');
 
@@ -752,7 +836,7 @@ class HostManagement extends FOGPage
 
         $offline = [];
         $offlineMore = 0;
-        if ($counts['offlineCodes']) {
+        if ($withOffline && $counts['offlineCodes']) {
             $binds = [];
             $holders = [];
             foreach ($counts['offlineCodes'] as $i => $code) {
@@ -766,12 +850,7 @@ class HostManagement extends FOGPage
             // the zero date, see noDateSql()) is replaced by '' first, which
             // sorts below every date, and an all-empty result is turned back
             // into NULL.
-            $lastSeen = "NULLIF(GREATEST(";
-            foreach (['hostLastPing', 'hostLastCheckin', 'hostAgentCheckin'] as $i => $col) {
-                $lastSeen .= ($i ? ', ' : '')
-                    . 'IF(' . self::noDateSql("`$col`") . ", '', `$col`)";
-            }
-            $lastSeen .= "), '')";
+            $lastSeen = self::overviewLastSeenSql();
             $rows = self::$DB->query(
                 "SELECT `hostID` AS `id`, `hostName` AS `name`, "
                 . "`hostIP` AS `ip`, $lastSeen AS `lastseen` "
@@ -3455,6 +3534,11 @@ class HostManagement extends FOGPage
         $archIds = array_keys(Architecture::pickable('host'));
         if (count($archIds) < 1) {
             $archIds = [0];
+        }
+        // The stored one stays in the list when hosts can no longer pick it.
+        // Without its option the form would post an empty value.
+        if ((int)$matchID > 0) {
+            $archIds[] = (int)$matchID;
         }
 
         return (new ArchitectureManager())
@@ -8849,12 +8933,15 @@ class HostManagement extends FOGPage
      * is no honest answer when they differ. What the hosts currently hold is
      * reported by the hint beside it instead, where "(varies)" is sayable.
      *
-     * @param string $key  the field key
-     * @param array  $spec that field's entry
+     * @param string $key    the field key
+     * @param array  $spec   that field's entry
+     * @param string $shared the value the hosts share, only to read its label:
+     *                       a picker lists a disabled image, or one the user
+     *                       may not see, only when it is the current value
      *
      * @return string
      */
-    private function massEditValueControl($key, array $spec)
+    private function massEditValueControl($key, array $spec, $shared = '')
     {
         $name = 'value[' . $key . ']';
         $id = self::massEditControlId('value', $key);
@@ -8862,7 +8949,7 @@ class HostManagement extends FOGPage
         switch ($kind) {
             case 'image':
                 return (new ImageManager())
-                    ->buildSelectBox('', $name, 'name', '', false, 'id', $id);
+                    ->buildSelectBox($shared, $name, 'name', '', false, 'id', $id);
                 /**
                  * The same picker the single-host form uses. Mass edit was left on
                  * a free-text box when the dropdowns landed, so the one place a
@@ -8895,7 +8982,7 @@ class HostManagement extends FOGPage
             case 'efiexit':
                 return Setting::buildExitSelector($name, '', true, $id);
             case 'arch':
-                return self::hostArchSelector('', $name, $id);
+                return self::hostArchSelector($shared, $name, $id);
             case 'sitescope':
                 return self::_siteScopeSelect('', $name, $id);
             case 'textarea':
@@ -9031,6 +9118,33 @@ class HostManagement extends FOGPage
     }
 
     /**
+     * The label a picker shows for a stored value.
+     *
+     * Read from the rendered control, so each kind of picker is covered and
+     * none can show one name in its list and another in its hint.
+     *
+     * @param string $control the HTML of the value control
+     * @param string $value   the stored value
+     *
+     * @return string the label, or the value when the control has none for it
+     */
+    private static function massEditLabel($control, $value)
+    {
+        preg_match_all(
+            '/<option\b[^>]*\bvalue="([^"]*)"[^>]*>(.*?)<\/option>/s',
+            (string)$control,
+            $options,
+            PREG_SET_ORDER
+        );
+        foreach ($options as $option) {
+            if (html_entity_decode($option[1], ENT_QUOTES, 'UTF-8') === (string)$value) {
+                return trim(html_entity_decode($option[2], ENT_QUOTES, 'UTF-8'));
+            }
+        }
+        return (string)$value;
+    }
+
+    /**
      * What the selection currently holds, per field, ready to render.
      *
      * Mixed values are SHOWN, never resolved (ADR 0038 decision 11): forty
@@ -9063,18 +9177,16 @@ class HostManagement extends FOGPage
                     $shared[$key]['value']
                 )->format('Y-m-d H:i:s');
             }
-            // The column holds an id, and a scope is picked by name.
-            if ('sitescope' === ($spec['kind'] ?? '')
+            // A picker stores an id or a code and shows a name. The hint says
+            // what the picker beside it says, not "2" for an image.
+            if (empty($spec['secret'])
                 && !empty($shared[$key]['uniform'])
                 && '' !== $shared[$key]['value']
             ) {
-                $names = array_column(
-                    (new NetworkScopeManager())->all(),
-                    'name',
-                    'id'
+                $shared[$key]['value'] = self::massEditLabel(
+                    $this->massEditValueControl($key, $spec, $shared[$key]['value']),
+                    $shared[$key]['value']
                 );
-                $shared[$key]['value'] = $names[(int)$shared[$key]['value']]
-                    ?? $shared[$key]['value'];
             }
             // A credential reports agreement and not the value. Both
             // secrets here match Redaction::CREDENTIAL_PATTERN, and a form
@@ -10783,7 +10895,6 @@ class HostManagement extends FOGPage
             $this->title = $TaskType->get('name');
 
             $labelClass = 'col-sm-3 col-form-label';
-            $fields = $this->taskingOptionFields($type, $labelClass);
 
             // A Multi-Cast task carries one image for every selected host,
             // so the admin picks it, first in the form. The selection's
@@ -10792,6 +10903,9 @@ class HostManagement extends FOGPage
             // image either way. Unicast can offer an archived generation
             // of the image the selected hosts share.
             $defaultID = '';
+            // The hosts whose images decide the options; empty unless the
+            // form was sent every one of them.
+            $formHosts = [];
             if ($TaskType->isMulticast() || $TaskType->isDeploy()) {
                 $selected = filter_input(
                     INPUT_GET,
@@ -10806,12 +10920,18 @@ class HostManagement extends FOGPage
                         )
                     )
                 );
-                if ($selected && ($TaskType->isMulticast() || !array_filter($selected, static function ($id): bool {
+                $inScope = $selected && !array_filter($selected, static function ($id): bool {
                     return !Authorization::objectInScope('host', $id);
-                }))) {
+                });
+                if ($selected && ($TaskType->isMulticast() || $inScope)) {
                     $defaultID = GroupManagement::sharedMemberImageID($selected) ?: '';
                 }
+                // A large selection sends a sample of its ids.
+                if ($inScope && count($selected) === $count) {
+                    $formHosts = $selected;
+                }
             }
+            $fields = $this->taskingOptionFields($type, $labelClass, $formHosts);
             if ($TaskType->isMulticast()) {
                 $imageSelect = (new ImageManager())->buildSelectBox(
                     $defaultID,
@@ -11014,6 +11134,8 @@ class HostManagement extends FOGPage
             // picked one. Every other imaging task still drops the hosts
             // with no image.
             $imageID = 0;
+            // The images of the hosts that a unicast imaging task uses.
+            $imageIDs = [];
             if (null !== $generation) {
                 $imageID = (int)filter_input(INPUT_POST, 'archiveImageID', FILTER_VALIDATE_INT);
                 if ($imageID < 1 || count($hosts) !== $submittedCount
@@ -11030,7 +11152,7 @@ class HostManagement extends FOGPage
                 // The id comes from the browser: checked like the image page.
                 Authorization::requirePageObjectScope('image', $imageID);
             } elseif ($TaskType->isImagingTask()) {
-                $withImage = $imageIDs = [];
+                $withImage = [];
                 foreach (Route::getList('host', ['id' => $hosts]) as $Host) {
                     if (!$Host->imageID) {
                         continue;
@@ -11184,7 +11306,7 @@ class HostManagement extends FOGPage
                         count($hosts)
                     ),
                     'title' => _('Create Task Success')
-                ]
+                ] + WimReadiness::taskWarning($imageIDs, $TaskType->isCapture())
             );
         } catch (MulticastSplitRequired $e) {
             // The selection spans storage groups and nothing was created.
@@ -11296,7 +11418,12 @@ class HostManagement extends FOGPage
             $labelClass = 'col-sm-3 col-form-label';
             // Shared with GroupManagement::deploy() and deployMulti(); the
             // three forms differ only in which hosts they apply to.
-            $fields = $this->taskingOptionFields($type, $labelClass);
+            $fields = $this->taskingOptionFields(
+                $type,
+                $labelClass,
+                [],
+                (int)$image->get('id')
+            );
             // #2419: a single-host unicast Deploy can let the person at the
             // client choose the target disk. Shown on a debug Deploy too: it
             // reads the disk through the same FOS path.
@@ -11691,7 +11818,13 @@ class HostManagement extends FOGPage
                 [
                     'msg' => _('Create tasking succeeded'),
                     'title' => _('Create Task Success')
-                ]
+                ] + WimReadiness::taskWarning(
+                    // An archived generation is Partclone and runs in FOS.
+                    $TaskType->isImagingTask && null === $archiveGeneration
+                        ? [(int)$this->obj->get('imageID')]
+                        : [],
+                    (bool)$TaskType->isCapture
+                )
             );
         } catch (\Exception $e) {
             // Before the status: a server fault sets $serverFault here.

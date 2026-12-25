@@ -32,6 +32,7 @@ use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Host;
 use FOG\Items\HostNetworkNeighbor;
+use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\Site;
@@ -43,6 +44,7 @@ use FOG\Managers\SnapinManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\ImagingEngine;
 
 trait FOGPageRender
 {
@@ -648,10 +650,15 @@ trait FOGPageRender
      *
      * @return void
      */
-    protected function renderHistoryTab(array $headerData, array $attributes, $title, $tableId)
+    protected function renderHistoryTab(array $headerData, array $attributes, $title, $tableId, bool $assets = false)
     {
         $this->headerData = $headerData;
         $this->attributes = $attributes;
+        if ($assets && Authorization::can('host.view')) {
+            // The description header of some history grids has no attributes.
+            $this->attributes = array_pad($attributes, count($headerData), []);
+            $this->appendHostAssetHeaders();
+        }
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
@@ -676,13 +683,14 @@ trait FOGPageRender
      *
      * @return void
      */
-    protected function renderHistoryData($scope, $route)
+    protected function renderHistoryData($scope, $route, bool $assets = false)
     {
         header('Content-type: application/json');
-        Route::listem(
-            $route,
-            ['hostID' => $scope]
-        );
+        if ($assets) {
+            Route::listemGrid($route, ['hostID' => $scope ?: [-1]]);
+        } else {
+            Route::listem($route, ['hostID' => $scope]);
+        }
         echo Route::getData();
         exit;
     }
@@ -698,7 +706,7 @@ trait FOGPageRender
      *
      * @return void
      */
-    protected function renderSnapinHistoryData($scope)
+    protected function renderSnapinHistoryData($scope, bool $assets = false)
     {
         header('Content-type: application/json');
         $checkStates = [
@@ -707,7 +715,7 @@ trait FOGPageRender
         ];
 
         $snapinJobs = self::positiveIntIds(
-            Route::getIds('snapinjob', ['hostID' => $scope])
+            Route::getIds('snapinjob', ['hostID' => $assets && !$scope ? [-1] : $scope])
         );
 
         // If there are no jobs in scope, return an empty datatable payload and
@@ -724,13 +732,12 @@ trait FOGPageRender
             ));
         }
 
-        Route::listem(
-            'snapintask',
-            [
-                'jobID' => $snapinJobs,
-                'stateID' => $checkStates
-            ]
-        );
+        $where = ['jobID' => $snapinJobs, 'stateID' => $checkStates];
+        if ($assets) {
+            Route::listemGrid('snapintask', $where);
+        } else {
+            Route::listem('snapintask', $where);
+        }
 
         echo Route::getData();
         exit;
@@ -822,6 +829,93 @@ trait FOGPageRender
             $this->headerData[] = \Initiator::e($label);
             $this->attributes[] = ['data-host-asset' => $key];
         }
+    }
+
+    /**
+     * Writes the optional headers of an Overview table.
+     *
+     * @return void
+     */
+    protected static function renderOverviewAssetHeaders()
+    {
+        if (Authorization::can('host.view')) {
+            foreach (self::hostAssetHeaders() as $key => $label) {
+                echo '<th data-host-asset="' . \Initiator::e($key) . '">'
+                    . \Initiator::e($label) . '</th>';
+            }
+        }
+    }
+
+    /**
+     * Sends an Overview grid over a scoped query with a hosts relation.
+     *
+     * @param array  $fields grid keys mapped to trusted SQL expressions
+     * @param string $from   trusted FROM clause, including the hosts table
+     * @param string $scope  trusted WHERE predicate, applied to all counts
+     * @param array  $format display formatters keyed by grid key
+     * @param array  $order  alternate order aliases keyed by grid key
+     * @param string $cap    trusted "<order> LIMIT <n>" that bounds the rows and
+     *                       counts of a user without host.view
+     *
+     * @return void
+     */
+    protected function sendOverviewAssetGrid(
+        array $fields,
+        string $from,
+        string $scope,
+        array $format = [],
+        array $order = [],
+        string $cap = ''
+    ) {
+        parse_str(file_get_contents('php://input'), $request);
+        $viewsHosts = Authorization::can('host.view');
+        $assets = $viewsHosts ? Host::assetGridColumns($request) : [];
+        $columns = [];
+        $select = [];
+        foreach ($fields as $key => $expression) {
+            $select[] = "$expression AS `$key`";
+            $column = ['db' => $key, 'dt' => $key];
+            if (isset($format[$key])) {
+                $column['formatter'] = $format[$key];
+            }
+            if (isset($order[$key])) {
+                $column['order'] = $order[$key];
+            }
+            $columns[] = $column;
+        }
+        foreach ($assets as $asset) {
+            $select[] = '`' . $asset['db'] . '`';
+            $columns[] = $asset;
+        }
+        $query = '(SELECT ' . implode(', ', $select) . ' FROM ' . $from
+            . ($assets === [] ? '' : Host::ASSET_JOINS)
+            . ' WHERE ' . $scope
+            . ($viewsHosts || $cap === '' ? '' : ' ORDER BY ' . $cap) . ')';
+        $query = str_replace('%', '%%', $query) . ' AS `%s`';
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
+            FOGManagerController::complex(
+                $request,
+                'overviewRows',
+                'id',
+                $columns,
+                "SELECT `%s` FROM $query %s %s %s",
+                "SELECT COUNT(`%s`) FROM $query %s",
+                "SELECT COUNT(`%s`) FROM $query",
+                null,
+                null,
+                'id'
+            )
+        ));
+    }
+
+    /**
+     * Quotes a translated display value in an Overview SQL expression.
+     *
+     * @return string
+     */
+    protected static function overviewSqlText(string $value): string
+    {
+        return "CONVERT(X'" . bin2hex($value) . "' USING utf8mb4)";
     }
 
     /**
@@ -1838,6 +1932,44 @@ trait FOGPageRender
     }
 
     /**
+     * Whether a task form is known to deploy nothing but WIM images.
+     *
+     * The image the form deploys to every host decides. With none, every
+     * host must have a WIM image of its own. A form that knows neither
+     * answers false, and the server still refuses (#3674).
+     *
+     * @param int[] $hostIDs the hosts the form tasks
+     * @param int   $imageID the image for every host, 0 for each host's own
+     *
+     * @return bool
+     */
+    private static function _deploysOnlyWim(array $hostIDs, int $imageID): bool
+    {
+        if ($imageID > 0) {
+            $imageIDs = [$imageID];
+        } elseif ($hostIDs) {
+            // An empty id filter matches every host, hence the guard above.
+            $imageIDs = array_unique(
+                array_map(
+                    'intval',
+                    (array)Route::getIds('host', ['id' => $hostIDs], 'imageID')
+                )
+            );
+        } else {
+            return false;
+        }
+        // A host with no image is id 0, which is not a WIM image.
+        foreach ($imageIDs as $id) {
+            if ($id < 1
+                || ImagingEngine::WIM !== (new Image($id))->get('engine')
+            ) {
+                return false;
+            }
+        }
+        return [] !== $imageIDs;
+    }
+
+    /**
      * Builds the task-option form fields shared by every create-task form:
      * the snapin picker, the password-reset account, and the abort/bitlocker/
      * shutdown/wake/debug checkboxes. The caller adds scheduleTypeFields()
@@ -1859,11 +1991,19 @@ trait FOGPageRender
      *
      * @param int    $type       The task type id.
      * @param string $labelClass The label class used by the deploy form.
+     * @param int[]  $hostIDs    The hosts the form tasks, empty when the form
+     *                           does not know all of them.
+     * @param int    $imageID    The image the form deploys to every host, 0
+     *                           for each host's own.
      *
      * @return array The field fragment to fastmerge onto the form fields.
      */
-    protected function taskingOptionFields($type, $labelClass)
-    {
+    protected function taskingOptionFields(
+        $type,
+        $labelClass,
+        array $hostIDs = [],
+        int $imageID = 0
+    ) {
         $TaskType = new TaskType($type);
         $issnapintask = $TaskType->isSnapinTasking();
         $isinitneeded = $TaskType->isInitNeededTasking();
@@ -1996,8 +2136,10 @@ trait FOGPageRender
         // multicast. It shows and posts for an instant task only: a scheduled
         // task has no place to store it. With the setting on before (#3147), every
         // deploy does it, and the box asks to wait for the firmware window.
+        // Not offered for WIM, which ImagingEngine::taskRefusal() refuses.
         if (TaskType::DEPLOY == $type
             && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)
+            && !self::_deploysOnlyWim($hostIDs, $imageID)
         ) {
             $fields = self::fastmerge(
                 $fields,
