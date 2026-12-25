@@ -787,7 +787,10 @@ else
                 sslpath=legacySslPath; do
                 oldkey="${pair%%=*}"
                 newkey="${pair#*=}"
-                printf "%s='%s'\n" "$oldkey" "${!newkey}"
+                # A quote in the value becomes '\'', as in writeUpdateFile():
+                # the file is sourced, so a bare quote breaks all of it.
+                newval="${!newkey}"
+                printf "%s='%s'\n" "$oldkey" "${newval//\'/\'\\\'\'}"
             done
         } >> "${fogprogramdir}/.fogsettings" 2>>$error_log || setstat=1
     fi
