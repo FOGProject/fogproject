@@ -9,10 +9,10 @@ A capture on an additional pool is a prerequisite for pool-backed archives. On c
 
 ## Approved capture slice
 
-[Maintainer approval](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8078767379) places this work in its own pull request before the archive changes.
+[Maintainer approval](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8078767379) places this work in [capture draft #3918](https://github.com/FOGProject/fogproject/pull/3918) before the archive changes.
 
 - Store the capture pool on the task when admitting it, in the same write as the selected node. The server resolves the placement. Requests do not accept a pool ID or path. The nullable task column references storageNodePaths.snpID with ON DELETE RESTRICT. NULL keeps existing tasks on the legacy route.
-- Pool removal refuses while an active task references the pool. The removal transaction clears references from finished tasks before deleting the pool. A competing admission must not be able to publish a task on the removed pool.
+- Pool removal refuses while an active task references the pool. The removal transaction clears references from finished tasks before deleting the pool. A placement retained in Recently Deleted still blocks removal. A competing admission must not be able to publish a task on the removed pool.
 - Keep the upload token's task, node, state and expiry checks. Select the local upload root from the task pin. The pinned pool must be enabled, owned by that node and mounted with its expected UUID. Use the same admitted store for FOS NFS and the SFTP checkout alias.
 - Before the first checkout rename, recheck node, pool, engine, mount and current image placement under the existing locks. Refuse changes, leave the upload and existing Current bytes intact, and report the upload location when placement has changed.
 - Refuse a managed capture if the image keeps archived generations until the archive slice lands. Reject admission on a node that predates pinned capture support. Legacy tasks and pool captures with archives off follow their existing capture policy.
@@ -29,6 +29,7 @@ A capture on an additional pool is a prerequisite for pool-backed archives. On c
 | C06 | Removing a pool after capture completes clears finished task references inside the removal transaction. |
 | C07 | A WIM capture uses the admitted store through upload and checkout. |
 | C08 | A managed capture with archives enabled is refused before an upload is issued. An otherwise equivalent capture with archives off proceeds. |
+| C09 | Delete an image placed on an additional pool through the application. While Recently Deleted retains its placement, pool removal refuses and the retained image stays restorable. |
 
 ## Archive foreign-key probe
 
