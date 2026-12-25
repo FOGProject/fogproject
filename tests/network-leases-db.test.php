@@ -290,10 +290,17 @@ $t->check(
 // The DHCP Scopes counts read the same decision (#2313). The scoped user gets
 // no host address: Route::getIds() allows none here.
 $t->check('a scoped user: hostAddresses() returns no host', [] === $mgr->hostAddresses());
+$pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+$pdo->exec('UPDATE `hosts` SET `hostSiteScopeID` = 4 WHERE `hostID` IN (2, 3)');
+$t->check('a scoped user: hostPins() returns no host', [] === $mgr->hostPins());
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 $t->check(
     'an unrestricted user: hostAddresses() returns each host with an address, not the one without',
     [1 => '10.0.0.5', 2 => '10.0.0.6'] === $mgr->hostAddresses()
+);
+$t->check(
+    'an unrestricted user: hostPins() returns each pinned host, also one with no address',
+    [2 => 4, 3 => 4] === $mgr->hostPins()
 );
 
 // activeTaskHostIDs(): states 0 to 3 count (queued, checked in, in progress);

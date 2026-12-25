@@ -142,6 +142,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Db\\Mysqldump' => __DIR__ . '/../..' . '/src/Db/Mysqldump.php',
         'FOG\\Db\\NodeReadSchema' => __DIR__ . '/../..' . '/src/Db/NodeReadSchema.php',
         'FOG\\Db\\PDODB' => __DIR__ . '/../..' . '/src/Db/PDODB.php',
+        'FOG\\Db\\PluginRetirement' => __DIR__ . '/../..' . '/src/Db/PluginRetirement.php',
         'FOG\\Db\\SchemaReconciler' => __DIR__ . '/../..' . '/src/Db/SchemaReconciler.php',
         'FOG\\Events\\HostList' => __DIR__ . '/../..' . '/src/Events/HostList.php',
         'FOG\\Exception\\ArchivePreparing' => __DIR__ . '/../..' . '/src/Exception/ArchivePreparing.php',

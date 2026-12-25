@@ -85,6 +85,9 @@
                     // Ahead of the incompatible badge: with no code there is
                     // no manifest, so compatError() finds nothing wrong and
                     // the row would otherwise look completely ordinary.
+                    if (row.missing > 0 && row.retired) {
+                        return data + ' <span class="badge text-bg-danger" title="'+$.escapeHtml(row.name + ' ' + row.retired)+' Use Forget to remove the row."><i class="fas fa-ban"></i> Retired</span>';
+                    }
                     if (row.missing > 0) {
                         return data + ' <span class="badge text-bg-danger" title="The plugin directory is gone. It cannot be activated. Use Forget to remove the row."><i class="fas fa-link-slash"></i> Missing</span>';
                     }

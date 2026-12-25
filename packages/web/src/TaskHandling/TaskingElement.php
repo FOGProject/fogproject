@@ -272,6 +272,9 @@ abstract class TaskingElement extends FOGBase
     /**
      * Returns item listings more dynamically
      *
+     * A class that no core file and no plugin provides answers nothing: an
+     * older FOS can still ask for the OUs of the retired OU plugin (#3688).
+     *
      * @return void
      * @throws Exception
      */
