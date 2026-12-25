@@ -321,7 +321,6 @@ class HostManagement extends FOGPage
         $i18n = [
             'never' => _('Never'),
             'noOffline' => _('No host is offline.'),
-            'more' => _('%d more offline hosts are not listed.'),
             'onTarget' => _('%1$d of %2$d agents on %3$s'),
             'noAgents' => _('No agent has reported a version yet.'),
             'unknown' => _('unknown')
@@ -395,8 +394,8 @@ class HostManagement extends FOGPage
         echo '<th>' . _('Host') . '</th>';
         echo '<th>' . _('IP') . '</th>';
         echo '<th>' . _('Last Seen') . '</th>';
+        self::renderOverviewAssetHeaders();
         echo '</tr></thead><tbody></tbody></table>';
-        echo '<p class="mb-0 small text-muted" id="host-overview-offline-more"></p>';
         echo '</div>';
         echo '</div>';
         echo '</div>';
@@ -418,6 +417,7 @@ class HostManagement extends FOGPage
         echo '<th>' . _('Host') . '</th>';
         echo '<th>' . _('Version') . '</th>';
         echo '<th>' . _('Update State') . '</th>';
+        self::renderOverviewAssetHeaders();
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
@@ -494,6 +494,83 @@ class HostManagement extends FOGPage
         return $out;
     }
     /**
+     * Server-side Agent Versions table. The count opens the existing list.
+     *
+     * @return void
+     */
+    public function getOverviewAgentGrid()
+    {
+        $scope = Authorization::scopedObjectWhere('host', '`hosts`.`hostID`');
+        // Numeric sorting of dot-delimited versions, as in the Overview's
+        // original client-side sort. Non-numeric suffixes sort after the head.
+        $version = '`hostAgentVersion`';
+        $parts = [];
+        for ($i = 1; $i <= 4; ++$i) {
+            $part = "SUBSTRING_INDEX(SUBSTRING_INDEX($version, '.', $i), '.', -1)";
+            $parts[] = "IF(LENGTH($version) - LENGTH(REPLACE($version, '.', '')) >= " . ($i - 1)
+                . ", LPAD(REGEXP_SUBSTR($part, '^[0-9]+'), 10, '0'), '')";
+        }
+        $this->sendOverviewAssetGrid(
+            [
+                'id' => '`hostID`',
+                'name' => '`hostName`',
+                'version' => $version,
+                'versionOrder' => 'CONCAT_WS(\'.\', ' . implode(', ', $parts) . ", $version)",
+                'state' => '`hostAgentUpdateState`'
+            ],
+            '`hosts`',
+            "`hostAgentFingerprint` <> ''" . ($scope === null ? '' : ' AND (' . $scope . ')'),
+            [],
+            ['version' => 'versionOrder']
+        );
+    }
+
+    /**
+     * Server-side Offline Hosts table.
+     *
+     * @return void
+     */
+    public function getOverviewOfflineGrid()
+    {
+        $scope = Authorization::scopedObjectWhere('host', '`hosts`.`hostID`');
+        $refused = defined('SOCKET_ECONNREFUSED') ? (int)constant('SOCKET_ECONNREFUSED') : 111;
+        $where = self::$fogpingactive
+            ? "`hostPending` = 0 AND `hostPingCode` NOT IN (0, $refused)"
+            : '1 = 0';
+        $this->sendOverviewAssetGrid(
+            [
+                'id' => '`hostID`',
+                'name' => '`hostName`',
+                'ip' => '`hostIP`',
+                'lastseen' => self::overviewLastSeenSql()
+            ],
+            '`hosts`',
+            $where . ($scope === null ? '' : ' AND (' . $scope . ')'),
+            [
+                'lastseen' => static function ($value) {
+                    return self::validDate($value)
+                        ? self::toDisplayStored($value)->format(self::displayFormat('datetime'))
+                        : '';
+                }
+            ]
+        );
+    }
+
+    /**
+     * SQL for the latest ping or agent/client check-in.
+     *
+     * @return string
+     */
+    private static function overviewLastSeenSql(): string
+    {
+        $columns = [];
+        foreach (['hostLastPing', 'hostLastCheckin', 'hostAgentCheckin'] as $column) {
+            $columns[] = 'IF(' . self::noDateSql("`$column`") . ", '', `$column`)";
+        }
+        return 'NULLIF(GREATEST(' . implode(', ', $columns) . "), '')";
+    }
+
+    /**
      * The enrolled agent hosts for the Agent Versions table, as JSON
      * (#2385). Bounded by the user's site scope, as getOverview() is. One
      * query of four columns, not a Host object per row.
@@ -567,7 +644,8 @@ class HostManagement extends FOGPage
         $data = self::overviewData(
             Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
             (bool)self::$fogpingactive,
-            array_merge(self::getQueuedStates(), [self::getProgressState()])
+            array_merge(self::getQueuedStates(), [self::getProgressState()]),
+            !self::requestParam('overviewGrid')
         );
         $data['agents']['desired'] = self::agentTarget();
         $this->jsonSend(
@@ -589,7 +667,7 @@ class HostManagement extends FOGPage
      *
      * @return array the getOverview() JSON, less the agent target
      */
-    public static function overviewData($where, bool $pingActive, array $activeStates)
+    public static function overviewData($where, bool $pingActive, array $activeStates, bool $withOffline = true)
     {
         $scope = (null === $where) ? '' : ' AND (' . $where . ')';
 
@@ -627,7 +705,7 @@ class HostManagement extends FOGPage
 
         $offline = [];
         $offlineMore = 0;
-        if ($counts['offlineCodes']) {
+        if ($withOffline && $counts['offlineCodes']) {
             $binds = [];
             $holders = [];
             foreach ($counts['offlineCodes'] as $i => $code) {
@@ -641,12 +719,7 @@ class HostManagement extends FOGPage
             // the zero date, see noDateSql()) is replaced by '' first, which
             // sorts below every date, and an all-empty result is turned back
             // into NULL.
-            $lastSeen = "NULLIF(GREATEST(";
-            foreach (['hostLastPing', 'hostLastCheckin', 'hostAgentCheckin'] as $i => $col) {
-                $lastSeen .= ($i ? ', ' : '')
-                    . 'IF(' . self::noDateSql("`$col`") . ", '', `$col`)";
-            }
-            $lastSeen .= "), '')";
+            $lastSeen = self::overviewLastSeenSql();
             $rows = self::$DB->query(
                 "SELECT `hostID` AS `id`, `hostName` AS `name`, "
                 . "`hostIP` AS `ip`, $lastSeen AS `lastseen` "
