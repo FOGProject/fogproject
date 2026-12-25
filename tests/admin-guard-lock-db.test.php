@@ -857,7 +857,7 @@ $unloaded = [
     },
 ];
 foreach ($unloaded as $label => $make) {
-    foreach ([['apionly', 1, $mixed, $signIn], ['apionly', '01', $mixed, $signIn], ['authsource', 'ldap', $directory, $local]] as list($key, $value, $seed, $want)) {
+    foreach ([['apionly', 1, $mixed, $signIn], ['apionly', '01', $mixed, $signIn], ['disabled', 1, $mixed, $signIn], ['disabled', '01', $mixed, $signIn], ['authsource', 'ldap', $directory, $local]] as list($key, $value, $seed, $want)) {
         $seed();
         $was = $row('users', 'uId', 20);
         $got = '';
@@ -869,22 +869,6 @@ foreach ($unloaded as $label => $make) {
         $t->check(
             "$label and $key " . json_encode($value) . " is refused, got '$got'",
             $want . '.' === $got && $was === $row('users', 'uId', 20) && null === $usedBy()
-        );
-    }
-}
-foreach ($unloaded as $label => $make) {
-    foreach ([1, '01'] as $value) {
-        $mixed();
-        $was = $row('users', 'uId', 20);
-        $got = '';
-        try {
-            $got = $make('disabled', $value)->save() ? 'stored' : 'failed';
-        } catch (\Exception $e) {
-            $got = $e->getMessage();
-        }
-        $t->check(
-            "$label and disabled " . json_encode($value) . " is refused, got '$got'",
-            $signIn . '.' === $got && $was === $row('users', 'uId', 20) && null === $usedBy()
         );
     }
 }

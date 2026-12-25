@@ -4669,7 +4669,6 @@ class Authorization extends FOGBase
         ) {
             return;
         }
-        self::_refuseDisabledUnreadable();
         self::_auditRefusal(
             'guard.lastinteractiveadmin',
             'no account would be able to sign in and administer FOG',
@@ -4776,7 +4775,6 @@ class Authorization extends FOGBase
         ) {
             return;
         }
-        self::_refuseDisabledUnreadable();
         self::_auditRefusal(
             'guard.lastlocaladmin',
             'no account would be able to administer FOG without its '
@@ -5625,6 +5623,9 @@ class Authorization extends FOGBase
      *
      * No check at a sign-in, or with no signed-in user, as in
      * assertCanAssignRoles().
+     *
+     * Turning a disabled account on is such a change too: its password and
+     * its tokens work again.
      *
      * @param int  $userID          the account, 0 for a new one
      * @param bool $needsFullAccess the change decides which directory person
