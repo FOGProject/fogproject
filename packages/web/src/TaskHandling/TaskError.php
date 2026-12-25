@@ -19,6 +19,8 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
+use FOG\Util\FirmwareAfterDeploy;
+use FOG\Util\WimEdition;
 use FOG\Webhook\Outbox;
 
 /**
@@ -162,6 +164,7 @@ class TaskError extends FOGBase
             $Task = BootToken::resolve();
             if (null === $Task) {
                 self::getHostItem(false);
+                MaintenanceInventory::requireProof(self::$Host);
                 $Task = self::$Host->get('task');
             }
             if (!$Task->isValid()) {
@@ -256,7 +259,7 @@ class TaskError extends FOGBase
                 );
                 return;
             }
-            $Image = $Task->getImage();
+            $Image = WimEdition::shownImage($Task);
             // A notification, unlike a host hook, fires for a hostless task
             // too (forum 18086): HostName carries "<MAC> (unregistered)",
             // the same as TaskQueue::_notifyImagingOutcome() sends on a
@@ -289,6 +292,21 @@ class TaskError extends FOGBase
                     )
                 ]
             );
+            // A failed deploy gets its firmware update too (#3147). Last,
+            // because it can end the request (see follow()).
+            if (!$Task->isHostless()) {
+                try {
+                    FirmwareAfterDeploy::follow($Task, self::$Host);
+                } catch (\Throwable $e) {
+                    self::_record(
+                        sprintf(
+                            'FOG: the firmware update after task %d was not queued: %s',
+                            (int)$Task->get('id'),
+                            $e->getMessage()
+                        )
+                    );
+                }
+            }
         } catch (\Throwable $e) {
             // Throwable, not Exception: the exit in the finally below would
             // swallow an \Error (a TypeError, say) with no trace at all.
@@ -380,7 +398,7 @@ class TaskError extends FOGBase
         UbootTftpSync::remove($Task->getHost());
         return true;
     }
-    private static function _logRow($Task, $type, $text)
+    public static function _logRow($Task, $type, $text)
     {
         // Host and task type are copied onto the row, not left to the join.
         // Route::deletemass('host') cascades to `task`, taskLog is in no

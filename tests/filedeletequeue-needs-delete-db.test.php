@@ -17,6 +17,7 @@ use FOG\Items\FileDeleteQueue;
 use FOG\Items\Image;
 use FOG\Items\Snapin;
 use FOG\Items\User;
+use FOG\Router\RouteEntityDelete;
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
@@ -172,6 +173,8 @@ $bound = wsafePdo($db);
 $bound->setAttribute(\PDO::ATTR_EMULATE_PREPARES, false);
 $bound->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
 efdBind($bound, $db);
+// A router refusal comes back as an exception, not a terminal response.
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 $as = static function ($perms) {
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => explode(',', $perms)]);
 };
@@ -184,10 +187,10 @@ $code = static function (callable $save) {
     return 0;
 };
 $image = static function () {
-    (new Image(1))->deleteFile();
+    RouteEntityDelete::withFileDelete([new Image(1), 'destroy']);
 };
 $snapin = static function () {
-    (new Snapin(1))->deleteFile();
+    RouteEntityDelete::withFileDelete([new Snapin(1), 'destroy']);
 };
 $reset();
 $as('image.delete');
@@ -196,18 +199,38 @@ $t->check(
     "an image delete queues its folder for an image.delete holder, got $got",
     0 === $got && [['Image', 'imgfolder']] === $rows()
 );
+$t->check(
+    'the one Recently Deleted entry of the image holds the row',
+    [[1, 1]] === array_map(
+        static function ($row) {
+            return array_map('intval', $row);
+        },
+        $pdo->query(
+            'SELECT COUNT(DISTINCT `doID`), COUNT(*) FROM `fileDeleteQueue`'
+            . " JOIN `deletedObjects` ON `doID` = `fdqHoldDoID` WHERE `doType` = 'image' AND `doObjectID` = 1"
+        )->fetchAll(\PDO::FETCH_NUM)
+    )
+);
+// The delete takes image 1 away: each run below has a new one.
+$again = static function ($path) use ($pdo) {
+    $pdo->prepare(
+        'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageProtect`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`)'
+        . " VALUES (1, 'img1', ?, 0, 1, 1, 1)"
+    )->execute([$path]);
+    $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (1, 1, 1)');
+};
 // The column holds 255 characters. A longer name would be cut, and could name
 // another folder: an image with such a path is refused (#3494).
 // A server that is not strict cuts without an error, a strict one refuses the
 // row after the image is gone. $bound is the connection of the model.
 $bound->exec("SET SESSION sql_mode = ''");
 $long = str_repeat('é', 255);
-$pdo->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 1')->execute([$long]);
 $reset();
+$again($long);
 $got = $code($image);
 $t->check('an image path of 255 characters: its row is whole', 0 === $got && [['Image', $long]] === $rows());
 $reset();
-$pdo->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 1')->execute([str_repeat('é', 256)]);
+$again(str_repeat('é', 256));
 $refused = '';
 try {
     $image();
@@ -233,10 +256,10 @@ $as('image.delete,snapin.delete,task.create');
 $got = $code($odd);
 $t->check("an unknown type needs full access, got $got", 403 === $got && 1 === $denied('*'));
 
-// The mass delete with "and file", and a snapin file that a new one replaces,
-// queue through FileDeleteQueueManager::insertBatch(). Neither asks for more
-// than the page's own permission,
-// and neither needs task.create.
+// The mass delete with "and file" queues through FileDeleteQueue::queueHeld(),
+// and a snapin file that a new one replaces through
+// FileDeleteQueueManager::insertBatch(). Neither asks for more than the page's
+// own permission, and neither needs task.create.
 class FdqImagePage extends \FOG\Pages\ImageManagement
 {
     use EfdPageStub;
@@ -245,13 +268,14 @@ class FdqSnapinPage extends \FOG\Pages\SnapinManagement
 {
     use EfdPageStub;
 }
-FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 $_SERVER['REQUEST_METHOD'] = 'POST';
 $_SESSION['_csrf_token'] = 'fdq-token';
 $_SERVER['HTTP_X_CSRF_TOKEN'] = 'fdq-token';
 $reset();
 $as('image.view,image.delete');
 efdRequest('image', '', ['andFile' => '1']);
+// The page loads the object the URL names. Object 1 is deleted above.
+$GLOBALS['id'] = 5;
 $GLOBALS['filter_input_array_fixture'] = ['remitems' => ['3', '4']];
 $_POST = ['andFile' => '1', 'remitems' => ['3', '4']];
 $status = 0;
@@ -275,6 +299,7 @@ FogTestHarness::setStatic('FOGBase', 'FOGSSH', new class {
     }
 });
 efdRequest('snapin', '', []);
+$GLOBALS['id'] = 5;
 $page = new FdqSnapinPage();
 $class = new \ReflectionClass(\FOG\Pages\SnapinManagement::class);
 $pending = $class->getProperty('_pendingSnapinFile');

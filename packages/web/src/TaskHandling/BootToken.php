@@ -14,6 +14,8 @@
 namespace FOG\TaskHandling;
 
 use FOG\Base\FOGBase;
+use FOG\Exception\DeployRefused;
+use FOG\Items\Architecture;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
@@ -23,8 +25,11 @@ use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
+use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Net\TaskBootArm;
 use FOG\Service\NodeWrites;
+use FOG\Util\StoragePaths;
 
 /**
  * Issues and finds the single-use boot token of a hostless task.
@@ -56,6 +61,14 @@ class BootToken extends FOGBase
      * @var string
      */
     const FIELD = 'fogtoken';
+    const NO_REPORT_AGE = '-24 hours';
+
+    /** Generate a native boot proof, returned to the booting client once. */
+    public static function newProof(): string
+    {
+        return bin2hex(random_bytes(32));
+    }
+
     /**
      * Issues a hostless Queued task and returns the raw token.
      *
@@ -74,6 +87,11 @@ class BootToken extends FOGBase
      * @param string                $bootIp    the IP that booted it
      *                                         (REMOTE_ADDR), which owns the
      *                                         task's FOS secrets (#2607).
+     * @param bool                  $shutdown  the "Shut down after deploy"
+     *                                         flag of the hardware model
+     *                                         (#3584). A node does not send it:
+     *                                         a deploy by model always runs on
+     *                                         the main server.
      *
      * @return string|null the raw token, or null if no task was saved.
      */
@@ -84,7 +102,8 @@ class BootToken extends FOGBase
         $mac,
         $createdBy,
         $mc = null,
-        $bootIp = ''
+        $bootIp = '',
+        $shutdown = false
     ) {
         try {
             $mac = strtolower(trim((string)$mac));
@@ -113,31 +132,22 @@ class BootToken extends FOGBase
                     ? $result['token']
                     : null;
             }
-            $raw = bin2hex(random_bytes(32));
-            $Task = (new Task())
-                ->set('name', sprintf('Unregistered - %s', $mac))
-                // taskCreateBy is varchar(200).
-                ->set('createdBy', substr((string)$createdBy, 0, 200))
-                ->set('isForced', 0)
-                ->set('stateID', TaskState::getQueuedState())
-                ->set('typeID', (int)$TaskType->get('id'))
-                ->set('imageID', (int)$Image->get('id'))
-                ->set('storagegroupID', (int)$StorageNode->get('storagegroupID'))
-                ->set('storagenodeID', (int)$StorageNode->get('id'))
-                ->set('NFSLastMemberID', (int)$StorageNode->get('id'))
-                ->set('mac', $mac)
-                ->set('tokenHash', hash('sha256', $raw))
-                // The objects already in hand, so recordState() below does
-                // not load the type, image and node again.
-                ->set('type', $TaskType)
-                ->set('image', $Image)
-                ->set('storagenode', $StorageNode);
+            $raw = self::newProof();
+            $Task = self::_hostlessTask($TaskType, $Image, $StorageNode, $mac, (string)$createdBy, $raw);
             // The task flag matches what the kernel line carried for the
             // session. TaskQueue::checkout() sends the flag to FOS, so an
             // unset flag would turn a session's power-off into a reboot
-            // (#2286).
+            // (#2286). A hardware model sets it the same way (#3584).
+            if ($shutdown) {
+                $Task->set('shutdown', 1);
+            }
             if ($mc && $mc->isValid()) {
                 $Task->set('shutdown', $mc->get('shutdown') ? 1 : 0);
+                // Task::save() judges the engine of an archived session, so
+                // the task names its session before it is saved.
+                if (null !== $mc->archiveGeneration()) {
+                    $Task->set('multicastSessionID', $mc->get('id'));
+                }
             }
             if (!$Task->save()) {
                 throw new \Exception(_('Failed to save the task'));
@@ -185,6 +195,133 @@ class BootToken extends FOGBase
             return null;
         }
     }
+
+    /**
+     * Queue an already authorized hostless archive deploy on the main server.
+     * One transaction acquires the archive lock, saves the task and binds its
+     * source. The token can find the task while it is Preparing. The normal
+     * archive handoff still needs Ready before FOS can start.
+     */
+    public static function issueArchive(
+        Image $image,
+        StorageNode $node,
+        int $generation,
+        string $mac,
+        string $createdBy,
+        string $clientArch,
+        bool $shutdown,
+        bool $debug,
+        bool $askDisk
+    ): string {
+        $mac = strtolower(trim($mac));
+        if (NodeWrites::active() || false === filter_var($mac, FILTER_VALIDATE_MAC)) {
+            throw new DeployRefused(_('Archived deployment could not identify this boot client'));
+        }
+        if (!$image->isValid() || !$image->get('isEnabled') || $generation < 0
+            || !$node->isValid() || 1 !== (int)$node->get('isEnabled') || (int)$node->get('maxClients') < 1
+        ) {
+            throw new DeployRefused(_('Archived deployment source is unavailable'));
+        }
+        try {
+            $root = StoragePaths::resolve($image, $node)['path'];
+        } catch (\PDOException $error) {
+            throw $error;
+        } catch (\RuntimeException $error) {
+            throw new DeployRefused($error->getMessage(), 0, $error);
+        }
+        $type = new TaskType(TaskType::DEPLOY);
+        $raw = bin2hex(random_bytes(32));
+        $task = self::_hostlessTask($type, $image, $node, $mac, $createdBy, $raw)
+            ->set('archiveGeneration', $generation)
+            ->set('shutdown', (int)$shutdown)
+            ->set('isDebug', (int)$debug)
+            ->set('diskselect', $askDisk ? 2 : 0);
+        $imageID = (int)$image->get('id');
+        $nodeID = (int)$node->get('id');
+        $archives = new ImageArchiveManager();
+        self::$DB->transaction(static function () use (
+            $archives,
+            $image,
+            $imageID,
+            $generation,
+            $nodeID,
+            $root,
+            $clientArch,
+            $task
+        ): void {
+            $archive = $archives->lockDeploymentArchive($imageID, $generation, $nodeID);
+            if (!(new ImageManifestFileManager())->hasGeneration($imageID, $generation)) {
+                throw new DeployRefused(_('The archived generation has no capture manifest'));
+            }
+            $legacy = ImageArchiveManager::captureSettings($image);
+            $settings = ImageArchiveManager::partcloneSettings($archive['iaCaptureSettings'], $legacy);
+            if (null === $settings) {
+                throw new DeployRefused(_('The archived generation does not support native unicast deployment'));
+            }
+            if (!Architecture::canRun(ImageArchiveManager::settingsArchName($image, $settings), $clientArch)) {
+                throw new DeployRefused(_('The archived generation is incompatible with this client architecture'));
+            }
+            if (!$task->save()) {
+                throw new \RuntimeException(_('Failed to save the task'));
+            }
+            $archives->holdForDeployment($imageID, $generation, $nodeID, 'task', (int)$task->get('id'), $root, $legacy);
+            TaskLog::recordState($task);
+        });
+        self::_cancelEarlierArchives($mac, (int)$task->get('id'));
+        return $raw;
+    }
+
+    /**
+     * Cancel the archived hostless tasks this machine left behind.
+     *
+     * The token lives in the running iPXE script only, so a power cycle while
+     * the archive is Preparing loses it. The person then selects again, and
+     * the earlier task would hold its archive and rebuilt files for a day.
+     * Runs after the new task is saved, so a refused selection cancels nothing.
+     */
+    private static function _cancelEarlierArchives(string $mac, int $taskID): void
+    {
+        try {
+            $states = array_map('intval', (array)TaskState::getQueuedStates());
+            $rows = self::$DB->query(
+                'SELECT `taskID` FROM `tasks` WHERE `taskHostID` IS NULL'
+                . " AND `taskTokenHash` <> '' AND `taskArchiveGeneration` IS NOT NULL"
+                . ' AND `taskMAC` = :mac AND `taskID` < :task'
+                . ' AND `taskStateID` IN (' . implode(',', $states) . ')',
+                [],
+                [':mac' => $mac, ':task' => $taskID]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            foreach ((array)$rows as $row) {
+                (new Task((int)$row['taskID']))->cancel();
+            }
+        } catch (\Exception $error) {
+            // The new task is good. The reaper ends the old one within a day.
+            self::logFault($error->getMessage());
+        }
+    }
+
+    /**
+     * Settings shared by every hostless task created at the boot menu.
+     */
+    private static function _hostlessTask($type, $image, $node, string $mac, string $createdBy, string $raw): Task
+    {
+        return (new Task())
+            ->set('name', sprintf('Unregistered - %s', $mac))
+            ->set('createdBy', substr($createdBy, 0, 200))
+            ->set('isForced', 0)
+            ->set('stateID', TaskState::getQueuedState())
+            ->set('typeID', (int)$type->get('id'))
+            ->set('imageID', (int)$image->get('id'))
+            ->set('storagegroupID', (int)$node->get('storagegroupID'))
+            ->set('storagenodeID', (int)$node->get('id'))
+            ->set('NFSLastMemberID', (int)$node->get('id'))
+            ->set('mac', $mac)
+            ->set('tokenHash', hash('sha256', $raw))
+            // TaskLog can use the objects the caller already loaded.
+            ->set('type', $type)
+            ->set('image', $image)
+            ->set('storagenode', $node);
+    }
     /**
      * Finds the active hostless task a token belongs to.
      *
@@ -217,18 +354,107 @@ class BootToken extends FOGBase
         $Task = new Task($taskID);
         return $Task->isValid() ? $Task : new Task();
     }
+
     /**
-     * Finds the newest hostless task for a token, a MAC and a state clause.
+     * Resolve a temporary host's firmware task for its exact boot MAC.
+     * Cache and report callers accept only an already checked-in task.
+     */
+    public static function taskForMaintenance(
+        Host $host,
+        string $mac,
+        string $raw,
+        bool $checkedIn = false,
+        bool $completed = false
+    ): ?Task {
+        if (!$host->isValid() || $host->get('pending') || !$host->isMaintenanceOnly()
+            || !MaintenanceInventory::inServingSite($host)
+        ) {
+            return null;
+        }
+        $progress = (int)TaskState::getProgressState();
+        $states = $checkedIn ? [$progress] : array_merge(
+            array_map('intval', (array)TaskState::getQueuedStates()),
+            [$progress]
+        );
+        if ($completed) {
+            $states = [(int)TaskState::getCompleteState()];
+        }
+        $id = self::_findTaskID(
+            [$mac],
+            $raw,
+            '`taskStateID` IN (' . implode(',', $states) . ')',
+            [],
+            (int)$host->get('id')
+        );
+        $task = $id > 0 ? new Task($id) : null;
+        $mode = $task ? MaintenanceInventory::mode($task) : '';
+        if (!$task || !MaintenanceInventory::enabled($mode)
+            || ($mode === MaintenanceInventory::UPDATE && self::$httpproto !== 'https')
+        ) {
+            return null;
+        }
+        if ($mode === MaintenanceInventory::UPDATE && MaintenanceInventory::hasRecoverySchema()) {
+            $row = self::$DB->query(
+                'SELECT taskMaintenanceDeadline FROM tasks WHERE taskID = :task',
+                [],
+                [':task' => $id]
+            )->fetch(\PDO::FETCH_ASSOC)->get();
+            if (!$row || ($row['taskMaintenanceDeadline'] !== null
+                && $row['taskMaintenanceDeadline'] <= self::niceDate()->format('Y-m-d H:i:s'))
+            ) {
+                return null;
+            }
+        }
+        if ($completed) {
+            $checked = (string)$task->get('checkInTime');
+            if (!self::validDate($checked) || self::niceDate($checked) < self::niceDate(self::NO_REPORT_AGE)) {
+                return null;
+            }
+        }
+        return $task;
+    }
+
+    /**
+     * Resolve only an update's readback authority. Ended attempts can still
+     * report before their recovery deadline, even with new updates switched off.
+     */
+    public static function maintenanceReadback(Host $host, string $mac, string $raw): ?Task
+    {
+        if (self::$httpproto !== 'https' || !MaintenanceInventory::hasRecoverySchema()
+            || !$host->isValid() || $host->get('pending') || !$host->isMaintenanceOnly()
+            || !MaintenanceInventory::inServingSite($host)
+        ) {
+            return null;
+        }
+        $id = self::_findTaskID(
+            [$mac],
+            $raw,
+            '((taskMaintenanceResult IS NULL AND (taskMaintenanceDeadline > :now OR taskMaintenanceDeadline IS NULL)) '
+            . 'OR (taskMaintenanceResult IS NOT NULL AND taskStateChangedTime > :recent))',
+            [
+                ':now' => self::niceDate()->format('Y-m-d H:i:s'),
+                ':recent' => self::niceDate(self::NO_REPORT_AGE)->format('Y-m-d H:i:s'),
+            ],
+            (int)$host->get('id'),
+            true
+        );
+        return $id > 0 ? new Task($id) : null;
+    }
+    /**
+     * Finds the newest task for a token, a MAC and a state clause: a hostless
+     * task, or with $hostID the firmware task of that temporary
+     * host.
      *
      * The one place that normalizes the MACs, checks the token is 64 hex
-     * characters, binds the values and builds the SELECT, so taskFor() and
-     * namesTask() and completedTask() cannot drift. Only the state clause
-     * differs.
+     * characters, binds the values and builds the SELECT, so taskFor(),
+     * taskForMaintenance(), namesTask() and completedTask() cannot drift.
      *
      * @param array  $macs        the MACs the request names.
      * @param string $raw         the raw token FOS sent.
      * @param string $stateClause SQL for the state test, no user data in it.
      * @param array  $stateParams values bound for the state clause.
+     * @param int    $hostID      Exact temporary host ID, or zero for hostless.
+     * @param bool   $readback    Only the update or verification task of that host.
      *
      * @return int|null the task id, 0 when nothing matches, null when the
      *                  query failed.
@@ -237,7 +463,9 @@ class BootToken extends FOGBase
         array $macs,
         $raw,
         $stateClause,
-        array $stateParams
+        array $stateParams,
+        int $hostID = 0,
+        bool $readback = false
     ) {
         $raw = strtolower(trim((string)$raw));
         $lowered = [];
@@ -259,10 +487,23 @@ class BootToken extends FOGBase
             $holders[] = ':mac' . $i;
             $params[':mac' . $i] = $mac;
         }
+        $hostClause = '`taskHostID` IS NULL';
+        if ($readback) {
+            $hostClause = "`taskHostID` = :host AND `taskTypeID` = :update AND `taskMaintenanceMode` IN ('update', 'verify')";
+            $params[':host'] = $hostID;
+            $params[':update'] = TaskType::FIRMWARE_UPDATE;
+        } elseif ($hostID > 0) {
+            $hostClause = '`taskHostID` = :host AND ((`taskTypeID` = :inventory '
+                . "AND `taskMaintenanceMode` IN ('inventory', 'availability')) "
+                . "OR (`taskTypeID` = :update AND `taskMaintenanceMode` = 'update'))";
+            $params[':host'] = $hostID;
+            $params[':inventory'] = TaskType::FIRMWARE_INVENTORY;
+            $params[':update'] = TaskType::FIRMWARE_UPDATE;
+        }
         $rows = self::$DB->query(
             'SELECT `taskID` FROM `tasks` '
             . 'WHERE `taskTokenHash` = :hash '
-            . 'AND `taskHostID` IS NULL '
+            . 'AND ' . $hostClause . ' '
             . 'AND ' . $stateClause . ' '
             . 'AND `taskMAC` IN (' . implode(',', $holders) . ') '
             . 'ORDER BY `taskID` DESC LIMIT 1',
@@ -333,6 +574,13 @@ class BootToken extends FOGBase
         if ($Task->isValid()) {
             self::$Host = new Host();
             return $Task;
+        }
+        // First, so a failed read below does not lose a report of this task.
+        $firmware = self::$Host->isMaintenanceOnly()
+            ? self::taskForMaintenance(self::$Host, (string)(self::$requestMacs[0] ?? ''), $raw)
+            : null;
+        if (null !== $firmware) {
+            return $firmware;
         }
         if (self::namesTask(self::$postedMacs, $raw)) {
             self::$Host = new Host();

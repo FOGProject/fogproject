@@ -38,6 +38,37 @@ final class ReplicateItemsHarness
         return implode("\n", $m[0]) . "\n";
     }
 
+    /** @var string a node record's ngmTlsPin of the right form */
+    const PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+
+    /** @var array each request of replicaFileInfo(): its query, and 'curl' => its options */
+    public static $asked = [];
+
+    /**
+     * Answers the HTTP requests of the real replicaFileInfo(). The caller
+     * defines FOG_PKI_DIR before it boots, and makes the key of this node.
+     *
+     * @param callable $answer fn(int $nodeID, string $path): [status, body];
+     *                         status 0 is a target that does not answer. A
+     *                         string answer names a file, which is confirmed.
+     *
+     * @return void
+     */
+    public static function serveReplicas(callable $answer)
+    {
+        self::$asked = [];
+        \FOG\Service\ImagePull::$fetcher = static function (string $url, array $options, callable $onBody) use ($answer): array {
+            parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
+            self::$asked[] = $query + ['curl' => $options];
+            $reply = $answer((int)$query['nodeid'], (string)$query['path']);
+            if (is_string($reply)) {
+                $reply = [200, (string)json_encode(['size' => (int)filesize($reply), 'sha256' => hash_file('sha256', $reply)])];
+            }
+            $errno = 0 === $reply[0] ? 7 : ($onBody($reply[1], $reply[0]) ? 0 : 23);
+            return ['status' => $reply[0], 'error' => '', 'errno' => $errno, 'headers' => []];
+        };
+    }
+
     /**
      * Defines FOGTest\Route, StorageNode, UrlRequests, Item, Ftp and Svc.
      *
@@ -65,6 +96,9 @@ final class ReplicateItemsHarness
         $base = $root . '/Base/FOGBase.php';
         $ftp = $root . '/Net/FOGFTP.php';
         $svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
+            // The signed question about a managed copy (ADR 0063, D15): the
+            // test answers its HTTP request with serveReplicas().
+            . FogTestHarness::liftMethod($service, 'replicaFileInfo')
             . FogTestHarness::liftMethod($service, 'globrecursive')
             . str_replace(
                 "{\n        \$dir =",
@@ -77,7 +111,7 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_markImageRepairing')
             . FogTestHarness::liftMethod($service, '_repairEnabled')
             . FogTestHarness::liftMethod($service, '_sourceVerified')
-            . FogTestHarness::liftMethod($service, '_copyConfirmed')
+            . FogTestHarness::liftMethod($service, 'copyConfirmed')
             . FogTestHarness::liftMethod($service, '_repairCapReached')
             . FogTestHarness::liftMethod($service, '_verifyPassSeconds')
             // The audit rows of the replicator (#2429, ADR 0021).
@@ -120,8 +154,14 @@ final class ReplicateItemsHarness
         $code = "namespace FOGTest;\n"
             . "use FOG\\Audit\\Audit;\n"
             . "use FOG\\Items\\SyncPath;\n"
+            . "use FOG\\Boot\\FosTlsPin;\n"
+            . "use FOG\\Net\\ContentEndpoint;\n"
+            . "use FOG\\Net\\ContentToken;\n"
+            . "use FOG\\Net\\NodeIdentity;\n"
             . "use FOG\\Service\\FileHashCache;\n"
+            . "use FOG\\Service\\ImagePull;\n"
             . "use FOG\\Service\\NodeWrites;\n"
+            . "use FOG\\Util\\ImageArchiveStore;\n"
             . "use FOG\\Util\\SyncPathRules;\n";
         // FOGTest\ftp_chdir() and ftp_pwd() call chdirStub() and pwdStub()
         // on the link, so the real realDir() runs on the stub.
@@ -157,7 +197,7 @@ final class ReplicateItemsHarness
             // generation of a stored Failed. The SQL runs in
             // tests/image-integrity-db.test.php.
             . "    public static \$failed = [];\n"
-            . "    public function sourceFailed(\$i, \$n, \$g) { return (self::\$failed[\$i . '|' . \$n] ?? null) === \$g; }\n"
+            . "    public function sourceFailed(\$i, \$n, \$g) { return self::\$real ? self::\$real->sourceFailed(\$i, \$n, \$g) : (self::\$failed[\$i . '|' . \$n] ?? null) === \$g; }\n"
             // Mark and delete calls in the order they ran: a test's FTP stub
             // pushes 'delete' here, markDue() and markRepairing() push 'mark'.
             . "    public static \$events = [];\n"
@@ -183,7 +223,16 @@ final class ReplicateItemsHarness
             . "    public static \$generation = 3;\n"
             // 'imageID|nodeID' => the ivLastSuccessGeneration of the row.
             . "    public static \$lastSuccess = [];\n"
-            . "    public function currentRow(\$i, \$n) { return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
+            // Why an image is not copied to a node (#3834): each call. A test
+            // with a database sets $real to the real manager; its rows are
+            // then read and written.
+            . "    public static \$real = null;\n"
+            . "    public static \$refused = [];\n"
+            . "    public static \$cleared = [];\n"
+            . "    public function markRefused(int \$i, int \$n, string \$r) { self::\$refused[] = [\$i, \$n, \$r]; return self::\$real ? self::\$real->markRefused(\$i, \$n, \$r) : 1; }\n"
+            . "    public function isRefused(int \$i, int \$n): bool { return self::\$real && self::\$real->isRefused(\$i, \$n); }\n"
+            . "    public function clearRefused(int \$i, int \$n) { self::\$cleared[] = [\$i, \$n]; return self::\$real ? self::\$real->clearRefused(\$i, \$n) : 0; }\n"
+            . "    public function currentRow(\$i, \$n) { if (self::\$real) { return self::\$real->currentRow(\$i, \$n); } return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
             . "}\n"
             // The verified copy of the source and the capture and deploy
             // queries (#2429, phase 4): what each one answers is set by the
@@ -313,6 +362,40 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($root . '/Items/Image.php', 'keptPattern')
             . FogTestHarness::liftMethod($root . '/Items/Image.php', 'keptName')
             . "    const ASIDE = \\FOG\\Items\\Image::ASIDE;\n"
+            // The images in Recently Deleted (#3834): a test sets $refusal to
+            // a function with the arguments of the real method, or to the
+            // real method. The rule runs in tests/node-copy-keeps-deleted-
+            // items-db.test.php.
+            . "    public static \$refusal = null;\n"
+            . "    public static function copyRefusal(object \$node, string \$root, string \$path, int \$imageID, ?array \$left, array &\$binNeeds = []): ?string {\n"
+            . "        return self::\$refusal ? (self::\$refusal)(\$node, \$root, \$path, \$imageID, \$left, \$binNeeds) : null;\n"
+            . "    }\n"
+            // A test sets $source to the real isReplicationSource(). Without it,
+            // the group of the pass is the one the image is copied from.
+            . "    public static \$source = null;\n"
+            . "    public static function isReplicationSource(\$groupID, \$imageID) { return self::\$source ? (self::\$source)(\$groupID, \$imageID) : true; }\n"
+            . "    public static function refusalText(string \$code, string \$shown): ?string { return \\FOG\\Items\\Image::refusalText(\$code, \$shown); }\n"
+            . "}\n"
+            // The snapins there, in the same way. $places is the function
+            // for the places of a node; the default is its own one.
+            . "class StoragePaths {\n"
+            . "    public static \$places = null;\n"
+            . "    public static function snapinPlaces(object \$node): array {\n"
+            . "        return self::\$places ? (self::\$places)(\$node) : [[(int)\$node->storagegroupID, (string)\$node->ip, (string)\$node->snapinpath]];\n"
+            . "    }\n"
+            . "}\n"
+            . "class RecycleBin {\n"
+            . "    const OLD_VIEWS = \\FOG\\Items\\RecycleBin::OLD_VIEWS;\n"
+            . "    public static \$needing = null;\n"
+            // A test sets $naming to the real first question. Without it, a
+            // file is in an entry when the test sets $needing.
+            . "    public static \$naming = null;\n"
+            . "    public static function itemNeedsPath(string \$type, string \$path, array &\$read, bool \$skipLost): bool {\n"
+            . "        return self::\$naming ? (self::\$naming)(\$type, \$path, \$read, \$skipLost) : null !== self::\$needing;\n"
+            . "    }\n"
+            . "    public static function itemNeedingAt(string \$type, string \$path, int \$group, string \$ip, string \$nodePath, array &\$read = [], bool \$skipLost = false): ?array {\n"
+            . "        return self::\$needing ? (self::\$needing)(\$type, \$path, \$group, \$ip, \$nodePath, \$read, \$skipLost) : null;\n"
+            . "    }\n"
             . "}\n"
             . "class_alias('FOG\\Util\\ImageArchiveStore', 'FOGTest\\ImageArchiveStore');\n"
             . "Image::\$DB = new Image();\n"
@@ -342,12 +425,27 @@ final class ReplicateItemsHarness
             . "    public static function onStorageNodeInstall() { return self::\$isNode; }\n"
             . "    public static \$syncCalls = 0;\n"
             . "    public \$procRef = [];\n"
+            . "    public \$replicaPlacements = [];\n"
+            . "    public \$selectedPools = [];\n"
+            . "    public static \$replicaPools = [];\n"
+            . "    public static \$replicaManifest = [];\n"
+            . "    public function replicaSourceManifest(int \$imageID, int \$generation): array { return self::\$replicaManifest; }\n"
+            . "    public function imageReplicaPlacement(\$image, \$node, \$local) {\n"
+            . "        \$id = (int)\$node->id;\n"
+            . "        \$pool = \$this->selectedPools[\$id] ?? self::\$replicaPools[\$id] ?? ['path' => \$node->ftppath, 'ftppath' => \$node->ftppath, 'managed' => false];\n"
+            . "        if (false === \$pool) { throw new \\RuntimeException('pool refused'); }\n"
+            . "        return \$pool;\n"
+            . "    }\n"
             // The pass's own transfer log path (FOGService::\$transferLogPath).
             . "    public \$transferLogPath = '';\n"
+            . "    public \$binNeeds = [];\n"
+            . "    public \$freedCopies = [];\n"
             . "    public \$started = [];\n"
             . "    public \$startedArgv = [];\n"
             . "    public \$startedStdin = [];\n"
             . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"
+            . "    public static \$faults = [];\n"
+            . "    public static function logFault(\$s) { self::\$faults[] = \$s; }\n"
             // Settings the test sets (IMAGEVERIFYREPAIR, #2429, phase 4).
             . "    public static \$settings = [];\n"
             // The audit sink and the once-only memo (FOGService, #2429): a

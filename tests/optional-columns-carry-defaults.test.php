@@ -202,6 +202,29 @@ $storageRequired = [
     // from Schema::NAMED_LEDGER_DDL. The ID is the primary key and the
     // identity of the row, so it stays bare on purpose.
     'schemanamedsteps' => ['snsid' => true],
+    // gh3089-peer-export initializes this raw-SQL singleton with both
+    // columns. An absent origin ID must never become a shared default.
+    'peerexportidentity' => ['peislot' => true, 'peiserverid' => true],
+    // RemoteApply always persists the confirmed identity and both comparison
+    // baselines. A binding without them cannot distinguish concurrent changes.
+    'remoteapplypeers' => ['rapserverid' => true],
+    'remoteapplyobjects' => [
+        'raoserverid' => true, 'raotype' => true, 'raoseen' => true, 'raoapplied' => true,
+    ],
+    // StoragePaths always writes both transport roots. An omitted root must
+    // not turn a configured image pool into an empty path.
+    'storagenodepaths' => ['snppath' => true, 'snpftppath' => true],
+    // Composite model and GUID key. A minimum has meaning only with both
+    // its version and its comparison format, so they have no default.
+    'hardwaremodelfirmwareminimums' => [
+        'hfmmodelid' => true, 'hfmguid' => true, 'hfmversion' => true, 'hfmversionformat' => true,
+    ],
+    // ImageArchiveManager::holdForDeployment() writes this internal row in
+    // one INSERT. An archive, owner, resolved root and settings are required.
+    'imagedeploysources' => [
+        'idsarchiveid' => true, 'idsownertype' => true, 'idsownerid' => true,
+        'idsroot' => true, 'idssettings' => true,
+    ],
     // Another raw-SQL store, not a model: RecycleBin::_captureOne() writes it
     // with one INSERT that always names the type, the name, the snapshot and
     // the time (#2445). A row without the snapshot could not be restored, so
@@ -227,6 +250,10 @@ $storageRequired = [
     'contenttransfers' => [
         'cttokenhash' => true, 'ctgeneration' => true, 'ctexpires' => true
     ],
+    // SnapinTransfer::mint() always writes the file identity and expiry.
+    'snapintransfers' => [
+        'spttokenhash' => true, 'spthash' => true, 'sptsize' => true, 'sptexpires' => true
+    ],
     // Two more raw-SQL stores, not models (#2974, ADR 0059):
     // NodeIdentity::enroll() writes nodeIdentities with one INSERT that
     // always names the key and its fingerprint, and NodeIdentity's nonce
@@ -236,6 +263,15 @@ $storageRequired = [
     'nodeidentities' => ['nipublickey' => true, 'nifingerprint' => true],
     'nodereportnonces' => [
         'nrnnonce' => true, 'nrnfingerprint' => true, 'nrntime' => true
+    ],
+    // Another raw-SQL store, not a model: ImageEngineJob::_insert() writes it
+    // with one INSERT that always names these columns (#3643). A job without
+    // an engine, a path or its places must never start to delete files, so
+    // they stay bare on purpose.
+    'imageenginejobs' => [
+        'iejfrom' => true, 'iejto' => true, 'iejpath' => true,
+        'iejplaces' => true, 'iejcreatedby' => true, 'iejcreated' => true,
+        'iejupdated' => true
     ],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;

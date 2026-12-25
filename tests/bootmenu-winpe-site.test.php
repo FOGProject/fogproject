@@ -143,6 +143,55 @@ $check('no node: the script is exactly part D\'s five lines', "\n" . $block($out
 $check('no node: no --timeout on any initrd line', false === strpos($out, 'initrd --timeout'));
 $check('no node: nothing is logged', [] === $logged);
 
+// 5. A WIM task (#3029 U2): every line comes from the pinned https master,
+// even with a site node that holds the media (#3280). The injected files
+// carry the pin and the script, and the site node's copy is not checked
+// for a task. The web host is a TEST-NET address with a stored pin, so the
+// transport guard admits the task.
+$task = [
+    'httpproto' => 'https',
+    'settings' => ['FOG_WEB_HOST' => '192.0.2.7'],
+    'storageNodeIp' => '192.0.2.7',
+    'storageNodeFields' => [
+        'tlsPin' => 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+        'serveHttps' => 1,
+        'webroot' => 'fog',
+    ],
+    'verifiedNodes' => [1],
+    'winpeMedia' => [5 => ['pe-a', true, true], 6 => ['pe-c', true]],
+    'printTaskNode' => true,
+    'printTaskWrites' => true,
+    'host' => [
+        'id' => 1,
+        'name' => 'testhost',
+        'task' => [
+            'id' => 1, 'hostID' => 1, 'typeID' => 1,
+            'tasktype' => ['id' => 1, 'imaging' => true, 'initneeded' => true],
+            'image' => ['id' => 7, 'engine' => 'wim', 'isEnabled' => 1],
+        ],
+    ],
+];
+[$out, $calls] = $render($task + ['sbfWinpePick' => [4, $NODE]] + $base);
+$tls = 'https://192.0.2.7/fog/service';
+$fail = ' || goto winpetaskfailed';
+$check(
+    'task: every line from the pinned https master, none from the site node',
+    false !== strpos(
+        $out,
+        "kernel $tls/ipxe/wimboot$fail\n"
+        . "initrd $tls/ipxe/winpe/5/bcd BCD$fail\n"
+        . "initrd $tls/ipxe/winpe/5/boot.sdi boot.sdi$fail\n"
+        . "initrd $tls/ipxe/winpe/5/boot.wim boot.wim$fail\n"
+        . "initrd -n fogwinpe.ps1 $tls/winpe/fogwinpe.ps1 fogwinpe.ps1$fail\n"
+        . "initrd -n winpeshl.ini $tls/winpe/winpeshl.ini winpeshl.ini$fail\n"
+        . "initrd -n fog.ini $tls/winpe/config.php fog.ini$fail\n"
+        . "boot$fail\n"
+    )
+    && false === strpos($out, $NODE)
+    && false !== strpos($out, "#harness-task-node 1\n")
+    && false !== strpos($out, "#harness-arms 1\n")
+);
+
 if ($fails) {
     echo "FAIL (" . count($fails) . "):\n  - " . implode("\n  - ", $fails) . "\n";
     exit(1);

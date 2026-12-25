@@ -313,6 +313,16 @@ foreach (['', '.movetmp', '.MOVETMP.img11.gen1'] as $start) {
     }
 }
 $t->check('insideFolder() and keptName() agree on which names are kept copies: ' . json_encode($differ), [] === $differ);
+// A caller cuts a name at .movetmp, so it asks with no image folder for every
+// other name (#3781). PHP 7.4 warns about an empty needle.
+$warned = '';
+set_error_handler(static function ($level, $text) use (&$warned) {
+    $warned .= $text;
+    return true;
+});
+$none = [\FOGTest\Image::keptName('win11', ''), \FOGTest\Image::keptName('.movetmp.img11.gen1', '')];
+restore_error_handler();
+$t->check("keptName() with no image folder: no kept copy, and no warning ($warned)", [null, null] === $none && '' === $warned);
 
 // A path change moves no files, so the image of a copy can be anywhere.
 $moved = [

@@ -932,7 +932,7 @@ boot || goto MENU
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
 autoboot
-kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4  nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} mac=aa:bb:cc:dd:ee:ff ftp=10.0.0.1 storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 osid=50 osfamily=linux irqpoll chkdsk=0 img=testimage imgType=mps imgPartitionType=all imgid=1 imgFormat=5 capone=1 fogtoken=fixedtoken0123456789abcdef0123456789abcdef0123456789abcdef01
+kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4  nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} mac=aa:bb:cc:dd:ee:ff ftp=10.0.0.1 storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 osid=50 osfamily=linux irqpoll chkdsk=0 img=testimage imgType=mps imgPartitionType=all imgid=1 imgFormat=5 hostless=1 fogtoken=fixedtoken0123456789abcdef0123456789abcdef0123456789abcdef01
 imgfetch init.xz
 boot
 
@@ -1230,7 +1230,7 @@ goto bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
 autoboot
-kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4  nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} mac=00:11:22:33:44:55 ftp=10.0.0.1 storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 osid=50 osfamily=linux irqpoll chkdsk=0 img=testimage imgType=mps imgPartitionType=all imgid=1 imgFormat=5 capone=1 fogtoken=fixedtoken0123456789abcdef0123456789abcdef0123456789abcdef01
+kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4  nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} mac=00:11:22:33:44:55 ftp=10.0.0.1 storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 osid=50 osfamily=linux irqpoll chkdsk=0 img=testimage imgType=mps imgPartitionType=all imgid=1 imgFormat=5 hostless=1 fogtoken=fixedtoken0123456789abcdef0123456789abcdef0123456789abcdef01
 imgfetch init.xz
 boot
 

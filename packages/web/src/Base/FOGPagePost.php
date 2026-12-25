@@ -101,6 +101,14 @@ trait FOGPagePost
     }
 
     /**
+     * Text an edit handler wants shown in place of the success message,
+     * such as when there was nothing to save. Empty means none.
+     *
+     * @var string
+     */
+    protected $editPostMessage = '';
+
+    /**
      * A one-time value an edit handler hands to the page with its success
      * (a regenerated node key). Merged into the response body after the
      * result hook has run, so no hook listener ever sees it, and never put
@@ -768,7 +776,9 @@ trait FOGPagePost
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = $hookBase . '_SUCCESS';
             $body = [
-                'msg' => $successMsg,
+                'msg' => '' !== $this->editPostMessage
+                    ? $this->editPostMessage
+                    : $successMsg,
                 'title' => $successTitle
             ];
             $warning = $this->_takeEditPostWarning();
