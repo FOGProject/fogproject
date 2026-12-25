@@ -2459,7 +2459,7 @@ abstract class FOGService extends FOGBase
             $managed = $destination['managed'] ?? false;
             $managedComparisons = [];
             if ($managed) {
-                $sourceFolder = realpath($path);
+                $sourceFolder = isset($path) ? realpath($path) : false;
                 if (false === $sourceFolder) {
                     continue;
                 }

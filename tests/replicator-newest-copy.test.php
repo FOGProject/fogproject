@@ -64,6 +64,7 @@ ReplicateItemsHarness::load(
     public static $unlink = false;
     public function delete($p) { $this->deleted[] = $p; if (self::$unlink && is_file($p)) { unlink($p); } }
     public function rawlist($arg) {
+        $arg = 0 === strpos($arg, '-a ') ? substr($arg, 3) : $arg;
         $lines = [];
         foreach ((array)scandir($arg) as $name) {
             if ('.' === $name || '..' === $name) { continue; }
@@ -720,7 +721,7 @@ $t->check(
     'a confirmed identical managed copy permits hand-back: ' . json_encode(\FOGTest\Svc::$out),
     [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks && [] === groupPass($rep) && [] === $ftp->deleted
 );
-file_put_contents("$managedMaster/img1/only-old.bin", 'old');
+file_put_contents("$managedMaster/img1/aaa-only.bin", 'old');
 \FOGTest\Svc::$replicaProbe = static function ($source, $target, $image, $path) use ($managedMaster) {
     if ('disk.img' === $path) {
         return null;
