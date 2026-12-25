@@ -112,6 +112,13 @@ $bad('bob', 1);
 LoginRateLimit::clear($ip, 'ALICE ');
 $t->check('variants of a name share one count', 1 === ($stored()['attempts'] ?? null));
 @unlink($file);
+// The part after `@` is part of the name here: another account at another
+// domain must not clear the failures of `alice`.
+$bad('alice', 4);
+LoginRateLimit::clear($ip, 'alice@other.example');
+$bad('alice', 1);
+$t->check('a right one for alice@other.example keeps the failures of alice', true === LoginRateLimit::locked($ip));
+@unlink($file);
 $bad('', 2);
 LoginRateLimit::clear($ip, '');
 $t->check('a failure with no name counts, and no name clears nothing', 2 === ($stored()['attempts'] ?? null));
@@ -238,11 +245,15 @@ LoginRateLimit::recordBad($ip, 'alice');
 umask($mask);
 clearstatcache();
 $t->check('a new file has mode 0600', 0600 === (fileperms($file) & 0777));
+chmod($file, 0644);
+LoginRateLimit::recordBad($ip, 'alice');
+clearstatcache();
+$t->check('an existing file of mode 0644 gets 0600', 0600 === (fileperms($file) & 0777));
 @unlink($file);
 
 // Another process holds the lock: no sign-in waits for it. locked() reads
 // without it, and recordBad() and clear() write nothing.
-$content = $window(['names' => [substr(hash('sha256', 'basic:alice'), 0, 32) => 5]]);
+$content = $window(['names' => [substr(hash('sha256', 'alice'), 0, 32) => 5]]);
 file_put_contents($file, $content);
 $holder = proc_open(
     [PHP_BINARY, __FILE__, 'hold', $file, $file . '.held', $file . '.go'],

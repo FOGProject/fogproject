@@ -38,6 +38,19 @@ use FOG\Items\User;
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
+/**
+ * The child runs this before the router: the sign-in of the iPXE menu.
+ */
+function apiRouteRigHook()
+{
+    $pass = (string)getenv('U5A_IPXE');
+    if ('' === $pass) {
+        return;
+    }
+    echo 'IPXE=' . var_export(\FOG\Base\FOGCore::authenticateOnly('disuser', $pass)->isValid(), true) . "\n";
+    exit(0);
+}
+
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
     exit(0);
@@ -260,9 +273,16 @@ $t->check('password: an enabled user passes', true === (new User())->passwordVal
 $before = $audit('auth.login.failed', 'disuser');
 $t->check('password: a disabled user with the right password fails', false === (new User())->passwordValidate('disuser', U5A_PW));
 $t->check('password: audited, text names disabled', $before + 1 === $audit('auth.login.failed', 'disuser'));
-$t->check('password: authenticateOnly() (iPXE) refuses it', !\FOG\Base\FOGCore::authenticateOnly('disuser', U5A_PW)->isValid());
-// That refusal counted toward the lockout of this address (#3633). Forget it.
-\FOG\Auth\LoginRateLimit::clear(\FOG\Auth\LoginRateLimit::remoteIP(), 'disuser');
+// In a child with its own TMPDIR: the refusal counts toward the lockout of the
+// address (#3633), and the lockout file must not be the real one.
+$work = sys_get_temp_dir() . '/' . $db;
+mkdir($work, 0700);
+register_shutdown_function(static function () use ($work) {
+    array_map('unlink', (array)glob("$work/*"));
+    @rmdir($work);
+});
+$ipxe = wsafeRequest(__FILE__, $db, 'GET', '/fog/', '', ['TMPDIR' => $work, 'U5A_IPXE' => U5A_PW], false);
+$t->check('password: authenticateOnly() (iPXE) refuses it', false !== strpos($ipxe['body'], 'IPXE=false'));
 $t->check('password: attemptLogin() (the form) refuses it', !\FOG\Base\FOGCore::attemptLogin('disuser', U5A_PW)->isValid());
 
 // LDAP: the plugin vouches through USER_LOGGING_IN, handing over an account

@@ -13,8 +13,6 @@
 
 namespace FOG\Auth;
 
-use FOG\Router\RateLimit;
-
 /**
  * The lockout of service/checkcredentials.php, as a class.
  *
@@ -27,16 +25,16 @@ use FOG\Router\RateLimit;
  *
  * The file is {attempts, timestamp, names}. `attempts` is every bad login of
  * the address, and it alone locks. `names` counts them by the hash of
- * RateLimit::nameIdentity(), never the name, so that a good sign-in forgets
+ * the name (trimmed, lower case), never the name, so that a good sign-in forgets
  * the failures of its own name and of no other: a guesser with one account
  * gets no new tries at a second one. Failures in no name of the map (a file
  * of the old shape, or no name given) end only with the window.
  *
  * Every change holds one exclusive lock from the read to the write, so
  * guesses at the same moment each count. A file that cannot be opened or
- * locked counts nothing and shows no error. No sign-in waits more than one
- * second for a lock. Only the PHP user can read the file. Content that is not
- * a window of this shape is a fresh window.
+ * locked counts nothing and shows no error. Each lock is tried for one second
+ * at most. Only the PHP user can read the file. Content that is not a window
+ * of this shape is a fresh window.
  *
  * @category LoginRateLimit
  * @package  FOGProject
@@ -189,6 +187,8 @@ class LoginRateLimit
                 fclose($handle);
                 continue;
             }
+            // A file made before this class set the mode keeps its old one.
+            @chmod($file, 0600);
             $data = $change(self::_contents($handle));
             if (null === $data) {
                 @unlink($file);
@@ -206,13 +206,18 @@ class LoginRateLimit
     /**
      * The key of a user name in the file. Never the name itself.
      *
+     * Narrow on purpose, unlike RateLimit::nameIdentity(): only outer space
+     * and case are folded, and the part after `@` is kept. A wide key would
+     * let the holder of `alice@other.example` forget the failures of `alice`.
+     * A narrow one gives no new tries: the total of the address locks.
+     *
      * @param string $name the name that was tested
      *
      * @return string
      */
     private static function _nameKey(string $name): string
     {
-        return substr(hash('sha256', RateLimit::nameIdentity($name)), 0, 32);
+        return substr(hash('sha256', mb_strtolower(trim($name), 'UTF-8')), 0, 32);
     }
     /**
      * Whether the address is locked out.
