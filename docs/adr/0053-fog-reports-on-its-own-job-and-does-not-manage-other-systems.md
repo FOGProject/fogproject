@@ -4,6 +4,24 @@
 
 accepted, 2026-12-10
 
+## Amended 2026-12-25 — a root command on the server is inside the line
+
+#3808 asks for a way to share a folder of a storage node, for example one that
+Storage Sync copies, with Windows and Linux clients. `bin/fog-share.sh` does
+that. It adds and removes read-only SMB and NFS shares.
+
+- **A root helper that the administrator runs on the server is inside the
+  line.** The installer already writes FOG's own NFS exports. The helper keeps
+  the same limits: it writes only files of its own and one marked include line
+  in `smb.conf`. It installs no package, makes no Samba account, and does not
+  change the firewall or SELinux.
+- **A web page that changes a system service is still outside the line.** It
+  needs a root helper that the web server can start, which is the attack
+  surface that this record names. A contributed page is judged by
+  [ADR 0036](0036-the-web-tier-changes-pki-through-a-fixed-verb-set.md): the
+  web tier names a fixed verb and an allowlisted token, never a path. This
+  helper takes a path, so the web server must never get to run it as it is.
+
 ## Context
 
 FOG is a network imaging system. A host boots over PXE, FOS captures or

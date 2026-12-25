@@ -279,6 +279,24 @@ _removeAllBut() {
     return $st
 }
 
+# The SMB and NFS shares that an administrator made with bin/fog-share.sh
+# (#3808). That script knows its files, so it names and removes them. It is
+# sourced in a subshell: it sets -u and has names of its own.
+_fogShareScript="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../bin" 2>/dev/null && pwd)/fog-share.sh"
+_fogShareFiles() {
+    [[ -r $_fogShareScript ]] || return 0
+    (
+        . "$_fogShareScript"
+        [[ -f $SMB_SHARES ]] && echo "     $SMB_SHARES, and its include line in $SMB_CONF"
+        [[ -f $NFS_SHARES ]] && echo "     $NFS_SHARES"
+        true
+    )
+}
+_removeFogShares() {
+    [[ -r $_fogShareScript ]] || return 0
+    ( . "$_fogShareScript"; removeAllShares ) >>$error_log 2>&1
+}
+
 uninstallFOG() {
     local reply st plan_db plan_images plan_snapins plan_ssl plan_user treeWhere
 
@@ -340,6 +358,7 @@ uninstallFOG() {
     _ifPresent "/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "/usr/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "$nfsfogexports"
+    _fogShareFiles
     # $etcconf is FOG's own vhost on most distros (fog.conf / 001-fog.conf) but
     # on Alpine it is /etc/nginx/http.d/default.conf -- the distro's default
     # config. Deleting that would leave nginx with no server block at all, so
@@ -511,6 +530,7 @@ uninstallFOG() {
     rm -f /etc/cron.d/fog_reporting >>$error_log 2>&1 || st=1
     rm -f /etc/nfs.conf.d/fog-nfs.conf /usr/etc/nfs.conf.d/fog-nfs.conf >>$error_log 2>&1
     rm -f "$nfsfogexports" >>$error_log 2>&1
+    _removeFogShares || st=1
     case $(basename "$etcconf" 2>/dev/null) in
         fog.conf|001-fog.conf)
             rm -f "$etcconf" >>$error_log 2>&1 || st=1
