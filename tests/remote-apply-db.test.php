@@ -569,6 +569,13 @@ $pdo->exec("INSERT INTO remoteApplyObjects (raoServerID,raoType,raoSourceID,raoL
     VALUES ('" . str_repeat('0', 30) . "27','host',1,803,'[]','[]')");
 $is('a binding conflict names the host that replaced the bound one', [[['binding'], $here]], $owned(['*'], 'other-name', '02:00:00:00:91:01'));
 $pdo->exec('DELETE FROM remoteApplyObjects WHERE raoLocalID=803');
+// Source group 1 and source host 1 share a number only. 'lab' is a local group already.
+$report = $pull(27, str_repeat('0', 30) . '27', ['group' => [['id' => 1, 'name' => 'lab']], 'host' => [['id' => 1, 'name' => 'other-name']],
+    'macaddressassociation' => [$mac(1, 1, '02:00:00:00:91:01')]] + $empty);
+$t->check('a group conflict names no host: ' . json_encode($report['conflicts']), [
+    ['type' => 'group', 'id' => 1, 'fields' => ['name']],
+    ['type' => 'host', 'id' => 1, 'fields' => ['mac'], 'local' => $here],
+] === $report['conflicts']);
 $before = $denied();
 $is('a user without host.view gets no name', [[['mac'], null]],
     $owned(array_values(array_diff($all, ['host.view'])), 'other-name', '02:00:00:00:91:01'));

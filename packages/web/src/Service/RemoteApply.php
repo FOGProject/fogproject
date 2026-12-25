@@ -488,7 +488,8 @@ final class RemoteApply extends FOGBase
             }
             foreach (['group', 'host'] as $type) {
                 foreach ($data[$type] as $id => $row) {
-                    self::object($server, $type, $id, $row, $macs[$id] ?? [], $site, $export, $summary);
+                    // $macs has the source host ID as its key. A group with the same number has no MAC.
+                    self::object($server, $type, $id, $row, 'host' === $type ? $macs[$id] ?? [] : [], $site, $export, $summary);
                 }
             }
             foreach ($data['inventory'] as $id => $row) {
