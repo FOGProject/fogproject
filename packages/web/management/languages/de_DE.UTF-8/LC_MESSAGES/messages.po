@@ -4172,6 +4172,10 @@ msgid "Boot options"
 msgstr "Boot-Optionen:"
 
 #, fuzzy
+msgid "Bound to Remote FOG host"
+msgstr "Host erstellen fehlgeschlagen"
+
+#, fuzzy
 msgid "Branch Copy Confirmed"
 msgstr "Bestätige Task"
 
@@ -5447,6 +5451,10 @@ msgstr "Bestätigter Pin:"
 #, fuzzy
 msgid "Conflict"
 msgstr "Bestätige Task"
+
+#, php-format
+msgid "Conflict: %1$s %2$d %3$s (%4$s). Local host %5$d %6$s has the same MAC address."
+msgstr ""
 
 #, php-format
 msgid "Conflict: %s %d %s (%s)"
@@ -19251,6 +19259,14 @@ msgstr "Hosts"
 msgid "Source host ID"
 msgstr "Laden fehlgeschlagen: %s"
 
+#, fuzzy, php-format
+msgid "Source host ID %1$d on %2$s"
+msgstr "Laden fehlgeschlagen: %s"
+
+#, php-format
+msgid "Source host ID %d on a server whose pairing was deleted"
+msgstr ""
+
 msgid "Source or database unavailable. A retry is scheduled."
 msgstr ""
 
@@ -23547,6 +23563,10 @@ msgid "The source server refused the API token (HTTP 401)."
 msgstr ""
 
 #, php-format
+msgid "The source server refused the token (HTTP %1$d). On the source server, the token's user needs %2$s."
+msgstr ""
+
+#, php-format
 msgid "The source server refused the token (HTTP %d)."
 msgstr ""
 
@@ -23677,8 +23697,10 @@ msgstr ""
 msgid "The token cannot carry a permission that its owner, or you, do not hold."
 msgstr ""
 
-#, php-format
-msgid "The token cannot read %s. Only Pull group needs it."
+msgid "The token cannot read group.view. Show source groups, Pull group, Apply source export, Scheduled Apply and Compare hosts need it."
+msgstr ""
+
+msgid "The token cannot read host.view. Pull group, Apply source export, Scheduled Apply and Compare hosts need it."
 msgstr ""
 
 #, fuzzy
@@ -24012,6 +24034,17 @@ msgid "These decide what the NEXT installer run does. Nothing here takes effect 
 msgstr ""
 
 msgid "These hosts already have a task and are not included. Choose what to do with them."
+msgstr ""
+
+#, fuzzy
+msgid "These hosts are bound to each other already."
+msgstr "Ein Host mit diesem Namen ist bereits vorhanden."
+
+#, fuzzy, php-format
+msgid "These hosts are bound to each other already. %s"
+msgstr "Ein Host mit diesem Namen ist bereits vorhanden."
+
+msgid "These hosts are bound to each other already. To undo it, click Release host binding."
 msgstr ""
 
 msgid "These hosts have an inventory and no model. Select a host and press Create rule from selected to open a rule with the strings of the host filled in. Select hosts and press Assign model to selected to give them a model by hand."
