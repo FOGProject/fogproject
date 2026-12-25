@@ -14,6 +14,7 @@ namespace FOG\Agent;
 
 use FOG\Base\FOGBase;
 use FOG\Items\Host;
+use FOG\Items\TaskType;
 use FOG\Net\FOGLdap;
 
 /**
@@ -343,10 +344,12 @@ class DirectoryRejoin extends FOGBase
             // Deploy reimaged the disk after the attempt, so it stays eligible
             // and the next poll can plan a join from it (forum 18325). Only an
             // unreadable row, with no trigger to go by, consumes the latest.
+            // The clear fails when the types cannot be read, so it never
+            // leaves the Deploy of a custom type behind (#3854).
             $latest = 0;
             if (!$readable) {
                 $q = $db->prepare('SELECT MAX(taskID) FROM tasks WHERE taskHostID = ? AND taskTypeID IN ('
-                    . implode(',', array_map('intval', \FOG\Items\TaskType::DEPLOYTASKS)) . ')');
+                    . implode(',', TaskType::deployIDs(TaskType::OR_THROW)) . ')');
                 $q->execute([$id]);
                 $latest = (int)$q->fetchColumn();
                 $q->closeCursor();

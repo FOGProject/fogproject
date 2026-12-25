@@ -23,14 +23,16 @@ function directoryTaskPolicyRow($id, $type, $state, $changed)
     ];
 }
 
-function directoryTaskPolicyCall($imaging, $deploy, array $state, array $observation, $now)
+function directoryTaskPolicyCall($imaging, $deploy, array $state, array $observation, $now, array $types, $customSince = 0)
 {
     return \FOG\Agent\DirectoryTask::decision(
         $imaging,
         $deploy,
         $state,
         $observation,
-        $now
+        $now,
+        $types,
+        $customSince
     );
 }
 
@@ -43,14 +45,16 @@ function directoryTaskPolicyCheck(
     array $state,
     array $observation,
     $now,
-    $expectedTaskId = null
+    $expectedTaskId = null,
+    array $types = \FOG\Items\TaskType::DEPLOYTASKS
 ) {
     $result = directoryTaskPolicyCall(
         $imaging,
         $deploy,
         $state,
         $observation,
-        $now
+        $now,
+        $types
     );
     $checks->check(
         $label . ' returns the specified status',
@@ -267,6 +271,51 @@ directoryTaskPolicyCheck(
     $now,
     106
 );
+
+// The list says which types are a Deploy (#3854). A custom type is in it.
+$deployCustom = directoryTaskPolicyRow(107, 101, 4, '2026-10-28T10:00:00Z');
+foreach ([[[1, 101], 'eligible', 'in'], [[1], 'unknown', 'not in']] as list($types, $status, $where)) {
+    directoryTaskPolicyCheck(
+        $t,
+        "completed Deploy of a custom type that is $where the list",
+        $status,
+        [],
+        $deployCustom,
+        [],
+        $bootAfterDeploy,
+        $now,
+        107,
+        $types
+    );
+}
+$db = FogTestHarness::fakeDb();
+directoryTaskPolicyCall([], $deployCustom, [], $bootAfterDeploy, $now, [1, 101]);
+$t->check(
+    'the decision does not read the types itself: ' . json_encode($db->log),
+    [] === preg_grep('/taskTypes/', $db->log)
+);
+
+// A custom Deploy from before the update is used up. The other Deploys have the
+// same answer with and without that time.
+$created = strtotime('2026-10-28T09:00:00Z');
+$ended = strtotime('2026-10-28T10:00:00Z');
+$band = 26 * 3600;
+foreach ([
+    ['a custom Deploy from before the update', 101, 4, $ended, $created + 1, 'consumed'],
+    ['a custom Deploy that was created after it', 101, 4, $ended, $created, 'eligible'],
+    ['a custom Deploy that waited and ended a day after it', 101, 4, $created + 1 + $band, $created + 1, 'eligible'],
+    ['a custom Deploy that ended just before that', 101, 4, $created + $band, $created + 1, 'consumed'],
+    ['a custom Deploy with no end time', 101, 4, null, $created + 1, 'consumed'],
+    ['a custom Deploy that runs during the update', 101, 3, $ended, $created + 1, 'in_progress'],
+    ['a shipped Deploy from before the update', 1, 4, $ended, $created + 1, 'eligible']
+] as list($what, $type, $taskState, $end, $since, $status)) {
+    $deploy = ['taskCreated' => $created, 'taskEnded' => $end]
+        + directoryTaskPolicyRow(108, $type, $taskState, null === $end ? null : '2026-10-28T10:00:00Z');
+    foreach (['with no mark' => [], 'with a mark' => ['last_deploy_task_id' => 1]] as $mark => $state) {
+        $got = directoryTaskPolicyCall([], $deploy, $state, $bootAfterDeploy, $now, [1, 101], $since);
+        $t->check("$what, $mark, is $status: " . json_encode($got), ['status' => $status, 'task_id' => 108] === $got);
+    }
+}
 
 $none = directoryTaskPolicyCheck(
     $t,

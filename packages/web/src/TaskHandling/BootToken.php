@@ -336,7 +336,7 @@ class BootToken extends FOGBase
         // Only a deploy is issued a token, and only a deploy is acked here,
         // as the host variant does for type=down.
         if (!$Task->isValid()
-            || !in_array((int)$Task->get('typeID'), TaskType::DEPLOYTASKS)
+            || !in_array((int)$Task->get('typeID'), TaskType::deployIDs(), true)
         ) {
             return null;
         }
