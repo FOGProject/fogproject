@@ -20,6 +20,7 @@ use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
 use FOG\Managers\FileDeleteQueueManager;
 use FOG\Router\Route;
+use FOG\Util\ImageEngineJob;
 
 /**
  * Handles file deletetion queued tasks.
@@ -42,6 +43,18 @@ class FileDeleter extends FOGService
     public const GONE = 'gone';
     public const USED = 'used';
     public const FAILED = 'failed';
+    /**
+     * Seconds between two looks for a job of ImageEngineJob.
+     *
+     * @var int
+     */
+    const ENGINE_JOB_TICK = 60;
+    /**
+     * When the next look for a job of ImageEngineJob is due (unix time).
+     *
+     * @var int
+     */
+    private $_nextEngineTick = 0;
     /**
      * Is the host lookup/ping enabled
      *
@@ -398,6 +411,47 @@ class FileDeleter extends FOGService
         $stat = @self::$FOGSSH->sftp_stat($marker);
         $isFile = is_array($stat) && 0100000 === ((int)($stat['mode'] ?? 0) & 0170000);
         return $isFile ? null : $marker;
+    }
+    /**
+     * Runs the jobs that change the imaging engine of an image (#3643). An
+     * error here never stops the delete queue.
+     *
+     * @return void
+     */
+    private function _runEngineJobs()
+    {
+        try {
+            if ((int)self::getSetting('FILEDELETEQUEUEGLOBALENABLED') >= 1) {
+                ImageEngineJob::runAll();
+            }
+        } catch (\Throwable $e) {
+            self::outall(sprintf(' * %s', $e->getMessage()));
+        }
+        // From the end: a pass that took minutes is not run again at once.
+        $this->_nextEngineTick = time() + self::ENGINE_JOB_TICK;
+    }
+    /**
+     * Idles as every service does, and looks for a job of ImageEngineJob each
+     * minute: the passes of the delete queue are 4 hours apart by default,
+     * and an admin waits for the job. The queue keeps its own interval.
+     *
+     * A storage node never looks: it would open a connection to the main
+     * server's database every minute for nothing (forum 18345).
+     *
+     * @param \DateTime $nextrun When the next pass is due.
+     *
+     * @return void
+     */
+    protected function waitUntilDue($nextrun)
+    {
+        parent::waitUntilDue($nextrun);
+        if (time() < $this->_nextEngineTick || NodeWrites::active()) {
+            return;
+        }
+        // The wait released the database connection; the look needs it.
+        $this->waitDbReady();
+        $this->_runEngineJobs();
+        $this->releaseDbWhileIdle();
     }
     /**
      * Makes the output for this service
@@ -962,6 +1016,8 @@ class FileDeleter extends FOGService
      */
     public function serviceRun()
     {
+        // First, so a queue that is broken cannot skip it.
+        $this->_runEngineJobs();
         $this->_commonOutput();
         parent::serviceRun();
     }

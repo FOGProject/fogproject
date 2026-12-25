@@ -18,6 +18,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\BootPin;
 use FOG\Items\Image;
+use FOG\Items\RecycleBin;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskType;
 use FOG\Managers\ImageArchiveManager;
@@ -40,6 +41,10 @@ use FOG\Service\ImageVerify;
  * preview() changes nothing and gives a token. change() makes every check
  * again under the locks of a capture, and refuses another token: the image or
  * a node is then not what the admin saw.
+ *
+ * An image that has files needs ImageEngineJob (#3643): it deletes them, and
+ * then changes the engine. It asks the same questions here, so the rules are
+ * in one place. The methods with @internal are public only for that class.
  *
  * A refusal is an \Exception with code 404, 409 or 400 and a text for the
  * admin, as in WimImport. The caller checks the permission and the object
@@ -70,19 +75,25 @@ class ImageEngineChange extends FOGBase
     /**
      * Tells if the engine can change, and everything that stops it.
      *
-     * @param int $imageID The image.
+     * @param int  $imageID  The image.
+     * @param bool $withData True to ask for ImageEngineJob::request(): files
+     *                       and archived generations then do not refuse, and
+     *                       the answer names what the job deletes.
      *
      * @throws \Exception
      *
      * @return array ['from', 'to', 'name', 'allowed', 'token' (for change(),
      *               '' when it is not allowed), 'refusals' (each 'code' and
      *               'text'), 'warnings', 'schedules' (names), 'notChecked'
-     *               (names of the disabled nodes that were not asked)]
+     *               (names of the disabled nodes that were not asked)].
+     *               With $withData also 'hasData' (bool), 'willDelete' (each
+     *               'node', 'folder' and 'outside', true for a node in no
+     *               storage group of the image) and 'generations' (numbers)
      */
-    public static function preview(int $imageID): array
+    public static function preview(int $imageID, bool $withData = false): array
     {
-        return WimImport::guard(static function () use ($imageID) {
-            return self::_preview(self::_image($imageID));
+        return WimImport::guard(static function () use ($imageID, $withData) {
+            return self::look(self::_image($imageID), $withData)['preview'];
         }, self::LABEL);
     }
     /**
@@ -100,45 +111,65 @@ class ImageEngineChange extends FOGBase
     public static function change(int $imageID, string $engine, string $token): array
     {
         return WimImport::guard(static function () use ($imageID, $engine, $token) {
-            ImagingEngine::assertValue($engine);
-            if ('' === $token) {
-                throw new \Exception(_('Open the preview first.'), HTTPResponseCodes::HTTP_BAD_REQUEST);
-            }
-            $Image = self::_image($imageID);
-            if ($engine === $Image->get('engine')) {
-                throw self::_refuse(_('This image already uses this imaging engine. Reload the page.'));
-            }
-            $nodes = self::_survey($Image)['nodes'];
-            if ([] === $nodes) {
-                throw self::_refuse(self::_noNodeText());
-            }
-            $first = reset($nodes);
-            // The locks of a capture, a pull and a WIM import. With a wrong
-            // path there is no folder, and the preview below says so.
-            $free = StorageNode::lockImageFiles(
-                $imageID,
-                (string)$first['node']->get('ip'),
-                ImageVerify::imageFolder($first['places'][0], $Image->get('path')) ?? $first['places'][0],
-                WimImport::LOCK_WAIT
-            );
-            if (null === $free) {
-                throw self::_refuse(_('Another process writes the files of this image. Try again.'));
-            }
-            try {
-                // A process that had the lock can have changed the image.
-                $Image = self::_image($imageID);
-                $preview = self::_preview($Image);
+            return self::locked($imageID, $engine, $token, static function (Image $Image) use ($engine, $token) {
+                $preview = self::look($Image, false)['preview'];
                 if (!$preview['allowed']) {
-                    throw self::_refuseAll($preview['refusals']);
+                    throw self::refuseAll($preview['refusals']);
                 }
                 if (!hash_equals($preview['token'], $token)) {
-                    throw self::_changed();
+                    throw self::changed();
                 }
                 return self::_store($Image, $engine, $token);
-            } finally {
-                $free();
-            }
+            });
         }, self::LABEL);
+    }
+    /**
+     * Checks what the admin posted, and runs the work under the locks of a
+     * capture, a pull and a WIM import.
+     *
+     * @param int      $imageID The image.
+     * @param string   $engine  The new engine.
+     * @param string   $token   The 'token' of preview(). The work compares it.
+     * @param callable $work    Gets the image, loaded under the locks.
+     *
+     * @throws \Exception
+     *
+     * @internal
+     *
+     * @return mixed what the work returns
+     */
+    public static function locked(int $imageID, string $engine, string $token, callable $work)
+    {
+        ImagingEngine::assertValue($engine);
+        if ('' === $token) {
+            throw new \Exception(_('Open the preview first.'), HTTPResponseCodes::HTTP_BAD_REQUEST);
+        }
+        $Image = self::_image($imageID);
+        if ($engine === $Image->get('engine')) {
+            throw self::refuse(_('This image already uses this imaging engine. Reload the page.'));
+        }
+        $nodes = self::survey($Image)['nodes'];
+        if ([] === $nodes) {
+            throw self::refuse(self::_noNodeText());
+        }
+        $first = reset($nodes);
+        // With a wrong path there is no folder, and the preview of the work
+        // says so.
+        $free = StorageNode::lockImageFiles(
+            $imageID,
+            (string)$first['node']->get('ip'),
+            ImageVerify::imageFolder($first['places'][0], $Image->get('path')) ?? $first['places'][0],
+            WimImport::LOCK_WAIT
+        );
+        if (null === $free) {
+            throw self::refuse(_('Another process writes the files of this image. Try again.'));
+        }
+        try {
+            // A process that had the lock can have changed the image.
+            return $work(self::_image($imageID));
+        } finally {
+            $free();
+        }
     }
     /**
      * The audit row of a change, one shape for each caller.
@@ -176,93 +207,134 @@ class ImageEngineChange extends FOGBase
     {
         $Image = WimImport::stored($imageID);
         if (!in_array($Image->get('engine'), [ImagingEngine::PARTCLONE, ImagingEngine::WIM], true)) {
-            throw self::_refuse(_('Unknown imaging engine.'));
+            throw self::refuse(_('Unknown imaging engine.'));
         }
         return $Image;
     }
     /**
-     * The body of preview().
+     * The body of preview(), and what it found.
      *
-     * @param Image $Image The image.
+     * @param Image $Image    The image.
+     * @param bool  $withData as preview()
      *
-     * @return array as preview()
+     * @internal
+     *
+     * @return array ['preview' => as preview(), 'places' => the keys of
+     *               survey() with data that a job may delete, [] without
+     *               $withData]
      */
-    private static function _preview(Image $Image): array
+    public static function look(Image $Image, bool $withData): array
     {
-        $to = self::_other($Image);
-        $survey = self::_survey($Image);
-        $refusals = self::_databaseRefusals($Image);
+        $to = self::other((string)$Image->get('engine'));
+        $survey = self::survey($Image);
+        $refusals = self::databaseRefusals($Image, false, $withData ? 'request' : 'empty');
+        $data = [];
         // With no folder to look for, there is nothing to ask a node.
         if (null !== ImageVerify::imageFolder('/x', $Image->get('path'))) {
-            $refusals = array_merge($refusals, self::_nodeRefusals($Image, $survey['nodes']));
+            $refusals = array_merge($refusals, self::_nodeRefusals($Image, $survey['nodes'], $withData, $data));
+        }
+        $generations = $withData ? (new ImageArchiveManager())->forImage((int)$Image->get('id')) : [];
+        $hasData = [] !== $data || [] !== $generations;
+        if ($hasData) {
+            $refusals = array_merge($refusals, self::_deleteRefusals($Image, $survey, $data, $generations));
         }
         $notChecked = [];
         foreach ($survey['skipped'] as $nodeID => $name) {
-            $notChecked[] = self::_mayNameNode($nodeID) ? $name : _('a storage node that you cannot see');
+            $notChecked[] = self::mayNameNode($nodeID) ? $name : _('a storage node that you cannot see');
         }
-        return [
+        $places = array_values(array_unique(array_column($data, 'key')));
+        $preview = [
             'from' => (string)$Image->get('engine'),
             'to' => $to,
             'name' => (string)$Image->get('name'),
             'allowed' => [] === $refusals,
-            'token' => [] === $refusals ? self::_token($Image, $survey) : '',
+            'token' => [] === $refusals ? self::token($Image, $survey, $places, $generations) : '',
             'refusals' => $refusals,
             'warnings' => self::_warnings($Image, $to),
             'schedules' => ImagingEngine::WIM === $to ? self::_schedules((int)$Image->get('id')) : [],
             'notChecked' => array_values(array_unique($notChecked))
         ];
+        if ($withData) {
+            $preview['hasData'] = $hasData;
+            $preview['willDelete'] = array_map(static function (array $found) use ($survey): array {
+                $asked = $survey['nodes'][$found['nodeID']];
+                return [
+                    'node' => (string)$asked['node']->get('name'),
+                    'folder' => $found['folder'],
+                    'outside' => $asked['outside']
+                ];
+            }, $data);
+            $preview['generations'] = array_values(array_unique(array_column($generations, 'generation')));
+        }
+        return ['preview' => $preview, 'places' => $places];
     }
     /**
-     * The engine that the image does not have.
+     * The engine that an image does not have.
      *
-     * @param Image $Image The image.
+     * @param string $engine The engine that it has.
+     *
+     * @internal
      *
      * @return string
      */
-    private static function _other(Image $Image): string
+    public static function other(string $engine): string
     {
-        return ImagingEngine::WIM === $Image->get('engine') ? ImagingEngine::PARTCLONE : ImagingEngine::WIM;
+        return ImagingEngine::WIM === $engine ? ImagingEngine::PARTCLONE : ImagingEngine::WIM;
     }
     /**
      * Names what the admin saw. Anything else at change() is refused.
      *
-     * @param Image $Image  The image.
-     * @param array $survey The answer of _survey().
+     * @param Image    $Image       The image.
+     * @param array    $survey      The answer of survey().
+     * @param string[] $data        The place keys with data.
+     * @param array[]  $generations The archived generations, as
+     *                              ImageArchiveManager::forImage(). An image
+     *                              with neither has the token of change().
+     *
+     * @internal
      *
      * @return string
      */
-    private static function _token(Image $Image, array $survey): string
+    public static function token(Image $Image, array $survey, array $data = [], array $generations = []): string
     {
         $places = $survey['keys'];
         $skipped = array_keys($survey['skipped']);
         sort($places, SORT_STRING);
         sort($skipped);
-        return hash(
-            'sha256',
-            (string)json_encode(
-                [
-                    (int)$Image->get('id'),
-                    (string)$Image->get('engine'),
-                    self::_other($Image),
-                    (string)$Image->get('path'),
-                    (int)$Image->get('generation'),
-                    (int)$Image->get('dataState'),
-                    $places,
-                    $skipped
-                ],
-                JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE
-            )
-        );
+        $seen = [
+            (int)$Image->get('id'),
+            (string)$Image->get('engine'),
+            self::other((string)$Image->get('engine')),
+            (string)$Image->get('path'),
+            (int)$Image->get('generation'),
+            (int)$Image->get('dataState'),
+            $places,
+            $skipped
+        ];
+        if ([] !== $data || [] !== $generations) {
+            sort($data, SORT_STRING);
+            $archives = array_column($generations, 'generation', 'id');
+            ksort($archives);
+            $seen[] = $data;
+            $seen[] = $archives;
+        }
+        return hash('sha256', (string)json_encode($seen, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
     }
     /**
      * What stops the change, as far as the database knows.
      *
-     * @param Image $Image The image.
-     * @param bool  $hold  as Image::hasActiveTask()
+     * @param Image  $Image The image.
+     * @param bool   $hold  as Image::hasActiveTask()
+     * @param string $mode  'empty' for an image that must have no data. A
+     *                      job deletes the archived generations, so 'request'
+     *                      leaves out that refusal. 'job' leaves out the one
+     *                      for the data state too, which is that of the job.
+     *
+     * @internal
      *
      * @return array[] each 'code' and 'text'
      */
-    private static function _databaseRefusals(Image $Image, bool $hold = false): array
+    public static function databaseRefusals(Image $Image, bool $hold = false, string $mode = 'empty'): array
     {
         $imageID = (int)$Image->get('id');
         $path = (string)$Image->get('path');
@@ -291,7 +363,7 @@ class ImageEngineChange extends FOGBase
         );
         // A state that this version does not know: '' for the two it knows.
         $state = ImagingEngine::dataRefusal($Image, true);
-        $add('' !== $state, 'state', $state);
+        $add('job' !== $mode && '' !== $state, 'state', $state);
         foreach ($generations as $generation) {
             $add(
                 $generation['protected'],
@@ -300,7 +372,7 @@ class ImageEngineChange extends FOGBase
             );
         }
         $add(
-            [] !== $generations,
+            !in_array($mode, ['request', 'job'], true) && [] !== $generations,
             'generations',
             _('This image has archived generations. Delete them on the Generations tab first.')
         );
@@ -348,7 +420,7 @@ class ImageEngineChange extends FOGBase
         $add(
             null === ImageVerify::imageFolder('/x', $path),
             'path',
-            _('The path of this image is not a folder inside the image store. Correct the path first.')
+            self::_pathText()
         );
         $add(
             Image::pathInUse($path, $imageID) || [] !== Image::foldersInside($path, $imageID),
@@ -368,10 +440,15 @@ class ImageEngineChange extends FOGBase
      *
      * @param Image $Image The image.
      *
-     * @return array ['nodes' => node ID => ['node', 'enabled', 'places'],
-     *               'keys' => string[], 'skipped' => node ID => name]
+     * @internal
+     *
+     * @return array ['nodes' => node ID => ['node', 'enabled', 'outside' (in
+     *               no storage group of the image), 'places' => string[],
+     *               'keys' => string[], one for each place],
+     *               'keys' => string[], 'skipped' => node ID => name,
+     *               'enabled' => the IDs of all enabled nodes]
      */
-    private static function _survey(Image $Image): array
+    public static function survey(Image $Image): array
     {
         $groups = self::_rows(
             'SELECT `igaStorageGroupID` FROM `imageGroupAssoc` WHERE `igaImageID` = ?',
@@ -389,109 +466,328 @@ class ImageEngineChange extends FOGBase
                 $served[] = (int)$groupID;
             }
         }
-        $survey = ['nodes' => [], 'keys' => [], 'skipped' => []];
+        $survey = ['nodes' => [], 'keys' => [], 'skipped' => [], 'enabled' => []];
         foreach ($rows as list($nodeID, $name, $groupID, $enabled)) {
             $nodeID = (int)$nodeID;
             $enabled = 1 === (int)$enabled;
-            $inUse = in_array((int)$groupID, $groups, true) && !in_array((int)$groupID, $served, true);
+            $outside = !in_array((int)$groupID, $groups, true);
+            $inUse = !$outside && !in_array((int)$groupID, $served, true);
+            if ($enabled) {
+                $survey['enabled'][] = $nodeID;
+            }
             if (!$enabled && !$inUse) {
                 $survey['skipped'][$nodeID] = (string)$name;
                 continue;
             }
             $Node = new StorageNode($nodeID);
-            $address = strtolower(trim((string)$Node->get('ip')));
             foreach (array_merge(
                 [(string)$Node->get('ftppath')],
                 StoragePaths::ftpPathsForNodes([$nodeID])
             ) as $path) {
-                $place = '' === trim($path) ? '' : (rtrim($path, '/') ?: '/');
-                // A node with no address is no place that another one has.
-                $key = implode('|', ['' === $address ? 'node ' . $nodeID : $address, $Node->sshPort(), $place]);
+                $place = self::_root($path);
+                $key = self::placeKey($nodeID, (string)$Node->get('ip'), $Node->sshPort(), $path);
                 if (in_array($key, $survey['keys'], true)) {
                     continue;
                 }
                 $survey['keys'][] = $key;
                 $survey['nodes'][$nodeID] = $survey['nodes'][$nodeID]
-                    ?? ['node' => $Node, 'enabled' => $enabled, 'places' => []];
+                    ?? ['node' => $Node, 'enabled' => $enabled, 'outside' => $outside, 'places' => [], 'keys' => []];
                 $survey['nodes'][$nodeID]['places'][] = $place;
+                $survey['nodes'][$nodeID]['keys'][] = $key;
             }
         }
         return $survey;
     }
     /**
+     * Names one image store. Two nodes with one address, port and path are
+     * one place.
+     *
+     * @param int    $nodeID The node.
+     * @param string $ip     Its address.
+     * @param int    $port   Its SSH port.
+     * @param string $path   The path of the image store.
+     *
+     * @internal
+     *
+     * @return string
+     */
+    public static function placeKey(int $nodeID, string $ip, int $port, string $path): string
+    {
+        $address = strtolower(trim($ip));
+        // A node with no address is no place that another one has.
+        return implode('|', ['' === $address ? 'node ' . $nodeID : $address, $port, self::_root($path)]);
+    }
+    /**
+     * The path of an image store with no slash at its end, '' for none.
+     *
+     * @param string $path The path.
+     *
+     * @return string
+     */
+    private static function _root(string $path): string
+    {
+        return '' === trim($path) ? '' : (rtrim($path, '/') ?: '/');
+    }
+    /**
      * What stops the change on the storage nodes.
      *
-     * @param Image $Image The image.
-     * @param array $nodes The 'nodes' of _survey().
+     * A node that the user may not see refuses with its data in each case, so
+     * nobody deletes on a node that is hidden from them.
+     *
+     * @param Image   $Image    The image.
+     * @param array   $nodes    The 'nodes' of survey().
+     * @param bool    $withData as preview()
+     * @param array[] $data     With $withData it gets what does not refuse:
+     *                          each 'nodeID', 'key' (of the place), 'store'
+     *                          (its path) and 'folder' (the full path)
      *
      * @return array[] each 'code' and 'text'
      */
-    private static function _nodeRefusals(Image $Image, array $nodes): array
+    private static function _nodeRefusals(Image $Image, array $nodes, bool $withData, array &$data): array
     {
         if ([] === $nodes) {
             return [['code' => 'no_node', 'text' => self::_noNodeText()]];
         }
         $refusals = [];
         foreach ($nodes as $nodeID => $asked) {
-            $named = self::_mayNameNode($nodeID);
-            foreach (self::_askNode($Image, $asked) as $refusal) {
-                if (!$named) {
-                    $refusal['text'] = 'data' === $refusal['code']
-                        ? _('This image has data on a storage node that you cannot see. Ask an administrator.')
-                        : _('FOG cannot check a storage node that you cannot see. Ask an administrator.');
-                }
-                if (!in_array($refusal, $refusals, true)) {
-                    $refusals[] = $refusal;
+            $named = self::mayNameNode($nodeID);
+            $name = (string)$asked['node']->get('name');
+            $places = array_combine($asked['keys'], $asked['places']);
+            foreach (self::askNode($Image, $asked, $withData && $named) as $key => $findings) {
+                foreach ($findings as $found) {
+                    if ($withData && $named && 'data' === $found['code']) {
+                        $data[] = [
+                            'nodeID' => $nodeID, 'key' => $key, 'store' => $places[$key], 'folder' => $found['what']
+                        ];
+                        continue;
+                    }
+                    $refusal = self::_findingRefusal($found, $name, $named);
+                    if (!in_array($refusal, $refusals, true)) {
+                        $refusals[] = $refusal;
+                    }
                 }
             }
         }
         return $refusals;
     }
     /**
+     * The refusal for one finding of askNode().
+     *
+     * @param array  $found The finding.
+     * @param string $name  The name of the node.
+     * @param bool   $named May the user see the node?
+     *
+     * @return array 'code' and 'text'
+     */
+    private static function _findingRefusal(array $found, string $name, bool $named): array
+    {
+        if ('unknown' === $found['code']) {
+            $text = $named
+                ? $found['what']
+                : _('FOG cannot check a storage node that you cannot see. Ask an administrator.');
+        } elseif (!$named) {
+            $text = self::_hiddenDataText();
+        } elseif ('copy_inside' === $found['code']) {
+            $text = sprintf(
+                _('%1$s on the storage node %2$s holds a kept copy of another image. Move that copy out first.'),
+                $found['what'],
+                $name
+            );
+        } else {
+            $text = sprintf(
+                _('This image has data: %1$s on the storage node %2$s. FOG does not delete it. Capture into a new image with the other engine instead.'),
+                $found['what'],
+                $name
+            );
+        }
+        return ['code' => $found['code'], 'text' => $text];
+    }
+    /**
+     * What stops a job that deletes the files and the archived generations.
+     *
+     * @param Image   $Image       The image.
+     * @param array   $survey      The answer of survey().
+     * @param array[] $data        The files, as _nodeRefusals() gives them.
+     * @param array[] $generations as ImageArchiveManager::forImage()
+     *
+     * @throws \Exception when a check cannot be made
+     *
+     * @return array[] each 'code' and 'text'
+     */
+    private static function _deleteRefusals(Image $Image, array $survey, array $data, array $generations): array
+    {
+        $imageID = (int)$Image->get('id');
+        $refusals = [];
+        $add = static function (bool $refused, string $code, string $text) use (&$refusals): void {
+            if ($refused && !in_array(['code' => $code, 'text' => $text], $refusals, true)) {
+                $refusals[] = ['code' => $code, 'text' => $text];
+            }
+        };
+        // The nodes were asked for this folder. FileDeleter::deleteOnNode()
+        // reads another one from such a path, or refuses it each time.
+        $path = trim((string)$Image->get('path'), '/');
+        $add(
+            $path !== trim(str_replace('\\', '/', $path)) || SyncPathRules::hasDotFolder($path),
+            'path',
+            self::_pathText()
+        );
+        $add(
+            (int)self::getSetting('FILEDELETEQUEUEGLOBALENABLED') < 1,
+            'queue_off',
+            _('The file delete queue is turned off, so FOG cannot delete the files. Turn it on in FOG Settings first.')
+        );
+        $add(
+            [] !== $generations && (int)self::getSetting('IMAGEVERIFYGLOBALENABLED') < 1,
+            'verify_off',
+            _('Image verification is turned off, and it deletes archived generations. Turn it on in FOG Settings first.')
+        );
+        foreach ($generations as $row) {
+            $add(!self::mayNameNode($row['nodeID']), 'data', self::_hiddenDataText());
+            $add(
+                'pending' === $row['state'],
+                'generation_pending',
+                sprintf(_('Generation %d is still being archived. Try again when it is done.'), $row['generation'])
+            );
+            // FOGImageVerify works for enabled nodes only.
+            $add(
+                !in_array($row['nodeID'], $survey['enabled'], true) && !isset($survey['skipped'][$row['nodeID']]),
+                'generation_node',
+                sprintf(
+                    _('Generation %d is on a disabled storage node, so FOG cannot delete it. Enable the node first.'),
+                    $row['generation']
+                )
+            );
+        }
+        $add(
+            [] !== self::_rows(
+                'SELECT 1 FROM `imageDeploySources` INNER JOIN `imageArchive` ON `iaID` = `idsArchiveID`'
+                . " WHERE `iaImageID` = ? AND `idsState` IN ('preparing', 'ready') LIMIT 1",
+                [$imageID]
+            ),
+            'archive_deploy',
+            self::archiveDeployText()
+        );
+        $binNeeds = [];
+        foreach ($data as $found) {
+            $Node = $survey['nodes'][$found['nodeID']]['node'];
+            $name = (string)$Node->get('name');
+            // FileDeleter::deleteOnNode() knows only this path.
+            if ($found['store'] !== self::_root((string)$Node->get('ftppath'))) {
+                $add(
+                    true,
+                    'pool',
+                    sprintf(
+                        _('%1$s on the storage node %2$s is in another storage pool. FOG can delete only below the FTP path of the node. Delete that folder on the node first.'),
+                        $found['folder'],
+                        $name
+                    )
+                );
+                continue;
+            }
+            $where = [
+                ltrim(substr($found['folder'], strlen(rtrim($found['store'], '/'))), '/'),
+                (int)$Node->get('storagegroupID'),
+                (string)$Node->get('ip'),
+                (string)$Node->get('ftppath')
+            ];
+            $add(
+                null !== Image::folderUsedAt($where[0], $where[1], $where[2], $where[3], true, $imageID)
+                || null !== RecycleBin::itemNeedingAt('image', $where[0], $where[1], $where[2], $where[3], $binNeeds),
+                'needed',
+                sprintf(
+                    _('Another image, or an image in Recently Deleted, still needs %1$s on the storage node %2$s.'),
+                    $found['folder'],
+                    $name
+                )
+            );
+        }
+        return $refusals;
+    }
+    /**
+     * The text for an archived generation that a deploy uses.
+     *
+     * @internal
+     *
+     * @return string
+     */
+    public static function archiveDeployText(): string
+    {
+        return _('A deploy of an archived generation uses this image. Wait for it or cancel it.');
+    }
+    /**
+     * The text for a path that names no folder of the image.
+     *
+     * @return string
+     */
+    private static function _pathText(): string
+    {
+        return _('The path of this image is not a folder inside the image store. Correct the path first.');
+    }
+    /**
+     * The text for data on a node that the user may not see.
+     *
+     * @return string
+     */
+    private static function _hiddenDataText(): string
+    {
+        return _('This image has data on a storage node that you cannot see. Ask an administrator.');
+    }
+    /**
      * Asks one storage node for data of the image.
      *
-     * What cannot be read is a refusal, never "no data".
+     * What cannot be read is "unknown", never "no data". This is the one rule
+     * for "has data": the preview, the change and ImageEngineJob ask here.
      *
-     * @param Image $Image The image.
-     * @param array $asked One row of the 'nodes' of _survey().
+     * @param Image $Image  The image.
+     * @param array $asked  One row of the 'nodes' of survey().
+     * @param bool  $copies True to look also for kept copies of other images
+     *                      in the data (Image::keptCopyInside())
      *
-     * @return array[] each 'code' and 'text', [] when the node has no data
+     * @internal
+     *
+     * @return array[] the key of each place => its findings, each 'code' and
+     *                 'what': 'unknown' and a text that can name the node,
+     *                 'data' and the full path of it, or 'copy_inside' and
+     *                 that path. [] for a place with no data
      */
-    private static function _askNode(Image $Image, array $asked): array
+    public static function askNode(Image $Image, array $asked, bool $copies = false): array
     {
         $Node = $asked['node'];
         $name = (string)$Node->get('name');
-        $silent = [
+        $silent = array_fill_keys($asked['keys'], [[
             'code' => 'unknown',
-            'text' => sprintf(
+            'what' => sprintf(
                 $asked['enabled']
                     ? _('FOG cannot connect to the storage node %s, so it cannot check it for data. Start the node, or disable it in FOG if it is retired.')
                     : _('FOG cannot connect to the storage node %s, so it cannot check it for data. The node is disabled, but its storage group has no other node to use. Start the node, or enable another node in that group.'),
                 $name
             )
-        ];
+        ]]);
         try {
             if ('' === trim((string)$Node->get('ip')) || '' === trim((string)$Node->get('user'))) {
                 self::_log($name, 'it has no address or no user');
-                return [$silent];
+                return $silent;
             }
             if (!self::_answers($Node)) {
                 self::_log($name, 'the SSH port does not answer');
-                return [$silent];
+                return $silent;
             }
             if (!$Node->sftpConnect(self::$FOGSSH)) {
                 self::_log($name, 'SSH or SFTP failed at: ' . self::$FOGSSH->lastFailure());
-                return [$silent];
+                return $silent;
             }
-            $refusals = [];
-            foreach ($asked['places'] as $place) {
-                $refusals = array_merge($refusals, self::_askPlace($Image, $name, $place));
+            $answer = [];
+            foreach ($asked['places'] as $at => $place) {
+                $findings = self::_askPlace($Image, $name, $place);
+                $answer[$asked['keys'][$at]] = $copies
+                    ? array_merge($findings, self::_copiesInside($Image, $Node, $place, $findings))
+                    : $findings;
             }
-            return $refusals;
+            return $answer;
         } catch (\Throwable $e) {
             // \Error too: an ssh2 call on a session that is gone is one.
             self::_log($name, self::shortName($e) . ': ' . $e->getMessage());
-            return [$silent];
+            return $silent;
         } finally {
             try {
                 self::$FOGSSH->disconnect();
@@ -531,24 +827,17 @@ class ImageEngineChange extends FOGBase
      * @param string $name  The name of the node.
      * @param string $place The image store.
      *
-     * @return array[] each 'code' and 'text'
+     * @return array[] the findings, as askNode() gives them
      */
     private static function _askPlace(Image $Image, string $name, string $place): array
     {
         $folder = (string)ImageVerify::imageFolder($place, $Image->get('path'));
-        $unreadable = static function (string $what) use ($name): array {
-            self::_log($name, "$what could not be read");
-            return [
-                'code' => 'unknown',
-                'text' => sprintf(_('FOG cannot read %1$s on the storage node %2$s. Check its permissions.'), $what, $name)
-            ];
-        };
         // $folder would name a path that nobody set.
         if ('' === $place) {
             self::_log($name, 'it has no FTP path');
             return [[
                 'code' => 'unknown',
-                'text' => sprintf(
+                'what' => sprintf(
                     _('The storage node %s has no FTP path, so FOG cannot check it for data. Set its FTP path first.'),
                     $name
                 )
@@ -560,37 +849,27 @@ class ImageEngineChange extends FOGBase
             self::_log($name, "$place has no " . self::MOUNT_CHECK);
             return [[
                 'code' => 'unknown',
-                'text' => sprintf(
+                'what' => sprintf(
                     _('The folder %1$s on the storage node %2$s has no .mntcheck file. Mount the disk. If it is mounted, create that empty file.'),
                     $place,
                     $name
                 )
             ]];
         }
-        $data = static function (string $what) use ($name): array {
-            return [
-                'code' => 'data',
-                'text' => sprintf(
-                    _('This image has data: %1$s on the storage node %2$s. FOG does not delete it. Capture into a new image with the other engine instead.'),
-                    $what,
-                    $name
-                )
-            ];
-        };
-        $refusals = [];
+        $findings = [];
         $stat = @self::$FOGSSH->sftp_lstat($folder);
         if (!$stat) {
             if (!self::$FOGSSH->isGone($folder)) {
-                $refusals[] = $unreadable($folder);
+                $findings[] = self::_unreadable($name, $folder, 'could not be read');
             }
         } elseif (WimImport::TYPE_FOLDER !== ($stat['mode'] & WimImport::TYPE_MASK)) {
-            $refusals[] = $data($folder);
+            $findings[] = ['code' => 'data', 'what' => $folder];
         } else {
             $files = self::$FOGSSH->listDir($folder);
             if (null === $files) {
-                $refusals[] = $unreadable($folder);
+                $findings[] = self::_unreadable($name, $folder, 'could not be read');
             } elseif ([] !== $files) {
-                $refusals[] = $data($folder);
+                $findings[] = ['code' => 'data', 'what' => $folder];
             }
         }
         // A capture can have kept an older copy beside the folder (#3494). A
@@ -598,20 +877,75 @@ class ImageEngineChange extends FOGBase
         $slash = (int)strrpos($folder, '/');
         $parent = substr($folder, 0, $slash) ?: '/';
         if (self::$FOGSSH->isGone($parent)) {
-            return $refusals;
+            return $findings;
         }
         $names = self::$FOGSSH->listDir($parent);
         if (null === $names) {
-            $refusals[] = $unreadable($parent);
-            return $refusals;
+            $findings[] = self::_unreadable($name, $parent, 'could not be read');
+            return $findings;
         }
         foreach ($names as $file) {
             $kept = Image::keptName($file, substr($folder, $slash + 1));
             if (null !== $kept && in_array($kept['image'], [0, (int)$Image->get('id')], true)) {
-                $refusals[] = $data(rtrim($parent, '/') . '/' . $file);
+                $findings[] = ['code' => 'data', 'what' => rtrim($parent, '/') . '/' . $file];
             }
         }
-        return $refusals;
+        return $findings;
+    }
+    /**
+     * Looks for kept copies of other images in the data of an image, over the
+     * open session. A delete of the data would take them too.
+     *
+     * @param Image       $Image    The image.
+     * @param StorageNode $Node     The node.
+     * @param string      $place    The image store.
+     * @param array[]     $findings The answer of _askPlace().
+     *
+     * @return array[] more findings, as askNode() gives them
+     */
+    private static function _copiesInside(Image $Image, StorageNode $Node, string $place, array $findings): array
+    {
+        $inside = $binNeeds = [];
+        foreach ($findings as $found) {
+            if ('data' !== $found['code']) {
+                continue;
+            }
+            try {
+                $copy = Image::keptCopyInside(
+                    self::$FOGSSH,
+                    $found['what'],
+                    (int)$Node->get('storagegroupID'),
+                    (string)$Node->get('ip'),
+                    $place,
+                    (int)$Image->get('id'),
+                    $binNeeds
+                );
+            } catch (\Exception $e) {
+                $inside[] = self::_unreadable((string)$Node->get('name'), $found['what'], $e->getMessage());
+                continue;
+            }
+            if (null !== $copy) {
+                $inside[] = ['code' => 'copy_inside', 'what' => $found['what']];
+            }
+        }
+        return $inside;
+    }
+    /**
+     * The finding for a folder that cannot be read.
+     *
+     * @param string $name The name of the node.
+     * @param string $what The folder.
+     * @param string $why  What failed, for the log.
+     *
+     * @return array 'code' and 'what'
+     */
+    private static function _unreadable(string $name, string $what, string $why): array
+    {
+        self::_log($name, "$what $why");
+        return [
+            'code' => 'unknown',
+            'what' => sprintf(_('FOG cannot read %1$s on the storage node %2$s. Check its permissions.'), $what, $name)
+        ];
     }
     /**
      * What the admin must know before the change. It refuses nothing.
@@ -699,63 +1033,128 @@ class ImageEngineChange extends FOGBase
     private static function _store(Image $Image, string $engine, string $token): array
     {
         return self::$DB->transaction(static function () use ($Image, $engine, $token) {
-            $imageID = (int)$Image->get('id');
-            $generation = (int)$Image->get('generation') + 1;
-            // An edit of the image and a new task take no folder lock. Both
-            // wait for this row from here on, and the reads below are later
-            // than the lock.
-            $stored = self::_rows(
-                'SELECT `imageEngine`, `imagePath`, `imageGeneration`, `imageDataState`, `imageProtect`,'
-                . ' `imageWimSourceID` FROM `images` WHERE `imageID` = ? FOR UPDATE',
-                [$imageID]
-            );
-            $checked = array_map(static function (string $field) use ($Image): string {
-                return (string)$Image->get($field);
-            }, ['engine', 'path', 'generation', 'dataState', 'protected', 'wimSourceID']);
-            if ([] === $stored || $checked !== array_map('strval', $stored[0])) {
-                throw self::_changed();
-            }
-            $refusals = self::_databaseRefusals($Image, true);
+            self::lockUnchanged($Image);
+            $refusals = self::databaseRefusals($Image, true);
             if ([] !== $refusals) {
-                throw self::_refuseAll($refusals);
+                throw self::refuseAll($refusals);
             }
             // A node that was enabled since the checks was not asked.
-            if (!hash_equals(self::_token($Image, self::_survey($Image)), $token)) {
-                throw self::_changed();
+            if (!hash_equals(self::token($Image, self::survey($Image)), $token)) {
+                throw self::changed();
             }
-            // Not through Image::save(), which refuses another engine for
-            // every other writer. The save after it sends the webhook event.
-            self::_run(
-                'UPDATE `images` SET `imageEngine` = ?, `imageCaptureSettings` = NULL WHERE `imageID` = ?',
-                [$engine, $imageID]
-            );
-            $New = new Image($imageID);
-            foreach (self::_defaults($generation) as $field => $value) {
-                $New->set($field, $value);
-            }
-            if (!$New->save()) {
-                throw new \RuntimeException('the image was not saved');
-            }
-            self::_run(
-                'UPDATE `imageGroupAssoc` SET `igaNewest` = 0, `igaNewestSince` = NULL WHERE `igaImageID` = ?',
-                [$imageID]
-            );
-            (new ImageManifestFileManager())->purgeOlder($imageID, $generation);
-            self::_run('DELETE FROM `contentTransfers` WHERE `ctImageID` = ?', [$imageID]);
-            BootPin::revokeForImages([$imageID], 'imaging engine changed');
-            // revoke() answers false for a write that failed.
-            if ([] !== self::_rows(
-                'SELECT 1 FROM `bootPins` WHERE `bpScope` = ? AND `bpTargetID` = ? AND `bpRevoked` = 0 LIMIT 1',
-                [BootPin::SCOPE_IMAGE, $imageID]
-            )) {
-                throw new \RuntimeException('a boot PIN of the image was not revoked');
-            }
-            return [
-                'engine' => $engine,
-                'from' => (string)$Image->get('engine'),
-                'generation' => $generation
-            ];
+            return self::applySwitch($Image, $engine);
         });
+    }
+    /**
+     * Locks the row of the image, and refuses one that is not as the checks
+     * read it. Call it first in a transaction.
+     *
+     * An edit of the image and a new task take no folder lock. Both wait for
+     * this row from here on, and later reads are later than the lock.
+     *
+     * @param Image $Image The image, as the checks read it.
+     *
+     * @throws \Exception 409 when it changed
+     *
+     * @internal
+     *
+     * @return void
+     */
+    public static function lockUnchanged(Image $Image): void
+    {
+        $stored = self::_rows(
+            'SELECT `imageEngine`, `imagePath`, `imageGeneration`, `imageDataState`, `imageProtect`,'
+            . ' `imageWimSourceID` FROM `images` WHERE `imageID` = ? FOR UPDATE',
+            [(int)$Image->get('id')]
+        );
+        $checked = array_map(static function (string $field) use ($Image): string {
+            return (string)$Image->get($field);
+        }, ['engine', 'path', 'generation', 'dataState', 'protected', 'wimSourceID']);
+        if ([] === $stored || $checked !== array_map('strval', $stored[0])) {
+            throw self::changed();
+        }
+    }
+    /**
+     * Stores the new engine, and sets what belongs to the old one to its
+     * default. It checks nothing: the caller made every check, and holds the
+     * transaction and the lock on the row of the image.
+     *
+     * @param Image  $Image  The image, as it is stored.
+     * @param string $engine The new engine.
+     *
+     * @throws \Throwable when a write fails, so the caller rolls back
+     *
+     * @internal
+     *
+     * @return array as change()
+     */
+    public static function applySwitch(Image $Image, string $engine): array
+    {
+        $imageID = (int)$Image->get('id');
+        $generation = (int)$Image->get('generation') + 1;
+        // Not through Image::save(), which refuses another engine for every
+        // other writer. The save after it sends the webhook event.
+        self::_run(
+            'UPDATE `images` SET `imageEngine` = ?, `imageCaptureSettings` = NULL WHERE `imageID` = ?',
+            [$engine, $imageID]
+        );
+        $New = new Image($imageID);
+        foreach (self::_defaults($generation) as $field => $value) {
+            $New->set($field, $value);
+        }
+        if (!$New->save()) {
+            throw new \RuntimeException('the image was not saved');
+        }
+        self::forgetCopies($imageID, $generation);
+        self::endAccess($imageID);
+        return [
+            'engine' => $engine,
+            'from' => (string)$Image->get('engine'),
+            'generation' => $generation
+        ];
+    }
+    /**
+     * Forgets the newest copy of an image and the checksums of its older
+     * generations. Call it in the transaction that raises the generation.
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The new generation.
+     *
+     * @internal
+     *
+     * @return void
+     */
+    public static function forgetCopies(int $imageID, int $generation): void
+    {
+        self::_run(
+            'UPDATE `imageGroupAssoc` SET `igaNewest` = 0, `igaNewestSince` = NULL WHERE `igaImageID` = ?',
+            [$imageID]
+        );
+        (new ImageManifestFileManager())->purgeOlder($imageID, $generation);
+    }
+    /**
+     * Ends the open transfers of an image and revokes its boot PINs. Call it
+     * in a transaction.
+     *
+     * @param int $imageID The image.
+     *
+     * @throws \RuntimeException when a PIN still works
+     *
+     * @internal
+     *
+     * @return void
+     */
+    public static function endAccess(int $imageID): void
+    {
+        self::_run('DELETE FROM `contentTransfers` WHERE `ctImageID` = ?', [$imageID]);
+        BootPin::revokeForImages([$imageID], 'imaging engine changed');
+        // revoke() answers false for a write that failed.
+        if ([] !== self::_rows(
+            'SELECT 1 FROM `bootPins` WHERE `bpScope` = ? AND `bpTargetID` = ? AND `bpRevoked` = 0 LIMIT 1',
+            [BootPin::SCOPE_IMAGE, $imageID]
+        )) {
+            throw new \RuntimeException('a boot PIN of the image was not revoked');
+        }
     }
     /**
      * The fields that belong to the files or to the engine, as a new image
@@ -807,9 +1206,11 @@ class ImageEngineChange extends FOGBase
      *
      * @param int $nodeID The node.
      *
+     * @internal
+     *
      * @return bool
      */
-    private static function _mayNameNode(int $nodeID): bool
+    public static function mayNameNode(int $nodeID): bool
     {
         return Authorization::can('storagenode.view') && Authorization::objectInScope('storagenode', $nodeID);
     }
@@ -863,31 +1264,37 @@ class ImageEngineChange extends FOGBase
     /**
      * The refusal of a token that is not of the current state.
      *
+     * @internal
+     *
      * @return \Exception
      */
-    private static function _changed(): \Exception
+    public static function changed(): \Exception
     {
-        return self::_refuse(_('The image or a storage node changed after the preview. Open the preview again.'));
+        return self::refuse(_('The image or a storage node changed after the preview. Open the preview again.'));
     }
     /**
      * One refusal with every reason.
      *
      * @param array[] $refusals each 'code' and 'text'
      *
+     * @internal
+     *
      * @return \Exception
      */
-    private static function _refuseAll(array $refusals): \Exception
+    public static function refuseAll(array $refusals): \Exception
     {
-        return self::_refuse(implode(' ', array_column($refusals, 'text')));
+        return self::refuse(implode(' ', array_column($refusals, 'text')));
     }
     /**
      * A refusal: the image or a storage node does not allow the change.
      *
      * @param string $text The text for the admin.
      *
+     * @internal
+     *
      * @return \Exception
      */
-    private static function _refuse(string $text): \Exception
+    public static function refuse(string $text): \Exception
     {
         return new \Exception($text, HTTPResponseCodes::HTTP_CONFLICT);
     }

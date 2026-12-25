@@ -238,6 +238,15 @@ class Audit extends FOGBase
     // data (#3690). The subject is the image; the text names both engines. A
     // preview and a refusal write no row.
     const IMAGE_ENGINE_CHANGED = 'image.engine.changed';
+    // The same for an image with data (#3643): FOG deletes its files first
+    // (ImageEngineJob). The subject is the image; the text names both engines.
+    // An administrator asks for it, retries it or cancels it. The file delete
+    // queue service writes the last one, when the job stops, and it writes
+    // IMAGE_ENGINE_CHANGED at the end.
+    const IMAGE_ENGINE_DELETE_REQUESTED = 'image.engine.delete.requested';
+    const IMAGE_ENGINE_DELETE_RETRIED = 'image.engine.delete.retried';
+    const IMAGE_ENGINE_DELETE_CANCELED = 'image.engine.delete.canceled';
+    const IMAGE_ENGINE_DELETE_STOPPED = 'image.engine.delete.stopped';
     // An administrator settles a landing that never confirmed (#2961): the
     // branch copy is confirmed as the newest, or the primary copy is used
     // again. The subject is the image; the text names the group.
@@ -249,6 +258,7 @@ class Audit extends FOGBase
     // The authSource of those service rows: the daemon that wrote them.
     const SOURCE_IMAGE_VERIFY = 'image-verify';
     const SOURCE_REPLICATOR = 'replicator';
+    const SOURCE_FILE_DELETER = 'file-deleter';
     /**
      * How much of a failure reason markOutcome() stores.
      */

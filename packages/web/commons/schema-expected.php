@@ -1023,6 +1023,25 @@ return [
                 'idsState' => 'varchar(16) NOT NULL DEFAULT \'preparing\'',
             ],
         ],
+        'imageEngineJobs' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageEngineJobs` ( `iejID` int(11) NOT NULL AUTO_INCREMENT, `iejImageID` int(11) NOT NULL, `iejFrom` varchar(16) NOT NULL, `iejTo` varchar(16) NOT NULL, `iejPriorState` tinyint(1) NOT NULL DEFAULT 0, `iejPath` text NOT NULL, `iejPlaces` mediumtext NOT NULL, `iejState` varchar(16) NOT NULL DEFAULT \'queued\', `iejStarted` datetime DEFAULT NULL, `iejCleaned` datetime DEFAULT NULL, `iejReason` text DEFAULT NULL, `iejCreatedBy` varchar(255) NOT NULL, `iejCreated` datetime NOT NULL, `iejUpdated` datetime NOT NULL, PRIMARY KEY (`iejID`), UNIQUE KEY `iejImageID` (`iejImageID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'iejID' => 'int(11) NOT NULL',
+                'iejImageID' => 'int(11) NOT NULL',
+                'iejFrom' => 'varchar(16) NOT NULL',
+                'iejTo' => 'varchar(16) NOT NULL',
+                'iejPriorState' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'iejPath' => 'text NOT NULL',
+                'iejPlaces' => 'mediumtext NOT NULL',
+                'iejState' => 'varchar(16) NOT NULL DEFAULT \'queued\'',
+                'iejStarted' => 'datetime DEFAULT NULL',
+                'iejCleaned' => 'datetime DEFAULT NULL',
+                'iejReason' => 'text DEFAULT NULL',
+                'iejCreatedBy' => 'varchar(255) NOT NULL',
+                'iejCreated' => 'datetime NOT NULL',
+                'iejUpdated' => 'datetime NOT NULL',
+            ],
+        ],
         'imageGroupAssoc' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `imageGroupAssoc` ( `igaID` mediumint(9) NOT NULL AUTO_INCREMENT, `igaImageID` int(11) NOT NULL, `igaStorageGroupID` int(11) NOT NULL, `igaPrimary` tinyint(1) NOT NULL DEFAULT 0, `igaNewest` tinyint(1) NOT NULL DEFAULT 0, `igaNewestSince` datetime DEFAULT NULL, PRIMARY KEY (`igaID`), UNIQUE KEY `igaImageID` (`igaImageID`,`igaStorageGroupID`), UNIQUE KEY `igaImageID_2` (`igaImageID`,`igaStorageGroupID`), KEY `fk_imageGroupAssoc_igaStorageGroupID` (`igaStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

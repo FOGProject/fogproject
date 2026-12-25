@@ -139,9 +139,9 @@ class Image extends FOGController
         'wimSourceID' => 'imageWimSourceID',
         // #3690: whether the image waits for data. ImagingEngine::DATA_READY
         // or DATA_AWAITING; any other value is refused everywhere, also
-        // DATA_CHANGING (#3643), which nothing writes yet. Only
-        // ImageEngineChange sets this field, and a capture, a WIM import or a
-        // remote pull clears it.
+        // DATA_CHANGING (#3643). Only ImageEngineChange and ImageEngineJob
+        // set this field, and a capture, a WIM import or a remote pull clears
+        // it.
         'dataState' => 'imageDataState',
         // Whether a WIM deploy turns Fast Startup off in the deployed Windows
         // (#3790): 0 or 1. A Partclone image ignores it. Last, so no grid

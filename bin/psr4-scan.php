@@ -243,6 +243,9 @@ const TABLE = [
     'WimEdition' => 'Util',
     // The change of the imaging engine (#3690). All static, as WimImport.
     'ImageEngineChange' => 'Util',
+    // The job that deletes the files of an image and then changes its engine
+    // (#3643). All static, as ImageEngineChange.
+    'ImageEngineJob' => 'Util',
     // The readiness checks of WIM imaging (#3670). All static, a pure read.
     'WimReadiness' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,
