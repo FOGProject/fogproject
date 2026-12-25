@@ -40,6 +40,18 @@ if ('' !== $dir) {
             FogTestHarness::setStatic('FOGBase', 'FOGUser', new User());
             $user->establishSession();
             break;
+        case '/provider':
+            // The OIDC and Kerberos plugins empty the session first.
+            $_SESSION = [];
+            $user->set('id', 5);
+            FogTestHarness::setStatic('FOGBase', 'FOGUser', new User());
+            $user->establishSession('oidc');
+            break;
+        case '/mask':
+            $_SESSION['FOG_IMPERSONATE'] = 9;
+            $_SESSION['_csrf_token'] = 'known';
+            $_SESSION['FOG_MESSAGES'] = ['x'];
+            break;
         case '/old':
             // The next request of this session is over the time limit.
             $_SESSION['sessioncreated'] = time() - 7200;
@@ -80,6 +92,7 @@ if ('' !== $dir) {
         'user' => (int)($_SESSION['FOG_USER'] ?? 0),
         'keep' => $_SESSION['FOG_AUTH_SOURCE'] ?? '',
         'pages' => $_SESSION['pages'] ?? 0,
+        'keys' => array_keys($_SESSION),
     ]);
     ob_end_clean();
     echo $answer;
@@ -213,6 +226,15 @@ $t->check('a log out with the old ID ends the new one too', 0 === $one('/page', 
 list($old, $page) = $change();
 $one('/login', $page['id']);
 $t->check('a second sign-in ends the first one', [0, 0] === [$one('/page', $old)['user'], $one('/page', $page['id'])['user']]);
+
+list($old, $page) = $change();
+$r = $one('/provider', $page['id']);
+$t->check('so does a sign-in of a provider that emptied the session: ' . json_encode($r), 5 === $one('/page', $r['id'])['user']
+    && [0, 0] === [$one('/page', $old)['user'], $one('/page', $page['id'])['user']]);
+$one('/mask', $r['id']);
+$r = $one('/login', $r['id']);
+$t->check('a sign-in keeps the messages, and no mask or form token: ' . json_encode($r), in_array('FOG_MESSAGES', $r['keys'], true)
+    && [] === array_intersect(['FOG_IMPERSONATE', '_csrf_token'], $r['keys']));
 
 // A session that was made before this check.
 $id = $one('/login')['id'];
