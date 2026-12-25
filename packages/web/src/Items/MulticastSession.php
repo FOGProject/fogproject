@@ -2476,14 +2476,15 @@ class MulticastSession extends FOGController
         }
         // A host that a later deploy already completed is done, whichever
         // session that deploy was in: a retry's own session is a new one, so
-        // the latest task above never sees it. A newer ACTIVE task is not
+        // the latest task above never sees it. Every deploy type counts,
+        // custom types included (#3809). A newer ACTIVE task is not
         // dropped here, retryPlan() leaves that host out as busy.
         foreach ((array)Route::getIds(
             'task',
             [
                 'hostID' => array_keys($incomplete),
                 'stateID' => [(int)self::getCompleteState()],
-                'typeID' => [TaskType::DEPLOY, TaskType::MULTICAST]
+                'typeID' => TaskType::deployIDs()
             ],
             ['id', 'hostID']
         ) as $done) {
@@ -2571,7 +2572,8 @@ class MulticastSession extends FOGController
             );
         }
         // Every imaging type shares one init list, so the multicast type's
-        // is the one a group multicast task checks against too.
+        // is the one a group multicast task checks against too. The filter
+        // adds the custom imaging types.
         $busy = [];
         foreach ((array)Route::getIds(
             'task',

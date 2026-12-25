@@ -46,6 +46,21 @@ $pdo = $rig->pdo;
 $t = $rig->t;
 $t->check('the step requires the step that allows any manufacturer', isset($rig->ran['gh3584-rule-any-manufacturer']));
 
+// The rules as they are stored. HardwareModelAssignment::catalog() reads
+// hwrOrder, which the step gh3829-hardware-rule-order adds after this one.
+$catalog = static function () use ($pdo): array {
+    return [
+        'rules' => $pdo->query(
+            'SELECT `hwrModelID` AS `model`, `hwrManufacturerID` AS `manufacturer`, `hwrSource` AS `source`,'
+            . ' `hwrMode` AS `mode`, `hwrPattern` AS `pattern` FROM `hardwareModelRules` ORDER BY `hwrID`'
+        )->fetchAll(\PDO::FETCH_ASSOC)
+    ];
+};
+$t->check(
+    'the step runs before the column of the rule order exists',
+    0 === $rig->count("information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'hwrOrder'")
+);
+
 // The conversion is one transaction, so each table it writes must have them.
 $tables = [
     'auditLog', 'globalSettings', 'hardwareModelImageAssoc', 'hardwareModelRules', 'hardwareModels', 'plugins',
@@ -172,7 +187,7 @@ foreach ([
     $found = \FOG\Util\HardwareModelMatcher::match(
         'A Maker Nobody Entered',
         [$source => 'latitude  5400 '],
-        \FOG\Util\HardwareModelAssignment::catalog()
+        $catalog()
     );
     $t->check(
         "$dmi: the matcher gives the converted model",
@@ -283,7 +298,7 @@ $t->check(
     null === \FOG\Util\HardwareModelMatcher::match(
         'A Maker Nobody Entered',
         ['sysproduct' => 'Café'],
-        \FOG\Util\HardwareModelAssignment::catalog()
+        $catalog()
     )['modelID']
 );
 

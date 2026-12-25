@@ -59,6 +59,7 @@ for f in pruneInstallBackups _pruneBackupSet backupDB; do
     eval "$snippet"
 done
 
+eval "$(grep -E '^webbackup(marker|kept)=' "$functions")"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 error_log="$work/error.log"
@@ -122,6 +123,21 @@ $last"
     prune
     is "nothing to remove: prints nothing $where" "$out" ""
     is "nothing to remove: returns 0 $where" "$rc" 0
+done
+
+# --- the web copy of a run that did not finish --------------------------------
+# It can be the only one with some of the admin's files (#3824). It stays, and
+# it takes no place of the 3.
+for mark in "$webbackupmarker" "$webbackupkept"; do
+    reset
+    five
+    web "fog_web_1.8.1_20261101_100000.BACKUP" "2026-11-01 10:00:00"
+    web "fog_web_1.8.2_20261220_100000.BACKUP" "2026-12-20 10:00:00"
+    : > "$bk/fog_web_1.8.1_20261101_100000.BACKUP/$mark"
+    : > "$bk/fog_web_1.8.2_20261220_100000.BACKUP/$mark"
+    prune
+    is "copies with $mark stay and are not counted" "$(names "$bk" 'fog_web_*')" \
+        "fog_web_1.8.1_20261101_100000.BACKUP fog_web_1.8.2_20261220_100000.BACKUP fog_web_1.9.0-beta.101.BACKUP fog_web_1.9.0-beta.102.BACKUP fog_web_1.9.0-beta.103.BACKUP"
 done
 
 # --- one kind over the limit, the other not -----------------------------------

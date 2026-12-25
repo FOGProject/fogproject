@@ -153,8 +153,6 @@ class HardwareModelManagement extends FOGPage
                 return _('the manufacturer is not in the catalog');
             case HardwareModelMatcher::NO_RULE:
                 return _('no rule matches');
-            case HardwareModelMatcher::AMBIGUOUS:
-                return _('rules of more than one model match');
             case HardwareModelMatcher::BLANK:
                 return _('the inventory is blank');
         }
@@ -853,24 +851,24 @@ class HardwareModelManagement extends FOGPage
             . _('Rules') . '</h4></div>';
         echo '<div class="card-body">';
         echo '<p>'
-            . \Initiator::e(
-                _(
-                    'A host gets this model when its manufacturer string '
-                    . 'names the manufacturer of a rule and the rule matches '
-                    . 'the source. An Equals match beats the other modes. '
-                    . 'Two models that match at the same level give no '
-                    . 'model. A rule for Any manufacturer is tried only when '
-                    . 'no rule of the manufacturer of the host matches.'
-                )
-            )
-            . '</p>';
+            . \Initiator::e(self::_firstMatchText() . ' '
+                . _(
+                    'A rule applies to a host when the manufacturer string of '
+                    . 'the host names the manufacturer of the rule, or the '
+                    . 'rule is for Any manufacturer. The position counts the '
+                    . 'rules of all models. A new rule goes to the end.'
+                ))
+            . ' <a href="../management/index.php?node=hardwaremodel&sub=ruleorder">'
+            . \Initiator::e(_('Rule order'))
+            . '</a></p>';
         $this->headerData = [
+            _('Position'),
             _('Manufacturer'),
             _('Source'),
             _('Mode'),
             _('Pattern')
         ];
-        $this->attributes = [[], [], [], []];
+        $this->attributes = [[], [], [], [], []];
         // Each button posts to its own sub: addrule needs create, editrule
         // needs edit and deleterule needs delete.
         $mayAdd = self::mayPost('hardwaremodel', 'addrule');
@@ -930,27 +928,42 @@ class HardwareModelManagement extends FOGPage
         echo '</div>';
     }
     /**
-     * Serves the rules of the model as one JSON list.
+     * How FOG uses the rules, for the Rules tab and the Rule order page.
      *
-     * @return void
+     * @return string
      */
-    public function getRuleList()
+    private static function _firstMatchText()
+    {
+        return _('FOG tries the rules from the top and stops at the first match.');
+    }
+    /**
+     * Every rule of every model, in the order FOG tries them.
+     *
+     * A rule whose manufacturer or model is gone matches no machine. It is in
+     * the list too, because Save order needs the id of every rule.
+     *
+     * @return array each id, position, modelID, model, manufacturerID (null
+     *               for any), manufacturer, source, mode and pattern
+     */
+    private static function _allRules()
     {
         $data = [];
         foreach (
             HardwareCatalogJson::rows(
-                'SELECT `hwrID`, `hwrManufacturerID`, `hwfName`, '
-                . '`hwrSource`, `hwrMode`, `hwrPattern` '
+                'SELECT `hwrID`, `hwrModelID`, `hwmName`, `hwrManufacturerID`, '
+                . '`hwfName`, `hwrSource`, `hwrMode`, `hwrPattern` '
                 . 'FROM `hardwareModelRules` LEFT JOIN `hardwareManufacturers` '
-                . 'ON `hwfID` = `hwrManufacturerID` WHERE `hwrModelID` = ? '
-                . 'AND (`hwfID` IS NOT NULL OR `hwrManufacturerID` IS NULL) '
-                . 'ORDER BY `hwfName`, `hwrSource`, `hwrMode`, `hwrPattern`',
-                [(int)$this->obj->get('id')]
-            ) as $row
+                . 'ON `hwfID` = `hwrManufacturerID` LEFT JOIN `hardwareModels` '
+                . 'ON `hwmID` = `hwrModelID` ORDER BY '
+                . HardwareModelRule::LIST_ORDER
+            ) as $i => $row
         ) {
             $any = null === $row['hwrManufacturerID'];
             $data[] = [
                 'id' => (int)$row['hwrID'],
+                'position' => $i + 1,
+                'modelID' => (int)$row['hwrModelID'],
+                'model' => (string)$row['hwmName'],
                 'manufacturerID' => $any ? null : (int)$row['hwrManufacturerID'],
                 'manufacturer' => $any
                     ? _('Any manufacturer')
@@ -960,7 +973,151 @@ class HardwareModelManagement extends FOGPage
                 'pattern' => (string)$row['hwrPattern']
             ];
         }
-        $this->jsonSend(...HardwareCatalogJson::listing($data));
+        return $data;
+    }
+    /**
+     * Serves the rules of the model as one JSON list, each with its position
+     * in the list of all rules.
+     *
+     * @return void
+     */
+    public function getRuleList()
+    {
+        $modelID = (int)$this->obj->get('id');
+        $data = array_filter(
+            self::_allRules(),
+            static function ($rule) use ($modelID) {
+                return $modelID === $rule['modelID']
+                    && '' !== $rule['manufacturer'];
+            }
+        );
+        $this->jsonSend(...HardwareCatalogJson::listing(array_values($data)));
+    }
+    /**
+     * Presents every rule in the order FOG tries them (#3829).
+     *
+     * The script moves the rows and posts the whole list to
+     * sub=saveruleorder. A user who may not save sees the list and no
+     * control.
+     *
+     * @return void
+     */
+    public function ruleorder()
+    {
+        $this->title = _('Rule order');
+        $words = self::_ruleWords();
+        $rules = [];
+        foreach (self::_allRules() as $rule) {
+            $rule['source'] = $words['source'][$rule['source']] ?? $rule['source'];
+            $rule['mode'] = $words['mode'][$rule['mode']] ?? $rule['mode'];
+            $rules[] = $rule;
+        }
+        $maySave = self::mayPost('hardwaremodel', 'saveruleorder');
+        // Text for the script, so it is translated here.
+        $texts = [
+            'drag' => _('Drag to move'),
+            'top' => _('To the top'),
+            'up' => _('Up'),
+            'down' => _('Down'),
+            'bottom' => _('To the bottom'),
+            /* translators: {0} is a position in a list, {1} the length of the list */
+            'moved' => _('Position {0} of {1}'),
+            'empty' => _('There are no rules.')
+        ];
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . \Initiator::e($this->title) . '</h4></div>';
+        echo '<div class="card-body">';
+        echo '<p>'
+            . \Initiator::e(self::_firstMatchText() . ' '
+                . _(
+                    'Put a rule for a few machines above a general rule that '
+                    . 'matches them too. A new order changes no host until the '
+                    . 'inventory is read again or you press Apply rules now.'
+                ))
+            . '</p>';
+        if ($maySave) {
+            echo '<p>'
+                . \Initiator::e(
+                    _(
+                        'Drag a row, or use its buttons, then press Save order. '
+                        . 'Nothing changes before you save.'
+                    )
+                )
+                . '</p>';
+        }
+        $heads = [
+            _('Position'),
+            _('Model'),
+            _('Manufacturer'),
+            _('Source'),
+            _('Mode'),
+            _('Pattern')
+        ];
+        if ($maySave) {
+            array_unshift($heads, _('Move'));
+        }
+        echo '<div class="table-responsive"><table id="hardwaremodel-order-table" '
+            . 'class="table table-bordered table-striped" data-rows="'
+            . \Initiator::e((string)json_encode($rules, JSON_INVALID_UTF8_SUBSTITUTE))
+            . '" data-texts="'
+            . \Initiator::e((string)json_encode($texts, JSON_INVALID_UTF8_SUBSTITUTE))
+            . '"><thead><tr>';
+        foreach ($heads as $head) {
+            echo '<th>' . \Initiator::e($head) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table></div>';
+        echo '</div>';
+        if ($maySave) {
+            echo '<div class="card-footer">';
+            // Tells a screen reader where a button moved the row to.
+            echo '<div id="hardwaremodel-order-status" '
+                . 'class="visually-hidden" role="status"></div>';
+            echo self::makeButton(
+                'hardwaremodel-order-save',
+                _('Save order'),
+                'btn btn-primary float-end'
+            );
+            echo '</div>';
+        }
+        echo '</div>';
+    }
+    /**
+     * Dispatch anchor for sub=saveruleorder. A GET never does the work.
+     *
+     * @return void
+     */
+    public function saveruleorder()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Saves the order of all rules.
+     *
+     * `ids` is one field with the id of every rule, first to last, separated
+     * by commas. A field for each id would lose the ids past max_input_vars.
+     * HardwareModelRule::saveOrder() answers 409 when the ids are not the
+     * rules that exist now, and 403 for an order the caller may not make.
+     *
+     * @return void
+     */
+    public function saveruleorderPost()
+    {
+        self::checkAuthAndCSRF();
+        try {
+            $posted = (string)filter_input(INPUT_POST, 'ids');
+            HardwareModelRule::saveOrder('' === $posted ? [] : explode(',', $posted));
+        } catch (\Throwable $e) {
+            $this->jsonSend(
+                ...HardwareCatalogJson::failure($e, _('Rule Order Fail'))
+            );
+        }
+        $this->jsonSend(
+            ...HardwareCatalogJson::done(
+                _('Rule order saved! Hosts keep their model until the rules run again.'),
+                _('Rule Order Success')
+            )
+        );
     }
     /**
      * Displays the Bundles tab: the bundles the model grants, and the form
@@ -2277,11 +2434,10 @@ class HardwareModelManagement extends FOGPage
         $this->jsonSend(
             ...HardwareCatalogJson::done(
                 sprintf(
-                    _('%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous.'),
+                    _('%1$d changed, %2$d unchanged, %3$d with no match.'),
                     $counts[HardwareModelAssignment::CHANGED],
                     $counts[HardwareModelAssignment::UNCHANGED],
-                    $counts[HardwareModelAssignment::NOMATCH],
-                    $counts[HardwareModelAssignment::AMBIGUOUS]
+                    $counts[HardwareModelAssignment::NOMATCH]
                 ),
                 _('Apply Rules Success'),
                 ['counts' => $counts]

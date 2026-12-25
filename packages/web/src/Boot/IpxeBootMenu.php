@@ -3843,12 +3843,10 @@ class IpxeBootMenu extends BootMenuBase
             $modelID = (int)$match['modelID'];
             $reason = $match['reason'];
             if (HardwareModelMatcher::MATCHED !== $reason) {
-                $sentences = [
-                    HardwareModelMatcher::BLANK => _('This computer reports no hardware model strings.'),
-                    HardwareModelMatcher::AMBIGUOUS => _('More than one hardware model matches this computer.')
-                ];
                 $this->_refuseModelDeploy(
-                    $sentences[$reason] ?? _('No hardware model matches this computer.'),
+                    HardwareModelMatcher::BLANK === $reason
+                        ? _('This computer reports no hardware model strings.')
+                        : _('No hardware model matches this computer.'),
                     0,
                     '',
                     $reported

@@ -223,11 +223,11 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
 // inherits from FOGPage.
 $reads = [
     '', 'list', 'getModelList', 'getRuleList', 'getModelHosts', 'edit', 'add',
-    'manufacturers', 'unassigned', 'getUnassignedList',
+    'manufacturers', 'unassigned', 'getUnassignedList', 'ruleorder',
 ];
 $writes = [
     'addrule', 'editrule', 'deleterule', 'applyrules', 'edit', 'add', 'delete',
-    'deletemulti',
+    'deletemulti', 'saveruleorder',
 ];
 
 // The map names every public sub the page itself adds (not the ones FOGPage
@@ -387,6 +387,26 @@ $t->check(
 );
 $r = hmgRun('edit', HMG_MODELEDIT, 'GET');
 $t->check('hardwaremodel.edit: the Rules tab has Edit selected', true === ($r['ruleedit'] ?? null));
+
+// The order of the rules (#3829): Save order needs hardwaremodel.edit. This
+// fake database holds no rule, so an id is one too many.
+foreach ([HMG_VIEW => 'view', HMG_CREATE => 'create', HMG_DELETE => 'delete'] as $user => $verb) {
+    $r = hmgRun('saveruleorder', $user, 'POST', ['post' => ['ids' => '5']]);
+    $t->check(
+        "hardwaremodel.$verb alone: Save order is refused by the gate, 403, no write (" . json_encode($r) . ')',
+        403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+    );
+}
+$r = hmgRun('saveruleorder', HMG_MODELEDIT, 'POST', ['post' => ['ids' => '5']]);
+$t->check(
+    'hardwaremodel.edit: Save order reaches the handler, 409 (' . json_encode($r) . ')',
+    409 === ($r['code'] ?? 0) && false !== strpos((string)($r['body'] ?? ''), 'Somebody added or removed a rule')
+);
+$r = hmgRun('saveruleorder', HMG_MODELEDIT, 'GET');
+$t->check(
+    'hardwaremodel.edit: GET Save order is 405 and writes nothing (' . json_encode($r) . ')',
+    405 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
 
 // The firmware policy (#2651, ADR 0057): the page copy of
 // RouteEntityWrite::_assertFirmwarePolicyOf. A CHANGED value needs firmware.approve on

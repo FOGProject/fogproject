@@ -9,7 +9,7 @@
  * host. Without the hook after the save, no host ever gets a model. Without
  * the guards:
  *  - a host a person pinned (Manual 1) is overwritten by the next post;
- *  - an ambiguous match picks one of two models by the order of the rows;
+ *  - a match of two models gives another model than the first in the list;
  *  - an empty read (four blank strings) clears the model of a host;
  *  - a post the report token gate refused still assigns;
  *  - one change writes two audit rows, or an unchanged host writes one.
@@ -79,7 +79,7 @@ $hosts = [
     // id => [name, created, model, manual]
     1 => ['auto-1', $fresh, null, 0],
     2 => ['manual-2', $fresh, null, 1],
-    3 => ['ambiguous-3', $fresh, 1, 0],
+    3 => ['two-match-3', $fresh, 1, 0],
     4 => ['empty-4', $fresh, 1, 0],
     5 => ['refused-5', $old, null, 0],
     6 => ['same-6', $fresh, 1, 0],
@@ -193,12 +193,12 @@ $t->check('manual host: no audit row', 0 === $audits(2));
 $r = $post(7, $match);
 $t->check('manual host with no model: still no model', 'Done' === trim($r['body']) && null === $model(7));
 
-// Two models on one tier: the host gets no model, and the change is audited.
+// Two models match: the host gets the first (#3829), and it is audited.
 $r = $post(3, ['sysman' => 'LENOVO', 'sysversion' => 'Yoga 9i']);
-$t->check('ambiguous: Done', 'Done' === trim($r['body']));
-$t->check('ambiguous: a host that held model 1 now holds none', null === $model(3));
-$t->check('ambiguous: one audit row, reason ambiguous', 1 === $audits(3)
-    && false !== strpos((string)$pdo->query("SELECT `alText` FROM `auditLog` WHERE `alType` = 'host.hardwaremodel' AND `alSubjectID` = 3")->fetchColumn(), 'ambiguous'));
+$t->check('two models match: Done', 'Done' === trim($r['body']));
+$t->check('two models match: the host gets the first in the list, got ' . json_encode($model(3)), 2 === $model(3));
+$t->check('two models match: one audit row, reason matched', 1 === $audits(3)
+    && false !== strpos((string)$pdo->query("SELECT `alText` FROM `auditLog` WHERE `alType` = 'host.hardwaremodel' AND `alSubjectID` = 3")->fetchColumn(), 'T580 -> Yoga A (matched)'));
 
 // An empty read says nothing about the machine.
 $r = $post(4, ['sysman' => '', 'sysproduct' => '', 'sysversion' => '', 'mbproductname' => '', 'sysserial' => 'S1']);
