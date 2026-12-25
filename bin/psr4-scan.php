@@ -514,6 +514,11 @@ const TABLE = [
     'NodeRegisterEndpoint' => 'Net',
     'NodeReportEndpoint' => 'Net',
     'NodeReportOps' => 'Net',
+    // The marked shares of the nodes (#3818): the store that the operation
+    // and the page use, beside NodeReportOps, and the worker of FOGScheduler,
+    // beside NodeReportClient. No RULES ancestry rule places either.
+    'NodeShares' => 'Net',
+    'NodeShareWorker' => 'Service',
     // The network profile (#2313 phase 7): pure logic, its writer interface,
     // the writer for the database and the audit row builders. None has a
     // parent that a RULES ancestry rule could place. Net, beside

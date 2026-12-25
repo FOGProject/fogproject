@@ -431,6 +431,31 @@ class NodeIdentity extends FOGBase
     }
 
     /**
+     * The node records that are bound to the same approved key as one of
+     * these. One key is one machine.
+     *
+     * @param int[] $nodeIDs The node records.
+     *
+     * @return int[] The lowest first; empty when none has a key
+     */
+    public static function sameKey(array $nodeIDs): array
+    {
+        if (count($nodeIDs) < 1) {
+            return [];
+        }
+        $st = self::$DB->link()->prepare(
+            'SELECT DISTINCT b.`niNodeID` FROM `nodeIdentities` a'
+            . ' JOIN `nodeIdentities` b ON b.`niFingerprint` = a.`niFingerprint`'
+            . ' WHERE a.`niNodeID` IN (' . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
+            . ' ORDER BY b.`niNodeID`'
+        );
+        $st->execute(array_values($nodeIDs));
+        $ids = array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
+        $st->closeCursor();
+        return $ids;
+    }
+
+    /**
      * Records a nonce. False when it was used already: a replay.
      *
      * Rows older than the window are removed first, by their signed time: a

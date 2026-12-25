@@ -395,6 +395,13 @@ class Authorization extends FOGBase
             'deleterule' => 'hardwaremodel.delete',
             'deletealias' => 'hardwaremodel.delete'
         ],
+        // The Shares tab of a storage node (#3818). Without this the POST
+        // resolves to storagenode.edit. The handler also asks for
+        // storagenode.view. The same permission on both verbs: a GET does
+        // nothing.
+        'storagenode' => [
+            'switchshare' => 'nodeshare.switch'
+        ],
         // The WinPE Boot Media page (#2914). Uploading a file is create (a
         // new set) or edit (a replaced file), so the subs that write take
         // the same verb a REST class would. Every sub the page adds is
@@ -1245,6 +1252,7 @@ class Authorization extends FOGBase
             'role' => _('Roles'),
             'apitoken' => _('API Tokens (issue, disable and delete the API credentials of users)'),
             'storagenode' => _('Storage Nodes'),
+            'nodeshare' => _('Shares of Storage Nodes (turn on or off a share that was marked for the web page on the node)'),
             'storagegroup' => _('Storage Groups'),
             'syncpath' => _('Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)'),
             'ipxe' => _('iPXE Menu'),
@@ -1308,6 +1316,7 @@ class Authorization extends FOGBase
             'pki' => _('PKI'),
             // ADR 0067 D4: the counts are not narrowed to a site.
             'metrics.view' => _('View metrics (reads the totals of all sites)'),
+            'switch' => _('Turn on and off'),
             'start' => _('Start')
         ];
     }
@@ -1502,6 +1511,12 @@ class Authorization extends FOGBase
             // site.* permission on upgrade.
             'site' => ['view', 'create', 'edit', 'delete'],
             'storagenode' => ['view', 'create', 'edit', 'delete'],
+            // Turn a share that root marked on a node on or off (#3818, ADR
+            // 0068). "on" opens a folder to the network, so it is its own
+            // node, not an action of storagenode: a role that holds
+            // storagenode.* must not gain it on upgrade. No schema step seeds
+            // it: only a holder of '*' has it until an administrator grants it.
+            'nodeshare' => ['switch'],
             'storagegroup' => ['view', 'create', 'edit', 'delete'],
             'ipxe' => ['view', 'create', 'edit', 'delete'],
             // The post-download and post-init script editor (#2322). A script

@@ -768,14 +768,8 @@ class ImageVerify extends FOGService
      */
     protected function _myNodes()
     {
-        self::getIPAddress();
         $nodes = [];
-        foreach ((array)Route::getIds('storagenode', ['isEnabled' => 1]) as $id) {
-            $nodeIP = Route::getIds('storagenode', ['id' => $id], 'ip');
-            $ip = self::resolveHostname((string)array_shift($nodeIP));
-            if (!in_array($ip, self::$ips)) {
-                continue;
-            }
+        foreach (self::ownNodeIDs() as $id) {
             $StorageNode = Route::getItem('storagenode', $id);
             if (!$StorageNode) {
                 continue;
