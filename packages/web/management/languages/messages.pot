@@ -3699,6 +3699,9 @@ msgstr ""
 msgid "Background Operations"
 msgstr ""
 
+msgid "Backup boot files"
+msgstr ""
+
 msgid "Bad request"
 msgstr ""
 
@@ -12315,6 +12318,9 @@ msgstr ""
 msgid "Not Verified"
 msgstr ""
 
+msgid "Not a FOS release file"
+msgstr ""
+
 msgid "Not a WinGet MSZIP file"
 msgstr ""
 
@@ -15388,6 +15394,9 @@ msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
 msgstr ""
 
 msgid "Run the rules now over every host that is set to Automatic?"
+msgstr ""
+
+msgid "Run the update command as root, in the bin folder of the FOG source on this server."
 msgstr ""
 
 msgid "Run this task again"
@@ -22744,6 +22753,9 @@ msgstr ""
 msgid "Update available"
 msgstr ""
 
+msgid "Update command"
+msgstr ""
+
 msgid "Update firmware first"
 msgstr ""
 
@@ -23136,6 +23148,9 @@ msgid "Version policy"
 msgstr ""
 
 msgid "Versions"
+msgstr ""
+
+msgid "Versions & Updates"
 msgstr ""
 
 msgid "View"

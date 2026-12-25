@@ -4074,6 +4074,10 @@ msgid "Background Operations"
 msgstr "启动选项："
 
 #, fuzzy
+msgid "Backup boot files"
+msgstr "启动选项："
+
+#, fuzzy
 msgid "Bad request"
 msgstr "%s是必需的"
 
@@ -14136,6 +14140,10 @@ msgstr "未注册主机"
 msgid "Not Verified"
 msgstr "库存"
 
+#, fuzzy
+msgid "Not a FOS release file"
+msgstr "这里不允许"
+
 msgid "Not a WinGet MSZIP file"
 msgstr ""
 
@@ -17649,6 +17657,9 @@ msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
 msgstr ""
 
 msgid "Run the rules now over every host that is set to Automatic?"
+msgstr ""
+
+msgid "Run the update command as root, in the bin folder of the FOG source on this server."
 msgstr ""
 
 msgid "Run this task again"
@@ -26081,6 +26092,10 @@ msgid "Update available"
 msgstr "不可用"
 
 #, fuzzy
+msgid "Update command"
+msgstr "管理单元命令"
+
+#, fuzzy
 msgid "Update firmware first"
 msgstr "更新主要组"
 
@@ -26540,6 +26555,10 @@ msgstr "版"
 #, fuzzy
 msgid "Versions"
 msgstr "版"
+
+#, fuzzy
+msgid "Versions & Updates"
+msgstr "主机注册"
 
 msgid "View"
 msgstr ""
