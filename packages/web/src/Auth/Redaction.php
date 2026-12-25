@@ -252,7 +252,6 @@ class Redaction extends FOGBase
         if (null !== self::$_map && $listeners === self::$_mapListeners) {
             return;
         }
-        self::$_mapListeners = $listeners;
         // sensitiveFieldMap() fires API_SENSITIVE_FIELDS, and processEvent()
         // reaches Route::getIds('hookevent') -- so it needs a booted FOG with
         // a database. Outside one (CI, the test harness) read the core lists
@@ -297,6 +296,8 @@ class Redaction extends FOGBase
             }
         }
         self::$_exemptMap = $exempt;
+        // Last, so a build that failed runs again.
+        self::$_mapListeners = $listeners;
     }
     /**
      * The declared-sensitive keys for a class, both tiers unioned.

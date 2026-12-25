@@ -315,9 +315,12 @@
 
   // Storage Node version and boot file information.
   $('.kernvers').each(function() {
-    URL = $(this).attr('urlcall');
-    newelement = document.createElement('a');
-    newelement.href = URL;
+    // Declared, because a bare URL = ... replaces the browser's own URL for
+    // every later page of this tab.
+    var nodeurl = $(this).attr('urlcall'),
+      newelement = document.createElement('a'),
+      mainurl;
+    newelement.href = nodeurl;
     mainurl = '..'+newelement.pathname+newelement.search;
 
     $.ajax({
@@ -325,7 +328,7 @@
       url: mainurl,
       type: 'post',
       data: {
-        url: URL
+        url: nodeurl
       },
       success: function(data, textStatus, jqXHR) {
         if (typeof(data) == null || typeof(data) == 'undefined') {
