@@ -479,8 +479,8 @@ $probe('the node views the status pages and content.php boot through', function 
 // deleted images. A node sees those rows only, and of each copy the archive
 // rows, the image ID and the image path only.
 $save = $pdo->prepare(
-    'INSERT INTO `deletedObjects` (`doID`, `doType`, `doObjectID`, `doName`, `doSnapshot`, `doDeletedBy`, `doDeletedAt`)'
-    . " VALUES (?, ?, ?, 'canary-name', ?, 77, '2026-01-02 03:04:05')"
+    'INSERT INTO `deletedObjects` (`doID`, `doType`, `doObjectID`, `doName`, `doSnapshot`, `doDeletedBy`, `doDeletedAt`,'
+    . " `doFilePath`, `doFileGroups`) VALUES (?, ?, ?, 'canary-name', ?, 77, '2026-01-02 03:04:05', 'canary-path', '[1]')"
 );
 $archived = [
     ['iaID' => 1, 'iaImageID' => 40, 'iaGeneration' => 1, 'iaNodeID' => 1, 'iaState' => 'archived', 'iaPendingPath' => ''],
@@ -521,6 +521,10 @@ $t->check(
 $t->check(
     'the name and the account of a deleted image are not readable',
     '' === ($binned[1]['doName'] ?? null) && array_key_exists('doDeletedBy', $binned[1]) && null === $binned[1]['doDeletedBy']
+);
+$t->check(
+    'the place of its files is not readable (#3781)',
+    '' === ($binned[1]['doFilePath'] ?? null) && '' === ($binned[1]['doFileGroups'] ?? null)
 );
 $t->check('nothing else of a saved copy is readable', $binned && false === strpos(serialize($binned), 'canary'));
 $t->check(

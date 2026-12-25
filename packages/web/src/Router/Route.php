@@ -1378,10 +1378,16 @@ class Route extends FOGBase
             // Pre-set before the event, then again after: see the long note
             // in sensitiveFieldMap().
             self::$_classPolicies = [];
-            self::$HookManager->processEvent(
-                'API_CLASS_POLICY',
-                ['policies' => &$declared]
-            );
+            try {
+                self::$HookManager->processEvent(
+                    'API_CLASS_POLICY',
+                    ['policies' => &$declared]
+                );
+            } catch (\Throwable $e) {
+                // As in sensitiveFieldMap(): an empty map must not stay.
+                self::$_classPolicies = null;
+                throw $e;
+            }
             $policies = [];
             foreach ((array)$declared as $name => $policy) {
                 $name = strtolower(trim((string)$name));

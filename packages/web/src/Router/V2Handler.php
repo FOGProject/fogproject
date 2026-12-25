@@ -40,7 +40,7 @@ final class V2Handler extends FOGBase
      */
     const QUERY = [
         'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
-        'peerExport' => ['limit', 'cursor', 'observations'],
+        'peerExport' => ['limit', 'cursor', 'observations', 'imageAssignments'],
         'get' => ['fields'],
     ];
     /**
@@ -176,6 +176,14 @@ final class V2Handler extends FOGBase
                 return self::_list($scope, $class, $query);
             case 'peerExport':
                 $observations = self::_text($query, 'observations');
+                $assignments = self::_text($query, 'imageAssignments');
+                if (array_key_exists('imageAssignments', $query) && ('host' !== $class || '1' !== $assignments)) {
+                    throw V2Entity::refuse([V2Entity::fieldError(
+                        'imageAssignments',
+                        'validation.invalid',
+                        _('Image assignments must be requested on the host export with imageAssignments=1.')
+                    )]);
+                }
                 if (array_key_exists('observations', $query) && ('inventory' !== $class || '1' !== $observations)) {
                     throw V2Entity::refuse([V2Entity::fieldError(
                         'observations',
@@ -185,7 +193,14 @@ final class V2Handler extends FOGBase
                 }
                 return [
                     HTTPResponseCodes::HTTP_SUCCESS,
-                    V2PeerExport::read($scope, $class, self::_limit($query), self::_text($query, 'cursor'), '1' === $observations),
+                    V2PeerExport::read(
+                        $scope,
+                        $class,
+                        self::_limit($query),
+                        self::_text($query, 'cursor'),
+                        '1' === $observations,
+                        '1' === $assignments
+                    ),
                     ['Cache-Control: no-store'],
                 ];
             case 'get':
@@ -479,9 +494,16 @@ final class V2Handler extends FOGBase
             'limit' => (int)$limit,
         ]);
         $tagged = V2Routes::hasTag($class) && (null === $only || in_array(V2Entity::TAG_FIELD, $only, true));
-        // One snapshot, so each tag is the one of the row beside it.
-        list($page, $rows) = self::$DB->transaction(static function () use ($scope, $class, $only, $tagged) {
-            $page = RouteRead::listem($scope, $class);
+        // Outside the transaction: a run that is rolled back would keep a new
+        // tag key in memory, and it signs the cursors and the tags.
+        ETag::key();
+        // One snapshot, so each tag is the one of the row beside it. It can
+        // run again (#3799): the first use of a hook event writes its name,
+        // and the database can refuse that write.
+        list($page, $rows) = self::$DB->retryTransaction(static function () use ($scope, $class, $only, $tagged) {
+            // listem() takes the route's own read from the scope once, so
+            // each run reads with a copy.
+            $page = RouteRead::listem(clone $scope, $class);
             $stored = (array)$page['data'];
             $tags = $tagged ? V2Entity::tags($class, array_column($stored, 'id')) : [];
 

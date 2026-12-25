@@ -936,6 +936,23 @@ $checks = [
         'expectLine' => ['storage=[fd00::2]:/images/', 'storageip=fd00::2'],
         'refuteLine' => ['storage=fd00::2', '\\['],
     ],
+    'hostless boot uses the assigned root on the selected node' => [
+        'scenario' => $scenarios['falsetasking-unregistered'] + [
+            'storageNodeIp' => 'fd00::2',
+            'storagePoolRoots' => [1 => '/assigned'],
+        ],
+        'expectLine' => ['storage=[fd00::2]:/assigned/', 'hostless=1'],
+    ],
+    'a pending host receives no boot token when the assigned root is refused' => [
+        'scenario' => $scenarios['falsetasking-pending-host'] + ['storagePoolRoots' => [1 => null]],
+        'expectLine' => ['echo Assigned storage path is unavailable', '#boottoken []'],
+        'refuteLine' => ['type=down'],
+    ],
+    'a hostless deployment keeps database faults out of the boot response' => [
+        'scenario' => $scenarios['falsetasking-pending-host'] + ['storagePoolRoots' => [1 => false]],
+        'expectLine' => ['echo The server could not resolve the image storage.', '#boottoken []'],
+        'refuteLine' => ['private database fault', 'type=down'],
+    ],
     /*
      * A false tasking issues one boot token for a hostless task (forum
      * 18086). Exactly one call, carrying the first request MAC, the image's

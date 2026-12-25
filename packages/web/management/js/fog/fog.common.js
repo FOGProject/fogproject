@@ -4250,6 +4250,44 @@ $.registerPlaceholderWarning = function(prefix) {
   pattern.on('input change', show);
   return show;
 };
+// $.registerApplyRules(confirmText, done) - wire Apply rules now of the
+// hardware model pages (HardwareModelManagement::_applyButton()).
+//
+// The button asks to confirm, posts once per click and shows the counts the
+// server returns. The server refuses a caller who lacks either permission, and
+// the button is not drawn for one. done() runs after a run that worked.
+//
+// Returns the function that runs the rules with no question, for a save that
+// was asked to. Its optional argument is called as the $.apiCall callback is.
+$.registerApplyRules = function(confirmText, done) {
+  var btn = $('#hardwaremodel-apply');
+  function run(cb) {
+    btn.prop('disabled', true);
+    $.apiCall(
+      'post',
+      '../management/index.php?node=' + Common.node + '&sub=applyrules',
+      {},
+      function(err) {
+        btn.prop('disabled', false);
+        if (!err) {
+          done();
+        }
+        if (cb) {
+          cb(err);
+        }
+      }
+    );
+  }
+  btn.on('click', function(ev) {
+    ev.preventDefault();
+    bootbox.confirm(confirmText, function(ok) {
+      if (ok) {
+        run();
+      }
+    });
+  });
+  return run;
+};
 // $.registerReloadToggle(btn, opts) - wire the single pause/resume auto-refresh
 // button emitted by FOGPage::makeReloadToggle().
 //
@@ -4488,7 +4526,7 @@ function fogRememberColWidths(parts, widths) {
 // Rebuild a width row from what was remembered, or null when this table has
 // nothing stored for any column currently showing.
 //
-// The shares are renormalized over the showing columns, and that renormalizing
+// The shares are renormalized over the remembered columns that show, and that
 // is the whole trick for carrying a layout across a breakpoint: hide two of
 // five columns and the surviving three keep the same proportions to each other
 // that the user gave them, spread over the full table width.
@@ -4497,15 +4535,16 @@ function fogRememberColWidths(parts, widths) {
 // happens routinely in normal use -- searching the host list down to a few
 // rows narrows the content enough that Responsive brings a previously hidden
 // column BACK, and refusing to restore then meant a search silently undid the
-// user's sizing. Such a column is given its own freshly measured width as its
-// share, so it slots in at its natural size while every remembered column
-// keeps its proportions relative to the others.
+// user's sizing. Such a column keeps its own freshly measured width, and the
+// remembered columns split the rest in their own proportions. It must keep that
+// width exactly: this runs on every sizing pass, and a column that gives up a
+// part of its width each time shrinks to the floor (#3802).
 function fogRestoredColWidths(parts, widths) {
   var store = fogColWidthStore[fogTableKey(parts)],
     shares = [],
     sumShare = 0,
     total = 0,
-    known = 0,
+    rest = 0,
     out = [],
     widest = 0,
     drift,
@@ -4525,19 +4564,19 @@ function fogRestoredColWidths(parts, widths) {
     ck = fogColKey(parts, i);
     if (ck !== undefined && store[ck] !== undefined) {
       shares[i] = store[ck];
-      known++;
-    } else {
-      shares[i] = widths[i] / total;
+      sumShare += shares[i];
+      rest += widths[i];
     }
-    sumShare += shares[i];
   }
   // Nothing remembered about any showing column: leave the seeded widths be.
-  if (!known || sumShare <= 0 || total <= 0) {
+  if (sumShare <= 0) {
     return null;
   }
   drift = total;
   for (i = 0; i < widths.length; i++) {
-    out[i] = Math.max(40, Math.round(total * shares[i] / sumShare));
+    out[i] = Math.max(40, Math.round(
+      shares[i] === undefined ? widths[i] : rest * shares[i] / sumShare
+    ));
     drift -= out[i];
     if (out[i] > out[widest]) {
       widest = i;
@@ -4736,6 +4775,16 @@ function fogSeedColWidths(parts) {
   return widths;
 }
 
+// DataTables keeps the <col> of a column that is switched off, with its width.
+// The other columns take that space, so the old width would make the table too
+// wide when the column comes back. Clear it, so that makeColumnsResizable()
+// measures the column as a new one (#3802).
+function fogForgetHiddenColWidth(settings, column, visible) {
+  if (!visible) {
+    settings.aoColumns[column].colEl[0].style.width = '';
+  }
+}
+
 // `api` is the table's DataTables API, and it is optional only so that this
 // stays a plain jQuery plugin any caller can use. With it, a column is
 // remembered by name and the layout is saved through the table's state (so it
@@ -4777,6 +4826,34 @@ $.fn.makeColumnsResizable = function(api) {
       parts.tables.removeClass('fog-table-fixed')
         .find('colgroup > col').css('width', '');
       return;
+    }
+
+    // A column switched on since the last pass has no share of a fixed layout:
+    // the other columns hold the full width, so it measures as nothing. Release
+    // the table before the seeding below, so that it measures real widths
+    // (#3802).
+    //
+    // Under 1px, not only empty: on a scrolling table DataTables measures the
+    // body and writes the near-zero width (0px, 0.015625px) into the <col>
+    // before this runs. A drag stops at 40px, so no user width is this small.
+    //
+    // A table in a tab that is not visible measures zero for every column.
+    // Leave it alone: the pass that fires when the tab is shown handles it.
+    if (parts.tables.hasClass('fog-table-fixed') &&
+      parts.body.is(':visible') &&
+      fogCurrentColWidths(parts).some(function(width) {
+        return width < 1;
+      })
+    ) {
+      fogReleaseColWidths(this);
+      // Let DataTables measure: on a scrolling table it reads the rows, and the
+      // header table that the seeding reads has only the headings. The
+      // column-sizing event it fires runs this function again, now with no
+      // fixed layout to release, and that run does the rest.
+      if (api) {
+        api.columns.adjust();
+        return;
+      }
     }
 
     // Seed BEFORE switching to a fixed layout, never after. A fixed layout
@@ -7486,6 +7563,9 @@ $.fn.registerTable = function(onSelect, opts) {
     // re-measuring the header on every scroll tick for nothing.
     table.on('column-sizing.dt', function() {
       tableNode.makeColumnsResizable(table);
+    });
+    table.on('column-visibility.dt', function(e, settings, column, visible) {
+      fogForgetHiddenColWidth(settings, column, visible);
     });
     // First pass deferred: at this point an ajax table has not drawn yet and
     // the scroll header clone may not exist.
