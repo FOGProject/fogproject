@@ -357,7 +357,8 @@ reset
 for n in 1 2 3; do dump "fog_sql_1.9.0_2026120${n}_100000.sql" "2026-12-0$n 10:00:00"; done
 good=$(names "$dumps" '*')
 for n in 4 5 6; do said=$(backupDB); backupDB >/dev/null; done
-is "a failed dump is reported" "$said" "Failed"
+is "a failed dump is reported, with the reason" "$said" \
+    "Failed"$'\n'"    Reason: fakedump exited 3:Lost connection"
 is "a failed dump is not published as the dump of this install" "$fogPreUpgradeDump" ""
 prune
 is "failed dumps push out no good dump, and leave nothing" "$(names "$dumps" '*')" "$good"
@@ -392,7 +393,8 @@ is "and holds the dump" "$(cat "$fogPreUpgradeDump")" "-- a whole dump"
 is "and leaves no incomplete dump" "$(names "$dumps" '*.partial')" ""
 prune
 gone "and then the oldest good dump goes" "$dumps/fog_sql_1.9.0_20261201_100000.sql"
-is "a rename that fails is a failed dump" "$(mv() { return 1; }; n=8; backupDB)" "Failed"
+is "a rename that fails is a failed dump" "$(mv() { return 1; }; n=8; backupDB)" \
+    "Failed"$'\n'"    Reason: the dump could not be renamed to ${DB_backup_path}/fogDBbackups/fog_sql_${version}_20261228_100000.sql"
 unset -f date
 
 # --- the two call sites, executed ---------------------------------------------

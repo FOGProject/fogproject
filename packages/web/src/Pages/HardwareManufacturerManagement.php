@@ -21,6 +21,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareManufacturerAlias;
+use FOG\Items\HardwareModelRule;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\HardwareCatalogJson;
@@ -596,11 +597,9 @@ class HardwareManufacturerManagement extends FOGPage
     {
         $this->headerData = [
             _('Hardware model'),
-            _('Source'),
-            _('Mode'),
-            _('Pattern')
+            _('Conditions')
         ];
-        $this->attributes = [[], [], [], []];
+        $this->attributes = [[], []];
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-body">';
         echo '<p>'
@@ -629,24 +628,11 @@ class HardwareManufacturerManagement extends FOGPage
      */
     public function getRuleList()
     {
-        $source = [
-            'sysproduct' => _('System product'),
-            'sysversion' => _('System version'),
-            'mbproductname' => _('Board product name'),
-            'sysserial' => _('Serial number'),
-            'caseasset' => _('Asset tag')
-        ];
-        $mode = [
-            'exact' => _('Equals'),
-            'prefix' => _('Starts with'),
-            'suffix' => _('Ends with'),
-            'contains' => _('Contains')
-        ];
         $data = [];
         foreach (
             HardwareCatalogJson::rows(
                 'SELECT `hwrID`, `hwrModelID`, `hwmName`, `hwrSource`, '
-                . '`hwrMode`, `hwrPattern` '
+                . '`hwrMode`, `hwrPattern`, ' . HardwareModelRule::CONDITIONS_COLUMN . ' '
                 . 'FROM `hardwareModelRules` INNER JOIN `hardwareModels` '
                 . 'ON `hwmID` = `hwrModelID` WHERE `hwrManufacturerID` = ? '
                 . 'ORDER BY `hwmName`, `hwrSource`, `hwrMode`, `hwrPattern`',
@@ -656,11 +642,8 @@ class HardwareManufacturerManagement extends FOGPage
             $data[] = [
                 'id' => (int)$row['hwrID'],
                 'modelID' => (int)$row['hwrModelID'],
-                'model' => (string)$row['hwmName'],
-                'source' => $source[$row['hwrSource']] ?? (string)$row['hwrSource'],
-                'mode' => $mode[$row['hwrMode']] ?? (string)$row['hwrMode'],
-                'pattern' => (string)$row['hwrPattern']
-            ];
+                'model' => (string)$row['hwmName']
+            ] + HardwareModelRule::shown($row);
         }
         $this->jsonSend(...HardwareCatalogJson::listing($data));
     }

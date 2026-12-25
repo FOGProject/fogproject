@@ -401,6 +401,20 @@ function cfxSeedCore(\PDO $pdo, array &$ids)
 }
 
 /**
+ * The conditions after the first of the hardware model rule in row k.
+ *
+ * @param int $k The row, 0..3.
+ *
+ * @return string|null hwrConditions
+ */
+function cfxRuleConditions($k)
+{
+    return 0 === $k % 2
+        ? null
+        : (string)json_encode([['source' => 'caseasset', 'mode' => 'exact', 'pattern' => 'CFTAG' . $k]]);
+}
+
+/**
  * Rows by table that need more than the generic value of a column.
  *
  * Returns column => callable(k) or a list indexed by k. A column here wins
@@ -547,6 +561,20 @@ function cfxOverrides($table)
             },
             'hwrPattern' => static function ($k) {
                 return 'CFPATTERN' . $k;
+            },
+            // The asset tag is the last source, so each list is in the order
+            // that a save gives it (#3828). No route may answer the key: row 2
+            // has a canary there. A save of that row clears it, so it is not
+            // row 0, which a PUT must leave as it was.
+            'hwrConditions' => static function ($k) {
+                return cfxRuleConditions($k);
+            },
+            'hwrConditionsKey' => static function ($k) {
+                if (2 === $k) {
+                    return cfxCanary('hardwareModelRules.hwrConditionsKey.2');
+                }
+
+                return 0 === $k ? '' : hash('sha256', cfxRuleConditions($k));
             },
         ],
         // The firmware policy of a model is one of four values (ADR 0057),

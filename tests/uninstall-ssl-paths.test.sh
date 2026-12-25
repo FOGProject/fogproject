@@ -54,7 +54,9 @@ gone()    { [[ ! -e $1 && ! -L $1 ]] && ok "$2" || bad "$2 (still there: ${1#$WO
 # real one (it can raise a polkit prompt on a desktop). It logs each call.
 mkdir -p "$WORK/bin" "$WORK/run-systemd"
 printf '#!/bin/sh\necho "$*" >> "%s/systemctl.log"\nexit 0\n' "$WORK" > "$WORK/bin/systemctl"
-chmod +x "$WORK/bin/systemctl"
+# The same for exportfs: a plain uninstall applies the exports (#3811).
+printf '#!/bin/sh\nexit 0\n' > "$WORK/bin/exportfs"
+chmod +x "$WORK/bin/systemctl" "$WORK/bin/exportfs"
 PATH="$WORK/bin:$PATH"
 autoUpdateSystemdRunDir="$WORK/run-systemd"
 autoUpdateUnitDir="$WORK/units"

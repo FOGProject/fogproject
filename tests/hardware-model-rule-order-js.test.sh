@@ -37,8 +37,8 @@ const TABLE = '#hardwaremodel-order-table', SAVE = '#hardwaremodel-order-save', 
 // One page with rules 1 to `count`. `refusal` is what the server answers.
 const page = (count, { maySave = true, refusal = null } = {}) => {
     const rows = Array.from({ length: count }, (_, i) => ({
-        id: i + 1, position: i + 1, model: 'M' + (i + 1), manufacturer: 'LENOVO', source: 'sysproduct',
-        mode: 'exact', pattern: '<P' + (i + 1) + '>',
+        id: i + 1, position: i + 1, model: 'M' + (i + 1), manufacturer: 'LENOVO',
+        text: 'System product: Equals <P' + (i + 1) + '> AND Asset tag: Equals <A>',
     }));
     const els = {
         [TABLE]: { data: { rows, texts: TEXTS }, on: {} },
@@ -113,7 +113,7 @@ const page = (count, { maySave = true, refusal = null } = {}) => {
         save: () => els[SAVE].on.click({ preventDefault() {} }),
         saveOff: () => els[SAVE].props.disabled,
         moveCell: () => cell(rows[0], 0),
-        pattern: () => cell(rows[0], options.columns.length - 1),
+        conditions: () => cell(rows[0], options.columns.length - 1),
         bound: () => [!!onReorder, !!els[TABLE].on.click],
     };
 };
@@ -186,12 +186,13 @@ same('no paging, no search', [false, false], [o.paging, o.searching]);
 same('no column sorts', true, o.columnDefs.some(d => d.targets === '_all' && d.orderable === false));
 p.save();
 same('a long list posts every id', 60, p.posts[0].ids.split(',').length);
-same('a pattern is text, not markup', '&lt;P1&gt;', p.pattern());
+same('one row has all conditions of its rule, as text and not markup',
+    'System product: Equals &lt;P1&gt; AND Asset tag: Equals &lt;A&gt;', p.conditions());
 
 // --- a user who may not save ---
 p = page(3, { maySave: false });
 same('a viewer sees the list', '1 2 3', p.list());
-same('and has no drag, no button and no Move column', [false, false, false, 6],
+same('and has no drag, no button and no Move column', [false, false, false, 4],
     [p.options().rowReorder, ...p.bound(), p.options().columns.length]);
 
 // --- no rules ---
