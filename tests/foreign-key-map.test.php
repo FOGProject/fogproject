@@ -564,6 +564,7 @@ $expected = [
     // The edition that a task deploys (#3571). `work` and SET NULL: a deleted
     // image must not delete the task.
     'tasks.taskWimEditionID',
+    'hardwareModelFirmwareMinimums.hfmModelID',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',

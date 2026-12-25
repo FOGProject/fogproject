@@ -332,8 +332,29 @@ _removeFogShares() {
     return $st
 }
 
+# Print the exports files of the additional image storage pools, one per line:
+# the active file, and the copy that suspendManagedStoragePoolExports sets
+# aside. Only a file that the installer wrote: an administrator can manage the
+# pool exports by hand, under the same name.
+_fogPoolExports() {
+    local f="${nfsfogexports%.exports}-pools.exports"
+    _installerOwnsPoolExports "$f" && echo "$f"
+    _installerOwnsPoolExports "$f.inactive" && echo "$f.inactive"
+    return 0
+}
+
+# Make a running NFS server drop the exports whose files are gone. exportfs
+# also answers non-zero for a fault in an export that is not FOG's, so a
+# failure goes to the log and never stops the uninstall.
+_applyExports() {
+    command -v exportfs >/dev/null 2>&1 || return 0
+    exportfs -ra >>$error_log 2>&1 ||
+        echo "exportfs -ra failed. Restart the NFS server to end FOG's exports." >>$error_log
+    return 0
+}
+
 uninstallFOG() {
-    local reply st plan_db plan_images plan_snapins plan_ssl plan_user treeWhere
+    local reply st plan_db plan_images plan_snapins plan_ssl plan_user treeWhere poolExports
 
     # Without .fogsettings we cannot know where anything was put -- which
     # docroot, which storage location, which database. Guessing here would mean
@@ -393,6 +414,7 @@ uninstallFOG() {
     _ifPresent "/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "/usr/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "$nfsfogexports"
+    _fogPoolExports | sed 's/^/     /'
     _fogShareFiles
     _ifPresent "$fogprogramdir/bin/fog-share"
     # $etcconf is FOG's own vhost on most distros (fog.conf / 001-fog.conf) but
@@ -566,6 +588,9 @@ uninstallFOG() {
     rm -f /etc/cron.d/fog_reporting >>$error_log 2>&1 || st=1
     rm -f /etc/nfs.conf.d/fog-nfs.conf /usr/etc/nfs.conf.d/fog-nfs.conf >>$error_log 2>&1
     rm -f "$nfsfogexports" >>$error_log 2>&1
+    while IFS= read -r poolExports; do
+        rm -f "$poolExports" >>$error_log 2>&1 || st=1
+    done < <(_fogPoolExports)
     _removeFogShares || st=1
     # After the shares: /etc/fog has the definitions of the ones that are off.
     _removeEtcFog /etc/fog || st=1
@@ -586,6 +611,7 @@ uninstallFOG() {
 
     echo " * Restoring pre-FOG configuration files"
     restorePreFogConfig "$nfsconfig"
+    _applyExports
     restorePreFogConfig "$ftpconfig"
     [[ -n $dhcpconfig ]] && restorePreFogConfig "$dhcpconfig"
     removeDnsmasqEngine

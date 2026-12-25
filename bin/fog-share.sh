@@ -16,8 +16,9 @@
 #   You should have received a copy of the GNU General Public License
 #   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-# Adds, lists, turns off and on, and removes read-only SMB and NFS shares of a
-# folder on this server or storage node (#3808, #3817, ADR 0053). The
+# Adds, lists, turns off and on, and removes SMB and NFS shares of a folder on
+# this server or storage node (#3808, #3817, ADR 0053). A share is read-only.
+# Only an SMB share for named users can be writable, with --writable (#3831). The
 # administrator runs it as root. The web server must never run it: it opens
 # files to the network.
 #
@@ -80,8 +81,9 @@ SMB_COPY=""
 
 # The share that a command works on. USERS is the value of "valid users",
 # NETWORKS has spaces between the networks. REV is empty without the mark for
-# the web page. STATE is one of: on, not active, off, still shared.
-SH_KIND="" SH_NAME="" SH_PATH="" SH_USERS="" SH_GUEST=0 SH_NETWORKS="" SH_WEB=0 SH_REV="" SH_FSID="" SH_STATE=""
+# the web page. STATE is one of: on, not active, off, still shared. ACCESS is
+# read-only or writable.
+SH_KIND="" SH_NAME="" SH_PATH="" SH_USERS="" SH_GUEST=0 SH_NETWORKS="" SH_WEB=0 SH_REV="" SH_FSID="" SH_STATE="" SH_ACCESS=read-only
 # Between the fields of a share in the output of a function. Not a tab: read
 # would make one of two tabs, and lose an empty field.
 SEP=$'\x1f'
@@ -103,7 +105,8 @@ REV_FORM='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 usage() {
     cat <<USAGE
 Usage:
-  $(basename "$0") add smb <name> <path> (--users "a,@group" | --guest) [--network CIDR ...] [--web]
+  $(basename "$0") add smb <name> <path> --users "a,@group" [--writable] [--network CIDR ...] [--web]
+  $(basename "$0") add smb <name> <path> --guest [--network CIDR ...] [--web]
   $(basename "$0") add nfs <name> <path> --network CIDR [--network CIDR ...] [--web]
   $(basename "$0") list [--json]
   $(basename "$0") off <name> [--if-rev REV]
@@ -111,9 +114,14 @@ Usage:
   $(basename "$0") remove <name>
   $(basename "$0") --help
 
-Shares a folder of this server read-only. There is no writable share.
+Shares a folder of this server read-only. An SMB share for named users can be
+writable.
 
   --users    the Samba users and @groups that can open the share
+  --writable the users and @groups of --users can also write, change and delete
+             files, with the rights that each account has in the folder. This
+             script does not change those rights. Not for --guest or NFS. To
+             change a share that exists, remove it, then add it again.
   --guest    everybody can open the share, without a password
   --network  only computers in this network can open the share, for example
              10.0.5.0/24. Repeat it for more networks. NFS has no sign-in, so
@@ -125,12 +133,15 @@ Shares a folder of this server read-only. There is no writable share.
              gives the share a new one.
 
 'off' ends a share and keeps its definition. 'on' checks the folder again and
-shares it again. An NFS client must mount the share again after that.
+shares it again. An NFS client must mount the share again after that. 'on'
+refuses a folder with a file that has a name of FOG's own image files, such as
+image.wim or d1p1.img. It names the file. If a user put it there, rename it.
 
 Limits:
   - A folder in the image store can be replaced with a link by the storage
     account of FOG, and the share then follows the link. The files there that
-    the account 'nobody' (or the Samba user) can read are then shared.
+    the account 'nobody' (or the Samba user) can read are then shared. In a
+    writable share, the Samba user can also change those that the account can.
   - A snapin folder that is set only in the web interface, for one storage
     node, is not known here. Do not share a folder that holds snapins.
   - --network does not limit NFS in the image store: FOG exports the image
@@ -612,7 +623,7 @@ checkFolder() {
     a="$path"
     while [[ -n $a && ! -e $a/.mntcheck ]]; do
         hit=$(find "$a/" -maxdepth 1 -type f \( "${CAPTURE_FILES[@]}" \) -print 2>/dev/null | head -n 1)
-        [[ -z $hit ]] || die "$path is, or is inside, the folder of a captured image."
+        [[ -z $hit ]] || die "$path is, or is inside, the folder of a captured image. This file is in it: $(printf '%q' "$hit")"
         a="${a%/*}"
     done
     if ! hit=$(find "$path/" \( "${CAPTURE_FILES[@]}" -o "${PRIVATE_FILES[@]}" \) -print 2>/dev/null); then
@@ -620,6 +631,26 @@ checkFolder() {
     fi
     [[ -z $hit ]] || die "$path holds a captured image or a private file of FOG: $(printf '%q' "${hit%%$'\n'*}")"
     REPLY="$path"
+}
+
+# After checkFolder: whether folder $1, or a disk that is mounted in it, is on the
+# file system of an image store. The subvolumes of one btrfs disk have one device
+# in PLACES and a number each in stat. Two exports of one NAS have a name each in
+# PLACES, and one number in stat when they are one file system there. A network
+# mount in the folder is not looked at.
+isOnStoreDisk() {
+    local d c number
+    number=$(stat -c %d "$1")
+    for d in "${STORE_ROOTS[@]}"; do
+        placesOf "$d" || continue
+        # The setting can name a link.
+        [[ $(stat -L -c %d "$d") != "$number" ]] || return 0
+        for c in "${CANDIDATE[@]}"; do
+            # Only a place with a device: not name:/path or net:source.
+            if [[ $c == [0-9]* && ${c%%:/*} == "${PLACES[1]%%:/*}" ]]; then return 0; fi
+        done
+    done
+    return 1
 }
 
 # --- the two files of FOG ----------------------------------------------------
@@ -660,12 +691,13 @@ activeShares() {
         { gsub(/\037/, "") }
         function show() {
             if (name != "" && name != "global")
-                print "smb" S name S path S users S guest S nets S web S rev S "" S state
+                print "smb" S name S path S users S guest S nets S web S rev S "" S state S access
         }
-        /^\[/ { show(); name = substr($0, 2, length($0) - 2); path = users = nets = rev = ""; guest = web = 0; next }
+        /^\[/ { show(); name = substr($0, 2, length($0) - 2); path = users = nets = rev = ""; guest = web = 0; access = "read-only"; next }
         /^ *# web:/ { web = 1; rev = $3 }
         { v = $0; sub(/^[^=]*= ?/, "", v) }
         /^ *path =/ { path = v }
+        /^ *read only = no/ { access = "writable" }
         /^ *guest ok = yes/ { guest = 1 }
         /^ *valid users = ./ { users = v }
         /^ *hosts allow =/ { nets = v; gsub(/,/, "", nets) }
@@ -678,12 +710,12 @@ activeShares() {
             path = $1; gsub(/\\040/, " ", path); nets = ""
             for (i = 2; i <= NF; i++) { n = $i; sub(/\(.*/, "", n); nets = nets (nets == "" ? "" : " ") n }
             match($0, /fsid=[0-9]+/); id = substr($0, RSTART + 5, RLENGTH - 5)
-            print "nfs" S name S path S "" S 0 S nets S web S rev S id S ((id, path) in now ? "on" : "not active")
+            print "nfs" S name S path S "" S 0 S nets S web S rev S id S ((id, path) in now ? "on" : "not active") S "read-only"
         }' kind=table <(nfsTable) kind=shares "$NFS_SHARES"
 }
 # Put line $1 of activeShares, offShares or allShares in SH_*.
 readShare() {
-    IFS="$SEP" read -r SH_KIND SH_NAME SH_PATH SH_USERS SH_GUEST SH_NETWORKS SH_WEB SH_REV SH_FSID SH_STATE <<< "$1"
+    IFS="$SEP" read -r SH_KIND SH_NAME SH_PATH SH_USERS SH_GUEST SH_NETWORKS SH_WEB SH_REV SH_FSID SH_STATE SH_ACCESS <<< "$1"
 }
 # Put the share $1 of the two files in SH_*. Returns 1 when they do not have it.
 readActive() {
@@ -697,7 +729,8 @@ readActive() {
 # Each has a definition: a file that only root can read, with the fields of SH_*
 # in this order and "end" after them. The file is never run as shell. "ended=0"
 # says that the end of the share is not confirmed, so it can still be shared.
-OFF_KEYS=(kind name path users guest networks web rev fsid ended)
+# "access" is last: a definition from before #3831 ends without it.
+OFF_KEYS=(kind name path users guest networks web rev fsid ended access)
 
 offFile() { printf '%s/%s.share' "$OFF_DIR" "${1,,}"; }
 offFiles() {
@@ -728,10 +761,11 @@ isShare() {
         1) [[ $SH_REV =~ $REV_FORM ]] || return 1 ;;
         *) return 1 ;;
     esac
-    case "$SH_KIND $SH_GUEST" in
-        "smb 0") [[ -n $SH_USERS && -z $SH_FSID ]] ;;
-        "smb 1") [[ -z $SH_USERS && -z $SH_FSID ]] ;;
-        "nfs 0") [[ -z $SH_USERS && -n $SH_NETWORKS && $SH_FSID =~ ^[0-9]{1,9}$ ]] ;;
+    # Only an SMB share for named users can be writable.
+    case "$SH_KIND $SH_GUEST $SH_ACCESS" in
+        "smb 0 read-only"|"smb 0 writable") [[ -n $SH_USERS && -z $SH_FSID ]] ;;
+        "smb 1 read-only") [[ -z $SH_USERS && -z $SH_FSID ]] ;;
+        "nfs 0 read-only") [[ -z $SH_USERS && -n $SH_NETWORKS && $SH_FSID =~ ^[0-9]{1,9}$ ]] ;;
         *) return 1 ;;
     esac
 }
@@ -745,13 +779,15 @@ readOff() {
     REASON="$file is damaged, so it is not used. Look at it, then delete it by hand."
     mapfile -t line < "$file"
     i=$((${#OFF_KEYS[@]} + 1))
+    # From before #3831, when every share was read-only.
+    if [[ ${#line[@]} -eq $i && ${line[i - 1]} == end ]]; then line[i - 1]=access=read-only line[i]=end; fi
     [[ ${#line[@]} -eq $((i + 1)) && ${line[0]} == "$HEADER" && ${line[i]} == end ]] || return 1
     for i in "${!OFF_KEYS[@]}"; do
         [[ ${line[i + 1]} == "${OFF_KEYS[i]}="* ]] || return 1
         line[i + 1]="${line[i + 1]#*=}"
     done
     SH_KIND="${line[1]}" SH_NAME="${line[2]}" SH_PATH="${line[3]}" SH_USERS="${line[4]}" SH_GUEST="${line[5]}"
-    SH_NETWORKS="${line[6]}" SH_WEB="${line[7]}" SH_REV="${line[8]}" SH_FSID="${line[9]}"
+    SH_NETWORKS="${line[6]}" SH_WEB="${line[7]}" SH_REV="${line[8]}" SH_FSID="${line[9]}" SH_ACCESS="${line[11]}"
     isShare && [[ $(offFile "$SH_NAME") == "$file" ]] || return 1
     case "${line[10]}" in
         0) SH_STATE="still shared" ;;
@@ -770,7 +806,7 @@ writeOff() {
     # mv would put the new file in a folder, or in the folder that a link names.
     [[ ! -L $file && ( ! -e $file || -f $file ) ]] || return 1
     text=$(printf '%s\n' "$HEADER" "kind=$SH_KIND" "name=$SH_NAME" "path=$SH_PATH" "users=$SH_USERS" "guest=$SH_GUEST" \
-        "networks=$SH_NETWORKS" "web=$SH_WEB" "rev=$SH_REV" "fsid=$SH_FSID" "ended=$1" end)
+        "networks=$SH_NETWORKS" "web=$SH_WEB" "rev=$SH_REV" "fsid=$SH_FSID" "ended=$1" "access=$SH_ACCESS" end)
     # mktemp makes the file with mode 600.
     new=$(mktemp "$file.tmp.XXXXXX") || return 1
     TMP_FILES+=("$new")
@@ -797,7 +833,7 @@ offShares() {
     local file name
     while IFS= read -r file; do
         if readOff "$file"; then
-            printf '%s\n' "$SH_KIND$SEP$SH_NAME$SEP$SH_PATH$SEP$SH_USERS$SEP$SH_GUEST$SEP$SH_NETWORKS$SEP$SH_WEB$SEP$SH_REV$SEP$SH_FSID$SEP$SH_STATE"
+            printf '%s\n' "$SH_KIND$SEP$SH_NAME$SEP$SH_PATH$SEP$SH_USERS$SEP$SH_GUEST$SEP$SH_NETWORKS$SEP$SH_WEB$SEP$SH_REV$SEP$SH_FSID$SEP$SH_STATE$SEP$SH_ACCESS"
         elif [[ -e $file || -L $file ]]; then
             name="${file##*/}"
             printf '%s\n' "bad$SEP${name%.share}$SEP$REASON"
@@ -900,15 +936,25 @@ closeShare() {
     return 1
 }
 
+# The value that Samba uses for option $3 of share $2 in file $1, in lower case.
+# The plain output of testparm leaves out each option of a share that has the
+# default value, or the value in [global]. So its silence says nothing.
+smbValue() {
+    local value
+    value=$(testparm -s --section-name="$2" --parameter-name="$3" "$1" 2>/dev/null </dev/null)
+    printf '%s' "${value,,}"
+}
+
 # Put the new text of $SMB_SHARES, file $1, in place: check, move, reload. An
 # empty $1 removes the file. To add a share, $2 is its name, which testparm
-# must show, and $3 its path. A failed add puts the old files back. A removal
-# (no $2) never does: that would share the folder again.
+# must show, $3 its path, $4 its access and $5 its users, empty for a guest
+# share. A failed add puts the old files back. A removal (no $2) never does:
+# that would share the folder again.
 #
 # smb.conf is the file that makes the shares active. An add moves it last and a
 # removal moves it first, so a kill between the two leaves "not shared".
 applySmb() {
-    local new="$1" name="${2:-}" path="${3:-}" conf check oldShares="" oldConf="" newConf="" dump errors last had copy n=0 ok=1
+    local new="$1" name="${2:-}" path="${3:-}" access="${4:-}" users="${5:-}" readOnly=yes conf check oldShares="" oldConf="" newConf="" dump errors last had copy n=0 ok=1
     # /etc/samba/smb.conf can be a link. Replace the file, not the link.
     conf=$(readlink -f "$SMB_CONF")
     tempFor "$conf"; newConf="$REPLY"
@@ -939,13 +985,16 @@ applySmb() {
         printf 'WARNING: testparm finds an error in %s. It is not from the share, which is removed now.\n' "$SMB_CONF" >&2
         printf 'Samba may keep or drop the shares until it reads a correct file. Correct it, then restart Samba.\n' >&2
     fi
-    if [[ -n $name ]] && ! awk -v want="[$name]" -v path="path = $path" '
-        /^\[/ { here = ($0 == want) }
-        { gsub(/^[ \t]+|[ \t]+$/, "") }
-        here && $0 == path { found = 1 }
-        here && tolower($0) == "read only = no" { bad = 1 }
-        END { exit !(found && !bad) }' <<< "$dump"; then
-        die "testparm does not show the new share as a read-only share of $path. Nothing was changed."
+    if [[ -n $name ]]; then
+        [[ $access != writable ]] || readOnly=no
+        awk -v want="[$name]" -v path="path = $path" '
+            /^\[/ { here = ($0 == want) }
+            { gsub(/^[ \t]+|[ \t]+$/, "") }
+            here && $0 == path { found = 1 }
+            END { exit !found }' <<< "$dump" && [[ $(smbValue "$check" "$name" "read only") == "$readOnly" ]] ||
+            die "testparm does not show the new share as a $access share of $path. Nothing was changed."
+        [[ -z $users || $(smbValue "$check" "$name" "guest ok") == no ]] ||
+            die "testparm does not show that the new share is closed for guests. Nothing was changed."
     fi
 
     if [[ -f $SMB_SHARES ]]; then
@@ -1004,17 +1053,21 @@ applySmb() {
         fi
         dieAfterRollback "The change of Samba failed."
     fi
+    # Samba did not have this name before. A connection to it is from an older
+    # share, whose end was cut off, and it still has the access of that share.
+    closeShare "$name"
     trap 'exit 1' HUP INT TERM
 }
 
 # Every value that an administrator can set as a default in [global] and that
 # would open the share is written out, so [global] cannot change it.
 renderSmb() {
-    local name="$1" path="$2" users="$3" networks="$4" rev="$5"
+    local name="$1" path="$2" users="$3" networks="$4" rev="$5" access="$6" readOnly=yes
+    [[ $access != writable ]] || readOnly=no
     printf '[%s]\n' "$name"
     [[ -z $rev ]] || printf '    # web: %s\n' "$rev"
     printf '    path = %s\n' "$path"
-    printf '    read only = yes\n    write list =\n    admin users =\n    printable = no\n'
+    printf '    read only = %s\n    write list =\n    admin users =\n    printable = no\n' "$readOnly"
     printf '    follow symlinks = no\n    wide links = no\n'
     if [[ -n $users ]]; then
         printf '    guest ok = no\n    guest only = no\n    force user =\n    force group =\n    valid users = %s\n' "$users"
@@ -1031,7 +1084,7 @@ renderSmb() {
 }
 
 addSmb() {
-    local name="$1" path="$2" users="$3" networks="$4" rev="$5" new dump
+    local name="$1" path="$2" users="$3" networks="$4" rev="$5" access="$6" new dump
     checkOwnFile "$SMB_SHARES"
     # A new include line would share the old entries again as well.
     if [[ -n $(smbNames) ]] && ! hasAnyInclude "$SMB_CONF"; then
@@ -1046,14 +1099,52 @@ addSmb() {
     {
         printf '%s\n' "$HEADER"
         [[ ! -f $SMB_SHARES ]] || sed -e 1d -e '/^\[global\]$/d' "$SMB_SHARES"
-        renderSmb "$name" "$path" "$users" "$networks" "$rev"
+        renderSmb "$name" "$path" "$users" "$networks" "$rev" "$access"
         # A line that somebody adds to smb.conf after the include line would
         # belong to the last share here. This makes it a global line.
         printf '[global]\n'
     } > "$new" || die "Could not write $new. Nothing was changed."
-    applySmb "$new" "$name" "$path"
+    applySmb "$new" "$name" "$path" "$access" "$users"
 }
-# What an administrator must know after "add smb". $1 is the value of --users.
+# Put the users of $1, the value of --users, that cannot write in folder $2 in
+# $REPLY. The kernel answers for each account, so an ACL counts. Without setpriv
+# or for a name with no account here there is no answer, and the name is left
+# out. A @group is too: its members can have other rights as well.
+usersWithoutWrite() {
+    local item account uid gid out=""
+    local -a items
+    IFS=, read -ra items <<< "${1//, /,}"
+    for item in "${items[@]}"; do
+        [[ $item != @* ]] || continue
+        # Samba ignores the letter case of a user name.
+        account="$item"
+        id -u -- "$account" >/dev/null 2>&1 || account="${item,,}"
+        uid=$(id -u -- "$account" 2>/dev/null) && gid=$(id -g -- "$account" 2>/dev/null) || continue
+        # The account owns this process while it runs, so it can look into it and
+        # stop it. The process gets no environment, terminal, folder or lock of
+        # root, and 5 seconds. With the timeout of BusyBox, an account that
+        # traces the process can make that longer. It answers with its exit
+        # status, because the account could keep a pipe open. Not sh: the one of
+        # BusyBox reads the mode, and does not ask the kernel.
+        (cd / && env -i PATH="$PATH" setsid timeout -s KILL 5 setpriv --reuid="$uid" --regid="$gid" --init-groups \
+            bash -c '[[ -w $1 && -x $1 ]] || exit 42' bash "$2") >/dev/null 2>&1 </dev/null 9>&-
+        [[ $? -ne 42 ]] || out+="${out:+, }$item"
+    done
+    REPLY="$out"
+}
+# What an administrator must know after "add smb --writable". $1 is the value of
+# --users and $2 the folder.
+writableNotes() {
+    usersWithoutWrite "$1" "$2"
+    [[ -z $REPLY ]] ||
+        note "These users cannot write in $2 now: $REPLY. This script does not change the owner or the mode of a folder. Do that yourself."
+    ! isOnStoreDisk "$2" ||
+        note "$2 is on the same file system as an image store. When people fill that disk, captures stop."
+    [[ $IN_STORE -eq 0 ]] ||
+        note "$2 is in an image store. Storage Sync can copy what people write there to other nodes."
+}
+# What an administrator must know after "add smb". $1 is the value of --users
+# and $2 the access.
 smbNotes() {
     local value
     if [[ -n $1 ]]; then
@@ -1064,8 +1155,13 @@ smbNotes() {
         [[ ${value,,} != never ]] ||
             note "Samba refuses an unknown user now ('map to guest' is Never). Set 'map to guest = Bad User' in [global] of $SMB_CONF for guests."
     fi
-    if [[ $(getenforce 2>/dev/null) == Enforcing && $(getsebool samba_export_all_ro 2>/dev/null) != *"on" ]]; then
-        note "SELinux can block Samba here. To let Samba read all files: setsebool -P samba_export_all_ro on"
+    if [[ $(getenforce 2>/dev/null) == Enforcing ]]; then
+        if [[ $2 == writable ]]; then
+            [[ $(getsebool samba_export_all_rw 2>/dev/null) == *"on" ]] ||
+                note "SELinux can block Samba here. To let Samba write in all folders: setsebool -P samba_export_all_rw on. For this folder only, give it the type samba_share_t. Do not do that in the image store: FOG needs the type that is there."
+        elif [[ $(getsebool samba_export_all_ro 2>/dev/null) != *"on" ]]; then
+            note "SELinux can block Samba here. To let Samba read all files: setsebool -P samba_export_all_ro on"
+        fi
     fi
     note "If a firewall runs on this server, open TCP port 445."
 }
@@ -1268,7 +1364,7 @@ nfsNotes() {
 # Check the arguments of "add" and put them in SH_*. "on" gives it the stored
 # values of a share.
 parseShare() {
-    SH_KIND="${1:-}" SH_NAME="${2:-}" SH_PATH="${3:-}" SH_USERS="" SH_GUEST=0 SH_NETWORKS="" SH_WEB=0
+    SH_KIND="${1:-}" SH_NAME="${2:-}" SH_PATH="${3:-}" SH_USERS="" SH_GUEST=0 SH_NETWORKS="" SH_WEB=0 SH_ACCESS=read-only
     [[ $SH_KIND == smb || $SH_KIND == nfs ]] || die "Say 'add smb' or 'add nfs'. See --help."
     [[ $# -ge 3 ]] || die "'add $SH_KIND' needs a name and a folder. See --help."
     shift 3
@@ -1277,6 +1373,7 @@ parseShare() {
             --users)
                 [[ $# -ge 2 && -z $SH_USERS ]] || die "Give --users one time, with a value."
                 parseUsers "$2"; SH_USERS="$REPLY"; shift 2 ;;
+            --writable) SH_ACCESS=writable; shift ;;
             --guest) SH_GUEST=1; shift ;;
             --network)
                 [[ $# -ge 2 ]] || die "--network needs a value."
@@ -1286,6 +1383,11 @@ parseShare() {
         esac
     done
     checkName "$SH_NAME"
+    if [[ $SH_ACCESS == writable ]]; then
+        [[ $SH_KIND == smb ]] || die "An NFS share is always read-only. Use --writable only with 'add smb'."
+        [[ $SH_GUEST == 0 ]] || die "A guest share is always read-only. Use --writable with --users, not with --guest."
+        [[ -n $SH_USERS ]] || die "--writable needs --users, because only named users can write."
+    fi
     if [[ $SH_KIND == smb ]]; then
         [[ -n $SH_USERS || $SH_GUEST == 1 ]] || die "An SMB share needs --users or --guest."
         [[ -z $SH_USERS || $SH_GUEST == 0 ]] || die "Use --users or --guest, not the two together."
@@ -1304,13 +1406,13 @@ newRev() {
 # Make the share in SH_* active. $1 is the word for that.
 startShare() {
     if [[ $SH_KIND == smb ]]; then
-        addSmb "$SH_NAME" "$SH_PATH" "$SH_USERS" "$SH_NETWORKS" "$SH_REV"
+        addSmb "$SH_NAME" "$SH_PATH" "$SH_USERS" "$SH_NETWORKS" "$SH_REV" "$SH_ACCESS"
     else
         addNfs "$SH_NAME" "$SH_PATH" "$SH_NETWORKS" "$SH_REV"
     fi
     # Its definition, from when it was off, is of no use now.
     rm -f -- "$(offFile "$SH_NAME")"
-    printf '%s the %s share %s for %s, read-only.\n' "$1" "${SH_KIND^^}" "$SH_NAME" "$SH_PATH"
+    printf '%s the %s share %s for %s, %s.\n' "$1" "${SH_KIND^^}" "$SH_NAME" "$SH_PATH" "$SH_ACCESS"
     [[ -z $SMB_COPY ]] || printf 'One include line was added to %s. The file before the change: %s\n' "$SMB_CONF" "$SMB_COPY"
     [[ $SAMBA_STOPPED -eq 0 ]] || note "Samba does not run. Start it and enable it at boot (the service is smbd, smb or samba)."
 }
@@ -1329,7 +1431,7 @@ cmdAdd() {
         die "There is already a share with the name '$SH_NAME', which 'off' took out. Turn it on with 'on $SH_NAME', or remove it first."
     [[ $SH_WEB == 0 ]] || newRev
     startShare Added
-    if [[ $SH_KIND == smb ]]; then smbNotes "$SH_USERS"; else nfsNotes "$SH_PATH"; fi
+    if [[ $SH_KIND == smb ]]; then smbNotes "$SH_USERS" "$SH_ACCESS"; else nfsNotes "$SH_PATH"; fi
     mode=$(stat -c %a "$SH_PATH")
     if [[ -z $SH_USERS && $(( ${mode: -1} & 5 )) -ne 5 ]]; then
         note "The clients read as the account '$NOBODY', and $SH_PATH is not open to all accounts. They will see nothing until its mode allows it."
@@ -1342,11 +1444,12 @@ cmdAdd() {
         printf 'that reaches this server can read this folder there, whatever --users or\n'
         printf -- '--network says. Do not put private files in it.\n'
     fi
+    [[ $SH_ACCESS == read-only ]] || writableNotes "$SH_USERS" "$SH_PATH"
 }
 
 # The share in SH_* as a line for the administrator.
 printShare() {
-    local text="$SH_KIND  $SH_NAME  $SH_PATH"
+    local text="$SH_KIND  $SH_NAME  $SH_PATH  $SH_ACCESS"
     [[ $SH_GUEST == 0 ]] || text+="  guest"
     [[ -z $SH_USERS ]] || text+="  users: $SH_USERS"
     [[ -z $SH_NETWORKS ]] || text+="  networks: ${SH_NETWORKS// /, }"
@@ -1395,6 +1498,7 @@ printShareJson() {
     jsonList "${users[@]+"${users[@]}"}"; out+=",\"who\":{\"users\":$REPLY"
     [[ $SH_GUEST == 0 ]] && key=false || key=true
     jsonList "${networks[@]+"${networks[@]}"}"; out+=",\"guest\":$key,\"networks\":$REPLY}"
+    jsonText "$SH_ACCESS"; out+=",\"access\":$REPLY"
     [[ $SH_WEB == 0 ]] && key=false || key=true
     jsonText "$SH_STATE"; out+=",\"marked\":$key,\"state\":$REPLY"
     jsonText "$SH_REV"
@@ -1496,6 +1600,7 @@ turnOn() {
     local -a args=("$SH_KIND" "$SH_NAME" "$SH_PATH") networks=()
     read -ra networks <<< "$SH_NETWORKS"
     [[ -z $SH_USERS ]] || args+=(--users "$SH_USERS")
+    [[ $SH_ACCESS == read-only ]] || args+=(--writable)
     [[ $SH_GUEST == 0 ]] || args+=(--guest)
     for net in "${networks[@]+"${networks[@]}"}"; do args+=(--network "$net"); done
     [[ $SH_WEB == 0 ]] || args+=(--web)
