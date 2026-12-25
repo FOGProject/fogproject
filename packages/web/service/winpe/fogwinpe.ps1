@@ -2181,8 +2181,18 @@ function Test-FogDriveLetter {
 .SYNOPSIS
 Copies winre.wim to the recovery partition. A copy, not a move: a failed
 step then leaves Windows as the image had it.
+.DESCRIPTION
+A new NTFS volume lets every user change its files. \Recovery first gets
+full access for Administrators and SYSTEM only, with no inherited entry, and
+all that goes into it inherits this. By SID, because Windows translates the
+account names.
 #>
 function Copy-FogRecoveryFile {
+    $null = New-Item -ItemType Directory -Force -Path 'R:\Recovery'
+    $out = Invoke-FogNative icacls.exe @('R:\Recovery', '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F')
+    if (0 -ne $LASTEXITCODE) {
+        throw "icacls failed (exit $LASTEXITCODE): $($out -join ' / ')"
+    }
     $null = New-Item -ItemType Directory -Force -Path 'R:\Recovery\WindowsRE'
     Copy-Item -LiteralPath 'W:\Windows\System32\Recovery\winre.wim' -Destination 'R:\Recovery\WindowsRE\winre.wim' -Force
 }
@@ -2233,8 +2243,8 @@ Windows is installed when this runs, so a failed step gives a warning and
 the deploy finishes. Before the create script, a failure ends in the plain
 finish. From there to reagentc /setreimage, it is undone. After that Windows
 points at the partition, so it stays.
-Not checked: the word "Enabled". /info may show Disabled here, the words are
-translated, and Windows enables WinRE in its own setup.
+Not checked: the word "Enabled". /info may show Disabled here, and the words
+are translated. The exit code of reagentc /enable is the check.
 #>
 function Add-FogRecovery {
     param([int]$DiskNumber, [string]$Firmware, [long]$StagingMiB)
@@ -2290,6 +2300,23 @@ function Add-FogRecovery {
     } $false
     if (-not $known) {
         Send-FogWarning 'The recovery partition was made, but FOG could not confirm that Windows uses it. Run reagentc /info in Windows.'
+    }
+    # An image without sysprep has no setup phase that enables WinRE. From
+    # WinPE, reagentc enables it for the loader entry that bcdboot wrote.
+    $exit = Invoke-FogRecoveryStep {
+        $store = 'S:\EFI\Microsoft\Boot\BCD'
+        if ('BIOS' -eq $Firmware) { $store = 'S:\Boot\BCD' }
+        # /v shows each identifier as a GUID; the first one is the entry's own.
+        $out = (Invoke-FogNative bcdedit.exe @('/store', $store, '/enum', '{default}', '/v')) -join "`n"
+        $guid = [regex]::Match($out, '\{[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\}').Value
+        if ('' -eq $guid) { throw "no loader entry in ${store}: $out" }
+        $out = Invoke-FogNative $reagentc @('/enable', '/osguid', $guid)
+        $rc = $LASTEXITCODE
+        Write-FogLog "  reagentc /enable /osguid ${guid}: $($out -join ' / ')"
+        $rc
+    } -1
+    if (0 -ne $exit) {
+        Send-FogWarning "The recovery partition was made, but Windows RE was not enabled (exit $exit). Run reagentc /enable as administrator in Windows."
     }
     $exit = Invoke-FogRecoveryStep { (Invoke-FogDiskpartRun (New-FogRecoveryMark $Firmware)).Exit } -1
     if (0 -ne $exit) {
