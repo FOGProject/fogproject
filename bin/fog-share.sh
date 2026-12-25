@@ -721,7 +721,7 @@ applySmb() {
             die "testparm refused the new configuration of Samba. Nothing was changed."
         fi
         printf 'WARNING: testparm finds an error in %s. It is not from the share, which is removed now.\n' "$SMB_CONF" >&2
-        printf 'Samba can keep the old shares until it reads a correct file. Correct it, then restart Samba.\n' >&2
+        printf 'Samba may keep or drop the shares until it reads a correct file. Correct it, then restart Samba.\n' >&2
     fi
     if [[ -n $name ]] && ! awk -v want="[$name]" -v path="path = $path" '
         /^\[/ { here = ($0 == want) }
@@ -971,10 +971,20 @@ applyNfsRemove() {
 # exportfs -o. Nothing tells the two apart. Prints the path of each.
 nfsLeftovers() {
     local files
-    files=" $(cat "$NFS_CONF" "${NFS_SHARES%/*}"/*.exports 2>/dev/null | grep -oE 'fsid=[0-9]+' | cut -d= -f2 | tr '\n' ' ')"
+    files=" $(for files in "$NFS_CONF" "${NFS_SHARES%/*}"/*.exports; do [[ ! -f $files ]] || exportLines "$files"; done | cut -d' ' -f1 | tr '\n' ' ')"
     nfsTable | awk -v files="$files" -v first="$FSID_FIRST" -v last="$FSID_LAST" '
         $1 != "-" && $1 + 0 >= first && $1 + 0 <= last && !index(files, " " $1 " ") {
             sub(/^[^ ]+ [^ ]+ /, ""); if (!seen[$0]++) print }'
+}
+# List the exports of nfsLeftovers with the command that ends them. Returns 1
+# when there is none. exportfs -ra makes the table new from the files, so it
+# ends an export that no file has.
+showLeftovers() {
+    local left
+    left=$(nfsLeftovers)
+    [[ -n $left ]] || return 1
+    printf 'These folders are shared over NFS now, but no exports file has a line for them:\n%s\n' "$left"
+    printf 'An earlier removal can have been stopped, or somebody shared them by hand. This ends them all: exportfs -ra\n'
 }
 
 # The first free fsid of the range. FOG has 0 and 1, and the installer gives
@@ -1096,7 +1106,8 @@ cmdList() {
                 printf "nfs  %s  %s  networks: %s%s\n", name, path, net, ((id, path) in now ? "" : off)
             }' kind=table <(nfsTable) kind=shares "$NFS_SHARES"
     )
-    if [[ -n $out ]]; then printf '%s\n' "$out"; else echo "There are no shares."; fi
+    [[ -z $out ]] || printf '%s\n' "$out"
+    showLeftovers || [[ -n $out ]] || echo "There are no shares."
 }
 
 # The dated copies of smb.conf that the first SMB share made.
@@ -1106,7 +1117,7 @@ smbCopies() {
 }
 
 cmdRemove() {
-    local name="${1:-}" new="" left
+    local name="${1:-}" new="" folder
     [[ $# -eq 1 ]] || die "'remove' needs one name. See --help."
     checkName "$name"
     takeLock
@@ -1114,6 +1125,9 @@ cmdRemove() {
     checkOwnFile "$NFS_SHARES"
     if smbNames | hasName "$name"; then
         requireServer smb
+        folder=$(awk -v want="[${name,,}]" '
+            /^\[/ { here = (tolower($0) == want) }
+            here && sub(/^ *path = /, "") { print; exit }' "$SMB_SHARES")
         # The last share takes the file and the include line with it. When the
         # include line is the administrator's own, the empty file stays.
         if [[ $(smbNames | wc -l) -gt 1 ]] || { hasAnyInclude "$SMB_CONF" && ! hasOurInclude "$SMB_CONF"; }; then
@@ -1128,17 +1142,18 @@ cmdRemove() {
         fi
     elif nfsNames | hasName "$name"; then
         requireServer nfs
+        folder=$(awk -v want="# share: ${name,,}" 'hit { print; exit } tolower($0) == want { hit = 1 }' "$NFS_SHARES" | exportLines -)
+        folder="${folder#* }"
         applyNfsRemove "$name"
     else
-        left=""
-        ! command -v exportfs >/dev/null 2>&1 || left=$(nfsLeftovers)
-        if [[ -n $left ]]; then
-            printf 'These folders are shared over NFS now, but no exports file has a line for them:\n%s\n' "$left"
-            printf 'An earlier removal can have been stopped, or somebody shared them by hand. This ends them all: exportfs -ra\n'
-        fi
+        showLeftovers
         die "There is no share with the name '$name'. See 'list'."
     fi
-    printf 'Removed the share %s. The folder and its files are still there.\n' "$name"
+    if [[ -d $folder ]]; then
+        printf 'Removed the share %s. The folder and its files are still there.\n' "$name"
+    else
+        printf 'Removed the share %s. Its folder %s does not exist now.\n' "$name" "$folder"
+    fi
 }
 
 # For lib/common/uninstall.sh: take both files and the include line out. Samba

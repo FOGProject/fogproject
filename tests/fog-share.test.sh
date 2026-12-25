@@ -383,6 +383,7 @@ run remove media
 is "$rc" 0 "remove works when smb.conf had a fault before"
 has "$out" "Error loading services." "what testparm reports is printed"
 has "$out" "WARNING: testparm finds an error" "the fault is said"
+has "$out" "may keep or drop the shares until it reads a correct file" "it does not say which of the two Samba does"
 is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "the share is gone from smb.conf"
 
 # testparm answers 0, but does not show the share as asked.
@@ -544,6 +545,43 @@ is "$(etab)" "$before" "no export is ended"
 exportfs -ra 2>/dev/null
 refused "There is no share with the name 'media'" remove media
 [[ $out != *"exportfs -ra"* ]] && ok || bad "nothing is listed when nothing is left"
+
+# list shows an export whose file is gone, and the command it names ends it.
+newServer
+run add nfs byhand "$media" --network 10.0.5.0/24
+run list
+[[ $out != *"exportfs -ra"* ]] && ok || bad "list: an export with a line is not left over"
+rm "$S/etc/exports.d/fog-shares.exports"
+printf '# %s 10.0.5.0/24(ro,fsid=1000)\n' "$media" >> "$S/etc/exports"
+run list
+is "$rc" 0 "list works with a left-over export"
+has "$out" "no exports file has a line for them:
+$media" "list shows the export, also beside a comment with its fsid"
+[[ $out != *"There are no shares"* ]] && ok || bad "list does not say that there are no shares"
+run add smb other "$media" --guest
+run list
+has "$out" "smb  other" "list shows the shares"
+has "$out" "exportfs -ra" "and the export below them"
+${out##*This ends them all: } 2>/dev/null
+[[ $(etab) != *"$media"* ]] && ok || bad "the command that list names ends the export"
+run list
+[[ $out != *"exportfs -ra"* ]] && ok || bad "then list shows no export"
+
+# The folder of a share is gone.
+newServer
+mkdir "$S/data/old one"
+run add smb a "$S/data/old one" --guest
+run add nfs b "$S/data/old one" --network 10.0.5.0/24
+rmdir "$S/data/old one"
+for name in A B; do
+    run remove "$name"
+    is "$rc" 0 "remove works without the folder: $name"
+    has "$out" "folder $S/data/old one does not exist now" "it says that the folder is gone: $name"
+    [[ $out != *"its files are still there"* ]] && ok || bad "it does not say that the files are there: $name"
+done
+run add smb a "$media" --guest
+run remove a
+has "$out" "The folder and its files are still there" "a folder that is there"
 
 # The administrator copied our line to their own file.
 newServer
