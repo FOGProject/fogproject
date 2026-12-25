@@ -54,7 +54,7 @@ $row = [
 $more = [];
 /** @var array<string, array> $wire */
 $wire = [];
-$read =static function (string $path) use (&$row, &$more, &$wire, $b): string {
+$read = static function (string $path) use (&$row, &$more, &$wire, $b): string {
     $collection = explode('?', substr($path, strlen('/api/v2')), 2)[0];
     $inventory = $collection === V2PeerExport::pathOf('inventory');
     if ($inventory && false === strpos($path, 'observations=1')) {
