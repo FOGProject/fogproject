@@ -2536,6 +2536,9 @@ msgstr ""
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
 msgstr ""
 
+msgid "An edit that changes the link also takes the stored role or user group away. The caller must hold what that one gives too. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 #, fuzzy
 msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
@@ -5430,6 +5433,9 @@ msgstr "Usuwa instancję agenta dla systemu operacyjnego podanego w treści żą
 #, fuzzy
 msgid "Deleting"
 msgstr "Usuń"
+
+msgid "Deleting an account that holds a permission or a site the caller does not hold answers 403, and nothing is deleted."
+msgstr ""
 
 msgid "Deleting remote file"
 msgstr "Usuwanie pliku zdalnego"
@@ -16742,6 +16748,9 @@ msgstr ""
 msgid "Takes a list of names and returns an id for each: the existing object where the name is already taken, a newly created one otherwise. That pattern is often called an upsert -- update or insert -- and because the object may not exist yet it matches on the name rather than on an id. Safe to send repeatedly: the same names give the same ids back and no duplicates are made. Group only; every other class answers 400."
 msgstr "Przyjmuje listę nazw i zwraca ID każdej z nich: istniejący obiekt, jeśli nazwa jest już zajęta, lub nowo utworzony. Taki wzorzec nazywa się często upsert (aktualizacja lub wstawienie). Ponieważ obiekt może jeszcze nie istnieć, dopasowanie odbywa się według nazwy, a nie ID. Można bezpiecznie ponawiać: te same nazwy dadzą te same ID i nie powstaną duplikaty. Dostępne tylko dla grup; inne klasy zwracają 400."
 
+msgid "Taking away a role or a user group that gives a permission or a site the caller does not hold answers 403, and nothing is deleted."
+msgstr ""
+
 msgid "Target"
 msgstr "Cel"
 
@@ -22210,6 +22219,10 @@ msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
 msgid "You cannot change how an account signs in when it has access that you do not have."
 msgstr ""
 
+#, fuzzy
+msgid "You cannot delete an account that has access that you do not have."
+msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
+
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
 msgstr "Nie masz uprawnienia dostępu do tego elementu."
@@ -22222,6 +22235,18 @@ msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot take a user out of a user group that grants a site you do not belong to."
+msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
+
+#, fuzzy
+msgid "You cannot take away a role that grants a permission you do not hold."
+msgstr "Nie masz uprawnienia dostępu do tego elementu."
+
+#, fuzzy
+msgid "You cannot take away a role that grants a site you do not belong to."
+msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
 
 msgid "You do not have permission to access this item."
 msgstr "Nie masz uprawnienia dostępu do tego elementu."
