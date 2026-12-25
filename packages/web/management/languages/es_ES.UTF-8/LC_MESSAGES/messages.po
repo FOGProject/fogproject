@@ -1902,6 +1902,10 @@ msgid "A selected group does not exist"
 msgstr "Método no existe"
 
 #, fuzzy
+msgid "A selected group is no longer visible in the source export."
+msgstr "Método no existe"
+
+#, fuzzy
 msgid "A selected host does not exist."
 msgstr "Método no existe"
 
@@ -3061,6 +3065,10 @@ msgstr "tipo de tarea no es válida"
 
 msgid "An API error. Branch on `code`. `error` repeats `detail` for clients written before the problem document."
 msgstr ""
+
+#, fuzzy
+msgid "An Apply is already running."
+msgstr "Una imagen ya existe con este nombre!"
 
 msgid "An HTML anchor to the object: \"Name - (id)\"."
 msgstr ""
@@ -4845,6 +4853,14 @@ msgstr "Guardar cambios"
 msgid "Changed while hashing, keeping the last known hash"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Changed: %1$s. Not changed: %2$s."
+msgstr "creado por el usuario"
+
+#, fuzzy, php-format
+msgid "Changed: %s."
+msgstr "Guardar cambios"
+
 msgid "Changing a retention window requires the audit manage permission"
 msgstr ""
 
@@ -5008,11 +5024,17 @@ msgstr "General"
 msgid "Choose a profile file."
 msgstr "General"
 
+msgid "Choose a schedule from 5 minutes to 24 hours and at least one resource."
+msgstr ""
+
 #, fuzzy
 msgid "Choose a site for the session."
 msgstr "Versión del sistema"
 
 msgid "Choose a site. You belong to more than one."
+msgstr ""
+
+msgid "Choose a site. You cannot manage the site that is set now."
 msgstr ""
 
 #, fuzzy
@@ -5404,6 +5426,12 @@ msgstr "No hay grupos en este servidor."
 msgid "Complete"
 msgstr ""
 
+msgid "Complete a successful manual Apply from this pairing before enabling a schedule."
+msgstr ""
+
+msgid "Complete a successful manual Apply from this pairing first."
+msgstr ""
+
 #, fuzzy
 msgid "Completed"
 msgstr "suprimido"
@@ -5411,6 +5439,10 @@ msgstr "suprimido"
 #, fuzzy
 msgid "Completed Time"
 msgstr "suprimido"
+
+#, fuzzy
+msgid "Completed with items to review"
+msgstr "No hay grupos en este servidor."
 
 msgid "Computed field. Returned by the API but not a column, and not settable."
 msgstr ""
@@ -5515,6 +5547,9 @@ msgstr ""
 msgid "Confirm the pin of the source before you save a token."
 msgstr ""
 
+msgid "Confirm the source certificate using manual Apply."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Confirm you would like to delete this %s"
 msgstr "Error: No se pudo descargar kernel"
@@ -5554,6 +5589,10 @@ msgstr "tarea no válido"
 #, php-format
 msgid "Conflict: %s %d %s (%s)"
 msgstr ""
+
+#, fuzzy
+msgid "Conflicts"
+msgstr "tarea no válido"
 
 #, fuzzy
 msgid "Connection history"
@@ -5657,6 +5696,10 @@ msgstr "No se ha podido destruir nodo de almacenamiento"
 #, fuzzy
 msgid "Could not boot the WinPE task media."
 msgstr "No se pudo leer el archivo tmp."
+
+#, fuzzy
+msgid "Could not check"
+msgstr "No se pudo crear la impresora"
 
 #, fuzzy
 msgid "Could not check for the catch-all site, so the change is refused"
@@ -5890,6 +5933,9 @@ msgstr "No se pudo leer el archivo tmp."
 #, fuzzy
 msgid "Could not stage the uploaded file"
 msgstr "No se pudo leer el archivo tmp."
+
+msgid "Could not start the scheduled Remote FOG Apply worker."
+msgstr ""
 
 #, fuzzy
 msgid "Could not update host"
@@ -7183,6 +7229,9 @@ msgstr ""
 msgid "Dropped"
 msgstr "Caído"
 
+msgid "Due"
+msgstr ""
+
 msgid "Duplex"
 msgstr ""
 
@@ -7318,6 +7367,10 @@ msgid "Enable on all hosts"
 msgstr "habilitado"
 
 #, fuzzy
+msgid "Enable scheduled Apply"
+msgstr "Eliminar seleccionado"
+
+#, fuzzy
 msgid "Enable selected"
 msgstr "Eliminar seleccionado"
 
@@ -7408,6 +7461,13 @@ msgstr ""
 
 msgid "Enter an address to send the test email to."
 msgstr ""
+
+msgid "Enter an interval and destination site."
+msgstr ""
+
+#, fuzzy
+msgid "Enter valid source group IDs."
+msgstr "Imagen"
 
 #, fuzzy
 msgid "Entry Type"
@@ -7901,6 +7961,9 @@ msgstr ""
 msgid "FOG channel"
 msgstr "Núcleo"
 
+msgid "FOG could not check if WIM imaging is ready for this task."
+msgstr ""
+
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
@@ -8135,6 +8198,10 @@ msgstr ""
 #, php-format
 msgid "FTP login rejected by %s"
 msgstr ""
+
+#, fuzzy
+msgid "FTP path"
+msgstr "Camino"
 
 #, fuzzy
 msgid "Fail"
@@ -9865,6 +9932,9 @@ msgstr ""
 msgid "Hosts with this model"
 msgstr "no dentro de este"
 
+msgid "Hosts, MAC addresses, and inventory"
+msgstr ""
+
 #, fuzzy
 msgid "Hosts:"
 msgstr "Hospedadores"
@@ -9929,6 +9999,10 @@ msgstr "IP"
 
 msgid "IP Passed is incorrect"
 msgstr "Pasado IP es incorrecta"
+
+#, fuzzy
+msgid "IP address"
+msgstr "Dirección IP ha cambiado"
 
 #, fuzzy
 msgid "IP version"
@@ -11026,6 +11100,10 @@ msgid "Interruption or wait recorded"
 msgstr ""
 
 #, fuzzy
+msgid "Interval in minutes"
+msgstr "minutos"
+
+#, fuzzy
 msgid "Invalid"
 msgstr "identificación invalida"
 
@@ -11719,6 +11797,10 @@ msgstr "Exitoso"
 msgid "Last Used"
 msgstr "Creado"
 
+#, fuzzy
+msgid "Last attempt"
+msgstr "Activo"
+
 msgid "Last check-in"
 msgstr ""
 
@@ -11783,6 +11865,10 @@ msgstr "Creado"
 #, fuzzy, php-format
 msgid "Last service cycle: %s"
 msgstr "Creado"
+
+#, fuzzy
+msgid "Last success"
+msgstr "actualización Valoración falló"
 
 #, fuzzy
 msgid "Last successful update"
@@ -11850,6 +11936,9 @@ msgid "Leave blank to keep the current password"
 msgstr ""
 
 msgid "Leave empty for a site that hosts are pinned to by hand."
+msgstr ""
+
+msgid "Leave empty for all visible records. When hosts are selected, the chosen groups include their visible hosts."
 msgstr ""
 
 msgid "Leave empty or enter 0 for unlimited image pulls."
@@ -12257,6 +12346,10 @@ msgstr ""
 #, fuzzy
 msgid "Loading data to field"
 msgstr "La carga de datos de campo de %s"
+
+#, fuzzy
+msgid "Loading, please wait..."
+msgstr "macs pendientes"
 
 #, fuzzy
 msgid "Loading..."
@@ -13282,6 +13375,10 @@ msgid "Next Run"
 msgstr ""
 
 #, fuzzy
+msgid "Next due"
+msgstr "No un número"
+
+#, fuzzy
 msgid "Next problem"
 msgstr "No un número"
 
@@ -13459,6 +13556,10 @@ msgstr "Una imagen ya existe con este nombre!"
 #, fuzzy
 msgid "No enabled storage node record is on this machine"
 msgstr "Una imagen ya existe con este nombre!"
+
+#, fuzzy
+msgid "No enabled storage node takes captures."
+msgstr "Lista de host"
 
 #, fuzzy
 msgid "No error report was recorded for this task."
@@ -13644,6 +13745,10 @@ msgid "No lease"
 msgstr ""
 
 #, fuzzy
+msgid "No limit"
+msgstr "Nombre del módulo"
+
+#, fuzzy
 msgid "No link established to the database"
 msgstr "Haga clic en el botón para exportar la base de datos."
 
@@ -13658,6 +13763,9 @@ msgstr "Ningún archivo fue subido"
 #, fuzzy
 msgid "No longer in the export of this server"
 msgstr "No hay grupos en este servidor."
+
+msgid "No longer visible"
+msgstr ""
 
 msgid "No mac addresses to be removed"
 msgstr ""
@@ -13975,6 +14083,10 @@ msgid "No such boot PIN."
 msgstr ""
 
 #, fuzzy
+msgid "No such boot media."
+msgstr "Imagen"
+
+#, fuzzy
 msgid "No such delivery."
 msgstr "Imagen"
 
@@ -14252,6 +14364,10 @@ msgstr ""
 
 msgid "Not cached: the cache reads only the public winget source."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Not changed: %s."
+msgstr "Imagen"
 
 #, fuzzy
 msgid "Not checked"
@@ -15222,6 +15338,10 @@ msgstr "Otro Etiqueta 1"
 msgid "Other Tag #2"
 msgstr "Otros Tag 2"
 
+#, fuzzy
+msgid "Other storage nodes are not shown"
+msgstr "No se pudo leer el archivo temporal"
+
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
 
@@ -15248,6 +15368,9 @@ msgid "PHP extension zip is not installed; re-run the FOG installer"
 msgstr ""
 
 msgid "PHP has no mail command. Set sendmail_path in php.ini."
+msgstr ""
+
+msgid "PHP upload limit"
 msgstr ""
 
 msgid "PIN"
@@ -15432,6 +15555,22 @@ msgstr ""
 #, fuzzy
 msgid "Paused"
 msgstr "Usuario"
+
+msgid "Paused because a selected group is no longer in the source export."
+msgstr ""
+
+msgid "Paused because the pairing changed or the source refused the request. Run a manual Apply, then save the schedule again."
+msgstr ""
+
+msgid "Paused because the run failed several times. See fogsyncreplicator.log in the Log Viewer."
+msgstr ""
+
+#, fuzzy
+msgid "Paused because the source export was invalid or incomplete several times."
+msgstr "Método no existe"
+
+msgid "Paused because the user or permissions are unavailable."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "Paused: the grant request failed: %s"
@@ -17712,6 +17851,9 @@ msgstr "Nombre snapin"
 msgid "Run With interpreter."
 msgstr ""
 
+msgid "Run as"
+msgstr ""
+
 msgid "Run before software"
 msgstr ""
 
@@ -17841,6 +17983,10 @@ msgstr ""
 msgid "Save order"
 msgstr ""
 
+#, fuzzy
+msgid "Save schedule"
+msgstr "Programar"
+
 msgid "Save the pairing token before using this source for agent approval."
 msgstr ""
 
@@ -17905,6 +18051,18 @@ msgstr "Programador"
 #, fuzzy
 msgid "Schedule Power"
 msgstr "Programador"
+
+#, fuzzy
+msgid "Schedule saved."
+msgstr "Programador"
+
+#, fuzzy
+msgid "Scheduled Apply"
+msgstr "Programar"
+
+#, fuzzy
+msgid "Scheduled Apply runs on the main server."
+msgstr "No hay grupos en este servidor."
 
 #, fuzzy
 msgid "Scheduled Power Management Tasks"
@@ -18770,6 +18928,12 @@ msgstr "actualización de servicio no pudo"
 msgid "Set on all"
 msgstr "actualización de servicio no pudo"
 
+msgid "Set the IP address of this storage node first. \"Turn on for WIM imaging\" does not change a node with no address."
+msgstr ""
+
+msgid "Set the TLS pin of this storage node first. \"Turn on for WIM imaging\" does not change a node with no pin."
+msgstr ""
+
 #, fuzzy
 msgid "Set the catch-all site"
 msgstr "No se pudo crear Complemento de empleo"
@@ -19583,12 +19747,19 @@ msgid "Source Images Fail"
 msgstr "Carga ha fallado: %s"
 
 #, fuzzy
+msgid "Source group IDs"
+msgstr "Imagen"
+
+#, fuzzy
 msgid "Source host"
 msgstr "anfitrión"
 
 #, fuzzy
 msgid "Source host ID"
 msgstr "Carga ha fallado: %s"
+
+msgid "Source or database unavailable. A retry is scheduled."
+msgstr ""
 
 #, fuzzy
 msgid "Source value"
@@ -20175,6 +20346,10 @@ msgid "Success. No object or message is returned; the body is a placeholder (\"\
 msgstr ""
 
 #, fuzzy
+msgid "Successful"
+msgstr "Exitoso"
+
+#, fuzzy
 msgid "Successfully deleted"
 msgstr "actualizado exitosamente"
 
@@ -20292,6 +20467,9 @@ msgstr ""
 msgid "TLS Pin"
 msgstr ""
 
+msgid "TLS pin"
+msgstr ""
+
 #, fuzzy
 msgid "TLS pin for remote FOG servers"
 msgstr "No hay grupos en este servidor."
@@ -20329,6 +20507,10 @@ msgstr ""
 
 msgid "Takes a list of names and returns an id for each: the existing object where the name is already taken, a newly created one otherwise. That pattern is often called an upsert -- update or insert -- and because the object may not exist yet it matches on the name rather than on an id. Safe to send repeatedly: the same names give the same ids back and no duplicates are made. Group only; every other class answers 400."
 msgstr ""
+
+#, fuzzy
+msgid "Takes captures"
+msgstr "Creado"
 
 msgid "Target"
 msgstr ""
@@ -20852,6 +21034,9 @@ msgstr "tipo de tarea no es válida"
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "No se pudo leer el archivo temporal"
 
+msgid "The Apply lock was lost."
+msgstr ""
+
 msgid "The CA certificate path is too long (255 characters max)"
 msgstr ""
 
@@ -20950,6 +21135,10 @@ msgstr[1] "Ningún archivo fue subido"
 #, fuzzy
 msgid "The HTTPS certificate has expired"
 msgstr "Ningún archivo fue subido"
+
+#, fuzzy
+msgid "The HTTPS pairing is unavailable."
+msgstr "Nombre del grupo de almacenamiento"
 
 msgid "The ID token carries no subject"
 msgstr ""
@@ -22451,6 +22640,10 @@ msgstr ""
 msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
 
+#, php-format
+msgid "The last run failed. A retry is scheduled, and the schedule pauses after %d failures."
+msgstr ""
+
 msgid "The leaf followed by the agent CA, PEM."
 msgstr ""
 
@@ -22965,6 +23158,9 @@ msgstr ""
 msgid "The pairing changed. Compare settings again."
 msgstr ""
 
+msgid "The pairing needs a new manual Apply."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The parent %s is not a submenu in the file or on this server."
 msgstr "No hay grupos en este servidor."
@@ -23073,11 +23269,19 @@ msgstr "tipo de tarea no es válida"
 msgid "The pattern is longer than 250 characters."
 msgstr "no ha logrado ahorrar"
 
+#, fuzzy, php-format
+msgid "The pause of the schedule for %1$s could not be audited: %2$s"
+msgstr "No se pudo leer el archivo temporal"
+
 msgid "The payload bytes."
 msgstr ""
 
 msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
 msgstr ""
+
+#, fuzzy
+msgid "The permissions of the schedule user could not be read."
+msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -23474,8 +23678,28 @@ msgstr "está protegido, no se permite la eliminación"
 msgid "The saved token cannot be read. Save it again."
 msgstr "No se pudo leer el archivo temporal"
 
+#, fuzzy
+msgid "The schedule change could not be audited."
+msgstr "se ha actualizado correctamente"
+
+#, fuzzy
+msgid "The schedule changed during the read."
+msgstr "No se pudo leer el archivo temporal"
+
 msgid "The schedule needs five fields: minute, hour, day of month, month and day of week"
 msgstr ""
+
+#, fuzzy
+msgid "The schedule user is disabled or no longer exists."
+msgstr "Impresora ya existe"
+
+#, fuzzy
+msgid "The scheduled Apply could not be audited."
+msgstr "se ha actualizado correctamente"
+
+#, fuzzy, php-format
+msgid "The scheduled Apply from %1$s failed: %2$s"
+msgstr "imagen actualizada"
 
 #, fuzzy
 msgid "The scope is outside what this client may request."
@@ -23666,6 +23890,9 @@ msgstr ""
 msgid "The setting for this file is empty."
 msgstr "tipo de tarea no es válida"
 
+msgid "The settings changed after the list was made. Nothing was changed. Check the new list."
+msgstr ""
+
 #, fuzzy
 msgid "The settings could not be encoded."
 msgstr "se ha actualizado correctamente"
@@ -23834,6 +24061,10 @@ msgid "The source accepts the token. It offers %1$d images, %2$d ready to pull."
 msgstr ""
 
 #, fuzzy
+msgid "The source address could not be resolved."
+msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
 msgid "The source answers with the confirmed pin."
 msgstr "La dirección MAC ya está en uso por otro host"
 
@@ -23848,6 +24079,10 @@ msgstr "Método no existe"
 #, fuzzy
 msgid "The source does not list this image."
 msgstr "Método no existe"
+
+#, fuzzy
+msgid "The source export is temporarily unavailable."
+msgstr "No hay grupos en este servidor."
 
 #, fuzzy
 msgid "The source firmware cache manifest is incomplete."
@@ -23885,6 +24120,10 @@ msgstr "Impresora ya existe"
 
 msgid "The source no longer lists this image. The image stays disabled until a pull finishes."
 msgstr ""
+
+#, fuzzy
+msgid "The source pairing or export requires review."
+msgstr "La dirección MAC ya está en uso por otro host"
 
 #, fuzzy
 msgid "The source presents a different pin."
@@ -24344,6 +24583,14 @@ msgid "There is a host in a tasking"
 msgstr "Hay una gran cantidad en una tarea"
 
 #, fuzzy
+msgid "There is no enabled storage node for this image."
+msgstr "Una imagen ya existe con este nombre!"
+
+#, fuzzy
+msgid "There is no enabled storage node."
+msgstr "nodo de almacenamiento"
+
+#, fuzzy
 msgid "There is no filter to save"
 msgstr "no ha logrado ahorrar"
 
@@ -24425,6 +24672,9 @@ msgid "These plugins are still installed on disk, so forgetting them would achie
 msgstr ""
 
 msgid "These rules name this manufacturer. A manufacturer that a rule names cannot be deleted. Remove or move the rules on the page of their hardware model."
+msgstr ""
+
+msgid "These settings will be turned on. They apply to every image, snapin and boot file on the storage node, not only to WIM images."
 msgstr ""
 
 #, fuzzy
@@ -25221,6 +25471,9 @@ msgstr ""
 msgid "This storage node already has that address"
 msgstr "Una imagen ya existe con este nombre!"
 
+msgid "This storage node is this server. Set up HTTPS for this server first. \"Turn on for WIM imaging\" does not change a node with no pin."
+msgstr ""
+
 msgid "This subnet overlaps a DHCP scope."
 msgstr ""
 
@@ -25522,6 +25775,16 @@ msgstr ""
 msgid "Trying image verification for"
 msgstr "replicador de imagen"
 
+#, fuzzy
+msgid "Turn On WIM Imaging Fail"
+msgstr "Carga ha fallado: %s"
+
+msgid "Turn On WIM Imaging Success"
+msgstr ""
+
+msgid "Turn on"
+msgstr ""
+
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file."
 msgstr ""
@@ -25533,6 +25796,10 @@ msgstr ""
 #, fuzzy
 msgid "Turn on Serve images over HTTPS on the master node."
 msgstr "Reiniciar"
+
+#, fuzzy
+msgid "Turn on for WIM imaging"
+msgstr "Clientela"
 
 msgid "Turn these settings on in FOG Settings."
 msgstr ""
@@ -26194,6 +26461,10 @@ msgstr "Se requiere un nombre de imagen!"
 msgid "Update offered only"
 msgstr "Avanzada Menú Inicio de sesión"
 
+#, fuzzy
+msgid "Updated"
+msgstr "Actualizar"
+
 #, php-format
 msgid "Updated %1$d field(s) on %2$d host(s)."
 msgstr ""
@@ -26669,6 +26940,10 @@ msgstr "Asociación para la imagen"
 msgid "WIM File"
 msgstr "Archivo"
 
+#, fuzzy
+msgid "WIM Imaging Readiness Fail"
+msgstr "actualización de la impresora ha fallado!"
+
 #, fuzzy, php-format
 msgid "WIM capture needs \"Accept captures over HTTPS\" on the storage node %s."
 msgstr "Reiniciar"
@@ -26697,6 +26972,9 @@ msgstr "No se pudo leer el archivo tmp."
 msgid "WIM imaging found no usable storage node for this task."
 msgstr ""
 
+msgid "WIM imaging is not ready for this task. The computer can refuse it when it boots."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "WIM imaging needs \"Serve images over HTTPS\" on the storage node %s."
 msgstr "Reiniciar"
@@ -26717,6 +26995,10 @@ msgstr ""
 
 msgid "WIM imaging needs an x86_64 client: wimboot does not run on ARM or 32-bit UEFI."
 msgstr ""
+
+#, fuzzy
+msgid "WIM imaging readiness"
+msgstr "Transferencia de imágenes Entrar"
 
 msgid "WIM tasks do not support firmware-first deploys."
 msgstr ""
@@ -26846,6 +27128,10 @@ msgstr "Servidor web"
 
 #, fuzzy
 msgid "Web address"
+msgstr "Dirección IP ha cambiado"
+
+#, fuzzy
+msgid "Web address and TLS pin"
 msgstr "Dirección IP ha cambiado"
 
 msgid "Web certificate SPKI (SHA-256)"
@@ -27079,6 +27365,10 @@ msgid "WinPE Boot Media Update Success"
 msgstr "Actualizar impresora"
 
 #, fuzzy
+msgid "WinPE boot media"
+msgstr "Menú iPXE"
+
+#, fuzzy
 msgid "WinPE boot media added!"
 msgstr "Nombre del núcleo"
 
@@ -27268,6 +27558,9 @@ msgid "You cannot assign a role that grants a site you do not belong to."
 msgstr "Haga clic en el botón para exportar la base de datos."
 
 msgid "You cannot change how an account signs in when it has access that you do not have."
+msgstr ""
+
+msgid "You cannot configure scheduled Apply."
 msgstr ""
 
 msgid "You cannot disable your own account."
@@ -29504,10 +29797,6 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "FOG password"
 #~ msgstr "La gestión de contraseñas"
-
-#, fuzzy
-#~ msgid "FTP Path"
-#~ msgstr "Camino"
 
 #, fuzzy
 #~ msgid "Failed to add/update snapin file"
