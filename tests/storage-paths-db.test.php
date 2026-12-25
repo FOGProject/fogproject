@@ -362,4 +362,15 @@ try {
         && 1 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $deletedPool")->fetchColumn());
 }
 
+$pdo->exec("UPDATE deletedObjects SET doSnapshot = '{broken' WHERE doType = 'image' AND doObjectID = 904");
+try {
+    StoragePaths::removePool(1, $deletedPool);
+    $t->check('an unreadable image in Recently Deleted keeps its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('an unreadable image in Recently Deleted is named and keeps its pool',
+        false !== strpos($e->getMessage(), 'protected capture')
+        && false !== strpos($e->getMessage(), 'Recently Deleted')
+        && 1 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $deletedPool")->fetchColumn());
+}
+
 $t->finish();

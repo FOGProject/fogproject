@@ -989,10 +989,18 @@ class StoragePaths extends FOGBase
                 throw new \RuntimeException(_('An image is using this storage pool'));
             }
             $entries = self::statement(
-                "SELECT doSnapshot FROM deletedObjects WHERE doType = 'image' FOR UPDATE"
+                "SELECT doName, doSnapshot FROM deletedObjects WHERE doType = 'image' FOR UPDATE"
             );
-            while (false !== ($json = $entries->fetchColumn())) {
-                $snapshot = json_decode((string)$json, true, 512, JSON_THROW_ON_ERROR);
+            while ($entry = $entries->fetch(\PDO::FETCH_ASSOC)) {
+                $failure = sprintf(_('The copy of %s in Recently Deleted cannot be read'), $entry['doName']);
+                try {
+                    $snapshot = json_decode((string)$entry['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
+                } catch (\JsonException $e) {
+                    throw new \RuntimeException($failure, 0, $e);
+                }
+                if (!is_array($snapshot)) {
+                    throw new \RuntimeException($failure);
+                }
                 $paths = array_column((array)($snapshot['tables']['imageOnNode'] ?? []), 'ionPathID');
                 if (in_array($pathID, array_map('intval', $paths), true)) {
                     throw new \RuntimeException(_('An image in Recently Deleted is using this storage pool'));
