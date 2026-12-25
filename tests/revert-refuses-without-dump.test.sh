@@ -11,12 +11,13 @@
 # webroot), so "no dump" is a state that really happens and the wrong behavior
 # there is an unbootable server rather than an inconvenience.
 #
-# Three cases, run against a fake install under a temporary directory with
+# Four cases, run against a fake install under a temporary directory with
 # stub mysql/mysqldump/systemctl on PATH, so nothing real is touched:
 #
 #   A  no dump at all      -> exits non-zero having invoked NOTHING
 #   B  only a 1.6-era dump -> refuses, naming the marker that gave it away
 #   C  a 1.5-era dump      -> --dry-run prints the whole plan and changes nothing
+#   D  the same, for real  -> restores a web backup that an unfinished run marked
 #
 # A and B run WITHOUT --dry-run and with --yes, on purpose. A dry run would
 # prove only that --dry-run works; what is being pinned is that the guards stop
@@ -296,6 +297,20 @@ hasnt "$calls" "mysqldump" "C18. mysqldump was not run"
 # The only thing a dry run may do is the read-only credential probe, which has
 # to happen for the plan to be honest about whether the revert can work.
 has "$calls" "--execute=SELECT 1" "C19. the read-only credential probe still ran"
+
+# ---------------------------------------------------------------------------
+# D. A real revert from the backup of an installer run that did not finish.
+#    Such a backup holds .fog-web-incomplete (#3824). The tree comes back, and
+#    the marker does not go into the live web folder.
+# ---------------------------------------------------------------------------
+echo "  D. a real revert from a marked web backup"
+rm -rf "$PROG/customizations"
+touch "$WEBBAK/.fog-web-incomplete"
+runrevert --yes
+is "$rc" "0" "D1. exits zero"
+is "$(cat "$WEBTREE/MARKER" 2>/dev/null)" "restored 1.5 tree" "D2. the 1.5 tree is the live web folder"
+absent "$WEBTREE/.fog-web-incomplete" "D3. the marker is not in the live web folder"
+exists "$WEBBAK/.fog-web-incomplete" "D4. the backup keeps it"
 
 echo
 echo "  $PASS passed, $FAIL failed"

@@ -139,10 +139,11 @@ itself. Check these first, and stop if any is missing.
    `bin/revertfog.sh --list` answers the stronger question of whether it is
    restorable.
 3. **Do not re-run `installfog.sh` after a failed upgrade before reverting.**
-   The second run overwrites `fog_web_<ver>.BACKUP` with the 1.6 tree and adds
-   a second dump that is 1.6-era. The database dump is still recoverable — the
-   script picks the newest *usable* one, not simply the newest — but the 1.5
-   web tree is gone and has to come back from a 1.5 checkout.
+   The second run adds a second dump that is 1.6-era. The database dump is still
+   recoverable — the script picks the newest *usable* one, not simply the
+   newest. The 1.5 web tree is kept too: the second run renames its backup to
+   `fog_web_<1.5 version>.BACKUP`. An installer from before GH-2000 replaced it
+   with the 1.6 tree, and then it has to come back from a 1.5 checkout.
 4. **Keep a 1.5 checkout.** `revertfog.sh` restores data; only 1.5's own
    `installfog.sh` puts 1.5 code back in service.
 5. **Take your own backup as well.** `DB_backup_path` defaults to `/home/`, on

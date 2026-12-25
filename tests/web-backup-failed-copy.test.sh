@@ -13,6 +13,10 @@
 # stub: the service manager, and the cp or mv that has to fail. So the order of
 # the copy, the renames and the removals is the installer's own.
 #
+# A second run after a stopped one is tested to the last line of
+# configureHttpd(). It used to delete the only good copy: the backup of the
+# stopped run has the same name, and the web folder is half built by then.
+#
 # No root, no network, no FOG install.
 #
 # Usage: bash tests/web-backup-failed-copy.test.sh
@@ -50,8 +54,14 @@ _ensureCustomizationsTree() { :; }
 # A step after the plugin notice, --oldcopy and management/other, which read the
 # backup. Exit 42 says that the installer went on past the backup.
 writeFogConfig() { exit 42; }
+# offerRevert() runs on exit, as in installfog.sh. The checkout has moved since
+# the last good install, so it names the older installer unless it is told not
+# to.
+repoGit() { echo 2222222; }
+schemaStateInDB() { :; }
 
 version="1.8.0-test"
+marker=".fog-web-incomplete"
 systemctl=yes
 WEB_server_engine=httpd
 FOG_install_lang=no
@@ -74,8 +84,15 @@ reset() {
     exitFail=""
     failcp=""
     failmv=""
-    mkdir -p "$WEB_docroot" "$box/backups" "$fogprogramdir/cache" \
+    failssl=""
+    full=""
+    apachelogdir="$box"
+    apacheerrlog="$box"
+    apacheacclog="$box"
+    FOG_git_path="$box/repo"
+    mkdir -p "$WEB_docroot" "$box/backups" "$fogprogramdir/cache" "$FOG_git_path/.git" \
         "$webdirsrc/lib/plugins/hostext" "$webdirsrc/management/other" "$webdirsrc/commons"
+    echo "FOG_last_good_commit='1111111'" > "$fogprogramdir/.fogsettings"
     echo new > "$webdirsrc/index.php"
     echo "max_input_vars = 1000" > "$phpini"
 }
@@ -87,14 +104,39 @@ mkweb() {
     echo "$2" > "$1/management/other/logo.png"
     printf "define('FOG_VERSION', '%s');\n" "${3:-$version}" > "$1/commons/version.php"
 }
-# Runs the step. $failcp is how the backup copy fails, $failmv is a pattern for
-# the "source > destination" of the rename that fails. $seen is what
-# bin/revertfog.sh would list as a backup while the copy runs.
+# Runs the step. $failcp is how a copy fails: "once" and "half" are the backup
+# copy, "new" is the copy of the new files, which stops the installer after the
+# web folder is gone, and "other" is the copy of the admin's files from the
+# backup. $failmv is a pattern for the "source > destination" of the rename that
+# fails. $seen is what bin/revertfog.sh would list as a backup while the copy
+# runs. With $full the step runs to its end, and $failssl stops it at
+# createSSLCA, the last step that reads the backup.
 run() {
     seen="$work/seen"
     : > "$seen"
+    rm -f "$work/marked-at-ssl"
     out=$(
+        trap 'offerRevert $?' EXIT
+        if [[ -n $full ]]; then
+            systemctl() { return 0; }
+            writeFogConfig() { : > "$1"; }
+            downloadfiles() { :; }
+            createSSLCA() {
+                [[ -f $backup/$marker ]] && : > "$work/marked-at-ssl"
+                [[ -z $failssl ]] || exit 1
+            }
+            _warnPhpUploadOverrides() { :; }
+            _phpScanDir() { :; }
+            chown() { :; }
+            # The step links the web folder into a real /var/www.
+            ln() { [[ ${*: -1} == /var/www/* ]] || command ln "$@"; }
+        fi
         cp() {
+            if [[ $failcp == new && $2 == "$webdirsrc"/* ]]; then
+                command cp "$webdirsrc/index.php" "$webdirdest/"
+                return 1
+            fi
+            [[ $failcp == other && $2 == */management/other/* ]] && return 1
             if [[ $1 != -RT ]]; then
                 command cp "$@"
                 return
@@ -128,7 +170,10 @@ run() {
     rc=$?
 }
 holds() { [[ $(cat "$1/index.php" 2>/dev/null) == "$2" ]]; }
-entries() { find "$box/backups" -mindepth 1 -maxdepth 1 | wc -l; }
+entries() { find "$DB_backup_path" -mindepth 1 -maxdepth 1 | wc -l; }
+# The backup under the dated name that a kept backup of this release gets.
+dated() { find "$DB_backup_path" -maxdepth 1 -name "fog_web_${version}_*.BACKUP"; }
+unmarked() { [[ -d $1 && -z $(find "$1" -name "$marker") ]]; }
 
 # The installer stopped, said so, and left the web folder $1 alone.
 stopped() {
@@ -142,6 +187,12 @@ stopped() {
     check "the message names both folders" $?
     [[ $out == *"Free disk space, or fix the error above, then run the installer again."* ]]
     check "the message says what to do" $?
+    [[ $out == *"-B <folder> (--backuppath)"* ]]
+    check "the message names the option for another disk" $?
+    [[ $out == *"The web service, PHP-FPM and the FOG"*"services are stopped."* ]]
+    check "the message says what is stopped" $?
+    [[ $out != *"checkout --detach"* && $out != *"already"*"restored by this run"* ]]
+    check "an older installer is not offered" $?
 }
 
 # --- the copy fails at once --------------------------------------------------
@@ -154,6 +205,8 @@ stopped "$webdirdest"
 check "the message shows the error" $?
 [[ $(entries) -eq 0 ]]
 check "nothing is left in the backup folder" $?
+[[ $out != *"left these folders"* && $out != *"could not be moved back"* ]]
+check "the message names no folder that is not there" $?
 
 # --- the copy fails half way -------------------------------------------------
 reset "copy fails half way"
@@ -180,6 +233,8 @@ holds "$backup" earlier && [[ -f $backup/management/other/logo.png ]]
 check "the earlier backup stays" $?
 [[ -d "$box/backups/fog_web_${version}.partial.other0" && $(entries) -eq 2 ]]
 check "only the folder of this run is removed" $?
+[[ $out == *"FOG does not delete them:"*"$box/backups/fog_web_${version}.partial.other0"* ]]
+check "the message names the folder of the other run" $?
 
 # --- -X does not go on past a failed backup ----------------------------------
 reset "copy fails under -X"
@@ -189,14 +244,36 @@ failcp=half
 run
 stopped "$webdirdest"
 
-# --- no temporary folder can be made -----------------------------------------
+# --- the backup folder is gone since the last run ----------------------------
 reset "the backup folder does not exist"
 mkweb "$webdirdest" live
 rm -rf "$box/backups"
 run
+[[ $rc -eq 42 && $out == *"Backing up old data"*"...OK"* ]]
+check "the installer makes it and goes on" $?
+holds "$backup" live && holds "$webdirdest" new
+check "the web folder is backed up and replaced" $?
+
+reset "the backup folder cannot be made"
+mkweb "$webdirdest" live
+echo file > "$box/file"
+DB_backup_path="$box/file/backups/"
+backup="$box/file/backups/fog_web_${version}.BACKUP"
+run
 stopped "$webdirdest"
-[[ $out == *"Error:"*"No such file or directory"* ]]
+[[ $out == *"Error:"*"$box/file"*"Not a directory"* ]]
 check "the message shows the error" $?
+
+# --- the marker cannot be written --------------------------------------------
+reset "the marker cannot be written"
+mkweb "$webdirdest" live
+mkweb "$backup" earlier
+webbackupmarker="no-folder/marker"
+run
+webbackupmarker="$marker"
+stopped "$webdirdest"
+holds "$backup" earlier && [[ $(entries) -eq 1 ]]
+check "the earlier backup stays" $?
 
 # --- the rename of the new copy fails ----------------------------------------
 reset "rename fails"
@@ -226,6 +303,9 @@ run
 stopped "$webdirdest"
 holds "$(echo "$box/backups/fog_web_${version}.partial."*/earlier)" earlier
 check "an earlier backup that cannot go back is not deleted" $?
+[[ $out == *"could not be moved back"*"$(echo "$box/backups/fog_web_${version}.partial."*/earlier)"* \
+    && $out != *"left these folders"* ]]
+check "the message says where it is" $?
 
 reset "the earlier backup cannot be moved"
 mkweb "$webdirdest" live
@@ -394,6 +474,92 @@ mkweb "$backup" other 1.7.9
 run
 holds "$backup" live && holds "$box/backups/fog_web_1.7.9.BACKUP" other
 check "both releases are kept" $?
+
+# --- a second run after a run that stopped with the web folder half built ----
+for dir in "backups" "my backups"; do
+    for oldcopy in no yes; do
+        reset "second run, folder '$dir', --oldcopy $oldcopy"
+        DB_backup_path="$box/$dir/"
+        backup="$box/$dir/fog_web_${version}.BACKUP"
+        mkdir -p "$DB_backup_path"
+        FOG_copy_back_old=$oldcopy
+        full=1
+        mkweb "$webdirdest" live
+        failcp=new
+        run
+        [[ $rc -eq 1 && ! -e $webdirdest/lib/plugins/hostext ]] || [[ $rc -eq 1 && $oldcopy == yes ]]
+        check "run 1 stops after the web folder is gone (exit $rc)" $?
+        [[ $out == *"checkout --detach 1111111"* ]]
+        check "a stop for another reason still offers the older commit" $?
+        holds "$backup" live && [[ -f $backup/$marker ]]
+        check "its backup is good and has the marker" $?
+        failcp=""
+        run
+        [[ $rc -eq 0 ]]
+        check "run 2 is complete (exit $rc)" $?
+        good=$(dated)
+        holds "$good" live && [[ -f $good/management/other/logo.png && $(entries) -eq 2 ]]
+        check "run 2 keeps the good copy under a dated name" $?
+        unmarked "$backup" && unmarked "$webdirdest"
+        check "the marker is not in the backup of run 2, nor in the web folder" $?
+        run
+        [[ $rc -eq 0 && $(dated) == "$good" && $(entries) -eq 2 ]] && holds "$good" live
+        check "run 3 replaces the backup of run 2 and keeps the good copy" $?
+
+        reset "one complete run, folder '$dir', --oldcopy $oldcopy"
+        DB_backup_path="$box/$dir/"
+        backup="$box/$dir/fog_web_${version}.BACKUP"
+        mkdir -p "$DB_backup_path"
+        FOG_copy_back_old=$oldcopy
+        full=1
+        mkweb "$webdirdest" live
+        echo live > "$webdirdest/management/other/my logo.png"
+        run
+        [[ $rc -eq 0 && -f $work/marked-at-ssl ]]
+        check "the marker is there until createSSLCA has read the backup (exit $rc)" $?
+        holds "$backup" live && unmarked "$backup" && unmarked "$webdirdest"
+        check "the marker is gone after the run, and never in the web folder" $?
+        [[ -f $webdirdest/management/other/logo.png && -f "$webdirdest/management/other/my logo.png" ]]
+        check "the admin's files are restored" $?
+        [[ $oldcopy == no || -d $webdirdest/lib/plugins/mycompanytool ]]
+        check "--oldcopy copies the old web folder back" $?
+    done
+done
+
+reset "a stop at the last step that reads the backup"
+mkweb "$webdirdest" live
+full=1
+failssl=1
+run
+[[ $rc -eq 1 && -f $backup/$marker ]]
+check "the marker stays" $?
+
+reset "an admin's file cannot be restored"
+mkweb "$webdirdest" live
+full=1
+failcp=other
+run
+[[ $rc -eq 0 && -f $backup/$marker ]]
+check "the marker stays, so the next run keeps the backup" $?
+
+reset "a link with the name of the marker in the web folder"
+mkweb "$webdirdest" live
+echo victim > "$box/victim"
+ln -s "$box/victim" "$webdirdest/$marker"
+full=1
+run
+[[ $rc -eq 0 && $(cat "$box/victim") == victim ]]
+check "the target of the link is not written" $?
+unmarked "$backup" && unmarked "$webdirdest"
+check "the link does not stay" $?
+
+reset "a marked backup of another release"
+mkweb "$webdirdest" live
+mkweb "$backup" other 1.7.9
+: > "$backup/$marker"
+run
+holds "$box/backups/fog_web_1.7.9.BACKUP" other && holds "$backup" live
+check "it is still renamed after its own version" $?
 
 echo "web backup failed copy: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

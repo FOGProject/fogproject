@@ -298,6 +298,9 @@ markInstallCommit() {
 offerRevert() {
     local status=$1 head recorded
     [[ $status -eq 0 ]] && return 0
+    # _backupWebTree() stopped this run and said what to do. An older installer
+    # deletes the web folder when its backup fails (#3824), so do not name one.
+    [[ -n $webbackupstopped ]] && return 0
     [[ -d ${FOG_git_path}/.git ]] || return 0
 
     # Read back off disk, NOT from $FOG_last_good_commit in memory.
@@ -18685,6 +18688,10 @@ _warnUnrecognizedPlugins() {
 # exactly as before. The files are the version file of each layout: the
 # generated 1.6 one, its tracked fallback, and 1.5's lib/fog/.
 #
+# A backup of the same release that holds $webbackupmarker is also renamed,
+# with a timestamp. The run that made it did not finish, so it can be the only
+# good copy, and the live folder can be half built (#3824).
+#
 # Returns the status of the rename, and leaves its error on stderr: a backup
 # that could not be set aside must not be replaced (#3824).
 _setAsideOtherVersionWebBackup() {
@@ -18696,16 +18703,23 @@ _setAsideOtherVersionWebBackup() {
         held="$(awk -F\' /"define\('FOG_VERSION'[,](.*)"/'{print $4}' "$backup/$f" | tr -d '[[:space:]]')"
         [[ -n $held ]] && break
     done
-    [[ -z $held || $held == "$version" ]] && return 0
+    held="${held:-$version}"
+    [[ $held == "$version" && ! -f $backup/$webbackupmarker ]] && return 0
     local dest="${DB_backup_path}/fog_web_${held}.BACKUP"
     [[ -e $dest ]] && dest="${DB_backup_path}/fog_web_${held}_$(date +%Y%m%d_%H%M%S).BACKUP"
     mv "$backup" "$dest"
 }
+# A file with this name in a web backup means that the run which made it has
+# not restored everything from it yet. configureHttpd() removes it at its end.
+# It must never be in a live web folder. --oldcopy copies with a *, which skips
+# a dot name, and bin/revertfog.sh removes it from the folder it restores.
+webbackupmarker=".fog-web-incomplete"
 # _backupWebTree <web folder>
 #
 # Copies the web folder to fog_web_${version}.BACKUP, or stops the installer
 # with that folder untouched (#3824). The caller can delete the live folder
-# next, so a return from here means that the backup is complete.
+# next, so a return from here means that the backup is complete and holds
+# $webbackupmarker.
 #
 # The copy is made inside a folder of this run. The name of that folder does
 # not match fog_web_*.BACKUP, the pattern bin/revertfog.sh reads, so a copy
@@ -18716,8 +18730,9 @@ _setAsideOtherVersionWebBackup() {
 _backupWebTree() {
     local src="$1"
     local backup="${DB_backup_path%/}/fog_web_${version}.BACKUP"
-    local work err
-    if work=$(mktemp -d "${backup%.BACKUP}.partial.XXXXXX" 2>&1); then
+    local work err left found=""
+    # The backup path can be gone since the last run. backupDB() makes it too.
+    if work=$(mkdir -p "$DB_backup_path" 2>&1 && mktemp -d "${backup%.BACKUP}.partial.XXXXXX" 2>&1); then
         if err=$(_replaceWebBackup "$src" "$work" "$backup" 2>&1); then
             rm -rf "$work" >>$error_log 2>&1
             return 0
@@ -18737,8 +18752,27 @@ _backupWebTree() {
     echo "     Backup:     $backup"
     echo "     Error:      ${err##*$'\n'}"
     echo
-    echo "   The web folder was not changed. The web service is stopped."
+    if [[ -d $work/earlier ]]; then
+        echo "   The earlier backup could not be moved back. It is now here:"
+        echo "     $work/earlier"
+        echo
+    fi
+    for left in "${backup%/*}"/fog_web_*.partial.*; do
+        [[ -d $left && $left != "$work" ]] || continue
+        [[ -z $found ]] && echo "   Another run left these folders. FOG does not delete them:"
+        found=1
+        echo "     $left"
+    done
+    [[ -n $found ]] && echo
+    # Both callers stop the FOG services before configureHttpd: a full server
+    # in configureMySql, a storage node in installfog.sh.
+    echo "   The web folder was not changed. The web service, PHP-FPM and the FOG"
+    echo "   services are stopped. The next complete run of the installer starts them."
     echo "   Free disk space, or fix the error above, then run the installer again."
+    echo "   To use another disk, add -B <folder> (--backuppath). That folder"
+    echo "   must exist."
+    # Read by offerRevert().
+    webbackupstopped=1
     exit 1
 }
 # _replaceWebBackup <web folder> <work folder> <backup>
@@ -18749,6 +18783,10 @@ _backupWebTree() {
 _replaceWebBackup() {
     local src="$1" work="$2" backup="$3"
     cp -RT "$src" "$work/new" || return 1
+    # Removed first: the web user can put a link with this name in the web
+    # folder, and root would then write to the target of the link.
+    rm -rf "$work/new/$webbackupmarker" || return 1
+    : > "$work/new/$webbackupmarker" || return 1
     _setAsideOtherVersionWebBackup || return 1
     if [[ -d $backup ]]; then
         mv "$backup" "$work/earlier" || return 1
@@ -19204,6 +19242,9 @@ configureHttpd() {
     # ${WEB_docroot}fog is a symlink. See the report at the end of this step for
     # why that has to be said out loud.
     webbackedup=""
+    # Set when a copy from the backup fails. The backup then keeps its marker,
+    # so the next run does not delete it.
+    webrestorefailed=""
     # Which retired plugins were actually in the tree just backed up. Set by
     # _stripRetiredPlugins below, read by _warnUnrecognizedPlugins, because by
     # the time that runs the evidence has been deleted. The list itself is
@@ -19288,8 +19329,8 @@ configureHttpd() {
     if [[ ${FOG_copy_back_old} == yes ]]; then
         if [[ -d ${DB_backup_path}/fog_web_${version}.BACKUP ]]; then
             dots "Copying back old web folder as is";
-            cp -Rf ${DB_backup_path}/fog_web_${version}.BACKUP/* $webdirdest/
-            errorStat $?
+            cp -Rf "${DB_backup_path}/fog_web_${version}.BACKUP"/* "$webdirdest/" || webrestorefailed=1
+            errorStat ${webrestorefailed:-0}
             # The new tree is laid over this one, and a step file the new
             # tree does not carry would stay and run (#3193). The steps come
             # from the new tree only.
@@ -19475,7 +19516,7 @@ configureHttpd() {
     # in the same commit that removes the file from packages/web.
     local retired_web_other=(_variables.scss)
     local otherfile
-    for i in $(find ${DB_backup_path}/fog_web_${version}.BACKUP/management/other/ -maxdepth 1 -type f -not -name 'ca.*' 2>>$error_log); do
+    while IFS= read -r -d '' i; do
         otherfile=$(basename "$i")
         if [[ -e ${webdirsrc}/management/other/${otherfile} ]]; then
             continue
@@ -19485,8 +19526,8 @@ configureHttpd() {
                 continue
                 ;;
         esac
-        cp -Rf $i ${webdirdest}/management/other/ >>$error_log 2>&1
-    done
+        cp -Rf "$i" "${webdirdest}/management/other/" >>$error_log 2>&1 || webrestorefailed=1
+    done < <(find "${DB_backup_path}/fog_web_${version}.BACKUP/management/other/" -maxdepth 1 -type f -not -name 'ca.*' -print0 2>>$error_log)
     if [[ ${FOG_install_lang} == yes ]]; then
         dots "Creating the language binaries"
         langpath="${webdirdest}/management/languages"
@@ -19637,6 +19678,9 @@ die();
         "${webdirdest%/}"/lib/events/*.log >>$error_log 2>&1
     chown -R ${apacheuser}:${apacheuser} "$webdirdest"
     chown -R ${SVC_user}:${apacheuser} "$webdirdest/service/ipxe"
+    # Nothing reads the backup after this. createSSLCA above was the last step
+    # that does.
+    [[ -z $webrestorefailed ]] && rm -f "${DB_backup_path}/fog_web_${version}.BACKUP/$webbackupmarker" >>$error_log 2>&1
     _openWebDownloads
 }
 # Forum 18336: kernels, inits and client installers come from the download
