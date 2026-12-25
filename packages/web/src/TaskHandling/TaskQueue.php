@@ -2731,6 +2731,8 @@ class TaskQueue extends TaskingElement
                             $Image = new Image((int)$this->Image->get('id'));
                             if ($Image->wasFound()) {
                                 $Image->set('deployed', $deployedAt)->save();
+                                // The listeners below get the loaded one.
+                                $this->Image = $Image;
                             }
                             // The edition went out too (#3571). Only this
                             // field: a save could write old values back.

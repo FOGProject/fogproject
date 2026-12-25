@@ -407,8 +407,9 @@ For the remote pull, the parent answers `move` through `beforeMove()`:
 - The result transaction (below) puts `isEnabled` back to `riWasEnabled`.
 
 The step 2 node pull stages the same way (#2810). Its gate has no disable and
-no task check: the parent sets the node's verification row to `pulling` and
-answers `move`.
+no task check. The parent asks once more whether the image is eligible
+(#3806), and then sets the node's verification row to `pulling` and answers
+`move`. An image that is not eligible any more waits for the next pass.
 
 **Tests.** The cut-pull test (`tests/remote-pull-cut-db.test.php`) stages one
 changed file, then cuts the pull. The live folder still holds the old
