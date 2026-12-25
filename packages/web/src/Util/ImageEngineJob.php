@@ -196,13 +196,13 @@ class ImageEngineJob extends FOGBase
                     $job = self::_stopped($imageID, ' FOR UPDATE');
                     $places = $job['iejPlaces'];
                     // It reads the database only.
-                    $asked = ImageEngineChange::survey($Image)['keys'];
+                    $survey = ImageEngineChange::survey($Image);
                     foreach ($places as $key => $place) {
-                        if (self::PLACE_CLEAN === $place['state'] && in_array($key, $asked, true)) {
+                        if (self::PLACE_CLEAN === $place['state'] && in_array($key, $survey['keys'], true)) {
                             $places[$key]['state'] = self::PLACE_DELETE;
                         }
                     }
-                    self::_assertSeesData($imageID, $places);
+                    self::_assertSeesData($imageID, $places, $survey['nodeIDs']);
                     self::_run(
                         'UPDATE `imageEngineJobs` SET `iejPlaces` = ?, `iejCleaned` = NULL, `iejReason` = NULL,'
                         . ' `iejState` = ?, `iejUpdated` = ? WHERE `iejID` = ?',
@@ -1404,19 +1404,25 @@ class ImageEngineJob extends FOGBase
      * Refuses when the job would delete on a storage node that the user may
      * not see. Two nodes can be one place, and then one of them is enough.
      *
+     * The nodes that have the place now count: a node can have moved since the
+     * start. When none has it, the nodes of the start that still exist count.
+     *
      * @param int     $imageID The image.
      * @param array[] $places  The places of the job.
+     * @param array[] $now     The key of a place => the IDs of its nodes now.
      *
      * @throws \Exception 409
      *
      * @return void
      */
-    private static function _assertSeesData(int $imageID, array $places): void
+    private static function _assertSeesData(int $imageID, array $places, array $now): void
     {
+        $known = array_map('intval', array_column(self::_rows('SELECT `ngmID` FROM `nfsGroupMembers`'), 'ngmID'));
         $nodes = [];
-        foreach ($places as $place) {
-            if (self::PLACE_DELETE === $place['state']) {
-                $nodes[] = $place['nodeIDs'];
+        foreach ($places as $key => $place) {
+            $nodeIDs = $now[$key] ?? array_intersect($place['nodeIDs'], $known);
+            if (self::PLACE_DELETE === $place['state'] && [] !== $nodeIDs) {
+                $nodes[] = $nodeIDs;
             }
         }
         foreach ((new ImageArchiveManager())->forImage($imageID) as $row) {
