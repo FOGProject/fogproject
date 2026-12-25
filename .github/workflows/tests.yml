@@ -548,8 +548,16 @@ jobs:
       # The ROOT composer.json, not packages/web's. It holds phpstan as the only
       # dev dependency, pinned exactly, and installs to a root vendor/ that is
       # gitignored and never deployed.
+      # GitHub can refuse a package download (HTTP 429), so the
+      # install is tried three times (#3870).
       - name: Install the pinned analyser
-        run: composer install --no-interaction --no-progress
+        run: |
+          for pause in 30 90; do
+            composer install --no-interaction --no-progress && exit 0
+            echo "composer install failed. Next try in ${pause}s."
+            sleep "$pause"
+          done
+          composer install --no-interaction --no-progress
 
       # 2G because the 128M default crashes a parallel worker and reports it as
       # "Child process error: PHPStan process crashed", which reads like a tool
