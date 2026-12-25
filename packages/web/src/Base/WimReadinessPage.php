@@ -501,7 +501,7 @@ trait WimReadinessPage
             return '';
         }
         $html = '<p>'
-            . _('These settings will be turned on. They apply to every image on the storage node, not only to WIM images.')
+            . _('These settings will be turned on. They apply to every image, snapin and boot file on the storage node, not only to WIM images.')
             . '</p><ul>';
         foreach ($plan as $node) {
             $html .= '<li><strong>' . \Initiator::e($node['name']) . '</strong>: '
