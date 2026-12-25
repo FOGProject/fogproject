@@ -1,0 +1,106 @@
+<?php
+/**
+ * Firmware minimums use the device's fwupd format and require a comparable
+ * version for every configured GUID.
+ *
+ * @category Tests
+ * @package FOGProject
+ */
+
+use FOG\Items\HostFirmware;
+use FOG\Util\FirmwareCompliance;
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+FogTestHarness::boot('firmware-compliance');
+$t = new FogChecks();
+
+foreach ([
+    ['plain', 'V10', 'V2', -1],
+    ['plain', 'v1', 'V1', 1],
+    ['number', '00042', '42', 0],
+    ['number', '9223372036854775807', '9223372036854775806', 1],
+    ['number', '9223372036854775808', '9223372036854775807', null],
+    ['pair', '1.10', '1.2', 1],
+    ['bcd', '20.02', '20.2', 0],
+    ['triplet', '10.0.2', '10.0.11', -1],
+    ['dell-bios', '1.24.0', '1.23.9', 1],
+    ['dell-bios-msb', '1.03.9', '1.3.9', 0],
+    ['surface', '1.121.0', '1.120.9', 1],
+    ['surface-legacy', '2.0.0', '1.100.10', 1],
+    ['quad', '1.2.3.009', '1.2.3.10', -1],
+    ['intel-me', '11.8.91.1', '11.8.90.10', 1],
+    ['intel-me2', '11.8.91.1', '11.8.90.10', 1],
+    ['intel-csme19', '19.0.1.1', '19.0.1.10', -1],
+    ['hex', '0x0000000000000010', '0x0f', 1],
+    ['hex', '0x0', '0x00', -1],
+    ['hex', '0xffffffff', '0x80000000', 1],
+    ['hex', '0x100000000', '0x10', null],
+    ['hex', '10', '0x0a', null],
+    ['triplet', '1.2', '1.2.3', null],
+    ['triplet', '2.0.9223372036854775808', '1.0.0', null],
+    ['triplet', '1.0.0~rc1', '1.0.0', null],
+    ['plain', "1\n2", '1.0', null],
+    ['plain', '', '1.0', null],
+    ['unknown', '1.0', '1.0', null],
+    ['future-format', '1.0', '1.0', null],
+] as [$format, $installed, $minimum, $expected]) {
+    $t->check(
+        "$format: $installed compared with $minimum",
+        $expected === FirmwareCompliance::compareVersions($installed, $minimum, $format)
+    );
+}
+
+$guid = '12345678-1111-2222-aaaa-123456789abc';
+$other = 'aaaaaaaa-1111-2222-aaaa-123456789abc';
+$required = ['guid' => $guid, 'version' => '1.2.10', 'versionFormat' => 'triplet'];
+$second = ['guid' => $other, 'version' => '2', 'versionFormat' => 'number'];
+$reported = [
+    'DeviceId' => str_repeat('a', 40),
+    'Name' => 'System firmware',
+    'Guid' => [strtoupper($guid), $guid],
+    'Version' => '1.2.10',
+    'VersionFormat' => 'triplet',
+];
+$scan = static function (array $devices): ?array {
+    return HostFirmware::parse((string)json_encode(['Devices' => $devices]));
+};
+$check = static function ($description, $expected, $requirements, $devices, $pending = false) use ($t) {
+    $result = FirmwareCompliance::evaluate($requirements, $devices, $pending);
+    $t->check($description, $expected === $result['status']);
+    return $result;
+};
+$check('an unconfigured model needs no report', FirmwareCompliance::NO_REQUIREMENT, [], null, true);
+$check('no model needs no report', FirmwareCompliance::NO_REQUIREMENT, [], null);
+$check('a missing report stays unknown', FirmwareCompliance::UNKNOWN, [$required], null);
+$check('a missing device stays unknown', FirmwareCompliance::UNKNOWN, [$required], []);
+$check('pending verification ignores installed versions', FirmwareCompliance::PENDING, [$required], $scan([$reported]), true);
+$check('a device at the minimum passes', FirmwareCompliance::COMPLIANT, [$required], $scan([$reported]));
+$check('every configured GUID needs a device', FirmwareCompliance::UNKNOWN, [$required, $second], $scan([$reported]));
+$check(
+    'a different reported format is not comparable',
+    FirmwareCompliance::UNKNOWN,
+    [$required],
+    $scan([array_replace($reported, ['VersionFormat' => 'plain'])])
+);
+$check(
+    'two devices claiming the same GUID are ambiguous',
+    FirmwareCompliance::UNKNOWN,
+    [$required],
+    $scan([$reported, array_replace($reported, ['DeviceId' => str_repeat('b', 40)])])
+);
+$result = $check(
+    'an unmet minimum and an unknown device retain separate results',
+    FirmwareCompliance::BELOW,
+    [$required, $second],
+    $scan([array_replace($reported, ['Version' => '1.2.9'])])
+);
+$t->check('the result identifies the device and both versions', [
+    'guid' => $guid,
+    'name' => 'System firmware',
+    'installed' => '1.2.9',
+    'minimum' => '1.2.10',
+    'versionFormat' => 'triplet',
+    'status' => FirmwareCompliance::BELOW,
+] === $result['devices'][0]);
+$t->check('the missing second device stays unknown', FirmwareCompliance::UNKNOWN === $result['devices'][1]['status']);
+$t->finish();

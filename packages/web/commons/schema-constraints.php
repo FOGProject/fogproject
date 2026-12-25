@@ -700,4 +700,7 @@ return [
     // deleted. taskWimIndex still says that it was a task of an edition. The
     // column is new and NULL, so there is nothing to sweep.
     ['child' => 'tasks', 'column' => 'taskWimEditionID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 31],
+    // Require explicit removal before deleting a model with minimums so the
+    // policy removal can be authorized and audited.
+    ['child' => 'hardwareModelFirmwareMinimums', 'column' => 'hfmModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 32],
 ];
