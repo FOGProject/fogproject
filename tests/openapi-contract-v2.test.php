@@ -81,6 +81,7 @@ const V2W_REFUSED = [
     'POST /images/{id}/actions/read-wim' => 'The file is on a storage node, and this rig has none. The 409 of a Partclone image is walked, and tests/wim-import-db.test.php reads a file.',
     'POST /images/{id}/actions/import-wim' => 'As read-wim.',
     'POST /images/{id}/actions/create-wim-edition' => 'As read-wim. tests/wim-edition-routes.test.php creates one.',
+    'POST /images/{id}/actions/change-engine' => 'No enabled node of this rig can be checked, so the change is a 409.',
     'POST /plugins/{id}/actions/install' =>'A plugin installs its code from disk, and the repo ships no plugin (ADR 0009). The 409 of a plugin with no code is walked.',
 ];
 /**
@@ -533,6 +534,25 @@ $actions = static function () use ($send, $note) {
         $refused = yield from $send('POST', '/images/{id}/actions/create-wim-edition', 1, '', $body);
         if (422 !== $refused['status'] || ['name'] !== array_column($refused['array']['errors'] ?? [], 'field')) {
             $note("create-wim-edition with $what as the name answered " . $refused['status'] . ' ' . $refused['body']);
+        }
+    }
+    $asked = yield from $send('POST', '/images/{id}/actions/preview-engine', 1);
+    if (200 !== $asked['status'] || false !== $asked['array']['allowed'] || [] === $asked['array']['refusals']) {
+        $note('preview-engine answered ' . $asked['status'] . ' ' . $asked['body']);
+    }
+    $refused = yield from $send('POST', '/images/{id}/actions/change-engine', 1, '', ['engine' => 'wim', 'token' => 'x']);
+    if (409 !== $refused['status'] || 'request.conflict' !== ($refused['array']['code'] ?? '')) {
+        $note('change-engine answered ' . $refused['status'] . ' ' . $refused['body']);
+    }
+    foreach ([
+        'no engine' => ['engine', ['token' => 'x']], 'a number' => ['engine', ['engine' => 7, 'token' => 'x']],
+        'upper case' => ['engine', ['engine' => 'WIM', 'token' => 'x']], 'no token' => ['token', ['engine' => 'wim']],
+        'an empty token' => ['token', ['engine' => 'wim', 'token' => '']],
+        'an unknown field' => ['deleteData', ['engine' => 'wim', 'token' => 'x', 'deleteData' => true]]
+    ] as $what => list($field, $body)) {
+        $refused = yield from $send('POST', '/images/{id}/actions/change-engine', 1, '', $body);
+        if (422 !== $refused['status'] || [$field] !== array_column($refused['array']['errors'] ?? [], 'field')) {
+            $note("change-engine with $what answered " . $refused['status'] . ' ' . $refused['body']);
         }
     }
     $made = yield from $send('POST', '/plugins/{id}/actions/install', 1);

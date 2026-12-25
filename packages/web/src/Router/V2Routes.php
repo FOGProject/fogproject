@@ -242,6 +242,14 @@ final class V2Routes extends FOGBase
             'class' => 'image', 'route' => 'imagewimedition', 'op' => 'createWimEdition',
             'why' => 'It makes another image of one index of the WIM file of this image. The new image has no files of its own, so a create of /images would not do. It needs the create and the edit permission. Only a unicast deploy can use the new image. The answer is a 409 when the file or the image is not ready, or when the name is used.',
         ],
+        '/images/{id}/actions/preview-engine' => [
+            'class' => 'image', 'route' => 'imageengine', 'op' => 'previewEngine',
+            'why' => 'It asks every enabled storage node if it holds data of the image. The server stores no answer, so it is no object to read. It needs the edit permission.',
+        ],
+        '/images/{id}/actions/change-engine' => [
+            'class' => 'image', 'route' => 'imageenginechange', 'op' => 'changeEngine',
+            'why' => 'It resets the capture settings, revokes the boot PINs, ends open transfers and needs an image without data, so a write of the engine field would not do. The answer is a 409 when the image has data, is in use, or changed after the preview.',
+        ],
         '/plugins/{id}/actions/install' => [
             'class' => 'plugin', 'route' => 'pluginInstall', 'op' => 'install',
             'why' => 'It runs the schema steps of the plugin. A write of the installed field would not.',

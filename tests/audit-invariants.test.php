@@ -605,6 +605,7 @@ foreach ([
     // The change of the imaging engine (#3690): no other entry of the audit
     // log names both engines.
     ['packages/web/src/Pages/ImageManagement.php', 'public function changeenginePost(', 'ImageEngineChange::auditRow('],
+    ['packages/web/src/Router/Route.php', 'public static function imageEngineChange(', 'ImageEngineChange::auditRow('],
 ] as $entry) {
     list($path, $sig, $row) = $entry;
     $recorder = isset($entry[3]) ? $entry[3] : 'Audit::record(';

@@ -55,7 +55,8 @@ final class V2Handler extends FOGBase
         'removeAgentSeat',
         'uploadSnapinFiles',
         'importWim',
-        'createWimEdition'
+        'createWimEdition',
+        'changeEngine'
     ];
     /**
      * The body of a task start: v1 key => JSON types. The keys of GROUP_TASK

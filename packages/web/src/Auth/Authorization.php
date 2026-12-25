@@ -813,6 +813,10 @@ class Authorization extends FOGBase
         'imagewimimport' => 'image.edit',
         // #3571. RouteImages::imageWimEdition() also asks for image.edit.
         'imagewimedition' => 'image.create',
+        // Change the imaging engine (#3691). image.edit for the preview too:
+        // it opens an SSH session to each storage node.
+        'imageengine' => 'image.edit',
+        'imageenginechange' => 'image.edit',
         // The archive tier (#2331, S3): list, restore as a new image, delete.
         'imagegenerations' => 'image.view',
         'imagerestore' => 'image.create',
