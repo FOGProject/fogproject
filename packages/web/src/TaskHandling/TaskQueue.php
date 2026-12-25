@@ -19,6 +19,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
+use FOG\Exception\ImageProtected;
 use FOG\Items\HostImagingRate;
 use FOG\Items\Image;
 use FOG\Items\ImageArchive;
@@ -1429,10 +1430,12 @@ class TaskQueue extends TaskingElement
      * A capture can land in a group that its image is not in
      * (HOST_NEW_SETTINGS), and an image that left a group can still have its
      * files there. So an inner image that is not at this location counts when
-     * its folder is on the node. A lookup that fails counts as "it is there".
+     * its folder is on the node, also as an image of another store around this
+     * folder (#3890). A lookup that fails counts as "it is there".
      *
      * A kept copy of another image in the folder counts too: see
-     * Image::keptCopyInside().
+     * Image::keptCopyInside(). So does the image store of another storage node
+     * record of the machine (#3890): see Image::assertNoOtherStore().
      *
      * The text names the outer path as the one to change. A path change moves
      * no files, so with a new path for the inner image its files would stay in
@@ -1446,6 +1449,24 @@ class TaskQueue extends TaskingElement
     {
         $imageID = (int)$this->Image->get('id');
         $root = (string)$this->StorageNode->get('ftppath');
+        try {
+            $this->Image->assertNoOtherStore(
+                (int)$this->StorageNode->get('storagegroupID'),
+                (string)$this->StorageNode->get('ip'),
+                $root,
+                (string)$this->StorageNode->get('name')
+            );
+        } catch (ImageProtected $e) {
+            throw new \Exception(
+                sprintf(
+                    /* translators: %s is the sentence that gives the reason */
+                    _('%s This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    $e->getMessage()
+                ),
+                0,
+                $e
+            );
+        }
         $inside = Image::foldersInside((string)$this->Image->get('path'), $imageID);
         $here = $inside ? StorageNode::itemsAt(
             'image',
@@ -1459,7 +1480,7 @@ class TaskQueue extends TaskingElement
             $dest = rtrim($root, '/') . '/' . trim((string)$this->Image->get('path'), '/');
             $this->_connectNode();
             try {
-                foreach ($inside as $row) {
+                foreach (array_merge($inside, Image::foldersInsideStores($dest, $imageID)) as $row) {
                     if (!self::$FOGSSH->isGone($dest . '/' . $row['below'])) {
                         $found = [$row];
                         break;
