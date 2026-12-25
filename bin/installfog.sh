@@ -130,7 +130,9 @@ fi
 # their version. An explicit --fos-channel release still wins (downloadfiles()).
 unreleasedCheckout=0
 if [[ -e ../.git && ! -f ../packages/web/commons/version.php ]]; then
-    sourceBranch="$(repoGit "$fogRepoDir" branch --show-current 2>/dev/null)"
+    # A git that refuses the clone still leaves the branch in .git/HEAD.
+    sourceBranch="$(repoGit "$fogRepoDir" branch --show-current 2>/dev/null)" ||
+        sourceBranch="$(sed -n 's#^ref: refs/heads/##p' ../.git/HEAD 2>/dev/null)"
     [[ -n $sourceBranch && $sourceBranch != master ]] && unreleasedCheckout=1
 fi
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
@@ -1768,7 +1770,12 @@ case ${FOG_install_type} in
                     echo " * Addresses come from your network's own DHCP server."
                 else
                     echo " * Using FOG DHCP: Yes"
-                    echo " * DHCP router Address: ${DHCP_router}"
+                    # A declined router is empty, or a "#   No router ..."
+                    # note for the config file. Show both as None.
+                    case ${DHCP_router} in
+                        ""|\#*) echo " * DHCP router Address: None" ;;
+                        *)      echo " * DHCP router Address: ${DHCP_router}" ;;
+                    esac
                 fi
                 ;;
             *)
@@ -1805,6 +1812,7 @@ esac
 # it resolved rather than only what was passed.
 echo " * Web protocol: ${WEB_url_proto}"
 echo " * Netboot (PXE) protocol: ${BOOT_url_proto}"
+echo " * Fallback NTP server for iPXE: ${BOOT_ipxe_ntp_server:-None}"
 echo -n " * Force HTTP->HTTPS redirect: "; [[ ${WEB_https_redirect} == yes ]] && echo "Yes" || echo "No"
 echo -n " * Web certificate chains to a public root: "; [[ ${PKI_web_cert_publicly_trusted} == yes ]] && echo "Yes" || echo "No"
 echo -n " * Rebuild iPXE with your CA: "; [[ ${BOOT_rebuild_ipxe_with_my_ca} == yes ]] && echo "Yes (adds 10-25 min)" || echo "No"

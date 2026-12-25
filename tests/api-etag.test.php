@@ -19,7 +19,7 @@
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
  *
- * FOG_TEST_SERIAL: holds the server-wide GET_LOCK('fog_etag_os_1') and asserts a wall-clock wait window; CPU load from tests running beside it pushes the wait past the window.
+ * FOG_TEST_SERIAL: holds the object lock of os 1 and asserts a wall-clock wait window; CPU load from tests running beside it pushes the wait past the window.
  *
  * Usage: FOG_TEST_DSN=... php tests/api-etag.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -173,7 +173,16 @@ $t->check('the OpenAPI document never holds the key value', 200 === $docs['statu
 $pdo->exec("UPDATE `os` SET `osName` = 'before' WHERE `osID` = 1");
 $tag = (string)($get()['headers']['etag'] ?? '');
 $holder = wsafePdo($db);
-$t->check('the test holds the object lock', '1' === (string)$holder->query("SELECT GET_LOCK('fog_etag_os_1', 30)")->fetchColumn());
+$lockName = 'fog_etag_' . md5($db . '.os.1');
+// The same row of another FOG database on this server. Its lock must not hold
+// this one up: a lock name is for the whole server.
+$otherName = 'fog_etag_' . md5('other_fog.os.1');
+$holder->query("SELECT GET_LOCK('$otherName', 5), GET_LOCK('fog_etag_os_1', 5)")->fetchAll();
+$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/os/1', '{"name":"before"}', ['HTTP_IF_MATCH' => $tag]);
+$t->check('a lock of another FOG database does not hold up this one', 200 === $r['status']);
+$holder->query("SELECT RELEASE_LOCK('$otherName'), RELEASE_LOCK('fog_etag_os_1')")->fetchAll();
+$tag = (string)($get()['headers']['etag'] ?? '');
+$t->check('the test holds the object lock', '1' === (string)$holder->query("SELECT GET_LOCK('$lockName', 30)")->fetchColumn());
 $start = microtime(true);
 $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/os/1', '{"name":"blocked"}', ['HTTP_IF_MATCH' => $tag]);
 $waited = microtime(true) - $start;
@@ -184,7 +193,7 @@ $t->check('the request waited about 5 seconds for the lock', $waited >= 4.5 && $
 $t->check('the busy request changed nothing', 'before' === $name());
 $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/os/1', '{"name":"free"}');
 $t->check('a PUT with no If-Match is not held up by the lock', 200 === $r['status'] && 'free' === $name());
-$holder->query("SELECT RELEASE_LOCK('fog_etag_os_1')")->fetchColumn();
+$holder->query("SELECT RELEASE_LOCK('$lockName')")->fetchColumn();
 
 // Concurrency: two PUTs with the same If-Match, started together, 20 times.
 // Exactly one wins; the loser sees 412; the row holds the winner's value.

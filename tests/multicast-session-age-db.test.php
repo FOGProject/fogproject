@@ -36,7 +36,7 @@ FogTestHarness::setStatic('StorageEpoch', '_row', false);
 $queued = (int)MulticastSession::getQueuedState();
 $canceled = (int)MulticastSession::getCancelledState();
 $pdo->exec("INSERT INTO taskStates (tsID, tsName) VALUES ($queued, 'queued'), ($canceled, 'canceled')");
-$pdo->exec("INSERT INTO taskTypes (ttName, ttIcon) VALUES ('Multi-Cast', '')");
+$pdo->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon) VALUES (8, 'Multi-Cast', '')");
 $pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (1, 'fixture')");
 $pdo->exec(
     'INSERT INTO nfsGroupMembers (ngmID, ngmGroupID, ngmMemberName, ngmIsMasterNode, '

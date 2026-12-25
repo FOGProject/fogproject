@@ -18,6 +18,7 @@ use FOG\Boot\FosTlsPin;
 use FOG\Items\Image;
 use FOG\Items\ImageRestore;
 use FOG\Items\StorageNode;
+use FOG\Managers\FileHashManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Service\ArchiveWrites;
 use FOG\Service\DbArchiveWrites;
@@ -532,7 +533,7 @@ class NodeReportEndpoint extends FOGBase
             $path = (string)$path;
             $size = is_array($info) ? NodeReportOps::int($info['size'] ?? null) : null;
             $sha = is_array($info) ? (string)($info['sha256'] ?? '') : '';
-            if ('' === $path || strlen($path) > 1024 || false !== strpos($path, "\0")
+            if ('' === $path || !FileHashManager::storablePath($path) || false !== strpos($path, "\0")
                 || null === $size || 1 !== preg_match('/^[0-9a-f]{64}$/', $sha)
             ) {
                 return null;

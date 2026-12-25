@@ -141,6 +141,10 @@ class UserGroup extends FOGController
         if (count($this->assocAdded('UserGroupMember', 'user', true))) {
             Authorization::assertCanJoinUserGroups([$this->get('id')]);
         }
+        Authorization::assertCanAssignRoles($this->assocDropped('RoleUserGroup', 'role'), true);
+        if (count($this->assocDropped('UserGroupMember', 'user', true))) {
+            Authorization::assertCanJoinUserGroups([$this->get('id')], true);
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.

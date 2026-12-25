@@ -144,8 +144,16 @@ class HostManager extends FOGManagerController
             return;
         }
         if (count($MACHost) > 1) {
+            // A temporary firmware host never outvotes or ties a regular one.
+            $MACHost = Host::preferRegular($MACHost);
+        }
+        if (count($MACHost) > 1) {
+            $matched = $MACHost;
             $find['primary'] = 1;
-            $MACHost = array_unique(Route::getIds('macaddressassociation', $find, 'hostID'));
+            $MACHost = array_intersect(
+                array_unique(Route::getIds('macaddressassociation', $find, 'hostID')),
+                $matched
+            );
             $macs = (array)$macs;
 
             if (count($MACHost ?? []) < 1) {
@@ -158,7 +166,10 @@ class HostManager extends FOGManagerController
 
                     // So we can loop and print the individual host IDs
                     // as they're associated to devices.
-                    $hostIDs = Route::getIds('macaddressassociation', ['pending' => [0, ''], 'mac' => [$mac]], 'hostID');
+                    $hostIDs = array_intersect(
+                        Route::getIds('macaddressassociation', ['pending' => [0, ''], 'mac' => [$mac]], 'hostID'),
+                        $matched
+                    );
                     // Loop through the hostIDs
                     // and whichever host id occurs the most
                     // can be suspected "true" host and we can

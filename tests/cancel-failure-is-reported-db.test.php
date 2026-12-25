@@ -11,6 +11,9 @@
  *  - a new tasking of a host or a group is refused, with 500 for a host, and
  *    the row it wanted to replace is still there, with no new task beside it.
  *
+ * A page cancel with no cancelconfirm field cancels nothing, so it answers 400
+ * and not a success (#3629).
+ *
  * Each case reseeds, puts a trigger on one row that refuses its UPDATE, and
  * runs the real handler in a child process, because the answer ends the
  * process. The same request with no trigger must work, and a request that
@@ -94,7 +97,8 @@ function cfrSeed(\PDO $pdo)
         'tasks', 'multicastSessions', 'multicastSessionsAssoc', 'snapinJobs',
         'snapinTasks', 'hosts', 'groups', 'groupMembers', 'images', 'taskLog',
         'webhookEvents', 'taskTypes', 'imageGroupAssoc', 'nfsGroups',
-        'nfsGroupMembers', 'snapins', 'snapinAssoc', 'imageTypes'
+        'nfsGroupMembers', 'snapins', 'snapinAssoc', 'imageTypes',
+        'scheduledTasks', 'fileDeleteQueue'
     ] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
@@ -111,15 +115,17 @@ function cfrSeed(\PDO $pdo)
         'snapinAssoc (saHostID, saSnapinID)' => '(2, 1)',
         'taskTypes (ttID, ttName, ttIcon, ttType, ttIsAccess)'
             => "(1, 'Deploy', 'i', 'down', 'both'), (8, 'Multicast', 'i', 'down', 'both'), (12, 'All Snapins', 'i', 'fog', 'both')",
-        'hosts (hostID, hostName, hostImage, hostPending)' => "(1, 'cfr-1', 1, '0'), (2, 'cfr-2', 1, '0'), (4, 'cfr-4', 1, '0')",
+        'hosts (hostID, hostName, hostImage, hostPending)' => "(1, 'cfr-1', 1, '0'), (2, 'cfr-2', 1, '0'), (4, 'cfr-4', 1, '0'), (5, 'cfr-5', 1, '0')",
         '`groups` (groupID, groupName)' => "(1, 'cfr')",
         'groupMembers (gmHostID, gmGroupID)' => '(4, 1)',
         'tasks (taskID, taskHostID, taskStateID, taskTypeID)'
-            => '(1, 1, 1, 1), (3, 1, 1, 8), (6, 2, 1, 12), (9, 2, 1, 12), (7, 4, 2, 8), (8, 4, 1, 1)',
+            => '(1, 1, 1, 1), (3, 1, 1, 8), (6, 2, 1, 12), (9, 2, 1, 12), (7, 4, 2, 8), (8, 4, 1, 1), (10, 5, 1, 1), (11, 5, 1, 12)',
         'multicastSessions (msID, msState, msNFSGroupID, msSessClients)' => '(1, 1, 1, 2), (3, 1, 1, 0)',
         'multicastSessionsAssoc (msID, tID)' => '(1, 3), (1, 7)',
-        'snapinJobs (sjID, sjHostID, sjStateID)' => '(3, 2, 1)',
-        'snapinTasks (stID, stJobID, stState, stSnapinID)' => '(3, 3, 1, 1)'
+        'snapinJobs (sjID, sjHostID, sjStateID)' => '(3, 2, 1), (5, 5, 1)',
+        'snapinTasks (stID, stJobID, stState, stSnapinID)' => '(3, 3, 1, 1), (5, 5, 1, 1)',
+        'scheduledTasks (stID, stName, stType, stTaskTypeID, stIsGroup, stGroupHostID)' => "(1, 'cfr', 'C', 1, '0', 1)",
+        'fileDeleteQueue (fdqID, fdqPathName, fdqPathType, fdqStorageGroupID, fdqState)' => "(1, 'cfr-old', 'Image', 1, 1)"
     ];
     foreach ($rows as $into => $values) {
         $pdo->exec("INSERT INTO $into VALUES $values");
@@ -146,7 +152,7 @@ if (false !== getenv('CFR_CHILD_DB')) {
     );
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new CfrAlwaysOnline());
     FogTestHarness::setStatic('FOGBase', 'ajax', true);
-    list($kind, $what, $arg) = json_decode((string)getenv('CFR_CASE'), true);
+    list($kind, $what, $arg, $noConfirm) = json_decode((string)getenv('CFR_CASE'), true) + [3 => false];
     $result = ['status' => 0, 'error' => ''];
     try {
         if ('rest' === $kind) {
@@ -187,6 +193,9 @@ if (false !== getenv('CFR_CHILD_DB')) {
             );
         } else {
             $post = ['cancelconfirm' => 1, 'sessionid' => 1];
+            if ($noConfirm) {
+                unset($post['cancelconfirm']);
+            }
             efdRequest($kind, '', $post);
             $GLOBALS['sub'] = 'list';
             unset($GLOBALS['id']);
@@ -197,7 +206,11 @@ if (false !== getenv('CFR_CHILD_DB')) {
     } catch (EfdSent $sent) {
         $result = ['status' => (int)$sent->status, 'error' => (string)($sent->body['error'] ?? '')];
     } catch (\Exception $e) {
-        $result = ['status' => (int)$e->getCode(), 'error' => $e->getMessage()];
+        $result = [
+            'status' => (int)$e->getCode(),
+            'error' => $e->getMessage(),
+            'refusal' => \FOG\Exception\DeployRefused::isRefusal($e),
+        ];
     }
     echo CFR_MARKER . json_encode($result) . "\n";
     FogTestHarness::verdict(0);
@@ -216,7 +229,7 @@ $pdo->exec("SET SESSION sql_mode = ''");
  * Runs one case in a child process.
  *
  * @param string $database the scratch database
- * @param array  $case     [kind, what, argument]
+ * @param array  $case     [kind, what, argument, true for no cancelconfirm]
  *
  * @return array [status, error, everything the child printed]
  */
@@ -256,6 +269,8 @@ $sql = [
     'session' => 'SELECT msState FROM multicastSessions WHERE msID = ',
     'clients' => 'SELECT msSessClients FROM multicastSessions WHERE msID = ',
     'job' => 'SELECT sjStateID FROM snapinJobs WHERE sjID = ',
+    'scheduled' => 'SELECT COUNT(*) FROM scheduledTasks WHERE stID = ',
+    'deletion' => 'SELECT fdqState FROM fileDeleteQueue WHERE fdqID = ',
     'newtasks' => 'SELECT COUNT(*) FROM tasks WHERE taskID > 9 AND taskHostID = ',
 ];
 $refuse = [
@@ -270,8 +285,9 @@ $notUpdated = 'Unable to update task';
 // working request changes it to]. A 'row id' key is read with $sql.
 $cases = [
     'activePost' => [['task', 'activePost', [1]], 'task 1', $unfinished, ['task 1' => 1], ['task 1' => 5]],
+    // Task 10 is a deploy, and takes the snapin work of its host with it.
     'activePost, a snapin task it leaves behind' => [
-        ['task', 'activePost', [6]], 'task 9', $unfinished, ['task 9' => 1, 'job 3' => 1], ['task 9' => 5, 'job 3' => 5],
+        ['task', 'activePost', [10]], 'task 11', $unfinished, ['task 11' => 1, 'job 5' => 1], ['task 11' => 5, 'job 5' => 5],
     ],
     'activePost, a session it empties' => [
         ['task', 'activePost', [3, 7]], 'session 1', $unfinished, ['session 1' => 1], ['session 1' => 5],
@@ -286,8 +302,9 @@ $cases = [
     'activesnapinsPost' => [
         ['task', 'activesnapinsPost', [3]], 'task 6', $unfinished, ['task 6' => 1, 'job 3' => 1], ['task 6' => 5, 'job 3' => 5],
     ],
+    // Both snapin tasks of the host: the job stays for one that is left (#3447).
     'activePost, a snapin job it closes' => [
-        ['task', 'activePost', [6]], 'job 3', $unfinished, ['job 3' => 1], ['task 6' => 5, 'job 3' => 5],
+        ['task', 'activePost', [6, 9]], 'job 3', $unfinished, ['job 3' => 1], ['task 6' => 5, 'job 3' => 5, 'task 9' => 5],
     ],
     'activesnapinsPost, the job itself' => [
         ['task', 'activesnapinsPost', [3]], 'job 3', $unfinished, ['job 3' => 1], ['task 6' => 5, 'job 3' => 5],
@@ -305,7 +322,8 @@ $cases = [
         ['rest', 'task', 3], 'task 3', $unfinished, ['task 3' => 1, 'clients 1' => 2], ['task 3' => 5, 'clients 1' => 1],
     ],
     'REST cancel of a host' => [
-        ['rest', 'host', 2], 'task 6', $unfinished, ['task 6' => 1, 'job 3' => 1], ['task 6' => 5, 'job 3' => 5],
+        // Task 9 is left, and keeps the only job (#3447).
+        ['rest', 'host', 2], 'task 6', $unfinished, ['task 6' => 1, 'job 3' => 1], ['task 6' => 5, 'job 3' => 1, 'task 9' => 1],
     ],
     'REST cancel of a group' => [
         ['rest', 'group', 1], 'task 8', $unfinished, ['task 7' => 2, 'task 8' => 1], ['task 7' => 5, 'task 8' => 5],
@@ -404,6 +422,10 @@ $t->check(
     "a group deploy that cannot replace a task is refused ($error) " . json_encode($got) . ' [' . substr($out, 0, 600) . ']',
     $notUpdated === $error && ['task 8' => 1, 'newtasks 4' => 0] === $got
 );
+$t->check(
+    'and its callers read it as a server fault, not as a refusal',
+    false !== strpos($out, '"refusal":false')
+);
 cfrSeed($pdo);
 $pdo->exec('DELETE FROM tasks WHERE taskID = 7');
 list($status, $error, $out) = cfrRun($database, ['group', '', '']);
@@ -419,6 +441,30 @@ foreach (['activePost' => ['task', [1]], 'activemulticastPost' => ['task', [3]],
     $pdo->exec('UPDATE tasks SET taskStateID = 4');
     list($status, $error) = cfrRun($database, [$node, $method, $ids]);
     $t->check("$method: nothing left to cancel is a success ($status, $error)", $status < 400 && '' === $error);
+}
+
+// No cancelconfirm field: nothing is canceled, and the answer says so (#3629).
+// The same request with the field cancels the row.
+foreach ([
+    'activePost' => ['task', 1, ['task 1' => 1], ['task 1' => 5]],
+    'activemulticastPost' => ['task', 1, ['session 1' => 1], ['session 1' => 5]],
+    'activesnapinsPost' => ['task', 3, ['job 3' => 1], ['job 3' => 5]],
+    'activescheduledPost' => ['task', 1, ['scheduled 1' => 1], ['scheduled 1' => 0]],
+    'activescheduleddelsPost' => ['task', 1, ['deletion 1' => 1], ['deletion 1' => 5]],
+    'sessionCancel' => ['image', 1, ['session 1' => 1], ['session 1' => 5]]
+] as $method => list($node, $id, $open, $canceled)) {
+    foreach ([true, false] as $noConfirm) {
+        cfrSeed($pdo);
+        list($status, $error, $out) = cfrRun($database, [$node, $method, [$id], $noConfirm]);
+        $got = $read($open);
+        $t->check(
+            $method . ($noConfirm ? ': no cancelconfirm is a 400 that says nothing was canceled' : ': with cancelconfirm it cancels')
+                . " ($status, $error) " . json_encode($got) . ' [' . substr($out, 0, 600) . ']',
+            $noConfirm
+                ? 400 === $status && false !== strpos($error, 'Nothing was canceled') && $open === $got
+                : $status < 400 && '' === $error && $canceled === $got
+        );
+    }
 }
 
 $t->finish();

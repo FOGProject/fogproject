@@ -51,6 +51,12 @@ function v1GoldenOverrides()
             'imageProtect' => '0',
             'imageEngine' => 'partclone',
             'imageWimCompress' => 'max',
+            'imageCleanBootEntries' => '0',
+            'imageWimIndex' => '1',
+            'imageWimAppliedBytes' => '0',
+            'imageWimRecovery' => '0',
+            'imageWimSourceID' => null,
+            'imageDataState' => '0',
         ],
         'snapin' => [
             'sCreateDate' => '2026-10-05 22:00:00',
@@ -251,7 +257,7 @@ function apiRouteRigHook($db)
         // nothing for them otherwise. A configuration read puts a space
         // after its comma and does not match.
         if ($textIds
-            && 1 === preg_match('/^\s*SELECT\s+((?:`\w+`,?)+)\s+FROM\s+`(\w+)`/i', $sql, $m)
+            && 1 === preg_match('/^\s*SELECT\s+((?:`\w+`,?)+)\s+FROM\s+`(\w+)`/i', FogFakePdo::plainColumns($sql), $m)
             && 'hookEvents' !== $m[2]
             && false === strpos($sql, 'COUNT(')
         ) {
@@ -259,6 +265,18 @@ function apiRouteRigHook($db)
             $cols = explode(',', str_replace('`', '', $m[1]));
             for ($n = 1; $n <= 2; $n++) {
                 $rows[] = call_user_func($db->pdo->rowFactory, $cols, $n);
+            }
+
+            return $rows;
+        }
+        // The storage nodes of a list, loaded in one statement.
+        if ('nfsGroupMembers' === ($keys[0] ?? '')
+            && false !== strpos($sql, 'FROM `nfsGroupMembers`')
+            && false !== strpos($sql, ':loadmany')
+        ) {
+            $rows = [];
+            foreach ((array)$params as $id) {
+                $rows[] = ['ngmID' => (int)$id] + (array)$over + v1GoldenMarkerRow('nfsGroupMembers');
             }
 
             return $rows;

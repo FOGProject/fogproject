@@ -21,6 +21,8 @@ use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Db\DatabaseManager;
+use FOG\Items\Host;
+use FOG\Items\MulticastSession;
 use FOG\Items\User;
 
 /**
@@ -78,6 +80,12 @@ final class RouteQuery extends FOGBase
      */
     private static $_requestFilter = null;
     /**
+     * The routed classes whose rows describe one host. A row of a temporary
+     * maintenance host is hidden as the host is (#3146). Its tasks stay in
+     * the lists: an administrator cancels them there.
+     */
+    const HOST_DETAIL_CLASSES = ['macaddressassociation', 'inventory'];
+    /**
      * Records the dispatched route's ?filter=, if it takes one.
      *
      * Named routes only, so a filter cannot be smuggled into a route that
@@ -128,6 +136,9 @@ final class RouteQuery extends FOGBase
      * a role or a user group is in no site's user list. Both are rules for
      * reads. A write is judged by every reference.
      *
+     * A multicast session has its own rule (#3535), and an audit or a history
+     * row follows its subject (_subjectScopeWhere()).
+     *
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's field definitions.
      * @param string $table     The table to qualify columns with. Always
@@ -141,6 +152,12 @@ final class RouteQuery extends FOGBase
     {
         if (SiteScope::isScopedNode($classname)) {
             return null;
+        }
+        if ('multicastsession' === $classname) {
+            return MulticastSession::scopeWhere();
+        }
+        if (in_array($classname, Route::SUBJECT_ROW_CLASSES, true)) {
+            return self::_subjectScopeWhere($classname, $classVars, $table);
         }
         $fields = (array)($classVars['databaseFields'] ?? []);
         $col = function ($column) use ($table) {
@@ -173,7 +190,8 @@ final class RouteQuery extends FOGBase
                 continue;
             }
             $node = RouteEntityWrite::_referenceNode($classname, $key, (object)[]);
-            if (null === $node) {
+            // An image does not own the row.
+            if (null === $node || 'image' === $node) {
                 continue;
             }
             $part = $ref($node, $col($column));
@@ -213,7 +231,143 @@ final class RouteQuery extends FOGBase
                 $parts[] = $part;
             }
         }
+        // Reads only: a bulk write asks for each of its rows to match, and a
+        // row that is gone would then refuse a write that passes today.
+        if (!$write && in_array($classname, self::HOST_DETAIL_CLASSES, true)) {
+            $regular = Host::regularHostWhere($col($fields['hostID']));
+            if (null !== $regular) {
+                $parts[] = sprintf('(%s IS NULL OR %s)', $col($fields['hostID']), $regular);
+            }
+        }
         return count($parts) ? implode(' AND ', $parts) : null;
+    }
+    /**
+     * The site rule of an audit row, an audit change and a history row: each
+     * follows its subject (#3414).
+     *
+     * A subject class that has an owner is judged by the rule of that class,
+     * so the row is hidden when the subject is gone and its owner is unknown.
+     * A class with no owner stays visible. A row that names no subject, such
+     * as the header of a bulk action, or a subject that is deleted, is shown
+     * to the person who made it. The user name decides: these tables store no
+     * user id. A change also needs its audit row to be visible.
+     *
+     * NetworkAuditRows stores a DHCP reservation as a setting, so an audit row
+     * of a netreservation.* event is judged as a reservation.
+     *
+     * @param string $classname One of SUBJECT_ROW_CLASSES.
+     * @param array  $classVars The class's field definitions.
+     * @param string $table     The table to qualify columns with.
+     *
+     * @return string|null The fragment in parentheses, or null for no limit.
+     */
+    private static function _subjectScopeWhere($classname, $classVars, $table)
+    {
+        // Nothing limits this person, so no class has a rule.
+        if (Authorization::isUnrestricted()
+            || (null === MulticastSession::limitedSites() && !MulticastSession::pluginLimitsHosts())
+        ) {
+            return null;
+        }
+        $fields = $classVars['databaseFields'];
+        $type = sprintf('`%s`.`%s`', $table, $fields['subjectType']);
+        $id = sprintf('`%s`.`%s`', $table, $fields['subjectID']);
+        $audit = RouteRead::_classVars('auditlog');
+        $change = 'auditchange' === $classname;
+        $header = sprintf(
+            '`%s`.`%s` = `%s`.`%s`',
+            $audit['databaseTable'],
+            $audit['databaseFields']['id'],
+            $table,
+            $fields['auditID'] ?? ''
+        );
+        // A field of the audit row; a change reads it from its header.
+        $entry = static function ($field) use ($audit, $change, $header, $table) {
+            $column = $audit['databaseFields'][$field];
+            return $change
+                ? sprintf('(SELECT `%s` FROM `%s` WHERE %s)', $column, $audit['databaseTable'], $header)
+                : sprintf('`%s`.`%s`', $table, $column);
+        };
+        if ('history' !== $classname) {
+            $type = sprintf(
+                "(CASE WHEN %1\$s = 'setting' AND LEFT(%2\$s, 15) = 'netreservation.'"
+                . " THEN 'networkreservation' ELSE %1\$s END)",
+                $type,
+                $entry('type')
+            );
+        }
+        // A plugin adds its classes here, as it does for the API.
+        $classes = Route::$validClasses;
+        self::$HookManager->processEvent(
+            'API_VALID_CLASSES',
+            ['validClasses' => &$classes]
+        );
+        $classes = array_unique(
+            array_map('strtolower', array_merge($classes, SiteScope::OWNED_CLASSES))
+        );
+        $known = ["''"];
+        $rules = [];
+        $gone = [sprintf("%1\$s IS NULL OR %1\$s = '' OR %2\$s IS NULL OR %2\$s = 0", $type, $id)];
+        foreach (array_diff($classes, Route::SUBJECT_ROW_CLASSES) as $class) {
+            if (!preg_match('/^\w+$/D', $class) || !class_exists(self::qualify($class))) {
+                continue;
+            }
+            $vars = RouteRead::_classVars($class);
+            $from = $vars['databaseTable'];
+            $key = sprintf('`%s`.`%s`', $from, $vars['databaseFields']['id'] ?? 'id');
+            if (SiteScope::isScopedNode($class)) {
+                $rule = Authorization::scopedObjectWhere($class, $id);
+                if (null !== $rule && 'user' === $class) {
+                    // A person is in no site's user list when they reach the
+                    // site through a role or a user group.
+                    $rule = sprintf('(%s OR %s = %d)', $rule, $id, self::_actingUserID());
+                }
+            } else {
+                $rule = self::_andWhere(
+                    Authorization::scopedObjectWhere($class, $key),
+                    self::_ownerScopeWhere($class, $vars, $from)
+                );
+                if (null !== $rule) {
+                    $rule = sprintf('%s IN (SELECT %s FROM `%s` WHERE %s)', $id, $key, $from, $rule);
+                }
+            }
+            if (null !== $rule) {
+                $known[] = "'" . $class . "'";
+                $rules[] = sprintf("(%s = '%s' AND (%s))", $type, $class, $rule);
+                $gone[] = sprintf(
+                    "(%s = '%s' AND NOT EXISTS (SELECT 1 FROM `%s` WHERE %s = %s))",
+                    $type,
+                    $class,
+                    $from,
+                    $key,
+                    $id
+                );
+            }
+        }
+        if (count($rules) < 1) {
+            return null;
+        }
+        $actor = 'history' === $classname
+            ? sprintf('`%s`.`%s`', $table, $fields['createdBy'])
+            : $entry('createdBy');
+        array_unshift($rules, sprintf('%s NOT IN (%s)', $type, implode(', ', $known)));
+        $rules[] = sprintf(
+            '(%s = (SELECT `uName` FROM `users` WHERE `uId` = %d) AND (%s))',
+            $actor,
+            self::_actingUserID(),
+            implode(' OR ', $gone)
+        );
+        $where = '(' . implode(' OR ', $rules) . ')';
+        if ($change) {
+            $where = sprintf(
+                '(%s AND EXISTS (SELECT 1 FROM `%s` WHERE %s AND %s))',
+                $where,
+                $audit['databaseTable'],
+                $header,
+                self::_subjectScopeWhere('auditlog', $audit, $audit['databaseTable'])
+            );
+        }
+        return $where;
     }
     /**
      * The id of the acting person, or -1 when there is none, which no row
@@ -263,15 +417,17 @@ final class RouteQuery extends FOGBase
         $classname = strtolower((string)$class);
         $classVars = RouteRead::_classVars($classname);
         $table = $table ?? $classVars['databaseTable'];
-        return self::_andWhere(
-            Authorization::scopedObjectWhere(
-                $classname,
-                sprintf('`%s`.`%s`', $table, $classVars['databaseFields']['id'])
-            ),
+        $id = sprintf('`%s`.`%s`', $table, $classVars['databaseFields']['id']);
+        $where = self::_andWhere(
+            Authorization::scopedObjectWhere($classname, $id),
             $scope->ownerRuleOn()
                 ? self::_ownerScopeWhere($classname, $classVars, $table, $write)
                 : null
         );
+        // Reports that use the shared site boundary still hide temporary
+        // reservations, including from unscoped administrators.
+        return !$write && 'host' === $classname
+            ? self::_andWhere($where, Host::regularHostWhere($id)) : $where;
     }
     /**
      * Whether the caller may see and change every row a bulk action names.
@@ -317,7 +473,7 @@ final class RouteQuery extends FOGBase
      *
      * @return bool
      */
-    private static function _rowsMatch($class, array $ids, $where)
+    public static function _rowsMatch($class, array $ids, $where)
     {
         if (count($ids) < 1) {
             return false;
@@ -359,14 +515,36 @@ final class RouteQuery extends FOGBase
      */
     public static function _assertReadRowInScope($class, $classname, $classVars, $write = false)
     {
-        if (SiteScope::isScopedNode($classname)) {
+        // A setting belongs to the server, not to the object it names.
+        if (SiteScope::isScopedNode($classname) || 'setting' === $classname) {
+            return;
+        }
+        // These rules are SQL only, so the row is matched with the list's own.
+        if ('multicastsession' === $classname
+            || in_array($classname, Route::SUBJECT_ROW_CLASSES, true)
+        ) {
+            $where = self::_ownerScopeWhere(
+                $classname,
+                $classVars,
+                $classVars['databaseTable'],
+                $write
+            );
+            if (null !== $where
+                && !self::_rowsMatch($classname, RouteEntityWrite::_positiveIds([$class->get('id')]), $where)
+            ) {
+                throw new RouteProblem(
+                    HTTPResponseCodes::HTTP_NOT_FOUND,
+                    Problem::notFound(Problem::entity())
+                );
+            }
             return;
         }
         $owners = [];
         $fields = (array)$classVars['databaseFields'];
         foreach (array_keys($fields) as $key) {
             $node = RouteEntityWrite::_referenceNode($classname, $key, (object)[], $class);
-            if (null !== $node) {
+            // An image does not own the row.
+            if (null !== $node && 'image' !== $node) {
                 $owners[$node][] = $class->get($key);
             }
         }
@@ -381,6 +559,14 @@ final class RouteQuery extends FOGBase
             foreach (RouteEntityWrite::_hopHostIDs($classname, [$class->get($hop)]) as $id) {
                 $owners['host'][] = $id;
             }
+        }
+        if (in_array($classname, self::HOST_DETAIL_CLASSES, true)
+            && (new Host())->set('id', (int)$class->get('hostID'))->isMaintenanceOnly()
+        ) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound(Problem::entity())
+            );
         }
         foreach ($owners as $node => $ids) {
             foreach (RouteEntityWrite::_positiveIds($ids) as $id) {
@@ -749,6 +935,9 @@ final class RouteQuery extends FOGBase
                 // Not a declared field: match nothing rather than drop it.
                 return '1=0';
             }
+            // Another value than the column holds: RouteFieldPolicy::SHOWN_SQL.
+            $target = $classVars['shownSql'][$key]
+                ?? sprintf('`%s`.`%s`', $classVars['databaseTable'], $column);
             foreach ($map as $op => $operand) {
                 // Only V2Handler makes these two: _assertFilterOperators()
                 // refuses them in a v1 request. One v2 value can have more
@@ -759,9 +948,8 @@ final class RouteQuery extends FOGBase
                         $marks[] = FOGManagerController::bind($local, $text, \PDO::PARAM_STR);
                     }
                     $parts[] = sprintf(
-                        "IFNULL(`%s`.`%s`, '') %s (%s)",
-                        $classVars['databaseTable'],
-                        $column,
+                        "IFNULL(%s, '') %s (%s)",
+                        $target,
                         'in' === $op ? 'IN' : 'NOT IN',
                         implode(', ', $marks)
                     );
@@ -780,9 +968,8 @@ final class RouteQuery extends FOGBase
                     );
                 }
                 $parts[] = sprintf(
-                    '`%s`.`%s` %s %s',
-                    $classVars['databaseTable'],
-                    $column,
+                    '%s %s %s',
+                    $target,
                     self::$_filterOps[$op],
                     FOGManagerController::bind($local, $operand, \PDO::PARAM_STR)
                 );
@@ -942,9 +1129,10 @@ final class RouteQuery extends FOGBase
     /**
      * Encodes a cursor: base64url, no padding, of a small JSON object.
      *
-     * Not signed. It carries only values a client could already filter on
-     * (plan P2-8). A forged cursor can only start a page somewhere else in
-     * the caller's own result.
+     * Not signed on v1 and the unversioned routes, which are frozen. It
+     * carries only values a client could already filter on (plan P2-8). A
+     * forged cursor can only start a page somewhere else in the caller's own
+     * result. v2 signs it: see _cursorSeal().
      *
      * @param string $spec   The canonical sort spec, e.g. -createdTime,id.
      * @param array  $values The raw value of each sort key, the id last.
@@ -974,6 +1162,67 @@ final class RouteQuery extends FOGBase
             );
         }
         return $cursor;
+    }
+    /**
+     * Signs a v2 cursor: base64url, no padding, of a 16-byte HMAC and the JSON
+     * of _cursorEncode().
+     *
+     * The HMAC also covers $bind: the class, the filter and the fields of the
+     * list. The sort is in the JSON. So a cursor of one query is refused on
+     * another one, where it would skip rows without a word.
+     *
+     * The key is derived from the per-install key of the entity tags. A new
+     * key only ends the cursors that clients hold.
+     *
+     * @param string $cursor What _cursorEncode() answered.
+     * @param string $bind   What the cursor belongs to.
+     *
+     * @return string
+     */
+    private static function _cursorSeal($cursor, $bind)
+    {
+        $json = (string)base64_decode(strtr($cursor, '-_', '+/'), true);
+
+        return rtrim(strtr(base64_encode(self::_cursorMac($json, $bind) . $json), '+/', '-_'), '=');
+    }
+    /**
+     * Checks the signature of a v2 cursor.
+     *
+     * @param string $raw  The cursor parameter.
+     * @param string $bind What the cursor must belong to.
+     *
+     * @throws RouteProblem When it is not a cursor of this query.
+     *
+     * @return string The cursor as _cursorDecode() reads it.
+     */
+    private static function _cursorOpen($raw, $bind)
+    {
+        // 22: the 16 bytes of the HMAC, in base64.
+        $whole = strlen($raw) > Route::CURSOR_MAX_BYTES + 22
+            ? false
+            : base64_decode(strtr($raw, '-_', '+/'), true);
+        $json = substr((string)$whole, 16);
+        if ('' === (string)$json || !hash_equals(self::_cursorMac($json, $bind), substr((string)$whole, 0, 16))) {
+            throw RouteProblem::invalid(
+                _('The cursor is not one of this list with the same filter, sort and fields.')
+            );
+        }
+
+        return rtrim(strtr(base64_encode($json), '+/', '-_'), '=');
+    }
+    /**
+     * The 16-byte HMAC of a v2 cursor.
+     *
+     * @param string $json The JSON of the cursor.
+     * @param string $bind What the cursor belongs to.
+     *
+     * @return string
+     */
+    private static function _cursorMac($json, $bind)
+    {
+        $key = hash_hmac('sha256', 'api cursor', ETag::lastingKey(), true);
+
+        return substr(hash_hmac('sha256', hash('sha256', $bind) . $json, $key, true), 0, 16);
     }
     /**
      * Decodes a cursor strictly. Any defect is 400 validation.invalid.
@@ -1031,7 +1280,8 @@ final class RouteQuery extends FOGBase
      * information_schema (columnType() reads both): a keyset over NULLs skips
      * rows. A NOT NULL plugin column is therefore accepted. A column the
      * type lookup cannot find has no NOT NULL and is refused. A TEXT or BLOB
-     * key and an enum key are refused too. Every key must be in the grid's
+     * key and an enum key are refused too, unless the key says how it sorts
+     * (`as`, FOGManagerController::sortExpression(); v2 only). Every key must be in the grid's
      * select list, because the cursor takes its values from the raw row.
      *
      * The keyset clause is the expanded row comparison, with each direction
@@ -1047,8 +1297,10 @@ final class RouteQuery extends FOGBase
      * @param string     $raw       The cursor parameter, '' for the first page.
      * @param array|null $passVars  The page request.
      * @param array      $bindings  The bindings; the keyset values are added.
+     * @param string|null $bind     What a signed cursor belongs to (v2), or
+     *                              null for the unsigned one of v1.
      *
-     * @return array sort, keyset, passVars, len, d, spec, first
+     * @return array sort, keyset, passVars, len, d, spec, first, bind, as
      */
     public static function _cursorPlan(
         $classVars,
@@ -1056,7 +1308,8 @@ final class RouteQuery extends FOGBase
         $sort,
         $raw,
         $passVars,
-        &$bindings
+        &$bindings,
+        $bind = null
     ) {
         $start = RouteRequest::queryParam('start');
         if (null !== $start && '' !== $start) {
@@ -1086,6 +1339,7 @@ final class RouteQuery extends FOGBase
             }
             $type = (string)self::columnType($table, $item['column']);
             if ($item['column'] !== $idColumn
+                && '' === ($item['as'] ?? '')
                 && false === stripos($type, 'NOT NULL')
             ) {
                 throw RouteProblem::invalid(
@@ -1097,7 +1351,9 @@ final class RouteQuery extends FOGBase
             }
             // A TEXT or BLOB value has no bound on its length, and a cursor
             // that carries it cannot be size checked. Refuse the family.
-            if (1 === preg_match('/^(tiny|medium|long)?(text|blob)\b/i', $type)) {
+            if ('text' !== ($item['as'] ?? '')
+                && 1 === preg_match('/^(tiny|medium|long)?(text|blob)\b/i', $type)
+            ) {
                 throw RouteProblem::invalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column is a text or blob type.'),
@@ -1107,7 +1363,7 @@ final class RouteQuery extends FOGBase
             }
             // An enum sorts by its index but compares to a bound value as
             // text, so a keyset over it skips and repeats rows.
-            if (1 === preg_match('/^(enum|set)\b/i', $type)) {
+            if ('name' !== ($item['as'] ?? '') && 1 === preg_match('/^(enum|set)\b/i', $type)) {
                 throw RouteProblem::invalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column is an enum.'),
@@ -1118,6 +1374,9 @@ final class RouteQuery extends FOGBase
             $spec[] = ('DESC' === $item['dir'] ? '-' : '') . $item['key'];
         }
         $spec = implode(',', $spec);
+        if ('' !== $raw && null !== $bind) {
+            $raw = self::_cursorOpen($raw, $bind);
+        }
         $decoded = '' === $raw ? ['k' => [], 'd' => 'n'] : self::_cursorDecode($raw, $spec, count($keys));
         $flip = 'p' === $decoded['d'];
         $order = [];
@@ -1138,9 +1397,8 @@ final class RouteQuery extends FOGBase
                         break;
                     }
                     $all[] = sprintf(
-                        '`%s`.`%s` %s %s',
-                        $table,
-                        $prior['column'],
+                        '%s %s %s',
+                        FOGManagerController::sortExpression($prior),
                         $j < $i ? '=' : ('ASC' === $prior['dir'] ? '>' : '<'),
                         self::_bindRowOnly($bindings, (string)$decoded['k'][$j])
                     );
@@ -1168,7 +1426,15 @@ final class RouteQuery extends FOGBase
             'len' => $len,
             'd' => $decoded['d'],
             'spec' => $spec,
-            'first' => '' === $raw
+            'first' => '' === $raw,
+            'bind' => $bind,
+            // How each key sorts, for the value the cursor carries.
+            'as' => array_map(
+                static function (array $item) {
+                    return $item['as'] ?? '';
+                },
+                $keys
+            )
         ];
     }
     /**
@@ -1242,14 +1508,25 @@ final class RouteQuery extends FOGBase
         $first = $state['first'] ?? null;
         $last = $state['last'] ?? null;
         $more = !empty($state['more']);
+        $cursor = static function (array $values, $dir) use ($plan) {
+            // The value FOGManagerController::sortExpression() compares.
+            foreach (array_filter($plan['as']) as $i => $as) {
+                $values[$i] = 'text' === $as
+                    ? mb_substr((string)$values[$i], 0, FOGManagerController::SORT_TEXT_LENGTH, 'UTF-8')
+                    : (string)$values[$i];
+            }
+            $made = self::_cursorEncode($plan['spec'], $values, $dir);
+
+            return null === $plan['bind'] ? $made : self::_cursorSeal($made, $plan['bind']);
+        };
         if ('n' === $plan['d']) {
-            $next = $more && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
+            $next = $more && null !== $last ? $cursor($last, 'n') : null;
             $prev = !$plan['first'] && $rowCount > 0 && null !== $first
-                ? self::_cursorEncode($plan['spec'], $first, 'p')
+                ? $cursor($first, 'p')
                 : null;
         } else {
-            $prev = $more && null !== $first ? self::_cursorEncode($plan['spec'], $first, 'p') : null;
-            $next = $rowCount > 0 && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
+            $prev = $more && null !== $first ? $cursor($first, 'p') : null;
+            $next = $rowCount > 0 && null !== $last ? $cursor($last, 'n') : null;
         }
         // Cursor paging has no offset, so the v1 `page.start` is null.
         $scope->v1Page = ['start' => null, 'length' => (int)$plan['len']];
@@ -1292,8 +1569,7 @@ final class RouteQuery extends FOGBase
      * instead of in the builder keeps the feature and removes the trap.
      *
      * _buildSql() still switches to LIKE when a value contains '%', so a
-     * caller that genuinely wants a pattern (the capone plugin looks up
-     * 'FOG_PLUGIN_CAPONE_%') passes one and is unaffected.
+     * caller that genuinely wants a pattern passes one and is unaffected.
      *
      * @param array $whereItems the parsed filters
      *
@@ -1444,10 +1720,9 @@ final class RouteQuery extends FOGBase
      */
     public static function _requestScopeWhere($classname, $idExpr)
     {
-        if ('cli' === PHP_SAPI) {
-            return null;
-        }
-        return Authorization::scopedObjectWhere($classname, $idExpr);
+        $where = 'cli' === PHP_SAPI ? null : Authorization::scopedObjectWhere($classname, $idExpr);
+        return 'host' === $classname
+            ? self::_andWhere($where, Host::regularHostWhere($idExpr)) : $where;
     }
     /**
      * Builds the sql statement.
@@ -1547,14 +1822,14 @@ final class RouteQuery extends FOGBase
                 $where = '';
                 $paramIdx = 0;
                 foreach ($whereItems as $key => &$field) {
+                    // Another value than the column holds:
+                    // RouteFieldPolicy::SHOWN_SQL.
+                    $target = $classVars['shownSql'][$key]
+                        ?? '`' . $classVars['databaseFields'][$key] . '`';
                     if (!$where) {
-                        $where = (!$retWhere ? ' WHERE `' : ' `')
-                            . $classVars['databaseFields'][$key]
-                            . '`';
+                        $where = (!$retWhere ? ' WHERE ' : ' ') . $target;
                     } else {
-                        $where .= ' ' . $operator . ' `'
-                            . $classVars['databaseFields'][$key]
-                            . '`';
+                        $where .= ' ' . $operator . ' ' . $target;
                     }
                     if (is_array($field)) {
                         if ($retWhere) {

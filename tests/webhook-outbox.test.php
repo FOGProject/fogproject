@@ -569,14 +569,6 @@ class OutboxStubHost extends \FOG\Items\Host
     }
 }
 
-class OutboxStubSnapinJob extends \FOG\Items\SnapinJob
-{
-    public function save()
-    {
-        return $this;
-    }
-}
-
 class OutboxStubSnapinTask extends \FOG\Items\SnapinTask
 {
     public $snapin;
@@ -585,15 +577,23 @@ class OutboxStubSnapinTask extends \FOG\Items\SnapinTask
     {
         return $this->snapin;
     }
-
-    public function save()
-    {
-        return $this;
-    }
 }
 
 $ssh = new OutboxSshSpy();
 FogTestHarness::setStatic('FOGBase', 'FOGSSH', $ssh);
+
+// A live snapin job of a host, with one live snapin task, or with none.
+$addJob = function ($jobID, $hostID, $snapinTaskID = 0) use ($pdo) {
+    $pdo->exec(
+        "INSERT INTO snapinJobs (sjID, sjHostID, sjStateID) VALUES ($jobID, $hostID, 1)"
+    );
+    if ($snapinTaskID > 0) {
+        $pdo->exec(
+            'INSERT INTO snapinTasks (stID, stJobID, stState, stSnapinID)'
+            . " VALUES ($snapinTaskID, $jobID, 1, 2)"
+        );
+    }
+};
 
 $addTask = function ($id, $hostID, $typeID, $stateID) use ($pdo, $hash) {
     $pdo->exec(
@@ -724,6 +724,7 @@ $t->check(
 
 // Agent\Snapins::close() on a job that aborts on failure.
 $addTask(451, 18, 12, 3);
+$addJob(4, 18, 7);
 $AbortTask = new Task(451);
 $AbortSnapinTask = (new OutboxStubSnapinTask())
     ->set('id', 7)
@@ -737,7 +738,7 @@ $AbortSnapinTask->snapin = (new \FOG\Items\Snapin())
 $AbortHost = (new OutboxStubHost())->set('id', 18)->set('name', 'host18');
 $AbortHost->parts = [
     'task' => $AbortTask,
-    'snapinjob' => (new OutboxStubSnapinJob())
+    'snapinjob' => (new \FOG\Items\SnapinJob())
         ->set('id', 4)
         ->set('hostID', 18)
         ->set('abortOnFail', 1)
@@ -753,18 +754,6 @@ $t->check(
     5 === (int)$AbortTask->get('stateID')
 );
 
-// A host's snapin job with one snapin task, or with none.
-$addJob = function ($jobID, $hostID, $snapinTaskID = 0) use ($pdo) {
-    $pdo->exec(
-        "INSERT INTO snapinJobs (sjID, sjHostID, sjStateID) VALUES ($jobID, $hostID, 1)"
-    );
-    if ($snapinTaskID > 0) {
-        $pdo->exec(
-            'INSERT INTO snapinTasks (stID, stJobID, stState, stSnapinID)'
-            . " VALUES ($snapinTaskID, $jobID, 1, 2)"
-        );
-    }
-};
 $addSession = function ($msID, array $taskIDs) use ($pdo) {
     $pdo->exec(
         "INSERT INTO multicastSessions (msID, msName, msState) VALUES ($msID, 's$msID', 1)"
@@ -952,7 +941,8 @@ $t->check(
 );
 
 // Agent\Snapins::close() on the last snapin of a job.
-$closeLast = function ($taskID, $hostID) {
+$closeLast = function ($taskID, $hostID) use ($addJob) {
+    $addJob(700 + $hostID, $hostID, 700 + $hostID);
     $SnapinTask = (new OutboxStubSnapinTask())
         ->set('id', 700 + $hostID)
         ->set('jobID', 700 + $hostID)
@@ -966,7 +956,7 @@ $closeLast = function ($taskID, $hostID) {
     $Task = new Task($taskID);
     $Host->parts = [
         'task' => $Task,
-        'snapinjob' => (new OutboxStubSnapinJob())
+        'snapinjob' => (new \FOG\Items\SnapinJob())
             ->set('id', 700 + $hostID)
             ->set('hostID', $hostID)
             ->set('abortOnFail', 1)
@@ -1005,10 +995,11 @@ $t->check('a failed write has no event and no log row', [3, 0, 0, 0] === $ended(
 
 // SnapinClient::json(): a legacy client checks in to a job with nothing left.
 $addTask(721, 82, 12, 1);
+$addJob(782, 82);
 $LegacyHost = (new OutboxStubHost())->set('id', 82)->set('name', 'host82');
 $LegacyHost->parts = [
     'task' => new Task(721),
-    'snapinjob' => (new OutboxStubSnapinJob())
+    'snapinjob' => (new \FOG\Items\SnapinJob())
         ->set('id', 782)
         ->set('hostID', 82)
         ->set('stateID', 1)
@@ -1198,7 +1189,7 @@ $jobHost = function ($taskID, $hostID) {
     $Host = (new OutboxStubHost())->set('id', $hostID)->set('name', 'h' . $hostID);
     $Host->parts = [
         'task' => new Task($taskID),
-        'snapinjob' => (new OutboxStubSnapinJob())
+        'snapinjob' => (new \FOG\Items\SnapinJob())
             ->set('id', $hostID)
             ->set('hostID', $hostID)
             ->set('stateID', 1)
@@ -1206,9 +1197,14 @@ $jobHost = function ($taskID, $hostID) {
     return $Host;
 };
 $holders = [
-    'Agent\Snapins::close()' => function ($Host) {
+    'Agent\Snapins::close()' => function ($Host) use ($pdo) {
+        $pdo->exec(
+            'REPLACE INTO snapinTasks (stJobID, stState, stSnapinID)'
+            . ' VALUES (' . (int)$Host->get('id') . ', 1, 2)'
+        );
         $SnapinTask = (new OutboxStubSnapinTask())
-            ->set('id', $Host->get('id'))
+            ->set('id', (int)$pdo->lastInsertId())
+            ->set('jobID', $Host->get('id'))
             ->set('snapinID', 2)
             ->set('stateID', 1);
         $SnapinTask->snapin = (new \FOG\Items\Snapin())
@@ -1229,6 +1225,7 @@ foreach ($holders as $name => $run) {
     $taskID = $id + 1000;
     $addHost($id);
     $addTask($taskID, $id, 12, 3);
+    $addJob($id, $id);
     $Host = $jobHost($taskID, $id);
     $refuse($taskID);
     $events->forget();
@@ -1266,7 +1263,8 @@ $edit = function (Task $EditTask, $stateID, array &$moved) {
     if (PHP_VERSION_ID < 80100) {
         $save->setAccessible(true);
     }
-    return $save->invokeArgs(null, [$EditTask->set('stateID', $stateID), &$moved]);
+    $before = (int)$EditTask->get('stateID');
+    return $save->invokeArgs(null, [$EditTask->set('stateID', $stateID), &$moved, $before]);
 };
 $finish = new \ReflectionMethod(\FOG\Router\RouteEntityWrite::class, '_finishEndedTasks');
 if (PHP_VERSION_ID < 80100) {
@@ -1279,7 +1277,7 @@ $moved = [];
 $ssh->forget();
 $t->check('an edit to Complete is saved', true === $edit(new Task(1122), 4, $moved));
 $t->check('with its event row', [4, 1, 0, 0] === $ended(1122));
-$t->check('and no file work yet', 0 === $ssh->connects() && [1122 => 122] === $moved);
+$t->check('and no file work yet', 0 === $ssh->connects() && [1122 => [122, 4]] === $moved);
 $finish->invoke(null, $moved);
 $t->check(
     'the log row and the U-Boot file follow',

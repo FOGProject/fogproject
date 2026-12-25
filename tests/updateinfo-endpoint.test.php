@@ -36,11 +36,14 @@ if (false !== $uieCase && '' !== $uieCase) {
     FogTestHarness::fakeDb();
     error_reporting(E_ERROR | E_PARSE);
     // The same file name UpdateInformation::cached() builds.
-    file_put_contents(
-        FOG_CACHE_DIR . '/update-information.' . hash('sha256', 'channel-versions') . '.json',
-        json_encode(['ts' => time(), 'data' => $case['versions']])
-    );
-    chmod(FOG_CACHE_DIR . '/update-information.' . hash('sha256', 'channel-versions') . '.json', 0600);
+    foreach ([
+        'channel-versions' => $case['versions'],
+        'channel-commits' => ['Stable' => str_repeat('a', 40), 'Beta' => str_repeat('b', 40)],
+    ] as $key => $data) {
+        $file = FOG_CACHE_DIR . '/update-information.' . hash('sha256', $key) . '.json';
+        file_put_contents($file, json_encode(['ts' => time(), 'data' => $data]));
+        chmod($file, 0600);
+    }
     $_SERVER['REQUEST_METHOD'] = 'GET';
     $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/status/updateinfo.php');
     // Each line this test strips must match exactly once. A silent miss would
@@ -133,6 +136,20 @@ $byChannel = static function ($result) {
 $rows = $byChannel(uieRun(['versions' => $versions, 'build' => true, 'grant' => true]));
 $t->check('a newer published version is "Update available"', ($rows['Stable']['status'] ?? null) === 'Update available');
 $t->check('a version that is not newer has no status', ($rows['Patches']['status'] ?? null) === '');
+$t->check(
+    'the version column shows the label and the commit, not the build number',
+    ($rows['Stable']['version'] ?? null) === '1.8.1-Stable'
+    && ($rows['Stable']['commit'] ?? null) === str_repeat('a', 40)
+);
+$t->check(
+    'each channel has its own update command',
+    array_column($rows, 'command', 'channel') === [
+        'Stable' => './updatefog.sh --channel stable --fos-channel release -y',
+        'Patches' => './updatefog.sh --channel patches --fos-channel latest -y',
+        'Beta' => './updatefog.sh --channel beta --fos-channel latest -y',
+    ]
+);
+$t->check('an unpublished channel has no commit', ($rows['Beta']['commit'] ?? null) === '');
 $t->check('an unpublished channel reads "Not published"', ($rows['Beta']['version'] ?? null) === 'Not published');
 $t->check('an unpublished channel has no status', ($rows['Beta']['status'] ?? null) === '');
 $rows = $byChannel(uieRun(['versions' => $versions, 'build' => false, 'grant' => true]));

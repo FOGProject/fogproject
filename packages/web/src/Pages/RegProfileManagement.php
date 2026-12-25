@@ -19,6 +19,7 @@ namespace FOG\Pages;
 use FOG\Base\FOGPage;
 use FOG\Items\RegProfile;
 use FOG\Managers\ImageManager;
+use FOG\Util\WimEdition;
 
 /**
  * Quick Registration Profile management page.
@@ -379,6 +380,12 @@ class RegProfileManagement extends FOGPage
      */
     private function _fill(RegProfile $profile, $isNew)
     {
+        // A new image is checked like the image page. The stored one stays
+        // allowed.
+        $imageID = (int) filter_input(INPUT_POST, self::TEXT_FIELDS['imageID']);
+        if ($imageID !== (int) $profile->get('imageID')) {
+            WimEdition::requirePageMayGive($imageID);
+        }
         foreach (self::TEXT_FIELDS as $key => $field) {
             if ('nextNumber' === $key && !$isNew) {
                 continue;

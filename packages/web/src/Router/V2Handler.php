@@ -40,13 +40,24 @@ final class V2Handler extends FOGBase
      */
     const QUERY = [
         'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
+        'peerExport' => ['limit', 'cursor', 'observations'],
         'get' => ['fields'],
     ];
     /**
      * The operations that take a body. Any other one refuses a body that is
      * more than an empty object, so a new action does too.
      */
-    const WITH_BODY = ['create', 'replace', 'patch', 'startTask', 'removeAgentSeat', 'uploadSnapinFiles'];
+    const WITH_BODY = [
+        'create',
+        'replace',
+        'patch',
+        'startTask',
+        'removeAgentSeat',
+        'uploadSnapinFiles',
+        'importWim',
+        'createWimEdition',
+        'changeEngine'
+    ];
     /**
      * The body of a task start: v1 key => JSON types. The keys of GROUP_TASK
      * are for a group only.
@@ -73,7 +84,7 @@ final class V2Handler extends FOGBase
     /** @return array Task start fields applicable to this target. */
     public static function taskFields(string $class): array
     {
-        return array_diff_key(self::TASK_FIELDS, array_flip('group' === $class ? ['generation'] : self::GROUP_TASK));
+        return 'group' === $class ? self::TASK_FIELDS : array_diff_key(self::TASK_FIELDS, array_flip(self::GROUP_TASK));
     }
     /**
      * The fields of a task start that name an object: table and id column.
@@ -83,6 +94,61 @@ final class V2Handler extends FOGBase
      * What a group task start does with a host that already has a task.
      */
     const CONFLICTS = ['exclude', 'replace'];
+    /**
+     * The 404 of a path whose object is not there, or is one the caller may
+     * not see. Null when the operation can run.
+     *
+     * The dispatcher asks before it reads the key, the query and the body, so
+     * a malformed request gives one answer for both (#3769). The operation
+     * asks again: the object can go away in between.
+     *
+     * V2Scope::has() decides for the rows no v2 list shows the caller, in one
+     * query. The checks of the operation come after it, for a boot PIN and for a
+     * plugin that bounds the object and not the list.
+     *
+     * It is one transaction, in which a statement that fails throws, so an
+     * object that cannot be read is a 500 and not a missing one.
+     *
+     * The transaction can run again (#3437). The first use of a hook event
+     * writes its name, and the database can refuse that write.
+     *
+     * @param array $route An entry of V2Routes::all() with an id in its path.
+     * @param int   $id    The id.
+     *
+     * @throws \PDOException when a read fails.
+     *
+     * @return RouteProblem|null
+     */
+    public static function missing(array $route, $id)
+    {
+        $class = $route['class'];
+        try {
+            self::$DB->retryTransaction(static function () use ($route, $class, $id) {
+                if (!V2Scope::has($class, $id)) {
+                    throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
+                }
+                $entity = RouteRead::_newEntity($class, $id);
+                // load() keeps its error to itself, and an object that was not
+                // read names no owner, so it would pass as visible.
+                if (self::$DB->error) {
+                    throw new \PDOException('The object of the path could not be read.');
+                }
+                if ('agentenrollment' === $class) {
+                    // V2Scope shows the pending ones only, and the actions
+                    // answer 409 for another. The host of the row decides, as
+                    // in RouteAgent::agentEnrollmentDecide().
+                    RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class), true);
+
+                    return;
+                }
+                self::_assertVisible($class, $entity, $id, 'GET' !== $route['method']);
+            });
+        } catch (RouteProblem $e) {
+            return $e;
+        }
+
+        return null;
+    }
     /**
      * Runs one operation.
      *
@@ -108,6 +174,20 @@ final class V2Handler extends FOGBase
                 return [HTTPResponseCodes::HTTP_SUCCESS, V2OpenAPI::document(), []];
             case 'list':
                 return self::_list($scope, $class, $query);
+            case 'peerExport':
+                $observations = self::_text($query, 'observations');
+                if (array_key_exists('observations', $query) && ('inventory' !== $class || '1' !== $observations)) {
+                    throw V2Entity::refuse([V2Entity::fieldError(
+                        'observations',
+                        'validation.invalid',
+                        _('Inventory observations must be requested with observations=1.')
+                    )]);
+                }
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    V2PeerExport::read($scope, $class, self::_limit($query), self::_text($query, 'cursor'), '1' === $observations),
+                    ['Cache-Control: no-store'],
+                ];
             case 'get':
                 return self::_get($scope, $class, $id, $query);
             case 'approve':
@@ -124,7 +204,7 @@ final class V2Handler extends FOGBase
 
                 return [
                     HTTPResponseCodes::HTTP_CREATED,
-                    V2Entity::one($class, RouteRead::_newEntity($class, $newId)),
+                    V2Entity::answer($class, $newId),
                     ['Location: ' . V2Router::base() . V2Routes::pathOf($class) . '/' . $newId]
                 ];
             case 'replace':
@@ -359,7 +439,7 @@ final class V2Handler extends FOGBase
         RouteEntityWrite::_recordETag($scope, $entity, $class, 'indiv');
         $list = ReadScope::forRoute('list', $class);
         $list->useV2List(['filter' => ['id' => [$id]], 'sort' => null, 'cursor' => '', 'limit' => 1]);
-        $rows = V2Entity::rows($class, (array)RouteRead::listem($list, $class)['data'], $only);
+        $rows = V2Entity::rows($class, (array)RouteRead::listem($list, $class)['data'], $only, [$id => $scope->entityTag]);
         if (!count($rows)) {
             $scope->entityTag = null;
             throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
@@ -378,23 +458,37 @@ final class V2Handler extends FOGBase
      */
     private static function _list(ReadScope $scope, $class, array $query)
     {
-        $limit = $query['limit'] ?? (string)self::LIMIT_DEFAULT;
-        if (!is_string($limit)
-            || 1 !== preg_match('/^[1-9][0-9]{0,3}$/D', $limit)
-            || (int)$limit > self::LIMIT_MAX
-        ) {
-            throw self::_refuse('limit', sprintf(_('limit is a whole number from 1 to %d.'), self::LIMIT_MAX));
-        }
+        $limit = self::_limit($query);
         $only = self::_fieldList($class, $query);
+        $filter = self::_filter($class, $query['filter'] ?? []);
+        // The order in which a client writes them says nothing.
+        $bind = [$filter, array_unique((array)$only)];
+        ksort($bind[0]);
+        foreach ($bind[0] as &$test) {
+            if (is_array($test)) {
+                ksort($test);
+            }
+        }
+        unset($test);
+        sort($bind[1]);
         $scope->useV2List([
-            'filter' => self::_filter($class, $query['filter'] ?? []),
+            'filter' => $filter,
             'sort' => self::_sort($class, $query),
             'cursor' => self::_text($query, 'cursor'),
+            'bind' => $bind,
             'limit' => (int)$limit,
         ]);
-        $page = RouteRead::listem($scope, $class);
+        $tagged = V2Routes::hasTag($class) && (null === $only || in_array(V2Entity::TAG_FIELD, $only, true));
+        // One snapshot, so each tag is the one of the row beside it.
+        list($page, $rows) = self::$DB->transaction(static function () use ($scope, $class, $only, $tagged) {
+            $page = RouteRead::listem($scope, $class);
+            $stored = (array)$page['data'];
+            $tags = $tagged ? V2Entity::tags($class, array_column($stored, 'id')) : [];
+
+            return [$page, V2Entity::rows($class, $stored, $only, $tags)];
+        });
         $body = [
-            'data' => V2Entity::rows($class, (array)$page['data'], $only),
+            'data' => $rows,
             'page' => [
                 'limit' => (int)$limit,
                 'returned' => count((array)$page['data']),
@@ -410,6 +504,19 @@ final class V2Handler extends FOGBase
         RouteResponse::emitLinkHeader($page);
 
         return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
+    }
+
+    /** @return int The validated standard v2 page size. */
+    private static function _limit(array $query): int
+    {
+        $limit = $query['limit'] ?? (string)self::LIMIT_DEFAULT;
+        if (!is_string($limit)
+            || 1 !== preg_match('/^[1-9][0-9]{0,3}$/D', $limit)
+            || (int)$limit > self::LIMIT_MAX
+        ) {
+            throw self::_refuse('limit', sprintf(_('limit is a whole number from 1 to %d.'), self::LIMIT_MAX));
+        }
+        return (int)$limit;
     }
     /**
      * Replaces or changes one object and answers it.
@@ -447,14 +554,33 @@ final class V2Handler extends FOGBase
     {
         $given = RouteRequest::_requestObject();
         $before = self::_load($class, $id);
+        // The tag in the body is a second place for If-Match (Google AIP-154).
+        $conditional = '' !== RouteEntityWrite::_ifMatch();
+        if (V2Routes::hasTag($class) && is_string($given->{V2Entity::TAG_FIELD} ?? null)) {
+            RouteEntityWrite::_requirePrecondition($before, $class, $given->{V2Entity::TAG_FIELD});
+            $given = clone $given;
+            unset($given->{V2Entity::TAG_FIELD});
+            $conditional = true;
+        }
         $read = $replace ? V2Entity::one($class, $before) : [];
         $body = V2Entity::body($class, $given, $before, $replace);
+        // body() drops an unchanged value. A flag that the setting
+        // FOG_FIRMWARE_WITH_DEPLOY added reads as true, but a true from a
+        // PATCH is a person's request for it (#3147). A PUT sends every field
+        // back, so there it says nothing.
+        if (!$replace
+            && 'task' === $class
+            && true === ($given->firmwareFirst ?? null)
+            && 1 === (int)$before->get('firmwareBySetting')
+        ) {
+            $body->firmwareFirst = 1;
+        }
         self::_write($scope, $class, $id, $before, $body);
         // Only the changed fields were written. A writer that does not take
         // the lock (the web interface) can have changed another field since
         // $before was read, and a PUT says what every field is. Write those
         // too. A field written once is left alone: some models normalize it.
-        if ($replace && '' === RouteEntityWrite::_ifMatch()) {
+        if ($replace && !$conditional) {
             $now = RouteRead::_newEntity($class, $id);
             $again = (object)array_diff_key(
                 (array)V2Entity::body($class, $given, $now, true, $read),
@@ -464,11 +590,14 @@ final class V2Handler extends FOGBase
                 self::_write($scope, $class, $id, $now, $again);
             }
         }
-        // Read again, so the body and the tag describe the same object.
-        $entity = RouteRead::_newEntity($class, $id);
-        RouteEntityWrite::_recordETag($scope, $entity, $class, 'update');
+        // Read again, the tag first: see V2Entity::tags().
+        RouteEntityWrite::_recordETag($scope, $before, $class, 'update');
 
-        return [HTTPResponseCodes::HTTP_SUCCESS, V2Entity::one($class, $entity), []];
+        return [
+            HTTPResponseCodes::HTTP_SUCCESS,
+            V2Entity::one($class, RouteRead::_newEntity($class, $id), [$id => $scope->entityTag]),
+            [],
+        ];
     }
     /**
      * Writes a checked body through the edit service.
@@ -717,7 +846,8 @@ final class V2Handler extends FOGBase
                 'key' => $key,
                 'table' => $vars['databaseTable'],
                 'column' => $vars['databaseFields'][$key],
-                'dir' => $item === $name ? 'ASC' : 'DESC'
+                'dir' => $item === $name ? 'ASC' : 'DESC',
+                'as' => V2Entity::sortKind($fields[$name]['definition'])
             ];
         }
         if (count($sort) > Route::SORT_MAX_KEYS) {

@@ -1,9 +1,9 @@
 /**
- * The Hardware Model edit page (#2651): General, Rules, Bundles (#3178) and
- * Hosts tabs.
+ * The Hardware Model edit page (#2651): General, Rules, Bundles (#3178),
+ * Images (#3584) and Hosts tabs.
  *
- * The rules, the bundles and the hosts are client-side grids over one JSON
- * list each. Rules and bundles take several selected rows: Add and Remove
+ * The rules, the bundles, the images and the hosts are client-side grids over
+ * one JSON list each. Rules, bundles and images take several selected rows: Add and Remove
  * selected sit below the rows. Add opens a modal; Remove selected asks to
  * confirm and posts the selected row ids to the sub of its own. The server
  * refuses a short wildcard pattern, an unknown source and a rule that
@@ -14,6 +14,7 @@ $(function() {
   var base = '../management/index.php?node=' + Common.node + '&sub=',
     rulesRoot = $('#hardwaremodel-rules'),
     bundlesRoot = $('#hardwaremodel-bundles'),
+    imagesRoot = $('#hardwaremodel-images'),
     hostsRoot = $('#hardwaremodel-hosts');
 
   // ---------------------------------------------------------------
@@ -41,6 +42,7 @@ $(function() {
    *   delSub  {String} the sub Remove selected posts the row ids to
    *   fields  {Function} returns the POST body of the commit
    *   reset   {Function} clears the modal's fields before it opens
+   *   check   {Function} optional; returns the text that refuses the commit
    */
   function wireTab(o) {
     var addBtn = $('#' + o.prefix + '-add'),
@@ -57,6 +59,11 @@ $(function() {
       ev.preventDefault();
       // One request per click; re-enabled when the request completes.
       if (commit.prop('disabled')) {
+        return;
+      }
+      var refusal = o.check ? o.check() : '';
+      if (refusal) {
+        $.notify('Error', refusal, 'error');
         return;
       }
       commit.prop('disabled', true);
@@ -131,6 +138,7 @@ $(function() {
       }
     );
 
+    var showWarning = $.registerPlaceholderWarning('hwm-rule');
     wireTab({
       prefix: 'hardwaremodel-rule',
       table: rulesTable,
@@ -138,6 +146,11 @@ $(function() {
       delSub: 'deleterule',
       reset: function() {
         $('#hwm-rule-pattern').val('');
+        showWarning();
+      },
+      // Any manufacturer has the value 0; only the placeholder is empty.
+      check: function() {
+        return $('#hwm-rule-manufacturer').val() ? '' : text(rulesRoot, 'pick-maker');
       },
       fields: function() {
         return {
@@ -204,6 +217,61 @@ $(function() {
             modelID: bundleModelID,
             bundleID: $('#hwm-bundle-bundle').val(),
             osID: $('#hwm-bundle-os').val()
+          };
+        }
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // IMAGES TAB (#3584)
+  if (imagesRoot.length) {
+    var imageModelID = imagesRoot.attr('data-model'),
+      // As for bundles: the server draws the buttons and refuses a write.
+      canChangeImages = imagesRoot.attr('data-can-change') === '1',
+      imageRemoveBtn = $('#hardwaremodel-image-remove'),
+      imagesTable;
+
+    imageRemoveBtn.prop('disabled', true);
+    imagesTable = $('#hardwaremodel-images-table').registerTable(
+      function(selected) {
+        imageRemoveBtn.prop('disabled', selected.count() === 0);
+      },
+      {
+        columns: [
+          {data: 'image', render: function(d) { return e(d); }},
+          {
+            data: 'enabled',
+            render: function(d) {
+              return e(text(imagesRoot, parseInt(d, 10) === 1 ? 'yes' : 'no'));
+            }
+          }
+        ],
+        order: [[0, 'asc']],
+        rowId: 'id',
+        select: canChangeImages ? undefined : false,
+        processing: true,
+        serverSide: false,
+        ajax: {
+          url: base + 'getImageList&id=' + encodeURIComponent(imageModelID),
+          type: 'get'
+        }
+      }
+    );
+
+    if (canChangeImages) {
+      wireTab({
+        prefix: 'hardwaremodel-image',
+        table: imagesTable,
+        addSub: 'addimage',
+        delSub: 'deleteimage',
+        reset: function() {
+          $('#hwm-image-image').val('');
+        },
+        fields: function() {
+          return {
+            modelID: imageModelID,
+            imageID: $('#hwm-image-image').val()
           };
         }
       });

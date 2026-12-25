@@ -35,10 +35,17 @@ final class ArchiveUnicast extends FOGBase
      * @param int $imageID The task's image.
      * @param int $nodeID The task's pinned storage node.
      * @param int $generation The task's pinned generation.
+     * @param bool $checkLocalMount Verify the pool filesystem. Only for a
+     *                              caller that runs on the serving node.
      * @return array The verified folder relative to the resolved root and its settings.
      */
-    public static function ready(int $taskID, int $imageID, int $nodeID, int $generation): array
-    {
+    public static function ready(
+        int $taskID,
+        int $imageID,
+        int $nodeID,
+        int $generation,
+        bool $checkLocalMount = false
+    ): array {
         try {
             $image = new Image($imageID);
             $node = new StorageNode($nodeID);
@@ -47,7 +54,7 @@ final class ArchiveUnicast extends FOGBase
             ) {
                 throw new DeployRefused(_('Archived deployment source is unavailable'));
             }
-            $root = StoragePaths::resolve($image, $node)['path'];
+            $root = StoragePaths::resolve($image, $node, $checkLocalMount)['path'];
             $archives = new ImageArchiveManager();
             $source = $archives->readyDeployment('task', $taskID, $nodeID, $root, $imageID);
             $server = ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));

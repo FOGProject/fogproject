@@ -118,6 +118,20 @@ final class RouteTasking extends FOGBase
                 );
             }
         }
+        // A host that joins by name (#3431): `taskName` is one name, not a
+        // list or an object. Out here with the two above, for the same reason.
+        if ($class instanceof Host
+            && !empty($task->sessionjoin)
+            && isset($task->taskName)
+            && !is_scalar($task->taskName)
+        ) {
+            throw RouteProblem::caught(
+                new \Exception(
+                    _('Invalid value for taskName'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
+            );
+        }
         try {
             $TaskType = json_decode(json_encode(
                 RouteRead::indiv($scope, 'tasktype', $task->taskTypeID),
@@ -132,14 +146,31 @@ final class RouteTasking extends FOGBase
         }
         if (property_exists($task, 'generation')) {
             $generation = $task->generation;
-            if (!($class instanceof Host) || !$TaskType->isDeploy || $TaskType->isMulticast
+            if (!$TaskType->isDeploy
+                || !($class instanceof Host || ($class instanceof Group && $TaskType->isMulticast))
                 || !is_int($generation) || $generation < 0 || $generation > 2147483647
             ) {
-                throw RouteProblem::message(_('Select a valid archive generation for a host unicast deploy'), HTTPResponseCodes::HTTP_BAD_REQUEST);
+                throw RouteProblem::message(
+                    _('Select a valid archive generation for a host deploy or a group multicast deploy'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            if ($class instanceof Group) {
+                // The generation is one image's, and the members can have
+                // several, so the body names the image.
+                $generationImageID = (int)($task->imageID ?? 0);
+                if ($generationImageID < 1) {
+                    throw RouteProblem::message(
+                        _('A group deploy of an archived generation must name the image'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+            } else {
+                $generationImageID = (int)$class->get('imageID');
             }
             try {
-                Authorization::assertApiObjectScope('host', (int)$id);
-                Authorization::assertApiObjectScope('image', (int)$class->get('imageID'));
+                Authorization::assertApiObjectScope($classname, (int)$id);
+                Authorization::assertApiObjectScope('image', $generationImageID);
             } catch (\Exception $e) {
                 throw RouteProblem::caught($e);
             }
@@ -162,6 +193,24 @@ final class RouteTasking extends FOGBase
             }
             if ($class instanceof Host) {
                 self::_assertNamedSessionInScope($class, $TaskType, $task);
+            } elseif (null === $generation && $TaskType->isMulticast && !empty($task->sessionjoin)) {
+                self::_refuseGroupArchivedJoin($class, $task);
+            }
+            if ($class instanceof Group) {
+                // The image the task names is checked like the image itself.
+                RouteEntityWrite::_assertReferencesInScope(
+                    'image',
+                    [($task->imageID ?? null) ?: null]
+                );
+            }
+            // An edition has no archived generation, which has its own checks.
+            if (null === $generation) {
+                RouteEntityWrite::_assertDeployInScope(
+                    $class,
+                    $task->taskTypeID,
+                    $task->imageID ?? 0,
+                    $class instanceof Group ? $class->targetHostIDs() : []
+                );
             }
         } catch (\Exception $e) {
             throw RouteProblem::caught($e);
@@ -247,11 +296,16 @@ final class RouteTasking extends FOGBase
                 $packageArgs[] = 'keep';
                 $packageArgs[] = [];
                 $packageArgs[] = $firmwareFirst;
+                // Slot 24: null is Current.
+                $packageArgs[] = $generation;
             }
             // A host may already hold a task, and a snapin task converts it
             // and makes none. Read its id before the call to tell the two.
             $had = self::heldTaskID($class);
-            $made = $class->createImagePackage(...$packageArgs);
+            $create = fn () => $class->createImagePackage(...$packageArgs);
+            $made = null !== $generation && $class instanceof Host && $TaskType->isMulticast
+                ? $class->createArchivedMulticast($create, !empty($task->wol ?? 1))
+                : $create();
             return ['target' => $class, 'made' => $made, 'had' => $had];
         } catch (MulticastSplitRequired $e) {
             // The hosts span storage groups and the body did not confirm.
@@ -271,15 +325,25 @@ final class RouteTasking extends FOGBase
             // Nothing was created. Only a group gets here:
             // Host::createImagePackage() makes its own refusal, a 400, or a
             // 422 on v2.
-            throw RouteProblem::message(
-                $e->getMessage(),
-                ApiVersion::isV2()
-                    ? HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY
-                    : HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            throw self::_groupImageRefusal($e);
         } catch (\Exception $e) {
-            if (null !== $generation && $e instanceof DeployRefused) {
-                throw RouteProblem::caught($e);
+            // An archived refusal is a 400. Host::createImagePackage() gives
+            // its own that code; a group's can have none.
+            if (null !== $generation && DeployRefused::isRefusal($e)) {
+                throw RouteProblem::caught(
+                    $e->getCode() > 0
+                        ? $e
+                        : new DeployRefused($e->getMessage(), HTTPResponseCodes::HTTP_BAD_REQUEST, $e)
+                );
+            }
+            // As ImageProtected above, and for a group only too: the engine,
+            // the deploy policy or an edition (#3571) refused the image. The
+            // engine throws an \InvalidArgumentException with the code 400.
+            if ($e instanceof DeployRefused
+                || ($e instanceof \InvalidArgumentException
+                && HTTPResponseCodes::HTTP_BAD_REQUEST === $e->getCode())
+            ) {
+                throw self::_groupImageRefusal($e);
             }
             // The multicast port lock stayed busy (#2892). Nothing was
             // created and the same request can succeed: answer it the way
@@ -294,12 +358,9 @@ final class RouteTasking extends FOGBase
             }
             // A model refuses with a plain \Exception. On v2 that is the
             // caller's to fix, unless the model gave it a 5xx (ADR 0050).
-            // class-name consumer: compared with a built-in class.
-            if (ApiVersion::isV2()
-                && 'Exception' === get_class($e)
-                && $e->getCode() < 500
-                && false === strpos($e->getMessage(), 'SQLSTATE')
-            ) {
+            // Not isRefusal(): Host::createImagePackage() gives a database
+            // error a 400 too, and its text must not reach the caller.
+            if (ApiVersion::isV2() && DeployRefused::isPlainRefusal($e)) {
                 throw RouteProblem::message($e->getMessage(), HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY);
             }
             // The emitter redacts a 5xx body (ADR 0049 rule 5), so the text
@@ -532,16 +593,17 @@ final class RouteTasking extends FOGBase
      * Refuses a multicast task that joins a session by name, when the session
      * has a host outside the caller's scope.
      *
-     * The sessions are the ones Host::createImagePackage() would pick from:
-     * this name, not finished, in the storage group the host is served from.
-     * Another site can use the same name in its own group. A group task never
-     * joins by name.
+     * The sessions are the ones Host::createImagePackage() would pick from
+     * (Host::sessionsByName()). Another site can use the same name in its own
+     * group. A group task never joins by name.
      *
      * @param Host     $Host     the host the task is for
      * @param object   $TaskType the task type, as the REST read answers it
      * @param object   $task     the decoded request body
      *
-     * @throws \Exception 404 when a host of the session is out of scope
+     * @throws \Exception 404 when a host of the session is out of scope, and
+     *                    any error of the reads: an unread session is not in
+     *                    scope
      *
      * @return void
      */
@@ -554,26 +616,75 @@ final class RouteTasking extends FOGBase
             return;
         }
         try {
-            $target = $Host->resolveStorageTarget($Host->getImage(), $TaskType, true);
+            $Host->resolveStorageTarget($Host->getImage(), $TaskType, true, null, true);
         } catch (\Exception $e) {
-            // createImagePackage() refuses it for the same reason, and joins
-            // nothing.
+            if (!DeployRefused::isPlainRefusal($e)) {
+                throw $e;
+            }
+            // The host has no storage target. createImagePackage() resolves
+            // the same one, so it refuses for the same reason.
             return;
         }
-        $sessions = Route::getList(
-            'multicastsession',
-            [
-                'name' => $task->taskName ?? '',
-                'stateID' => self::fastmerge(
-                    self::getQueuedStates(),
-                    (array)self::getProgressState()
-                ),
-                'storagegroupID' => $target['node']->get('storagegroupID')
-            ]
-        );
-        foreach (array_filter($sessions) as $session) {
-            RouteEntityWrite::_assertSessionInScope((int)$session->id);
+        foreach ($Host->sessionsByName($TaskType, (string)($task->taskName ?? '')) as $session) {
+            RouteEntityWrite::_assertSessionInScope((int)$session->get('id'));
         }
+    }
+    /**
+     * The answer to a group task whose image is refused: 400, or 422 on v2.
+     *
+     * @param \Exception $e the refusal
+     *
+     * @return RouteProblem
+     */
+    private static function _groupImageRefusal(\Exception $e): RouteProblem
+    {
+        return RouteProblem::message(
+            $e->getMessage(),
+            ApiVersion::isV2()
+                ? HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY
+                : HTTPResponseCodes::HTTP_BAD_REQUEST
+        );
+    }
+    /**
+     * Refuses a group task that names a live archived session to join.
+     *
+     * A group never joins by name: the flag is ignored and Current starts.
+     * For the name of an archived session of an image the group deploys, that
+     * is the wrong generation. A session of any other image refuses nothing.
+     *
+     * @param Group  $Group the group the task is for
+     * @param object $task  the decoded request body
+     *
+     * @throws \Exception 404 when a host of the session is out of scope, else
+     *                    400
+     *
+     * @return void
+     */
+    private static function _refuseGroupArchivedJoin($Group, $task): void
+    {
+        $sessions = MulticastSession::liveArchivedByName((string)($task->taskName ?? ''));
+        $hostIDs = $sessions ? $Group->targetHostIDs() : [];
+        if (count($hostIDs) < 1) {
+            return;
+        }
+        $imageIDs = (int)($task->imageID ?? 0) > 0
+            ? [(int)$task->imageID]
+            : array_map('intval', Route::getIds('host', ['id' => $hostIDs], 'imageID'));
+        $sessions = array_filter($sessions, static function ($session) use ($imageIDs) {
+            return in_array((int)$session->get('image'), $imageIDs, true);
+        });
+        if (count($sessions) < 1) {
+            return;
+        }
+        if (null !== Authorization::scopedObjectIDs('host')) {
+            foreach ($sessions as $session) {
+                RouteEntityWrite::_assertSessionInScope((int)$session->get('id'));
+            }
+        }
+        throw new \Exception(
+            _('A group cannot join an archived multicast session by name'),
+            HTTPResponseCodes::HTTP_BAD_REQUEST
+        );
     }
     /**
      * The host of every task in a multicast session.
@@ -584,7 +695,9 @@ final class RouteTasking extends FOGBase
      * the caller's scope (and a plugin's API_SCOPE_WHERE), which could drop
      * another site's task and leave nothing to refuse, as _hopHostIDs()
      * explains. A session with no task host, or a read that fails, names
-     * UNPROVABLE_HOST.
+     * UNPROVABLE_HOST. The exception is a session of one of the acting user's
+     * sites (#3535, MulticastSession::userSiteHosts()): its hosts in no site
+     * are left out, and it may name nothing at all, so nothing refuses.
      *
      * @param int $sessionID the multicast session
      *
@@ -607,6 +720,10 @@ final class RouteTasking extends FOGBase
             if ((int)($row['hid'] ?? 0) > 0) {
                 $hosts[] = (int)$row['hid'];
             }
+        }
+        $own = MulticastSession::userSiteHosts((int)$sessionID, $hosts);
+        if (null !== $own) {
+            return $own;
         }
         return count($hosts) > 0 ? $hosts : [Route::UNPROVABLE_HOST];
     }

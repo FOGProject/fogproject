@@ -27,8 +27,12 @@ use FOG\Managers\BootPinManager;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Service\RemotePull;
+use FOG\Util\ImageEngineChange;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
+use FOG\Util\WimImport;
 
 /**
  * Image routes: pins, integrity, generations and restore, image transfer grants, and boot-pin revoke.
@@ -216,6 +220,194 @@ final class RouteImages extends FOGBase
         return ImageGenerations::listFor((int)$id);
     }
     /**
+     * Reads the editions of the WIM file in the folder of one image (#3574).
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imageWim($id)
+    {
+        Authorization::assertApiObjectScope('image', (int)$id);
+        try {
+            return WimImport::read((int)$id);
+        } catch (\Exception $e) {
+            throw self::_refusal('imagewim', $e);
+        }
+    }
+    /**
+     * Imports one index of that file. The answer is 202: a storage node must
+     * verify the image before it can deploy.
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imageWimImport($id)
+    {
+        Authorization::assertApiObjectScope('image', (int)$id);
+        $given = RouteRequest::_requestObject();
+        $index = $given->index ?? null;
+        if (!is_int($index) || $index < 1) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                'imagewim.bad_request',
+                _('index must be a whole number, 1 or more.')
+            );
+        }
+        // Optional: a client that does not send it gets no check of the file.
+        if (property_exists($given, 'fileId') && !is_string($given->fileId)) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                'imagewim.bad_request',
+                _('fileId must be the text that the read of the file gave.')
+            );
+        }
+        // As the page does (ImageManagement::importwimPost()).
+        try {
+            $body = WimImport::import((int)$id, $index, $given->fileId ?? null);
+        } catch (\Exception $e) {
+            throw self::_refusal('imagewim', $e);
+        }
+        Audit::record(WimImport::auditRow((int)$id, (string)(new Image((int)$id))->get('name'), $index));
+
+        return $body;
+    }
+    /**
+     * Makes a new image of one index of that file (#3571). The answer is 201.
+     *
+     * The route asks for image.create. This also reads the file of the owner,
+     * so image.edit is asked here.
+     *
+     * @param int $id the image that holds the file
+     *
+     * @return array
+     */
+    public static function imageWimEdition($id)
+    {
+        try {
+            Authorization::assertPermission('image.edit');
+        } catch (\Exception $e) {
+            throw RouteProblem::caught($e);
+        }
+        Authorization::assertApiObjectScope('image', (int)$id);
+        // Before the body: the answer of an image out of scope.
+        if (!(new Image((int)$id))->isValid()) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('image')
+            );
+        }
+        $body = RouteRequest::_requestObject();
+        $name = $body->name ?? null;
+        $index = $body->index ?? null;
+        if (!is_string($name) || !is_int($index) || $index < 1) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                'imagewim.bad_request',
+                is_string($name)
+                    ? _('index must be a whole number, 1 or more.')
+                    : _('An image name is required')
+            );
+        }
+        // As the page does (ImageManagement::createwimeditionPost()).
+        try {
+            $newID = WimEdition::create((int)$id, $name, $index);
+        } catch (\Exception $e) {
+            throw self::_refusal('imagewim', $e);
+        }
+        Audit::record(WimEdition::auditRow($newID, trim($name), $index));
+
+        return ['id' => $newID];
+    }
+    /**
+     * Tells if the imaging engine of one image can change, and everything
+     * that stops it (#3691). It changes nothing, so a refused preview is an
+     * answer and not an error.
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imageEngine($id)
+    {
+        self::_scopedImage($id);
+        // As the page does (ImageManagement::enginepreviewPost()).
+        try {
+            $body = ImageEngineChange::preview((int)$id);
+        } catch (\Exception $e) {
+            throw self::_refusal('imageengine', $e);
+        }
+        // The dialog of the page needs the name. A client has the image.
+        unset($body['name']);
+
+        return $body;
+    }
+    /**
+     * Changes the imaging engine of one image that has no data. It needs the
+     * token of imageEngine(), so it refuses an image that changed after it.
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imageEngineChange($id)
+    {
+        // Before the body: the answer of an image out of scope.
+        $Image = self::_scopedImage($id);
+        $given = RouteRequest::_requestObject();
+        foreach ([
+            'engine' => _('Imaging engine must be partclone or wim.'),
+            'token' => _('token must be the text that the preview gave.')
+        ] as $field => $text) {
+            if (!is_string($given->{$field} ?? null)) {
+                throw RouteProblem::coded(
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    'imageengine.bad_request',
+                    $text
+                );
+            }
+        }
+        // As the page does (ImageManagement::changeenginePost()).
+        try {
+            $body = ImageEngineChange::change((int)$id, $given->engine, $given->token);
+        } catch (\Exception $e) {
+            throw self::_refusal('imageengine', $e);
+        }
+        Audit::record(
+            ImageEngineChange::auditRow(
+                (int)$id,
+                (string)$Image->get('name'),
+                $body['from'],
+                $body['engine']
+            )
+        );
+
+        return $body;
+    }
+    /**
+     * One image, when the caller may see it. An image out of scope and a
+     * missing one get the same answer on v1 and v2.
+     *
+     * @param int $id the image
+     *
+     * @throws RouteProblem
+     *
+     * @return Image
+     */
+    private static function _scopedImage($id): Image
+    {
+        Authorization::assertApiObjectScope('image', (int)$id);
+        $Image = new Image((int)$id);
+        if (!$Image->isValid()) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('image')
+            );
+        }
+        return $Image;
+    }
+    /**
      * Asks for one archived generation to be restored as a new image.
      *
      * The new image is disabled until the service has rebuilt and checked
@@ -313,22 +505,24 @@ final class RouteImages extends FOGBase
         try {
             $body = $work($Image);
         } catch (\Exception $e) {
-            throw self::_generationRefusal($e);
+            throw self::_refusal('imagegeneration', $e);
         }
         Audit::record($audit((int)$id, $Image->get('name'), (int)$gen));
 
         return $body;
     }
     /**
-     * The answer for a refusal of ImageGenerations: its exception code is
-     * the status. A 400 (Image::save() refusing the derived name or path)
-     * stays a 400.
+     * The answer for a refusal of ImageGenerations, WimImport or
+     * ImageEngineChange: its exception code is the status. A 400
+     * (Image::save() refusing the derived name or path, or an engine that FOG
+     * does not know) stays a 400.
      *
-     * @param \Exception $e the refusal
+     * @param string     $prefix the first part of the problem code
+     * @param \Exception $e      the refusal
      *
      * @return RouteProblem
      */
-    private static function _generationRefusal(\Exception $e)
+    private static function _refusal(string $prefix, \Exception $e)
     {
         $status = (int)$e->getCode();
         $names = [
@@ -341,7 +535,7 @@ final class RouteImages extends FOGBase
         }
         return RouteProblem::coded(
             $status,
-            'imagegeneration.' . ($names[$status] ?? 'failed'),
+            $prefix . '.' . ($names[$status] ?? 'failed'),
             $e->getMessage()
         );
     }
@@ -552,13 +746,33 @@ final class RouteImages extends FOGBase
         return ['reason' => 'no_serving_node'];
     }
     /**
+     * Whether the caller of an image transfer route can pull a WIM image.
+     *
+     * The pulling server names its imaging engines in the `engines` query
+     * parameter, `partclone,wim` (#3577). An older one names none, and it
+     * would store a WIM image as a Partclone image. So only the exact name
+     * `wim` counts. A Partclone image never needs the parameter.
+     *
+     * @return bool
+     */
+    private static function _transferKnowsWim(): bool
+    {
+        return in_array(
+            ImagingEngine::WIM,
+            explode(',', (string)RouteRequest::queryParam('engines')),
+            true
+        );
+    }
+    /**
      * GET /imagetransfer: the images the caller may pull (ADR 0055, D3).
      *
      * v1 only, Bearer only. The images are the ones whose Allow remote pull
      * box is ticked and that the acting user's object scope allows, by the
      * fragment GET /image/list applies (Authorization::scopedObjectWhere()).
      * Core does not scope images by site; a plugin's listener can narrow
-     * them (ADR 0055, D2).
+     * them (ADR 0055, D2). A WIM image is left out for a caller that does not
+     * name that engine (_transferKnowsWim()). An edition is never listed: it
+     * has no files of its own (#3571).
      *
      * @return array
      */
@@ -568,7 +782,10 @@ final class RouteImages extends FOGBase
         // Only an image whose Allow remote pull box is ticked is listed, in
         // the query. The scope is the fragment GET /image/list applies; it
         // folds in a plugin's API_SCOPE_WHERE and API_SCOPE_IDS.
-        $where = ' WHERE `imageAllowRemotePull` = 1';
+        $where = ' WHERE `imageAllowRemotePull` = 1 AND `imageWimSourceID` IS NULL';
+        if (!self::_transferKnowsWim()) {
+            $where .= " AND `imageEngine` <> 'wim'";
+        }
         $scope = Authorization::scopedObjectWhere('image', '`imageID`');
         if (null !== $scope && '' !== $scope) {
             $where .= ' AND (' . $scope . ')';
@@ -631,7 +848,8 @@ final class RouteImages extends FOGBase
      * v1 only, Bearer only. The grant names one node, the generation, the
      * sha256 of the manifest that node serves, the node's URL and pin, and a
      * transfer token. Only the token's sha256 is stored, with the API token
-     * that minted it. The answer is never cached.
+     * that minted it. The answer is never cached. A WIM image is a 409 for a
+     * caller that does not name that engine (_transferKnowsWim()).
      *
      * @param int $id The image.
      *
@@ -643,16 +861,26 @@ final class RouteImages extends FOGBase
         self::_requireImageTransfer();
         $id = (int)$id;
         $image = ContentToken::rows(
-            'SELECT `imageGeneration` FROM `images` WHERE `imageID` = :id '
-            . 'AND `imageAllowRemotePull` = 1',
+            'SELECT `imageGeneration`, `imageEngine`, `imageWimIndex`, `imageWimAppliedBytes` '
+            . 'FROM `images` WHERE `imageID` = :id AND `imageAllowRemotePull` = 1 '
+            . 'AND `imageWimSourceID` IS NULL',
             [':id' => $id]
         )[0] ?? null;
-        // A missing image, one without the Allow remote pull box and one
-        // outside the caller's scope answer alike.
+        // A missing image, one without the Allow remote pull box, an edition
+        // (#3571) and one outside the caller's scope answer alike.
         if (null === $image || !Authorization::objectInScope('image', $id)) {
             throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound('image')
+            );
+        }
+        // After the 404, so an image the caller may not reach says nothing
+        // about its engine. Before the token row, so none is stored.
+        if (ImagingEngine::WIM === $image['imageEngine'] && !self::_transferKnowsWim()) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_CONFLICT,
+                'imagetransfer.engine_unsupported',
+                _('This image uses an imaging engine that the pulling server did not name.')
             );
         }
         $generation = (int)$image['imageGeneration'];
@@ -683,6 +911,11 @@ final class RouteImages extends FOGBase
                 Problem::notFound('image')
             );
         }
+        // The export leaves these two out: no client may write them. The
+        // puller needs them (#3577). They are from the query that read the
+        // generation, so they belong to its files.
+        $row['wimIndex'] = (int)$image['imageWimIndex'];
+        $row['wimAppliedBytes'] = (int)$image['imageWimAppliedBytes'];
         // 64 hex characters, as the task token is. Only the hash is stored.
         $token = bin2hex(random_bytes(32));
         // The storage zone is the clock APIToken uses for atExpires, so

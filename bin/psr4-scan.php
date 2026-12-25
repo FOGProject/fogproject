@@ -117,6 +117,8 @@ const TABLE = [
     'FOGPageManager' => 'Base',
     'FOGPagePost' => 'Base',
     'FOGPageRender' => 'Base',
+    // The box and the button of WimReadiness, a trait of two pages (#3670).
+    'WimReadinessPage' => 'Base',
     'Page' => 'Base',
     'Hook' => 'Base',
     'Event' => 'Base',
@@ -155,15 +157,25 @@ const TABLE = [
     'ImagePullSource' => 'Service',
     'ImagePullNodeSource' => 'Service',
     'ImagePullRemoteSource' => 'Service',
+    // The receive budget belongs to the image-pull service that shares it
+    // across a peer's requests.
+    'ImagePullRateLimit' => 'Service',
+    'RemoteApply' => 'Service',
+    'RemoteApplySchedule' => 'Service',
     'RemotePull' => 'Service',
-    // The overview reads a join across remote sync tables without a model table.
+    // The providers read scoped joins without owning model tables.
+    'ArchiveOperationSnapshot' => 'Util',
     'BackgroundOperationOverview' => 'Util',
     'BackgroundOperationProvider' => 'Util',
     'ChunkIndexOverview' => 'Util',
+    'ImageArchiveOverview' => 'Util',
+    'ImageRestoreOverview' => 'Util',
     'ImageVerificationOverview' => 'Util',
     'RemoteSyncOverview' => 'Util',
     // Read-only release lookup and comparison shared by the version displays.
     'UpdateInformation' => 'Util',
+    // Reads what root's updater writes, for the version page (#3667).
+    'UpdateStatus' => 'Util',
     // The read and request side of image integrity (#2429). Static, and it
     // extends FOGBase only for the database handle, so no RULES ancestry
     // rule places it. Util: it holds no entity and no page.
@@ -184,6 +196,9 @@ const TABLE = [
     // FOGBase only for the database handle and the settings, so no RULES
     // ancestry rule places it. Util, beside DeployPolicy.
     'FirmwareApproval' => 'Util',
+    // The firmware update that follows a deploy (#3147). It sits beside
+    // FirmwareApproval, whose setting it reads.
+    'FirmwareAfterDeploy' => 'Util',
     // The firmware update window and limit (#2457, phase 3). Static, like
     // FirmwareApproval, and it extends FOGBase only for the settings and the
     // database handle. Util, beside it.
@@ -204,6 +219,8 @@ const TABLE = [
     'WinpeStore' => 'Util',
     'WinpeTransport' => 'Util',
     'WinpeSshTransport' => 'Util',
+    // The PHP upload limits (#3662). Static, extends nothing.
+    'UploadLimit' => 'Util',
     // The chunk index of a storage node (#2487). It extends nothing, so no
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.
@@ -218,10 +235,21 @@ const TABLE = [
     // the REST routes and the image page. It extends only FOGBase, which no
     // RULES ancestry rule places. Util: no entity, no page.
     'ImageGenerations' => 'Util',
+    // Import of an existing WIM file (#3574): the header parser and the
+    // import. All static, no page, no row.
+    'WimFile' => 'Util',
+    'WimImport' => 'Util',
+    // Several images from one WIM file (#3571). All static, as WimImport.
+    'WimEdition' => 'Util',
+    // The change of the imaging engine (#3690). All static, as WimImport.
+    'ImageEngineChange' => 'Util',
+    // The readiness checks of WIM imaging (#3670). All static, a pure read.
+    'WimReadiness' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,
     // no parent, so no RULES ancestry rule places it. Util: both
     // UserManagement and FOGConfigurationPage draw it, and neither owns it.
     'TokenIssueForm' => 'Util',
+    'VersionLabel' => 'Util',
     // The reader of a key file under FOG_PKI_DIR/secrets (boot PIN and
     // webhook keys). Static, no parent, so no RULES ancestry rule places it.
     // Util: BootPin and SecretBox both read through it, and neither owns it.
@@ -239,6 +267,8 @@ const TABLE = [
     'Mysqldump' => 'Db',
     'SchemaReconciler' => 'Db',
     'NodeReadSchema' => 'Db',
+    // What the schema steps that retire a plugin share (#3688).
+    'PluginRetirement' => 'Db',
     'ConstraintViolation' => 'Db',
     'Route' => 'Router',
     // ADR 0066: Route split by concern. Each Route<Concern> class holds
@@ -292,6 +322,8 @@ const TABLE = [
     'V2Members' => 'Router',
     'V2Name' => 'Router',
     'V2OpenAPI' => 'Router',
+    // The Remote FOG export is a read operation of the v2 router.
+    'V2PeerExport' => 'Router',
     'V2Router' => 'Router',
     'V2Routes' => 'Router',
     'V2Scope' => 'Router',
@@ -624,6 +656,8 @@ const TABLE = [
     // task from the boot menu and finds it again from every FOS endpoint.
     // Task machinery, beside TaskingElement, which calls it first.
     'BootToken' => 'TaskHandling',
+    // Admission and task-bound reporting for read-only firmware maintenance.
+    'MaintenanceInventory' => 'TaskHandling',
     // Checks and stores the progress FOS posts to /fos/v1/task/progress.
     // Task machinery: it writes the task's progress columns.
     'FosProgress' => 'TaskHandling',
@@ -706,6 +740,7 @@ const TABLE = [
     // The key and the cipher for a remote server's API token (ADR 0055, slice
     // 3b). Static, no parent, so no RULES ancestry rule places it. Util: it
     // reads through PkiSecret as SecretBox does, and no entity owns it.
+    'PeerExportOrigin' => 'Util',
     'RemoteSecret' => 'Util',
     // Seals the stored credentials in the database under secrets/stored.key
     // (#3156). Static, no parent, so no RULES ancestry rule places it. Util:

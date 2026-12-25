@@ -278,6 +278,11 @@ $html = efdRender(EfhHostPage::class, 'host');
 $t->check('premise: the page rendered a general form', false !== strpos($html, 'host-general-form'));
 $forms = efdForms(efdParse($html), 'host');
 $t->check('premise: the page has several tab forms', count($forms) >= 5);
+// The tab pane owns the ID. Nothing inside it repeats it (#3709).
+foreach (['host-tasks', 'host-active-directory'] as $id) {
+    $count = preg_match_all('/\bid="' . $id . '"/', $html);
+    $t->check("one element has the ID $id [found $count]", 1 === $count);
+}
 $tabs = [];
 foreach ($forms as $f) {
     $tabs[] = $f[0];

@@ -2738,7 +2738,7 @@ parameters:
 		-
 			message: '#^Call to an undefined method FOG\\Net\\FOGFTP\:\:rawlist\(\)\.$#'
 			identifier: method.notFound
-			count: 4
+			count: 6
 			path: packages/web/src/Net/FOGFTP.php
 
 		-
@@ -4056,12 +4056,6 @@ parameters:
 			path: packages/web/src/Pages/UserManagement.php
 
 		-
-			message: '#^Variable \$User might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: packages/web/src/Pages/UserManagement.php
-
-		-
 			message: '#^Result of method FOG\\Base\\FOGPage\:\:render\(\) \(void\) is used\.$#'
 			identifier: method.void
 			count: 1
@@ -4425,12 +4419,6 @@ parameters:
 		-
 			message: '#^Static property FOG\\Service\\FileDeleter\:\:\$_schedOn \(int\) does not accept array\|string\.$#'
 			identifier: assign.propertyType
-			count: 1
-			path: packages/web/src/Service/FileDeleter.php
-
-		-
-			message: '#^Variable \$filepath might not be defined\.$#'
-			identifier: variable.undefined
 			count: 1
 			path: packages/web/src/Service/FileDeleter.php
 

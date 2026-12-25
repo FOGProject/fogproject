@@ -247,7 +247,8 @@ final class ReadScope
      * The list a v2 handler asks for, or null when the request's own query
      * says it (ADR 0050). Keys: `filter` (model key => value, or a map of
      * operators), `sort` (as RouteQuery::_requestSort() answers), `cursor`
-     * and `limit`. The rows then carry the model's own columns only.
+     * and `limit`. `bind` is what the cursor belongs to, besides the class and
+     * the sort (RouteQuery::_cursorSeal()). The rows then carry the model's own columns only.
      *
      * @var array|null
      */
@@ -573,8 +574,9 @@ final class ReadScope
     /**
      * Makes this scope read a list for a v2 handler.
      *
-     * The rows then hold the stored columns, secrets included. V2Entity::rows()
-     * is the only way they may leave: it strips and shapes them.
+     * The ordinary entity list uses V2Entity::rows() to shape and hide
+     * secrets. The peer export supplies its own closed column projection
+     * and additional ownership predicate. Neither comes from the request.
      *
      * @param array $list See $_v2List.
      *

@@ -15,8 +15,12 @@ namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
 use FOG\Exception\DeployRefused;
+use FOG\Items\Architecture;
 use FOG\Items\Image;
+use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
+use FOG\Util\ImagingEngine;
+use FOG\Util\WimImport;
 
 /**
  * Image archive manager class
@@ -87,6 +91,8 @@ class ImageArchiveManager extends FOGManagerController
      * A NULL compress, format, osID or archID is stored as JSON null. Format 0
      * is Partclone Gzip, so 0 is a real value and stays 0. archID is the
      * architecture a deploy of this generation is checked against (#3402).
+     * wimIndex and wimAppliedBytes belong to the WIM file (#3574), so a
+     * restore of this generation needs its own two values.
      *
      * @return array<string, int|string|null>
      */
@@ -103,27 +109,209 @@ class ImageArchiveManager extends FOGManagerController
             'osID' => $nullable($image->get('osID')),
             'engine' => (string)$image->get('engine'),
             'archID' => $nullable($image->get('archID')),
+            'wimIndex' => (int)$image->get('wimIndex'),
+            'wimAppliedBytes' => (int)$image->get('wimAppliedBytes'),
         ];
+    }
+
+    /**
+     * The settings a native deploy of an archived generation uses, or null
+     * when its engine is not Partclone.
+     *
+     * The one rule of what FOG offers and what it refuses. A generation with
+     * no recorded settings, or none for the engine, has those of the image.
+     *
+     * @param string|null $recorded The iaCaptureSettings of the generation.
+     * @param array       $legacy   captureSettings() of the image. The engine
+     *                              alone is enough to ask only whether.
+     *
+     * @throws \JsonException When the recorded text is damaged.
+     *
+     * @return array|null
+     */
+    public static function partcloneSettings(?string $recorded, array $legacy): ?array
+    {
+        $settings = null === $recorded
+            ? $legacy
+            : json_decode($recorded, true, 512, JSON_THROW_ON_ERROR);
+        return is_array($settings) && ImagingEngine::PARTCLONE === ($settings['engine'] ?? $legacy['engine'])
+            ? $settings
+            : null;
+    }
+
+    /**
+     * The recorded capture settings of an archived generation.
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The archived generation.
+     * @param int $nodeID     The node that holds the archive.
+     *
+     * @throws \JsonException When the recorded text is damaged.
+     *
+     * @return mixed the decoded JSON, an array when it is right; [] when none
+     *               was recorded, and false when the node has no such archive
+     */
+    private function _archivedSettings(int $imageID, int $generation, int $nodeID)
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT `iaCaptureSettings` FROM `imageArchive`'
+            . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaNodeID` = ? AND `iaState` = 'archived'"
+        );
+        $query->execute([$imageID, $generation, $nodeID]);
+        $recorded = $query->fetch(\PDO::FETCH_NUM);
+        // Unbuffered: an open cursor fails the next read of the caller.
+        $query->closeCursor();
+        if (false === $recorded) {
+            return false;
+        }
+        return null === $recorded[0] ? [] : json_decode((string)$recorded[0], true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * The architecture name of an archived generation; empty is unknown.
+     *
+     * The rule of a unicast deploy (#3402): a recorded null is unknown, and a
+     * snapshot without the key uses the current image.
+     *
+     * @param Image $image      The image.
+     * @param int   $generation The archived generation.
+     * @param int   $nodeID     The node that holds the archive.
+     *
+     * @throws DeployRefused When the node holds no such archive.
+     *
+     * @return string
+     */
+    public function generationArchName(Image $image, int $generation, int $nodeID): string
+    {
+        $settings = $this->_archivedSettings((int)$image->get('id'), $generation, $nodeID);
+        if (false === $settings) {
+            throw new DeployRefused(_('The archive generation is unavailable on the serving node'));
+        }
+        if (!is_array($settings)) {
+            throw new DeployRefused(_('The archived generation is unavailable for native multicast'));
+        }
+        return self::settingsArchName($image, $settings);
+    }
+
+    /**
+     * The architecture name some capture settings record; empty is unknown.
+     *
+     * A recorded null or 0 is unknown. Settings without the key use the
+     * current image. A recorded ID whose row cannot be read is refused:
+     * an empty name would let every host through.
+     *
+     * @param Image $image    The image.
+     * @param array $settings The capture settings of the generation.
+     *
+     * @throws DeployRefused When the recorded architecture cannot be read.
+     *
+     * @return string
+     */
+    public static function settingsArchName(Image $image, array $settings): string
+    {
+        if (!array_key_exists('archID', $settings)) {
+            return (string)$image->get('arch')->get('name');
+        }
+        $archID = (int)$settings['archID'];
+        if ($archID < 1) {
+            return '';
+        }
+        $name = (string)(new Architecture($archID))->get('name');
+        if ('' === $name) {
+            throw new DeployRefused(
+                sprintf(_('The architecture recorded with this generation (ID %d) cannot be read'), $archID)
+            );
+        }
+        return $name;
+    }
+
+    /**
+     * The WIM values of an archived generation (#3574).
+     *
+     * They belong to the archived file, so the values of the current image
+     * can be wrong for it. A generation with no recorded values is a FOG
+     * capture: index 1, and no applied size.
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The archived generation.
+     * @param int $nodeID     The node that holds the archive.
+     *
+     * @return int[] [wimIndex, wimAppliedBytes]
+     */
+    public function generationWim(int $imageID, int $generation, int $nodeID): array
+    {
+        try {
+            $settings = $this->_archivedSettings($imageID, $generation, $nodeID);
+        } catch (\JsonException $e) {
+            // An old row can hold ''. No import wrote it.
+            $settings = [];
+        }
+        return [(int)($settings['wimIndex'] ?? 1), (int)($settings['wimAppliedBytes'] ?? 0)];
     }
 
     /**
      * Record the settings after a successful capture generation save.
      *
-     * @param Image $image The captured image.
+     * @param Image      $image   The captured image.
+     * @param array|null $wimFile ['size', 'mtime'] of an imported WIM file
+     *                            (#3574). A capture gives none, which removes
+     *                            those of an import before it.
      *
      * @return void
      */
-    public function recordCaptureSettings($image): void
+    public function recordCaptureSettings($image, ?array $wimFile = null): void
     {
         $generation = (int)$image->get('generation');
+        $snapshot = ['generation' => $generation, 'settings' => self::captureSettings($image)];
+        if (null !== $wimFile) {
+            // Beside the settings, not in them: capturedSettings() adds it
+            // for an archive, with the file that went there.
+            $snapshot['wimFile'] = $wimFile;
+        }
         self::$DB->link()->prepare(
             'UPDATE `images` SET `imageCaptureSettings` = ?'
             . ' WHERE `imageID` = ? AND `imageGeneration` = ?'
         )->execute([
-            json_encode(['generation' => $generation, 'settings' => self::captureSettings($image)], JSON_THROW_ON_ERROR),
+            json_encode($snapshot, JSON_THROW_ON_ERROR),
             (int)$image->get('id'),
             $generation,
         ]);
+    }
+
+    /**
+     * The image.wim that the import of this generation read (#3574).
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The generation of the import.
+     *
+     * @return int[] ['size', 'mtime']; [] when none is on record for it
+     */
+    public function importedWimFile(int $imageID, int $generation): array
+    {
+        $query = self::$DB->link()->prepare('SELECT `imageCaptureSettings` FROM `images` WHERE `imageID` = ?');
+        $query->execute([$imageID]);
+        $raw = $query->fetchColumn();
+        $query->closeCursor();
+        $snapshot = is_string($raw) ? json_decode($raw, true) : null;
+        return is_array($snapshot) && $generation === ($snapshot['generation'] ?? null)
+            ? self::_wimFile($snapshot)
+            : [];
+    }
+
+    /**
+     * The file of the import in a snapshot of recordCaptureSettings().
+     *
+     * @param array $snapshot The decoded snapshot.
+     *
+     * @return int[] as importedWimFile()
+     */
+    private static function _wimFile(array $snapshot): array
+    {
+        $file = $snapshot['wimFile'] ?? null;
+        if (!is_array($file) || !is_int($file['size'] ?? null) || !is_int($file['mtime'] ?? null)) {
+            return [];
+        }
+        return ['size' => $file['size'], 'mtime' => $file['mtime']];
     }
 
     /**
@@ -131,10 +319,13 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @param int $imageID The image.
      * @param int $generation The archived generation.
+     * @param callable|null $wimFound Gives ['size', 'mtime'] of the image.wim
+     *                                that goes to the archive, or []. Asked
+     *                                only for an imported file.
      *
      * @return string|null The settings JSON, or null for a legacy generation.
      */
-    public function capturedSettings(int $imageID, int $generation): ?string
+    public function capturedSettings(int $imageID, int $generation, ?callable $wimFound = null): ?string
     {
         $query = self::$DB->link()->prepare('SELECT `imageCaptureSettings` FROM `images` WHERE `imageID` = ?');
         $query->execute([$imageID]);
@@ -145,7 +336,63 @@ class ImageArchiveManager extends FOGManagerController
         ) {
             return null;
         }
-        return json_encode($snapshot['settings'], JSON_THROW_ON_ERROR);
+        $settings = $snapshot['settings'];
+        if ((int)($settings['wimAppliedBytes'] ?? 0) > 0) {
+            // For whyNotDeployable(). The capture overwrites the row of the
+            // image, and the archive does not keep the time of a file.
+            $settings['wimFile'] = self::_wimFile($snapshot);
+            $settings['wimFound'] = null === $wimFound ? [] : $wimFound();
+        }
+        return json_encode($settings, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Why the checksums of an archived generation may not let a deploy use it
+     * (#3619).
+     *
+     * The rule of the first verification (ImageVerify::verifyFolder()): the
+     * size and the time of an imported file must be those that the import
+     * read, and an import with no file on record counts as changed. Its index
+     * is then not of this file. The second rule is WimImport::isUnknown(): an
+     * import can have lost its settings. Settings that are missing alone say
+     * nothing, because a capture of an older release has none. Only the names
+     * are at hand here, so an old image.json beside another image.wim passes.
+     * The first verification of the restored image reads it, and so does the
+     * WinPE script before it changes a disk.
+     *
+     * @param int   $imageID    The image.
+     * @param int   $generation The archived generation.
+     * @param array $files      Its files, relative path => any.
+     * @param bool  $proven     Its files equal a manifest that was recorded
+     *                          for it, so an import did not change.
+     *
+     * @throws \PDOException     When the row cannot be read.
+     * @throws \RuntimeException When there is no such archive.
+     *
+     * @return string The text for the admin; '' when a deploy may use it.
+     */
+    public function whyNotDeployable(int $imageID, int $generation, array $files, bool $proven = false): string
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT `iaCaptureSettings`, `imageEngine` FROM `imageArchive`'
+            . ' LEFT JOIN `images` ON `imageID` = `iaImageID` WHERE `iaImageID` = ? AND `iaGeneration` = ?'
+        );
+        $query->execute([$imageID, $generation]);
+        $row = $query->fetch(\PDO::FETCH_NUM);
+        $query->closeCursor();
+        if (false === $row) {
+            throw new \RuntimeException('The archived generation is gone');
+        }
+        $settings = json_decode((string)$row[0], true);
+        $appliedBytes = is_array($settings) ? (int)($settings['wimAppliedBytes'] ?? 0) : 0;
+        if (WimImport::isUnknown((string)$row[1], $appliedBytes, $files)) {
+            return WimImport::unknownText();
+        }
+        if ($proven || $appliedBytes < 1) {
+            return '';
+        }
+        $file = $settings['wimFile'] ?? [];
+        return [] === $file || $file !== ($settings['wimFound'] ?? []) ? WimImport::changedText() : '';
     }
 
     /**
@@ -185,6 +432,14 @@ class ImageArchiveManager extends FOGManagerController
         }
         $row = $this->lockDeploymentArchive($imageID, $generation, $nodeID);
         $settings = $row['iaCaptureSettings'] ?? json_encode($legacySettings, JSON_THROW_ON_ERROR);
+        // A host can join a session later. Pin the architecture it was
+        // created with, so a change of the image does not decide that join.
+        if ('session' === $ownerType && array_key_exists('archID', $legacySettings)) {
+            $settings = json_encode(
+                json_decode((string)$settings, true, 512, JSON_THROW_ON_ERROR) + ['archID' => $legacySettings['archID']],
+                JSON_THROW_ON_ERROR
+            );
+        }
         $source = $db->prepare(
             'INSERT INTO `imageDeploySources` (`idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsRoot`, `idsSettings`)'
             . ' VALUES (?, ?, ?, ?, ?)'
@@ -334,16 +589,72 @@ class ImageArchiveManager extends FOGManagerController
     /**
      * List selectable generations and indicate which recorded settings.
      *
+     * A generation that a deploy refuses for its engine, or whose settings
+     * cannot be read, is not in the list (#3718).
+     *
      * @return array<int, bool> Generation => whether settings were recorded.
      */
     public function deploymentChoices(int $imageID): array
     {
         $query = self::$DB->link()->prepare(
-            "SELECT `iaGeneration`, `iaCaptureSettings` IS NOT NULL FROM `imageArchive`"
+            "SELECT `iaGeneration`, `iaCaptureSettings`, `imageEngine` FROM `imageArchive`"
+            . " JOIN `images` ON `imageID` = `iaImageID`"
             . " WHERE `iaImageID` = ? AND `iaState` = 'archived' ORDER BY `iaGeneration` DESC"
         );
         $query->execute([$imageID]);
-        return array_map('boolval', $query->fetchAll(\PDO::FETCH_KEY_PAIR));
+        $choices = [];
+        foreach ($query->fetchAll(\PDO::FETCH_NUM) as [$generation, $recorded, $engine]) {
+            try {
+                $settings = self::partcloneSettings($recorded, ['engine' => $engine]);
+            } catch (\JsonException $error) {
+                continue;
+            }
+            if (null !== $settings) {
+                $choices[(int)$generation] = null !== $recorded;
+            }
+        }
+        return $choices;
+    }
+
+    /**
+     * The text of an archived generation in a form.
+     *
+     * @param int  $generation The generation.
+     * @param bool $recorded   Whether its capture settings are recorded, as
+     *                         deploymentChoices() returns it.
+     *
+     * @return string
+     */
+    public static function generationLabel(int $generation, bool $recorded): string
+    {
+        return sprintf(
+            $recorded
+                ? _('Archived generation %d')
+                : _('Archived generation %d (settings not recorded)'),
+            $generation
+        );
+    }
+
+    /**
+     * An archived generation as an option of a multicast form.
+     *
+     * Multicast needs the capture manifest, so a generation without one is
+     * disabled and says why.
+     *
+     * @param int      $generation The generation.
+     * @param bool     $recorded   Whether its capture settings are recorded.
+     * @param int|null $size       The bytes in its manifest, null for none.
+     * @param string[] $details    More text, between the label and the reason.
+     *
+     * @return array{label: string, disabled: bool}
+     */
+    public static function multicastOption(int $generation, bool $recorded, ?int $size, array $details = []): array
+    {
+        $parts = array_merge([self::generationLabel($generation, $recorded)], $details);
+        if (null === $size) {
+            $parts[] = _('Unavailable: multicast needs a capture manifest');
+        }
+        return ['label' => implode(' · ', array_filter($parts)), 'disabled' => null === $size];
     }
 
     /**
@@ -362,22 +673,78 @@ class ImageArchiveManager extends FOGManagerController
     }
 
     /**
-     * Whether the task's exact pinned source is still being prepared.
+     * The capture settings pinned for an owner, in any source state.
+     *
+     * @param string $ownerType task or session.
+     * @param int    $ownerID   The owner.
+     *
+     * @return array|null Null when the owner has no readable source.
      */
-    public function deploymentPreparing(int $taskID, int $imageID, int $nodeID, int $generation, string $root): bool
+    public function deploymentSettings(string $ownerType, int $ownerID): ?array
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT `idsSettings` FROM `imageDeploySources` WHERE `idsOwnerType` = ? AND `idsOwnerID` = ?'
+            . ' ORDER BY `idsID` DESC LIMIT 1'
+        );
+        $query->execute([$ownerType, $ownerID]);
+        $settings = json_decode((string)$query->fetchColumn(), true);
+        // Unbuffered: an open cursor fails the caller's next read.
+        $query->closeCursor();
+        return is_array($settings) ? self::decodeDeploymentSettings($settings) : null;
+    }
+
+    /**
+     * Whether the owner's exact pinned source is still being prepared.
+     *
+     * @param int    $ownerID    The owner.
+     * @param int    $imageID    The image.
+     * @param int    $nodeID     The node that holds the generation.
+     * @param int    $generation The archived generation.
+     * @param string $root       The storage root of the image on that node.
+     * @param string $ownerType  task or session.
+     *
+     * @return bool
+     */
+    public function deploymentPreparing(int $ownerID, int $imageID, int $nodeID, int $generation, string $root, string $ownerType = 'task'): bool
     {
         $query = self::$DB->link()->prepare(
             'SELECT s.`idsRoot` FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
-            . " WHERE s.`idsOwnerType` = 'task' AND s.`idsOwnerID` = ? AND s.`idsState` = 'preparing'"
+            . " WHERE s.`idsOwnerType` = ? AND s.`idsOwnerID` = ? AND s.`idsState` = 'preparing'"
             . " AND a.`iaImageID` = ? AND a.`iaNodeID` = ? AND a.`iaGeneration` = ? AND a.`iaState` = 'archived'"
         );
-        $query->execute([$taskID, $imageID, $nodeID, $generation]);
+        $query->execute([$ownerType, $ownerID, $imageID, $nodeID, $generation]);
         return $root === $query->fetchColumn();
+    }
+
+    /**
+     * Whether the owner's source could not be prepared. Nothing tries a
+     * failed source again, so its owner can never start.
+     *
+     * @param string $ownerType task or session.
+     * @param int    $ownerID   The owner.
+     *
+     * @return bool
+     *
+     * @phpstan-impure
+     */
+    public function deploymentFailed(string $ownerType, int $ownerID): bool
+    {
+        $query = self::$DB->link()->prepare(
+            "SELECT 1 FROM `imageDeploySources` WHERE `idsOwnerType` = ? AND `idsOwnerID` = ? AND `idsState` = 'failed'"
+        );
+        $query->execute([$ownerType, $ownerID]);
+        return false !== $query->fetchColumn();
     }
 
     /**
      * End sources whose owner disappeared or left the native active states.
      * Run on the main server. This releases the archive hold before disk cleanup.
+     *
+     * A session also owns its source while one of its tasks is queued or in
+     * progress. udp-sender's exit completes the session, but its clients still
+     * read the folder until each one checks out. The link is
+     * taskMulticastSessionID: a cancel or a complete deletes association rows,
+     * and MulticastSession::moveTask() moves the link with a site child.
      *
      * @phpstan-impure
      *
@@ -393,9 +760,11 @@ class ImageArchiveManager extends FOGManagerController
             . " (s.`idsOwnerType` = 'task' AND NOT EXISTS (SELECT 1 FROM `tasks` t"
             . ' WHERE t.`taskID` = s.`idsOwnerID` AND t.`taskStateID` IN (' . $marks . ')))'
             . " OR (s.`idsOwnerType` = 'session' AND NOT EXISTS (SELECT 1 FROM `multicastSessions` m"
-            . ' WHERE m.`msID` = s.`idsOwnerID` AND m.`msState` IN (' . $marks . '))))'
+            . ' WHERE m.`msID` = s.`idsOwnerID` AND m.`msState` IN (' . $marks . '))'
+            . ' AND NOT EXISTS (SELECT 1 FROM `tasks` t'
+            . ' WHERE t.`taskMulticastSessionID` = s.`idsOwnerID` AND t.`taskStateID` IN (' . $marks . '))))'
         );
-        $update->execute(array_merge($states, $states));
+        $update->execute(array_merge($states, $states, $states));
         return $update->rowCount();
     }
 
@@ -521,7 +890,8 @@ class ImageArchiveManager extends FOGManagerController
      * nodes (#3158, D5). Their rows left with the image and are in its saved
      * copy; a restore puts them back. Until the entry goes, the archive
      * sweep keeps their recipe folders and their pending folders, as it
-     * keeps the files of a deleted image.
+     * keeps the files of a deleted image. 'pending' also holds the paths of
+     * the saved broken rows of every node, as brokenPaths() does.
      *
      * @param int[] $nodeIDs The nodes.
      *
@@ -553,6 +923,10 @@ class ImageArchiveManager extends FOGManagerController
                 throw new \RuntimeException(_('A saved image in Recently Deleted cannot be read'));
             }
             foreach ((array)($snapshot['tables']['imageArchive'] ?? []) as $row) {
+                // As brokenPaths(), of any node: a restore brings the row back.
+                if ('broken' === ($row['iaState'] ?? '') && '' !== (string)($row['iaPendingPath'] ?? '')) {
+                    $pending[] = (string)$row['iaPendingPath'];
+                }
                 if (!isset($nodes[(int)($row['iaNodeID'] ?? 0)]) || 'deleting' === ($row['iaState'] ?? '')) {
                     continue;
                 }
@@ -580,8 +954,9 @@ class ImageArchiveManager extends FOGManagerController
         )->execute([(int)$bytes, (int)$id]);
     }
     /**
-     * Marks a pending row broken: its folder is gone and it was never
-     * archived.
+     * Marks a pending row broken, so it is not archived: its folder is gone,
+     * or a capture is about to delete it. A folder that is still at its path,
+     * or comes back there, is whole: see putBack().
      *
      * @param int $id The row.
      *
@@ -593,6 +968,37 @@ class ImageArchiveManager extends FOGManagerController
             "UPDATE `imageArchive` SET `iaState` = 'broken'"
             . " WHERE `iaID` = ? AND `iaState` = 'pending'"
         )->execute([(int)$id]);
+    }
+    /**
+     * Puts a broken row back to pending: its waiting copy is there after all
+     * (#3494).
+     *
+     * @param int $id The row.
+     *
+     * @return bool true when the row changed
+     */
+    public function putBack($id)
+    {
+        $st = self::$DB->link()->prepare(
+            "UPDATE `imageArchive` SET `iaState` = 'pending'"
+            . " WHERE `iaID` = ? AND `iaState` = 'broken' AND `iaPendingPath` <> ''"
+        );
+        $st->execute([(int)$id]);
+        return $st->rowCount() > 0;
+    }
+    /**
+     * The pending paths of the broken rows of every node (#3494). What is at
+     * such a path is a whole copy: the capture renames a copy before it
+     * deletes it (ImageArchiveStore::DROP).
+     *
+     * @return string[]
+     */
+    public function brokenPaths()
+    {
+        return array_map('strval', self::$DB->link()->query(
+            "SELECT `iaPendingPath` FROM `imageArchive`"
+            . " WHERE `iaState` = 'broken' AND `iaPendingPath` <> ''"
+        )->fetchAll(\PDO::FETCH_COLUMN));
     }
     /**
      * Marks an archived generation broken: a restore found a store chunk
@@ -648,6 +1054,166 @@ class ImageArchiveManager extends FOGManagerController
             array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN)),
             (int)$keep
         );
+    }
+    /**
+     * The unprotected waiting copies of an image on one node, the newest
+     * first (#3494): the `pending` rows, and the `broken` ones that still name
+     * a pending folder. The capture counts them against the keep number.
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The node.
+     *
+     * @return array each ['id' => int, 'generation' => int, 'broken' => bool,
+     *               'pendingPath' => string]
+     */
+    public function waitingCopies($imageID, $nodeID)
+    {
+        $st = self::$DB->link()->prepare(
+            "SELECT `iaID`, `iaGeneration`, `iaState`, `iaPendingPath` FROM `imageArchive`"
+            . " WHERE `iaImageID` = ? AND `iaNodeID` = ?"
+            . " AND `iaState` IN ('pending', 'broken') AND `iaPendingPath` <> ''"
+            . " AND `iaProtected` = 0 ORDER BY `iaGeneration` DESC"
+        );
+        $st->execute([(int)$imageID, (int)$nodeID]);
+        $rows = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $rows[] = [
+                'id' => (int)$row['iaID'],
+                'generation' => (int)$row['iaGeneration'],
+                'broken' => 'broken' === $row['iaState'],
+                'pendingPath' => (string)$row['iaPendingPath']
+            ];
+        }
+        return $rows;
+    }
+    /**
+     * Whether the history has a row of a generation, in any state (#3494).
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The generation.
+     *
+     * @return bool
+     */
+    public function hasGeneration($imageID, $generation)
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT COUNT(*) FROM `imageArchive` WHERE `iaImageID` = ? AND `iaGeneration` = ?'
+        );
+        $st->execute([(int)$imageID, (int)$generation]);
+        return (int)$st->fetchColumn() > 0;
+    }
+    /**
+     * Deletes the row of a waiting copy. The caller marked it broken, then
+     * has seen its pending folder gone (#3494).
+     *
+     * @param int $id The row.
+     *
+     * @return void
+     */
+    public function dropBroken($id)
+    {
+        self::$DB->link()->prepare(
+            "DELETE FROM `imageArchive` WHERE `iaID` = ? AND `iaState` = 'broken'"
+        )->execute([(int)$id]);
+    }
+    /**
+     * The `pending` rows of every other node (#3494).
+     *
+     * @param int[] $nodeIDs The nodes to leave out.
+     *
+     * @return array each ['id' => int, 'nodeID' => int, 'pendingPath' => string,
+     *               'created' => string]
+     */
+    public function pendingElsewhere(array $nodeIDs)
+    {
+        $nodeIDs = array_map('intval', $nodeIDs);
+        $rows = [];
+        $st = self::$DB->link()->query(
+            "SELECT `iaID`, `iaNodeID`, `iaPendingPath`, `iaCreated` FROM `imageArchive`"
+            . " WHERE `iaState` = 'pending' ORDER BY `iaID`"
+        );
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            if (!in_array((int)$row['iaNodeID'], $nodeIDs, true)) {
+                $rows[] = [
+                    'id' => (int)$row['iaID'],
+                    'nodeID' => (int)$row['iaNodeID'],
+                    'pendingPath' => (string)$row['iaPendingPath'],
+                    'created' => (string)$row['iaCreated']
+                ];
+            }
+        }
+        return $rows;
+    }
+    /**
+     * Gives a waiting copy to another node, only while it still waits and
+     * still belongs to the first one (#3494).
+     *
+     * @param int $id   The row.
+     * @param int $from The node it must belong to.
+     * @param int $to   The node that gets it.
+     *
+     * @return bool true when the row changed
+     */
+    public function takeOver($id, $from, $to)
+    {
+        $st = self::$DB->link()->prepare(
+            "UPDATE `imageArchive` SET `iaNodeID` = ?"
+            . " WHERE `iaID` = ? AND `iaNodeID` = ? AND `iaState` = 'pending'"
+        );
+        $st->execute([(int)$to, (int)$id, (int)$from]);
+        return $st->rowCount() > 0;
+    }
+    /**
+     * What tells the only copy of a generation from a leftover in the pending
+     * folder (#3494): the images by path, and the generations whose history
+     * entry is past `pending`.
+     *
+     * Every image counts, whatever its groups or its site: keeping too much
+     * only leaves a folder, keeping too little deletes a copy. An image in
+     * Recently Deleted counts too, with the history entries in its saved
+     * copy: a restore brings it back. One statement reads both, so an image
+     * that is deleted or restored meanwhile is always in one of them.
+     *
+     * @throws \RuntimeException when an entry cannot be read: the caller
+     *                           does not sweep (fails closed)
+     *
+     * @return array [path as StorageNode::plainPath() gives it => int[] image
+     *               ids, "<imageID>/<generation>" => true]
+     */
+    public function pathsAndSettled()
+    {
+        $paths = [];
+        $settled = [];
+        $st = self::$DB->link()->query(
+            'SELECT `imageID`, `imagePath`, NULL AS `doType`, NULL AS `doSnapshot` FROM `images`'
+            . " UNION ALL SELECT 0, '', `doType`, `doSnapshot` FROM `deletedObjects` WHERE `doType` = 'image'"
+        );
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            if (null !== $row['doType']) {
+                // Exact: the column collation matches 'IMAGE' to 'image'.
+                if ('image' !== $row['doType']) {
+                    continue;
+                }
+                $snapshot = json_decode((string)$row['doSnapshot'], true);
+                $row = $snapshot['root']['row'] ?? null;
+                if (!isset($row['imageID'], $row['imagePath'])) {
+                    throw new \RuntimeException(_('A saved image in Recently Deleted cannot be read'));
+                }
+                foreach ((array)($snapshot['tables']['imageArchive'] ?? []) as $entry) {
+                    if ('pending' !== ($entry['iaState'] ?? 'pending')) {
+                        $settled[(int)$entry['iaImageID'] . '/' . (int)$entry['iaGeneration']] = true;
+                    }
+                }
+            }
+            $paths[StorageNode::plainPath((string)$row['imagePath'])][] = (int)$row['imageID'];
+        }
+        $st = self::$DB->link()->query(
+            "SELECT `iaImageID`, `iaGeneration` FROM `imageArchive` WHERE `iaState` <> 'pending'"
+        );
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $settled[(int)$row['iaImageID'] . '/' . (int)$row['iaGeneration']] = true;
+        }
+        return [$paths, $settled];
     }
     /**
      * Marks some archive rows `deleting`.

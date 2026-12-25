@@ -854,6 +854,11 @@ class State extends FOGBase
                     // Same content, so nothing to write but something to
                     // record: this is the host's last known good report.
                     self::_setFactHash($hostID, $key, $hash);
+                    // The Remote FOG export sends the time of the last
+                    // hardware report, and this is one (#3089).
+                    if ('inventory' === $kind && InventoryFacts::hasHardware($block)) {
+                        InventoryFacts::recordObservation($hostID, $block);
+                    }
                 }
                 // Sent from the current disk, so the stored hash is now fresh.
                 $stale = false;

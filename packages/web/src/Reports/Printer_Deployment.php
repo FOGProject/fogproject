@@ -14,8 +14,10 @@
 namespace FOG\Reports;
 
 use FOG\Assign\Resolver;
+use FOG\Items\Host;
 use FOG\Pages\ReportManagement;
 use FOG\Router\Route;
+use FOG\Router\RouteQuery;
 
 /**
  * Which assigned printers actually arrived, and which did not.
@@ -138,6 +140,8 @@ class Printer_Deployment extends ReportManagement
         $managed = Resolver::printerLevelDefault() > 0
             ? "`hostPrinterLevel` <> '0'"
             : "`hostPrinterLevel` IN ('1', '2')";
+        // A temporary firmware maintenance host has no printers (#3146).
+        $managed = RouteQuery::_andWhere($managed, Host::regularHostWhere('`hosts`.`hostID`'));
         $sql = "SELECT `hostID`,
                        `hostName`,
                        `hostPrinterLevel`,
@@ -146,7 +150,7 @@ class Printer_Deployment extends ReportManagement
                        `hspObservedAt`
                   FROM `hosts`
                   LEFT OUTER JOIN `hostSpooler` ON `hspHostID` = `hostID`
-                 WHERE " . $managed . "
+                 WHERE " . $managed . Route::visibleSql('host') . "
                  ORDER BY `hostName` ASC
                  LIMIT " . (self::MAX_ROWS + 1);
 

@@ -18,6 +18,7 @@ use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskLog;
 use FOG\Router\Route;
+use FOG\Util\WimEdition;
 
 /**
  * The tasking element base class.
@@ -97,6 +98,7 @@ abstract class TaskingElement extends FOGBase
                     header('X-FOG-Task: none');
                 }
                 self::getHostItem(false);
+                MaintenanceInventory::requireProof(self::$Host);
                 $this->Task = self::$Host
                     ->get('task');
                 // Only the host flow can come back without a task. A task
@@ -164,6 +166,9 @@ abstract class TaskingElement extends FOGBase
                 $this->Image = $this
                     ->Task
                     ->getImage();
+                // The texts of the deploy policy at the check-in then name
+                // the edition of the task (#3571).
+                WimEdition::shownImage($this->Task);
                 $getter = 'enablednodes';
                 if (!count($this->StorageGroup->get($getter) ?: [])) {
                     $getter = 'allnodes';
@@ -246,7 +251,30 @@ abstract class TaskingElement extends FOGBase
         }
     }
     /**
+     * One line of a listing for FOS.
+     *
+     * FOS expands the text with `echo -e`. So the \t and \n stay literal, and
+     * a backslash in the name is doubled: "Lab\new" would split its line, and
+     * "Lab\cad" would hide every line after it.
+     *
+     * @param int|string $id   the ID of the item
+     * @param string     $name the name of the item
+     *
+     * @return string
+     */
+    public static function listingLine($id, $name)
+    {
+        return sprintf(
+            '\tID# %s\t-\t%s\n',
+            $id,
+            str_replace('\\', '\\\\', (string)$name)
+        );
+    }
+    /**
      * Returns item listings more dynamically
+     *
+     * A class that no core file and no plugin provides answers nothing: an
+     * older FOS can still ask for the OUs of the retired OU plugin (#3688).
      *
      * @return void
      * @throws Exception
@@ -267,11 +295,7 @@ abstract class TaskingElement extends FOGBase
                 );
             }
             foreach ($names as $item) {
-                printf(
-                    '\tID# %s\t-\t%s\n',
-                    $item->id,
-                    $item->name
-                );
+                echo self::listingLine($item->id, $item->name);
             }
         } catch (\Exception $e) {
             echo $e->getMessage();

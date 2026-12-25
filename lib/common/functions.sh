@@ -271,8 +271,9 @@ branchToChannel() {
 #
 # A root-side systemd timer runs `updatefog.sh --unattended`. Data flows from
 # root to the web only: the installer writes /etc/fog/update.conf and the unit
-# files, the run writes /var/lib/fog/update-status.json, and nothing the web can
-# write is ever read by the timer. update.conf is never read from the database.
+# files, the run writes update-status.json and update-log.txt in /var/lib/fog,
+# and nothing the web can write is ever read by the timer. update.conf is never
+# read from the database.
 # ---------------------------------------------------------------------------
 autoUpdateConfFile="${autoUpdateConfFile:-/etc/fog/update.conf}"
 autoUpdateUnitDir="${autoUpdateUnitDir:-/etc/systemd/system}"
@@ -4712,14 +4713,15 @@ configureFTP() {
 # fewer (_domainItem). Anything else fails: the value lands in an iPXE script,
 # so no space, "$", quote, brace, uppercase or non-ASCII letter may pass.
 # A value of digits and dots must be a real IPv4 address, so 999.1.1.1 fails
-# rather than passing as a host name. Never evaluates the value.
+# rather than passing as a host name. No part may start with a zero: some
+# readers take 010 as octal 8. Never evaluates the value.
 _validIpxeNtpServer() {
     # The C locale keeps every range and class below to ASCII.
     local LC_ALL=C
     local v="$1"
     [[ -n $v ]] || return 1
     if [[ $v =~ ^[0-9.]+$ ]]; then
-        _ip4Item "$v"
+        [[ ! $v =~ (^|\.)0[0-9] ]] && _ip4Item "$v"
     else
         _domainItem "$v"
     fi
@@ -8819,6 +8821,27 @@ renderStoragePoolSend() {
     fi
 }
 
+# FOS checks the same marker after mounting a read-only pool root or a
+# writable dev export. Create missing markers as the storage account, just
+# as for the legacy share. Only the UUID-validated automatic plan calls this.
+_prepareStoragePoolMountChecks() {
+    local plan="$1" id path
+    while IFS=$'\t' read -r id path; do
+        [[ -n $id ]] || continue
+        _storagePoolPlanLineValid "$id" "$path" || return 1
+        _asSvc /bin/sh -s -- "$path" "$path/dev" <<'EOF' || return 1
+for dir do
+    marker="$dir/.mntcheck"
+    # The caller's warning points at the log, so name the path and the reason.
+    [ ! -L "$marker" ] || { printf 'Refused storage pool mount marker %s: it is a symbolic link\n' "$marker" >&2; exit 1; }
+    [ -f "$marker" ] && continue
+    [ ! -e "$marker" ] || { printf 'Refused storage pool mount marker %s: it is not a regular file\n' "$marker" >&2; exit 1; }
+    (umask 022; set -C; : > "$marker") || { printf 'Could not create storage pool mount marker %s\n' "$marker" >&2; exit 1; }
+done
+EOF
+    done <<< "$plan"
+}
+
 # Refresh only installer-owned additional-pool fragments. A failed parse or
 # service reload restores the previous fragments before reapplying them.
 configureStoragePools() {
@@ -8854,7 +8877,8 @@ configureStoragePools() {
     done
     if [[ $rc -eq 0 ]]; then
         renderStoragePoolExports "$plan" "$oldExports" "$nfsconfig" "$(dirname "$exports")"/*.exports > "${next[0]}" &&
-            renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" || rc=1
+            renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" &&
+            _prepareStoragePoolMountChecks "$plan" >> "$error_log" 2>&1 || rc=1
     fi
     if [[ $rc -eq 0 ]]; then
         for i in "${!files[@]}"; do
@@ -9565,14 +9589,22 @@ _installNodeWebCert() {
             echo " * This node keeps the certificate the master issued earlier. It"
             echo "   ${verb} $(openssl x509 -in "${PKI_web_vhost_cert}" -noout -enddate | cut -d= -f2),"
             echo "   and the master did not issue a new one."
-            echo " * Check that the master is reachable, then re-run the installer here"
-            echo "   before that date."
+            if [[ -n ${nodeCertDeclined:-} ]]; then
+                _nodeCertDeclinedHint "$nodeCertDeclined"
+            else
+                echo " * Check that the master is reachable, then re-run the installer here"
+                echo "   before that date."
+            fi
         else
             echo " * This node keeps the certificate the master issued earlier. It"
             echo "   does not name ${NET_fog_server_ip}, so a client that connects by"
             echo "   that address rejects it."
-            echo " * Make sure Storage Management lists this node at"
-            echo "   ${NET_fog_server_ip}, then re-run the installer here."
+            if [[ -n ${nodeCertDeclined:-} ]]; then
+                _nodeCertDeclinedHint "$nodeCertDeclined"
+            else
+                echo " * Make sure Storage Management lists this node at"
+                echo "   ${NET_fog_server_ip}, then re-run the installer here."
+            fi
         fi
     else
         echo "Skipped"
@@ -9580,9 +9612,35 @@ _installNodeWebCert() {
         echo "   storage nodes have always used and works exactly as before. It"
         echo "   just means the certificate is trusted only where it has been"
         echo "   installed by hand."
-        echo " * Update the master to this version and re-run the installer here"
-        echo "   to have it issued from the FOG Web CA instead."
+        if [[ -n ${nodeCertDeclined:-} ]]; then
+            _nodeCertDeclinedHint "$nodeCertDeclined"
+        else
+            echo " * Update the master to this version and re-run the installer here"
+            echo "   to have it issued from the FOG Web CA instead."
+        fi
     fi
+}
+# What to do when the master declined this node's certificate (#3481).
+#
+# $1 is the reason the master gave, which _requestNodeCert has printed. The one
+# that needs more is a name outside the Web CA (NodeCertIssuer::issue). The
+# names a CA permits are fixed when it is made, so the web UI cannot add one:
+# the node gets a name the CA permits, or the master gets a new Web CA.
+_nodeCertDeclinedHint() {
+    local names="${1#*does not permit the name(s) }"
+    if [[ $names == "$1" ]]; then
+        echo " * Correct what the master reported above, then re-run the installer"
+        echo "   here."
+        return 0
+    fi
+    echo " * The master's FOG Web CA does not permit ${names%%. It permits*}."
+    echo "   Give this node a name that the CA permits: on the master, open"
+    echo "   Storage Management, select this node and change its Storage Node"
+    echo "   Name. A PTR record with such a name works too. Then re-run the"
+    echo "   installer here."
+    echo " * To permit the refused name instead, the master needs a new Web CA."
+    echo "   On the master, remove its Web CA folder (/etc/fog/pki/web by"
+    echo "   default) and re-run the installer with --internal-domain <domain>."
 }
 # Add one public key line to ${SVC_user}'s authorized_keys.
 #
@@ -13080,6 +13138,9 @@ writeUpdateFile() {
         local key="$1" val
         case "$key" in
             FOG_installed) printf 'FOG_installed=%s\n' "${FOG_installed:-1}"; return ;;
+            # Unset means nobody answered the installer's question yet (#3179).
+            # A -y run must not save that as an empty answer, so write no line.
+            BOOT_ipxe_ntp_server) [[ -n ${BOOT_ipxe_ntp_server+x} ]] || return 0; val="${!key}" ;;
             *) val="${!key}" ;;
         esac
         printf "%s='%s'\n" "$key" "${val//\'/\'\\\'\'}"
@@ -19019,28 +19080,34 @@ createSSLCA() {
 # not a hand-kept list that would drift the moment a plugin joins or leaves
 # fog-plugins.
 #
-# Bundled plugins 1.6 RETIRES rather than relocates, in the order they should
-# be reported.
+# Bundled plugins that core RETIRES rather than relocates, in the order they
+# should be reported.
 #
 # Top level rather than inside the backup step so it is a property of the
 # installer that both _stripRetiredPlugins and the test suite can read. A copy
 # living inside one step would let the list and its coverage drift apart
 # silently, which is the whole failure mode a retirement list exists to stop.
 #
-# Each is deleted from the backup so --oldcopy cannot lay it back down beside
-# the core that replaced it, and each gets its OWN advice in
-# _warnUnrecognizedPlugins -- the "copy it to $fogprogramdir/plugins" line the
-# rest of that notice gives would tell an admin to reinstall what this upgrade
-# just removed.
-retiredplugins="accesscontrol persistentgroups"
+# Each one that this release no longer bundles is deleted from the backup, so
+# --oldcopy cannot lay it back down beside the core that replaced it, and each
+# gets its OWN advice in _warnUnrecognizedPlugins -- the "copy it to
+# $fogprogramdir/plugins" line the rest of that notice gives would tell an admin
+# to reinstall what this upgrade just removed.
+#
+# capone (#3584) left fog-plugins in v1.6.50; FOG 1.8 pins a release that has it.
+# location and ou (#3688) left it in v1.6.53.
+# A retired plugin that this release still bundles is left alone: every tree
+# holds it, so its notice would show on every install.
+retiredplugins="accesscontrol persistentgroups capone location ou"
 # Remove each RETIRED bundled plugin from the backup, remembering which were
 # there.
 #
 # The removal itself is old behavior and is right: 1.6 replaces these plugins
 # with core, their registration rows are deleted by schema steps (307 for
-# accesscontrol, 402 for persistentgroups), and --oldcopy restoring their PHP
-# into a 1.6 tree would lay a retired plugin back down beside the core that
-# retired it.
+# accesscontrol, 402 for persistentgroups, gh3584-retire-capone for capone,
+# gh3688-retire-location for location and gh3688-retire-ou for ou), and
+# --oldcopy restoring their PHP into a 1.6 tree would lay a retired plugin back
+# down beside the core that retired it.
 #
 # What was missing is the record. This runs inside the backup step, which is
 # BEFORE _warnUnrecognizedPlugins scans that same backup -- so by the time
@@ -19056,6 +19123,7 @@ retiredplugins="accesscontrol persistentgroups"
 _stripRetiredPlugins() {
     local name dir
     for name in $retiredplugins; do
+        [[ -d ${webdirsrc}/lib/plugins/${name} ]] && continue
         dir="${DB_backup_path}/fog_web_${version}.BACKUP/lib/plugins/${name}"
         [[ -d $dir ]] && retiredpluginsstripped="${retiredpluginsstripped} ${name}"
         rm -rf "$dir"
@@ -19102,6 +19170,36 @@ _warnUnrecognizedPlugins() {
                 echo "  the code never stopped it firing."
                 echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: installing it"
                 echo "  again re-creates that trigger."
+                ;;
+            capone)
+                echo "  The retired capone plugin was in the old web tree."
+                echo "  1.9 replaces it with Deploy by Hardware Model on the boot menu: put"
+                echo "  images on a hardware model."
+                echo "  If the plugin is active, the database update converts its rules to"
+                echo "  hardware models. The Audit Log then says what it did not convert."
+                echo "  Your old rules stay in the capone database table."
+                echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: FOG does not"
+                echo "  activate it."
+                ;;
+            location)
+                echo "  The retired location plugin was in the old web tree."
+                echo "  1.9 replaces it with sites on the DHCP Scopes page. A site needs no"
+                echo "  network, and a host page has a site setting."
+                echo "  If the plugin is active, the database update converts its locations"
+                echo "  to sites. The Audit Log then says what it did not convert."
+                echo "  Your old locations stay in the location database table."
+                echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: FOG does not"
+                echo "  activate it."
+                ;;
+            ou)
+                echo "  The retired ou plugin was in the old web tree."
+                echo "  1.9 replaces it with the Organizational Unit of the host and with the"
+                echo "  Directory Groups plugin."
+                echo "  If the plugin is active, the database update writes its OUs into the"
+                echo "  hosts. The Audit Log then says what it did not convert."
+                echo "  Your old OUs stay in the ou database table."
+                echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: FOG does not"
+                echo "  activate it."
                 ;;
         esac
         echo
@@ -19336,6 +19434,120 @@ class Config
     }
 }" > "$dest"
 }
+# The upload size PHP must accept. The web server allows the same (#3662).
+_phpUploadTarget="3000M"
+# A php.ini size in bytes: plain bytes, or a number with K, M or G.
+# Returns 1 for anything else.
+_phpIniBytes() {
+    # A negative size is no limit to PHP, the same as 0.
+    [[ $1 =~ ^-[0-9]+[KkMmGg]?$ ]] && { echo 0; return 0; }
+    [[ $1 =~ ^([0-9]+)([KkMmGg]?)$ ]] || return 1
+    local num=$((10#${BASH_REMATCH[1]}))
+    case ${BASH_REMATCH[2]} in
+        [Kk]) num=$((num * 1024)) ;;
+        [Mm]) num=$((num * 1048576)) ;;
+        [Gg]) num=$((num * 1073741824)) ;;
+    esac
+    echo $num
+}
+# The line of the first [PATH=] or [HOST=] header, or nothing. PHP reads what
+# follows for that path or host only, up to the end of the file: a later plain
+# header does not return to the global part. PHP looks at the first four
+# letters of a longer name, so [PATH /x] and [Hosting] count, and [PATH] and
+# "[ PATH=" do not.
+# sed, not grep: grep prints no line of a file that holds a NUL byte.
+_phpSectionLine() {
+    sed -n "/^[[:space:]]*\[[\"']\{0,1\}[Pp][Aa][Tt][Hh][^]]/{=;q;}; /^[[:space:]]*\[[\"']\{0,1\}[Hh][Oo][Ss][Tt][^]]/{=;q;}" "$1" 2>/dev/null
+}
+# The global part of the ini file $1: the lines before that header. With $2 set
+# the file is an FPM pool file, where [name] is a pool, so all of it counts.
+# sed, not head: BusyBox sed counts a NUL as a line end, and the two must agree.
+_phpIniGlobal() {
+    local header=""
+    [[ -n $2 ]] || header=$(_phpSectionLine "$1")
+    sed -n "${header:+1,${header}}p" "$1" 2>/dev/null | if [[ -n $header ]]; then sed '$d'; else cat; fi
+}
+# True when file $2 sets the key $1, a sed pattern, in its global part. $3 is
+# set for a pool file.
+_phpIniHas() {
+    _phpIniGlobal "$2" "$3" | grep "^[[:space:]]*$1[[:space:]]*=" >/dev/null
+}
+# The last uncommented global value of a key in an ini or FPM pool file, with
+# no comment, quotes or spaces. $1 is the key as a sed pattern, $2 the file, $3
+# is set for a pool file.
+_phpIniValue() {
+    _phpIniGlobal "$2" "$3" | sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" | tail -1 | sed "s/;.*//; s/[\"']//g; s/[[:space:]]//g"
+}
+# The folder this PHP scans for more .ini files. RHEL keeps php.ini in /etc and
+# scans /etc/php.d. The others scan conf.d beside php.ini.
+_phpScanDir() {
+    local dir
+    dir=$(dirname "$1")
+    if [[ $1 == /etc/php.ini || ( -d $dir/php.d && ! -d $dir/conf.d ) ]]; then
+        echo "$dir/php.d"
+    else
+        echo "$dir/conf.d"
+    fi
+}
+# True when the size $1 is large enough. 0 is no limit for both keys.
+_phpUploadEnough() {
+    local bytes
+    bytes=$(_phpIniBytes "$1") || return 1
+    [[ $bytes -eq 0 ]] && return 0
+    [[ $bytes -ge $(_phpIniBytes "$_phpUploadTarget") ]]
+}
+# Raises key $2 in php.ini $1 to the target, or adds it. A value that is
+# already large enough stays. The stock text is not the only low value (#3662).
+_raisePhpUploadLimit() {
+    local ini="$1" key="$2" header range=""
+    # Bytes, not characters: in a UTF-8 locale the .* below stops at a Latin-1
+    # letter and leaves the rest of the line behind the new value.
+    local -x LC_ALL=C
+    header=$(_phpSectionLine "$ini")
+    if ! _phpIniHas "$key" "$ini"; then
+        # A line after a [PATH=] or [HOST=] header is not global.
+        if [[ -n $header ]]; then
+            sed -i "${header}i\\"$'\n'"${key} = ${_phpUploadTarget}" "$ini"
+        else
+            printf '\n%s = %s\n' "$key" "$_phpUploadTarget" >>"$ini"
+        fi
+        return
+    fi
+    _phpUploadEnough "$(_phpIniValue "$key" "$ini")" && return 0
+    [[ -n $header ]] && range="1,$((header - 1))"
+    sed -i "${range}s/^[[:space:]]*${key}[[:space:]]*=.*/${key} = ${_phpUploadTarget}/" "$ini"
+}
+# Warns when the value PHP uses is too low. Edits nothing and never fails the
+# install. $1 php.ini, $2 the FPM pool file, $3 the scan folder. The last file
+# wins: php.ini, then the folder in name order, then the pool file, where
+# php_admin_value beats php_value.
+_warnPhpUploadOverrides() {
+    local ini="$1" pool="$2" scan="$3" file key line value from name found=""
+    local -x LC_ALL=C
+    for key in post_max_size upload_max_filesize; do
+        from=""
+        for file in "$ini" "$scan"/*.ini; do
+            [[ -f $file ]] && _phpIniHas "$key" "$file" || continue
+            value=$(_phpIniValue "$key" "$file")
+            from=$file
+            name=$key
+        done
+        for line in php_value php_admin_value; do
+            [[ -f $pool ]] && _phpIniHas "${line}\\[${key}\\]" "$pool" pool || continue
+            value=$(_phpIniValue "${line}\\[${key}\\]" "$pool" pool)
+            from=$pool
+            name="${line}[${key}]"
+        done
+        # An empty value is no limit to PHP.
+        [[ -n $from && -n $value ]] || continue
+        _phpUploadEnough "$value" || found+="       ${from}: ${name} = ${value}"$'\n'
+    done
+    [[ -z $found ]] && return 0
+    echo " * Warning: PHP uploads are limited below ${_phpUploadTarget} by:"
+    printf '%s' "$found"
+    echo "       Raise or remove these values to upload large files."
+    return 0
+}
 configureHttpd() {
     normalizeWebroot
     # Both customizations trees, before anything below needs either of them.
@@ -19455,8 +19667,8 @@ configureHttpd() {
     if [[ ${FOG_os_id} -eq 3 || ${FOG_os_id} -eq 4 ]]; then
         sed -i 's/^open_basedir\ =/;open_basedir\ =/g' $phpini >>$error_log 2>&1
     fi
-    sed -i 's/post_max_size\ \=\ 8M/post_max_size\ \=\ 3000M/g' $phpini >>$error_log 2>&1
-    sed -i 's/upload_max_filesize\ \=\ 2M/upload_max_filesize\ \=\ 3000M/g' $phpini >>$error_log 2>&1
+    _raisePhpUploadLimit "$phpini" post_max_size >>$error_log 2>&1
+    _raisePhpUploadLimit "$phpini" upload_max_filesize >>$error_log 2>&1
     sed -i 's/.*max_input_vars\ \=.*$/max_input_vars\ \=\ 250000/g' $phpini >>$error_log 2>&1
     errorStat $?
     dots "Testing and removing symbolic links if found"
@@ -19669,6 +19881,9 @@ configureHttpd() {
             errorStat $?
         fi
     fi
+    # --oldcopy restored these from the old release. The new source may bring
+    # neither, and they would then name the old build.
+    rm -f "$webdirdest/commons/version.php" "$webdirdest/commons/commit.php" >>$error_log 2>&1
     dots "Copying new files to web folder"
     cp -Rf $webdirsrc/* $webdirdest/
     errorStat $?
@@ -19879,6 +20094,8 @@ die();
     fi
     errorStat $?
     createSSLCA
+    # After createSSLCA, which sets $phpfpmconf.
+    _warnPhpUploadOverrides "$phpini" "$phpfpmconf" "$(_phpScanDir "$phpini")"
     # Engine-neutral label: this step runs on nginx installs too (#2564).
     dots "Changing permissions on web server log files"
     chmod +rx $apachelogdir
@@ -23716,9 +23933,27 @@ writeKeaSample() {
     optdata="${optdata}$(_keaListOptions)"
     # Full reference: base classes + Apple BSDP, plus the commented-out
     # boot-file fallbacks. The admin can trim as needed.
-    _writeKeaConfig "$target" "$(_keaBaseClasses),
+    # #3731: this write runs after configureHttpd set the owner of the web
+    # folder, so set the owner here. The web user owns that folder and can put
+    # a link at this name, and root would follow it. So write and set the
+    # owner in a new folder beside the web folder that only root can enter,
+    # then rename over the name. A rename replaces a link; it does not follow
+    # it. -T: never move into a folder that is at the name.
+    local out="$target" stage="" moved
+    if [[ -n $webdirdest ]]; then
+        stage=$(mktemp -d "${webdirdest%/}.kea.XXXXXX" 2>>$error_log) || return 0
+        out="$stage/kea-dhcp4.conf.fog-sample"
+    fi
+    _writeKeaConfig "$out" "$(_keaBaseClasses),
 $(_keaAppleClass)
 $(_keaBootFileFallbackComment)"
+    if [[ -n $stage ]]; then
+        chown ${apacheuser}:${apacheuser} "$out" >>$error_log 2>&1
+        mv -fT -- "$out" "$target" >>$error_log 2>&1
+        moved=$?
+        rm -rf -- "$stage"
+        [[ $moved -eq 0 ]] || return 0
+    fi
     if [[ -s $target ]]; then
         echo
         echo " * A sample Kea DHCP config for a dedicated/external DHCP server was"

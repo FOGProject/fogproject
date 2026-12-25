@@ -423,8 +423,30 @@ function cfxOverrides($table)
             'imageWimCompress' => static function ($k) {
                 return 'max';
             },
+            'imageWimIndex' => static function ($k) {
+                return 1;
+            },
+            'imageWimAppliedBytes' => static function ($k) {
+                return 0;
+            },
+            // No row is an edition: an edition refuses most writes.
+            'imageWimSourceID' => static function ($k) {
+                return null;
+            },
+            // Every image has its data: another state refuses a deploy.
+            'imageDataState' => static function ($k) {
+                return 0;
+            },
         ],
         'hosts' => [
+            // The generic rows exercise ordinary host operations. A
+            // maintenance reservation can only be created by its lifecycle.
+            'hostMaintenanceOnly' => static function ($k) {
+                return 0;
+            },
+            'hostMaintenanceSiteID' => static function ($k) {
+                return null;
+            },
             'hostName' => static function ($k) {
                 return 'cfhost' . $k;
             },
@@ -514,7 +536,11 @@ function cfxOverrides($table)
         // wildcard pattern needs four characters, so a filler value is refused.
         'hardwareModelRules' => [
             'hwrSource' => static function ($k) {
-                return ['sysproduct', 'sysversion', 'mbproductname'][$k % 3];
+                // Reversed: the table gets fewer rows than there are sources,
+                // and the newest ones, at the end, need the walk most.
+                $sources = array_reverse(\FOG\Util\HardwareModelMatcher::SOURCES);
+
+                return $sources[$k % count($sources)];
             },
             'hwrMode' => static function ($k) {
                 return ['exact', 'prefix', 'suffix', 'contains'][$k % 4];
@@ -528,6 +554,10 @@ function cfxOverrides($table)
         'hardwareModels' => [
             'hwmFirmwarePolicy' => static function ($k) {
                 return '';
+            },
+            // On or off (#3584); a filler number is refused with 400.
+            'hwmShutdown' => static function ($k) {
+                return $k % 2;
             },
         ],
         'fileDeleteQueue' => [
@@ -587,6 +617,12 @@ function cfxOverrides($table)
         'oui' => [
             'ouiMACPrefix' => static function ($k) {
                 return '00:00:0' . $k;
+            },
+        ],
+        // The column holds only 0 or 1 (#3697), so a filler string is refused.
+        'scheduledTasks' => [
+            'stIsGroup' => static function ($k) {
+                return (string)($k % 2);
             },
         ],
         'tasks' => [

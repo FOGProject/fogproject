@@ -82,6 +82,10 @@
 
   function stateSection(s) {
     var html = '';
+    // The pin and the token boxes belong to buttons that need the edit right.
+    if (!t('may-edit') && s.state !== states.ready) {
+      return html;
+    }
     if (s.state === states.pinNew || s.state === states.pinChanged) {
       html += '<p>' + e(t('pin-compare')) + '</p>';
       if (s.state === states.pinChanged) {
@@ -96,11 +100,137 @@
         + 'autocomplete="new-password" spellcheck="false" placeholder="' + e(t('token-placeholder')) + '">';
     } else {
       html += '<div class="remoteserver-images"></div><div class="remoteserver-groups"></div>';
+      if (t('may-apply-export')) {
+        var sites = JSON.parse(t('apply-sites') || '[]');
+        var siteID = 'remoteserver-apply-site-' + e(s.id);
+        if (sites.length) {
+          html += '<label for="' + siteID + '">' + e(t('apply-site')) + '</label>'
+            + '<select class="form-select remoteserver-apply-site" id="' + siteID + '">'
+            + '<option value="">' + e(t('apply-no-site')) + '</option>';
+          $.each(sites, function(i, site) {
+            html += '<option value="' + e(site.id) + '">' + e(site.name) + '</option>';
+          });
+          html += '</select>';
+        }
+        html += '<button type="button" class="btn btn-secondary mt-2 remoteserver-apply-export">'
+          + e(t('apply-export')) + '</button>'
+          + '<ul class="mt-2 remoteserver-apply-result" aria-live="polite"></ul>';
+      }
     }
     return html;
   }
 
+  /** The settings and the last result of the scheduled Apply. */
+  function scheduleSection(s) {
+    var config = s.schedule;
+    if (!config || !Object.keys(config).length) {
+      return '';
+    }
+    var status = [e(t('schedule-state-' + config.status))];
+    if (config.user) {
+      status.push(e(t('schedule-user')) + ' ' + e(config.user));
+    }
+    ['attempt', 'success', 'next'].forEach(function(key) {
+      if (config[key]) {
+        status.push(e(t('schedule-' + key)) + ' ' + e(new Date(config[key] * 1000).toLocaleString()));
+      }
+    });
+    ['created', 'updated', 'conflicts', 'pending', 'missing'].forEach(function(key) {
+      if (config.summary && Object.prototype.hasOwnProperty.call(config.summary, key)) {
+        status.push(e(t('schedule-' + key)) + ' ' + e(config.summary[key]));
+      }
+    });
+    var sites = JSON.parse(t('apply-sites') || '[]');
+    // A site that this user cannot choose must not turn into "no site" on save.
+    var known = !config.site || sites.some(function(site) {
+      return Number(site.id) === config.site;
+    });
+    var options = (known ? '' : '<option value="" selected disabled>' + e(t('schedule-choose-site')) + '</option>')
+      + '<option value="0">' + e(t('apply-no-site')) + '</option>';
+    sites.forEach(function(site) {
+      options += '<option value="' + e(site.id) + '"' + (Number(site.id) === config.site ? ' selected' : '')
+        + '>' + e(site.name) + '</option>';
+    });
+    return '<details class="remoteserver-schedule-details mt-3"><summary>' + e(t('schedule-title')) + '</summary>'
+      + '<p class="text-muted">' + status.join(' &middot; ') + '</p>'
+      + (!config.ready ? '<p>' + e(t('schedule-first')) + '</p>' : '')
+      + '<form class="remoteserver-schedule clearfix">'
+      + '<label class="form-check"><input class="form-check-input" type="checkbox" name="enabled" value="1"'
+      + (config.enabled ? ' checked' : (config.ready ? '' : ' disabled')) + '> ' + e(t('schedule-enabled')) + '</label>'
+      + '<label class="d-block">' + e(t('schedule-interval'))
+      + '<input class="form-control" type="number" name="interval" min="5" max="1440" step="1" required value="'
+      + e(config.interval) + '"></label>'
+      + '<label class="form-check"><input class="form-check-input" type="checkbox" name="hosts" value="1"'
+      + (config.hosts ? ' checked' : '') + '> ' + e(t('schedule-hosts')) + '</label>'
+      + '<label class="form-check"><input class="form-check-input" type="checkbox" name="groups" value="1"'
+      + (config.groups ? ' checked' : '') + '> ' + e(t('schedule-groups')) + '</label>'
+      + '<label class="d-block">' + e(t('schedule-group-ids'))
+      + '<input class="form-control" type="text" name="groupsids" value="' + e(config.groupIds.join(', ')) + '">'
+      + '<span class="form-text">' + e(t('schedule-group-help')) + '</span></label>'
+      + '<label class="d-block">' + e(t('apply-site')) + '<select class="form-select" name="site" required>'
+      + options + '</select></label>'
+      + '<button class="btn btn-primary float-end mt-2" type="submit">' + e(t('schedule-save')) + '</button></form></details>';
+  }
+
+  root.on('submit', '.remoteserver-schedule', function(event) {
+    event.preventDefault();
+    var form = $(this);
+    var data = form.serializeArray();
+    var card = form.closest('.remoteserver-card');
+    data.push({name: 'id', value: card.attr('data-id')});
+    var body = {};
+    data.forEach(function(field) {
+      body[field.name] = field.value;
+    });
+    var button = form.find('button[type="submit"]').prop('disabled', true);
+    post('saveapplyschedule', body, function(err) {
+      button.prop('disabled', false);
+      if (!err) {
+        refreshSchedule(card);
+      }
+    });
+  });
+
+  function refreshSchedule(card) {
+    get('getRemoteServerList', function(err, response) {
+      if (err) {
+        return;
+      }
+      var config = (response.data || []).find(function(s) {
+        return Number(s.id) === Number(card.data('id'));
+      });
+      if (config) {
+        var old = card.find('.remoteserver-schedule-details');
+        old.replaceWith($(scheduleSection(config)).prop('open', old.prop('open')));
+      }
+    });
+  }
+
+  /** Release needs no contact with the source, so it stays when the pin or the token is not ready. */
+  function bindingSection(s) {
+    if (!t('may-bind-host')) {
+      return '';
+    }
+    var id = 'remoteserver-binding-' + e(s.id), ready = s.state === states.ready;
+    return '<details class="remoteserver-host-binding mt-3"><summary>' + e(t('host-binding')) + '</summary>'
+      + '<div class="row g-2 mt-1">'
+      + (ready
+        ? '<div class="col-sm"><label for="' + id + '-source">' + e(t('source-host-id')) + '</label>'
+          + '<input type="number" min="1" step="1" class="form-control remoteserver-binding-source" id="' + id + '-source"></div>'
+        : '')
+      + '<div class="col-sm"><label for="' + id + '-local">' + e(t('local-host-id')) + '</label>'
+      + '<input type="number" min="1" step="1" class="form-control remoteserver-binding-local" id="' + id + '-local"></div></div>'
+      + (ready
+        ? '<button type="button" class="btn btn-secondary mt-2 remoteserver-compare-hosts">' + e(t('compare-hosts')) + '</button> '
+        : '')
+      + '<button type="button" class="btn btn-outline-secondary mt-2 remoteserver-release-host">' + e(t('release-host')) + '</button>'
+      + '<div class="remoteserver-host-comparison mt-2" aria-live="polite"></div></details>';
+  }
+
   function stateButton(s) {
+    if (!t('may-edit') && s.state !== states.ready) {
+      return '';
+    }
     if (s.state === states.pinNew || s.state === states.pinChanged) {
       return '<button class="btn btn-primary float-end remoteserver-confirm-pin">'
         + e(s.state === states.pinNew ? t('confirm-pin') : t('confirm-new-pin')) + '</button>';
@@ -112,7 +242,7 @@
     // Bare floats: the primary is emitted first and lands rightmost.
     return '<button class="btn btn-primary float-end remoteserver-show-images">'
       + e(t('show-images')) + '</button>'
-      + '<button class="btn btn-secondary float-end me-2 remoteserver-show-groups">'
+      + '<button class="btn btn-secondary float-end remoteserver-show-groups">'
       + e(t('show-groups')) + '</button>';
   }
 
@@ -156,30 +286,41 @@
   function draw(servers) {
     var html = '';
     if (!servers.length) {
-      root.html('<p>' + e(t('no-servers')) + '</p>');
-      return;
+      html = '<p>' + e(t('no-servers')) + '</p>';
     }
     $.each(servers, function(i, s) {
       // The card holds its own values for the edit modal, escaped.
       html += '<div class="card card-primary card-outline remoteserver-card" data-id="' + e(s.id)
         + '" data-name="' + e(s.name) + '" data-url="' + e(s.url) + '" data-group="' + e(s.groupID)
+        + '" data-bandwidth="' + e(s.receiveBandwidth || '')
         + '" data-enabled="' + e(s.enabled) + '" data-peer-pull="' + e(s.peerApprovalPull)
         + '" data-peer-token="' + e(s.peerApprovalTokenID) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
         + '<div class="card-body">' + settingsTabs(s,
-          status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s))
+          status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s) + bindingSection(s) + scheduleSection(s))
         + '</div>'
         + '<div class="card-footer">'
-        + '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
+        + (t('may-delete')
+          ? '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
+          : '')
         // Bare floats in a block footer: the first emitted lands rightmost.
         + stateButton(s)
         + (s.canPullFirmware
-          ? '<button class="btn btn-secondary float-end me-2 remoteserver-pull-firmware">' + e(t('pull-firmware')) + '</button>'
+          ? '<button class="btn btn-secondary float-end remoteserver-pull-firmware">' + e(t('pull-firmware')) + '</button>'
           : '')
-        + '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
-        + '<button class="btn btn-secondary float-end me-2 remoteserver-test-run">' + e(t('test')) + '</button>'
+        + (t('may-edit')
+          ? '<button class="btn btn-secondary float-end remoteserver-edit">' + e(t('edit')) + '</button>'
+          : '')
+        + '<button class="btn btn-secondary float-end remoteserver-test-run">' + e(t('test')) + '</button>'
         + '</div></div>';
     });
+    if (t('may-bind-host')) {
+      html += '<details class="remoteserver-host-binding remoteserver-orphan-binding mt-3">'
+        + '<summary>' + e(t('release-host-no-pairing')) + '</summary>'
+        + '<label class="mt-2" for="remoteserver-orphan-host">' + e(t('local-host-id')) + '</label>'
+        + '<input type="number" min="1" step="1" class="form-control remoteserver-binding-local" id="remoteserver-orphan-host">'
+        + '<button type="button" class="btn btn-outline-secondary mt-2 remoteserver-release-host">' + e(t('release-host')) + '</button></details>';
+    }
     root.html(html);
   }
 
@@ -292,6 +433,11 @@
       cells += '<td></td>';
       actions += '<button class="btn btn-sm btn-secondary remoteserver-pull-open"'
         + (img.transferable ? '' : ' disabled') + '>' + e(t('pull')) + '</button>';
+    }
+    // Every row action posts to a sub that needs the edit right. Pull makes
+    // an image, so it needs more.
+    if (!t(link ? 'may-edit' : 'may-pull')) {
+      actions = '';
     }
     return '<tr data-remote="' + e(img.id) + '" data-name="' + e(img.defaultName || '') + '" data-path="'
       + e(img.defaultPath || '') + '" data-title="' + e(img.name) + '"'
@@ -468,7 +614,7 @@
       }
       // #2867: the destination site, offered only while the install has
       // real sites. Blank keeps the source's site names.
-      if ((res.sites || []).length) {
+      if (t('may-pull-group') && (res.sites || []).length) {
         html += '<div class="mb-2"><label class="form-label" for="remoteserver-site-' + e(card.data('id')) + '">'
           + e(t('dest-site')) + '</label><select class="form-select remoteserver-pull-site" id="remoteserver-site-'
           + e(card.data('id')) + '"><option value="">' + e(t('dest-site-source')) + '</option>';
@@ -481,8 +627,11 @@
         + '</th><th></th></tr></thead><tbody>';
       $.each(res.data || [], function(i, g) {
         html += '<tr data-group="' + e(g.name) + '"><td>' + e(g.name) + '</td><td>'
-          + '<button class="btn btn-sm btn-secondary remoteserver-pull-group">'
-          + e(t('pull-group')) + '</button></td></tr>';
+          + (t('may-pull-group')
+            ? '<button class="btn btn-sm btn-secondary remoteserver-pull-group">'
+              + e(t('pull-group')) + '</button>'
+            : '')
+          + '</td></tr>';
       });
       box.html(html + '</tbody></table>');
       btn.text(t('hide-groups'));
@@ -504,6 +653,123 @@
     });
   });
 
+  // confirmServer is the server ID that the user accepts with its new certificate.
+  function applyExport(btn, confirmServer) {
+    var card = btn.closest('.remoteserver-card');
+    btn.prop('disabled', true);
+    var result = card.find('.remoteserver-apply-result').empty();
+    post('applyexport', {
+      id: card.data('id'),
+      site: card.find('.remoteserver-apply-site').val() || '',
+      confirmserver: confirmServer
+    }, function(err, response) {
+      btn.prop('disabled', false);
+      if (!err) {
+        refreshSchedule(card);
+        $.each(response.details || [], function(i, line) {
+          $('<li>').text(line).appendTo(result);
+        });
+        if (t('may-bind-host')) {
+          $.each(response.conflicts || [], function(i, conflict) {
+            if (conflict.type === 'host') {
+              var local = conflict.local ? conflict.local.id : '';
+              $('<li>').append($('<button type="button" class="btn btn-link p-0 remoteserver-review-host">')
+                .text(t('compare-hosts') + ' · ' + t('source-host-id') + ' ' + conflict.id
+                  + (local ? ' · ' + t('local-host-id') + ' ' + local : ''))
+                .data({source: conflict.id, local: local})).appendTo(result);
+            }
+          });
+        }
+      } else if (!confirmServer && response && response.confirmserver && window.confirm(response.error)) {
+        applyExport(btn, response.confirmserver);
+      }
+    });
+  }
+
+  root.on('click', '.remoteserver-apply-export', function() {
+    if (window.confirm(t('confirm-apply-export'))) {
+      applyExport($(this), '');
+    }
+  });
+
+  function bindingFields(panel) {
+    return {
+      id: panel.closest('.remoteserver-card').data('id') || 0,
+      source: panel.find('.remoteserver-binding-source').val(),
+      host: panel.find('.remoteserver-binding-local').val()
+    };
+  }
+
+  function showHostComparison(panel, comparison) {
+    var review = panel.find('.remoteserver-host-comparison').empty().data('review', comparison.review);
+    var table = $('<table class="table table-sm">').appendTo(review);
+    $('<thead>').append($('<tr>').append($('<th>'), $('<th scope="col">').text(t('host-source')),
+      $('<th scope="col">').text(t('host-local')))).appendTo(table);
+    var body = $('<tbody>').appendTo(table);
+    $.each({name: 'host-name', macs: 'host-macs', uuid: 'host-uuid', serial: 'host-serial'}, function(field, label) {
+      var source = comparison.source[field], local = comparison.local[field];
+      $('<tr>').append($('<th scope="row">').text(t(label)), $('<td>').text([].concat(source || []).join(', ') || '—'),
+        $('<td>').text([].concat(local || []).join(', ') || '—')).appendTo(body);
+    });
+    if (comparison.bound) {
+      $('<p>').text(t('hosts-bound')).appendTo(review);
+      return;
+    }
+    $('<p>').text(t('host-binding-effect')).appendTo(review);
+    var bind = $('<button type="button" class="btn btn-primary remoteserver-bind-host">').text(t('bind-host'));
+    if (comparison.warning) {
+      var acknowledge = $('<input type="checkbox" class="form-check-input remoteserver-binding-ack">');
+      $('<label class="alert alert-warning d-block">').append(acknowledge, document.createTextNode(' ' + t('host-identity-warning')))
+        .appendTo(review);
+      bind.prop('disabled', true);
+      acknowledge.on('change', function() { bind.prop('disabled', !this.checked); });
+    }
+    bind.appendTo(review);
+  }
+
+  root.on('click', '.remoteserver-review-host', function() {
+    var panel = $(this).closest('.remoteserver-card').find('.remoteserver-host-binding');
+    var local = $(this).data('local');
+    panel.prop('open', true).find('.remoteserver-binding-source').val($(this).data('source')).trigger('input');
+    // Empty when the report names no local host: an ID from another conflict must not stay.
+    panel.find('.remoteserver-binding-local').val(local);
+    panel.find(local ? '.remoteserver-compare-hosts' : '.remoteserver-binding-local').trigger('focus');
+  });
+
+  root.on('input', '.remoteserver-binding-source, .remoteserver-binding-local', function() {
+    $(this).closest('.remoteserver-host-binding').find('.remoteserver-host-comparison').empty().removeData('review');
+  });
+
+  root.on('click', '.remoteserver-compare-hosts', function() {
+    var button = $(this), panel = button.closest('.remoteserver-host-binding'), fields = bindingFields(panel);
+    panel.find('.remoteserver-host-comparison').empty().removeData('review');
+    button.prop('disabled', true);
+    post('bindexistinghost', fields, function(err, response) {
+      button.prop('disabled', false);
+      var current = bindingFields(panel);
+      if (!err && fields.host === current.host && fields.source === current.source) {
+        showHostComparison(panel, response.comparison);
+      }
+    });
+  });
+
+  root.on('click', '.remoteserver-bind-host, .remoteserver-release-host', function() {
+    var button = $(this), panel = button.closest('.remoteserver-host-binding'), fields = bindingFields(panel);
+    var review = panel.find('.remoteserver-host-comparison'), releasing = button.hasClass('remoteserver-release-host');
+    if (releasing) {
+      if (!window.confirm(t('confirm-release-host'))) { return; }
+      fields.confirmed = 1;
+    } else {
+      fields.review = review.data('review');
+      fields.acknowledged = review.find('.remoteserver-binding-ack').is(':checked') ? 1 : 0;
+    }
+    button.prop('disabled', true);
+    post(releasing ? 'releaseboundhost' : 'bindexistinghost', fields, function() {
+      button.prop('disabled', false);
+      review.empty().removeData('review');
+    });
+  });
+
   root.on('click', '.remoteserver-delete', function() {
     var card = $(this).closest('.remoteserver-card');
     if (!window.confirm(t('confirm-delete'))) {
@@ -516,7 +782,7 @@
     });
   });
 
-  // The edit modal: the card's own values in, the four fields out. A refusal
+  // The edit modal: the card's own values in, the edited fields out. A refusal
   // (a new address or group while images are linked) comes back as a toast.
   root.on('click', '.remoteserver-edit', function() {
     var card = $(this).closest('.remoteserver-card');
@@ -524,6 +790,7 @@
     $('#remoteserver-edit-name').val(card.attr('data-name'));
     $('#remoteserver-edit-url').val(card.attr('data-url'));
     $('#remoteserver-edit-group').val(card.attr('data-group'));
+    $('#remoteserver-edit-bandwidth').val(card.attr('data-bandwidth'));
     $('#remoteserver-edit-enabled').prop('checked', card.attr('data-enabled') === '1');
     $('#remoteserver-edit-peer-pull').prop('checked', card.attr('data-peer-pull') === '1');
     $('#remoteserver-edit-peer-token').val(card.attr('data-peer-token'));
@@ -541,6 +808,7 @@
       name: $('#remoteserver-edit-name').val(),
       url: $('#remoteserver-edit-url').val(),
       groupid: $('#remoteserver-edit-group').val(),
+      receivebandwidth: $('#remoteserver-edit-bandwidth').val(),
       enabled: $('#remoteserver-edit-enabled').is(':checked') ? 1 : 0
     };
     var peerPull = $('#remoteserver-edit-peer-pull');

@@ -226,6 +226,7 @@ function fogColumnSearchRow(api, types) {
   // and replacing the row unconditionally would take the focus out of the box
   // the user is typing in the moment their own search came back.
   if (existing.length && existing.attr('data-columns') === signature) {
+    fogColumnSearchFold(title, existing);
     return;
   }
   existing.remove();
@@ -240,7 +241,48 @@ function fogColumnSearchRow(api, types) {
     }
     row.append(cell);
   });
+  fogColumnSearchFold(title, row);
   header.append(row);
+}
+
+/**
+ * Hides the search boxes of the columns Responsive has folded away.
+ *
+ * Responsive hides a heading with display:none. It does not know this row, so
+ * without this the boxes of the folded columns stay, as cells with no column:
+ * a run of crushed boxes past the edge of the table (#3745).
+ *
+ * @param {jQuery} title the title row of the header
+ * @param {jQuery} row   the search row, one cell for each title cell
+ *
+ * @return {void}
+ */
+function fogColumnSearchFold(title, row) {
+  var cells = row.children();
+  title.children().each(function(position) {
+    cells.eq(position).css('display', this.style.display);
+  });
+}
+
+/**
+ * Lays a paged grid out again after its search row was shown or hidden.
+ *
+ * The boxes are wider than many columns, and the columns carry fixed widths
+ * from the layout before. A scrolling grid needs nothing here: its header
+ * keeps the widths of its body.
+ *
+ * @param {object} dt the DataTables API for the table
+ *
+ * @return {void}
+ */
+function fogColumnSearchLayout(dt) {
+  var node = dt.table().node();
+  // A grid in a hidden tab measures zero. The shown.bs.tab pass sizes it.
+  if (dt.init().scroller || !node.offsetWidth) {
+    return;
+  }
+  fogReleaseColWidths(node);
+  dt.columns.adjust();
 }
 
 /**
@@ -862,6 +904,22 @@ function fogExcelFilename() {
   });
 }
 
+/**
+ * The toolbar's Refresh: one request for each click.
+ *
+ * On a server-side grid every draw is a request, so emptying it first sent
+ * two (#3744). Any other grid is emptied and then loaded again, which the
+ * Agent Activity page depends on.
+ *
+ * @param {Object} dt the DataTables API of the grid.
+ */
+function fogRefreshGrid(dt) {
+  if (!dt.page.info().serverSide) {
+    dt.clear().draw();
+  }
+  dt.ajax.reload();
+}
+
 var deleteConfirmModal,
   deleteConfirmButton,
   deleteLang,
@@ -957,6 +1015,7 @@ var deleteConfirmModal,
         .toggleClass('fog-colsearch-on')
         .hasClass('fog-colsearch-on');
       fogColumnSearchSync(dt);
+      fogColumnSearchLayout(dt);
       // WHETHER THE ROW IS SHOWN, never what is typed in it. The row is an
       // affordance -- "I like filtering from the headers" -- and remembering
       // that is not the same as remembering a question somebody asked once.
@@ -1027,8 +1086,7 @@ var deleteConfirmModal,
     {
       text: '<i class="fas fa-arrows-rotate"></i> Refresh',
       action: function(e, dt, node, config) {
-        dt.clear().draw();
-        dt.ajax.reload();
+        fogRefreshGrid(dt);
       }
     }
   ],
@@ -1069,8 +1127,7 @@ var deleteConfirmModal,
     {
       text: '<i class="fas fa-arrows-rotate"></i> Refresh',
       action: function(e, dt, node, config) {
-        dt.clear().draw();
-        dt.ajax.reload();
+        fogRefreshGrid(dt);
       }
     }
   ],
@@ -1381,45 +1438,28 @@ $.hideModal = function(modal) {
   $m.modal('hide');
 };
 // The permission grid of an API token or OAuth client form
-// (TokenIssueForm::scopeMatrix()). A row's All box ticks and disables the
-// row's other cells; the Administrator box disables the whole grid. A cell
-// the server drew disabled (data-locked) stays disabled.
-$.syncScopeMatrix = function(wrap) {
-  var $wrap = $(wrap),
-    admin = $wrap.find('.scope-admin').is(':checked');
-  $wrap.find('tbody tr').each(function() {
-    var $all = $(this).find('.scope-all'),
-      rowAll = $all.is(':checked');
-    $(this).find('.scope-box').each(function() {
-      var $box = $(this);
-      if ($box.data('locked')) {
-        return;
-      }
-      $box.prop('disabled', admin || ($box[0] !== $all[0] && rowAll));
-    });
-  });
-};
+// (TokenIssueForm::scopeMatrix()). A row's All box ticks the row's other
+// cells. Which cells an All box or the Administrator box disables is a rule
+// on each cell (fog.conditional.fields.js). A cell the server drew disabled
+// (data-locked) stays disabled.
 // Every ticked, enabled cell: the scopes to post. A disabled cell under an
 // All box or the Administrator box is left out, since the box covers it.
 $.scopeMatrixValues = function(wrap) {
   return $(wrap).find('input[type="checkbox"]:checked:not(:disabled)')
     .map(function() { return this.value; }).get();
 };
-// Untick every cell and enable what an All box disabled.
+// Untick every cell. The change lets the cell rules enable what an All box
+// disabled.
 $.resetScopeMatrix = function(wrap) {
   $(wrap).find('input[type="checkbox"]').prop('checked', false);
-  $.syncScopeMatrix(wrap);
+  $(wrap).trigger('change');
 };
 $(document).off('change.scopeMatrix').on(
   'change.scopeMatrix',
-  '.scope-matrix-wrap .scope-all, .scope-matrix-wrap .scope-admin',
+  '.scope-matrix-wrap .scope-all',
   function() {
-    var $wrap = $(this).closest('.scope-matrix-wrap');
-    if ($(this).hasClass('scope-all')) {
-      $(this).closest('tr').find('.scope-box').not(this)
-        .not('[data-locked]').prop('checked', this.checked);
-    }
-    $.syncScopeMatrix($wrap);
+    $(this).closest('tr').find('.scope-box').not(this)
+      .not('[data-locked]').prop('checked', this.checked);
   }
 );
 // A group task skips member hosts that already hold an active task. The
@@ -1789,27 +1829,118 @@ $.clearSpeedSplitAnswer = function(form) {
   $('input[name="speedSplit"],input[name="slowHosts[]"]', form).remove();
 };
 /**
+ * Fills the image generation select of a multicast form from the image the
+ * form has selected, and again on every image change. The options come from
+ * ImageManagement::multicastGenerationSelect(). A form with no generation
+ * select or no image select, such as a unicast group deploy, is left alone.
+ */
+$.bindMulticastGeneration = function(form) {
+    var generation = form.find('[data-multicast-generations]'),
+        image = form.find('[name="image"]');
+    if (!generation.length || !image.length) {
+        return;
+    }
+    var catalog = generation.data('multicast-generations'),
+        current = generation.find('option[value="current"]').text();
+    image.on('change', function() {
+        generation.empty().append(new Option(current, 'current', true, true));
+        $.each(catalog[image.val()] || {}, function(value, choice) {
+            var option = new Option(choice.label, value);
+            option.disabled = choice.disabled;
+            generation.append(option);
+        });
+        generation.trigger('change');
+    }).trigger('change');
+};
+/**
+ * The schedule fields of a create-task form (host, group, host list, Tasks
+ * page). A rule on each field (FOGPageRender, fog.conditional.fields.js) says
+ * when it shows, is required and is enabled. This does the rest.
+ *
+ * @param {jQuery} form the create-task form, after its markup is in the page
+ */
+$.wireTaskSchedule = function(form) {
+    var minutes = $('#cronMin', form),
+        hours = $('#cronHour', form),
+        dom = $('#cronDom', form),
+        month = $('#cronMonth', form),
+        dow = $('#cronDow', form),
+        cron = $('.fogcron', form);
+    // A debug task runs now.
+    $('#checkdebug', form).on('change', function() {
+        if (this.checked) {
+            $('#instant', form).prop('checked', true).trigger('change');
+        }
+    });
+    $('#delayed', form).on('change', function() {
+        // The input must be on the screen before the picker opens on it.
+        FogConditionalFields.apply();
+        $('#delayedinput', form).datetimepicker('show');
+    });
+    $('#delayedinput', form).datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
+    // The form of a set has no schedule fields, and the cron plugin throws
+    // when nothing matched.
+    if (cron.length) {
+        cron.cron({
+            initial: '* * * * *',
+            onChange: function() {
+                var vals = $(this).cron('value').split(' ');
+                minutes.val(vals[0]);
+                hours.val(vals[1]);
+                dom.val(vals[2]);
+                month.val(vals[3]);
+                dow.val(vals[4]);
+            }
+        });
+    }
+};
+/**
+ * The group task form URL. One group is the form of its edit page. Two or more
+ * are the same form for the set, which names them in groupIDs.
+ *
+ * The form is a GET, so the ids ride in the request line, and Apache refuses a
+ * line over 8190 bytes. Above the cap (PRESELECT_ID_CAP in fog.host.list.js)
+ * only the count goes: the form preselects no image. The post names every id.
+ *
+ * @param {Array} ids  the group ids
+ * @param {*}     type the task type id
+ */
+$.groupTaskFormUrl = function(ids, type) {
+    var cap = 200;
+    if (ids.length === 1) {
+        return '?node=group&sub=deploy&id=' + encodeURIComponent(ids[0])
+            + '&type=' + encodeURIComponent(type);
+    }
+    return '?node=group&sub=deployMulti&type=' + encodeURIComponent(type)
+        + (ids.length > cap
+            ? '&count=' + ids.length
+            : '&groupIDs=' + encodeURIComponent(ids.join(',')));
+};
+/**
  * Opens the group task form for a Deploy or Multi-Cast quick-task button
  * (data-open-form). The edit page's info card and the Groups Overview pane
- * both bind their buttons to this, so the URL is built in one place.
+ * both bind their buttons to this.
  */
 $.openGroupQuickTask = function(btn) {
     btn = $(btn);
     $.openGroupTaskForm(
         btn.text().trim(),
-        '?node=group&sub=deploy&id=' + encodeURIComponent(btn.data('id'))
-        + '&type=' + encodeURIComponent(btn.data('type'))
+        $.groupTaskFormUrl([btn.data('id')], btn.data('type'))
     );
 };
 // The one loader for the group task form. The group edit page (the Tasks tab
-// links and the info card's Deploy and Multi-Cast buttons) and Groups ->
-// Overview (the pane's Deploy and Multi-Cast) both open it, so the image
-// picker, schedule fields and conflict handling live in one place. The page
-// prints #task-modal (GroupManagement::_groupTaskModal()).
+// links and the info card's Deploy and Multi-Cast buttons), the group list and
+// Groups -> Overview (the pane's Deploy and Multi-Cast) all open it, so the
+// image picker, schedule fields and conflict handling live in one place. The
+// page prints #task-modal (GroupManagement::_groupTaskModal()).
+//
+// A created tasking triggers fog:groupTasked on #task-modal.
 //
 // taskName  the title shown after "Create new tasking".
-// url       the ?node=group&sub=deploy&id=N&type=T form fetch.
-$.openGroupTaskForm = function(taskName, url) {
+// url       the form fetch, see $.groupTaskFormUrl().
+// groupIDs  for a set only: the ids to post, comma separated. They are added
+//           to the form, so a 409 re-post keeps them.
+$.openGroupTaskForm = function(taskName, url, groupIDs) {
   var taskModal = $('#task-modal');
   // Show Modal loading
   $('.task-name').text('Loading...');
@@ -1842,44 +1973,15 @@ $.openGroupTaskForm = function(taskName, url) {
         $('.task-name').text(taskName);
         // END: Hide modal loading
 
-        var groupDeployForm = '#group-deploy-form',
-          minutes = $('#cronMin', $(groupDeployForm)),
-          hours = $('#cronHour', $(groupDeployForm)),
-          dom = $('#cronDom', $(groupDeployForm)),
-          month = $('#cronMonth', $(groupDeployForm)),
-          dow = $('#cronDow', $(groupDeployForm));
+        var groupDeployForm = '#group-deploy-form';
+        if (groupIDs) {
+          $('<input type="hidden" name="groupIDs">').val(groupIDs)
+            .appendTo($(groupDeployForm));
+        }
+        $.bindMulticastGeneration($(groupDeployForm));
         Common.iCheck('#task-form-holder input');
+        $.wireTaskSchedule($(groupDeployForm));
 
-        $('#checkdebug').on('change', function(e) {
-          if (!this.checked) {
-            return;
-          }
-          $('.hideFromDebug,.delayedinput,.croninput').addClass('d-none');
-          $('.instant').prop('checked', true).trigger('change');
-        }).on('change', function(e) {
-          if (this.checked) {
-            return;
-          }
-          $('.hideFromDebug').removeClass('d-none');
-        });
-        $('input[name="scheduleType"]').on('change', function(e) {
-          // A scheduled task cannot carry Update firmware first.
-          $('#firmwarefirst', $(groupDeployForm)).prop('disabled', this.value !== 'instant');
-          switch (this.value) {
-            case 'instant':
-              $('.delayedinput,.croninput').addClass('d-none');
-              break;
-            case 'single':
-              $('.delayedinput').removeClass('d-none');
-              $('.croninput').addClass('d-none');
-              $('#delayedinput').datetimepicker('show');
-              break;
-            case 'cron':
-              $('.delayedinput').addClass('d-none');
-              $('.croninput').removeClass('d-none');
-              break;
-          }
-        });
         $('#tasking-send').on('click', function(e) {
           e.stopImmediatePropagation();
           // processForm hands the callback the jqXHR on a
@@ -1940,6 +2042,7 @@ $.openGroupTaskForm = function(taskName, url) {
                 return;
               }
               $.hideModal(taskModal);
+              taskModal.trigger('fog:groupTasked');
             });
           };
           send();
@@ -1948,18 +2051,6 @@ $.openGroupTaskForm = function(taskName, url) {
         taskModal.off('hide.bs.modal.fogGroupTaskForm').on('hide.bs.modal.fogGroupTaskForm', function(e) {
           $(groupDeployForm).remove();
           $('#task-form-holder').empty();
-        });
-        $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
-        $('.fogcron').cron({
-          initial: '* * * * *',
-          onChange: function() {
-            var vals = $(this).cron('value').split(' ');
-            minutes.val(vals[0]);
-            hours.val(vals[1]);
-            dom.val(vals[2]);
-            month.val(vals[3]);
-            dow.val(vals[4]);
-          }
         });
       },
       error: function(jqXHR, textStatus, errorThrown) {
@@ -2213,6 +2304,13 @@ $.deleteSelected = function(table, cb, opts) {
   if (!opts.confirmed) {
     $.confirmDelete(numItems, function(err) {
       if (err) {
+        // The dialog also closes after a confirmed delete, or while its
+        // request runs. The request tells the page the result, so this close
+        // is not a failure, and it does not turn the buttons on again (#3529).
+        if (opts.confirmed) {
+          $(opts.modal || deleteConfirmModal).removeData('fogReenableOnHide');
+          return;
+        }
         if (cb && typeof(cb) === 'function') {
           cb(err);
         }
@@ -2428,7 +2526,7 @@ $.registerListPage = function(opts) {
 //
 // opts.formSel          - required; the general <form> selector.
 // opts.nameInputSel     - the name field whose value drives the title refresh.
-//                         Omit for pages with no renameable title (e.g. capone)
+//                         Omit for pages with no renameable title
 //                         to skip all rename/title handling.
 // opts.sendBtn          - save button   (default '#general-send').
 // opts.deleteBtn        - delete button (default '#general-delete').
@@ -2862,12 +2960,47 @@ $.registerAssociationTab = function(opts) {
     $(tableSel + ' input.associated')
       .off('change', onCheckboxSelect)
       .on('change', onCheckboxSelect);
+    // A cell control saves on change. The server hides Add selected from a user
+    // who may not edit (EDIT_LOCKED_BUTTONS), so the cells lock with it.
+    if (updateBtn.hasClass('d-none')) {
+      $(tableSel + ' tbody :input').prop('disabled', true);
+    }
     onSelect(table.rows({selected: true}));
     if (typeof opts.onDraw === 'function') {
       opts.onDraw(table);
     }
   });
 
+  return table;
+};
+// -----------------------------------------------------------------------
+// $.registerSiteGrantTab(slug) - the association tab that lists the sites a
+// role or a user group grants. The server refuses a change of a site that the
+// user may not manage, and a post that names one such site is refused whole.
+// Those rows carry `locked` (FOGPageRender::siteLockColumn()): their checkbox
+// is disabled, and they cannot stay selected for Add or Remove selected.
+// Returns the DataTable API instance.
+$.registerSiteGrantTab = function(slug) {
+  var table = $.registerAssociationTab({
+    slug: slug,
+    item: 'site',
+    sub: 'getSitesList',
+    onDraw: function(dt) {
+      dt.rows().data().each(function(row) {
+        if (row.locked) {
+          $('#' + slug + '-associate-' + row.id).prop('disabled', true);
+        }
+      });
+    }
+  });
+  table.on('select', function(e, dt, type) {
+    if (type !== 'row') {
+      return;
+    }
+    dt.rows(function(idx, row) {
+      return row.locked === true;
+    }, {selected: true}).deselect();
+  });
   return table;
 };
 // -----------------------------------------------------------------------
@@ -2990,6 +3123,131 @@ $.registerOrderList = function(opts) {
   load();
   return {load: load};
 };
+// Puts `prefix` on the ids and label targets of a form fetched into another
+// page, names the form `prefix` + 'realform', and records the prefix on it.
+// name is what the POST reads and does not change.
+function prefixFormIds(form, prefix) {
+  form.attr({
+    'id': prefix + 'realform',
+    'data-id-prefix': prefix
+  });
+  form.find('[id]').each(function() {
+    var el = $(this),
+      oldId = el.attr('id'),
+      newId = prefix + oldId;
+    form.find('label[for="' + oldId + '"]').attr('for', newId);
+    el.attr('id', newId);
+    // A boot-file picker names the input it writes into by its id.
+    form.find('[data-target="' + oldId + '"]').attr('data-target', newId);
+  });
+}
+// The create session dialog of the image list, the image edit page and the
+// Tasks tab (ImageManagement::sessionCreateDialog()). Returns open(image,
+// label), which fetches the form each time, so the images and generations are
+// current. image is the id to choose, or nothing; label is its picker text,
+// used for a disabled image, which the form does not offer: it is added, so
+// that the server's refusal shows. onCreated runs after a session is made.
+$.registerSessionCreate = function(onCreated) {
+  var modal = $('#session-create-modal'),
+    holder = $('#session-create-holder'),
+    confirmBtn = $('#session-create-confirm'),
+    // Bumped on every open and close, so a late reply draws nothing.
+    seq = 0;
+
+  modal.on('hidden.bs.modal', function() {
+    seq++;
+    holder.empty();
+  });
+  confirmBtn.on('click', function(e) {
+    e.preventDefault();
+    var form = holder.find('form'),
+      mine = seq;
+    if (!form.length) {
+      return;
+    }
+    confirmBtn.prop('disabled', true);
+    form.processForm(function(err) {
+      // A late answer leaves a dialog that was opened since alone.
+      if (mine === seq) {
+        confirmBtn.prop('disabled', false);
+        if (!err) {
+          $.hideModal(modal);
+        }
+      }
+      if (err) {
+        return;
+      }
+      if (typeof onCreated === 'function') {
+        onCreated();
+      }
+    });
+  });
+
+  return function(image, label) {
+    var mine = ++seq,
+      failed = function() {
+        holder.setLoading(false);
+        $.notify('Error', 'Could not load the create form.', 'error');
+      };
+    holder.empty();
+    confirmBtn.prop('disabled', true);
+    modal.modal('show');
+    holder.setLoading(true);
+    $.get(
+      '../management/index.php?node=image&sub=sessionCreateModal',
+      function(html) {
+        if (mine !== seq) {
+          return;
+        }
+        var form = $('<div/>').html(html).find('#session-create-form');
+        if (!form.length) {
+          failed();
+          return;
+        }
+        holder.setLoading(false);
+        prefixFormIds(form, 'mcast-');
+        holder.html(form);
+        Common.iCheck();
+        var select = form.find('[name="image"]');
+        select.select2({width: '100%', dropdownParent: modal});
+        if (image) {
+          if (!select.find('option[value="' + parseInt(image, 10) + '"]').length) {
+            select.append(new Option(label, image));
+          }
+          select.val(String(image)).trigger('change');
+        }
+        // Binds and fills the generations of the chosen image.
+        $.bindMulticastGeneration(form);
+        form.on('submit', function(ev) {
+          ev.preventDefault();
+        });
+        confirmBtn.prop('disabled', false);
+      }
+    ).fail(function() {
+      if (mine === seq) {
+        failed();
+      }
+    });
+  };
+};
+// "API Only Account" hides and disables the password fields: that is the rule
+// on each field (fog.conditional.fields.js). What the rule does not do is
+// clear them, so that re-ticking the box cannot bring back a half-typed
+// password, or leave an error against a row nobody can see.
+//
+// Here and not in the user page's own script: the create-and-associate modal
+// shows the same form on other pages. The fields are matched by name, which
+// the modal's id prefix does not change.
+$(document).on('change', 'input[name="apionly"]', function() {
+  if (!$(this).is(':checked')) {
+    return;
+  }
+  $(this).closest('form').find('[name="password"], [name="password_name"]')
+    .val('')
+    .removeClass('is-invalid')
+    // validateForm() inserts the message directly after the input.
+    .next('span.invalid-feedback').remove();
+});
 // -----------------------------------------------------------------------
 // wireCreateModal(slug, opts) - the machinery behind the "Create New X" button
 // and modal that renderAssocCreate() adds to a tab, so the thing being
@@ -3082,18 +3340,11 @@ function wireCreateModal(slug, opts) {
         // name is what the POST reads and must not change. The form carries
         // the prefix, so a data-show-when rule still finds its controller
         // (fog.conditional.fields.js).
-        form.attr({
-          'id': slug + '-create-realform',
-          'data-id-prefix': slug + '-create-'
-        });
-        form.find('[id]').each(function() {
-          var el = $(this),
-            oldId = el.attr('id'),
-            newId = slug + '-create-' + oldId;
-          form.find('label[for="' + oldId + '"]').attr('for', newId);
-          el.attr('id', newId);
-        });
+        prefixFormIds(form, slug + '-create-');
         holder.html(form);
+        if (window.FogConditionalFields) {
+          window.FogConditionalFields.apply();
+        }
         // Before the keypress/focus wiring below, because an initializer can
         // change which fields are even visible -- the printer one hides every
         // type section but the selected one -- and focusing a hidden field or
@@ -3973,6 +4224,32 @@ $.registerSelectTab = function(opts) {
     });
   }
 };
+// $.registerPlaceholderWarning(prefix) - warn about a hardware model rule on a
+// value firmware ships when nobody set the field (#3584).
+//
+// For the rule form of HardwareModelManagement::_ruleFields(), on the Rules tab
+// and in the Create rule dialog. #{prefix}-placeholder holds the text and, in
+// data-values, the known placeholders in the form the matcher compares: ends
+// trimmed, one space, upper case. Only the serial number and the asset tag are
+// checked. It is a warning: the rule still saves.
+//
+// Returns a function that checks again, for a caller that fills the form
+// itself: .val() fires no event.
+$.registerPlaceholderWarning = function(prefix) {
+  var warning = $('#' + prefix + '-placeholder'),
+    source = $('#' + prefix + '-source'),
+    pattern = $('#' + prefix + '-pattern'),
+    values = JSON.parse(warning.attr('data-values') || '[]');
+  function show() {
+    var value = String(pattern.val() || '').replace(/\s+/g, ' ').trim().toUpperCase(),
+      hit = ['sysserial', 'caseasset'].indexOf(source.val()) !== -1
+        && values.indexOf(value) !== -1;
+    warning.toggleClass('d-none', !hit);
+  }
+  source.on('change', show);
+  pattern.on('input change', show);
+  return show;
+};
 // $.registerReloadToggle(btn, opts) - wire the single pause/resume auto-refresh
 // button emitted by FOGPage::makeReloadToggle().
 //
@@ -4600,6 +4877,38 @@ $.getSelectedIds = function(table) {
   var rows = table.rows({selected: true});
   return rows.ids().toArray();
 };
+
+$.registerPeerOriginConfirmation = function(table) {
+  var button = $('#confirmExportOrigin');
+  if (!button.length) {
+    return;
+  }
+  var sending = false;
+  function refresh() {
+    button.prop('disabled', sending || !$.getSelectedIds(table).length);
+  }
+  table.on('select.dt deselect.dt draw.dt', refresh);
+  button.on('click', function(e) {
+    e.preventDefault();
+    var ids = $.getSelectedIds(table);
+    if (sending || !ids.length) {
+      return;
+    }
+    sending = true;
+    refresh();
+    $.apiCall('post', '../management/index.php?node=' + Common.node + '&sub=confirmorigin', {
+      ids: ids
+    }, function(err) {
+      sending = false;
+      if (!err) {
+        table.rows({selected: true}).deselect();
+        table.ajax.reload(null, false);
+      }
+      refresh();
+    });
+  });
+  refresh();
+};
 // $.registerMassEdit(opts) - wire a button to the host mass edit modal.
 //
 // Shared by the host list (the ticked rows) and the group page (the group's
@@ -4650,26 +4959,6 @@ $.registerMassEdit = function(opts) {
           }
 
           var form = $('#host-massedit-form');
-
-          // A value control is inert until its action says SET. The
-          // disabled state is the form SAYING the three states out loud --
-          // without it the boxes all look live and "leave alone" reads as
-          // "I forgot to fill this in".
-          function applyActionState() {
-            var action = $(this),
-              key = action.data('massedit-key'),
-              enable = action.val() === 'set',
-              // Exact name, plus the composite's parts. A ^= on
-              // 'value[key]' alone would also catch 'value[keyOther]',
-              // which is a bug waiting for the first pair of keys that
-              // share a prefix.
-              sel = '[name="value[' + key + ']"],'
-                + '[name^="value[' + key + ']["]';
-            $(sel, form).prop('disabled', !enable);
-          }
-          $('.massedit-action', form)
-            .on('change', applyActionState)
-            .each(applyActionState);
 
           send.removeClass('d-none').off('click').on('click', function(e) {
             e.stopImmediatePropagation();
@@ -4797,15 +5086,21 @@ function fogToastContainer() {
 //
 // `stay` keeps the toast until the user closes it, for a note that is too long
 // to read before the countdown ends.
-$.notify = function(title, body, type, stay) {
+//
+// `link` ({url, text}) adds one link under the body. The url must be a page of
+// this site, `?node=...`; anything else is left out.
+$.notify = function(title, body, type, stay, link) {
   type = TOAST_TYPES[type] ? type : 'success';
+  link = link && String(link.url).indexOf('?node=') === 0 ? link : null;
   // De-dupe identical, still-visible notices. Repeated identical actions
   // (clicking a button several times, or several genuine updates in a row)
   // should collapse into the existing toast -- refreshing its auto-hide timer
   // and showing a running count -- instead of piling separate toasts on the
   // stack. Distinct messages still stack normally.
   var active = ($.notify._active = $.notify._active || {});
-  var key = type + '\u0000' + (title || '') + '\u0000' + (body || '');
+  // The link too: the same warning for two images has two links.
+  var key = type + '\u0000' + (title || '') + '\u0000' + (body || '')
+    + '\u0000' + (link ? link.url : '');
   var existing = active[key];
   // isConnected as well as isShown: a toast removed from the document by
   // anything other than its own hidden.bs.toast handler keeps both its `show`
@@ -4906,6 +5201,13 @@ $.notify = function(title, body, type, stay) {
   // A note taller than the window scrolls, so its end can always be read.
   bodyEl.style.maxHeight = '60vh';
   bodyEl.style.overflowY = 'auto';
+  if (link) {
+    var linkEl = document.createElement('a');
+    linkEl.href = link.url;
+    linkEl.className = 'd-block mt-1';
+    linkEl.textContent = link.text || link.url;
+    bodyEl.appendChild(linkEl);
+  }
 
   el.appendChild(header);
   el.appendChild(bodyEl);
@@ -4989,7 +5291,10 @@ $.notifyFromAPI = function(res, isError) {
     type = 'warning';
     msg = res.warning;
   }
-  if (res.msg) {
+  if (res.msg && res.warning) {
+    // It worked, and there is something to know (#3414): show both.
+    msg = res.msg.trim() + '\n' + res.warning;
+  } else if (res.msg) {
     type = 'success';
     msg = res.msg;
   }
@@ -4997,10 +5302,13 @@ $.notifyFromAPI = function(res, isError) {
     msg = 'Bad Response';
   }
 
+  // A toast with a link stays, so there is time to use it.
   $.notify(
     title || 'Bad Response',
     msg,
-    type
+    type,
+    !!res.link,
+    res.link
   );
   $.debugLog(res);
 };
@@ -5112,44 +5420,22 @@ $.validateForm = function(form, input) {
 // inside the form it belongs to. That includes the [type=file] probe in
 // updateCmdStore, which would otherwise find a file input anywhere on the page.
 //
-// The two SUBMITTED selects are matched by [name], which survives the modal's id
+// The SUBMITTED select is matched by [name], which survives the modal's id
 // namespacing because name is what the POST reads and is deliberately never
-// rewritten. Two traps here, both found the hard way:
-//   - snapinpack's name is 'packtype', which does NOT match its id.
-//   - packTypes has no name at all -- it is a UI-only control driving rw/rwa and
-//     is never submitted -- so it is matched on an id suffix, which resolves
-//     whether or not the id has been namespaced.
+// rewritten. packTypes has no name at all -- it is a UI-only control driving
+// rw/rwa and is never submitted -- so it is matched on an id suffix, which
+// resolves whether or not the id has been namespaced. Which fields show for
+// each Snapin Type is a rule on the field (fog.conditional.fields.js).
 //
-// opts.packHide      - also toggle .packhide with the template class (edit form
-//                      only; add / list-create have no .packhide elements).
 // opts.wirePackTypes - wire the packTypes -> rw/rwa handler. Every caller sets
 //                      it.
 $.fn.initSnapinCommandUI = function(opts) {
   opts = opts || {};
   var root = this,
     ACTION_VAL = -1,
-    snapinpack = root.find('[name="packtype"]'),
     argTypes = root.find('[name="argTypes"]'),
     packTypes = root.find('[id$="packTypes"]');
 
-  function packchanger(packval) {
-    switch (packval) {
-      case '0':
-        root.find('.packnotemplate').removeClass('d-none');
-        root.find('.packtemplate').addClass('d-none');
-        if (opts.packHide) {
-          root.find('.packhide').addClass('d-none');
-        }
-        break;
-      case '1':
-        root.find('.packnotemplate').addClass('d-none');
-        root.find('.packtemplate').removeClass('d-none');
-        if (opts.packHide) {
-          root.find('.packhide').removeClass('d-none');
-        }
-        break;
-    }
-  }
   function updateCmdStore() {
     if (typeof root.find('.cmdlet3').val() === 'undefined') {
       return;
@@ -5186,12 +5472,6 @@ $.fn.initSnapinCommandUI = function(opts) {
       ACTION_VAL = action;
     }
   };
-  // Make sure selectors are select2 friendly
-  packchanger(snapinpack.val());
-  // Make the change when the snapin pack selector changes.
-  snapinpack.on('change', function() {
-    packchanger($(this).val());
-  });
   argTypes.on('change', function() {
     var option = $('option:selected', this),
       value = option.attr('value'),
@@ -5231,26 +5511,6 @@ $.fn.initSnapinCommandUI = function(opts) {
   return this;
 };
 /**
- * Image create-form UI, shared by the image add page and the image list
- * page's create modal.
- *
- * The fields declare which engine they apply to (FOGPageRender::fieldWhen()),
- * and a hidden field keeps its value. Allow remote pull is the exception: a
- * WIM image cannot be offered for remote pull, and Image::save() refuses it.
- * Matched on [name] inside the root, as initPrinterFormUI() does.
- *
- * @return {jQuery} this
- */
-$.fn.initImageFormUI = function() {
-  var root = this;
-  root.find('[name="engine"]').on('change', function() {
-    if ('wim' === $(this).val()) {
-      root.find('[name="allowRemotePull"]').prop('checked', false);
-    }
-  });
-  return this;
-};
-/**
  * Printer create-form UI, shared by the printer add page, the printer list
  * page's create modal, and the create-and-associate modal on association tabs.
  *
@@ -5264,9 +5524,10 @@ $.fn.initImageFormUI = function() {
  * lookup would find nothing. Matching on [name] instead survives that rename,
  * because `name` is what the POST reads and is deliberately never rewritten.
  *
- * Everything else here was already class-based (.printer-type-section,
- * .printerport-input and friends), and classes are untouched by namespacing;
- * scoping them to the root just stops one form reaching into another.
+ * Everything else here was already class-based (.printerport-input and
+ * friends), and classes are untouched by namespacing; scoping them to the root
+ * just stops one form reaching into another. Which type's section shows is a
+ * rule on the section (fog.conditional.fields.js).
  *
  * @param {Object} opts optional: {node} the node to ask for printer info,
  *                      default 'printer'. The old copies used Common.node,
@@ -5288,16 +5549,6 @@ $.fn.initPrinterFormUI = function(opts) {
     return this;
   }
 
-  // Show only the selected type's section. Hidden sections are disabled so
-  // their inputs stay out of the submitted FormData and out of validation.
-  function showType(type) {
-    root.find('.printer-type-section').each(function() {
-      var section = $(this),
-        match = section.hasClass(type);
-      section.toggleClass('d-none', !match);
-      section.find(':input').prop('disabled', !match);
-    });
-  }
   // Copy an existing printer's settings in. Each value is written to every type
   // section's matching input by class; only the visible one is submitted. Name
   // and description are left for the admin to fill in.
@@ -5325,23 +5576,19 @@ $.fn.initPrinterFormUI = function(opts) {
         });
         if (matched !== null) {
           printertype.val(matched).trigger('change');
-        } else {
-          showType(wanted);
         }
       }
     );
   }
 
-  // || '' because a select with no selection returns null, and the previous
-  // copies called .toLowerCase() on it unguarded.
-  showType((printertype.val() || '').toLowerCase());
-  printertype.on('change', function(e) {
-    e.preventDefault();
-    showType((printertype.val() || '').toLowerCase());
-  });
   printercopy.on('change', function() {
     copyFromExisting($(this).val());
   });
+  // The type sections follow their rules at once: a create modal focuses a
+  // visible field next.
+  if (window.FogConditionalFields) {
+    window.FogConditionalFields.apply();
+  }
   return this;
 };
 /**
@@ -5350,11 +5597,27 @@ $.fn.initPrinterFormUI = function(opts) {
 $.fn.finishReAuth = function() {
   $.hideModal(this);
 };
+/**
+ * Copies the value of a field to another one while the user types.
+ *
+ * It stops when the user changes the other field, and starts again when that
+ * field is empty. A value that field has at the start stays too (#3629).
+ */
 $.fn.mirror = function(selector, regex, replace) {
   return this.each(function() {
     var start = $(this),
-      mirror = $(selector);
-    start.on('keyup', function() {
+      mirror = $(selector),
+      follow = !mirror.val();
+    // Only the user fires this one: val() below fires no event.
+    mirror.on('input', function() {
+      follow = false;
+    });
+    start.on('input change blur', function() {
+      // Read here too: the reset of a form empties the field with no event.
+      follow = follow || !mirror.val();
+      if (!follow) {
+        return;
+      }
       if (regex) {
         if (typeof replace === 'undefined') {
           replace = '';
@@ -5369,6 +5632,10 @@ $.fn.mirror = function(selector, regex, replace) {
 $.fn.processForm = function(cb, input) {
   if (undefined === input) {
     input = ':input';
+  }
+  // A conditional field's rules may still be waiting for their frame.
+  if (window.FogConditionalFields) {
+    window.FogConditionalFields.flush();
   }
   var form = $(this),
     opts = new FormData(form[0]),
@@ -5536,6 +5803,12 @@ $.fn.registerModal = function(onOpen, onClose, opts) {
       // recorded before the lock. Re-enabling it here would undo that, and
       // bring back the Printer's hidden sections after a cancel (#2769).
       if ($(this).data('fogPriorDisabled') !== undefined) {
+        return;
+      }
+      // A conditional field: fog.conditional.fields.js decides its state, and
+      // would take this change for the page's own. A cell the server locked
+      // would then stay enabled.
+      if ($(this).data('fogDisabled') !== undefined) {
         return;
       }
       newlyDisabled.push(this);
@@ -5779,9 +6052,16 @@ function fogFastResizeAuto(original) {
       source = node.querySelectorAll('tbody > tr'),
       cells,
       row;
-    clone.style.width = 'auto';
+    // !important, because a table with the class w-100 has width:100%
+    // !important. The copy then took the fixed layout of the live table in a
+    // 1px box, measured almost nothing, and no column ever folded (#3745).
+    clone.style.setProperty('width', 'auto', 'important');
     clone.style.position = 'relative';
     clone.appendChild(dt.table().header().cloneNode(true));
+    // The search boxes must not fold a column: its box would go with it, in
+    // the middle of a search. A paged grid scrolls in its card instead, and a
+    // scrolling grid never counted them (#3745).
+    $(clone).find('tr.fog-colsearch-row').remove();
     if (dt.table().footer()) {
       clone.appendChild(dt.table().footer().cloneNode(true));
     }
@@ -6552,8 +6832,98 @@ function fogApplyDisplayDatesChild(api, row) {
   }
 }
 
+// Holds a draw until the saved layout of the table has arrived.
+//
+// A page that opens with ?search= calls search().draw() right after it made
+// the table. The layout can still be on its way then, and DataTables has no
+// table body to draw into: "Cannot read properties of undefined (reading
+// 'replaceChildren')" (#3506). The search is kept, and the first draw, which
+// DataTables does itself when the layout is there, uses it.
+function fogHoldEarlyDraw(table) {
+  var settings = table.settings()[0],
+    draw = table.draw;
+  if (!settings || settings.bInitialised) {
+    return table;
+  }
+  table.draw = function() {
+    return settings.bInitialised ? draw.apply(this, arguments) : this;
+  };
+  return table;
+}
+
+// Build optional host asset columns from server-rendered headers. The server
+// also uses these keys to allowlist the fields it can fetch for the grid.
+function fogHostAssetColumns(table, opts) {
+  var headers = table.find('thead th[data-host-asset]');
+  var keys = table.find('thead th[data-host-asset], thead th[data-host-asset-existing]').map(function() {
+    return $(this).attr('data-host-asset') || $(this).attr('data-host-asset-existing');
+  }).get();
+  if (!keys.length) {
+    return;
+  }
+  var baseCount = opts.columns.length;
+  opts.columns = opts.columns.concat(headers.map(function() {
+    return {
+      data: $(this).attr('data-host-asset'),
+      visible: false,
+      defaultContent: '',
+      searchBuilderTitle: $(this).text(),
+      render: $.fn.dataTable.render.text()
+    };
+  }).get());
+
+  var load = opts.stateLoadParams;
+  opts.stateLoadParams = function(settings, state) {
+    // Keep layouts saved before the optional columns were appended.
+    if (state.columns && state.columns.length === baseCount) {
+      headers.each(function(index) {
+        state.columns.push({visible: false});
+        if (state.colReorder) {
+          state.colReorder.push(baseCount + index);
+        }
+      });
+    }
+    if (load) {
+      return load.apply(this, arguments);
+    }
+  };
+
+  table.off('.fogHostAssets')
+    .on('preXhr.dt.fogHostAssets', function(e, settings, request) {
+      var api = new $.fn.dataTable.Api(settings);
+      (request.columns || []).forEach(function(column, index) {
+        if (keys.indexOf(column.data) !== -1) {
+          column.globalSearch = api.column(index).visible();
+        }
+      });
+    })
+    .on('column-visibility.dt.fogHostAssets', function(e, settings, index) {
+      var api = new $.fn.dataTable.Api(settings);
+      if (keys.indexOf(api.column(index).dataSrc()) !== -1) {
+        // Fetch newly shown values, and reevaluate the current search. That
+        // search can match fewer rows now, so it goes back to the first page.
+        api.draw(api.search() !== '');
+      }
+    })
+    // The server leaves a hidden column out of the query, and so out of
+    // _searchtypes. The Filter panel holds only the columns of that map: a
+    // saved filter on a hidden column would lose its rule and list every
+    // host. Bound before the handler in registerTable() that reads the map.
+    .on('xhr.dt.fogHostAssets', function(e, settings, json) {
+      if (!json || !json._searchtypes) {
+        return;
+      }
+      keys.forEach(function(key) {
+        if (!(key in json._searchtypes)) {
+          json._searchtypes[key] = 'string';
+        }
+      });
+    });
+}
+
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
+  fogHostAssetColumns($(this), opts);
 
   // Idempotent; every grid calls this and only the first does any work.
   fogMemoizeResponsiveMeasure();
@@ -6608,6 +6978,7 @@ $.fn.registerTable = function(onSelect, opts) {
     (opts.scroller !== false) &&
     !opts.rowGroup &&
     (($('#scrollMode').val() || 'infinite').toLowerCase() !== 'paged');
+  var pagingMode = infiniteScroll ? 'infinite' : 'paged';
 
   var defaults = {
     paging: true,
@@ -6637,9 +7008,16 @@ $.fn.registerTable = function(onSelect, opts) {
       // grid, and the throw aborted the draw: one row rendered, the
       // header/body split never sized, and nothing but the console said so.
       //
+      // The API registerTable() holds comes first, because this.api() looks
+      // the table up in DataTables' list of tables. A new table with the same
+      // id takes the old one off that list, and the old one can still draw a
+      // late answer: the Overview panes do that on a quick change (#3745).
+      // During DataTable() itself there is no such API yet, and this.api()
+      // works.
+      //
       // Cached because it is otherwise a settings-array scan per row.
       if (!unadjustedTable) {
-        unadjustedTable = this.api();
+        unadjustedTable = table || this.api();
       }
       // Before the marker, so the glyph lands after the formatted text.
       fogApplyDisplayDates(unadjustedTable, tr, data);
@@ -6685,6 +7063,9 @@ $.fn.registerTable = function(onSelect, opts) {
       // resized, and JSON.stringify drops the key entirely in that case, so
       // this costs a saved state nothing until someone drags a border.
       data.fogColWidths = fogColWidthStore[settings.sTableId];
+      // Separate the configured default from DataTables' current length,
+      // which can come from the length menu or Scroller's viewport size.
+      data.fogPaging = {mode: pagingMode, pageLength: opts.pageLength};
       value = JSON.stringify(fogStripVolatileState(data));
       if (!key) {
         return;
@@ -6726,6 +7107,15 @@ $.fn.registerTable = function(onSelect, opts) {
           // search, and restoring one invisibly is the failure this whole
           // arrangement is written to avoid.
           var state = fogStripVolatileState(JSON.parse(raw));
+          // Both preference sources can contain a length and position from
+          // before an admin changed the default or scroll mode. Old layouts
+          // without paging metadata also need to use the current defaults.
+          if (!state.fogPaging || state.fogPaging.mode !== pagingMode ||
+              state.fogPaging.pageLength !== opts.pageLength) {
+            delete state.length;
+            delete state.start;
+            delete state.scroller;
+          }
           // Put the column widths back before the table exists, which is what
           // makes them available to the very first sizing pass: DataTables
           // waits for this callback, and makeColumnsResizable() reads the
@@ -6756,6 +7146,9 @@ $.fn.registerTable = function(onSelect, opts) {
     buttons: [
       {
         extend: 'selectAll',
+        // Only the rows that match the search: a grid that holds all its
+        // rows would also select, and then delete, the hidden ones (#3526).
+        selectorModifier: {search: 'applied'},
         text: '<i class="far fa-square-check"></i> Select All'
       },
       {
@@ -6783,8 +7176,7 @@ $.fn.registerTable = function(onSelect, opts) {
         name: 'fogRefresh',
         text: '<i class="fas fa-arrows-rotate"></i> Refresh',
         action: function(e, dt, node, config) {
-          dt.clear().draw();
-          dt.ajax.reload();
+          fogRefreshGrid(dt);
         }
       }
     ],
@@ -6798,7 +7190,10 @@ $.fn.registerTable = function(onSelect, opts) {
     // .fog-dt-search lets the search box shrink to fit beside the buttons
     // (fog-default-ui.scss); flex-wrap drops it to its own line only when
     // even the shrunk box has no room.
-    dom: "<'fog-dt-toolbar d-flex flex-wrap align-items-center gap-2'lB<'fog-dt-search ms-auto'f>><'row'<'col-sm-12'tr>><'row'<'col-sm-5'i><'col-sm-7'p>>",
+    // .table-responsive scrolls a table that is wider than its card, as the
+    // scroll body does for a scrolling grid. Without it the page scrolls
+    // sideways (#3745).
+    dom: "<'fog-dt-toolbar d-flex flex-wrap align-items-center gap-2'lB<'fog-dt-search ms-auto'f>><'row'<'col-sm-12'<'table-responsive't>r>><'row'<'col-sm-5'i><'col-sm-7'p>>",
     retrieve: true,
     // Bootstrap tooltips bind to elements present at init time; rows drawn by
     // DataTables (incl. Scroller redraws) arrive later, so re-init any tooltip
@@ -6851,7 +7246,10 @@ $.fn.registerTable = function(onSelect, opts) {
   // Dropped rather than disabled: a permanently grayed-out control still asks
   // the reader what would enable it. The PHP half of the same statement is
   // FOGPage::$selectable, which suppresses "Delete selected".
-  if (opts.select === false) {
+  //
+  // A grid that selects one row only does not get them either: Select All
+  // there picks one row by itself (#3526).
+  if (opts.select === false || (opts.select && opts.select.style === 'single')) {
     defaults.buttons = defaults.buttons.filter(function(b) {
       return !b || (b.extend !== 'selectAll' && b.extend !== 'selectNone');
     });
@@ -6981,11 +7379,12 @@ $.fn.registerTable = function(onSelect, opts) {
       settings._fogAffordancesDone = true;
       fogAffordanceRestore(api, 'searchrow', function() {
         $(api.table().container()).addClass('fog-colsearch-on');
+        fogColumnSearchLayout(api);
       });
     }
   });
 
-  var table = $(this).DataTable(opts);
+  var table = fogHoldEarlyDraw($(this).DataTable(opts));
 
   // Responsive builds its child rows from cell data, so the date shows the
   // machine string there; repaint it when a child row is shown (#3154).
@@ -7464,6 +7863,11 @@ $.fn.setContainerDisable = function(disabled) {
     el.prop('disabled', el.data('fogPriorDisabled'));
     el.removeData('fogPriorDisabled').removeData('fogLockDepth');
   });
+  // An unlock with no record enables everything, so the conditional fields'
+  // rules take their controls back.
+  if (!disabled && window.FogConditionalFields) {
+    window.FogConditionalFields.apply();
+  }
 };
 $.fn.setLoading = function(loading) {
   if(loading !== false) {
@@ -7488,6 +7892,13 @@ $.fn.validateForm = function(input) {
     isError = false,
     form = $(this);
   form.find(input).each(function(i, e) {
+    // A disabled field does not post, so it cannot be invalid. processForm()
+    // locks the form first: then the state before the lock counts.
+    var prior = $(e).data('fogPriorDisabled');
+    if (prior === undefined ? $(e).prop('disabled') : prior) {
+      $(e).removeClass('is-invalid').next('span.invalid-feedback').remove();
+      return;
+    }
     var isValid = true,
       invalidReason = undefined,
       // Grab the parent form-group, as we will need it to visually mark
@@ -7752,11 +8163,24 @@ function reinitialize() {
               // this page refreshes after a write. The API token pane calls
               // table.ajax.reload() instead, but that is a DataTable and
               // this pane deliberately is not.
+              //
+              // The hash brings the page back to this tab (#3529).
+              var pane = $('.fog-bootfile-keep').closest('.tab-pane').attr('id');
+              if (pane) {
+                history.replaceState(history.state, '', '#' + pane);
+              }
               location.reload();
             }
           }
       );
     };
+
+    // After a reload by post(): show the Local files tab again, once.
+    var $pane = $('.fog-bootfile-keep').closest('.tab-pane');
+    if ($pane.length && location.hash === '#' + $pane.attr('id')) {
+      $('a[data-bs-toggle="tab"][href="' + location.hash + '"]').tab('show');
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
 
     $(document)
       .off('click.fogBootFileAct')
@@ -7815,7 +8239,86 @@ function reinitialize() {
   setupUniversalSearch();
   setupInfoCard();
   setupInfoCardActions();
+  setupWimReadiness();
 };
+
+/**
+ * The box "WIM imaging readiness" and its button (#3670), on the WinPE Boot
+ * Media and Image edit pages. FOG\Base\WimReadinessPage draws the empty box and
+ * answers it.
+ *
+ * The box loads when its tab is shown, and again on the event
+ * fogWimReadinessLoad and after the button's post. The dialog and the plan
+ * come from the same answer, so the post holds what the dialog shows. The
+ * server refuses a plan that is no longer the same.
+ */
+function setupWimReadiness() {
+  var box = $('#wim-readiness');
+  if (!box.length) {
+    return;
+  }
+  var pane = box.closest('.tab-pane'),
+    tab = $('a[data-bs-toggle="tab"][href="#' + pane.attr('id') + '"]'),
+    body = box.find('.card-body'),
+    open = $('#wim-readiness-open'),
+    modal = $('#wim-readiness-modal'),
+    send = $('#wim-readiness-send'),
+    plan = '',
+    seq = 0;
+
+  function show(content, data) {
+    plan = data.plan || '';
+    body.html(content);
+    // Both strings are HTML that the server escaped.
+    modal.find('.modal-body').html(data.dialog || '');
+    open.toggleClass('d-none', plan === '');
+  }
+  function load() {
+    // Only the last answer counts: an older one can arrive after it.
+    var mine = ++seq;
+    $.ajax({
+      url: box.data('url'),
+      dataType: 'json',
+      cache: false,
+      success: function(data) {
+        if (mine === seq) {
+          show(data.content, data);
+        }
+      },
+      error: function() {
+        if (mine === seq) {
+          show($.escapeHtml(box.data('error')), {});
+        }
+      }
+    });
+  }
+
+  box.on('fogWimReadinessLoad', load);
+  open.on('click', function() {
+    modal.modal('show');
+  });
+  send.on('click', function() {
+    if (plan === '') {
+      return;
+    }
+    send.prop('disabled', true);
+    $.apiCall('post', box.data('send'), {plan: plan}, function() {
+      // Also after a refusal: the box then shows what is true now.
+      send.prop('disabled', false);
+      $.hideModal(modal);
+      load();
+    });
+  });
+  if (pane.hasClass('active')) {
+    load();
+    return;
+  }
+  tab.one('shown.bs.tab', load);
+  // The link in the answer of a new task names the tab.
+  if (location.hash === '#' + pane.attr('id')) {
+    tab.tab('show');
+  }
+}
 
 /**
  * Keep the edit page's info card in step with the form under it.
@@ -8595,7 +9098,8 @@ function fogEditConflictSettable(input) {
     return false;
   }
   // The record holds prop('disabled') only. A disabled <fieldset> ancestor is
-  // not considered: FOG markup never disables a fieldset.
+  // not considered: only FOG Settings disables one, for a viewer, who saves
+  // nothing.
   var prior = input.data('fogPriorDisabled');
   return !(prior === undefined ? input.is(':disabled') : prior);
 }
@@ -8959,6 +9463,19 @@ function clearAllIntervals(){
     doPageLoad(target, targetElement);
   });
 
+  // The address of the page that answered, without contentOnly, when it is
+  // another node or sub than the one asked for. Else null.
+  function redirectedPage(asked, answered){
+    if(!answered) return null;
+    var from = new URL(asked, window.location.href),
+      to = new URL(answered);
+    if(['node', 'sub'].every(function(key){
+      return (from.searchParams.get(key) || '') === (to.searchParams.get(key) || '');
+    })) return null;
+    to.searchParams.delete('contentOnly');
+    return to.pathname + to.search;
+  }
+
   function doPageLoad(targetPage, targetElement, shouldPushState){
     if (undefined === shouldPushState) {
       shouldPushState = true;
@@ -8987,8 +9504,13 @@ function clearAllIntervals(){
     });
 
     // Load the page asynchronously.
+    var native;
     $.ajax(targetPage, {
       method: 'GET',
+      xhr: function() {
+        native = $.ajaxSettings.xhr();
+        return native;
+      },
       headers: {
         // Stop FOG backend trying to helpful.
         // (We want HTML, not JSON.)
@@ -8996,13 +9518,26 @@ function clearAllIntervals(){
       },
       data: { 'contentOnly': true }
     }).done(function(data, status, req){
+      // A signed-out response has no page assets. Let a full navigation
+      // run the normal login flow before touching the current page.
+      if (req.getResponseHeader('X-FOG-Stylesheets') === null) {
+        window.location.assign(targetPage);
+        return;
+      }
       var ajaxPageWrapper = $("#ajaxPageWrapper");
       ajaxPageWrapper.empty().html(data);
 
       // Set new page information
       var pageTitle = req.getResponseHeader('X-FOG-PageTitle');
       if(pageTitle !== null) document.title = decodeURIComponent(pageTitle);
-      if(shouldPushState) history.pushState({ target: targetPage }, document.title, targetPage);
+      // The page's scripts read node and sub from the address, so after a
+      // redirect the address is the page that answered.
+      var landed = redirectedPage(targetPage, native && native.responseURL);
+      if(shouldPushState) {
+        history.pushState({ target: landed || targetPage }, document.title, landed || targetPage);
+      } else if(landed) {
+        history.replaceState({ target: landed }, document.title, landed);
+      }
 
       // Reinitialize, render and display the new page.
       reinitialize();

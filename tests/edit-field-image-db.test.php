@@ -60,6 +60,7 @@ const EFI_KEY = [
     'isEnabled' => 'isEnabled',
     'toReplicate' => 'toReplicate',
     'allowRemotePull' => 'allowRemotePull',
+    'cleanBootEntries' => 'cleanBootEntries',
     'archiveKeep' => 'archiveKeep',
 ];
 // The opt-outs: input name => the columns a change may write. The delete
@@ -314,6 +315,74 @@ foreach ([['fast', 'fast', true], ['none', 'none', true], ['lzms', 'max', false]
     );
 }
 
+// A WIM image can be offered for remote pull (#3577). The form shows the box,
+// and a save with it on writes only that column.
+efiSeed($pdo, true);
+$pdo->exec("UPDATE `images` SET `imageEngine` = 'wim' WHERE `imageID` = 1");
+$before = efdRow($pdo, 'images', 'imageID');
+$rows = [];
+$box = null;
+foreach (efdForms(efdParse(efdRender(EfiPage::class, 'image')), 'image') as list($tab, $form)) {
+    if ('image-general' === $tab) {
+        $rows = efdElements($form);
+    }
+}
+foreach ($rows as $r) {
+    if ('allowRemotePull' === $r['name']) {
+        $box = $r['el'];
+    }
+}
+$t->check('a WIM image: the box shows for every engine', null !== $box && !$box->hasAttribute('data-show-when'));
+list($status, $error) = efdPost(EfiPage::class, 'image', 'image-general', ['allowRemotePull' => 'on'] + efdDefaults($rows));
+$after = efdRow($pdo, 'images', 'imageID');
+$t->check(
+    "general save: a WIM image with Allow remote pull on is stored (got status $status, $error)",
+    202 === $status && 1 === (int)$after['imageAllowRemotePull']
+    && ['imageAllowRemotePull'] === efdChangedColumns($before, $after)
+);
+
+// The recovery partition box (#3578), on and off. A clear box posts nothing,
+// and a post for a Partclone image, whose form has no box, never stores it.
+$recoveryBox = static function (string $engine, int $from, bool $on, string $stored) use ($pdo, $t): void {
+    efiSeed($pdo, true);
+    $pdo->exec("UPDATE `images` SET `imageEngine` = '$engine', `imageWimRecovery` = $from WHERE `imageID` = 1");
+    $before = efdRow($pdo, 'images', 'imageID');
+    $rows = [];
+    foreach (efdForms(efdParse(efdRender(EfiPage::class, 'image')), 'image') as list($tab, $form)) {
+        if ('image-general' === $tab) {
+            $rows = efdElements($form);
+        }
+    }
+    $boxes = [];
+    foreach ($rows as $r) {
+        if ('wimRecovery' === $r['name']) {
+            $boxes[] = [$r['el']->getAttribute('data-fog-field'), $r['el']->hasAttribute('checked')];
+        }
+    }
+    $t->check(
+        "a $engine image with imageWimRecovery $from: the box " . ('wim' === $engine ? 'shows it' : 'is not on the form')
+        . ', got ' . json_encode($boxes),
+        ('wim' === $engine ? [['wimRecovery', 1 === $from]] : []) === $boxes
+    );
+    $post = efdDefaults($rows);
+    unset($post['wimRecovery']);
+    if ($on) {
+        $post['wimRecovery'] = '';
+    }
+    list($status, $error) = efdPost(EfiPage::class, 'image', 'image-general', $post);
+    $after = efdRow($pdo, 'images', 'imageID');
+    $t->check(
+        "general save, $engine: wimRecovery " . ($on ? 'posted' : 'not posted') . " stores $stored"
+        . ' (got ' . var_export($after['imageWimRecovery'], true) . ", status $status, $error)",
+        202 === $status && $stored === (string)$after['imageWimRecovery']
+        && ((string)$from === $stored ? [] : ['imageWimRecovery']) === efdChangedColumns($before, $after)
+    );
+};
+$recoveryBox('wim', 0, true, '1');
+$recoveryBox('wim', 1, false, '0');
+$recoveryBox('partclone', 0, true, '0');
+$recoveryBox('partclone', 1, false, '1');
+
 // A missing required field is a 400 that names the field, and nothing is
 // written (#3495). The general tab first, then the create page. A name or a
 // path is missing when it is absent or blank; a select also when it is 0.
@@ -442,6 +511,29 @@ list($status, $error) = efiAdd($new);
 $t->check(
     "create: a complete post still saves (got status $status, $error)",
     201 === $status && 2 === $count()
+);
+// The folder counts, not the text (#3629).
+foreach (['efnew/', '//efnew'] as $path) {
+    list($status, $error) = efiAdd(['image' => 'efsecond', 'path' => $path] + $new);
+    $t->check(
+        "create: $path, the folder of another image, is a 400 and adds no row (got status $status, $error)",
+        400 === $status && 'The path requested is already in use by another image!' === $error && 2 === $count()
+    );
+}
+foreach (['dev', 'dev/', '/postdownloadscripts'] as $path) {
+    list($status, $error) = efiAdd(['image' => 'efsecond', 'path' => $path] + $new);
+    $t->check(
+        "create: $path, a reserved folder, is a 400 and adds no row (got status $status, $error)",
+        400 === $status && 'Please choose a different filename/path as this is reserved' === $error && 2 === $count()
+    );
+}
+efiSeed($pdo, true);
+list($status, $error) = efiAdd(['engine' => 'wim', 'wimCompress' => 'max', 'allowRemotePull' => 'on'] + $new);
+$t->check(
+    "create: a WIM image with Allow remote pull on is stored (got status $status, $error)",
+    201 === $status && ['wim', 1] === $pdo->query(
+        "SELECT `imageEngine`, `imageAllowRemotePull` + 0 FROM `images` WHERE `imageName` = 'efnew'"
+    )->fetch(\PDO::FETCH_NUM)
 );
 
 $t->finish();

@@ -20,7 +20,8 @@ use FOG\Base\FOGBase;
  * Matches a v2 request, runs the gates and prints the answer (ADR 0050).
  *
  * RouteAuth::_openV2() signed the caller in already. The gates are the ones
- * Route::runMatches() runs, in the same order.
+ * Route::runMatches() runs, in the same order. V2Handler::missing() comes after
+ * them: on v1 a missing object passes, and the operation finds it.
  *
  * @category V2Router
  * @package  FOGProject
@@ -67,15 +68,27 @@ final class V2Router extends FOGBase
         // A list of a service class is read as every other list is.
         $scope = ReadScope::forRoute('list' === $route['op'] ? 'list' : $route['route'], $route['class']);
         try {
-            if ($route['secret']) {
-                self::_refuseKey();
-            } elseif ('POST' === $route['method']) {
+            if ($route['secret'] && $id) {
+                // Before a stored answer is sent again: the caller may have
+                // lost the object since.
+                V2Scope::assertVisible($route['class'], $id);
+            }
+            // Before the key, the query and the body: a malformed request
+            // must not tell a missing object from a hidden one (#3769).
+            $missing = $id ? V2Handler::missing($route, $id) : null;
+            if ('POST' === $route['method']) {
+                // For a missing object it only repeats what the same request got.
                 Idempotency::begin(
                     'POST',
                     Route::$_logicalRequestPath,
                     RouteEntityWrite::_idempotencyBody(),
-                    self::base() . $path
+                    self::base() . $path,
+                    $route['secret'],
+                    null !== $missing
                 );
+            }
+            if (null !== $missing) {
+                throw $missing;
             }
             list($status, $body, $headers) = V2Handler::handle($scope, $route, $id);
         } catch (\Exception $e) {
@@ -98,26 +111,6 @@ final class V2Router extends FOGBase
                     JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
                 )
         );
-    }
-    /**
-     * Refuses an Idempotency-Key on an operation that answers a secret.
-     *
-     * The store of the keys keeps the answer body for a day. A key that is
-     * ignored would promise a safe retry, so it is a 422 and nothing runs.
-     *
-     * @throws RouteProblem 422.
-     *
-     * @return void
-     */
-    private static function _refuseKey()
-    {
-        if (null !== RouteRequest::requestHeader(Idempotency::SERVER_KEY)) {
-            throw RouteProblem::coded(
-                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
-                'idempotency.key_refused',
-                _('This operation answers a secret, and the store of the keys would keep it. Send the request without an Idempotency-Key.')
-            );
-        }
     }
     /**
      * Answers a request no route matches: 405 for a known path, else 404.

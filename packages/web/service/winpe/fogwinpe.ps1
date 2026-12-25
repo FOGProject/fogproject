@@ -22,10 +22,14 @@
 # report token, and the read token or the upload token), then the
 # service/Pre_Stage1.php check-in. A deploy reads image.json and image.wim
 # from the node over HTTPS, checks every hash, partitions with diskpart,
-# applies with dism and writes boot files with bcdboot. A capture checks
+# applies with dism and writes boot files with bcdboot. A deploy with
+# diskselect= asks for the target disk at the computer (#3575). A deploy with
+# wimrecovery=1 also makes a recovery partition with WinRE (#3578). A capture checks
 # for BitLocker and hibernation, captures the Windows volume with dism and
-# uploads image.wim and image.json. Then the Post_Stage3.php (deploy) or
-# Post_Stage2.php (capture) checkout, and a reboot or a shutdown.
+# uploads image.wim and image.json. With wimrecovery=1 it takes winre.wim from
+# the recovery partition when the Windows volume has none (#3676). Then the
+# Post_Stage3.php (deploy) or Post_Stage2.php (capture) checkout, and a reboot
+# or a shutdown.
 #
 # Trust: every request is HTTPS and is pinned by SPKI SHA-256, the master by
 # fog.ini's pin and the node by the pin hostinfo.php sends. The script holds
@@ -59,6 +63,13 @@ $script:GiB = [long]1073741824
 $script:FogEspMiB = 260
 $script:FogMsrMiB = 16
 $script:FogBiosSystemMiB = 100
+# The recovery partition (#3578), in MiB. Microsoft's numbers: at least 990,
+# with 250 free. 20 more are for NTFS itself.
+$script:FogRecoveryMinMiB = 990
+$script:FogRecoveryFreeMiB = 250
+$script:FogRecoveryNtfsMiB = 20
+# The least staging partition of a deploy that makes a recovery partition.
+$script:FogRecoveryStagingMiB = 2048
 
 # ---------------------------------------------------------------- pure parts
 
@@ -353,10 +364,22 @@ function Test-FogRemovableDisk {
 
 <#
 .SYNOPSIS
+The disks a task may use, by Number: with a size, not read-only, not the
+WinPE boot disk. Wrap the call in @(): one disk or none is not an array.
+#>
+function Get-FogDiskPool {
+    param([object[]]$Disks)
+    return @($Disks | Where-Object {
+            $null -ne $_ -and [long]$_.Size -gt 0 -and -not $_.IsReadOnly -and -not $_.IsBoot
+        } | Sort-Object { [int]$_.Number })
+}
+
+<#
+.SYNOPSIS
 The disk a deploy writes, or why there is none (FOS getHardDisk(), mapped
 to Get-Disk). Returns @{ Disk; Error }.
 .DESCRIPTION
-The pool: disks with a size, not read-only, not the WinPE boot disk.
+The pool: Get-FogDiskPool.
 Host Primary Disk (fdrive) names a serial or a WWN, matched against
 SerialNumber and UniqueId; a Linux device path cannot be mapped to a
 Windows disk, so it stops, as does a spec that matches no disk or more
@@ -366,9 +389,7 @@ first removable disk only when there is no internal one (FOS parity, #778).
 function Select-FogDisk {
     param([object[]]$Disks, [string]$Fdrive)
     $none = @{ Disk = $null; Error = '' }
-    $pool = @($Disks | Where-Object {
-            $null -ne $_ -and [long]$_.Size -gt 0 -and -not $_.IsReadOnly -and -not $_.IsBoot
-        } | Sort-Object { [int]$_.Number })
+    $pool = @(Get-FogDiskPool $Disks)
     $spec = ([string]$Fdrive).Trim()
     if ('' -ne $spec) {
         if ($spec -match '(^|,)\s*/dev/') {
@@ -422,6 +443,95 @@ function Test-FogSameDisk {
         }
     }
     return $true
+}
+
+<#
+.SYNOPSIS
+Whether a deploy asks for the target disk at the computer (#3575). Mode is
+hostinfo.php's diskselect: 1 always asks; multi asks only with no Host
+Primary Disk and two or more disks. Any other value never asks.
+#>
+function Test-FogAskDisk {
+    param([string]$Mode, [object[]]$Pool, [string]$Fdrive)
+    if ($Mode -ceq '1') {
+        return $true
+    }
+    return $Mode -ceq 'multi' -and '' -eq $Fdrive.Trim() -and @($Pool).Count -ge 2
+}
+
+<#
+.SYNOPSIS
+Asks which disk of the pool a deploy writes, with the rules of FOS
+selectTargetDisk(). Returns @{ Disk; Error }.
+.DESCRIPTION
+Pool comes from Get-FogDiskPool. Read is a script block that takes a prompt
+and returns one line, or $null on a timeout; it throws when there is no
+console. The menu numbers run from 1 and are not Windows disk numbers. Every
+way out but a valid choice gives an Error, because nobody confirmed the
+erase.
+#>
+function Select-FogDiskByMenu {
+    param([object[]]$Pool, [scriptblock]$Read, [string]$ImageName)
+    $menu = @($Pool | Where-Object { $null -ne $_ -and -not (Test-FogRemovableDisk $_) }) +
+        @($Pool | Where-Object { Test-FogRemovableDisk $_ })
+    if ($menu.Count -lt 1) {
+        return Select-FogDisk @() ''
+    }
+    # The WinPE console font may have no other characters. -creplace: without
+    # case, the range also covers characters such as the Kelvin sign.
+    $printable = { param([string]$text) $text.Trim() -creplace '[^ -~]', '?' }
+    Write-Host "Choose the disk for image $(& $printable $ImageName):"
+    for ($i = 0; $i -lt $menu.Count; $i++) {
+        $d = $menu[$i]
+        $size = ([double]$d.Size / $script:GiB).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)
+        $serial = & $printable $d.SerialNumber
+        if ('' -eq $serial) { $serial = & $printable $d.UniqueId }
+        if ('' -eq $serial) { $serial = '-' }
+        $label = ([string]$d.BusType).Trim().ToUpperInvariant()
+        if ('USB' -eq $label) {
+            $label = 'External USB'
+        } elseif (Test-FogRemovableDisk $d) {
+            $label = 'Removable'
+        } elseif ('' -eq $label) {
+            $label = '-'
+        }
+        Write-Host "  $($i + 1)) Disk $($d.Number)  $size GiB  $(& $printable $d.FriendlyName)  S/N $serial  [$label]"
+    }
+    Write-Host 'WARNING: Everything on the selected disk will be erased.'
+    $noInput = @{ Disk = $null; Error = 'The target disk menu has no keyboard input. No disk was changed.' }
+    for ($try = 1; ; $try++) {
+        try {
+            $line = & $Read 'Type the number of the disk, or c to cancel (5 minute timeout): '
+        } catch {
+            return $noInput
+        }
+        if ($null -eq $line) {
+            return @{ Disk = $null; Error = 'No target disk was selected in 5 minutes. No disk was changed.' }
+        }
+        $answer = ([string]$line).Trim()
+        if ('c' -eq $answer) {
+            return @{ Disk = $null; Error = 'The target disk selection was canceled. No disk was changed.' }
+        }
+        if ($answer -match '\A[1-9][0-9]{0,2}\z' -and [int]$answer -le $menu.Count) {
+            break
+        }
+        if ($try -ge 3) {
+            return @{ Disk = $null; Error = 'Three wrong answers at the target disk menu. No disk was changed.' }
+        }
+        Write-Host "Invalid selection: '$answer'"
+    }
+    $disk = $menu[[int]$answer - 1]
+    if (Test-FogRemovableDisk $disk) {
+        try {
+            $line = & $Read 'This is an external/removable disk. Type yes to deploy to it: '
+        } catch {
+            return $noInput
+        }
+        if (([string]$line).Trim() -cne 'yes') {
+            return @{ Disk = $null; Error = 'The deploy to the external disk was not confirmed. No disk was changed.' }
+        }
+    }
+    return @{ Disk = $disk; Error = '' }
 }
 
 <#
@@ -518,9 +628,11 @@ The size check, made before diskpart clean. The disk must hold the system
 partitions (ESP and MSR on UEFI, the system partition on BIOS), the
 applied image, a staging partition of the WIM size plus 1 GiB, and 1 GiB
 for alignment and the GPT backup. A disk of exactly that size fits.
+The recovery partition takes its space from the staging partition, so
+-Recovery raises that one to at least 2048 MiB (#3578).
 #>
 function Get-FogDeployPlan {
-    param([string]$Firmware, [long]$DiskBytes, [hashtable]$Image)
+    param([string]$Firmware, [long]$DiskBytes, [hashtable]$Image, [switch]$Recovery)
     $fail = @{ StagingMiB = 0; NeedBytes = 0; Error = '' }
     if ($null -eq $Image -or [long]$Image.WimBytes -lt 1 -or [long]$Image.AppliedBytes -lt 1) {
         $fail.Error = 'image.json has no usable sizes; the disk was not changed.'
@@ -535,6 +647,9 @@ function Get-FogDeployPlan {
         }
     }
     $stagingMiB = [long][math]::Ceiling(([double]$Image.WimBytes + $script:GiB) / $script:MiB)
+    if ($Recovery -and $stagingMiB -lt $script:FogRecoveryStagingMiB) {
+        $stagingMiB = [long]$script:FogRecoveryStagingMiB
+    }
     $need = $system + [long]$Image.AppliedBytes + ($stagingMiB * $script:MiB) + $script:GiB
     if ($DiskBytes -lt $need) {
         $fail.NeedBytes = $need
@@ -600,6 +715,84 @@ function New-FogDiskpartFinish {
 
 <#
 .SYNOPSIS
+The size of the recovery partition for a winre.wim of this size, in MiB.
+#>
+function Get-FogRecoveryMiB {
+    param([long]$WinreBytes)
+    $mib = [long][math]::Ceiling([double]$WinreBytes / $script:MiB) + $script:FogRecoveryFreeMiB + $script:FogRecoveryNtfsMiB
+    return [long][math]::Max([long]$script:FogRecoveryMinMiB, $mib)
+}
+
+<#
+.SYNOPSIS
+The diskpart script that replaces the staging partition with a larger
+Windows partition and a recovery partition directly after it (#3578).
+Windows only grows. The letter R comes last, so a script that fails never
+gave R to the new partition.
+#>
+function New-FogRecoveryCreate {
+    param([int]$DiskNumber, [long]$StagingMiB, [long]$RecoveryMiB)
+    if ($DiskNumber -lt 0 -or $RecoveryMiB -lt 1 -or $RecoveryMiB -ge $StagingMiB) {
+        throw 'New-FogRecoveryCreate needs a disk number and a recovery size below the staging size.'
+    }
+    return (@(
+            'select volume=T'
+            'delete volume'
+            'select volume=W'
+            "extend size=$($StagingMiB - $RecoveryMiB)"
+            "select disk $DiskNumber"
+            'create partition primary'
+            'format quick fs=ntfs label="Recovery"'
+            'assign letter=R'
+            'exit'
+        ) -join "`r`n") + "`r`n"
+}
+
+<#
+.SYNOPSIS
+The diskpart script that marks the recovery partition as one and takes its
+drive letter away. The type ID and the attributes (required, no drive
+letter) are Microsoft's.
+#>
+function New-FogRecoveryMark {
+    param([string]$Firmware)
+    switch ($Firmware) {
+        'UEFI' { $type = @('set id=de94bba4-06d1-4d40-a16a-bfd50179d6ac', 'gpt attributes=0x8000000000000001') }
+        'BIOS' { $type = @('set id=27') }
+        default { throw "Unknown firmware '$Firmware'." }
+    }
+    return ((@('select volume=R') + $type + @('remove', 'exit')) -join "`r`n") + "`r`n"
+}
+
+<#
+.SYNOPSIS
+The three diskpart scripts that take a recovery partition back: delete the
+staging partition, delete the recovery partition, extend Windows.
+.DESCRIPTION
+Three runs, because diskpart ends a script at its first error: a select
+that fails must never let a later line act on another volume, and must not
+keep the next run from its work.
+#>
+function New-FogRecoveryUndo {
+    return @(
+        @('select volume=T', 'delete volume', 'exit'),
+        @('select volume=R', 'delete partition override', 'exit'),
+        @('select volume=W', 'extend', 'exit')
+    ) | ForEach-Object { ($_ -join "`r`n") + "`r`n" }
+}
+
+<#
+.SYNOPSIS
+Whether a text (the output of reagentc, or ReAgent.xml) names the folder of
+the recovery partition.
+#>
+function Test-FogRecoveryPath {
+    param([string]$Text)
+    return ([string]$Text).IndexOf('\Recovery\WindowsRE', [StringComparison]::OrdinalIgnoreCase) -ge 0
+}
+
+<#
+.SYNOPSIS
 The percent of a DISM progress line ("[==== 45.0% ====]"), or $null.
 #>
 function ConvertFrom-FogDismProgress {
@@ -617,6 +810,8 @@ function ConvertFrom-FogDismProgress {
 .SYNOPSIS
 The size, edition and version of a dism /Get-WimInfo /Index:1 output.
 Returns @{ Bytes; Edition; Version } with Bytes 0 when there is no size.
+dism prints <undefined> for a value it does not know, for example the edition
+of a hibernated Windows. That is an empty value here.
 #>
 function ConvertFrom-FogWimInfo {
     param([string[]]$Lines)
@@ -632,6 +827,9 @@ function ConvertFrom-FogWimInfo {
         } elseif ($l -match '^\s*Version\s*:\s*(.+?)\s*$') {
             $out.Version = $Matches[1]
         }
+    }
+    foreach ($k in 'Edition', 'Version') {
+        if ('<undefined>' -eq $out[$k]) { $out[$k] = '' }
     }
     return $out
 }
@@ -737,7 +935,12 @@ function Get-FogCaptureSpaceRefusal {
     param([long]$FreeBytes, [long]$UsedBytes)
     $need = [long][math]::Ceiling([double]$UsedBytes * 0.7)
     if ($FreeBytes -lt $need) {
-        return "The Windows volume has $FreeBytes bytes free; the capture needs $need (70 % of the $UsedBytes used bytes)."
+        # Rounded so that the text never shows enough room: free down, need up.
+        $gib = { param([double]$Value) $Value.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) }
+        $free = & $gib ([math]::Floor($FreeBytes / $script:GiB * 10) / 10)
+        $needs = & $gib ([math]::Ceiling($need / $script:GiB * 10) / 10)
+        $used = & $gib ([math]::Round($UsedBytes / $script:GiB, 1))
+        return "The Windows volume has $free GiB free, and the capture needs $needs GiB (70 % of the $used GiB used) for a temporary copy. Free some space in Windows and capture again, or use an image with the Partclone engine, which needs no local copy."
     }
     return ''
 }
@@ -758,11 +961,55 @@ function Get-FogWimCompress {
 
 <#
 .SYNOPSIS
+The index that a deploy applies. Value is the hostinfo wimindex. A missing
+value (an older server) is 1, the index of a capture. 0 means that the
+value is not an index, and the deploy must stop (#3574).
+#>
+function Get-FogWimIndex {
+    param([string]$Value)
+    if ('' -eq $Value) {
+        return 1
+    }
+    if ($Value -match '\A[1-9][0-9]{0,3}\z') {
+        return [int]$Value
+    }
+    return 0
+}
+
+<#
+.SYNOPSIS
+The applied size of an imported WIM file. Value is the hostinfo
+wimappliedbytes. 0, also for a missing value, means a FOG capture, which
+has its size in image.json. -1 means that the value is not a size, and the
+deploy must stop (#3574).
+#>
+function Get-FogImportedBytes {
+    param([string]$Value)
+    if ('' -eq $Value -or '0' -eq $Value) {
+        return [long]0
+    }
+    if ($Value -match '\A[1-9][0-9]{0,17}\z') {
+        return [long]$Value
+    }
+    return [long]-1
+}
+
+<#
+.SYNOPSIS
 The DISM /ConfigFile text that leaves the capture's own folders out, and
-the folder where the FOG agent stages WinPE (#3388).
+the folder where the FOG agent stages WinPE (#3388). It also names the files
+of DISM's own default list, because a custom list can replace that list: the
+hibernation and page files would add gigabytes to the image.
+-ReAgent also leaves ReAgent.xml out, for a capture that took winre.wim from
+the recovery partition (#3676): the file names that partition of the source
+disk. Windows makes a new one.
 #>
 function New-FogDismExclusion {
-    return "[ExclusionList]`r`n\fog-capture`r`n\fog-scratch`r`n\Program Files\FOG\agent\winpe`r`n"
+    param([switch]$ReAgent)
+    $more = ''
+    if ($ReAgent) { $more = "\Windows\System32\Recovery\ReAgent.xml`r`n" }
+    $default = "\`$ntfs.log`r`n\hiberfil.sys`r`n\pagefile.sys`r`n\swapfile.sys`r`n\System Volume Information`r`n\RECYCLER`r`n\Windows\CSC`r`n"
+    return "[ExclusionList]`r`n$default\fog-capture`r`n\fog-scratch`r`n\Program Files\FOG\agent\winpe`r`n$more"
 }
 
 <#
@@ -796,11 +1043,12 @@ The content manifest, checked (the integrity guard). Returns
 The SHA-256 of the body must equal fogcontentmanifest from hostinfo.php,
 so a node cannot serve other files or hashes. Every name must be one the
 upload endpoint accepts (ContentEndpoint::NAME_PATTERN, not .part), every
-size whole and every hash 64 hex. A WIM image holds image.wim and
-image.json. Any miss stops the deploy before the disk is touched.
+size whole and every hash 64 hex. A FOG capture holds image.wim and
+image.json. An imported file (Imported) needs image.wim only (#3574). Any
+miss stops the deploy before the disk is touched.
 #>
 function Test-FogManifest {
-    param([byte[]]$Body, [string]$ExpectedSha256)
+    param([byte[]]$Body, [string]$ExpectedSha256, [bool]$Imported = $false)
     $fail = @{ Files = $null; Error = '' }
     if ([string]$ExpectedSha256 -notmatch '\A[0-9a-fA-F]{64}\z') {
         $fail.Error = 'The server gave no manifest hash; the disk was not changed.'
@@ -831,7 +1079,9 @@ function Test-FogManifest {
         }
         $files[$name] = @{ Size = $size; Sha256 = $sha }
     }
-    foreach ($need in 'image.wim', 'image.json') {
+    $needs = @('image.wim')
+    if (-not $Imported) { $needs += 'image.json' }
+    foreach ($need in $needs) {
         if (-not $files.ContainsKey($need)) {
             $fail.Error = "The image has no $need; it is not a WIM image. The disk was not changed."
             return $fail
@@ -1210,9 +1460,29 @@ function Stop-FogTask {
         exit 1
     }
     Write-Host 'The task failed. A command prompt is open; X:\fogwinpe.log has the full log.'
-    Write-Host 'Close it to restart the machine.'
-    Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait
+    Write-Host 'Type exit to restart the machine.'
+    # Same window: a new one opens on top of the reason above.
+    Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait -NoNewWindow
     exit 1
+}
+
+<#
+.SYNOPSIS
+Logs a warning and reports it to the server (taskerror.php), which writes it
+to the log of the task and leaves the task running. Never stops the task.
+#>
+function Send-FogWarning {
+    param([string]$Text)
+    Write-FogLog "Warning: $Text"
+    try {
+        $f = [ordered]@{ mac = $script:FogMacs; type = 'warning'; script = 'fogwinpe'; text = $Text }
+        $a = Invoke-FogForm 'service/taskerror.php' $f 30 2
+        if (200 -ne $a.Status) {
+            Write-FogLog "  The server refused the warning: HTTP $($a.Status)"
+        }
+    } catch {
+        Write-FogLog "  Could not report the warning to the server: $($_.Exception.Message)"
+    }
 }
 
 <#
@@ -1356,8 +1626,8 @@ function Wait-FogDebug {
     if ('yes' -eq [string]$script:FogInfo['isdebug']) {
         Write-Host ''
         Write-Host 'Debug task: a command prompt is open before the first disk write.'
-        Write-Host 'Close it to continue the task.'
-        Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait
+        Write-Host 'Type exit to continue the task. Do not close the window: that ends the script.'
+        Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait -NoNewWindow
     }
 }
 
@@ -1394,20 +1664,157 @@ function Read-FogSector {
     }
 }
 
+# Opens a file with the backup privilege, as a backup program does. C# 5: the
+# csc.exe of .NET Framework reads no later syntax. AdjustTokenPrivileges
+# returns true when it did not enable the privilege; only the last error tells.
+$script:FogBackupSource = @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public static class FogBackupFile
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Luid
+    {
+        public uint Low;
+        public int High;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TokenPrivileges
+    {
+        public uint Count;
+        public Luid Id;
+        public uint Attributes;
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("advapi32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
+    [DllImport("advapi32.dll", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool LookupPrivilegeValueW(string system, string name, out Luid id);
+
+    [DllImport("advapi32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AdjustTokenPrivileges(IntPtr token, [MarshalAs(UnmanagedType.Bool)] bool disableAll,
+        ref TokenPrivileges state, uint length, IntPtr previous, IntPtr previousLength);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security,
+        uint disposition, uint flags, IntPtr template);
+
+    private static IOException Failure(string call, int error)
+    {
+        return new IOException(call + ": " + new Win32Exception(error).Message + " (error " + error + ")");
+    }
+
+    private static void EnableBackupPrivilege()
+    {
+        IntPtr token;
+        // TOKEN_ADJUST_PRIVILEGES and TOKEN_QUERY.
+        if (!OpenProcessToken(GetCurrentProcess(), 0x28, out token))
+        {
+            throw Failure("OpenProcessToken", Marshal.GetLastWin32Error());
+        }
+        try
+        {
+            TokenPrivileges state = new TokenPrivileges();
+            state.Count = 1;
+            // SE_PRIVILEGE_ENABLED.
+            state.Attributes = 2;
+            if (!LookupPrivilegeValueW(null, "SeBackupPrivilege", out state.Id))
+            {
+                throw Failure("LookupPrivilegeValue", Marshal.GetLastWin32Error());
+            }
+            bool done = AdjustTokenPrivileges(token, false, ref state, 0, IntPtr.Zero, IntPtr.Zero);
+            int error = Marshal.GetLastWin32Error();
+            // ERROR_NOT_ALL_ASSIGNED comes with a true result.
+            if (!done || error != 0)
+            {
+                throw Failure("AdjustTokenPrivileges", error);
+            }
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
+    public static FileStream OpenRead(string path)
+    {
+        EnableBackupPrivilege();
+        // GENERIC_READ; share read, write and delete; OPEN_EXISTING;
+        // FILE_FLAG_BACKUP_SEMANTICS.
+        SafeFileHandle handle = CreateFileW(path, 0x80000000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
+        int error = Marshal.GetLastWin32Error();
+        if (handle.IsInvalid)
+        {
+            handle.Dispose();
+            throw Failure("CreateFile", error);
+        }
+        try
+        {
+            return new FileStream(handle, FileAccess.Read);
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+    }
+}
+'@
+
+<#
+.SYNOPSIS
+Opens a file for reading with the backup privilege, or throws the Windows
+error. The C# is compiled here, so only a run that needs it pays for it.
+#>
+function Open-FogBackupFile {
+    param([string]$Path)
+    if ($null -eq ('FogBackupFile' -as [type])) {
+        Add-Type -TypeDefinition $script:FogBackupSource
+    }
+    return [FogBackupFile]::OpenRead($Path)
+}
+
+<#
+.SYNOPSIS
+The first bytes of a file, or $null when they cannot be read.
+.DESCRIPTION
+The access list of hiberfil.sys gives SYSTEM no read right on Windows 11, so
+an open that fails is tried again as a backup program does it. The file, its
+access list and its owner are never changed.
+#>
 function Read-FogFileHead {
     param([string]$Path, [int]$Length)
     $fs = $null
     try {
-        $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        try {
+            $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        } catch {
+            Write-FogLog "  $Path did not open ($($_.Exception.GetBaseException().Message)); trying with the backup privilege."
+            $fs = Open-FogBackupFile $Path
+        }
         $buf = New-Object byte[] $Length
         $got = $fs.Read($buf, 0, $Length)
-        if ($got -lt $Length) {
-            $short = New-Object byte[] $got
-            [Array]::Copy($buf, $short, $got)
-            return , $short
-        }
+        # Too few bytes answer nothing, so the capture stops.
+        if ($got -lt $Length) { throw "only $got of $Length bytes" }
         return , $buf
     } catch {
+        Write-FogLog "  Could not read ${Path}: $($_.Exception.GetBaseException().Message)"
         return $null
     } finally {
         if ($null -ne $fs) { $fs.Dispose() }
@@ -1428,10 +1835,10 @@ function Invoke-FogNative {
 
 <#
 .SYNOPSIS
-Runs diskpart with a script; stops the task on a non-zero exit.
+Runs diskpart with a script and logs its output. Returns @{ Exit; Out }.
 #>
-function Invoke-FogDiskpart {
-    param([string]$Script, [string]$What)
+function Invoke-FogDiskpartRun {
+    param([string]$Script)
     # PowerShell 5.1 turns a native stderr line into a terminating error
     # under Stop; Continue keeps it a line, and the exit code decides.
     $ErrorActionPreference = 'Continue'
@@ -1440,9 +1847,19 @@ function Invoke-FogDiskpart {
     $out = @(& diskpart.exe /s $file 2>&1 | ForEach-Object { [string]$_ })
     $rc = $LASTEXITCODE
     $out | ForEach-Object { Add-Content -LiteralPath $script:FogLog -Value "  diskpart: $_" }
-    if (0 -ne $rc) {
-        $tail = (@($out) | Select-Object -Last 5) -join ' / '
-        Stop-FogTask "diskpart failed to $What (exit $rc): $tail"
+    return @{ Exit = $rc; Out = $out }
+}
+
+<#
+.SYNOPSIS
+Runs diskpart with a script; stops the task on a non-zero exit.
+#>
+function Invoke-FogDiskpart {
+    param([string]$Script, [string]$What)
+    $run = Invoke-FogDiskpartRun $Script
+    if (0 -ne $run.Exit) {
+        $tail = (@($run.Out) | Select-Object -Last 5) -join ' / '
+        Stop-FogTask "diskpart failed to $What (exit $($run.Exit)): $tail"
     }
 }
 
@@ -1478,13 +1895,101 @@ function Invoke-FogDism {
 
 <#
 .SYNOPSIS
+The URL of one file of the image on the node.
+#>
+function Get-FogContentFileUrl {
+    param([string]$Name)
+    return $script:FogInfo['fogcontenturl'] + '?op=file&imageid=' + [Uri]::EscapeDataString($script:FogInfo['imgid']) + '&path=' + [Uri]::EscapeDataString($Name)
+}
+
+<#
+.SYNOPSIS
+The size of the whole file that an answer to a one-byte request names: the
+total of Content-Range in a 206, Content-Length in a 200. -1 means that the
+answer does not say (#3574).
+#>
+function Get-FogAnswerFileSize {
+    param([int]$Code, [string]$ContentRange, [long]$ContentLength)
+    if (206 -eq $Code -and $ContentRange -match '\A\s*bytes\s+[0-9]+-[0-9]+/([0-9]{1,18})\s*\z') {
+        return [long]$Matches[1]
+    }
+    if (200 -eq $Code -and $ContentLength -ge 0) {
+        return $ContentLength
+    }
+    return [long]-1
+}
+
+<#
+.SYNOPSIS
+Stops the task when the node cannot send a file, or has it with another size
+than the manifest. It reads one byte.
+.DESCRIPTION
+The deploy calls it just before it clears the disk. The manifest says that
+the node has the file, not that its web server can read it now, nor that it
+is still the same file (#3574). An answer with no size does not stop the
+deploy: Save-FogContentFile checks the size and the SHA-256 after the
+download.
+#>
+function Assert-FogContentFile {
+    param([string]$Name, [long]$Size)
+    $url = Get-FogContentFileUrl $Name
+    for ($try = 1; ; $try++) {
+        $code = 0
+        $read = $false
+        $total = [long]-1
+        $why = 'the answer was empty'
+        $req = New-FogRequest $url 'GET' ([string]$script:FogInfo['fogcontentpin']) 60
+        $req.Headers['Authorization'] = 'Bearer ' + $script:FogInfo['fogcontenttoken']
+        $req.AddRange(0, 0)
+        try {
+            $resp = $req.GetResponse()
+            $code = [int]$resp.StatusCode
+            $read = $resp.GetResponseStream().ReadByte() -ge 0
+            try {
+                $total = Get-FogAnswerFileSize $code ([string]$resp.Headers['Content-Range']) $resp.ContentLength
+            } catch {
+                $total = [long]-1
+            }
+        } catch [Net.WebException] {
+            $why = $_.Exception.Message
+            if ($null -ne $_.Exception.Response) {
+                $code = [int]$_.Exception.Response.StatusCode
+            }
+        } catch {
+            $why = $_.Exception.Message
+        } finally {
+            # Not Close(): that reads the rest of a 200 answer, the whole file.
+            $req.Abort()
+        }
+        if (0 -ne $code -and @(200, 206) -notcontains $code) {
+            Stop-FogTask "The storage node cannot send $Name (HTTP $code). The disk was not changed."
+        }
+        if ($read) {
+            if ($total -lt 0) {
+                Write-FogLog "  The storage node did not say the size of $Name; it is checked after the download."
+            } elseif ($total -ne $Size) {
+                Stop-FogTask "$Name on the storage node has $total bytes, and the manifest says $Size. The disk was not changed."
+            }
+            return
+        }
+        try { Assert-FogPinSeen $req } catch { Stop-FogTask "$($_.Exception.Message) The disk was not changed." }
+        if ($try -ge 3) {
+            Stop-FogTask "Could not read $Name from the storage node. The disk was not changed."
+        }
+        Write-FogLog "  $Name check failed ($why); retrying"
+        Start-Sleep -Seconds (5 * $try)
+    }
+}
+
+<#
+.SYNOPSIS
 GETs one file from the node into Path, checking its size and SHA-256
 against the manifest as it arrives. Resumes with Range after a failure
 when the server sends Accept-Ranges: bytes, else starts the file again.
 #>
 function Save-FogContentFile {
     param([string]$Name, [hashtable]$Want, [string]$Path, [switch]$Progress)
-    $url = $script:FogInfo['fogcontenturl'] + '?op=file&imageid=' + [Uri]::EscapeDataString($script:FogInfo['imgid']) + '&path=' + [Uri]::EscapeDataString($Name)
+    $url = Get-FogContentFileUrl $Name
     $pin = [string]$script:FogInfo['fogcontentpin']
     $size = [long]$Want.Size
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -1563,6 +2068,7 @@ function Save-FogContentFile {
 }
 
 function Get-FogManifestFiles {
+    param([bool]$Imported = $false)
     $url = $script:FogInfo['fogcontenturl'] + '?op=manifest&imageid=' + [Uri]::EscapeDataString($script:FogInfo['imgid'])
     # The raw bytes, not Get-FogAnswer's text: their SHA-256 is checked.
     for ($try = 1; ; $try++) {
@@ -1593,27 +2099,265 @@ function Get-FogManifestFiles {
     } finally {
         $resp.Close()
     }
-    $m = Test-FogManifest $body ([string]$script:FogInfo['fogcontentmanifest'])
+    $m = Test-FogManifest $body ([string]$script:FogInfo['fogcontentmanifest']) $Imported
     if ('' -ne $m.Error) { Stop-FogTask $m.Error }
     return $m.Files
 }
 
 # ----------------------------------------------------------------- deploy
 
+<#
+.SYNOPSIS
+Writes a prompt and reads one line from the keyboard, or $null after
+Seconds. Throws when there is no console.
+#>
+function Read-FogLine {
+    param([string]$Prompt, [int]$Seconds)
+    Write-Host $Prompt -NoNewline
+    # An earlier key press must not answer this prompt.
+    while ([Console]::KeyAvailable) {
+        [void][Console]::ReadKey($true)
+    }
+    $line = ''
+    # A Stopwatch, not the clock: WinPE can set the clock at any time.
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    while ($watch.Elapsed.TotalSeconds -lt $Seconds) {
+        if (-not [Console]::KeyAvailable) {
+            Start-Sleep -Milliseconds 50
+            continue
+        }
+        $key = [Console]::ReadKey($true)
+        if ([ConsoleKey]::Enter -eq $key.Key) {
+            Write-Host ''
+            return $line
+        }
+        if ([ConsoleKey]::Backspace -eq $key.Key) {
+            if ($line.Length -gt 0) {
+                $line = $line.Substring(0, $line.Length - 1)
+                Write-Host "`b `b" -NoNewline
+            }
+        } elseif (-not [char]::IsControl($key.KeyChar)) {
+            $line += $key.KeyChar
+            Write-Host $key.KeyChar -NoNewline
+        }
+    }
+    Write-Host ''
+    return $null
+}
+
+<#
+.SYNOPSIS
+The disk this deploy writes: the person at the computer chooses it when the
+task asks for that, else Select-FogDisk does. Returns @{ Disk; Error }.
+#>
+function Get-FogDeployDisk {
+    $disks = @(Get-Disk)
+    $pool = @(Get-FogDiskPool $disks)
+    $fdrive = [string]$script:FogInfo['fdrive']
+    if (Test-FogAskDisk ([string]$script:FogInfo['diskselect']) $pool $fdrive) {
+        return Select-FogDiskByMenu $pool { param([string]$prompt) Read-FogLine $prompt 300 } ([string]$script:FogInfo['imagename'])
+    }
+    return Select-FogDisk $disks $fdrive
+}
+
+<#
+.SYNOPSIS
+The size of a file, or 0 when it is missing. winre.wim is a hidden system
+file, so -Force.
+#>
+function Get-FogFileSize {
+    param([string]$Path)
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($item -isnot [IO.FileInfo]) { return [long]0 }
+    return [long]$item.Length
+}
+
+<#
+.SYNOPSIS
+Whether WinPE uses a drive letter. Not Test-Path: it can answer false for a
+letter whose volume cannot be read.
+#>
+function Test-FogDriveLetter {
+    param([string]$Letter)
+    return @([IO.DriveInfo]::GetDrives() | Where-Object { "${Letter}:\" -eq $_.Name }).Count -gt 0
+}
+
+<#
+.SYNOPSIS
+Copies winre.wim to the recovery partition. A copy, not a move: a failed
+step then leaves Windows as the image had it.
+.DESCRIPTION
+A new NTFS volume lets every user change its files. \Recovery first gets
+full access for Administrators and SYSTEM only, with no inherited entry, and
+all that goes into it inherits this. By SID, because Windows translates the
+account names.
+#>
+function Copy-FogRecoveryFile {
+    $null = New-Item -ItemType Directory -Force -Path 'R:\Recovery'
+    $out = Invoke-FogNative icacls.exe @('R:\Recovery', '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F')
+    if (0 -ne $LASTEXITCODE) {
+        throw "icacls failed (exit $LASTEXITCODE): $($out -join ' / ')"
+    }
+    $null = New-Item -ItemType Directory -Force -Path 'R:\Recovery\WindowsRE'
+    Copy-Item -LiteralPath 'W:\Windows\System32\Recovery\winre.wim' -Destination 'R:\Recovery\WindowsRE\winre.wim' -Force
+}
+
+<#
+.SYNOPSIS
+Runs one step of Add-FogRecovery. An exception is logged, and the step then
+gives $Failed.
+#>
+function Invoke-FogRecoveryStep {
+    param([scriptblock]$Do, $Failed)
+    try {
+        return (& $Do)
+    } catch {
+        Write-FogLog "  recovery partition: $($_.Exception.Message)"
+        return $Failed
+    }
+}
+
+<#
+.SYNOPSIS
+Takes back what a failed step of Add-FogRecovery did. Every script runs,
+whatever the one before it did. Returns the sentence that the warning gets
+when Windows did not get the space back, or ''.
+.DESCRIPTION
+-NoLetter: the create script failed, so R was never given to the new
+partition and can be another volume. No script may then select it.
+#>
+function Undo-FogRecovery {
+    param([switch]$NoLetter)
+    $scripts = @(New-FogRecoveryUndo)
+    if ($NoLetter) { $scripts = @($scripts[0], $scripts[2]) }
+    $exit = -1
+    foreach ($text in $scripts) {
+        $exit = Invoke-FogRecoveryStep { (Invoke-FogDiskpartRun $text).Exit } -1
+        Write-FogLog "  undo: $(($text -split "`r`n")[0..1] -join ', '): diskpart exit $exit"
+    }
+    if (0 -ne $exit) { return ' Some disk space was not given back to Windows.' }
+    return ''
+}
+
+<#
+.SYNOPSIS
+The last step of a deploy with the recovery partition option (#3578): the
+staging partition becomes more Windows and a recovery partition with WinRE.
+.DESCRIPTION
+Windows is installed when this runs, so a failed step gives a warning and
+the deploy finishes. Before the create script, a failure ends in the plain
+finish. From there to reagentc /setreimage, it is undone. After that Windows
+points at the partition, so it stays.
+Not checked: the word "Enabled". /info may show Disabled here, and the words
+are translated. The exit code of reagentc /enable is the check.
+#>
+function Add-FogRecovery {
+    param([int]$DiskNumber, [string]$Firmware, [long]$StagingMiB)
+    $reagentc = 'W:\Windows\System32\reagentc.exe'
+    $why = ''
+    $bytes = [long](Invoke-FogRecoveryStep { Get-FogFileSize 'W:\Windows\System32\Recovery\winre.wim' } 0)
+    $recoveryMiB = Get-FogRecoveryMiB $bytes
+    if ($bytes -lt 1) {
+        $why = 'No recovery partition was made: the image has no winre.wim in \Windows\System32\Recovery. Windows is installed.'
+    } elseif (Invoke-FogRecoveryStep { Test-FogDriveLetter 'R' } $true) {
+        $why = 'No recovery partition was made: drive letter R: is in use in WinPE. Windows is installed.'
+    } elseif ($recoveryMiB -ge $StagingMiB) {
+        $why = 'No recovery partition was made: winre.wim is too large for the reserved space. Windows is installed.'
+    }
+    if ('' -ne $why) {
+        Invoke-FogDiskpart (New-FogDiskpartFinish) 'remove the staging partition'
+        Send-FogWarning $why
+        return
+    }
+    Write-FogLog "Making the recovery partition ($recoveryMiB MiB)."
+    $exit = Invoke-FogRecoveryStep { (Invoke-FogDiskpartRun (New-FogRecoveryCreate $DiskNumber $StagingMiB $recoveryMiB)).Exit } -1
+    if (0 -ne $exit) {
+        $left = Undo-FogRecovery -NoLetter
+        Send-FogWarning "No recovery partition was made: diskpart failed (exit $exit). Windows is installed.$left"
+        return
+    }
+    $copied = Invoke-FogRecoveryStep {
+        Copy-FogRecoveryFile
+        $bytes -eq (Get-FogFileSize 'R:\Recovery\WindowsRE\winre.wim')
+    } $false
+    if (-not $copied) {
+        $left = Undo-FogRecovery
+        Send-FogWarning "No recovery partition was made: winre.wim could not be copied. Windows is installed.$left"
+        return
+    }
+    $exit = Invoke-FogRecoveryStep {
+        $out = Invoke-FogNative $reagentc @('/setreimage', '/path', 'R:\Recovery\WindowsRE', '/target', 'W:\Windows')
+        $rc = $LASTEXITCODE
+        Write-FogLog "  reagentc /setreimage: $($out -join ' / ')"
+        $rc
+    } -1
+    if (0 -ne $exit) {
+        $left = Undo-FogRecovery
+        Send-FogWarning "No recovery partition was made: reagentc failed (exit $exit). Windows is installed.$left"
+        return
+    }
+    $known = Invoke-FogRecoveryStep {
+        $out = (Invoke-FogNative $reagentc @('/info', '/target', 'W:\Windows')) -join "`n"
+        $rc = $LASTEXITCODE
+        Write-FogLog "  reagentc /info: $out"
+        0 -eq $rc -and ((Test-FogRecoveryPath $out) -or
+            (Test-FogRecoveryPath ([IO.File]::ReadAllText('W:\Windows\System32\Recovery\ReAgent.xml'))))
+    } $false
+    if (-not $known) {
+        Send-FogWarning 'The recovery partition was made, but FOG could not confirm that Windows uses it. Run reagentc /info in Windows.'
+    }
+    # An image without sysprep has no setup phase that enables WinRE. From
+    # WinPE, reagentc enables it for the loader entry that bcdboot wrote.
+    $exit = Invoke-FogRecoveryStep {
+        $store = 'S:\EFI\Microsoft\Boot\BCD'
+        if ('BIOS' -eq $Firmware) { $store = 'S:\Boot\BCD' }
+        # /v shows each identifier as a GUID; the first one is the entry's own.
+        $out = (Invoke-FogNative bcdedit.exe @('/store', $store, '/enum', '{default}', '/v')) -join "`n"
+        $guid = [regex]::Match($out, '\{[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\}').Value
+        if ('' -eq $guid) { throw "no loader entry in ${store}: $out" }
+        $out = Invoke-FogNative $reagentc @('/enable', '/osguid', $guid)
+        $rc = $LASTEXITCODE
+        Write-FogLog "  reagentc /enable /osguid ${guid}: $($out -join ' / ')"
+        $rc
+    } -1
+    if (0 -ne $exit) {
+        Send-FogWarning "The recovery partition was made, but Windows RE was not enabled (exit $exit). Run reagentc /enable as administrator in Windows."
+    }
+    $exit = Invoke-FogRecoveryStep { (Invoke-FogDiskpartRun (New-FogRecoveryMark $Firmware)).Exit } -1
+    if (0 -ne $exit) {
+        Send-FogWarning "The recovery partition was made, but it could not be hidden (diskpart exit $exit)."
+    }
+}
+
 function Invoke-FogDeploy {
-    $files = Get-FogManifestFiles
-    Save-FogContentFile 'image.json' $files['image.json'] 'X:\fog-image.json'
-    $parsed = ConvertFrom-FogImageJson ([IO.File]::ReadAllText('X:\fog-image.json'))
-    if ('' -ne $parsed.Error) { Stop-FogTask $parsed.Error }
-    if ([long]$files['image.wim'].Size -ne $parsed.Image.WimBytes) {
-        Stop-FogTask 'image.json and the manifest disagree on the size of image.wim; the disk was not changed.'
+    # Exactly 1. An older server sends no key, and the option is then off.
+    $recovery = '1' -ceq [string]$script:FogInfo['wimrecovery']
+    $index = Get-FogWimIndex ([string]$script:FogInfo['wimindex'])
+    $imported = Get-FogImportedBytes ([string]$script:FogInfo['wimappliedbytes'])
+    if (0 -eq $index -or -1 -eq $imported) {
+        Stop-FogTask 'The server sent WIM values that the script does not read; the disk was not changed.'
+    }
+    $files = Get-FogManifestFiles ($imported -gt 0)
+    if ($imported -gt 0) {
+        # An image.json here is from an old capture, not from this file.
+        $image = @{ WimBytes = [long]$files['image.wim'].Size; AppliedBytes = $imported }
+    } else {
+        # A capture has one index.
+        $index = 1
+        Save-FogContentFile 'image.json' $files['image.json'] 'X:\fog-image.json'
+        $parsed = ConvertFrom-FogImageJson ([IO.File]::ReadAllText('X:\fog-image.json'))
+        if ('' -ne $parsed.Error) { Stop-FogTask $parsed.Error }
+        $image = $parsed.Image
+        if ([long]$files['image.wim'].Size -ne $image.WimBytes) {
+            Stop-FogTask 'image.json and the manifest disagree on the size of image.wim; the disk was not changed.'
+        }
     }
     $firmware = Get-FogFirmware
-    $pick = Select-FogDisk @(Get-Disk) ([string]$script:FogInfo['fdrive'])
+    $pick = Get-FogDeployDisk
     if ('' -ne $pick.Error) { Stop-FogTask $pick.Error }
     $disk = $pick.Disk
     Write-FogLog "Target: disk $($disk.Number) $($disk.FriendlyName), $($disk.Size) bytes, $($disk.BusType), $firmware"
-    $plan = Get-FogDeployPlan $firmware ([long]$disk.Size) $parsed.Image
+    $plan = Get-FogDeployPlan $firmware ([long]$disk.Size) $image -Recovery:$recovery
     if ('' -ne $plan.Error) { Stop-FogTask $plan.Error }
     foreach ($letter in 'S', 'T', 'W') {
         if (Test-Path -LiteralPath "${letter}:\") {
@@ -1621,6 +2365,7 @@ function Invoke-FogDeploy {
         }
     }
     Wait-FogDebug
+    Assert-FogContentFile 'image.wim' ([long]$files['image.wim'].Size)
     # Re-read the disk just before clean: a disk that appeared or changed
     # since the choice stops the deploy.
     $again = $null
@@ -1633,17 +2378,21 @@ function Invoke-FogDeploy {
     Invoke-FogDiskpart (New-FogDiskpartScript ([int]$disk.Number) $firmware $plan.StagingMiB) 'partition the disk'
     Write-FogLog 'Downloading image.wim.'
     Save-FogContentFile 'image.wim' $files['image.wim'] 'T:\image.wim' -Progress
-    Send-FogProgress $parsed.Image.WimBytes $parsed.Image.WimBytes -Force
+    Send-FogProgress $image.WimBytes $image.WimBytes -Force
     Write-FogLog 'Applying image.wim.'
     $script:FogStarted = [DateTime]::UtcNow
-    Invoke-FogDism @('/Apply-Image', '/ImageFile:T:\image.wim', '/Index:1', '/ApplyDir:W:\') $parsed.Image.AppliedBytes 0 'apply the image'
-    Send-FogProgress $parsed.Image.AppliedBytes $parsed.Image.AppliedBytes -Force
+    Invoke-FogDism @('/Apply-Image', '/ImageFile:T:\image.wim', "/Index:$index", '/ApplyDir:W:\') $image.AppliedBytes 0 'apply the image'
+    Send-FogProgress $image.AppliedBytes $image.AppliedBytes -Force
     Write-FogLog 'Writing the boot files.'
     $out = Invoke-FogNative bcdboot.exe @('W:\Windows', '/s', 'S:', '/f', $firmware)
     if (0 -ne $LASTEXITCODE) {
         Stop-FogTask "bcdboot failed (exit $LASTEXITCODE): $($out -join ' ')"
     }
-    Invoke-FogDiskpart (New-FogDiskpartFinish) 'remove the staging partition'
+    if ($recovery) {
+        Add-FogRecovery ([int]$disk.Number) $firmware $plan.StagingMiB
+    } else {
+        Invoke-FogDiskpart (New-FogDiskpartFinish) 'remove the staging partition'
+    }
 }
 
 # ---------------------------------------------------------------- capture
@@ -1775,6 +2524,75 @@ function Send-FogUploadPass {
     Stop-FogTask "The commit of $Name did not finish."
 }
 
+<#
+.SYNOPSIS
+The recovery partitions of the source disk that hold a winre.wim, one
+@{ Number; Path; Bytes } for each (#3676).
+.DESCRIPTION
+Only reads. The path is the volume path, so the partition gets no drive
+letter, and the file is opened as a backup program does it: it is a hidden
+system file, and Windows PowerShell 5.1 does not read every \\?\ path. A
+partition that cannot be read, such as a locked BitLocker volume, does not
+count.
+#>
+function Get-FogRecoveryWinre {
+    param([object[]]$Parts)
+    foreach ($p in $Parts) {
+        # The recovery type of a GPT disk, then of an MBR disk.
+        if ('de94bba4-06d1-4d40-a16a-bfd50179d6ac' -ne ([string]$p.GptType).Trim('{', '}') -and 0x27 -ne $p.MbrType) { continue }
+        $in = $null
+        try {
+            $volume = @($p.AccessPaths | Where-Object { ([string]$_).StartsWith('\\?\Volume{', [StringComparison]::OrdinalIgnoreCase) })
+            if (0 -eq $volume.Count) { throw 'it has no volume path' }
+            $path = $volume[0].TrimEnd('\') + '\Recovery\WindowsRE\winre.wim'
+            $in = Open-FogBackupFile $path
+            if ($in.Length -lt 1) { throw 'winre.wim is empty' }
+            @{ Number = $p.PartitionNumber; Path = $path; Bytes = [long]$in.Length }
+        } catch {
+            Write-FogLog "  No winre.wim from recovery partition $($p.PartitionNumber): $($_.Exception.GetBaseException().Message)"
+        } finally {
+            if ($null -ne $in) { $in.Dispose() }
+        }
+    }
+}
+
+<#
+.SYNOPSIS
+Copies winre.wim from the recovery partition to the Windows volume (#3676).
+Returns whether the copy is there. A failure is a warning, never fatal.
+.DESCRIPTION
+The copy gets its name last. A power cut can then leave a whole winre.wim or
+none, and the next capture can trust the one it finds. PartFile must be in the
+folder of To: a file keeps the access list of the folder it was made in, and
+the deployed computers get this one.
+#>
+function Copy-FogWinreFromRecovery {
+    param([hashtable]$From, [string]$PartFile, [string]$To)
+    Write-FogLog "Taking winre.wim from the recovery partition (partition $($From.Number))."
+    $in = $null
+    $out = $null
+    try {
+        try {
+            $in = Open-FogBackupFile $From.Path
+            $out = New-Object IO.FileStream($PartFile, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+            $in.CopyTo($out, 1048576)
+            $out.Flush($true)
+        } finally {
+            if ($null -ne $in) { $in.Dispose() }
+            if ($null -ne $out) { $out.Dispose() }
+        }
+        $got = Get-FogFileSize $PartFile
+        if ($got -ne $From.Bytes) { throw "the copy has $got of $($From.Bytes) bytes" }
+        [IO.File]::Move($PartFile, $To)
+        return $true
+    } catch {
+        $why = $_.Exception.GetBaseException().Message
+        try { [IO.File]::Delete($PartFile) } catch { Write-FogLog "  Could not remove ${PartFile}: $($_.Exception.GetBaseException().Message)" }
+        Send-FogWarning "winre.wim could not be copied from the recovery partition ($why), so a deploy of this image makes no recovery partition."
+        return $false
+    }
+}
+
 function Invoke-FogCapture {
     $firmware = Get-FogFirmware
     $pick = Select-FogDisk @(Get-Disk) ([string]$script:FogInfo['fdrive'])
@@ -1789,6 +2607,19 @@ function Invoke-FogCapture {
     }
     $letter = [string]$windows[0].DriveLetter
     Write-FogLog "Source: disk $($disk.Number) $($disk.FriendlyName), Windows on ${letter}:"
+    $winrePath = "${letter}:\Windows\System32\Recovery\winre.wim"
+    # The winre.wim that this capture takes from the recovery partition, or $null.
+    $winre = $null
+    if ('1' -ceq [string]$script:FogInfo['wimrecovery'] -and (Get-FogFileSize $winrePath) -lt 1) {
+        $found = @(Get-FogRecoveryWinre $parts)
+        if (1 -eq $found.Count) {
+            $winre = $found[0]
+        } else {
+            $several = ''
+            if ($found.Count -gt 1) { $several = " $($found.Count) recovery partitions of the disk have one, and FOG cannot tell which one is right." }
+            Send-FogWarning "This Windows volume has no winre.wim, so a deploy of this image makes no recovery partition.$several"
+        }
+    }
     # The capture safety guard: every partition's first sector, and the
     # hibernation file.
     $sector = [int]$disk.LogicalSectorSize
@@ -1806,23 +2637,37 @@ function Invoke-FogCapture {
     $offline = Get-FogOfflineRefusal (Invoke-FogNative cmd.exe @('/c', "dir /s /b /a:o ${letter}:\ 2>nul"))
     if ('' -ne $offline) { Stop-FogTask $offline }
     # A capture that failed leaves its WIM here while cmd.exe waits for the
-    # technician. These folders are the script's own; remove them before the
-    # space check, so a second run neither counts nor collides with them.
+    # technician. These folders are the script's own, and so is the part of a
+    # winre.wim that a power cut left. Remove them before the space check, so
+    # a second run neither counts nor collides with them.
     $cap = "${letter}:\fog-capture"
     $scratch = "${letter}:\fog-scratch"
-    Remove-Item -LiteralPath $cap, $scratch -Recurse -Force -ErrorAction SilentlyContinue
+    $partFile = "$winrePath.fog"
+    Remove-Item -LiteralPath $cap, $scratch, $partFile -Recurse -Force -ErrorAction SilentlyContinue
     $vol = Get-Volume -DriveLetter $letter
     $used = [long]$vol.Size - [long]$vol.SizeRemaining
     $space = Get-FogCaptureSpaceRefusal ([long]$vol.SizeRemaining) $used
     if ('' -ne $space) { Stop-FogTask $space }
+    if ($null -ne $winre -and '' -ne (Get-FogCaptureSpaceRefusal ([long]$vol.SizeRemaining - $winre.Bytes) ($used + $winre.Bytes))) {
+        Send-FogWarning "The Windows volume has no room for a copy of winre.wim ($($winre.Bytes) bytes) from the recovery partition, so a deploy of this image makes no recovery partition."
+        $winre = $null
+    }
     Wait-FogDebug
     if ($safety.DeleteHiberfil) {
         Write-FogLog 'Deleting hiberfil.sys (FOG_CAPTUREIGNOREPAGEHIBER).'
-        Remove-Item -LiteralPath $hiberPath -Force
+        # Windows gives this file the delete right only. Remove-Item -Force
+        # changes its attributes first, which needs one more right.
+        [IO.File]::Delete($hiberPath)
     }
+    # Whether the winre.wim on the Windows volume is the copy of this capture.
+    $copied = $false
     try {
         New-Item -ItemType Directory -Force -Path $cap, $scratch | Out-Null
-        [IO.File]::WriteAllText('X:\fog-excl.ini', (New-FogDismExclusion), [Text.Encoding]::Unicode)
+        if ($null -ne $winre) {
+            $copied = Copy-FogWinreFromRecovery $winre $partFile $winrePath
+            if ($copied) { $used += $winre.Bytes }
+        }
+        [IO.File]::WriteAllText('X:\fog-excl.ini', (New-FogDismExclusion -ReAgent:$copied), [Text.Encoding]::Unicode)
         $name = ([string]$script:FogInfo['imagename']) -replace '[^A-Za-z0-9 ._-]', '_'
         if ('' -eq $name.Trim()) { $name = 'FOG image' }
         Send-FogProgress 0 $used $used -Force
@@ -1845,7 +2690,10 @@ function Invoke-FogCapture {
         Send-FogUploadFile "$cap\image.json" 'image.json' $used
         Send-FogProgress $wimBytes $wimBytes $used -Force
     } finally {
-        Remove-Item -LiteralPath $cap, $scratch -Recurse -Force -ErrorAction SilentlyContinue
+        if ($copied) {
+            try { [IO.File]::Delete($winrePath) } catch { Write-FogLog "  Could not remove ${winrePath}: $($_.Exception.GetBaseException().Message)" }
+        }
+        Remove-Item -LiteralPath $cap, $scratch, $partFile -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -1878,6 +2726,30 @@ function Test-FogFastStartup {
 
 # ------------------------------------------------------------------- main
 
+<#
+.SYNOPSIS
+Writes one DWORD under HKLM, and makes the keys that are missing.
+#>
+function Set-FogRegistryDword {
+    param([string]$Key, [string]$Name, [int]$Value)
+    [Microsoft.Win32.Registry]::SetValue("HKEY_LOCAL_MACHINE\$Key", $Name, $Value, [Microsoft.Win32.RegistryValueKind]::DWord)
+}
+
+<#
+.SYNOPSIS
+Stops the download of Microsoft's root certificate list, which Windows does
+inside a request to FOG; some first requests took 15 seconds. WinPE runs from
+RAM, so the value is gone at the next boot. A failure is logged, never fatal.
+#>
+function Disable-FogRootUpdate {
+    # Trust does not change: $script:FogPinCallback checks the pin of every request, and the root store decides nothing.
+    try {
+        Set-FogRegistryDword 'SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot' 'DisableRootAutoUpdate' 1
+    } catch {
+        Write-FogLog "  Could not turn off the root certificate update: $($_.Exception.GetBaseException().Message)"
+    }
+}
+
 function Invoke-FogMain {
     $null = New-Item -ItemType File -Force -Path $script:FogLog
     Write-FogLog "FOG WinPE script, protocol $script:FogProtocol, PowerShell $($PSVersionTable.PSVersion)"
@@ -1897,6 +2769,7 @@ function Invoke-FogMain {
     }
     $script:FogPin = [string]$ini['pin']
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Disable-FogRootUpdate
     Wait-FogNetwork
     $script:FogMacs = Get-FogMacList
     $resolve = {

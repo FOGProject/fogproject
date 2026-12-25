@@ -57,13 +57,36 @@ interface ImagePullSource
     public function eligible(): bool;
 
     /**
+     * Whether a file that is in the image folder already stops the pull.
+     *
+     * @return bool true: the pull changes nothing and calls foundLocalFiles()
+     */
+    public function keepsLocalFiles(): bool;
+
+    /**
+     * Records that the pull stopped for files in the image folder.
+     *
+     * @return void
+     */
+    public function foundLocalFiles(): void;
+
+    /**
+     * The edition that the pulled image.wim must hold (#3577). The child reads
+     * the file before the move and refuses the pull without it.
+     *
+     * @return array|null ['index', 'appliedBytes' (0 for a FOG capture)];
+     *                    null when this pull has no WIM file to check
+     */
+    public function wimEdition(): ?array;
+
+    /**
      * Called when every file is staged and before the move phase.
      *
      * @param bool $changes True when the move changes the image folder: a
      *                      staged file to move or an extra file to delete.
      *
-     * @return bool false: the move must wait (the image is in use), and the
-     *              staged files stay
+     * @return bool false: nothing may move, because the image is in use or
+     *              changed on this server
      */
     public function beforeMove(bool $changes): bool;
 
@@ -75,6 +98,7 @@ interface ImagePullSource
      * @param array $stats      started, readAt, fetched, kept.
      *
      * @return string done, or stopped when the source is no longer eligible
+     *                or the image changed on this server
      */
     public function done(int $generation, array $files, array $stats): string;
 

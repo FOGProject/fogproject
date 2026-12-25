@@ -22,7 +22,9 @@
  *    and report-token.test.php);
  *  - edge input: engine=WIM, an empty engine, an unknown engine, an array,
  *    engine=wim in the query string only, a WIM multicast;
- *  - FOS is unchanged: a Partclone task with no engine gets its reply.
+ *  - FOS is unchanged: a Partclone task with no engine gets its reply;
+ *  - Quick Registration: the refusal comes before the samebootok answer, so
+ *    a FOS that registered the host restarts, and WinPE boots next.
  *
  * The read and upload tokens: an admitted WinPE call reaches
  * ContentToken::forTask() and UploadToken::forTask() with content=1 and
@@ -65,10 +67,11 @@ $winpe = ['engine' => 'wim', 'winpever' => '1'];
  * @param array $post   the POST body of the hostinfo.php request
  * @param array $get    query keys added to report=1, content=1, contentup=1
  * @param array $extra  more image fields
+ * @param array $task   more task fields
  *
  * @return array [fields or null, refusal or null, hashes]
  */
-function wimHostinfo(array $type, $engine, array $post, array $get = [], array $extra = [])
+function wimHostinfo(array $type, $engine, array $post, array $get = [], array $extra = [], array $task = [])
 {
     $image = parityImage(
         $extra + (null === $engine ? [] : ['engine' => $engine, 'isEnabled' => 1])
@@ -77,7 +80,7 @@ function wimHostinfo(array $type, $engine, array $post, array $get = [], array $
     $scenario = parityScenario(
         $type,
         [],
-        [
+        $task + [
             'image' => $image,
             'readTokenHash' => $old,
             'reportTokenHash' => $old,
@@ -256,6 +259,111 @@ foreach (['capture' => PARITY_CAPTURE, 'deploy' => PARITY_DEPLOY] as $name => $t
         is_array($fields) && !array_key_exists('wimcompress', $fields)
     );
 }
+
+// ----- the index and the applied size of a WIM file (#3574)
+
+$imported = ['wimIndex' => 6, 'wimAppliedBytes' => 20000000000];
+list($fields) = wimHostinfo(PARITY_DEPLOY, 'wim', $winpe, [], $imported);
+$t->check(
+    'an imported file sends its index and its applied size',
+    '6' === (string)($fields['wimindex'] ?? '') && '20000000000' === (string)($fields['wimappliedbytes'] ?? '')
+);
+foreach (['capture' => PARITY_CAPTURE, 'deploy' => PARITY_DEPLOY] as $name => $type) {
+    list($fields) = wimHostinfo($type, 'wim', $winpe, [], ['wimIndex' => 1, 'wimAppliedBytes' => 0]);
+    $t->check(
+        "a WIM $name of a captured image sends wimindex=1 and no wimappliedbytes",
+        '1' === (string)($fields['wimindex'] ?? '') && !array_key_exists('wimappliedbytes', $fields)
+    );
+    list($fields) = wimHostinfo($type, 'partclone', [], [], $imported);
+    $t->check(
+        "a Partclone $name sends neither",
+        is_array($fields) && !array_key_exists('wimindex', $fields) && !array_key_exists('wimappliedbytes', $fields)
+    );
+}
+
+// ----- a task of one edition of the file (#3571)
+
+$owner = ['path' => 'win11', 'generation' => 4, 'wimIndex' => 1, 'wimAppliedBytes' => 1000];
+list($plain) = wimHostinfo(PARITY_DEPLOY, 'wim', $winpe, [], $owner);
+$t->check(
+    'a task with no index of its own sends the index and the size of its image',
+    '1' === (string)($plain['wimindex'] ?? '') && '1000' === (string)($plain['wimappliedbytes'] ?? '')
+);
+list($fields, $refusal, $hashes) = wimHostinfo(
+    PARITY_DEPLOY,
+    'wim',
+    $winpe,
+    [],
+    $owner,
+    ['wimIndex' => 6, 'wimAppliedBytes' => 20000000000, 'wimGeneration' => 4]
+);
+$t->check(
+    'a task of an edition sends the index and the size of the task: ' . json_encode([$fields['wimindex'] ?? null, $refusal]),
+    '6' === (string)($fields['wimindex'] ?? '') && '20000000000' === (string)($fields['wimappliedbytes'] ?? '')
+);
+$t->check(
+    'and the file of the image that the task names',
+    is_array($fields) && $plain['img'] === $fields['img'] && $plain['imgid'] === $fields['imgid']
+);
+$t->check('it gets a report token', isset($fields['fogreporttoken']) && hash('sha256', $fields['fogreporttoken']) === $hashes['reportTokenHash']);
+// taskinfo=1: a boot menu chose the node, so hostinfo.php does not ask the
+// rule of the boot menu again. Its own check must refuse.
+foreach ([
+    'an import or a capture' => [5, []], 'a restore of an old generation' => [3, []],
+    'with a node of the boot menu, an import' => [5, ['taskinfo' => '1']],
+] as $what => list($generation, $get)) {
+    list($fields, $refusal, $hashes) = wimHostinfo(
+        PARITY_DEPLOY,
+        'wim',
+        $winpe + $get,
+        $get,
+        ['generation' => $generation] + $owner,
+        ['wimIndex' => 6, 'wimAppliedBytes' => 20000000000, 'wimGeneration' => 4]
+    );
+    $t->check(
+        "$what after the task was made: refused, and no token is written: " . json_encode($refusal),
+        null === $fields && false !== strpos((string)json_encode($refusal), 'The WIM file changed after this task was created. Create the task again.')
+        && $untouched($hashes)
+    );
+}
+
+// ----- the recovery partition option (#3578)
+
+foreach (['capture' => PARITY_CAPTURE, 'deploy' => PARITY_DEPLOY] as $name => $type) {
+    foreach ([1, '1'] as $value) {
+        list($fields) = wimHostinfo($type, 'wim', $winpe, [], ['wimRecovery' => $value]);
+        $t->check(
+            "a WIM $name with the option " . json_encode($value) . ' sends wimrecovery=1',
+            '1' === ($fields['wimrecovery'] ?? null)
+        );
+    }
+    foreach (['0' => ['wimRecovery' => 0], 'no value' => [], '2' => ['wimRecovery' => 2]] as $label => $image) {
+        list($fields) = wimHostinfo($type, 'wim', $winpe, [], $image);
+        $t->check(
+            "a WIM $name with the option at $label sends no wimrecovery",
+            is_array($fields) && !array_key_exists('wimrecovery', $fields)
+        );
+    }
+    list($fields) = wimHostinfo($type, 'partclone', [], [], ['wimRecovery' => 1]);
+    $t->check(
+        "a Partclone $name with the option on sends no wimrecovery",
+        is_array($fields) && !array_key_exists('wimrecovery', $fields)
+    );
+}
+
+// ----- Quick Registration: FOS is refused before it can keep running (#3575)
+
+// A FOS that has just registered asks hostinfo.php for the new WIM task. It
+// must be refused before the reply offers samebootok=1, so FOS restarts and
+// the next network boot starts WinPE. The harness starts after the line that
+// sets samebootok, so this reads the order in the source.
+$src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/hostinfo.php');
+$admit = strpos($src, 'ImagingEngine::assertAllowed($Image, false, $runner, ');
+$same = strpos($src, "'samebootok' =>");
+$t->check(
+    'hostinfo.php checks the runner before it answers samebootok',
+    false !== $admit && false !== $same && $admit < $same
+);
 
 // ----- the token mint is engine-blind: admission is the only gate
 

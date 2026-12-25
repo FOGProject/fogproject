@@ -16,16 +16,25 @@ namespace FOG\Items;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Boot\BootMenuBase;
 use FOG\Boot\UbootTftpSync;
+use FOG\Exception\ArchivePreparing;
+use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\ServerFault;
+use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\MulticastSessionAssociationManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareApproval;
+use FOG\Util\ImageArchiveStore;
+use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 
 /**
  * Handles the session in db.
@@ -81,8 +90,18 @@ class MulticastSession extends FOGController
         // from. NULL for an ordinary session (#2892). Last, so the grid
         // column positions of the fields above do not move.
         'nodeID' => 'msNodeID',
-        'parentID' => 'msParentID'
+        'parentID' => 'msParentID',
+        'archiveGeneration' => 'msArchiveGeneration',
+        // The site the session belongs to, NULL for all sites (#3535). Last,
+        // as above.
+        'siteID' => 'msSiteID'
     ];
+    /**
+     * A session keeps its archived generation and the site it was made for.
+     *
+     * @var array
+     */
+    protected $databaseFieldsInsertOnly = ['archiveGeneration', 'siteID'];
     /**
      * Additional Fields
      *
@@ -197,6 +216,10 @@ class MulticastSession extends FOGController
         return array_filter(
             $sessions,
             static function ($session) use ($hostID) {
+                // The session's own site refuses first (#3535).
+                if (!self::acceptsHost((int)$session->id, $hostID)) {
+                    return false;
+                }
                 $hosts = self::taskHostIDs((int)$session->id);
                 // No host, or a read that failed: not joined. A session of
                 // its own is always correct.
@@ -207,6 +230,309 @@ class MulticastSession extends FOGController
                     && 1 === count(array_unique(array_map('json_encode', $sites)));
             }
         );
+    }
+    /**
+     * The site of a session (#3535). The catch-all is every site, so it is
+     * not a session's site.
+     *
+     * @param int $sessionID The session.
+     *
+     * @return int|null The site id, 0 for all sites, null when the read
+     *                  failed.
+     */
+    public static function siteOf(int $sessionID): ?int
+    {
+        $res = self::$DB->query(
+            'SELECT `msSiteID` AS `site` FROM `multicastSessions` '
+            . 'WHERE `msID` = :ms',
+            [],
+            ['ms' => $sessionID]
+        );
+        $rows = false === $res->error
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : false;
+        if (!is_array($rows)) {
+            return null;
+        }
+        $site = (int)($rows[0]['site'] ?? 0);
+        return $site === SiteScope::catchAllID() ? 0 : $site;
+    }
+    /**
+     * May a host join this session (#3535)? A session with a site takes only
+     * a host of that site, or of no site. A read that fails answers no.
+     *
+     * @param int $sessionID The session.
+     * @param int $hostID    The host, 0 for a machine that is not registered.
+     *
+     * @return bool
+     */
+    public static function acceptsHost(int $sessionID, $hostID): bool
+    {
+        if (!SiteScope::sitesInUse()) {
+            return true;
+        }
+        $site = self::siteOf($sessionID);
+        if (!$site) {
+            return 0 === $site;
+        }
+        $sites = SiteScope::sitesOfHosts([(int)$hostID]);
+        if (null === $sites) {
+            return false;
+        }
+        $own = $sites[(int)$hostID] ?? [];
+        return !$own || in_array($site, $own, true);
+    }
+    /**
+     * The sites of the hosts a new session is made for (#3535). A caller that
+     * cancels anything reads this first, so a failed read cancels nothing.
+     *
+     * @param array $hostIDs The hosts.
+     *
+     * @throws \Exception when the sites cannot be read
+     *
+     * @return array host id => int[] site ids
+     */
+    public static function hostSites(array $hostIDs): array
+    {
+        if (!SiteScope::sitesInUse()) {
+            return [];
+        }
+        // siteForHosts() may ask for the user's sites too: read them now.
+        self::writerSites();
+        $byHost = SiteScope::sitesOfHosts($hostIDs);
+        if (null === $byHost) {
+            // Null here would open the session to every site.
+            throw new \Exception(_('The sites of the hosts could not be read. Try again.'));
+        }
+        return $byHost;
+    }
+    /**
+     * The site of a new session made for these hosts (#3535): the one site
+     * that every host with a site is in. When they share several, a user who
+     * is limited to sites gets the one of those that is theirs.
+     *
+     * @param array      $hostIDs The hosts.
+     * @param array|null $byHost  What hostSites() answered for these hosts, or
+     *                            for more. Null reads it.
+     *
+     * @throws \Exception when the sites cannot be read
+     *
+     * @return int|null Null for all sites: no host has a site, or they share
+     *                  none or more than one.
+     */
+    public static function siteForHosts(array $hostIDs, ?array $byHost = null): ?int
+    {
+        if (!SiteScope::sitesInUse()) {
+            return null;
+        }
+        $byHost = null === $byHost
+            ? self::hostSites($hostIDs)
+            : array_intersect_key($byHost, array_flip($hostIDs));
+        $shared = null;
+        foreach ($byHost as $sites) {
+            if ($sites) {
+                $shared = null === $shared
+                    ? $sites
+                    : array_values(array_intersect($shared, $sites));
+            }
+        }
+        if (count((array)$shared) > 1) {
+            $mine = self::writerSites();
+            if (null !== $mine) {
+                $shared = array_values(array_intersect($shared, $mine));
+            }
+        }
+        return 1 === count((array)$shared) ? (int)$shared[0] : null;
+    }
+    /**
+     * limitedSites() for a write that depends on them: a failed read refuses,
+     * instead of reading as no site.
+     *
+     * @throws \Exception when the user's sites cannot be read
+     *
+     * @return int[]|null
+     */
+    public static function writerSites(): ?array
+    {
+        $mine = self::limitedSites();
+        if (null !== $mine
+            && SiteScope::sitesUnreadable((int)self::$FOGUser->get('id'))
+        ) {
+            // Not a 5xx: the API hides the text of one.
+            throw new \Exception(_('Your sites could not be read. Try again.'));
+        }
+        return $mine;
+    }
+    /**
+     * The site of a session whose creator names none (#3535). A user who is
+     * limited to sites never makes a session of all sites this way.
+     *
+     * @throws \Exception 400 when they have no site or several; with no code
+     *                    when their sites cannot be read
+     *
+     * @return int|null Null for all sites: no site limit applies.
+     */
+    public static function unnamedSite(): ?int
+    {
+        $mine = self::writerSites();
+        if (null === $mine) {
+            return null;
+        }
+        if (1 === count($mine)) {
+            return (int)$mine[0];
+        }
+        throw new \Exception(
+            $mine
+                ? _('Choose a site for the session.')
+                : _('Your account has no site, so it cannot make a multicast session.'),
+            HTTPResponseCodes::HTTP_BAD_REQUEST
+        );
+    }
+    /**
+     * The sites the acting user is limited to.
+     *
+     * @return int[]|null Null when no site limit applies to this user.
+     */
+    public static function limitedSites(): ?array
+    {
+        if (!SiteScope::sitesInUse() || Authorization::isUnrestricted()) {
+            return null;
+        }
+        $userID = self::$FOGUser->isValid() ? (int)self::$FOGUser->get('id') : 0;
+        if (SiteScope::isUnscoped($userID)) {
+            return null;
+        }
+        return SiteScope::userSiteIDs($userID);
+    }
+    /**
+     * The sites a session can be made for, by id. The catch-all is left out.
+     *
+     * @return array id => name
+     */
+    public static function siteNames(): array
+    {
+        $res = self::$DB->query(
+            'SELECT `siteID`, `siteName` FROM `sites` '
+            . 'WHERE `siteCatchAll` IS NULL ORDER BY `siteName`'
+        );
+        $rows = false === $res->error
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : false;
+        $names = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $names[(int)$row['siteID']] = (string)$row['siteName'];
+        }
+        return $names;
+    }
+    /**
+     * Does a plugin also limit which hosts a user may see?
+     *
+     * @return bool
+     */
+    public static function pluginLimitsHosts(): bool
+    {
+        return self::$HookManager->hasListeners('API_SCOPE_WHERE')
+            || self::$HookManager->hasListeners('API_SCOPE_IDS')
+            || self::$HookManager->hasListeners('OBJECT_SCOPE_CHECK');
+    }
+    /**
+     * The hosts that the site check must judge, for a session of one of the
+     * acting user's sites (#3535). Such a user manages the session, so a host
+     * that is in no site does not refuse them. A host of another site still
+     * does: it can move after it joined. A plugin may refuse a host with no
+     * site, so then none is left out.
+     *
+     * @param int   $sessionID The session.
+     * @param int[] $hostIDs   The hosts of its tasks.
+     *
+     * @return int[]|null The hosts to judge. Null when this is not such a
+     *                    session, or a read failed: the hosts decide.
+     */
+    public static function userSiteHosts(int $sessionID, array $hostIDs): ?array
+    {
+        $mine = self::limitedSites();
+        if (!$mine) {
+            return null;
+        }
+        $site = self::siteOf($sessionID);
+        if (!$site || !in_array($site, $mine, true)) {
+            return null;
+        }
+        if (self::pluginLimitsHosts()) {
+            return $hostIDs;
+        }
+        $sites = SiteScope::sitesOfHosts($hostIDs);
+        if (null === $sites) {
+            return null;
+        }
+        return array_values(
+            array_filter(
+                $hostIDs,
+                static function ($hostID) use ($sites) {
+                    return !empty($sites[(int)$hostID]);
+                }
+            )
+        );
+    }
+    /**
+     * The sessions a person may see, as SQL on `multicastSessions` (#3414).
+     *
+     * The list form of BootPin::mayUseSession(): the session has a host that
+     * the user may see, and none that the user may not see. A session of one
+     * of the user's sites also shows with no host, and a host in no site does
+     * not hide it (#3535, userSiteHosts()). Both links are read, as
+     * RouteTasking::_sessionHostIDs() does: a canceled task keeps only the first.
+     *
+     * @param bool $open True to include a session with no host that is for
+     *                   every site. A user may join one, but not cancel it.
+     *
+     * @return string|null The fragment in parentheses, or null for no limit.
+     */
+    public static function scopeWhere(bool $open = true): ?string
+    {
+        $hostScope = Authorization::scopedObjectWhere('host', '`tasks`.`taskHostID`');
+        if (!$hostScope) {
+            return null;
+        }
+        $seen = [];
+        $ownBad = "NOT ($hostScope)";
+        // A plugin may refuse a host with no site, so it then counts.
+        if (!self::pluginLimitsHosts()) {
+            $ownBad .= ' AND EXISTS (SELECT 1 FROM `siteHostMembers` AS `msm`'
+                . ' INNER JOIN `sites` AS `mss` ON `mss`.`siteID` = `msm`.`shmSiteID`'
+                . ' WHERE `mss`.`siteCatchAll` IS NULL'
+                . ' AND `msm`.`shmHostID` = `tasks`.`taskHostID`)';
+        }
+        $own = [];
+        $others = [];
+        foreach ([
+            'SELECT 1 FROM `tasks`'
+            . ' WHERE `tasks`.`taskMulticastSessionID` = `multicastSessions`.`msID`',
+            'SELECT 1 FROM `multicastSessionsAssoc`'
+            . ' INNER JOIN `tasks` ON `tasks`.`taskID` = `multicastSessionsAssoc`.`tID`'
+            . ' WHERE `multicastSessionsAssoc`.`msID` = `multicastSessions`.`msID`'
+        ] as $link) {
+            $others[] = "NOT EXISTS ($link AND `tasks`.`taskHostID` > 0"
+                . " AND NOT ($hostScope))";
+            $seen[] = "EXISTS ($link AND ($hostScope))";
+            $own[] = "NOT EXISTS ($link AND `tasks`.`taskHostID` > 0 AND $ownBad)";
+        }
+        $mine = self::limitedSites();
+        if ($open) {
+            // No hidden host and no visible host is no host. When only a
+            // plugin limits the user, the site of the session does not count.
+            $seen[] = null === $mine
+                ? '1=1'
+                : 'COALESCE(`multicastSessions`.`msSiteID`, 0) IN (0, '
+                    . (int)SiteScope::catchAllID() . ')';
+        }
+        $others = implode(' AND ', $others) . ' AND (' . implode(' OR ', $seen) . ')';
+        if ($mine) {
+            $others = '(' . $others . ') OR (`multicastSessions`.`msSiteID` IN ('
+                . implode(',', array_map('intval', $mine)) . ') AND '
+                . implode(' AND ', $own) . ')';
+        }
+        return "($others)";
     }
     /**
      * The states in which a session is considered to be occupying capacity.
@@ -432,8 +758,15 @@ class MulticastSession extends FOGController
      *                            HostImagingRate::predictSeconds(); null,
      *                            the default (Retry incomplete hosts),
      *                            stores NULL.
+     * @param int|null|false $siteID The session's site, null for all sites,
+     *                               when the caller read the sites before it
+     *                               canceled anything. False reads it here.
+     * @param int|null $archiveGeneration The archived generation to send, or
+     *                            null for Current. $StorageNode must hold it,
+     *                            and the caller holds a transaction.
      *
-     * @throws \Exception When the session cannot be saved.
+     * @throws \Exception When the session cannot be saved, or the sites of the
+     *                    hosts cannot be read.
      *
      * @return array sessionID and taskIDs.
      */
@@ -451,9 +784,13 @@ class MulticastSession extends FOGController
         $passreset,
         $family,
         $port,
-        $predictedSecs = null
+        $predictedSecs = null,
+        $siteID = false,
+        ?int $archiveGeneration = null
     ) {
-        ImagingEngine::assertAllowed($Image, true);
+        if (null === $archiveGeneration) {
+            ImagingEngine::assertAllowed($Image, true);
+        }
         $hostIDs = array_values($hostIDs);
         $hostCount = count($hostIDs);
         if ($hostCount < 1) {
@@ -492,6 +829,7 @@ class MulticastSession extends FOGController
             // "No" and a retry lost the flag.
             ->set('shutdown', (int)(bool)$shutdown)
             ->set('family', (int)$family)
+            ->set('siteID', false === $siteID ? self::siteForHosts($hostIDs) : $siteID)
             ->set(
                 'predictedSecs',
                 null === $predictedSecs ? null : (int)$predictedSecs
@@ -511,7 +849,10 @@ class MulticastSession extends FOGController
         //
         // A failed save() is refused here. Left alone, the task rows below
         // were written with an empty session id (#2259).
-        if (!$MulticastSession->save()) {
+        if (null !== $archiveGeneration) {
+            $MulticastSession->set('nodeID', $StorageNode->get('id'));
+            $MulticastSession->saveArchived($StorageNode, $archiveGeneration);
+        } elseif (!$MulticastSession->save()) {
             throw new ServerFault(_('Failed to create multicast task'));
         }
         $sessionID = (int)$MulticastSession->get('id');
@@ -530,7 +871,16 @@ class MulticastSession extends FOGController
             'passreset',
             // The lasting link to the session (#2259).
             'multicastSessionID',
+            'firmwareFirst',
+            'firmwareBySetting',
         ];
+        // #3147: the global setting can put firmware updates first.
+        $flags = FirmwareApproval::flagsFor(
+            false,
+            (int)$TaskType->id,
+            (int)$Image->get('id'),
+            (bool)$debug
+        );
         $batchTask = [];
         for ($i = 0; $i < $hostCount; ++$i) {
             $batchTask[] = [
@@ -547,35 +897,104 @@ class MulticastSession extends FOGController
                 $debug,
                 $passreset,
                 $sessionID,
+                $flags['firmwareFirst'],
+                $flags['firmwareBySetting'],
             ];
         }
-        // The exact id of every task row, not range(first, first + rows - 1):
-        // that is wrong across insert chunks and when
-        // auto_increment_increment is above 1.
-        $ids = (new TaskManager())
-            ->insertBatch($batchFields, $batchTask)['ids'];
-        if (count($ids) !== count($batchTask)) {
-            throw new ServerFault(_('Failed to create multicast task'));
+        $ids = [];
+        try {
+            // The exact id of every task row, not range(first, first + rows -
+            // 1): that is wrong across insert chunks and when
+            // auto_increment_increment is above 1.
+            $ids = (new TaskManager())
+                ->insertBatch($batchFields, $batchTask)['ids'];
+            if (count($ids) !== count($batchTask)) {
+                throw new ServerFault(_('Failed to create multicast task'));
+            }
+            $multicastsessionassocs = [];
+            foreach ($batchTask as $index => $val) {
+                $multicastsessionassocs[] = [
+                    $sessionID,
+                    $ids[$index],
+                ];
+            }
+            (new MulticastSessionAssociationManager())
+                ->insertBatch(
+                    [
+                        'msID',
+                        'taskID',
+                    ],
+                    $multicastsessionassocs
+                );
+        } catch (\Throwable $e) {
+            self::_undoCreateForHosts($MulticastSession, $hostIDs, $ids);
+            throw $e;
         }
-        $multicastsessionassocs = [];
-        foreach ($batchTask as $index => $val) {
-            $multicastsessionassocs[] = [
-                $sessionID,
-                $ids[$index],
-            ];
-        }
-        (new MulticastSessionAssociationManager())
-            ->insertBatch(
-                [
-                    'msID',
-                    'taskID',
-                ],
-                $multicastsessionassocs
-            );
         return [
             'sessionID' => $sessionID,
             'taskIDs' => $ids
         ];
+    }
+    /**
+     * Ends what a failed createForHosts() made: its tasks are canceled and
+     * its session goes, as Host::createImagePackage() does it (#3458).
+     *
+     * Another host can have joined the new session in the meantime. Its task
+     * is not touched, and the session then stays for it.
+     *
+     * Plain SQL, not Route: that would add the caller's site scope, and
+     * could miss that other host. Nothing here throws, so the
+     * caller's own error is the one that is reported.
+     *
+     * @param MulticastSession $Session The session the call saved.
+     * @param array            $hostIDs The hosts the call tasked.
+     * @param array            $taskIDs Its task ids; empty when the insert
+     *                                  failed or did not give them all.
+     *
+     * @return void
+     */
+    private static function _undoCreateForHosts($Session, array $hostIDs, array $taskIDs)
+    {
+        $sessionID = (int)$Session->get('id');
+        try {
+            if (count($taskIDs) < 1) {
+                // A part of the rows can be in. They have the link and no
+                // association row yet; a host that joined has both.
+                $rows = self::$DB->query(
+                    'SELECT `taskID` FROM `tasks`'
+                    . ' WHERE `taskMulticastSessionID` = ' . $sessionID
+                    . ' AND `taskHostID` IN (' . implode(',', array_map('intval', $hostIDs)) . ')'
+                    . ' AND NOT EXISTS (SELECT 1 FROM `multicastSessionsAssoc`'
+                    . ' WHERE `tID` = `taskID`)'
+                )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                $taskIDs = self::positiveIntIds(array_column((array)$rows, 'taskID'));
+            }
+            // The rows only. TaskManager::cancel() would also cancel the
+            // snapin jobs of these hosts, and this call made none.
+            if (!(new TaskManager())->cancelTaskRows($taskIDs)) {
+                self::logFault(
+                    sprintf('The tasks of multicast session %d were not canceled after a failed create', $sessionID)
+                );
+            }
+            if (count($taskIDs) > 0) {
+                self::$DB->query(
+                    'DELETE FROM `multicastSessionsAssoc`'
+                    . ' WHERE `msID` = ' . $sessionID
+                    . ' AND `tID` IN (' . implode(',', array_map('intval', $taskIDs)) . ')'
+                );
+            }
+            $joined = self::$DB->query(
+                'SELECT COUNT(*) AS `joined` FROM `multicastSessionsAssoc`'
+                . ' WHERE `msID` = ' . $sessionID
+            )->fetch()->get('joined');
+            if (self::$DB->error || ((int)$joined < 1 && !$Session->destroy())) {
+                throw new \Exception('the database refused it');
+            }
+        } catch (\Throwable $e) {
+            self::logFault(
+                sprintf('Multicast session %d was not removed after a failed create: %s', $sessionID, $e->getMessage())
+            );
+        }
     }
     /**
      * Returns the task ids associated with this session.
@@ -608,7 +1027,9 @@ class MulticastSession extends FOGController
         if (!$this->isValid()) {
             return false;
         }
-        if ((int)$this->get('image') > 0 && '' !== ImagingEngine::refusal($this->getImage(), true)) {
+        if (null === $this->archiveGeneration()
+            && (int)$this->get('image') > 0 && '' !== ImagingEngine::refusal($this->getImage(), true)
+        ) {
             return false;
         }
         // No sender yet, so nothing has been transmitted.
@@ -644,6 +1065,32 @@ class MulticastSession extends FOGController
         return null !== $startAt
             && self::niceDate()->getTimestamp()
             < ($startAt + (int)$this->get('maxwait'));
+    }
+    /**
+     * Has the sender of this session started its transfer?
+     *
+     * A session keeps the transfer time of its last sender until the next one
+     * starts, so the time counts only while there is a sender. The manager
+     * writes it once per pass. The age of the sender tells nothing: its max
+     * wait starts when the first receiver connects.
+     *
+     * @return bool
+     */
+    public function isTransferring(): bool
+    {
+        return (int)$this->get('senderpid') > 0 && !empty($this->get('transferstart'));
+    }
+    /**
+     * Can a host still join, so its firmware step has a point (#3147)?
+     *
+     * Not isWaiting(): a session that starts again keeps the transfer time of
+     * its last sender until the next one starts.
+     *
+     * @return bool
+     */
+    public function takesHosts(): bool
+    {
+        return self::isActive($this->get('stateID')) && !$this->isTransferring();
     }
     /**
      * The sender's first wait for this session, in whole minutes.
@@ -742,6 +1189,77 @@ class MulticastSession extends FOGController
     public function windowIsOpen(): bool
     {
         return self::niceDate()->getTimestamp() < $this->windowEnd();
+    }
+    /**
+     * Has this session waited longer than its max wait?
+     *
+     * For a session whose image path is missing. One with no readable start
+     * time has no age, so it is never over.
+     *
+     * @return bool
+     */
+    public function waitIsOver(): bool
+    {
+        return null !== self::startAge($this->get('starttime'), time())
+            && !$this->windowIsOpen();
+    }
+    /**
+     * May this node end the session because its image path is missing?
+     *
+     * Only the node the session is pinned to, or the stored master of its
+     * group. The Location plugin makes a node a master in its own process
+     * only, so two nodes can list one session. A path that is missing on such
+     * a node can be a replication that has not finished, while the other node
+     * has the image and waits for a verification or for bandwidth.
+     *
+     * A group with no enabled stored master has nobody else to end it. A node
+     * that lists the session may then do so, unless another node holds it.
+     *
+     * @param int $nodeID The node that found no image path.
+     *
+     * @return bool
+     */
+    public function mayEndWithoutImage(int $nodeID): bool
+    {
+        if (!$this->waitIsOver()) {
+            return false;
+        }
+        if ($this->isPinned()) {
+            return $nodeID === (int)$this->get('nodeID');
+        }
+        $masters = array_map(
+            'intval',
+            (array)Route::getIds(
+                'storagenode',
+                [
+                    'storagegroupID' => (int)$this->get('storagegroupID'),
+                    'isMaster' => 1,
+                    'isEnabled' => 1
+                ]
+            )
+        );
+        return $masters
+            ? in_array($nodeID, $masters, true)
+            : in_array((int)$this->get('sendernode'), [0, $nodeID], true);
+    }
+    /**
+     * Did this task check in before the session last completed?
+     *
+     * A completed session starts again when a host joins it once more. Its
+     * client count then holds the hosts of the new stream only, and a host of
+     * the earlier stream can still have to check out.
+     *
+     * @param Task $Task The task of a host in this session.
+     *
+     * @return bool
+     */
+    public function isFromEarlierStream(Task $Task): bool
+    {
+        $completed = trim((string)$this->get('completetime'));
+        $checkedIn = trim((string)$Task->get('checkInTime'));
+        return self::validDate($completed)
+            && self::validDate($checkedIn)
+            && self::niceDate($checkedIn) < self::niceDate($completed);
     }
     /**
      * The nodes that already hold an active child of a session (#2892).
@@ -953,10 +1471,10 @@ class MulticastSession extends FOGController
         );
     }
     /**
-     * Is this session pinned to a site node (#2892)?
+     * Is this session pinned to one sending node (#2892)?
      *
-     * The one copy of the rule "a pinned session has no rendezvous": the
-     * address is the group master's, and a site node's sender drops it.
+     * A site child is pinned to its site node. An archived session is pinned
+     * to the node that holds its generation, which can be the group's master.
      *
      * @return bool
      */
@@ -964,6 +1482,329 @@ class MulticastSession extends FOGController
     {
         return (int)$this->get('nodeID') > 0;
     }
+    /**
+     * Does this session run without the rendezvous address?
+     *
+     * The one copy of the rule for the sender and both boot paths, so they
+     * agree. FOG_MULTICAST_RENDEZVOUS is the group master's address (#2892):
+     * a site child drops it, and so does an archived session that another
+     * node sends. The node's own master flag decides, not
+     * getMasterStorageNode(), which probes the node and can answer another.
+     *
+     * @return bool
+     */
+    public function skipsRendezvous(): bool
+    {
+        if (!$this->isPinned()) {
+            return false;
+        }
+        if ((int)$this->get('parentID') > 0) {
+            return true;
+        }
+        $Node = new StorageNode((int)$this->get('nodeID'));
+        return 1 !== (int)$Node->get('isMaster')
+            || (int)$Node->get('storagegroupID') !== (int)$this->get('storagegroupID');
+    }
+    /**
+     * The node that sends an archived generation, when it is not the master.
+     *
+     * Only a node that holds the generation can send it. A site node a
+     * scheduled client would reach through the native multicast scope and
+     * IP-family rules comes first. The master of the host's group is next, as
+     * for Current. Without either, the node that holds the generation sends
+     * it, in its own group, when that is one of the image's groups.
+     *
+     * @param Image       $image   The image.
+     * @param Host        $host    The host to serve.
+     * @param StorageNode $master  The master of the group the host resolves to.
+     * @param int         $family  The IP family: 0 Auto, 4 or 6.
+     * @param int[]       $holders The nodes that hold the generation.
+     *
+     * @return array|null [StorageGroup, StorageNode], or null for the master.
+     */
+    public static function archiveSiteTarget(Image $image, Host $host, StorageNode $master, int $family, array $holders): ?array
+    {
+        $masterID = (int)$master->get('id');
+        $site = BootMenuBase::scopeNode(
+            $image,
+            (string)$host->get('ip'),
+            [],
+            static function (StorageGroup $group, StorageNode $node) use ($masterID, $family, $holders): bool {
+                $nodeID = (int)$node->get('id');
+                if ($nodeID === $masterID || !in_array($nodeID, $holders, true)) {
+                    return false;
+                }
+                try {
+                    self::sessionNodeAddress($node->get('id'), trim($node->get('ip')), $family);
+                    return true;
+                } catch (\Exception $error) {
+                    return false;
+                }
+            },
+            $host,
+            true
+        );
+        return $site ?? self::archiveHolderTarget($image, $master, $holders);
+    }
+
+    /**
+     * The holder of an archived generation, when the master does not hold it.
+     *
+     * @param Image       $image   The image.
+     * @param StorageNode $master  The master Current would be sent from.
+     * @param int[]       $holders The nodes that hold the generation.
+     *
+     * @return array|null [StorageGroup, StorageNode], or null for the master:
+     *                    it holds the generation, or no usable node does and
+     *                    saveArchived() refuses it.
+     */
+    public static function archiveHolderTarget(Image $image, StorageNode $master, array $holders): ?array
+    {
+        if (in_array((int)$master->get('id'), $holders, true)) {
+            return null;
+        }
+        $groups = array_map('intval', (array)$image->get('storagegroups'));
+        foreach ($holders as $nodeID) {
+            $node = new StorageNode($nodeID);
+            $group = new StorageGroup($node->get('storagegroupID'));
+            if (in_array((int)$group->get('id'), $groups, true) && $group->hasEnabledNode($nodeID)) {
+                return [$group, $node];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The archived sessions of this name that have not finished, oldest first.
+     *
+     * In every storage group: the node that holds the generation sends it,
+     * and that node can be in another group than the host's.
+     *
+     * @param string $name The session name.
+     *
+     * @return MulticastSession[]
+     */
+    public static function liveArchivedByName(string $name): array
+    {
+        // Not getList(): it reads a % in the name as a wildcard.
+        $states = self::fastmerge(
+            self::getQueuedStates(),
+            (array)self::getProgressState()
+        );
+        $query = self::$DB->link()->prepare(
+            'SELECT `msID` FROM `multicastSessions` WHERE `msName` = ?'
+            . ' AND `msArchiveGeneration` IS NOT NULL'
+            . ' AND `msState` IN (' . implode(',', array_map('intval', $states)) . ') ORDER BY `msID`'
+        );
+        $query->execute([$name]);
+        return self::openFirst(array_map(static function ($id) {
+            return new MulticastSession((int)$id);
+        }, $query->fetchAll(\PDO::FETCH_COLUMN)));
+    }
+
+    /**
+     * Puts the sessions a host can still join before the started ones, so a
+     * join by name is refused only when no session is open (#3431).
+     *
+     * @param MulticastSession[] $sessions the sessions, oldest first
+     *
+     * @return MulticastSession[]
+     */
+    public static function openFirst(array $sessions): array
+    {
+        $open = $started = [];
+        foreach ($sessions as $session) {
+            if ($session->isJoinable()) {
+                $open[] = $session;
+            } else {
+                $started[] = $session;
+            }
+        }
+        return array_merge($open, $started);
+    }
+
+    /** Returns the explicit generation, including zero, or null for Current. */
+    public function archiveGeneration(): ?int
+    {
+        $generation = $this->get('archiveGeneration');
+        return is_numeric($generation) ? (int)$generation : null;
+    }
+
+    /**
+     * Save the session and its one Preparing source in the same transaction.
+     *
+     * @param StorageNode $node       The node that sends the session.
+     * @param int         $generation The archived generation.
+     *
+     * @return void
+     */
+    public function saveArchived(StorageNode $node, int $generation): void
+    {
+        $image = $this->getImage();
+        $imageID = (int)$this->get('image');
+        $nodeID = (int)$node->get('id');
+        if (!$node->isValid() || 1 !== (int)$node->get('isEnabled')
+            || $nodeID !== (int)$this->get('nodeID')
+        ) {
+            throw new DeployRefused(_('Archived deployment source is unavailable on the multicast sender'));
+        }
+        try {
+            $root = StoragePaths::resolve($image, $node)['path'];
+        } catch (\PDOException $error) {
+            // A database fault, not a refusal: it stays a 500.
+            throw $error;
+        } catch (\RuntimeException $error) {
+            throw new DeployRefused(_('Archived deployment storage is unavailable'), 0, $error);
+        }
+        self::$DB->transaction(function () use ($image, $imageID, $nodeID, $generation, $root): void {
+            $archives = new ImageArchiveManager();
+            $archive = $archives->lockDeploymentArchive($imageID, $generation, $nodeID);
+            $legacy = ImageArchiveManager::captureSettings($image);
+            $settings = ImageArchiveManager::partcloneSettings($archive['iaCaptureSettings'], $legacy);
+            if (null === $settings
+                || !(new ImageManifestFileManager())->forGeneration($imageID, $generation)
+            ) {
+                throw new DeployRefused(_('The archived generation is unavailable for native multicast'));
+            }
+            $this->set('archiveGeneration', $generation);
+            // The snapshot has passed the native engine check. The image's
+            // Current engine can have changed since that generation.
+            if (!parent::save()) {
+                throw new \RuntimeException(
+                    _('Failed to create multicast task'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
+            $archives->holdForDeployment(
+                $imageID,
+                $generation,
+                $nodeID,
+                'session',
+                (int)$this->get('id'),
+                $root,
+                $legacy
+            );
+        });
+    }
+
+    /**
+     * Refuse a session whose image cannot be sent by multicast.
+     *
+     * An archived session is judged by the engine recorded with its
+     * generation. The image's Current engine can have changed since.
+     *
+     * @throws DeployRefused             The archived generation cannot run.
+     * @throws \InvalidArgumentException The Current image cannot run.
+     */
+    public function assertEngineAllowed(): void
+    {
+        if (null === $this->archiveGeneration()) {
+            ImagingEngine::assertAllowed($this->getImage(), true);
+            return;
+        }
+        $settings = (new ImageArchiveManager())->deploymentSettings('session', (int)$this->get('id'));
+        if (null === $settings
+            || ImagingEngine::PARTCLONE !== ($settings['engine'] ?? $this->getImage()->get('engine'))
+        ) {
+            throw new DeployRefused(
+                _('The archived generation is unavailable for native multicast'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+
+    /**
+     * The architecture name pinned with an archived session; empty is unknown.
+     *
+     * @throws DeployRefused When the source or the architecture is not readable.
+     *
+     * @return string
+     */
+    public function archivedArchName(): string
+    {
+        $settings = (new ImageArchiveManager())->deploymentSettings('session', (int)$this->get('id'));
+        if (null === $settings) {
+            throw new DeployRefused(_('Archived deployment source is unavailable'));
+        }
+        return ImageArchiveManager::settingsArchName($this->getImage(), $settings);
+    }
+
+    /**
+     * Resolve the Ready source against the session's current storage placement.
+     *
+     * The session must be active. The one exception is a client that is still
+     * finishing after udp-sender's exit completed the session: hostinfo.php
+     * names its task. No sender starts and no host checks in that way.
+     *
+     * @param int|null $senderID If supplied, the node starting udp-sender.
+     * @param int      $taskID   The task that asks, or 0 for a session read.
+     * @return array The verified folder and its captured settings.
+     */
+    public function archivedSource(?int $senderID = null, int $taskID = 0): array
+    {
+        try {
+            $generation = $this->archiveGeneration();
+            $node = $this->siteNode();
+            if (null === $generation || null === $node
+                || (null !== $senderID && $senderID !== (int)$node->get('id'))
+                || (!self::isActive($this->get('stateID')) && !$this->_taskIsFinishing($taskID))
+            ) {
+                throw new DeployRefused(_('Archived deployment source is unavailable on the multicast sender'));
+            }
+            $image = $this->getImage();
+            $imageID = (int)$this->get('image');
+            if ($imageID < 1 || $imageID !== (int)$image->get('id')) {
+                throw new DeployRefused(_('Archived deployment source is unavailable'));
+            }
+            $nodeID = (int)$node->get('id');
+            $sessionID = (int)$this->get('id');
+            $root = StoragePaths::resolve($image, $node)['path'];
+            $archives = new ImageArchiveManager();
+            $source = $archives->readyDeployment('session', $sessionID, $nodeID, $root, $imageID);
+            $server = ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
+            if (null !== $source && $source['generation'] === $generation && '' !== $server
+                && ImagingEngine::PARTCLONE === ($source['settings']['engine'] ?? $image->get('engine'))
+            ) {
+                return $source + [
+                    'root' => $root,
+                    'path' => ImageChunker::CHUNK_DIR . '/' . $server . '/' . ImageArchiveStore::DEPLOY_DIR . '/' . $source['id'],
+                ];
+            }
+            if ($archives->deploymentPreparing($sessionID, $imageID, $nodeID, $generation, $root, 'session')) {
+                throw new ArchivePreparing(sprintf(_('Preparing archived generation %d'), $generation));
+            }
+        } catch (DeployRefused $error) {
+            throw $error;
+        } catch (\Exception $error) {
+            throw new DeployRefused(_('Archived deployment source is unavailable'), 0, $error);
+        }
+        throw new DeployRefused(_('Archived deployment source is unavailable'));
+    }
+
+    /**
+     * Did this completed session leave the task for its own checkout?
+     *
+     * The tasks complete(true) leaves: linked to this session, and checked in
+     * or in progress.
+     *
+     * @param int $taskID The task.
+     *
+     * @return bool
+     */
+    private function _taskIsFinishing(int $taskID): bool
+    {
+        if ($taskID < 1 || (int)$this->get('stateID') !== (int)self::getCompleteState()) {
+            return false;
+        }
+        $Task = new Task($taskID);
+        return (int)$Task->get('multicastSessionID') === (int)$this->get('id')
+            && in_array(
+                (int)$Task->get('stateID'),
+                [(int)self::getCheckedInState(), (int)self::getProgressState()],
+                true
+            );
+    }
+
     /**
      * The storage node that sends this session, when it is a site node's.
      *
@@ -1017,6 +1858,7 @@ class MulticastSession extends FOGController
         // Past the parent's window no host moves: its sender goes without
         // stragglers, and so would the child.
         if ($parentID < 1 || $nodeID < 1 || !$parent->windowIsOpen()
+            || null !== $parent->archiveGeneration()
             || '' !== ImagingEngine::refusal($parent->getImage(), true)
         ) {
             return null;
@@ -1049,6 +1891,17 @@ class MulticastSession extends FOGController
      * @var int
      */
     const PORT_LOCK_BUSY = 503;
+    /**
+     * The status a web form answers when the port lock stayed busy, with the
+     * Retry-After header the API sends too. Nothing was created.
+     *
+     * @return int
+     */
+    public static function busyStatus(): int
+    {
+        header('Retry-After: 1');
+        return HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE;
+    }
     /**
      * Runs a callable under the multicast port lock.
      *
@@ -1221,7 +2074,8 @@ class MulticastSession extends FOGController
             ->set('family', $parent->get('family'))
             ->set('predictedSecs', $parent->get('predictedSecs'))
             ->set('nodeID', $nodeID)
-            ->set('parentID', $parentID);
+            ->set('parentID', $parentID)
+            ->set('siteID', $parent->get('siteID'));
         try {
             // A plain INSERT: the upsert would overwrite the child another
             // request made first, and the re-select below would never run.
@@ -1428,6 +2282,58 @@ class MulticastSession extends FOGController
         return self::isActive($stateID) && empty($transferstart);
     }
     /**
+     * The tasks whose host updates its firmware before it joins (#3147).
+     *
+     * @param array $taskIDs The task ids to look in. An empty list finds none.
+     *
+     * @return int[]
+     */
+    public static function updatingTaskIDs(array $taskIDs): array
+    {
+        return count($taskIDs) < 1 ? [] : array_map(
+            'intval',
+            (array)Route::getIds(
+                'task',
+                [
+                    'id' => $taskIDs,
+                    'stateID' => self::getProgressState(),
+                    'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+                ]
+            )
+        );
+    }
+    /**
+     * The tasks whose host has arrived at its session.
+     *
+     * The one copy of the rule for startNow() and
+     * MulticastTask::startIfAllConnected(). A task is checked in when its host
+     * arrives, and TaskQueue::checkIn() then moves it to in progress. A host
+     * that still updates its firmware is in progress too, and has not arrived.
+     *
+     * @param array $taskIDs The task ids to look in. An empty list finds none.
+     *
+     * @return int[]
+     */
+    public static function arrivedTaskIDs(array $taskIDs): array
+    {
+        return count($taskIDs) < 1 ? [] : array_values(array_diff(
+            array_map(
+                'intval',
+                (array)Route::getIds(
+                    'task',
+                    [
+                        'id' => $taskIDs,
+                        'stateID' => [
+                            self::getCheckedInState(),
+                            self::getProgressState()
+                        ]
+                    ]
+                )
+            ),
+            self::updatingTaskIDs($taskIDs)
+        ));
+    }
+    /**
      * Starts the transfer now, with the hosts that have joined.
      *
      * udp-sender holds for the number of receivers the session was sized
@@ -1455,7 +2361,7 @@ class MulticastSession extends FOGController
                 HTTPResponseCodes::HTTP_NOT_FOUND
             );
         }
-        ImagingEngine::assertAllowed($this->getImage(), true);
+        $this->assertEngineAllowed();
         // Two messages, one predicate: isWaiting() is what the button reads,
         // so this refusal can never disagree with it.
         if (!self::isWaiting($this->get('stateID'), $this->get('transferstart'))) {
@@ -1471,16 +2377,7 @@ class MulticastSession extends FOGController
         // passed to one.
         $arrived = [];
         if (count($ids)) {
-            $arrived = (array)Route::getIds(
-                'task',
-                [
-                    'id' => $ids,
-                    'stateID' => [
-                        self::getCheckedInState(),
-                        self::getProgressState()
-                    ]
-                ]
-            );
+            $arrived = self::arrivedTaskIDs($ids);
         }
         // With nobody here there is nothing to start, and canceling the
         // rest would empty the session.
@@ -1493,12 +2390,17 @@ class MulticastSession extends FOGController
         $unarrived = [];
         // $ids cannot be empty here: an arrived task came from it, and an
         // empty list already threw 409 above.
-        $queued = (array)Route::getIds(
-            'task',
-            [
-                'id' => $ids,
-                'stateID' => [self::getQueuedState()]
-            ]
+        // A host that still updates its firmware has not joined either
+        // (#3147). FOS ends the update before it asks for its task again.
+        $queued = array_merge(
+            (array)Route::getIds(
+                'task',
+                [
+                    'id' => $ids,
+                    'stateID' => [self::getQueuedState()]
+                ]
+            ),
+            self::updatingTaskIDs($ids)
         );
         foreach ($queued as $queuedID) {
             // A hostless token task from an old FOS never checks in but
@@ -1794,32 +2696,84 @@ class MulticastSession extends FOGController
         return count($unfinished);
     }
     /**
-     * Takes the stored shutdown flag before cancel() or complete() saves.
+     * Deletes association rows and stores the end state, in one transaction,
+     * for cancel() and complete().
      *
-     * The multicast manager loads the session once, when it first sees it,
-     * and later calls cancel() or complete() on that object. save() used to
-     * write every field and so put back the flag the session started with,
-     * after an admin changed it with setShutdown() (#2286). It now writes
-     * only what was set, so the old flag is no longer written back. The
-     * stored flag is still taken here, so the object, and the retry that
-     * reads it, carry it. It goes into the data and into the loaded
-     * snapshot, not through set(): the save then writes nothing for it, and
-     * a change made between this read and the save is not written back.
+     * A stop or a failed save between the two left a live session with no
+     * association row. The manager then canceled it as empty, although every
+     * host had finished.
      *
-     * @return void
+     * The row is locked and loaded again first. The multicast manager loads
+     * the session once, when it first sees it, and save() writes a set column
+     * only when it differs from that copy:
+     *
+     * - The shutdown flag: an admin can have changed it with setShutdown()
+     *   (#2286), and the retry that reads this object must carry the stored
+     *   one.
+     * - The client count: the first copy holds 0, and check-ins count up in
+     *   the database. The 0 of an ended session was "no change" and never
+     *   written, so a host that rebooted stayed refused (#3464).
+     *
+     * @param int        $stateID The end state.
+     * @param array|null $links   The filter of the association rows to delete,
+     *                            null for none.
+     *
+     * @throws \Exception when a transaction the caller opened must roll back
+     *
+     * @return bool|object This session, or false when nothing was changed.
      */
-    private function _rereadShutdown()
+    private function _end($stateID, ?array $links)
     {
-        $stored = Route::getIds(
-            'multicastsession',
-            ['id' => $this->get('id')],
-            'shutdown'
-        );
-        if (count($stored) > 0) {
-            $flag = (int)reset($stored);
-            $this->data['shutdown'] = $flag;
-            $this->original['shutdown'] = $flag;
-            unset($this->dirty['shutdown']);
+        $run = function () use ($stateID, $links) {
+            self::$DB->query(
+                'SELECT `msID` FROM `multicastSessions` WHERE `msID` = :id FOR UPDATE',
+                [],
+                [':id' => (int)$this->get('id')]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            // Every run starts from the row, not from what a run that was
+            // rolled back had set.
+            $this->dirty = [];
+            if (!$this->load()->wasFound()) {
+                throw new \PDOException('the session could not be read');
+            }
+            if (null !== $links) {
+                // As a value: a refused delete throws here. It would end the
+                // daemon otherwise.
+                Route::asValue(
+                    static function () use ($links) {
+                        Route::deletemass('multicastsessionassociation', $links);
+                    }
+                );
+            }
+            if ((int)self::getCompleteState() === (int)$stateID) {
+                $this->set('percent', 100);
+            }
+            $saved = $this
+                ->set('stateID', $stateID)
+                ->set('name', '')
+                ->set('clients', 0)
+                ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
+                ->save();
+            if (!$saved) {
+                // Thrown, so that the delete is not committed.
+                throw new \PDOException('the save was refused');
+            }
+            return $saved;
+        };
+        try {
+            return self::$DB->retryTransaction($run);
+        } catch (\Exception $e) {
+            if (self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
+            self::logFault(
+                sprintf(
+                    'Multicast session %d was not ended: %s',
+                    (int)$this->get('id'),
+                    $e->getMessage()
+                )
+            );
+            return false;
         }
     }
     /**
@@ -1894,6 +2848,9 @@ class MulticastSession extends FOGController
         string $username,
         ?string $expectMode = null
     ): array {
+        if (null !== $this->archiveGeneration()) {
+            throw new DeployRefused(_('Create a new archived multicast session to retry this deployment'));
+        }
         ImagingEngine::assertAllowed($this->getImage(), true);
         $plan = $this->retryPlan($hostIDs);
         if (null !== $expectMode && $plan['mode'] !== $expectMode) {
@@ -1994,6 +2951,8 @@ class MulticastSession extends FOGController
         // Under Require Verified the master needs a verified copy (#2429),
         // refused before anything is canceled.
         DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
+        // Read before anything is canceled too (#3535).
+        $siteID = $this->_retrySite($hostIDs);
         // Past every check: a Deploy starts clean, so cancel the snapins an
         // earlier task left queued, as a group deploy does (forum 18325).
         // Capacity first, so a full server cancels nothing.
@@ -2010,7 +2969,8 @@ class MulticastSession extends FOGController
                 $taskName,
                 $username,
                 $shutdown,
-                $family
+                $family,
+                $siteID
             ) {
                 self::assertCapacity();
                 $port = self::allocatePort();
@@ -2028,7 +2988,9 @@ class MulticastSession extends FOGController
                     false,
                     '',
                     $family,
-                    $port
+                    $port,
+                    null,
+                    $siteID
                 );
             }
         );
@@ -2042,6 +3004,34 @@ class MulticastSession extends FOGController
             'retried' => array_values($plan['names']),
             'leftOut' => $plan['leftOut']
         ];
+    }
+    /**
+     * The site of the session that retries hosts of this one (#3535): this
+     * session's, when it has one and every retried host may join it. If not,
+     * the site the hosts share.
+     *
+     * @param int[] $hostIDs The retried hosts.
+     *
+     * @throws \Exception when the sites cannot be read
+     *
+     * @return int|null
+     */
+    private function _retrySite(array $hostIDs): ?int
+    {
+        if (!SiteScope::sitesInUse()) {
+            return null;
+        }
+        $site = self::siteOf((int)$this->get('id'));
+        if (null === $site) {
+            throw new \Exception(_('The sites of the hosts could not be read. Try again.'));
+        }
+        $byHost = self::hostSites($hostIDs);
+        foreach ($byHost as $sites) {
+            if ($sites && !in_array($site, $sites, true)) {
+                return self::siteForHosts($hostIDs, $byHost);
+            }
+        }
+        return $site ?: null;
     }
     /**
      * Cancels this particular session.
@@ -2063,17 +3053,7 @@ class MulticastSession extends FOGController
         if (!(new TaskManager())->cancelTaskRows($taskIDs, $fileHosts)) {
             return false;
         }
-        Route::deletemass(
-            'multicastsessionassociation',
-            ['msID' => $this->get('id')]
-        );
-        $this->_rereadShutdown();
-        $saved = $this
-            ->set('stateID', self::getCancelledState())
-            ->set('name', '')
-            ->set('clients', 0)
-            ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
-            ->save();
+        $saved = $this->_end(self::getCancelledState(), $find);
         UbootTftpSync::removeMany($fileHosts);
         return $saved;
     }
@@ -2128,8 +3108,19 @@ class MulticastSession extends FOGController
                     )
                 ]
             );
+            // A host in the firmware step has not joined (#3147), so its
+            // task is not complete. It is not canceled either: the updates
+            // run. The host is told at its check-in that it is late.
+            $updating = (array)Route::getIds(
+                'task',
+                [
+                    'id' => $taskIDs,
+                    'stateID' => self::getProgressState(),
+                    'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+                ]
+            );
             $received = array_values(
-                array_diff($taskIDs, $neverStarted)
+                array_diff($taskIDs, $neverStarted, $updating)
             );
             if ($awaitCheckout && count($received)) {
                 $awaiting = (array)Route::getIds(
@@ -2150,6 +3141,7 @@ class MulticastSession extends FOGController
                     $fileHosts
                 );
             }
+            $awaiting = array_merge($awaiting, $updating);
             $ended = (new TaskManager())->cancelTaskRows(
                 $neverStarted,
                 $fileHosts
@@ -2163,16 +3155,10 @@ class MulticastSession extends FOGController
         if (count($awaiting)) {
             $find['taskID'] = array_values(array_diff($taskIDs, $awaiting));
         }
-        if (!isset($find['taskID']) || count($find['taskID'])) {
-            Route::deletemass('multicastsessionassociation', $find);
-        }
-        $this->_rereadShutdown();
-        $saved = $this
-            ->set('stateID', self::getCompleteState())
-            ->set('name', '')
-            ->set('clients', 0)
-            ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
-            ->save();
+        $saved = $this->_end(
+            self::getCompleteState(),
+            !isset($find['taskID']) || count($find['taskID']) ? $find : null
+        );
         UbootTftpSync::removeMany($fileHosts);
         return $saved;
     }

@@ -379,8 +379,8 @@ if (preg_match(
 $t->check(
     'cancelTaskRows() hands its tasks to _endTaskRows() as Canceled',
     1 === preg_match(
-        '#public function cancelTaskRows\(\$taskIDs, &\$fileHosts = null\)\s*\{\s*return \$this->_endTaskRows\(\s*'
-        . '\$taskIDs,\s*\(int\)self::getCancelledState\(\),\s*Outbox::TASK_CANCELED,\s*\$fileHosts\s*\);\s*\}#',
+        '#public function cancelTaskRows\(\$taskIDs, &\$fileHosts = null, \$authSource = null\)\s*\{[^}]*?\$done = \$this->_endTaskRows\(\s*'
+        . '\$taskIDs,\s*\(int\)self::getCancelledState\(\),\s*Outbox::TASK_CANCELED,\s*\$hostIDs,\s*\$canceled\s*\);#',
         $manager
     )
 );

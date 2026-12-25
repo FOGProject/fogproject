@@ -600,9 +600,20 @@ $sb = static function (int $host) use ($pdo) {
 $r = wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'arch' => 'x86_64']);
 $t->check('hostBoot writes the architecture', true === $r['ok'] && 1 === $arch(100));
 $t->check('hostBoot with an architecture outside the enum is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'arch' => 'sparc'])['ok']);
+$pdo->exec(
+    "UPDATE `hosts` SET `hostSbEnrolled` = '2026-01-01 02:03:04', "
+    . "`hostSbEnrollCert` = 'AA:BB', `hostSbEnrollVia` = 'db' WHERE `hostID` = 100"
+);
+$host = static function () use ($pdo): array {
+    return $pdo->query('SELECT * FROM `hosts` WHERE `hostID` = 100')->fetch(\PDO::FETCH_ASSOC);
+};
+$before = $host();
 $r = wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'enforcing']);
 $t->check('hostBoot writes the Secure Boot state, and the time comes from the main server', true === $r['ok'] && 'enforcing' === $sb(100)
     && null !== wrVal($pdo, 'SELECT `hostSbStateTime` FROM `hosts` WHERE `hostID` = 100'));
+$after = $host();
+unset($before['hostSbState'], $before['hostSbStateTime'], $after['hostSbState'], $after['hostSbStateTime']);
+$t->check('hostBoot leaves the rest of the host row intact, including enrollment', $before === $after);
 $t->check('hostBoot with a state outside the enum is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'bogus'])['ok']);
 $t->check('hostBoot of "unknown" writes nothing and is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'unknown'])['ok']);
 $t->check('hostBoot of a host that does not exist is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 999, 'sbstate' => 'enforcing'])['ok']);
@@ -620,6 +631,14 @@ $r = wrOne('B', ['op' => 'snapinStart', 'task' => 500]);
 $t->check('snapinStart of a snapin no node of the key holds is refused', false === $r['ok'] && 1 === $stState(500));
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 501]);
 $t->check('snapinStart of a snapin task that is complete is refused', false === $r['ok'] && 4 === $stState(501));
+// The node sends no file for an ended run, so the refusal names it (#3447).
+$t->check('and the refusal says that the run has ended', true === ($r['ended'] ?? null));
+$t->check('but not to a key that holds no copy', !isset(wrOne('B', ['op' => 'snapinStart', 'task' => 501])['ended']));
+$t->check('nor for a task that does not exist', !isset(wrOne('A', ['op' => 'snapinStart', 'task' => 999])['ended']));
+$pdo->exec('INSERT INTO `snapinJobs` (`sjID`, `sjHostID`, `sjStateID`) VALUES (403, 101, 5)');
+$pdo->exec('INSERT INTO `snapinTasks` (`stID`, `stJobID`, `stState`, `stSnapinID`) VALUES (503, 403, 1, 300)');
+$r = wrOne('A', ['op' => 'snapinStart', 'task' => 503]);
+$t->check('a run whose job has ended says so too', false === $r['ok'] && true === ($r['ended'] ?? null) && 1 === $stState(503));
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 500]);
 $t->check('snapinStart of a queued snapin task a node of the key holds works', true === $r['ok'] && 3 === $stState(500));
 $t->check('snapinStart with an unknown field is refused', false === wrOne('A', ['op' => 'snapinStart', 'task' => 500, 'state' => 4])['ok']);
@@ -633,6 +652,7 @@ $pdo->exec(
 );
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 502]);
 $t->check('snapinStart whose save fails answers not-ok', false === $r['ok'] && 1 === $stState(502));
+$t->check('and does not call the run ended', !isset($r['ended']));
 $pdo->exec('DROP TRIGGER `snapinStartFails`');
 
 // ---- ipxeLog, hostMok, hostIdentity, bootToken (the boot menu of a node) -----
@@ -687,6 +707,8 @@ $r = wrOne('A', $mk(['sysuuid' => '87654321-1234-1234-1234-123456789ABC', 'mbser
 $t->check('hostIdentity replaces the UUID and fills an empty serial', true === $r['ok'] && '87654321-1234-1234-1234-123456789ABC' === $inv(100, 'iSystemUUID') && 'MB1' === $inv(100, 'iMBSerial'));
 $fp = str_repeat('a1', 20);
 $t->check('hostIdentity writes a memory fingerprint', true === wrOne('A', $mk(['memserials' => $fp], false))['ok'] && $fp === $inv(100, 'iMemSerials'));
+// #3089: the firmware identity of a boot is no hardware report.
+$t->check('hostIdentity sets no collection time', null === $inv(100, 'iObservedAt'));
 $t->check('hostIdentity with a UUID that is no UUID is refused', false === wrOne('A', $mk(['sysuuid' => '<b>x</b>'], false))['ok']);
 $t->check('hostIdentity with a fingerprint that is no SHA-1 is refused', false === wrOne('A', $mk(['memserials' => 'zz'], false))['ok']);
 $t->check('hostIdentity with a field that is not an identity field is refused', false === wrOne('A', $mk(['sysman' => 'Dell'], false))['ok']);

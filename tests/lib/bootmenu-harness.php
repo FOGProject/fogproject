@@ -737,6 +737,18 @@ class VerifyDb extends \VerifiedSetDb
     /** @var int[] Nodes for which the open verification query finds work. */
     public static $openVerifyNodes = [];
     /**
+     * How many model images are offered (#3584).
+     *
+     * @var int
+     */
+    public static $modelImages = 0;
+    /**
+     * The one value of the last count query, or null.
+     *
+     * @var int|null
+     */
+    private $_count = null;
+    /**
      * Answers a firmwareDecision query and the model policy query itself;
      * any other goes to the policy.
      *
@@ -748,6 +760,11 @@ class VerifyDb extends \VerifiedSetDb
      */
     public function query($sql, $flags = [], $binds = [])
     {
+        $this->_count = null;
+        if (false !== strpos((string)$sql, '`hardwareModelImageAssoc`')) {
+            $this->_count = self::$modelImages;
+            return $this;
+        }
         if (false !== strpos((string)$sql, '`hwmFirmwarePolicy`')) {
             if (self::$firmwarePolicyThrows) {
                 throw new \PDOException('policy read failed');
@@ -784,10 +801,13 @@ class VerifyDb extends \VerifiedSetDb
     /**
      * The rows of the last query.
      *
-     * @return array
+     * @return array|int
      */
     public function get()
     {
+        if (null !== $this->_count) {
+            return $this->_count;
+        }
         return null !== $this->_firmware ? $this->_firmware : parent::get();
     }
 }
@@ -853,8 +873,43 @@ class SiteChildLedger
 /**
  * Multicast session stub.
  */
-class MulticastSession extends StubModel
+class MulticastSession extends StubModel implements \JsonSerializable
 {
+    public function archiveGeneration(): ?int
+    {
+        return $this->data['archiveGeneration'] ?? null;
+    }
+
+    /**
+     * The fields, so that a printed task argument names its session.
+     *
+     * @return array
+     */
+    #[\ReturnTypeWillChange]
+    public function jsonSerialize()
+    {
+        return $this->data;
+    }
+
+    /**
+     * The scenario's archived sessions of one name.
+     *
+     * @param string $name the name
+     *
+     * @return MulticastSession[]
+     */
+    public static function liveArchivedByName(string $name): array
+    {
+        $found = [];
+        foreach (Route::getList('multicastsession', ['name' => $name]) as $row) {
+            $session = new self($row->id);
+            if (null !== $session->archiveGeneration()) {
+                $found[] = $session;
+            }
+        }
+        return $found;
+    }
+
     /**
      * Instantiates the session from its fields, or from the msID of a fixture
      * association row.
@@ -874,6 +929,7 @@ class MulticastSession extends StubModel
                         'family' => $assoc->family ?? 0,
                         'name' => $assoc->name ?? '',
                         'imageRow' => (array)($assoc->imageRow ?? []),
+                        'archiveGeneration' => $assoc->archiveGeneration ?? null,
                     ] + SiteChildLedger::siteFields((array)$assoc);
                     break;
                 }
@@ -887,6 +943,18 @@ class MulticastSession extends StubModel
      * @return bool
      */
     public function isJoinable()
+    {
+        return true;
+    }
+    /**
+     * These scenarios have no sites (#3535).
+     *
+     * @param int $sessionID the session
+     * @param int $hostID    the host
+     *
+     * @return bool
+     */
+    public static function acceptsHost($sessionID, $hostID)
     {
         return true;
     }
@@ -923,6 +991,23 @@ class MulticastSession extends StubModel
     public function isPinned(): bool
     {
         return (int)$this->get('nodeID') > 0;
+    }
+    /**
+     * Does the session run without the rendezvous address? The real rule.
+     *
+     * @return bool
+     */
+    public function skipsRendezvous(): bool
+    {
+        if (!$this->isPinned()) {
+            return false;
+        }
+        if ((int)$this->get('parentID') > 0) {
+            return true;
+        }
+        $Node = new StorageNode((int)$this->get('nodeID'));
+        return 1 !== (int)$Node->get('isMaster')
+            || (int)$Node->get('storagegroupID') !== (int)$this->get('storagegroupID');
     }
     /**
      * The nodes that hold a child (#2892).
@@ -1085,6 +1170,17 @@ class NodeAddress
  */
 class StubHost extends StubModel
 {
+    const MAINTENANCE_ENABLED = 'FOG_FIRMWARE_MAINTENANCE_HOSTS';
+    public function isMaintenanceOnly(): bool
+    {
+        return !empty($this->data['maintenanceOnly']);
+    }
+    // The stub is reserved for a task that runs, so its MAC stays with it.
+    public function hasMaintenanceWork(): bool
+    {
+        return $this->isMaintenanceOnly();
+    }
+
     /**
      * The host's task, built once. The real Host loads its task once and
      * hands back the same object, so a write the boot menu makes to it is
@@ -1107,6 +1203,20 @@ class StubHost extends StubModel
     public function getManager()
     {
         return new HostManager();
+    }
+    /**
+     * The storage that serves the host. No session here names a storage
+     * group, so the node names none either and every session matches.
+     *
+     * @param object $Image      unused
+     * @param object $TaskType   unused
+     * @param bool   $masterNode unused
+     *
+     * @return array
+     */
+    public function resolveStorageTarget($Image, &$TaskType, $masterNode = false)
+    {
+        return ['node' => new StubModel(['id' => 1, 'storagegroupID' => 0])];
     }
     /**
      * Reads a field, materialising the nested objects IpxeBootMenu expects.
@@ -1195,6 +1305,26 @@ class StubHost extends StubModel
         // Positional, as the caller passed them: slot 19 is index 18.
         self::$packageArgs[] = func_get_args();
         return '';
+    }
+    /**
+     * The real choice reads the storage groups and has its own test
+     * (archived-multicast-form-post-db). Here every archived session counts.
+     *
+     * @param mixed  $TaskType the task type row
+     * @param string $name     the session name
+     *
+     * @return MulticastSession[]
+     */
+    public function sessionsByName($TaskType, string $name): array
+    {
+        $found = [];
+        foreach (Route::getList('multicastsession', ['name' => $name]) as $row) {
+            $session = new MulticastSession($row->id);
+            if (null !== $session->archiveGeneration()) {
+                $found[] = $session;
+            }
+        }
+        return $found;
     }
     /**
      * Returns the assigned image.
@@ -1510,6 +1640,12 @@ class FOGBase
      * @var array
      */
     public static $requestMacs = [];
+    /**
+     * Every address the request posted, before any filter (#3599).
+     *
+     * @var array
+     */
+    public static $postedMacs = [];
     /**
      * The address the request came from, as FOGBase reads it from
      * REMOTE_ADDR. A scenario sets it; unset, it is null, like a CLI run.
@@ -2064,13 +2200,19 @@ class NodeWrites
         return true;
     }
     /**
-     * This is not a storage node.
+     * Set by a scenario that renders on a storage node (#3584).
+     *
+     * @var bool
+     */
+    public static $onNode = false;
+    /**
+     * This is not a storage node, unless a scenario says so.
      *
      * @return bool
      */
     public static function active(): bool
     {
-        return false;
+        return self::$onNode;
     }
     /**
      * Nothing was sent, so nothing was accepted.

@@ -412,7 +412,8 @@ so a role change after the fan-out still stops the send; such a delivery goes
 dead and does not count toward the pause. A caller sees only the endpoints it
 owns; a `*` holder sees all, and another user's endpoint answers 404. Create
 does not honor `Idempotency-Key`: the replay store would keep the response,
-and that response holds the secret.
+and that response holds the secret. (Amended 2026-12-24: on `/api/v2` it does.
+The store keeps that response encrypted. See ADR 0050.)
 
 **Why reverse Decision 5.**
 

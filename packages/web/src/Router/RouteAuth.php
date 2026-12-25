@@ -55,10 +55,11 @@ final class RouteAuth extends FOGBase
      */
     private static $_refuseLegacy = '0';
     /**
-     * The rate limit bucket id of the Bearer token that authenticated the
-     * request: b: and the first 32 hex characters of the token's stored
-     * hash. '' for any other credential. Set only by _testBearer(), after the
-     * token resolved to a user, so a refused token never makes a bucket.
+     * The rate limit bucket id of the caller behind the Bearer token of the
+     * request: c:<client id> for a token an OAuth client got, u:<user id> for
+     * a personal token. '' for any other credential. Set only by
+     * _testBearer(), after the token resolved to a user, so a refused token
+     * never makes a bucket.
      *
      * @var string
      */
@@ -111,6 +112,26 @@ final class RouteAuth extends FOGBase
     {
         self::_testToken();
         self::_testAuth();
+    }
+    /**
+     * The answer while FOG_API_ENABLED is off: a 308 to the management page,
+     * and the end of the request. Both switch gates in _openRequest() give it.
+     *
+     * @return void
+     */
+    private static function _redirectApiDisabled()
+    {
+        header(
+            sprintf(
+                'Location: %s://%s%smanagement/index.php',
+                self::$httpproto,
+                self::$httphost,
+                Route::$_webrootbase
+            ),
+            true,
+            308
+        );
+        exit;
     }
     /**
      * The user name of the Basic credential on this request, or '' when none
@@ -315,17 +336,26 @@ final class RouteAuth extends FOGBase
             && !$isFosRoute
             && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
         ) {
-            header(
-                sprintf(
-                    'Location: %s://%s%smanagement/index.php',
-                    self::$httpproto,
-                    self::$httphost,
-                    $webrootbase
-                ),
-                true,
-                308
+            self::_redirectApiDisabled();
+        }
+        /**
+         * DatabaseManager lets a plugin route through while a schema update is
+         * pending, so that a sign-in page works (#3547). Only an exact path
+         * that the plugin declares public goes on, and not its /api/v1
+         * spelling. The database is not ready for the others.
+         */
+        if (false !== strpos($requripath, Route::PLUGIN_ROUTE_PREFIX)
+            && !self::schemaIsCurrent()
+            && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
+        ) {
+            // Not sendResponse(): it replaces the text of a 503.
+            HTTPResponseCodes::breakHead(
+                HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                json_encode([
+                    'status' => 'schema_update_pending',
+                    'error' => _('A database update is pending. Try again when it is done.')
+                ])
             );
-            exit;
         }
         /**
          * RFC 6749 section 3.2: a token and its secret must not cross the
@@ -507,6 +537,33 @@ final class RouteAuth extends FOGBase
             $isunauth = true;
         }
         /**
+         * The first API switch gate lets an AJAX request through, for the web
+         * interface and its browser session. The client sets X-Requested-With.
+         * So with the API off, a request with no session must not reach a
+         * token or password sign-in through it.
+         *
+         * That gate also lets the whole FOS channel through. A FOS path that
+         * checks its own credential is public here and keeps its answer. Any
+         * other FOS path with an API credential is refused.
+         *
+         * A route that needs no sign-in, and a bound agent, test no
+         * credential. They keep their answer whatever the request carries.
+         * The token endpoint is itself a sign-in, so with no session it is
+         * refused whatever the request carries. On other routes a request
+         * with no credential keeps its answer. The web interface relies on
+         * that when a session ends.
+         *
+         * The refusal comes before RateLimit and every credential test.
+         * Nothing is looked up or counted.
+         */
+        if (!self::$_enabled
+            && !$sessionAuthed
+            && (!$isunauth || self::$_oauthTokenPath)
+            && (self::$_oauthTokenPath || self::_presentsApiCredential())
+        ) {
+            self::_redirectApiDisabled();
+        }
+        /**
          * Rate limits (see RateLimit). Not for /agent/v1/* (certificate
          * machine traffic at fleet scale) and not for a session cookie (a
          * person in the web interface). A route that needs no sign-in counts
@@ -558,9 +615,9 @@ final class RouteAuth extends FOGBase
              * only; see User::requestAddress().
              */
             self::_requireNetwork();
-            // The caller is signed in: one request on its own bucket. A
-            // Bearer token has its own bucket; a user has one for the legacy
-            // headers and basic auth.
+            // The caller is signed in: one request on its own bucket. An
+            // OAuth client has its own. A user has one for all its personal
+            // tokens, the legacy headers and basic auth.
             if (self::$FOGUser->isValid()) {
                 RateLimit::countPrincipal(
                     '' !== self::$_bearerPrincipal
@@ -645,6 +702,17 @@ final class RouteAuth extends FOGBase
                 _('The API is turned off on this server.')
             );
         }
+        // DatabaseManager lets each path with /ext/ through while a schema
+        // update is pending (#3547). No v2 path is a sign-in page.
+        if (false !== strpos((string)Route::$_logicalRequestPath, Route::PLUGIN_ROUTE_PREFIX)
+            && !self::schemaIsCurrent()
+        ) {
+            RouteResponse::refuse(
+                HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                'server.unavailable',
+                _('A database update is pending. Try again when it is done.')
+            );
+        }
         if ('1' !== $allowHttp
             && self::_presentsApiCredential()
             && !HttpsOnly::requestIsHttps($_SERVER, $trustedProxies)
@@ -673,6 +741,16 @@ final class RouteAuth extends FOGBase
         }
         self::_requireNetwork();
         RateLimit::countPrincipal(self::$_bearerPrincipal);
+    }
+    /**
+     * The caller behind the Bearer token of the request (see
+     * $_bearerPrincipal), or '' for any other credential.
+     *
+     * @return string
+     */
+    public static function bearerPrincipal()
+    {
+        return self::$_bearerPrincipal;
     }
     /**
      * Test token information.
@@ -741,11 +819,10 @@ final class RouteAuth extends FOGBase
         // with no headers at all came back 403 while a merely wrong Bearer
         // token came back 401.
         //
-        // Deliberately no WWW-Authenticate header, which RFC 7235 would
-        // otherwise want on a 401: it is what makes a browser throw up a
-        // native basic-auth prompt, and the management UI reaches these same
-        // routes over XHR. That is a real regression traded against a header
-        // no FOG client reads.
+        // No WWW-Authenticate header here. sendResponse() adds a Bearer one on
+        // the versioned prefixes. It must never be Basic: that makes a browser
+        // open its own sign-in box, and the management UI reaches these same
+        // routes over XHR.
         //
         // ADR 0049: the body names the reason without saying which part of
         // the credential failed, so it is no oracle. A presented token is
@@ -1025,11 +1102,8 @@ final class RouteAuth extends FOGBase
      * authenticates nobody alone (it must pair with a user token or a
      * basic-auth password, and those are capped or unguessable).
      *
-     * The basic name is normalized to match what the `uName` lookup in
-     * passwordValidate() treats as one account on a utf8mb3_general_ci
-     * column: trailing spaces are dropped and case is folded. Accents are
-     * folded too when the intl extension is loaded (Normalizer); FOG does
-     * not require intl, so without it `admín` and `admin` keep two buckets.
+     * The basic name is normalized by RateLimit::nameIdentity(), which the
+     * web sign-in form uses too.
      * RateLimit stores only a hash of each value.
      *
      * @return array The identity of each presented credential, keyed
@@ -1065,15 +1139,7 @@ final class RouteAuth extends FOGBase
         // A password with no user name is still an attempt (_testAuth counts
         // it), so it is the identity `basic:` with an empty name.
         if ('' !== $authUser || '' !== $authPass) {
-            $name = mb_strtolower(rtrim($authUser, ' '), 'UTF-8');
-            if (class_exists('Normalizer')) {
-                $folded = \Normalizer::normalize($name, \Normalizer::FORM_D);
-                if (is_string($folded)) {
-                    $stripped = preg_replace('/\p{Mn}+/u', '', $folded);
-                    $name = is_string($stripped) ? $stripped : $name;
-                }
-            }
-            $out['basic'] = 'basic:' . $name;
+            $out['basic'] = RateLimit::nameIdentity($authUser);
         }
 
         return $out;
@@ -1144,7 +1210,11 @@ final class RouteAuth extends FOGBase
                 $row->scopes(),
                 (int)$row->get('clientID') > 0
             );
-            self::$_bearerPrincipal = 'b:' . substr(APIToken::hashToken($token), 0, 32);
+            // The caller, not the token: a client holds up to
+            // OAuthToken::MAX_LIVE_TOKENS of them.
+            self::$_bearerPrincipal = (int)$row->get('clientID') > 0
+                ? 'c:' . (int)$row->get('clientID')
+                : 'u:' . (int)$row->get('userID');
             self::$_bearerTokenID = (int)$row->get('id');
             return true;
         }
@@ -1192,6 +1262,15 @@ final class RouteAuth extends FOGBase
                     'WWW-Authenticate: Bearer error="invalid_token", '
                     . 'error_description="The access token expired"'
                 ]
+            );
+        }
+        // RFC 6750 section 3.1. A bare "Bearer" header presented no token, so
+        // sendResponse() sends the challenge with no error. The unversioned
+        // routes are frozen.
+        if ('' !== $token && ApiVersion::typed() && !headers_sent()) {
+            header(
+                'WWW-Authenticate: Bearer error="invalid_token", '
+                . 'error_description="The access token is not valid"'
             );
         }
         RouteResponse::sendResponse(

@@ -105,6 +105,9 @@ $tables = [
 ];
 $reads = 0;
 $io = [
+    'readPool' => static function () use ($store): string {
+        return $store;
+    },
     'rows' => function (string $sql, array $binds) use (&$tables, &$reads): array {
         FogFakeDb::assertBindable($sql, $binds);
         $reads++;

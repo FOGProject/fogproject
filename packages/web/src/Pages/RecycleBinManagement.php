@@ -250,6 +250,15 @@ class RecycleBinManagement extends FOGPage
                 'missing' => _('Bundle #%d was not restored: it no longer exists.'),
                 'scope' => _('Bundle #%d was not restored: it is outside your sites.'),
                 'assigned' => _('Bundle #%d was not restored: it already holds this printer.')
+            ],
+            'hardwaremodelimageassociation' => [
+                'permission' => _('Image #%1$d of hardware model #%2$d was not restored: you cannot change the images of a hardware model.')
+            ],
+            'hardwaremodelbundleassociation' => [
+                'permission' => _('Bundle #%1$d of hardware model #%2$d was not restored: you cannot change what a hardware model grants.')
+            ],
+            'hardwaremodelrule' => [
+                'duplicate' => _('Rule #%1$d of hardware model #%2$d was not restored: another rule for any manufacturer has the same source, mode and pattern.')
             ]
         ];
         $defaultOffText = [
@@ -271,7 +280,7 @@ class RecycleBinManagement extends FOGPage
                 continue;
             }
             $skipped[] = $format
-                ? sprintf($format, $item['id'])
+                ? sprintf($format, $item['id'], $item['model'] ?? 0)
                 : sprintf(_('The %1$s dependency #%2$d was unavailable.'), $item['type'], $item['id']);
         }
         // The generic engine (#3158): parents it cleared, rows it could not
@@ -292,6 +301,17 @@ class RecycleBinManagement extends FOGPage
                     $unrestorable
                 ),
                 $unrestorable
+            );
+        }
+        $pluginGone = (int)($report['pluginGone'] ?? 0);
+        if ($pluginGone) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d related row was not restored, because its plugin is not installed now.',
+                    '%d related rows were not restored, because their plugin is not installed now.',
+                    $pluginGone
+                ),
+                $pluginGone
             );
         }
         $repointed = (int)($report['repointed'] ?? 0);
@@ -372,7 +392,9 @@ class RecycleBinManagement extends FOGPage
         // webhook endpoints (D7), and the runtime rows.
         $omittedRows = (array)($report['omitted'] ?? []);
         $hooks = (int)($omittedRows['webhookEndpoints'] ?? 0);
-        unset($omittedRows['webhookEndpoints']);
+        // A transfer grant is not a sign-in credential, and the other server
+        // asks for a new one: there is nothing to tell (#3523).
+        unset($omittedRows['webhookEndpoints'], $omittedRows['contentTransfers']);
         $credentials = array_sum(array_intersect_key($omittedRows, array_flip(RecyclePolicy::CREDENTIAL_TABLES)));
         if ($credentials) {
             $skipped[] = sprintf(

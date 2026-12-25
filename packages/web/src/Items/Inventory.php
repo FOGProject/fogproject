@@ -14,6 +14,9 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Db\DatabaseManager;
+use FOG\Router\V2PeerExport;
+use FOG\Router\V2Name;
 
 /**
  * The inventory class.
@@ -118,6 +121,66 @@ class Inventory extends FOGController
         LEFT OUTER JOIN `hosts`
         ON `inventory`.`iHostID` = `hosts`.`hostID`";
     /**
+     * Records when the hardware of a host was reported (#3089).
+     *
+     * Call it only where a computer reports its hardware. A tag, a primary
+     * user and the firmware identity of a boot or a registration are no
+     * hardware report. The column is not in $databaseFields, so no form, API
+     * body or import can set it. A database whose schema update still waits
+     * has no column, and then this writes nothing. An empty column list means
+     * that the read failed, so this writes nothing and answers false.
+     *
+     * @param int  $hostID   the host
+     * @param bool $reported false to clear the time, when the hardware it
+     *                       belongs to is gone
+     * @param array $hardware normalized hardware values supplied by this report
+     *
+     * @return bool false when the write failed
+     */
+    public static function recordCollected($hostID, $reported = true, array $hardware = [])
+    {
+        $columns = DatabaseManager::tableColumns('inventory');
+        if (!$columns) {
+            return false;
+        }
+        if (!in_array('iobservedat', $columns, true)) {
+            return true;
+        }
+        $set = [];
+        $params = [':collected' => $reported ? self::storageNow() : null, ':host' => (int)$hostID];
+        if (in_array('iobserverserverid', $columns, true) && in_array('iobservation', $columns, true)) {
+            $local = "COALESCE((SELECT peiServerID FROM peerExportIdentity WHERE peiSlot=1), '')";
+            $snapshot = [];
+            $fields = V2PeerExport::hardwareFields();
+            foreach ($hardware as $field => $value) {
+                $field = V2Name::field($field);
+                if (!isset($fields[$field])) {
+                    continue;
+                }
+                $snapshot[$field] = (string)$value;
+                $column = $fields[$field];
+                $parameter = ':observed_' . count($snapshot);
+                // A report with the same agent hash can follow a received
+                // observation. Restore its own fields if they still have
+                // the received value. A manual edit remains local.
+                $set[] = "`$column` = IF(iObserverServerID <> $local AND iObservation IS NOT NULL"
+                    . " AND BINARY JSON_UNQUOTE(JSON_EXTRACT(iObservation, '$.\"$field\"')) = BINARY `$column`, $parameter, `$column`)";
+                $params[$parameter] = $snapshot[$field];
+            }
+            $set[] = $reported ? "iObserverServerID = $local" : "iObserverServerID = ''";
+            $set[] = 'iObservation = :snapshot';
+            $params[':snapshot'] = $reported && $snapshot
+                ? json_encode($snapshot + ['_collected' => $params[':collected']], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) : null;
+        }
+        $set[] = 'iObservedAt = :collected';
+        $result = self::$DB->query(
+            'UPDATE `inventory` SET ' . implode(', ', $set) . ' WHERE `iHostID` = :host',
+            [],
+            $params
+        );
+        return false === $result->error;
+    }
+    /**
      * Return the associated host object.
      *
      * @return object
@@ -183,5 +246,52 @@ class Inventory extends FOGController
         }
         $mb = (int)$memar[0];
         return $mb * 1024 * 1024;
+    }
+    /**
+     * The graphics cards of a host, one entry per card.
+     *
+     * The names of the cards are joined with a comma and no space. A comma
+     * with a space after it is part of a name: "Red Hat, Inc." is one vendor
+     * (#3539). The FOG Agent stores whole names.
+     *
+     * FOS cut a vendor at its first comma and put the rest in front of the
+     * product: vendor "Red Hat", product " Inc.,Virtio 1.0 GPU". Those rows
+     * stay until the next inventory, so the rest is moved back here.
+     *
+     * @param mixed $vendors  The raw `gpuvendors` field.
+     * @param mixed $products The raw `gpuproducts` field.
+     *
+     * @return array A list of [vendor, product]. At least one entry, and an
+     *               empty string where one of the two fields has fewer names.
+     */
+    public static function getGpus($vendors, $products)
+    {
+        $vendors = preg_split('/,(?! )/', (string)$vendors);
+        $cut = [];
+        // A vendor with a comma is not from the FOS that cut them.
+        if (false === strpos(implode('', $vendors), ',')) {
+            $products = preg_replace_callback(
+                '/(^|,)( (?:Inc|Ltd|LLC|Corp|Co)\b[^,]*),(?! )/',
+                static function ($match) use (&$cut) {
+                    $cut[] = $match[2];
+                    // Marks the product that follows as the one of this vendor.
+                    return $match[1] . "\0";
+                },
+                (string)$products
+            );
+        }
+        $products = preg_split('/,(?! )/', (string)$products);
+        foreach ($products as $i => $product) {
+            if (0 === strpos($product, "\0")) {
+                $products[$i] = substr($product, 1);
+                $vendors[$i] = ($vendors[$i] ?? '') . ',' . array_shift($cut);
+            }
+        }
+        $count = max(count($vendors), count($products));
+        return array_map(
+            null,
+            array_pad($vendors, $count, ''),
+            array_pad($products, $count, '')
+        );
     }
 }

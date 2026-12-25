@@ -51,6 +51,12 @@ class WebhookManagement extends FOGPage
      */
     public $node = 'webhooks';
     /**
+     * Where the list script posts "Delete selected".
+     *
+     * @var string
+     */
+    public $deleteSub = 'webhookdelete';
+    /**
      * Initializes the webhooks page.
      *
      * @param string $name the name to construct with.
@@ -274,7 +280,7 @@ class WebhookManagement extends FOGPage
             $buttons .= self::makeButton(
                 'webhookViewDeliveries',
                 _('View deliveries'),
-                'btn btn-secondary float-end me-2',
+                'btn btn-secondary float-end',
                 ' type="button" disabled="disabled"'
             );
         }
@@ -607,7 +613,7 @@ class WebhookManagement extends FOGPage
         echo self::makeButton(
             'webhook-edit-test',
             _('Test send'),
-            'btn btn-secondary float-end me-2'
+            'btn btn-secondary float-end'
         );
         echo '</div>';
         echo '</div>';

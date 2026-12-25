@@ -227,7 +227,7 @@ $check(
 // is deliberately absent: it is unique, so no one value fits two hosts.
 $parity = [
     'description', 'archID', 'agentDesiredVersion', 'sbenrolled',
-    'sbenrollvia', 'sbenrollcert',
+    'sbenrollvia', 'sbenrollcert', 'sitescope',
 ];
 $missing = [];
 foreach ($parity as $key) {

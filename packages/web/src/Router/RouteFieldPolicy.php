@@ -16,10 +16,12 @@
 
 namespace FOG\Router;
 
+use FOG\Auth\Authorization;
 use FOG\Auth\Redaction;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Db\SchemaReconciler;
+use FOG\Util\WimEdition;
 
 /**
  * Which fields a class exposes, accepts on write and hides: the per-class field policy the read and write paths share.
@@ -32,6 +34,21 @@ use FOG\Db\SchemaReconciler;
  */
 final class RouteFieldPolicy extends FOGBase
 {
+    /**
+     * Fields with the ID of another row of the same class, which a reply
+     * holds only for a user with that row in scope (#3571). A request may not
+     * filter, search or sort on one: the rows it finds would tell the ID.
+     */
+    const SCOPED_FIELDS = ['image' => ['wimSourceID']];
+    /**
+     * Fields that a request sees with another value than the column holds, and
+     * the SQL of that value. shownValue() is the same rule for one object.
+     *
+     * The task of an edition stores the image that holds the WIM file, and
+     * shows the edition (#3571). A filter, a search and a sort use this SQL
+     * too: the rows they find on the column would tell the stored image.
+     */
+    const SHOWN_SQL = ['task' => ['imageID' => WimEdition::SHOWN_IMAGE_SQL]];
     /**
      * Memoized union of the core tiers (Route::$sensitiveFields and the
      * tiers beside it) and what plugins declare through
@@ -65,6 +82,62 @@ final class RouteFieldPolicy extends FOGBase
      * @var int|null
      */
     private static $_serverOwnedMapListeners = null;
+    /**
+     * The value of a field that a request sees (SHOWN_SQL).
+     *
+     * An edit compares a sent value with this one, so a reply that is sent
+     * back changes nothing.
+     *
+     * @param string $classname The lowercased class name.
+     * @param object $entity    The loaded object.
+     * @param string $key       The friendly field name.
+     *
+     * @return mixed
+     */
+    public static function shownValue($classname, $entity, $key)
+    {
+        return 'task' === $classname && 'imageID' === $key
+            ? WimEdition::shownImageID($entity)
+            : $entity->get($key);
+    }
+    /**
+     * The class definition for a read that a request asked for: with the SQL
+     * of SHOWN_SQL, which RouteQuery then uses in place of the column.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     *
+     * @return array
+     */
+    public static function withShownSql($classname, array $classVars): array
+    {
+        return isset(self::SHOWN_SQL[$classname])
+            ? $classVars + ['shownSql' => self::SHOWN_SQL[$classname]]
+            : $classVars;
+    }
+    /**
+     * Gives each list column of a SHOWN_SQL field its SQL, as 'shown'.
+     *
+     * FOGManagerController then selects, searches and sorts that SQL in place
+     * of the column. Keyed on 'db', so a column that a formatter or a plugin
+     * builds from the same stored field is covered too.
+     *
+     * @param array $columns   The list columns.
+     * @param array $classVars What withShownSql() answered.
+     *
+     * @return array the columns
+     */
+    public static function _showColumns($columns, array $classVars)
+    {
+        foreach ($classVars['shownSql'] ?? [] as $key => $sql) {
+            foreach ($columns as $ci => $col) {
+                if ($classVars['databaseFields'][$key] === ($col['db'] ?? '')) {
+                    $columns[$ci]['shown'] = $sql;
+                }
+            }
+        }
+        return $columns;
+    }
     /**
      * The keys of the sensitive settings, read from the table.
      *
@@ -192,7 +265,8 @@ final class RouteFieldPolicy extends FOGBase
      * two lists that must agree are two lists that will not. Plugin secrets
      * declared through API_SENSITIVE_FIELDS are included by construction --
      * sensitiveFieldMap() fires that event -- so a plugin gets this
-     * protection without knowing the rule exists.
+     * protection without knowing the rule exists. SCOPED_FIELDS are in it
+     * too. The emitter keeps those, or makes them null.
      *
      * Both tiers, deliberately. 'always' is never returned at all; 'fields'
      * is returned on a direct single-entity GET and stripped everywhere
@@ -218,7 +292,8 @@ final class RouteFieldPolicy extends FOGBase
             array_unique(
                 array_merge(
                     (array)($map['always'][$classname] ?? []),
-                    (array)($map['fields'][$classname] ?? [])
+                    (array)($map['fields'][$classname] ?? []),
+                    self::SCOPED_FIELDS[$classname] ?? []
                 )
             )
         );
@@ -444,12 +519,12 @@ final class RouteFieldPolicy extends FOGBase
      * A third bucket, 'exempt', carries the opposite declaration: a friendly
      * key that matches Redaction::CREDENTIAL_PATTERN and is NOT a credential.
      * Without it a plugin could only ever say "this is a secret", so a name
-     * like capone's 'key' -- a DMI string to match an image on, submitted in
-     * the clear by the unauthenticated capone endpoint -- had nowhere to be
-     * classified. Core's own answers live in Redaction::$patternExempt and
-     * seed this bucket; a plugin appends to it the same way:
+     * like windowskeyassociation's 'windowskeyID' -- a row ID, not a product
+     * key -- had nowhere to be classified. Core's own answers live in
+     * Redaction::$patternExempt and seed this bucket; a plugin appends to it
+     * the same way:
      *
-     *   $arguments['exempt']['capone'][] = 'key';
+     *   $arguments['exempt']['windowskeyassociation'][] = 'windowskeyID';
      *
      * It rides this event rather than one of its own because it is read by
      * the same call, and because a second event would fire every listener
@@ -544,6 +619,16 @@ final class RouteFieldPolicy extends FOGBase
             ? (array)self::$_serverOwnedMap[$classname]
             : [];
     }
+    /**
+     * The nullable references a create must still name, by class. A 0 or a
+     * null says "none" on purpose; a missing or an empty value is refused.
+     *
+     * A hardware model rule with no manufacturer matches a machine of any
+     * manufacturer (#3584), so a forgotten field must not make one.
+     *
+     * @var array
+     */
+    const EXPLICIT_NONE = ['hardwaremodelrule' => ['manufacturerID']];
     /**
      * The body lists of link ids, by class: list field => the class each id
      * names.
@@ -771,6 +856,12 @@ final class RouteFieldPolicy extends FOGBase
      * Removes decrypted secrets from a related/list object so they are only
      * ever exposed on a direct single-entity GET.
      *
+     * The value of a scoped field becomes null when the user may not see the
+     * row that it names. Every API reply with whole rows comes through here:
+     * stripEntity() for v1 and the unversioned API, and V2Entity::rows().
+     * RouteRead::ids() and a page grid that reads the columns itself do not,
+     * so they refuse or skip unfilterableFields().
+     *
      * @param string $classname The class the data belongs to.
      * @param mixed  $data      The serialized object (assoc array).
      *
@@ -791,6 +882,13 @@ final class RouteFieldPolicy extends FOGBase
         }
         foreach ($fields as $field) {
             unset($data[$field]);
+        }
+        foreach (self::SCOPED_FIELDS[$classname] ?? [] as $field) {
+            if (!array_key_exists($field, $data)) {
+                continue;
+            }
+            $id = (int)$data[$field];
+            $data[$field] = $id > 0 && Authorization::objectInScope($classname, $id) ? $id : null;
         }
         if ('setting' === $classname) {
             $data = self::maskSensitiveSetting($data);

@@ -92,9 +92,6 @@ class ProblemCode extends FOGBase
                 'request.if_match_refused' => [422, _('This operation takes no If-Match')],
                 'idempotency.key_invalid' => [400, _('The Idempotency-Key header is not valid')],
                 'idempotency.key_reused' => [422, _('The Idempotency-Key was used for a different request')],
-                // The answer of the operation holds a secret (ADR 0050). Only
-                // v2 answers it.
-                'idempotency.key_refused' => [422, _('This operation takes no Idempotency-Key')],
                 'idempotency.in_progress' => [409, _('A request with this Idempotency-Key is still running')],
                 'rate_limit.exceeded' => [429, _('Too many requests')],
                 'rate_limit.auth_failures' => [429, _('Too many failed sign-in attempts')],
@@ -131,9 +128,11 @@ class ProblemCode extends FOGBase
                 'webhook.key_unavailable' => [503, _('The webhook signing key is not available')],
                 // The image transfer grant (ADR 0055, D3). No node holds a
                 // verified copy of the current generation, or one does but
-                // none can serve it over HTTPS.
+                // none can serve it over HTTPS. Or the image is a WIM image
+                // and the caller did not name that engine (#3577).
                 'imagetransfer.not_verified' => [409, _('No server holds a verified copy of this image')],
                 'imagetransfer.no_serving_node' => [409, _('No server that holds this image can serve it over HTTPS')],
+                'imagetransfer.engine_unsupported' => [409, _('The pulling server did not name the imaging engine of this image')],
             ];
         }
 

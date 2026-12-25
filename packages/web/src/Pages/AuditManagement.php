@@ -208,8 +208,10 @@ class AuditManagement extends FOGPage
             $rows = self::$DB->query(
                 'SELECT `acSubjectType`, `acSubjectID`, `acSubjectLabel`, '
                 . '`acField`, `acOldValue`, `acNewValue`, `acRedacted` '
-                . 'FROM `auditChange` WHERE `acAuditID` = :id '
-                . 'ORDER BY `acID` ASC LIMIT ' . self::MAX_CHANGES,
+                . 'FROM `auditChange` WHERE `acAuditID` = :id'
+                // A hidden audit row answers as a missing one (#3414).
+                . Route::visibleSql('auditchange')
+                . ' ORDER BY `acID` ASC LIMIT ' . self::MAX_CHANGES,
                 [],
                 [':id' => $auditID]
             )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();

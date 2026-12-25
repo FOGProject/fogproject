@@ -57,7 +57,7 @@ $pdo->exec(
     'INSERT INTO `hardwareModelBundleAssoc` (`hmbaID`, `hmbaModelID`, `hmbaBundleID`) VALUES '
     . '(21, 1, 61), (22, 1, 62), (23, 2, 63)'
 );
-$full = ['bundle.view', 'bundle.edit', 'hardwaremodel.view', 'hardwaremodel.edit', 'hardwaremodel.delete', 'host.view', 'host.edit'];
+$full = ['bundle.view', 'bundle.edit', 'hardwaremodel.view', 'hardwaremodel.create', 'hardwaremodel.edit', 'hardwaremodel.delete', 'host.view', 'host.edit'];
 
 /**
  * Runs a page method for the model of the URL and returns what it sent, or
@@ -71,7 +71,7 @@ $full = ['bundle.view', 'bundle.edit', 'hardwaremodel.view', 'hardwaremodel.edit
  *
  * @return array [int status, array body, string markup]
  */
-$run = static function ($method, $id, array $post = [], array $perms = null, $sub = 'edit') {
+$run = static function ($method, $id, array $post = [], ?array $perms = null, $sub = 'edit') {
     $_SERVER['REQUEST_METHOD'] = 'POST';
     $_SESSION[\FOG\Auth\CSRF::SESSION_KEY] = 'hmt-token';
     efdRequest('hardwaremodel', '', $post + ['_csrf' => 'hmt-token']);
@@ -160,6 +160,62 @@ $t->check(
         && false !== strpos($html, 'id="hardwaremodel-rule-delete-confirm"')
 );
 
+// --- Rules: any manufacturer (#3584) ---------------------------------------------
+$placeholder = '<option value="" selected>';
+$t->check(
+    'rules: Any manufacturer is a choice of its own, and the placeholder stays the default',
+    1 === preg_match('/<select[^>]*id="hwm-rule-manufacturer".*?<\/select>/s', $html, $select)
+        && false !== strpos($select[0], $placeholder)
+        && false !== strpos($select[0], '<option value="0">Any manufacturer</option>')
+);
+$t->check(
+    'rules: the form offers the serial number and the asset tag',
+    false !== strpos($html, '<option value="sysserial">Serial number</option>')
+        && false !== strpos($html, '<option value="caseasset">Asset tag</option>')
+        && false !== strpos($html, 'data-source-sysserial="Serial number"')
+        && false !== strpos($html, 'data-source-caseasset="Asset tag"')
+);
+// The warning on a placeholder starts hidden and carries the whole list, as
+// the matcher compares it. Both rule forms have it.
+$warns = static function (string $page, string $prefix): bool {
+    if (1 !== preg_match('/<p class="form-text text-warning-emphasis d-none" id="' . $prefix . '-placeholder" data-values="([^"]*)"/', $page, $m)) {
+        return false;
+    }
+    $values = json_decode(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8'), true);
+
+    return is_array($values)
+        && count(\FOG\Base\SmbiosIdentity::PLACEHOLDERS) === count($values)
+        && in_array('TO BE FILLED BY O.E.M.', $values, true)
+        && in_array('N/A', $values, true);
+};
+$t->check('rules: the form carries the placeholder warning, hidden', $warns($html, 'hwm-rule'));
+$anyPost = ['modelID' => 1, 'manufacturerID' => '0', 'source' => 'sysserial', 'mode' => 'exact', 'pattern' => 'any 1'];
+foreach (['an empty manufacturer' => ['manufacturerID' => ''], 'no manufacturer' => ['manufacturerID' => null]] as $label => $over) {
+    $post = array_filter(array_merge($anyPost, $over), static function ($value) {
+        return null !== $value;
+    });
+    list($status, $body) = $run('addrulePost', 1, $post, $full, 'addrule');
+    $t->check("rules: $label is 400 and adds nothing (status $status, " . json_encode($body) . ')', 400 === $status && 4 === count($ids('hardwareModelRules', 'hwrID')));
+}
+list($status) = $run('addrulePost', 1, ['manufacturerID' => '999'] + $anyPost, $full, 'addrule');
+$t->check("rules: a manufacturer that does not exist is 404 (status $status)", 404 === $status && 4 === count($ids('hardwareModelRules', 'hwrID')));
+list($status, $body) = $run('addrulePost', 1, $anyPost, $full, 'addrule');
+$t->check(
+    "rules: Any manufacturer adds a rule with NULL (status $status, " . json_encode($body) . ')',
+    201 === $status && 1 === (int)$pdo->query("SELECT COUNT(*) FROM `hardwareModelRules` WHERE `hwrManufacturerID` IS NULL AND `hwrPattern` = 'ANY 1'")->fetchColumn()
+);
+list($status, $body) = $run('addrulePost', 1, ['modelID' => 2] + $anyPost, $full, 'addrule');
+$t->check("rules: the same rule of any on another model is 409 (status $status, " . json_encode($body) . ')', 409 === $status && 5 === count($ids('hardwareModelRules', 'hwrID')));
+list($status, $body) = $run('getRuleList', 1, [], $full);
+$listed = array_column((array)($body['data'] ?? []), null, 'pattern');
+$t->check(
+    'rules: the grid keeps the rule and names Any manufacturer, got ' . json_encode($body),
+    4 === count($listed) && null === $listed['ANY 1']['manufacturerID']
+        && 'Any manufacturer' === $listed['ANY 1']['manufacturer']
+        && 1 === $listed['A']['manufacturerID'] && 'LENOVO' === $listed['A']['manufacturer']
+);
+$pdo->exec("DELETE FROM `hardwareModelRules` WHERE `hwrPattern` = 'ANY 1'");
+
 // --- Rules: deleterule -----------------------------------------------------------
 list($status, $body) = $run('deleterulePost', 1, ['remitems' => [14]], $full);
 $t->check(
@@ -244,5 +300,6 @@ $t->check(
     'unassigned: the rule modal is still on the page',
     false !== strpos($html, 'id="hardwaremodel-unassigned-modal"') && false !== strpos($html, 'id="hwm-new-pattern"')
 );
+$t->check('unassigned: the rule modal carries the placeholder warning, hidden', $warns($html, 'hwm-new'));
 
 $t->finish();

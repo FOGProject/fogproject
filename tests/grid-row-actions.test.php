@@ -125,9 +125,9 @@ $t->check(
     && false === strpos(rowActionsBody($taskPhp, '_activePane'), 'Force Start')
 );
 $t->check(
-    'Force start selected sits in the pane buttons, for task.task, secondary',
+    'Force start selected sits in the pane buttons, for task.task and a type it takes, secondary',
     1 === preg_match(
-        "/'active' === \\\$sub && Authorization::can\('task\.task'\).*?'force-start-selected-' \. \\\$suffix,\s*_\('Force start selected'\),\s*'btn btn-secondary force-start-selected float-end'/s",
+        "/'active' === \\\$sub && self::_mayTaskAny\(self::FORCEABLE_TYPES\)\) \{\s*\\\$buttons \.= self::makeButton\(\s*'force-start-selected-' \. \\\$suffix,\s*_\('Force start selected'\),\s*'btn btn-secondary force-start-selected float-end'/s",
         rowActionsBody($taskPhp, '_paneButtons')
     )
 );
@@ -144,9 +144,9 @@ $t->check(
     && false === strpos($taskJs, "columns.push({data: 'id', orderable: false})")
 );
 $t->check(
-    'Request PIN is below the multicast rows, for task.task, and the grid still selects several for Cancel',
+    'Request PIN is below the multicast rows, for task.task and the Multi-Cast type, and the grid still selects several for Cancel',
     1 === preg_match(
-        "/'activemulticast' === \\\$sub && Authorization::can\('task\.task'\).*?'request-pin-' \. \\\$suffix,\s*_\('Request PIN'\)/s",
+        "/'activemulticast' === \\\$sub && self::_mayTaskMulticast\(\)\) \{\s*\\\$buttons \.= self::makeButton\(\s*'request-pin-' \. \\\$suffix,\s*_\('Request PIN'\)/s",
         rowActionsBody($taskPhp, '_paneButtons')
     )
     && 1 === preg_match("/registerTable\(paneOnSelect\(pane\), \{\s*\/\/[^\n]*\s*select: \{style: 'multi\+shift'\}/", $taskJs)
@@ -263,7 +263,7 @@ $t->check(
 );
 $t->check(
     'Update is the one primary, and Test send sits left of it (first emitted lands rightmost)',
-    1 === preg_match("/'webhook-edit-update',\s*_\('Update'\),\s*'btn btn-primary float-end'\s*\);\s*echo self::makeButton\(\s*'webhook-edit-test',\s*_\('Test send'\),\s*'btn btn-secondary float-end me-2'/", $whPhp)
+    1 === preg_match("/'webhook-edit-update',\s*_\('Update'\),\s*'btn btn-primary float-end'\s*\);\s*echo self::makeButton\(\s*'webhook-edit-test',\s*_\('Test send'\),\s*'btn btn-secondary float-end'/", $whPhp)
 );
 $t->check(
     'Rotate secret is a button on the Secret tab, behind a confirm modal',
@@ -317,6 +317,8 @@ $hostListJs = $src('management/js/fog/host/fog.host.list.js');
 $hostPhp = $src('src/Pages/HostManagement.php');
 $pagePhp = $src('src/Base/FOGPage.php');
 $quickItems = rowActionsBody($hostPhp, '_quickTaskItems');
+// The loop behind it, shared with the group list.
+$quickLoop = rowActionsBody($render, 'quickTaskButtons');
 $t->check(
     'the host list draws no quick task buttons into the grid header',
     false === strpos($hostListJs, 'extraButtons')
@@ -327,12 +329,13 @@ $t->check(
 $t->check(
     'the quick tasks are server-built buttons in the actionbox, read back by class',
     false !== strpos($hostListJs, "$('.btn-actionbox .quicktask')")
-    && 1 === preg_match("/'btn btn-outline-success quicktask',\s*' type=\"button\" disabled=\"disabled\"/", $quickItems)
+    && 1 === preg_match("/'btn btn-outline-success quicktask',\s*' type=\"button\" disabled=\"disabled\"/", $quickLoop)
 );
 $t->check(
     'the quick tasks keep host.task and the per-type grant',
-    false !== strpos($quickItems, "Authorization::can('host.task')")
-    && false !== strpos($quickItems, 'Authorization::canTaskType($typeId)')
+    1 === preg_match("/self::quickTaskButtons\(\s*'host\.task',/", $quickItems)
+    && false !== strpos($quickLoop, 'Authorization::can($permission)')
+    && false !== strpos($quickLoop, 'Authorization::canTaskType($typeId)')
 );
 $t->check(
     'FOGPage puts the quick buttons in the actionbox, ahead of Queue Task, not in the modals',
@@ -346,7 +349,12 @@ $t->check(
     false === strpos($taskJs, 'class="taskitem"')
     && false === strpos($taskJs, "'a.taskitem'")
     && false === strpos($recentPhp, "_('Completed'),\n            ''")
-    && 1 === preg_match("/\\\$this->attributes = \[(?:\s*\[\],){5}\s*\[\]\s*\];\s*echo '<!-- Recent Tasks -->'/", $recentPhp)
+    && 1 === preg_match(
+        "/\\\$this->attributes = \[(?:\s*\[\],){5}\s*\[\]\s*\];\s*"
+        . "(?:if \(Authorization::can\('host\.view'\)\) \{\s*"
+        . "\\\$this->appendHostAssetHeaders\(\);\s*\}\s*)?echo '<!-- Recent Tasks -->'/",
+        $recentPhp
+    )
 );
 $t->check(
     'Run this task again is a primary button below the rows, only for host.task, off until one row is selected',

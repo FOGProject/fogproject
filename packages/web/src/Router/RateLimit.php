@@ -16,7 +16,8 @@ namespace FOG\Router;
 use FOG\Base\FOGBase;
 
 /**
- * Three fixed-window limits on the REST router, counted in `apiRateLimits`.
+ * Three fixed-window limits, counted in `apiRateLimits`. All three are on the
+ * REST router. The web sign-in form shares the third (#3633).
  *
  * | Bucket        | Key       | Counts                              | Default       |
  * |---------------|-----------|-------------------------------------|---------------|
@@ -26,21 +27,34 @@ use FOG\Base\FOGBase;
  * | auth-failures | f:<ip>:<h>| each refused presented credential   | 20 / 300 s    |
  *
  * <h> is the first 32 hex characters of the sha256 of the presented identity
- * (RouteAuth::_presentedIdentities()), so a failure counts against an address AND
- * the credential or user name that failed.
+ * (RouteAuth::_presentedIdentities(), and nameIdentity() for a user name), so a
+ * failure counts against an address AND the credential or user name that
+ * failed.
  *
- * The principal id is the first 32 hex characters of the stored hash of a
- * Bearer token (a token's own row id would cost a second lookup), and the
- * user id for the legacy fog-api-token plus fog-user-token headers and for
- * basic auth. The IP is REMOTE_ADDR only (User::requestAddress()). A
+ * The principal id names the caller and not the credential, on every prefix:
+ *
+ * | Credential                                              | Principal id  |
+ * |---------------------------------------------------------|---------------|
+ * | a Bearer token that an OAuth client got                 | c:<client id> |
+ * | a personal Bearer token, fog-api-token plus             | u:<user id>   |
+ * | fog-user-token, basic auth                              |               |
+ *
+ * So a second token gives no second limit. A key for each token would let one
+ * OAuth client with OAuthToken::MAX_LIVE_TOKENS tokens make that many times
+ * the requests. An OAuth client does not share the bucket of the user it acts
+ * as. The IP is REMOTE_ADDR only (User::requestAddress()). A
  * forwarded-for header is never read, because a caller could write it.
  *
  * FLEET MODEL. The limiter lives in Route::__construct(), and
  * packages/web/api/index.php is the only place that builds a Route, so the
- * limits cover the REST router and nothing else. These are the callers of
- * that router. The sizes are the assumptions this model was written for:
- * 10,000 hosts running fog-agent, 50 storage nodes, 500 FOS sessions in an
- * hour, 50 administrators in the web interface.
+ * request limits cover the REST router and nothing else. The failed sign-in
+ * limit also covers the web sign-in form, ProcessLogin::loginPost(), which
+ * asks blockedFor() and calls authFailed() itself (#3633). It uses the same
+ * bucket as basic auth, so the form and the API share the tries of an address
+ * and a user name. The boot menu has its own lockout, Auth\LoginRateLimit.
+ * These are the callers of the router. The sizes are the assumptions this
+ * model was written for: 10,000 hosts running fog-agent, 50 storage nodes,
+ * 500 FOS sessions in an hour, 50 administrators in the web interface.
  *
  *   | Caller                         | Reaches the router?           | Rate at that size                  | Counted? |
  *   |--------------------------------|-------------------------------|------------------------------------|----------|
@@ -93,9 +107,10 @@ use FOG\Base\FOGBase;
  * at least 1 second.
  *
  * SECURITY. This class sits in the authentication path and can only refuse
- * EARLIER. Every public gate returns void: none returns a verdict that the
- * caller could read as "authenticated", and none changes who is allowed. The
- * credential tests run, unchanged, whenever the gate does not answer 429.
+ * EARLIER. Every public gate returns void, except blockedFor(), which returns
+ * the seconds to wait and never "authenticated": none returns a verdict that
+ * the caller could read as "authenticated", and none changes who is allowed.
+ * The credential tests run, unchanged, whenever the gate does not answer 429.
  *
  * FAIL OPEN. If the settings or the table cannot be read, no limit applies
  * and one error_log line names the failure. A broken limiter must never take
@@ -457,7 +472,7 @@ class RateLimit extends FOGBase
      *
      * Called after the credential tests bound the acting user.
      *
-     * @param string $principal The bucket id: b:<token hash> or u:<user id>.
+     * @param string $principal The bucket id: c:<client id> or u:<user id>.
      *
      * @return void
      */
@@ -544,13 +559,102 @@ class RateLimit extends FOGBase
         return 'f:' . $ip . ':' . substr(hash('sha256', $identity), 0, 32);
     }
     /**
+     * The identity of a user name that signs in with a password: basic auth
+     * and the web sign-in form, which therefore share one bucket (#3633), and
+     * the name counts of Auth\LoginRateLimit.
+     *
+     * It folds everything that a directory or the `uName` lookup (a
+     * utf8mb3_general_ci column) can take for the same name: compatibility
+     * forms (NFKD, with the intl extension), marks, control and format
+     * characters, white space anywhere, case, and the part from the first
+     * `@`. So two people can share a bucket at one address. That is accepted:
+     * two buckets for one account is not. FOG does not require intl, so
+     * without it a precomposed `admín` and `admin` keep two buckets.
+     *
+     * A name that is not UTF-8 is folded as bytes. Every name that folds to
+     * nothing is the one empty identity.
+     *
+     * @param string $name The presented user name. '' is its own identity.
+     *
+     * @return string
+     */
+    public static function nameIdentity($name)
+    {
+        $name = (string)$name;
+        if (mb_check_encoding($name, 'UTF-8')) {
+            if (class_exists('Normalizer')) {
+                $folded = \Normalizer::normalize($name, \Normalizer::FORM_KD);
+                $name = is_string($folded) ? $folded : $name;
+            }
+            $name = mb_strtolower(
+                (string)preg_replace('/[\p{M}\p{C}\p{Z}\s]+/u', '', $name),
+                'UTF-8'
+            );
+        } else {
+            // The bytes that trim() drops, anywhere in the name.
+            $name = strtolower(str_replace([" ", "\t", "\n", "\r", "\0", "\x0B"], '', $name));
+        }
+
+        return 'basic:' . explode('@', $name, 2)[0];
+    }
+    /**
+     * The seconds until the window ends when this IP and ANY of the
+     * identities used their failed sign-ins, else 0.
+     *
+     * Reads the counts, changes nothing and does not answer the request. It
+     * reads one bucket per identity (at most three), and the answer depends
+     * only on the counts, never on whether an account exists. A limiter that
+     * cannot be read answers 0 (FAIL OPEN).
+     *
+     * @param string     $ip         REMOTE_ADDR. '' (no address) is never
+     *                               blocked.
+     * @param array      $identities The presented identities.
+     * @param array|null $policy     Set when blocked, for the RateLimit
+     *                               headers: limit, window, count, now.
+     *
+     * @return int
+     */
+    public static function blockedFor($ip, array $identities, &$policy = null)
+    {
+        $policy = null;
+        if ('' === $ip || [] === $identities) {
+            return 0;
+        }
+        try {
+            $settings = self::_settings();
+            if (null === $settings || $settings['failLimit'] < 1) {
+                return 0;
+            }
+            $window = $settings['failWindow'];
+            $now = time();
+            foreach ($identities as $identity) {
+                $count = self::_read(
+                    self::_failKey($ip, (string)$identity),
+                    self::_windowStart($now, $window)
+                );
+                if ($count >= $settings['failLimit']) {
+                    $policy = [
+                        'limit' => $settings['failLimit'],
+                        'window' => $window,
+                        'count' => $count,
+                        'now' => $now
+                    ];
+
+                    return $window - ($now % $window);
+                }
+            }
+        } catch (\Throwable $e) {
+            self::_failOpen($e);
+        }
+
+        return 0;
+    }
+    /**
      * Answers 429 when this IP and ANY presented identity already used their
      * failed sign-ins, before any credential is tested.
      *
-     * Reads the counts and changes nothing. A request under the limit
-     * returns and the credential tests run as they always did. It reads one
-     * bucket per identity (at most three), and the answer depends only on
-     * the counts, never on whether an account exists.
+     * Reads the counts (blockedFor()) and changes nothing. A request under
+     * the limit returns and the credential tests run as they always did.
      *
      * @param string        $ip         REMOTE_ADDR. '' (no address) is not
      *                                  checked.
@@ -569,48 +673,24 @@ class RateLimit extends FOGBase
         array $identities,
         $onRefuse = null
     ) {
-        if ('' === $ip || [] === $identities) {
+        if (self::blockedFor($ip, $identities, $policy) < 1) {
             return;
         }
-        $over = null;
-        try {
-            $settings = self::_settings();
-            if (null === $settings || $settings['failLimit'] < 1) {
-                return;
-            }
-            $window = $settings['failWindow'];
-            $now = time();
-            foreach ($identities as $identity) {
-                $count = self::_read(
-                    self::_failKey($ip, (string)$identity),
-                    self::_windowStart($now, $window)
-                );
-                if ($count >= $settings['failLimit']) {
-                    $over = self::_headers(
-                        'auth-failures',
-                        $settings['failLimit'],
-                        $window,
-                        $count,
-                        $now
-                    );
-                    break;
-                }
-            }
-        } catch (\Throwable $e) {
-            self::_failOpen($e);
-
-            return;
+        $reset = self::_headers(
+            'auth-failures',
+            $policy['limit'],
+            $policy['window'],
+            $policy['count'],
+            $policy['now']
+        );
+        if (null !== $onRefuse) {
+            $onRefuse();
         }
-        if (null !== $over) {
-            if (null !== $onRefuse) {
-                $onRefuse();
-            }
-            self::_refuse(
-                'rate_limit.auth_failures',
-                _('Too many failed sign-in attempts. Retry after the time in the Retry-After header.'),
-                $over
-            );
-        }
+        self::_refuse(
+            'rate_limit.auth_failures',
+            _('Too many failed sign-in attempts. Retry after the time in the Retry-After header.'),
+            $reset
+        );
     }
     /**
      * Records one failed sign-in for the caller's IP and identity.
@@ -620,8 +700,9 @@ class RateLimit extends FOGBase
      * count is only logged.
      *
      * @param string $identity The presented identity from
-     *                         RouteAuth::_failIdentity(), the same value
-     *                         refuseBlockedSource() read. '' counts nothing.
+     *                         RouteAuth::_failIdentity() or nameIdentity(),
+     *                         the same value blockedFor() read. '' counts
+     *                         nothing.
      *
      * @return void
      */

@@ -20,6 +20,8 @@ class RpfSource extends ImagePullRemoteSource
     public static $taskHook = null;
     /** @var list<int> the images' imageEnabled at each task check */
     public static $enabledAtCheck = [];
+    /** @var callable|null fn() called after the gate, before a finished pull is recorded */
+    public static $doneHook = null;
 
     /**
      * Forgets the recorded checks.
@@ -29,6 +31,14 @@ class RpfSource extends ImagePullRemoteSource
     public static function forget(): void
     {
         self::$enabledAtCheck = [];
+    }
+
+    public function done(int $generation, array $files, array $stats): string
+    {
+        if (null !== self::$doneHook) {
+            (self::$doneHook)();
+        }
+        return parent::done($generation, $files, $stats);
     }
 
     protected function taskActive(int $imageID): bool

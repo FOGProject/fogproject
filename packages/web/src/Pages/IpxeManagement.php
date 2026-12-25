@@ -138,7 +138,7 @@ class IpxeManagement extends FOGPage
                 $params,
                 false,
                 false,
-                self::_scriptEditorAttr()
+                self::_scriptEditorAttr() . self::_appliesWhen('params')
             ),
             self::makeLabel(
                 $labelClass,
@@ -175,7 +175,7 @@ class IpxeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $default ? 'checked' : ''
+                ($default ? 'checked' : '') . self::_appliesWhen('default')
             ),
             self::makeLabel(
                 $labelClass,
@@ -204,7 +204,12 @@ class IpxeManagement extends FOGPage
                 'w',
                 'text',
                 'keysequence',
-                $keysequence
+                $keysequence,
+                false,
+                false,
+                -1,
+                -1,
+                self::_appliesWhen('keysequence')
             ),
             self::makeLabel(
                 $labelClass,
@@ -509,6 +514,7 @@ class IpxeManagement extends FOGPage
             ) => '<select name="winpe" id="winpe" '
             . 'class="form-control fog-select2" autocomplete="off"'
             . $winpeTag
+            . self::_appliesWhen('winpe')
             . '>'
             . $options
             . '</select>'
@@ -1141,11 +1147,22 @@ class IpxeManagement extends FOGPage
     {
         $options = '';
         foreach ((new NetworkScopeManager())->listing() as $scope) {
+            $isSelected = in_array((int)$scope['id'], $selected, true);
+            $name = $scope['name'];
+            if (!NetworkScopes::hasNetwork($scope)) {
+                // No client is in it, so it is not a choice. A stored one
+                // stays in the list: without it, a save would post no
+                // networks and show the entry on every network (#3688).
+                if (!$isSelected) {
+                    continue;
+                }
+                $name = sprintf(_('%s (no network)'), $name);
+            }
             $options .= sprintf(
                 '<option value="%d"%s>%s</option>',
                 (int)$scope['id'],
-                in_array((int)$scope['id'], $selected, true) ? ' selected' : '',
-                \Initiator::e($scope['name'])
+                $isSelected ? ' selected' : '',
+                \Initiator::e($name)
             );
         }
         $help = null === $owner
@@ -1182,20 +1199,22 @@ class IpxeManagement extends FOGPage
      *
      * @param PXEMenuOptions $item the stored entry
      *
-     * @throws \Exception when a scope id is not a scope, or the form changes
-     *                    the networks of a managed entry
+     * @throws \Exception when a scope id is not a scope or has no network, or
+     *                    the form changes the networks of a managed entry
      *
      * @return int[]|null the scope ids to store, null for no change
      */
     private static function _postedNetworks(PXEMenuOptions $item)
     {
         $manager = new NetworkScopeManager();
-        $existing = array_map(
-            function ($scope) {
-                return (int)$scope['id'];
-            },
-            $manager->listing()
-        );
+        $existing = [];
+        $noNetwork = [];
+        foreach ($manager->listing() as $scope) {
+            $existing[] = (int)$scope['id'];
+            if (!NetworkScopes::hasNetwork($scope)) {
+                $noNetwork[] = (int)$scope['id'];
+            }
+        }
         // null when absent, false when it is not an array.
         $raw = filter_input(
             INPUT_POST,
@@ -1221,6 +1240,9 @@ class IpxeManagement extends FOGPage
         }
         if ('' !== $posted['error']) {
             throw new \Exception(_('Choose the networks from the list.'));
+        }
+        if ([] !== array_intersect($posted['ids'], $noNetwork)) {
+            throw new \Exception(NetworkScopeManager::noNetworkLimitText());
         }
         return $posted['ids'];
     }
@@ -1441,7 +1463,8 @@ class IpxeManagement extends FOGPage
                 $params,
                 false,
                 false,
-                self::_scriptEditorAttr() . self::fogField('params'),
+                self::_scriptEditorAttr() . self::fogField('params')
+                    . self::_appliesWhen('params'),
                 $managed
             ),
             self::makeLabel(
@@ -1487,6 +1510,7 @@ class IpxeManagement extends FOGPage
                 -1,
                 -1,
                 ($default ? 'checked' : '') . self::fogField('default')
+                    . self::_appliesWhen('default')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1522,7 +1546,7 @@ class IpxeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::fogField('keysequence')
+                self::fogField('keysequence') . self::_appliesWhen('keysequence')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1910,6 +1934,42 @@ class IpxeManagement extends FOGPage
         );
     }
     /**
+     * When a field of the add and edit forms applies.
+     *
+     * The save refuses a default choice on a submenu or a child, and WinPE
+     * media on a submenu. Those two stay on the screen while they hold a
+     * value, and still post it: the save then refuses it, with the field there
+     * to fix. Nothing is cleared for the user. The other two keep posting
+     * while they are hidden.
+     *
+     * @param string $field default, winpe, params or keysequence
+     *
+     * @return string raw attribute text
+     */
+    private static function _appliesWhen($field)
+    {
+        switch ($field) {
+            case 'default':
+                return self::fieldWhen(
+                    [
+                        ['submenu' => 'unchecked', 'parentmenu' => ''],
+                        ['isDefault' => 'checked']
+                    ]
+                );
+            case 'winpe':
+                return self::fieldWhen(
+                    [
+                        ['submenu' => 'unchecked'],
+                        ['winpe' => ['not' => ['']]]
+                    ]
+                );
+            case 'params':
+                return self::fieldWhen(['submenu' => 'unchecked', 'winpe' => '']);
+            default:
+                return self::fieldWhen(['hotkey' => 'checked']);
+        }
+    }
+    /**
      * The params textarea attribute that carries the script editor's text.
      *
      * fog.ipxe.script.js reads it to label the check panel (#2260). The JSON
@@ -2250,7 +2310,7 @@ class IpxeManagement extends FOGPage
      *
      * @return array [int $httpStatus, array $body]
      */
-    public function importText(string $text, bool $isJson): array
+    public function importText(string $text, bool $isJson, bool $remote = false): array
     {
         $serverFault = false;
         try {

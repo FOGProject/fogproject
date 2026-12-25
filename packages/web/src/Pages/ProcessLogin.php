@@ -13,9 +13,11 @@
 
 namespace FOG\Pages;
 
+use FOG\Audit\Audit;
 use FOG\Base\FOGPage;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\RateLimit;
 use FOG\Router\Route;
 use FOG\Util\WebLogo;
 
@@ -37,6 +39,12 @@ class ProcessLogin extends FOGPage
      */
     private $_langMenu;
     /**
+     * Whether two plugins wanted to redirect this visit. index.php sets it.
+     *
+     * @var bool
+     */
+    public static $redirectConflict = false;
+    /**
      * Redirect if no direct page to go to.
      *
      * @return void
@@ -56,12 +64,30 @@ class ProcessLogin extends FOGPage
     public static function loginPost()
     {
         header('Content-type: application/json');
+        // The failed sign-in limit of the API, on the bucket basic auth uses
+        // for this name (#3633). The domain is not in the key, so another
+        // domain gives no new tries. Asked before any password or plugin is
+        // tested. A missing name or an array reads as ''.
+        $uname = filter_input(INPUT_POST, 'uname');
+        $identity = RateLimit::nameIdentity((string)$uname);
+        $wait = RateLimit::blockedFor(User::requestAddress(), [$identity]);
+        if ($wait > 0) {
+            self::_refuseBlockedSignIn((string)$uname, $wait);
+        }
+        $signedIn = false;
         try {
             // No language field: the language is each user's preference,
             // applied by establishSession(), or FOG_DEFAULT_LOCALE.
-            $uname = filter_input(INPUT_POST, 'uname');
             $upass = filter_input(INPUT_POST, 'upass');
             $rememberme = isset($_POST['remember-me']);
+            // An array reads as false, and passwordValidate() refuses it.
+            $domain = filter_input(INPUT_POST, 'domain');
+            // While there is a directory page, a form without a domain is for
+            // local accounts. Without it, a directory plugin looks for the
+            // person itself.
+            if ('' === trim((string)$domain) && false !== $domain && self::loginDomains()) {
+                $domain = User::SIGN_IN_LOCAL;
+            }
             $type = self::$FOGUser->get('type');
             self::$HookManager->processEvent(
                 'USER_TYPE_HOOK',
@@ -70,11 +96,13 @@ class ProcessLogin extends FOGPage
             self::$FOGUser = self::attemptLogin(
                 $uname,
                 $upass,
-                $rememberme
+                $rememberme,
+                $domain
             );
             if (!self::$FOGUser->isValid()) {
                 throw new \Exception(_('Invalid Login'));
             }
+            $signedIn = true;
             // Setup language stuff
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $msg = json_encode(
@@ -97,8 +125,64 @@ class ProcessLogin extends FOGPage
                     'title' => _('Login Failed')
                 ]
             );
+        } finally {
+            // Every sign-in that does not succeed counts, also one that
+            // throws. A success counts nothing and clears nothing.
+            if (!$signedIn) {
+                RateLimit::authFailed($identity);
+            }
         }
         self::jsonSend($code, $msg);
+    }
+    /**
+     * Answers a sign-in from a blocked address and name, and ends the request.
+     *
+     * The same answer for every name, whether it exists or not. No password is
+     * tested, so LoginFail does not fire. One audit row a minute per address.
+     *
+     * @param string $name the typed user name
+     * @param int    $wait the seconds until the window ends
+     *
+     * @return never
+     */
+    private static function _refuseBlockedSignIn($name, $wait)
+    {
+        $reason = 'too many failed sign-ins';
+        $suppressed = RateLimit::auditSlot(User::requestAddress(), $reason);
+        if (null !== $suppressed) {
+            // The fields of User::_auditLoginFailure(). Never the password.
+            Audit::record(
+                [
+                    'type' => Audit::LOGIN_FAILED,
+                    'outcome' => Audit::DENIED,
+                    'subjectType' => 'user',
+                    'subjectID' => 0,
+                    'subjectLabel' => $name,
+                    'createdBy' => $name,
+                    'authSource' => '',
+                    'text' => $suppressed > 0 ? "$reason suppressed=$suppressed" : $reason,
+                    'renderable' => 1
+                ]
+            );
+        }
+        header('Retry-After: ' . $wait);
+        $minutes = max(1, (int)ceil($wait / 60));
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_TOO_MANY_REQUESTS,
+            json_encode(
+                [
+                    'error' => sprintf(
+                        ngettext(
+                            'Too many failed sign-ins. Try again in %d minute.',
+                            'Too many failed sign-ins. Try again in %d minutes.',
+                            $minutes
+                        ),
+                        $minutes
+                    ),
+                    'title' => _('Login Failed')
+                ]
+            )
+        );
     }
     /**
      * Processes the login.
@@ -155,7 +239,7 @@ class ProcessLogin extends FOGPage
                 // isValid(). Testing the return as a boolean accepted every
                 // account the cookie named, which made the API-only and role
                 // network refusals in _isLoggedIn() dead on this path.
-                if (self::$FOGUser->isLoggedIn()->isValid()) {
+                if (self::$FOGUser->isLoggedIn(true)->isValid()) {
                     // A remember-me return starts a fresh session without
                     // establishSession(), so the preferred language is
                     // applied here too. This page was already built in the
@@ -183,6 +267,9 @@ class ProcessLogin extends FOGPage
      */
     public static function mainLoginForm()
     {
+        $domains = self::loginDomains();
+        // management/login.php?directory=1 is the page for directory accounts.
+        $directory = $domains && '1' === filter_input(INPUT_GET, 'directory');
         echo '<div class="login-box">';
         echo '<div class="login-logo">';
         $webLogo = WebLogo::url();
@@ -198,8 +285,15 @@ class ProcessLogin extends FOGPage
         echo '<div class="card">';
         echo '<div class="card-body login-card-body">';
         echo '<p class="login-box-msg">';
-        echo _('Sign in to start your session');
+        echo $directory
+            ? _('Sign in with your directory account')
+            : _('Sign in to start your session');
         echo '</p>';
+        if (self::$redirectConflict) {
+            echo '<div class="alert alert-warning" role="alert">';
+            echo \Initiator::e(_('FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in.'));
+            echo '</div>';
+        }
         echo self::makeFormTag(
             '',
             'loginForm',
@@ -241,6 +335,9 @@ class ProcessLogin extends FOGPage
             . ' aria-pressed="false" tabindex="-1">'
             . '<span class="far fa-eye"></span></button>';
         echo '</div>';
+        if ($directory) {
+            echo self::_domainSelect($domains);
+        }
         echo '<div class="row align-items-center">';
         echo '<div class="col-7">';
         echo '<div class="form-check">';
@@ -275,7 +372,13 @@ class ProcessLogin extends FOGPage
             true
         );
         echo '</form>';
-        echo self::loginProviders();
+        if ($directory) {
+            echo '<p class="mb-0 mt-3 text-center">';
+            echo '<a href="../management/login.php">' . \Initiator::e(_('Sign in with a FOG account')) . '</a>';
+            echo '</p>';
+        } else {
+            echo self::loginProviders((bool)$domains);
+        }
         // 1.5 linked the legacy FOG Client here; 1.6 hosts are meant to run
         // the FOG Agent, so point new installs at its latest release instead.
         echo '<p class="mb-0 mt-3 text-center">';
@@ -287,6 +390,59 @@ class ProcessLogin extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
+    }
+    /**
+     * The domains that directory plugins give, in lower case and in order.
+     *
+     * They are the same for every visitor, so they say nothing about a
+     * username. FOG asks a directory only when a person chooses its domain.
+     *
+     * A plugin that fails must not take the sign-in form away.
+     *
+     * @return array
+     */
+    public static function loginDomains()
+    {
+        /** @var mixed $domains a listener can put anything in it */
+        $domains = [];
+        try {
+            self::$HookManager->processEvent(
+                'LOGIN_PAGE_DOMAINS',
+                ['domains' => &$domains]
+            );
+        } catch (\Throwable $e) {
+            error_log('FOG sign-in form: no list of domains: ' . $e->getMessage());
+            return [];
+        }
+        $names = [];
+        foreach (is_array($domains) ? $domains : [] as $domain) {
+            if (is_string($domain) && 1 === preg_match(User::SIGN_IN_DOMAIN, $domain)) {
+                $names[] = strtolower($domain);
+            }
+        }
+        $names = array_values(array_unique($names));
+        sort($names, SORT_STRING);
+        return $names;
+    }
+    /**
+     * The select of the directory page. One domain is chosen already.
+     *
+     * @param array $domains from loginDomains()
+     *
+     * @return string
+     */
+    private static function _domainSelect(array $domains)
+    {
+        $options = count($domains) < 2
+            ? ''
+            : '<option value="">' . \Initiator::e(_('Choose a domain')) . '</option>';
+        foreach ($domains as $name) {
+            $options .= '<option value="' . \Initiator::e($name) . '">' . \Initiator::e($name) . '</option>';
+        }
+        return '<div class="mb-3">'
+            . self::makeLabel('form-label', 'domain', \Initiator::e(_('Domain')))
+            . '<select class="form-select" name="domain" id="domain" required>' . $options . '</select>'
+            . '</div>';
     }
     /**
      * "Sign in with ..." buttons contributed by authentication plugins.
@@ -315,16 +471,24 @@ class ProcessLogin extends FOGPage
      * Everything rendered goes through Initiator::e(), including the icon
      * class, which is attacker-supplied markup as much as the label is.
      *
+     * @param bool $directory whether to add the button of the directory page
+     *
      * @return string
      */
-    public static function loginProviders()
+    public static function loginProviders($directory = false)
     {
         $providers = [];
         if (self::$HookManager) {
-            self::$HookManager->processEvent(
-                'LOGIN_PAGE_PROVIDERS',
-                ['providers' => &$providers]
-            );
+            // A plugin that fails must not take the sign-in form away.
+            try {
+                self::$HookManager->processEvent(
+                    'LOGIN_PAGE_PROVIDERS',
+                    ['providers' => &$providers]
+                );
+            } catch (\Throwable $e) {
+                error_log('FOG sign-in form: no buttons of plugins: ' . $e->getMessage());
+                $providers = [];
+            }
         }
         $buttons = [];
         foreach ((array)$providers as $provider) {
@@ -358,9 +522,18 @@ class ProcessLogin extends FOGPage
                 . ' href="' . \Initiator::e($url) . '">'
                 . ('' === $icon
                     ? ''
-                    : '<span class="' . \Initiator::e($icon) . ' me-2"></span>')
+                    : '<span class="' . \Initiator::e($icon) . ' me-2" aria-hidden="true"></span>')
                 . \Initiator::e($label)
                 . '</a>';
+        }
+        if ($directory) {
+            array_unshift(
+                $buttons,
+                '<a class="btn btn-outline-secondary w-100 mb-2" href="../management/login.php?directory=1">'
+                    . '<span class="fas fa-address-book me-2" aria-hidden="true"></span>'
+                    . \Initiator::e(_('Directory sign-in'))
+                    . '</a>'
+            );
         }
         if (0 === count($buttons)) {
             return '';

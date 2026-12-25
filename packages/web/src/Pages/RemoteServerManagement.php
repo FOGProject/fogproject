@@ -35,8 +35,11 @@ use FOG\Net\FirmwareCache;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Service\RemoteApply;
+use FOG\Service\RemoteApplySchedule;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageChunker;
+use FOG\Util\ImagingEngine;
 use FOG\Util\RemoteSecret;
 use FOG\Util\SharedSettings;
 use FOG\Util\TokenIssueForm;
@@ -123,6 +126,13 @@ class RemoteServerManagement extends FOGPage
      */
     const REPLICATION_PREFIX = 'remote-pull-';
     /**
+     * The settings that must be on before this server builds a chunk index:
+     * the index itself, and the Image Verify service that builds it (#3602).
+     *
+     * @var string[]
+     */
+    const CHUNK_INDEX_KEYS = ['IMAGECHUNKINDEX', 'IMAGEVERIFYGLOBALENABLED'];
+    /**
      * Initializes the page.
      */
     public function __construct()
@@ -191,37 +201,84 @@ class RemoteServerManagement extends FOGPage
                 )
                 . '</div>';
         }
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header">';
-        echo '<h4 class="card-title">' . _('Add a remote FOG server') . '</h4>';
-        echo '</div>';
-        echo '<div class="card-body" id="remoteserver-form">';
-        echo '<p>'
-            . \Initiator::e(
-                _(
-                    'The web address is the source server\'s FOG web root. '
-                    . 'FOG reads the key of its web certificate and shows its '
-                    . 'pin. You compare that pin with "TLS pin for remote FOG '
-                    . 'servers" on the Certificates page of the source, then '
-                    . 'confirm it. Only then can you save a token. The storage '
-                    . 'group must have its master node on this machine.'
-                )
-            )
-            . '</p>';
-        echo self::formFields($fields);
-        echo '</div>';
-        echo '<div class="card-footer">'
-            . self::makeButton(
-                'remoteserver-add',
-                _('Add server'),
-                'btn btn-primary float-end'
-            )
-            . '</div>';
-        echo '</div>';
+        if (self::mayPost('remoteserver', 'addserver')) {
+            $this->_addServerCard($fields);
+        }
         echo self::_replicationCard();
         echo '<div id="remoteserver-cards"'
             . self::dataAttributes(
                 [
+                    // Which controls the script draws. Every one but Delete,
+                    // Test and the two Show buttons posts to an edit sub.
+                    'may-edit' => self::mayPost('remoteserver', 'editserver') ? '1' : '',
+                    'may-apply-export' => self::mayPost('remoteserver', 'applyexport') ? '1' : '',
+                    'apply-schedule' => _('Scheduled Apply'),
+                    'schedule-title' => _('Scheduled Apply'),
+                    'schedule-enabled' => _('Enable scheduled Apply'),
+                    'schedule-interval' => _('Interval in minutes'),
+                    'schedule-hosts' => _('Hosts, MAC addresses, and inventory'),
+                    'schedule-groups' => _('Groups'),
+                    'schedule-group-ids' => _('Source group IDs'),
+                    'schedule-group-help' => _('Leave empty for all visible records. When hosts are selected, the chosen groups include their visible hosts.'),
+                    'schedule-first' => _('Complete a successful manual Apply from this pairing before enabling a schedule.'),
+                    'schedule-save' => _('Save schedule'),
+                    'schedule-user' => _('Run as'),
+                    'schedule-attempt' => _('Last attempt'),
+                    'schedule-success' => _('Last success'),
+                    'schedule-next' => _('Next due'),
+                    'schedule-created' => _('Created'),
+                    'schedule-updated' => _('Updated'),
+                    'schedule-conflicts' => _('Conflicts'),
+                    'schedule-pending' => _('Pending'),
+                    'schedule-missing' => _('No longer visible'),
+                    'schedule-state-off' => _('Off'),
+                    'schedule-state-waiting' => _('Waiting'),
+                    'schedule-state-due' => _('Due'),
+                    'schedule-state-running' => _('Running'),
+                    'schedule-state-success' => _('Successful'),
+                    'schedule-state-review' => _('Completed with items to review'),
+                    'schedule-state-retry' => _('Source or database unavailable. A retry is scheduled.'),
+                    'schedule-state-fault' => sprintf(
+                        _('The last run failed. A retry is scheduled, and the schedule pauses after %d failures.'),
+                        RemoteApplySchedule::MAX_FAILURES
+                    ),
+                    'schedule-state-permission' => _('Paused because the user or permissions are unavailable.'),
+                    'schedule-state-pairing' => _('Paused because the pairing changed or the source refused the request. Run a manual Apply, then save the schedule again.'),
+                    'schedule-state-group' => _('Paused because a selected group is no longer in the source export.'),
+                    'schedule-state-export' => _('Paused because the source export was invalid or incomplete several times.'),
+                    'schedule-state-error' => _('Paused because the run failed several times. See fogsyncreplicator.log in the Log Viewer.'),
+                    'schedule-choose-site' => _('Choose a site. You cannot manage the site that is set now.'),
+                    'may-bind-host' => self::mayPost('remoteserver', 'bindexistinghost') && Authorization::can('host.edit') ? '1' : '',
+                    'host-binding' => _('Existing host binding'),
+                    'source-host-id' => _('Source host ID'),
+                    'local-host-id' => _('Local host ID'),
+                    'compare-hosts' => _('Compare hosts'),
+                    'bind-host' => _('Bind existing host'),
+                    'hosts-bound' => _('These hosts are bound to each other already. To undo it, click Release host binding.'),
+                    'release-host' => _('Release host binding'),
+                    'release-host-no-pairing' => _('Release a host whose pairing was deleted'),
+                    'confirm-release-host' => _('Release this host so that it belongs to this server again?'),
+                    'host-source' => _('Source host'),
+                    'host-local' => _('Local host'),
+                    'host-name' => _('Name'),
+                    'host-macs' => _('MAC addresses'),
+                    'host-uuid' => _('System UUID'),
+                    'host-serial' => _('System serial number'),
+                    'host-identity-warning' => _('The system UUID or serial number differs. I confirm these records are for the same host.'),
+                    'host-binding-effect' => _('Binding stops this server from exporting the host as its own. The host does not change now. The next Apply from this source can change it.'),
+                    'apply-sites' => json_encode(Site::importDestinationSites()),
+                    'apply-export' => _('Apply source export'),
+                    'apply-site' => _('Destination site for new records'),
+                    'apply-no-site' => _('No destination site selected'),
+                    'confirm-apply-export' => _('Apply the visible export from this source server?'),
+                    'may-delete' => self::mayPost('remoteserver', 'deleteserver') ? '1' : '',
+                    // A pull creates items here, so these two also check what
+                    // pickPost() and pullgroupPost() check.
+                    'may-pull' => self::mayPost('remoteserver', 'pick')
+                        && Authorization::can('image.create') ? '1' : '',
+                    'may-pull-group' => self::mayPost('remoteserver', 'pullgroup')
+                        && Authorization::can('group.create')
+                        && Authorization::can('host.create') ? '1' : '',
                     'confirm-delete' => _('Delete this server? Its images stay on this server as local images.'),
                     'confirm-unlink' => _('Unlink this image? It stays on this server as a local image.'),
                     'confirm-unlink-moving' => _('Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations.'),
@@ -320,6 +377,12 @@ class RemoteServerManagement extends FOGPage
             . '<div class="form-group"><label for="remoteserver-edit-group">'
             . _('Pull into storage group') . '</label>'
             . self::selectForm('remoteserver-edit-group', $groups, '', true) . '</div>'
+            . '<div class="form-group"><label for="remoteserver-edit-bandwidth">'
+            . _('Receive Bandwidth (Kbps)') . '</label>'
+            . '<input type="text" inputmode="numeric" class="form-control" id="remoteserver-edit-bandwidth" '
+            . 'aria-describedby="remoteserver-edit-bandwidth-help">'
+            . '<small id="remoteserver-edit-bandwidth-help" class="form-text text-muted">'
+            . _('Leave empty or enter 0 for unlimited image pulls.') . '</small></div>'
             . '<div class="form-check"><input type="checkbox" class="form-check-input" '
             . 'id="remoteserver-edit-enabled">'
             . '<label class="form-check-label" for="remoteserver-edit-enabled">'
@@ -377,6 +440,43 @@ class RemoteServerManagement extends FOGPage
         );
     }
     /**
+     * The Add a remote FOG server card.
+     *
+     * @param array $fields the form fields
+     *
+     * @return void
+     */
+    private function _addServerCard(array $fields)
+    {
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Add a remote FOG server') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body" id="remoteserver-form">';
+        echo '<p>'
+            . \Initiator::e(
+                _(
+                    'The web address is the source server\'s FOG web root. '
+                    . 'FOG reads the key of its web certificate and shows its '
+                    . 'pin. You compare that pin with "TLS pin for remote FOG '
+                    . 'servers" on the Certificates page of the source, then '
+                    . 'confirm it. Only then can you save a token. The storage '
+                    . 'group must have its master node on this machine.'
+                )
+            )
+            . '</p>';
+        echo self::formFields($fields);
+        echo '</div>';
+        echo '<div class="card-footer">'
+            . self::makeButton(
+                'remoteserver-add',
+                _('Add server'),
+                'btn btn-primary float-end'
+            )
+            . '</div>';
+        echo '</div>';
+    }
+    /**
      * Serves the servers as one JSON list. No token cipher is in it.
      *
      * @return void
@@ -396,6 +496,7 @@ class RemoteServerManagement extends FOGPage
                 'url' => (string)$row['rsURL'],
                 'groupID' => (int)$row['rsStorageGroupID'],
                 'group' => $groups[(int)$row['rsStorageGroupID']] ?? '',
+                'receiveBandwidth' => (int)($row['rsReceiveBandwidth'] ?? 0),
                 'enabled' => (int)$row['rsEnabled'],
                 'peerApprovalPull' => Authorization::can('*') ? (int)($row['rsPeerApprovalPull'] ?? 0) : 0,
                 'peerApprovalTokenID' => Authorization::can('*') ? (int)($row['rsPeerApprovalTokenID'] ?? 0) : 0,
@@ -403,6 +504,7 @@ class RemoteServerManagement extends FOGPage
                 'pendingPin' => (string)$row['rsPendingPin'],
                 'state' => self::_stateOf($row),
                 'hasToken' => self::_hasToken($row),
+                'schedule' => RemoteApplySchedule::status((int)$row['rsID']),
                 'canPullFirmware' => Authorization::can('remoteserver.edit')
                     && RemoteServer::STATE_READY === self::_stateOf($row)
                     && 1 === (int)$row['rsEnabled'],
@@ -874,6 +976,13 @@ class RemoteServerManagement extends FOGPage
                 self::_clearPeerApproval($server, $row);
             }
             self::_save($server);
+            // A new certificate at the same address answers the question of
+            // Apply too. A new address does not: it has no old pin, so the
+            // recorded one stays and Apply asks.
+            if ('' !== (string)$row['rsPin']) {
+                self::$DB->link()->prepare('UPDATE `remoteApplyPeers` SET `rapPin` = ? WHERE `rapRemoteID` = ? AND `rapPin` = ?')
+                    ->execute([$pending, (int)$row['rsID'], (string)$row['rsPin']]);
+            }
             Audit::identify('remoteserver', (int)$row['rsID'], (string)$row['rsName']);
             Audit::markOutcome(Audit::ALLOWED, 'confirmed the pin');
             self::_sendDone(_('Pin confirmed.'), _('Pin Confirm Success'));
@@ -995,6 +1104,18 @@ class RemoteServerManagement extends FOGPage
             $Server = (new RemoteServer((int)$row['rsID']))
                 ->set('name', $name)
                 ->set('enabled', $enabled);
+            $bandwidth = self::requestParam('receivebandwidth');
+            if (null !== $bandwidth) {
+                if (!is_string($bandwidth) || ('' !== $bandwidth
+                    && (!ctype_digit($bandwidth) || (float)$bandwidth > 2147483647))
+                ) {
+                    throw new \Exception(
+                        _('Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                $Server->set('receiveBandwidth', (int)$bandwidth);
+            }
             if ($groupChanged) {
                 if (self::_hasLinks((int)$row['rsID'])) {
                     throw new \Exception(
@@ -1216,7 +1337,10 @@ class RemoteServerManagement extends FOGPage
                 $generation,
                 ['rows' => [ContentToken::class, 'rows']]
             );
-            if (null === $manifest) {
+            // Before its first pull the image is disabled, so nothing can verify
+            // it, and conflict() compares the generation only. The recorded
+            // generation also lets mayReplace() pass (#3647).
+            if (null === $manifest && null !== $link['riLastSuccess']) {
                 throw new \Exception(
                     _('The local copy has no verified file list. Verify the image first.'),
                     HTTPResponseCodes::HTTP_CONFLICT
@@ -1225,7 +1349,7 @@ class RemoteServerManagement extends FOGPage
             self::_save(
                 (new RemoteImage((int)$link['riID']))
                     ->set('localGeneration', $generation)
-                    ->set('manifestSha256', hash('sha256', $manifest))
+                    ->set('manifestSha256', null === $manifest ? '' : hash('sha256', $manifest))
                     ->set('state', RemoteImage::STATE_IDLE)
                     ->set('pullRequested', 1)
                     ->set('message', '')
@@ -1301,6 +1425,8 @@ class RemoteServerManagement extends FOGPage
             // would keep them. Its images stay local. The links and the
             // server go in one transaction: a destroy that fails throws and
             // rolls the links back.
+            // Unlike _linkRow(), this does not check the images: it is an
+            // action on the server.
             self::$DB->transaction(
                 function () use ($row) {
                     foreach (RemotePull::rows(
@@ -1314,6 +1440,13 @@ class RemoteServerManagement extends FOGPage
                             );
                         }
                     }
+                    // The recorded server ID and its pin stay without a
+                    // pairing, as remoteApplyObjects does. The same server
+                    // can be paired again and finds its objects. A server
+                    // with another pin has to be confirmed first.
+                    self::$DB->link()->prepare('UPDATE `remoteApplyPeers` SET `rapRemoteID` = NULL WHERE `rapRemoteID` = ?')
+                        ->execute([(int)$row['rsID']]);
+                    RemoteApplySchedule::forget((int)$row['rsID']);
                     if (!(new RemoteServer((int)$row['rsID']))->destroy()) {
                         throw new \Exception(
                             _('The server could not be deleted.'),
@@ -1408,6 +1541,10 @@ class RemoteServerManagement extends FOGPage
                 throw new \Exception(_('This image is picked already.'), HTTPResponseCodes::HTTP_CONFLICT);
             }
             $definition = self::_grantImage($row, $token, $remoteID);
+            $reason = RemotePull::imageRefusal($definition, null);
+            if (null !== $reason) {
+                throw new \Exception($reason, HTTPResponseCodes::HTTP_CONFLICT);
+            }
             $ids = [];
             foreach ([
                 'osID' => ['OS', _('This server has no operating system named %s.')],
@@ -1444,12 +1581,20 @@ class RemoteServerManagement extends FOGPage
                         ->set('compress', $compress >= 0 && $compress <= 22 ? $compress : 6)
                         ->set('isEnabled', 0)
                         ->set('allowRemotePull', 0)
+                        // Fixed from here on: no later pull changes it (#3577).
+                        ->set('engine', RemotePull::imageEngine($definition))
                         ->addGroup([$groupID]);
                     // The architecture, sector size, size and capture time of
-                    // the source image (#3050). A key the source did not send
-                    // stays unset.
+                    // the source image (#3050), and the three values of a WIM
+                    // image (#3577). A key the source did not send stays unset.
                     foreach (RemotePull::imageMetadata($definition) as $key => $value) {
                         $Image->set($key, $value);
+                    }
+                    // The recovery partition option (#3578) is copied here
+                    // only: the disk layout is a choice of the server that
+                    // deploys, so no later pull changes it.
+                    if (ImagingEngine::WIM === $Image->get('engine') && 1 === (int)($definition['wimRecovery'] ?? 0)) {
+                        $Image->set('wimRecovery', 1);
                     }
                     if (!self::savePlainInsert($Image, _('Add image failed!'))) {
                         throw new \Exception(_('Add image failed!'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
@@ -1604,12 +1749,17 @@ class RemoteServerManagement extends FOGPage
                         $sourceUsers
                     );
                 }
-                // Pull group reads both exports. A name no one has answers
+                // Pull group, both kinds of Apply and Compare hosts read both
+                // exports. A name no one has answers
                 // 404 with an error body when the token may read the class;
                 // a 401 or 403 (409 here) when it may not. Anything else, such
                 // as a source that ignores ?group=, cannot be judged.
                 $probe = bin2hex(random_bytes(16));
                 $groupReadable = false;
+                $unreadable = [
+                    'group' => _('The token cannot read group.view. Show source groups, Pull group, Apply source export, Scheduled Apply and Compare hosts need it.'),
+                    'host' => _('The token cannot read host.view. Pull group, Apply source export, Scheduled Apply and Compare hosts need it.')
+                ];
                 foreach (['group' => 'group.view', 'host' => 'host.view'] as $class => $perm) {
                     try {
                         $answer = json_decode(
@@ -1627,7 +1777,7 @@ class RemoteServerManagement extends FOGPage
                             $add(
                                 'warn',
                                 'source',
-                                sprintf(_('The token cannot read %s. Only Pull group needs it.'), $perm),
+                                $unreadable[$class],
                                 sprintf(_('On the source, give the token\'s user %s.'), $perm),
                                 $sourceUsers
                             );
@@ -1726,7 +1876,9 @@ class RemoteServerManagement extends FOGPage
                 );
             }
             // An incremental pull reuses the chunks this server holds, and
-            // it holds an index of them only while IMAGECHUNKINDEX is on.
+            // it holds an index of them only while IMAGECHUNKINDEX is on. The
+            // Image Verify service builds the index, so its switch counts too
+            // (#3602). A missing row is off, as the service reads it.
             // "Incremental" here: a link of this server pulls each new
             // generation (Auto).
             $auto = (int)RemotePull::rows(
@@ -1734,24 +1886,33 @@ class RemoteServerManagement extends FOGPage
                 [':s' => (int)$row['rsID']]
             )[0]['c'];
             if ($auto > 0) {
-                if ((int)self::getSetting('IMAGECHUNKINDEX') < 1) {
+                $off = array_values(array_filter(
+                    self::CHUNK_INDEX_KEYS,
+                    static function (string $key): bool {
+                        return (int)self::getSetting($key) < 1;
+                    }
+                ));
+                if ([] !== $off) {
                     $supported = ImageChunker::isSupported();
-                    $fix = $supported
-                        ? _('Turn on IMAGECHUNKINDEX here. The source needs it on too, to serve the index of each file.')
-                        : _('Turn on IMAGECHUNKINDEX here. The source needs it on too, to serve the index of each file. Chunk index needs 64-bit PHP.');
+                    $fix = sprintf(
+                        $supported
+                            ? _('Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file.')
+                            : _('Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP.'),
+                        implode(', ', $off)
+                    );
                     $add(
                         'warn',
                         'here',
                         sprintf(
                             ngettext(
-                                '%d image of this server pulls each new generation, and Chunk index is off here, so each file of a new generation downloads whole.',
-                                '%d images of this server pull each new generation, and Chunk index is off here, so each file of a new generation downloads whole.',
+                                '%d image of this server pulls each new generation, and no chunk index is built here, so each file of a new generation downloads whole.',
+                                '%d images of this server pull each new generation, and no chunk index is built here, so each file of a new generation downloads whole.',
                                 $auto
                             ),
                             $auto
                         ),
                         $fix,
-                        '?node=about&sub=settings&search=IMAGECHUNKINDEX',
+                        '?node=about&sub=settings&search=' . $off[0],
                         $supported && self::_mayWrite('settings.edit') ? 'chunkindex' : ''
                     );
                 } else {
@@ -1817,10 +1978,11 @@ class RemoteServerManagement extends FOGPage
     /**
      * The Fix button of Test: turns Chunk index on here (#3043).
      *
-     * Needs remoteserver.edit (the route) AND settings.edit (here). The
-     * single key IMAGECHUNKINDEX. A missing row (a database that never ran
-     * the schema step) and a 32-bit PHP, which cannot build the index, are
-     * 409 with nothing written.
+     * Needs remoteserver.edit (the route) AND settings.edit (here). It turns
+     * on IMAGECHUNKINDEX and the Image Verify service that builds the index
+     * (#3602), and only a key that is off. A missing row (a database that
+     * never ran the schema step) and a 32-bit PHP, which cannot build the
+     * index, are 409 with nothing written.
      *
      * @return void
      */
@@ -1831,11 +1993,13 @@ class RemoteServerManagement extends FOGPage
         try {
             self::_serverRow((int)self::requestParam('id', 0));
             self::_refuseWithout('settings.edit');
-            if (null === self::getSetting('IMAGECHUNKINDEX')) {
-                throw new \Exception(
-                    _('IMAGECHUNKINDEX is missing. Run the database schema update.'),
-                    HTTPResponseCodes::HTTP_CONFLICT
-                );
+            foreach (self::CHUNK_INDEX_KEYS as $key) {
+                if (null === self::getSetting($key)) {
+                    throw new \Exception(
+                        sprintf(_('%s is missing. Run the database schema update.'), $key),
+                        HTTPResponseCodes::HTTP_CONFLICT
+                    );
+                }
             }
             if (!ImageChunker::isSupported()) {
                 throw new \Exception(
@@ -1843,12 +2007,15 @@ class RemoteServerManagement extends FOGPage
                     HTTPResponseCodes::HTTP_CONFLICT
                 );
             }
-            $set = self::_switchOn(['IMAGECHUNKINDEX']);
+            $set = self::_switchOn(self::CHUNK_INDEX_KEYS);
             if ([] === $set) {
                 self::_sendDone(_('Chunk index is on already.'), _('Chunk Index Fix Success'));
             }
-            self::_auditSetting($set[0], $set[0]);
-            self::_sendDone(_('Chunk index is on.'), _('Chunk Index Fix Success'));
+            self::_auditSetting($set[0], implode(', ', $set));
+            self::_sendDone(
+                sprintf(_('Turned on: %s. The Image Verify service builds the index.'), implode(', ', $set)),
+                _('Chunk Index Fix Success')
+            );
         } catch (\Exception $e) {
             self::sendFail($e, _('Chunk Index Fix Fail'));
         }
@@ -2400,6 +2567,282 @@ class RemoteServerManagement extends FOGPage
     {
         self::methodNotAllowed();
     }
+
+    /** @return never Apply accepts POST only. */
+    public function applyexport()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** @return never Host binding uses POST for comparison and confirmation. */
+    public function bindexistinghost()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** @return void Compare one pair of hosts, or confirm the reviewed evidence. */
+    public function bindexistinghostPost()
+    {
+        static::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
+        $title = _('Bind existing host');
+        try {
+            $remote = (int)self::requestParam('id', 0);
+            $source = (int)self::requestParam('source', 0);
+            $host = self::_bindingDestination();
+            $review = (string)self::requestParam('review', '');
+            $selection = [$remote, $source, $host, (int)self::$FOGUser->get('id')];
+            $evidence = '';
+            if ('' !== $review) {
+                $preview = $_SESSION['FOG_HOST_BINDING_PREVIEW'] ?? [];
+                if ($selection !== ($preview['selection'] ?? null) || time() >= ($preview['expires'] ?? 0)
+                    || $review !== ($preview['ref'] ?? null)
+                ) {
+                    throw new \RuntimeException(_('Compare the hosts again before binding.'), 409);
+                }
+                $evidence = $preview['evidence'];
+                unset($_SESSION['FOG_HOST_BINDING_PREVIEW']);
+            }
+            $expected = RemoteApply::expected($remote);
+            $row = self::_serverRow($remote);
+            if ($source < 1) {
+                throw new \RuntimeException(_('Choose a source host.'), 400);
+            }
+            if ('' === $expected || 1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
+                throw new \RuntimeException(_('Apply a verified export from this pairing before binding a host.'), 409);
+            }
+            set_time_limit(0);
+            // As in applyexportPost(): a long read must not hold the session lock.
+            $session = session_status() === PHP_SESSION_ACTIVE;
+            if ($session) {
+                session_write_close();
+            }
+            $token = self::_readyToken($row);
+            $snapshot = RemoteApply::fetch(self::_applyReader($row, $token), $expected);
+            $comparison = RemoteApply::existingHost(
+                $remote,
+                $snapshot,
+                $source,
+                $host,
+                self::_applyPairLock($remote, $row),
+                $evidence,
+                '1' === (string)self::requestParam('acknowledged', '')
+            );
+            if ('' === $review) {
+                $ref = bin2hex(random_bytes(16));
+                if ($session) {
+                    // No new cookie: the user can have signed out during the read.
+                    $id = session_id();
+                    session_start(['use_cookies' => 0]);
+                    if (session_id() !== $id) {
+                        session_destroy();
+                        throw new \RuntimeException(_('Compare the hosts again before binding.'), 409);
+                    }
+                }
+                $_SESSION['FOG_HOST_BINDING_PREVIEW'] = [
+                    'selection' => $selection, 'expires' => time() + 600, 'ref' => $ref, 'evidence' => $comparison['review'],
+                ];
+                $comparison['review'] = $ref;
+                static::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode([
+                    'comparison' => $comparison, 'title' => $title,
+                    'msg' => $comparison['bound']
+                        ? _('These hosts are bound to each other already.')
+                        : _('Review both hosts before binding.'),
+                ], JSON_INVALID_UTF8_SUBSTITUTE));
+            }
+            self::_sendDone(_('Host bound.'), $title);
+        } catch (\Exception $e) {
+            self::sendFail($e, $title);
+        }
+    }
+
+    /** @return never Host release uses POST only. */
+    public function releaseboundhost()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** @return void Release one existing host from this source. */
+    public function releaseboundhostPost()
+    {
+        static::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        $title = _('Release host binding');
+        try {
+            $host = self::_bindingDestination();
+            if ('1' !== (string)self::requestParam('confirmed', '')) {
+                throw new \RuntimeException(_('Confirm release of the selected host first.'), 400);
+            }
+            $remote = (int)self::requestParam('id', 0);
+            $lock = $remote > 0 ? self::_applyPairLock($remote, self::_serverRow($remote)) : null;
+            RemoteApply::releaseHost($remote, $host, $lock);
+            self::_sendDone(_('Host released.'), $title);
+        } catch (\Exception $e) {
+            self::sendFail($e, $title);
+        }
+    }
+
+    private static function _bindingDestination(): int
+    {
+        $host = filter_var(self::requestParam('host', ''), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (false === $host) {
+            throw new \RuntimeException(_('Choose a local host.'), 400);
+        }
+        if (Authorization::refuses('remoteserver.edit') || Authorization::refuses('host.edit')
+            || !Authorization::objectInScope('host', $host)
+        ) {
+            throw new \RuntimeException(_('You do not have permission to change this host binding.'), 403);
+        }
+        return $host;
+    }
+
+    /** The read of the source that Apply and Compare hosts share. It needs both permissions. */
+    private static function _applyReader(array $row, string $token): callable
+    {
+        return static function (string $path) use ($row, $token): string {
+            return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX, 'group.view, host.view');
+        };
+    }
+
+    private static function _applyPairLock(int $id, array $row): callable
+    {
+        return static function () use ($id, $row): string {
+            $current = self::_serverRow($id, true);
+            foreach (['rsURL', 'rsPin', 'rsPendingPin', 'rsTokenCipher', 'rsEnabled'] as $field) {
+                if ($row[$field] !== $current[$field]) {
+                    throw new \RuntimeException(_('The remote pairing changed during the pull.'), 409);
+                }
+            }
+            return (string)$current['rsPin'];
+        };
+    }
+
+    /** @return void Read the paired source, then apply its complete export. */
+    public function applyexportPost()
+    {
+        static::checkAuthAndCSRF();
+        set_time_limit(0);
+        // As in pullfirmwarePost(): a long read must not hold the session lock.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        header('Content-Type: application/json');
+        $title = _('Apply source export');
+        try {
+            if (Authorization::refuses('remoteserver.edit')) {
+                throw new \RuntimeException(_('You do not have permission to apply these records.'), 403);
+            }
+            $id = (int)self::requestParam('id', 0);
+            $site = (int)self::requestParam('site', 0);
+            [$row, $snapshot, $result] = RemoteApplySchedule::withPeer($id, static function (callable $held) use ($id, $site): array {
+                $row = self::_serverRow($id);
+                if (1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
+                    throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
+                }
+                $token = self::_readyToken($row);
+                $snapshot = RemoteApply::fetch(self::_applyReader($row, $token), RemoteApply::expected($id));
+                $lockPair = self::_applyPairLock($id, $row);
+                $result = RemoteApply::apply(
+                    $id,
+                    $snapshot,
+                    $site,
+                    static function () use ($held, $lockPair): string {
+                        $held();
+                        return $lockPair();
+                    },
+                    (string)self::requestParam('confirmserver', ''),
+                    null,
+                    static function (array $summary, string $server) use ($id, $row, $held): void {
+                        $held();
+                        RemoteApplySchedule::recordManual($id, $row, $server);
+                    }
+                );
+                return [$row, $snapshot, $result];
+            });
+            Audit::identify('remoteserver', $id, (string)$row['rsName']);
+            if (isset($result['confirm'])) {
+                Audit::markOutcome(Audit::FAILED, 'the certificate is not the one recorded for server ID ' . $result['confirm']);
+                static::jsonSend(HTTPResponseCodes::HTTP_CONFLICT, (string)json_encode([
+                    'error' => sprintf(
+                        _('Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here.'),
+                        $result['confirm']
+                    ),
+                    'title' => $title, 'confirmserver' => $result['confirm'],
+                ]));
+            }
+            if ($result['confirmed']) {
+                Audit::markOutcome(Audit::ALLOWED, 'confirmed a new certificate for server ID ' . $snapshot['serverId']);
+            }
+            $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
+            foreach ($result['conflicts'] as $item) {
+                $source = $snapshot['collections'][$item['type']][$item['id']] ?? [];
+                $line = [
+                    $item['type'],
+                    $item['id'],
+                    $source['name'] ?? '',
+                    $item['reason'] ?? implode(', ', $item['fields']),
+                ];
+                $lines[] = isset($item['local'])
+                    ? sprintf(
+                        _('Conflict: %1$s %2$d %3$s (%4$s). Local host %5$d %6$s has the same MAC address.'),
+                        ...array_merge($line, [$item['local']['id'], $item['local']['name']])
+                    )
+                    : sprintf(_('Conflict: %s %d %s (%s)'), ...$line);
+            }
+            foreach ($result['pending'] as $item) {
+                $lines[] = sprintf(
+                    _('Pending membership: %d (group %d of server %s, host %d of server %s)'),
+                    $item['id'],
+                    $item['group']['id'],
+                    $item['group']['serverId'],
+                    $item['host']['id'],
+                    $item['host']['serverId']
+                );
+            }
+            foreach ($result['missing'] as $item) {
+                $lines[] = sprintf('%s: %s %d', _('No longer in the export of this server'), $item['type'], $item['id']);
+            }
+            self::_sendDone($lines[0], $title, ['details' => $lines] + $result);
+        } catch (\Exception $e) {
+            self::sendFail($e, $title);
+        }
+    }
+
+    /** @return never Schedule configuration is POST only. */
+    public function saveapplyschedule()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** @return void Save one peer's schedule as the current operator. */
+    public function saveapplyschedulePost()
+    {
+        static::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        $title = _('Scheduled Apply');
+        try {
+            $interval = filter_var(self::requestParam('interval', ''), FILTER_VALIDATE_INT);
+            $site = filter_var(self::requestParam('site', '0'), FILTER_VALIDATE_INT);
+            $groups = preg_split('/[\s,]+/', trim((string)self::requestParam('groupsids', '')), -1, PREG_SPLIT_NO_EMPTY);
+            if (false === $interval || false === $site || false === $groups) {
+                throw new \RuntimeException(_('Enter an interval and destination site.'), 400);
+            }
+            RemoteApplySchedule::configure(
+                (int)self::requestParam('id', 0),
+                '1' === (string)self::requestParam('enabled', ''),
+                [
+                    'interval' => $interval, 'site' => $site,
+                    'hosts' => '1' === (string)self::requestParam('hosts', ''),
+                    'groups' => '1' === (string)self::requestParam('groups', ''),
+                    'groupIds' => array_map(static fn (string $id) => filter_var($id, FILTER_VALIDATE_INT), $groups),
+                ]
+            );
+            self::_sendDone(_('Schedule saved.'), $title);
+        } catch (\Exception $error) {
+            self::sendFail($error, $title);
+        }
+    }
     /**
      * Pulls one host group and its hosts from a source (ADR 0055 D10).
      *
@@ -2522,6 +2965,7 @@ class RemoteServerManagement extends FOGPage
                             (string)json_encode(
                                 ['format' => 'fog-export', 'version' => 1, 'type' => $class, 'rows' => $rows]
                             ),
+                            true,
                             true
                         );
                         if ($code >= 400) {
@@ -2632,7 +3076,7 @@ class RemoteServerManagement extends FOGPage
      *
      * @return array never returns
      */
-    public function importText(string $text, bool $isJson): array
+    public function importText(string $text, bool $isJson, bool $remote = false): array
     {
         self::_notFound();
         return [];
@@ -2832,11 +3276,15 @@ class RemoteServerManagement extends FOGPage
         return $rows[0];
     }
     /**
-     * One link row.
+     * One link row, for an action on it.
+     *
+     * The action changes the local image, so that image is checked like the
+     * image page.
      *
      * @param int $id The remoteImages row.
      *
-     * @throws \Exception 404 when there is none.
+     * @throws \Exception 404 when there is none, 403 when the caller could
+     *                    not open the local image.
      *
      * @return array
      */
@@ -2845,6 +3293,12 @@ class RemoteServerManagement extends FOGPage
         $rows = RemotePull::rows('SELECT * FROM `remoteImages` WHERE `riID` = :id', [':id' => $id]);
         if ([] === $rows) {
             throw new \Exception(_('No such linked image.'), HTTPResponseCodes::HTTP_NOT_FOUND);
+        }
+        if (!Authorization::objectInScope('image', (int)$rows[0]['riLocalImageID'])) {
+            throw new \Exception(
+                _('You do not have permission to perform this action.'),
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
         }
         return $rows[0];
     }
@@ -2911,6 +3365,12 @@ class RemoteServerManagement extends FOGPage
             throw new \Exception(
                 sprintf(_('A server named %s exists already.'), $name),
                 HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        if ($checkGroup && $groupID < 1) {
+            throw new \Exception(
+                _('Choose a storage group to pull into.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
         if ($checkGroup && null === RemotePull::localMaster($groupID)) {
@@ -2982,11 +3442,19 @@ class RemoteServerManagement extends FOGPage
      * @param string $method HTTP method
      * @param int    $okCode Expected HTTP status
      * @param int    $max    Maximum response bytes
+     * @param string $needs  The permissions that a refusal names, or ''
      *
      * @return string
      */
-    private static function _request(array $row, string $token, string $path, string $method, int $okCode, int $max): string
-    {
+    private static function _request(
+        array $row,
+        string $token,
+        string $path,
+        string $method,
+        int $okCode,
+        int $max,
+        string $needs = ''
+    ): string {
         $answer = self::_pinnedResponse($row, $token, $path, $method, $okCode, $max, self::REQUEST_TIMEOUT);
         $status = (int)($answer['status'] ?? 0);
         $errno = (int)($answer['errno'] ?? 0);
@@ -2999,7 +3467,13 @@ class RemoteServerManagement extends FOGPage
         }
         if (401 === $status || 403 === $status) {
             throw new \Exception(
-                sprintf(_('The source server refused the token (HTTP %d).'), $status),
+                '' === $needs
+                    ? sprintf(_('The source server refused the token (HTTP %d).'), $status)
+                    : sprintf(
+                        _('The source server refused the token (HTTP %1$d). On the source server, the token\'s user needs %2$s.'),
+                        $status,
+                        $needs
+                    ),
                 // 409, not the source's code: a 401 or 403 here would read as
                 // this server refusing the administrator.
                 HTTPResponseCodes::HTTP_CONFLICT
@@ -3050,7 +3524,7 @@ class RemoteServerManagement extends FOGPage
         $path = '/api/v1/' . $class . '/export'
             . ('' === $group ? '' : '?group=' . rawurlencode($group));
         $doc = json_decode(
-            self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX),
+            self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX, $class . '.view'),
             true
         );
         if (!is_array($doc) || 'fog-export' !== ($doc['format'] ?? null)
@@ -3082,7 +3556,7 @@ class RemoteServerManagement extends FOGPage
     private static function _list(array $row, string $token): array
     {
         $doc = json_decode(
-            self::_request($row, $token, '/api/v1/imagetransfer', 'GET', 200, RemotePull::LIST_MAX),
+            self::_request($row, $token, '/api/v1/imagetransfer' . RemotePull::ENGINES_QUERY, 'GET', 200, RemotePull::LIST_MAX),
             true
         );
         if (!is_array($doc) || !is_array($doc['data'] ?? null)) {
@@ -3121,7 +3595,14 @@ class RemoteServerManagement extends FOGPage
      */
     private static function _grantImage(array $row, string $token, int $remoteID): array
     {
-        $body = self::_request($row, $token, '/api/v1/imagetransfer/' . $remoteID, 'POST', 201, RemotePull::GRANT_MAX);
+        $body = self::_request(
+            $row,
+            $token,
+            '/api/v1/imagetransfer/' . $remoteID . RemotePull::ENGINES_QUERY,
+            'POST',
+            201,
+            RemotePull::GRANT_MAX
+        );
         $doc = json_decode($body, true);
         if (null === RemotePull::grantFromBody($body) || !is_array($doc['image'] ?? null)) {
             throw new \Exception(

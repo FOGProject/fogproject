@@ -282,7 +282,7 @@ namespace {
         }
         return $body;
     };
-    $base = static function (string $user = 'replacer', string $password = null) use ($pass, $newMacs, $newUuid, $memNew) {
+    $base = static function (string $user = 'replacer', ?string $password = null) use ($pass, $newMacs, $newUuid, $memNew) {
         return [
             'username' => $user,
             'password' => $password ?? $pass,
@@ -516,6 +516,10 @@ namespace {
         $rows('SELECT `gmGroupID` FROM `groupMembers` WHERE `gmHostID` = 1 ORDER BY 1'),
         $rows('SELECT `saSnapinID` FROM `snapinAssoc` WHERE `saHostID` = 1 ORDER BY 1'),
     ];
+    // #3089: a pulled host stays a pulled host, and the time of the old
+    // machine's report goes with its hardware.
+    $pdo->exec("UPDATE `hosts` SET `hostExportOrigin` = 'imported' WHERE `hostID` = 1");
+    $pdo->exec("UPDATE `inventory` SET `iObservedAt` = '2020-01-02 03:04:05' WHERE `iHostID` = 1");
     $f = $base();
     $macs = $macsOf($preview($f));
     $pdo->exec('TRUNCATE TABLE `webhookEvents`');
@@ -561,6 +565,8 @@ namespace {
         && 'jdoe' === $inv['iPrimaryUser'] && 'tag-1' === $inv['iOtherTag']
     );
     $h = $rows('SELECT * FROM `hosts` WHERE `hostID` = 1')[0];
+    $t->check('(h) the collection time of the old hardware is cleared', null === $inv['iObservedAt']);
+    $t->check('(h) the record keeps its origin', 'imported' === $h['hostExportOrigin']);
     $t->check(
         '(h) the legacy client key, info key, auth failures and Secure Boot state are reset: ' . json_encode($h),
         '' === $h['hostPubKey'] && '' === $h['hostSecToken'] && '' === $h['hostSecTokenPrev']

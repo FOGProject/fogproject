@@ -51,7 +51,8 @@ class HardwareModel extends FOGController
         'description' => 'hwmDescription',
         'createdTime' => 'hwmCreatedTime',
         'createdBy' => 'hwmCreatedBy',
-        'firmwarePolicy' => 'hwmFirmwarePolicy'
+        'firmwarePolicy' => 'hwmFirmwarePolicy',
+        'shutdown' => 'hwmShutdown'
     ];
     /**
      * The required fields.
@@ -104,6 +105,16 @@ class HardwareModel extends FOGController
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
+        // Shut down after deploy (#3584): on or off, and off when not set.
+        // Another value would be stored as a number that nobody typed.
+        $shutdown = $this->get('shutdown');
+        if (!in_array($shutdown, [null, '', false, true, 0, 1, '0', '1'], true)) {
+            throw new \InvalidArgumentException(
+                _('Shut down after deploy must be 0 or 1.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $this->set('shutdown', (int)(bool)$shutdown);
         return parent::save();
     }
     /**
@@ -137,7 +148,8 @@ class HardwareModel extends FOGController
         return self::_hostsOfModels($ids, '');
     }
     /**
-     * Returns the ids of the hosts that hold one of these models.
+     * Returns the ids of the hosts that hold one of these models. A temporary
+     * firmware host (#3146) is left out: no webhook names it.
      *
      * @param int[]  $ids   the models
      * @param string $extra a fixed SQL term and its trailing AND, or ''
@@ -150,10 +162,12 @@ class HardwareModel extends FOGController
         if (!count($ids)) {
             return [];
         }
+        $regular = Host::regularHostWhere('`hostID`');
         $q = self::$DB->link()->prepare(
             'SELECT `hostID` FROM `hosts` WHERE ' . $extra
             . '`hostHardwareModelID` IN ('
             . implode(',', array_fill(0, count($ids), '?')) . ')'
+            . (null === $regular ? '' : ' AND ' . $regular)
         );
         $q->execute($ids);
         $hostIDs = array_map('intval', $q->fetchAll(\PDO::FETCH_COLUMN));
@@ -233,10 +247,10 @@ class HardwareModel extends FOGController
         EntityEvents::updatedEach('host', $fields);
     }
     /**
-     * Removes the rules and bundle grants whose model is gone.
+     * Removes the rules, bundle grants and images whose model is gone.
      *
-     * The hwrModelID and hmbaModelID foreign keys (ON DELETE CASCADE) remove
-     * a model's rules and bundle grants in the same statement as the model. The reconciler logs and goes on
+     * The hwrModelID, hmbaModelID and hmiaModelID foreign keys (ON DELETE
+     * CASCADE) remove these rows in the same statement as the model. The reconciler logs and goes on
      * when it cannot add a key, so a server can lack it; there this sweep
      * removes them once the model delete has landed. With the key it finds
      * nothing.
@@ -264,7 +278,11 @@ class HardwareModel extends FOGController
             // The bundle grants of a deleted model (#3178), likewise.
             'DELETE `a` FROM `hardwareModelBundleAssoc` `a` '
             . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `a`.`hmbaModelID` '
-            . 'WHERE `a`.`hmbaModelID` IN (' . $marks . ') AND `m`.`hwmID` IS NULL'
+            . 'WHERE `a`.`hmbaModelID` IN (' . $marks . ') AND `m`.`hwmID` IS NULL',
+            // The images of a deleted model (#3584), likewise.
+            'DELETE `a` FROM `hardwareModelImageAssoc` `a` '
+            . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `a`.`hmiaModelID` '
+            . 'WHERE `a`.`hmiaModelID` IN (' . $marks . ') AND `m`.`hwmID` IS NULL'
         ] as $sql) {
             $q = self::$DB->link()->prepare($sql);
             $q->execute($modelIDs);

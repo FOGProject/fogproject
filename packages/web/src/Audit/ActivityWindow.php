@@ -15,6 +15,7 @@ namespace FOG\Audit;
 
 use FOG\Base\FOGBase;
 use FOG\Items\TaskState;
+use FOG\Router\Route;
 
 /**
  * Everything that ran in a time window, across every work-item table.
@@ -221,6 +222,8 @@ class ActivityWindow extends FOGBase
             // source` -- a column reference, not a string, and a syntax
             // error rather than a wrong answer only by luck.
             $binds[$src] = $source;
+            // Each source code is a class name, so the site rule of that
+            // class limits its arm (#3414).
             $selects[] = sprintf(
                 'SELECT %s AS `source`, %s AS `subjectID`, %s AS `startedAt`,'
                 . ' %s AS `endedAt`, %s AS `state`, %s AS `label`'
@@ -236,7 +239,7 @@ class ActivityWindow extends FOGBase
                 $m['startedAt'],
                 $lo,
                 $hi
-            );
+            ) . Route::visibleSql($source);
         }
 
         // UNION ALL, not UNION. UNION de-duplicates, which means a sort of

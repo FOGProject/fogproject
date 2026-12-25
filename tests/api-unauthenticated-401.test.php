@@ -29,13 +29,11 @@
  *  3. The presented token is still never written into the row. That is
  *     #1261/#1262's mistake and it must not come back through an edit that
  *     is only meant to move a status code.
- *  4. No WWW-Authenticate header, with ONE exception. RFC 7235 wants one on
- *     a 401; it is also what makes a browser throw a native basic-auth
- *     prompt, and the management UI reaches these routes over XHR. The
- *     omission is a decision, so it is pinned rather than left to be
- *     "fixed" later. The exception (ADR 0052) is the expired-Bearer arm of
- *     _testBearer(): a Bearer challenge, which a browser never turns into a
- *     prompt. It is pinned to that arm and that exact value.
+ *  4. The only challenge is Bearer. A Basic one makes a browser open its own
+ *     sign-in box, and the management UI reaches these routes over XHR. The
+ *     arms send only the two Bearer ones that carry an error. The bare one is
+ *     RouteResponse::sendResponse()'s, on the versioned prefixes only
+ *     (tests/api-challenge-db.test.php asks the real router).
  *
  * Usage: php tests/api-unauthenticated-401.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -120,12 +118,10 @@ foreach (['_testToken' => $tokenBody, '_testBearer' => $bearerBody] as $name => 
     );
 }
 
-// 4. The WWW-Authenticate omission is deliberate. ADR 0052 adds one
-// exception: an EXPIRED Bearer token answers a Bearer challenge
-// (error="invalid_token"), which a browser never turns into a basic-auth
-// prompt. Every other arm, and every other answer, still sends none.
+// 4. Two Bearer challenges with error="invalid_token": the expired token on
+// every prefix (ADR 0052), and any other refused token on a versioned prefix.
 //
-// The exemption is tied to the expired arm and nothing wider: each body is
+// The first is tied to the expired arm and nothing wider: each body is
 // cut at its own function end (the 6000-character window can run into the
 // next arm), the exact header appears once, inside the auth.token_expired
 // branch of _testBearer(), and the value ends at the closing quote of
@@ -144,7 +140,8 @@ $expiredAt = strpos($bearerOwn, "'auth.token_expired'");
 $t->check(
     'the expired-Bearer challenge appears exactly once, in _testBearer()',
     1 === preg_match_all($challenge, $bearerOwn)
-    && 1 === substr_count(strtolower($bearerOwn), 'www-authenticate')
+    && 2 === substr_count(strtolower($bearerOwn), 'www-authenticate')
+    && 2 === substr_count($bearerOwn, 'WWW-Authenticate: Bearer error="invalid_token"')
 );
 $t->check(
     'the challenge sits inside the auth.token_expired branch',
@@ -155,13 +152,9 @@ $t->check(
     )
 );
 $t->check(
-    'no other arm, and no other part of _testBearer(), sends WWW-Authenticate',
+    'no other arm sends WWW-Authenticate itself',
     false === stripos($tokenOwn, 'WWW-Authenticate')
     && false === stripos($authOwn, 'WWW-Authenticate')
-    && false === stripos(
-        preg_replace($challenge, '', $bearerOwn),
-        'WWW-Authenticate'
-    )
 );
 
 $t->finish();

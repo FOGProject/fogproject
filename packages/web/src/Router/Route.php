@@ -16,10 +16,16 @@ namespace FOG\Router;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Items\FileDeleteQueue;
 use FOG\Items\Image;
+use FOG\Items\MulticastSession;
+use FOG\Items\SnapinJob;
+use FOG\Items\SnapinTask;
+use FOG\Items\Task;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Net\LeaseImport;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
 
 class Route extends FOGBase
 {
@@ -184,6 +190,9 @@ class Route extends FOGBase
         'pluginInstall' => true,
         'imagerestore' => true,
         'imageverify' => true,
+        'imagewimimport' => true,
+        'imagewimedition' => true,
+        'imageenginechange' => true,
         'networkleaseimport' => true,
         'webhooktest' => true,
         'webhookredeliver' => true,
@@ -258,10 +267,17 @@ class Route extends FOGBase
      * caller's scope with Authorization::objectInScope(), the same check
      * GET /{class}/{id} makes, so a caller can reference only an object it
      * could open. Keyed by FOG's field-name convention, so a plugin model
-     * with a hostID is covered too. Two classes need more than the name, and
+     * with a hostID is covered too. Four classes need more than the name, and
      * _referenceNode() handles them: ScheduledTask's hostID holds a group id
-     * for a group task, and AgentWake keeps host ids in targetID and
-     * senderID.
+     * for a group task, AgentWake keeps host ids in targetID and senderID,
+     * MulticastSession keeps an image id in image, and the settings
+     * FOG_QUICKREG_IMG_ID and FOG_QUICKREG_GROUP_ASSOC keep an image and a
+     * group id in value.
+     *
+     * Core does not scope images; a plugin can. An image is what a row uses,
+     * not its owner, so a row's stored image is checked only when a write
+     * changes the storage groups of that image. It never hides a row that
+     * stores it (RouteQuery::_ownerScopeWhere(), _assertReadRowInScope()).
      */
     const REFERENCE_SCOPE_FIELDS = [
         'hostID' => 'host',
@@ -269,6 +285,25 @@ class Route extends FOGBase
         'userID' => 'user',
         'usergroupID' => 'usergroup',
         'taskID' => 'task',
+        'imageID' => 'image',
+    ];
+    /**
+     * The classes whose run ends once: every class with a task state, except
+     * the task log, which is a record of states. By API name: the model, and
+     * the table, id column and state column that hold the state. OpenAPI
+     * reads the names.
+     *
+     * It is a rule for an edit only. The server itself starts a completed
+     * multicast session again for a host that joins (TaskQueue::checkIn()).
+     *
+     * @var array
+     */
+    const ENDS_ONCE = [
+        'task' => [Task::class, 'tasks', 'taskID', 'taskStateID'],
+        'snapintask' => [SnapinTask::class, 'snapinTasks', 'stID', 'stState'],
+        'snapinjob' => [SnapinJob::class, 'snapinJobs', 'sjID', 'sjStateID'],
+        'multicastsession' => [MulticastSession::class, 'multicastSessions', 'msID', 'msState'],
+        'filedeletequeue' => [FileDeleteQueue::class, 'fileDeleteQueue', 'fdqID', 'fdqState'],
     ];
     /**
      * The REST classes whose row grants an item to a host or a group (#2708).
@@ -312,6 +347,11 @@ class Route extends FOGBase
         'multicastsessionassociation' => ['taskID', 'Task'],
     ];
     /**
+     * The classes whose row is about a subject, in subjectType and subjectID
+     * (RouteQuery::_subjectScopeWhere()).
+     */
+    const SUBJECT_ROW_CLASSES = ['auditlog', 'auditchange', 'history'];
+    /**
      * The fields that put a task in a multicast session: class => field. A
      * session belongs to the hosts of its tasks (_sessionHostIDs()), so a
      * write of one follows the site rule of the session.
@@ -319,6 +359,14 @@ class Route extends FOGBase
     const SESSION_FIELDS = [
         'multicastsessionassociation' => 'msID',
         'task' => 'multicastSessionID',
+    ];
+    /**
+     * The fields a create may name and an edit may not change: class =>
+     * fields. A session keeps the site it was made for (#3535). No such class
+     * has a CSV import.
+     */
+    const CREATE_ONLY_FIELDS = [
+        'multicastsession' => ['siteID'],
     ];
     /**
      * The host id RouteTasking::_rowHosts() names for a row it cannot trace to any host: a
@@ -646,7 +694,18 @@ class Route extends FOGBase
             'uploadTokenHash',
             // Internal binding until the archive delivery history surface lands.
             'archiveGeneration',
+            // Internal: who set firmwareFirst, and the firmware step of a
+            // multicast deploy (#3147).
+            'firmwareBySetting',
+            'firmwareStage',
+            // Internal: the edition of a WIM file that the task applies
+            // (#3571). imageID shows the edition already.
+            'wimIndex',
+            'wimAppliedBytes',
+            'wimGeneration',
+            'wimEditionID',
         ],
+        'multicastsession' => ['archiveGeneration'],
         'storagenode' => [
             'pass',
             'key',
@@ -744,6 +803,17 @@ class Route extends FOGBase
         // mismatch the manifest.
         'image' => [
             'generation',
+            // The index and the applied size of an imported WIM file
+            // (#3574). WimImport reads both from the file.
+            'wimIndex',
+            'wimAppliedBytes',
+            // The image that holds the WIM file of an edition (#3571). Only
+            // WimEdition writes it.
+            'wimSourceID',
+            // Whether the image waits for data after its imaging engine was
+            // changed (#3690). A caller that clears it would let FOG deploy
+            // an image with no files.
+            'dataState',
         ],
         // The group that holds the newest copy of an image (#2961). Only a
         // capture landing (ImageSource::promote()) sets it. A caller choosing
@@ -766,6 +836,7 @@ class Route extends FOGBase
         // the UNIQUE(msParentID, msNodeID) key. A caller setting them, over
         // the API or by CSV import, would make a child no boot path claims.
         'multicastsession' => [
+            'archiveGeneration',
             'nodeID',
             'parentID',
         ],
@@ -803,6 +874,19 @@ class Route extends FOGBase
             'mac',
             // Only native archived task admission assigns this marker.
             'archiveGeneration',
+            // Only the server sets it. A caller choosing it could change
+            // firmwareFirst without the Firmware Update permission (#3147).
+            'firmwareBySetting',
+            // Only TaskQueue::checkIn() sets it. A caller choosing it could
+            // let a host rejoin a multicast session that runs (#3147).
+            'firmwareStage',
+            // Only task creation sets them, from WimEdition::forTask()
+            // (#3571). A caller choosing them could deploy an index that no
+            // edition has, or a file that changed since.
+            'wimIndex',
+            'wimAppliedBytes',
+            'wimGeneration',
+            'wimEditionID',
         ],
         'host' => [
             'pub_key',
@@ -951,6 +1035,13 @@ class Route extends FOGBase
         'FOG_ENABLE_SHOW_PASSWORDS',
     ];
     /**
+     * The classes whose create takes an optional siteID (#3414): the objects
+     * that belong to a site through a membership table.
+     *
+     * @var array
+     */
+    const SITE_CREATE_CLASSES = ['host', 'group', 'user', 'usergroup'];
+    /**
      * The classes that have GET /{class}/export and POST /{class}/import
      * (#2279): the classes whose management page offers Import and Export.
      * The page node is not always the class (the iPXE menu items are
@@ -1045,6 +1136,7 @@ class Route extends FOGBase
         'groupbundleassociation',
         'bundleassociation',
         'hardwaremodelbundleassociation',
+        'hardwaremodelimageassociation',
         'storagegroup',
         'storagenode',
         'syncpath',
@@ -1961,6 +2053,15 @@ class Route extends FOGBase
         // again. Neither route writes a result: the service does.
         self::_registerRoute($r, 'GET', '/image/[i:id]/integrity', [__CLASS__, 'imageIntegrity'], 'imageintegrity');
         self::_registerRoute($r, 'POST', '/image/[i:id]/verify', [__CLASS__, 'imageVerify'], 'imageverify');
+        // A WIM file in the folder of an image (#3574): read its editions, or
+        // import the one to deploy. #3571: make another image of one edition.
+        self::_registerRoute($r, 'GET', '/image/[i:id]/wim', [__CLASS__, 'imageWim'], 'imagewim');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/wim', [__CLASS__, 'imageWimImport'], 'imagewimimport');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/wim/editions', [__CLASS__, 'imageWimEdition'], 'imagewimedition');
+        // Change the imaging engine of an image that has no data (#3691): ask
+        // what stops it, or do it.
+        self::_registerRoute($r, 'GET', '/image/[i:id]/engine', [__CLASS__, 'imageEngine'], 'imageengine');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/engine', [__CLASS__, 'imageEngineChange'], 'imageenginechange');
         // The archive tier (#2331, S3). The archived generations of an
         // image: list them, ask for one to be deleted, or ask for one to be
         // restored as a new image. The service does the work. ImageArchive
@@ -2551,6 +2652,20 @@ class Route extends FOGBase
         return RouteQuery::visibleWhere(self::_scope(), $class, $table, $write);
     }
     /**
+     * visibleWhere() as text to append to a statement, or '' for no limit, so
+     * a statement with no limit keeps its text (#3414).
+     *
+     * @param string $class The class to read. The fragment names its table.
+     * @param string $join  AND, or WHERE for a statement that has none.
+     *
+     * @return string
+     */
+    public static function visibleSql($class, $join = 'AND')
+    {
+        $where = self::visibleWhere($class);
+        return null === $where ? '' : " $join ($where)";
+    }
+    /**
      * Ends the request with a 404 unless the caller may see and change every
      * row a bulk action names (#3414).
      *
@@ -3042,6 +3157,14 @@ class Route extends FOGBase
                 Problem::notFound('image')
             );
         }
+        // No files to verify (#3690).
+        $reason = ImagingEngine::dataRefusal($Image, false);
+        if ('' !== $reason) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_CONFLICT,
+                json_encode(['error' => $reason, 'code' => 'request.conflict'])
+            );
+        }
         ImageIntegrity::request((int)$id);
         // As the page does (ImageManagement::verifyimagePost()): the request
         // gets its own row, with the API caller as the actor (#2429).
@@ -3052,6 +3175,71 @@ class Route extends FOGBase
             ['rows' => ImageIntegrity::apiRows(ImageIntegrity::rows((int)$id))],
             HTTPResponseCodes::HTTP_ACCEPTED
         );
+    }
+    /**
+     * The handler of RouteImages::imageWim() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imageWim($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageWim($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteImages::imageWimImport() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imageWimImport($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageWimImport($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
+    }
+    /**
+     * The handler of RouteImages::imageWimEdition() (ADR 0066).
+     *
+     * @param int $id the image that holds the WIM file
+     * @return void
+     */
+    public static function imageWimEdition($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageWimEdition($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_CREATED);
+    }
+    /**
+     * The handler of RouteImages::imageEngine() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imageEngine($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageEngine($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteImages::imageEngineChange() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imageEngineChange($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageEngineChange($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }
     /**
      * The handler of RouteImages::imageGenerations() (ADR 0066).
@@ -4468,6 +4656,10 @@ class Route extends FOGBase
      * This returns the rows, so there is no envelope for a caller to hold
      * wrongly. Every permission filter, hook, expand and pluginItems step
      * still runs -- listem() does the work and this adds no policy.
+     *
+     * The imageID of a task is the image that a person sees, in a row and in
+     * a filter: for the task of an edition (#3571) the edition. getIds() has
+     * the stored one.
      *
      * Failures rethrow rather than ending the response; see failed().
      *

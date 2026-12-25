@@ -246,9 +246,10 @@ function braceBlock($src, $open)
 
 $t->check('the loop reads the setting into $budgetOn', 1 === preg_match("/\\\$budgetOn = \\(int\\)self::getSetting\\(\\s*'FOG_MULTICAST_BUDGET_ADMISSION'\\s*\\) > 0;/", $loop));
 $t->check('the loop calls admit() exactly once', 1 === substr_count($loop, 'self::admit('));
-$branchAt = strpos($loop, 'if ($budgetOn) {');
-$branch = false === $branchAt ? '' : braceBlock($loop, $branchAt + strlen('if ($budgetOn) '));
-$t->check('admit() is called only inside if ($budgetOn) { ... }', '' !== $branch && 1 === substr_count($branch, 'self::admit('));
+// A session whose image path is missing sends nothing, so no budget holds it.
+$branchAt = strpos($loop, 'if ($budgetOn && !$imageGone) {');
+$branch = false === $branchAt ? '' : braceBlock($loop, $branchAt + strlen('if ($budgetOn && !$imageGone) '));
+$t->check('admit() is called only inside if ($budgetOn && !$imageGone) { ... }', '' !== $branch && 1 === substr_count($branch, 'self::admit('));
 $policyAt = strpos($loop, '$this->_deployPolicyRefusal(');
 $knownAt = strpos($loop, '$KnownTasks[] = $curTask;');
 $startAt = strpos($loop, '$curTask->startTask()');

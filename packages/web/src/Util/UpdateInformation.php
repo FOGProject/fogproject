@@ -29,6 +29,11 @@ class UpdateInformation
 {
     private const CACHE_TTL = 900;
     private const API = 'https://api.github.com/repos/FOGProject/fogproject/';
+    /**
+     * Where the Beta count starts, the 1.6.0 release commit. The same value as
+     * beta_base in .githooks/lib/fog-version.sh, which says why it never moves.
+     */
+    public const BETA_BASE = 'e445a422e9512ffe1a8e8ab57490dde1165f7de5';
     private const RELEASE_FORMAT = '/\A[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(?:\.[0-9]{1,8})?\z/';
 
     /**
@@ -69,6 +74,36 @@ class UpdateInformation
             'Patches' => $patches,
             'Beta' => self::_betaVersion($fetch),
         ];
+    }
+
+    /**
+     * The newest commit of each update channel.
+     *
+     * The page shows no build number, so the commit says which build a channel
+     * offers. One request lists every branch.
+     *
+     * @param callable $fetch HTTPS text lookup
+     *
+     * @return array<string, string> Channel to commit; a channel can be absent
+     */
+    public static function channelCommits(callable $fetch): array
+    {
+        $body = $fetch(self::API . 'git/matching-refs/heads/');
+        $refs = is_string($body) ? json_decode($body, true) : null;
+        $heads = [];
+        foreach (is_array($refs) ? $refs : [] as $ref) {
+            $sha = $ref['object']['sha'] ?? null;
+            if (is_string($ref['ref'] ?? null) && is_string($sha) && preg_match('/\A[0-9a-f]{40}\z/', $sha)) {
+                $heads[$ref['ref']] = $sha;
+            }
+        }
+        $beta = preg_grep('/\Arefs\/heads\/working-[0-9]+\.[0-9]+\z/', array_keys($heads));
+        rsort($beta, SORT_NATURAL);
+        return array_filter([
+            'Stable' => $heads['refs/heads/stable'] ?? '',
+            'Patches' => $heads['refs/heads/dev-branch'] ?? '',
+            'Beta' => $heads[$beta[0] ?? ''] ?? '',
+        ]);
     }
 
     /**
@@ -161,7 +196,7 @@ class UpdateInformation
         if (!preg_match('/\Aworking-([0-9]+\.[0-9]+)\z/', $branch, $series)) {
             return '';
         }
-        $comparison = self::_compareRefs($fetch, 'master', $branch);
+        $comparison = self::_compareRefs($fetch, self::BETA_BASE, $branch);
         return $comparison === null ? '' : $series[1] . '.0-beta.' . $comparison['ahead_by'];
     }
 
@@ -169,7 +204,7 @@ class UpdateInformation
      * GitHub's ahead count is the number of commits in the native base..head range.
      *
      * @param callable $fetch HTTPS text lookup
-     * @param string   $base  Release base or master
+     * @param string   $base  Release tag or fixed base commit
      * @param string   $head  Channel branch
      *
      * @return array{ahead_by: int, behind_by: int}|null
@@ -233,6 +268,22 @@ class UpdateInformation
     public static function defaultFosChannel(string $version): string
     {
         return preg_match('/\A[0-9]\.[0-9]\.[0-9]+\z/', $version) ? 'release' : 'latest';
+    }
+
+    /**
+     * The command that updates a server to a channel, for the admin to run.
+     *
+     * Stable takes the FOS release of the same version. The other channels
+     * are ahead of the last FOS release, so they take the latest FOS build.
+     *
+     * @param string $channel Stable, Patches or Beta
+     *
+     * @return string
+     */
+    public static function updateCommand(string $channel): string
+    {
+        return './updatefog.sh --channel ' . strtolower($channel)
+            . ' --fos-channel ' . ($channel === 'Stable' ? 'release' : 'latest') . ' -y';
     }
 
     /**
@@ -351,6 +402,8 @@ class UpdateInformation
         return [
             'version' => FOG_VERSION,
             'channel' => FOG_CHANNEL,
+            'commit' => FOG_COMMIT,
+            'commitTime' => FOG_COMMIT_TIME,
             'hasBuild' => self::hasLocalBuild(),
             'files' => $files,
         ];
@@ -387,6 +440,12 @@ class UpdateInformation
         return [
             'version' => $version,
             'channel' => $channel,
+            'label' => VersionLabel::label($version, $channel),
+            // Both empty for a server on a release that does not send them.
+            'build' => VersionLabel::build(
+                self::_peerText($data['commit'] ?? null, 40),
+                self::_peerText($data['commitTime'] ?? null, 11)
+            ),
             'key' => ($data['hasBuild'] ?? null) === true ? self::comparisonKey($version, $channel) : null,
             'files' => $files,
         ];
@@ -408,13 +467,16 @@ class UpdateInformation
     }
 
     /**
-     * List the local FOS boot files using the native read-only inspection.
+     * List the local FOS boot files.
      *
      * @param string $directory Configured boot file directory
+     * @param bool   $readOnly  inspect only. false also reads a missing
+     *                          release tag and stores it, for a page of
+     *                          this server
      *
      * @return array
      */
-    public static function installedFos(string $directory): array
+    public static function installedFos(string $directory, bool $readOnly = true): array
     {
         $files = $directory !== '' && is_dir($directory) ? @scandir($directory) : false;
         $rows = [];
@@ -423,7 +485,7 @@ class UpdateInformation
             if (!is_file($path)) {
                 continue;
             }
-            $info = FOGPage::bootFileInfo($path, true);
+            $info = FOGPage::bootFileInfo($path, $readOnly);
             if (in_array($info['role'], [FOGPage::BOOT_ROLE_KERNEL, FOGPage::BOOT_ROLE_INIT], true)) {
                 $rows[] = $info;
             }

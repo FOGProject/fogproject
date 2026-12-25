@@ -19,15 +19,20 @@ namespace FOG\Pages;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
+use FOG\Base\SmbiosIdentity;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\Bundle;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareModel;
 use FOG\Items\HardwareModelBundleAssociation;
+use FOG\Items\HardwareModelImageAssociation;
 use FOG\Items\HardwareModelRule;
+use FOG\Items\Host;
+use FOG\Items\Image;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Router\RouteQuery;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareCatalogJson;
 use FOG\Util\HardwareModelAssignment;
@@ -205,7 +210,9 @@ class HardwareModelManagement extends FOGPage
             'source' => [
                 'sysproduct' => _('System product'),
                 'sysversion' => _('System version'),
-                'mbproductname' => _('Board product name')
+                'mbproductname' => _('Board product name'),
+                'sysserial' => _('Serial number'),
+                'caseasset' => _('Asset tag')
             ],
             'mode' => [
                 'exact' => _('Equals'),
@@ -231,8 +238,10 @@ class HardwareModelManagement extends FOGPage
     {
         $labelClass = 'col-sm-3 col-form-label';
         $words = self::_ruleWords();
+        // Any manufacturer is a choice of its own, never the default.
         $makers = [
-            '' => '- ' . _('Please select an option') . ' -'
+            '' => '- ' . _('Please select an option') . ' -',
+            0 => _('Any manufacturer')
         ] + self::_manufacturerOptions();
         $fields = [];
         if ('' === $modelID) {
@@ -293,6 +302,26 @@ class HardwareModelManagement extends FOGPage
                     . 'Equals needs at least 4 characters.'
                 )
             )
+            . '</p>'
+            // Shown by $.registerPlaceholderWarning() (fog.common.js). The list
+            // goes with it, as the matcher normalizes it, so the script holds
+            // no copy.
+            . '<p class="form-text text-warning-emphasis d-none" id="'
+            . \Initiator::e($prefix) . '-placeholder"'
+            . self::dataAttributes([
+                'values' => (string)json_encode(
+                    array_map(
+                        [HardwareModelMatcher::class, 'normalize'],
+                        SmbiosIdentity::PLACEHOLDERS
+                    )
+                )
+            ]) . '>'
+            . \Initiator::e(
+                _(
+                    'Firmware has this value when nobody set the field. The '
+                    . 'rule matches every machine that has it.'
+                )
+            )
             . '</p>';
         return self::formFields($fields);
     }
@@ -308,6 +337,8 @@ class HardwareModelManagement extends FOGPage
             'by-rule' => _('Rules'),
             'by-person' => _('A person'),
             'any-os' => _('Any'),
+            'yes' => _('Yes'),
+            'no' => _('No'),
             // What the Delete selected confirm button names: "hardware
             // models". The node name reads badly there.
             'noun' => _('hardware model'),
@@ -441,6 +472,19 @@ class HardwareModelManagement extends FOGPage
         echo '</div>';
     }
     /**
+     * The hosts this page counts and lists: inside the host scope of the
+     * caller, and no temporary firmware host (#3146), which is in no list.
+     *
+     * @return string|null a WHERE fragment on `hosts`.`hostID`, or null
+     */
+    private static function _hostScope(): ?string
+    {
+        return RouteQuery::_andWhere(
+            Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
+            Host::regularHostWhere('`hosts`.`hostID`')
+        );
+    }
+    /**
      * Serves the models with their rule and host counts as one JSON list.
      *
      * The host count is inside the host scope of the caller.
@@ -450,10 +494,7 @@ class HardwareModelManagement extends FOGPage
     public function getModelList()
     {
         $hosts = [];
-        $scope = Authorization::scopedObjectWhere(
-            'host',
-            '`hosts`.`hostID`'
-        );
+        $scope = self::_hostScope();
         foreach (
             HardwareCatalogJson::rows(
                 'SELECT `hostHardwareModelID` AS `m`, COUNT(*) AS `n` '
@@ -516,7 +557,7 @@ class HardwareModelManagement extends FOGPage
         return $this->_fields(true);
     }
     /**
-     * The name and description fields, for create and the General tab.
+     * The fields of a model, for create and the General tab.
      *
      * @param bool $isNew whether this is the create form
      *
@@ -588,6 +629,32 @@ class HardwareModelManagement extends FOGPage
                         $words[$global] ?? $global
                     )
                 )
+                . '</p>',
+            self::makeLabel(
+                $labelClass,
+                'shutdown',
+                _('Shut down after deploy')
+            ) => self::makeInput(
+                'hardwaremodelshutdown-input',
+                'shutdown',
+                '',
+                'checkbox',
+                'shutdown',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                (!$isNew && $this->obj->get('shutdown') ? 'checked' : '')
+                . self::fogFieldIf(!$isNew, 'shutdown')
+            )
+                . '<p class="form-text">'
+                . \Initiator::e(
+                    _(
+                        'Applies to Deploy by Hardware Model on the boot menu '
+                        . 'only, not to the tasks of registered hosts.'
+                    )
+                )
                 . '</p>'
         ];
     }
@@ -630,7 +697,9 @@ class HardwareModelManagement extends FOGPage
                     ->set(
                         'description',
                         trim((string)filter_input(INPUT_POST, 'description'))
-                    );
+                    )
+                    // An unchecked box posts nothing (#3584).
+                    ->set('shutdown', (int)(null !== filter_input(INPUT_POST, 'shutdown')));
                 // A create with a policy is a change from '', so it needs
                 // firmware.approve (the page copy of
                 // RouteEntityWrite::_assertFirmwarePolicyOf). A disabled select posts
@@ -675,7 +744,8 @@ class HardwareModelManagement extends FOGPage
         $this->renderGeneralForm('hardwaremodel', $rendered, $buttons);
     }
     /**
-     * General tab post: the name and the description.
+     * General tab post: the name, the description, the firmware policy and
+     * shut down after deploy.
      *
      * @return void
      */
@@ -687,7 +757,9 @@ class HardwareModelManagement extends FOGPage
             ->set(
                 'description',
                 trim((string)filter_input(INPUT_POST, 'description'))
-            );
+            )
+            // An unchecked box posts nothing (#3584).
+            ->set('shutdown', (int)(null !== filter_input(INPUT_POST, 'shutdown')));
         $this->_applyFirmwarePolicy($this->obj);
     }
     /**
@@ -746,7 +818,8 @@ class HardwareModelManagement extends FOGPage
                     . 'names the manufacturer of a rule and the rule matches '
                     . 'the source. An Equals match beats the other modes. '
                     . 'Two models that match at the same level give no '
-                    . 'model.'
+                    . 'model. A rule for Any manufacturer is tried only when '
+                    . 'no rule of the manufacturer of the host matches.'
                 )
             )
             . '</p>';
@@ -757,18 +830,27 @@ class HardwareModelManagement extends FOGPage
             _('Pattern')
         ];
         $this->attributes = [[], [], [], []];
+        // Add rule posts to sub=addrule, which needs create, and Remove
+        // selected to sub=deleterule, which needs delete. Neither needs edit.
+        $mayAdd = self::mayPost('hardwaremodel', 'addrule');
+        $mayRemove = self::mayPost('hardwaremodel', 'deleterule');
         // Add is emitted first: of two bare float-end siblings the first
         // lands rightmost, and the destructive button sits on the left.
-        $buttons = self::makeButton(
-            'hardwaremodel-rule-add',
-            _('Add rule'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'hardwaremodel-rule-remove',
-            _('Remove selected'),
-            'btn btn-danger float-start'
-        );
+        $buttons = '';
+        if ($mayAdd) {
+            $buttons .= self::makeButton(
+                'hardwaremodel-rule-add',
+                _('Add rule'),
+                'btn btn-primary float-end'
+            );
+        }
+        if ($mayRemove) {
+            $buttons .= self::makeButton(
+                'hardwaremodel-rule-remove',
+                _('Remove selected'),
+                'btn btn-danger float-start'
+            );
+        }
         $this->render(
             12,
             'hardwaremodel-rules-table',
@@ -779,16 +861,20 @@ class HardwareModelManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         // Outside any form: the modals post through the page script.
-        echo self::_addModal(
-            'hardwaremodel-rule',
-            _('Add a rule'),
-            self::_ruleFields('hwm-rule', (string)$this->obj->get('id')),
-            _('Add rule')
-        );
-        echo self::_removeModal(
-            'hardwaremodel-rule',
-            _('Remove the selected rules? Hosts keep their model until the rules run again.')
-        );
+        if ($mayAdd) {
+            echo self::_addModal(
+                'hardwaremodel-rule',
+                _('Add a rule'),
+                self::_ruleFields('hwm-rule', (string)$this->obj->get('id')),
+                _('Add rule')
+            );
+        }
+        if ($mayRemove) {
+            echo self::_removeModal(
+                'hardwaremodel-rule',
+                _('Remove the selected rules? Hosts keep their model until the rules run again.')
+            );
+        }
         echo '</div>';
     }
     /**
@@ -803,16 +889,20 @@ class HardwareModelManagement extends FOGPage
             HardwareCatalogJson::rows(
                 'SELECT `hwrID`, `hwrManufacturerID`, `hwfName`, '
                 . '`hwrSource`, `hwrMode`, `hwrPattern` '
-                . 'FROM `hardwareModelRules` INNER JOIN `hardwareManufacturers` '
+                . 'FROM `hardwareModelRules` LEFT JOIN `hardwareManufacturers` '
                 . 'ON `hwfID` = `hwrManufacturerID` WHERE `hwrModelID` = ? '
+                . 'AND (`hwfID` IS NOT NULL OR `hwrManufacturerID` IS NULL) '
                 . 'ORDER BY `hwfName`, `hwrSource`, `hwrMode`, `hwrPattern`',
                 [(int)$this->obj->get('id')]
             ) as $row
         ) {
+            $any = null === $row['hwrManufacturerID'];
             $data[] = [
                 'id' => (int)$row['hwrID'],
-                'manufacturerID' => (int)$row['hwrManufacturerID'],
-                'manufacturer' => (string)$row['hwfName'],
+                'manufacturerID' => $any ? null : (int)$row['hwrManufacturerID'],
+                'manufacturer' => $any
+                    ? _('Any manufacturer')
+                    : (string)$row['hwfName'],
                 'source' => (string)$row['hwrSource'],
                 'mode' => (string)$row['hwrMode'],
                 'pattern' => (string)$row['hwrPattern']
@@ -1138,6 +1228,266 @@ class HardwareModelManagement extends FOGPage
         );
     }
     /**
+     * Displays the Images tab: the images of the model, and the form that
+     * adds one (#3584).
+     *
+     * The boot menu deploys these images, with no login, to any unregistered
+     * or pending machine that reports the model. The form and the Remove
+     * button show only to a caller who may change them
+     * (HardwareModelImageAssociation::canChange()).
+     *
+     * @return void
+     */
+    public function hardwaremodelImages()
+    {
+        $canChange = HardwareModelImageAssociation::canChange();
+        echo '<div id="hardwaremodel-images" data-model="'
+            . (int)$this->obj->get('id') . '" data-can-change="'
+            . ($canChange ? '1' : '0') . '"'
+            . self::_scriptTexts() . '>';
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . _('Images') . '</h4></div>';
+        echo '<div class="card-body">';
+        echo '<p>'
+            . \Initiator::e(
+                _(
+                    'These images deploy with no login to any unregistered '
+                    . 'machine that reports this model.'
+                )
+            )
+            . '</p>';
+        $this->headerData = [_('Image'), _('Enabled')];
+        $this->attributes = [[], []];
+        // Add is emitted first: it lands rightmost, and the destructive
+        // button sits on the left.
+        $buttons = '';
+        if ($canChange) {
+            $buttons = self::makeButton(
+                'hardwaremodel-image-add',
+                _('Add image'),
+                'btn btn-primary float-end'
+            );
+            $buttons .= self::makeButton(
+                'hardwaremodel-image-remove',
+                _('Remove selected'),
+                'btn btn-danger float-start'
+            );
+        }
+        $this->render(
+            12,
+            'hardwaremodel-images-table',
+            $buttons,
+            'display table table-bordered table-striped',
+            false
+        );
+        echo '</div>';
+        echo '</div>';
+        if ($canChange) {
+            $images = [
+                '' => '- ' . _('Please select an option') . ' -'
+            ];
+            foreach (
+                HardwareCatalogJson::rows(
+                    'SELECT `imageID`, `imageName` FROM `images` '
+                    . 'ORDER BY `imageName`'
+                ) as $row
+            ) {
+                $images[(int)$row['imageID']] = (string)$row['imageName'];
+            }
+            // Outside any form: the modals post through the page script.
+            echo self::_addModal(
+                'hardwaremodel-image',
+                _('Add an image'),
+                self::formFields(
+                    [
+                        self::makeLabel(
+                            'col-sm-3 col-form-label',
+                            'hwm-image-image',
+                            _('Image')
+                        ) => self::_select('hwm-image-image', $images)
+                    ]
+                ),
+                _('Add image')
+            );
+            echo self::_removeModal(
+                'hardwaremodel-image',
+                _('Remove the selected images from this model? The boot menu no longer deploys them to it.')
+            );
+        }
+        echo '</div>';
+    }
+    /**
+     * Answers 403 to the image list for a caller without image.view.
+     *
+     * @return void
+     */
+    private function _requireImageView()
+    {
+        // refuses() records the inline DENIED row (#2559).
+        if (!Authorization::refuses('image.view')) {
+            return;
+        }
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_FORBIDDEN,
+            (string)json_encode(
+                [
+                    'error' => _(
+                        'Listing images needs the permission to view images.'
+                    ),
+                    'title' => _('Images Fail')
+                ]
+            )
+        );
+    }
+    /**
+     * Serves the images of the model as one JSON list.
+     *
+     * @return void
+     */
+    public function getImageList()
+    {
+        $this->_requireImageView();
+        $data = [];
+        foreach (
+            HardwareCatalogJson::rows(
+                'SELECT `hmiaID`, `hmiaImageID`, `imageName`, `imageEnabled` '
+                . 'FROM `hardwareModelImageAssoc` '
+                . 'INNER JOIN `images` ON `imageID` = `hmiaImageID` '
+                . 'WHERE `hmiaModelID` = ? ORDER BY `imageName`',
+                [(int)$this->obj->get('id')]
+            ) as $row
+        ) {
+            $data[] = [
+                'id' => (int)$row['hmiaID'],
+                'imageID' => (int)$row['hmiaImageID'],
+                'image' => (string)$row['imageName'],
+                'enabled' => (int)$row['imageEnabled']
+            ];
+        }
+        $this->jsonSend(...HardwareCatalogJson::listing($data));
+    }
+    /**
+     * Dispatch anchor for sub=addimage. A GET never does the work.
+     *
+     * @return void
+     */
+    public function addimage()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Adds an image to a model.
+     *
+     * The caller must be allowed to change the images
+     * (HardwareModelImageAssociation::assertChangeable()). The model and the
+     * image must exist (404). An id that is not a whole number is a 400. An
+     * image the model already has gives a 409.
+     *
+     * @return void
+     */
+    public function addimagePost()
+    {
+        self::checkAuthAndCSRF();
+        try {
+            HardwareModelImageAssociation::assertChangeable();
+            $raw = [
+                'modelID' => filter_input(INPUT_POST, 'modelID'),
+                'imageID' => filter_input(INPUT_POST, 'imageID')
+            ];
+            HardwareModelImageAssociation::assertWholeIds(array_values($raw));
+            $model = new HardwareModel((int)$raw['modelID']);
+            if (!$model->isValid()) {
+                throw new \InvalidArgumentException(
+                    _('The hardware model does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $image = new Image((int)$raw['imageID']);
+            if (!$image->isValid()) {
+                throw new \InvalidArgumentException(
+                    _('The image does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $row = (new HardwareModelImageAssociation())
+                ->plainInsert()
+                ->set('modelID', (int)$model->get('id'))
+                ->set('imageID', (int)$image->get('id'));
+            try {
+                $saved = $row->save();
+            } catch (DuplicateKey $e) {
+                // Say it in words: DuplicateKey::sentence() names columns.
+                throw new \InvalidArgumentException(
+                    _('This model already has this image.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            if (!$saved) {
+                throw new \Exception(_('Add image failed!'));
+            }
+        } catch (\Throwable $e) {
+            $this->jsonSend(
+                ...HardwareCatalogJson::failure(
+                    $e,
+                    _('Hardware Model Image Add Fail')
+                )
+            );
+        }
+        $this->jsonSend(
+            ...HardwareCatalogJson::done(
+                _('Image added!'),
+                _('Hardware Model Image Add Success'),
+                [],
+                HTTPResponseCodes::HTTP_CREATED
+            )
+        );
+    }
+    /**
+     * Dispatch anchor for sub=deleteimage. A GET never does the work.
+     *
+     * @return void
+     */
+    public function deleteimage()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Removes the selected images from this model. The caller must be
+     * allowed to change them.
+     *
+     * @return void
+     */
+    public function deleteimagePost()
+    {
+        self::checkAuthAndCSRF();
+        try {
+            HardwareModelImageAssociation::assertChangeable();
+            Route::deletemass(
+                'hardwaremodelimageassociation',
+                $this->_ownedRows(
+                    'hardwaremodelimageassociation',
+                    _('The model does not have this image.'),
+                    true
+                )
+            );
+        } catch (\Throwable $e) {
+            $this->jsonSend(
+                ...HardwareCatalogJson::failure(
+                    $e,
+                    _('Hardware Model Image Remove Fail')
+                )
+            );
+        }
+        $this->jsonSend(
+            ...HardwareCatalogJson::done(
+                _('Selected images removed!'),
+                _('Hardware Model Image Remove Success')
+            )
+        );
+    }
+    /**
      * Displays the Hosts tab: the hosts that hold the model.
      *
      * @return void
@@ -1169,10 +1519,7 @@ class HardwareModelManagement extends FOGPage
     public function getModelHosts()
     {
         $this->_requireHostView();
-        $scope = Authorization::scopedObjectWhere(
-            'host',
-            '`hosts`.`hostID`'
-        );
+        $scope = self::_hostScope();
         $data = [];
         foreach (
             HardwareCatalogJson::rows(
@@ -1221,6 +1568,16 @@ class HardwareModelManagement extends FOGPage
                 'id' => 'hardwaremodel-bundles-tab',
                 'generator' => function () {
                     $this->hardwaremodelBundles();
+                }
+            ];
+        }
+        // The Images tab (#3584) lists images, so it needs image.view.
+        if (Authorization::can('image.view')) {
+            $tabData[] = [
+                'name' => _('Images'),
+                'id' => 'hardwaremodel-images-tab',
+                'generator' => function () {
+                    $this->hardwaremodelImages();
                 }
             ];
         }
@@ -1278,9 +1635,10 @@ class HardwareModelManagement extends FOGPage
     /**
      * Adds a rule to a model.
      *
-     * The model and the manufacturer must exist. The rule refuses an unknown
-     * source or mode, an empty pattern and a short wildcard pattern with a
-     * 400, and a rule that exists with a 409.
+     * The model and the manufacturer must exist. A manufacturer of 0 is any
+     * manufacturer, and an empty one is refused with a 400. The rule refuses
+     * an unknown source or mode, an empty pattern and a short wildcard pattern
+     * with a 400, and a rule that exists with a 409.
      *
      * @return void
      */
@@ -1297,19 +1655,31 @@ class HardwareModelManagement extends FOGPage
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
             }
-            $maker = new HardwareManufacturer(
-                (int)filter_input(INPUT_POST, 'manufacturerID', FILTER_VALIDATE_INT)
-            );
-            if (!$maker->isValid()) {
+            $posted = trim((string)filter_input(INPUT_POST, 'manufacturerID'));
+            if ('' === $posted) {
                 throw new \InvalidArgumentException(
-                    _('The manufacturer does not exist.'),
-                    HTTPResponseCodes::HTTP_NOT_FOUND
+                    _('Choose a manufacturer first.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
             }
+            $makerID = 0;
+            if ('0' !== $posted) {
+                $maker = new HardwareManufacturer(
+                    (int)filter_input(INPUT_POST, 'manufacturerID', FILTER_VALIDATE_INT)
+                );
+                if (!$maker->isValid()) {
+                    throw new \InvalidArgumentException(
+                        _('The manufacturer does not exist.'),
+                        HTTPResponseCodes::HTTP_NOT_FOUND
+                    );
+                }
+                $makerID = (int)$maker->get('id');
+            }
+            HardwareModelRule::assertWritable($model->get('id'), $makerID);
             $rule = (new HardwareModelRule())
                 ->plainInsert()
                 ->set('modelID', (int)$model->get('id'))
-                ->set('manufacturerID', (int)$maker->get('id'))
+                ->set('manufacturerID', $makerID)
                 ->set('source', (string)filter_input(INPUT_POST, 'source'))
                 ->set('mode', (string)filter_input(INPUT_POST, 'mode'))
                 ->set('pattern', (string)filter_input(INPUT_POST, 'pattern'));
@@ -1429,20 +1799,22 @@ class HardwareModelManagement extends FOGPage
         // writes the host, so it needs host.edit. It is the second button:
         // only the rightmost one is primary.
         $canAssign = Authorization::can('host.edit');
+        // Create rule posts to sub=addrule.
+        $mayAdd = self::mayPost('hardwaremodel', 'addrule');
         // Create is emitted first: of two bare float-end siblings the first
         // lands rightmost, and the primary button is the rightmost one.
         $this->render(
             12,
             'hardwaremodel-unassigned-table',
-            self::makeButton(
+            ($mayAdd ? self::makeButton(
                 'hardwaremodel-create-rule',
                 _('Create rule from selected'),
                 'btn btn-primary float-end'
-            )
+            ) : '')
             . ($canAssign ? self::makeButton(
                 'hardwaremodel-assign',
                 _('Assign model to selected'),
-                'btn btn-secondary float-end me-2'
+                'btn btn-secondary float-end'
             ) : '')
             . self::_applyButton(),
             'display table table-bordered table-striped',
@@ -1474,24 +1846,26 @@ class HardwareModelManagement extends FOGPage
                 'default'
             );
         }
-        echo self::makeModal(
-            'hardwaremodel-unassigned-modal',
-            '<h4 class="modal-title">' . _('Create rule') . '</h4>',
-            self::_ruleFields('hwm-new'),
-            self::makeButton(
-                'hardwaremodel-unassigned-cancel',
-                _('Cancel'),
-                'btn btn-outline-secondary float-start',
-                'data-bs-dismiss="modal"'
-            )
-            . self::makeButton(
-                'hardwaremodel-unassigned-commit',
-                _('Add rule'),
-                'btn btn-primary float-end'
-            ),
-            '',
-            'default'
-        );
+        if ($mayAdd) {
+            echo self::makeModal(
+                'hardwaremodel-unassigned-modal',
+                '<h4 class="modal-title">' . _('Create rule') . '</h4>',
+                self::_ruleFields('hwm-new'),
+                self::makeButton(
+                    'hardwaremodel-unassigned-cancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'hardwaremodel-unassigned-commit',
+                    _('Add rule'),
+                    'btn btn-primary float-end'
+                ),
+                '',
+                'default'
+            );
+        }
     }
     /**
      * Serves the hosts with an inventory and no model, inside the host scope.
@@ -1513,10 +1887,7 @@ class HardwareModelManagement extends FOGPage
     public function getUnassignedList()
     {
         $this->_requireHostView();
-        $scope = Authorization::scopedObjectWhere(
-            'host',
-            '`hosts`.`hostID`'
-        );
+        $scope = self::_hostScope();
         $catalog = HardwareModelAssignment::catalog();
         $names = [];
         foreach ($catalog['manufacturers'] as $id => $maker) {
@@ -1596,6 +1967,9 @@ class HardwareModelManagement extends FOGPage
             . 'MIN(`iSysproduct`) AS `iSysproduct`, '
             . 'MIN(`iSysversion`) AS `iSysversion`, '
             . 'MIN(`iMbproductname`) AS `iMbproductname`, '
+            // For the matcher and the Create rule dialog; no grid column.
+            . 'MIN(`iSysserial`) AS `iSysserial`, '
+            . 'MIN(`iCaseasset`) AS `iCaseasset`, '
             . $shown('`iSysman`', 'sysman') . ', '
             . $shown('`iSysproduct`', 'sysproduct') . ', '
             . $shown('`iSysversion`', 'sysversion') . ', '
@@ -1684,7 +2058,9 @@ class HardwareModelManagement extends FOGPage
                 'sysman' => $decode($row['iSysman']),
                 'sysproduct' => $decode($row['iSysproduct']),
                 'sysversion' => $decode($row['iSysversion']),
-                'mbproductname' => $decode($row['iMbproductname'])
+                'mbproductname' => $decode($row['iMbproductname']),
+                'sysserial' => $decode($row['iSysserial']),
+                'caseasset' => $decode($row['iCaseasset'])
             ];
             $found = HardwareModelMatcher::match(
                 $fields['sysman'],

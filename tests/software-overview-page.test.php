@@ -68,6 +68,10 @@ class SoftwareOverviewDb
 }
 
 $db = new SoftwareOverviewDb();
+// The columns of `hosts` are read once for each request. Read them here, so
+// the statements below are the page's own.
+\FOG\Items\Host::regularHostWhere('`hosts`.`hostID`');
+$db->reset();
 
 // 1. The entry list: scope, search, cap.
 $frag = '`hosts`.`hostID` IN (SELECT 7)';
@@ -629,10 +633,10 @@ $t->check(
     'the script uses the shared shell and escapes every server string',
     false !== strpos($js, '$.fogOverview(')
         && false !== strpos($js, "ROOT = '#software-overview'")
-        && false !== strpos($js, '$.escapeHtml(h.name)')
-        && false !== strpos($js, '$.escapeHtml(h.label)')
+        && false !== strpos($js, "$.escapedColumn('version')")
+        && false !== strpos($js, "$.escapedColumn('code')")
+        && substr_count($js, '$.escapeHtml(data)') >= 2
         && false !== strpos($js, '$.escapeHtml(v.version)')
-        && false !== strpos($js, '$.escapeHtml(h.version)')
 );
 
 // 11. The page source.

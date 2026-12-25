@@ -135,12 +135,15 @@ class ServiceConfigurationPage extends FOGPage
             )
             . '" ';
 
-        $buttons = self::makeButton(
-            $key . '-update',
-            _('Update'),
-            'btn btn-primary float-end',
-            $props
-        );
+        $buttons = '';
+        if (self::mayPost('service', 'edit')) {
+            $buttons .= self::makeButton(
+                $key . '-update',
+                _('Update'),
+                'btn btn-primary float-end',
+                $props
+            );
+        }
         foreach (self::$_modules as &$module) {
             if ($match === strtolower($module->name)) {
                 $Module = $module;
@@ -328,7 +331,14 @@ class ServiceConfigurationPage extends FOGPage
                     '60',
                     'number',
                     'updatewarn',
-                    $warn
+                    $warn,
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    // Below 5 minutes no one is logged out, so no one is
+                    // warned.
+                    self::fieldWhen(['updatetme' => ['min' => 5]])
                 )
             ]
         );

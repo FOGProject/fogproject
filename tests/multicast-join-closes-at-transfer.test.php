@@ -159,6 +159,15 @@ $t->check(
     'the transfer start is recorded once per sender',
     false === $task->recordTransferStart() && 1 === transferWrites()
 );
+// Stream 1 started and ended between two passes, and stream 2 waits.
+$task = new LogTask(5, 'lab', 9000, 'img', 'lo', 2, 1, 50, false, []);
+$task->logPath = $log;
+file_put_contents($log, $waiting . "Starting transfer: 00000009\n" . $waiting);
+$db->log = [];
+$t->check(
+    'a stream that already ended counts as the transfer start',
+    true === $task->recordTransferStart() && 1 === transferWrites()
+);
 unlink($log);
 
 $t->finish();

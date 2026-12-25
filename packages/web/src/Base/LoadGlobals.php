@@ -59,11 +59,7 @@ class LoadGlobals extends FOGBase
         $GLOBALS['EventManager'] = new EventManager();
         $GLOBALS['FOGURLRequests'] = new FOGURLRequests();
         FOGCore::setEnv();
-        $userID = 0;
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            $userID = isset($_SESSION['FOG_USER']) ? (int)$_SESSION['FOG_USER'] : 0;
-        }
-        $currentUser = new User($userID);
+        $currentUser = new User(User::sessionUserID());
         /*
          * The one place an EXISTING session becomes the acting user, for the
          * web UI, its AJAX calls and session-authenticated REST calls alike.

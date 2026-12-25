@@ -20,6 +20,7 @@ use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\DuplicateKey;
+use FOG\Items\BootPin;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Inventory;
@@ -31,6 +32,7 @@ use FOG\Managers\HostManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
+use FOG\Util\WimEdition;
 
 /**
  * Performs host registration
@@ -126,6 +128,15 @@ class Registration extends FOGBase
                 true
             );
             $this->PriMAC = array_shift($this->MACs);
+            /** @var Host|null $host */
+            $host = self::$Host;
+            if ($host && $host->isMaintenanceOnly()) {
+                // The catch below prints this for the technician, and
+                // ##refused for the completion protocol.
+                throw new \Exception(
+                    _('This computer is reserved for firmware maintenance. Register it when the reservation ends.')
+                );
+            }
             if (null !== $completion) {
                 echo !$check && 'sb-v1' === $completion
                     ? $this->_completeSecureBootRegistration()
@@ -360,6 +371,11 @@ class Registration extends FOGBase
             (new HostManager())->getHostByMacAddresses($this->PriMAC);
             if (!self::$Host->isValid()) {
                 (new HostManager())->getHostByMacAddresses($this->MACs);
+            } elseif (self::$Host->isMaintenanceOnly()) {
+                // The first MAC is a shared adapter that is reserved for
+                // firmware maintenance (#3146). The constructor found a
+                // registered host with all of the MACs.
+                (new HostManager())->getHostByMacAddresses(array_merge([$this->PriMAC], $this->MACs));
             }
             if (self::$Host->isValid()) {
                 $macID = (int)self::$Host->get('id');
@@ -514,24 +530,54 @@ class Registration extends FOGBase
         }
         if ($action === 'attach') {
             // Attach only a MAC no other host owns: addMAC() would move it.
-            $macs = $this->_dropOwnedMacs($SmbiosHost, $macs);
-            Audit::record([
+            // Written before the audit row, so the row names what was stored.
+            $audit = [
                 'type' => 'host.register',
                 'authSource' => Audit::SOURCE_ANONYMOUS,
                 'subjectType' => 'host',
                 'subjectID' => $smbiosID,
                 'subjectLabel' => (string)$SmbiosHost->get('name'),
-                'renderable' => 1,
+                'renderable' => 1
+            ];
+            try {
+                $macs = $SmbiosHost->addUnreservedMacs(
+                    $this->_dropOwnedMacs($SmbiosHost, $macs)
+                );
+            } catch (\Exception $e) {
+                Audit::record($audit + [
+                    'outcome' => Audit::FAILED,
+                    'text' => 'firmware identity: attach failed'
+                ]);
+                throw $e;
+            }
+            Audit::record($audit + [
                 'text' => $macs
                     ? sprintf('firmware identity: attached %s', implode(',', $macs))
                     : 'firmware identity: attached none (every MAC is owned by another host)'
             ]);
-            if ($macs) {
-                $SmbiosHost->addMAC($macs);
-            }
             self::$Host = $SmbiosHost;
         }
         return $action;
+    }
+    /**
+     * Saves the new host.
+     *
+     * A temporary maintenance host can reserve the primary MAC after the
+     * lookup (#3146). The save then answers 409 and writes no host row, and
+     * the audit header says that the registration failed.
+     *
+     * @return bool|object
+     */
+    private static function _saveNewHost()
+    {
+        try {
+            return self::$Host->save();
+        } catch (\RuntimeException $e) {
+            if (409 === $e->getCode()) {
+                Audit::markOutcome(Audit::FAILED, 'primary MAC in use');
+            }
+            throw $e;
+        }
     }
     /**
      * Drops the MACs that another host owns.
@@ -655,6 +701,10 @@ class Registration extends FOGBase
                 $imageid :
                 0
             );
+            $imageRefused = !self::_registrantMayUseImage((int)$imageid);
+            if ($imageRefused) {
+                $imageid = 0;
+            }
             $primaryuser = filter_var($stripped['primaryuser'] ?? '');
             $other1 = filter_var($stripped['other1'] ?? '');
             $other2 = filter_var($stripped['other2'] ?? '');
@@ -742,8 +792,14 @@ class Registration extends FOGBase
                     $productKey
                 )
                 ->plainInsert();
+            // Before the save, so the deploy below already uses the site's
+            // node.
+            $siteID = self::_postedSiteID($stripped['location'] ?? '');
+            if ($siteID > 0) {
+                self::$Host->set('siteScopeID', $siteID);
+            }
             try {
-                $hostSaved = self::$Host->save();
+                $hostSaved = self::_saveNewHost();
             } catch (DuplicateKey $e) {
                 // A host took the name after the check above: refuse it
                 // rather than merge into that host (#2928). The name is
@@ -770,7 +826,7 @@ class Registration extends FOGBase
             // (the insertBatch guard now rejects that outright). The
             // primary is unaffected -- addPriMAC() stages it and save()
             // writes it once the id exists.
-            self::$Host->addMAC(
+            self::$Host->addUnreservedMacs(
                 $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
             );
             Audit::identify(
@@ -787,6 +843,11 @@ class Registration extends FOGBase
                 // console sees why the host will not join the domain.
                 echo _('Domain join skipped: it needs a FOG login that may create hosts.')
                     . ' ';
+            }
+            if ($imageRefused) {
+                echo _(
+                    'Image skipped: it needs a FOG login that may use this image and the image that holds its WIM file.'
+                ) . ' ';
             }
             try {
                 if (!$doimage) {
@@ -808,6 +869,25 @@ class Registration extends FOGBase
         } catch (\Exception $e) {
             echo $e->getMessage();
         }
+    }
+    /**
+     * The site chosen at the FOS prompt, which FOS posts as `location`.
+     *
+     * Only a site with no network can be chosen (#3688), the ones that
+     * service/locationlisting.php lists. A site with a network is chosen by
+     * address. Any other value is ignored, so the registration goes on.
+     *
+     * @param mixed $posted the decoded value
+     *
+     * @return int the scope id, or 0 for none
+     */
+    private static function _postedSiteID($posted): int
+    {
+        if (!is_string($posted) || !ctype_digit($posted)) {
+            return 0;
+        }
+        $ids = array_column((new NetworkScopeManager())->withoutNetwork(), 'id');
+        return in_array((int)$posted, $ids, true) ? (int)$posted : 0;
     }
     /**
      * The FOG username and password the registering operator typed.
@@ -852,6 +932,34 @@ class Registration extends FOGBase
         return $registrant->can('host.create');
     }
     /**
+     * Whether the registering operator may give the new host this image.
+     *
+     * Only an image that uses the WIM file of another image needs a FOG
+     * login (#3571): its account must see both images. The login is not read
+     * for any other image.
+     *
+     * @param int $imageID The image, or 0 for none.
+     *
+     * @return bool
+     */
+    private static function _registrantMayUseImage($imageID)
+    {
+        $imageIDs = WimEdition::scopeImageIDs([$imageID]);
+        if (count($imageIDs) < 1) {
+            return true;
+        }
+        $registrant = self::_registrant();
+        if (!$registrant->isValid()) {
+            return false;
+        }
+        foreach ($imageIDs as $id) {
+            if (!BootPin::imageInScope($id, (int)$registrant->get('id'))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
      * The account of the posted FOG login. The typed name does not say it:
      * a directory plugin can sign a person in to an account that has another
      * name.
@@ -874,9 +982,9 @@ class Registration extends FOGBase
                 self::$_registrant = (new User())
                     ->authenticate($username, $password);
                 if (self::$_registrant->isValid()) {
-                    LoginRateLimit::clear($remoteIP);
+                    LoginRateLimit::clear($remoteIP, (string)$username);
                 } else {
-                    LoginRateLimit::recordBad($remoteIP);
+                    LoginRateLimit::recordBad($remoteIP, (string)$username);
                 }
             }
         }
@@ -902,15 +1010,19 @@ class Registration extends FOGBase
         // Full registration deploys as the account that signed in, so it
         // needs the Deploy task type (GH-1878). Quick registration has no
         // account: the administrator turned it on in settings.
-        if (!$quickReg) {
-            if (!Authorization::canTaskType(
+        // An image that uses the WIM file of another image also needs both
+        // images in the scope of a signed-in account (#3571).
+        if ((!$quickReg
+            && !Authorization::canTaskType(
                 TaskType::DEPLOY,
                 (int)$registrant->get('id')
-            )) {
-                throw new \Exception(
-                    _('Done, without imaging: that account may not deploy.')
-                );
-            }
+            ))
+            || ($registrant->isValid()
+            && !WimEdition::mayGive((int)self::$Host->get('imageID'), (int)$registrant->get('id')))
+        ) {
+            throw new \Exception(
+                _('Done, without imaging: that account may not deploy.')
+            );
         }
         // Quick registration needs no account. Without a sign-in the task's
         // creator is the server itself -- the machine actor, not the `fog`
@@ -924,7 +1036,8 @@ class Registration extends FOGBase
      * Queue the deploy task of a host that was just registered or replaced.
      *
      * Not a trust check: it authorizes nothing. The caller has already
-     * proved the login and the Deploy task type permission.
+     * proved the login, the Deploy task type permission and, for an edition
+     * (#3571), the scope on both images.
      *
      * @param Host   $Host     the host to image
      * @param string $username the task's creator
@@ -1259,7 +1372,7 @@ class Registration extends FOGBase
                 self::$Host->set('productKey', $productKey);
             }
             try {
-                $hostSaved = self::$Host->save();
+                $hostSaved = self::_saveNewHost();
             } catch (DuplicateKey $e) {
                 // A host already has this name: refuse it rather than merge
                 // the caller's MAC, image and groups into that host (#2928).
@@ -1283,7 +1396,7 @@ class Registration extends FOGBase
             // Only after the save, as in _quickReg() and _fullReg():
             // addMAC() writes the hostMAC rows at once with the id the
             // object holds. Without it the secondary MACs were dropped.
-            self::$Host->addMAC(
+            self::$Host->addUnreservedMacs(
                 $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
             );
             Audit::identify(
@@ -1333,7 +1446,7 @@ class Registration extends FOGBase
                 self::$Host->set('productKey', $productKey);
             }
             try {
-                $hostSaved = self::$Host->save();
+                $hostSaved = self::_saveNewHost();
             } catch (DuplicateKey $e) {
                 // A host is already named after this MAC: refuse it rather
                 // than merge into that host (#2928). Same answer and text
@@ -1360,7 +1473,7 @@ class Registration extends FOGBase
             // (the insertBatch guard now rejects that outright). The
             // primary is unaffected -- addPriMAC() stages it and save()
             // writes it once the id exists.
-            self::$Host->addMAC(
+            self::$Host->addUnreservedMacs(
                 $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
             );
             Audit::identify(

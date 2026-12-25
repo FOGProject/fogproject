@@ -73,15 +73,16 @@
             tokenSeparators: [',', ';'],
             ajax: {
                 url: function(params) {
-                    // `*` is the route's wildcard. A `%` here is decoded a
-                    // second time on the server, so a term starting with
-                    // two hex digits ("2024 Lab" -> "%20" -> " ") matched
-                    // nothing.
-                    return '../group/names/name='
+                    // `*` is the route's wildcard.
+                    //
+                    // The filter goes in ?filter=, because the path form
+                    // (names/name=) is a deprecated alias (#3709). The filter
+                    // is itself a query string, so the value is encoded for
+                    // it and then once more for the URL.
+                    return '../group/names?filter='
                         + encodeURIComponent(
-                            '*'
-                            + params.term
-                            + '*'
+                            'name='
+                            + encodeURIComponent('*' + params.term + '*')
                         );
                 },
                 dataType: 'json',
@@ -260,10 +261,9 @@
     // colIndex maps a key to its position, because columnDefs addresses
     // columns by index and those indexes move whenever a column is added or
     // gated. That was the other half of the same bug.
-    var assetColumns = ['hardwareModel', 'otherTag1', 'otherTag2'];
     var columns = [],
         colIndex = {};
-    $('#dataTable thead th').each(function() {
+    $('#dataTable thead th:not([data-host-asset])').each(function() {
         var key = $(this).attr('data-col');
         if (!key) {
             // Keep the counts equal no matter what: an untagged header costs
@@ -276,18 +276,7 @@
             return;
         }
         colIndex[key] = columns.length;
-        if (assetColumns.indexOf(key) !== -1) {
-            columns.push({
-                data: key,
-                visible: false,
-                defaultContent: '',
-                // Plain text: the Filter picker escapes the title by itself.
-                searchBuilderTitle: $(this).text(),
-                render: $.fn.dataTable.render.text()
-            });
-        } else {
-            columns.push({data: key});
-        }
+        columns.push({data: key});
     });
 
     var columnDefs = [];
@@ -632,20 +621,6 @@
 
     var table = $('#dataTable').registerTable(onSelect, {
         searchCols: searchCols,
-        stateLoadParams: function (settings, state) {
-            // These columns were appended. Keep existing layouts so users
-            // retain the same visible columns after upgrading.
-            var oldCount = columns.length - assetColumns.length;
-            if (!state.columns || state.columns.length !== oldCount) {
-                return;
-            }
-            assetColumns.forEach(function (key, index) {
-                state.columns.push({visible: false});
-                if (state.colReorder) {
-                    state.colReorder.push(oldCount + index);
-                }
-            });
-        },
         // Sort on the host name. Named rather than numbered for the same
         // reason columnDefs is: the position moves when a column is added
         // or gated, and a stale index silently sorts the wrong column.
@@ -661,22 +636,7 @@
         serverSide: true,
         ajax: {
             url: '../management/index.php?node=host&sub=list',
-            type: 'POST',
-            data: function (request, settings) {
-                var api = new $.fn.dataTable.Api(settings);
-                request.columns.forEach(function (column, index) {
-                    if (assetColumns.indexOf(column.data) !== -1) {
-                        // Hidden asset columns keep the existing global search.
-                        // Explicit column filters and Filter rules still apply.
-                        column.globalSearch = api.column(index).visible();
-                    }
-                });
-            }
-        }
-    });
-    table.on('column-visibility.dt', function(e, settings, index) {
-        if (assetColumns.indexOf(table.column(index).dataSrc()) !== -1 && table.search()) {
-            table.draw();
+            type: 'POST'
         }
     });
 
@@ -707,6 +667,7 @@
         }
     }
 
+    $.registerPeerOriginConfirmation(table);
     createnewModal.registerModal(Common.createModalShow, Common.createModalHide);
     createnewBtn.on('click', function(e) {
         e.preventDefault();
@@ -961,16 +922,6 @@
 
                     var form = $('#host-deploy-multi-form');
                     Common.iCheck('#queue-task-form-holder input');
-
-                    // Debug hides the schedule fields on the single-host
-                    // form; there are none here, but the same checkbox still
-                    // gates the shutdown row.
-                    $('#checkdebug', form).on('change', function() {
-                        $('.hideFromDebug', form).toggleClass(
-                            'd-none',
-                            this.checked
-                        );
-                    });
 
                     queueSend.removeClass('d-none').off('click').on(
                         'click',

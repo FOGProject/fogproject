@@ -142,6 +142,19 @@ abstract class RejoinBase
     }
 
     /**
+     * A request field. FOS sends no fwstage here, so there is none.
+     *
+     * @param string $key     The field.
+     * @param mixed  $default The value when it is missing.
+     *
+     * @return mixed
+     */
+    public static function requestParam($key, $default = null)
+    {
+        return $default;
+    }
+
+    /**
      * The checked-in state id.
      *
      * @return int
@@ -374,6 +387,11 @@ class Task
  */
 class MulticastSession
 {
+    public function archiveGeneration(): ?int
+    {
+        return null;
+    }
+
     /** @var array Field values. */
     public $data = [];
     /** @var bool Whether save() ran. */
@@ -451,6 +469,17 @@ class MulticastSession
     public function get($key)
     {
         return isset($this->data[$key]) ? $this->data[$key] : '';
+    }
+
+    /**
+     * No scenario here has a host of an ended stream; that rule is in
+     * multicast-ends-cleanly-db.test.php.
+     *
+     * @return bool
+     */
+    public function isFromEarlierStream()
+    {
+        return false;
     }
 
     /**
@@ -688,6 +717,7 @@ require_once __DIR__ . '/lib/stub-buckets.php';
 require_once dirname(__DIR__) . '/packages/web/src/Exception/DeployRefused.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/ImageIntegrity.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/ImagingEngine.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/WimEdition.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/DeployPolicy.php';
 // checkIn() asks it whether the task is held (#2457). It asks
 // FirmwareApproval whether a deploy carries the firmware first flag.

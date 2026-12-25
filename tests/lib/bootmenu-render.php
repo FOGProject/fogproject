@@ -24,6 +24,7 @@ require_once __DIR__ . '/stub-buckets.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Exception/DeployRefused.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImageIntegrity.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImagingEngine.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Util/WimEdition.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DeployPolicy.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ArchiveUnicast.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGManagerController.php';
@@ -46,6 +47,7 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Util/FirmwareApproval.php'
 // And FirmwareCache::hostinfoFields() (#2874, slice 5c): the storage node a
 // firmware CAB may come from.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/FirmwareCache.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/TaskHandling/MaintenanceInventory.php';
 require_once __DIR__ . '/firmware-node-fixture.php';
 
 use FOG\Base\FOGBase;
@@ -148,6 +150,7 @@ FOGBase::$settings = array_merge(
         'FOG_DISKSELECT_CONSOLE' => '0',
         'FOG_EFI_BOOT_EXIT_TYPE' => 'refind_efi',
         'FOG_IMAGE_LIST_MENU' => '0',
+        'FOG_PXE_ARCHIVE_DEPLOY' => '0',
         // The deploy policy (#2429): a scenario that lists `verifiedNodes`
         // is in Require Verified, any other is Off.
         'IMAGEVERIFYDEPLOYPOLICY' => isset($scenario['verifiedNodes'])
@@ -183,6 +186,9 @@ FOGBase::$settings = array_merge(
         // #198: ships in log mode; every scenario sends no SMBIOS values,
         // so the decision returns early and the MAC stays the identity.
         'FOG_HOST_IDENTIFY_SMBIOS' => 'log',
+        'FOG_FIRMWARE_MAINTENANCE_HOSTS' => '0',
+        'FOG_FIRMWARE_MAINTENANCE_INVENTORY' => '0',
+        'FOG_FIRMWARE_MAINTENANCE_AVAILABILITY' => '0',
         'FOG_PXE_ADVANCED' => '0',
         'FOG_PXE_BOOT_IMAGE' => 'init.xz',
         'FOG_PXE_BOOT_IMAGE_32' => 'init_32.xz',
@@ -191,6 +197,7 @@ FOGBase::$settings = array_merge(
         'FOG_PXE_MENU_HIDDEN' => '0',
         'FOG_PXE_MENU_TIMEOUT' => '3',
         'FOG_REGISTRATION_ENABLED' => '1',
+        'FOG_REGISTRATION_SB_CONFIRM_REBOOT' => '0',
         'FOG_TFTP_HOST' => '10.0.0.1',
         'FOG_TFTP_PXE_KERNEL' => 'bzImage',
         'FOG_TFTP_PXE_KERNEL_32' => 'bzImage32',
@@ -322,12 +329,13 @@ $sessionFixtures = array_merge(
 );
 foreach ($sessionFixtures as $js) {
     Route::$rows['multicastsession'][] = (object)[
-        'id' => $js['id'], 'name' => $js['name'], 'sessclients' => 2,
+        'id' => $js['id'], 'name' => $js['name'], 'sessclients' => $js['sessclients'] ?? 2,
         'stateID' => 1,
     ];
     Route::$rows['multicastsessionassociation'][] = (object)[
         'id' => 90 + $js['id'], 'msID' => $js['id'], 'name' => $js['name'],
         'image' => $js['image'],
+        'archiveGeneration' => $js['archiveGeneration'] ?? null,
         'imageRow' => ['id' => $js['image'], 'name' => 'img', 'path' => 'img'],
     ];
 }
@@ -335,6 +343,15 @@ foreach ($sessionFixtures as $js) {
 // Multicast (8) branches (#2641). Off unless a scenario names them.
 foreach ((array)($scenario['taskTypes'] ?? []) as $ttID) {
     Route::$rows['tasktype'][] = (object)['id' => (int)$ttID, 'name' => "Type $ttID"];
+}
+// 'imageRows' is what Route::getList('image') lists in the Deploy Image menu.
+if (isset($scenario['imageRows'])) {
+    Route::$rows['image'] = array_map(
+        static function ($row) {
+            return (object)((array)$row + ['isEnabled' => 1]);
+        },
+        (array)$scenario['imageRows']
+    );
 }
 // Image rows `new Image($id)` finds, for a task whose image the session replaces.
 Route::$rows['imagesbyid'] = (array)($scenario['imagesById'] ?? []);
@@ -412,6 +429,10 @@ $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 // fail (#3029 U2).
 \FOG\VerifyDb::$offerThrows = !empty($scenario['verifyReadThrows']);
 \FOG\VerifyDb::$openVerifyNodes = (array)($scenario['openVerifyNodes'] ?? []);
+// 'modelImages': how many enabled model images there are (#3584). 'onNode'
+// renders as a storage node does.
+\FOG\VerifyDb::$modelImages = (int)($scenario['modelImages'] ?? 0);
+\FOG\NodeWrites::$onNode = !empty($scenario['onNode']);
 // The firmwareDecision rows of a scenario (#2457, phase 3).
 \FOG\VerifyDb::$firmwareRows = (array)($scenario['firmwareRows'] ?? []);
 // The firmware policy of the host's hardware model (#2651, ADR 0057): a
@@ -593,6 +614,7 @@ foreach ((array)($scenario['regMenu'] ?? []) as $itemName => $regMenu) {
  * the CLI SAPI.
  */
 FOGBase::$requestMacs = (array)($scenario['requestMacs'] ?? []);
+FOGBase::$postedMacs = (array)($scenario['postedMacs'] ?? []);
 
 /*
  * The client's address, for a scenario that needs it to be IPv6. Left null
@@ -814,6 +836,7 @@ register_shutdown_function(
                     . "use FOG\\Base\\FOGBase as FOGCore;\n"
                     . "use FOG\\Boot\\BootMenuBase;\n"
                     . "use FOG\\Boot\\WinpeConfig;\n"
+                    . "use FOG\\Exception\\DeployRefused;\n"
                     . "use FOG\\Items\\MulticastSession;\n"
                     . "use FOG\\Net\\ContentToken;\n"
                     . "use FOG\\Net\\FirmwareCache;\n"
@@ -826,6 +849,7 @@ register_shutdown_function(
                     . "use FOG\\Util\\DeployPolicy;\n"
                     . "use FOG\\Util\\FirmwareApproval;\n"
                     . "use FOG\\Util\\ImagingEngine;\n"
+                    . "use FOG\\Util\\WimEdition;\n"
                     . substr($source, $admitFrom, $admitTo - $admitFrom)
                     . $initBlock
                     . $mergeBlock

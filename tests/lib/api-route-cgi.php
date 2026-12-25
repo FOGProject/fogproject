@@ -148,6 +148,8 @@ function apiRouteChild()
     }
     if (!defined('FOG_CHANNEL')) {
         define('FOG_CHANNEL', 'snapshot');
+        define('FOG_COMMIT', '');
+        define('FOG_COMMIT_TIME', '');
     }
     // php-cgi answers NULL to filter_input(INPUT_SERVER); see the shim.
     require_once __DIR__ . '/problem-server-shim.php';
@@ -199,6 +201,15 @@ function apiRouteChild()
         // LoadGlobals builds this too; a storage node read asks it whether
         // the node answers (StorageNode::loadOnline()).
         FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    } else {
+        // The canned host fixture predates maintenance reservations. Keep
+        // its full field inventory for sort and filter validation.
+        $manifest = require dirname(__DIR__, 2) . '/packages/web/commons/schema-expected.php';
+        $fields = array_diff(
+            array_keys($manifest['tables']['hosts']['columns']),
+            ['hostMaintenanceOnly', 'hostMaintenanceSiteID']
+        );
+        FogTestHarness::setStatic('DatabaseManager', '_tableColumns', ['hosts' => array_map('strtolower', $fields)]);
     }
     $db->responder = $realDb ? null : function ($sql, $params) use ($userRow, $osRow, $withOsRow, $roleRow, $groupRow, $withRoleRow, $apiEnabled, $webroot) {
         if (false !== strpos($sql, 'globalSettings')) {
@@ -237,6 +248,9 @@ function apiRouteChild()
     $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
     foreach (
         [
+            // The tables of a test are current: no update is pending.
+            'mySchema' => FOG_SCHEMA,
+            '_schemaCurrent' => true,
             '_initialized' => true,
             'requesturi' => $uri,
             'reqmethod' => (string)($_SERVER['REQUEST_METHOD'] ?? 'GET'),

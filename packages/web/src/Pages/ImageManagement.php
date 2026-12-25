@@ -16,7 +16,9 @@ namespace FOG\Pages;
 use FOG\Audit\Audit;
 use FOG\Audit\ImagingStats;
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
+use FOG\Base\WimReadinessPage;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Architecture;
 use FOG\Items\BootPin;
@@ -27,7 +29,9 @@ use FOG\Items\StorageNode;
 use FOG\Items\TaskType;
 use FOG\Managers\ArchitectureManager;
 use FOG\Managers\ImageAssociationManager;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImagePartitionTypeManager;
 use FOG\Managers\ImageTypeManager;
 use FOG\Managers\MulticastSessionManager;
@@ -36,10 +40,13 @@ use FOG\Managers\RemoteImageManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImageEngineChange;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
+use FOG\Util\WimImport;
 
 /**
  * Image management page
@@ -52,6 +59,7 @@ use FOG\Util\ImagingEngine;
  */
 class ImageManagement extends FOGPage
 {
+    use WimReadinessPage;
     /**
      * The node this works off of.
      *
@@ -138,8 +146,9 @@ class ImageManagement extends FOGPage
      * The attribute of a field that only one imaging engine uses (#3385).
      *
      * A WIM image (#3029) has no image type, partition, Image Manager or
-     * compression, and cannot be offered for remote pull. WIM Compression
-     * (#3384) is only for a WIM image. A hidden field still posts its value.
+     * compression. FOS never deploys it, so it has no boot entry cleanup
+     * (#3567). WIM Compression (#3384) and the recovery partition option
+     * (#3578) are only for a WIM image. A hidden field still posts its value.
      *
      * @param string $engine ImagingEngine::PARTCLONE or ImagingEngine::WIM
      *
@@ -148,6 +157,35 @@ class ImageManagement extends FOGPage
     private static function _forEngine($engine)
     {
         return self::fieldWhen(['engine' => [$engine]]);
+    }
+    /**
+     * The label and tooltip of the cleanBootEntries checkbox, the same on the
+     * add and edit forms (#3567).
+     *
+     * @param string $labelClass the label class of the form
+     *
+     * @return string
+     */
+    private static function _cleanBootEntriesLabel($labelClass)
+    {
+        return self::makeLabel(
+            $labelClass,
+            'cleanBootEntries',
+            _('Remove dead UEFI boot entries')
+            . '&nbsp;&nbsp;'
+            . self::makeInfoTooltip(
+                'icon fas fa-circle-info fa-lg hand',
+                'image-clean-boot-entries-info',
+                _(
+                    'After a deploy of the whole image, FOS removes a UEFI'
+                    . ' boot entry when this deploy removed its partition, or'
+                    . ' when its boot file is missing from the disk. It keeps'
+                    . ' every other entry, such as one that an earlier deploy'
+                    . ' left. It does nothing on a computer that starts in'
+                    . ' BIOS mode.'
+                )
+            )
+        );
     }
     /**
      * The WIM Compression select of the add and edit forms (#3384).
@@ -177,6 +215,31 @@ class ImageManagement extends FOGPage
                 . '>' . $labels[$level] . '</option>';
         }
         return $select . '</select>';
+    }
+    /**
+     * The label and tooltip of the wimRecovery checkbox, the same on the add
+     * and edit forms (#3578).
+     *
+     * @param string $labelClass the label class of the form
+     *
+     * @return string
+     */
+    private static function _wimRecoveryLabel($labelClass)
+    {
+        return self::makeLabel(
+            $labelClass,
+            'wimRecovery',
+            _('Create a recovery partition')
+            . '&nbsp;&nbsp;'
+            . self::makeInfoTooltip(
+                'icon fas fa-circle-info fa-lg hand',
+                'image-wim-recovery-info',
+                _(
+                    'The deploy adds a recovery partition with the Windows'
+                    . ' repair tools (WinRE). It uses about 1 GB of the disk.'
+                )
+            )
+        );
     }
     /**
      * Builds the create-form fields (shared by add() and addModal()).
@@ -414,7 +477,8 @@ class ImageManagement extends FOGPage
                 )
             ) => $ImageTypes,
             // WIM images are captured and deployed through WinPE (#3029).
-            // The engine is fixed once the image exists (Image::save()).
+            // A save cannot change the engine later (Image::save()), only
+            // changeengine() can.
             self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
                 '<select id="engine" name="engine" class="form-control">'
                 . '<option value="' . ImagingEngine::PARTCLONE . '"'
@@ -425,6 +489,20 @@ class ImageManagement extends FOGPage
                 . '>' . _('WIM (WinPE)') . '</option></select>',
             self::makeLabel($labelClass, 'wimCompress', _('WIM Compression')) =>
                 self::_wimCompressSelect(filter_input(INPUT_POST, 'wimCompress')),
+            // Off by default: it changes the disk layout.
+            self::_wimRecoveryLabel($labelClass) => self::makeInput(
+                'imagewimrecovery-input',
+                'wimRecovery',
+                '',
+                'checkbox',
+                'wimRecovery',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                self::_forEngine(ImagingEngine::WIM)
+            ),
             self::makeLabel(
                 $labelClass,
                 'imagepartitiontype',
@@ -490,6 +568,20 @@ class ImageManagement extends FOGPage
                 '',
                 'checkbox',
                 'allowRemotePull',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                ''
+            ),
+            // Off by default: a deploy leaves the firmware entries alone.
+            self::_cleanBootEntriesLabel($labelClass) => self::makeInput(
+                'imagecleanbootentries-input',
+                'cleanBootEntries',
+                '',
+                'checkbox',
+                'cleanBootEntries',
                 '',
                 false,
                 false,
@@ -599,6 +691,8 @@ class ImageManagement extends FOGPage
                 $isEnabled = (int)isset($_POST['isEnabled']);
                 $toReplicate = (int)isset($_POST['toReplicate']);
                 $allowRemotePull = (int)isset($_POST['allowRemotePull']);
+                $cleanBootEntries = (int)isset($_POST['cleanBootEntries']);
+                $wimRecovery = (int)isset($_POST['wimRecovery']);
                 $compress = (int)trim(
                     (string)filter_input(INPUT_POST, 'compression')
                 );
@@ -622,16 +716,10 @@ class ImageManagement extends FOGPage
                         _('An image already exists with this name!')
                     );
                 }
-                if (in_array($path, ['postdownloadscripts','dev'])) {
+                // The folder, not the text: `dev/` is `dev` too.
+                if (in_array(implode('/', StorageNode::pathParts($path)), Image::RESERVED_FOLDERS, true)) {
                     throw new \Exception(
                         _('Please choose a different filename/path as this is reserved')
-                    );
-                }
-                $exists = (new ImageManager())
-                    ->exists($path, '', 'path');
-                if ($exists) {
-                    throw new \Exception(
-                        _('The path requested is already in use by another image!')
                     );
                 }
                 $Image = (new Image())
@@ -651,12 +739,14 @@ class ImageManagement extends FOGPage
                             ? filter_input(INPUT_POST, 'wimCompress')
                             : ImagingEngine::WIM_COMPRESS_DEFAULT
                     )
+                    ->set('wimRecovery', $wimRecovery)
                     ->set('imagePartitionTypeID', $imagepartitiontype)
                     ->set('compress', $compress)
                     ->set('isEnabled', $isEnabled)
                     ->set('format', $imagemanage)
                     ->set('toReplicate', $toReplicate)
                     ->set('allowRemotePull', $allowRemotePull)
+                    ->set('cleanBootEntries', $cleanBootEntries)
                     ->addGroup($storagegroup);
                 if (!self::savePlainInsert($Image, _('Add image failed!'))) {
                     $serverFault = true;
@@ -678,6 +768,10 @@ class ImageManagement extends FOGPage
      */
     public function imageGeneral()
     {
+        if (WimEdition::isEdition($this->obj)) {
+            $this->_editionGeneral();
+            return;
+        }
         $image = (
             filter_input(INPUT_POST, 'image') ?:
             ($this->obj->get('name') ?: '')
@@ -754,6 +848,11 @@ class ImageManagement extends FOGPage
             isset($_POST['allowRemotePull']) ? 'checked' :
             ($this->obj->get('allowRemotePull') ? 'checked' : '')
         );
+        // Only 1 is on, as BootMenuBase::cleanBootEntriesArg() reads it.
+        $cleanboot = (
+            isset($_POST['cleanBootEntries']) ? 'checked' :
+            (1 === (int)$this->obj->get('cleanBootEntries') ? 'checked' : '')
+        );
         $compression = (int)(
             filter_input(INPUT_POST, 'compress') ?:
             ($this->obj->get('compress') ?: '')
@@ -828,8 +927,11 @@ class ImageManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
-        // The engine cannot change, so only a WIM image gets this row (#3384).
+        // A save cannot change the engine, and a change of it (changeengine())
+        // loads the page again. So only a WIM image gets these rows (#3384,
+        // #3578).
         $engine = $this->obj->get('engine') ?: ImagingEngine::PARTCLONE;
+        $mayChangeEngine = self::mayPost('image', 'changeengine');
         $wimFields = [];
         if (ImagingEngine::WIM === $engine) {
             $wimFields[
@@ -838,6 +940,25 @@ class ImageManagement extends FOGPage
                 filter_input(INPUT_POST, 'wimCompress')
                     ?: $this->obj->get('wimCompress'),
                 self::fogField('wimCompress')
+            );
+            $wimrecovery = (
+                isset($_POST['wimRecovery']) ? 'checked' :
+                ($this->obj->get('wimRecovery') ? 'checked' : '')
+            );
+            $wimFields[self::_wimRecoveryLabel($labelClass)] = self::makeInput(
+                'imagewimrecovery-input',
+                'wimRecovery',
+                '',
+                'checkbox',
+                'wimRecovery',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $wimrecovery
+                . self::fogField('wimRecovery')
+                . self::_forEngine(ImagingEngine::WIM)
             );
         }
 
@@ -963,13 +1084,23 @@ class ImageManagement extends FOGPage
                 'archID',
                 _('Architecture')
             ) => $Architectures,
-            // Read-only: the engine cannot change. data-value makes it the
-            // controller of the fields that declare _forEngine().
+            // Read-only: a save cannot change the engine, and changeengine()
+            // can (#3690). data-value makes it the controller of the fields
+            // that declare _forEngine().
             self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
                 '<span id="engine" data-value="' . \Initiator::e($engine) . '">'
-                . (ImagingEngine::WIM === $engine
-                    ? _('WIM (WinPE)') : 'Partclone')
+                . self::_engineName($engine)
                 . '</span>'
+                . (
+                    $mayChangeEngine
+                    ? ' ' . self::makeButton(
+                        'image-engine-change',
+                        _('Change engine'),
+                        'btn btn-secondary btn-sm',
+                        'type="button"'
+                    )
+                    : ''
+                )
         ] + $wimFields + [
             self::makeLabel(
                 $labelClass,
@@ -1088,8 +1219,21 @@ class ImageManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $allowpull
-                . self::fogField('allowRemotePull')
+                $allowpull . self::fogField('allowRemotePull')
+            ),
+            self::_cleanBootEntriesLabel($labelClass) => self::makeInput(
+                'imagecleanbootentries-input',
+                'cleanBootEntries',
+                '',
+                'checkbox',
+                'cleanBootEntries',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $cleanboot
+                . self::fogField('cleanBootEntries')
                 . self::_forEngine(ImagingEngine::PARTCLONE)
             )
         ];
@@ -1125,6 +1269,25 @@ class ImageManagement extends FOGPage
             _('Update'),
             'btn btn-primary float-end'
         );
+        // Left of Update, so secondary. The label is the task type's, as on
+        // the list; data-label is the picker's text for a disabled image.
+        $multicast = new TaskType(TaskType::MULTICAST);
+        // FOG refuses a multicast of a WIM image (#3730).
+        if (ImagingEngine::WIM !== $this->obj->get('engine')
+            && self::mayCreateSession()
+            && $multicast->isValid()
+        ) {
+            $buttons .= self::makeButton(
+                'image-multicast',
+                '<i class="fas fa-' . \Initiator::e($multicast->get('icon'))
+                . '"></i> ' . \Initiator::e($multicast->get('name')),
+                'btn btn-secondary float-end',
+                'type="button" data-image="' . (int)$this->obj->get('id')
+                . '" data-label="' . \Initiator::e(
+                    $this->obj->get('name') . ' - (' . $this->obj->get('id') . ')'
+                ) . '"'
+            );
+        }
         $buttons .= self::makeButton(
             'general-delete',
             _('Delete'),
@@ -1142,7 +1305,189 @@ class ImageManagement extends FOGPage
         $rendered = self::formFields($fields);
         unset($fields);
 
+        $noData = ImagingEngine::dataRefusal($this->obj, false);
+        if ('' !== $noData) {
+            echo '<div class="alert alert-warning" id="image-no-data">'
+                . \Initiator::e($noData)
+                . '</div>';
+        }
         $this->renderGeneralForm('image', $rendered, $buttons);
+        if ($mayChangeEngine) {
+            // Not in the form: a button in it could save the form.
+            echo self::_engineModal();
+        }
+    }
+    /**
+     * The name of an imaging engine, as a person reads it.
+     *
+     * @param string $engine the engine
+     *
+     * @return string
+     */
+    private static function _engineName(string $engine): string
+    {
+        return ImagingEngine::WIM === $engine ? _('WIM (WinPE)') : 'Partclone';
+    }
+    /**
+     * The dialog of the Change engine button (#3690). It ships empty, and
+     * fog.image.edit.js fills it from the answer of enginepreview.
+     *
+     * @return string
+     */
+    private static function _engineModal(): string
+    {
+        return self::makeModal(
+            'image-engine-modal',
+            '<h4 class="card-title">' . _('Change imaging engine') . '</h4>',
+            '<div id="image-engine-text" data-i18n="'
+            . \Initiator::e((string)json_encode(self::_engineI18n()))
+            . '">'
+            . '<p id="image-engine-question"></p>'
+            . '<ul id="image-engine-refusals"></ul>'
+            . '<ul id="image-engine-warnings"></ul>'
+            . '<p id="image-engine-schedules-text"></p>'
+            . '<ul id="image-engine-schedules"></ul>'
+            . '<p id="image-engine-not-checked"></p>'
+            . '<div class="alert alert-danger d-none" id="image-engine-error"></div>'
+            . '</div>',
+            self::makeButton(
+                'image-engine-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'image-engine-send',
+                _('Change engine'),
+                'btn btn-primary float-end d-none',
+                'type="button"'
+            )
+        );
+    }
+    /**
+     * The texts of that dialog, translated here and not in JS. {name}, {from}
+     * and {to} are filled in there.
+     *
+     * @return array
+     */
+    private static function _engineI18n(): array
+    {
+        return [
+            'loading' => _('Checking the image and the storage nodes...'),
+            'toWim' => _('Change the imaging engine of {name} from {from} to {to}? This image has no data. You must capture or import before you can deploy it.'),
+            'toPartclone' => _('Change the imaging engine of {name} from {from} to {to}? This image has no data. You must capture before you can deploy it.'),
+            'reset' => _('FOG resets the image manager, the compression, the WIM options, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now.'),
+            'unsaved' => _('Unsaved changes on this page are lost.'),
+            'schedules' => _('These schedules cannot run with the new engine. They stay, and FOG refuses them:'),
+            'notChecked' => _('Not checked, because they are disabled: %s. Old files can still be there. Delete them before you enable the node again.'),
+            'refused' => _('FOG cannot change the engine of this image now:'),
+            'failed' => _('The server did not answer. Close this dialog and try again.')
+        ];
+    }
+    /**
+     * imageGeneral() for an edition (#3571): only what an edit can change, and
+     * two lines that say what the image is.
+     *
+     * @return void
+     */
+    private function _editionGeneral()
+    {
+        $labelClass = 'col-sm-3 col-form-label';
+        $checkbox = static function ($class, $name, $on, $field) {
+            return self::makeInput(
+                $class,
+                $name,
+                '',
+                'checkbox',
+                $name,
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                ($on ? 'checked' : '') . self::fogField($field)
+            );
+        };
+        $ownerID = WimEdition::visibleOwnerID($this->obj);
+        $uses = $ownerID > 0
+            ? sprintf(
+                _('Uses the WIM file of image %s.'),
+                (string)(new Image($ownerID))->get('name')
+            )
+            : _('Uses the WIM file of another image.');
+        $fields = [
+            self::makeLabel($labelClass, 'image', _('Image Name')) => self::makeInput(
+                'form-control imagename-input',
+                'image',
+                _('Image Name'),
+                'text',
+                'image',
+                (string)$this->obj->get('name'),
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('name')
+            ),
+            self::makeLabel($labelClass, 'description', _('Image Description')) => self::makeTextarea(
+                'form-control imagedescription-input',
+                'description',
+                _('Image Description'),
+                'description',
+                (string)$this->obj->get('description'),
+                false,
+                false,
+                self::fogField('description')
+            ),
+            self::makeLabel($labelClass, 'wim-source', _('WIM File')) =>
+                '<p class="form-control-plaintext" id="wim-source">'
+                . \Initiator::e($uses)
+                . '</p>',
+            self::makeLabel($labelClass, 'isProtected', _('Image Protected')) => $checkbox(
+                'imageprotected-input',
+                'isProtected',
+                $this->obj->get('protected'),
+                'protected'
+            ),
+            self::makeLabel($labelClass, 'isEnabled', _('Image Enabled')) => $checkbox(
+                'imageenabled-input',
+                'isEnabled',
+                $this->obj->get('isEnabled'),
+                'isEnabled'
+            )
+        ];
+        $buttons = self::makeButton('general-send', _('Update'), 'btn btn-primary float-end')
+            . self::makeButton('general-delete', _('Delete'), 'btn btn-danger float-start');
+        self::$HookManager->processEvent(
+            'IMAGE_GENERAL_FIELDS',
+            [
+                'fields' => &$fields,
+                'buttons' => &$buttons,
+                'Image' => &$this->obj
+            ]
+        );
+        $this->renderGeneralForm('image', self::formFields($fields), $buttons);
+    }
+    /**
+     * imageGeneralPost() for an edition: it reads only the fields that
+     * _editionGeneral() shows.
+     *
+     * @return void
+     */
+    private function _editionGeneralPost()
+    {
+        $name = trim((string)filter_input(INPUT_POST, 'image'));
+        if ('' === $name) {
+            throw new \Exception(_('An image name is required'));
+        }
+        if ($this->obj->get('name') != $name && (new ImageManager())->exists($name)) {
+            throw new \Exception(_('An image with this name already exists!'));
+        }
+        $this->obj
+            ->set('name', $name)
+            ->set('description', trim((string)filter_input(INPUT_POST, 'description')))
+            ->set('protected', (int)isset($_POST['isProtected']))
+            ->set('isEnabled', (int)isset($_POST['isEnabled']));
     }
     /**
      * Update the general post
@@ -1152,6 +1497,10 @@ class ImageManagement extends FOGPage
     public function imageGeneralPost()
     {
         self::checkAuthAndCSRF();
+        if (WimEdition::isEdition($this->obj)) {
+            $this->_editionGeneralPost();
+            return;
+        }
         $image = trim(
             (string)filter_input(INPUT_POST, 'image')
         );
@@ -1187,6 +1536,7 @@ class ImageManagement extends FOGPage
         $isEnabled = (int)isset($_POST['isEnabled']);
         $toReplicate = (int)isset($_POST['toReplicate']);
         $allowRemotePull = (int)isset($_POST['allowRemotePull']);
+        $cleanBootEntries = (int)isset($_POST['cleanBootEntries']);
         self::_assertRequiredFields($image, $path, $osID, $itID, $iptID);
         $exists = (new ImageManager())->exists($image);
         $compress = (int)trim(
@@ -1194,13 +1544,6 @@ class ImageManagement extends FOGPage
         );
         if ($this->obj->get('name') != $image && $exists) {
             throw new \Exception(_('An image with this name already exists!'));
-        }
-        // As in the create path (#3500). Only a changed path: two images that
-        // already share one can still be saved.
-        if ($this->obj->get('path') !== $path
-            && (new ImageManager())->exists($path, $this->obj->get('id'), 'path')
-        ) {
-            throw new \Exception(_('The path requested is already in use by another image!'));
         }
         $imagemanage = (int)trim(
             (string)filter_input(INPUT_POST, 'imagemanage')
@@ -1213,6 +1556,11 @@ class ImageManagement extends FOGPage
         // refuses a value that is not in the list.
         if (filter_has_var(INPUT_POST, 'wimCompress')) {
             $this->obj->set('wimCompress', filter_input(INPUT_POST, 'wimCompress'));
+        }
+        // A clear box posts nothing, so the engine says whether the form had
+        // it (#3578).
+        if (ImagingEngine::WIM === $this->obj->get('engine')) {
+            $this->obj->set('wimRecovery', (int)isset($_POST['wimRecovery']));
         }
         $this->obj
             ->set('name', $image)
@@ -1228,7 +1576,8 @@ class ImageManagement extends FOGPage
             ->set('compress', $compress)
             ->set('isEnabled', $isEnabled)
             ->set('toReplicate', $toReplicate)
-            ->set('allowRemotePull', $allowRemotePull);
+            ->set('allowRemotePull', $allowRemotePull)
+            ->set('cleanBootEntries', $cleanBootEntries);
     }
     /**
      * Display image storage groups.
@@ -1418,6 +1767,16 @@ class ImageManagement extends FOGPage
      */
     public function imageHostPost()
     {
+        self::checkAuthAndCSRF();
+        // An edition needs its owner in scope too, unless each host has the
+        // image already (#3571). A remove is not checked.
+        $hosts = isset($_POST['confirmadd'])
+            ? self::positiveIntIds(filter_input(INPUT_POST, 'additems', FILTER_DEFAULT, FILTER_REQUIRE_ARRAY))
+            : [];
+        $id = (int)$this->obj->get('id');
+        if (count($hosts) > 0 && Image::isNewFor($id, $hosts)) {
+            Authorization::requirePageObjectScopeMass('image', WimEdition::scopeImageIDs([$id]));
+        }
         $this->assocPost('addHost', 'removeHost');
     }
     /**
@@ -1470,12 +1829,21 @@ class ImageManagement extends FOGPage
         // tracks the form instead of going stale until the next page
         // load. Keys must match $notes exactly; notes left out here (the
         // association counts, and anything no control on this page can
-        // change) keep their server-rendered value.
+        // change) keep their server-rendered value. No control changes the
+        // size: the Import of the WIM File tab does.
         $this->noteSources = [
             _('Image') => '#image',
             _('OS') => '#os',
-            _('Image Type') => '#imagetype'
+            _('Image Type') => '#imagetype',
+            _('Size on Server') => ['id' => 'image-note-srvsize']
         ];
+        // An edition (#3571) has no files: no storage group, no check of the
+        // files, no generation and no boot PIN. Its form has the name only.
+        $isEdition = WimEdition::isEdition($this->obj);
+        if ($isEdition) {
+            unset($this->notes[_('Primary Storage Group')]);
+            $this->noteSources = [_('Image') => '#image'];
+        }
         $tabData = [];
 
         $tabData[] = [
@@ -1486,54 +1854,84 @@ class ImageManagement extends FOGPage
             }
         ];
 
+        // WIM File (#3574). Both of its buttons need image.edit, so a viewer
+        // has no use for the tab.
+        if (ImagingEngine::WIM === $this->obj->get('engine') && Authorization::can('image.edit')) {
+            $tabData[] = [
+                'name' => _('WIM File'),
+                'id' => 'image-wimfile',
+                'generator' => function () {
+                    $this->imageWimFile();
+                }
+            ];
+        }
+
+        // WIM imaging readiness (#3670).
+        $hasReadiness = $this->_hasWimReadiness();
+        if ($hasReadiness) {
+            $tabData[] = [
+                'name' => _('WIM imaging readiness'),
+                'id' => 'image-wimreadiness',
+                'generator' => function () {
+                    $this->wimReadinessBox();
+                }
+            ];
+        }
+
         // Associations
+        $assocTabs = [
+            [
+                'name' => _('Hosts'),
+                'id' => 'image-host',
+                'generator' => function () {
+                    $this->imageHosts();
+                }
+            ]
+        ];
+        if (!$isEdition) {
+            $assocTabs[] = [
+                'name' => _('Storage Groups'),
+                'id' => 'image-storagegroup',
+                'generator' => function () {
+                    $this->imageStoragegroups();
+                }
+            ];
+        }
         $tabData[] = [
             'tabs' => [
                 'name' => _('Associations'),
-                'tabData' => [
-                    [
-                        'name' => _('Hosts'),
-                        'id' => 'image-host',
-                        'generator' => function () {
-                            $this->imageHosts();
-                        }
-                    ],
-                    [
-                        'name' => _('Storage Groups'),
-                        'id' => 'image-storagegroup',
-                        'generator' => function () {
-                            $this->imageStoragegroups();
-                        }
-                    ]
-                ]
+                'tabData' => $assocTabs
             ]
         ];
 
-        // Integrity (#2429). Read-only for a viewer; the Verify Image button
-        // inside it is drawn only for a user who may edit the image.
-        $tabData[] = [
-            'name' => _('Integrity'),
-            'id' => 'image-integrity',
-            'generator' => function () {
-                $this->imageIntegrity();
-            }
-        ];
+        if (!$isEdition) {
+            // Integrity (#2429). Read-only for a viewer; the Verify Image
+            // button inside it is drawn only for a user who may edit the
+            // image.
+            $tabData[] = [
+                'name' => _('Integrity'),
+                'id' => 'image-integrity',
+                'generator' => function () {
+                    $this->imageIntegrity();
+                }
+            ];
 
-        // Generations (#2331, S4). The archived generations of the image and
-        // their restore requests. The tab reads through the generations sub
-        // (image.view); its Restore and Delete buttons are drawn only for a
-        // user who may create or delete images.
-        $tabData[] = [
-            'name' => _('Generations'),
-            'id' => 'image-generations',
-            'generator' => function () {
-                $this->imageGenerations();
-            }
-        ];
+            // Generations (#2331, S4). The archived generations of the image
+            // and their restore requests. The tab reads through the
+            // generations sub (image.view); its Restore and Delete buttons
+            // are drawn only for a user who may create or delete images.
+            $tabData[] = [
+                'name' => _('Generations'),
+                'id' => 'image-generations',
+                'generator' => function () {
+                    $this->imageGenerations();
+                }
+            ];
+        }
 
         // Boot PIN (#2213). A PIN deploys this image to any host that types
         // it at the iPXE menu, so the tab exists only for a user who may task.
-        if (Authorization::can('task.task')) {
+        if (!$isEdition && Authorization::can('task.task')) {
             $tabData[] = [
                 'name' => _('Boot PIN'),
                 'id' => 'image-bootpin',
@@ -1552,6 +1950,251 @@ class ImageManagement extends FOGPage
             }
         ];
         $this->renderEditTabs($tabData, $this->obj);
+        // After the tabs: a modal inside a pane sits in its stacking context.
+        if (self::mayCreateSession()) {
+            echo self::sessionCreateDialog();
+        }
+        if ($hasReadiness) {
+            $this->wimReadinessDialog();
+        }
+    }
+    /**
+     * Whether this image has the box "WIM imaging readiness" (#3670).
+     *
+     * The storage nodes of an edition are those of the image that holds its
+     * file. A user who may not see that image cannot deploy the edition, and
+     * gets no box for it.
+     *
+     * @return bool
+     */
+    private function _hasWimReadiness(): bool
+    {
+        return $this->obj->isValid()
+            && ImagingEngine::WIM === $this->obj->get('engine')
+            && WimEdition::mayGive((int)$this->obj->get('id'));
+    }
+    /**
+     * This image, when FOG can run a WIM task with it (#3670).
+     *
+     * @throws \Exception 404 for any other image
+     *
+     * @return Image|null never null
+     */
+    protected function wimReadinessImage(): ?Image
+    {
+        if (!$this->_hasWimReadiness()) {
+            throw new \Exception(
+                _('No such image.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        return $this->obj;
+    }
+    /**
+     * The image list's Multi-Cast button and its dialog. The list toolbar
+     * reads this name, as it does for hosts and groups; images have no
+     * Queue Task.
+     *
+     * @return array
+     */
+    public function queueTaskActions()
+    {
+        $quick = self::quickTaskButtons(
+            Authorization::resolvePagePermission('image', 'multicast', true),
+            [TaskType::MULTICAST]
+        );
+        return [
+            'quick' => $quick,
+            'button' => '',
+            'modal' => '' === $quick ? '' : self::sessionCreateDialog()
+        ];
+    }
+    /**
+     * What the WIM File tab shows of the image, also after a save.
+     *
+     * @return array ['folder', 'nodeName', 'error' ('' when there is a
+     *               place), 'index' (0 for no import)]
+     */
+    private function _wimPlace(): array
+    {
+        try {
+            $place = WimImport::place((int)$this->obj->get('id')) + ['error' => ''];
+        } catch (\Exception $e) {
+            $place = ['folder' => '', 'nodeName' => '', 'error' => $e->getMessage()];
+        }
+        return $place + ['index' => WimImport::importedIndex($this->obj)];
+    }
+    /**
+     * Creates the WIM File tab: where to copy an image.wim, and the buttons
+     * that read it and import one index of it (#3574).
+     *
+     * The tab holds no form. fog.image.edit.js draws the editions and binds
+     * the clicks; the Content Security Policy refuses an inline handler.
+     *
+     * @return void
+     */
+    public function imageWimFile()
+    {
+        $place = $this->_wimPlace();
+        $index = $place['index'];
+        $hidden = ' d-none';
+        $isEdition = WimEdition::isEdition($this->obj);
+        $i18n = [
+            'uses' => _('This image uses index %d of the imported file.'),
+            'none' => $isEdition
+                ? _('Choose the edition again')
+                : _('This image has no imported file.'),
+            'again' => _('Choose the edition again')
+        ];
+        // An admin who may not see the owner gets no line about its folder.
+        $showPlace = !$isEdition || WimEdition::visibleOwnerID($this->obj) > 0;
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">';
+        echo _('WIM File');
+        echo '</h4>';
+        echo '</div>';
+        echo '<div class="card-body table-responsive">';
+        if ($showPlace) {
+            // Both are drawn: a save of the path can show the other one.
+            echo '<p id="image-wim-place" class="' . ('' === $place['error'] ? '' : $hidden) . '">';
+            echo _('Storage Node') . ': <strong>' . \Initiator::e($place['nodeName']) . '</strong><br/>';
+            echo _('Folder') . ': <code>' . \Initiator::e($place['folder']) . '</code>';
+            echo '</p>';
+            echo '<p id="image-wim-no-place" class="text-danger' . ('' === $place['error'] ? $hidden : '') . '">';
+            echo \Initiator::e($place['error']);
+            echo '</p>';
+        }
+        echo '<p id="image-wim-status">';
+        echo \Initiator::e($index > 0 ? sprintf($i18n['uses'], $index) : $i18n['none']);
+        echo '</p>';
+        echo '<p>';
+        echo $isEdition
+            ? _('Click Read file, then select an edition.')
+            : _('Copy the file to this folder as image.wim, then click Read file.');
+        echo '</p>';
+        // Why the last Read file or Import was refused. It stays, so that a
+        // command in it can be copied.
+        echo '<p id="image-wim-error" class="text-danger text-break d-none" role="alert"></p>';
+        // Hidden until a file is read.
+        echo '<table id="image-wim-table" '
+            . 'class="table table-sm table-striped mb-0 d-none" data-i18n="'
+            . \Initiator::e((string)json_encode($i18n))
+            . '">';
+        echo '<thead><tr><th></th>';
+        foreach (
+            [
+                _('Index'),
+                _('Name'),
+                _('Edition'),
+                _('Architecture'),
+                _('Size')
+            ] as $heading
+        ) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        // Drawn but hidden with no import: an import shows them, with no reload.
+        $mayCreate = !$isEdition && Authorization::can('image.create');
+        $noImport = $index > 0 ? '' : $hidden;
+        if (!$isEdition) {
+            $this->_wimEditions($mayCreate, $noImport);
+        }
+        echo '</div>';
+        // All float right in a block footer, so the first is the rightmost.
+        echo '<div class="card-footer">';
+        echo self::makeButton(
+            'image-wim-import',
+            $isEdition ? _('Use this edition') : _('Import'),
+            'btn btn-primary float-end',
+            'type="button" disabled'
+        );
+        if ($mayCreate) {
+            echo self::makeButton(
+                'image-wim-new',
+                _('New image from this edition'),
+                'btn btn-secondary float-end image-wim-imported' . $noImport,
+                'type="button" disabled'
+            );
+        }
+        echo self::makeButton(
+            'image-wim-read',
+            _('Read file'),
+            'btn btn-secondary float-end',
+            'type="button"'
+        );
+        echo '</div>';
+        echo '</div>';
+    }
+    /**
+     * The part of the WIM File tab with the other images of this file
+     * (#3571): the name of a new one, and the list of those that exist.
+     *
+     * fog.image.edit.js adds a row for a new image, so the list is there but
+     * hidden when it is empty.
+     *
+     * @param bool   $mayCreate Whether the user may create an image.
+     * @param string $noImport  The class that hides the name field, or ''.
+     *
+     * @return void
+     */
+    private function _wimEditions($mayCreate, $noImport)
+    {
+        $visible = [];
+        $hidden = 0;
+        foreach (WimEdition::editionsOf($this->obj) as $edition) {
+            if (Authorization::objectInScope('image', $edition['id'])) {
+                $visible[] = $edition;
+            } else {
+                $hidden++;
+            }
+        }
+        if ($mayCreate) {
+            echo '<div class="mt-3 image-wim-imported' . $noImport . '">';
+            echo self::makeLabel('form-label', 'image-wim-name', _('Name of the new image'));
+            echo self::makeInput(
+                'form-control',
+                'image-wim-name',
+                _('Name of the new image'),
+                'text',
+                'image-wim-name',
+                '',
+                false,
+                false,
+                -1,
+                ImageGenerations::NAME_MAX
+            );
+            echo '</div>';
+        }
+        echo '<div id="image-wim-editions" class="mt-3'
+            . (count($visible) + $hidden > 0 ? '' : ' d-none') . '">';
+        echo '<p>';
+        echo _('After an import, choose the edition of each of these images again.');
+        echo '</p>';
+        echo '<table class="table table-sm table-striped mb-0">';
+        echo '<thead><tr><th>' . _('Name') . '</th><th>' . _('Index') . '</th><th></th></tr></thead>';
+        echo '<tbody>';
+        foreach ($visible as $edition) {
+            echo '<tr><td><a href="?node=image&sub=edit&id=' . $edition['id'] . '">'
+                . \Initiator::e($edition['name']) . '</a></td>';
+            echo '<td>' . $edition['index'] . '</td>';
+            echo '<td class="image-wim-again">'
+                . ($edition['current'] ? '' : _('Choose the edition again')) . '</td></tr>';
+        }
+        echo '</tbody></table>';
+        if ($hidden > 0) {
+            echo '<p class="mt-2 mb-0">';
+            printf(
+                ngettext(
+                    '%d image outside your scope uses this file too.',
+                    '%d images outside your scope use this file too.',
+                    $hidden
+                ),
+                $hidden
+            );
+            echo '</p>';
+        }
+        echo '</div>';
     }
     /**
      * Creates the boot PIN tab: one button that requests a PIN for this
@@ -1584,14 +2227,21 @@ class ImageManagement extends FOGPage
             . 'assigned image.');
         echo '</p>';
         echo '</div>';
-        echo '<div class="card-footer">';
-        echo self::makeButton(
-            'image-request-pin',
-            _('Request PIN'),
-            'btn btn-primary float-end',
-            'type="button"'
-        );
-        echo '</div>';
+        // BootPin::issueForImage() also asks for the Deploy task type.
+        if (Authorization::can(
+            Authorization::resolvePagePermission('image', 'requestpin', true)
+        )
+            && Authorization::canTaskType(TaskType::DEPLOY)
+        ) {
+            echo '<div class="card-footer">';
+            echo self::makeButton(
+                'image-request-pin',
+                _('Request PIN'),
+                'btn btn-primary float-end',
+                'type="button"'
+            );
+            echo '</div>';
+        }
         echo '</div>';
         echo $this->_bootPinModal();
     }
@@ -1933,8 +2583,8 @@ class ImageManagement extends FOGPage
             ],
             // What the files were checked against: S3's `checked`.
             'checked' => [
-                'manifest' => _('capture manifest'),
-                'ingest' => _('no capture manifest')
+                'manifest' => _('recorded manifest'),
+                'ingest' => _('no recorded manifest')
             ],
             'generationHeadings' => [
                 _('Generation'),
@@ -2032,6 +2682,279 @@ class ImageManagement extends FOGPage
         echo '</div>';
     }
     /**
+     * Dispatch anchor for sub=readwim, as verifyimage().
+     *
+     * @return void
+     */
+    public function readwim()
+    {
+        $this->_postOnly(_('Read WIM File Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=importwim, as verifyimage().
+     *
+     * @return void
+     */
+    public function importwim()
+    {
+        $this->_postOnly(_('Import WIM File Failed'));
+    }
+    /**
+     * Reads the editions of the image.wim in the image's folder (#3574).
+     *
+     * The route-level permission is image.edit: it opens an SSH session to
+     * the storage node.
+     *
+     * @return void
+     */
+    public function readwimPost()
+    {
+        $this->_generationSub(
+            _('Read WIM File Failed'),
+            function ($Image, $id) {
+                $body = WimImport::read($id);
+                foreach ($body['editions'] as &$edition) {
+                    $edition['size'] = self::formatByteSize($edition['appliedBytes']);
+                }
+                unset($edition);
+                // The title and msg are what $.notifyFromAPI reads.
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    $body + ['title' => _('Read WIM File'), 'msg' => _('Select the index to import.')]
+                ];
+            }
+        );
+    }
+    /**
+     * Imports one index of that file.
+     *
+     * The route-level permission is image.edit.
+     *
+     * @return void
+     */
+    public function importwimPost()
+    {
+        $this->_generationSub(
+            _('Import WIM File Failed'),
+            function ($Image, $id) {
+                $index = $this->_requiredWimIndex();
+                // The index is of the file that the tab showed.
+                $body = WimImport::import($id, $index, $this->_postedWimFileId());
+                // The page shows it with no reload (#3730). $Image was read
+                // before the import.
+                $body['serverSize'] = self::formatByteSize((new Image($id))->get('srvsize'));
+                // As RouteImages::imageWimImport() does.
+                Audit::record(WimImport::auditRow($id, (string)$Image->get('name'), $index));
+                return [
+                    HTTPResponseCodes::HTTP_ACCEPTED,
+                    $body + [
+                        'title' => _('Import WIM File'),
+                        'msg' => WimEdition::isEdition($Image)
+                            ? _('Image updated!')
+                            : _('Image imported. It can be deployed after the storage node has verified it.')
+                    ]
+                ];
+            }
+        );
+    }
+    /**
+     * Dispatch anchor for sub=createwimedition, as verifyimage().
+     *
+     * @return void
+     */
+    public function createwimedition()
+    {
+        $this->_postOnly(_('Image Create Fail'));
+    }
+    /**
+     * Makes a new image of one index of the file of this image (#3571).
+     *
+     * The route-level permission is image.create. This also reads the file of
+     * the owner, so image.edit is asked here, as
+     * RouteImages::imageWimEdition() does.
+     *
+     * @return void
+     */
+    public function createwimeditionPost()
+    {
+        $this->_generationSub(
+            _('Image Create Fail'),
+            function ($Image, $id) {
+                Authorization::assertPermission('image.edit');
+                $index = $this->_requiredWimIndex();
+                $name = trim($this->_postedWimName());
+                // As importwimPost(): the index is of the file that the tab
+                // showed.
+                $newID = WimEdition::create($id, $name, $index, $this->_postedWimFileId());
+                Audit::record(WimEdition::auditRow($newID, $name, $index));
+                return [
+                    HTTPResponseCodes::HTTP_CREATED,
+                    [
+                        'id' => $newID,
+                        'name' => $name,
+                        'index' => $index,
+                        'title' => _('Image Create Success'),
+                        'msg' => _('Image added!')
+                    ]
+                ];
+            }
+        );
+    }
+    /**
+     * Dispatch anchor for sub=enginepreview, as verifyimage().
+     *
+     * @return void
+     */
+    public function enginepreview()
+    {
+        $this->_postOnly(_('Change Imaging Engine Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=changeengine, as verifyimage().
+     *
+     * @return void
+     */
+    public function changeengine()
+    {
+        $this->_postOnly(_('Change Imaging Engine Failed'));
+    }
+    /**
+     * Answers if the imaging engine can change, and everything that stops it
+     * (#3690). It changes nothing.
+     *
+     * The route-level permission is image.edit: it opens an SSH session to
+     * each storage node.
+     *
+     * @return void
+     */
+    public function enginepreviewPost()
+    {
+        $this->_generationSub(
+            _('Change Imaging Engine Failed'),
+            function ($Image, $id) {
+                // A storage node can answer late, and every other page of
+                // this user waits for a session that is open.
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    session_write_close();
+                }
+                $body = ImageEngineChange::preview($id);
+                // No title and no msg: the dialog is the answer, and
+                // fog.image.edit.js shows no toast for it (#3773).
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    $body + [
+                        'fromName' => self::_engineName($body['from']),
+                        'toName' => self::_engineName($body['to'])
+                    ]
+                ];
+            }
+        );
+    }
+    /**
+     * Changes the imaging engine of an image that has no data.
+     *
+     * The route-level permission is image.edit.
+     *
+     * @return void
+     */
+    public function changeenginePost()
+    {
+        $this->_generationSub(
+            _('Change Imaging Engine Failed'),
+            function ($Image, $id) {
+                // The session stays open, unlike in the preview: the audit
+                // rows of the change and of each revoked boot PIN read from
+                // it how the user signed in.
+                $body = ImageEngineChange::change($id, $this->_postedEngine(), $this->_postedEngineToken());
+                Audit::record(
+                    ImageEngineChange::auditRow(
+                        $id,
+                        (string)$Image->get('name'),
+                        $body['from'],
+                        $body['engine']
+                    )
+                );
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    $body + [
+                        'title' => _('Change Imaging Engine'),
+                        'msg' => ImagingEngine::WIM === $body['engine']
+                            ? _('Imaging engine changed. Capture or import the image before you deploy it.')
+                            : _('Imaging engine changed. Capture the image before you deploy it.')
+                    ]
+                ];
+            }
+        );
+    }
+    /**
+     * The engine that the dialog posts. A method of its own, as
+     * _postedWimIndex() is.
+     *
+     * @return string '' when it is missing or a list, which is no engine
+     */
+    protected function _postedEngine()
+    {
+        return (string)filter_input(INPUT_POST, 'engine');
+    }
+    /**
+     * The token of the enginepreview answer. A method of its own, as
+     * _postedWimIndex() is.
+     *
+     * @return string '' when it is missing
+     */
+    protected function _postedEngineToken()
+    {
+        return (string)filter_input(INPUT_POST, 'token');
+    }
+    /**
+     * The posted index, or a refusal.
+     *
+     * @throws \Exception code 400
+     *
+     * @return int
+     */
+    private function _requiredWimIndex()
+    {
+        $index = $this->_postedWimIndex();
+        if ($index < 1) {
+            throw new \Exception(
+                _('index must be a whole number, 1 or more.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        return $index;
+    }
+    /**
+     * The index an Import click posts. A method of its own so a test can
+     * post one without a web server, as _postedImageID() is.
+     *
+     * @return int 0 when it is no whole number
+     */
+    protected function _postedWimIndex()
+    {
+        return (int)filter_input(INPUT_POST, 'index', FILTER_VALIDATE_INT);
+    }
+    /**
+     * The name of the new image. A method of its own, as _postedWimIndex().
+     *
+     * @return string
+     */
+    protected function _postedWimName()
+    {
+        return (string)filter_input(INPUT_POST, 'name');
+    }
+    /**
+     * The fileId of the Read file answer, as a click on Import or on New
+     * image from this edition posts it. A method of its own, as
+     * _postedWimIndex() is.
+     *
+     * @return string '' when it is missing, which matches no file
+     */
+    protected function _postedWimFileId()
+    {
+        return (string)filter_input(INPUT_POST, 'fileId');
+    }
+    /**
      * Dispatch anchor for sub=verifyimage. A GET never does the work.
      *
      * FOGPageManager::render() looks the BASE method up first, so a sub that
@@ -2096,6 +3019,11 @@ class ImageManagement extends FOGPage
                     _('No such image.'),
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
+            }
+            // No files to verify (#3690).
+            $reason = ImagingEngine::dataRefusal($Image, false);
+            if ('' !== $reason) {
+                throw new \Exception($reason, HTTPResponseCodes::HTTP_CONFLICT);
             }
             ImageIntegrity::request($id);
             // The request is the one thing an administrator does in the
@@ -2605,7 +3533,7 @@ class ImageManagement extends FOGPage
         echo self::$FOGCloseBox;
         echo '</div>';
         echo '</div>';
-        echo '<div class="card-body">';
+        echo '<div class="card-body" id="image-info-srvsize">';
         echo self::formatByteSize($this->obj->get('srvsize'));
         echo '</div>';
         echo '</div>';
@@ -2666,15 +3594,167 @@ class ImageManagement extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Image update failed!'));
                 }
+                // Another path clears the import. The user has image.edit,
+                // as the WIM File tab asks.
+                if ('image-general' === $tab && ImagingEngine::WIM === $this->obj->get('engine')) {
+                    $this->editPostReveal = ['wimFile' => $this->_wimPlace()];
+                }
             }
         );
     }
     /**
-     * Creates the session create form modal elements.
+     * The image select of the forms that make a multicast (#3730).
+     *
+     * It has no WIM image: ImagingEngine refuses a multicast of one. The
+     * server still checks the image that a form posts.
+     *
+     * @param mixed $imageID The image to select. A WIM image is not selected.
      *
      * @return string
      */
+    public static function multicastImageSelect($imageID): string
+    {
+        $offered = array_map('intval', (array)Route::getIds('image', ['engine' => ImagingEngine::PARTCLONE]));
+        // buildSelectBox() keeps the selected image in the list, and reads an
+        // empty filter as no filter.
+        return (new ImageManager())->buildSelectBox(
+            ImagingEngine::WIM === (new Image((int)$imageID))->get('engine') ? '' : $imageID,
+            'image',
+            'name',
+            $offered ?: [0]
+        );
+    }
+    /** Generation options keyed by the image selected in the native form. */
+    public static function multicastGenerationSelect(): string
+    {
+        $catalog = [];
+        $archives = new ImageArchiveManager();
+        $offered = [];
+        foreach (Route::getList('image', ['isEnabled' => 1]) as $image) {
+            $id = (int)$image->id;
+            if (!Authorization::objectInScope('image', $id)) {
+                continue;
+            }
+            $choices = $archives->deploymentChoices($id);
+            if ($choices) {
+                $offered[$id] = $choices;
+            }
+        }
+        $sizes = (new ImageManifestFileManager())->generationSizes(array_keys($offered));
+        foreach ($offered as $id => $choices) {
+            foreach ($archives->forImage($id) as $archive) {
+                $generation = $archive['generation'];
+                if (!array_key_exists($generation, $choices)) {
+                    continue;
+                }
+                // The size of the files a client gets, from the manifest.
+                // iaBytes is only what the archive added to the chunk store.
+                // The status is the Generations tab's "Checked against".
+                $size = $sizes[$id][$generation] ?? null;
+                $catalog[$id]['archive:' . $generation] = ImageArchiveManager::multicastOption(
+                    $generation,
+                    $choices[$generation],
+                    $size,
+                    [
+                        $archive['created'],
+                        null === $size ? '' : self::formatByteSize($size),
+                        $archive['label'],
+                        null === $size ? '' : _('Checked against: capture manifest'),
+                    ]
+                );
+            }
+        }
+        $select = self::selectForm('archiveGeneration', ['current' => _('Current')], 'current', true);
+        return str_replace(
+            '<select ',
+            '<select data-multicast-generations="' . \Initiator::e(json_encode($catalog, JSON_THROW_ON_ERROR)) . '" ',
+            $select
+        );
+    }
+
+    /**
+     * May the user create a named multicast session? The two checks of the
+     * create post: the permission of the image multicast POST, and the
+     * Multi-Cast task type sessionCreate() asserts.
+     *
+     * @return bool
+     */
+    public static function mayCreateSession(): bool
+    {
+        return self::mayPost('image', 'multicast')
+            && Authorization::canTaskType(TaskType::MULTICAST);
+    }
+
+    /**
+     * Does Tasks > Active Multicast Tasks give the user all that the old
+     * Multicast Image page gave: see the sessions and cancel them? Only then
+     * does that page give way to the tab.
+     *
+     * @return bool
+     */
+    public static function tasksTabReplacesPage(): bool
+    {
+        return Authorization::can(
+            Authorization::resolvePagePermission('task', 'activemulticast', false)
+        ) && self::mayPost('task', 'activemulticast');
+    }
+
+    /**
+     * The empty create session dialog of the image list, the image edit page
+     * and the Tasks tab. $.registerSessionCreate() fetches the form into it
+     * each time it opens.
+     *
+     * @return string
+     */
+    public static function sessionCreateDialog(): string
+    {
+        return self::makeModal(
+            'session-create-modal',
+            _('Create new Session Task'),
+            '<div id="session-create-holder"></div>',
+            self::makeButton(
+                'session-create-dismiss',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'session-create-confirm',
+                _('Create'),
+                'btn btn-outline-secondary float-end',
+                'type="button"'
+            ),
+            '',
+            'success'
+        );
+    }
+
+    /**
+     * The create session form alone, for the dialog above.
+     *
+     * @return void
+     */
     public function sessionCreateModal()
+    {
+        // The permission gate asks image.task of this sub; the post also
+        // asks for the task type.
+        if (!Authorization::canTaskType(TaskType::MULTICAST)) {
+            $this->jsonSend(HTTPResponseCodes::HTTP_FORBIDDEN, json_encode(
+                [
+                    'error' => _('You do not have permission to do that.'),
+                    'title' => _('Session Create Fail')
+                ]
+            ));
+        }
+        echo $this->_sessionCreateForm();
+    }
+
+    /**
+     * Creates the session create form.
+     *
+     * @return string
+     */
+    private function _sessionCreateForm()
     {
         $sessionname = filter_input(INPUT_POST, 'sessionname');
         $sessioncount = filter_input(INPUT_POST, 'sessioncount');
@@ -2686,9 +3766,7 @@ class ImageManagement extends FOGPage
         );
         $image = filter_input(INPUT_POST, 'image');
 
-        $images = (new ImageManager())->buildSelectBox(
-            $image
-        );
+        $images = self::multicastImageSelect($image);
 
         $labelClass = 'col-sm-3 col-form-label';
 
@@ -2738,6 +3816,8 @@ class ImageManagement extends FOGPage
                 'image',
                 _('Session Image')
             ) => $images,
+            self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))
+                => self::multicastGenerationSelect(),
             self::makeLabel(
                 $labelClass,
                 'shutdown',
@@ -2756,6 +3836,13 @@ class ImageManagement extends FOGPage
                 $shutdown
             )
         ];
+        $siteField = self::_sessionSiteField(
+            (string)filter_input(INPUT_POST, 'sessionsite')
+        );
+        if ('' !== $siteField) {
+            $fields[self::makeLabel($labelClass, 'sessionsite', _('Session Site'))]
+                = $siteField;
+        }
         self::$HookManager
             ->processEvent(
                 'IMAGE_MULTICAST_SESSION_FIELDS',
@@ -2770,9 +3857,8 @@ class ImageManagement extends FOGPage
         echo self::makeFormTag(
             '',
             'session-create-form',
-            self::makeTabUpdateURL(
-                'session-create'
-            ),
+            // Named in full: the form is also fetched for other pages.
+            '../management/index.php?node=image&sub=multicast&tab=session-create',
             'post',
             'application/x-www-form-urlencoded',
             true
@@ -2848,6 +3934,9 @@ class ImageManagement extends FOGPage
         // unrecorded architecture on either side is ordinary on an upgraded
         // server, and canRun() treats it as compatible rather than as a fault,
         // so those rows must reach the filter to be dismissed by it.
+        //
+        // Both queries name only the hosts the person may see (#3414).
+        $hostScope = Authorization::scopedObjectWhere('host', '`hosts`.`hostID`');
         $rows = self::$DB->query(
             "SELECT `hosts`.`hostID` AS `id`, `hosts`.`hostName` AS `host`, "
             . "`ha`.`archName` AS `hostArch`, "
@@ -2860,6 +3949,7 @@ class ImageManagement extends FOGPage
             . "ON `ha`.`archID` = `hosts`.`hostArchID` "
             . "LEFT OUTER JOIN `architectures` `ia` "
             . "ON `ia`.`archID` = `images`.`imageArchID` "
+            . (null === $hostScope ? '' : "WHERE ($hostScope) ")
             . "ORDER BY `hosts`.`hostName`"
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $rows = is_array($rows) ? $rows : [];
@@ -2874,6 +3964,8 @@ class ImageManagement extends FOGPage
             . "FROM `images` "
             . "LEFT OUTER JOIN `hosts` "
             . "ON `hosts`.`hostImage` = `images`.`imageID` "
+            // On the join, so an image with no visible host still shows.
+            . (null === $hostScope ? '' : "AND ($hostScope) ")
             . "LEFT OUTER JOIN `architectures` `ia` "
             . "ON `ia`.`archID` = `images`.`imageArchID` "
             . "GROUP BY `images`.`imageID`, `images`.`imageName`, "
@@ -3039,11 +4131,13 @@ class ImageManagement extends FOGPage
             echo '</tr>';
         }
         echo '</tbody></table>';
-        echo self::makeButton(
-            'architectures-send',
-            _('Update'),
-            'btn btn-primary float-end'
-        );
+        if (self::mayPost('image', 'architectures')) {
+            echo self::makeButton(
+                'architectures-send',
+                _('Update'),
+                'btn btn-primary float-end'
+            );
+        }
         echo '</div></div>';
         echo '</form>';
 
@@ -3108,6 +4202,7 @@ class ImageManagement extends FOGPage
         );
         $valid = ['both', 'host', 'image'];
         $saved = 0;
+        $failed = 0;
         foreach ($access as $id => $value) {
             $id = (int)$id;
             // A value outside the enum is skipped rather than clamped to a
@@ -3115,26 +4210,37 @@ class ImageManagement extends FOGPage
             // warning, and '' matches neither side of the pickable() query,
             // so a typo'd POST would quietly remove an architecture from both
             // pickers with nothing on screen to say why.
-            if ($id < 1 || !in_array($value, $valid, true)) {
-                continue;
-            }
+            // It counts as not saved, and so does a row that is gone.
             $Arch = new Architecture($id);
-            if (!$Arch->isValid()) {
+            if ($id < 1 || !in_array($value, $valid, true) || !$Arch->isValid()) {
+                $failed++;
                 continue;
             }
             $Arch->set('access', $value);
             if (array_key_exists($id, $descriptions)) {
                 $Arch->set('description', trim((string)$descriptions[$id]));
             }
-            $Arch->save();
-            $saved++;
+            $Arch->save() ? $saved++ : $failed++;
         }
-        self::setMessage(
-            sprintf(_('%d architecture(s) updated.'), $saved),
-            _('Architectures'),
-            'success'
+        header('Content-type: application/json');
+        self::jsonSend(
+            $failed || $saved < 1
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_ACCEPTED,
+            json_encode(
+                $failed || $saved < 1
+                ? [
+                    'error' => $failed
+                        ? sprintf(_('%d architecture(s) could not be saved.'), $failed)
+                        : _('No architecture was sent, so nothing was saved.'),
+                    'title' => _('Architectures')
+                ]
+                : [
+                    'msg' => sprintf(_('%d architecture(s) updated.'), $saved),
+                    'title' => _('Architectures')
+                ]
+            )
         );
-        self::redirect('../management/index.php?node=image&sub=architectures');
     }
     /**
      * One summary tile on the architectures page.
@@ -3200,6 +4306,11 @@ class ImageManagement extends FOGPage
      */
     public function multicast()
     {
+        // 302, not 308: it depends on the user's permissions.
+        if (self::tasksTabReplacesPage()) {
+            self::redirect('?node=task&sub=activemulticast', 302);
+            return;
+        }
         $this->title = _('Multicast');
 
         // This is for the actual current tasks.
@@ -3215,6 +4326,10 @@ class ImageManagement extends FOGPage
             ['width' => 5],
             []
         ];
+        if (SiteScope::sitesInUse()) {
+            $this->headerData[] = _('Site');
+            $this->attributes[] = [];
+        }
 
         echo '<!-- Create New Multicast Session -->';
         echo '<div id="multicastsessions">';
@@ -3226,11 +4341,15 @@ class ImageManagement extends FOGPage
             )
             . '" ';
 
-        $buttons = self::makeButton(
-            'session-create',
-            _('Create'),
-            'btn btn-primary float-end'
-        );
+        $buttons = '';
+        // sessionCreate() needs the Multi-Cast task type.
+        if (Authorization::canTaskType(TaskType::MULTICAST)) {
+            $buttons .= self::makeButton(
+                'session-create',
+                _('Create'),
+                'btn btn-primary float-end'
+            );
+        }
 
         $buttons .= self::makeButton(
             'session-cancel',
@@ -3289,7 +4408,7 @@ class ImageManagement extends FOGPage
         $buttons .= self::makeModal(
             'createModal',
             _('Create new Session Task'),
-            $this->sessionCreateModal(),
+            $this->_sessionCreateForm(),
             $modalCreateBtns,
             '',
             'success'
@@ -3337,13 +4456,25 @@ class ImageManagement extends FOGPage
         if (!$image) {
             throw new \Exception(_('Please choose an image'));
         }
+        // The id comes from the browser: checked like the image page.
+        Authorization::requirePageObjectScope('image', $image);
         $Image = new Image($image);
         if (!$Image->isValid()) {
             throw new \Exception(
                 _('Please select a valid image')
             );
         }
-        ImagingEngine::assertAllowed($Image, true);
+        // As the host and group forms do, for Current and for an archive.
+        if (!$Image->get('isEnabled')) {
+            throw new \FOG\Exception\DeployRefused(_('Image is not enabled'));
+        }
+        $generation = HostManagement::archiveGenerationFor(self::requestParam('archiveGeneration', 'current'), false, true);
+        // For Current and for an archived generation: the user must be able to
+        // see the image the session sends.
+        Authorization::requirePageObjectScope('image', $image);
+        if (null === $generation) {
+            ImagingEngine::assertAllowed($Image, true);
+        }
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
         }
@@ -3356,7 +4487,18 @@ class ImageManagement extends FOGPage
         MulticastSession::assertCapacity();
         $StorageGroup = $Image->getStorageGroup();
         $StorageNode = $StorageGroup->getMasterStorageNode();
-        return (new MulticastSession())
+        if (null !== $generation) {
+            // No host here, so no site node: the master, else the holder.
+            $holder = MulticastSession::archiveHolderTarget(
+                $Image,
+                $StorageNode,
+                (new ImageArchiveManager())->deploymentNodeIDs($image, $generation)
+            );
+            if ($holder) {
+                list($StorageGroup, $StorageNode) = $holder;
+            }
+        }
+        $session = (new MulticastSession())
             ->set('name', $sessionname)
             ->set('port', MulticastSession::allocatePort())
             ->set('image', $Image->get('id'))
@@ -3374,7 +4516,96 @@ class ImageManagement extends FOGPage
             ->set('storagegroupID', $StorageGroup->get('id'))
             ->set('clients', -2)
             ->set('maxwait', $sessiontimeout)
-            ->set('shutdown', $sessionshutdown);
+            ->set('shutdown', $sessionshutdown)
+            ->set(
+                'siteID',
+                self::_sessionSite((string)filter_input(INPUT_POST, 'sessionsite'))
+            );
+        if (null !== $generation) {
+            $session->set('nodeID', $StorageNode->get('id'))->set('archiveGeneration', $generation);
+        }
+        return $session;
+    }
+    /**
+     * The site control of the create form (#3535), '' when there is none. A
+     * user limited to one site sees it as text, a user limited to several
+     * picks one of them, and any other user may also pick all sites.
+     *
+     * @param string $selected The value posted back.
+     *
+     * @return string
+     */
+    private static function _sessionSiteField(string $selected): string
+    {
+        if (!SiteScope::sitesInUse()) {
+            return '';
+        }
+        $names = MulticastSession::siteNames();
+        $mine = MulticastSession::limitedSites();
+        if (null !== $mine) {
+            $names = array_intersect_key($names, array_flip($mine));
+            if (count($names) < 2) {
+                return $names
+                    ? '<p class="form-control-plaintext" id="sessionsite">'
+                        . \Initiator::e((string)reset($names)) . '</p>'
+                    : '';
+            }
+        }
+        $options = sprintf(
+            '<option value="">%s</option>',
+            \Initiator::e(
+                null === $mine ? _('All sites') : _('Please select a site')
+            )
+        );
+        foreach ($names as $id => $name) {
+            $options .= sprintf(
+                '<option value="%d"%s>%s</option>',
+                $id,
+                (string)$id === $selected ? ' selected' : '',
+                \Initiator::e($name)
+            );
+        }
+        return sprintf(
+            '<select class="form-control sessionsite-input" id="sessionsite" '
+            . 'name="sessionsite"%s>%s</select>',
+            null === $mine ? '' : ' required',
+            $options
+        );
+    }
+    /**
+     * The site of the session the form creates (#3535). Null is all sites.
+     *
+     * @param string $posted The posted site.
+     *
+     * @throws \Exception When the user may not name that site.
+     *
+     * @return int|null
+     */
+    private static function _sessionSite(string $posted): ?int
+    {
+        if (!SiteScope::sitesInUse()) {
+            return null;
+        }
+        $mine = MulticastSession::writerSites();
+        $site = ctype_digit($posted) ? (int)$posted : 0;
+        if (null === $mine) {
+            if ('' === $posted || $site === SiteScope::catchAllID()) {
+                return null;
+            }
+            if (isset(MulticastSession::siteNames()[$site])) {
+                return $site;
+            }
+        } else {
+            // One site needs no choice: the form shows it as text. A user
+            // with no site, or several, is refused when none is posted.
+            if ('' === $posted || !$mine) {
+                return MulticastSession::unnamedSite();
+            }
+            if (in_array($site, $mine, true)) {
+                return $site;
+            }
+        }
+        throw new \Exception(_('Please select a valid site'));
     }
     /**
      * Cancels the selected/passed sessions.
@@ -3390,27 +4621,30 @@ class ImageManagement extends FOGPage
         self::$HookManager->processEvent(
             'IMAGE_MULTICAST_TASK_CANCEL'
         );
-        if (isset($_POST['cancelconfirm'])) {
-            $tasks = filter_input_array(
-                INPUT_POST,
-                [
-                    'tasks' => [
-                        'flags' => FILTER_REQUIRE_ARRAY
-                    ]
+        try {
+            self::requireCancelConfirm();
+        } catch (\Exception $e) {
+            self::sendFail($e, _('Session Cancel Fail'));
+        }
+        $tasks = filter_input_array(
+            INPUT_POST,
+            [
+                'tasks' => [
+                    'flags' => FILTER_REQUIRE_ARRAY
                 ]
+            ]
+        );
+        $tasks = $tasks['tasks'];
+        // Every session first: one out of scope refuses the request.
+        Authorization::requirePageObjectScopeMass(
+            'host',
+            Route::rowHostIDs('multicastsession', (array)$tasks)
+        );
+        if (!(new MulticastSessionManager())->cancel($tasks)) {
+            self::sendFail(
+                new \Exception(_('The cancel did not finish. Try again.')),
+                _('Session Cancel Fail')
             );
-            $tasks = $tasks['tasks'];
-            // Every session first: one out of scope refuses the request.
-            Authorization::requirePageObjectScopeMass(
-                'host',
-                Route::rowHostIDs('multicastsession', (array)$tasks)
-            );
-            if (!(new MulticastSessionManager())->cancel($tasks)) {
-                self::sendFail(
-                    new \Exception(_('The cancel did not finish. Try again.')),
-                    _('Session Cancel Fail')
-                );
-            }
         }
     }
     /**
@@ -3428,8 +4662,11 @@ class ImageManagement extends FOGPage
         global $tab;
 
         $serverFault = false;
+        $titleFail = _('Multicast Session Fail');
         try {
             switch ($tab) {
+                default:
+                    throw new \Exception(_('The request names no action.'));
                 case 'session-create':
                     $msgSuccess = _('Session created!');
                     $titleSuccess = _('Session Create Success');
@@ -3440,7 +4677,20 @@ class ImageManagement extends FOGPage
                     MulticastSession::withPortLock(
                         function () use (&$serverFault) {
                             $MulticastSession = $this->sessionCreate();
-                            if (!$MulticastSession->save()) {
+                            $generation = $MulticastSession->archiveGeneration();
+                            if (null !== $generation) {
+                                $node = $MulticastSession->siteNode();
+                                if (null === $node) {
+                                    throw new \FOG\Exception\DeployRefused(_('The multicast sender is unavailable'));
+                                }
+                                $serverFault = true;
+                                try {
+                                    $MulticastSession->saveArchived($node, $generation);
+                                } catch (\FOG\Exception\DeployRefused $refused) {
+                                    $serverFault = false;
+                                    throw $refused;
+                                }
+                            } elseif (!$MulticastSession->save()) {
                                 $serverFault = true;
                                 throw new \Exception(_('Failed to create Session'));
                             }
@@ -3471,11 +4721,16 @@ class ImageManagement extends FOGPage
             $code = 201;
             $hook = 'IMAGE_MULTICAST_SESSION_SUCCESS';
         } catch (\Exception $e) {
+            // Before the status: a server fault sets $serverFault here.
+            $error = self::taskFailureText($e, $serverFault);
             $code = ($serverFault ? 500 : 400);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'IMAGE_MULTICAST_SESSION_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => $titleFail
                 ]
             );
@@ -3544,6 +4799,27 @@ class ImageManagement extends FOGPage
         );
     }
     /**
+     * The Site column of a session grid, for this page and the Tasks tab. A
+     * user limited to sites reads the name of their own sites only.
+     *
+     * @return array
+     */
+    public static function sessionSiteColumn(): array
+    {
+        $names = MulticastSession::siteNames();
+        $mine = MulticastSession::limitedSites();
+        if (null !== $mine) {
+            $names = array_intersect_key($names, array_flip($mine));
+        }
+        return [
+            'db' => 'msSiteID',
+            'dt' => 'sitename',
+            'formatter' => function ($siteID) use ($names) {
+                return $siteID ? ($names[(int)$siteID] ?? '') : _('All sites');
+            }
+        ];
+    }
+    /**
      * Get the current active tasks.
      *
      * @return void
@@ -3552,22 +4828,23 @@ class ImageManagement extends FOGPage
     {
         header('Content-type: application/json');
 
-        $queued = self::fastmerge(
-            (array)self::getProgressState(),
-            (array)self::getQueuedStates()
-        );
-        $queuedStates = implode(',', $queued);
-
         $join = [
-            'LEFT OUTER JOIN `taskStates` ON '
-            . '`multicastSessions`.`msState` = `taskStates`.`tsID` '
-            . " AND `multicastSessions`.`msState` IN ($queuedStates)",
             'INNER JOIN `images` ON '
             . '`multicastSessions`.`msImage` = `images`.`imageID`'
-            . " AND `multicastSessions`.`msImage` = '"
-            . $this->obj->get('id')
-            . "'"
         ];
+        // The page is for every image, so the list is too (#3527).
+        $where = '`multicastSessions`.`msState` IN ('
+            . implode(',', array_map('intval', MulticastSession::activeStates()))
+            . ')';
+        $imageScope = Authorization::scopedObjectWhere('image', '`images`.`imageID`');
+        if ($imageScope) {
+            $where .= " AND ($imageScope)";
+        }
+        // The rule of sessionCancel(), for a user who may not see every host.
+        $sessionScope = MulticastSession::scopeWhere(false);
+        if (null !== $sessionScope) {
+            $where .= " AND $sessionScope";
+        }
 
         // The multicast sessions datatable renders the image link from
         // row.imageid / row.imagename, which come from the joined images
@@ -3583,13 +4860,21 @@ class ImageManagement extends FOGPage
                 'dt' => 'imagename'
             ]
         ];
+        if (SiteScope::sitesInUse()) {
+            $columns[] = self::sessionSiteColumn();
+        }
 
         return $this->obj->getItemsList(
             'multicastsession',
             '',
             $join,
+            $where,
+            $columns,
             '',
-            $columns
+            '',
+            // sprintf() reads this one, so a % of a plugin's scope is doubled.
+            "SELECT COUNT(`%s`) FROM `%s` {$join[0]} WHERE "
+                . str_replace('%', '%%', $where)
         );
     }
     /**

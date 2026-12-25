@@ -45,8 +45,8 @@ class System
         // must not be in the merge surface.
         //
         // It was tracked until GH-1513, and that is what made a busy
-        // afternoon unworkable. FOG_VERSION is `git rev-list master..HEAD
-        // --count`, so it differs per branch while living on one line: any
+        // afternoon unworkable. FOG_VERSION ends in a commit
+        // count, so it differs per branch while living on one line: any
         // two branches open at once conflicted on it. The quantity is also
         // self-perturbing -- bringing a branch up to date adds a commit,
         // which moves the count, which earns another rewrite, which has to be
@@ -72,6 +72,16 @@ class System
         }
         if (!defined('FOG_CHANNEL')) {
             define('FOG_CHANNEL', 'Stable');
+        }
+        // The installed commit and its Unix time. A git checkout, a shallow
+        // clone included, has them in the generated commit.php. git archive
+        // (a GitHub download) fills them into archive-commit.php.
+        $commit = dirname(__DIR__, 2) . '/commons/commit.php';
+        if (is_readable($commit)) {
+            include_once $commit;
+        }
+        if (!defined('FOG_COMMIT')) {
+            include_once dirname(__DIR__, 2) . '/commons/archive-commit.php';
         }
         // FROZEN at 570 (#2894). This is the positional cutoff: the number of
         // steps in commons/schema.php, and no step is added there on any
@@ -118,13 +128,13 @@ class System
         // given FOG release ships a known iPXE -- the installer uses this both
         // to pick the download and to check out the matching source when an
         // HTTPS install has to rebuild with its own CA.
-        define('FOG_IPXE_VERSION', 'v2.0.0-fog.14');
+        define('FOG_IPXE_VERSION', 'v2.0.0-fog.15');
         // ADR 0009: the bundled plugins live in FOGProject/fog-plugins and are
         // no longer committed here. Same shape as the iPXE pin above -- the
         // installer reads this to pick which release to download, so a given
         // FOG release ships a known set of plugins rather than whatever the
         // default branch held on the day someone installed.
-        define('FOG_PLUGINS_VERSION', 'v1.6.45');
+        define('FOG_PLUGINS_VERSION', 'v1.6.55');
         // The udpcast source lives in FOGProject/udpcast. The installer
         // builds udp-sender from this release (configureUDPCast).
         define('FOG_UDPCAST_VERSION', 'v20250223-fog.1');

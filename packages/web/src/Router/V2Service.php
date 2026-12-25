@@ -20,6 +20,8 @@ use FOG\Exception\WebhookProblem;
 use FOG\Items\BootPin;
 use FOG\Items\Plugin;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
 use FOG\Webhook\Endpoints;
 use FOG\Webhook\EventBody;
 
@@ -450,7 +452,7 @@ final class V2Service extends FOGBase
      */
     private static function _withSecret($class, $id, $secret)
     {
-        return V2Entity::one($class, RouteRead::_newEntity($class, $id)) + [self::SECRETS[$class] => (string)$secret];
+        return V2Entity::answer($class, $id) + [self::SECRETS[$class] => (string)$secret];
     }
     /**
      * Mints an enrollment token through the v1 service.
@@ -654,9 +656,11 @@ final class V2Service extends FOGBase
         RouteImages::imageGenerationDelete($entity->get('imageID'), $entity->get('generation'));
 
         // Not read again: the image service can have removed the row already.
+        // It has no tag then.
+        $tags = V2Entity::tags($class, [(int)$entity->get('id')]);
         $entity->set('state', 'deleting');
 
-        return [HTTPResponseCodes::HTTP_ACCEPTED, V2Entity::one($class, $entity), []];
+        return [HTTPResponseCodes::HTTP_ACCEPTED, V2Entity::one($class, $entity, $tags), []];
     }
     /**
      * Runs one action on an object the caller may see.
@@ -705,24 +709,111 @@ final class V2Service extends FOGBase
 
                 return self::_delivery($id);
             case 'verify':
+                // No files to verify (#3690).
+                $reason = ImagingEngine::dataRefusal($entity, false);
+                if ('' !== $reason) {
+                    throw RouteProblem::coded(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', $reason);
+                }
                 ImageIntegrity::request($id);
                 Audit::record(ImageIntegrity::requestAuditRow($id, $entity->get('name')));
 
                 return [HTTPResponseCodes::HTTP_ACCEPTED, null, []];
-            case 'install':
-                try {
-                    RouteSystem::pluginInstall($id);
-                } catch (RouteProblem $e) {
-                    // The request is right: the state of the plugin refuses it.
-                    if (HTTPResponseCodes::HTTP_BAD_REQUEST !== $e->getCode()) {
-                        throw $e;
-                    }
-                    throw RouteProblem::coded(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', $e->text());
+            case 'readWim':
+                $body = self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                    return RouteImages::imageWim($id);
+                });
+                $body['editions'] = array_map(static function ($edition) {
+                    return [
+                        'index' => $edition['index'],
+                        'name' => $edition['name'],
+                        'edition' => $edition['edition'],
+                        'architecture' => $edition['arch'],
+                        'appliedBytes' => $edition['appliedBytes'],
+                        'refusal' => $edition['refusal'],
+                    ];
+                }, $body['editions']);
+
+                return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
+            case 'importWim':
+                $given = RouteRequest::_requestObject();
+                $errors = self::_closedBody($given, ['index' => 'integer', 'fileId' => 'string']);
+                if (!property_exists($given, 'index')) {
+                    $errors[] = V2Entity::fieldError('index', 'validation.required', _('This field is required.'));
                 }
+                if (count($errors)) {
+                    throw V2Entity::refuse($errors);
+                }
+                RouteRequest::useBody($given);
+                // A 400 is about the index: below 1, or not in the file.
+                $body = self::_asField('index', HTTPResponseCodes::HTTP_BAD_REQUEST, static function () use ($id) {
+                    return self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                        return RouteImages::imageWimImport($id);
+                    });
+                });
+
+                return [HTTPResponseCodes::HTTP_ACCEPTED, $body, []];
+            case 'createWimEdition':
+                $given = RouteRequest::_requestObject();
+                $errors = self::_closedBody($given, ['name' => 'string', 'index' => 'integer']);
+                foreach (['name', 'index'] as $field) {
+                    if (!property_exists($given, $field)) {
+                        $errors[] = V2Entity::fieldError($field, 'validation.required', _('This field is required.'));
+                    }
+                }
+                $refusal = is_string($given->name ?? null) ? WimEdition::nameRefusal($given->name) : '';
+                if ('' !== $refusal) {
+                    $errors[] = V2Entity::fieldError('name', 'validation.invalid', $refusal);
+                }
+                if (count($errors)) {
+                    throw V2Entity::refuse($errors);
+                }
+                RouteRequest::useBody($given);
+                // The name is checked, so a 400 is about the index.
+                $body = self::_asField('index', HTTPResponseCodes::HTTP_BAD_REQUEST, static function () use ($id) {
+                    return self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                        return RouteImages::imageWimEdition($id);
+                    });
+                });
+
+                return [HTTPResponseCodes::HTTP_CREATED, $body, []];
+            case 'previewEngine':
+                $body = self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                    return RouteImages::imageEngine($id);
+                });
+
+                return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
+            case 'changeEngine':
+                $given = RouteRequest::_requestObject();
+                $errors = self::_closedBody($given, ['engine' => 'string', 'token' => 'string']);
+                foreach (['engine', 'token'] as $field) {
+                    if (!property_exists($given, $field)) {
+                        $errors[] = V2Entity::fieldError($field, 'validation.required', _('This field is required.'));
+                    }
+                }
+                if ('' === ($given->token ?? null)) {
+                    $errors[] = V2Entity::fieldError('token', 'validation.invalid', _('token must be the text that the preview gave.'));
+                }
+                if (count($errors)) {
+                    throw V2Entity::refuse($errors);
+                }
+                RouteRequest::useBody($given);
+                // The token is checked, so a 400 is about the engine.
+                $body = self::_asField('engine', HTTPResponseCodes::HTTP_BAD_REQUEST, static function () use ($id) {
+                    return self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                        return RouteImages::imageEngineChange($id);
+                    });
+                });
+
+                return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
+            case 'install':
+                // The request is right: the state of the plugin refuses it.
+                self::_asConflict(HTTPResponseCodes::HTTP_BAD_REQUEST, static function () use ($id) {
+                    RouteSystem::pluginInstall($id);
+                });
 
                 return [
                     HTTPResponseCodes::HTTP_SUCCESS,
-                    V2Entity::one('plugin', RouteRead::_newEntity('plugin', $id)),
+                    V2Entity::answer('plugin', $id),
                     []
                 ];
             case 'uploadSnapinFiles':
@@ -775,7 +866,7 @@ final class V2Service extends FOGBase
     {
         return [
             HTTPResponseCodes::HTTP_ACCEPTED,
-            V2Entity::one('webhookdelivery', RouteRead::_newEntity('webhookdelivery', $id)),
+            V2Entity::answer('webhookdelivery', $id),
             []
         ];
     }
@@ -800,6 +891,26 @@ final class V2Service extends FOGBase
                 ]);
             }
             throw RouteProblem::coded($e->status, $e->problemCode, $e->getMessage());
+        }
+    }
+    /**
+     * Calls a v1 service whose refusal with one status is about the stored
+     * state, and makes that refusal the v2 conflict.
+     *
+     * @param int      $status The status.
+     * @param callable $work   The call.
+     *
+     * @return mixed What the call returned.
+     */
+    private static function _asConflict($status, callable $work)
+    {
+        try {
+            return $work();
+        } catch (RouteProblem $e) {
+            if ($status !== $e->getCode()) {
+                throw $e;
+            }
+            throw RouteProblem::coded(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', $e->text());
         }
     }
     /**

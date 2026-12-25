@@ -15,6 +15,7 @@ use FOG\Agent\DirectoryJoin;
 use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
 use FOG\Boot\WinpeConfig;
+use FOG\Exception\DeployRefused;
 use FOG\Items\MulticastSession;
 use FOG\Net\ContentToken;
 use FOG\Net\FirmwareCache;
@@ -27,6 +28,7 @@ use FOG\Util\DebugSshKeys;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
 
 /**
  * Hostinfo returns the host information
@@ -54,7 +56,9 @@ try {
     //if (FOGCore::$useragent) {
     //    throw new Exception(_('Cannot view from browser'));
     //}
-    if (!$Task->isValid()) {
+    // Before the token is read: a temporary maintenance host has its variables
+    // on the kernel line and gets nothing here for its MAC (#3146).
+    if (FOGCore::$Host->isMaintenanceOnly() || !$Task->isValid()) {
         throw new \Exception(_('Invalid tasking!'));
     }
     $hosttoken = filter_input(INPUT_POST, 'hosttoken');
@@ -123,10 +127,19 @@ try {
         $runner = ImagingEngine::runnerFromRequest();
         if ($archived) {
             ArchiveUnicast::assertRunner($runner);
-        } else {
-            ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner);
+        } elseif (!$TaskType->isMulticast()) {
+            ImagingEngine::assertAllowed($Image, false, $runner, (bool)$TaskType->isCapture());
+            // The file of a task of an edition can change after the task was
+            // made (#3571).
+            $reason = WimEdition::taskRefusal($Task, $Image);
+            if ('' !== $reason) {
+                throw new DeployRefused($reason);
+            }
         }
     }
+    // The image that a person sees for this task: the edition (#3571).
+    // Everything else in this reply is for the file.
+    $ShownImage = WimEdition::isTask($Task) ? WimEdition::shownImage($Task) : null;
     if ($TaskType->isInitNeededTasking()) {
         if ($TaskType->isMulticast()) {
             $ids = Route::getList(
@@ -140,17 +153,30 @@ try {
 
             $MulticastSession = new MulticastSession(FOGCore::maxId($msIDs));
             if (!$MulticastSession->isValid()) {
+                // With no session there is no archived snapshot to apply.
+                ImagingEngine::assertAllowed($Image, true, $runner);
                 throw new \Exception(_('Invalid Multicast Session'));
             }
             // The same image the boot menu names: the stream's. The helper
             // only sets the values, so save the task when the image changed.
+            $archiveMulticast = null !== $MulticastSession->archiveGeneration();
+            if ($archiveMulticast) {
+                ArchiveUnicast::assertRunner($runner);
+                // With the task, a client that is finishing after the session
+                // completed is still answered.
+                $archive = $MulticastSession->archivedSource(null, (int)$Task->get('id'));
+            } else {
+                ImagingEngine::assertAllowed($Image, true, $runner);
+            }
             $TaskImage = $Image;
             $Image = BootMenuBase::reconcileMulticastImage(
                 $Task,
                 $MulticastSession,
                 $Image
             );
-            ImagingEngine::assertAllowed($Image, true, $runner);
+            if (!$archiveMulticast) {
+                ImagingEngine::assertAllowed($Image, true, $runner);
+            }
             if ($Image !== $TaskImage) {
                 $Task->save();
             }
@@ -303,7 +329,7 @@ try {
         // The hand-off (#2429): FOS takes this node from the reply, and a
         // value here overrides its kernel line. A refusal reaches FOS as the
         // text this file's catch block prints, with exit status 1.
-        if (!$archived && null !== $deployImageID) {
+        if (null === $archive && null !== $deployImageID) {
             DeployPolicy::assertNodeVerified(
                 $Image,
                 $StorageNode,
@@ -471,8 +497,8 @@ try {
         'hostadou' => str_replace(';', '', FOGCore::$Host->get('ADOU')),
         'hostadpass' => trim($pass),
         'hostproductkey' => trim($productKey),
-        'imagename' => $Image->get('name'),
-        'imagedesc' => $Image->get('description'),
+        'imagename' => ($ShownImage ?? $Image)->get('name'),
+        'imagedesc' => ($ShownImage ?? $Image)->get('description'),
         'imageosid' => $osid,
         'imagepath' => $img,
         'primaryuser' => $Inventory->get('primaryUser'),

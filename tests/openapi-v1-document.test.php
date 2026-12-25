@@ -144,9 +144,12 @@ foreach (['TaskRequest' => $old, 'HostTaskRequest' => $v1] as $hostSchema => $do
         && 2147483647 === ($generation['maximum'] ?? null)
         && !in_array('generation', $schemas[$hostSchema]['required'] ?? [], true));
 }
-$t->check('the v1 group task request keeps the schema without a generation',
+$t->check('the v1 group task request documents the generation of a multicast, in the schema it always named',
     '#/components/schemas/TaskRequest' === ($v1['paths']['/group/{id}/task']['post']['requestBody']['content']['application/json']['schema']['$ref'] ?? '')
-    && !isset($v1['components']['schemas']['TaskRequest']['properties']['generation']));
+    && ($v1['components']['schemas']['HostTaskRequest']['properties']['generation'] ?? null)
+        === ($v1['components']['schemas']['TaskRequest']['properties']['generation'] ?? false)
+    && false !== strpos($v1['components']['schemas']['TaskRequest']['properties']['generation']['description'] ?? '', 'Multi-Cast task of a host or a group')
+    && false !== strpos($v1['components']['schemas']['TaskRequest']['properties']['generation']['description'], 'A group must name that image in `imageID`'));
 
 // Request body and filter.
 $vbody = $v1['paths']['/host']['post']['requestBody']['description'] ?? '';
@@ -253,6 +256,21 @@ $t->check(
     array_keys($v1['paths']['/imagetransfer/versions'] ?? []) === ['get']
     && ($v1['paths']['/imagetransfer/versions']['get']['x-fog-permission'] ?? null) === 'imagetransfer.pull'
     && !isset($old['paths']['/imagetransfer/versions'])
+);
+foreach (['/imagetransfer' => 'get', '/imagetransfer/{id}' => 'post'] as $path => $method) {
+    $engines = array_values(array_filter(
+        $v1['paths'][$path][$method]['parameters'] ?? [],
+        static function ($p) { return 'engines' === ($p['name'] ?? ''); }
+    ));
+    $t->check(
+        "v1: $method $path documents the optional engines query parameter (#3577)",
+        1 === count($engines) && 'query' === $engines[0]['in'] && false === $engines[0]['required']
+        && 'partclone,wim' === ($engines[0]['example'] ?? null)
+    );
+}
+$t->check(
+    'v1: the 409 of a grant names imagetransfer.engine_unsupported (#3577)',
+    false !== strpos((string)($v1['paths']['/imagetransfer/{id}']['post']['responses']['409']['description'] ?? ''), '`imagetransfer.engine_unsupported`')
 );
 $metricsOp = $v1['paths']['/system/metrics']['get'] ?? [];
 $t->check(

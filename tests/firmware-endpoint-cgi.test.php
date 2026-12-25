@@ -268,7 +268,7 @@ function fweRun(array $case, $body)
  *
  * @return string
  */
-function fweOfferJson(array $releases = null)
+function fweOfferJson(?array $releases = null)
 {
     $releases = $releases ?? [
         [
@@ -330,8 +330,10 @@ $t->check(
         && 1 === substr_count($service, "require '../commons/base.inc.php';")
 );
 $t->check(
-    'the service reads no credential, token or request superglobal',
-    1 !== preg_match('/fogtoken|BootToken|\$_REQUEST|\$_POST|\$_GET/', $service)
+    'a temporary host report reads its boot proof from the POST body',
+    1 === substr_count($service, 'filter_input(INPUT_POST, BootToken::FIELD)')
+        && 1 !== preg_match('/fogtoken|\$_REQUEST|\$_POST|\$_GET/', $service)
+        && false !== strpos($service, 'MaintenanceInventory::report(')
 );
 $t->check(
     'MAX_RAW is the base64 length of MAX_BODY',

@@ -14,8 +14,11 @@
 namespace FOG\Pages;
 
 use FOG\Base\FOGPage;
+use FOG\Base\WimReadinessPage;
+use FOG\Items\Image;
 use FOG\Items\WinpeMedia;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\UploadLimit;
 use FOG\Util\WinpeStore;
 
 /**
@@ -35,6 +38,7 @@ use FOG\Util\WinpeStore;
  */
 class WinpeManagement extends FOGPage
 {
+    use WimReadinessPage;
     /**
      * The node that uses this class
      *
@@ -271,12 +275,13 @@ class WinpeManagement extends FOGPage
                 )
                 . '</p>'
         ];
+        $maxSize = UploadLimit::maxSizeNote();
         foreach (WinpeStore::KEYS as $key) {
             $field = WinpeStore::FIELDS[$key];
             $fields[self::makeLabel(
                 $labelClass,
                 $field,
-                WinpeStore::label($key)
+                WinpeStore::label($key) . $maxSize
             )] = self::makeInput(
                 'form-control',
                 $field,
@@ -508,6 +513,24 @@ class WinpeManagement extends FOGPage
             $buttons,
             'multipart/form-data'
         );
+        $this->wimReadinessBox();
+    }
+    /**
+     * Every enabled storage node: the media is for all of them (#3670).
+     *
+     * @throws \Exception 404 when the media does not exist
+     *
+     * @return Image|null always null
+     */
+    protected function wimReadinessImage(): ?Image
+    {
+        if (!$this->obj->isValid()) {
+            throw new \Exception(
+                _('No such boot media.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        return null;
     }
     /**
      * The edit display method
@@ -526,6 +549,7 @@ class WinpeManagement extends FOGPage
             ]
         ];
         $this->renderEditTabs($tabData, $this->obj);
+        $this->wimReadinessDialog();
     }
     /**
      * Submit the edit function.

@@ -78,6 +78,7 @@ class RemoteServer extends FOGController
         'pendingPin' => 'rsPendingPin',
         'tokenCipher' => 'rsTokenCipher',
         'storageGroupID' => 'rsStorageGroupID',
+        'receiveBandwidth' => 'rsReceiveBandwidth',
         'enabled' => 'rsEnabled',
         'peerApprovalPull' => 'rsPeerApprovalPull',
         'peerApprovalTokenID' => 'rsPeerApprovalTokenID',

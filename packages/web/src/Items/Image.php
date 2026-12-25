@@ -17,14 +17,17 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Exception\ImageProtected;
 use FOG\Managers\HostManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\RemoteImageManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageSource;
 use FOG\Util\SyncPathRules;
 use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
 
 /**
  * The image object
@@ -44,6 +47,22 @@ class Image extends FOGController
      */
     const FORMAT_MIN = 0;
     const FORMAT_MAX = 6;
+    /**
+     * What a capture adds to the image path to name the replaced copy while
+     * the new one lands. A copy the archive cannot take then gets a name of
+     * its own: keptName() (#3494).
+     */
+    const ASIDE = '.movetmp';
+    /**
+     * The most bytes a file system takes for the name of one folder.
+     */
+    const FOLDER_BYTES = 255;
+    /**
+     * The folders of the image store that FOG itself uses: the captures in
+     * progress, and the scripts of the administrator (#3695). Every check for
+     * these names, and the file lists of a node, read this one list.
+     */
+    const RESERVED_FOLDERS = ['dev', 'postdownloadscripts', 'postinitscripts'];
     /**
      * The image table
      *
@@ -102,7 +121,27 @@ class Image extends FOGController
         'engine' => 'imageEngine',
         // The DISM /Compress level of a WIM capture (#3384): one of
         // ImagingEngine::WIM_COMPRESS_LEVELS. A Partclone image ignores it.
-        'wimCompress' => 'imageWimCompress'
+        'wimCompress' => 'imageWimCompress',
+        // Whether FOS removes dead UEFI boot entries after a deploy (#3567).
+        // Only 1 is on, and a WIM image ignores it. A new field goes after it,
+        // so no grid column position moves.
+        'cleanBootEntries' => 'imageCleanBootEntries',
+        // #3574: the index and the applied size of an imported WIM file.
+        // wimAppliedBytes 0 means a FOG capture. WimImport writes both, so
+        // Route::$serverOwnedFields refuses them from a client.
+        'wimIndex' => 'imageWimIndex',
+        'wimAppliedBytes' => 'imageWimAppliedBytes',
+        // Whether a WIM deploy makes a recovery partition with WinRE
+        // (#3578): 0 or 1. A Partclone image ignores it.
+        'wimRecovery' => 'imageWimRecovery',
+        // #3571: the image that holds the WIM file of an edition, NULL for an
+        // image with its own files. Only WimEdition writes it.
+        'wimSourceID' => 'imageWimSourceID',
+        // #3690: whether the image waits for data. ImagingEngine::DATA_READY
+        // or DATA_AWAITING; any other value is refused everywhere. Only
+        // ImageEngineChange sets it, and a capture, a WIM import or a remote
+        // pull clears it. Last, so no grid column position moves.
+        'dataState' => 'imageDataState'
     ];
     /**
      * The required fields
@@ -236,6 +275,26 @@ class Image extends FOGController
         return parent::destroy($key);
     }
     /**
+     * Whether giving this image to these hosts changes one of them.
+     *
+     * For an edit of several hosts, which is checked against the scope of the
+     * image only when the image is new to a host. No hosts counts as new.
+     *
+     * @param int   $imageID the image id
+     * @param array $hostIDs the ids of the hosts that get it
+     *
+     * @return bool
+     */
+    public static function isNewFor($imageID, array $hostIDs)
+    {
+        $hostIDs = array_values(array_unique(self::positiveIntIds($hostIDs)));
+        return count($hostIDs) < 1
+            || Route::getCount(
+                'host',
+                ['id' => $hostIDs, 'imageID' => [(int)$imageID]]
+            ) < count($hostIDs);
+    }
+    /**
      * Refuses an image delete when a host outside the scope uses the image.
      *
      * Deleting an image clears hostImage on every host that uses it, and
@@ -283,11 +342,13 @@ class Image extends FOGController
             'SELECT `hostID` FROM `hosts` WHERE `hostImage` IN ('
             . $idMarks . ') UNION SELECT `h`.`hostID` FROM `tasks` `t` '
             . 'INNER JOIN `hosts` `h` ON `h`.`hostID` = `t`.`taskHostID` '
-            . 'WHERE `t`.`taskImageID` IN (' . $idMarks . ') '
+            . 'WHERE (`t`.`taskImageID` IN (' . $idMarks . ') '
+            // The task of an edition names the image that holds the file.
+            . 'OR `t`.`taskWimEditionID` IN (' . $idMarks . ')) '
             . 'AND `t`.`taskStateID` IN ('
             . implode(',', array_fill(0, count($states), '?')) . ')'
         );
-        $rows->execute(array_merge($ids, $ids, $states));
+        $rows->execute(array_merge($ids, $ids, $ids, $states));
         $hosts = array_unique(
             array_map('intval', $rows->fetchAll(\PDO::FETCH_COLUMN))
         );
@@ -316,6 +377,221 @@ class Image extends FOGController
         );
     }
     /**
+     * The fields that a save gives a new or a changed value.
+     *
+     * An image that came with its task (Task::getImage()) has no original
+     * values: setQuery() does not set them (#3494). Then the stored row is
+     * read, so an old value is not taken for a changed one.
+     *
+     * @param string[] $fields the fields to compare
+     *
+     * @return string[] all of them for an image with no stored row
+     */
+    private function _changedFields(array $fields): array
+    {
+        $stored = $this->original;
+        if ((int)$this->get('id') < 1) {
+            $stored = [];
+        } elseif (array_diff_key(array_flip($fields), $stored)) {
+            $query = self::$DB->link()->prepare('SELECT * FROM `images` WHERE `imageID` = ?');
+            $query->execute([(int)$this->get('id')]);
+            $row = $query->fetchAll(\PDO::FETCH_ASSOC)[0] ?? [];
+            foreach ($fields as $field) {
+                $column = $this->databaseFields[$field];
+                if (!array_key_exists($field, $stored) && array_key_exists($column, $row)) {
+                    $stored[$field] = $row[$column];
+                }
+            }
+        }
+        return array_values(array_filter($fields, function ($field) use ($stored) {
+            return !array_key_exists($field, $stored)
+                || (string)$stored[$field] !== (string)$this->get($field);
+        }));
+    }
+    /**
+     * True when another image has the folder that a path names (#3629).
+     *
+     * It compares the folders, not the text: `win`, `win/` and `/win` are one
+     * folder. So every writer of a path has the same answer.
+     *
+     * @param string $path     the path
+     * @param int    $exceptID an image that may have the folder
+     *
+     * @throws \PDOException when the read fails, so the caller refuses
+     *
+     * @return bool
+     */
+    public static function pathInUse(string $path, int $exceptID = 0): bool
+    {
+        $mine = StorageNode::plainPath($path);
+        $query = self::$DB->link()->prepare('SELECT `imagePath` FROM `images` WHERE `imageID` <> ?');
+        $query->execute([$exceptID]);
+        foreach ($query->fetchAll(\PDO::FETCH_COLUMN) as $other) {
+            if ($mine === StorageNode::plainPath((string)$other)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Is a task of this image queued or in progress?
+     *
+     * Not through Route: a site scope would hide the task of a host that the
+     * user cannot see.
+     *
+     * @param bool $hold Reads the tasks as they are now, not as an open
+     *                   transaction saw them first, and lets no new task of
+     *                   this image in until that transaction ends (#3619).
+     *                   Lock the row of the image first: a new task locks it
+     *                   too, through its foreign key.
+     *
+     * @throws \PDOException When the tasks cannot be read.
+     *
+     * @return bool
+     */
+    public function hasActiveTask(bool $hold = false): bool
+    {
+        $states = array_merge(self::getQueuedStates(), [self::getProgressState()]);
+        $index = '';
+        if ($hold) {
+            // By the index of the image alone: a scan of the table would wait
+            // for a new task that waits for the row of the image, a deadlock.
+            // With no foreign key there can be no index, and no such wait.
+            $keys = self::$DB->link()->query(
+                'SELECT `INDEX_NAME` FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = DATABASE()'
+                . " AND `TABLE_NAME` = 'tasks' AND `COLUMN_NAME` = 'taskImageID' AND `SEQ_IN_INDEX` = 1 LIMIT 1"
+            );
+            $name = (string)$keys->fetchColumn();
+            $keys->closeCursor();
+            $index = '' === $name ? '' : ' FORCE INDEX (`' . str_replace('`', '``', $name) . '`)';
+        }
+        $tasks = self::$DB->link()->prepare(
+            'SELECT 1 FROM `tasks`' . $index . ' WHERE `taskImageID` = ? AND `taskStateID` IN ('
+            . implode(',', array_fill(0, count($states), '?')) . ') LIMIT 1' . ($hold ? ' LOCK IN SHARE MODE' : '')
+        );
+        $tasks->execute(array_merge([(int)$this->get('id')], $states));
+        $active = $tasks->fetchColumn();
+        $tasks->closeCursor();
+        return false !== $active;
+    }
+    /**
+     * Raises the generation of a WIM image that gets another path (#3574).
+     *
+     * A verified copy belongs to the files of the old folder. With the
+     * generation unchanged, it lets the image deploy from the new folder
+     * before those files are checked, and the disk is erased before the
+     * WinPE script finds a bad one. The next full verify pass makes the
+     * image deployable again. An image that has no generation to verify
+     * keeps its 0.
+     *
+     * An imported index belongs to the old file too, so it goes: the image
+     * needs a new import.
+     *
+     * The stored row decides, locked until the save is done. An import can
+     * commit after this image was loaded, and its index must not stay with
+     * the new path. Call it in the transaction of the save.
+     *
+     * A task that runs now reads the old folder, and gets a 404 from the new
+     * generation after its disk is erased. So an active task refuses the path.
+     *
+     * @throws \Exception code 409 when a task of this image is active
+     *
+     * @return void
+     */
+    private function _leaveWimFolder(): void
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT `imageGeneration` AS `generation`, `imageWimIndex` AS `wimIndex`,'
+            . ' `imageWimAppliedBytes` AS `wimAppliedBytes`, `imagePath` AS `path` FROM `images` WHERE `imageID` = ? FOR UPDATE'
+        );
+        $query->execute([(int)$this->get('id')]);
+        $stored = $query->fetch(\PDO::FETCH_ASSOC);
+        $query->closeCursor();
+        // A slash at an end names no other folder (ImageVerify::imageFolder()).
+        if (!$stored || trim((string)$stored['path'], '/') === trim((string)$this->get('path'), '/')) {
+            return;
+        }
+        unset($stored['path']);
+        if ($this->hasActiveTask(true)) {
+            throw new \Exception(
+                _('This image has an active task. Wait for it or cancel it, then change the path again.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        // save() writes only what differs from the row as it was loaded, and
+        // from what an edit page showed. No user edits these three, so what
+        // the page showed says nothing about them.
+        $this->original = array_merge($this->original, $stored);
+        $this->editBaseline = array_diff_key($this->editBaseline, $stored);
+        $generation = max((int)$stored['generation'], (int)$this->get('generation'));
+        $imported = (int)$stored['wimAppliedBytes'] > 0;
+        // A restored image has a manifest at generation 0.
+        if (!$imported
+            && $generation < 1
+            && !(new ImageManifestFileManager())->hasGeneration((int)$this->get('id'), $generation)
+        ) {
+            return;
+        }
+        $this->set('wimIndex', 1)
+            ->set('wimAppliedBytes', 0)
+            ->set('generation', $generation + 1);
+    }
+    /**
+     * Refuses the folder of another image, and a path inside it (#3531) or
+     * around it.
+     *
+     * A capture or a delete of the outer image takes its whole folder, so the
+     * files of the inner one would go with it. Every image counts, whatever
+     * its storage groups are: a group can be added later, and that checks no
+     * path.
+     *
+     * A path with no folder name is the image store, so it is around every
+     * image, also when there is no other one yet (#3549).
+     *
+     * @param string $path the new path
+     *
+     * @throws \InvalidArgumentException code 400
+     *
+     * @return void
+     */
+    private function _assertPathFree(string $path)
+    {
+        $mine = StorageNode::plainPath($path);
+        if ('' === $mine) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('The image path "%s" names no folder, so it is the whole image store. A capture or a delete of this image would remove the files of every image. Use a folder name.'),
+                    $path
+                ),
+                400
+            );
+        }
+        if (self::pathInUse($path, (int)$this->get('id'))) {
+            throw new \InvalidArgumentException(
+                _('The path requested is already in use by another image!'),
+                400
+            );
+        }
+        $query = self::$DB->link()->prepare(
+            'SELECT `imageName`, `imagePath` FROM `images` WHERE `imageID` <> ? ORDER BY `imageID`'
+        );
+        $query->execute([(int)$this->get('id')]);
+        foreach ($query->fetchAll(\PDO::FETCH_NUM) as list($name, $other)) {
+            $theirs = StorageNode::plainPath((string)$other);
+            if ('' === $theirs) {
+                continue;
+            }
+            if (0 === strpos($mine, $theirs . '/')) {
+                $text = _('The image path %1$s is inside %2$s, the folder of image %3$s. A capture or a delete of that image would remove the files of this one. Use a path outside that folder.');
+            } elseif (0 === strpos($theirs, $mine . '/')) {
+                $text = _('The image path %1$s contains %2$s, the folder of image %3$s. A capture or a delete of this image would remove the files of that one. Use another path.');
+            } else {
+                continue;
+            }
+            throw new \InvalidArgumentException(sprintf($text, $path, $other, $name), 400);
+        }
+    }
+    /**
      * Stores data into the database
      *
      * @return bool|object
@@ -329,30 +605,56 @@ class Image extends FOGController
                 && $engine !== ($this->original['engine'] ?? ImagingEngine::PARTCLONE)
             ) {
                 throw new \InvalidArgumentException(
-                    _('The imaging engine cannot change after an image is created.'),
+                    _('A save cannot change the imaging engine of an image.'),
                     400
                 );
             }
         }
+        // Before the checks of the values: an edition can have no other value
+        // (#3571).
+        if ((int)$this->get('id') > 0
+            && WimEdition::isEdition($this)
+            && $this->_changedFields(WimEdition::FIXED)
+        ) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('Image %s uses the WIM file of another image. Only its name, description, Enabled and Protected can change.'),
+                    (string)$this->get('name')
+                ),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        // A pull writes files to the folder of its image, and an edition has
+        // none. RemoteImage::save() refuses the other order.
+        if ((int)$this->get('id') > 0
+            && WimEdition::isEdition($this)
+            && $this->_changedFields(['wimSourceID'])
+            && null !== (new RemoteImageManager())->linkOf((int)$this->get('id'))
+        ) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('Image %s is pulled from another FOG server, so it cannot use the WIM file of another image.'),
+                    (string)$this->get('name')
+                ),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        if ($this->isDirty('storagegroups') && self::positiveIntIds($this->get('storagegroups'))) {
+            WimEdition::assertNoStorageGroup([$this->get('id')]);
+        }
         if (array_key_exists('wimCompress', $this->dirty)) {
             ImagingEngine::assertWimCompress($this->data['wimCompress']);
         }
-        if (ImagingEngine::WIM === $this->get('engine')
-            && (int)$this->get('allowRemotePull') === 1
-        ) {
-            throw new \InvalidArgumentException(
-                _('WIM images cannot be offered for remote pull yet.'),
-                400
-            );
+        if (array_key_exists('wimRecovery', $this->dirty)) {
+            ImagingEngine::assertWimRecovery($this->data['wimRecovery']);
+            $this->set('wimRecovery', (int)$this->data['wimRecovery']);
         }
+        $changed = $this->_changedFields(['name', 'path', 'archiveKeep']);
         // The name goes into the transfer log name that the lftp script
         // holds, and lftp splits that script at a newline. So a new or a
         // changed name may not have a control character.
         $imageName = (string)$this->get('name');
-        if ((int)$this->get('id') < 1
-            || !array_key_exists('name', $this->original)
-            || (string)$this->original['name'] !== $imageName
-        ) {
+        if (in_array('name', $changed, true)) {
             if (SyncPathRules::hasControlChar($imageName)) {
                 throw new \InvalidArgumentException(
                     sprintf(
@@ -369,10 +671,7 @@ class Image extends FOGController
         // files of the sync item. Checked only for a new or a changed path,
         // so an unrelated save of an image never reads the sync items.
         $path = (string)$this->get('path');
-        if ((int)$this->get('id') < 1
-            || !array_key_exists('path', $this->original)
-            || (string)$this->original['path'] !== $path
-        ) {
+        if (in_array('path', $changed, true)) {
             // The path reaches the lftp script too: no control character.
             if (SyncPathRules::hasControlChar($path)) {
                 throw new \InvalidArgumentException(
@@ -395,20 +694,17 @@ class Image extends FOGController
                     400
                 );
             }
-            // <ftppath>/.chunks holds the chunk index of every image on a
-            // node (#2487). An image there would mix its files with it.
-            if (ImageChunker::CHUNK_DIR === explode('/', trim($path, '/'))[0]) {
+            self::assertNotReserved($path);
+            // The longest name of such a copy must fit in the same folder.
+            $room = self::FOLDER_BYTES
+                - strlen(self::ASIDE . '.img2147483647.gen4294967295.999' . ImageArchiveStore::DROP);
+            if (strlen(substr((string)strrchr('/' . trim($path, '/'), '/'), 1)) > $room) {
                 throw new \InvalidArgumentException(
-                    _('The image path .chunks is reserved for the chunk index'),
-                    400
-                );
-            }
-            // <ftppath>/.fog-pull holds the temporary files of an HTTPS
-            // pull (ADR 0046, step 2). An image there would have its files
-            // removed by the pull's own clean-up.
-            if (ImagePull::PULL_DIR === explode('/', trim($path, '/'))[0]) {
-                throw new \InvalidArgumentException(
-                    _('The image path .fog-pull is reserved for image replication'),
+                    sprintf(
+                        _('The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image.'),
+                        $path,
+                        $room
+                    ),
                     400
                 );
             }
@@ -419,6 +715,7 @@ class Image extends FOGController
             if (null !== $why) {
                 throw new \InvalidArgumentException($why, 400);
             }
+            $this->_assertPathFree($path);
         }
         // The keep number is NULL (inherit), or a whole number 0 to 100. The
         // REST PUT and PATCH and the edit page save through here, so they
@@ -426,9 +723,7 @@ class Image extends FOGController
         // number, as the name and the path are, so an unrelated save never
         // trips on the stored value.
         $keep = $this->get('archiveKeep');
-        if (((int)$this->get('id') < 1
-            || !array_key_exists('archiveKeep', $this->original)
-            || (string)$this->original['archiveKeep'] !== (string)$keep)
+        if (in_array('archiveKeep', $changed, true)
             && null !== $keep && '' !== trim((string)$keep)
             && (false === filter_var(
                 trim((string)$keep),
@@ -452,10 +747,34 @@ class Image extends FOGController
                 );
             }
         }
+        if ((int)$this->get('id') > 0
+            && ImagingEngine::WIM === $this->get('engine')
+            && in_array('path', $changed, true)
+            // An old edit page posts the path that it showed. It is not
+            // written, so the image keeps its folder.
+            && !$this->editUntouched('path')
+        ) {
+            try {
+                $saved = self::$DB->transaction(function () {
+                    $this->_leaveWimFolder();
+                    return parent::save();
+                });
+            } catch (\PDOException $e) {
+                // As parent::save() answers one. A caller with a transaction
+                // of its own must roll it back.
+                if (self::$DB->hasActiveTransaction()) {
+                    throw $e;
+                }
+                self::logFault('Image path change: ' . $e->getMessage());
+                $saved = false;
+            }
+        } else {
+            $saved = parent::save();
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.
-        if (!parent::save()) {
+        if (!$saved) {
             return false;
         }
         // isDirty(), not isPopulated(): isPopulated() is also true when
@@ -553,6 +872,9 @@ class Image extends FOGController
     }
     /**
      * Refuses a capture of a protected image: it would replace the files.
+     * Refuses one of an image whose folder holds the folder of another image
+     * too: that folder moves as a whole when the capture lands (#3531).
+     * Refuses one of an edition: its file is that of another image (#3571).
      *
      * Host::createImagePackage() and Group::createImagePackage() call it,
      * so every way to start a capture has the check. Route calls it when an
@@ -564,12 +886,274 @@ class Image extends FOGController
      */
     public function assertCapturable()
     {
+        if (WimEdition::isEdition($this)) {
+            throw new ImageProtected(
+                WimEdition::filesRefusal($this),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
         if ($this->get('protected')) {
             throw new ImageProtected(
                 _('Image is protected'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
+        $inside = self::foldersInside((string)$this->get('path'), (int)$this->get('id'));
+        if (!$inside) {
+            return;
+        }
+        // Only the places where a capture of this image can land. A plugin can
+        // still send it to another group, so TaskQueue::checkout() asks again.
+        $groups = (array)$this->get('storagegroups') ?: [$this->getStorageGroup()->get('id')];
+        $masters = self::$DB->link()->prepare(
+            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath` FROM `nfsGroupMembers`'
+            . " WHERE `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' AND FIND_IN_SET(`ngmGroupID`, ?)"
+        );
+        $masters->execute([implode(',', $groups)]);
+        foreach ($masters->fetchAll(\PDO::FETCH_NUM) as list($group, $ip, $root)) {
+            foreach (StorageNode::itemsAt('image', (int)$group, (string)$ip, (string)$root) as $row) {
+                if (isset($inside[$row['id']])) {
+                    throw new ImageProtected(
+                        sprintf(
+                            _('The folder of image %1$s contains the folder of image %2$s, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own.'),
+                            $this->get('name'),
+                            $row['name']
+                        ),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+            }
+        }
+    }
+    /**
+     * Refuses a path in a folder that FOG keeps for itself. save() asks it of
+     * a new path, and FileDeleter::deleteOnNode() before a delete (#3643).
+     * The two folders are compared as plainPath() gives them: the disk of a
+     * node can ignore letter case.
+     *
+     * @param string $path the image path
+     * @param bool   $kept false to allow the names that keptName() knows
+     *
+     * @throws \InvalidArgumentException when the path is reserved
+     *
+     * @return void
+     */
+    public static function assertNotReserved(string $path, bool $kept = true): void
+    {
+        $stored = $path;
+        $path = StorageNode::plainPath($path);
+        // <ftppath>/.chunks holds the chunk index of every image on a
+        // node (#2487). An image there would mix its files with it.
+        if (ImageChunker::CHUNK_DIR === explode('/', trim($path, '/'))[0]) {
+            throw new \InvalidArgumentException(
+                _('The image path .chunks is reserved for the chunk index'),
+                400
+            );
+        }
+        // <ftppath>/.fog-pull holds the temporary files of an HTTPS
+        // pull (ADR 0046, step 2). An image there would have its files
+        // removed by the pull's own clean-up.
+        if (ImagePull::PULL_DIR === explode('/', trim($path, '/'))[0]) {
+            throw new \InvalidArgumentException(
+                _('The image path .fog-pull is reserved for image replication'),
+                400
+            );
+        }
+        // A capture or a delete of an image in one of these folders would
+        // replace or remove it (#3695). Before the overlap check of save(),
+        // so every writer gives the text of New Image.
+        if (in_array(explode('/', $path)[0], self::RESERVED_FOLDERS, true)) {
+            throw new \InvalidArgumentException(
+                _('Please choose a different filename/path as this is reserved'),
+                400
+            );
+        }
+        // A capture keeps replaced copies beside the image folder, and a
+        // capture or a delete of that image can delete them (#3494).
+        foreach ($kept ? explode('/', $stored) : [] as $folder) {
+            $aside = strripos($folder, self::ASIDE);
+            if (false !== $aside && null !== self::keptName($folder, substr($folder, 0, $aside))) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('The image path %s has a folder name that FOG gives to replaced copies of an image. Use a path without .movetmp.'),
+                        $stored
+                    ),
+                    400
+                );
+            }
+        }
+    }
+    /**
+     * The images whose folder is inside a folder, on any storage group.
+     *
+     * @param string $folder  the image path of the outer folder
+     * @param int    $imageID the image that has that folder
+     *
+     * @throws \Exception when the read fails, so the caller refuses
+     *
+     * @return array image ID => ['name' => string, 'below' => string], where
+     *               below is the path from the outer folder on, as stored
+     */
+    public static function foldersInside(string $folder, int $imageID): array
+    {
+        $outer = StorageNode::plainPath($folder);
+        if ('' === $outer) {
+            return [];
+        }
+        $query = self::$DB->link()->prepare(
+            'SELECT `imageID`, `imageName`, `imagePath` FROM `images` WHERE `imageID` <> ? ORDER BY `imageID`'
+        );
+        $query->execute([$imageID]);
+        $inside = [];
+        foreach ($query->fetchAll(\PDO::FETCH_NUM) as list($id, $name, $path)) {
+            if (0 !== strpos(StorageNode::plainPath((string)$path), $outer . '/')) {
+                continue;
+            }
+            // With its letter case: this one names a folder on the disk.
+            $parts = StorageNode::pathParts((string)$path);
+            $inside[(int)$id] = [
+                'name' => (string)$name,
+                'below' => implode('/', array_slice($parts, substr_count($outer, '/') + 1))
+            ];
+        }
+        return $inside;
+    }
+    /**
+     * The part of a file's path that is not the image's own (#3549): the
+     * folder of another image, or a copy that a capture kept (keptName()).
+     *
+     * @param string $file    a file or a folder, relative to the image folder
+     * @param array  $folders the folders of other images in it, each 'below'
+     *                        of foldersInside()
+     *
+     * @return string|null that part, as $file spells it; null when $file is
+     *                     the image's own
+     */
+    public static function insideFolder(string $file, array $folders): ?string
+    {
+        $plain = StorageNode::plainPath($file) . '/';
+        foreach (self::foreignPatterns($folders) as $pattern) {
+            if (1 === preg_match('/^' . $pattern . '\//i', $plain, $part)) {
+                return implode('/', array_slice(explode('/', $file), 0, substr_count($part[0], '/')));
+            }
+        }
+        return null;
+    }
+    /**
+     * The patterns of what is in an image folder and is not that image's. Each
+     * matches a whole path that StorageNode::plainPath() gives. The helper of
+     * the HTTPS pull gets them.
+     *
+     * A kept copy with an image ID is never the image's own, at any depth: a
+     * path change moves no files, so its image can be anywhere by now. One
+     * with no ID counts only beside the folder of another image. While a
+     * capture lands, it can be the only old copy of that image.
+     *
+     * @param array $folders see insideFolder()
+     *
+     * @return string[] without anchors, for a regex between two slashes
+     */
+    public static function foreignPatterns(array $folders): array
+    {
+        $patterns = ['([^\/]+\/)*?[^\/]+' . self::keptPattern(true)];
+        foreach ($folders as $folder) {
+            $patterns[] = preg_quote(StorageNode::plainPath((string)$folder), '/') . '(' . self::keptPattern() . ')?';
+        }
+        return $patterns;
+    }
+    /**
+     * Finds a kept copy (keptName()) of an image at any depth in a folder on a
+     * node, for a caller that moves or deletes that folder as a whole.
+     *
+     * It is there when the path of its image was inside the folder and then
+     * changed: a path change moves no files. So no path in the database names
+     * it, and only the disk can tell. A copy counts while its image exists or
+     * is in Recently Deleted: a restore needs it (#3735). A copy whose delete
+     * began (ImageArchiveStore::DROP) is of no more use, and the name without
+     * an ID names no image, so neither counts.
+     *
+     * A link is not followed: the move and the delete take the link, not what
+     * it points to. The chunk stores hold no image folder and many files.
+     *
+     * @param object $ssh      the open session to the node
+     * @param string $folder   the full path of the folder on the node
+     * @param int    $groupId  the node's group
+     * @param string $ip       the node's address
+     * @param string $nodePath the node's image path (ftppath), which $folder
+     *                         starts with
+     * @param int    $imageID  an image whose own copies do not count, 0 for
+     *                         none
+     * @param array  $binNeeds what the items in Recently Deleted need, as
+     *                         RecycleBin::itemNeedingAt() keeps it for a pass
+     *
+     * @throws \Exception when a folder, the images or Recently Deleted cannot
+     *                    be read, so the caller refuses
+     *
+     * @return array|null ['id' => int, 'name' => string, 'path' => string,
+     *                    'binned' => bool, true when the image is in Recently
+     *                    Deleted] of the first copy, or null. One of an image
+     *                    that exists comes before one with 'binned'
+     */
+    public static function keptCopyInside(
+        $ssh,
+        string $folder,
+        int $groupId,
+        string $ip,
+        string $nodePath,
+        int $imageID = 0,
+        array &$binNeeds = []
+    ): ?array {
+        $nameOf = static function (int $id): ?string {
+            $owner = self::$DB->link()->prepare('SELECT `imageName` FROM `images` WHERE `imageID` = ?');
+            $owner->execute([$id]);
+            $name = $owner->fetchColumn();
+            return false === $name ? null : (string)$name;
+        };
+        $isFolder = static function (string $path) use ($ssh): bool {
+            $stat = @$ssh->sftp_lstat($path);
+            if (false === $stat && !$ssh->isGone($path)) {
+                throw new \Exception(sprintf(_('The folder %s cannot be read.'), $path));
+            }
+            return is_array($stat) && 0040000 === ((int)($stat['mode'] ?? 0) & 0170000);
+        };
+        $folder = rtrim($folder, '/');
+        $root = rtrim($nodePath, '/') . '/';
+        $todo = $isFolder($folder) ? [$folder] : [];
+        $binned = null;
+        while ($todo) {
+            $path = array_pop($todo);
+            $names = $ssh->listDir($path);
+            if (null === $names) {
+                throw new \Exception(sprintf(_('The folder %s cannot be read.'), $path));
+            }
+            foreach ($names as $name) {
+                $name = (string)$name;
+                $inner = $path . '/' . $name;
+                if (in_array($name, [ImageChunker::CHUNK_DIR, ImagePull::PULL_DIR], true) || !$isFolder($inner)) {
+                    continue;
+                }
+                $todo[] = $inner;
+                $copy = self::keptName($name, (string)substr($name, 0, (int)strripos($name, self::ASIDE)));
+                if (!$copy || $copy['drop'] || $copy['image'] < 1 || $copy['image'] === $imageID) {
+                    continue;
+                }
+                $of = $nameOf($copy['image']);
+                if (null === $of && null === $binned) {
+                    $need = RecycleBin::itemNeedingAt('image', substr($inner, strlen($root)), $groupId, $ip, $nodePath, $binNeeds);
+                    if (null !== $need) {
+                        // Goes on: a copy of an image that exists comes first.
+                        $binned = $need + ['path' => $inner, 'binned' => true];
+                        continue;
+                    }
+                    // Again: a restore between the two reads is in neither.
+                    $of = $nameOf($copy['image']);
+                }
+                if (null !== $of) {
+                    return ['id' => $copy['image'], 'name' => $of, 'path' => $inner, 'binned' => false];
+                }
+            }
+        }
+        return $binned;
     }
     /**
      * Finds an image that uses a folder at a node's location, or a folder
@@ -580,11 +1164,20 @@ class Image extends FOGController
      * or a restored one that shares the folder (#3158).
      * StorageNode::itemsAt() says which images count: disabled ones and those
      * of any site do. Letter case does not matter: see plainPath().
+     * The copies a capture kept beside an image (keptName()) are used too
+     * (#3494). The ID in the name says whose copy it is: that image uses it
+     * for as long as it is there, whatever its path is now. A name with no ID
+     * goes by the path.
      *
-     * @param string $folder  the folder the delete would remove
-     * @param int    $groupId the node's group
-     * @param string $ip      the node's address
-     * @param string $path    the node's image path (ftppath)
+     * @param string $folder        the folder the delete would remove
+     * @param int    $groupId       the node's group
+     * @param string $ip            the node's address
+     * @param string $path          the node's image path (ftppath)
+     * @param bool   $kept          false to ask only for the folders
+     *                              themselves, not for the copies kept beside
+     *                              them
+     * @param int    $exceptImageID an image that does not count, 0 for none.
+     *                              Every other image still does
      *
      * @throws \Exception when the read fails, so the caller refuses
      *
@@ -595,15 +1188,88 @@ class Image extends FOGController
         string $folder,
         int $groupId,
         string $ip,
-        string $path
+        string $path,
+        bool $kept = true,
+        int $exceptImageID = 0
     ): ?array {
-        $folder = StorageNode::plainPath($folder) . '/';
+        $folder = StorageNode::plainPath($folder);
+        $copy = $kept ? self::keptName($folder, (string)substr($folder, 0, (int)strripos($folder, self::ASIDE))) : null;
+        if ($copy && $copy['image'] > 0 && $copy['image'] !== $exceptImageID) {
+            $owner = self::$DB->link()->prepare('SELECT `imageName` FROM `images` WHERE `imageID` = ?');
+            $owner->execute([$copy['image']]);
+            $name = $owner->fetchColumn();
+            if (false !== $name) {
+                return ['id' => $copy['image'], 'name' => (string)$name];
+            }
+        }
         foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
-            if (0 === strpos($row['path'] . '/', $folder)) {
+            // Skipped here, not in the answer: another image can be behind it.
+            if ($row['id'] === $exceptImageID) {
+                continue;
+            }
+            if (0 === strpos($row['path'] . '/', $folder . '/')
+                || ($copy && $copy['image'] < 1 && null !== self::keptName($folder, $row['path']))
+            ) {
                 return ['id' => $row['id'], 'name' => $row['name']];
             }
         }
         return null;
+    }
+    /**
+     * Reads the name of a copy that a capture kept beside an image (#3494):
+     *
+     * - <image>.movetmp: the replaced copy while the new one lands. It names
+     *   no image. When a request ends there and another image takes the path,
+     *   the next capture of that image takes the copy for its own.
+     * - <image>.movetmp.img<ID>.gen<G>, or .gen<G>.<n> when that name was
+     *   taken: the copy of generation G of the image with that ID, which the
+     *   archive could not take. The ID stays right when the image gets
+     *   another path and a new image gets this one.
+     * - Each of them with ImageArchiveStore::DROP: a delete of it began.
+     *
+     * The whole name must match, so an image with a longer name is not one.
+     *
+     * A change of the image path moves no files: the image folder stays at
+     * the old path, and so do its kept copies.
+     *
+     * @param string $name  the name or the path of a folder
+     * @param string $image the image folder, in the same form
+     *
+     * @return array|null ['image' => int, 0 for none, 'generation' => int, -1
+     *                    for none, 'number' => int, 'drop' => bool]; null when
+     *                    it is no such name
+     */
+    public static function keptName(string $name, string $image): ?array
+    {
+        if (0 !== strpos($name, $image)
+            || 1 !== preg_match(
+                '/^' . self::keptPattern() . '$/Di',
+                substr($name, strlen($image)),
+                $part
+            )
+        ) {
+            return null;
+        }
+        return [
+            'image' => (int)($part[2] ?? 0),
+            'generation' => '' === ($part[3] ?? '') ? -1 : (int)$part[3],
+            'number' => (int)($part[5] ?? 0),
+            'drop' => '' !== ($part[6] ?? '')
+        ];
+    }
+    /**
+     * The pattern of what keptName() reads after the image folder. lftp gets
+     * it too, so it has only what a POSIX extended regex knows.
+     *
+     * @param bool $withID true for the names with an image ID only (#3549)
+     *
+     * @return string without anchors, for a regex between two slashes
+     */
+    public static function keptPattern(bool $withID = false): string
+    {
+        return preg_quote(self::ASIDE, '/')
+            . '(\.img([0-9]+)\.gen([0-9]+)(\.([0-9]+))?)' . ($withID ? '' : '?')
+            . '(' . preg_quote(ImageArchiveStore::DROP, '/') . ')?';
     }
     /**
      * Loads hosts
@@ -697,6 +1363,11 @@ class Image extends FOGController
             if (count($groupids) < 1) {
                 throw new \Exception(_('No viable storage groups found'));
             }
+        }
+        // An edition is in no group (#3571), and getPrimaryGroup() would save
+        // a row for it. The lowest group is the answer of an image in no group.
+        if (WimEdition::isEdition($this)) {
+            return new StorageGroup(self::minId($groupids));
         }
         $primaryGroup = [];
         foreach ($groupids as &$groupid) {

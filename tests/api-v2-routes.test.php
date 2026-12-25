@@ -50,7 +50,8 @@ const V2R_DECISIONS = [
         'webhooklist', 'webhookget', 'webhookupdate', 'webhookdelete', 'webhooktest',
         'webhookdeliveries', 'webhookredeliver',
         'imageintegrity', 'imageverify', 'imagegenerations', 'imagerestore',
-        'imagegenerationdelete', 'imagegenerationupdate',
+        'imagegenerationdelete', 'imagegenerationupdate', 'imagewim', 'imagewimimport', 'imagewimedition',
+        'imageengine', 'imageenginechange',
         'uploadSnapinFiles', 'pluginInstall', 'webhookcreate', 'webhookrotate',
         'imagepin', 'bootpinrevoke', 'agenttokens', 'agenttokenmint', 'agenttokenrevoke',
         'agentenrollments', 'agentenrollmentdecide', 'agentseatremove',
@@ -285,6 +286,7 @@ $t->check(
     $lines === $pinned
 );
 $t->check('the archived task binding is internal', !isset(V2Entity::fields('task')['archiveGeneration']));
+$t->check('the archived session binding is internal', !isset(V2Entity::fields('multicastsession')['archiveGeneration']));
 
 // ---- the readers of the v1 flag.
 $readers = [];

@@ -135,6 +135,20 @@ $src = new class implements ImagePullSource {
         return false;
     }
 
+    public function keepsLocalFiles(): bool
+    {
+        return false;
+    }
+
+    public function foundLocalFiles(): void
+    {
+    }
+
+    public function wimEdition(): ?array
+    {
+        return null;
+    }
+
     public function beforeMove(bool $changes): bool
     {
         return false;

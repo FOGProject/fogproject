@@ -550,7 +550,7 @@ return [
             ],
         ],
         'groups' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `groups` ( `groupID` int(11) NOT NULL AUTO_INCREMENT, `groupName` varchar(50) NOT NULL, `groupDesc` longtext NOT NULL DEFAULT \'\', `groupDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `groupCreateBy` varchar(50) NOT NULL DEFAULT \'\', `groupBuilding` int(11) NOT NULL DEFAULT 0, `groupKernel` varchar(255) NOT NULL DEFAULT \'\', `groupKernelArgs` varchar(255) NOT NULL DEFAULT \'\', `groupPrimaryDisk` varchar(255) NOT NULL DEFAULT \'\', `groupInit` longtext NOT NULL DEFAULT \'\', `groupOrder` int(11) NOT NULL DEFAULT 0, `groupExpectedHosts` int(11) NOT NULL DEFAULT 0, `groupAutoSpeedSplit` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`groupID`), UNIQUE KEY `groupName` (`groupName`), UNIQUE KEY `groupName_2` (`groupName`), KEY `new_index` (`groupName`), KEY `groupOrder` (`groupOrder`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `groups` ( `groupID` int(11) NOT NULL AUTO_INCREMENT, `groupName` varchar(50) NOT NULL, `groupDesc` longtext NOT NULL DEFAULT \'\', `groupDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `groupCreateBy` varchar(50) NOT NULL DEFAULT \'\', `groupBuilding` int(11) NOT NULL DEFAULT 0, `groupKernel` varchar(255) NOT NULL DEFAULT \'\', `groupKernelArgs` varchar(255) NOT NULL DEFAULT \'\', `groupPrimaryDisk` varchar(255) NOT NULL DEFAULT \'\', `groupInit` longtext NOT NULL DEFAULT \'\', `groupOrder` int(11) NOT NULL DEFAULT 0, `groupExpectedHosts` int(11) NOT NULL DEFAULT 0, `groupAutoSpeedSplit` tinyint(1) NOT NULL DEFAULT 0, `groupExportOrigin` varchar(8) NOT NULL DEFAULT \'unknown\', PRIMARY KEY (`groupID`), UNIQUE KEY `groupName` (`groupName`), UNIQUE KEY `groupName_2` (`groupName`), KEY `new_index` (`groupName`), KEY `groupOrder` (`groupOrder`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'groupID' => 'int(11) NOT NULL',
                 'groupName' => 'varchar(50) NOT NULL',
@@ -565,6 +565,7 @@ return [
                 'groupOrder' => 'int(11) NOT NULL DEFAULT 0',
                 'groupExpectedHosts' => 'int(11) NOT NULL DEFAULT 0',
                 'groupAutoSpeedSplit' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'groupExportOrigin' => 'varchar(8) NOT NULL DEFAULT \'unknown\'',
             ],
         ],
         'groupSnapinAssoc' => [
@@ -612,19 +613,27 @@ return [
                 'hmbaOSID' => 'mediumint(9) DEFAULT NULL',
             ],
         ],
+        'hardwareModelImageAssoc' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelImageAssoc` ( `hmiaID` int(11) NOT NULL AUTO_INCREMENT, `hmiaModelID` int(11) NOT NULL, `hmiaImageID` int(11) NOT NULL, PRIMARY KEY (`hmiaID`), UNIQUE KEY `hmiaModelImage` (`hmiaModelID`,`hmiaImageID`), KEY `hmiaImageID` (`hmiaImageID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hmiaID' => 'int(11) NOT NULL',
+                'hmiaModelID' => 'int(11) NOT NULL',
+                'hmiaImageID' => 'int(11) NOT NULL',
+            ],
+        ],
         'hardwareModelRules' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelRules` ( `hwrID` int(11) NOT NULL AUTO_INCREMENT, `hwrModelID` int(11) NOT NULL, `hwrManufacturerID` int(11) NOT NULL, `hwrSource` varchar(20) NOT NULL, `hwrMode` varchar(10) NOT NULL, `hwrPattern` varchar(250) NOT NULL, PRIMARY KEY (`hwrID`), UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`), KEY `hwrModelID` (`hwrModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelRules` ( `hwrID` int(11) NOT NULL AUTO_INCREMENT, `hwrModelID` int(11) NOT NULL, `hwrManufacturerID` int(11) DEFAULT NULL, `hwrSource` varchar(20) NOT NULL, `hwrMode` varchar(10) NOT NULL, `hwrPattern` varchar(250) NOT NULL, PRIMARY KEY (`hwrID`), UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`), KEY `hwrModelID` (`hwrModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'hwrID' => 'int(11) NOT NULL',
                 'hwrModelID' => 'int(11) NOT NULL',
-                'hwrManufacturerID' => 'int(11) NOT NULL',
+                'hwrManufacturerID' => 'int(11) DEFAULT NULL',
                 'hwrSource' => 'varchar(20) NOT NULL',
                 'hwrMode' => 'varchar(10) NOT NULL',
                 'hwrPattern' => 'varchar(250) NOT NULL',
             ],
         ],
         'hardwareModels' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModels` ( `hwmID` int(11) NOT NULL AUTO_INCREMENT, `hwmName` varchar(250) NOT NULL, `hwmDescription` longtext NOT NULL DEFAULT \'\', `hwmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `hwmCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `hwmFirmwarePolicy` varchar(20) NOT NULL DEFAULT \'\', PRIMARY KEY (`hwmID`), UNIQUE KEY `hwmName` (`hwmName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModels` ( `hwmID` int(11) NOT NULL AUTO_INCREMENT, `hwmName` varchar(250) NOT NULL, `hwmDescription` longtext NOT NULL DEFAULT \'\', `hwmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `hwmCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `hwmFirmwarePolicy` varchar(20) NOT NULL DEFAULT \'\', `hwmShutdown` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`hwmID`), UNIQUE KEY `hwmName` (`hwmName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'hwmID' => 'int(11) NOT NULL',
                 'hwmName' => 'varchar(250) NOT NULL',
@@ -632,6 +641,7 @@ return [
                 'hwmCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
                 'hwmCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
                 'hwmFirmwarePolicy' => 'varchar(20) NOT NULL DEFAULT \'\'',
+                'hwmShutdown' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'history' => [
@@ -862,7 +872,7 @@ return [
             ],
         ],
         'hosts' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hosts` ( `hostID` int(11) NOT NULL AUTO_INCREMENT, `hostName` varchar(16) NOT NULL, `hostDesc` longtext NOT NULL DEFAULT \'\', `hostIP` varchar(45) NOT NULL DEFAULT \'\', `hostImage` int(11) DEFAULT NULL, `hostBuilding` int(11) NOT NULL DEFAULT 0, `hostCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `hostLastDeploy` datetime DEFAULT NULL, `hostCreateBy` varchar(50) NOT NULL DEFAULT \'\', `hostUseAD` char(1) NOT NULL DEFAULT \'\', `hostADDomain` varchar(250) NOT NULL DEFAULT \'\', `hostADOU` longtext NOT NULL DEFAULT \'\', `hostADUser` varchar(250) NOT NULL DEFAULT \'\', `hostADPass` text NOT NULL DEFAULT \'\', `hostADPassLegacy` longtext NOT NULL DEFAULT \'\', `hostProductKey` longtext DEFAULT NULL, `hostPrinterLevel` varchar(2) NOT NULL DEFAULT \'\', `hostSoftwareLevel` varchar(16) NOT NULL DEFAULT \'\', `hostKernelArgs` varchar(250) NOT NULL DEFAULT \'\', `hostKernel` varchar(250) NOT NULL DEFAULT \'\', `hostDevice` varchar(250) NOT NULL DEFAULT \'\', `hostInit` longtext DEFAULT NULL, `hostPending` tinyint(1) NOT NULL DEFAULT 0, `hostPubKey` longtext NOT NULL DEFAULT \'\', `hostSecToken` longtext NOT NULL DEFAULT \'\', `hostSecTime` timestamp NULL DEFAULT NULL, `hostPingCode` varchar(20) DEFAULT NULL, `hostExitBios` longtext DEFAULT NULL, `hostExitEfi` longtext DEFAULT NULL, `hostEnforce` tinyint(1) NOT NULL DEFAULT 1, `hostInfoKey` varchar(255) DEFAULT NULL, `hostInfoLock` tinyint(1) DEFAULT 0, `hostInfoLockTime` int(10) unsigned NOT NULL DEFAULT 0, `hostSecTokenPrev` longtext NOT NULL DEFAULT \'\', `hostLastPing` datetime DEFAULT NULL, `hostLastCheckin` datetime DEFAULT NULL, `hostPingMethod` varchar(10) DEFAULT NULL, `hostArchID` mediumint(9) DEFAULT NULL, `hostSbState` varchar(16) DEFAULT NULL, `hostSbStateTime` datetime DEFAULT NULL, `hostSbEnrolled` datetime DEFAULT NULL, `hostSbEnrollCert` varchar(95) DEFAULT NULL, `hostSbEnrollVia` varchar(16) DEFAULT NULL, `hostSbRegistrationPending` varchar(85) DEFAULT NULL, `hostAgentFingerprint` varchar(64) NOT NULL DEFAULT \'\', `hostAgentNotAfter` datetime DEFAULT NULL, `hostAgentVersion` varchar(50) NOT NULL DEFAULT \'\', `hostAgentCheckin` datetime DEFAULT NULL, `hostAgentDesiredVersion` varchar(50) NOT NULL DEFAULT \'\', `hostAgentUpdateState` varchar(16) NOT NULL DEFAULT \'\', `hostAgentUpdateRing` varchar(4) NOT NULL DEFAULT \'\', `hostSecVouched` tinyint(1) NOT NULL DEFAULT 0, `hostAuthFailSince` datetime DEFAULT NULL, `hostAuthFailCode` varchar(8) NOT NULL DEFAULT \'\', `hostAuthFailCount` int(10) unsigned NOT NULL DEFAULT 0, `hostAuthFailIP` varchar(45) NOT NULL DEFAULT \'\', `hostHardwareModelID` int(11) DEFAULT NULL, `hostHardwareModelManual` tinyint(1) NOT NULL DEFAULT 0, `hostSiteScopeID` int(10) unsigned DEFAULT NULL, `hostReplacedTime` datetime DEFAULT NULL, PRIMARY KEY (`hostID`), UNIQUE KEY `hostName` (`hostName`), KEY `new_index` (`hostName`), KEY `new_index1` (`hostIP`), KEY `new_index4` (`hostUseAD`), KEY `fk_hosts_hostImage` (`hostImage`), KEY `fk_hosts_hostArchID` (`hostArchID`), KEY `hostAgentFingerprint` (`hostAgentFingerprint`), KEY `hostHardwareModelID` (`hostHardwareModelID`), KEY `hostSiteScopeID` (`hostSiteScopeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hosts` ( `hostID` int(11) NOT NULL AUTO_INCREMENT, `hostName` varchar(16) NOT NULL, `hostDesc` longtext NOT NULL DEFAULT \'\', `hostIP` varchar(45) NOT NULL DEFAULT \'\', `hostImage` int(11) DEFAULT NULL, `hostBuilding` int(11) NOT NULL DEFAULT 0, `hostCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `hostLastDeploy` datetime DEFAULT NULL, `hostCreateBy` varchar(50) NOT NULL DEFAULT \'\', `hostUseAD` char(1) NOT NULL DEFAULT \'\', `hostADDomain` varchar(250) NOT NULL DEFAULT \'\', `hostADOU` longtext NOT NULL DEFAULT \'\', `hostADUser` varchar(250) NOT NULL DEFAULT \'\', `hostADPass` text NOT NULL DEFAULT \'\', `hostADPassLegacy` longtext NOT NULL DEFAULT \'\', `hostProductKey` longtext DEFAULT NULL, `hostPrinterLevel` varchar(2) NOT NULL DEFAULT \'\', `hostSoftwareLevel` varchar(16) NOT NULL DEFAULT \'\', `hostKernelArgs` varchar(250) NOT NULL DEFAULT \'\', `hostKernel` varchar(250) NOT NULL DEFAULT \'\', `hostDevice` varchar(250) NOT NULL DEFAULT \'\', `hostInit` longtext DEFAULT NULL, `hostPending` tinyint(1) NOT NULL DEFAULT 0, `hostPubKey` longtext NOT NULL DEFAULT \'\', `hostSecToken` longtext NOT NULL DEFAULT \'\', `hostSecTime` timestamp NULL DEFAULT NULL, `hostPingCode` varchar(20) DEFAULT NULL, `hostExitBios` longtext DEFAULT NULL, `hostExitEfi` longtext DEFAULT NULL, `hostEnforce` tinyint(1) NOT NULL DEFAULT 1, `hostInfoKey` varchar(255) DEFAULT NULL, `hostInfoLock` tinyint(1) DEFAULT 0, `hostInfoLockTime` int(10) unsigned NOT NULL DEFAULT 0, `hostSecTokenPrev` longtext NOT NULL DEFAULT \'\', `hostLastPing` datetime DEFAULT NULL, `hostLastCheckin` datetime DEFAULT NULL, `hostPingMethod` varchar(10) DEFAULT NULL, `hostArchID` mediumint(9) DEFAULT NULL, `hostSbState` varchar(16) DEFAULT NULL, `hostSbStateTime` datetime DEFAULT NULL, `hostSbEnrolled` datetime DEFAULT NULL, `hostSbEnrollCert` varchar(95) DEFAULT NULL, `hostSbEnrollVia` varchar(16) DEFAULT NULL, `hostSbRegistrationPending` varchar(85) DEFAULT NULL, `hostAgentFingerprint` varchar(64) NOT NULL DEFAULT \'\', `hostAgentNotAfter` datetime DEFAULT NULL, `hostAgentVersion` varchar(50) NOT NULL DEFAULT \'\', `hostAgentCheckin` datetime DEFAULT NULL, `hostAgentDesiredVersion` varchar(50) NOT NULL DEFAULT \'\', `hostAgentUpdateState` varchar(16) NOT NULL DEFAULT \'\', `hostAgentUpdateRing` varchar(4) NOT NULL DEFAULT \'\', `hostSecVouched` tinyint(1) NOT NULL DEFAULT 0, `hostAuthFailSince` datetime DEFAULT NULL, `hostAuthFailCode` varchar(8) NOT NULL DEFAULT \'\', `hostAuthFailCount` int(10) unsigned NOT NULL DEFAULT 0, `hostAuthFailIP` varchar(45) NOT NULL DEFAULT \'\', `hostHardwareModelID` int(11) DEFAULT NULL, `hostHardwareModelManual` tinyint(1) NOT NULL DEFAULT 0, `hostSiteScopeID` int(10) unsigned DEFAULT NULL, `hostReplacedTime` datetime DEFAULT NULL, `hostExportOrigin` varchar(8) NOT NULL DEFAULT \'unknown\', `hostMaintenanceOnly` tinyint(1) NOT NULL DEFAULT 0, `hostMaintenanceSiteID` int(10) unsigned DEFAULT NULL, PRIMARY KEY (`hostID`), UNIQUE KEY `hostName` (`hostName`), KEY `new_index` (`hostName`), KEY `new_index1` (`hostIP`), KEY `new_index4` (`hostUseAD`), KEY `fk_hosts_hostImage` (`hostImage`), KEY `fk_hosts_hostArchID` (`hostArchID`), KEY `hostAgentFingerprint` (`hostAgentFingerprint`), KEY `hostHardwareModelID` (`hostHardwareModelID`), KEY `hostSiteScopeID` (`hostSiteScopeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'hostID' => 'int(11) NOT NULL',
                 'hostName' => 'varchar(16) NOT NULL',
@@ -924,6 +934,9 @@ return [
                 'hostHardwareModelManual' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'hostSiteScopeID' => 'int(10) unsigned DEFAULT NULL',
                 'hostReplacedTime' => 'datetime DEFAULT NULL',
+                'hostExportOrigin' => 'varchar(8) NOT NULL DEFAULT \'unknown\'',
+                'hostMaintenanceOnly' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'hostMaintenanceSiteID' => 'int(10) unsigned DEFAULT NULL',
             ],
         ],
         'hostSoftware' => [
@@ -1062,7 +1075,7 @@ return [
             ],
         ],
         'images' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `images` ( `imageID` int(11) NOT NULL AUTO_INCREMENT, `imageName` varchar(40) NOT NULL, `imageDesc` longtext NOT NULL DEFAULT \'\', `imagePath` longtext NOT NULL, `imageProtect` mediumint(9) NOT NULL DEFAULT 0, `imageMagnetUri` longtext NOT NULL DEFAULT \'\', `imageDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `imageCreateBy` varchar(50) NOT NULL DEFAULT \'\', `imageBuilding` int(11) NOT NULL DEFAULT 0, `imageSize` varchar(255) NOT NULL DEFAULT \'\', `imageTypeID` mediumint(9) NOT NULL, `imagePartitionTypeID` mediumint(9) NOT NULL, `imageOSID` mediumint(9) DEFAULT NULL, `imageFormat` char(1) DEFAULT NULL, `imageLastDeploy` datetime DEFAULT NULL, `imageCompress` int(11) DEFAULT NULL, `imageEnabled` tinyint(1) NOT NULL DEFAULT 1, `imageReplicate` tinyint(1) NOT NULL DEFAULT 1, `imageServerSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imageSectorSize` int(11) DEFAULT NULL, `imageArchID` mediumint(9) DEFAULT NULL, `imageGeneration` int(10) unsigned NOT NULL DEFAULT 0, `imageAllowRemotePull` tinyint(1) NOT NULL DEFAULT 0, `imageArchiveKeep` int(11) DEFAULT NULL, `imageEngine` varchar(16) NOT NULL DEFAULT \'partclone\', `imageCaptureSettings` text DEFAULT NULL, `imageWimCompress` varchar(8) NOT NULL DEFAULT \'max\', PRIMARY KEY (`imageID`), UNIQUE KEY `imageName` (`imageName`), KEY `new_index` (`imageName`), KEY `new_index1` (`imageBuilding`), KEY `new_index2` (`imageTypeID`), KEY `fk_images_imageOSID` (`imageOSID`), KEY `fk_images_imagePartitionTypeID` (`imagePartitionTypeID`), KEY `fk_images_imageArchID` (`imageArchID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `images` ( `imageID` int(11) NOT NULL AUTO_INCREMENT, `imageName` varchar(40) NOT NULL, `imageDesc` longtext NOT NULL DEFAULT \'\', `imagePath` longtext NOT NULL, `imageProtect` mediumint(9) NOT NULL DEFAULT 0, `imageMagnetUri` longtext NOT NULL DEFAULT \'\', `imageDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `imageCreateBy` varchar(50) NOT NULL DEFAULT \'\', `imageBuilding` int(11) NOT NULL DEFAULT 0, `imageSize` varchar(255) NOT NULL DEFAULT \'\', `imageTypeID` mediumint(9) NOT NULL, `imagePartitionTypeID` mediumint(9) NOT NULL, `imageOSID` mediumint(9) DEFAULT NULL, `imageFormat` char(1) DEFAULT NULL, `imageLastDeploy` datetime DEFAULT NULL, `imageCompress` int(11) DEFAULT NULL, `imageEnabled` tinyint(1) NOT NULL DEFAULT 1, `imageReplicate` tinyint(1) NOT NULL DEFAULT 1, `imageServerSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imageSectorSize` int(11) DEFAULT NULL, `imageArchID` mediumint(9) DEFAULT NULL, `imageGeneration` int(10) unsigned NOT NULL DEFAULT 0, `imageAllowRemotePull` tinyint(1) NOT NULL DEFAULT 0, `imageArchiveKeep` int(11) DEFAULT NULL, `imageEngine` varchar(16) NOT NULL DEFAULT \'partclone\', `imageCaptureSettings` text DEFAULT NULL, `imageWimCompress` varchar(8) NOT NULL DEFAULT \'max\', `imageCleanBootEntries` tinyint(1) NOT NULL DEFAULT 0, `imageWimIndex` int(10) unsigned NOT NULL DEFAULT 1, `imageWimAppliedBytes` bigint(20) unsigned NOT NULL DEFAULT 0, `imageWimSourceID` int(11) DEFAULT NULL, `imageWimRecovery` tinyint(1) NOT NULL DEFAULT 0, `imageDataState` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`imageID`), UNIQUE KEY `imageName` (`imageName`), KEY `new_index` (`imageName`), KEY `new_index1` (`imageBuilding`), KEY `new_index2` (`imageTypeID`), KEY `fk_images_imageOSID` (`imageOSID`), KEY `fk_images_imagePartitionTypeID` (`imagePartitionTypeID`), KEY `fk_images_imageArchID` (`imageArchID`), KEY `fk_images_imageWimSourceID` (`imageWimSourceID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'imageID' => 'int(11) NOT NULL',
                 'imageName' => 'varchar(40) NOT NULL',
@@ -1091,6 +1104,12 @@ return [
                 'imageEngine' => 'varchar(16) NOT NULL DEFAULT \'partclone\'',
                 'imageCaptureSettings' => 'text DEFAULT NULL',
                 'imageWimCompress' => 'varchar(8) NOT NULL DEFAULT \'max\'',
+                'imageCleanBootEntries' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'imageWimIndex' => 'int(10) unsigned NOT NULL DEFAULT 1',
+                'imageWimAppliedBytes' => 'bigint(20) unsigned NOT NULL DEFAULT 0',
+                'imageWimSourceID' => 'int(11) DEFAULT NULL',
+                'imageWimRecovery' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'imageDataState' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'imageTypes' => [
@@ -1131,7 +1150,7 @@ return [
             ],
         ],
         'inventory' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `inventory` ( `iID` int(11) NOT NULL AUTO_INCREMENT, `iHostID` int(11) NOT NULL, `iPrimaryUser` varchar(50) NOT NULL DEFAULT \'\', `iOtherTag` varchar(50) NOT NULL DEFAULT \'\', `iOtherTag1` varchar(50) NOT NULL DEFAULT \'\', `iCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `iDeleteDate` datetime DEFAULT NULL, `iSysman` varchar(250) NOT NULL DEFAULT \'\', `iSysproduct` varchar(250) NOT NULL DEFAULT \'\', `iSysversion` varchar(250) NOT NULL DEFAULT \'\', `iSysserial` varchar(250) NOT NULL DEFAULT \'\', `iSystype` varchar(250) NOT NULL DEFAULT \'\', `iBiosversion` varchar(250) NOT NULL DEFAULT \'\', `iBiosvendor` varchar(250) NOT NULL DEFAULT \'\', `iBiosdate` varchar(250) NOT NULL DEFAULT \'\', `iMbman` varchar(250) NOT NULL DEFAULT \'\', `iMbproductname` varchar(250) NOT NULL DEFAULT \'\', `iMbversion` varchar(250) NOT NULL DEFAULT \'\', `iMbserial` varchar(250) NOT NULL DEFAULT \'\', `iMbasset` varchar(250) NOT NULL DEFAULT \'\', `iCpuman` varchar(250) NOT NULL DEFAULT \'\', `iCpuversion` varchar(250) NOT NULL DEFAULT \'\', `iCpucurrent` varchar(250) NOT NULL DEFAULT \'\', `iCpumax` varchar(250) NOT NULL DEFAULT \'\', `iMem` varchar(250) NOT NULL DEFAULT \'\', `iHdmodel` varchar(250) NOT NULL DEFAULT \'\', `iHdfirmware` varchar(250) NOT NULL DEFAULT \'\', `iHdserial` varchar(250) NOT NULL DEFAULT \'\', `iCaseman` varchar(250) NOT NULL DEFAULT \'\', `iCasever` varchar(250) NOT NULL DEFAULT \'\', `iCaseserial` varchar(250) NOT NULL DEFAULT \'\', `iCaseasset` varchar(250) NOT NULL DEFAULT \'\', `iSystemUUID` varchar(255) NOT NULL DEFAULT \'\', `iGpuvendors` varchar(255) NOT NULL DEFAULT \'\', `iGpuproducts` varchar(255) NOT NULL DEFAULT \'\', `iMemSerials` varchar(250) NOT NULL DEFAULT \'\', PRIMARY KEY (`iID`), UNIQUE KEY `iHostID_2` (`iHostID`), KEY `iHostID` (`iHostID`), KEY `iSystemUUID` (`iSystemUUID`(191)), KEY `iSysserial` (`iSysserial`(191)), KEY `iMbserial` (`iMbserial`(191)), KEY `iCaseasset` (`iCaseasset`(191)), KEY `iMemSerials` (`iMemSerials`(191)) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `inventory` ( `iID` int(11) NOT NULL AUTO_INCREMENT, `iHostID` int(11) NOT NULL, `iPrimaryUser` varchar(50) NOT NULL DEFAULT \'\', `iOtherTag` varchar(50) NOT NULL DEFAULT \'\', `iOtherTag1` varchar(50) NOT NULL DEFAULT \'\', `iCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `iDeleteDate` datetime DEFAULT NULL, `iSysman` varchar(250) NOT NULL DEFAULT \'\', `iSysproduct` varchar(250) NOT NULL DEFAULT \'\', `iSysversion` varchar(250) NOT NULL DEFAULT \'\', `iSysserial` varchar(250) NOT NULL DEFAULT \'\', `iSystype` varchar(250) NOT NULL DEFAULT \'\', `iBiosversion` varchar(250) NOT NULL DEFAULT \'\', `iBiosvendor` varchar(250) NOT NULL DEFAULT \'\', `iBiosdate` varchar(250) NOT NULL DEFAULT \'\', `iMbman` varchar(250) NOT NULL DEFAULT \'\', `iMbproductname` varchar(250) NOT NULL DEFAULT \'\', `iMbversion` varchar(250) NOT NULL DEFAULT \'\', `iMbserial` varchar(250) NOT NULL DEFAULT \'\', `iMbasset` varchar(250) NOT NULL DEFAULT \'\', `iCpuman` varchar(250) NOT NULL DEFAULT \'\', `iCpuversion` varchar(250) NOT NULL DEFAULT \'\', `iCpucurrent` varchar(250) NOT NULL DEFAULT \'\', `iCpumax` varchar(250) NOT NULL DEFAULT \'\', `iMem` varchar(250) NOT NULL DEFAULT \'\', `iHdmodel` varchar(250) NOT NULL DEFAULT \'\', `iHdfirmware` varchar(250) NOT NULL DEFAULT \'\', `iHdserial` varchar(250) NOT NULL DEFAULT \'\', `iCaseman` varchar(250) NOT NULL DEFAULT \'\', `iCasever` varchar(250) NOT NULL DEFAULT \'\', `iCaseserial` varchar(250) NOT NULL DEFAULT \'\', `iCaseasset` varchar(250) NOT NULL DEFAULT \'\', `iSystemUUID` varchar(255) NOT NULL DEFAULT \'\', `iGpuvendors` varchar(255) NOT NULL DEFAULT \'\', `iGpuproducts` varchar(255) NOT NULL DEFAULT \'\', `iMemSerials` varchar(250) NOT NULL DEFAULT \'\', `iObservedAt` timestamp NULL DEFAULT NULL, `iObserverServerID` char(32) NOT NULL DEFAULT \'\', `iObservation` longtext DEFAULT NULL, PRIMARY KEY (`iID`), UNIQUE KEY `iHostID_2` (`iHostID`), KEY `iHostID` (`iHostID`), KEY `iSystemUUID` (`iSystemUUID`(191)), KEY `iSysserial` (`iSysserial`(191)), KEY `iMbserial` (`iMbserial`(191)), KEY `iCaseasset` (`iCaseasset`(191)), KEY `iMemSerials` (`iMemSerials`(191)) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'iID' => 'int(11) NOT NULL',
                 'iHostID' => 'int(11) NOT NULL',
@@ -1169,6 +1188,9 @@ return [
                 'iGpuvendors' => 'varchar(255) NOT NULL DEFAULT \'\'',
                 'iGpuproducts' => 'varchar(255) NOT NULL DEFAULT \'\'',
                 'iMemSerials' => 'varchar(250) NOT NULL DEFAULT \'\'',
+                'iObservedAt' => 'timestamp NULL DEFAULT NULL',
+                'iObserverServerID' => 'char(32) NOT NULL DEFAULT \'\'',
+                'iObservation' => 'longtext DEFAULT NULL',
             ],
         ],
         'ipxeTable' => [
@@ -1212,7 +1234,7 @@ return [
             ],
         ],
         'multicastSessions' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `multicastSessions` ( `msID` int(11) NOT NULL AUTO_INCREMENT, `msName` varchar(250) NOT NULL DEFAULT \'\', `msBasePort` int(11) NOT NULL DEFAULT 0, `msLogPath` longtext NOT NULL DEFAULT \'\', `msImage` longtext NOT NULL DEFAULT \'\', `msClients` int(11) NOT NULL DEFAULT 0, `msSessClients` int(11) NOT NULL DEFAULT 0, `msInterface` varchar(250) NOT NULL DEFAULT \'\', `msStartDateTime` datetime DEFAULT NULL, `msPercent` int(11) NOT NULL DEFAULT 0, `msState` int(11) DEFAULT NULL, `msCompleteDateTime` datetime DEFAULT NULL, `msIsDD` int(11) NOT NULL DEFAULT 0, `msNFSGroupID` int(11) NOT NULL, `msShutdown` tinyint(1) NOT NULL DEFAULT 0, `msMaxwait` int(11) NOT NULL DEFAULT 0, `msAnon5` varchar(250) NOT NULL DEFAULT \'\', `msSenderPID` int(11) NOT NULL DEFAULT 0, `msSenderNode` int(11) DEFAULT NULL, `msSenderStart` datetime DEFAULT NULL, `msTransferStart` datetime DEFAULT NULL, `msFamily` tinyint(4) NOT NULL DEFAULT 0, `msPredictedSecs` int(11) DEFAULT NULL, `msNodeID` int(11) DEFAULT NULL, `msParentID` int(11) DEFAULT NULL, PRIMARY KEY (`msID`), UNIQUE KEY `uq_multicastSessions_parent_node` (`msParentID`,`msNodeID`), KEY `new_index` (`msNFSGroupID`), KEY `idx_msStartDateTime` (`msStartDateTime`), KEY `fk_multicastSessions_msSenderNode` (`msSenderNode`), KEY `fk_multicastSessions_msState` (`msState`), KEY `fk_multicastSessions_msNodeID` (`msNodeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `multicastSessions` ( `msID` int(11) NOT NULL AUTO_INCREMENT, `msName` varchar(250) NOT NULL DEFAULT \'\', `msBasePort` int(11) NOT NULL DEFAULT 0, `msLogPath` longtext NOT NULL DEFAULT \'\', `msImage` longtext NOT NULL DEFAULT \'\', `msClients` int(11) NOT NULL DEFAULT 0, `msSessClients` int(11) NOT NULL DEFAULT 0, `msInterface` varchar(250) NOT NULL DEFAULT \'\', `msStartDateTime` datetime DEFAULT NULL, `msPercent` int(11) NOT NULL DEFAULT 0, `msState` int(11) DEFAULT NULL, `msCompleteDateTime` datetime DEFAULT NULL, `msIsDD` int(11) NOT NULL DEFAULT 0, `msNFSGroupID` int(11) NOT NULL, `msShutdown` tinyint(1) NOT NULL DEFAULT 0, `msMaxwait` int(11) NOT NULL DEFAULT 0, `msAnon5` varchar(250) NOT NULL DEFAULT \'\', `msSenderPID` int(11) NOT NULL DEFAULT 0, `msSenderNode` int(11) DEFAULT NULL, `msSenderStart` datetime DEFAULT NULL, `msTransferStart` datetime DEFAULT NULL, `msFamily` tinyint(4) NOT NULL DEFAULT 0, `msPredictedSecs` int(11) DEFAULT NULL, `msNodeID` int(11) DEFAULT NULL, `msParentID` int(11) DEFAULT NULL, `msArchiveGeneration` int(11) DEFAULT NULL, `msSiteID` int(11) DEFAULT NULL, PRIMARY KEY (`msID`), UNIQUE KEY `uq_multicastSessions_parent_node` (`msParentID`,`msNodeID`), KEY `new_index` (`msNFSGroupID`), KEY `idx_msStartDateTime` (`msStartDateTime`), KEY `fk_multicastSessions_msSenderNode` (`msSenderNode`), KEY `fk_multicastSessions_msState` (`msState`), KEY `fk_multicastSessions_msNodeID` (`msNodeID`), KEY `fk_multicastSessions_msSiteID` (`msSiteID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'msID' => 'int(11) NOT NULL',
                 'msName' => 'varchar(250) NOT NULL DEFAULT \'\'',
@@ -1239,6 +1261,8 @@ return [
                 'msPredictedSecs' => 'int(11) DEFAULT NULL',
                 'msNodeID' => 'int(11) DEFAULT NULL',
                 'msParentID' => 'int(11) DEFAULT NULL',
+                'msArchiveGeneration' => 'int(11) DEFAULT NULL',
+                'msSiteID' => 'int(11) DEFAULT NULL',
             ],
         ],
         'multicastSessionsAssoc' => [
@@ -1319,7 +1343,7 @@ return [
             ],
         ],
         'networkScopes' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `networkScopes` ( `nsID` int(10) unsigned NOT NULL AUTO_INCREMENT, `nsName` varchar(64) NOT NULL, `nsDescription` varchar(255) NOT NULL DEFAULT \'\', `nsVLAN` int(11) DEFAULT NULL, `nsKind` varchar(8) NOT NULL, `nsInterface` varchar(15) NOT NULL DEFAULT \'\', `nsNetwork` varchar(45) NOT NULL, `nsPrefix` tinyint(3) unsigned NOT NULL, `nsRangeStart` varchar(45) NOT NULL, `nsRangeEnd` varchar(45) NOT NULL, `nsRouter` varchar(45) NOT NULL DEFAULT \'\', `nsDNS` varchar(255) NOT NULL DEFAULT \'\', `nsLeaseTime` int(11) DEFAULT NULL, `nsEnabled` tinyint(1) NOT NULL DEFAULT 1, `nsState` varchar(16) NOT NULL DEFAULT \'pending\', `nsMessage` varchar(1024) NOT NULL DEFAULT \'\', `nsCreatedBy` int(11) DEFAULT NULL, `nsCreatedAt` datetime NOT NULL DEFAULT current_timestamp(), `nsUpdatedAt` datetime DEFAULT NULL, `nsRegProfileID` int(10) unsigned DEFAULT NULL, `nsFamily` char(2) NOT NULL DEFAULT \'v4\', `nsBootFiles` tinyint(1) NOT NULL DEFAULT 0, `nsStorageGroupID` int(11) DEFAULT NULL, PRIMARY KEY (`nsID`), UNIQUE KEY `nsName` (`nsName`), UNIQUE KEY `nsNetwork` (`nsNetwork`,`nsPrefix`), KEY `nsCreatedBy` (`nsCreatedBy`), KEY `nsRegProfileID` (`nsRegProfileID`), KEY `nsStorageGroupID` (`nsStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `networkScopes` ( `nsID` int(10) unsigned NOT NULL AUTO_INCREMENT, `nsName` varchar(64) NOT NULL, `nsDescription` varchar(255) NOT NULL DEFAULT \'\', `nsVLAN` int(11) DEFAULT NULL, `nsKind` varchar(8) NOT NULL, `nsInterface` varchar(15) NOT NULL DEFAULT \'\', `nsNetwork` varchar(45) DEFAULT NULL, `nsPrefix` tinyint(3) unsigned DEFAULT NULL, `nsRangeStart` varchar(45) NOT NULL, `nsRangeEnd` varchar(45) NOT NULL, `nsRouter` varchar(45) NOT NULL DEFAULT \'\', `nsDNS` varchar(255) NOT NULL DEFAULT \'\', `nsLeaseTime` int(11) DEFAULT NULL, `nsEnabled` tinyint(1) NOT NULL DEFAULT 1, `nsState` varchar(16) NOT NULL DEFAULT \'pending\', `nsMessage` varchar(1024) NOT NULL DEFAULT \'\', `nsCreatedBy` int(11) DEFAULT NULL, `nsCreatedAt` datetime NOT NULL DEFAULT current_timestamp(), `nsUpdatedAt` datetime DEFAULT NULL, `nsRegProfileID` int(10) unsigned DEFAULT NULL, `nsFamily` char(2) NOT NULL DEFAULT \'v4\', `nsBootFiles` tinyint(1) NOT NULL DEFAULT 0, `nsStorageGroupID` int(11) DEFAULT NULL, PRIMARY KEY (`nsID`), UNIQUE KEY `nsName` (`nsName`), UNIQUE KEY `nsNetwork` (`nsNetwork`,`nsPrefix`), KEY `nsCreatedBy` (`nsCreatedBy`), KEY `nsRegProfileID` (`nsRegProfileID`), KEY `nsStorageGroupID` (`nsStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'nsID' => 'int(10) unsigned NOT NULL',
                 'nsName' => 'varchar(64) NOT NULL',
@@ -1327,8 +1351,8 @@ return [
                 'nsVLAN' => 'int(11) DEFAULT NULL',
                 'nsKind' => 'varchar(8) NOT NULL',
                 'nsInterface' => 'varchar(15) NOT NULL DEFAULT \'\'',
-                'nsNetwork' => 'varchar(45) NOT NULL',
-                'nsPrefix' => 'tinyint(3) unsigned NOT NULL',
+                'nsNetwork' => 'varchar(45) DEFAULT NULL',
+                'nsPrefix' => 'tinyint(3) unsigned DEFAULT NULL',
                 'nsRangeStart' => 'varchar(45) NOT NULL',
                 'nsRangeEnd' => 'varchar(45) NOT NULL',
                 'nsRouter' => 'varchar(45) NOT NULL DEFAULT \'\'',
@@ -1502,6 +1526,13 @@ return [
                 'ouiMan' => 'varchar(254) NOT NULL',
             ],
         ],
+        'peerExportIdentity' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `peerExportIdentity` ( `peiSlot` tinyint(4) NOT NULL, `peiServerID` char(32) NOT NULL, PRIMARY KEY (`peiSlot`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'peiSlot' => 'tinyint(4) NOT NULL',
+                'peiServerID' => 'char(32) NOT NULL',
+            ],
+        ],
         'plugins' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `plugins` ( `pID` int(11) NOT NULL AUTO_INCREMENT, `pName` varchar(100) NOT NULL, `pState` char(1) NOT NULL DEFAULT \'\', `pInstalled` char(1) NOT NULL DEFAULT \'\', `pVersion` varchar(100) NOT NULL DEFAULT \'\', `pIcon` longtext NOT NULL DEFAULT \'\', `pRunfile` longtext NOT NULL DEFAULT \'\', `pLocation` longtext NOT NULL DEFAULT \'\', `pDescription` longtext NOT NULL DEFAULT \'\', `pAnon5` varchar(100) NOT NULL DEFAULT \'\', `pSchema` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`pID`), UNIQUE KEY `pName` (`pName`), KEY `new_index` (`pName`), KEY `new_index1` (`pState`), KEY `new_index2` (`pInstalled`), KEY `new_index3` (`pVersion`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -1620,6 +1651,41 @@ return [
                 'rpMenuID' => 'mediumint(9) DEFAULT NULL',
             ],
         ],
+        'remoteApplyObjects' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `remoteApplyObjects` ( `raoServerID` char(32) NOT NULL, `raoType` varchar(24) NOT NULL, `raoSourceID` int(11) NOT NULL, `raoLocalID` int(11) DEFAULT NULL, `raoSeen` longtext NOT NULL, `raoApplied` longtext NOT NULL, `raoMissing` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`raoServerID`,`raoType`,`raoSourceID`), UNIQUE KEY `raoLocalObject` (`raoType`,`raoLocalID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'raoServerID' => 'char(32) NOT NULL',
+                'raoType' => 'varchar(24) NOT NULL',
+                'raoSourceID' => 'int(11) NOT NULL',
+                'raoLocalID' => 'int(11) DEFAULT NULL',
+                'raoSeen' => 'longtext NOT NULL',
+                'raoApplied' => 'longtext NOT NULL',
+                'raoMissing' => 'tinyint(1) NOT NULL DEFAULT 0',
+            ],
+        ],
+        'remoteApplyPeers' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `remoteApplyPeers` ( `rapServerID` char(32) NOT NULL, `rapRemoteID` int(11) DEFAULT NULL, `rapPin` varchar(64) NOT NULL DEFAULT \'\', PRIMARY KEY (`rapServerID`), UNIQUE KEY `rapRemoteID` (`rapRemoteID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'rapServerID' => 'char(32) NOT NULL',
+                'rapRemoteID' => 'int(11) DEFAULT NULL',
+                'rapPin' => 'varchar(64) NOT NULL DEFAULT \'\'',
+            ],
+        ],
+        'remoteApplySchedules' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `remoteApplySchedules` ( `rasRemoteID` int(11) NOT NULL, `rasManual` char(64) NOT NULL DEFAULT \'\', `rasConfig` longtext NOT NULL DEFAULT \'{}\', `rasEnabled` tinyint(1) NOT NULL DEFAULT 0, `rasNext` bigint(20) NOT NULL DEFAULT 0, `rasAttempt` bigint(20) NOT NULL DEFAULT 0, `rasSuccess` bigint(20) NOT NULL DEFAULT 0, `rasFailures` int(11) NOT NULL DEFAULT 0, `rasStatus` varchar(24) NOT NULL DEFAULT \'\', `rasSummary` longtext NOT NULL DEFAULT \'{}\', PRIMARY KEY (`rasRemoteID`), KEY `rasDue` (`rasEnabled`,`rasNext`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'rasRemoteID' => 'int(11) NOT NULL',
+                'rasManual' => 'char(64) NOT NULL DEFAULT \'\'',
+                'rasConfig' => 'longtext NOT NULL DEFAULT \'{}\'',
+                'rasEnabled' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'rasNext' => 'bigint(20) NOT NULL DEFAULT 0',
+                'rasAttempt' => 'bigint(20) NOT NULL DEFAULT 0',
+                'rasSuccess' => 'bigint(20) NOT NULL DEFAULT 0',
+                'rasFailures' => 'int(11) NOT NULL DEFAULT 0',
+                'rasStatus' => 'varchar(24) NOT NULL DEFAULT \'\'',
+                'rasSummary' => 'longtext NOT NULL DEFAULT \'{}\'',
+            ],
+        ],
         'remoteImages' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `remoteImages` ( `riID` int(11) NOT NULL AUTO_INCREMENT, `riRemoteServerID` int(11) NOT NULL, `riRemoteImageID` int(11) NOT NULL, `riRemoteName` varchar(255) NOT NULL DEFAULT \'\', `riLocalImageID` int(11) NOT NULL, `riRemoteGeneration` int(11) DEFAULT NULL, `riLocalGeneration` int(11) DEFAULT NULL, `riPullGeneration` int(11) DEFAULT NULL, `riManifestSha256` char(64) NOT NULL DEFAULT \'\', `riAuto` tinyint(1) NOT NULL DEFAULT 0, `riPullRequested` tinyint(1) NOT NULL DEFAULT 0, `riWasEnabled` tinyint(1) NOT NULL DEFAULT 1, `riState` varchar(16) NOT NULL DEFAULT \'new\', `riMessage` varchar(1000) NOT NULL DEFAULT \'\', `riLastAttempt` datetime DEFAULT NULL, `riLastSuccess` datetime DEFAULT NULL, `riCreated` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`riID`), UNIQUE KEY `riLocalImageID` (`riLocalImageID`), UNIQUE KEY `riServerImage` (`riRemoteServerID`,`riRemoteImageID`), KEY `riState` (`riState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -1643,7 +1709,7 @@ return [
             ],
         ],
         'remoteServers' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `remoteServers` ( `rsID` int(11) NOT NULL AUTO_INCREMENT, `rsName` varchar(255) NOT NULL, `rsURL` varchar(255) NOT NULL, `rsPin` varchar(64) NOT NULL DEFAULT \'\', `rsPendingPin` varchar(64) NOT NULL DEFAULT \'\', `rsTokenCipher` text DEFAULT NULL, `rsStorageGroupID` int(11) DEFAULT NULL, `rsEnabled` tinyint(1) NOT NULL DEFAULT 1, `rsLastContact` datetime DEFAULT NULL, `rsUnreachableSince` datetime DEFAULT NULL, `rsLastError` varchar(255) NOT NULL DEFAULT \'\', `rsCreated` datetime NOT NULL DEFAULT current_timestamp(), `rsPeerApprovalPull` tinyint(1) NOT NULL DEFAULT 0, `rsPeerApprovalTokenID` int(11) DEFAULT NULL, PRIMARY KEY (`rsID`), UNIQUE KEY `rsName` (`rsName`), UNIQUE KEY `rsPeerApprovalTokenID` (`rsPeerApprovalTokenID`), KEY `rsStorageGroupID` (`rsStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `remoteServers` ( `rsID` int(11) NOT NULL AUTO_INCREMENT, `rsName` varchar(255) NOT NULL, `rsURL` varchar(255) NOT NULL, `rsPin` varchar(64) NOT NULL DEFAULT \'\', `rsPendingPin` varchar(64) NOT NULL DEFAULT \'\', `rsTokenCipher` text DEFAULT NULL, `rsStorageGroupID` int(11) DEFAULT NULL, `rsEnabled` tinyint(1) NOT NULL DEFAULT 1, `rsLastContact` datetime DEFAULT NULL, `rsUnreachableSince` datetime DEFAULT NULL, `rsLastError` varchar(255) NOT NULL DEFAULT \'\', `rsCreated` datetime NOT NULL DEFAULT current_timestamp(), `rsPeerApprovalPull` tinyint(1) NOT NULL DEFAULT 0, `rsPeerApprovalTokenID` int(11) DEFAULT NULL, `rsReceiveBandwidth` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`rsID`), UNIQUE KEY `rsName` (`rsName`), UNIQUE KEY `rsPeerApprovalTokenID` (`rsPeerApprovalTokenID`), KEY `rsStorageGroupID` (`rsStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'rsID' => 'int(11) NOT NULL',
                 'rsName' => 'varchar(255) NOT NULL',
@@ -1659,6 +1725,7 @@ return [
                 'rsCreated' => 'datetime NOT NULL DEFAULT current_timestamp()',
                 'rsPeerApprovalPull' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'rsPeerApprovalTokenID' => 'int(11) DEFAULT NULL',
+                'rsReceiveBandwidth' => 'int(11) NOT NULL DEFAULT 0',
             ],
         ],
         'rolePermissions' => [
@@ -2080,7 +2147,7 @@ return [
             ],
         ],
         'taskLog' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `taskLog` ( `id` mediumint(9) NOT NULL AUTO_INCREMENT, `taskID` int(11) NOT NULL, `taskStateID` mediumint(9) NOT NULL, `ip` varchar(45) NOT NULL DEFAULT \'\', `createTime` timestamp NOT NULL DEFAULT current_timestamp(), `createdBy` varchar(30) NOT NULL DEFAULT \'\', `logType` varchar(16) NOT NULL DEFAULT \'state\', `logText` text DEFAULT NULL, `logHostID` int(11) DEFAULT NULL, `logHostName` varchar(16) NOT NULL DEFAULT \'\', `logTaskTypeName` varchar(30) NOT NULL DEFAULT \'\', `logImageName` varchar(40) NOT NULL DEFAULT \'\', `logImageID` int(11) DEFAULT NULL, `logStorageGroupID` int(11) DEFAULT NULL, `logStorageNodeID` int(11) DEFAULT NULL, `logMAC` varchar(17) NOT NULL DEFAULT \'\', `logTaskTypeID` int(11) DEFAULT NULL, PRIMARY KEY (`id`), KEY `taskID` (`taskID`), KEY `idx_taskLogCreateTime` (`createTime`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `taskLog` ( `id` mediumint(9) NOT NULL AUTO_INCREMENT, `taskID` int(11) NOT NULL, `taskStateID` mediumint(9) NOT NULL, `ip` varchar(45) NOT NULL DEFAULT \'\', `createTime` timestamp NOT NULL DEFAULT current_timestamp(), `createdBy` varchar(30) NOT NULL DEFAULT \'\', `logType` varchar(16) NOT NULL DEFAULT \'state\', `logText` text DEFAULT NULL, `logHostID` int(11) DEFAULT NULL, `logHostName` varchar(16) NOT NULL DEFAULT \'\', `logTaskTypeName` varchar(30) NOT NULL DEFAULT \'\', `logImageName` varchar(40) NOT NULL DEFAULT \'\', `logImageID` int(11) DEFAULT NULL, `logStorageGroupID` int(11) DEFAULT NULL, `logStorageNodeID` int(11) DEFAULT NULL, `logMAC` varchar(17) NOT NULL DEFAULT \'\', `logTaskTypeID` int(11) DEFAULT NULL, `logDeploySource` varchar(8) DEFAULT NULL, `logDeployGeneration` int(11) DEFAULT NULL, PRIMARY KEY (`id`), KEY `taskID` (`taskID`), KEY `idx_taskLogCreateTime` (`createTime`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'id' => 'mediumint(9) NOT NULL',
                 'taskID' => 'int(11) NOT NULL',
@@ -2099,10 +2166,12 @@ return [
                 'logStorageNodeID' => 'int(11) DEFAULT NULL',
                 'logMAC' => 'varchar(17) NOT NULL DEFAULT \'\'',
                 'logTaskTypeID' => 'int(11) DEFAULT NULL',
+                'logDeploySource' => 'varchar(8) DEFAULT NULL',
+                'logDeployGeneration' => 'int(11) DEFAULT NULL',
             ],
         ],
         'tasks' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `tasks` ( `taskID` int(11) NOT NULL AUTO_INCREMENT, `taskName` varchar(250) NOT NULL DEFAULT \'\', `taskCreateTime` timestamp NOT NULL DEFAULT current_timestamp(), `taskCheckIn` datetime DEFAULT NULL, `taskHostID` int(11) DEFAULT NULL, `taskImageID` int(11) DEFAULT NULL, `taskStateID` int(11) NOT NULL, `taskIsDebug` mediumint(9) NOT NULL DEFAULT 0, `taskCreateBy` varchar(200) NOT NULL DEFAULT \'\', `taskForce` varchar(1) NOT NULL DEFAULT \'\', `taskScheduledStartTime` datetime DEFAULT NULL, `taskTypeID` mediumint(9) NOT NULL, `taskPCT` int(10) unsigned zerofill NOT NULL DEFAULT 0000000000, `taskBPM` varchar(250) NOT NULL DEFAULT \'\', `taskTimeElapsed` varchar(250) NOT NULL DEFAULT \'\', `taskTimeRemaining` varchar(250) NOT NULL DEFAULT \'\', `taskDataCopied` varchar(250) NOT NULL DEFAULT \'\', `taskPercentText` varchar(250) NOT NULL DEFAULT \'\', `taskDataTotal` varchar(250) NOT NULL DEFAULT \'\', `taskNFSGroupID` int(11) DEFAULT NULL, `taskNFSMemberID` int(11) DEFAULT NULL, `taskNFSFailures` char(1) NOT NULL DEFAULT \'\', `taskLastMemberID` int(11) DEFAULT NULL, `taskWOL` tinyint(1) NOT NULL DEFAULT 0, `taskPassreset` varchar(250) NOT NULL DEFAULT \'\', `taskShutdown` char(1) NOT NULL DEFAULT \'\', `taskBypassBitlocker` tinyint(1) NOT NULL DEFAULT 0, `taskDiskSelect` tinyint(1) NOT NULL DEFAULT 0, `taskStateChangedTime` datetime DEFAULT NULL, `taskMAC` varchar(17) NOT NULL DEFAULT \'\', `taskTokenHash` char(64) NOT NULL DEFAULT \'\', `taskMulticastSessionID` int(11) DEFAULT NULL, `taskLinkMbps` int(10) unsigned DEFAULT NULL, `taskReadTokenHash` char(64) NOT NULL DEFAULT \'\', `taskReportTokenHash` char(64) NOT NULL DEFAULT \'\', `taskFirmwareFirst` tinyint(1) NOT NULL DEFAULT 0, `taskBootIP` varchar(45) NOT NULL DEFAULT \'\', `taskBootTime` int(11) NOT NULL DEFAULT 0, `taskSecretsServed` tinyint(1) NOT NULL DEFAULT 0, `taskUploadTokenHash` char(64) NOT NULL DEFAULT \'\', `taskArchiveGeneration` int(11) DEFAULT NULL, PRIMARY KEY (`taskID`), KEY `new_index` (`taskHostID`), KEY `new_index1` (`taskCheckIn`), KEY `new_index2` (`taskStateID`), KEY `new_index3` (`taskForce`), KEY `new_index4` (`taskTypeID`), KEY `new_index5` (`taskNFSGroupID`), KEY `new_index6` (`taskNFSMemberID`), KEY `new_index7` (`taskNFSFailures`), KEY `new_index8` (`taskLastMemberID`), KEY `idx_taskCreateTime` (`taskCreateTime`), KEY `fk_tasks_taskImageID` (`taskImageID`), KEY `idx_taskTokenHash` (`taskTokenHash`), KEY `taskMulticastSessionID` (`taskMulticastSessionID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `tasks` ( `taskID` int(11) NOT NULL AUTO_INCREMENT, `taskName` varchar(250) NOT NULL DEFAULT \'\', `taskCreateTime` timestamp NOT NULL DEFAULT current_timestamp(), `taskCheckIn` datetime DEFAULT NULL, `taskHostID` int(11) DEFAULT NULL, `taskImageID` int(11) DEFAULT NULL, `taskStateID` int(11) NOT NULL, `taskIsDebug` mediumint(9) NOT NULL DEFAULT 0, `taskCreateBy` varchar(200) NOT NULL DEFAULT \'\', `taskForce` varchar(1) NOT NULL DEFAULT \'\', `taskScheduledStartTime` datetime DEFAULT NULL, `taskTypeID` mediumint(9) NOT NULL, `taskPCT` int(10) unsigned zerofill NOT NULL DEFAULT 0000000000, `taskBPM` varchar(250) NOT NULL DEFAULT \'\', `taskTimeElapsed` varchar(250) NOT NULL DEFAULT \'\', `taskTimeRemaining` varchar(250) NOT NULL DEFAULT \'\', `taskDataCopied` varchar(250) NOT NULL DEFAULT \'\', `taskPercentText` varchar(250) NOT NULL DEFAULT \'\', `taskDataTotal` varchar(250) NOT NULL DEFAULT \'\', `taskNFSGroupID` int(11) DEFAULT NULL, `taskNFSMemberID` int(11) DEFAULT NULL, `taskNFSFailures` char(1) NOT NULL DEFAULT \'\', `taskLastMemberID` int(11) DEFAULT NULL, `taskWOL` tinyint(1) NOT NULL DEFAULT 0, `taskPassreset` varchar(250) NOT NULL DEFAULT \'\', `taskShutdown` char(1) NOT NULL DEFAULT \'\', `taskBypassBitlocker` tinyint(1) NOT NULL DEFAULT 0, `taskDiskSelect` tinyint(1) NOT NULL DEFAULT 0, `taskStateChangedTime` datetime DEFAULT NULL, `taskMAC` varchar(17) NOT NULL DEFAULT \'\', `taskTokenHash` char(64) NOT NULL DEFAULT \'\', `taskMulticastSessionID` int(11) DEFAULT NULL, `taskLinkMbps` int(10) unsigned DEFAULT NULL, `taskReadTokenHash` char(64) NOT NULL DEFAULT \'\', `taskReportTokenHash` char(64) NOT NULL DEFAULT \'\', `taskFirmwareFirst` tinyint(1) NOT NULL DEFAULT 0, `taskBootIP` varchar(45) NOT NULL DEFAULT \'\', `taskBootTime` int(11) NOT NULL DEFAULT 0, `taskSecretsServed` tinyint(1) NOT NULL DEFAULT 0, `taskUploadTokenHash` char(64) NOT NULL DEFAULT \'\', `taskArchiveGeneration` int(11) DEFAULT NULL, `taskMaintenanceMode` varchar(16) DEFAULT NULL, `taskMaintenanceGrants` longtext DEFAULT NULL, `taskMaintenanceDeadline` datetime DEFAULT NULL, `taskMaintenanceResult` longtext DEFAULT NULL, `taskFirmwareBySetting` tinyint(1) NOT NULL DEFAULT 0, `taskFirmwareStage` tinyint(1) NOT NULL DEFAULT 0, `taskWimIndex` int(10) unsigned NOT NULL DEFAULT 0, `taskWimAppliedBytes` bigint(20) unsigned NOT NULL DEFAULT 0, `taskWimGeneration` int(10) unsigned NOT NULL DEFAULT 0, `taskWimEditionID` int(11) DEFAULT NULL, PRIMARY KEY (`taskID`), KEY `new_index` (`taskHostID`), KEY `new_index1` (`taskCheckIn`), KEY `new_index2` (`taskStateID`), KEY `new_index3` (`taskForce`), KEY `new_index4` (`taskTypeID`), KEY `new_index5` (`taskNFSGroupID`), KEY `new_index6` (`taskNFSMemberID`), KEY `new_index7` (`taskNFSFailures`), KEY `new_index8` (`taskLastMemberID`), KEY `idx_taskCreateTime` (`taskCreateTime`), KEY `fk_tasks_taskImageID` (`taskImageID`), KEY `idx_taskTokenHash` (`taskTokenHash`), KEY `taskMulticastSessionID` (`taskMulticastSessionID`), KEY `fk_tasks_taskWimEditionID` (`taskWimEditionID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'taskID' => 'int(11) NOT NULL',
                 'taskName' => 'varchar(250) NOT NULL DEFAULT \'\'',
@@ -2145,6 +2214,16 @@ return [
                 'taskSecretsServed' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'taskUploadTokenHash' => 'char(64) NOT NULL DEFAULT \'\'',
                 'taskArchiveGeneration' => 'int(11) DEFAULT NULL',
+                'taskMaintenanceMode' => 'varchar(16) DEFAULT NULL',
+                'taskMaintenanceGrants' => 'longtext DEFAULT NULL',
+                'taskMaintenanceDeadline' => 'datetime DEFAULT NULL',
+                'taskMaintenanceResult' => 'longtext DEFAULT NULL',
+                'taskFirmwareBySetting' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'taskFirmwareStage' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'taskWimIndex' => 'int(10) unsigned NOT NULL DEFAULT 0',
+                'taskWimAppliedBytes' => 'bigint(20) unsigned NOT NULL DEFAULT 0',
+                'taskWimGeneration' => 'int(10) unsigned NOT NULL DEFAULT 0',
+                'taskWimEditionID' => 'int(11) DEFAULT NULL',
             ],
         ],
         'taskStates' => [

@@ -178,25 +178,26 @@ class BundleManagement extends FOGPage
                 $out[(int)$item->bundleID][(string)$item->type]++;
             }
         }
-        $groups = Route::getIds(
-            'groupbundleassociation',
-            ['bundleID' => $ids],
-            'bundleID',
-            'AND',
-            'id'
-        );
-        foreach ((array)$groups as $bundleID) {
-            $out[(int)$bundleID]['groups']++;
-        }
-        $hosts = Route::getIds(
-            'bundleassociation',
-            ['bundleID' => $ids],
-            'bundleID',
-            'AND',
-            'id'
-        );
-        foreach ((array)$hosts as $bundleID) {
-            $out[(int)$bundleID]['hosts']++;
+        // Count only the groups and hosts the user may see (#3414).
+        $grants = [
+            'groups' => ['groupbundleassociation', 'groupID', 'group'],
+            'hosts' => ['bundleassociation', 'hostID', 'host']
+        ];
+        foreach ($grants as $key => list($route, $field, $node)) {
+            $scope = Authorization::scopedObjectIDs($node);
+            $seen = null === $scope ? null : array_flip($scope);
+            $rows = Route::getIds(
+                $route,
+                ['bundleID' => $ids],
+                ['bundleID', $field],
+                'AND',
+                'id'
+            );
+            foreach ((array)$rows as $row) {
+                if (null === $seen || isset($seen[(int)$row[$field]])) {
+                    $out[(int)$row['bundleID']][$key]++;
+                }
+            }
         }
         $models = Route::getIds(
             'hardwaremodelbundleassociation',

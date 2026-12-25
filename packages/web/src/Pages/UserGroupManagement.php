@@ -157,11 +157,7 @@ class UserGroupManagement extends FOGPage
                 $UserGroup = (new UserGroup())
                     ->set('name', $usergroup)
                     ->set('description', $description);
-                if (!self::savePlainInsert($UserGroup, _('Add user group failed!'))) {
-                    $serverFault = true;
-                    throw new \Exception(_('Add user group failed!'));
-                }
-                $this->siteAddPost('usergroup', $UserGroup);
+                $this->saveNewWithSite('usergroup', $UserGroup, _('Add user group failed!'));
                 return $UserGroup;
             }
         );
@@ -296,18 +292,13 @@ class UserGroupManagement extends FOGPage
         $this->assocPost('addUser', 'removeUser');
         // assocPost only mutates the in-memory list; the save happens in
         // editPost after this returns, so throwing here aborts the change.
-        $adminRemains = Authorization::adminExistsGiven(
+        Authorization::assertAdminRemains(
             [
                 'groupUsers' => [
                     (int)$this->obj->get('id') => (array)$this->obj->get('users')
                 ]
             ]
         );
-        if (!$adminRemains) {
-            throw new \Exception(
-                _('This change would leave no user with administrator access.')
-            );
-        }
     }
     /**
      * Present the roles tab.
@@ -333,18 +324,13 @@ class UserGroupManagement extends FOGPage
         $this->assocPost('addRole', 'removeRole');
         // assocPost only mutates the in-memory list; the save happens in
         // editPost after this returns, so throwing here aborts the change.
-        $adminRemains = Authorization::adminExistsGiven(
+        Authorization::assertAdminRemains(
             [
                 'groupRoles' => [
                     (int)$this->obj->get('id') => (array)$this->obj->get('roles')
                 ]
             ]
         );
-        if (!$adminRemains) {
-            throw new \Exception(
-                _('This change would leave no user with administrator access.')
-            );
-        }
     }
     /**
      * The edit element.
@@ -490,10 +476,9 @@ class UserGroupManagement extends FOGPage
         parent::deletemulti();
     }
     /**
-     * Refuse user group removal that would leave zero effective
-     * administrators. Members of a deleted group lose only the roles that
-     * group conferred, so deletion is only blocked when no implicit or
-     * '*'-role admin would remain.
+     * Refuse user group removal that would leave no administrator, or none
+     * who can sign in. Members of a deleted group lose only the roles that
+     * group conferred.
      *
      * @param array $groupIDs the user group ids about to be removed
      *
@@ -501,24 +486,22 @@ class UserGroupManagement extends FOGPage
      */
     private function _guardGroupRemoval($groupIDs)
     {
-        $adminRemains = Authorization::adminExistsGiven(
-            ['removeGroups' => (array)$groupIDs]
-        );
-        if ($adminRemains) {
-            return;
+        try {
+            Authorization::assertAdminRemains(
+                ['removeGroups' => (array)$groupIDs]
+            );
+        } catch (\Exception $e) {
+            header('Content-type: application/json');
+            self::jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(
+                    [
+                        'error' => $e->getMessage(),
+                        'title' => _('Delete Fail')
+                    ]
+                )
+            );
         }
-        header('Content-type: application/json');
-        self::jsonSend(
-            HTTPResponseCodes::HTTP_BAD_REQUEST,
-            json_encode(
-                [
-                    'error' => _(
-                        'Removing this group would leave no user with administrator access.'
-                    ),
-                    'title' => _('Delete Fail')
-                ]
-            )
-        );
     }
     /**
      * Gets the user list for the members association tab.
@@ -606,12 +589,20 @@ class UserGroupManagement extends FOGPage
      */
     public function usergroupSiteGrants()
     {
-        $this->renderAssocTab(
-            'usergroup-sitegrant',
-            _("Sites Granted To This User Group's Members"),
-            _('Site Name'),
-            'site'
-        );
+        $draw = function () {
+            $this->renderAssocTab(
+                'usergroup-sitegrant',
+                _("Sites Granted To This User Group's Members"),
+                _('Site Name'),
+                'site'
+            );
+        };
+        // The post takes site.edit, not only this page's own edit right.
+        if (Authorization::can('site.edit')) {
+            $draw();
+        } else {
+            self::drawEditLocked($draw);
+        }
     }
     /**
      * Updates the sites this user group grants to its members.
@@ -660,7 +651,8 @@ class UserGroupManagement extends FOGPage
                     'db' => 'usergroupAssoc',
                     'dt' => 'association',
                     'removeFromQuery' => true
-                ]
+                ],
+                self::siteLockColumn()
             ]
         );
     }

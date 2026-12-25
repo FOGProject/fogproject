@@ -40,12 +40,20 @@ use FOG\Util\StoredSecret;
  * land. Two PUTs of the same field do not: the second overwrites the first,
  * though its tag was stale and it should have failed with 412. So a request
  * that carries If-Match holds a MySQL advisory lock,
- * GET_LOCK('fog_etag_<table>_<id>', 5), around load, compare and save. The
+ * GET_LOCK(<name of the database, table and id>, 5), around load, compare
+ * and save. The
  * second request waits, then loads the row the first one saved, and fails the
  * compare with 412. A lock that is not free in 5 seconds answers 503
  * `server.busy` with Retry-After: 1.
  *
  * A request without If-Match takes no lock and behaves as it always did.
+ *
+ * TWO COMPARES FOR If-Match (ADR 0050). /api/v2 compares strongly, as RFC 9110
+ * section 13.1.1 says: a weak tag, or one with a suffix, never matches. v1 and
+ * the unversioned routes are frozen, so they keep accepting a tag that a web
+ * server changed when it compressed the answer (#3238). nginx makes W/"x" of
+ * the header, and Apache makes "x-gzip". So each v2 body also holds the tag,
+ * in `etag`: no web server changes a body. A v2 client sends that value.
  *
  * The lock belongs to the database connection. Route::sendResponse() ends the
  * request with exit(), which skips a `finally` block, but the connection
@@ -75,6 +83,12 @@ class ETag extends FOGBase
      */
     private static $_key = null;
     /**
+     * The hash of a stored key that is sealed and does not open, or null.
+     *
+     * @var string|null
+     */
+    private static $_sealed = null;
+    /**
      * The If-Match header, or '' when the request has none (or a blank one).
      *
      * @return string
@@ -91,6 +105,21 @@ class ETag extends FOGBase
     public static function ifNoneMatch()
     {
         return (string)Route::requestHeader('HTTP_IF_NONE_MATCH');
+    }
+    /**
+     * A key for what a client sends back in a later request (a v2 cursor).
+     *
+     * It is key(), but the same in every request also when the stored key does
+     * not open: key() then answers one that ends with the request, and every
+     * second page would be a 422. The sealed text is as private as the row.
+     *
+     * @return string
+     */
+    public static function lastingKey()
+    {
+        $key = self::key();
+
+        return null === self::$_sealed ? $key : self::$_sealed;
     }
     /**
      * The per-install key of the entity tags, generated on first use.
@@ -127,6 +156,7 @@ class ETag extends FOGBase
             $raw = (string)($rows[0]['settingValue'] ?? '');
             if (StoredSecret::isSealed(trim($raw))) {
                 self::$_key = $key;
+                self::$_sealed = hash('sha256', $raw);
                 return $key;
             }
             (new Setting())
@@ -175,14 +205,15 @@ class ETag extends FOGBase
      * would refuse every client that accepts gzip. FOG's tag comes from the
      * stored row, not the response bytes (see forEntity()), so an altered
      * copy still names the same version, and If-Match and If-None-Match
-     * compare the same way.
+     * compare the same way on v1. An If-Match on v2 is $strong.
      *
      * @param string $header The If-Match or If-None-Match header value.
      * @param string $tag    The current tag, with its quotes.
+     * @param bool   $strong Whether only the unchanged tag matches.
      *
      * @return bool
      */
-    public static function matches($header, $tag)
+    public static function matches($header, $tag, $strong = false)
     {
         $header = trim((string)$header);
         if ('' === $header) {
@@ -193,6 +224,12 @@ class ETag extends FOGBase
         }
         foreach (explode(',', $header) as $part) {
             $part = trim($part);
+            if ($strong) {
+                if ($part === $tag) {
+                    return true;
+                }
+                continue;
+            }
             if (0 === strpos($part, 'W/')) {
                 $part = substr($part, 2);
             }
@@ -219,7 +256,9 @@ class ETag extends FOGBase
         }
     }
     /**
-     * The lock name for one object. MySQL limits a name to 64 characters.
+     * The lock name for one object. A MySQL lock name is for the whole server,
+     * so the name has the database in it: two FOG databases on one server have
+     * the same ids. It is a hash, because MySQL limits a name to 64 characters.
      *
      * @param string $table The table of the class.
      * @param int    $id    The object id.
@@ -228,9 +267,9 @@ class ETag extends FOGBase
      */
     private static function _lockName($table, $id)
     {
-        $name = 'fog_etag_' . $table . '_' . (int)$id;
+        $db = (string)self::$DB->link()->query('SELECT DATABASE()')->fetchColumn();
 
-        return strlen($name) > 64 ? 'fog_etag_' . md5($name) : $name;
+        return 'fog_etag_' . md5($db . '.' . $table . '.' . (int)$id);
     }
     /**
      * Takes the object lock, or throws a 503.
@@ -244,9 +283,10 @@ class ETag extends FOGBase
      */
     public static function lock($table, $id)
     {
-        $name = self::_lockName($table, $id);
+        $name = null;
         $got = null;
         try {
+            $name = self::_lockName($table, $id);
             $statement = self::$DB->link()->prepare('SELECT GET_LOCK(:name, :wait)');
             $statement->execute([':name' => $name, ':wait' => self::LOCK_SECONDS]);
             $got = $statement->fetchColumn();

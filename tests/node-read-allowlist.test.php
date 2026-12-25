@@ -180,6 +180,7 @@ $mainFiles += [
     $web . 'src/Items/Schema.php' => 'the schema steps',
     $web . 'src/Items/Setting.php' => 'the save of a setting',
     $web . 'src/Items/BootPin.php' => 'a PIN is made in the web UI and checked on the main server',
+    $web . 'src/Util/ImageEngineChange.php' => 'the image page and the API, main server',
 ];
 // Settings of a file that a node does run, read on a path of the main server.
 $masterOnly = [
@@ -189,6 +190,11 @@ $masterOnly = [
     'FOG_SNAPIN_LIMIT' => 'Host::addSnapin(), a write of the main server',
     'FOG_CLIENT_AUTOLOGOFF_MIN' => 'Host, the auto log off time the agent API answers',
     'FOG_FIRMWARECACHE_NODES' => 'FirmwareCache::hostinfoFields(), service/hostinfo.php of the main server',
+    'FOG_FIRMWARE_MAINTENANCE_HOSTS' => 'Host maintenance reservation and expiry run on the main server',
+    'FOG_FIRMWARE_MAINTENANCE_SITE' => 'The main server resolves the site for maintenance reservations',
+    'FOG_FIRMWARE_MAINTENANCE_INVENTORY' => 'Admission runs only on the main server',
+    'FOG_FIRMWARE_MAINTENANCE_AVAILABILITY' => 'Admission and metadata delivery run on the main server',
+    'FOG_FIRMWARE_MAINTENANCE_UPDATE' => 'Temporary update admission and grants run on the main server',
 ];
 $files = [];
 foreach ([

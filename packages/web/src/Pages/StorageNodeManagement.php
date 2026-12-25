@@ -19,6 +19,7 @@ use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
+use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
@@ -327,8 +328,7 @@ class StorageNodeManagement extends FOGPage
                 . _('On Dashboard')
                 . ')'
             ) => self::makeInput(
-                'jscolor {required:false} {refine: false} '
-                    . 'form-control storagenodecolor-input',
+                'fog-jscolor form-control storagenodecolor-input',
                 'graphcolor',
                 'FFFFFF',
                 'text',
@@ -1264,6 +1264,12 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 $acceptUpload . self::fogField('acceptUpload')
+                // Also while it is on: "Turn on for WIM imaging" can set it on
+                // this server's own node, which can have no stored pin.
+                . self::fieldWhen([
+                    ['serveHttps' => 'checked', 'tlsPin' => ['not' => ['']]],
+                    ['acceptUpload' => 'checked']
+                ])
             ),
             self::makeLabel(
                 $labelClass,
@@ -1281,6 +1287,7 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 $pullHttps . self::fogField('pullHttps')
+                . self::fieldWhen(['isMaster' => 'unchecked'])
             ),
             // Shown so an admin can see whether the node can be offered
             // HTTPS at all. Disabled, so the browser never posts it: only
@@ -1344,8 +1351,7 @@ class StorageNodeManagement extends FOGPage
                 . _('On Dashboard')
                 . ')'
             ) => self::makeInput(
-                'jscolor {required:false} {refine: false} '
-                    . 'form-control storagenodecolor-input',
+                'fog-jscolor form-control storagenodecolor-input',
                 'graphcolor',
                 'FFFFFF',
                 'text',
@@ -1635,12 +1641,16 @@ class StorageNodeManagement extends FOGPage
             // Remove node key mirrors IpxeManagement's Remove password: a
             // small outline button, type="button" so Enter in a field never
             // presses it, hidden once no key is stored. fog.storagenode.edit.js
-            // saves the form with clearapikey set.
+            // saves the form with clearapikey set. `key` is in
+            // StorageNode::FULL_ACCESS_FIELDS, so both buttons are hidden
+            // without full access. Hidden, not left out: the script reads the
+            // texts on this one.
             . '<div class="d-flex align-items-center gap-2 mt-1">'
             . self::makeButton(
                 'clear-node-key',
                 _('Remove node key'),
-                'btn btn-sm btn-outline-danger',
+                'btn btn-sm btn-outline-danger'
+                . (Authorization::can('*') ? '' : ' d-none'),
                 'type="button"' . ($hasKey ? '' : ' style="display:none"')
                 . ' data-stored-placeholder="'
                 . \Initiator::e($unchangedText) . '"'
@@ -1652,7 +1662,8 @@ class StorageNodeManagement extends FOGPage
             . self::makeButton(
                 'regenerate-node-key',
                 _('Regenerate node key'),
-                'btn btn-sm btn-outline-warning',
+                'btn btn-sm btn-outline-warning'
+                . (Authorization::can('*') ? '' : ' d-none'),
                 'type="button"'
             )
             . '</div>'
@@ -3104,7 +3115,7 @@ class StorageNodeManagement extends FOGPage
      * With a host scope fragment, a unicast task whose host is outside it,
      * or a hostless one, still takes its slot: it is one row named "A host
      * outside your sites" that links nowhere, so the list matches the tile.
-     * The session rows name no host.
+     * A session the user may not see keeps its slot the same way (#3414).
      *
      * @param StorageNode $node  The node.
      * @param string      $state 'active' or 'queued'; anything else has none.
@@ -3133,20 +3144,12 @@ class StorageNodeManagement extends FOGPage
             )
         );
         if ($nodeID > 0 && count($taskTypes) > 0) {
-            $tasks = (array)Route::getIds(
-                'task',
-                [
-                    'stateID' => $states,
-                    'storagenodeID' => $nodeID,
-                    'typeID' => $taskTypes
-                ],
-                ['id', 'hostID', 'typeID']
-            );
+            $tasks = StorageNode::slotTasks($states, $taskTypes, $nodeID);
             $hostIDs = [];
             $typeIDs = [];
             foreach ($tasks as $task) {
-                $hostIDs[] = (int)$task['hostID'];
-                $typeIDs[] = (int)$task['typeID'];
+                $hostIDs[] = (int)$task['taskHostID'];
+                $typeIDs[] = (int)$task['taskTypeID'];
             }
             $hostNames = [];
             $hostIDs = array_values(array_unique(array_filter($hostIDs)));
@@ -3173,7 +3176,7 @@ class StorageNodeManagement extends FOGPage
                 }
             }
             foreach ($tasks as $task) {
-                $hostID = (int)$task['hostID'];
+                $hostID = (int)$task['taskHostID'];
                 // A host outside the user's scope still takes a slot, and the
                 // tile counts it: keep the row so the list matches the tile,
                 // but name no host and link nowhere.
@@ -3185,8 +3188,8 @@ class StorageNodeManagement extends FOGPage
                     ];
                     continue;
                 }
-                $typeName = $typeNames[(int)$task['typeID']] ?? '';
-                $name = isset($hostNames[$hostID]) ? $hostNames[$hostID] : '#' . (int)$task['id'];
+                $typeName = $typeNames[(int)$task['taskTypeID']] ?? '';
+                $name = isset($hostNames[$hostID]) ? $hostNames[$hostID] : '#' . (int)$task['taskID'];
                 $out[] = [
                     'id' => $hostID,
                     'name' => '' === $typeName ? $name : $name . ' (' . $typeName . ')',
@@ -3220,13 +3223,7 @@ class StorageNodeManagement extends FOGPage
         ) {
             return [];
         }
-        $taskids = Route::getIds(
-            'task',
-            [
-                'stateID' => $states,
-                'typeID' => TaskType::MULTICAST
-            ]
-        );
+        $taskids = array_column(StorageNode::slotTasks($states, [TaskType::MULTICAST]), 'taskID');
         $msids = array_unique(
             (array)Route::getIds(
                 'multicastsessionassociation',
@@ -3239,6 +3236,16 @@ class StorageNodeManagement extends FOGPage
         }
         $nodeID = (int)$node->get('id');
         $isMaster = '1' === (string)$node->get('isMaster');
+        // The rule of the session list. A read that fails names no session.
+        $where = MulticastSession::scopeWhere();
+        $visible = null;
+        if (null !== $where) {
+            $rows = self::$DB->query(
+                'SELECT `msID` FROM `multicastSessions` WHERE `msID` IN ('
+                . implode(',', array_map('intval', $msids)) . ') AND ' . $where
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $visible = array_map('intval', array_column(is_array($rows) ? $rows : [], 'msID'));
+        }
         $out = [];
         foreach ((array)Route::getIds(
             'multicastsession',
@@ -3253,9 +3260,12 @@ class StorageNodeManagement extends FOGPage
                     && (int)$row['storagegroupID'] === (int)$node->get('storagegroupID');
             }
             if ($mine) {
+                $named = null === $visible || in_array((int)$row['id'], $visible, true);
                 $out[] = [
-                    'id' => (int)$row['id'],
-                    'name' => (string)$row['name'],
+                    'id' => $named ? (int)$row['id'] : 0,
+                    'name' => $named
+                        ? (string)$row['name']
+                        : _('A multicast session outside your sites'),
                     'href' => ''
                 ];
             }

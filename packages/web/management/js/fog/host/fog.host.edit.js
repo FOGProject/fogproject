@@ -247,6 +247,11 @@
                     if (type !== 'display') {
                         return data;
                     }
+                    // The pencil opens a form whose Update is locked for a
+                    // user who may not edit the host.
+                    if ($('#macdesc-send').hasClass('d-none')) {
+                        return $.escapeHtml(data);
+                    }
                     // The tooltip reuses the modal's own title, which PHP
                     // translated, so this script carries no English.
                     return '<button type="button" class="btn btn-link btn-sm p-0 me-1 macdesc-edit"'
@@ -358,6 +363,11 @@
         $('#host-macaddresses-table input.imageIgnore').on('change', onMacsCheckboxSelect);
         $('#host-macaddresses-table input.clientIgnore').on('change', onMacsCheckboxSelect);
         $('#host-macaddresses-table input.pending').on('change', onMacsCheckboxSelect);
+        // These save on change. The server hides the description Update from a
+        // user who may not edit (EDIT_LOCKED_BUTTONS), so the cells lock with it.
+        if ($('#macdesc-send').hasClass('d-none')) {
+            $('#host-macaddresses-table tbody :input').prop('disabled', true);
+        }
     });
     disableMacButtons(true);
 
@@ -562,11 +572,13 @@
         ajax: {
             delay: 250,
             url: function(params) {
-                // `*` is the route's wildcard. A `%` here is decoded a
-                // second time on the server, so a term starting with two
-                // hex digits ("7550" -> "%75" -> "u") matched nothing.
-                return '../host/names/name='
-                    + encodeURIComponent('*' + params.term + '*');
+                // `*` is the route's wildcard. The value is encoded twice:
+                // the filter is itself a query string (#3709).
+                return '../host/names?filter='
+                    + encodeURIComponent(
+                        'name='
+                        + encodeURIComponent('*' + params.term + '*')
+                    );
             },
             dataType: 'json',
             processResults: function(data) {
@@ -701,46 +713,10 @@
                     $('.task-name').text(taskName);
                     // END: Hide modal loading
 
-                    var scheduleType = $('input[name="scheduleType"]'),
-                        hostDeployForm = '#host-deploy-form',
-                        minutes = $('#cronMin', $(hostDeployForm)),
-                        hours = $('#cronHour', $(hostDeployForm)),
-                        dom = $('#cronDom', $(hostDeployForm)),
-                        month = $('#cronMonth', $(hostDeployForm)),
-                        dow = $('#cronDow', $(hostDeployForm)),
-                        createTaskBtn = $('#tasking-send');
+                    var hostDeployForm = '#host-deploy-form';
                     Common.iCheck('#task-form-holder input');
+                    $.wireTaskSchedule($(hostDeployForm));
 
-                    $('#checkdebug').on('change', function(e) {
-                        if (!this.checked) {
-                            return;
-                        }
-                        $('.hideFromDebug,.delayedinput,.croninput').addClass('d-none');
-                        $('.instant').prop('checked', true).trigger('change');
-                    }).on('change', function(e) {
-                        if (this.checked) {
-                            return;
-                        }
-                        $('.hideFromDebug').removeClass('d-none');
-                    });
-                    $('input[name="scheduleType"]').on('change', function(e) {
-                        // A scheduled task cannot carry Update firmware first.
-                        $('#firmwarefirst', $(hostDeployForm)).prop('disabled', this.value !== 'instant');
-                        switch (this.value) {
-                            case 'instant':
-                                $('.delayedinput,.croninput').addClass('d-none');
-                                break;
-                            case 'single':
-                                $('.delayedinput').removeClass('d-none');
-                                $('.croninput').addClass('d-none');
-                                $('#delayedinput').datetimepicker('show');
-                                break;
-                            case 'cron':
-                                $('.delayedinput').addClass('d-none');
-                                $('.croninput').removeClass('d-none');
-                                break;
-                        }
-                    });
                     $('#tasking-send').on('click', function(e) {
                         e.stopImmediatePropagation();
                         $(hostDeployForm).processForm(function(err) {
@@ -753,18 +729,6 @@
                     taskModal.on('hidden.bs.modal', function(e) {
                         $(hostDeployForm).remove();
                         $('#task-form-holder').empty();
-                    });
-                    $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
-                    $('.fogcron').cron({
-                        initial: '* * * * *',
-                        onChange: function() {
-                            vals = $(this).cron('value').split(' ');
-                            minutes.val(vals[0]);
-                            hours.val(vals[1]);
-                            dom.val(vals[2]);
-                            month.val(vals[3]);
-                            dow.val(vals[4]);
-                        }
                     });
                 },
                 error: function(jqXHR, textStatus, errorThrown) {
@@ -1894,7 +1858,10 @@
             {data: 'createdTime'},
             {data: 'statename'},
             {data: 'taskTypeName'},
-            {data: 'imageName'}
+            {data: 'imageName'},
+            // The report text of a warning or an error. A machine on the
+            // network wrote it, so it is escaped.
+            {data: 'text', render: $.fn.dataTable.render.text()}
         ],
         order: [
             [1, 'desc']

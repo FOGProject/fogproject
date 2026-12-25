@@ -147,6 +147,23 @@ class FogFakePdo
         return null;
     }
 
+    /**
+     * PDO::query(). StorageNode::lockImageFiles() asks for the name of the
+     * database with it.
+     *
+     * @param string $sql the statement
+     *
+     * @return FogFakeStatement
+     */
+    public function query($sql)
+    {
+        if (preg_match('/^\s*SELECT\s+DATABASE\(\)/i', $sql)) {
+            $this->log[] = $sql;
+            return new FogFakeStatement([[0 => 'fog']], $this->bindLog, $sql);
+        }
+        return $this->prepare($sql);
+    }
+
     public function prepare($sql)
     {
         $this->log[] = $sql;
@@ -182,6 +199,19 @@ class FogFakePdo
     }
 
     /**
+     * Writes a column that a SELECT computes as the plain column that it
+     * answers: IF(...) AS `a` becomes `a` (the image of a task, #3571).
+     *
+     * @param string $sql the statement
+     *
+     * @return string
+     */
+    public static function plainColumns($sql)
+    {
+        return (string)preg_replace('/\bIF\([^()]*\) AS (`\w+`)/', '$1', (string)$sql);
+    }
+
+    /**
      * The backticked column names a SELECT asks for.
      *
      * @param string $sql the statement
@@ -190,6 +220,7 @@ class FogFakePdo
      */
     public static function selectedColumns($sql)
     {
+        $sql = self::plainColumns($sql);
         if (!preg_match('/SELECT (.+?) FROM/is', $sql, $m)) {
             return [];
         }
@@ -727,7 +758,16 @@ class FogTestHarness
         foreach (['cache', 'log', 'plugins'] as $dir) {
             @mkdir(self::$_tmp . '/' . $dir, 0700, true);
         }
-        register_shutdown_function([__CLASS__, 'cleanup']);
+        // A forked child inherits this callback, and the directory is the
+        // parent's: two children that delete it at once break each other.
+        $pid = getmypid();
+        register_shutdown_function(
+            static function () use ($pid): void {
+                if ($pid === getmypid()) {
+                    self::cleanup();
+                }
+            }
+        );
         self::armVerdictCheck('FogTestHarness::verdict()', false);
 
         if (!defined('FOG_CACHE_DIR')) {

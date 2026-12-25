@@ -44,13 +44,6 @@ ReplicateItemsHarness::load(
     . "        return ['drwxr-xr-x    1 0        0            4096 Dec 02 12:00 .', 'drwxr-xr-x    1 0        0            4096 Dec 02 12:00 ..'];\n"
     . "    }\n"
 );
-// No server answers, so a target file reads as not there.
-eval(
-    "namespace FOGTest;\n"
-    . "function file_exists(\$p) {\n"
-    . "    return 0 === strpos((string)\$p, 'ftp://') ? false : \\file_exists(\$p);\n"
-    . "}\n"
-);
 
 $work = sys_get_temp_dir() . '/fog-rinamed-' . getmypid();
 $msn = $work . '/snaps';

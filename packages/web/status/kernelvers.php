@@ -13,6 +13,7 @@
 
 use FOG\Base\FOGCore;
 use FOG\Base\FOGPage;
+use FOG\Util\VersionLabel;
 
 /**
  * Reports the boot files this node actually holds.
@@ -155,10 +156,12 @@ $roleLabels = [
     FOGPage::BOOT_ROLE_PAYLOAD => _('Boot Payload')
 ];
 $rows = $bootFileRows();
+$backups = FOGPage::backupBootFiles(array_column($rows, 'name'));
 // The role's display name travels with the row: the browser must not hold a
 // second copy of the role vocabulary that can drift from the server's.
 foreach ($rows as &$row) {
     $row['role_label'] = $roleLabels[$row['role']] ?? $row['role'];
+    $row['backup'] = in_array($row['name'], $backups, true);
     unset($row);
 }
 if (isset($_POST['ko'])) {
@@ -177,7 +180,7 @@ if (isset($_POST['ko'])) {
     echo '</h4>';
     echo '</div>';
     echo '<div class="card-body">';
-    echo $e(FOG_VERSION);
+    echo VersionLabel::installedHtml();
     echo '</div>';
     echo '</div>';
     echo '<div class="card">';
@@ -187,11 +190,13 @@ if (isset($_POST['ko'])) {
     echo '</h4>';
     echo '</div>';
     echo '<div class="card-body">';
-    if (!count($rows)) {
-        echo '<div class="alert alert-warning">';
-        echo _('No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR.');
-        echo '</div>';
-    } else {
+    $table = function (array $rows) use ($e, $roleLabels) {
+        if (!count($rows)) {
+            echo '<div class="alert alert-warning">';
+            echo _('No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR.');
+            echo '</div>';
+            return;
+        }
         echo '<table class="table table-striped">';
         echo '<tbody>';
         echo '<tr>';
@@ -227,6 +232,15 @@ if (isset($_POST['ko'])) {
         }
         echo '</tbody>';
         echo '</table>';
+    };
+    $old = array_filter($rows, function ($row) {
+        return $row['backup'];
+    });
+    $table(array_diff_key($rows, $old));
+    if (count($old)) {
+        echo '<details><summary>' . _('Backup boot files') . '</summary>';
+        $table($old);
+        echo '</details>';
     }
     echo '</div>';
     echo '</div>';
@@ -234,8 +248,11 @@ if (isset($_POST['ko'])) {
 }
 $send_vars = [
     'node_vers' => FOG_VERSION,
+    'node_label' => VersionLabel::label(FOG_VERSION, FOG_CHANNEL),
+    'node_build' => VersionLabel::build((string)FOG_COMMIT, (string)FOG_COMMIT_TIME),
     'node_version_lang' => _('Node Version'),
     'boot_files_lang' => _('Boot Files'),
+    'backup_lang' => _('Backup boot files'),
     'file_lang' => _('File'),
     'role_lang' => _('Role'),
     'version_lang' => _('Version'),

@@ -440,10 +440,12 @@ $got = $code(static function () {
     $user->set('roles', $user->get('roles'))->save();
 });
 $t->check("the same list saved again, got $got", 0 === $got && 2 === $count('roleUserAssoc', '`ruaUserID` = 2'));
+// Taking a role away needs what it grants too (#3767):
+// tests/account-removal-needs-access-db.test.php.
 $got = $code(static function () {
-    (new User(2))->removeRole([1])->save();
+    (new User(2))->removeRole([2])->save();
 });
-$t->check("a removal, got $got", 0 === $got && 0 === $count('roleUserAssoc', '`ruaUserID` = 2 AND `ruaRoleID` = 1'));
+$t->check("a removal of a role the caller covers, got $got", 0 === $got && 0 === $count('roleUserAssoc', '`ruaUserID` = 2 AND `ruaRoleID` = 2'));
 
 // The Permissions tab.
 $names = static function ($role) use ($pdo) {

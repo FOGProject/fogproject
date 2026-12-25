@@ -3,6 +3,8 @@
  * An archived unicast task requires its exact Ready source at every handoff.
  */
 
+use FOG\Boot\BootMenuBase;
+use FOG\Boot\IpxeBootMenu;
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Host;
@@ -15,6 +17,7 @@ use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentSender;
 use FOG\Net\ContentToken;
 use FOG\Pages\HostManagement;
+use FOG\TaskHandling\BootToken;
 use FOG\TaskHandling\TaskQueue;
 use FOG\Util\ArchiveUnicast;
 
@@ -276,4 +279,143 @@ $checks->check('the task still requires its selected archive after the source go
 $checkRefusal('a missing source never falls back to Current', static function (): array {
     return ArchiveUnicast::ready(20, 10, 1, 0);
 });
+$hostlessMac = '02:31:29:00:00:02';
+$db->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) VALUES (1, 'Single disk', 'n')");
+nodeReportRigNode($db, 3, 1, false);
+$db->exec('UPDATE nfsGroupMembers SET ngmMaxClients = 10 WHERE ngmID = 3');
+nodeReportRigImage($db, 30, 4);
+nodeReportRigImage($db, 31, 4);
+$db->exec('UPDATE images SET imageOSID = 1 WHERE imageID IN (30, 31)');
+$db->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState)
+    VALUES (30, 0, 3, 'archived'), (31, 0, 3, 'archived')");
+$db->exec('INSERT INTO imageManifestFiles (imfImageID, imfGeneration, imfPath, imfSize, imfSha256, imfCreatedAt)
+    SELECT 30, imfGeneration, imfPath, imfSize, imfSha256, imfCreatedAt
+    FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneration = 0');
+$issueArchive = static function (int $imageID = 30) use ($hostlessMac): string {
+    return BootToken::issueArchive(
+        new Image($imageID), new StorageNode(3), 0, $hostlessMac,
+        'Archive PXE fixture', 'x86_64', false, false, false
+    );
+};
+$raw = $issueArchive();
+$hostless = BootToken::taskFor([$hostlessMac], $raw);
+$checks->check(
+    'a hostless token binds the selected generation to one native task and the original MAC',
+    $hostless->isValid() && 0 === (int)$hostless->get('hostID')
+    && ArchiveUnicast::selected($hostless) && 0 === (int)$hostless->get('archiveGeneration')
+    && !BootToken::taskFor(['02:31:29:00:00:03'], $raw)->isValid()
+    && !BootToken::taskFor([$hostlessMac], str_repeat('a', 64))->isValid()
+);
+$checkRefusal('hostless boot also waits for its own Preparing source', static function () use ($hostless): array {
+    return ArchiveUnicast::forTask($hostless, new StorageNode(3), true);
+}, ArchivePreparing::class);
+$db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_PXE_ARCHIVE_DEPLOY', '1')");
+$db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_NONREG_DEVICE', 'wwn-0x1234')");
+FogTestHarness::setStatic('FOGBase', 'Host', new Host());
+FogTestHarness::setStatic('FOGBase', 'requestMacs', [$hostlessMac]);
+FogTestHarness::setStatic('FOGBase', 'postedMacs', [$hostlessMac]);
+FogTestHarness::setStatic('FOGBase', 'remoteaddr', '10.0.0.50');
+$menu = new class extends IpxeBootMenu {
+    /** @var string The FOS kernel arguments, when a boot was emitted. */
+    public $boot = '';
+
+    public function __construct()
+    {
+        $this->_kernel = $this->_storage = '';
+    }
+
+    protected function _printTasking($kernelArgsArray, array $messages = [])
+    {
+        $this->boot = BootMenuBase::flattenKernelArgs($kernelArgsArray);
+    }
+};
+$bootUrl = new \ReflectionProperty(IpxeBootMenu::class, '_booturl');
+$bootUrl->setAccessible(true);
+$bootUrl->setValue($menu, 'http://fog.test/fog');
+$resume = new \ReflectionMethod(IpxeBootMenu::class, '_bootPxeArchive');
+$resume->setAccessible(true);
+ob_start();
+$resume->invoke($menu, $raw);
+$preparing = (string)ob_get_clean();
+$checks->check(
+    'the iPXE Preparing script retries the same task and does not boot FOS',
+    '' === $menu->boot && false !== strpos($preparing, 'sleep 15')
+    && false !== strpos($preparing, 'param archiveBoot ' . $raw)
+    && false === strpos($preparing, 'param bootpin') && false === strpos($preparing, 'param password')
+);
+$source = $db->prepare("SELECT idsID FROM imageDeploySources WHERE idsOwnerType = 'task' AND idsOwnerID = ?");
+$source->execute([(int)$hostless->get('id')]);
+$id = (int)$source->fetchColumn();
+$source->closeCursor();
+$db->prepare("UPDATE imageDeploySources SET idsState = 'ready' WHERE idsID = ?")->execute([$id]);
+$again = BootToken::taskFor([$hostlessMac], $raw);
+$checks->check(
+    'retry resolves the same task and verified archive when Ready',
+    $again->get('id') === $hostless->get('id')
+    && $id > 0 && $id === ArchiveUnicast::forTask($again, new StorageNode(3), true)['id']
+);
+ob_start();
+$resume->invoke($menu, $raw);
+ob_end_clean();
+$checks->check(
+    'the Ready hostless task boots from the archived source with its native token',
+    false !== strpos($menu->boot, 'img=.chunks/fog-archived-unicast-test/deploy/' . $id)
+    && false !== strpos($menu->boot, 'fogtoken=' . $raw)
+    && false !== strpos($menu->boot, 'fdrive=wwn-0x1234')
+    && false !== strpos($menu->boot, 'hostless=1') && false === strpos($menu->boot, 'taskinfo=1')
+    && false === strpos($menu->boot, 'shutdownforced=1')
+);
+$checkRefusal('hostless deploy refuses an archive with no capture manifest', static function () use ($issueArchive): string {
+    return $issueArchive(31);
+});
+$before = (int)$db->query('SELECT COUNT(*) FROM tasks')->fetchColumn();
+$db->exec("CREATE TRIGGER test_fail_archive_source BEFORE INSERT ON imageDeploySources
+    FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced archive source write failure'");
+try {
+    $issueArchive();
+    $checks->check('a source write fault refuses token issuance', false);
+} catch (\Exception $error) {
+    $checks->check('a source write fault rolls back the task', $before === (int)$db->query('SELECT COUNT(*) FROM tasks')->fetchColumn());
+} finally {
+    $db->exec('DROP TRIGGER test_fail_archive_source');
+}
+$first = $issueArchive();
+$second = $issueArchive();
+$checks->check(
+    'a new selection after a power cycle cancels the task the machine left behind',
+    !BootToken::taskFor([$hostlessMac], $first)->isValid()
+    && BootToken::taskFor([$hostlessMac], $second)->isValid()
+);
+// A boot NIC in the MAC filter is in no request list, so no retry finds it.
+$_POST = ['mac0' => '02:31:29:00:00:09', 'arch' => 'x86_64'];
+$_GET = [];
+// The node pick asks whether the node is online.
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class {
+    public function isAvailable(): array
+    {
+        return [true];
+    }
+});
+$queue = new \ReflectionMethod(IpxeBootMenu::class, '_queueHostlessArchive');
+$queue->setAccessible(true);
+ob_start();
+$queue->invoke($menu, new Image(30), 0, 'Archive PXE fixture', new \FOG\Items\TaskType(1), '');
+$filtered = (string)ob_get_clean();
+$_POST = [];
+$checks->check(
+    'a filtered boot NIC queues the task under a MAC that the retry can find',
+    false !== strpos($filtered, 'param archiveBoot ')
+    && $hostlessMac === (string)$db->query('SELECT taskMAC FROM tasks ORDER BY taskID DESC LIMIT 1')->fetchColumn()
+);
+// The filter drops every address: the task takes the one the machine sent.
+FogTestHarness::setStatic('FOGBase', 'requestMacs', []);
+FogTestHarness::setStatic('FOGBase', 'postedMacs', ['02:bb:00:00:00:07']);
+ob_start();
+$queue->invoke($menu, new Image(30), 0, 'Archive PXE fixture', new \FOG\Items\TaskType(1), '');
+$allFiltered = (string)ob_get_clean();
+$checks->check(
+    'with every address filtered, the task takes the posted one',
+    false !== strpos($allFiltered, 'param archiveBoot ')
+    && '02:bb:00:00:00:07' === (string)$db->query('SELECT taskMAC FROM tasks ORDER BY taskID DESC LIMIT 1')->fetchColumn()
+);
 $checks->finish();

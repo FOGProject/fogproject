@@ -87,7 +87,11 @@ and fail on a node: see "Known gaps".
     `UPDATE` of `MulticastSession::claimSender()`.
   - `snapinStart`: the snapin task is queued or in progress, and a group of
     its snapin holds a node of N. The main server runs
-    `Snapins::markInProgress()`.
+    `Snapins::markInProgress()`. When a node of N holds the snapin and the run
+    has ended, the refusal carries `ended`. The node then answers the client
+    401, as the main server does, and sends no file (#3447, 2026-12-23). With
+    any other refusal, or no answer, the file streams. An older node ignores
+    `ended`, and an older main server does not send it: the file streams.
   - `taskBind`: the node is in N and enabled, the task is active, and the
     node's group is a group of the task's image or the group the task names
     already. The main server sets the node and the group.

@@ -125,7 +125,7 @@ class FOGLogPaths
      * Directories to enumerate, for StorageNode::_getData() and getfiles.php.
      *
      * No trailing separator, wildcards allowed. Order is not significant --
-     * StorageNode::getLogfiles() natcasesorts the resulting file list.
+     * StorageNode::getLogfiles() sorts the resulting file list.
      *
      * @return array
      */

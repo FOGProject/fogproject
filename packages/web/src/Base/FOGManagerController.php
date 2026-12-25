@@ -13,6 +13,7 @@
 
 namespace FOG\Base;
 
+use FOG\Auth\Authorization;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Schema;
 use FOG\Router\HTTPResponseCodes;
@@ -378,10 +379,11 @@ abstract class FOGManagerController extends FOGBase
             if (!isset($column['dt'], $column['db'])) {
                 continue;
             }
-            if (self::searchBuilderType($table, $column['db']) !== 'date') {
+            [$typeTable, $typeColumn] = self::_typeSource($table, $column);
+            if (self::searchBuilderType($typeTable, $typeColumn) !== 'date') {
                 continue;
             }
-            $type = strtolower(trim((string)self::columnType($table, $column['db'])));
+            $type = strtolower(trim((string)self::columnType($typeTable, $typeColumn)));
             $dateKeys[$column['dt']] = 0 !== strpos($type, 'timestamp');
         }
         if (!$dateKeys) {
@@ -400,6 +402,13 @@ abstract class FOGManagerController extends FOGBase
                 // out of it. Shifting one moves it across a day boundary and
                 // changes how the cell renders for no reason.
                 if (!self::validDate($row[$key])) {
+                    continue;
+                }
+                // A date column's formatter can return other text, such as a
+                // duration. validDate() reads "1 second" as a time relative
+                // to now, so only a value shaped like a stored date is
+                // converted (#3744).
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}(?:[ T]|$)/', (string)$row[$key])) {
                     continue;
                 }
                 // The flag goes in BEFORE the value is rewritten, because
@@ -654,6 +663,9 @@ abstract class FOGManagerController extends FOGBase
             if (isset($column['order'])) {
                 return $column['order'];
             }
+            if (isset($column['shown'])) {
+                return $column['shown'];
+            }
             if (isset($column['db'])) {
                 return $column['db'];
             }
@@ -704,6 +716,39 @@ abstract class FOGManagerController extends FOGBase
         return $ref;
     }
     /**
+     * How many characters of a TEXT column sort and page a v2 list. A cursor
+     * carries the value, so it needs a bound.
+     */
+    const SORT_TEXT_LENGTH = 100;
+    /**
+     * The SQL one sort key orders by. The keyset of a cursor compares the
+     * same expression, or it would skip and repeat rows.
+     *
+     * @param array $key `table`, `column` and, optionally, `as`: `text` for a
+     *                   TEXT column (its first SORT_TEXT_LENGTH characters),
+     *                   `name` for an enum (its text, not its position), or
+     *                   `blank` for another text. In all three a NULL sorts
+     *                   as an empty text, because no keyset can compare it.
+     *                   `shown` is optional: SQL that stands for the column
+     *                   (RouteFieldPolicy::SHOWN_SQL), written in PHP only.
+     *
+     * @return string
+     */
+    public static function sortExpression(array $key)
+    {
+        $column = $key['shown'] ?? '`' . $key['table'] . '`.`' . $key['column'] . '`';
+        switch ($key['as'] ?? '') {
+            case 'text':
+                return 'COALESCE(LEFT(' . $column . ', ' . self::SORT_TEXT_LENGTH . "), '')";
+            case 'name':
+                return 'COALESCE(CAST(' . $column . " AS CHAR), '')";
+            case 'blank':
+                return 'COALESCE(' . $column . ", '')";
+        }
+
+        return $column;
+    }
+    /**
      * Ordering
      *
      * Construct the ORDER BY clause for server-side processing SQL query
@@ -714,6 +759,7 @@ abstract class FOGManagerController extends FOGBase
      * @param array|null $sort The REST ?sort= keys: a list of
      *                        ['table', 'column', 'dir'] that Route built from
      *                        the class's own databaseTable and databaseFields.
+     *                        `as` is optional: see sortExpression().
      *                        When it is present it replaces the DataTables
      *                        order, and the id still ends the clause.
      *
@@ -734,7 +780,7 @@ abstract class FOGManagerController extends FOGBase
                 ) {
                     continue;
                 }
-                $orderBy[] = '`' . $key['table'] . '`.`' . $key['column'] . '` '
+                $orderBy[] = self::sortExpression($key) . ' '
                     . ('DESC' === $key['dir'] ? 'DESC' : 'ASC');
                 $orderCols[] = $key['column'];
             }
@@ -1037,7 +1083,8 @@ abstract class FOGManagerController extends FOGBase
      */
     private static function _searchTarget($column)
     {
-        $plain = '`' . $column['db'] . '`';
+        // 'shown' is SQL written in PHP, as 'order' is: see selectList().
+        $plain = $column['shown'] ?? '`' . $column['db'] . '`';
         $hide = $column['searchHide'] ?? null;
         if (!is_array($hide) || empty($hide['keys']) || empty($hide['keyColumn'])) {
             return $plain;
@@ -1099,6 +1146,22 @@ abstract class FOGManagerController extends FOGBase
         return 'string';
     }
     /**
+     * The table and column that give a grid column its type.
+     *
+     * A grid that reads through a derived table names no real table, so
+     * nothing could tell that its column is a date (#3732). Such a column
+     * sets 'typeFrom' => [table, column] to the column it selects from.
+     *
+     * @param string $table  the table being queried
+     * @param array  $column the grid column, with a 'db' key
+     *
+     * @return array [table, column]
+     */
+    private static function _typeSource($table, array $column)
+    {
+        return $column['typeFrom'] ?? [$table, $column['db']];
+    }
+    /**
      * The per-column search types the browser needs to build its filter UI.
      *
      * Sent with every grid payload as '_searchtypes', keyed by the column's
@@ -1145,7 +1208,9 @@ abstract class FOGManagerController extends FOGBase
                 $types[$column['dt']] = false;
                 continue;
             }
-            $types[$column['dt']] = self::searchBuilderType($table, $column['db']);
+            $types[$column['dt']] = self::searchBuilderType(
+                ...self::_typeSource($table, $column)
+            );
         }
         return $types;
     }
@@ -1383,7 +1448,9 @@ abstract class FOGManagerController extends FOGBase
             );
         } else {
             $col = self::_searchTarget($column);
-            $type = self::searchBuilderType($table, $column['db']);
+            $type = self::searchBuilderType(
+                ...self::_typeSource($table, $column)
+            );
         }
         $condition = isset($criterion['condition'])
             ? (string)$criterion['condition']
@@ -1876,7 +1943,7 @@ abstract class FOGManagerController extends FOGBase
         // Build the actual string itself.
         $sql_query = sprintf(
             $sqlstr,
-            implode('`,`', self::pluck($columns, 'db')),
+            self::selectList($columns, $primaryKey),
             $table,
             $rowWhere,
             $order,
@@ -2089,6 +2156,34 @@ abstract class FOGManagerController extends FOGBase
         return $out;
     }
     /**
+     * The columns of the row query, for the '`%s`' of its template.
+     *
+     * A column with 'shown' is selected as that SQL under the name of its own
+     * column, so a formatter, a cursor and a hook read the shown value and
+     * never the stored one (RouteFieldPolicy::SHOWN_SQL). The template quotes
+     * the list as names, so the primary key, once more, closes the quote
+     * before the SQL.
+     *
+     * @param array  $columns    Column information array
+     * @param string $primaryKey The primary key of the table
+     *
+     * @return string
+     */
+    protected static function selectList($columns, $primaryKey)
+    {
+        $columns = array_map(
+            static function ($column) use ($primaryKey) {
+                if (isset($column['db'], $column['shown'])) {
+                    $column['db'] = $primaryKey . '`,' . $column['shown']
+                        . ' AS `' . $column['db'];
+                }
+                return $column;
+            },
+            (array)$columns
+        );
+        return implode('`,`', self::pluck($columns, 'db'));
+    }
+    /**
      * Return a string from an array or a string
      *
      * @param array|string $a    Array to join
@@ -2257,6 +2352,10 @@ abstract class FOGManagerController extends FOGBase
         }
         if ($valuelength < 1) {
             throw new \Exception(_('No values passed'));
+        }
+        $hostIndex = array_search('hostID', $fields, true);
+        if ($hostIndex !== false && \FOG\Items\Host::isRegularAssignmentTable($table ?? $this->databaseTable)) {
+            \FOG\Items\Host::assertRegularAssignments(array_column($values, $hostIndex));
         }
         // Before the loop below, which rewrites $fields from friendly names
         // to column names in place.
@@ -2746,6 +2845,7 @@ abstract class FOGManagerController extends FOGBase
         } else {
             $Items = Route::getList($this->childClass);
         }
+        $listed = [];
         foreach ($Items as &$Item) {
             // A disabled item is not offered, except the one that is
             // selected now. Dropping it would render "Please select" (an
@@ -2786,7 +2886,28 @@ abstract class FOGManagerController extends FOGBase
                     $Item->name . ' - (' . $Item->id . ')'
                 )
                 . '</option>';
+            $listed[] = (string)$Item->{$useKey};
             unset($Item);
+        }
+        // An image or group the user may not see stays selected, as a disabled
+        // item does above: without an option the form would post an empty
+        // value and a save would clear the stored id. The text names only the
+        // id.
+        $class = strtolower($this->childClass);
+        $phrases = [
+            'image' => _('Image %d (not visible to you)'),
+            'group' => _('Group %d (not visible to you)')
+        ];
+        if (
+            isset($phrases[$class])
+            && 'id' === $useKey
+            && is_numeric($matchID)
+            && !in_array((string)(int)$matchID, $listed, true)
+            && !Authorization::objectInScope($class, $matchID)
+        ) {
+            $hidden = \Initiator::e(sprintf($phrases[$class], $matchID));
+            echo '<option value="' . (int)$matchID . '" selected'
+                . ' data-label="' . $hidden . '">' . $hidden . '</option>';
         }
         $objOpts = ob_get_clean();
         $objOpts = trim($objOpts);

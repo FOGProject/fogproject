@@ -20,6 +20,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImagingEngine;
 use FOG\Util\PkiSecret;
+use FOG\Util\WimEdition;
 
 /**
  * One boot PIN: a short numeric credential for one multicast session.
@@ -584,8 +585,8 @@ class BootPin extends FOGController
     /**
      * May the acting user see this multicast session (site scope)?
      *
-     * The one copy of the test: requireSession() and
-     * BootPinManager::sessionVisible() both call it.
+     * Only the first half of the answer: a session has no site in the API's
+     * own scope, so mayUseSession() also asks its site and its hosts.
      *
      * @param int $sessionID The session.
      *
@@ -600,12 +601,49 @@ class BootPin extends FOGController
     }
 
     /**
-     * Refuses an action on a multicast session that is not the acting user's.
+     * May the acting user act on this multicast session?
+     *
+     * The one copy of the test: requireSession() and BootPinManager (the PIN
+     * list, reveal and revoke) both ask it.
      *
      * A PIN, Start Now, a retry and Shutdown after deploy act on the whole
      * session, so every host in it must be in the user's sites, as for its
-     * edit and its cancel over the API. A session with no host yet passes: a
-     * PIN is how hosts join it. A read that fails refuses.
+     * edit and its cancel over the API. For a session of one of the user's
+     * sites, a host in no site does not refuse (#3535,
+     * MulticastSession::userSiteHosts()). A session with no site and no host
+     * passes: a PIN is how hosts join it. A session of another site with no
+     * host refuses a user who is limited to sites. A read that fails refuses.
+     *
+     * @param int $sessionID The session.
+     *
+     * @return bool
+     */
+    public static function mayUseSession($sessionID)
+    {
+        $sessionID = (int)$sessionID;
+        $allowed = self::sessionInScope($sessionID);
+        if ($allowed) {
+            $hosts = MulticastSession::taskHostIDs($sessionID);
+            $allowed = null !== $hosts;
+            $own = $allowed
+                ? MulticastSession::userSiteHosts($sessionID, $hosts)
+                : null;
+            if (null !== $own) {
+                $hosts = $own;
+            } elseif ($allowed && !$hosts
+                && null !== MulticastSession::limitedSites()
+            ) {
+                $allowed = 0 === MulticastSession::siteOf($sessionID);
+            }
+            foreach ($hosts ?: [] as $host) {
+                $allowed = $allowed && Authorization::objectInScope('host', $host);
+            }
+        }
+        return $allowed;
+    }
+
+    /**
+     * Refuses an action on a multicast session that is not the acting user's.
      *
      * @param int $sessionID The session.
      *
@@ -615,16 +653,7 @@ class BootPin extends FOGController
      */
     public static function requireSession($sessionID)
     {
-        $sessionID = (int)$sessionID;
-        $allowed = self::sessionInScope($sessionID);
-        if ($allowed) {
-            $hosts = MulticastSession::taskHostIDs($sessionID);
-            $allowed = null !== $hosts;
-            foreach ($hosts ?: [] as $host) {
-                $allowed = $allowed && Authorization::objectInScope('host', $host);
-            }
-        }
-        if (!$allowed) {
+        if (!self::mayUseSession($sessionID)) {
             throw new \Exception(
                 _('No such multicast session, or it has hosts outside your sites.'),
                 HTTPResponseCodes::HTTP_NOT_FOUND
@@ -642,6 +671,9 @@ class BootPin extends FOGController
      * the iPXE menu: nobody is signed in there, and the PIN runs as the
      * administrator who requested it.
      *
+     * An image that uses the WIM file of another image (#3571) needs both
+     * images in scope.
+     *
      * @param int      $imageID The image.
      * @param int|null $userID  The user to ask as. Null is the acting user.
      *
@@ -655,13 +687,13 @@ class BootPin extends FOGController
         if (null === $userID) {
             return count(
                 Route::getIds('image', ['id' => (int)$imageID], 'id')
-            ) > 0;
+            ) > 0 && WimEdition::mayGive((int)$imageID);
         }
         return Authorization::objectInScope(
             'image',
             (int)$imageID,
             (int)$userID
-        );
+        ) && WimEdition::mayGive((int)$imageID, (int)$userID);
     }
 
     /**
@@ -916,16 +948,17 @@ class BootPin extends FOGController
      *
      * Called as the images are deleted. Redemption already refuses a deleted
      * image, but the row would stay active-looking on the Boot PINs list, and
-     * a reused image id would let the old PIN deploy a different image. It
-     * goes through revoke(), so each PIN writes a bootpin.revoked audit row,
-     * with the reason "image deleted" in its text. Session-scope PINs are not
-     * touched.
+     * a reused image id would let the old PIN deploy a different image. A
+     * change of the imaging engine calls it too (#3690). It goes through
+     * revoke(), so each PIN writes a bootpin.revoked audit row, with the
+     * reason in its text. Session-scope PINs are not touched.
      *
-     * @param array $imageIDs The images being deleted.
+     * @param array  $imageIDs The images.
+     * @param string $reason   Why, for the audit text. Untranslated.
      *
      * @return int How many PINs were revoked.
      */
-    public static function revokeForImages(array $imageIDs)
+    public static function revokeForImages(array $imageIDs, string $reason = 'image deleted')
     {
         $done = 0;
         foreach (array_unique(array_map('intval', $imageIDs)) as $imageID) {
@@ -942,7 +975,7 @@ class BootPin extends FOGController
                 ->get();
             foreach ((array)$rows as $row) {
                 if (is_array($row) && isset($row['bpID'])
-                    && self::revoke((int)$row['bpID'], 'image deleted')
+                    && self::revoke((int)$row['bpID'], $reason)
                 ) {
                     $done++;
                 }

@@ -18,6 +18,7 @@ hardwaremanufacturer	(nothing)
 hardwaremanufactureralias	(nothing)	
 hardwaremodel	(nothing)	
 hardwaremodelbundleassociation	(nothing)	
+hardwaremodelimageassociation	(nothing)	
 hardwaremodelrule	(nothing)	
 history	(nothing)	
 hookevent	(nothing)	
@@ -46,6 +47,7 @@ hostprinter	(nothing)
 hostsoftware	(nothing)	
 hostspooler	(nothing)	
 hostusersession	(nothing)	
+image	hardwaremodelimageassociation	imageID
 image	imageassociation	imageID
 imageassociation	(nothing)	
 imagepartitiontype	(nothing)	
@@ -98,7 +100,7 @@ software	softwareassociation	softwareID
 software	softwarestatus	softwareID
 softwareassociation	(nothing)	
 softwarestatus	(nothing)	
-storagegroup	(nothing)	
+storagegroup	filedeletequeue	stateID,storagegroupID
 storagenode	(nothing)	
 syncpath	syncpathassociation	syncpathID
 syncpathassociation	(nothing)	

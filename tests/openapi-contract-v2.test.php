@@ -12,6 +12,8 @@
  * - If-None-Match answers 304;
  * - PUT of the object as it was read changes nothing;
  * - PATCH with a stale If-Match answers 412, and with an unknown field 422;
+ * - the `etag` field of the body is the ETag header. A PUT and a PATCH with it
+ *   in If-Match pass, and the same tag made weak answers 412;
  * - DELETE, then 404, then POST of the same values.
  *
  * Every operation that can carry a body and has none in the document refuses
@@ -76,6 +78,10 @@ const V2W_REFUSED = [
     'DELETE /host-directories/{id}' => 'The only rows are the fixture\'s, and each host has a directory operation (409).',
     'POST /storage-groups/{id}/snapin-files' => 'The files go to a storage node over SFTP, and this rig has none. The refusals are walked, and tests/api-duplicate-routes-db.test.php sends a file.',
     'POST /agent-enrollments/{id}/actions/approve' => 'The fixture has no request that an agent signed. The 409 of one with no host is walked, and tests/api-v2-secrets.test.php approves one.',
+    'POST /images/{id}/actions/read-wim' => 'The file is on a storage node, and this rig has none. The 409 of a Partclone image is walked, and tests/wim-import-db.test.php reads a file.',
+    'POST /images/{id}/actions/import-wim' => 'As read-wim.',
+    'POST /images/{id}/actions/create-wim-edition' => 'As read-wim. tests/wim-edition-routes.test.php creates one.',
+    'POST /images/{id}/actions/change-engine' => 'No enabled node of this rig can be checked, so the change is a 409.',
     'POST /plugins/{id}/actions/install' =>'A plugin installs its code from disk, and the repo ships no plugin (ADR 0009). The 409 of a plugin with no code is walked.',
 ];
 /**
@@ -130,6 +136,11 @@ $canaries = cfxCanaries($pdo);
 // image as missing on every version, so give it one.
 $pdo->exec('UPDATE `images` SET `imageOSID` = (SELECT MIN(`osID`) FROM `os`) WHERE `imageOSID` IS NULL');
 v2fSeed($pdo);
+// No class of v1 has the PINs, so the fixture seeds none. $bodyless needs one.
+$pdo->exec("INSERT INTO `bootPins` (`bpID`, `bpHash`, `bpScope`, `bpTargetID`, `bpCreatedBy`, `bpExpires`) VALUES (1, 'walk', 'image', 1, 1, '2099-01-01 00:00:00')");
+$pdo->prepare('INSERT INTO `peerExportIdentity` VALUES (1, ?)')->execute([bin2hex(random_bytes(16))]);
+$pdo->exec("UPDATE `hosts` SET `hostExportOrigin` = 'local'");
+$pdo->exec("UPDATE `groups` SET `groupExportOrigin` = 'local'");
 // The walk sends more requests a minute than one client may.
 $pdo->exec("UPDATE `globalSettings` SET `settingValue` = '100000' WHERE `settingKey` = 'FOG_API_RATE_LIMIT_PER_MINUTE'");
 $timing = ['n' => 0, 'ms' => 0.0];
@@ -311,6 +322,9 @@ $reads = static function ($base, $class) use ($send, $names, $note, $doc) {
     if ('' === $tag || 304 !== $same['status']) {
         $note("$one: If-None-Match answered " . $same['status']);
     }
+    if ($tag !== ($get['array']['etag'] ?? null)) {
+        $note("$one: the etag field is not the ETag header");
+    }
     $some = yield from $send('GET', $one, $id, '?fields=id');
     if (['id' => $id] !== $some['array']) {
         $note("$one: fields=id answered more");
@@ -331,8 +345,10 @@ $keeps = static function ($base, $class, array $verbs) use ($send, $note, $valid
             $note("$one: the document refuses the object as a PUT body: " . implode('; ', $problems));
         }
         $put = yield from $send('PUT', $one, $id, '', $row, ['HTTP_IF_MATCH' => $tag]);
-        $kept = array_diff_key($row, V2W_REWRITES[$base] ?? []);
-        if (200 !== $put['status'] || array_diff_key($put['array'], V2W_REWRITES[$base] ?? []) !== $kept) {
+        // A rewritten field changes the tag too.
+        $rewrites = isset(V2W_REWRITES[$base]) ? V2W_REWRITES[$base] + ['etag' => ''] : [];
+        $kept = array_diff_key($row, $rewrites);
+        if (200 !== $put['status'] || array_diff_key($put['array'], $rewrites) !== $kept) {
             $note("$one: a PUT of what was read is not a no-op: " . $put['status'] . ' '
                 . (200 === $put['status']
                     ? json_encode(array_diff_assoc(array_map('json_encode', $put['array']), array_map('json_encode', $row)))
@@ -340,6 +356,17 @@ $keeps = static function ($base, $class, array $verbs) use ($send, $note, $valid
         }
         if (!isset(V2W_REWRITES[$base]) && $tag !== ($put['headers']['etag'] ?? '')) {
             $note("$one: a PUT of what was read changed the tag");
+        }
+        if (($put['headers']['etag'] ?? '') !== ($put['array']['etag'] ?? null)) {
+            $note("$one: the etag field of a PUT is not its ETag header");
+        }
+        // The strong compare of If-Match, with the tag of the body.
+        $current = (string)($put['array']['etag'] ?? '');
+        foreach ([[$current, 200], ['W/' . $current, 412], [substr($current, 0, -1) . '-gzip"', 412]] as list($sent, $wanted)) {
+            $checked = yield from $send('PATCH', $one, $id, '', new \stdClass(), ['HTTP_IF_MATCH' => $sent]);
+            if ($wanted !== $checked['status']) {
+                $note("$one: a PATCH with If-Match $sent answered " . $checked['status'] . ", not $wanted");
+            }
         }
         yield from $send('PUT', $one, $id, '', new \stdClass());
         yield from $send('PATCH', $one, $id, '', ['noSuchField' => 1]);
@@ -461,6 +488,9 @@ $tasks = static function () use ($send, $note, $pdo, $doc) {
 };
 /** The other actions, and the object that is not a class. */
 $actions = static function () use ($send, $note) {
+    foreach (array_keys(\FOG\Router\V2PeerExport::KEYS) as $class) {
+        yield from $send('GET', \FOG\Router\V2PeerExport::pathOf($class));
+    }
     $info = yield from $send('GET', '/server-information');
     if (200 !== $info['status'] || !is_string($info['array']['version'] ?? null)) {
         $note('/server-information: ' . $info['status'] . ' ' . $info['body']);
@@ -482,6 +512,50 @@ $actions = static function () use ($send, $note) {
     $pending = yield from $send('GET', '/image-verifications', 0, '?filter[imageId]=1');
     if (202 !== $asked['status'] || !in_array('pending', array_column($pending['array']['data'], 'state'), true)) {
         $note('the verify answered ' . $asked['status'] . ' ' . $asked['body']);
+    }
+    foreach ([
+        'read-wim' => null, 'import-wim' => ['index' => 1],
+        'create-wim-edition' => ['name' => 'an edition', 'index' => 1]
+    ] as $action => $body) {
+        $refused = yield from $send('POST', "/images/{id}/actions/$action", 1, '', $body);
+        if (409 !== $refused['status'] || 'request.conflict' !== ($refused['array']['code'] ?? '')) {
+            $note("$action of a Partclone image answered " . $refused['status'] . ' ' . $refused['body']);
+        }
+    }
+    foreach (['a text' => '1', 'zero' => 0, 'a fraction' => 1.5] as $what => $index) {
+        $refused = yield from $send('POST', '/images/{id}/actions/import-wim', 1, '', ['index' => $index]);
+        if (422 !== $refused['status'] || ['index'] !== array_column($refused['array']['errors'] ?? [], 'field')) {
+            $note("import-wim with $what as the index answered " . $refused['status'] . ' ' . $refused['body']);
+        }
+    }
+    $refused = yield from $send('POST', '/images/{id}/actions/import-wim', 1, '', ['index' => 1, 'fileId' => 5]);
+    if (422 !== $refused['status'] || ['fileId'] !== array_column($refused['array']['errors'] ?? [], 'field')) {
+        $note('import-wim with a number as the fileId answered ' . $refused['status'] . ' ' . $refused['body']);
+    }
+    foreach (['no name' => ['index' => 1], 'a number' => ['name' => 7, 'index' => 1]] as $what => $body) {
+        $refused = yield from $send('POST', '/images/{id}/actions/create-wim-edition', 1, '', $body);
+        if (422 !== $refused['status'] || ['name'] !== array_column($refused['array']['errors'] ?? [], 'field')) {
+            $note("create-wim-edition with $what as the name answered " . $refused['status'] . ' ' . $refused['body']);
+        }
+    }
+    $asked = yield from $send('POST', '/images/{id}/actions/preview-engine', 1);
+    if (200 !== $asked['status'] || false !== $asked['array']['allowed'] || [] === $asked['array']['refusals']) {
+        $note('preview-engine answered ' . $asked['status'] . ' ' . $asked['body']);
+    }
+    $refused = yield from $send('POST', '/images/{id}/actions/change-engine', 1, '', ['engine' => 'wim', 'token' => 'x']);
+    if (409 !== $refused['status'] || 'request.conflict' !== ($refused['array']['code'] ?? '')) {
+        $note('change-engine answered ' . $refused['status'] . ' ' . $refused['body']);
+    }
+    foreach ([
+        'no engine' => ['engine', ['token' => 'x']], 'a number' => ['engine', ['engine' => 7, 'token' => 'x']],
+        'upper case' => ['engine', ['engine' => 'WIM', 'token' => 'x']], 'no token' => ['token', ['engine' => 'wim']],
+        'an empty token' => ['token', ['engine' => 'wim', 'token' => '']],
+        'an unknown field' => ['deleteData', ['engine' => 'wim', 'token' => 'x', 'deleteData' => true]]
+    ] as $what => list($field, $body)) {
+        $refused = yield from $send('POST', '/images/{id}/actions/change-engine', 1, '', $body);
+        if (422 !== $refused['status'] || [$field] !== array_column($refused['array']['errors'] ?? [], 'field')) {
+            $note("change-engine with $what answered " . $refused['status'] . ' ' . $refused['body']);
+        }
     }
     $made = yield from $send('POST', '/plugins/{id}/actions/install', 1);
     if (409 !== $made['status']) {
@@ -506,7 +580,11 @@ $secrets = static function () use ($send, $note, $pdo) {
         $note('a rotation answered no secret');
     }
     $keyed = yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', null, ['HTTP_IDEMPOTENCY_KEY' => 'walk-key-0001']);
-    $answered('a rotation with a key', $keyed, 422);
+    $answered('a rotation with a key', $keyed, 200);
+    $again = yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', null, ['HTTP_IDEMPOTENCY_KEY' => 'walk-key-0001']);
+    if ($keyed['body'] !== $again['body'] || 'true' !== ($again['headers']['idempotent-replayed'] ?? '')) {
+        $note('a rotation with the same key is not a replay');
+    }
     $pdo->exec("UPDATE `images` SET `imageEnabled` = '1' WHERE `imageID` = 1");
     $pin = yield from $send('POST', '/boot-pins', 0, '', ['imageId' => 1, 'minutes' => 5]);
     $answered('a boot PIN', $pin, 201);
@@ -532,8 +610,9 @@ $secrets = static function () use ($send, $note, $pdo) {
 };
 /**
  * An operation the document gives no body: a field is a 422 that names it, a
- * body that is no object a 400, and an empty object is no body. The object is
- * a missing one, so an answer other than 404 comes from the check of the body.
+ * body that is no object a 400, and an empty object is no body. A bad body is
+ * sent to an object that exists, because a missing one is a 404 before the body
+ * is read (#3769). No body is sent to a missing one, so that it does nothing.
  */
 $bodyless = static function ($method, $template) use ($send, $note) {
     $problem = static function ($r) {
@@ -547,7 +626,7 @@ $bodyless = static function ($method, $template) use ($send, $note) {
             'a field and no permission' => [['noSuchField' => 1], ['SNAP_PERMS' => 'walk.none'], '403 auth.forbidden '],
         ] as $what => list($body, $env, $want)
     ) {
-        $got = $problem(yield from $send($method, $template, 999999, '', $body, $env));
+        $got = $problem(yield from $send($method, $template, 1, '', $body, $env));
         if ($want !== $got) {
             $note("$method $template with $what answered $got, not $want");
         }

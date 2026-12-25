@@ -320,6 +320,10 @@ function ratchetExtraStates()
                 ['engine' => 'wim'],
                 'a WIM image, which has the WIM Compression select (#3384)'
             ],
+            'edition' => [
+                ['engine' => 'wim', 'wimSourceID' => 7],
+                'an image that uses the WIM file of another image (#3571)'
+            ],
             'unprotected' => [
                 ['protected' => '0', 'isEnabled' => '0', 'toReplicate' => '0'],
                 'an image with every box unchecked'
@@ -712,7 +716,8 @@ function ratchetPageScan(
         'adFieldsToDisplay' => ['$declare'],
         'newPMDisplay' => ['$noField'],
         'renderSiteTab' => [],
-        'hostArchSelector' => ['$extra']
+        'hostArchSelector' => ['$extra'],
+        '_siteScopeSelect' => ['$extra']
     ],
     $class = 'FOG\\Pages\\HostManagement'
 ) {
@@ -777,7 +782,7 @@ function ratchetScanPlans()
                 'hostSoftware', 'hostModules', 'hostPowermanagement', 'hostInventory',
                 '_enforceControl', '_softwareLevelCard', '_legacyClientVouchPanel',
                 'rejoinCandidateHtml', 'hostArchSelector', 'adFieldsToDisplay',
-                'newPMDisplay', 'renderSiteTab']
+                'newPMDisplay', 'renderSiteTab', '_siteScopeSelect']
         ],
         // The create forms share _printerFormSections(); the edit call
         // passes $edit, which the helper turns into $f and $none.
@@ -796,7 +801,9 @@ function ratchetScanPlans()
                 [
                     '/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab',
                     '/^(?:_bootPinModal|_bootPinModeFields)$/' => 'the Boot PIN modal: its inputs'
-                        . ' have no name, and the tab holds no form'
+                        . ' have no name, and the tab holds no form',
+                    '/^_wimEditions$/' => 'the WIM File tab: its input posts to'
+                        . ' sub=createwimedition, and the tab holds no form'
                 ],
                 ['_wimCompressSelect' => ['$extra']],
                 'FOG\\Pages\\ImageManagement'
@@ -1483,6 +1490,11 @@ function ratchetModel($model, $full, array $overrides = [])
     }
     // An id, so the tab forms carry their real sub=edit action.
     $obj->set('id', 1);
+    // A full image is not an edition of another one (#3571). The page of an
+    // edition draws four inputs only, and has a state of its own.
+    if ('Image' === $model) {
+        $obj->set('wimSourceID', '');
+    }
     // A found object, as a real edit page has: the page then emits the edit
     // baseline (fog-edit-base).
     $found = new \ReflectionProperty('FOG\\Base\\FOGController', 'found');
@@ -2144,7 +2156,8 @@ foreach ($classes as $class => $model) {
             'model', 'configFile', 'uri'],
         'Image' => ['name', 'description', 'path', 'compress', 'osID',
             'imageTypeID', 'imagePartitionTypeID', 'archID', 'format',
-            'protected', 'isEnabled', 'toReplicate', 'wimCompress'],
+            'protected', 'isEnabled', 'toReplicate', 'wimCompress',
+            'cleanBootEntries', 'wimRecovery'],
         'Snapin' => ['name', 'description', 'packtype', 'runWith', 'runWithArgs',
             'file', 'args', 'protected', 'isEnabled', 'toReplicate', 'hide',
             'beforeSoftware', 'os', 'timeout', 'returnCodes', 'rerunLimit'],

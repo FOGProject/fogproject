@@ -31,6 +31,7 @@ use FOG\Items\MACAddress;
 use FOG\Items\SnapinJob;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\UserTracking;
 use FOG\Webhook\EntityEvents;
@@ -38,6 +39,7 @@ use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Net\Ping;
 use FOG\Util\FOGCron;
 use FOG\Util\StoredSecret;
+use FOG\Util\WimEdition;
 
 /**
  * The read core of the API: lists, single entities, ids, names and counts.
@@ -251,7 +253,7 @@ final class RouteRead extends FOGBase
         &$classman,
         $tmpcolumns,
         &$tableID,
-        bool $managementGrid = false
+        array $assetColumns = []
     ) {
         /**
          * Any custom fields that we need removed
@@ -293,11 +295,7 @@ final class RouteRead extends FOGBase
         // The column table itself: see _gridColumns(). $tableID comes
         // back by reference because a class need not have an id column.
         $columns = self::_gridColumns($scope, $classname, $tmpcolumns, $tableID);
-        if ($managementGrid && 'host' === $classname) {
-            foreach (Host::ASSET_COLUMNS as $key => $field) {
-                $columns[] = ['db' => $field, 'dt' => $key];
-            }
-        }
+        $columns = array_merge($columns, $assetColumns);
         self::$HookManager->processEvent(
             'CUSTOMIZE_DT_COLUMNS',
             [
@@ -475,15 +473,44 @@ final class RouteRead extends FOGBase
             $sqlstr = $classman->getQueryStr();
             $fltrstr = $classman->getFilterStr();
             $ttlstr = $classman->getTotalStr();
-            if ($managementGrid && 'host' === $classname) {
-                [$sqlstr, $fltrstr] = Host::assetListQueries();
+            $assetColumns = [];
+            $historyGrids = ['usertracking', 'tasklog', 'snapintask', 'softwarestatus'];
+            if ($managementGrid && in_array($classname, array_merge(['host', 'scheduledtask'], $historyGrids), true)) {
+                $assetColumns = Host::assetGridColumns($pass_vars ?? []);
+                // Asked only for a request that names an asset column.
+                if ($assetColumns !== [] && 'host' !== $classname && !Authorization::can('host.view')) {
+                    $assetColumns = [];
+                }
+            }
+            if ($assetColumns !== []) {
+                if ($classname === 'host') {
+                    [$sqlstr, $fltrstr] = Host::assetListQueries();
+                } else {
+                    $hostJoin = '';
+                    if ($classname === 'scheduledtask') {
+                        // Group schedules can have the same numeric id as a host.
+                        $hostJoin = ' LEFT JOIN `hosts` ON `stIsGroup` = 0 AND `stGroupHostID` = `hostID`';
+                    } elseif ($classname === 'softwarestatus') {
+                        $hostJoin = ' LEFT JOIN `hosts` ON `sstHostID` = `hostID`';
+                    }
+                    // The other history models already join the host by its stored id.
+                    [$sqlstr, $fltrstr] = Host::assetGridQueries($sqlstr, $fltrstr, $hostJoin);
+                }
             }
             $tmpcolumns = $classman->getColumns();
             if ('task' === $classname) {
-                unset($tmpcolumns['archiveGeneration']);
+                unset(
+                    $tmpcolumns['archiveGeneration'],
+                    $tmpcolumns['firmwareBySetting'],
+                    $tmpcolumns['firmwareStage']
+                );
+                // The edition of a WIM file (#3571).
+                $tmpcolumns = array_diff_key($tmpcolumns, WimEdition::TASK_FIELDS);
             }
 
-            $classVars = self::_classVars($class);
+            // A list shows and filters the shown value, also for a caller in
+            // PHP. getIds() is the read of a stored one.
+            $classVars = RouteFieldPolicy::withShownSql($classname, self::_classVars($class));
 
             // ?sort= and ?fields= of the dispatched list route only, and
             // checked here, before the first query is built or run.
@@ -499,6 +526,12 @@ final class RouteRead extends FOGBase
                 $querySort = RouteQuery::_requestSort($class);
                 RoutePrefixShim::_armFields($scope, $class, 'list');
                 $cursorRaw = RouteRequest::queryParam('cursor');
+            }
+
+            foreach ((array)$querySort as $si => $sortKey) {
+                if (isset($classVars['shownSql'][$sortKey['key']])) {
+                    $querySort[$si]['shown'] = $classVars['shownSql'][$sortKey['key']];
+                }
             }
 
             // Operator maps (a[gte]=x) are compiled apart from the plain
@@ -534,7 +567,7 @@ final class RouteRead extends FOGBase
             }
 
             if (null !== $v2List) {
-                $columns = self::_modelColumns($classVars);
+                $columns = $v2List['columns'] ?? self::_modelColumns($classVars);
                 $tableID = $classVars['databaseFields']['id'];
             } else {
                 $columns = self::_listColumns(
@@ -543,12 +576,13 @@ final class RouteRead extends FOGBase
                     $classman,
                     $tmpcolumns,
                     $tableID,
-                    $managementGrid
+                    $assetColumns
                 );
             }
             if ('setting' === $classname) {
                 $columns = RouteFieldPolicy::_hideSensitiveValueSearch($columns, $classVars);
             }
+            $columns = RouteFieldPolicy::_showColumns($columns, $classVars);
             // The v1 shaping of the dispatched list only, as ?fields= above.
             if ((($ownerScope && 'list' === $scope->queryRoute()) || $v1Listing)
                 && !$scope->countOnly
@@ -572,7 +606,8 @@ final class RouteRead extends FOGBase
                     $querySort,
                     (string)$cursorRaw,
                     $pass_vars,
-                    $opBindings
+                    $opBindings,
+                    null === $v2List ? null : serialize([$classname, $v2List['bind'] ?? null])
                 );
                 $querySort = $cursorPlan['sort'];
                 $pass_vars = $cursorPlan['passVars'];
@@ -603,6 +638,12 @@ final class RouteRead extends FOGBase
                 $classname,
                 sprintf('`%s`.`%s`', $table, $tableID)
             );
+            if ('host' === $classname) {
+                $scopeWhere = RouteQuery::_andWhere(
+                    $scopeWhere,
+                    Host::regularHostWhere('`hosts`.`hostID`')
+                );
+            }
             // A list a person sees also hides rows on another site's host or
             // group (#2719, #3414). An internal read opts out by name.
             // V2Scope alone holds the rule of a v2 service class.
@@ -615,6 +656,7 @@ final class RouteRead extends FOGBase
             // v2 also bounds the classes that name no owner in a column.
             if (null !== $v2List) {
                 $scopeWhere = RouteQuery::_andWhere($scopeWhere, V2Scope::where($classname));
+                $scopeWhere = RouteQuery::_andWhere($scopeWhere, $v2List['where'] ?? null);
             }
             $data = FOGManagerController::complex(
                 null !== $pass_vars ? $pass_vars : '',
@@ -635,21 +677,23 @@ final class RouteRead extends FOGBase
             if (null !== $cursorPlan) {
                 $data = RouteQuery::_cursorTrim($data, $cursorPlan);
             }
-            self::$HookManager->processEvent(
-                'API_MASSDATA_MAPPING',
-                [
-                    'data' => &$data,
-                    'pass_vars' => &$pass_vars,
-                    'table' => &$table,
-                    'tableID' => &$tableID,
-                    'columns' => &$columns,
-                    'sqlstr' => &$sqlstr,
-                    'fltrstr' => &$fltrstr,
-                    'ttlstr' => &$ttlstr,
-                    'classname' => &$classname,
-                    'classman' => &$classman
-                ]
-            );
+            if (!isset($v2List['columns'])) {
+                self::$HookManager->processEvent(
+                    'API_MASSDATA_MAPPING',
+                    [
+                        'data' => &$data,
+                        'pass_vars' => &$pass_vars,
+                        'table' => &$table,
+                        'tableID' => &$tableID,
+                        'columns' => &$columns,
+                        'sqlstr' => &$sqlstr,
+                        'fltrstr' => &$fltrstr,
+                        'ttlstr' => &$ttlstr,
+                        'classname' => &$classname,
+                        'classman' => &$classman
+                    ]
+                );
+            }
             $data = RouteQuery::_applySiteScope($classname, $data);
             $data = self::_applySettingValueScope(
                 $data,
@@ -659,7 +703,7 @@ final class RouteRead extends FOGBase
             );
             $data['_lang'] = $classname;
             // A group's member count counts only the caller's hosts (#2725).
-            if ('group' === $classname) {
+            if ('group' === $classname && !isset($v2List['columns'])) {
                 $data = self::_narrowGroupListCounts($scope, $data);
             }
             $data = self::_listExpandRows(
@@ -1707,6 +1751,10 @@ final class RouteRead extends FOGBase
                     'formatter' => function ($d, $row) {
                         $start = $d;
                         $end = $row['stCompleteDate'];
+                        // An unfinished run has no duration (#3744).
+                        if (!self::validDate($start) || !self::validDate($end)) {
+                            return '';
+                        }
                         return self::diff($start, $end);
                     }
                 ];
@@ -1745,8 +1793,13 @@ final class RouteRead extends FOGBase
                         // somebody wrote for a person to read (the FOS report
                         // endpoint's message), so it is used as it stands.
                         // Only a state row has to be assembled.
+                        // The text of a completed state row is only the image
+                        // source of a deploy (#3129): it names no host, image
+                        // or state, so that row is assembled too.
                         $text = isset($row['logText']) ? (string)$row['logText'] : '';
-                        if ('' !== $text) {
+                        $completed = TaskLog::TYPE_STATE === ($row['logType'] ?? '')
+                            && (int)self::getCompleteState() === (int)($row['taskStateID'] ?? 0);
+                        if ('' !== $text && !$completed) {
                             return $text;
                         }
                         $host = self::_hostLabel(
@@ -2127,6 +2180,9 @@ final class RouteRead extends FOGBase
                 RoutePrefixShim::_armV1($scope, 'single', $classname);
             }
             $class = self::_newEntity($class, $id);
+            if ($class instanceof Host && $class->isMaintenanceOnly()) {
+                $class = new Host();
+            }
             RouteTasking::_requireFound($class);
             // A row on another site's host or group reads as missing (#2719).
             if ($ownerScope) {
@@ -2446,18 +2502,28 @@ final class RouteRead extends FOGBase
                     ];
                     break;
                 case 'task':
+                    // The edition of a task of one, never the image that
+                    // holds its WIM file (#3571). The host that is loaded
+                    // with a task has the image of the task too: the query
+                    // joins the images table once.
+                    $shownImage = WimEdition::shownImage($class);
+                    $taskHost = $class->get('host');
+                    if (WimEdition::isTask($class) && is_object($taskHost)) {
+                        $taskHost = (clone $taskHost)->set('imagename', $shownImage);
+                    }
                     $serialExtras = [
+                        'imageID' => RouteFieldPolicy::shownValue($classname, $class, 'imageID'),
                         'image' => self::embed(
                             $scope,
                             $classname,
                             'image',
-                            $class->get('image')
+                            $shownImage
                         ),
                         'host' => self::embed(
                             $scope,
                             $classname,
                             'host',
-                            $class->get('host'),
+                            $taskHost,
                             true
                         ),
                         'type' => self::embed(
@@ -2937,6 +3003,9 @@ final class RouteRead extends FOGBase
         // asked for. Only the /ids route reads them from the body. GH-2203.
         $fromRequest = !$scope->isInternalRead();
         $vars = $fromRequest ? RouteRequest::_requestBody() : null;
+        if ($fromRequest) {
+            $classVars = RouteFieldPolicy::withShownSql($classname, $classVars);
+        }
 
         if (empty($orderby)) {
             $orderby = 'name';
@@ -3132,9 +3201,17 @@ final class RouteRead extends FOGBase
         if ($dropSensitive) {
             $selectCols[] = $classVars['databaseFields']['name'];
         }
-        $sql = 'SELECT `'
-            . implode('`,`', array_unique($selectCols))
-            . '` FROM `'
+        $select = [];
+        foreach (array_unique($selectCols) as $column) {
+            $select[$column] = '`' . $column . '`';
+        }
+        // The request reads another value than the column holds.
+        foreach (array_intersect_key($classVars['shownSql'] ?? [], $realFields) as $field => $shown) {
+            $select[$realFields[$field]] = $shown . ' AS `' . $realFields[$field] . '`';
+        }
+        $sql = 'SELECT '
+            . implode(',', $select)
+            . ' FROM `'
             . $classVars['databaseTable']
             . '`';
 
@@ -4144,6 +4221,9 @@ final class RouteRead extends FOGBase
         $data = [];
         $classname = strtolower($class);
         $classVars = self::_classVars($class);
+        if (!$scope->isInternalRead()) {
+            $classVars = RouteFieldPolicy::withShownSql($classname, $classVars);
+        }
 
         // Scorecard row 40: a class with no `name` field answers
         // {"data": []}, as it always did, but without reading the

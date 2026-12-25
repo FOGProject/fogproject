@@ -183,7 +183,7 @@ check(
 $page = js(dirname(__DIR__) . '/packages/web/src/Base/FOGPage.php');
 check(
     1 === preg_match(
-        '/strpos\(\$buttons, \'id="deleteSelected"\'\)\)\s*\{\s*\$actionbox \.= self::makeButton\(\s*\'deleteSelected\'/',
+        '/strpos\(\$buttons, \'id="deleteSelected"\'\)\s*\)\s*\{\s*\$actionbox \.= self::makeButton\(\s*\'deleteSelected\'/',
         $page
     ),
     'FOGPage::process() draws its own Delete selected even when the page '

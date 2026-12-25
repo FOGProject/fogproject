@@ -18,8 +18,10 @@ namespace FOG\Base;
 
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Items\Host;
 use FOG\Auth\Redaction;
 use FOG\Db\ConstraintViolation;
+use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
 use FOG\Exception\DuplicateKey;
@@ -66,6 +68,9 @@ abstract class FOGController extends FOGBase
      * @var bool
      */
     protected $autoSave = false;
+    /** @var string Export origin of a new host or group. */
+    private $exportOrigin = 'local';
+
     /**
      * The database table to work from.
      *
@@ -98,8 +103,12 @@ abstract class FOGController extends FOGBase
      *     ['bindPass' => ['authType' => ['simple', 'ntlm']]]
      *
      * Friendly names on both sides. With more than one controller, all of
-     * them must match. save() refuses an empty field, on every path that
-     * saves the object: a page, the API, an import and a daemon.
+     * them must match. A list of such rule sets means that any one may
+     * match. A controller takes a list of values, ['not' => values] or
+     * ['min' => number]. save() refuses an empty field, on every path that
+     * saves the object: a page, the API, an import and a daemon. On a row
+     * that was loaded, save() checks only when the caller set the field or
+     * one of its controllers.
      *
      * @var array
      */
@@ -1377,6 +1386,18 @@ abstract class FOGController extends FOGBase
         return $this;
     }
     /**
+     * Mark an import before its first save, even if a later association
+     * write fails. The marker is internal and never changes an existing row.
+     *
+     * @param bool $remote True for a Remote FOG pull, false for a file import.
+     *
+     * @return void
+     */
+    public function markImportedOrigin(bool $remote = true): void
+    {
+        $this->exportOrigin = $remote ? 'imported' : 'unknown';
+    }
+    /**
      * Builds the DuplicateKey for a refused insert.
      *
      * The columns come from the schema manifest (no query after the failure)
@@ -1433,6 +1454,62 @@ abstract class FOGController extends FOGBase
         return $val === null || (is_string($val) && trim($val) === '');
     }
     /**
+     * Did the caller set the field or one of its controllers?
+     *
+     * @param string $field the required field
+     * @param array  $sets  its rule sets
+     *
+     * @return bool
+     */
+    private function _isAnySet($field, array $sets)
+    {
+        $names = [$field];
+        foreach ($sets as $set) {
+            $names = array_merge($names, array_keys($set));
+        }
+        foreach ($names as $name) {
+            if (isset($this->dirty[$this->key($name)])) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Do all the controllers of one rule set match? Mirrors evaluate() in
+     * js/fog/fog.conditional.fields.js.
+     *
+     * @param array $set controller => accepted values, ['not' => values] or
+     *                   ['min' => number]
+     *
+     * @return bool
+     */
+    private function _ruleSetMatches(array $set)
+    {
+        foreach ($set as $controller => $condition) {
+            $value = (string)$this->get($controller);
+            $condition = (array)$condition;
+            if (array_key_exists('not', $condition)) {
+                $match = !in_array(
+                    $value,
+                    array_map('strval', (array)$condition['not']),
+                    true
+                );
+            } elseif (array_key_exists('min', $condition)) {
+                $match = is_numeric($value) && $value >= $condition['min'];
+            } else {
+                $match = in_array(
+                    $value,
+                    array_map('strval', $condition),
+                    true
+                );
+            }
+            if (!$match) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
      * Refuses an empty field that $databaseFieldsRequiredWhen requires.
      *
      * @throws \InvalidArgumentException code 400, naming the field
@@ -1441,15 +1518,33 @@ abstract class FOGController extends FOGBase
      */
     protected function assertRequiredWhen()
     {
+        // The same test save() has for a row it will UPDATE.
+        $existing = $this->found
+            && isset($this->databaseFields['id'])
+            && false !== filter_var(
+                $this->data['id'] ?? null,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
         foreach ($this->databaseFieldsRequiredWhen as $field => $when) {
-            foreach ($when as $controller => $values) {
-                if (!in_array(
-                    (string)$this->get($controller),
-                    array_map('strval', (array)$values),
-                    true
-                )) {
-                    continue 2;
+            // One rule set, or a list of rule sets of which any one may match.
+            $sets = array_keys($when) === range(0, count($when) - 1)
+                ? $when
+                : [$when];
+            // A stored row that already breaks the rule must still take a
+            // write of another field: a host has to check in.
+            if ($existing && !$this->_isAnySet($field, $sets)) {
+                continue;
+            }
+            $applies = false;
+            foreach ($sets as $set) {
+                if ($this->_ruleSetMatches($set)) {
+                    $applies = true;
+                    break;
                 }
+            }
+            if (!$applies) {
+                continue;
             }
             // A sealed value this server cannot open reads as '', but the
             // field is not empty.
@@ -1463,6 +1558,19 @@ abstract class FOGController extends FOGBase
             }
         }
     }
+    /** Refuse writes that would assign ordinary settings to maintenance hosts. */
+    protected function assertRegularHostAssignment(): void
+    {
+        if (isset($this->databaseFields['hostID'])
+            && \FOG\Items\Host::isRegularAssignmentTable($this->databaseTable)
+        ) {
+            \FOG\Items\Host::assertRegularAssignments([
+                $this->get('hostID'),
+                $this->original['hostID'] ?? null,
+            ]);
+        }
+    }
+
     /**
      * Stores data into the database.
      *
@@ -1481,6 +1589,7 @@ abstract class FOGController extends FOGBase
      */
     public function save()
     {
+        $this->assertRegularHostAssignment();
         // Before the try: the refusal is the caller's to answer, not a
         // failed write to log.
         $this->assertRequiredWhen();
@@ -1747,6 +1856,25 @@ abstract class FOGController extends FOGBase
                 $insertValues[] = $val;
 
                 $updateData[] = sprintf('%s=VALUES(%s)', $eColumn, $eColumn);
+            }
+
+            if ($isNew) {
+                $originColumns = ['hosts' => 'hostExportOrigin', 'groups' => 'groupExportOrigin'];
+                $originColumn = $originColumns[$this->databaseTable] ?? '';
+                // New code can run before its schema update (#3089). Naming
+                // a column the table does not have would refuse every new
+                // host and group until then.
+                if ('' !== $originColumn
+                    && in_array(
+                        strtolower($originColumn),
+                        DatabaseManager::tableColumns($this->databaseTable),
+                        true
+                    )
+                ) {
+                    $insertKeys[] = '`' . $originColumn . '`';
+                    $insertValKeys[] = ':fog_export_origin';
+                    $insertValues[] = $this->exportOrigin;
+                }
             }
 
             if (count($conflicts) > 0) {
@@ -3336,10 +3464,36 @@ abstract class FOGController extends FOGBase
      */
     protected function assocAdded($assocItem, $alterItem = '', $implicitCall = false)
     {
+        return $this->_assocChange($assocItem, $alterItem, $implicitCall)[0];
+    }
+    /**
+     * The ids assocSetter() would unlink, for a check before the save.
+     *
+     * @param string $assocItem    as for assocSetter()
+     * @param string $alterItem    as for assocSetter()
+     * @param bool   $implicitCall as for assocSetter()
+     *
+     * @return array
+     */
+    protected function assocDropped($assocItem, $alterItem = '', $implicitCall = false)
+    {
+        return $this->_assocChange($assocItem, $alterItem, $implicitCall)[1];
+    }
+    /**
+     * What assocSetter() would do now.
+     *
+     * @param string $assocItem    as for assocSetter()
+     * @param string $alterItem    as for assocSetter()
+     * @param bool   $implicitCall as for assocSetter()
+     *
+     * @return array the ids to link, and the ids to unlink
+     */
+    private function _assocChange($assocItem, $alterItem, $implicitCall)
+    {
         $alterItem = strtolower($alterItem ?: $assocItem);
         $plural = "{$alterItem}s";
         if (!$this->isDirty($plural)) {
-            return [];
+            return [[], []];
         }
         $id = (int)$this->get('id');
         $cur = $id < 1 ? [] : Route::getIds(
@@ -3347,8 +3501,12 @@ abstract class FOGController extends FOGBase
             [strtolower(self::shortName($this)) . 'ID' => $id],
             "{$alterItem}ID"
         );
+        $items = self::positiveIntIds($this->get($plural));
 
-        return $this->_assocToAdd($plural, self::positiveIntIds($this->get($plural)), $cur);
+        return [
+            $this->_assocToAdd($plural, $items, $cur),
+            $this->_assocToRemove($plural, $items, $cur)
+        ];
     }
     /**
      * The ids to add to an association: what the caller added to the list as
@@ -3368,6 +3526,25 @@ abstract class FOGController extends FOGBase
                 : (array)$items,
             (array)$cur
         );
+    }
+    /**
+     * The ids to unlink: in the table and not in $items. With a list as
+     * first read, only what this object dropped; see assocSetter().
+     *
+     * @param string $plural the association list
+     * @param array  $items  the list this object holds, positive integers
+     * @param array  $cur    the ids linked in the database now
+     *
+     * @return array
+     */
+    private function _assocToRemove($plural, $items, $cur)
+    {
+        return array_key_exists($plural, $this->assocBaseline)
+            ? array_intersect(
+                array_diff(self::positiveIntIds($this->assocBaseline[$plural]), $items),
+                (array)$cur
+            )
+            : array_diff((array)$cur, (array)$items);
     }
     /**
      * Sets values for associative fields.
@@ -3433,19 +3610,14 @@ abstract class FOGController extends FOGBase
         // list was read lazily and edited in memory, so any link another
         // writer added after that read is in $cur and not in $items: diffing
         // $cur against $items would delete it. With the list as first read
-        // ($base) the caller's own work is $items against $base: the links
+        // (assocBaseline) the caller's own work is $items against it: the links
         // it dropped, and the links it added. A link it dropped that is
         // already gone, or one it added that is already there, is left alone.
         // An object with no read of this list (new, or built from an array)
-        // has no $base and diffs the whole table as it always did.
-        $base = array_key_exists($plural, $this->assocBaseline)
-            ? self::positiveIntIds($this->assocBaseline[$plural])
-            : null;
-
+        // has no baseline and diffs the whole table as it always did.
+        //
         // Determine items to remove (in $cur but not in $items).
-        $rem = null === $base
-            ? array_diff((array)$cur, (array)$items)
-            : array_intersect(array_diff($base, $items), (array)$cur);
+        $rem = $this->_assocToRemove($plural, $items, $cur);
         if (count($rem ?: [])) {
             Route::deletemass(
                 $classCall,
@@ -3578,7 +3750,8 @@ abstract class FOGController extends FOGBase
         $qFilterStr = '',
         $qTotalStr = '',
         $assocOrder = '',
-        array $extra = []
+        array $extra = [],
+        bool $hostAssets = false
     ) {
         header('Content-type: application/json');
         parse_str(
@@ -3617,6 +3790,14 @@ abstract class FOGController extends FOGBase
                 $secondRID = $secvars['grant' . $itemassocID];
             } else {
                 $secondRID = $secvars['id'];
+            }
+        }
+
+        if ($hostAssets && Authorization::can('host.view')) {
+            $assetColumns = Host::assetGridColumns($pass_vars);
+            if ($assetColumns !== []) {
+                $join[] = Host::ASSET_JOINS;
+                $addColumns = array_merge($addColumns, $assetColumns);
             }
         }
 
@@ -3716,6 +3897,19 @@ abstract class FOGController extends FOGBase
             unset($column);
         }
 
+        // Only the items the user may see (#3414), in the rows and in both
+        // counts. complex() adds the last argument to the total as a WHERE,
+        // so a caller's own total, which can hold a WHERE, does not get it.
+        $visible = Route::visibleWhere($primary);
+        if (null !== $visible) {
+            $visible = '(' . $visible . ')';
+            if ('' !== $qTotalStr) {
+                $where = '' === (string)$where
+                    ? $visible
+                    : '(' . $where . ') AND ' . $visible;
+                $visible = null;
+            }
+        }
         // $extra adds keys beside the DataTables ones, such as
         // recordsAssociated for an association tab's info-card count. It
         // never replaces a key complex() set.
@@ -3728,7 +3922,8 @@ abstract class FOGController extends FOGBase
                 $sqlStr,
                 $sqlFilterStr,
                 $sqlTotalStr,
-                $where
+                $where,
+                $visible
             ) + $extra
         );
         exit;

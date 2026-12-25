@@ -91,10 +91,15 @@ $t->check(
     (bool)preg_match("/'apionly' => 'uAPIOnly'/", $userSrc)
 );
 $t->check(
-    "isAPIOnly() tests for the string '1' rather than truthiness",
+    'isAPIOnly() and set() read the flag the same way (#3719)',
     (bool)preg_match(
-        "/function isAPIOnly\(\)\s*\{\s*return '1' === \(string\)"
-        . "\\\$this->get\('apionly'\);/s",
+        "/function isAPIOnly\(\)\s*\{\s*return 1 === self::_flag\("
+        . "\\\$this->get\('apionly'\)\);/s",
+        $userSrc
+    )
+    && (bool)preg_match(
+        "/if \(in_array\(\\\$this->key\(\\\$key\), \['apionly', 'disabled'\], true\)\) \{\s*"
+        . "\\\$value = self::_flag\(\\\$value\) \?\? \\\$value;/s",
         $userSrc
     )
 );
@@ -102,19 +107,14 @@ $t->check(
 // ---------------------------------------------------------------------------
 // 1. All three refusals exist.
 // ---------------------------------------------------------------------------
-$bodyOf = function ($src, $signature) {
-    $at = strpos($src, $signature);
-    if (false === $at) {
-        return '';
-    }
-    // Enough to cover the method without depending on brace counting; each
-    // of these is well under this length.
-    return substr($src, $at, 9000);
+// The whole method, however long it is.
+$bodyOf = function ($name) use ($web) {
+    return FogTestHarness::liftMethod($web . '/src/Items/User.php', $name);
 };
 
-$pwBody = $bodyOf($userSrc, 'public function passwordValidate(');
-$esBody = $bodyOf($userSrc, 'public function establishSession(');
-$liBody = $bodyOf($userSrc, 'private function _isLoggedIn()');
+$pwBody = $bodyOf('passwordValidate');
+$esBody = $bodyOf('establishSession');
+$liBody = $bodyOf('_isLoggedIn');
 
 $t->check(
     'passwordValidate() refuses an API-only account',
@@ -127,7 +127,7 @@ $t->check(
 // _isLoggedIn() and LoadGlobals share one test, sessionPermittedHere(), so
 // the API-only refusal is pinned in both halves: the gate returns false on
 // it, and the shared test refuses an API-only account.
-$spBody = $bodyOf($userSrc, 'public function sessionPermittedHere(');
+$spBody = $bodyOf('sessionPermittedHere');
 $t->check(
     '_isLoggedIn() refuses an API-only account',
     (bool)preg_match(
@@ -143,8 +143,16 @@ $t->check(
 // ---------------------------------------------------------------------------
 // 2. The password refusal precedes the remember-me minting. THE ordering.
 // ---------------------------------------------------------------------------
+// _issueRememberMe() mints both, and passwordValidate() calls it. The two
+// bodies in a row also catch a cookie that passwordValidate() mints itself.
 $refusalAt = strpos($pwBody, 'isAPIOnly()');
-$cookieAt = strpos($pwBody, 'foguserauthpass');
+$mintAt = strpos($pwBody, '$this->_issueRememberMe()');
+$t->check(
+    'the API-only refusal precedes the call that mints them',
+    false !== $refusalAt && false !== $mintAt && $refusalAt < $mintAt
+);
+$pwFlow = $pwBody . $bodyOf('_issueRememberMe');
+$cookieAt = strpos($pwFlow, 'foguserauthpass');
 $t->check(
     'the API-only refusal precedes the remember-me cookie in '
     . 'passwordValidate()',
@@ -154,7 +162,7 @@ $t->check(
 );
 // Same request, the other artifact: a userAuths row outlives the response
 // even if the cookie somehow did not reach the browser.
-$authRowAt = strpos($pwBody, 'new UserAuth(');
+$authRowAt = strpos($pwFlow, 'new UserAuth(');
 $t->check(
     'the refusal also precedes the userAuths row',
     false !== $refusalAt && false !== $authRowAt && $refusalAt < $authRowAt
@@ -177,33 +185,42 @@ $t->check(
 $t->check(
     'User::save() runs the interactive-login guard',
     (bool)preg_match(
-        "/function save\(\)\s*\{.{0,400}?"
-        . "_assertApiOnlyKeepsInteractiveLogin\(\);/s",
+        "/function save\(\)\s*\{.{0,1800}?"
+        . "_assertApiOnlyKeepsInteractiveLogin\(\\\$taken\);/s",
         $userSrc
     )
 );
 $t->check(
     'the guard only fires when the flag is actually being SET',
     (bool)preg_match(
-        "/function _assertApiOnlyKeepsInteractiveLogin\(\).*?"
-        . "!\\\$this->isDirty\('apionly'\).*?"
-        . "if \(!\\\$this->isAPIOnly\(\)\) \{\s*return;/s",
+        "/function _signInTaken\(\).*?"
+        . "\\\$apiOnly = \(\\\$whole \|\| \\\$this->isDirty\('apionly'\)\)"
+        . " && \\\$this->isAPIOnly\(\);.*?"
+        . "if \(\\\$apiOnly && 0 === \(int\)\\\$rows\[0\]\['uAPIOnly'\]\) \{\s*"
+        . "\\\$taken\['apiOnly'\] = \[\\\$id => true\];/s",
         $userSrc
     )
 );
 $t->check(
     'the guard delegates to Authorization::assertInteractiveAdminRemains',
     (bool)preg_match(
-        "/function _assertApiOnlyKeepsInteractiveLogin\(\).*?"
+        "/function _assertApiOnlyKeepsInteractiveLogin\(array \\\$taken\).*?"
         . "Authorization::assertInteractiveAdminRemains\(\s*"
-        . "\['apiOnly' => \[\\\$id => true\]\]/s",
+        . "\['apiOnly' => \\\$taken\['apiOnly'\]\]/s",
         $userSrc
     )
 );
+// Through assertAdminRemains(), which the delete guard ends in for every
+// class. tests/admin-guard-lock-db.test.php runs the delete.
 $t->check(
     'deleting a user is guarded too',
     (bool)preg_match(
-        "/case 'user':.{0,1200}?assertInteractiveAdminRemains\(\\\$changes\);/s",
+        "/case 'user':.{0,1200}?self::assertAdminRemains\(\s*\\\$changes,/s",
+        substr($authSrc, (int)strpos($authSrc, 'function assertAdminRemainsAfterDelete('), 3000)
+    )
+    && (bool)preg_match(
+        "/function assertAdminRemains\(.{0,900}?"
+        . "self::assertInteractiveAdminRemains\(\\\$changes, \\\$subject, \\\$ids\);/s",
         $authSrc
     )
 );
@@ -227,7 +244,7 @@ $t->check(
         // block ends in return. [^{}]* keeps the guard to one brace level.
         // #3158 U5a: the probe counts disabled administrators, so it stays
         // the question it was (see adminExistsGiven() 'countDisabled').
-        '/function assertInteractiveAdminRemains\(\$changes = \[\]\)\s*\{\s*'
+        '/function assertInteractiveAdminRemains\([^{]*\)\s*\{\s*'
         . '(?:\/\/[^\n]*\s*)*'
         . 'if \(!self::interactiveAdminExists\(\[\'countDisabled\' => true\]\)\) \{\s*'
         . '(?:\/\/[^\n]*\s*)*'
@@ -246,19 +263,16 @@ $t->check(
     is_callable($given)
 );
 if (is_callable($given)) {
-    // The 'x' case is the one that carries this check. '0', '' and null are
-    // all falsy in PHP, so they cannot tell a strict '1' comparison apart
-    // from plain truthiness -- a mutation to (bool)$flag passes on them. A
-    // value that is truthy and is NOT '1' is what separates the two, and the
-    // strict form is required because this must agree with User::isAPIOnly(),
-    // which is also strict. If the guard's model of who can sign in disagrees
-    // with the refusal that actually stops them, the guard protects the wrong
-    // set of accounts.
+    // This must agree with User::isAPIOnly(). If the guard's model of who can
+    // sign in disagrees with the refusal that actually stops them, the guard
+    // protects the wrong set of accounts. Both read "a number that is not
+    // zero" (#3719): the 'x' case fails plain truthiness, and the '2' case
+    // fails a test for '1' alone.
     $t->check(
-        "only the string '1' bars an account",
-        [2] === call_user_func(
+        'every number that is not zero bars an account, and nothing else',
+        [2, 6] === call_user_func(
             $given,
-            [1 => '0', 2 => '1', 3 => '', 4 => null, 5 => 'x'],
+            [1 => '0', 2 => '1', 3 => '', 4 => null, 5 => 'x', 6 => '2'],
             []
         )
     );

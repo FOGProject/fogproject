@@ -13,6 +13,8 @@
 
 namespace FOG\Audit;
 
+use FOG\Auth\Authorization;
+
 /**
  * Which snapins ran, where, and whether they worked.
  *
@@ -76,6 +78,30 @@ class SnapinStats extends WindowedStats
     }
 
     /**
+     * The site rule of the report: only the runs on hosts the person may see
+     * (#3414), as the one-snapin statements below do. '' is no limit.
+     *
+     * @return string
+     */
+    private static function _siteSql()
+    {
+        $where = Authorization::scopedObjectWhere('host', '`snapinJobs`.`sjHostID`');
+        return null === $where ? '' : " AND ($where)";
+    }
+
+    /**
+     * The job of a run, for a statement whose only use of it is _siteSql().
+     * '' when there is no limit.
+     *
+     * @return string
+     */
+    private static function _siteJoin()
+    {
+        return '' === self::_siteSql() ? '' : ' LEFT OUTER JOIN `snapinJobs`'
+            . ' ON `snapinJobs`.`sjID` = `st`.`stJobID`';
+    }
+
+    /**
      * Runs per day across the window.
      *
      * @return string SQL taking :start and :end.
@@ -83,8 +109,8 @@ class SnapinStats extends WindowedStats
     private static function _runsPerDaySql()
     {
         return "SELECT " . self::daySlot('`st`.`stCompleteDate`') . " AS `d`, COUNT(*) AS `c`
-                  FROM `snapinTasks` AS `st`
-                 WHERE `st`.`stCompleteDate` BETWEEN :start AND :end
+                  FROM `snapinTasks` AS `st`" . self::_siteJoin() . "
+                 WHERE `st`.`stCompleteDate` BETWEEN :start AND :end" . self::_siteSql() . "
                  GROUP BY " . self::daySlot('`st`.`stCompleteDate`');
     }
 
@@ -100,9 +126,9 @@ class SnapinStats extends WindowedStats
     private static function _failuresPerDaySql()
     {
         return "SELECT " . self::daySlot('`st`.`stCompleteDate`') . " AS `d`, COUNT(*) AS `c`
-                  FROM `snapinTasks` AS `st`
+                  FROM `snapinTasks` AS `st`" . self::_siteJoin() . "
                  WHERE `st`.`stCompleteDate` BETWEEN :start AND :end
-                   AND `st`.`stReturnCode` <> 0
+                   AND `st`.`stReturnCode` <> 0" . self::_siteSql() . "
                  GROUP BY " . self::daySlot('`st`.`stCompleteDate`');
     }
 
@@ -165,20 +191,59 @@ class SnapinStats extends WindowedStats
      */
     private static function _snapinRecentRunsSql($limit, $hostWhere)
     {
-        return "SELECT `snapinJobs`.`sjHostID` AS `hostID`,
-                       COALESCE(`hosts`.`hostName`, '') AS `hostName`,
-                       `st`.`stCompleteDate` AS `completed`,
-                       `st`.`stReturnCode` AS `code`
-                  FROM `snapinTasks` AS `st`
-                  LEFT OUTER JOIN `snapinJobs`
-                         ON `snapinJobs`.`sjID` = `st`.`stJobID`
-                  LEFT OUTER JOIN `hosts`
-                         ON `hosts`.`hostID` = `snapinJobs`.`sjHostID`
-                 WHERE `st`.`stSnapinID` = :snapinID
-                   AND `st`.`stCompleteDate` BETWEEN :start AND :end"
-                . (null === $hostWhere ? '' : " AND (" . $hostWhere . ")") . "
+        [$fields, $from, $where] = self::_recentRunSource($hostWhere, ':snapinID', ':start', ':end');
+        return "SELECT {$fields['hostID']} AS `hostID`, {$fields['hostName']} AS `hostName`,
+                       {$fields['completed']} AS `completed`, {$fields['code']} AS `code`
+                  FROM $from WHERE $where
                  ORDER BY `st`.`stCompleteDate` DESC, `st`.`stID` DESC
                  LIMIT " . max(1, (int)$limit);
+    }
+
+    /**
+     * The shared rows and window of a snapin's recent-run list.
+     *
+     * @return array{array<string, string>, string, string}
+     */
+    private static function _recentRunSource($hostWhere, string $snapin, string $start, string $end): array
+    {
+        return [
+            [
+                'id' => '`st`.`stID`',
+                'hostID' => '`snapinJobs`.`sjHostID`',
+                'hostName' => "COALESCE(`hosts`.`hostName`, '')",
+                'hostExists' => '`hosts`.`hostID`',
+                'completed' => '`st`.`stCompleteDate`',
+                'code' => '`st`.`stReturnCode`'
+            ],
+            '`snapinTasks` AS `st` LEFT OUTER JOIN `snapinJobs` ON `snapinJobs`.`sjID` = `st`.`stJobID`'
+                . ' LEFT OUTER JOIN `hosts` ON `hosts`.`hostID` = `snapinJobs`.`sjHostID`',
+            "`st`.`stSnapinID` = $snapin AND `st`.`stCompleteDate` BETWEEN $start AND $end"
+                . ($hostWhere === null ? '' : ' AND (' . $hostWhere . ')')
+        ];
+    }
+
+    /**
+     * The recent-run source for an Overview grid with server-side paging.
+     *
+     * @return array{array<string, string>, string, string}
+     */
+    public static function recentRunGridSource(
+        int $snapinID,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        ?string $hostWhere
+    ): array {
+        [$start, $end] = self::clamp($start, $end);
+        [$fields, $from, $where] = self::_recentRunSource(
+            $hostWhere,
+            (string)$snapinID,
+            "'" . self::storageBound($start) . "'",
+            "'" . self::storageBound($end) . "'"
+        );
+        $fields['host'] = "COALESCE(NULLIF({$fields['hostName']}, ''), CONCAT('#', {$fields['hostID']}), '')";
+        $fields['completedOrder'] = "CONCAT({$fields['completed']}, LPAD({$fields['id']}, 12, '0'))";
+        unset($fields['hostName']);
+        return [$fields, $from, "$snapinID > 0 AND $where"];
     }
 
     /**
@@ -194,7 +259,7 @@ class SnapinStats extends WindowedStats
                   FROM `snapinTasks` AS `st`
                   " . self::_joins() . "
                  WHERE `st`.`stCompleteDate` BETWEEN :start AND :end
-                   AND `st`.`stReturnCode` <> 0
+                   AND `st`.`stReturnCode` <> 0" . self::_siteSql() . "
                  GROUP BY `snapin`
                  ORDER BY `c` DESC, `snapin` ASC";
     }
@@ -223,7 +288,7 @@ class SnapinStats extends WindowedStats
                        `st`.`stState` AS `stateID`
                   FROM `snapinTasks` AS `st`
                   " . self::_joins() . "
-                 WHERE `st`.`stCompleteDate` BETWEEN :start AND :end
+                 WHERE `st`.`stCompleteDate` BETWEEN :start AND :end" . self::_siteSql() . "
                  ORDER BY `st`.`stCompleteDate` DESC, `st`.`stID` DESC
                  LIMIT " . (self::MAX_ROWS + 1);
     }

@@ -18,6 +18,7 @@ use FOG\Items\Printer;
 use FOG\Managers\PrinterAssociationManager;
 use FOG\Managers\PrinterManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
 
 /**
  * Printer management page.
@@ -267,9 +268,7 @@ class PrinterManagement extends FOGPage
             'PRINTER_NETWORK_FIELDS',
             ['fields' => &$fields]
         );
-        $printerNetwork = '<div class="printer-type-section network d-none">'
-            . self::formFields($fields)
-            . '</div>';
+        $printerNetwork = self::_typeSection('network', 'Network', $fields);
         unset($fields);
 
         // iPrint
@@ -313,9 +312,7 @@ class PrinterManagement extends FOGPage
             'PRINTER_IPRINT_FIELDS',
             ['fields' => &$fields]
         );
-        $printeriPrint = '<div class="printer-type-section iprint d-none">'
-            . self::formFields($fields)
-            . '</div>';
+        $printeriPrint = self::_typeSection('iprint', 'iPrint', $fields);
         unset($fields);
 
         // CUPS
@@ -376,9 +373,7 @@ class PrinterManagement extends FOGPage
             'PRINTER_CUPS_FIELDS',
             ['fields' => &$fields]
         );
-        $printerCups = '<div class="printer-type-section cups d-none">'
-            . self::formFields($fields)
-            . '</div>';
+        $printerCups = self::_typeSection('cups', 'Cups', $fields);
         unset($fields);
 
         // Local (TCP/IP port printer) — needs somewhere to print to, so the
@@ -474,9 +469,7 @@ class PrinterManagement extends FOGPage
             'PRINTER_LOCAL_FIELDS',
             ['fields' => &$fields]
         );
-        $printerLocal = '<div class="printer-type-section local d-none">'
-            . self::formFields($fields)
-            . '</div>';
+        $printerLocal = self::_typeSection('local', 'Local', $fields);
         unset($fields);
 
         return $printerCommon
@@ -484,6 +477,24 @@ class PrinterManagement extends FOGPage
             . $printeriPrint
             . $printerCups
             . $printerLocal;
+    }
+    /**
+     * The fields of one printer type. The sections share field names, so a
+     * section of another type is disabled and does not post.
+     *
+     * @param string $class  the section's class
+     * @param string $type   the printer type that shows it
+     * @param array  $fields the fields
+     *
+     * @return string
+     */
+    private static function _typeSection($class, $type, $fields)
+    {
+        $when = ['printertype' => $type];
+        return '<div class="printer-type-section ' . $class . ' d-none"'
+            . self::fieldWhen($when, [], $when) . '>'
+            . self::formFields($fields)
+            . '</div>';
     }
     /**
      * Normalizes a submitted printer type to its canonical form, rejecting
@@ -938,6 +949,8 @@ class PrinterManagement extends FOGPage
                 ]
             );
             $hosts = $hosts['additems'];
+            // A host of another site refuses the request (#3414).
+            Route::assertRowsVisible('host', (array)$hosts);
             $hostsToAssoc = array_diff(
                 $hosts,
                 $this->obj->get('hosts')
@@ -978,6 +991,7 @@ class PrinterManagement extends FOGPage
                 ]
             );
             $hosts = $hosts['remitems'];
+            Route::assertRowsVisible('host', (array)$hosts);
             if (count($hosts ?: []) > 0) {
                 (new PrinterAssociationManager())->update(
                     [
@@ -998,26 +1012,17 @@ class PrinterManagement extends FOGPage
      */
     public function getHostsList()
     {
-        $join = [
-            'LEFT OUTER JOIN `printerAssoc` ON '
-            . "`hosts`.`hostID` = `printerAssoc`.`paHostID` "
-            . "AND `printerAssoc`.`paPrinterID` = '" . $this->obj->get('id') . "'"
-        ];
-        $columns[] = [
-            'db' => 'printerAssoc',
-            'dt' => 'association',
-            'removeFromQuery' => true
-        ];
-        $columns[] = [
-            'db' => 'paIsDefault',
-            'dt' => 'isDefault'
-        ];
-        return $this->obj->getItemsList(
+        $this->assocItemsList(
             'host',
             'printerassociation',
-            $join,
-            '',
-            $columns
+            'printerAssoc',
+            '`hosts`.`hostID`',
+            '`printerAssoc`.`paHostID`',
+            '`printerAssoc`.`paPrinterID`',
+            [
+                ['db' => 'printerAssoc', 'dt' => 'association', 'removeFromQuery' => true],
+                ['db' => 'paIsDefault', 'dt' => 'isDefault']
+            ]
         );
     }
     /**

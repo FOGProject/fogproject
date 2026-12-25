@@ -15,10 +15,32 @@
  *  - (f) a row that is removed or canceled while the pass works on an earlier
  *    one is left alone, and the pass goes on with the next row (#3489);
  *  - (g) a row removed or canceled during its own delete does not go back to
- *    the queue.
+ *    the queue;
+ *  - (h) a dropped session keeps the row queued;
+ *  - (i) the copies that captures kept beside the image go with it (#3494);
+ *  - (j) an image folder that holds the folder of another image stays (#3531);
+ *  - (k) so does one that holds a kept copy of an image that still exists, at
+ *    any depth, and one that cannot be read is retried;
+ *  - (l) a row that a stopped service left in progress is finished by the
+ *    next pass (#3651);
+ *  - (m) but not while Recently Deleted holds it;
+ *  - (n) a complete or canceled row is not put back in the queue;
+ *  - (o) a node whose SFTP does not open keeps its own row queued, and the
+ *    pass goes on with the next node and the next row;
+ *  - (p) a disabled service changes no row;
+ *  - (q) a failed "is it still used" check keeps the row queued (#3663);
+ *  - (r) an image that is not on a node whose image folder has no .mntcheck
+ *    keeps the row queued: the disk may not be mounted (#3682);
+ *  - (s) the copies beside an image on a node whose image folder is "/" are
+ *    found (#3682);
+ *  - (t) a folder that holds a kept copy of an image in Recently Deleted stays
+ *    and the row waits, until that image is restored or gone (#3735);
+ *  - (u) the log names when an item that waits is due (#3772).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
+ * FOG_TEST_SERIAL: case (u) asserts a time relative to the clock, so CPU load
+ * from tests running beside it can make it flaky.
  *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/filedeleter-retry-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
@@ -30,6 +52,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
 $pdo = efdBoot('filedeleter-retry');
 $t = new FogChecks();
 
@@ -49,17 +72,55 @@ class FdrSsh
     public $during;
     public function connect($a = '', $port = 22)
     {
-        return !in_array($this->host, $this->failConnect, true);
+        $ok = !in_array($this->host, $this->failConnect, true);
+        $this->open += $ok ? 1 : 0;
+        return $ok;
     }
+    /** @var int the sessions that are open */
+    public $open = 0;
+    /** @var array "host path" that throws, as FOGSSH::sftp() does */
+    public $noSftp = [];
     public $absent = [];
+    /** @var array what a folder holds, by path, null when it cannot be listed */
+    public $folders = [];
     public function sftp_lstat($path)
     {
+        if (array_key_exists($path, $this->folders)) {
+            return ['mode' => 0040775];
+        }
         // A host in $absent no longer holds the file ("Nothing to do").
-        return in_array($this->host, $this->absent, true) ? false : ['size' => 1];
+        return in_array($this->host, array_merge($this->absent, $this->dropped), true) ? false : ['size' => 1];
+    }
+    // The session of a host in $dropped is lost after the connect.
+    public $dropped = [];
+    // What the folder of the images holds, by host.
+    public $names = [];
+    public $noList = [];
+    public function listDir($path)
+    {
+        if (array_key_exists($path, $this->folders)) {
+            return $this->folders[$path];
+        }
+        return in_array($this->host, array_merge($this->noList, $this->dropped), true) ? null : $this->names[$this->host] ?? [];
+    }
+    /** @var array what stat says of .mntcheck, by host; false when it is not there */
+    public $marker = [];
+    public function sftp_stat($path)
+    {
+        return in_array($path, ['/images/.mntcheck', '/.mntcheck'], true)
+            ? $this->marker[$this->host] ?? ['mode' => 0100775]
+            : false;
+    }
+    public function isGone($path)
+    {
+        if (in_array($this->host . ' ' . $path, $this->noSftp, true)) {
+            throw new \Exception('no SFTP');
+        }
+        return in_array($this->host, $this->absent, true);
     }
     public function delete($path)
     {
-        if (in_array($this->host, $this->failDelete, true)) {
+        if (in_array($this->host, array_merge($this->failDelete, $this->dropped), true)) {
             if ($this->during) {
                 ($this->during)($path);
             }
@@ -73,6 +134,7 @@ class FdrSsh
     }
     public function disconnect()
     {
+        $this->open--;
         return true;
     }
 }
@@ -121,6 +183,21 @@ function fdrSeed(\PDO $pdo)
 }
 
 /**
+ * Queue every row a number of seconds ago, in the storage zone.
+ *
+ * @param \PDO $pdo     the connection
+ * @param int  $seconds how long ago
+ *
+ * @return void
+ */
+function fdrQueuedAgo(\PDO $pdo, $seconds)
+{
+    $pdo->prepare('UPDATE `fileDeleteQueue` SET `fdqCreateDate` = ?')->execute(
+        [\FOG\Base\FOGBase::niceDate('now')->modify("-$seconds seconds")->format('Y-m-d H:i:s')]
+    );
+}
+
+/**
  * Run one pass of the real deleter loop.
  *
  * @param FdrSsh $ssh the SSH stub
@@ -131,6 +208,7 @@ function fdrSeed(\PDO $pdo)
 function fdrRun(FdrSsh $ssh, $log)
 {
     $ssh->deleted = [];
+    $ssh->open = 0;
     file_put_contents($log, '');
     $svc = (new \ReflectionClass(\FOG\Service\FileDeleter::class))->newInstanceWithoutConstructor();
     $m = new \ReflectionMethod($svc, '_commonOutput');
@@ -170,6 +248,7 @@ $ssh->failDelete = ['10.9.0.2'];
 $text = fdrRun($ssh, $log);
 $t->check('(a) the row stays queued', '1' === fdrState($pdo));
 $t->check('(a) the failed node keeps its hash rows, the other loses them', [2] === fdrNodes($pdo));
+$t->check('(a) a refused delete is not logged as one that cannot be told', false === strpos($text, 'Cannot tell'));
 $t->check('(a) the log says it is kept', false !== strpos($text, 'Kept in the queue'));
 
 // (d) the node recovers on the next cycle.
@@ -258,6 +337,397 @@ $ssh->failDelete = [];
 $t->check(
     '(g) removed during its own delete: the row does not come back',
     0 === (int)$pdo->query('SELECT COUNT(*) FROM `fileDeleteQueue`')->fetchColumn()
+);
+
+// (h) the session to node 1 drops after the connect: the file is still there.
+fdrSeed($pdo);
+$ssh->dropped = ['10.9.0.1'];
+$text = fdrRun($ssh, $log);
+$t->check('(h) a dropped session keeps the row queued', '1' === fdrState($pdo));
+$t->check('(h) the node keeps its hash rows', [1] === fdrNodes($pdo));
+$t->check(
+    '(h) the log says it cannot tell, with the path',
+    false !== strpos($text, 'could not check whether another image uses it: The folder /images/img1 cannot be read.')
+);
+$t->check('(h) the log does not say there is nothing to do', false === strpos($text, 'Nothing to do'));
+$ssh->dropped = [];
+
+// (i) the copies that captures kept beside the image go with it, and nothing
+// else that is in that folder (#3494).
+fdrSeed($pdo);
+$copies = [
+    'img1.movetmp', 'img1.movetmp.drop', 'img1.movetmp.img5.gen0', 'img1.movetmp.img5.gen12', 'img1.movetmp.img5.gen12.2',
+    'img1.movetmp.img5.gen3.drop'
+];
+$others = [
+    'img1', 'img10', 'img10.movetmp.img5.gen1', 'ximg1.movetmp.img5.gen1', 'img1.movetmp.img5.gen', 'img1.movetmp.img5.gen1x',
+    'img1.movetmp.img5.gen1.2.3', 'img1.movetmp.old', 'img1.movetmp.gen1', 'img1.movetmp.img5', 'img1.movetmpimg5.gen1', 'img1.bak',
+    "img1.movetmp.img5.gen1\n"
+];
+$ssh->names = ['10.9.0.1' => array_merge($others, $copies)];
+fdrRun($ssh, $log);
+$want = array_map(function ($name) {
+    return '10.9.0.1 /images/' . $name;
+}, array_merge(['img1'], $copies));
+$got = preg_grep('/^10\.9\.0\.1 /', $ssh->deleted);
+sort($want);
+sort($got);
+$t->check('(i) exactly the copies of the image are deleted with it (' . json_encode($got) . ')', $want === $got && '4' === fdrState($pdo));
+// An image has the name of a copy as its own path.
+fdrSeed($pdo);
+$pdo->exec("SET SESSION sql_mode = ''");
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (8, 'odd', 'img1.movetmp.img5.gen0')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (8, 1, 1)');
+$ssh->names = ['10.9.0.1' => ['img1.movetmp.img5.gen0', 'img1.movetmp.img5.gen1']];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(i) the folder of an image with such a path stays, and the log names it',
+    in_array('10.9.0.1 /images/img1.movetmp.img5.gen1', $ssh->deleted, true)
+        && !in_array('10.9.0.1 /images/img1.movetmp.img5.gen0', $ssh->deleted, true)
+        && false !== strpos($text, 'img1.movetmp.img5.gen0 on n1: image odd (id 8) still uses it.')
+);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 8');
+// The image folder is gone already, and its copies are not.
+fdrSeed($pdo);
+$ssh->absent = ['10.9.0.1'];
+fdrRun($ssh, $log);
+$t->check('(i) the image folder is gone: its copies still go', in_array('10.9.0.1 /images/img1.movetmp.img5.gen1', $ssh->deleted, true));
+$ssh->absent = [];
+// Image 9 had this path before and has another one now: the image that took
+// the path is deleted, and the copies of image 9 stay.
+fdrSeed($pdo);
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (9, 'moved', 'elsewhere')");
+$ssh->names = ['10.9.0.1' => ['img1.movetmp.img9.gen1', 'img1.movetmp.img9.gen2.drop', 'img1.movetmp.img5.gen1']];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(i) the copies of an image that has another path now stay, the deleted one\'s go, and the row is done',
+    ['10.9.0.1 /images/img1', '10.9.0.1 /images/img1.movetmp.img5.gen1'] === array_values(preg_grep('/^10\.9\.0\.1 /', $ssh->deleted))
+        && false !== strpos($text, 'img1.movetmp.img9.gen1 on n1: image moved (id 9) still uses it.') && '4' === fdrState($pdo)
+);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 9');
+// The folder cannot be listed: that is no answer.
+fdrSeed($pdo);
+$ssh->noList = ['10.9.0.1'];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(i) the folder cannot be listed: the row stays queued, and the log says so',
+    '1' === fdrState($pdo) && false !== strpos($text, 'Cannot list /images on n1')
+);
+$ssh->noList = [];
+$ssh->names = [];
+
+// (j) another image has its folder inside the deleted one (#3531).
+fdrSeed($pdo);
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (10, 'inner', '/Img1//win11/')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (10, 1, 1)');
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(j) the folder of an image that holds another image stays, and the log names that one',
+    [] === $ssh->deleted && false !== strpos($text, 'Not deleting image folder img1 on n1: image inner (id 10) still uses it.')
+);
+
+// (k) a kept copy in the deleted folder. Image 10 is not in that folder now.
+$pdo->exec("UPDATE `images` SET `imagePath` = 'elsewhere' WHERE `imageID` = 10");
+$ssh->names = [];
+$copy = '/images/img1/sub/old.movetmp.img10.gen2';
+$ssh->folders = ['/images/img1' => ['d1p1.img', 'sub'], '/images/img1/sub' => [basename($copy)], $copy => []];
+fdrSeed($pdo);
+$text = fdrRun($ssh, $log);
+$t->check(
+    "(k) a folder with a kept copy of another image stays, and the log says why ($text)",
+    [] === $ssh->deleted
+        && false !== strpos($text, "Not deleting image folder img1 on n1: $copy in it is a kept copy of image inner (id 10).")
+);
+$t->check('(k) and the row is complete', '4' === fdrState($pdo));
+fdrSeed($pdo);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 10');
+fdrRun($ssh, $log);
+$t->check('(k) with that image gone, the folder goes', in_array('10.9.0.1 /images/img1', $ssh->deleted, true));
+
+// (t) the same copy, and image 10 is in Recently Deleted (#3735).
+$one = '/images/img1/old.movetmp.img10.gen2';
+$end = [
+    'purged' => ['DO 0', ['10.9.0.1 /images/img1', '10.9.0.2 /images/img1'], 'successfully removed'],
+    'restored' => ["INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (10, 'inner', 'elsewhere')", [], 'image inner (id 10).']
+];
+$two = $ssh->folders;
+foreach (['one level' => ['/images/img1' => [basename($one)], $one => []], 'two levels' => $two] as $deep => $folders) {
+    $ssh->folders = $folders;
+    $at = 'one level' === $deep ? $one : $copy;
+    foreach ($end as $what => list($sql, $gone, $says)) {
+        fdrSeed($pdo);
+        binImage($pdo, 10, 'inner', 'elsewhere');
+        foreach (['first', 'second'] as $pass) {
+            $text = fdrRun($ssh, $log);
+            $t->check(
+                "(t) $deep deep, $pass pass: the folder stays, the row waits, and the log says why ($text)",
+                [] === $ssh->deleted && '1' === fdrState($pdo) && false !== strpos(
+                    $text,
+                    "Not deleting image folder img1 on n1: $at in it is a kept copy of image inner (id 10), which is in Recently Deleted."
+                )
+            );
+        }
+        $pdo->exec('DELETE FROM `deletedObjects`');
+        $pdo->exec($sql);
+        $text = fdrRun($ssh, $log);
+        $t->check(
+            "(t) $deep deep, then the image is $what: the row is done (" . json_encode($ssh->deleted) . ')',
+            $gone === $ssh->deleted && '4' === fdrState($pdo) && false !== strpos($text, $says)
+        );
+        $pdo->exec('DELETE FROM `images` WHERE `imageID` = 10');
+    }
+}
+$ssh->folders = $two;
+// Recently Deleted cannot be read when the copy is found: node 1 reads it for
+// the folder first. Node 2 is off: its own check would keep the row too.
+fdrSeed($pdo);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 2");
+BinReadStatement::arm($pdo, 1, static function () use ($pdo) {
+    $pdo->exec('RENAME TABLE `deletedObjects` TO `gone_deletedObjects`');
+});
+$text = fdrRun($ssh, $log);
+$ran = BinReadStatement::disarm();
+if ($ran) {
+    $pdo->exec('RENAME TABLE `gone_deletedObjects` TO `deletedObjects`');
+}
+$t->check(
+    "(t) Recently Deleted cannot be read: nothing is deleted and the row waits ($text)",
+    $ran && [] === $ssh->deleted && '1' === fdrState($pdo) && false !== strpos($text, 'could not check whether another image uses it')
+);
+$ssh->folders['/images/img1/sub'] = null;
+fdrSeed($pdo);
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(k) a folder that cannot be read stays, and is retried',
+    [] === $ssh->deleted && '1' === fdrState($pdo) && false !== strpos($text, 'The folder /images/img1/sub cannot be read.')
+);
+$ssh->folders = [];
+
+// (l) the service stopped after it claimed the row (#3651).
+fdrSeed($pdo);
+$claimed = (new \FOG\Managers\FileDeleteQueueManager())->claim((int)$pdo->query('SELECT `fdqID` FROM `fileDeleteQueue`')->fetchColumn());
+$t->check('(l) a claimed row is in progress (' . fdrState($pdo) . ')', $claimed && '3' === fdrState($pdo));
+fdrRun($ssh, $log);
+$t->check(
+    '(l) the next pass deletes the files on every node (' . json_encode($ssh->deleted) . ')',
+    ['10.9.0.1 /images/img1', '10.9.0.2 /images/img1'] === $ssh->deleted
+);
+$t->check('(l) and completes the row (' . fdrState($pdo) . ')', '4' === fdrState($pdo));
+// A node that refuses the delete of such a row keeps it queued, as in (a).
+fdrSeed($pdo);
+$pdo->exec('UPDATE `fileDeleteQueue` SET `fdqState` = 3');
+$ssh->failDelete = ['10.9.0.2'];
+fdrRun($ssh, $log);
+$t->check('(l) a node that still holds the file keeps the row queued', '1' === fdrState($pdo) && [2] === fdrNodes($pdo));
+$ssh->failDelete = [];
+fdrRun($ssh, $log);
+$t->check('(l) and the retry completes it', '4' === fdrState($pdo) && [] === fdrNodes($pdo));
+
+// (m) Recently Deleted holds a row that was left in progress: nothing is
+// deleted. When the entry goes, the files go.
+fdrSeed($pdo);
+$pdo->exec(
+    'INSERT INTO `deletedObjects` (`doID`, `doType`, `doObjectID`, `doName`, `doDeletedAt`, `doSnapshot`)'
+    . " VALUES (7, 'image', 1, 'held', '2000-01-01 00:00:00', '{}')"
+);
+$pdo->exec('UPDATE `fileDeleteQueue` SET `fdqState` = 3, `fdqHoldDoID` = 7');
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(m) a held row left in progress deletes nothing, and the log says it waits (' . fdrState($pdo) . ')',
+    [] === $ssh->deleted && '1' === fdrState($pdo) && false !== strpos($text, '1 item waits while')
+);
+$pdo->exec('UPDATE `fileDeleteQueue` SET `fdqHoldDoID` = NULL');
+$pdo->exec('DELETE FROM `deletedObjects`');
+fdrRun($ssh, $log);
+$t->check('(m) released, its files go', 2 === count($ssh->deleted) && '4' === fdrState($pdo));
+
+// (n) a row that is complete or canceled is not put back.
+foreach (['complete' => '4', 'canceled' => '5'] as $what => $state) {
+    fdrSeed($pdo);
+    $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqState` = $state");
+    fdrRun($ssh, $log);
+    $t->check("(n) a $what row stays $what", [] === $ssh->deleted && $state === fdrState($pdo));
+}
+
+// (o) node 1 accepts the login, and its SFTP does not open, on every pass.
+// Its row waits, node 2 is done, and so is the next row.
+fdrSeed($pdo);
+$pdo->exec(
+    'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
+    . ' `fdqCreateBy`, `fdqState`, `fdqPathType`) VALUES '
+    . "('img2', 1, '2000-01-01 00:00:00', 'tester', 1, 'Image')"
+);
+$ssh->noSftp = ['10.9.0.1 /images/img1'];
+foreach (['first', 'second'] as $pass) {
+    $text = fdrRun($ssh, $log);
+    $states = $pdo->query('SELECT `fdqPathName`, `fdqState` FROM `fileDeleteQueue`')->fetchAll(\PDO::FETCH_KEY_PAIR);
+    $t->check(
+        "(o) $pass pass: the row of that node waits, and the next row is done (" . json_encode($states) . ')',
+        ['img1' => '1', 'img2' => '4'] === array_map('strval', $states)
+    );
+    $t->check("(o) $pass pass: the other node is done", in_array('10.9.0.2 /images/img1', $ssh->deleted, true));
+    $t->check("(o) $pass pass: the log names the node and the error", 1 === preg_match('/Node Named: n1\.\s+- no SFTP/', $text));
+    $t->check("(o) $pass pass: every session is closed", 0 === $ssh->open);
+}
+$ssh->noSftp = [];
+fdrRun($ssh, $log);
+$t->check('(o) with SFTP back, the row is done', 0 === (int)$pdo->query('SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqState` <> 4')->fetchColumn());
+
+// (q) the "is it still used" read fails on one pass (#3663). Nothing is
+// deleted and the row waits; the next pass does it.
+fdrSeed($pdo);
+$pdo->exec('RENAME TABLE `images` TO `images_away`');
+$text = fdrRun($ssh, $log);
+$pdo->exec('RENAME TABLE `images_away` TO `images`');
+$t->check('(q) the log says it could not check', false !== strpos($text, 'could not check whether another image uses it'));
+$t->check('(q) the files stay', [] === $ssh->deleted && [1, 2] === fdrNodes($pdo));
+$t->check('(q) the row stays queued', '1' === fdrState($pdo));
+fdrRun($ssh, $log);
+$t->check('(q) the next pass deletes the files', ['10.9.0.1 /images/img1', '10.9.0.2 /images/img1'] === $ssh->deleted);
+$t->check('(q) and completes the row', '4' === fdrState($pdo) && [] === fdrNodes($pdo));
+
+// (p) with the service disabled, a pass changes no row.
+fdrSeed($pdo);
+$pdo->exec('UPDATE `fileDeleteQueue` SET `fdqState` = 3');
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = '0' WHERE `settingKey` = 'FILEDELETEQUEUEGLOBALENABLED'");
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+fdrRun($ssh, $log);
+$t->check('(p) a disabled service leaves the row as it is', [] === $ssh->deleted && '3' === fdrState($pdo));
+
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = '1' WHERE `settingKey` = 'FILEDELETEQUEUEGLOBALENABLED'");
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+
+// (r) the image disk of node 1 is not mounted: its mount point is an empty
+// folder with no .mntcheck (#3682). A folder with that name is no marker.
+$waits = 'No /images/.mntcheck on n1 (is the image disk mounted?), so FOG cannot tell whether /images/img1 is gone.';
+foreach (['is missing' => false, 'is a folder' => ['mode' => 0040775]] as $what => $marker) {
+    fdrSeed($pdo);
+    // A snapin folder has no .mntcheck, so a snapin that is gone is done.
+    $pdo->exec(
+        'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
+        . ' `fdqCreateBy`, `fdqState`, `fdqPathType`) VALUES '
+        . "('f.exe', 1, '2000-01-01 00:00:00', 'tester', 1, 'Snapin')"
+    );
+    $ssh->marker = ['10.9.0.1' => $marker];
+    $ssh->absent = ['10.9.0.1'];
+    $text = fdrRun($ssh, $log);
+    $states = $pdo->query('SELECT `fdqPathName`, `fdqState` FROM `fileDeleteQueue`')->fetchAll(\PDO::FETCH_KEY_PAIR);
+    $t->check(
+        "(r) .mntcheck $what: the image waits, and the next row is done (" . json_encode($states) . ')',
+        ['img1' => '1', 'f.exe' => '4'] === array_map('strval', $states)
+    );
+    $t->check("(r) .mntcheck $what: that node keeps its hash rows, the other one is done", [1] === fdrNodes($pdo));
+    $t->check("(r) .mntcheck $what: one log line names the node and the file", 1 === substr_count($text, $waits));
+    $t->check(
+        "(r) .mntcheck $what: only the snapin is logged as not there",
+        1 === substr_count($text, 'Nothing to do') && false !== strpos($text, 'should have been: /opt/fog/snapins/f.exe')
+    );
+}
+// The disk is mounted again: the next pass deletes the files.
+$ssh->marker = $ssh->absent = [];
+fdrRun($ssh, $log);
+$t->check(
+    '(r) with the disk back, the files go and the row is done',
+    in_array('10.9.0.1 /images/img1', $ssh->deleted, true) && '4' === fdrState($pdo) && [] === fdrNodes($pdo)
+);
+// The files are there: the delete does not need the marker.
+fdrSeed($pdo);
+$ssh->marker = ['10.9.0.1' => false];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(r) no .mntcheck and the files are there: they go and the row is done',
+    in_array('10.9.0.1 /images/img1', $ssh->deleted, true) && '4' === fdrState($pdo) && [] === fdrNodes($pdo)
+        && false === strpos($text, '.mntcheck')
+);
+// A new image takes the name while the row waits.
+fdrSeed($pdo);
+$ssh->absent = ['10.9.0.1'];
+fdrRun($ssh, $log);
+$waited = fdrState($pdo);
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (11, 'again', 'img1')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (11, 1, 1)');
+$ssh->marker = $ssh->absent = [];
+$text = fdrRun($ssh, $log);
+$t->check(
+    "(r) a new image has the name of a row that waited ($waited): its files stay and the row is done",
+    '1' === $waited && [] === $ssh->deleted && '4' === fdrState($pdo)
+        && false !== strpos($text, 'Not deleting image folder img1 on n1: image again (id 11) still uses it.')
+);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 11');
+
+// (s) the image folder of node 1 is "/", for an SFTP user that is locked into
+// one folder. The parent of the image is an empty path there (#3682). That
+// FOGSSH::listDir() lists "/" for it is in fogssh-scanfilesystem.test.php.
+fdrSeed($pdo);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/' WHERE `ngmID` = 1");
+$ssh->names = ['10.9.0.1' => ['img1.movetmp.img5.gen1']];
+fdrRun($ssh, $log);
+$t->check(
+    '(s) the image and its copies go from "/", and the row is done (' . json_encode($ssh->deleted) . ')',
+    ['10.9.0.1 /img1', '10.9.0.1 /img1.movetmp.img5.gen1'] === array_values(preg_grep('/^10\.9\.0\.1 /', $ssh->deleted))
+        && '4' === fdrState($pdo)
+);
+fdrSeed($pdo);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/' WHERE `ngmID` = 1");
+$ssh->noList = ['10.9.0.1'];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(s) a "/" that cannot be listed: the row stays queued, and the log names "/"',
+    '1' === fdrState($pdo) && false !== strpos($text, 'Cannot list / on n1')
+);
+fdrSeed($pdo);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/' WHERE `ngmID` = 1");
+$ssh->noList = $ssh->names = [];
+$ssh->absent = ['10.9.0.1'];
+$ssh->marker = ['10.9.0.1' => false];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(s) no .mntcheck in "/": the image waits, and the log names the file',
+    '1' === fdrState($pdo) && false !== strpos($text, 'No /.mntcheck on n1 ')
+);
+$ssh->marker = $ssh->absent = [];
+
+// (u) the log names when an item that waits is due (#3772). Each case is
+// [the wait, how long ago the item was queued, what the log says], in
+// seconds. The 30 seconds of margin keep a slow run from rounding down.
+foreach ([
+    'queued an hour ago with a wait of four' => [14400, 3570, 'in 3 hours from now'],
+    'due on another day' => [176400, 60, 'in 2 days from now'],
+    'due in under a minute' => [3600, 3570, 'moments from now']
+] as $what => list($wait, $ago, $due)) {
+    fdrSeed($pdo);
+    FogTestHarness::setStatic('FOGService', 'zzz', $wait);
+    fdrQueuedAgo($pdo, $ago);
+    $text = fdrRun($ssh, $log);
+    $t->check("(u) $what: the log says \"$due\" ($text)", false !== strpos($text, "we will wait on completing $due."));
+    $t->check("(u) $what: the item still waits", [] === $ssh->deleted && '1' === fdrState($pdo));
+}
+fdrSeed($pdo);
+FogTestHarness::setStatic('FOGService', 'zzz', 14400);
+fdrQueuedAgo($pdo, 14460);
+fdrRun($ssh, $log);
+$t->check('(u) an item past its time is deleted', [] !== $ssh->deleted && '4' === fdrState($pdo));
+
+// img2 falls due while the pass deletes img1, which takes 11 seconds here.
+// This pass still waits on img2, and must not name a past time for it.
+fdrSeed($pdo);
+$pdo->exec(
+    'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
+    . ' `fdqCreateBy`, `fdqState`, `fdqPathType`) VALUES '
+    . "('img2', 1, '2000-01-01 00:00:00', 'tester', 1, 'Image')"
+);
+fdrQueuedAgo($pdo, 14390);
+$pdo->exec("UPDATE `fileDeleteQueue` SET `fdqCreateDate` = '2000-01-01 00:00:00' WHERE `fdqPathName` = 'img1'");
+$ssh->during = function () use ($ssh) {
+    $ssh->during = null;
+    sleep(11);
+};
+$text = fdrRun($ssh, $log);
+$ssh->during = null;
+$t->check(
+    "(u) an item that fell due during the pass is \"moments from now\" ($text)",
+    false !== strpos($text, 'we will wait on completing moments from now.')
+        && [] === preg_grep('/img2/', $ssh->deleted)
 );
 
 $t->finish();

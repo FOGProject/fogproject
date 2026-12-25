@@ -118,13 +118,16 @@ $false = [
         'partitiontype' => 'all',
     ],
 ];
+// The pending filter dropped every address: the line takes the posted one (#3599).
+$out = $render(['requestMacs' => [], 'postedMacs' => ['02:bb:00:00:00:01']] + $false, $ipxe);
+$check('a filtered address still reaches the kernel line', false !== strpos($out, 'mac=02:bb:00:00:00:01'));
 $out = $render($false + ['storageNodeGroup' => 4], $ipxe);
 // The taskless menu entries come first; the false-tasking line is the
-// one that carries capone=1.
+// one that carries hostless=1.
 $lines = array_values(array_filter(
     $kernels($out),
     function ($l) {
-        return false !== strpos($l, 'capone=1');
+        return false !== strpos($l, 'hostless=1');
     }
 ));
 $check(

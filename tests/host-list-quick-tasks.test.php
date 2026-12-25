@@ -361,7 +361,7 @@ $t->check(
 );
 
 $guard = strpos($form, 'if ($TaskType->isMulticast()) {');
-$select = strpos($form, "buildSelectBox(");
+$select = strpos($form, "ImageManagement::multicastImageSelect(");
 $merge = false === $guard
     ? false
     : strpos($form, '$fields = self::fastmerge(', $guard);
@@ -376,13 +376,13 @@ $t->check(
     && $guard < $select
     && $select < $merge
     && $merge < $after
-    && 1 === substr_count($form, 'buildSelectBox(')
+    && 1 === substr_count($form, 'ImageManagement::multicastImageSelect(')
 );
 $t->check(
     'the image select is required, named image, and preselects the shared '
     . 'image of the selected hosts',
     false !== strpos($form, "'<select required '")
-    && 1 === preg_match("/buildSelectBox\(\s*\\\$defaultID,\s*'image'\s*\)/", $form)
+    && false !== strpos($form, 'ImageManagement::multicastImageSelect($defaultID)')
     && false !== strpos($form, 'GroupManagement::sharedMemberImageID(')
     && 1 === preg_match(
         "/filter_input\(\s*INPUT_GET,\s*'hosts',\s*FILTER_DEFAULT,\s*"

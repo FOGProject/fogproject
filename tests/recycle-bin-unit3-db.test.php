@@ -226,6 +226,9 @@ $pdo->exec("INSERT INTO hosts (hostID,hostName) VALUES (501,'u3-a'),(502,'u3-b')
 $pdo->exec("INSERT INTO `groups` (groupID,groupName) VALUES (401,'u3-group'),(402,'u3-empty'),(403,'u3-lost-member'),"
     . "(405,'u3-order-group'),(406,'u3-mixed'),(407,'u3-other-site'),(408,'u3-hooked'),(409,'u3-held'),"
     . "(410,'u3-twice'),(411,'u3-race-group'),(412,'u3-missing-table')");
+// #3089: the origin of a group comes back with it. The round trip of group
+// 401 compares every column.
+$pdo->exec("UPDATE `groups` SET `groupExportOrigin` = 'local' WHERE `groupID` = 401");
 $pdo->exec('INSERT INTO groupMembers (gmID,gmHostID,gmGroupID) VALUES (4011,501,401),(4012,502,401),'
     . '(4031,501,403),(4032,504,403),(4051,505,405),(4061,501,406),(4062,503,406),(4111,506,411),(4121,501,412)');
 $pdo->exec("INSERT INTO bundles (bID,bName) VALUES (201,'u3-bundle')");
@@ -359,6 +362,19 @@ $t->check(
     && false !== strpos($r['body'], 'The boot menu entry was made again')
     && 1 === $audits('regprofile.deleted', 701) && 1 === $audits('regprofile.restored', 701)
 );
+// The scope lost its network while the profile was deleted (#3688). A scope
+// with no network has no registration profile, so it does not point back.
+$scopeWas = $rows('networkScopes', 'nsID=7101')[0];
+$api('regprofile', 701);
+$pdo->exec('UPDATE networkScopes SET nsNetwork=NULL, nsPrefix=NULL WHERE nsID=7101');
+$status('regprofile 701: restore, its scope has no network now', 200, $page('restore', 'remitems[]=' . $entry('regprofile', 701)));
+$t->check(
+    'regprofile 701: it is back, and a scope with no network does not point back to it',
+    1 === $count('SELECT COUNT(*) FROM regProfiles WHERE rpID=701')
+    && 1 === $count('SELECT COUNT(*) FROM networkScopes WHERE nsID=7101 AND nsRegProfileID IS NULL')
+);
+$pdo->prepare('UPDATE networkScopes SET nsNetwork=?, nsPrefix=?, nsRegProfileID=701 WHERE nsID=7101')
+    ->execute([$scopeWas['nsNetwork'], $scopeWas['nsPrefix']]);
 // A profile that does not manage its entry gets none.
 $roundTrip('regprofile', 702, ['regProfiles' => 'rpID=702']);
 $t->check('regprofile 702: no menu entry is made for it', 0 === $count("SELECT COUNT(*) FROM pxeMenu WHERE pxeName='fog.reg.u3plain'"));

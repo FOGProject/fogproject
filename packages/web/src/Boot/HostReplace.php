@@ -24,6 +24,7 @@ use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Items\TaskType;
 use FOG\Items\User;
+use FOG\Util\WimEdition;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -216,6 +217,7 @@ class HostReplace extends FOGBase
                 '#!no No host named ' . $name . ' in your sites.'
             );
         }
+        Host::assertRegularAssignments([$hostID]);
         $name = $this->_nameOf($hostID, $name);
         $macs = $this->_newMacs();
         // A retry of a commit whose answer was lost. It comes before the
@@ -268,10 +270,10 @@ class HostReplace extends FOGBase
         }
         $User = (new User())->authenticate($username, $password);
         if (!$User->isValid() || (int)$User->get('id') < 1) {
-            LoginRateLimit::recordBad($ip);
+            LoginRateLimit::recordBad($ip, (string)$username);
             throw self::_refuse('#!il');
         }
-        LoginRateLimit::clear($ip);
+        LoginRateLimit::clear($ip, (string)$username);
         $this->_uid = (int)$User->get('id');
         $this->_username = (string)($User->get('name') ?: $username);
     }
@@ -669,13 +671,19 @@ class HostReplace extends FOGBase
         return count($rows) ? (string)$rows[0]['hwmName'] : '';
     }
     /**
-     * Whether the account may queue a deploy. A trust check.
+     * Whether the account may queue a deploy of this image. A trust check.
+     *
+     * An image that uses the WIM file of another image needs both images in
+     * the scope of the account (#3571).
+     *
+     * @param int $imageID The image of the host.
      *
      * @return bool
      */
-    private function _mayDeploy(): bool
+    private function _mayDeploy($imageID): bool
     {
-        return Authorization::canTaskType(TaskType::DEPLOY, (int)$this->_uid);
+        return Authorization::canTaskType(TaskType::DEPLOY, (int)$this->_uid)
+            && WimEdition::mayGive((int)$imageID, (int)$this->_uid);
     }
     /**
      * When the host was replaced, as stored, for service/inventory.php. A
@@ -749,7 +757,7 @@ class HostReplace extends FOGBase
         }
         $deploy = 1;
         $note = '';
-        if (!$this->_mayDeploy()) {
+        if (!$this->_mayDeploy($imageID)) {
             $deploy = 0;
             $note = 'that account may not deploy';
         } elseif (!$image->isValid()) {
@@ -825,12 +833,13 @@ class HostReplace extends FOGBase
         }
         $done = '';
         if ($doimage) {
-            if (!$this->_mayDeploy()) {
+            $Host = new Host($hostID);
+            if (!$this->_mayDeploy($Host->get('imageID'))) {
                 $done = 'Done, without imaging: that account may not deploy.';
             } else {
                 try {
                     Registration::queueDeploy(
-                        new Host($hostID),
+                        $Host,
                         $this->_username,
                         'Replace Host Deploy'
                     );
@@ -1071,6 +1080,11 @@ class HostReplace extends FOGBase
         }
         if (!$Inventory->save()) {
             throw new \RuntimeException('inventory save failed');
+        }
+        // The report belongs to the old machine. The new one has sent only
+        // its firmware identity.
+        if (!Inventory::recordCollected($hostID, false)) {
+            throw new \RuntimeException('inventory time reset failed');
         }
         // #3216: the raw UPDATE above skips Host::save(), so it announces
         // the user-visible change itself, for the fields whose value the

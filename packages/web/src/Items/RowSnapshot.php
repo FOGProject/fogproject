@@ -16,9 +16,11 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
+use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 use FOG\Router\RouteQuery;
 use FOG\Router\RouteRead;
+use FOG\Util\WimEdition;
 
 /**
  * Stores a root and its dependent rows. Callers supply table policies and own
@@ -26,6 +28,20 @@ use FOG\Router\RouteRead;
  */
 class RowSnapshot extends FOGBase
 {
+    /**
+     * The join rows that say what a hardware model holds: the class whose
+     * canChange() gates them, the column of the held thing and the column of
+     * the model (#3584).
+     */
+    const MODEL_HELD = [
+        'hardwareModelImageAssoc' => [
+            HardwareModelImageAssociation::class, 'hmiaImageID', 'hmiaModelID'
+        ],
+        'hardwareModelBundleAssoc' => [
+            HardwareModelBundleAssociation::class, 'hmbaBundleID', 'hmbaModelID'
+        ]
+    ];
+
     /** Encodes the current format. */
     public static function encode($table, array $row, array $tables, array $omitted = [])
     {
@@ -364,10 +380,10 @@ class RowSnapshot extends FOGBase
      *
      * A map row belongs to the root its owner column names: the filter term
      * whose values are the deleted ids. A runtime or credential row is
-     * counted in `omitted`. A plugin row with no declared key to the root,
-     * or a row with no owner term, cannot be checked on restore (D9): it is
-     * counted in `unrestorable`, and a plugin keeps it through
-     * RECYCLEBIN_CAPTURE.
+     * counted in `omitted`. A plugin row with no declared key to the root
+     * and no resolver that names it (RecyclePolicy::OWNERS), or a row with
+     * no owner term, cannot be checked on restore (D9): it is counted in
+     * `unrestorable`, and a plugin keeps it through RECYCLEBIN_CAPTURE.
      *
      * @param array $entry   the registry entry of the type
      * @param array $pending captureRoot() results by root id
@@ -422,12 +438,16 @@ class RowSnapshot extends FOGBase
                 'id'
             );
             $kind = null;
+            // A plugin row with no declared key can name the root through a
+            // resolver. Then the selector of each row must name this type.
+            $declared = RecyclePolicy::isCoreTable($table) || self::_declares($table, $column, $root);
+            $selector = $declared ? null : RecyclePolicy::ownerSelector($table, $column, $entry['class']);
             if (in_array($class, RecyclePolicy::RUNTIME, true) || in_array($table, $runtime, true)
                 || RecyclePolicy::leftOut($table, $root)
             ) {
                 $kind = 'omitted';
             } elseif (null === $column
-                || (!RecyclePolicy::isCoreTable($table) && !self::_declares($table, $column, $root))
+                || (!$declared && null === $selector)
                 || RecyclePolicy::unresolvedPoly($table)
             ) {
                 $kind = 'unrestorable';
@@ -466,6 +486,11 @@ class RowSnapshot extends FOGBase
                     // Once: a row the foreign keys already counted, such
                     // as a user's API token, is in the map too.
                     self::_countOnce($table, $dependent, $kind, $pending[$owner]['state']);
+                    continue;
+                }
+                if (null !== $selector && !in_array((string)($dependent[$selector[0]] ?? ''), $selector[1], true)) {
+                    // The same id, but of another type.
+                    self::_countOnce($table, $dependent, 'unrestorable', $pending[$owner]['state']);
                     continue;
                 }
                 $edge = [$column => [$root, $entry['key']]];
@@ -598,6 +623,24 @@ class RowSnapshot extends FOGBase
         self::_assertShape($entry, $tables, $edges, (array)($snapshot['affected'] ?? []), $relations);
         $live = [];
         list($links, $linksLeft) = self::_identityLinks($tables, $snapshot, $entry, $row);
+        // An uninstall drops the plugin's records of live objects too, so a
+        // record whose table is gone (PLUGIN_RECORDS) is left out and counted.
+        // Any other plugin table that is gone refuses the restore.
+        $pluginGone = 0;
+        foreach (array_intersect_key(RecyclePolicy::PLUGIN_RECORDS, $tables) as $child => list($idColumn)) {
+            if (!self::_lockedPluginTable($child)) {
+                $pluginGone += count((array)$tables[$child]);
+                unset($tables[$child], $edges[$child]);
+                continue;
+            }
+            foreach ((array)$tables[$child] as $n => $record) {
+                if (!is_array($record)) {
+                    continue;
+                }
+                // A new id: another row can have the saved one by now.
+                unset($tables[$child][$n][$idColumn]);
+            }
+        }
         // D8: the columns a restore writes whatever the copy holds.
         $restoredAs = RecyclePolicy::RESTORE_AS[$table] ?? [];
         foreach ($restoredAs as $column => $value) {
@@ -647,6 +690,15 @@ class RowSnapshot extends FOGBase
                 }
                 foreach (self::_parentsOf($child, $dependent, array_keys($edges[$child]), $relations) as $parent) {
                     self::_probe($parent, $live);
+                }
+            }
+        }
+        // A live row that records the same is already what we restore. The
+        // users are locked by now, which is the order of a sign-in too.
+        foreach (array_intersect_key(RecyclePolicy::PLUGIN_RECORDS, $tables) as $child => list(, $same)) {
+            foreach ($tables[$child] as $n => $record) {
+                if (self::matching($child, array_intersect_key($record, array_flip($same)))) {
+                    unset($tables[$child][$n]);
                 }
             }
         }
@@ -714,6 +766,7 @@ class RowSnapshot extends FOGBase
             'defaultOff' => [],
             'omitted' => (array)($snapshot['omitted'] ?? []),
             'unrestorable' => (array)($snapshot['unrestorable'] ?? []),
+            'pluginGone' => $pluginGone,
             'nulled' => [],
             'repointed' => 0,
             'notRepointed' => $notRepointed,
@@ -722,8 +775,19 @@ class RowSnapshot extends FOGBase
         ];
         foreach (self::_parentsOf($table, $row, [], $relations) as $parent) {
             list($ptable, , $value, $relation) = $parent;
-            if (self::_probe($parent, $live) && self::_visible($ptable, $value)) {
+            if (self::_probe($parent, $live) && self::_visible($ptable, $value)
+                // Hosts get the image of a profile. An edition needs its
+                // owner in scope too (#3571).
+                && ('regProfiles' !== $table || 'images' !== $ptable || WimEdition::mayGive((int)$value))
+            ) {
                 continue;
+            }
+            // The ID of the owner is not for a user who may not see it (#3571).
+            if ('images' === $table && 'imageWimSourceID' === $relation['column']) {
+                throw new \RuntimeException(
+                    _('Not restored: the image that holds its WIM file no longer exists or is outside your scope.'),
+                    409
+                );
             }
             if ('SET NULL' !== $relation['action']) {
                 throw new \RuntimeException(
@@ -740,11 +804,48 @@ class RowSnapshot extends FOGBase
         }
         self::_insertRestored($table, $row, $entry, $pluginKeys);
         $restored = [$table => [$row]];
+        $mayHold = [];
         foreach (self::_order(array_keys($tables), $table, $relations) as $child) {
             foreach ($tables[$child] as $dependent) {
                 $reason = self::_dependentReason($child, $dependent, $edges[$child], $tables, $restored, $relations, $live);
                 if (null !== $reason) {
                     $report['skipped'][] = $reason;
+                    continue;
+                }
+                // What a hardware model holds deploys to every machine of the
+                // model. A caller who may not change it gets the object back
+                // without these rows (#3584).
+                if (isset(self::MODEL_HELD[$child])) {
+                    list($holder, $column, $modelColumn) = self::MODEL_HELD[$child];
+                    if (!isset($mayHold[$child])) {
+                        $mayHold[$child] = $holder::canChange();
+                    }
+                    if (!$mayHold[$child]) {
+                        $report['skipped'][] = [
+                            'type' => self::_label($child),
+                            'id' => (int)($dependent[$column] ?? 0),
+                            'model' => (int)($dependent[$modelColumn] ?? 0),
+                            'reason' => 'permission'
+                        ];
+                        continue;
+                    }
+                }
+                // No unique key stops a second rule of any manufacturer, so a
+                // rule made since the delete is checked here (#3584).
+                if ('hardwareModelRules' === $child
+                    && null === ($dependent['hwrManufacturerID'] ?? null)
+                    && HardwareModelRule::anyRuleExists(
+                        (string)($dependent['hwrSource'] ?? ''),
+                        (string)($dependent['hwrMode'] ?? ''),
+                        (string)($dependent['hwrPattern'] ?? '')
+                    )
+                ) {
+                    $report['skipped'][] = [
+                        'type' => self::_label($child),
+                        'id' => (int)($dependent['hwrID'] ?? 0),
+                        'model' => (int)($dependent['hwrModelID'] ?? 0),
+                        'reason' => 'duplicate'
+                    ];
                     continue;
                 }
                 self::_insertRestored($child, $dependent, null, $pluginKeys);
@@ -767,7 +868,11 @@ class RowSnapshot extends FOGBase
                 if (self::_holds($restored[$affected['table']] ?? [], $key, $item['id'])) {
                     continue;
                 }
+                // A scope with no network can not have a registration profile
+                // (#3688). Its network was cleared after the delete.
                 if (!is_array($current) || null !== $current[$column]
+                    || ('nsRegProfileID' === $column
+                    && !NetworkScopes::hasNetwork(['network' => $current['nsNetwork']]))
                     || !self::_visible($affected['table'], $item['id'])
                 ) {
                     $report['notRepointed']++;
@@ -922,13 +1027,7 @@ class RowSnapshot extends FOGBase
                     throw new \RuntimeException(_('The saved copy contains an invalid assignment.'), 409);
                 }
             }
-            try {
-                self::_lockPluginTable($child);
-                self::_lockPluginTable($link['provider']);
-            } catch (\RuntimeException $e) {
-                if (409 !== $e->getCode()) {
-                    throw $e;
-                }
+            if (!self::_lockedPluginTable($child) || !self::_lockedPluginTable($link['provider'])) {
                 $left[$ofUser ? 'provider' : 'unkept'] += count($rows);
                 continue;
             }
@@ -1538,6 +1637,20 @@ class RowSnapshot extends FOGBase
             }
             throw $e;
         }
+    }
+
+    /** Locks a plugin table. False when it is gone; any other error is thrown. */
+    private static function _lockedPluginTable(string $table): bool
+    {
+        try {
+            self::_lockPluginTable($table);
+        } catch (\RuntimeException $e) {
+            if (409 !== $e->getCode()) {
+                throw $e;
+            }
+            return false;
+        }
+        return true;
     }
 
     /**

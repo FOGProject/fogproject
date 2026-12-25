@@ -115,6 +115,7 @@ final class V2Routes extends FOGBase
             'hardwaremanufactureralias' => 'hardware-manufacturer-aliases',
             'hardwaremodel' => 'hardware-models',
             'hardwaremodelrule' => 'hardware-model-rules',
+            'hardwaremodelimageassociation' => 'hardware-model-image-associations',
         ],
         'users' => [
             'user' => 'users',
@@ -219,7 +220,7 @@ final class V2Routes extends FOGBase
         ],
         '/webhooks/{id}/actions/rotate-secret' => [
             'class' => 'webhookendpoint', 'route' => 'webhookrotate', 'op' => 'rotateSecret', 'secret' => true,
-            'why' => 'The server makes a new signing secret, so a client has no fields to give. It is shown in this answer only. The old secret signs too for 24 hours. Never send this request again without a check: a second rotation drops the secret the receiver holds and ends those 24 hours.',
+            'why' => 'The server makes a new signing secret, so a client has no fields to give. It is shown in this answer only. The old secret signs too for 24 hours. Never send this request again without the same Idempotency-Key: a second rotation drops the secret the receiver holds and ends those 24 hours.',
         ],
         '/webhook-deliveries/{id}/actions/redeliver' => [
             'class' => 'webhookdelivery', 'route' => 'webhookredeliver', 'op' => 'redeliver',
@@ -228,6 +229,26 @@ final class V2Routes extends FOGBase
         '/images/{id}/actions/verify' => [
             'class' => 'image', 'route' => 'imageverify', 'op' => 'verify',
             'why' => 'It asks every storage node that holds the image to check its copy. The rows of /image-verifications show the results.',
+        ],
+        '/images/{id}/actions/read-wim' => [
+            'class' => 'image', 'route' => 'imagewim', 'op' => 'readWim',
+            'why' => 'It opens the image.wim in the folder of the image on the storage node, and lists its editions. The server stores none of them, so they are no object to read. It needs the edit permission. The answer is a 409 when the file cannot be used.',
+        ],
+        '/images/{id}/actions/import-wim' => [
+            'class' => 'image', 'route' => 'imagewimimport', 'op' => 'importWim',
+            'why' => 'It reads the applied size and the architecture from the file, so a write of the fields would not do. The image can deploy after a storage node has verified the file. When the file changes before that, the image needs a new import. The answer is a 409 when the file or the image is not ready.',
+        ],
+        '/images/{id}/actions/create-wim-edition' => [
+            'class' => 'image', 'route' => 'imagewimedition', 'op' => 'createWimEdition',
+            'why' => 'It makes another image of one index of the WIM file of this image. The new image has no files of its own, so a create of /images would not do. It needs the create and the edit permission. Only a unicast deploy can use the new image. The answer is a 409 when the file or the image is not ready, or when the name is used.',
+        ],
+        '/images/{id}/actions/preview-engine' => [
+            'class' => 'image', 'route' => 'imageengine', 'op' => 'previewEngine',
+            'why' => 'It asks every enabled storage node if it holds data of the image. The server stores no answer, so it is no object to read. It needs the edit permission.',
+        ],
+        '/images/{id}/actions/change-engine' => [
+            'class' => 'image', 'route' => 'imageenginechange', 'op' => 'changeEngine',
+            'why' => 'It resets the capture settings, revokes the boot PINs, ends open transfers and needs an image without data, so a write of the engine field would not do. The answer is a 409 when the image has data, is in use, or changed after the preview.',
         ],
         '/plugins/{id}/actions/install' => [
             'class' => 'plugin', 'route' => 'pluginInstall', 'op' => 'install',
@@ -252,8 +273,8 @@ final class V2Routes extends FOGBase
      * holds their fields and their writes.
      *
      * `secret` names the operations whose answer holds a secret, as the key of
-     * the same name does in ACTIONS. Such an operation refuses an
-     * Idempotency-Key, because the store of that key keeps the answer.
+     * the same name does in ACTIONS. The stored answer of an
+     * Idempotency-Key is then encrypted (Idempotency, SECRETS).
      */
     const SERVICES = [
         'webhookendpoint' => [
@@ -442,6 +463,16 @@ final class V2Routes extends FOGBase
             self::_entry('GET', '/openapi', 'openapi', '', 'openapi', 'meta'),
             self::_entry('GET', '/server-information', 'whoami', '', 'serverInformation', 'server')
         ];
+        foreach (array_keys(V2PeerExport::KEYS) as $class) {
+            $routes[] = self::_entry(
+                'GET',
+                V2PeerExport::pathOf($class),
+                'list',
+                $class,
+                'peerExport',
+                'remote-export'
+            );
+        }
         $create = Route::createEditClasses();
         $write = Route::writableClasses();
         foreach (self::groups() as $group => $classes) {

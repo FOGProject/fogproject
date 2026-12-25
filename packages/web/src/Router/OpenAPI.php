@@ -20,6 +20,8 @@ use FOG\Items\BootPin;
 use FOG\Items\TaskType;
 use FOG\Net\LeaseImport;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\HardwareModelMatcher;
+use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoredSecret;
@@ -144,6 +146,8 @@ class OpenAPI extends FOGBase
      * additions of 1.7.2: `webhooks` and request examples. It moved again
      * for the additions of #3216 (1.9): the deprecation marks, request ids
      * from the caller, wider Idempotency-Key coverage and the entity events.
+     * 1.2.0 also holds the hardware model rules of #3584: the sources sysserial
+     * and caseasset, and a null manufacturerID (ADR 0050, amended 2026-12-24).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
@@ -1720,8 +1724,10 @@ class OpenAPI extends FOGBase
                 'the `RateLimit` and `RateLimit-Policy` headers; the',
                 'fog-agent channel and the web interface are not limited.',
                 'Only a presented credential that is refused counts as a',
-                'failed sign-in. FOG_API_AUTH_FAIL_LIMIT=0 disables the',
-                'failed sign-in limit; the window is at least 1 second.'
+                'failed sign-in. A failed sign-in of the web form counts in',
+                'the same limit, for the same address and user name.',
+                'FOG_API_AUTH_FAIL_LIMIT=0 disables the failed sign-in',
+                'limit; the window is at least 1 second.'
             ]) . $v1Note,
             'license' => [
                 'name' => 'GPL-3.0',
@@ -2494,6 +2500,16 @@ class OpenAPI extends FOGBase
                             . 'fog-user-token headers answer '
                             . '`auth.legacy_refused` when '
                             . 'FOG_API_REFUSE_LEGACY_AUTH is on.');
+                        // The agent and FOS channels take no Bearer token.
+                        if (1 !== preg_match('#^/(agent|fos)/v1/#', $path)) {
+                            $responses['401']['headers']['WWW-Authenticate'] = [
+                                'description' => _('`Bearer`. With '
+                                    . '`error="invalid_token"` when a Bearer '
+                                    . 'token was sent and refused (RFC 6750 '
+                                    . 'section 3).'),
+                                'schema' => ['type' => 'string']
+                            ];
+                        }
                     }
                 }
                 // Every REST operation can be refused by a rate limit
@@ -2578,8 +2594,7 @@ class OpenAPI extends FOGBase
         $schemas = [
             'ListEnvelope' => self::_listEnvelopeSchema(),
             'BulkEditIds' => self::_bulkEditIdsSchema(),
-            // Keep the unversioned $ref and add only an optional field.
-            'TaskRequest' => self::_taskRequestSchema(!self::$_v1),
+            'TaskRequest' => self::_taskRequestSchema(),
             'NamesRequest' => self::_namesRequestSchema(),
             'ValueList' => self::_valueListSchema(),
             'Problem' => self::_problemSchema(),
@@ -2602,7 +2617,9 @@ class OpenAPI extends FOGBase
             ]
         ];
         if (self::$_v1) {
-            $schemas['HostTaskRequest'] = self::_taskRequestSchema(true);
+            // The same body as TaskRequest. The name stays for the clients
+            // that were generated from it.
+            $schemas['HostTaskRequest'] = self::_taskRequestSchema();
             // The RFC 6749 section 5.2 error object of the token endpoint:
             // the one error body that is not a Problem (ADR 0054 D1).
             $schemas['OAuthError'] = [
@@ -2772,6 +2789,14 @@ class OpenAPI extends FOGBase
         $required = isset($vars['databaseFieldsRequired'])
             ? array_values((array)$vars['databaseFieldsRequired'])
             : [];
+        // Required on a create, with a 0 or a null that says "none". In the
+        // order of the fields: the unversioned document is frozen.
+        if (isset(RouteFieldPolicy::EXPLICIT_NONE[$class])) {
+            $required = array_values(array_intersect(
+                array_keys($fields),
+                array_merge($required, RouteFieldPolicy::EXPLICIT_NONE[$class])
+            ));
+        }
         $sensitive = self::_sensitiveFields($class);
         // Read through Route for the same reason the sensitive tiers are:
         // a plugin declares its own via API_SERVER_OWNED_FIELDS.
@@ -2858,6 +2883,27 @@ class OpenAPI extends FOGBase
             }
         }
         $properties += $shape['fields'];
+        // #3535: who may set it, which the column does not say.
+        if ('multicastsession' === $class && isset($properties['siteID'])) {
+            $properties['siteID']['description'] = _(
+                'The site of the session, null for all sites. Only a host of '
+                . 'that site, or of no site, may join. A create may name it; '
+                . 'an edit cannot change it. A user who is limited to sites '
+                . 'may name one of their own. Without it, a create takes their '
+                . 'only site, and is refused (400) when they have several or '
+                . 'none. A limited user never makes a session of all sites.'
+            );
+        }
+        // #3571: the column can hold another image.
+        if ('task' === $class && isset($properties['imageID'])) {
+            $properties['imageID']['description'] = _(
+                'The image that was deployed, also when it uses the WIM file '
+                . 'of another image.'
+            );
+        }
+        if (in_array($class, Route::SITE_CREATE_CLASSES, true)) {
+            $properties['siteID'] = self::_newObjectSiteSchema();
+        }
         $properties += self::_listOnlyColumns($fields);
         // #3392: a create also requires each NOT NULL reference. v1 lists
         // it. The unversioned document is frozen and takes no new `required`
@@ -3010,7 +3056,7 @@ class OpenAPI extends FOGBase
             'macaddressassociation' => ['mac_vendor'],
             'plugin' => ['hash'],
             'pxemenuoptions' => ['regMenuText', 'networks'],
-            'scheduledtask' => ['group', 'tasktype', 'runtime', 'starttime', 'taskTypeName'],
+            'scheduledtask' => ['group', 'host', 'tasktype', 'runtime', 'starttime', 'taskTypeName'],
             'storagenode' => ['storagegroupName', 'clientload'],
             'site' => ['hostcount', 'usercount', 'groupcount', 'usergroupcount'],
             'snapin' => ['storagegroupname'],
@@ -3399,6 +3445,13 @@ class OpenAPI extends FOGBase
                         . 'needs the firmware.approve permission as well as '
                         . 'hardwaremodel.edit (or .create); without it the '
                         . 'write is refused with a 403.'
+                ],
+                // Shut down after deploy (#3584). The column gives the type.
+                'shutdown' => [
+                    'description' => 'Shut down after deploy. It applies to '
+                        . 'Deploy by Hardware Model on the boot menu only, '
+                        . 'not to the tasks of registered hosts. A value '
+                        . 'other than on or off is refused with a 400.'
                 ]
             ],
             // The imaging engine of an image (#3029). The column is a plain
@@ -3410,15 +3463,15 @@ class OpenAPI extends FOGBase
                     'default' => ImagingEngine::PARTCLONE,
                     'description' => 'The imaging engine of the image: '
                         . 'partclone or wim. It is set when the image is '
-                        . 'created and cannot change later: a PUT that '
-                        . 'names a different engine is refused with a 400. '
+                        . 'created. A PUT that names a different engine is '
+                        . 'refused with a 400. POST /image/{id}/engine '
+                        . 'changes it when the image has no data. '
                         . 'Any other value is refused with a 400. An image '
                         . 'created without it uses partclone. A wim image '
                         . 'is captured and deployed through WinPE: only a '
                         . 'unicast deploy or capture of a registered host, '
-                        . 'with no target-disk menu and no firmware-first '
-                        . 'step; any other task for it is refused with a '
-                        . '400. A wim image cannot allow remote pull.'
+                        . 'with no firmware-first step; any other task for '
+                        . 'it is refused with a 400.'
                 ],
                 // The same plain varchar (#3384).
                 'wimcompress' => [
@@ -3430,16 +3483,73 @@ class OpenAPI extends FOGBase
                         . 'created without it uses max. The next capture '
                         . 'uses a changed value. A partclone image ignores '
                         . 'it.'
+                ],
+                'wimrecovery' => [
+                    'description' => 'Whether a WIM deploy makes a recovery '
+                        . 'partition with WinRE. Off by default. A partclone '
+                        . 'image ignores it.'
+                ],
+                'cleanbootentries' => [
+                    'description' => 'Whether FOS removes dead UEFI boot '
+                        . 'entries after a deploy of this image (1) or not '
+                        . '(0). An entry is dead when this deploy removed its '
+                        . 'partition, or when its boot file is missing from '
+                        . 'the disk. An entry that an earlier deploy left '
+                        . 'stays. An image created without it uses 0. A wim '
+                        . 'image and a deploy of only some partitions ignore '
+                        . 'it.'
+                ],
+                // Route::$serverOwnedFields marks both readOnly (#3574).
+                'wimindex' => [
+                    'description' => 'The index of the WIM file that a '
+                        . 'deploy applies. Read-only: an import '
+                        . '(`POST /image/{id}/wim`) sets it. A FOG capture '
+                        . 'has index 1.'
+                ],
+                'wimappliedbytes' => [
+                    'description' => 'The size on the disk of the imported '
+                        . 'index, in bytes. Read-only: an import '
+                        . '(`POST /image/{id}/wim`) sets it. 0 means that '
+                        . 'the image has no imported WIM file.'
+                ],
+                // Read-only too, and refused as a filter and a sort (#3571).
+                'wimsourceid' => [
+                    'description' => 'The id of the image that holds the WIM '
+                        . 'file of this image. Read-only: '
+                        . '`POST /image/{id}/wim/editions` sets it. null '
+                        . 'means that this image has its own files, or that '
+                        . 'the other image is outside your sites.'
+                ],
+                // Read-only too (#3690).
+                'datastate' => [
+                    'description' => 'Whether the image waits for data. '
+                        . 'Read-only. 0: normal. 1: the imaging engine was '
+                        . 'changed, and no capture, WIM import or remote pull '
+                        . 'is complete since then. A deploy is refused. Any '
+                        . 'other value: the image cannot be used now.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
             // strings in the column, so the enum is the only place the
             // document can name the values the model accepts.
             'hardwaremodelrule' => [
+                'manufacturerid' => [
+                    'description' => 'The manufacturer whose machines the '
+                        . 'rule matches. null is any manufacturer: the rule is '
+                        . 'then tried only when no rule of the machine\'s own '
+                        . 'manufacturer matches. To ask for it, a create sends '
+                        . '0 or null. A create that leaves the field out or '
+                        . 'sends an empty string is refused with a '
+                        . (self::$_v1 ? '422' : '400') . '. An edit sends 0: '
+                        . 'it ignores a null and keeps the stored value.'
+                ],
                 'source' => [
-                    'enum' => ['sysproduct', 'sysversion', 'mbproductname'],
+                    'enum' => HardwareModelMatcher::SOURCES,
                     'description' => 'The inventory string the pattern is '
-                        . 'compared with.'
+                        . 'compared with. sysserial is the serial number and '
+                        . 'caseasset is the asset tag. The list is open: a '
+                        . 'later release can add a value, so a client must '
+                        . 'accept a value it does not know.'
                 ],
                 'mode' => [
                     'enum' => ['exact', 'prefix', 'suffix', 'contains'],
@@ -3488,6 +3598,18 @@ class OpenAPI extends FOGBase
                         . 'profile owns, or null. The server maintains it: a '
                         . 'PUT or a create that sends it is accepted but the '
                         . 'value is ignored.'
+                ]
+            ],
+            // The column is a varchar, so its type names no values (#3697).
+            'scheduledtask' => [
+                'isgrouptask' => [
+                    'enum' => ['0', '1'],
+                    'description' => 'What hostID names: a group (1) or a '
+                        . 'host (0). A write also takes true, yes, y and on '
+                        . 'for 1, and false, no, n, off and an empty string '
+                        . 'for 0, in any letter case. A create without it '
+                        . 'stores 0. Any other value answers 400 '
+                        . '`validation.invalid` (422 on /api/v1).'
                 ]
             ]
         ];
@@ -3884,7 +4006,8 @@ class OpenAPI extends FOGBase
                         _('Also reachable as /update and /edit. Send only the fields '
                             . 'being changed. On 1.x PUT is also a partial update. '
                             . 'That is a known deviation from RFC 9110, and PATCH '
-                            . 'is the verb to use for it.') . self::_writeRuleNote($class),
+                            . 'is the verb to use for it.') . self::_writeRuleNote($class)
+                            . self::_lastAdminNote($class),
                         self::_withHeaders(
                             self::_withDeprecationHeaders(self::_entityResponse($ref)),
                             '200',
@@ -3896,6 +4019,9 @@ class OpenAPI extends FOGBase
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
                             . self::_nodeAddressTaken($class)
+                            . self::_stateEnded($class)
+                            . self::_wimPathInUse($class)
+                            . self::_adminCheckBusy($class)
                             . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
@@ -3913,7 +4039,12 @@ class OpenAPI extends FOGBase
                     . '200 with no object or message; the body is a '
                     . 'placeholder to ignore.')
                 . ('site' === $class ? ' ' . _('Only a caller with full access can delete the last site '
-                    . 'that is not the catch-all. Otherwise the answer is 403 and nothing is deleted.') : ''),
+                    . 'that is not the catch-all. Otherwise the answer is 403 and nothing is deleted.') : '')
+                // assertAdminRemainsAfterDelete() refuses these (#3719).
+                . (in_array($class, Authorization::ADMIN_GUARD_CLASSES, true) ? ' ' . _('A delete that would leave no administrator, or none who can sign in to the web interface, '
+                    . 'answers 406, or 422 on `/api/v1`, and nothing is deleted.') : '')
+                . ('user' === $class ? ' ' . _('The same answer protects the last administrator who can sign in without an identity provider.') : '')
+                . self::_takesAwayNote($class),
                 self::_emptyResponse() + self::_conflictResponse(
                     _('Another record still refers to this one and the '
                         . 'database refused the delete. The message names '
@@ -4161,7 +4292,8 @@ class OpenAPI extends FOGBase
                         . 'than replaces. It never creates anything, and it '
                         . 'matches on nothing but the ids given: a body with '
                         . 'no ids matches nothing and succeeds without '
-                        . 'changing anything.') . self::_writeRuleNote($class),
+                        . 'changing anything.') . self::_writeRuleNote($class)
+                        . self::_lastAdminNote($class),
                     self::_acceptedResponse()
                     + self::_errorResponse(
                         '400',
@@ -4177,6 +4309,8 @@ class OpenAPI extends FOGBase
                         '409',
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
                         . ltrim(self::_nodeAddressTaken($class) . ' ')
+                        . ltrim(self::_stateEnded($class) . ' ')
+                        . ltrim(self::_adminCheckBusy($class) . ' ')
                         . ltrim(self::_duplicateUpdate(true))
                     ),
                     [],
@@ -4619,6 +4753,11 @@ class OpenAPI extends FOGBase
             'imagepin' => 'IssuePin',
             'imageintegrity' => 'GetIntegrity',
             'imageverify' => 'Verify',
+            'imagewim' => 'GetWim',
+            'imagewimimport' => 'ImportWim',
+            'imagewimedition' => 'CreateWimEdition',
+            'imageengine' => 'GetEngineChange',
+            'imageenginechange' => 'ChangeEngine',
             'imagegenerations' => 'ListGenerations',
             'imagerestore' => 'RestoreGeneration',
             'imagegenerationdelete' => 'DeleteGeneration',
@@ -4693,6 +4832,11 @@ class OpenAPI extends FOGBase
             'imagepin' => 'Image',
             'imageintegrity' => 'Image',
             'imageverify' => 'Image',
+            'imagewim' => 'Image',
+            'imagewimimport' => 'Image',
+            'imagewimedition' => 'Image',
+            'imageengine' => 'Image',
+            'imageenginechange' => 'Image',
             'imagegenerations' => 'Image',
             'imagerestore' => 'Image',
             'imagegenerationdelete' => 'Image',
@@ -5382,14 +5526,11 @@ class OpenAPI extends FOGBase
     /**
      * The body POST /{class}/{id}/task takes.
      *
-     * The host variant accepts an archived generation for native unicast.
-     *
-     * @param bool $withGeneration Whether to describe the optional host-only generation.
      * @return array
      */
-    private static function _taskRequestSchema(bool $withGeneration = false)
+    private static function _taskRequestSchema()
     {
-        $schema = [
+        return [
             'type' => 'object',
             'description' => _('The fields a queued task accepts. '
                 . 'Wake-on-lan is this body with wol set, not a route of '
@@ -5428,7 +5569,14 @@ class OpenAPI extends FOGBase
                         . 'firmware before the image. Needs the Firmware '
                         . 'Update permission, tasktype.30, or the answer is '
                         . '403. Any value other than 0 or 1 answers 400, as '
-                        . 'does a task type other than Deploy.')
+                        . 'does a task type other than Deploy. With the '
+                        . 'setting FOG_FIRMWARE_WITH_DEPLOY on before, a '
+                        . 'Deploy of an image that is not WIM does this '
+                        . 'without asking, but it does not wait for the '
+                        . 'firmware window or limit. A 1 waits. The setting '
+                        . 'does the same for a Deploy - No Snapins task and '
+                        . 'for a Multicast task, where the host updates '
+                        . 'before it joins its session.')
                 ],
                 // Group only: the image every host receives (#2213). Omitted
                 // or 0 keeps the old choice, the lowest image id among the
@@ -5462,18 +5610,22 @@ class OpenAPI extends FOGBase
                         . 'answers 400 with each group and its host count. '
                         . 'A task whose hosts share one group ignores it. A '
                         . 'value that is not a boolean answers 400.')
+                ],
+                // Read at Route::task(). A value that is not an integer, or
+                // one on another task type, answers 400.
+                'generation' => [
+                    'type' => 'integer',
+                    'minimum' => 0,
+                    'maximum' => 2147483647,
+                    'description' => _('A host deploy, or a Multi-Cast task '
+                        . 'of a host or a group. Select an archived '
+                        . 'generation of the image the task deploys. A group '
+                        . 'must name that image in `imageID`. A '
+                        . 'multicast needs a capture manifest for it, and '
+                        . 'always starts a new session. Omit for Current.')
                 ]
             ]
         ];
-        if ($withGeneration) {
-            $schema['properties']['generation'] = [
-                'type' => 'integer',
-                'minimum' => 0,
-                'maximum' => 2147483647,
-                'description' => _('Host unicast only. Select an archived generation of the assigned image. Omit for Current.'),
-            ];
-        }
-        return $schema;
     }
 
     /**
@@ -5538,8 +5690,32 @@ class OpenAPI extends FOGBase
                     'items' => ['type' => 'string'],
                     'description' => _('Names to resolve. Each is created '
                         . 'if no object already has it.')
-                ]
+                ],
+                'siteID' => self::_newObjectSiteSchema()
             ]
+        ];
+    }
+
+    /**
+     * The site a create puts its new object in (#3414). It is no field of
+     * the class, so no response has it.
+     *
+     * @return array
+     */
+    private static function _newObjectSiteSchema()
+    {
+        return [
+            'type' => 'integer',
+            'writeOnly' => true,
+            'x-fog-references' => ['class' => 'site', 'field' => 'id'],
+            'description' => _(
+                'Optional. The site of the new object. Only a create reads '
+                . 'it: an edit ignores it, and no response has it. A user who '
+                . 'is limited to sites may name one of their own. Without it, '
+                . 'the server uses the site of a limited user who has just '
+                . 'one. Otherwise the object is in no site, and a limited '
+                . 'user cannot see it.'
+            )
         ];
     }
 
@@ -5855,11 +6031,12 @@ class OpenAPI extends FOGBase
                 . 'the answer is 406, or 422 on `/api/v1`.');
         }
         if ('user' === $class) {
-            return ' ' . _('To change the name, password, type or API fields of another account, '
+            return ' ' . _('To change the name, password, type, API fields or `disabled` of another account, '
                 . 'the caller must hold every permission and site of that account. '
                 . 'The sign-in source, and the name of an account that has one, need full access. '
                 . 'A token with a scope list can change these fields of its own account only when the list covers the whole account. '
-                . 'Otherwise the answer is 403 and nothing is written.');
+                . 'Otherwise the answer is 403 and nothing is written. '
+                . 'No caller can disable their own account.');
         }
         if ('setting' === $class) {
             return ' ' . _('A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. '
@@ -5880,6 +6057,24 @@ class OpenAPI extends FOGBase
                 . 'An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. '
                 . 'To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. '
                 . 'The files stay on a node while an image or a snapin there uses them, and the row is still completed.');
+        }
+        if ('hardwaremodelimageassociation' === $class) {
+            return ' ' . _('The caller must also hold image.edit and must not be limited to sites. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if ('hardwaremodelbundleassociation' === $class) {
+            return ' ' . _('The caller must also hold bundle.edit and must not be limited to sites. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if (in_array(
+            $class,
+            ['hardwaremodelrule', 'hardwaremanufactureralias', 'hardwaremanufacturer'],
+            true
+        )) {
+            return ' ' . _('A write that changes which machines match a model that holds images also needs hardwaremodel.edit and image.edit. '
+                . 'For a model that holds bundles it needs hardwaremodel.edit and bundle.edit. '
+                . 'The caller must also not be limited to sites. '
+                . 'Otherwise the answer is 403 and nothing is written.');
         }
         if (!in_array(
             $class,
@@ -6055,6 +6250,117 @@ class OpenAPI extends FOGBase
             . '(compared without case or surrounding spaces) answers '
             . '`resource.duplicate`, with `ip` in `errors`. A node keeps '
             . 'its own address on update.');
+    }
+    /**
+     * The sentence an edit adds for a task that has ended (#3448). It starts
+     * with a space, to follow the text before it, and is empty for a class
+     * that has no such state. Route::_saveEdited() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _stateEnded($class)
+    {
+        if (!isset(Route::ENDS_ONCE[$class])) {
+            return '';
+        }
+        $text = ' ' . _('A `stateID` that would move an object out of an end '
+            . 'state (complete, canceled, failed or no report) answers this '
+            . 'too, and nothing is written. The same `stateID`, or a body '
+            . 'without it, is not refused.');
+        if ('task' !== $class) {
+            return $text;
+        }
+        return $text . ' ' . _('Create a new task instead. An edit to canceled '
+            . 'changes the task only: it does not end the snapin job or the '
+            . 'multicast session of the task.');
+    }
+    /**
+     * The sentence an edit adds for the path of a WIM image (#3574). It
+     * starts with a space, to follow the text before it, and is empty for
+     * any other class. Image::save() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _wimPathInUse($class)
+    {
+        if ('image' !== $class) {
+            return '';
+        }
+        return ' ' . _('Another `path` for a wim image that has an active '
+            . 'task answers this too, and nothing is written. The same '
+            . '`path` is not refused.');
+    }
+    /**
+     * The refusal of a delete that takes away more access than the caller
+     * holds (#3767). It starts with a space, to follow the text before it.
+     * Authorization::assertAdminRemainsAfterDelete() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _takesAwayNote($class)
+    {
+        if ('user' === $class) {
+            return ' ' . _('Deleting an account that holds a permission or a site the caller does not hold '
+                . 'answers 403, and nothing is deleted.');
+        }
+        if ('rolepermission' !== $class && isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
+            return ' ' . _('Taking away a role or a user group that gives a permission or a site the caller '
+                . 'does not hold answers 403, and nothing is deleted.');
+        }
+        return '';
+    }
+    /**
+     * The refusals of an edit of a permission, role or membership row: it
+     * takes more access away than the caller holds (#3767), or it takes the
+     * last administrator away (#3719). It starts with a space, to
+     * follow the text before it. Authorization::writeAdminLink() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _lastAdminNote($class)
+    {
+        if (!isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
+            return '';
+        }
+        // The edit takes the stored link away (#3767).
+        $takes = 'rolepermission' === $class ? '' : ' ' . _('An edit that changes the link also takes the stored role '
+            . 'or user group away. The caller must hold what that one gives too. '
+            . 'Otherwise the answer is 403 and nothing is written.');
+        return $takes . ' ' . _('An edit that would leave no administrator, or none who can sign in to the web interface, '
+            . 'answers 406, or 422 on `/api/v1`, and nothing is written.');
+    }
+    /**
+     * The sentence an edit adds when it can take an administrator away while
+     * another change holds the administrator check (#3719). It starts with a
+     * space, to follow the text before it. User::save() and
+     * Authorization::writeAdminLink() refuse it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _adminCheckBusy($class)
+    {
+        if (isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
+            return ' ' . _('An edit that changes the row answers this too while another '
+                . 'change to administrator access is in progress. '
+                . 'Nothing is written; try again.');
+        }
+        if ('user' !== $class) {
+            return '';
+        }
+        return ' ' . _('An edit that sets `apionly`, `authsource`, `disabled` or a `type` that '
+            . 'does not allow sign-in answers this too while another change '
+            . 'to administrator access is in progress. '
+            . 'Nothing is written; try again.');
     }
     /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no
@@ -6323,6 +6629,18 @@ class OpenAPI extends FOGBase
             BootPin::MIN_MINUTES,
             BootPin::DEFAULT_MAX_MINUTES
         );
+    }
+    /**
+     * The schema of an imaging engine, in a body of the two engine routes.
+     *
+     * @return array
+     */
+    private static function _engineSchema()
+    {
+        return [
+            'type' => 'string',
+            'enum' => [ImagingEngine::PARTCLONE, ImagingEngine::WIM]
+        ];
     }
     /**
      * The optional request body of the two boot PIN routes.
@@ -7636,14 +7954,278 @@ class OpenAPI extends FOGBase
                         . 'recorded checksums. The request sets each node to '
                         . 'pending and returns at once. The service does the '
                         . 'work on its next pass, so read '
-                        . '`GET /image/{id}/integrity` for the result.'),
+                        . '`GET /image/{id}/integrity` for the result. An '
+                        . 'image that waits for data after a change of its '
+                        . 'imaging engine (`dataState` is not 0) is refused '
+                        . 'with 409.'),
                     [
                         '202' => self::_integrityRowsResponse(
                             _('Requested. The rows show the nodes as pending.')
                         ),
                         '404' => ['description' => _('No such image.')]
-                    ],
+                    ] + (self::$_v1 ? self::_conflictResponse(
+                        _('The image has no data: its imaging engine was changed. Nothing was requested.')
+                    ) : []),
                     [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/engine' => [
+                'get' => self::_op(
+                    '',
+                    'imageengine',
+                    _('Check if the imaging engine of an image can change'),
+                    _('Asks every enabled storage node if it holds data of '
+                        . 'the image, and changes nothing. A refused check is '
+                        . 'a 200 too: `allowed` is false, `token` is empty '
+                        . 'and `refusals` says why. Send the `token` with '
+                        . '`POST /image/{id}/engine`. Needs image.edit, '
+                        . 'because it opens an SSH session to each storage '
+                        . 'node.'),
+                    [
+                        '200' => [
+                            'description' => _('The answer of the check.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'from' => self::_engineSchema(),
+                                    'to' => self::_engineSchema(),
+                                    'allowed' => ['type' => 'boolean'],
+                                    'token' => [
+                                        'type' => 'string',
+                                        'description' => _('Identifies the state that the preview saw. Send it with the change. Do not parse it.')
+                                    ],
+                                    'refusals' => [
+                                        'type' => 'array',
+                                        'description' => _('Everything that stops the change.'),
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'code' => [
+                                                    'type' => 'string',
+                                                    'description' => _('A client must accept a code it does not know.')
+                                                ],
+                                                'text' => ['type' => 'string']
+                                            ]
+                                        ]
+                                    ],
+                                    'warnings' => [
+                                        'type' => 'array',
+                                        'description' => _('What to check before the next capture. A warning stops nothing.'),
+                                        'items' => ['type' => 'string']
+                                    ],
+                                    'schedules' => [
+                                        'type' => 'array',
+                                        'description' => _('The names of the active schedules that cannot run with the new engine.'),
+                                        'items' => ['type' => 'string']
+                                    ],
+                                    'notChecked' => [
+                                        'type' => 'array',
+                                        'description' => _('The disabled storage nodes that FOG did not check. '
+                                            . 'Old files can still be there. Delete them before you enable the node again.'),
+                                        'items' => ['type' => 'string']
+                                    ]
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('This version of FOG does not know the imaging engine of the image.')
+                    ),
+                    [self::_idParameter()]
+                ),
+                'post' => self::_op(
+                    '',
+                    'imageenginechange',
+                    _('Change the imaging engine of an image that has no data'),
+                    _('Stores the new engine, resets the capture settings to '
+                        . 'their defaults, revokes the boot PINs of the image, '
+                        . 'ends its open transfers and raises its generation. '
+                        . 'Then the image waits for data: capture it, or '
+                        . 'import a WIM file, before you deploy it. Every '
+                        . 'check of `GET /image/{id}/engine` runs again. '
+                        . 'Needs image.edit.'),
+                    [
+                        '200' => [
+                            'description' => _('The engine is changed.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'engine' => self::_engineSchema(),
+                                    'from' => self::_engineSchema(),
+                                    'generation' => ['type' => 'integer']
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The image has data or is in use, it already has this engine, or it changed after the preview. '
+                            . '`error` holds every reason.')
+                    ),
+                    [self::_idParameter()],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['engine', 'token'],
+                            'properties' => [
+                                'engine' => self::_engineSchema() + ['description' => _('The new engine.')],
+                                'token' => [
+                                    'type' => 'string',
+                                    'minLength' => 1,
+                                    'description' => _('The `token` of the `GET /image/{id}/engine` answer.')
+                                ]
+                            ]
+                        ]]]
+                    ]
+                )
+            ],
+            '/image/{id}/wim' => [
+                'get' => self::_op(
+                    '',
+                    'imagewim',
+                    _('List the editions of an imported WIM file'),
+                    _('Reads the image.wim in the folder of the image, on the '
+                        . 'master storage node of the group that holds the '
+                        . 'newest copy. It changes nothing. `index` is the '
+                        . 'index that the image deploys, or 0 when it has no '
+                        . 'imported file. An edition with a `refusal` cannot '
+                        . 'be imported. Needs image.edit, because it opens an '
+                        . 'SSH session to the storage node.'),
+                    [
+                        '200' => [
+                            'description' => _('The file and its editions.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'folder' => ['type' => 'string'],
+                                    'nodeName' => ['type' => 'string'],
+                                    'fileBytes' => ['type' => 'integer'],
+                                    'fileId' => [
+                                        'type' => 'string',
+                                        'description' => _('Identifies the file that was read. Send it with the import. Do not parse it.')
+                                    ],
+                                    'index' => ['type' => 'integer'],
+                                    'editions' => [
+                                        'type' => 'array',
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'index' => ['type' => 'integer'],
+                                                'name' => ['type' => 'string'],
+                                                'edition' => ['type' => 'string'],
+                                                'arch' => ['type' => 'string'],
+                                                'appliedBytes' => ['type' => 'integer'],
+                                                'refusal' => ['type' => 'string']
+                                            ]
+                                        ]
+                                    ]
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The image is not a WIM image, or the file cannot be used.')
+                    ),
+                    [self::_idParameter()]
+                ),
+                'post' => self::_op(
+                    '',
+                    'imagewimimport',
+                    _('Import one index of a WIM file'),
+                    _('Stores the index that a deploy applies, its applied '
+                        . 'size and its architecture, and raises the '
+                        . 'generation of the image. The image can be deployed '
+                        . 'after the FOGImageVerify service has verified the '
+                        . 'storage node, so read '
+                        . '`GET /image/{id}/integrity` for the result. When '
+                        . 'image.wim changes before that, the image stays not '
+                        . 'verified and needs a new import. Needs '
+                        . 'image.edit.'),
+                    [
+                        '202' => [
+                            'description' => _('Imported. The storage node is due for a verification.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'index' => ['type' => 'integer'],
+                                    'name' => ['type' => 'string'],
+                                    'appliedBytes' => ['type' => 'integer'],
+                                    'generation' => ['type' => 'integer']
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The file cannot be used, or another image, a task or a capture uses the folder.')
+                    ),
+                    [self::_idParameter()],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['index'],
+                            'properties' => [
+                                'index' => [
+                                    'type' => 'integer',
+                                    'minimum' => 1,
+                                    'description' => _('An index of the file, from `GET /image/{id}/wim`.')
+                                ],
+                                'fileId' => [
+                                    'type' => 'string',
+                                    'description' => _('The `fileId` of the `GET /image/{id}/wim` answer. '
+                                        . 'Recommended: the import is then refused with 409 when the folder or '
+                                        . 'the file changed after the read.')
+                                ]
+                            ]
+                        ]]]
+                    ]
+                )
+            ],
+            '/image/{id}/wim/editions' => [
+                'post' => self::_op(
+                    '',
+                    'imagewimedition',
+                    _('Make another image from a WIM file'),
+                    _('Makes a new image of one index of the imported '
+                        . 'image.wim of this image. The new image has no '
+                        . 'files and no storage group of its own, so only a '
+                        . 'unicast deploy can use it. When the file of '
+                        . 'this image changes, choose the index of the new '
+                        . 'image again with `POST /image/{id}/wim`. Needs '
+                        . 'image.create and image.edit.'),
+                    [
+                        '201' => [
+                            'description' => _('The new image.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => ['id' => ['type' => 'integer']]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The name is used, or the file is not the one that was imported, or FOG has not verified it yet.')
+                    ),
+                    [self::_idParameter()],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['name', 'index'],
+                            'properties' => [
+                                'name' => [
+                                    'type' => 'string',
+                                    'minLength' => 1,
+                                    'maxLength' => ImageGenerations::NAME_MAX,
+                                    'description' => _('The name of the new image.')
+                                ],
+                                'index' => [
+                                    'type' => 'integer',
+                                    'minimum' => 1,
+                                    'description' => _('An index of the file, from `GET /image/{id}/wim`.')
+                                ]
+                            ]
+                        ]]]
+                    ]
                 )
             ],
             '/image/{id}/generations' => [
@@ -7655,12 +8237,12 @@ class OpenAPI extends FOGBase
                         . 'archive tier keeps as chunks, and the requests to '
                         . 'restore them. `state` is pending, archived, '
                         . 'deleting or broken. `checked` is `manifest` when '
-                        . 'the generation has a capture manifest, else '
-                        . '`ingest` (the checksums recorded when it was '
-                        . 'archived). `restoreSize` is the free space a '
-                        . 'restore needs on the storage node: the manifest '
+                        . 'the generation has a recorded manifest, from Image '
+                        . 'Verify or from the archive, else `ingest` (only '
+                        . 'the checksums in the archive). `restoreSize` is the '
+                        . 'free space a restore needs on the storage node: the manifest '
                         . 'sizes plus a margin of 1 GiB or 5%, whichever is '
-                        . 'more; empty with no capture manifest. A restore '
+                        . 'more; empty with no recorded manifest. A restore '
                         . '`state` is queued, running, placing, done or '
                         . 'failed. Needs image.view.'),
                     [
@@ -8410,11 +8992,16 @@ class OpenAPI extends FOGBase
                         . 'EMPTY: a body with no "shares" key leaves the '
                         . 'share list alone, while one carrying empty lists '
                         . 'means "shared with nobody" and clears it. The '
-                        . 'whole list is replaced rather than added to. '
-                        . 'Sharing needs no permission -- it can only add one '
-                        . 'named entry to the picker of somebody you could '
-                        . 'already name -- but editing a GLOBAL filter '
-                        . 'requires savedfilter.edit.'),
+                        . 'whole list is replaced rather than added to: '
+                        . 'inside "shares", a missing users, groups or roles '
+                        . 'clears that list, so send back the ids that the '
+                        . 'GET gave to keep them. A share with a user or '
+                        . 'group outside your sites always stays, and you cannot '
+                        . 'add one. Sharing needs no permission -- it can '
+                        . 'only add one named entry to the picker of somebody '
+                        . 'you could already name -- but editing a GLOBAL '
+                        . 'filter requires '
+                        . 'savedfilter.edit.'),
                     $json(
                         [
                             'type' => 'object',
@@ -8935,7 +9522,7 @@ class OpenAPI extends FOGBase
      *
      * The routes answer 404 on the unversioned prefix, so the unversioned
      * document does not list them. Both need a Bearer API token that holds
-     * imagetransfer.pull. The 409 carries one of two problem codes, which
+     * imagetransfer.pull. The 409 carries one of three problem codes, which
      * the description names.
      *
      * @return array
@@ -8949,6 +9536,18 @@ class OpenAPI extends FOGBase
             . 'auth or the legacy token pair answers `auth.bearer_required` '
             . 'with a `WWW-Authenticate: Bearer` header.');
         $string = ['type' => 'string'];
+        $engines = [
+            'name' => 'engines',
+            'in' => 'query',
+            'required' => false,
+            'schema' => $string,
+            'example' => ImagingEngine::PARTCLONE . ',' . ImagingEngine::WIM,
+            'description' => _('The imaging engines the caller can pull, '
+                . 'joined with commas. Only the exact name `wim` has an '
+                . 'effect: without it, the list leaves out every WIM image '
+                . 'and the grant of one answers 409. A Partclone image needs '
+                . 'no value.')
+        ];
         $grant = [
             'type' => 'object',
             'required' => [
@@ -8961,7 +9560,8 @@ class OpenAPI extends FOGBase
                     'additionalProperties' => true,
                     'description' => _('The image definition, in the shape '
                         . 'GET /image/export gives one row. References go by '
-                        . 'name.')
+                        . 'name. It also has `wimIndex` and '
+                        . '`wimAppliedBytes`, which the export leaves out.')
                 ],
                 'generation' => ['type' => 'integer'],
                 'manifest' => $string + [
@@ -9134,6 +9734,8 @@ class OpenAPI extends FOGBase
                                 'properties' => [
                                     'version' => $string,
                                     'channel' => $string,
+                                    'commit' => $string,
+                                    'commitTime' => $string,
                                     'hasBuild' => ['type' => 'boolean'],
                                     'files' => ['type' => 'array', 'items' => [
                                         'type' => 'object',
@@ -9170,7 +9772,8 @@ class OpenAPI extends FOGBase
                                 'schema' => $listPage
                             ]]
                         ]
-                    ] + self::_errorResponse('401', $bearer)
+                    ] + self::_errorResponse('401', $bearer),
+                    [$engines]
                 )
             ],
             '/imagetransfer/{id}' => [
@@ -9211,8 +9814,12 @@ class OpenAPI extends FOGBase
                             . 'verified copy of the current generation. '
                             . '`imagetransfer.no_serving_node`: a verified '
                             . 'copy exists, but no node that holds it has '
-                            . 'serveHttps and a pin.')
-                    )
+                            . 'serveHttps and a pin. '
+                            . '`imagetransfer.engine_unsupported`: the image '
+                            . 'is a WIM image and `engines` does not name '
+                            . '`wim`.')
+                    ),
+                    [$engines]
                 )
             ]
         ];
@@ -9686,7 +10293,7 @@ class OpenAPI extends FOGBase
                         . 'had landed.'),
                     'content' => self::_problemContent()
                 ]
-            ],
+            ] + self::_uploadTooLargeResponse(),
             [],
             [
                 'required' => true,
@@ -9786,6 +10393,22 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The 413 of the two upload routes (#3662). v1 only: the unversioned
+     * document gains no status code (ADR 0050).
+     *
+     * @return array
+     */
+    private static function _uploadTooLargeResponse()
+    {
+        return self::$_v1 ? [
+            '413' => [
+                'description' => _('The upload is larger than post_max_size in php.ini. Nothing is written.'),
+                'content' => self::_problemContent()
+            ]
+        ] : [];
+    }
+
+    /**
      * POST /storagegroup/{id}/uploadsnapinfiles.
      *
      * @return array
@@ -9821,7 +10444,7 @@ class OpenAPI extends FOGBase
                         . 'reachable master node.'),
                     'content' => self::_problemContent()
                 ]
-            ],
+            ] + self::_uploadTooLargeResponse(),
             [],
             [
                 'required' => true,

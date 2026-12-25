@@ -14,9 +14,20 @@
  * The two talk over stdin and stdout, one JSON line per message:
  *
  *  - daemon -> child, once: {"job": {"image", "root", "folder", "manifest",
- *    "cached", "sources": [{"folder"}], "class"}} or {"sweep": {"root",
- *    "keep"}}. "sources" are the image folders chunks may come from, this
- *    image first. "class" is the installed ImageChunker.php;
+ *    "nested": [folders], "foreign": [patterns], "cached",
+ *    "sources": [{"folder"}], "class", "vacant"}} or {"sweep": {"root",
+ *    "keep"}}.
+ *    "sources" are the image folders chunks may come from, this image first.
+ *    "class" is the installed ImageChunker.php. "nested" are the folders of
+ *    other images in this image's folder, relative to it and in lower case.
+ *    "foreign" are the patterns of those folders and of the copies that a
+ *    capture kept (Image::foreignPatterns()). Nothing that matches is deleted
+ *    or counted. The daemon leaves such files out of "manifest". "vacant" is
+ *    true when the job may replace no file that is in the image folder;
+ *  - child -> daemon, only for a "vacant" job: {"occupied": true} when the
+ *    image folder holds a file (#3647). It comes before the first reply below
+ *    or in place of "ready". Nothing in the image folder has changed, the
+ *    temporary folder stays, and the child exits 0;
  *  - child -> daemon, for each manifest file: {"have": path, "size",
  *    "mtime", "ctime", "sha256"} (live and right), {"staged": path} (checked
  *    in the temporary folder, not live) or {"need": path}, with {"hashing":
@@ -50,6 +61,15 @@
  *    "mtime", "ctime", "sha256"}, the lstat() after the rename;
  *  - child -> daemon at the end: {"done": true} after the moves and the
  *    deletes, or {"failed": message}.
+ *
+ * A job can have "wim": {"index", "appliedBytes", "file", "capture",
+ * "captureMax", "classes"}. The child then reads the file that will be live
+ * before "ready". It sends {"badwim": {"why"}} instead, and nothing moves,
+ * when the file does not serve the pull: it cannot be read, or has no such
+ * index ("why" is then ''). With appliedBytes above 0 (an imported file), also
+ * when FOG cannot deploy the edition, or when its applied size differs ("why"
+ * is then '' and "bytes" is the size in the file). "ready" carries "capture",
+ * the text of the capture file in base64.
  *
  * End of input where a file frame is due ends the job with no reply: the
  * daemon paused the pull or stopped it. Input that ends inside a frame
@@ -258,6 +278,20 @@ class ImagePullChild
      */
     private $_jobFolder = '';
     /**
+     * The folders of other images in the image folder, relative to it and in
+     * lower case (#3549).
+     *
+     * @var string[]
+     */
+    private $_nested = [];
+    /**
+     * The patterns of what is in the image folder and is not this job's to
+     * delete: those folders, and the copies that a capture kept (#3549).
+     *
+     * @var string[]
+     */
+    private $_foreign = [];
+    /**
      * The folders chunks may come from, in order; empty when this process
      * cannot read an index (no class file).
      *
@@ -414,7 +448,7 @@ class ImagePullChild
     /**
      * Runs one image.
      *
-     * @param array $job image, root, folder, manifest, cached.
+     * @param array $job image, root, folder, manifest, nested, cached.
      *
      * @return int The exit status.
      */
@@ -435,6 +469,8 @@ class ImagePullChild
             ];
         }
         $cached = (array)($job['cached'] ?? []);
+        $this->_nested = array_map('strval', (array)($job['nested'] ?? []));
+        $this->_foreign = array_map('strval', (array)($job['foreign'] ?? []));
         $realRoot = realpath($root);
         if ($imageID < 1 || false === $realRoot || !is_dir($realRoot)
             || '' === $folder || false !== strpos($folder, "\0")
@@ -450,6 +486,24 @@ class ImagePullChild
             && 0 !== strpos($before, rtrim($realRoot, '/') . '/')
         ) {
             return $this->_fail('', 'The image folder resolves outside the storage path');
+        }
+        $link = $this->_linkToNested(rtrim($realRoot, '/'), $folder, $manifest);
+        if (null !== $link) {
+            return $this->_fail(
+                '',
+                sprintf(
+                    '%s is a symlink, and the folder of another image is behind it. Nothing was changed. Replace the symlink with a folder, or give that image a path outside this one',
+                    addcslashes($link, "\0..\37\177")
+                )
+            );
+        }
+        // Before the listing: that already deletes a symlink on its way.
+        $vacant = true === ($job['vacant'] ?? null);
+        if ($vacant && false !== $before) {
+            $end = $this->_stopForFiles('', $before);
+            if (null !== $end) {
+                return $end;
+            }
         }
         $folderAbs = $this->_ensureDirs($realRoot, $folder);
         clearstatcache();
@@ -576,13 +630,46 @@ class ImagePullChild
             $staged[$path] = true;
             $this->_send(['wrote' => $path] + $wrote);
         }
-        // Every file is staged. The daemon decides when the move starts.
-        $this->_send(
-            ['ready' => [
-                'staged' => count($staged),
-                'extra' => $this->_deleteExtra($realFolder, '', $manifest, true)
-            ]]
-        );
+        // The files can also arrive while the pull fetches.
+        if ($vacant) {
+            $end = $this->_stopForFiles($tmp, $realFolder);
+            if (null !== $end) {
+                return $end;
+            }
+        }
+        // Every file is staged. A WIM image must hold the index that the
+        // source named, before anything moves (#3577). The temporary folder
+        // stays: a half-moved image is retried, and the sweep of the daemon
+        // empties it for a failed one.
+        $ready = [
+            'staged' => count($staged),
+            'extra' => $this->_deleteExtra($realFolder, '', $manifest, true)
+        ];
+        $wim = $job['wim'] ?? null;
+        if (is_array($wim)) {
+            // The file that will be live after the move: the staged one, or
+            // the one that is there and right.
+            $at = function (string $path) use ($staged, $tmp, $realFolder): string {
+                return isset($staged[$path]) ? self::_stagePath($tmp, $path, '.ok') : $realFolder . '/' . $path;
+            };
+            $file = (string)($wim['file'] ?? '');
+            $bad = isset($manifest[$file])
+                ? $this->_wimRefusal($wim, $at($file))
+                : ['why' => 'the source sent no ' . $file];
+            if (null !== $bad) {
+                $this->_send(['badwim' => $bad]);
+                return 0;
+            }
+            // '' is no text of a capture: absent, too long or unreadable.
+            $capture = (string)($wim['capture'] ?? '');
+            $max = (int)($wim['captureMax'] ?? 0);
+            $ready['capture'] = base64_encode(
+                isset($manifest[$capture]) && $manifest[$capture]['size'] <= $max
+                    ? (string)@file_get_contents($at($capture), false, null, 0, $max)
+                    : ''
+            );
+        }
+        $this->_send(['ready' => $ready]);
         $line = fgets($this->_in);
         $answer = false === $line ? null : json_decode($line, true);
         if (!is_array($answer) || true !== ($answer['move'] ?? null)) {
@@ -597,6 +684,70 @@ class ImagePullChild
         $this->_remove($tmp);
         $this->_send(['done' => true]);
         return 0;
+    }
+    /**
+     * Why a WIM file does not serve this pull. WimImport reads the editions
+     * of an imported file with the same parser.
+     *
+     * @param array  $wim  index, appliedBytes and classes: the daemon's
+     *                     HTTPResponseCodes.php and WimFile.php, loaded as the
+     *                     chunker is.
+     * @param string $path The file.
+     *
+     * @return array|null the badwim message: why is the reason; '' when the
+     *                    file has no such index, or, with bytes, when the
+     *                    edition has another applied size. Null when the file
+     *                    serves the pull.
+     */
+    private function _wimRefusal(array $wim, string $path): ?array
+    {
+        $classes = [
+            \FOG\Router\HTTPResponseCodes::class => '/src/Router/HTTPResponseCodes.php',
+            \FOG\Util\WimFile::class => '/src/Util/WimFile.php'
+        ];
+        $files = array_values((array)($wim['classes'] ?? []));
+        foreach (array_keys($classes) as $i => $class) {
+            if (!$this->_loadClass($class, (string)($files[$i] ?? ''), $classes[$class])) {
+                return ['why' => 'the WIM reader is not installed'];
+            }
+        }
+        clearstatcache(true, $path);
+        $st = @lstat($path);
+        $fh = false !== $st && 0100000 === ($st['mode'] & 0170000) ? @fopen($path, 'rb') : false;
+        if (false === $fh) {
+            return ['why' => 'it cannot be read'];
+        }
+        try {
+            $editions = \FOG\Util\WimFile::parse(
+                static function (int $offset, int $length) use ($fh): string {
+                    $data = 0 === fseek($fh, $offset) ? stream_get_contents($fh, $length) : false;
+                    if (false === $data || strlen($data) !== $length) {
+                        throw new \RuntimeException('it cannot be read');
+                    }
+                    return $data;
+                },
+                (int)$st['size']
+            );
+        } catch (\Exception $e) {
+            return ['why' => $e->getMessage()];
+        } finally {
+            fclose($fh);
+        }
+        $index = (int)($wim['index'] ?? 0);
+        $edition = array_column($editions, null, 'index')[$index] ?? null;
+        if (null === $edition) {
+            return ['why' => ''];
+        }
+        // An imported file is deployed at this index, with this size. A FOG
+        // capture (0) takes both from its own image.json.
+        $applied = (int)($wim['appliedBytes'] ?? 0);
+        if ($applied < 1) {
+            return null;
+        }
+        if ('' !== $edition['refusal']) {
+            return ['why' => $edition['refusal']];
+        }
+        return $applied === $edition['appliedBytes'] ? null : ['why' => '', 'bytes' => $edition['appliedBytes']];
     }
     /**
      * The path of a staged file or of its sidecar.
@@ -880,6 +1031,62 @@ class ImagePullChild
         return $path;
     }
     /**
+     * Finds a symlink that this job would delete although the folder of
+     * another image is behind it (#3549). _ensureDirs() and _lookup() delete
+     * each symlink on the way to the image folder and to a manifest file.
+     *
+     * @param string $realRoot The real ftppath, with no slash at the end.
+     * @param string $folder   The image folder, relative to it.
+     * @param array  $manifest path => size, sha256.
+     *
+     * @return string|null The symlink; null when there is none
+     */
+    private function _linkToNested(string $realRoot, string $folder, array $manifest): ?string
+    {
+        if ([] === $this->_nested) {
+            return null;
+        }
+        clearstatcache();
+        $full = $realRoot;
+        foreach (explode('/', $folder) as $part) {
+            $full .= '/' . $part;
+            if (is_link($full)) {
+                return $full;
+            }
+        }
+        foreach (array_keys($manifest) as $path) {
+            $rel = '';
+            foreach (explode('/', (string)$path) as $part) {
+                $rel .= $part;
+                if (!$this->_isAboveNested($rel)) {
+                    break;
+                }
+                if (is_link($full . '/' . $rel)) {
+                    return $full . '/' . $rel;
+                }
+                $rel .= '/';
+            }
+        }
+        return null;
+    }
+    /**
+     * Whether the folder of another image is below a path. Without letter
+     * case, as FOG compares two image paths: the node's disk can ignore it.
+     *
+     * @param string $rel A path, relative to the image folder.
+     *
+     * @return bool
+     */
+    private function _isAboveNested(string $rel): bool
+    {
+        foreach ($this->_nested as $nested) {
+            if (0 === strpos($nested, mb_strtolower($rel, 'UTF-8') . '/')) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
      * Looks a path up below a folder without following a symlink. A symlink
      * on the way is deleted.
      *
@@ -1157,18 +1364,33 @@ class ImagePullChild
      */
     private function _loadChunker(string $classFile): bool
     {
-        if (!class_exists(\FOG\Util\ImageChunker::class, false)) {
-            $suffix = '/src/Util/ImageChunker.php';
-            if ('/' !== substr($classFile, 0, 1)
-                || $suffix !== substr($classFile, -strlen($suffix))
-                || is_link($classFile)
-                || !is_file($classFile)
-            ) {
-                return false;
-            }
-            require $classFile;
+        return $this->_loadClass(\FOG\Util\ImageChunker::class, $classFile, '/src/Util/ImageChunker.php')
+            && \FOG\Util\ImageChunker::isSupported();
+    }
+    /**
+     * Loads one installed class file that the daemon names: the file it is
+     * said to be, by its path, and not a link. Nothing else is loaded.
+     *
+     * @param string $class     The class.
+     * @param string $classFile The absolute path.
+     * @param string $suffix    How the path of this class ends.
+     *
+     * @return bool whether the class is there
+     */
+    private function _loadClass(string $class, string $classFile, string $suffix): bool
+    {
+        if (class_exists($class, false)) {
+            return true;
         }
-        return \FOG\Util\ImageChunker::isSupported();
+        if ('/' !== substr($classFile, 0, 1)
+            || $suffix !== substr($classFile, -strlen($suffix))
+            || is_link($classFile)
+            || !is_file($classFile)
+        ) {
+            return false;
+        }
+        require $classFile;
+        return true;
     }
     /**
      * The folders chunks may come from, in the daemon's order, each checked
@@ -1772,9 +1994,97 @@ class ImagePullChild
         }
     }
     /**
+     * Whether a path is in the folder of another image or in a copy that a
+     * capture kept (#3549).
+     *
+     * @param string $rel A path, relative to the image folder.
+     *
+     * @return bool
+     */
+    private function _isForeign(string $rel): bool
+    {
+        // Without letter case, see _isAboveNested().
+        $plain = mb_strtolower($rel, 'UTF-8');
+        foreach ($this->_foreign as $pattern) {
+            if (1 === preg_match('/^' . $pattern . '$/Di', $plain)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Ends a "vacant" job when the image folder holds a file (#3647).
+     *
+     * @param string $tmp    The temporary folder of the image, or ''.
+     * @param string $folder The real image folder.
+     *
+     * @return int|null The exit status when the job ends; null to go on
+     */
+    private function _stopForFiles(string $tmp, string $folder): ?int
+    {
+        clearstatcache();
+        $holds = $this->_holdsFiles($folder, '');
+        if (null === $holds) {
+            return $this->_fail($tmp, 'The image folder, or a folder in it, cannot be read');
+        }
+        if ($holds) {
+            $this->_send(['occupied' => true]);
+            return 0;
+        }
+        return null;
+    }
+    /**
+     * Whether a folder holds a file that a pull would replace or delete: all
+     * but folders and what _deleteExtra() leaves alone. Its dry mode is not
+     * enough here: that reads a folder it cannot open as empty.
+     *
+     * @param string $folder The real image folder.
+     * @param string $rel    The folder below it now, '' for the top.
+     *
+     * @return bool|null null when no file is found and a folder cannot be read
+     */
+    private function _holdsFiles(string $folder, string $rel): ?bool
+    {
+        $dir = '' === $rel ? $folder : $folder . '/' . $rel;
+        $names = @scandir($dir);
+        if (false === $names) {
+            return null;
+        }
+        $found = false;
+        foreach ($names as $name) {
+            if ('.' === $name || '..' === $name) {
+                continue;
+            }
+            $child = '' === $rel ? $name : $rel . '/' . $name;
+            $st = @lstat($folder . '/' . $child);
+            if (false === $st) {
+                // Gone since the scan, or this account may not look.
+                $found = is_executable($dir) ? $found : null;
+                continue;
+            }
+            if ($this->_isForeign($child)) {
+                continue;
+            }
+            $type = $st['mode'] & 0170000;
+            if (0120000 === $type && $this->_isAboveNested($child)) {
+                continue;
+            }
+            $holds = 0040000 === $type ? $this->_holdsFiles($folder, $child) : true;
+            if (true === $holds) {
+                return true;
+            }
+            $found = null === $holds ? null : $found;
+        }
+        return $found;
+    }
+    /**
      * Deletes every file below a folder that the manifest does not name, and
      * every folder that holds no manifest path, once it is empty. A symlink
      * is deleted, never followed.
+     *
+     * The folder of another image is not entered, and nor is a copy that a
+     * capture kept (#3549). A folder that holds one is not empty, so it stays
+     * too. A symlink on the way to the folder of another image also stays.
      *
      * @param string $folder   The real image folder.
      * @param string $rel      The folder below it now, '' for the top.
@@ -1796,6 +2106,12 @@ class ImagePullChild
             $full = $folder . '/' . $child;
             $st = @lstat($full);
             if (false === $st) {
+                continue;
+            }
+            if ($this->_isForeign($child)) {
+                continue;
+            }
+            if (0120000 === ($st['mode'] & 0170000) && $this->_isAboveNested($child)) {
                 continue;
             }
             if (0040000 !== ($st['mode'] & 0170000)) {

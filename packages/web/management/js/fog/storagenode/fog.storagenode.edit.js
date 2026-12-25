@@ -1,11 +1,11 @@
 (function($) {
     // ----------------------------------------------------
     // GENERAL TAB
-    var jscolors = $('.jscolor');
+    var jscolors = $('.fog-jscolor');
     if ($(jscolors).length !== 0) {
         $(jscolors).each((index, element) => {
-            let color = $('#graphcolor').val();
-            new jscolor(element, {'value': color});
+            // The picker reads the field. An empty color stays empty (#3544).
+            new jscolor(element, {'required': false});
         });
     }
 
@@ -170,7 +170,8 @@
             if (err || !data || !data.pin) {
                 return;
             }
-            $('#tlsPin').val(data.pin);
+            // change: the rule of Accept captures over HTTPS reads the pin.
+            $('#tlsPin').val(data.pin).trigger('change');
             clearSeenPin();
         });
     });

@@ -163,10 +163,10 @@ $respond = function ($sql, $params) use ($world) {
         $GLOBALS['db']->nextInsertId = $id;
         return [];
     }
-    if (0 === strpos($sql, 'SELECT `bpScope`,`bpTargetID` FROM `bootPins`')) {
+    if (0 === strpos($sql, 'SELECT `bpScope`,`bpTargetID`,`bpCreatedBy` FROM `bootPins`')) {
         $row = $world->pins[$p[':id']] ?? null;
         return $row
-            ? ['bpScope' => $row['bpScope'], 'bpTargetID' => $row['bpTargetID']]
+            ? ['bpScope' => $row['bpScope'], 'bpTargetID' => $row['bpTargetID'], 'bpCreatedBy' => $row['bpCreatedBy']]
             : [];
     }
     if (0 === strpos($sql, 'SELECT `bpScope`,`bpTargetID`,`bpRevoked`')) {
@@ -776,6 +776,27 @@ $t->check(
     'the delete path audit text carries the reason',
     1 === count($delText)
 );
+// A change of the imaging engine gives its own reason (#3690).
+$world->setField('audit', []);
+$world->setField('pins', $world->pins + [7 => ['bpID' => 7, 'bpHash' => 'h7', 'bpScope' => 'image', 'bpTargetID' => 43,
+    'bpCreatedBy' => 3, 'bpCreatedTime' => at(0), 'bpExpires' => at(3600), 'bpRevoked' => 0]]);
+$t->check(
+    'revokeForImages() with a reason revokes the PIN',
+    1 === BootPin::revokeForImages([43], 'imaging engine changed') && 1 === $world->pins[7]['bpRevoked']
+);
+$t->check(
+    'the audit text carries the reason that the caller gave',
+    1 === count(array_filter($world->audit, function ($r) {
+        return in_array('pin=7; imaging engine changed', $r, true);
+    }))
+);
+$t->check(
+    'and not the delete reason',
+    0 === count(array_filter($world->audit, function ($r) {
+        return in_array('pin=7; image deleted', $r, true);
+    }))
+);
+unset($world->pins[7]);
 $world->setField('audit', []);
 $world->pins[6] = ['bpID' => 6, 'bpHash' => 'h6', 'bpScope' => 'image', 'bpTargetID' => 42,
     'bpCreatedBy' => 3, 'bpCreatedTime' => at(0), 'bpExpires' => at(3600), 'bpRevoked' => 0];

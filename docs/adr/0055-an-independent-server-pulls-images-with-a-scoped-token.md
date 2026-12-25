@@ -39,6 +39,20 @@ Build changes against the text below:
 - The puller has no REST route. `RemoteServer` and `RemoteImage` are not in
   `Route::$validClasses`. `rsTokenCipher` is in the sensitive-field map.
 
+Amended 2026-12-23 (#3089): D10 has the export that a later sync of hosts and
+groups reads.
+
+Amended 2026-12-24 (#3577): a WIM image can be offered for remote pull. A
+transfer token reaches the same images as before, plus the WIM images that have
+the **Allow remote pull** box ticked. Nothing else widens. The permission
+(`imagetransfer.pull`), the object scope, the box, the token lifetime and the
+checks of `service/content.php` do not change. One check is added, and it only
+narrows. A caller that does not name the engine `wim` gets no WIM image (D3).
+The box belongs to the image row, and the files belong to the folder. A pull of
+a ticked image gives the whole `image.wim`, with every index in it. That is
+also true when an unticked image uses the same folder. A ticked Partclone image
+on that folder needs no `engines` value. This is how shared folders work today.
+
 ## Context
 
 ADR 0046 step 3 reads: "A pull from an independent server. This is
@@ -128,10 +142,16 @@ requirement in #2497.
 
 Both need `imagetransfer.pull`.
 
-| Route | Answer |
-|---|---|
-| `GET /api/v1/imagetransfer` | The images that the caller may pull: id, name, current generation, total size, and `transferable`. An image is transferable when at least one node holds a verified copy of its current generation and can serve it (D3a). A transferable image can also include `createdTime`, its recorded UTC capture time in `YYYY-MM-DD HH:MM:SS`. |
-| `POST /api/v1/imagetransfer/{id}` | A transfer grant for one image (D4). `201 Created`, because it writes a token row. |
+| Route | Query | Answer |
+|---|---|---|
+| `GET /api/v1/imagetransfer` | `engines`, optional | The images that the caller may pull: id, name, current generation, total size, and `transferable`. An image is transferable when at least one node holds a verified copy of its current generation and can serve it (D3a). A transferable image can also include `createdTime`, its recorded UTC capture time in `YYYY-MM-DD HH:MM:SS`. |
+| `POST /api/v1/imagetransfer/{id}` | `engines`, optional | A transfer grant for one image (D4). `201 Created`, because it writes a token row. |
+
+`engines` names the imaging engines that the caller can pull, joined with
+commas: `engines=partclone,wim` (#3577). Only the exact name `wim` has an
+effect. Without it, the list leaves out every WIM image, and the grant of one
+answers 409. So a puller from before #3577 cannot store a WIM image as a
+Partclone image. A Partclone image never needs the parameter.
 
 **The grant route takes a Bearer API token only.** A session, basic auth or
 the legacy token pair answers 401 with `auth.bearer_required` and
@@ -143,7 +163,7 @@ token on every request (D4).
 
 | Field | Meaning |
 |---|---|
-| `image` | The image's definition, in the shape that `GET /image/export` emits for one row. References go by name. The puller ignores its `path` (D7). |
+| `image` | The image's definition, in the shape that `GET /image/export` emits for one row. References go by name. The puller ignores its `path` (D7). It also has `wimIndex` and `wimAppliedBytes`, which the export leaves out (#3577). The pick copies `wimRecovery` of a WIM image (#3578). A later pull does not change it, because the disk layout is a choice of the server that deploys. |
 | `generation` | The generation that the grant reads. |
 | `manifest` | The SHA-256 of the manifest body that the node serves for that generation. |
 | `url`, `pin` | The chosen node's content URL and TLS pin. |
@@ -159,6 +179,7 @@ The response carries `Cache-Control: no-store`.
 | 404 | the standard not-found code | No such image, an image without the **Allow remote pull** box, or an image outside the caller's object scope (only a plugin scopes images; see D2). The three are not told apart. |
 | 409 | `imagetransfer.not_verified` | No node holds a verified copy of the current generation. |
 | 409 | `imagetransfer.no_serving_node` | A verified copy exists, but no node that holds it has `serveHttps` and a pin. |
+| 409 | `imagetransfer.engine_unsupported` | The image is a WIM image, and `engines` does not name `wim`. No token row is written. |
 
 There is no fallback to another transport.
 
@@ -303,7 +324,11 @@ manifest comparison is what catches a changed file.
 |---|---|
 | A local image already has the same name, and no `remoteImages` row links it | Refused at pick time: Conflict. The admin renames one of the two. |
 | A reference (an OS, an image type) does not exist locally | Refused at pick time: Conflict, with the missing name. |
-| The linked image has a new local generation, or a manifest that differs from the one pulled | The pull stops: Conflict. The admin either unlinks the image, which keeps it as a local image, or accepts the source's copy, which replaces it. |
+| The source sent an unknown imaging engine, or WIM values that this server cannot use (#3577) | Refused at pick time: nothing is created. On a later pull, no file moves and the state is `failed`. A half-moved image stays `moving`. |
+| The source image has another imaging engine than the local image (#3577) | No file moves and the state is `failed`. A half-moved image stays `moving`. The admin picks the image again. |
+| The pulled `image.wim` of a WIM image cannot be read, or does not hold the index that the source named. For an imported file, also: FOG cannot deploy that edition, or its applied size is not the one the source named (#3577) | No file moves and the state is `failed`. A half-moved image stays `moving`. |
+| A pulled WIM file was neither captured nor imported (#3577) | The pull ends, and the local copy is Not verified. |
+| The linked image has a new local generation, or a manifest that differs from the one pulled | The pull stops: Conflict. The admin either unlinks the image, which keeps it as a local image, or accepts the source's copy, which replaces it. FOG checks this until the first file moves, also when a pull resumes. A picked image that was captured or imported before its first pull is a Conflict too (#3635). So is a first pull into a folder that holds files that no pull put there; an empty folder is not (#3647). |
 | The source no longer offers the image (404, 403, or 409) | The local image stays as it is. State: Gone at source. Nothing is deleted. If this happens during a pull, the image stays disabled (D9). |
 | An image with no `remoteImages` row | The pull never reads, writes or removes it. |
 
@@ -346,22 +371,35 @@ works in three phases, in the shared child (`FOGSyncReplicator/imagepull.php`):
   names the space needed and the space free. There is no fallback to an
   in-place pull. When every file is staged and checked, the child reports
   `ready` and waits for the parent to answer `move`.
+- **Files before the first pull.** Nothing is on record to compare with, so the
+  child looks in the image folder itself: before the listing, and again before
+  `ready`. If the folder holds a file, the child reports `occupied`, changes
+  nothing there, and the link is a Conflict (#3647). The check does not run after
+  **Accept source copy**, and not for a link that is `moving`.
 - **Move.** The child renames each staged file into place, then removes the
   files that the manifest does not name, then removes its staging folder. A
   move is idempotent: a file already moved is `have` on a re-run.
 
 For the remote pull, the parent answers `move` through `beforeMove()`:
 
-- If `riState` is not `moving`, FOG records the image's `isEnabled` value in
-  `riWasEnabled` and sets `isEnabled = 0` and `riState = moving`. A resume
-  never overwrites `riWasEnabled`. `Host::createImagePackage()` then refuses a
-  deploy with "Image is not enabled".
-- Then FOG checks for an active task on the image (a task or a multicast
-  session). If one exists, it puts `isEnabled` back to the value it read, sets
-  `riState` back to `pulling` with the message "Waiting: a task uses this
-  image", and waits for the next pass. The disable comes first, so no task can
-  be created between the check and the disable. A first pull reads `0`, so a
-  wait leaves the empty image disabled.
+- FOG takes the lock of the image and the lock of its folder, and holds both
+  until the pull ends. A capture holds them while its files land. If one is
+  busy, the pull waits for the next pass (#3635).
+- FOG sets `isEnabled = 0`. `Host::createImagePackage()` then refuses a deploy
+  with "Image is not enabled". The disable comes before the checks, so no task
+  can be created between a check and the disable.
+- FOG checks for an active task on the image (a task or a multicast session).
+  If one exists, the pull waits with the message "Waiting: a task uses this
+  image".
+- FOG compares the local copy with the last pull again (D7), because a capture
+  can end during the download. A difference is a Conflict. A pull that is
+  already `moving` skips this check: its folder holds files of two generations,
+  and only the pull can repair it.
+- After a wait or a Conflict, `isEnabled` goes back to the value that FOG read.
+  A first pull reads `0`, so the empty image stays disabled.
+  A pull that is already `moving` stays disabled.
+- Only after every check does FOG set `riState = moving` and record the value
+  in `riWasEnabled`. A resume never overwrites `riWasEnabled`.
 - It sets the local master's verification row to `pulling`, so the Integrity
   tab says why.
 - While `riState` is `moving`, or the image was never pulled, the image edit
@@ -458,6 +496,62 @@ engine:
 
 This slice ships after D1 to D9.
 
+**Amended 2026-12-23 (#3089): the export of source-owned records.** Pull group
+stays as it is. The source also has a read-only export on `/api/v2`
+(`/remote-export/...`, ADR 0050), with an origin ID on every page. **Apply
+source export** on a paired server reads it. An admin starts it by hand, and
+no schedule runs it. Its rules are in
+`docs/development/remote-fog-manual-apply.md`.
+
+- **What it sends.** Hosts, groups, MAC addresses, inventory and group
+  memberships, with a closed list of fields. No password, token, key or agent credential is in it. The
+  token scopes, the permissions and the sites of the token's user apply.
+- **Only records that belong to this server.** `hostExportOrigin` and
+  `groupExportOrigin` hold `local`, `imported` or `unknown`, and only `local`
+  is sent. Native creation stores `local`, Pull group stores `imported`,
+  and a file import stores `unknown` and tells the operator how to share it.
+  A host restored from the recycle bin keeps its previous origin.
+- **Existing hosts and groups.** The upgrade marks records identified by
+  the audit trail as created by Pull group as `imported`. It marks other
+  unclassified records `local` when audit retention is off and the audit
+  tables provide evidence of completeness. A retention sweep, missing audit
+  history, or gaps in the audit IDs leave the other records `unknown`.
+  The Host and Group pages show the origin. A user with edit permission
+  can confirm a selection of unknown records within their sites using
+  **These belong to this server**.
+- **A pending host is not sent**, and neither are its MAC addresses and its
+  inventory. It waits for an administrator, so this server does not own it yet.
+  A pending MAC address of an approved host is sent, with its flag.
+- **`collectedAt` of an inventory is the time of the last hardware report**, by
+  FOS or by the agent, also when the report has the values that are stored. The
+  agent sends its hardware only when it changes or when the server asks. So an
+  old time does not mean that the host is gone. The schema step empties the
+  stored hash of each inventory block once, so the server asks each agent one
+  time after the upgrade. A tag, a primary user and the firmware identity of a
+  boot, a registration or an enrollment do not set it. Replace Existing Host
+  clears it, because the hardware it belonged to is gone.
+- **Not sent yet:** the inventory that this server collects for a host it pulled
+  from another server. The host belongs to the other server, so the row needs
+  that origin. A later version adds the origin server ID and the origin host ID
+  to the row.
+
+**The server ID is a new random value, not `FOG_UUID`.** `peerExportIdentity`
+holds 128 random bits that the schema step makes once. `FOG_UUID` looks like
+the same thing, and it is not:
+
+- It is a setting, so an administrator can edit it. An origin ID that changes
+  makes every record look like the record of a new server.
+- `uniqid()` makes it. That is the clock, and it is no random value.
+- The storage nodes read it, and it names the archive folders
+  (`.chunks/fog-<ID>`). A cloned server needs a new origin ID, and a new
+  `FOG_UUID` would cut it off from its archive.
+
+The server ID identifies and does not authenticate. Trust stays with the
+confirmed pin and the token (D5). So Apply source export keeps the pin with the
+server ID, also after the pairing is deleted. Another certificate with a known
+server ID gets the bindings of that ID only after an explicit confirmation, as
+SSH does for a changed host key.
+
 ### Out of scope
 
 These requests from #2497 are not in this design. The reply of 2026-12-06
@@ -470,8 +564,19 @@ declined them:
 - the offline readiness check.
 
 Also out of scope: snapins (ADR 0046 step 5), the post-init and post-download
-scripts (ADR 0047), and a bandwidth limit. A bandwidth limit is one column
-and one curl option. It is added when a tester reports the need.
+scripts (ADR 0047), and send-side, per-image, or scheduled bandwidth limits.
+
+### Receive bandwidth
+
+The receiver can set one optional receive limit per remote server in Kbps,
+using the same unit as **Replication Bandwidth** for a storage node. Empty
+or zero means unlimited. The T05 full-image pull used up to 93.2% of the
+configured receive budget (#2331).
+
+`ImagePull` applies the peer's budget to whole-file bodies, chunk ranges,
+and their indexes. The peer pass shares one budget across its images and
+requests, including retries. The rate is read at the start of each peer
+pass. The catalog, grant, and manifest retain their normal request policy.
 
 ## Preconditions
 
@@ -497,6 +602,11 @@ the grant, and the puller must check it. If the puller skips the check, the
 node is trusted for integrity and no error shows. The build's test serves a
 manifest whose hash differs from the grant and expects the image to fail.
 
+**The engine handshake, and its silent failure (#3577).** The puller sends
+`engines` with every list and grant request. If it does not send `wim`, the
+list has no WIM image and no error shows. The build's tests check the query of
+each request.
+
 ## Trust-check hunks this design adds
 
 | Function | What now passes that did not before |
@@ -507,6 +617,9 @@ manifest whose hash differs from the grant and expects the image to fail.
 | `ContentToken::nodeOffer()` | The offer checks, now reachable with no task. `_offer()` keeps its task checks first. |
 | The puller's request code | A source's certificate, when it matches the pin the admin confirmed. |
 | The **Allow remote pull** box (list, grant, `transferAllowed`) | Narrows: an image without the box is refused. Nothing new passes. |
+| `Image::save()` (amended 2026-12-24, #3577) | A WIM image can have the **Allow remote pull** box ticked. Before, the save refused it. |
+| `RouteImages::imageTransferList()` and `imageTransferGrant()` (amended 2026-12-24, #3577) | Narrows: a WIM image needs `wim` in `engines`. Nothing new passes. |
+| `RouteImages::imageTransferList()` and `imageTransferGrant()` (amended 2026-12-24, #3592) | Narrows: an edition, an image that uses the WIM file of another image, is not listed. Its grant is the 404 of a missing image. Nothing new passes. |
 | The image save path (UI and API), amended 2026-12-14 | Nothing new passes. It now refuses `isEnabled = 1` on a linked image while `riState` is `moving` or `riLastSuccess` is NULL. |
 | `Authorization` registry, `remoteserver` node, with its sub map (amended 2026-12-14) | A new node, deny by default and seeded to no role. `*` holders have it. A user needs it for every sub of the Remote FOG Servers page. The maintainer approved it on 2026-12-14 ("yes, add the remoteserver permission"). |
 | `RemoteServerManagement::pick()` (amended 2026-12-14) | Narrows: Pick needs `image.create` as well as `remoteserver.edit`. Approved with the node on 2026-12-14. |
@@ -517,7 +630,7 @@ manifest whose hash differs from the grant and expects the image to fail.
 | `RemotePull::urlAllowed()`, `UrlGuard::addressClass()` | Narrows: https, no userinfo, no loopback, link-local or unspecified address. |
 | `ImagePullRemoteSource::checkManifest()` | The manifest body must match the SHA-256 in the grant. |
 | `RemotePull::localPathAllowed()`, `RemotePull::conflict()`, `RemotePull::localMaster()` | Narrow: a safe local folder, no overwrite of local work, a target on this machine. |
-| `ImagePullRemoteSource::beforeMove()` | Disables the image, checks for tasks, and restores. |
+| `ImagePullRemoteSource::beforeMove()` | Locks the image files, disables the image, checks for tasks and for a local change (D7), and restores. |
 | The child's `_staged()` (amended 2026-12-14) | Accepts a staged file when its sidecar path and size match the manifest and its SHA-256 matches. |
 
 ## Paths around the checks

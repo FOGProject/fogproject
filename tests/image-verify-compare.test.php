@@ -17,7 +17,9 @@
  *    by path with their problem;
  *  - a symlink is not followed and not listed;
  *  - an unreadable folder and a file still being written give "unavailable"
- *    rather than a wrong verified or failed.
+ *    rather than a wrong verified or failed;
+ *  - the files of another image, whose folder is in this one, are neither
+ *    recorded nor compared, whatever an older manifest names (#3549).
  *
  * Usage: php tests/image-verify-compare.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -319,6 +321,130 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
+// An imported WIM file (#3574): the first manifest is made only from the file
+// that the import read.
+// ---------------------------------------------------------------------------
+$wim = $work . '/wim';
+mkdir($wim);
+put($wim . '/image.wim', 'imported', $old);
+$verifyWim = static function (?array $imported, $manifests, $build = true, $node = 1) use ($wim, $work) {
+    return ImageVerify::verifyFolder($node, 17, 5, $wim, $work, false, $build, $manifests, null, false, [], $imported);
+};
+foreach ([
+    'the file that the import read' => [['size' => 8, 'mtime' => $old], true],
+    'another size' => [['size' => 9, 'mtime' => $old], false],
+    'another time' => [['size' => 8, 'mtime' => $old + 1], false],
+    'no file on record' => [[], false],
+    'an image with no import' => [null, true],
+] as $what => list($imported, $builds)) {
+    $mf = new FakeManifests();
+    $r = $verifyWim($imported, $mf);
+    $t->check(
+        "first manifest, $what: {$r['state']} {$r['message']}",
+        $builds
+            ? 'verified' === $r['state'] && 1 === $mf->replaced
+            : 'notverified' === $r['state'] && 0 === $mf->replaced && true === ($r['final'] ?? false)
+                && 'image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again.' === $r['message']
+    );
+}
+// Another node copies the file, and its copy has another time.
+$mf = new FakeManifests();
+$verifyWim(['size' => 8, 'mtime' => $old], $mf);
+put($wim . '/image.wim', 'imported', $old - 500);
+$r = $verifyWim(['size' => 8, 'mtime' => $old], $mf, false, 2);
+$t->check('a copy on another node with another time is verified by its SHA-256', 'verified' === $r['state']);
+$r = $verifyWim(['size' => 8, 'mtime' => $old], $mf);
+$t->check('a later pass on the master asks the manifest, not the time', 'verified' === $r['state'] && 1 === $mf->replaced);
+$r = $verifyWim(['size' => 8, 'mtime' => $old], new FakeManifests(), false, 2);
+$t->check('a node that makes no manifest says so, not that the file changed', 'There is no manifest yet.' === $r['message']);
+
+// A WIM image with no import (#3619): the image.json of a capture has the
+// size of its image.wim. Without a manifest, and with an older one.
+$capture = $work . '/capture';
+mkdir($capture);
+put($capture . '/image.wim', 'captured', $old);
+$verifyCapture = static function ($manifests, $build = true, $engine = 'wim', $force = true) use ($capture, $work) {
+    clearstatcache();
+    return ImageVerify::verifyFolder(1, 18, 5, $capture, $work, $force, $build, $manifests, null, false, [], null, $engine);
+};
+$noImport = 'FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab.';
+$json = static function (array $change = []) {
+    return (string)json_encode($change + ['format' => 1, 'wim_bytes' => 8, 'applied_bytes' => 20000]);
+};
+foreach ([
+    'a good capture' => [$json(), true],
+    'the size of another image.wim' => [$json(['wim_bytes' => 9]), false],
+    'a size of 0' => [$json(['wim_bytes' => 0]), false],
+    'a size that is text' => [$json(['wim_bytes' => '8']), false],
+    'no wim_bytes' => ['{"format":1,"applied_bytes":20000}', false],
+    'text that is not JSON' => ['{"wim_bytes":8', false],
+    'an empty file' => ['', false],
+    'JSON that is no object' => ['8', false],
+    'more text than a capture writes' => [$json(['edition' => str_repeat('x', 70000)]), false],
+] as $what => list($text, $good)) {
+    put($capture . '/image.json', $text, $old);
+    foreach (['no manifest' => false, 'an older manifest' => true] as $which => $older) {
+        $mf = new FakeManifests();
+        if ($older) {
+            foreach (['image.wim', 'image.json'] as $name) {
+                $mf->sets['18|5'][$name] = ['size' => filesize("$capture/$name"), 'sha256' => hash_file('sha256', "$capture/$name")];
+            }
+        }
+        $r = $verifyCapture($mf);
+        $t->check(
+            "image.json with $what, $which: {$r['state']} {$r['message']}",
+            $good
+                ? 'verified' === $r['state']
+                : ['notverified', $noImport, true, 0] === [$r['state'], $r['message'], $r['final'] ?? false, $mf->replaced]
+        );
+        clearstatcache();
+    }
+    $t->check("image.json with $what: a Partclone image is verified", 'verified' === $verifyCapture(new FakeManifests(), true, 'partclone')['state']);
+}
+// A copy of a good capture that is damaged has failed. It needs no import.
+put($capture . '/image.json', $json(), $old);
+$mf = new FakeManifests();
+$verifyCapture($mf);
+foreach (['image.wim' => 'capture', 'image.json' => '{}'] as $name => $bad) {
+    $text = (string)file_get_contents("$capture/$name");
+    put("$capture/$name", $bad, $old);
+    $r = $verifyCapture($mf, false);
+    $t->check("a copy with a bad $name is failed: {$r['state']} {$r['message']}", 'failed' === $r['state']);
+    unlink("$capture/$name");
+    $r = $verifyCapture($mf, false);
+    $t->check("a copy with no $name is failed: {$r['state']} {$r['message']}", 'failed' === $r['state']);
+    put("$capture/$name", $text, $old);
+}
+// A file that cannot be read has no checksum, and is Unavailable before this.
+// Here the read fails after the checksum: the file goes at the first question
+// for the manifest.
+foreach (['a first manifest' => [], 'a later pass' => $mf->sets] as $what => $sets) {
+    put($capture . '/image.json', $json(), $old);
+    $gone = new class($capture . '/image.json') extends FakeManifests {
+        /** @var string */
+        private $_path;
+
+        public function __construct($path)
+        {
+            $this->_path = $path;
+        }
+
+        public function hasGeneration($imageID, $generation)
+        {
+            @unlink($this->_path);
+            return parent::hasGeneration($imageID, $generation);
+        }
+    };
+    $gone->sets = $sets;
+    $r = $verifyCapture($gone);
+    $t->check(
+        "$what, an image.json that this node cannot read: {$r['state']} {$r['message']}",
+        ['unavailable', 'The image.json of this image cannot be read on this node.', 0] === [$r['state'], $r['message'], $gone->replaced]
+            && empty($r['final'])
+    );
+}
+
+// ---------------------------------------------------------------------------
 // R4: an image folder that is a symlink out of the storage path is not walked.
 // ---------------------------------------------------------------------------
 $storage = $work . '/storage';
@@ -385,6 +511,84 @@ $r = ImageVerify::verifyFolder(1, 18, 4, $folder, $work, false, true, $mf, funct
 $t->check(
     'the generation is unchanged: the manifest is recorded',
     empty($r['superseded']) && 1 === $mf->replaced
+);
+
+// ---------------------------------------------------------------------------
+// The folder of another image inside this one (#3549).
+// ---------------------------------------------------------------------------
+$lab = $work . '/lab';
+mkdir($lab . '/win11/deep', 0777, true);
+mkdir($lab . '/win11-old', 0777);
+put($lab . '/a.img', 'aaaa', $old);
+put($lab . '/win11-old/o.img', 'oooo', $old);
+put($lab . '/win11/w.img', 'wwww', $old);
+put($lab . '/win11/deep/x.img', 'xxxx', $old);
+$verify = function ($imageID, $canBuild, array $nested) use ($lab, $work, &$mf) {
+    return ImageVerify::verifyFolder(1, $imageID, 1, $lab, $work, false, $canBuild, $mf, null, false, $nested);
+};
+// Copies that a capture kept, two of them with no ID in the name, and a name
+// that only looks alike.
+foreach (['', '.drop', '.img11.gen3', '.img12.gen4.1', '.img7.txt'] as $copy) {
+    mkdir($lab . '/win11.movetmp' . $copy, 0777);
+    put($lab . '/win11.movetmp' . $copy . '/k.img', 'kkkk', $old);
+}
+$mf = new FakeManifests();
+$r = $verify(18, true, ['win11']);
+$t->check(
+    'the kept copies are not in the manifest; a name that only looks alike is',
+    'verified' === $r['state']
+    && ['a.img', 'win11-old/o.img', 'win11.movetmp.img7.txt/k.img'] === array_keys($mf->sets['18|1'])
+);
+$verify(17, true, []);
+$got = array_keys($mf->sets['17|1']);
+$t->check(
+    'with no inner image, a kept copy with an ID is not in the manifest; one with no ID is: ' . json_encode($got),
+    ['win11.movetmp.drop/k.img', 'win11.movetmp.img7.txt/k.img', 'win11.movetmp/k.img']
+    === array_values(preg_grep('/movetmp/', $got))
+);
+unlink($lab . '/win11.movetmp.img7.txt/k.img');
+unlink($lab . '/win11.movetmp.img11.gen3/k.img');
+put($lab . '/win11.movetmp.img12.gen4.1/more.img', 'm', $old);
+$r = $verify(18, false, ['win11']);
+$t->check(
+    'a change in a kept copy is no problem; one in the look-alike is',
+    'failed' === $r['state']
+    && [['path' => 'win11.movetmp.img7.txt/k.img', 'problem' => 'missing']] === $r['failures']
+);
+exec('rm -rf ' . escapeshellarg($lab) . '/win11.movetmp*');
+$mf = new FakeManifests();
+$r = $verify(19, true, ['Win11']);
+$t->check(
+    'an inner image: the manifest names the files of this image only, and it is verified',
+    'verified' === $r['state'] && ['a.img', 'win11-old/o.img'] === array_keys($mf->sets['19|1'])
+);
+$mf = new FakeManifests();
+$verify(20, true, []);
+unlink($lab . '/win11/w.img');
+put($lab . '/win11/new.img', 'nnnn', $old);
+$r = $verify(20, false, ['win11']);
+$t->check(
+    'an older manifest that names files of the inner image: a missing and an extra one there are no problem',
+    4 === count($mf->sets['20|1']) && 'verified' === $r['state']
+);
+put($lab . '/more.img', 'm', $old);
+unlink($lab . '/win11-old/o.img');
+$r = $verify(20, false, ['win11']);
+$t->check(
+    'and a missing and an extra file of this image are still found',
+    'failed' === $r['state'] && [
+        ['path' => 'more.img', 'problem' => 'extra'],
+        ['path' => 'win11-old/o.img', 'problem' => 'missing']
+    ] === $r['failures']
+);
+$mf = new FakeManifests();
+$mf->sets['21|1'] = ['win11/w.img' => ['size' => 4, 'sha256' => hash('sha256', 'wwww')]];
+unlink($lab . '/a.img');
+unlink($lab . '/more.img');
+$r = $verify(21, false, ['win11']);
+$t->check(
+    'no file of this image is left, in the folder or the manifest: not verified, not "verified"',
+    'notverified' === $r['state'] && [] === $r['failures']
 );
 
 $t->finish();

@@ -18,6 +18,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\Identity;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
+use FOG\Net\NetworkScopes;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -273,8 +274,8 @@ class RecycleBin extends FOGBase
      * held by their Recently Deleted entries (#3158). The delete calls it in
      * its transaction, after captureDependents() and before the storage
      * group links go. A row with no path queues nothing: a snapin with no
-     * file. A path that would leave the storage folder, or a write that
-     * fails, refuses the whole delete.
+     * file. A path that would leave the storage folder or is too long, or a
+     * write that fails, refuses the whole delete.
      *
      * @param string $type the type
      * @param array  $rows the locked root rows
@@ -330,8 +331,9 @@ class RecycleBin extends FOGBase
      * restore of it would come back without its files. For an image also a
      * folder in it. FOGFileDeleter asks this before it deletes, as it asks
      * Image::folderUsedAt() and Snapin::fileNamedByOtherAt() for the live
-     * ones, with the same rule for the place. It reads the saved copies: an
-     * entry deleted without its files has no row in the delete queue.
+     * ones, with the same rule for the place. Image::keptCopyInside() asks it
+     * for a delete and for a capture. It reads the saved copies: an entry
+     * deleted without its files has no row in the delete queue.
      *
      * One pass of the deleter asks for each row and node, so $read keeps what
      * each entry needs, and no copy is read twice. An answer that keeps the
@@ -385,8 +387,21 @@ class RecycleBin extends FOGBase
         string $nodePath
     ): ?array {
         $here = $known = null;
+        // A copy that a capture kept beside an image is that of the ID in its
+        // name; with no ID it goes by the path. As in Image::folderUsedAt()
+        // (#3494).
+        $copy = 'image' === $type
+            ? Image::keptName($path, (string)substr($path, 0, (int)strripos($path, Image::ASIDE)))
+            : null;
         foreach ($needs as $need) {
-            if ($need['path'] !== $path && ('image' !== $type || 0 !== strpos($need['path'], $path . '/'))) {
+            if ($copy && $copy['image'] > 0 && $copy['image'] === $need['id']) {
+                return ['id' => $need['id'], 'name' => $need['name']];
+            }
+            if ($need['path'] !== $path
+                && ('image' !== $type
+                    || (0 !== strpos($need['path'], $path . '/')
+                        && (!$copy || $copy['image'] > 0 || null === Image::keptName($path, $need['path']))))
+            ) {
                 continue;
             }
             if (null === $here) {
@@ -528,7 +543,8 @@ class RecycleBin extends FOGBase
      * Two restores that touch the same rows (a user and their provider) can
      * lock them in opposite orders. InnoDB then ends one of them (1213), and
      * MariaDB can refuse a row that changed since it was read (1020). Both
-     * roll back everything, so the restore runs once more from the start.
+     * roll back everything, so the restore starts again, up to four runs. A
+     * short random wait keeps two of them from meeting again (#3658).
      * Everything a restore writes is in its transaction, so nothing happens
      * twice. Inside a caller's transaction the caller's own work is gone
      * too, so the error goes to the caller.
@@ -536,13 +552,13 @@ class RecycleBin extends FOGBase
      * @param int  $id      the deletedObjects id
      * @param bool $restore whether to restore the object
      *
-     * @throws \RuntimeException 409 when the second run lost too
+     * @throws \RuntimeException 409 when the last run lost too
      *
      * @return array what the restore skipped, cleared or pointed back
      */
     public static function changeObject($id, $restore)
     {
-        $runs = $restore && !self::$DB->hasActiveTransaction() ? 2 : 0;
+        $runs = $restore && !self::$DB->hasActiveTransaction() ? 4 : 0;
         do {
             try {
                 return self::_changeOnce($id, $restore);
@@ -550,6 +566,9 @@ class RecycleBin extends FOGBase
                 if (!$runs || !in_array((int)($e->errorInfo[1] ?? 0), [1213, 1020], true)) {
                     throw $e;
                 }
+            }
+            if ($runs > 1) {
+                usleep(random_int(20000, 150000));
             }
         } while (--$runs);
         throw new \RuntimeException(
@@ -1059,9 +1078,17 @@ class RecycleBin extends FOGBase
             }
             $saved = (array)json_decode((string)$row['doSnapshot'], true);
             $plugin = (string)($saved['plugin'] ?? '');
-            $label = '' !== $plugin
-                ? sprintf(_('%1$s (the %2$s plugin is not installed)'), $row['doType'], $plugin)
-                : sprintf(_('%s (unavailable type)'), $row['doType']);
+            $label = sprintf(_('%s (unavailable type)'), $row['doType']);
+            if ('' !== $plugin) {
+                // A retired plugin cannot be installed again.
+                $label = sprintf(
+                    in_array(strtolower($plugin), Plugin::RETIRED, true)
+                        ? _('%1$s (the %2$s plugin is retired)')
+                        : _('%1$s (the %2$s plugin is not installed)'),
+                    $row['doType'],
+                    $plugin
+                );
+            }
             $result[] = self::_listRow($row, $label) + ['objectType' => (string)$row['doType']];
         }
         return $result;
@@ -1428,7 +1455,7 @@ class RecycleBin extends FOGBase
                 $bind[':s' . $n] = $scope;
             }
             $have = self::_rows(
-                'SELECT `nsID` FROM `networkScopes` WHERE `nsID` IN ('
+                'SELECT `nsID`,`nsNetwork` FROM `networkScopes` WHERE `nsID` IN ('
                 . implode(',', $marks) . ') FOR UPDATE',
                 $bind
             );
@@ -1436,8 +1463,23 @@ class RecycleBin extends FOGBase
                 return $refuse($dbFault);
             }
             $present = [];
+            $noNetwork = [];
             foreach ($have as $found) {
                 $present[(int)$found['nsID']] = true;
+                if (!NetworkScopes::hasNetwork(['network' => $found['nsNetwork']])) {
+                    $noNetwork[] = (int)$found['nsID'];
+                }
+            }
+            // The network was cleared after the delete, so the scope can not
+            // be a menu limit any more (#3688).
+            if (count($noNetwork) > 0) {
+                return $refuse(
+                    sprintf(
+                        _('Not restored: scope(s) %1$s have no network (%2$s).'),
+                        implode(', ', $noNetwork),
+                        $name
+                    )
+                );
             }
             $gone = [];
             foreach ($scopes as $scope) {

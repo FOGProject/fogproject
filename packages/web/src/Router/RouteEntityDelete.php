@@ -28,6 +28,7 @@ use FOG\Items\Group;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareModel;
 use FOG\Items\HardwareModelBundleAssociation;
+use FOG\Items\HardwareModelImageAssociation;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\NodeAddress;
@@ -38,12 +39,14 @@ use FOG\Items\RowSnapshot;
 use FOG\Items\Setting;
 use FOG\Items\Site;
 use FOG\Items\SyncPath;
+use FOG\Items\TaskState;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\SnapinJobManager;
 use FOG\Managers\TaskManager;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\WebLogo;
+use FOG\Util\WimEdition;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -226,6 +229,10 @@ final class RouteEntityDelete extends FOGBase
             'host',
             RouteTasking::_rowHosts($classname, $classVars, $row)
         );
+        // The delete takes the image out of its storage group.
+        if ('imageassociation' === $classname) {
+            RouteEntityWrite::_assertReferencesInScope('image', [$row->get('imageID')]);
+        }
         if (RouteEntityWrite::_isGroupGrantClass($classname)) {
             $groupID = (int)$row->get(Route::GRANT_CLASS_FIELDS[$classname][1]);
             if ($groupID > 0) {
@@ -300,6 +307,11 @@ final class RouteEntityDelete extends FOGBase
                 true
             )) {
                 self::_assertBundleDeleteInScope($classname, $whereItems, 'AND');
+            }
+            // A model's image deploys to every machine of the model (#3584),
+            // so removing one is refused as adding one is.
+            if ('hardwaremodelimageassociation' === $classname) {
+                HardwareModelImageAssociation::assertChangeable();
             }
             // Funnel REST single-delete through the shared cascade authority so it
             // runs the same removeItems map and fires DELETEMASS_API for plugins,
@@ -410,7 +422,16 @@ final class RouteEntityDelete extends FOGBase
     private static function _cascadeMapFor($classname, $itemIDs)
     {
         switch ($classname) {
+            case 'macaddressassociation':
+            case 'sitehostmember':
+                if ($itemIDs) {
+                    \FOG\Items\Host::assertRegularAssignments(
+                        Route::getIds($classname, ['id' => $itemIDs], 'hostID')
+                    );
+                }
+                return [];
             case 'host':
+                \FOG\Items\Host::assertRegularAssignments((array)$itemIDs);
                 $snapinjobIDs = ['jobID' => Route::getIds('snapinjob', ['hostID' => $itemIDs])];
                 $findWhere = ['hostID' => $itemIDs];
                 $removeItems = [
@@ -452,7 +473,9 @@ final class RouteEntityDelete extends FOGBase
                 break;
             case 'image':
                 $removeItems = [
-                    'imageassociation' => ['imageID' => $itemIDs]
+                    'imageassociation' => ['imageID' => $itemIDs],
+                    // The hardware models that deploy it (#3584).
+                    'hardwaremodelimageassociation' => ['imageID' => $itemIDs]
                 ];
                 break;
             case 'module':
@@ -584,6 +607,7 @@ final class RouteEntityDelete extends FOGBase
                 ];
                 break;
             case 'site':
+                \FOG\Items\Host::assertSitesWithoutMaintenance((array)$itemIDs);
                 // Deleting a site clears its four membership lists.
                 // The CATCH-ALL site may be deleted, but only by an
                 // unrestricted user: deleting it clears the flag, and
@@ -604,6 +628,17 @@ final class RouteEntityDelete extends FOGBase
                     // to nothing, which reads as deny-all.
                     'siterolegrant' => $findWhere,
                     'siteusergroupgrant' => $findWhere
+                ];
+                break;
+            case 'storagegroup':
+                // The records of file deletions that ended (#3727). One that
+                // must still run stays, and its RESTRICT key refuses the
+                // delete: the files are on the nodes of this group.
+                $removeItems = [
+                    'filedeletequeue' => [
+                        'storagegroupID' => $itemIDs,
+                        'stateID' => TaskState::getTerminalStates()
+                    ]
                 ];
                 break;
             default:
@@ -660,26 +695,20 @@ final class RouteEntityDelete extends FOGBase
                 // is what already reissues the host token, unwinds any
                 // multicast session behind the task and records the
                 // state change in the task log.
-                $activeImageTaskIDs = Route::getIds(
-                    'task',
-                    [
-                        'imageID' => $itemIDs,
-                        'stateID' => self::fastmerge(
-                            (array)self::getQueuedStates(),
-                            (array)self::getProgressState()
-                        )
-                    ]
+                //
+                // The task of an edition (#3571) names the edition in
+                // wimEditionID, and the image that holds the file in imageID.
+                $activeStates = self::fastmerge(
+                    (array)self::getQueuedStates(),
+                    (array)self::getProgressState()
                 );
+                $activeImageTaskIDs = array_values(array_unique(self::fastmerge(
+                    Route::getIds('task', ['imageID' => $itemIDs, 'stateID' => $activeStates]),
+                    Route::getIds('task', ['wimEditionID' => $itemIDs, 'stateID' => $activeStates])
+                )));
                 if (count($activeImageTaskIDs ?: [])) {
-                    $taskHostIDs = self::positiveIntIds(
-                        Route::getIds('task', ['id' => $activeImageTaskIDs], 'hostID')
-                    );
-                    if ($taskHostIDs && self::$DB->hasActiveTransaction()) {
-                        // Host before task, the order of a checkout (#3436).
-                        self::$DB->query(
-                            'SELECT `hostID` FROM `hosts` WHERE `hostID` IN ('
-                            . implode(',', $taskHostIDs) . ') ORDER BY `hostID` FOR UPDATE'
-                        );
+                    if (self::$DB->hasActiveTransaction()) {
+                        Host::lockRows(Route::getIds('task', ['id' => $activeImageTaskIDs], 'hostID'));
                     }
                     (new TaskManager())
                         ->cancel($activeImageTaskIDs);
@@ -1097,8 +1126,11 @@ final class RouteEntityDelete extends FOGBase
             'role' => null,
             'usergroup' => null,
             // A bounded caller cannot delete a model that grants bundles
-            // (#3178): the grants go with it.
-            'hardwaremodel' => [HardwareModelBundleAssociation::class, 'assertModelsDeletable'],
+            // (#3178) or holds images (#3584): both go with it.
+            'hardwaremodel' => static function (array $ids) {
+                HardwareModelBundleAssociation::assertModelsDeletable($ids);
+                HardwareModelImageAssociation::assertModelsDeletable($ids);
+            },
             // A rule that still names the manufacturer refuses the delete
             // with a 409 that counts them (#2651). The foreign key is
             // RESTRICT, so it would refuse too, with no count.
@@ -1110,6 +1142,10 @@ final class RouteEntityDelete extends FOGBase
             'group' => [Group::class, 'assertDeleteInScope'],
             'image' => static function (array $ids) {
                 self::assertNoneProtected('image', $ids);
+                // An image that holds the WIM file of others stays (#3571),
+                // unless this delete removes those too (#3730). The foreign
+                // key refuses it too, with no count.
+                WimEdition::assertNoEditions($ids);
                 // A bounded caller cannot delete an image that a host
                 // outside their sites uses (#3299): the cascade clears
                 // hostImage on every host and cancels its tasks and boot
@@ -1514,6 +1550,14 @@ final class RouteEntityDelete extends FOGBase
                             if ($late) {
                                 self::_removeDependents(self::_cascadeMapFor($classname, $late));
                             }
+                        }
+                        // #3730: the foreign key refuses an image that holds
+                        // a WIM file while another image uses it, also when
+                        // one DELETE names both. The event of all of them is
+                        // sent by the DELETE after this one.
+                        $editions = 'image' === $classname ? WimEdition::editionRows($rows) : [];
+                        if ($editions) {
+                            self::_deleteRows($classVars, ['id' => $editions], 'AND', $orderby, [null, [], []]);
                         }
                         $deleted = self::_deleteRows(
                             $classVars,

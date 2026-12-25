@@ -22,7 +22,9 @@
  *    no remote.key the token is refused; the cipher is stored only after a
  *    pinned 200, is not the token, and is never in any answer or list;
  *  - the pick: the path rules, a name that exists (409 with the name), the
- *    rows (allowRemotePull 0, isEnabled 0, riWasEnabled), a primary group;
+ *    rows (allowRemotePull 0, isEnabled 0, riWasEnabled), a primary group, the
+ *    engine and the WIM values of a WIM image, and a refusal that creates
+ *    nothing when they cannot be used (#3577);
  *  - the lock (decision 7): Image::save refuses isEnabled = 1 on a linked
  *    image that never pulled, through the page's save path and through a real
  *    API PUT, and allows it once the image is unlinked.
@@ -76,6 +78,7 @@ use FOG\Items\Image;
 use FOG\Items\User;
 use FOG\Pages\ImageManagement;
 use FOG\Pages\RemoteServerManagement;
+use FOG\Router\V2PeerExport;
 use FOG\Service\ImagePull;
 use FOG\Util\RemoteSecret;
 
@@ -250,7 +253,8 @@ $expected = [
     'applysharedsettings' => 'settings.edit',
     'getremoteimages' => 'remoteserver.view', 'getremotegroups' => 'remoteserver.view',
     'testserver' => 'remoteserver.view',
-    'pullgroup' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
+    'pullgroup' => 'remoteserver.edit', 'applyexport' => 'remoteserver.edit', 'saveapplyschedule' => 'remoteserver.edit',
+    'bindexistinghost' => 'remoteserver.edit', 'releaseboundhost' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
     'confirmpin' => 'remoteserver.edit', 'settoken' => 'remoteserver.edit', 'editserver' => 'remoteserver.edit',
     'pullnow' => 'remoteserver.edit', 'pullfirmware' => 'remoteserver.edit',
     'setauto' => 'remoteserver.edit', 'accept' => 'remoteserver.edit',
@@ -354,6 +358,12 @@ list($status) = $call('addserverPost', ['name' => 'src', 'url' => 'https://127.0
 $t->check('add: a loopback address is refused', 400 === $status && 0 === $count('remoteServers'));
 list($status) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL, 'groupid' => 2]);
 $t->check('add: a group whose master is not on this machine is refused', 409 === $status && 0 === $count('remoteServers'));
+list($status, $body) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL, 'groupid' => '']);
+$t->check(
+    'add: with no storage group, the message names the storage group (#3529)',
+    400 === $status && 0 === $count('remoteServers')
+    && false !== strpos((string)json_encode($body), 'Choose a storage group')
+);
 RspPage::$pin = '';
 list($status) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL, 'groupid' => 1]);
 $t->check('add: a source whose key cannot be read is refused, nothing saved', 502 === $status && 0 === $count('remoteServers'));
@@ -468,6 +478,21 @@ $t->check('no history or audit row holds the cipher (the ORM save writes the aud
 list($status) = $call('editserverPost', ['id' => 1, 'name' => 'source one', 'enabled' => 1]);
 $s = $server();
 $t->check('edit: a new name saves and keeps the pin and the token', 202 === $status && 'source one' === $s['rsName'] && RSP_PIN_A === $s['rsPin'] && $cipher === $s['rsTokenCipher']);
+list($status) = $call('editserverPost', ['id' => 1, 'receivebandwidth' => '2048']);
+$t->check('edit: a positive receive bandwidth is saved', 202 === $status && 2048 === (int)$server()['rsReceiveBandwidth']);
+list($status, $body) = $call('getRemoteServerList');
+$t->check('the list returns the receive bandwidth', 200 === $status && 2048 === ($body['data'][0]['receiveBandwidth'] ?? null));
+list($status) = $call('editserverPost', ['id' => 1]);
+$t->check('edit: omitting receive bandwidth preserves the setting', 202 === $status && 2048 === (int)$server()['rsReceiveBandwidth']);
+foreach (['-1', '1.5', '1e3', '2147483648', ['1']] as $invalidBandwidth) {
+    list($status) = $call('editserverPost', ['id' => 1, 'receivebandwidth' => $invalidBandwidth]);
+    $t->check('edit: invalid receive bandwidth leaves the stored limit alone', 400 === $status && 2048 === (int)$server()['rsReceiveBandwidth']);
+}
+foreach (['', '0'] as $unlimitedBandwidth) {
+    $call('editserverPost', ['id' => 1, 'receivebandwidth' => '2048']);
+    list($status) = $call('editserverPost', ['id' => 1, 'receivebandwidth' => $unlimitedBandwidth]);
+    $t->check('edit: empty or zero saves the unlimited default', 202 === $status && 0 === (int)$server()['rsReceiveBandwidth']);
+}
 list($status) = $call('editserverPost', ['id' => 1, 'groupid' => 2]);
 $t->check('edit: a group with no local master is refused', 409 === $status && 1 === (int)$server()['rsStorageGroupID']);
 
@@ -758,6 +783,9 @@ $t->check('pick: a folder that exists on the storage node is refused', 409 === $
 $pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`) VALUES (900, 'other', 'usedpath', 1, 1, 1)");
 list($status) = $call('pickPost', ['path' => 'usedpath'] + $pick);
 $t->check('pick: another image\'s path is refused', 409 === $status && 1 === $count('images'));
+$pdo->exec("UPDATE `images` SET `imagePath` = 'usedpath/' WHERE `imageID` = 900");
+list($status) = $call('pickPost', ['path' => 'usedpath'] + $pick);
+$t->check('pick: another image\'s folder is refused in any spelling', 409 === $status && 1 === $count('images'));
 list($status, $body) = $call('pickPost', ['name' => 'other'] + $pick);
 $t->check('pick: a name that exists is 409 and the answer names it', 409 === $status && false !== strpos((string)($body['error'] ?? ''), 'other') && 1 === $count('images'));
 // images.imageName is varchar(40): a longer name is refused, naming the limit.
@@ -805,6 +833,55 @@ $world->grantStatus = 409;
 list($status) = $call('pickPost', $pick);
 $t->check('pick: a source that refuses the grant creates nothing', 409 === $status && 1 === $count('images'));
 $world->grantStatus = 201;
+// #3577: a WIM image. A row this server cannot use creates nothing.
+$partcloneDef = $imageDef;
+$wimDef = ['engine' => 'wim', 'wimCompress' => 'fast', 'wimIndex' => '6', 'wimAppliedBytes' => '20000000000'] + $imageDef;
+$wimPick = ['name' => 'wimpick', 'path' => 'wimpick'] + $pick;
+$badWim = 'The source sent WIM settings that this server cannot use.';
+foreach ([
+    'an unknown engine' => [['engine' => 'dism'] + $wimDef, 'The source sent an imaging engine that this server does not know.'],
+    'an index of 0' => [['wimIndex' => '0'] + $wimDef, $badWim],
+    'no index' => [array_diff_key($wimDef, ['wimIndex' => 0]), $badWim],
+    'a bad applied size' => [['wimAppliedBytes' => '-1'] + $wimDef, $badWim],
+    'an unknown compression' => [['wimCompress' => 'recovery'] + $wimDef, $badWim],
+] as $label => list($def, $text)) {
+    $imageDef = $def;
+    list($status, $body) = $call('pickPost', $wimPick);
+    $t->check(
+        "pick, WIM with $label: 409 with the text, no image and no link ($status " . json_encode($body['error'] ?? null) . ')',
+        409 === $status && $text === ($body['error'] ?? null) && 1 === $count('images') && 0 === $count('remoteImages')
+    );
+}
+$imageDef = $wimDef;
+list($status, $body) = $call('pickPost', $wimPick);
+$img = rpfRow($pdo, 'SELECT * FROM images WHERE imageID = ' . (int)($body['imageid'] ?? 0));
+$t->check(
+    "pick, WIM: the image has the source's engine, compression, index and applied size ($status " . json_encode($img) . ')',
+    202 === $status && 'wim' === $img['imageEngine'] && 'fast' === $img['imageWimCompress'] && 6 === (int)$img['imageWimIndex']
+    && '20000000000' === (string)$img['imageWimAppliedBytes'] && 0 === (int)$img['imageEnabled'] && 0 === (int)$img['imageAllowRemotePull']
+);
+$pdo->exec('DELETE FROM remoteImages');
+$pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
+// The recovery partition option (#3578) is copied for a WIM image only. A
+// source without that option sends no key.
+foreach ([
+    'a WIM image with the option on' => [['wimRecovery' => '1'] + $wimDef, 1],
+    'a WIM image with the option on, sent as true' => [['wimRecovery' => true] + $wimDef, 1],
+    'a WIM image with the option off' => [['wimRecovery' => '0'] + $wimDef, 0],
+    'a WIM image from a source without the option' => [$wimDef, 0],
+    'a Partclone image with the option on' => [['wimRecovery' => '1'] + $partcloneDef, 0],
+] as $label => list($def, $stored)) {
+    $imageDef = $def;
+    list($status, $body) = $call('pickPost', $wimPick);
+    $img = rpfRow($pdo, 'SELECT * FROM images WHERE imageID = ' . (int)($body['imageid'] ?? 0));
+    $t->check(
+        "pick, $label: imageWimRecovery is $stored ($status " . json_encode($img['imageWimRecovery'] ?? null) . ')',
+        202 === $status && (string)$stored === (string)($img['imageWimRecovery'] ?? '')
+    );
+    $pdo->exec('DELETE FROM remoteImages');
+    $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
+}
+$imageDef = $partcloneDef;
 // #3050: the grant's image row carries the architecture (by name), sector
 // size, size and capture time.
 $pdo->exec("INSERT IGNORE INTO `architectures` (`archName`) VALUES ('arm64')");
@@ -855,11 +932,27 @@ $t->check(
     && '2026-03-04 05:06:07' === $img['imageDateTime']
 );
 $t->check(
+    'pick: a definition with no engine is a Partclone image, and no WIM value is set',
+    'partclone' === $img['imageEngine'] && 1 === (int)$img['imageWimIndex'] && 0 === (int)$img['imageWimAppliedBytes']
+);
+$transferURLs = array_values(preg_grep('#/api/v1/imagetransfer(/\d+)?(\?|$)#', array_column($seen->all(), 'url')));
+$t->check(
+    'the list and the grant name the engines this server can pull (#3577): ' . json_encode(array_values(array_unique($transferURLs))),
+    [
+        RSP_URL . '/api/v1/imagetransfer/41?engines=partclone,wim',
+        RSP_URL . '/api/v1/imagetransfer?engines=partclone,wim',
+    ] === array_values(array_unique((function (array $urls) {
+        sort($urls);
+        return $urls;
+    })($transferURLs)))
+);
+$t->check(
     'pick: the link is requested and auto, keeps the source enabled flag, and is new',
     $imageID === (int)$link['riLocalImageID'] && 41 === (int)$link['riRemoteImageID'] && 'win11' === $link['riRemoteName']
     && 1 === (int)$link['riAuto'] && 1 === (int)$link['riPullRequested'] && 1 === (int)$link['riWasEnabled'] && 'new' === $link['riState']
     && null === $link['riLastSuccess']
 );
+$t->check('pick: no local generation is recorded, so files in the folder stop the first pull (#3647)', null === $link['riLocalGeneration']);
 $assoc = rpfRow($pdo, "SELECT * FROM imageGroupAssoc WHERE igaImageID = $imageID");
 $t->check('pick: the image replicates like any image (imageReplicate keeps its default, 1)', 1 === (int)$img['imageReplicate']);
 $t->check('pick: the storage group is associated and primary', 1 === (int)($assoc['igaStorageGroupID'] ?? 0) && 1 === (int)($assoc['igaPrimary'] ?? 0));
@@ -937,9 +1030,22 @@ $t->check('setauto: clears the auto flag', 202 === $status && 0 === (int)rpfRow(
 $pdo->exec("UPDATE remoteImages SET riPullRequested = 0 WHERE riID = $linkID");
 list($status) = $call('pullnowPost', ['link' => $linkID]);
 $t->check('pullnow: asks for a pull at the next pass', 202 === $status && 1 === (int)rpfRow($pdo, "SELECT riPullRequested FROM remoteImages WHERE riID = $linkID")['riPullRequested']);
+$t->check(
+    'setauto and pullnow do not record a local generation: only accept does (#3647)',
+    null === rpfRow($pdo, "SELECT riLocalGeneration FROM remoteImages WHERE riID = $linkID")['riLocalGeneration']
+);
 $pdo->exec("UPDATE remoteImages SET riState = 'conflict', riPullRequested = 0 WHERE riID = $linkID");
 list($status) = $call('pullnowPost', ['link' => $linkID]);
 $t->check('pullnow: a conflict is not pulled until the source copy is accepted', 409 === $status && 0 === (int)rpfRow($pdo, "SELECT riPullRequested FROM remoteImages WHERE riID = $linkID")['riPullRequested']);
+$pdo->exec("UPDATE remoteImages SET riLastSuccess = NULL WHERE riID = $linkID");
+list($status) = $call('acceptPost', ['link' => $linkID]);
+$l = rpfRow($pdo, "SELECT * FROM remoteImages WHERE riID = $linkID");
+$t->check('accept: before the first pull no verified file list is needed', 202 === $status && 'idle' === $l['riState'] && 1 === (int)$l['riPullRequested']);
+$t->check(
+    'accept: before the first pull it records generation 0, not NULL, so the pull may replace the files (#3647)',
+    '0' === (string)$l['riLocalGeneration'] && \FOG\Service\RemotePull::mayReplace($l)
+);
+$pdo->exec("UPDATE remoteImages SET riState = 'conflict', riPullRequested = 0, riLastSuccess = '2026-01-01 00:00:00' WHERE riID = $linkID");
 list($status) = $call('acceptPost', ['link' => $linkID]);
 $t->check('accept: a local copy with no verified file list is refused', 409 === $status);
 $gen1 = ['A.img' => str_repeat('a1', 40)];
@@ -1141,6 +1247,11 @@ list($status, $body) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
 $members = $inGroup('lab');
 $t->check('pull group imports the group and its hosts, as members: ' . json_encode([$status, $body, $members]), 202 === $status && ['pc1', 'pc2'] === $members && 2 === $count('hosts'));
 $t->check(
+    'pull group marks the new group and hosts as imported without changing the import result',
+    'imported' === $pdo->query("SELECT `groupExportOrigin` FROM `groups` WHERE `groupName` = 'lab'")->fetchColumn()
+    && ['imported', 'imported'] === $pdo->query('SELECT `hostExportOrigin` FROM `hosts` ORDER BY `hostID`')->fetchAll(\PDO::FETCH_COLUMN)
+);
+$t->check(
     'pull group does not warn that the hosts it imported are unknown',
     false === strpos((string)($body['msg'] ?? ''), 'Skipped unknown hosts')
 );
@@ -1243,7 +1354,7 @@ $t->check('a group the source does not have imports nothing', 404 === $status &&
 
 // A new group must get members from host rows that were imported. A name
 // match in the group export must not enroll an existing, different host.
-$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostDesc`) VALUES (81, 'pc1', 'receiver host')");
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostDesc`, `hostExportOrigin`) VALUES (81, 'pc1', 'receiver host', 'local')");
 $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (81, '02:00:00:00:89:02', 1)");
 $pdo->exec("INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (81, 72)");
 $world->exports = $exported;
@@ -1252,6 +1363,8 @@ $t->check(
     'pull group only associates newly imported hosts, preserving the existing host membership',
     202 === $status && ['pc2'] === $inGroup('lab') && ['pc1'] === $inGroup('lab2')
 );
+$t->check('a pull conflict does not change the existing host origin',
+    'local' === $pdo->query('SELECT `hostExportOrigin` FROM `hosts` WHERE `hostID` = 81')->fetchColumn());
 $pdo->exec('DELETE FROM `groupMembers`');
 $pdo->exec('DELETE FROM `hostMAC`');
 $pdo->exec('DELETE FROM `hosts`');
@@ -1377,14 +1490,22 @@ $t->check('test: it changes nothing else here: the server row and the counts of 
 $world->exportDenied = ['host'];
 list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
-    'test: a token that cannot read hosts warns that Pull group needs host.view',
-    200 === $status && 'warn' === ($levels($body)[3] ?? '') && false !== strpos($texts($body), 'host.view')
+    'test: a token that cannot read hosts warns and names every action that needs host.view',
+    200 === $status && 'warn' === ($levels($body)[3] ?? '') && 'The token cannot read host.view. '
+        . 'Pull group, Apply source export, Scheduled Apply and Compare hosts need it.' === ($body['data'][3]['message'] ?? '')
 );
 $hostCheck = $body['data'][3] ?? [];
 $t->check(
     'test: the host.view step is on the source and links to its user list',
     'source' === ($hostCheck['side'] ?? '') && '' !== ($hostCheck['fix'] ?? '')
     && RSP_URL . '/management/index.php?node=user&sub=list' === ($hostCheck['link'] ?? '')
+);
+$world->exportDenied = ['group'];
+list($status, $body) = $call('testServer', [], ['id' => 9]);
+$t->check(
+    'test: a token that cannot read groups warns and names every action that needs group.view',
+    200 === $status && 'warn' === ($levels($body)[2] ?? '') && 'The token cannot read group.view. '
+        . 'Show source groups, Pull group, Apply source export, Scheduled Apply and Compare hosts need it.' === ($body['data'][2]['message'] ?? '')
 );
 $world->exportDenied = [];
 RspPage::$pin = RSP_PIN_B;
@@ -1431,7 +1552,9 @@ $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORIMA
 \FOG\Base\FOGBase::clearSettingsCache();
 $pdo->exec('DELETE FROM `remoteServers` WHERE `rsID` = 9');
 
-// The page markup: every button follows the repo's colors and sides.
+// The page markup: every button follows the repo's colors and sides. The add
+// card shows only to a user who may add.
+$setPerms(['remoteserver.view', 'remoteserver.create']);
 ob_start();
 efdRequest('remoteserver', '', []);
 $page = new RspPage();
@@ -1468,5 +1591,45 @@ $t->check(
     'the refused rename changed nothing',
     'dupsrvB' === $pdo->query('SELECT `rsName` FROM `remoteServers` WHERE `rsID` = 22')->fetchColumn()
 );
+
+$pdo->prepare(
+    'INSERT INTO remoteServers (rsID, rsName, rsURL, rsPin, rsTokenCipher) VALUES (23, ?, ?, ?, ?)'
+)->execute(['apply fixture', RSP_URL, RSP_PIN_A, RemoteSecret::encrypt(RPF_API_TOKEN)]);
+$sourceId = str_repeat('b', 32);
+$requested = [];
+$schedule = ['id' => 23, 'interval' => 15, 'site' => 0, 'hosts' => '0', 'groups' => '1', 'enabled' => '1'];
+ImagePull::$fetcher = static function ($url, $options, $receive) use (&$requested, $sourceId) {
+    $path = (string)parse_url($url, PHP_URL_PATH);
+    $requested[$path] = $options[CURLOPT_PINNEDPUBLICKEY] ?? null;
+    $rows = $path === '/fog/api/v2' . V2PeerExport::pathOf('group')
+        ? [['id' => 81, 'name' => 'apply fixture group']] : [];
+    $receive((string)json_encode([
+        'version' => V2PeerExport::VERSION, 'serverId' => $sourceId, 'data' => $rows,
+        'page' => ['total' => count($rows), 'returned' => count($rows), 'nextCursor' => null],
+    ]), 200);
+    return ['status' => 200, 'error' => '', 'errno' => 0, 'headers' => []];
+};
+$setPerms(['remoteserver.view']);
+list($denied) = $call('applyexportPost', ['id' => 23]);
+$t->check('apply denies a viewer before contacting the source', 403 === $denied && [] === $requested);
+list($denied) = $call('saveapplyschedulePost', $schedule);
+$t->check('a viewer cannot create a schedule', 403 === $denied);
+$setPerms(['remoteserver.edit', 'group.create']);
+list($premature) = $call('saveapplyschedulePost', $schedule);
+$t->check('a schedule cannot be enabled before manual Apply', 409 === $premature && [] === $requested);
+list($status, $body) = $call('applyexportPost', ['id' => 23]);
+$t->check(
+    'apply reads all five exports with the confirmed pin and binds the imported group',
+    202 === $status && 1 === ($body['created'] ?? null)
+    && count($requested) === count(V2PeerExport::KEYS)
+    && ['sha256//' . RSP_PIN_A] === array_values(array_unique($requested))
+    && 'imported' === $pdo->query("SELECT groupExportOrigin FROM `groups` WHERE groupName = 'apply fixture group'")->fetchColumn()
+    && $sourceId === $pdo->query('SELECT rapServerID FROM remoteApplyPeers WHERE rapRemoteID = 23')->fetchColumn()
+);
+list($badGroups) = $call('saveapplyschedulePost', $schedule + ['groupsids' => '81, nope']);
+list($saved) = $call('saveapplyschedulePost', $schedule + ['groupsids' => '81, 81']);
+$t->check('the schedule page validates group IDs and accepts a previously applied pairing',
+    400 === $badGroups && 202 === $saved
+    && 1 === (int)$pdo->query('SELECT rasEnabled FROM remoteApplySchedules WHERE rasRemoteID=23')->fetchColumn());
 
 $t->finish();

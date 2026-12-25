@@ -102,14 +102,29 @@
         });
     }
 
-    $.registerListPage({
+    // Multi-Cast makes one session of one image. FOG refuses a WIM image.
+    var multicast = $('.btn-actionbox .quicktask');
+    var table = $.registerListPage({
         order: [
             [0, 'asc']
         ],
         columns: columns,
         rowId: 'id',
-        columnDefs: columnDefs
+        columnDefs: columnDefs,
+        onSelect: function(selected) {
+            multicast.prop('disabled', selected.count() !== 1 || selected.data()[0].engine === 'wim');
+        }
     });
+    if (multicast.length) {
+        var openSession = $.registerSessionCreate();
+        multicast.on('click', function(e) {
+            e.preventDefault();
+            var row = table.rows({selected: true}).data()[0];
+            if (row) {
+                openSession(row.id, row.name + ' - (' + row.id + ')');
+            }
+        });
+    }
     $('.imagepath-input').on('keyup change blur focus focusout', function(e) {
         var start = this.selectionStart,
             end = this.selectionEnd;
@@ -117,22 +132,7 @@
         this.setSelectionRange(start,end);
         e.preventDefault();
     });
-    if (!$('.imagepath-input').val()) {
-        $('.imagename-input').on('keyup change blur focus focusout', function(e) {
-            $('.imagepath-input').val(this.value).trigger('change');
-        });
-    }
     $('.slider').slider();
-    $('#create-form').initImageFormUI();
-    var image = $('#image'),
-        path = $('#path');
-    if (!path.val()) {
-        $(image).mirror(path, /[^\w+\/\.-]/g);
-    }
-    path.on('change', function(e) {
-        var start = this.selectionStart,
-            end = this.selectionEnd;
-        this.value = this.value.replace(/[^\w+\/\.-]/g, '');
-        this.setSelectionRange(start, end);
-    });
+    // The path follows the name until the user changes the path.
+    $('#image').mirror('#path', /[^\w+\/\.-]/g);
 })(jQuery);

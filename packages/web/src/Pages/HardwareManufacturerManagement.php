@@ -448,10 +448,9 @@ class HardwareManufacturerManagement extends FOGPage
     public function hardwaremanufacturerGeneralPost()
     {
         self::checkAuthAndCSRF();
-        $this->obj->set(
-            'name',
-            trim((string)filter_input(INPUT_POST, 'hardwaremanufacturer'))
-        );
+        $name = trim((string)filter_input(INPUT_POST, 'hardwaremanufacturer'));
+        HardwareManufacturer::assertRenamable($this->obj->get('id'), $name);
+        $this->obj->set('name', $name);
     }
     /**
      * Displays the Aliases tab: the aliases of the manufacturer, and the
@@ -463,18 +462,27 @@ class HardwareManufacturerManagement extends FOGPage
     {
         $this->headerData = [_('Alias')];
         $this->attributes = [[]];
+        // Add alias posts to sub=addalias, which needs create, and Remove
+        // selected to sub=deletealias, which needs delete. Neither needs edit.
+        $mayAdd = self::mayPost($this->node, 'addalias');
+        $mayRemove = self::mayPost($this->node, 'deletealias');
         // Add is emitted first: of two bare float-end siblings the first
         // lands rightmost, and the destructive button sits on the left.
-        $buttons = self::makeButton(
-            'hardwaremanufacturer-alias-add',
-            _('Add alias'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'hardwaremanufacturer-alias-remove',
-            _('Remove selected'),
-            'btn btn-danger float-start'
-        );
+        $buttons = '';
+        if ($mayAdd) {
+            $buttons .= self::makeButton(
+                'hardwaremanufacturer-alias-add',
+                _('Add alias'),
+                'btn btn-primary float-end'
+            );
+        }
+        if ($mayRemove) {
+            $buttons .= self::makeButton(
+                'hardwaremanufacturer-alias-remove',
+                _('Remove selected'),
+                'btn btn-danger float-start'
+            );
+        }
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-body">';
         echo '<p>'
@@ -496,58 +504,62 @@ class HardwareManufacturerManagement extends FOGPage
         echo '</div>';
         // Outside any form: the modal posts through the page script.
         echo '<div class="card-footer">';
-        echo self::makeModal(
-            'hardwaremanufacturer-alias-modal',
-            '<h4 class="modal-title">' . \Initiator::e(_('Add an alias'))
-            . '</h4>',
-            self::makeInput(
-                'form-control',
-                'hardwaremanufacturer-alias',
-                _('Alias'),
-                'text',
-                'hardwaremanufacturer-alias',
+        if ($mayAdd) {
+            echo self::makeModal(
+                'hardwaremanufacturer-alias-modal',
+                '<h4 class="modal-title">' . \Initiator::e(_('Add an alias'))
+                . '</h4>',
+                self::makeInput(
+                    'form-control',
+                    'hardwaremanufacturer-alias',
+                    _('Alias'),
+                    'text',
+                    'hardwaremanufacturer-alias',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    HardwareModelMatcher::MAX_LENGTH,
+                    'spellcheck="false"'
+                ),
+                self::makeButton(
+                    'hardwaremanufacturer-alias-cancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'hardwaremanufacturer-alias-commit',
+                    _('Add'),
+                    'btn btn-primary float-end'
+                ),
                 '',
-                false,
-                false,
-                -1,
-                HardwareModelMatcher::MAX_LENGTH,
-                'spellcheck="false"'
-            ),
-            self::makeButton(
-                'hardwaremanufacturer-alias-cancel',
-                _('Cancel'),
-                'btn btn-outline-secondary float-start',
-                'data-bs-dismiss="modal"'
-            )
-            . self::makeButton(
-                'hardwaremanufacturer-alias-commit',
-                _('Add'),
-                'btn btn-primary float-end'
-            ),
-            '',
-            'primary'
-        );
+                'primary'
+            );
+        }
         // Its own confirm modal: the shared #deleteModal of this page
         // deletes the manufacturer, and $.confirmDelete would unbind the
         // General tab's delete button from it.
-        echo self::makeModal(
-            'hardwaremanufacturer-alias-delete-modal',
-            _('Confirm delete'),
-            '<p>' . _('This cannot be undone.') . '</p>',
-            self::makeButton(
-                'hardwaremanufacturer-alias-delete-cancel',
-                _('Cancel'),
-                'btn btn-outline-secondary float-start',
-                'data-bs-dismiss="modal"'
-            )
-            . self::makeButton(
-                'hardwaremanufacturer-alias-delete-confirm',
-                _('Delete {0} selected'),
-                'btn btn-outline-secondary float-end'
-            ),
-            '',
-            'danger'
-        );
+        if ($mayRemove) {
+            echo self::makeModal(
+                'hardwaremanufacturer-alias-delete-modal',
+                _('Confirm delete'),
+                '<p>' . _('This cannot be undone.') . '</p>',
+                self::makeButton(
+                    'hardwaremanufacturer-alias-delete-cancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'hardwaremanufacturer-alias-delete-confirm',
+                    _('Delete {0} selected'),
+                    'btn btn-outline-secondary float-end'
+                ),
+                '',
+                'danger'
+            );
+        }
         echo '</div>';
         echo '</div>';
     }
@@ -620,7 +632,9 @@ class HardwareManufacturerManagement extends FOGPage
         $source = [
             'sysproduct' => _('System product'),
             'sysversion' => _('System version'),
-            'mbproductname' => _('Board product name')
+            'mbproductname' => _('Board product name'),
+            'sysserial' => _('Serial number'),
+            'caseasset' => _('Asset tag')
         ];
         $mode = [
             'exact' => _('Equals'),
@@ -735,6 +749,7 @@ class HardwareManufacturerManagement extends FOGPage
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
             }
+            HardwareManufacturerAlias::assertWritable($this->obj->get('id'));
             $alias = (new HardwareManufacturerAlias())
                 ->plainInsert()
                 ->set('manufacturerID', (int)$this->obj->get('id'))

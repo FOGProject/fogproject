@@ -19,6 +19,7 @@ use FOG\Base\FOGPage;
 use FOG\Exception\ServerFault;
 use FOG\Items\APIToken;
 use FOG\Items\OAuthClient;
+use FOG\Items\Site;
 use FOG\Items\User;
 use FOG\Managers\APITokenManager;
 use FOG\Managers\OAuthClientManager;
@@ -107,6 +108,9 @@ class UserManagement extends FOGPage
         $display = filter_input(INPUT_POST, 'display');
 
         $labelClass = 'col-sm-3 col-form-label';
+        // An API-only account takes no password, so nothing of one posts.
+        $takesPassword = ['apionly' => 'unchecked'];
+        $passwordWhen = self::fieldWhen($takesPassword, [], $takesPassword);
 
         $fields = [
             self::makeLabel(
@@ -171,6 +175,7 @@ class UserManagement extends FOGPage
                 . '" requirements="'
                 . _(self::getSetting(PasswordPolicy::HELP))
                 . '"'
+                . $passwordWhen
             )
             . '</div>',
             self::makeLabel(
@@ -192,7 +197,7 @@ class UserManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                'beEqualTo="password"'
+                'beEqualTo="password"' . $passwordWhen
             )
             . '</div>',
             self::makeLabel(
@@ -224,8 +229,8 @@ class UserManagement extends FOGPage
              * the same end state reached through a window in which the
              * password chosen here is a working login nobody is watching.
              *
-             * Ticking this hides the password fields above (fog.user.add.js)
-             * and addPost() generates an unusable random one instead. It is
+             * Ticking this hides and disables the password fields above (their
+             * fieldWhen() rule) and addPost() generates an unusable random one instead. It is
              * NOT left blank: uPass is NOT NULL, and User::set() bcrypts
              * whatever it is handed -- so an empty string becomes a VALID
              * hash OF the empty string, which password_verify('', ...)
@@ -254,12 +259,13 @@ class UserManagement extends FOGPage
                 -1,
                 (isset($_POST['apionly']) ? 'checked' : '')
             )
-            // Revealed by fog.user.add.js when the box is ticked, in place
-            // of the password rows it hides. Says where the credential
+            // Shown when the box is ticked, in place of the password rows
+            // that then hide. Says where the credential
             // actually comes from, because the answer is not on this form:
             // tokens are issued from the user's API tab or FOG
             // Configuration -> API Tokens, after the account exists.
-            . '<div class="form-text d-none" id="apionly-password-note">'
+            . '<div class="form-text d-none" id="apionly-password-note"'
+            . self::fieldWhen(['apionly' => 'checked']) . '>'
             . _('No password is needed. Issue this account a token from its '
                 . 'API tab, or from FOG Configuration &rarr; API Tokens, '
                 . 'once it has been created.')
@@ -356,6 +362,7 @@ class UserManagement extends FOGPage
         }
 
         $serverFault = false;
+        $User = null;
         try {
             if (!preg_match($userPat, $user)) {
                 throw new \Exception($userErr);
@@ -363,6 +370,13 @@ class UserManagement extends FOGPage
             $policyError = $generated ? null : PasswordPolicy::error($password);
             if (null !== $policyError) {
                 throw new \Exception($policyError);
+            }
+            // The confirm field is required while the account takes a
+            // password. It is not a column, so no model rule can name it.
+            if (!$apionly
+                && '' === trim((string)filter_input(INPUT_POST, 'password_name'))
+            ) {
+                throw new \Exception(_('Confirm the password.'));
             }
             $exists = (new UserManager())
                 ->exists($user);
@@ -381,16 +395,12 @@ class UserManagement extends FOGPage
                 ->set('apionly', $apionly)
                 ->set('type', 0)
                 ->set('token', $token);
-            if (!self::savePlainInsert($User, _('Add user failed!'))) {
-                $serverFault = true;
-                throw new \Exception(_('Add user failed!'));
-            }
-            $this->siteAddPost('user', $User);
+            $this->saveNewWithSite('user', $User, _('Add user failed!'));
             $code = HTTPResponseCodes::HTTP_CREATED;
             $hook = 'USER_ADD_SUCCESS';
             $msg = json_encode(
                 [
-                    'msg' => _('User added!'),
+                    'msg' => trim(_('User added!') . ' ' . Site::unsitedNote()),
                     'title' => _('User Create Success'),
                     'id' => $User->get('id')
                 ]
@@ -410,16 +420,17 @@ class UserManagement extends FOGPage
                 ]
             );
         }
-        $this->jsonHookResponse(
-            [
-                'User' => &$User,
-                'hook' => &$hook,
-                'code' => &$code,
-                'msg' => &$msg,
-                'serverFault' => &$serverFault
-            ],
-            $hook
-        );
+        $args = [
+            'User' => &$User,
+            'hook' => &$hook,
+            'code' => &$code,
+            'msg' => &$msg,
+            'serverFault' => &$serverFault
+        ];
+        self::$HookManager->processEvent($hook, $args);
+        // The Create New window on a Site page reads the new id from here.
+        $msg = self::attachCreatedObject($msg, $User);
+        $this->jsonSend($code, $msg);
     }
     /**
      * User general div element.
@@ -1378,7 +1389,8 @@ class UserManagement extends FOGPage
                     . 'an agent credential. host.* does not include them.')
                 . '</small></div></div>';
             $createBody .= '<div class="row mb-3 d-none" '
-                . 'id="newclientscopes-row">';
+                . 'id="newclientscopes-row"'
+                . self::fieldWhen(['newclientmode-custom' => 'checked']) . '>';
             // The grid is wide, so it takes a row of its own.
             $createBody .= '<div class="col-12">'
                 . '<div class="form-label fw-bold">'
@@ -2396,18 +2408,13 @@ class UserManagement extends FOGPage
         $this->assocPost('addRole', 'removeRole');
         // assocPost only mutates the in-memory list; the save happens in
         // editPost after this returns, so throwing here aborts the change.
-        $adminRemains = Authorization::adminExistsGiven(
+        Authorization::assertAdminRemains(
             [
                 'userRoles' => [
                     (int)$this->obj->get('id') => (array)$this->obj->get('roles')
                 ]
             ]
         );
-        if (!$adminRemains) {
-            throw new \Exception(
-                _('This change would leave no user with administrator access.')
-            );
-        }
     }
     /**
      * Present the user groups tab.
@@ -2433,18 +2440,13 @@ class UserManagement extends FOGPage
         $this->assocPost('addGroup', 'removeGroup');
         // assocPost only mutates the in-memory list; the save happens in
         // editPost after this returns, so throwing here aborts the change.
-        $adminRemains = Authorization::adminExistsGiven(
+        Authorization::assertAdminRemains(
             [
                 'userGroups' => [
                     (int)$this->obj->get('id') => (array)$this->obj->get('usergroups')
                 ]
             ]
         );
-        if (!$adminRemains) {
-            throw new \Exception(
-                _('This change would leave no user with administrator access.')
-            );
-        }
     }
     /**
      * Enable user to edit a user.

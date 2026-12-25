@@ -281,11 +281,32 @@
   function buildMulticast(pane) {
     var columns = [
         {data: 'name'},
+        {data: 'imagename'},
         {data: 'clients'},
         {data: 'starttime'},
-        {data: 'taskstatename'}
+        {data: 'taskstatename'},
+        {data: 'percent'}
       ],
       columnDefs = [
+        {
+          // Empty for an image the user cannot see.
+          render: function(data, type, row) {
+            if (type !== 'display') {
+              return data;
+            }
+            return data
+              ? '<a href="../management/index.php?node=image&sub=edit&id='
+                + parseInt(row.imageid, 10) + '">' + $.escapeHtml(data) + '</a>'
+              : '';
+          },
+          targets: 1
+        },
+        {
+          render: function(data, type) {
+            return type !== 'display' ? data : taskProgressBar(data, data);
+          },
+          targets: 5
+        },
         {
           render: function(data, type, row) {
             if (type !== 'display') {
@@ -300,7 +321,7 @@
               + fogMulticastClients(data, row.expectedClients)
               + '</a>';
           },
-          targets: 1
+          targets: 2
         },
         {
           render: function(data, type, row) {
@@ -312,9 +333,18 @@
                   + $.escapeHtml(row.unclaimed) + '</span>'
                 : '');
           },
-          targets: 3
+          targets: 4
         }
       ];
+    // The page draws the Site column only when the server has sites.
+    if ($('#active-multicast-table thead th').length > columns.length) {
+      columns.push({
+        data: 'sitename',
+        orderable: false,
+        searchable: false,
+        render: $.fn.dataTable.render.text()
+      });
+    }
     return $('#active-multicast-table').registerTable(paneOnSelect(pane), {
       // Several sessions can be canceled at once; Request PIN needs exactly one.
       select: {style: 'multi+shift'},
@@ -329,6 +359,18 @@
         url: '../management/index.php?node=' + Common.node + '&sub=getActiveMulticastTasks',
         type: 'post'
       }
+    });
+  }
+
+  // Create session (the button and its dialog exist only for a user who may
+  // create one).
+  if ($('#task-session-create').length) {
+    var openSession = $.registerSessionCreate(function() {
+      panes.multicast.table.draw(false);
+    });
+    $('#multicast').on('click', '#task-session-create', function(e) {
+      e.preventDefault();
+      openSession();
     });
   }
 
@@ -400,8 +442,6 @@
         Number(form.data('maxMinutes'))
       ),
       shown = FogBootPinLifetime.describe(result, form.data());
-    // "Expires at" replaces the number and the unit.
-    $('#boot-pin-amount, #boot-pin-unit').prop('disabled', expiresAt !== '');
     $('#boot-pin-preview').text(shown.text).toggleClass('text-danger', shown.error);
     $('#boot-pin-submit').prop('disabled', shown.error || pinBusy);
     return result;
@@ -419,7 +459,7 @@
   function showPinRequestState() {
     $('#boot-pin-amount').val('');
     $('#boot-pin-unit').val('minutes');
-    $('#boot-pin-expires-at').val('');
+    $('#boot-pin-expires-at').val('').trigger('change');
     $('#boot-pin-value').val('');
     $('#boot-pin-expires').text('');
     $('#boot-pin-result').addClass('d-none');
@@ -612,7 +652,10 @@
   function recentRunTarget(row) {
     var hostId = row ? parseInt(row.hostid, 10) : 0,
       typeId = row ? parseInt(row.typeID, 10) : 0;
-    if (!hostId || !typeId) {
+    // The task types this user may run again (TaskManagement::_recentPane()).
+    var runTypes = String($('#recent-run-config').attr('data-types') || '')
+      .split(',').map(Number);
+    if (!hostId || !typeId || runTypes.indexOf(typeId) < 0) {
       return null;
     }
     return {
@@ -816,6 +859,14 @@
               String(data || '').replace(/\s+/g, ' ').trim()
             );
           },
+          // Responsive takes the columns in order of priority and folds every
+          // column after the first that does not fit. This one comes first and
+          // stays on one line, so a long report folded the whole grid down to
+          // Time (#3745). The cap limits only what the column asks for: a
+          // drag can still make it wider.
+          createdCell: function(td) {
+            td.style.maxWidth = '30rem';
+          },
           targets: 5
         }
       ],
@@ -843,10 +894,12 @@
   // viewport, and a FOS report carries the script it came from and the
   // arguments it was passed, which is exactly what someone reading it needs.
   function showLogDetail(row) {
+    // Time is the server's formatted value, as the grid cell shows it: the
+    // row's own `logtime` is the sortable string.
     var badge = {error: 'bg-danger', warning: 'bg-warning text-dark'},
       $dl = $('#task-log-detail'),
       pairs = [
-        ['Time', $.escapeHtml(row.logtime || '')],
+        ['Time', $.escapeHtml(row.logtime__display || row.logtime || '')],
         ['Host', row.hostid ?
           '<a href="../management/index.php?node=host&sub=edit&id=' + row.hostid + '">' + $.escapeHtml(row.hostname || '') + '</a>' :
           (row.hostLabel ?
@@ -899,7 +952,8 @@
   function bindPaneButtons(pane) {
     var $pane = $('#' + pane.id),
       cancelSelected = $pane.find('.cancel-selected');
-    if (!cancelSelected.length) {
+    // Not Cancel Selected: a user who may not cancel gets the toggle alone.
+    if (!$pane.find('.reload-toggle').length) {
       return; // Recent has no action footer.
     }
     cancelSelected.prop('disabled', true);
@@ -1114,44 +1168,10 @@
           $('.task-name').text(taskName);
           // END: Hide modal loading
 
-          var hostDeployForm = '#host-deploy-form',
-            minutes = $('#cronMin', $(hostDeployForm)),
-            hours = $('#cronHour', $(hostDeployForm)),
-            dom = $('#cronDom', $(hostDeployForm)),
-            month = $('#cronMonth', $(hostDeployForm)),
-            dow = $('#cronDow', $(hostDeployForm));
+          var hostDeployForm = '#host-deploy-form';
           Common.iCheck('#task-form-holder input');
+          $.wireTaskSchedule($(hostDeployForm));
 
-          $('#checkdebug').on('change', function(e) {
-            if (!this.checked) {
-              return;
-            }
-            $('.hideFromDebug,.delayedinput,.croninput').addClass('d-none');
-            $('.instant').prop('checked', true).trigger('change');
-          }).on('change', function(e) {
-            if (this.checked) {
-              return;
-            }
-            $('.hideFromDebug').removeClass('d-none');
-          });
-          $('input[name="scheduleType"]').on('change', function(e) {
-            // A scheduled task cannot carry Update firmware first.
-            $('#firmwarefirst', $(hostDeployForm)).prop('disabled', this.value !== 'instant');
-            switch (this.value) {
-              case 'instant':
-                $('.delayedinput,.croninput').addClass('d-none');
-                break;
-              case 'single':
-                $('.delayedinput').removeClass('d-none');
-                $('.croninput').addClass('d-none');
-                $('#delayedinput').datetimepicker('show');
-                break;
-              case 'cron':
-                $('.delayedinput').addClass('d-none');
-                $('.croninput').removeClass('d-none');
-                break;
-            }
-          });
           $('#tasking-send').on('click', function(e) {
             e.stopImmediatePropagation();
             $(hostDeployForm).processForm(function(err) {
@@ -1164,18 +1184,6 @@
           taskModal.on('hidden.bs.modal', function(e) {
             $(hostDeployForm).remove();
             $('#task-form-holder').empty();
-          });
-          $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
-          $('.fogcron').cron({
-            initial: '* * * * *',
-            onChange: function() {
-              var vals = $(this).cron('value').split(' ');
-              minutes.val(vals[0]);
-              hours.val(vals[1]);
-              dom.val(vals[2]);
-              month.val(vals[3]);
-              dow.val(vals[4]);
-            }
           });
         },
         error: function(jqXHR, textStatus, errorThrown) {

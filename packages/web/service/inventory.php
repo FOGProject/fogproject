@@ -45,7 +45,9 @@ define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
 header('Content-Type: text/plain');
-// The client base64-encodes every value, so decode (and sanitize) the
+// The observation uses the raw scalar POST field.
+unset($_POST['sbstate'], $_GET['sbstate']);
+// The client base64-encodes inventory values, so decode (and sanitize) the
 // request up front before any field is read. stripAndDecode() takes the
 // array by reference and decodes it in place, so run it on both sources
 // that FOGCore::requestParam() reads.
@@ -60,6 +62,11 @@ try {
     // host.
     FOGCore::getHostItem(false);
     if (!FOGCore::$Host->isValid()) {
+        throw new \Exception(_('Invalid Host'));
+    }
+    // A MAC alone writes nothing to a temporary maintenance host (#3146),
+    // inside the registration window too. Its report goes to firmware.php.
+    if (FOGCore::$Host->isMaintenanceOnly()) {
         throw new \Exception(_('Invalid Host'));
     }
     // The report token of the host's task (#2549). Before the register-mode
@@ -229,6 +236,10 @@ try {
     // boot time. Canonicalize on write so the stored value compares
     // reliably with what iPXE reports (see SmbiosIdentity::canonicalize).
     $identifierFields = ['sysuuid', 'sysserial', 'mbserial'];
+    // Whether the post reports hardware: any value that is not blank and is
+    // not one of the tags a person gives.
+    $reported = false;
+    $reportedValues = [];
     foreach ($allowedFields as $field) {
         if (!FOGCore::hasRequestParam($field)) {
             continue;
@@ -246,7 +257,11 @@ try {
             }
             $value = $memSerials;
         }
+        $reported = $reported
+            || (!in_array($field, ['primaryUser', 'other1', 'other2'], true)
+            && '' !== trim((string)$value));
         $Inventory->set($field, $value);
+        $reportedValues[$field] = (string)$value;
     }
     // hdinfo is a compound string that is parsed out into separate columns.
     if (FOGCore::hasRequestParam('hdinfo')) {
@@ -291,12 +306,18 @@ try {
             ->set('hdmodel', $hdmodel)
             ->set('hdfirmware', $hdfirmware)
             ->set('hdserial', $hdserial);
+        $reported = $reported || '' !== $hdmodel . $hdfirmware . $hdserial;
+        $reportedValues += ['hdmodel' => $hdmodel, 'hdfirmware' => $hdfirmware, 'hdserial' => $hdserial];
     }
     if (!$Inventory->save()) {
         Audit::markOutcome(Audit::FAILED, 'inventory save failed');
         throw new \Exception(
             _('Failed to create inventory for this host')
         );
+    }
+    // Also when no value changed: the computer reported its hardware now.
+    if ($reported) {
+        Inventory::recordCollected((int)FOGCore::$Host->get('id'), true, $reportedValues);
     }
     // The model of the host, from the strings now stored (#2651). Only here,
     // after the save succeeded: a post the token gate refused threw above.
@@ -310,26 +331,12 @@ try {
             'sysproduct' => (string)$Inventory->get('sysproduct'),
             'sysversion' => (string)$Inventory->get('sysversion'),
             'mbproductname' => (string)$Inventory->get('mbproductname'),
+            'sysserial' => (string)$Inventory->get('sysserial'),
+            'caseasset' => (string)$Inventory->get('caseasset'),
         ],
         Audit::SOURCE_ANONYMOUS
     );
-    // The Secure Boot state FOS read on the way through (#3176), for the same
-    // host and after the same save. Raw POST, as secureboot.report.php reads
-    // it: stripAndDecode() above would try to base64-decode the plain word.
-    // An older FOS sends none, and the last observation stays. Only the
-    // observed pair is written, never the enrollment fields. Advisory only
-    // (ADR 0029).
-    $sbState = SecureBootState::fromFosReport(filter_input(INPUT_POST, 'sbstate'));
-    if (SecureBootState::UNKNOWN !== $sbState) {
-        (new HostManager())->update(
-            ['id' => (int)FOGCore::$Host->get('id')],
-            '',
-            [
-                'sbstate' => $sbState,
-                'sbstatetime' => FOGCore::niceDate()->format('Y-m-d H:i:s'),
-            ]
-        );
-    }
+    SecureBootState::recordFosObservation(FOGCore::$Host);
     echo _('Done');
 } catch (\Exception $e) {
     echo Initiator::e($e->getMessage());

@@ -8,6 +8,7 @@
 use FOG\Auth\Authorization;
 use FOG\Base\FOGCore;
 use FOG\Util\UpdateInformation;
+use FOG\Util\VersionLabel;
 
 require '../commons/base.inc.php';
 
@@ -40,6 +41,15 @@ $versions = UpdateInformation::cached(
         return is_array($value) && !in_array('', $value, true);
     }
 );
+$commits = UpdateInformation::cached(
+    'channel-commits',
+    static function () {
+        return UpdateInformation::channelCommits([UpdateInformation::class, 'fetchUpstream']);
+    },
+    static function ($value) {
+        return is_array($value) && $value !== [];
+    }
+);
 foreach ($versions as $channel => $version) {
     $status = '';
     if ($version !== null && $version !== '') {
@@ -63,8 +73,12 @@ foreach ($versions as $channel => $version) {
     $rows[] = [
         'channel' => $labels[$channel],
         'key' => $version === null ? null : UpdateInformation::comparisonKey($version, $channel),
-        'version' => $version === '' ? _('Unavailable') : ($version ?? _('Not published')),
+        'version' => $version === ''
+            ? _('Unavailable')
+            : ($version === null ? _('Not published') : VersionLabel::label($version, $channel)),
+        'commit' => $version === '' || $version === null ? '' : ($commits[$channel] ?? ''),
         'status' => $status,
+        'command' => UpdateInformation::updateCommand($channel),
     ];
 }
 echo json_encode(['rows' => $rows]);

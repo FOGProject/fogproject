@@ -159,6 +159,8 @@ $pdo->exec('ALTER TABLE hostFactState ADD CONSTRAINT fk_hostFactState_hfsHostID'
 $pdo->exec("INSERT INTO hostFactState (hfsHostID,hfsKind,hfsHash) VALUES (101,'hardware','synthetic')");
 $pdo->exec("INSERT INTO scheduledTasks (stType,stTaskTypeID,stGroupHostID,stIsGroup)"
     . " VALUES ('C',1,101,'0'),('C',1,101,'1')");
+$pdo->exec("UPDATE hosts SET hostExportOrigin='local' WHERE hostID=101");
+$pdo->exec("UPDATE inventory SET iObservedAt='2020-01-02 03:04:05' WHERE iHostID=101");
 $status('single UI delete', 200, $page('single', '', ['BIN_HOST' => '101']));
 $id = $bin(101);
 $t->check('one archive and no live host', $id > 0 && !$count('SELECT COUNT(*) FROM hosts WHERE hostID=101'));
@@ -200,6 +202,11 @@ $t->check('original host ID, inventory and MAC are restored without credentials 
     && 0 === $count('SELECT COUNT(*) FROM groupMembers WHERE gmHostID=101')
     && 0 === $count("SELECT COUNT(*) FROM scheduledTasks WHERE stGroupHostID=101 AND stIsGroup='0'")
     && $bin(101) === 0);
+
+// #3089: a restore is no create and no report.
+$t->check('the restored host keeps its origin and the time of its last hardware report',
+    'local' === $scalar('SELECT hostExportOrigin FROM hosts WHERE hostID=101')
+    && '2020-01-02 03:04:05' === $scalar('SELECT iObservedAt FROM inventory WHERE iHostID=101'));
 
 $status('model delete', 200, $page('model', '', ['BIN_HOST' => '102']));
 $t->check('model delete moves host to the bin', $bin(102) > 0);
@@ -267,15 +274,15 @@ $t->check('partial host restore skips out-of-scope group and site links',
 
 // The fixture uses the actual plugin declarations with synthetic content
 // and no installed plugin or plugin-specific recycle bin handler.
-$pdo->exec('CREATE TABLE location (lID INT PRIMARY KEY) ENGINE=InnoDB');
-$pdo->exec('CREATE TABLE locationAssoc (laID INT PRIMARY KEY, laLocationID INT, laHostID INT,'
-    . ' CONSTRAINT fk_locationAssoc_laLocationID FOREIGN KEY (laLocationID) REFERENCES location (lID) ON DELETE CASCADE,'
-    . ' CONSTRAINT fk_locationAssoc_laHostID FOREIGN KEY (laHostID) REFERENCES hosts (hostID) ON DELETE CASCADE)'
+$pdo->exec('CREATE TABLE directoryOUs (doID INT PRIMARY KEY) ENGINE=InnoDB');
+$pdo->exec('CREATE TABLE directoryOUAssoc (doaID INT PRIMARY KEY, doaOUID INT, doaHostID INT,'
+    . ' CONSTRAINT fk_directoryOUAssoc_doaOUID FOREIGN KEY (doaOUID) REFERENCES directoryOUs (doID) ON DELETE CASCADE,'
+    . ' CONSTRAINT fk_directoryOUAssoc_doaHostID FOREIGN KEY (doaHostID) REFERENCES hosts (hostID) ON DELETE CASCADE)'
     . ' ENGINE=InnoDB');
 $pdo->exec('CREATE TABLE syntheticSideEffect (hostID INT PRIMARY KEY, payload VARCHAR(60)) ENGINE=InnoDB');
 $pdo->exec("INSERT INTO hosts (hostID,hostName) VALUES (109,'plugin-root'),(110,'missing-owner')");
-$pdo->exec('INSERT INTO location (lID) VALUES (31),(32)');
-$pdo->exec('INSERT INTO locationAssoc VALUES (41,31,109),(42,32,110)');
+$pdo->exec('INSERT INTO directoryOUs (doID) VALUES (31),(32)');
+$pdo->exec('INSERT INTO directoryOUAssoc VALUES (41,31,109),(42,32,110)');
 $pdo->exec("INSERT INTO syntheticSideEffect VALUES (109,'synthetic payload')");
 $status('capture hook can refuse the host deletion', 400,
     $page('single', '', ['BIN_HOST' => '109', 'BIN_PLUGIN_HOOK' => 'refuse-capture']));
@@ -285,7 +292,7 @@ $t->check('capture hook refusal leaves the host and side effect live',
 $status('host with declared plugin rows and shared hook data is deleted', 200,
     $page('single', '', ['BIN_HOST' => '109', 'BIN_PLUGIN_HOOK' => 'success']));
 $t->check('schema removed the plugin row and the delete hook removed its side effect',
-    $bin(109) > 0 && !$count('SELECT COUNT(*) FROM locationAssoc WHERE laID=41')
+    $bin(109) > 0 && !$count('SELECT COUNT(*) FROM directoryOUAssoc WHERE doaID=41')
     && !$count('SELECT COUNT(*) FROM syntheticSideEffect WHERE hostID=109'));
 $pluginArchive = $bin(109);
 $status('restore fails closed when the side-effect handler is missing', 409,
@@ -294,21 +301,21 @@ $status('restore hook refusal rolls back plugin and core rows', 409,
     $page('restore', "remitems[]=$pluginArchive", ['BIN_PLUGIN_HOOK' => 'refuse-restore']));
 $t->check('failed restore retains the archive and leaves every write rolled back',
     $bin(109) === $pluginArchive && !$count('SELECT COUNT(*) FROM hosts WHERE hostID=109')
-    && !$count('SELECT COUNT(*) FROM locationAssoc WHERE laID=41')
+    && !$count('SELECT COUNT(*) FROM directoryOUAssoc WHERE doaID=41')
     && !$count('SELECT COUNT(*) FROM syntheticSideEffect WHERE hostID=109'));
 $status('restore declared plugin row and shared hook data', 200,
     $page('restore', "remitems[]=$pluginArchive", ['BIN_PLUGIN_HOOK' => 'success']));
 $t->check('restored plugin relation retains its original identity and both parents',
-    !$bin(109) && 1 === $count('SELECT COUNT(*) FROM locationAssoc WHERE laID=41 AND laLocationID=31 AND laHostID=109')
+    !$bin(109) && 1 === $count('SELECT COUNT(*) FROM directoryOUAssoc WHERE doaID=41 AND doaOUID=31 AND doaHostID=109')
     && 'synthetic payload' === $scalar('SELECT payload FROM syntheticSideEffect WHERE hostID=109'));
 
 $status('delete host with plugin dependency for the missing-owner case', 200, $api(110));
-$pdo->exec('DELETE FROM location WHERE lID=32');
+$pdo->exec('DELETE FROM directoryOUs WHERE doID=32');
 $id = $bin(110);
 $r = $page('restore', "remitems[]=$id");
 $status('restore can skip a missing plugin owner', 200, $r);
 $t->check('skipped plugin owner is reported without recreating the missing row',
-    false !== strpos($r['body'], 'location dependency #32') && !$bin(110)
-    && !$count('SELECT COUNT(*) FROM locationAssoc WHERE laID=42'));
+    false !== strpos($r['body'], 'directoryOUs dependency #32') && !$bin(110)
+    && !$count('SELECT COUNT(*) FROM directoryOUAssoc WHERE doaID=42'));
 
 $t->finish();

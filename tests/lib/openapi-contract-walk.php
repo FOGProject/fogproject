@@ -113,6 +113,11 @@ const CFW_SKIP = [
     'POST /{class}/{id}/install' => 'Plugin install: plugin file operations and a schema change (side-effects.md).',
     'POST /{class}/{id}/pin' => 'Boot pin: needs a live boot session and a node (side-effects.md).',
     'POST /{class}/{id}/verify' => 'Image verification: a job for a storage node daemon (side-effects.md).',
+    'GET /{class}/{id}/wim' => 'Reads image.wim over SSH on a storage node. tests/wim-import-routes.test.php covers it.',
+    'POST /{class}/{id}/wim' => 'Reads image.wim over SSH on a storage node. tests/wim-import-routes.test.php covers it.',
+    'POST /{class}/{id}/wim/editions' => 'Reads image.wim over SSH on a storage node. tests/wim-edition-routes.test.php covers it.',
+    'GET /{class}/{id}/engine' => 'Opens SSH sessions to the storage nodes. tests/image-engine-routes-db.test.php covers it.',
+    'POST /{class}/{id}/engine' => 'Opens SSH sessions to the storage nodes. tests/image-engine-routes-db.test.php covers it.',
     'GET /{class}/{id}/integrity' => 'Reads the image files on a storage node (side-effects.md).',
     'POST /webhook/{id}/test' => 'Outbound HTTP through Webhook/Transport.php (side-effects.md).',
     'POST /webhook/delivery/{id}/redeliver' => 'Needs a dead delivery and sends outbound HTTP (side-effects.md).',
@@ -200,8 +205,8 @@ const CFW_RFC_ERROR_BODY = [
 ];
 const CFW_RFC_ERROR_COUNT = 1;
 /** The expanded skip counts. They may only go down: lower one with its entry. */
-const CFW_SKIP_COUNT = 37;
-const CFW_SKIP_COUNT_UNVERSIONED = 37;
+const CFW_SKIP_COUNT = 42;
+const CFW_SKIP_COUNT_UNVERSIONED = 42;
 
 // ---- the document, converted once and registered once.
 FogTestHarness::boot($cfg['name']);
@@ -597,13 +602,22 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     if ('imagetype' === $class) {
         $body['type'] = 'cfw' . substr(md5($class), 0, 6);
     }
+    // The template is a fixture image, and two images cannot have one folder (#3629).
+    if ('image' === $class) {
+        $body['path'] = $name;
+    }
     if (array_key_exists('slug', $body)) {
         $body['slug'] = $name;
     }
     // A writeOnly secret never comes back, so the template has no value. Send
     // a recognizable one and watch every later body for it.
+    // A writeOnly reference is no secret (the siteID of a create, #3414): send
+    // the id of a fixture row.
     foreach ($props as $field => $schema) {
-        if (!empty($schema['writeOnly'])) {
+        $ref = $schema['x-fog-references']['class'] ?? null;
+        if (!empty($schema['writeOnly']) && isset($classes[$ref])) {
+            $body[$field] = (int)$spares[$classes[$ref]['table']];
+        } elseif (!empty($schema['writeOnly'])) {
             $body[$field] = 'CNRYW' . substr(md5($class . $field), 0, 12) . 'aA1!';
             $canaries[$body[$field]] = "the $field written to $class";
         }
@@ -726,6 +740,10 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     if ('task' === $class) {
         yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", ['typeID' => 2] + $edit);
         $edit['typeID'] = 1;
+        // The fixture task has ended, so another state is refused: 409
+        // (#3448). The edit that is kept sends no state.
+        yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", $edit);
+        unset($edit['stateID']);
     }
     yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", $edit);
     $patch = array_key_exists('name', $edit) ? ['name' => $names[2]] : [];

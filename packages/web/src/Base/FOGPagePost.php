@@ -26,11 +26,15 @@ namespace FOG\Base;
 
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
 use FOG\Exception\ServerFault;
+use FOG\Items\Role;
 use FOG\Items\Site;
 use FOG\Items\TaskType;
+use FOG\Items\User;
+use FOG\Items\UserGroup;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
@@ -482,6 +486,25 @@ trait FOGPagePost
         );
     }
     /**
+     * Refuses a cancel request that does not have the cancelconfirm field.
+     *
+     * Such a request cancels nothing, so it must not answer a success (#3629).
+     *
+     * @throws \Exception code 400
+     *
+     * @return void
+     */
+    protected static function requireCancelConfirm()
+    {
+        if (!isset($_POST['cancelconfirm'])) {
+            throw new \Exception(
+                _('Nothing was canceled. The request has no cancelconfirm field.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+
+    /**
      * Answers a GET that reached a POST-only endpoint.
      *
      * WHY THIS EXISTS, and it is a dispatcher constraint rather than a
@@ -594,9 +617,13 @@ trait FOGPagePost
             $Entity = $build($serverFault);
             $code = HTTPResponseCodes::HTTP_CREATED;
             $hook = $hookBase . '_SUCCESS';
+            // A class that has sites: say when its creator cannot see it.
+            $note = isset(self::$siteTabMap[strtolower($entityKey)])
+                ? Site::unsitedNote()
+                : '';
             $msg = json_encode(
                 [
-                    'msg' => $successMsg,
+                    'msg' => trim($successMsg . ' ' . $note),
                     'title' => $successTitle
                 ]
             );
@@ -934,6 +961,7 @@ trait FOGPagePost
             );
             $items = $items['additems'];
             if (count($items ?: []) > 0) {
+                $this->_assertItemsVisible($addMethod, $items, true);
                 $this->obj->{$addMethod}($items);
             }
         }
@@ -948,6 +976,7 @@ trait FOGPagePost
             );
             $items = $items['remitems'];
             if (count($items ?: []) > 0) {
+                $this->_assertItemsVisible($addMethod, $items);
                 $this->obj->{$removeMethod}($items);
             }
         }
@@ -965,6 +994,57 @@ trait FOGPagePost
                 $this->obj->{$orderMethod}($order);
             }
         }
+    }
+
+    /**
+     * Refuses a posted host, group, user or user group that the caller may
+     * not see (#3414). One id refuses the request with 404 before any write.
+     *
+     * The add method names the item, so a page needs no argument for this:
+     * addHost is a host. On a user, addGroup is a user group.
+     *
+     * A page that already refuses the change with a 403 still does. That
+     * check is in the save of the object, so it is asked here first.
+     *
+     * @param string $addMethod The add method of the tab.
+     * @param array  $ids       The posted ids.
+     * @param bool   $adding    True for an add, false for a remove.
+     *
+     * @throws \Exception code 403 when the caller may not make the change
+     *
+     * @return void
+     */
+    private function _assertItemsVisible($addMethod, array $ids, $adding = false)
+    {
+        $node = strtolower((string)preg_replace('/^add(Grant)?/', '', $addMethod));
+        if ('group' === $node && $this->obj instanceof User) {
+            $node = 'usergroup';
+        }
+        if (!SiteScope::isScopedNode($node)) {
+            return;
+        }
+        if ($this->obj instanceof Site) {
+            // Site::save() makes both refusals with a 403 and an audit row:
+            // a site that is not the caller's, and a member they cannot see.
+            // It does not judge the user group of a grant.
+            Site::assertCanManage([(int)$this->obj->get('id')], 'site.edit');
+            if (0 !== strpos($addMethod, 'addGrant')) {
+                return;
+            }
+        } elseif ($adding
+            && in_array($node, ['user', 'usergroup'], true)
+            && ($new = array_diff($ids, (array)$this->obj->get($node . 's')))
+        ) {
+            // As in Role::save(), UserGroup::save() and User::save().
+            if ($this->obj instanceof Role) {
+                Authorization::assertCanAssignRoles([$this->obj->get('id')]);
+            } elseif ($this->obj instanceof UserGroup) {
+                Authorization::assertCanJoinUserGroups([$this->obj->get('id')]);
+            } elseif ($this->obj instanceof User) {
+                Authorization::assertCanJoinUserGroups($new);
+            }
+        }
+        Route::assertRowsVisible($node, $ids);
     }
 
     /**
@@ -1119,12 +1199,13 @@ trait FOGPagePost
      * fall back to whatever the catch-all grants, and if there is no
      * catch-all they see nothing.
      *
-     * @param string $node the owning node (host|user|group|usergroup)
-     * @param object $obj  the owning object
+     * @param string   $node   the owning node (host|user|group|usergroup)
+     * @param object   $obj    the owning object
+     * @param int|null $siteID the site, or null for the posted one
      *
      * @return void
      */
-    protected function siteTabPost($node, $obj)
+    protected function siteTabPost($node, $obj, $siteID = null)
     {
         self::checkAuthAndCSRF();
         if (!isset(self::$siteTabMap[$node])) {
@@ -1135,7 +1216,7 @@ trait FOGPagePost
         if ($objectID < 1) {
             return;
         }
-        $siteID = (int)filter_input(INPUT_POST, 'site');
+        $siteID = (int)($siteID ?? filter_input(INPUT_POST, 'site'));
         $current = self::siteIDsFor($node, $objectID);
 
         // Nothing to do. Worth the check rather than delete-then-insert
@@ -1236,8 +1317,10 @@ trait FOGPagePost
      * same rule as the edit tab (Site::assertCanManage): a restricted user
      * may create an object only in a site they belong to, never in the
      * catch-all. Refused (403) before the insert, so nothing is created.
+     * A create that names no site follows Site::unnamedSite() (#3414), which
+     * asks a restricted user with several sites to choose one (400).
      *
-     * @param string $node the create form's node (user|group|usergroup), or
+     * @param string $node the create form's node (host|user|group|usergroup), or
      *                     '' for the edit tab, which gates for itself
      *
      * @throws \Exception When the posted site does not exist (400), or when
@@ -1254,6 +1337,9 @@ trait FOGPagePost
         if ($siteID > 0 && '' !== $node) {
             Site::assertCanManage([$siteID], $node . '.create');
         }
+        if ($siteID < 1 && '' !== $node) {
+            Site::unnamedSite();
+        }
     }
     /**
      * Applies the create form's Site field to the object just created.
@@ -1265,6 +1351,9 @@ trait FOGPagePost
      * treating it as the latter would delete the catch-all membership
      * User::save() had just given a brand new account.
      *
+     * A restricted user who names no site gets their only one
+     * (Site::unnamedSite()), so they can see what they made (#3414).
+     *
      * @param string $node the owning node (host|user|group|usergroup)
      * @param object $obj  the object just created
      *
@@ -1272,9 +1361,52 @@ trait FOGPagePost
      */
     protected function siteAddPost($node, $obj)
     {
-        if (null === filter_input(INPUT_POST, 'site')) {
+        $siteID = (int)filter_input(INPUT_POST, 'site') ?: Site::unnamedSite();
+        if ($siteID < 1 && null === filter_input(INPUT_POST, 'site')) {
             return;
         }
-        $this->siteTabPost($node, $obj);
+        $this->siteTabPost($node, $obj, $siteID);
+    }
+    /**
+     * Saves the new object of a create form together with its site, both or
+     * neither (#3414). An object stored without its site is hidden from the
+     * user who made it.
+     *
+     * The caller checks the site first, with assertPostedSiteAllowed().
+     *
+     * @param string   $node     the owning node (host|user|group|usergroup)
+     * @param object   $obj      the new, unsaved object
+     * @param string   $failText the page's "Add X failed!" text
+     * @param int|null $siteID   the site, 0 for none, or null for the posted one
+     *
+     * @throws \Exception a refusal, or a ServerFault when a write failed
+     *
+     * @return void
+     */
+    protected function saveNewWithSite($node, $obj, $failText, $siteID = null)
+    {
+        try {
+            self::$DB->transaction(
+                function () use ($node, $obj, $failText, $siteID) {
+                    if (!self::savePlainInsert($obj, $failText)) {
+                        throw new ServerFault($failText);
+                    }
+                    if (null === $siteID) {
+                        $this->siteAddPost($node, $obj);
+                    } elseif ($siteID > 0) {
+                        $this->siteTabPost($node, $obj, $siteID);
+                    }
+                }
+            );
+        } catch (\PDOException $e) {
+            // The driver's text names the SQL, so it goes to the log.
+            Problem::logInternal($e, 'saveNewWithSite');
+            Audit::markOutcome(Audit::FAILED, $e->getMessage());
+            throw new ServerFault($failText, 0, $e);
+        } catch (ServerFault $e) {
+            // Again after the rollback, which undoes siteTabPost()'s mark.
+            Audit::markOutcome(Audit::FAILED, $e->getMessage());
+            throw $e;
+        }
     }
 }
