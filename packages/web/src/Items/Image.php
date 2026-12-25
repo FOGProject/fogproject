@@ -1067,25 +1067,48 @@ class Image extends FOGController
      *
      * It is there when the path of its image was inside the folder and then
      * changed: a path change moves no files. So no path in the database names
-     * it, and only the disk can tell. A copy counts while its image exists. A
-     * copy whose delete began (ImageArchiveStore::DROP) is of no more use, and
-     * the name without an ID names no image, so neither counts.
+     * it, and only the disk can tell. A copy counts while its image exists or
+     * is in Recently Deleted: a restore needs it (#3735). A copy whose delete
+     * began (ImageArchiveStore::DROP) is of no more use, and the name without
+     * an ID names no image, so neither counts.
      *
      * A link is not followed: the move and the delete take the link, not what
      * it points to. The chunk stores hold no image folder and many files.
      *
-     * @param object $ssh     the open session to the node
-     * @param string $folder  the full path of the folder on the node
-     * @param int    $imageID an image whose own copies do not count, 0 for none
+     * @param object $ssh      the open session to the node
+     * @param string $folder   the full path of the folder on the node
+     * @param int    $groupId  the node's group
+     * @param string $ip       the node's address
+     * @param string $nodePath the node's image path (ftppath), which $folder
+     *                         starts with
+     * @param int    $imageID  an image whose own copies do not count, 0 for
+     *                         none
+     * @param array  $binNeeds what the items in Recently Deleted need, as
+     *                         RecycleBin::itemNeedingAt() keeps it for a pass
      *
-     * @throws \Exception when a folder or the database cannot be read, so the
-     *                    caller refuses
+     * @throws \Exception when a folder, the images or Recently Deleted cannot
+     *                    be read, so the caller refuses
      *
-     * @return array|null ['id' => int, 'name' => string, 'path' => string] of
-     *                    the first copy, or null
+     * @return array|null ['id' => int, 'name' => string, 'path' => string,
+     *                    'binned' => bool, true when the image is in Recently
+     *                    Deleted] of the first copy, or null. One of an image
+     *                    that exists comes before one with 'binned'
      */
-    public static function keptCopyInside($ssh, string $folder, int $imageID = 0): ?array
-    {
+    public static function keptCopyInside(
+        $ssh,
+        string $folder,
+        int $groupId,
+        string $ip,
+        string $nodePath,
+        int $imageID = 0,
+        array &$binNeeds = []
+    ): ?array {
+        $nameOf = static function (int $id): ?string {
+            $owner = self::$DB->link()->prepare('SELECT `imageName` FROM `images` WHERE `imageID` = ?');
+            $owner->execute([$id]);
+            $name = $owner->fetchColumn();
+            return false === $name ? null : (string)$name;
+        };
         $isFolder = static function (string $path) use ($ssh): bool {
             $stat = @$ssh->sftp_lstat($path);
             if (false === $stat && !$ssh->isGone($path)) {
@@ -1094,8 +1117,9 @@ class Image extends FOGController
             return is_array($stat) && 0040000 === ((int)($stat['mode'] ?? 0) & 0170000);
         };
         $folder = rtrim($folder, '/');
+        $root = rtrim($nodePath, '/') . '/';
         $todo = $isFolder($folder) ? [$folder] : [];
-        $owner = null;
+        $binned = null;
         while ($todo) {
             $path = array_pop($todo);
             $names = $ssh->listDir($path);
@@ -1113,16 +1137,23 @@ class Image extends FOGController
                 if (!$copy || $copy['drop'] || $copy['image'] < 1 || $copy['image'] === $imageID) {
                     continue;
                 }
-                $owner = $owner ?? self::$DB->link()->prepare('SELECT `imageName` FROM `images` WHERE `imageID` = ?');
-                $owner->execute([$copy['image']]);
-                $of = $owner->fetchColumn();
-                $owner->closeCursor();
-                if (false !== $of) {
-                    return ['id' => $copy['image'], 'name' => (string)$of, 'path' => $inner];
+                $of = $nameOf($copy['image']);
+                if (null === $of && null === $binned) {
+                    $need = RecycleBin::itemNeedingAt('image', substr($inner, strlen($root)), $groupId, $ip, $nodePath, $binNeeds);
+                    if (null !== $need) {
+                        // Goes on: a copy of an image that exists comes first.
+                        $binned = $need + ['path' => $inner, 'binned' => true];
+                        continue;
+                    }
+                    // Again: a restore between the two reads is in neither.
+                    $of = $nameOf($copy['image']);
+                }
+                if (null !== $of) {
+                    return ['id' => $copy['image'], 'name' => $of, 'path' => $inner, 'binned' => false];
                 }
             }
         }
-        return null;
+        return $binned;
     }
     /**
      * Finds an image that uses a folder at a node's location, or a folder

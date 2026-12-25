@@ -331,8 +331,9 @@ class RecycleBin extends FOGBase
      * restore of it would come back without its files. For an image also a
      * folder in it. FOGFileDeleter asks this before it deletes, as it asks
      * Image::folderUsedAt() and Snapin::fileNamedByOtherAt() for the live
-     * ones, with the same rule for the place. It reads the saved copies: an
-     * entry deleted without its files has no row in the delete queue.
+     * ones, with the same rule for the place. Image::keptCopyInside() asks it
+     * for a delete and for a capture. It reads the saved copies: an entry
+     * deleted without its files has no row in the delete queue.
      *
      * One pass of the deleter asks for each row and node, so $read keeps what
      * each entry needs, and no copy is read twice. An answer that keeps the
