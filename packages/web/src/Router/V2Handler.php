@@ -40,7 +40,7 @@ final class V2Handler extends FOGBase
      */
     const QUERY = [
         'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
-        'peerExport' => ['limit', 'cursor', 'observations'],
+        'peerExport' => ['limit', 'cursor', 'observations', 'imageAssignments'],
         'get' => ['fields'],
     ];
     /**
@@ -176,6 +176,14 @@ final class V2Handler extends FOGBase
                 return self::_list($scope, $class, $query);
             case 'peerExport':
                 $observations = self::_text($query, 'observations');
+                $assignments = self::_text($query, 'imageAssignments');
+                if (array_key_exists('imageAssignments', $query) && ('host' !== $class || '1' !== $assignments)) {
+                    throw V2Entity::refuse([V2Entity::fieldError(
+                        'imageAssignments',
+                        'validation.invalid',
+                        _('Image assignments must be requested on the host export with imageAssignments=1.')
+                    )]);
+                }
                 if (array_key_exists('observations', $query) && ('inventory' !== $class || '1' !== $observations)) {
                     throw V2Entity::refuse([V2Entity::fieldError(
                         'observations',
@@ -185,7 +193,10 @@ final class V2Handler extends FOGBase
                 }
                 return [
                     HTTPResponseCodes::HTTP_SUCCESS,
-                    V2PeerExport::read($scope, $class, self::_limit($query), self::_text($query, 'cursor'), '1' === $observations),
+                    V2PeerExport::read(
+                        $scope, $class, self::_limit($query), self::_text($query, 'cursor'),
+                        '1' === $observations, '1' === $assignments
+                    ),
                     ['Cache-Control: no-store'],
                 ];
             case 'get':

@@ -375,6 +375,14 @@ final class V2OpenAPI extends FOGBase
                 . 'The cursor pages a live collection.'
                 . (self::PEER_EXPORT_TEXT[$class] ?? '');
             self::_peerExportSchemas($class, $name, $schemas);
+            if ('host' === $class) {
+                $parameters[] = [
+                    'name' => 'imageAssignments', 'in' => 'query',
+                    'schema' => ['$ref' => '#/components/schemas/PeerImageAssignmentVersion'],
+                    'description' => 'Request image references on each page after the host export advertises imageAssignments. '
+                        . 'The same token must be allowed to view and pull the image. An unavailable reference is omitted.',
+                ];
+            }
             if ('inventory' === $class) {
                 $operation['description'] .= ' With observations=1, reads hardware collected by this server'
                     . ' with the canonical host reference and the collecting server ID. Tags are excluded.';
@@ -1634,6 +1642,21 @@ final class V2OpenAPI extends FOGBase
         $observationVersion = ['$ref' => '#/components/schemas/PeerInventoryObservationVersion'];
         if ('host' === $class) {
             $schemas[$record . 'Page']['properties']['inventoryObservations'] = $observationVersion;
+            $schemas['PeerImageAssignmentVersion'] = ['type' => 'integer', 'enum' => [1]];
+            $schemas[$record . 'Page']['properties']['imageAssignments'] = [
+                '$ref' => '#/components/schemas/PeerImageAssignmentVersion',
+            ];
+            $schemas['PeerExportHostImageAssignment'] = self::_object([
+                'id' => ['type' => 'integer', 'minimum' => 1],
+                'generation' => ['type' => 'integer', 'minimum' => 0],
+            ], ['id', 'generation']) + [
+                'nullable' => true,
+                'description' => 'An image ID in the source server namespace and its current generation. '
+                    . 'Null means the host explicitly has no image assignment.',
+            ];
+            $schemas[$record]['properties']['imageAssignment'] = [
+                '$ref' => '#/components/schemas/PeerExportHostImageAssignment',
+            ];
         }
         if ('inventory' === $class) {
             $hardware = array_intersect_key($fields, V2PeerExport::hardwareFields());

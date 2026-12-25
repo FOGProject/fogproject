@@ -217,6 +217,7 @@ class RemoteServerManagement extends FOGPage
                     'schedule-enabled' => _('Enable scheduled Apply'),
                     'schedule-interval' => _('Interval in minutes'),
                     'schedule-hosts' => _('Hosts, MAC addresses, and inventory'),
+                    'apply-image-assignments' => _('Apply host image assignments'),
                     'schedule-groups' => _('Groups'),
                     'schedule-group-ids' => _('Source group IDs'),
                     'schedule-group-help' => _('Leave empty for all visible records. When hosts are selected, the chosen groups include their visible hosts.'),
@@ -2735,13 +2736,16 @@ class RemoteServerManagement extends FOGPage
             }
             $id = (int)self::requestParam('id', 0);
             $site = (int)self::requestParam('site', 0);
-            [$row, $snapshot, $result] = RemoteApplySchedule::withPeer($id, static function (callable $held) use ($id, $site): array {
+            $assignments = '1' === (string)self::requestParam('imageAssignments', '');
+            [$row, $snapshot, $result] = RemoteApplySchedule::withPeer($id, static function (callable $held) use ($id, $site, $assignments): array {
                 $row = self::_serverRow($id);
                 if (1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
                     throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
                 }
                 $token = self::_readyToken($row);
-                $snapshot = RemoteApply::fetch(self::_applyReader($row, $token), RemoteApply::expected($id));
+                $snapshot = RemoteApply::fetch(
+                    self::_applyReader($row, $token), RemoteApply::expected($id), RemoteApply::FETCH_SECONDS, $assignments
+                );
                 $lockPair = self::_applyPairLock($id, $row);
                 $result = RemoteApply::apply(
                     $id,
@@ -2834,6 +2838,7 @@ class RemoteServerManagement extends FOGPage
                 [
                     'interval' => $interval, 'site' => $site,
                     'hosts' => '1' === (string)self::requestParam('hosts', ''),
+                    'imageAssignments' => '1' === (string)self::requestParam('imageAssignments', ''),
                     'groups' => '1' === (string)self::requestParam('groups', ''),
                     'groupIds' => array_map(static fn (string $id) => filter_var($id, FILTER_VALIDATE_INT), $groups),
                 ]

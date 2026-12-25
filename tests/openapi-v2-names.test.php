@@ -248,9 +248,9 @@ foreach ($doc['tags'] as $tag) {
 $names = ['OpenApiDocument', 'Page', 'PageLinks', 'PeerExportVersion', 'Problem', 'ProblemCode', 'ProblemField', 'ServerInformation', 'SnapinFilesUpload', 'StartedTask', 'StartedTasks'];
 $names = array_merge($names, ['PeerExportGroupMembershipGroup', 'PeerExportGroupMembershipGroupType',
     'PeerExportGroupMembershipHost', 'PeerExportGroupMembershipHostType']);
-$names = array_merge($names, ['PeerExportInventoryResponse', 'PeerInventoryObservation',
+$names = array_merge($names, ['PeerExportHostImageAssignment', 'PeerExportInventoryResponse', 'PeerInventoryObservation',
     'PeerInventoryObservationHardware', 'PeerInventoryObservationHost', 'PeerInventoryObservationHostType',
-    'PeerInventoryObservationPage', 'PeerInventoryObservationVersion']);
+    'PeerInventoryObservationPage', 'PeerInventoryObservationVersion', 'PeerImageAssignmentVersion']);
 foreach (V2Routes::all() as $route) {
     if ('peerExport' === $route['op']) {
         $name = 'PeerExport' . ('groupassociation' === $route['class'] ? 'GroupMembership' : V2Routes::noun($route['class']));

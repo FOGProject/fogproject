@@ -17,10 +17,16 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\Group;
 use FOG\Items\Host;
+use FOG\Items\Image;
 use FOG\Items\MACAddressAssociation;
+use FOG\Items\RemoteImage;
 use FOG\Items\Site;
+use FOG\Items\StorageNode;
 use FOG\Router\RouteRead;
 use FOG\Router\V2PeerExport;
+use FOG\Util\ImageIntegrity;
+use FOG\Util\StoragePaths;
+use FOG\Util\WimEdition;
 
 /** A bounded read followed by a single destination transaction. */
 final class RemoteApply extends FOGBase
@@ -40,14 +46,16 @@ final class RemoteApply extends FOGBase
      *
      * @return array Server ID, complete collections and refused records, keyed by source ID.
      */
-    public static function fetch(callable $read, string $expected = '', int $seconds = self::FETCH_SECONDS): array
-    {
+    public static function fetch(
+        callable $read, string $expected = '', int $seconds = self::FETCH_SECONDS, bool $requestImages = false
+    ): array {
         $deadline = microtime(true) + $seconds;
         $collections = [];
         $refused = [];
         $server = $expected;
         $bytes = 0;
         $observations = false;
+        $images = false;
         foreach (array_keys(V2PeerExport::KEYS) as $type) {
             $cursor = '';
             $rows = [];
@@ -64,6 +72,7 @@ final class RemoteApply extends FOGBase
                 }
                 $path = '/api/v2' . V2PeerExport::pathOf($type) . '?limit=' . self::PAGE_SIZE
                     . ('inventory' === $type && $observations ? '&observations=1' : '')
+                    . ('host' === $type && $images ? '&imageAssignments=1' : '')
                     . ('' === $cursor ? '' : '&cursor=' . rawurlencode($cursor));
                 $body = $read($path);
                 $bytes += strlen($body);
@@ -84,6 +93,16 @@ final class RemoteApply extends FOGBase
                     throw new \RuntimeException(_('The remote server ID changed. Apply stopped.'), 409);
                 }
                 $server = $id;
+                if ('host' === $type && $requestImages && !$images && '' === $cursor
+                    && ($page['imageAssignments'] ?? null) === 1
+                ) {
+                    // An older exporter rejects unknown query parameters.
+                    $images = true;
+                    continue;
+                }
+                if ('host' === $type && $images && ($page['imageAssignments'] ?? null) !== 1) {
+                    throw self::invalid();
+                }
                 if ('host' === $type && '' === $cursor && ($page['inventoryObservations'] ?? null) === 1) {
                     $observations = V2PeerExport::hasObservations();
                 }
@@ -105,6 +124,17 @@ final class RemoteApply extends FOGBase
                     [$record, $bad] = 'inventory' === $type && $observations
                         ? self::validateObservation($row, $server)
                         : self::validate($type, $row, $server);
+                    if ('host' === $type && $images && array_key_exists('imageAssignment', $row)) {
+                        $reference = $row['imageAssignment'];
+                        if (null !== $reference && (!is_array($reference) || count($reference) !== 2
+                            || !is_int($reference['id'] ?? null) || $reference['id'] < 1 || $reference['id'] > 2147483647
+                            || !is_int($reference['generation'] ?? null) || $reference['generation'] < 0
+                            || $reference['generation'] > 2147483647)
+                        ) {
+                            throw self::invalid();
+                        }
+                        $record['imageAssignment'] = $reference;
+                    }
                     if ($bad) {
                         $refused[$type][$last] = ['fields' => $bad, 'row' => $record];
                     } else {
@@ -127,7 +157,8 @@ final class RemoteApply extends FOGBase
             $collections[$type] = $rows;
         }
         return ['serverId' => $server, 'collections' => $collections, 'refused' => $refused]
-            + ($observations ? ['inventoryObservations' => true] : []);
+            + ($observations ? ['inventoryObservations' => true] : [])
+            + ($images ? ['imageAssignments' => true] : []);
     }
 
     private static function serverId(string $id): bool
@@ -575,7 +606,10 @@ final class RemoteApply extends FOGBase
             foreach (['group', 'host'] as $type) {
                 foreach ($data[$type] as $id => $row) {
                     // $macs has the source host ID as its key. A group with the same number has no MAC.
-                    self::object($server, $type, $id, $row, 'host' === $type ? $macs[$id] ?? [] : [], $site, $export, $summary);
+                    self::object(
+                        $server, $type, $id, $row, 'host' === $type ? $macs[$id] ?? [] : [],
+                        $site, $export, $summary, !empty($snapshot['imageAssignments']) ? $remote : 0
+                    );
                 }
             }
             foreach ($data['inventory'] as $id => $row) {
@@ -669,6 +703,10 @@ final class RemoteApply extends FOGBase
     public static function schedulePermissions(array $config, bool $audit = false): void
     {
         $needed = ['remoteserver.edit'];
+        if (!empty($config['imageAssignments'])) {
+            $needed[] = 'host.edit';
+            $needed[] = 'image.view';
+        }
         foreach (['host' => $config['hosts'], 'group' => $config['groups']] as $type => $enabled) {
             if ($enabled) {
                 $needed[] = Authorization::can("$type.create") ? "$type.create" : "$type.edit";
@@ -678,7 +716,7 @@ final class RemoteApply extends FOGBase
             if ($audit ? Authorization::refuses($permission) : !Authorization::can($permission)) {
                 throw new \RuntimeException(_('You do not have permission to apply these records.'), 403);
             }
-            if ($config['site'] > 0 && 'remoteserver.edit' !== $permission) {
+            if ($config['site'] > 0 && !in_array($permission, ['remoteserver.edit', 'image.view'], true)) {
                 if ($audit) {
                     Site::assertCanManage([$config['site']], $permission);
                 } elseif (!Site::mayManage($config['site'])) {
@@ -922,9 +960,14 @@ final class RemoteApply extends FOGBase
         return [];
     }
 
-    private static function object(string $server, string $type, int $id, array $row, array $macs, int $site, array $export, array &$summary): void
-    {
+    private static function object(
+        string $server, string $type, int $id, array $row, array $macs, int $site, array $export,
+        array &$summary, int $imagePeer
+    ): void {
         $host = 'host' === $type;
+        $hasImage = $host && $imagePeer > 0 && array_key_exists('imageAssignment', $row);
+        $image = $row['imageAssignment'] ?? null;
+        unset($row['imageAssignment']);
         $table = $host ? 'hosts' : 'groups';
         $primary = array_filter($macs, static fn (array $mac): bool => $mac['primary']);
         $old = self::binding($server, $type, $id);
@@ -1009,10 +1052,106 @@ final class RemoteApply extends FOGBase
                 ++$summary['updated'];
             }
         }
+        if ($hasImage) {
+            $reason = self::applyImage($imagePeer, $local, $image, $applied, $summary);
+            if ('' !== $reason) {
+                self::conflict($summary, $server, $type, $id, $row, ['imageAssignment'], [], $reason);
+            }
+        }
         self::record($server, $type, $id, $local, $row, $applied);
         if ($host && $macs) {
             self::macs($server, $id, $local, $macs, !$current, $export, $summary);
         }
+    }
+
+    /**
+     * Resolve a reference through the native Pick of this pair. Only a
+     * successful write establishes the local value managed by Apply.
+     */
+    private static function applyImage(int $peer, int $host, ?array $reference, array &$applied, array &$summary): string
+    {
+        $regular = Host::regularHostWhere('hostID') ?? '1=1';
+        $hostRow = self::query(
+            "SELECT hostImage FROM hosts WHERE hostID=? AND hostPending=0 AND ($regular) FOR UPDATE", [$host]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if (!$hostRow) {
+            return '';
+        }
+        self::authorize('host', 'edit', $host);
+        self::authorize('image', 'view');
+        $current = (int)$hostRow['hostImage'];
+        if (null === $reference) {
+            return $current ? _('The source cleared its image assignment. Review the local image.') : '';
+        }
+        $pick = self::query(
+            'SELECT l.*, r.rsStorageGroupID FROM remoteImages l JOIN remoteServers r ON r.rsID=l.riRemoteServerID'
+            . ' WHERE l.riRemoteServerID=? AND l.riRemoteImageID=? FOR UPDATE',
+            [$peer, $reference['id']]
+        )->fetch(\PDO::FETCH_ASSOC);
+        $imageID = (int)($pick['riLocalImageID'] ?? 0);
+        if (!$imageID || !self::allows('image', 'view', $imageID) || !WimEdition::mayGive($imageID)) {
+            return _('No available mapped image. Review this assignment.');
+        }
+        $previous = $applied['imageAssignment'] ?? [];
+        if ($current !== $imageID && $current !== (int)($previous['local'] ?? 0)) {
+            return _('The host has a local image assignment. Review it before changing it.');
+        }
+        if (($previous['source'] ?? null) === $reference['id'] && ($previous['link'] ?? null) !== (int)$pick['riID']) {
+            return _('The source image link changed. Review this assignment.');
+        }
+        if (RemoteImage::STATE_IDLE !== $pick['riState'] || null === $pick['riLastSuccess']
+            || '' === $pick['riManifestSha256']
+            || $reference['generation'] !== (int)$pick['riRemoteGeneration'] || null === $pick['riRemoteGeneration']
+            || null === $pick['riLocalGeneration']
+        ) {
+            return _('The mapped image is waiting for a verified current copy.');
+        }
+        $image = self::query('SELECT imageEnabled, imageGeneration FROM images WHERE imageID=? FOR UPDATE', [$imageID])
+            ->fetch(\PDO::FETCH_ASSOC);
+        if (!$image || 1 !== (int)$image['imageEnabled']
+            || (int)$pick['riLocalGeneration'] !== (int)$image['imageGeneration']
+            || !self::verifiedPick($imageID, (int)$image['imageGeneration'], (int)$pick['rsStorageGroupID'])
+        ) {
+            return _('The mapped image is waiting for a verified current copy.');
+        }
+        if ($current === $imageID) {
+            return '';
+        }
+        $states = array_merge(self::getQueuedStates(), [self::getProgressState()]);
+        $marks = implode(',', array_fill(0, count($states), '?'));
+        if (false !== self::query(
+            "SELECT taskID FROM tasks WHERE taskHostID=? AND taskStateID IN ($marks) LIMIT 1 FOR UPDATE",
+            array_merge([$host], $states)
+        )->fetchColumn()) {
+            return _('The host has an active task. Review the image assignment after it finishes.');
+        }
+        if (!(new Host($host))->set('imageID', $imageID)->save()) {
+            throw new \RuntimeException(_('The image assignment could not be saved.'));
+        }
+        $applied['imageAssignment'] = ['local' => $imageID, 'source' => $reference['id'], 'link' => (int)$pick['riID']];
+        ++$summary['updated'];
+        return '';
+    }
+
+    private static function verifiedPick(int $image, int $generation, int $group): bool
+    {
+        $node = (int)self::query(
+            'SELECT ngmID FROM nfsGroupMembers JOIN imageVerifications ON ivNodeID=ngmID'
+            . ' WHERE ngmGroupID=? AND ngmIsMasterNode=1 AND ngmIsEnabled=1'
+            . ' AND ivImageID=? AND ivGeneration=? AND ivState=? FOR UPDATE',
+            [$group, $image, $generation, ImageIntegrity::VERIFIED]
+        )->fetchColumn();
+        if (!$node) {
+            return false;
+        }
+        try {
+            StoragePaths::resolve(new Image($image), new StorageNode($node));
+        } catch (\PDOException $error) {
+            throw $error;
+        } catch (\RuntimeException $error) {
+            return false;
+        }
+        return true;
     }
 
     private static function macs(string $server, int $source, int $host, array $rows, bool $new, array $export, array &$summary): void

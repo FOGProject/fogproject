@@ -307,6 +307,52 @@ $pdo->exec('DELETE FROM siteUserMembers');
 $pdo->exec('DELETE FROM rolePermissions');
 $pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*')");
 SiteScope::forgetCaches();
+$pdo->exec("INSERT INTO nfsGroups (ngID,ngName) VALUES (90,'Image assignment fixture')");
+$pdo->exec("INSERT INTO nfsGroupMembers
+    (ngmID,ngmMemberName,ngmIsMasterNode,ngmGroupID,ngmRootPath,ngmFTPPath,ngmHostname,ngmIsEnabled,ngmUser,ngmPass)
+    VALUES (90,'fixture-master',1,90,'/fixture','/fixture','127.0.0.1',1,'fixture','fixture')");
+FogTestHarness::setStatic('FOGBase', 'ips', ['127.0.0.1']);
+$pdo->exec('UPDATE remoteServers SET rsStorageGroupID=90 WHERE rsID=3');
+$pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID,imageEnabled,imageGeneration)
+    VALUES (404,'mapped fixture','mapped',1,1,1,34)");
+$pdo->exec("INSERT INTO remoteImages (riRemoteServerID,riRemoteImageID,riLocalImageID,riState,riLastSuccess,
+    riRemoteGeneration,riLocalGeneration,riManifestSha256) VALUES (3,17,404,'idle',NOW(),12,34,REPEAT('b',64))");
+$pdo->exec("INSERT INTO imageVerifications (ivImageID,ivNodeID,ivGeneration,ivState) VALUES (404,90,34,'verified')");
+$wire[V2PeerExport::pathOf('groupassociation')] = [
+    ['id' => 51, 'ownerServerId' => $source, 'group' => ['serverId' => $source, 'type' => 'group', 'id' => 21],
+        'host' => ['serverId' => $source, 'type' => 'host', 'id' => 11]],
+];
+$assignmentReader = static function (array $row, string $path) use ($reader): string {
+    $result = json_decode($reader($row, $path), true);
+    if (0 === strpos($path, '/api/v2' . V2PeerExport::pathOf('host') . '?')) {
+        $result['imageAssignments'] = 1;
+        if (false !== strpos($path, 'imageAssignments=1')) {
+            $result['data'][0]['imageAssignment'] = ['id' => 17, 'generation' => 12];
+            $result['data'][1]['imageAssignment'] = ['id' => 17, 'generation' => 12];
+        }
+    }
+    return (string)json_encode($result);
+};
+$arm(['imageAssignments' => true]);
+RemoteApplySchedule::runDue($assignmentReader);
+$assigned = static fn (): array => $pdo->query("SELECT raoSourceID FROM remoteApplyObjects
+    JOIN hosts ON hostID=raoLocalID WHERE raoType='host' AND hostImage=404 ORDER BY raoSourceID")->fetchAll(\PDO::FETCH_COLUMN);
+$t->check('scheduled Apply assigns the verified image only to the selected host: ' . json_encode($status()),
+    ['11'] === array_map('strval', $assigned()));
+$beforeAudit = $audit();
+$due();
+RemoteApplySchedule::runDue($assignmentReader);
+$t->check('a repeated scheduled image assignment does not write another change audit', $audit() === $beforeAudit);
+$due();
+$pdo->exec('DELETE FROM rolePermissions');
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES
+    (1,'remoteserver.edit'),(1,'host.view'),(1,'host.create'),(1,'host.edit'),
+    (1,'group.view'),(1,'group.create'),(1,'group.edit')");
+RemoteApplySchedule::runDue($fails(new \LogicException('the read must not run')));
+$t->check('losing image view pauses an opted-in schedule and retains the assignment',
+    !$status()['enabled'] && 'permission' === $status()['status'] && ['11'] === array_map('strval', $assigned()));
+$pdo->exec('DELETE FROM rolePermissions');
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*')");
 $arm();
 $pdo->exec('DELETE FROM users WHERE uId=1');
 RemoteApplySchedule::runDue($fails(new \LogicException('the read must not run')));

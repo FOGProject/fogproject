@@ -242,6 +242,29 @@ $t->check(
     ['plain-host' => 'local', 'v1-group' => 'local', 'v1-host' => 'local'] === $origins
 );
 
+$pdo->exec("INSERT INTO images
+    (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID,imageEnabled,imageAllowRemotePull,imageGeneration)
+    VALUES (17,'exportable image','exportable',1,1,1,1,12),(18,'hidden image','hidden',1,1,1,0,13)");
+$pdo->exec('UPDATE hosts SET hostImage=17 WHERE hostID IN (11,12)');
+$tokens->execute([1, 'assignments', hash('sha256', 'fog_export_assignments'),
+    json_encode(['host.view', 'image.view', 'imagetransfer.pull'])]);
+$assignmentPermissions = 'host.view,image.view,imagetransfer.pull';
+$hostPage = $read('hosts?imageAssignments=1', 'assignments', $assignmentPermissions)['json'];
+$byID = array_column($hostPage['data'] ?? [], null, 'id');
+$t->check('image references use the host site and carry only source image ID and generation: ' . json_encode($hostPage),
+    1 === ($hostPage['imageAssignments'] ?? null) && !isset($byID[12], $byID[17])
+    && ['id' => 17, 'generation' => 12] === ($byID[11]['imageAssignment'] ?? [])
+    && array_key_exists('imageAssignment', $byID[15] ?? []) && null === $byID[15]['imageAssignment']);
+$normal = $read('hosts', 'assignments', $assignmentPermissions)['json'];
+$restricted = $read('hosts?imageAssignments=1', 'host-only', $assignmentPermissions)['json'];
+$t->check('an old receiver or a token without the image scopes gets no assignment fields',
+    !array_key_exists('imageAssignment', $normal['data'][0] ?? [])
+    && !array_key_exists('imageAssignment', $restricted['data'][0] ?? []));
+$pdo->exec('UPDATE hosts SET hostImage=18 WHERE hostID=11');
+$hidden = $read('hosts?imageAssignments=1', 'assignments', $assignmentPermissions)['json'];
+$t->check('a source image excluded from remote pull is omitted rather than exported as a removal',
+    !array_key_exists('imageAssignment', $hidden['data'][0] ?? []));
+
 // New code runs before its schema update. Creates must still work, last here
 // because it takes the columns away.
 $pdo->exec('ALTER TABLE `hosts` DROP COLUMN `hostExportOrigin`');

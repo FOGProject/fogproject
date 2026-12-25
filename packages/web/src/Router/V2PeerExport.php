@@ -130,9 +130,10 @@ final class V2PeerExport extends FOGBase
     }
 
     /** @return array Export data, origin, and the native v2 page envelope. */
-    public static function read(ReadScope $scope, string $class, int $limit, string $cursor, bool $observations = false): array
-    {
-        return self::$DB->transaction(static function () use ($scope, $class, $limit, $cursor, $observations) {
+    public static function read(
+        ReadScope $scope, string $class, int $limit, string $cursor, bool $observations = false, bool $assignments = false
+    ): array {
+        return self::$DB->transaction(static function () use ($scope, $class, $limit, $cursor, $observations, $assignments) {
             $serverId = self::$DB->link()->query(
                 'SELECT `peiServerID` FROM `peerExportIdentity` WHERE `peiSlot` = 1'
             )->fetchColumn();
@@ -174,7 +175,7 @@ final class V2PeerExport extends FOGBase
                 'filter' => [],
                 'sort' => [],
                 'cursor' => $cursor,
-                'bind' => $observations ? 'peer inventory observations' : 'peer export',
+                'bind' => $observations ? 'peer inventory observations' : ($assignments ? 'peer host image assignments' : 'peer export'),
                 'limit' => $limit,
                 'columns' => $columns,
                 'where' => $where,
@@ -203,6 +204,15 @@ final class V2PeerExport extends FOGBase
                     $data[] = $record;
                 }
             }
+            if ('host' === $class && $assignments) {
+                $refs = self::imageAssignments($data);
+                foreach ($data as &$record) {
+                    if (array_key_exists($record['id'], $refs)) {
+                        $record['imageAssignment'] = $refs[$record['id']];
+                    }
+                }
+                unset($record);
+            }
             RouteResponse::emitLinkHeader($page);
 
             $result = [
@@ -221,8 +231,43 @@ final class V2PeerExport extends FOGBase
             if ($supported && ('host' === $class || $observations)) {
                 $result['inventoryObservations'] = 1;
             }
+            if ('host' === $class) {
+                $result['imageAssignments'] = 1;
+            }
             return $result;
         });
+    }
+
+    /**
+     * Only the selected, visible hosts contribute records. An unavailable
+     * image is omitted, while a visible unassigned host has an explicit null.
+     *
+     * @return array<int,array{id:int,generation:int}|null>
+     */
+    private static function imageAssignments(array $hosts): array
+    {
+        if (!$hosts || RouteAuth::bearerTokenID() < 1
+            || !Authorization::can('image.view') || !Authorization::can('imagetransfer.pull')
+        ) {
+            return [];
+        }
+        $ids = array_column($hosts, 'id');
+        $scope = Authorization::scopedObjectWhere('image', '`images`.`imageID`') ?? '1=1';
+        $query = self::$DB->link()->prepare(
+            'SELECT hostID, hostImage, imageID, imageGeneration FROM hosts LEFT JOIN images ON imageID=hostImage'
+            . ' AND imageEnabled=1 AND imageAllowRemotePull=1 AND imageWimSourceID IS NULL AND (' . $scope . ')'
+            . ' WHERE hostID IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+        );
+        $query->execute($ids);
+        $refs = [];
+        foreach ($query->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            if (null === $row['hostImage']) {
+                $refs[(int)$row['hostID']] = null;
+            } elseif (null !== $row['imageID'] && Authorization::objectInScope('image', (int)$row['imageID'])) {
+                $refs[(int)$row['hostID']] = ['id' => (int)$row['imageID'], 'generation' => (int)$row['imageGeneration']];
+            }
+        }
+        return $refs;
     }
 
     /** @return string Restrict both endpoints before counting or paging. */

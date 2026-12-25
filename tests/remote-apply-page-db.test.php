@@ -74,12 +74,15 @@ $pair = static function (int $id, string $key = 'A') use ($pdo): void {
 $wire = array_fill_keys(array_keys(V2PeerExport::KEYS), []);
 $wire['group'] = [['id' => 5, 'name' => 'from-source']];
 $requests = 0;
-ImagePull::$fetcher = static function ($url, $options, $onBody) use (&$wire, &$requests, $source) {
+/** @var bool $imageVersion */
+$imageVersion = false;
+ImagePull::$fetcher = static function ($url, $options, $onBody) use (&$wire, &$requests, &$imageVersion, $source) {
     ++$requests;
     $path = (string)parse_url($url, PHP_URL_PATH);
     foreach ($wire as $type => $rows) {
         if ('/fog/api/v2' . V2PeerExport::pathOf($type) === $path) {
-            $onBody((string)json_encode(['version' => 1, 'serverId' => $source, 'data' => $rows,
+            $capability = $imageVersion && 'host' === $type ? ['imageAssignments' => 1] : [];
+            $onBody((string)json_encode($capability + ['version' => 1, 'serverId' => $source, 'data' => $rows,
                 'page' => ['returned' => count($rows), 'total' => count($rows), 'nextCursor' => null]]), 200);
             return ['status' => 200, 'error' => '', 'errno' => 0, 'headers' => []];
         }
@@ -366,6 +369,106 @@ $as(2, ['host.view', 'host.edit']);
 $t->check('a user without remoteserver.view does not see it', false === strpos($general(11), 'remotesource')
     && false === strpos($general(11), 'peer') && false !== strpos($general(11), 'general-send'));
 $as(1, []);
+$pdo->exec("INSERT INTO nfsGroups (ngID,ngName) VALUES (90,'Image assignment fixture')");
+$pdo->exec("INSERT INTO nfsGroupMembers
+    (ngmID,ngmMemberName,ngmIsMasterNode,ngmGroupID,ngmRootPath,ngmFTPPath,ngmHostname,ngmIsEnabled)
+    VALUES (90,'fixture-master',1,90,'/fixture','/fixture','127.0.0.1',1)");
+FogTestHarness::setStatic('FOGBase', 'ips', ['127.0.0.1']);
+$pdo->exec("UPDATE remoteServers SET rsStorageGroupID=90 WHERE rsID=4");
+$pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageEnabled,imageGeneration)
+    VALUES (404,'mapped fixture','mapped',1,34),(505,'local choice','local-choice',1,2)");
+$wire['host'] = [$wire['host'][0]];
+$wire['macaddressassociation'] = [$wire['macaddressassociation'][0]];
+$wire['host'][0]['imageAssignment'] = ['id' => 17, 'generation' => 12];
+$applyImage = static fn (): array => $call('applyexportPost', ['id' => 4, 'imageAssignments' => 1]);
+$hostImage = static fn (): int => (int)$pdo->query('SELECT hostImage FROM hosts WHERE hostID=11')->fetchColumn();
+[$status] = $applyImage();
+$t->check('an older source leaves the assignment alone', 202 === $status && 0 === $hostImage());
+$imageVersion = true;
+[$status, $body] = $applyImage();
+$t->check('a source image without a pick is reported: ' . json_encode($body), 202 === $status && 0 === $hostImage()
+    && false !== strpos(implode(' ', $body['details'] ?? []), 'No available mapped image'));
+$pdo->exec("INSERT INTO remoteImages (riRemoteServerID,riRemoteImageID,riLocalImageID,riState)
+    VALUES (4,17,404,'new')");
+[$status, $body] = $applyImage();
+$t->check('a pick waiting for its first pull cannot assign the image', 202 === $status && 0 === $hostImage()
+    && false !== strpos(implode(' ', $body['details'] ?? []), 'verified current copy'));
+$pdo->exec("UPDATE remoteImages SET riState='idle',riLastSuccess=NOW(),riRemoteGeneration=12,riLocalGeneration=34,
+    riManifestSha256=REPEAT('b',64) WHERE riRemoteServerID=4");
+$pdo->exec("INSERT INTO imageVerifications (ivImageID,ivNodeID,ivGeneration,ivState) VALUES (404,90,34,'verified')");
+$pdo->exec('UPDATE images SET imageEnabled=0 WHERE imageID=404');
+[$status, $body] = $applyImage();
+$t->check('a previously verified but disabled destination is held for review', 202 === $status && 0 === $hostImage()
+    && false !== strpos(implode(' ', $body['details'] ?? []), 'verified current copy'));
+$pdo->exec('UPDATE images SET imageEnabled=1 WHERE imageID=404');
+$call('applyexportPost', ['id' => 4]);
+$t->check('manual Apply without opt-in does not assign the image', 0 === $hostImage());
+$as(2, ['remoteserver.edit', 'host.view', 'host.create', 'image.view']);
+[$status] = $applyImage();
+$t->check('an operator without host edit cannot assign the image', 403 === $status && 0 === $hostImage());
+$as(2, ['remoteserver.edit', 'host.view', 'host.edit', 'host.create']);
+[$status] = $applyImage();
+$t->check('an operator without image view cannot assign the image', 403 === $status && 0 === $hostImage());
+$pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (20,'Other'),(21,'Operator')");
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (21,2)');
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (20,11)');
+\FOG\Auth\SiteScope::forgetCaches();
+$as(2, ['remoteserver.edit', 'host.view', 'host.edit', 'host.create', 'image.view']);
+[$status] = $applyImage();
+$t->check('an operator outside the host site cannot assign the image', 403 === $status && 0 === $hostImage());
+$pdo->exec('UPDATE siteHostMembers SET shmSiteID=21 WHERE shmHostID=11');
+\FOG\Auth\SiteScope::forgetCaches();
+$hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
+FogTestHarness::setStatic('FOGBase', 'HookManager', new class {
+    public function processEvent($event, $arguments = [])
+    {
+        if ('OBJECT_SCOPE_CHECK' === $event && 'image' === $arguments['node'] && 404 === $arguments['id']) {
+            $arguments['allowed'] = false;
+        }
+        return $this;
+    }
+
+    public function hasListeners($event)
+    {
+        return 'OBJECT_SCOPE_CHECK' === $event;
+    }
+
+    public function listenerCount($event)
+    {
+        return (int)$this->hasListeners($event);
+    }
+});
+[$status, $body] = $applyImage();
+$t->check('an out-of-scope mapped image is redacted even with image view permission: ' . json_encode($body),
+    202 === $status && 0 === $hostImage()
+    && false !== strpos(implode(' ', $body['details'] ?? []), 'No available mapped image')
+    && false === strpos(json_encode($body), '404'));
+FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
+$as(1, []);
+$pdo->exec("INSERT INTO tasks (taskName,taskHostID,taskStateID,taskTypeID) VALUES ('assignment guard',11,1,1)");
+[$status, $body] = $applyImage();
+$t->check('a host with a queued task retains its assignment', 202 === $status && 0 === $hostImage()
+    && false !== strpos(implode(' ', $body['details'] ?? []), 'active task'));
+$pdo->exec("DELETE FROM tasks WHERE taskName='assignment guard'");
+[$status, $body] = $applyImage();
+$t->check('manual Apply uses the verified pick after pull, translating source ID 17 to local ID 404: '
+    . json_encode($body), 202 === $status && 404 === $hostImage());
+[$status, $body] = $applyImage();
+$t->check('retrying the same assignment is a no-op', 202 === $status && 404 === $hostImage() && 0 === $body['updated']);
+$wire['host'][0]['imageAssignment']['generation'] = 13;
+[$status, $body] = $applyImage();
+$t->check('a newer source generation waits for replication without touching the assigned image', 202 === $status
+    && 404 === $hostImage() && false !== strpos(implode(' ', $body['details'] ?? []), 'verified current copy'));
+$wire['host'][0]['imageAssignment'] = null;
+[$status, $body] = $applyImage();
+$t->check('an explicit source removal is reported without clearing the assigned image', 202 === $status && 404 === $hostImage()
+    && false !== strpos(implode(' ', $body['details'] ?? []), 'cleared its image assignment'));
+$pdo->exec('UPDATE hosts SET hostImage=505 WHERE hostID=11');
+$wire['host'][0]['imageAssignment'] = ['id' => 17, 'generation' => 12];
+[$status, $body] = $applyImage();
+$t->check('a local edit wins over a source assignment', 202 === $status && 505 === $hostImage()
+    && false !== strpos(implode(' ', $body['details'] ?? []), 'local image assignment'));
+unset($wire['host'][0]['imageAssignment']);
 [$status] = $call('releaseboundhostPost', ['id' => 4, 'host' => 11]);
 $t->check("a release needs the confirmation ($status)", 400 === $status && [11] === $bound());
 [$status] = $call('releaseboundhostPost', ['id' => 0, 'host' => 11, 'confirmed' => 1]);
