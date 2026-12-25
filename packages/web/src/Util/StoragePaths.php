@@ -40,11 +40,23 @@ class StoragePaths extends FOGBase
      */
     public static function resolve(Image $image, StorageNode $node, bool $checkLocalMount = false): array
     {
+        $placement = self::placement($image, $node, $checkLocalMount);
+        return ['path' => $placement['path'], 'ftppath' => $placement['ftppath']];
+    }
+
+    /**
+     * Resolve the paths and whether the caller must check a managed mount.
+     *
+     * @return array{path: string, ftppath: string, managed: bool}
+     */
+    public static function placement(Image $image, StorageNode $node, bool $checkLocalMount = false): array
+    {
         $row = self::selection((int)$image->get('id'), (int)$node->get('id'));
         if (!$row) {
             throw new \RuntimeException(_('Storage node does not exist'));
         }
-        if (null !== $row['imageID']) {
+        $pool = self::selectedPool($row);
+        if ('pool' === $pool) {
             if ((int)$row['moving']) {
                 throw new \RuntimeException(_('The image is being moved on this storage node'));
             }
@@ -54,27 +66,15 @@ class StoragePaths extends FOGBase
                     (string)($row['poolPath'] ?? $row['poolID'])
                 ));
             }
-            $path = (string)$row['poolPath'];
-            $ftpPath = (string)$row['poolFtpPath'];
-            $uuid = $row['poolUuid'];
-        } else {
-            // External storage and nodes created before their installer registers
-            // a pool keep the configured default path.
-            $legacy = (int)$row['isExternal'] || null === $row['defaultPath'];
-            $path = (string)($legacy ? $row['legacyPath'] : $row['defaultPath']);
-            if ('' === $path || (!$legacy && !(int)$row['defaultEnabled'])) {
-                throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable'), $path));
-            }
-            $ftpPath = (string)($legacy ? $row['legacyFtpPath'] : $row['defaultFtpPath']);
-            $uuid = $legacy ? null : $row['defaultUuid'];
+        } elseif ('' === (string)$row[$pool . 'Path'] || ('default' === $pool && !(int)$row['defaultEnabled'])) {
+            throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable'), (string)$row[$pool . 'Path']));
         }
 
-        // The unassigned legacy root keeps its existing read behavior.
-        // An explicit assignment still needs its recorded filesystem when
-        // it names a pool backed by the legacy path.
-        if ($checkLocalMount && (null !== $row['imageID']
-            || rtrim($path, '/') !== rtrim((string)$row['legacyPath'], '/'))
-        ) {
+        $path = (string)$row[$pool . 'Path'];
+        $ftpPath = (string)$row[$pool . 'FtpPath'];
+        $uuid = $row[$pool . 'Uuid'] ?? null;
+        $managed = self::isManaged($row, $pool);
+        if ($checkLocalMount && $managed) {
             $root = rtrim($path, '/');
             if (realpath($root) !== $root) {
                 throw new \RuntimeException(sprintf(_('Storage path %s is unavailable'), $path));
@@ -84,7 +84,144 @@ class StoragePaths extends FOGBase
             }
             self::assertFilesystem($path, $uuid);
         }
-        return ['path' => $path, 'ftppath' => $ftpPath];
+        return ['path' => $path, 'ftppath' => $ftpPath, 'managed' => $managed];
+    }
+
+    /**
+     * The names of an image's configured root on a node: the path and the FTP
+     * alias. One folder can have both names, so an owner is compared on both.
+     * The assignment still owns its files when its pool is unavailable.
+     *
+     * @return string[] empty when old or incomplete data gives no root, and
+     *                  for an image that moves: it can have files on two roots
+     */
+    private static function configuredRoots(int $imageID, int $nodeID): array
+    {
+        $row = self::selection($imageID, $nodeID);
+        if (!$row || (int)$row['moving']) {
+            return [];
+        }
+        $pool = self::selectedPool($row);
+        return array_values(array_diff([(string)$row[$pool . 'Path'], (string)$row[$pool . 'FtpPath']], ['']));
+    }
+    /** Do two lists of root names have one folder in common? */
+    private static function shareRoot(array $one, array $two): bool
+    {
+        $plain = [StorageNode::class, 'plainPath'];
+        return [] !== array_intersect(array_map($plain, $one), array_map($plain, $two));
+    }
+    /**
+     * The storage nodes at the address of a node. One machine can have a
+     * record by name and one by address.
+     *
+     * @return array<int, array<string, mixed>> by node ID
+     */
+    private static function nodesAt(object $target): array
+    {
+        $address = self::resolveHostname((string)$target->ip, 300);
+        $nodes = [(int)$target->id => ['group' => (int)$target->storagegroupID, 'path' => '', 'ftpPath' => (string)$target->ftppath]];
+        $rows = self::statement(
+            'SELECT ngmID, ngmGroupID AS `group`, ngmRootPath AS path, ngmFTPPath AS ftpPath, ngmHostname AS host FROM nfsGroupMembers'
+        )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+        foreach ($rows as $nodeID => $row) {
+            if ((string)$target->ip === (string)$row['host'] || $address === self::resolveHostname((string)$row['host'], 300)) {
+                $nodes[(int)$nodeID] = $row;
+            }
+        }
+        return $nodes;
+    }
+    /**
+     * Where an image in Recently Deleted can have files that a pull into $root
+     * would replace, for Image::deletedImageRefusal(). Its pool assignment is
+     * gone with its row, so every group with a pool or a node path at this root
+     * counts.
+     *
+     * @param object $target  The node record.
+     * @param string $root    The root the pull writes to.
+     * @param int    $imageID The image of the pull.
+     *
+     * @return array rows of [group ID, address, root]
+     */
+    public static function deletedPlaces(object $target, string $root, int $imageID): array
+    {
+        $names = array_unique(array_merge([$root], self::configuredRoots($imageID, (int)$target->id)));
+        $groups = [(int)$target->storagegroupID];
+        $nodes = self::nodesAt($target);
+        $pools = self::statement(
+            'SELECT snpNodeID, snpPath, snpFtpPath FROM storageNodePaths WHERE snpNodeID IN ('
+            . implode(',', array_keys($nodes)) . ')'
+        )->fetchAll(\PDO::FETCH_NUM);
+        foreach ($nodes as $nodeID => $node) {
+            $pools[] = [$nodeID, $node['path'], $node['ftpPath']];
+        }
+        foreach ($pools as list($nodeID, $path, $ftpPath)) {
+            if (self::shareRoot(array_diff([(string)$path, (string)$ftpPath], ['']), $names)) {
+                $groups[] = (int)$nodes[(int)$nodeID]['group'];
+            }
+        }
+        $places = [];
+        foreach (array_unique($groups) as $group) {
+            foreach ($names as $name) {
+                $places[] = [$group, (string)$target->ip, $name];
+            }
+        }
+        return $places;
+    }
+
+    /** The legacy root is selected only when there is no explicit or configured default pool. */
+    private static function selectedPool(array $row): string
+    {
+        if (null !== $row['imageID']) {
+            return 'pool';
+        }
+        return (int)$row['isExternal'] || null === $row['defaultPath'] ? 'legacy' : 'default';
+    }
+
+    /** A pool explicitly assigned to an image is managed even if it uses the legacy path. */
+    private static function isManaged(array $row, string $pool): bool
+    {
+        return 'pool' === $pool || rtrim((string)$row[$pool . 'Path'], '/') !== rtrim((string)$row['legacyPath'], '/');
+    }
+
+    /**
+     * Live images at or under a folder on this node and collocated nodes.
+     *
+     * @param object $target  The node record.
+     * @param string $root    The root that is written to.
+     * @param string $folder  The image path of the folder.
+     * @param int    $exclude The image that is written, which is not listed.
+     *
+     * @return array<int, array{id: int, name: string, path: string}>
+     */
+    public static function imagesAtRoot(object $target, string $root, string $folder, int $exclude): array
+    {
+        $found = [];
+        $names = array_merge([$root], self::configuredRoots($exclude, (int)$target->id));
+        $folder = StorageNode::plainPath($folder);
+        foreach (self::nodesAt($target) as $nodeID => $node) {
+            // An image can have files on a node that is not in its group.
+            $images = StorageNode::itemsAt('image', (int)$node['group'], (string)$target->ip, $root, false);
+            $placed = self::statement(
+                'SELECT imageID, imageName, imagePath FROM images JOIN imageOnNode ON ionImageID = imageID WHERE ionNodeID = ?',
+                [$nodeID]
+            )->fetchAll(\PDO::FETCH_NUM);
+            foreach ($placed as list($id, $name, $path)) {
+                $images[] = ['id' => (int)$id, 'name' => (string)$name, 'path' => StorageNode::plainPath((string)$path)];
+            }
+            foreach ($images as $image) {
+                if ($image['id'] === $exclude || isset($found[$image['id']])
+                    || 0 !== strpos($image['path'] . '/', $folder . '/')
+                ) {
+                    continue;
+                }
+                $other = self::configuredRoots($image['id'], (int)$nodeID);
+                // Old or incomplete data cannot establish that the other image is elsewhere.
+                if (!$other || self::shareRoot($other, $names)) {
+                    $found[$image['id']] = $image;
+                }
+            }
+        }
+        return array_values($found);
     }
 
     /** A Phase 4 consumer may read the legacy root only while it is authoritative. */
@@ -435,12 +572,15 @@ class StoragePaths extends FOGBase
                 'INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) '
                 . 'SELECT copies.imageID, ?, ? FROM ('
                 . 'SELECT igaImageID AS imageID FROM imageGroupAssoc WHERE igaStorageGroupID = ? '
+                // An image with no group row is on the lowest group.
+                . 'UNION SELECT imageID FROM images LEFT JOIN imageGroupAssoc ON igaImageID = imageID '
+                . 'WHERE igaImageID IS NULL AND ? = (SELECT MIN(ngID) FROM nfsGroups) '
                 . 'UNION SELECT ivImageID FROM imageVerifications WHERE ivNodeID = ? '
                 . 'UNION SELECT iaImageID FROM imageArchive WHERE iaNodeID = ?'
                 . ') copies INNER JOIN images ON images.imageID = copies.imageID '
                 . 'LEFT JOIN imageOnNode i ON i.ionImageID = copies.imageID AND i.ionNodeID = ? '
                 . 'WHERE i.ionImageID IS NULL',
-                [$nodeID, (int)$old, (int)$node['ngmGroupID'], $nodeID, $nodeID, $nodeID]
+                [$nodeID, (int)$old, (int)$node['ngmGroupID'], (int)$node['ngmGroupID'], $nodeID, $nodeID, $nodeID]
             );
             self::statement('UPDATE storageNodePaths SET snpDefault = NULL WHERE snpID = ?', [(int)$old]);
             self::statement('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = ?', [$pathID]);

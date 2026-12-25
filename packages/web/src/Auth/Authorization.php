@@ -371,6 +371,11 @@ class Authorization extends FOGBase
             'addmodal' => 'hardwaremodel.create',
             'addrule' => 'hardwaremodel.create',
             'editrule' => 'hardwaremodel.edit',
+            // The list of all rules in the order FOG tries them (#3829).
+            // Saving it also calls HardwareModelImageAssociation::
+            // assertMatchWidenable() for each model that a new order favors.
+            'ruleorder' => 'hardwaremodel.view',
+            'saveruleorder' => 'hardwaremodel.edit',
             // The alias tab posts here and to deletealias, never to the edit
             // POST, so adding an alias stays a create and removing one
             // stays a delete.

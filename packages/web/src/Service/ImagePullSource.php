@@ -71,6 +71,16 @@ interface ImagePullSource
     public function foundLocalFiles(): void;
 
     /**
+     * Shows why the pull waits, where the source has a place for it. It
+     * records no result: the next pass tries again.
+     *
+     * @param string $message Why, one line.
+     *
+     * @return void
+     */
+    public function waiting(string $message): void;
+
+    /**
      * The edition that the pulled image.wim must hold (#3577). The child reads
      * the file before the move and refuses the pull without it.
      *

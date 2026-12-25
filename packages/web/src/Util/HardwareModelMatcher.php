@@ -21,21 +21,18 @@ namespace FOG\Util;
  * The class holds no state and reads no database, so a test loads it by
  * itself. The caller hands it a catalog (see match()).
  *
- * The rules, in the order the matcher applies them:
- *  - The manufacturer comes first. The normalized sysman string must equal
- *    the normalized name of one manufacturer, or one of its aliases. The rules
- *    of that manufacturer are tried first.
- *  - A rule may name no manufacturer (NULL, "any manufacturer"). Those rules
- *    are tried only when the first try matched nothing (#3584). An ambiguous
- *    first try stays ambiguous.
+ * How it matches:
+ *  - The rules are one list, in the order the user gave them. The matcher
+ *    tries them from the top and stops at the first match (#3829). It ranks
+ *    no mode and no manufacturer over another.
+ *  - A rule that names a manufacturer applies only to a machine of that
+ *    manufacturer: the normalized sysman string must equal the normalized
+ *    name of the manufacturer, or one of its aliases. A rule that names none
+ *    (NULL, "any manufacturer") applies to every machine.
  *  - A rule names one source (see SOURCES), one mode (exact, prefix, suffix
  *    or contains) and one literal pattern. The comparison is a plain string
  *    comparison. A `%`, an `_` or a `*` in a pattern is a literal character.
  *    There is no LIKE and no regular expression.
- *  - In each try, an exact match beats every wildcard match. Within the
- *    winning tier the matched rules must name one model. Two models are
- *    ambiguous, and an ambiguous machine gets no model. Two rules for the
- *    same model are not.
  *
  * @category HardwareModelMatcher
  * @package  FOGProject
@@ -91,7 +88,6 @@ final class HardwareModelMatcher
     const MATCHED = 'matched';
     const NO_MANUFACTURER = 'no-manufacturer';
     const NO_RULE = 'no-rule';
-    const AMBIGUOUS = 'ambiguous';
     const BLANK = 'blank';
 
     /**
@@ -293,7 +289,8 @@ final class HardwareModelMatcher
      * The catalog is `['manufacturers' => [id => ['name' => string,
      * 'aliases' => string[]]], 'rules' => [['model' => int, 'manufacturer' =>
      * int or null, 'source' => string, 'mode' => string, 'pattern' =>
-     * string]]]`. A null manufacturer is any manufacturer; a 0 is none. The
+     * string]]]`. The rules are in list order: the first that matches gives
+     * the model. A null manufacturer is any manufacturer; a 0 is none. The
      * names, aliases and patterns are stored normalized, and normalize() is
      * applied again here, so a hand-built catalog needs no care.
      *
@@ -303,118 +300,73 @@ final class HardwareModelMatcher
      * @param array  $catalog the catalog
      *
      * @return array modelID (int or null), reason (one of the reason
-     *               constants), candidates (the distinct model ids that tied,
-     *               sorted; empty unless the reason is ambiguous)
+     *               constants)
      */
     public static function match(
         string $sysman,
         array $sources,
         array $catalog
     ): array {
-        $man = self::normalize($sysman);
         $values = [];
         foreach (self::SOURCES as $source) {
             $values[$source] = self::normalize((string)($sources[$source] ?? ''));
         }
-        $rules = (array)($catalog['rules'] ?? []);
-        $manufacturerID = null;
-        foreach ((array)($catalog['manufacturers'] ?? []) as $id => $row) {
+        $manufacturerID = self::_manufacturerOf(
+            self::normalize($sysman),
+            (array)($catalog['manufacturers'] ?? [])
+        );
+        foreach ((array)($catalog['rules'] ?? []) as $rule) {
+            $of = $rule['manufacturer'] ?? null;
+            if (null !== $of && (int)$of !== $manufacturerID) {
+                continue;
+            }
+            if (self::_hit(
+                (string)($rule['mode'] ?? ''),
+                self::normalize((string)($rule['pattern'] ?? '')),
+                $values[(string)($rule['source'] ?? '')] ?? ''
+            )) {
+                return [
+                    'modelID' => (int)$rule['model'],
+                    'reason' => self::MATCHED
+                ];
+            }
+        }
+        if (self::isEmptyRead($sysman, $sources)) {
+            $reason = self::BLANK;
+        } elseif (null === $manufacturerID) {
+            $reason = self::NO_MANUFACTURER;
+        } else {
+            $reason = self::NO_RULE;
+        }
+        return ['modelID' => null, 'reason' => $reason];
+    }
+
+    /**
+     * The manufacturer that has this name or alias.
+     *
+     * @param string $man           the normalized sysman string
+     * @param array  $manufacturers the manufacturers of the catalog
+     *
+     * @return int|null
+     */
+    private static function _manufacturerOf(
+        string $man,
+        array $manufacturers
+    ): ?int {
+        if ('' === $man) {
+            return null;
+        }
+        foreach ($manufacturers as $id => $row) {
             $names = array_merge(
                 [(string)($row['name'] ?? '')],
                 array_map('strval', (array)($row['aliases'] ?? []))
             );
             foreach ($names as $name) {
-                $name = self::normalize($name);
-                if ('' !== $name && $name === $man) {
-                    $manufacturerID = (int)$id;
-                    break 2;
+                if (self::normalize($name) === $man) {
+                    return (int)$id;
                 }
             }
         }
-        if (self::isEmptyRead($sysman, $sources)) {
-            $own = self::_result(null, self::BLANK);
-        } elseif (null === $manufacturerID) {
-            $own = self::_result(null, self::NO_MANUFACTURER);
-        } else {
-            $own = self::_matchRules($rules, $manufacturerID, $values);
-            // A match, and a tie, end the search: a rule of any manufacturer
-            // never changes what the manufacturer's own rules say.
-            if (self::NO_RULE !== $own['reason']) {
-                return $own;
-            }
-        }
-        $any = self::_matchRules($rules, null, $values);
-        // The first reason says why the machine has no model.
-        return self::NO_RULE === $any['reason'] ? $own : $any;
-    }
-
-    /**
-     * Matches the rules of one manufacturer, or the rules of any.
-     *
-     * @param array    $rules          the rules of the catalog
-     * @param int|null $manufacturerID the manufacturer, or null for the rules
-     *                                 that name none
-     * @param array    $values         the normalized strings, by source
-     *
-     * @return array as match(); the reason is MATCHED, AMBIGUOUS or NO_RULE
-     */
-    private static function _matchRules(
-        array $rules,
-        ?int $manufacturerID,
-        array $values
-    ): array {
-        $exact = [];
-        $wild = [];
-        foreach ($rules as $rule) {
-            $of = $rule['manufacturer'] ?? null;
-            if ((null === $of ? null : (int)$of) !== $manufacturerID) {
-                continue;
-            }
-            $source = (string)($rule['source'] ?? '');
-            $mode = (string)($rule['mode'] ?? '');
-            if (!isset($values[$source])) {
-                continue;
-            }
-            $pattern = self::normalize((string)($rule['pattern'] ?? ''));
-            if (!self::_hit($mode, $pattern, $values[$source])) {
-                continue;
-            }
-            if ('exact' === $mode) {
-                $exact[(int)$rule['model']] = true;
-            } else {
-                $wild[(int)$rule['model']] = true;
-            }
-        }
-        $tier = count($exact) ? $exact : $wild;
-        if (!count($tier)) {
-            return self::_result(null, self::NO_RULE);
-        }
-        $ids = array_keys($tier);
-        sort($ids);
-        if (count($ids) > 1) {
-            return self::_result(null, self::AMBIGUOUS, $ids);
-        }
-        return self::_result($ids[0], self::MATCHED);
-    }
-
-    /**
-     * Builds one answer.
-     *
-     * @param int|null $modelID    the model
-     * @param string   $reason     the reason
-     * @param int[]    $candidates the tied models
-     *
-     * @return array
-     */
-    private static function _result(
-        ?int $modelID,
-        string $reason,
-        array $candidates = []
-    ): array {
-        return [
-            'modelID' => $modelID,
-            'reason' => $reason,
-            'candidates' => $candidates,
-        ];
+        return null;
     }
 }

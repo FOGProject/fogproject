@@ -91,8 +91,8 @@ $tables = [
 ];
 
 $io = [
-    'usesLegacyRoot' => static function (): bool {
-        return true;
+    'readPool' => static function () use ($store): string {
+        return $store;
     },
     'rows' => function (string $sql, array $binds) use (&$tables): array {
         FogFakeDb::assertBindable($sql, $binds);

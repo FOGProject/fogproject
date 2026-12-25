@@ -237,11 +237,14 @@ try {
 $t->check('existing explicit assignment is preserved',
     ['path' => '/separate-pool', 'ftppath' => '/separate-ftp'] === StoragePaths::resolve($explicit, $node));
 $t->check('known copy outside the current group stays on its old root', '/edited/images' === StoragePaths::resolve(new Image(5), $node)['path']);
-$t->check('new unassigned image follows the new default', '/new-pool' === StoragePaths::resolve(new Image(4), $node)['path']);
+// It counts for the lowest group, which is the group of this node.
+$t->check('an image with no group row stays on its old root', '/edited/images' === StoragePaths::resolve(new Image(4), $node)['path']);
+$pdo->exec("INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID) VALUES (60, 'later', 'later', 1, 1)");
+$t->check('an image made after the switch follows the new default', '/new-pool' === StoragePaths::resolve(new Image(60), $node)['path']);
 $t->check('another group keeps independent placement', '/peer' === StoragePaths::resolve(new Image(3), new StorageNode(3))['path']);
 $t->check('editing the legacy fields leaves a separately promoted default intact',
     (bool)$editor->set('path', '/later/images')->set('ftppath', '/later/ftp')->save()
-    && ['path' => '/new-pool', 'ftppath' => '/new-pool'] === StoragePaths::resolve(new Image(4), $node)
+    && ['path' => '/new-pool', 'ftppath' => '/new-pool'] === StoragePaths::resolve(new Image(60), $node)
     && 'abcd-5678' === $pdo->query("SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpID = $new")->fetchColumn());
 $t->check('unrelated image received no assignment', 0 === (int)$pdo->query(
     'SELECT COUNT(*) FROM imageOnNode WHERE ionImageID = 3'
@@ -293,4 +296,14 @@ $pdo->prepare('UPDATE storageNodePaths SET snpPath = ?, snpFilesystemUUID = ? WH
 $t->check('a local read refuses a symlinked pool root', "Storage path $base/link is unavailable" === $refusal());
 $t->check('a default pool away from the legacy root does not count as the legacy root',
     !StoragePaths::usesLegacyImageRoot(3, 4));
+$replica = StoragePaths::addPool(3, '/receiver-pool', '0123-abcd');
+$pdo->exec("UPDATE storageNodePaths SET snpFtpPath = '/receiver-alias' WHERE snpID = $replica");
+$pdo->exec("INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID) VALUES (6, 'replica', 'replica', 1, 1)");
+$pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (6, 1, $separate), (6, 3, $replica)");
+$copy = new Image(6);
+$target = new StorageNode(3);
+$t->check('the same image has independently resolved sender and receiver paths and transport aliases',
+    ['path' => '/separate-pool', 'ftppath' => '/separate-ftp', 'managed' => true] === StoragePaths::placement($copy, $node)
+    && ['path' => '/receiver-pool', 'ftppath' => '/receiver-alias', 'managed' => true] === StoragePaths::placement($copy, $target));
+
 $t->finish();

@@ -24,6 +24,7 @@ use FOG\Net\ContentToken;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimImport;
 
 /**
@@ -76,6 +77,20 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * @var object
      */
     private $_target;
+
+    private ?string $_receiverFolder = null;
+    private string $_receiverRoot;
+
+    /** @var callable|null */
+    private $_receiverIsCurrent = null;
+
+    /** Bind the lock and the final placement check to the file worker's destination. */
+    public function setReceiverFolder(string $folder, callable $isCurrent, string $root): void
+    {
+        $this->_receiverFolder = $folder;
+        $this->_receiverRoot = $root;
+        $this->_receiverIsCurrent = $isCurrent;
+    }
     /**
      * Whether the move phase had a staged file to move or an extra file to
      * delete (beforeMove()). True until beforeMove() says otherwise.
@@ -281,6 +296,22 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         );
     }
     /**
+     * The link stays pulling (or moving) and shows the reason.
+     *
+     * @param string $message Why, one line.
+     *
+     * @return void
+     */
+    public function waiting(string $message): void
+    {
+        RemotePull::set(
+            'remoteImages',
+            'riID',
+            (int)$this->_link['riID'],
+            ['riMessage' => mb_substr($message, 0, 1000)]
+        );
+    }
+    /**
      * The index and the applied size of the grant's image row, for a WIM
      * image (#3577). The source says them, so the pulled file is checked for
      * them.
@@ -334,13 +365,13 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             'SELECT `imageEnabled`, `imagePath` FROM `images` WHERE `imageID` = :id',
             [':id' => $imageID]
         )[0] ?? null;
-        if (null === $row || null === $image) {
+        if (null === $row || null === $image || null === $this->_receiverFolder) {
             return false;
         }
         $this->_unlock = StorageNode::lockImageFiles(
             $imageID,
             (string)$this->_target->ip,
-            $this->_target->ftppath . '/' . $image['imagePath'],
+            $this->_receiverFolder,
             0
         );
         if (null === $this->_unlock) {
@@ -356,6 +387,9 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         // this image, and no file may come in (#3643). A failed read throws,
         // and release() frees the locks.
         $refusal = Image::changingRefusal($imageID);
+        if ('' === $refusal && !($this->_receiverIsCurrent)()) {
+            $refusal = _('Waiting: the image storage placement changed');
+        }
         if ('' === $refusal && $changes) {
             $refusal = (string)$this->_otherImage($imageID, (string)$image['imagePath'], (string)$row['riLastAttempt']);
         }
@@ -436,12 +470,15 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      */
     private function _otherImage(int $imageID, string $path, string $began): ?string
     {
-        $place = [(int)$this->_target->storagegroupID, (string)$this->_target->ip, (string)$this->_target->ftppath];
-        $refusal = Image::deletedImageRefusal($path, [$place], $path, $imageID, $began, false);
+        $places = StoragePaths::deletedPlaces($this->_target, $this->_receiverRoot, $imageID);
+        $live = function () use ($path, $imageID): array {
+            return StoragePaths::imagesAtRoot($this->_target, $this->_receiverRoot, $path, $imageID);
+        };
+        $refusal = Image::deletedImageRefusal($path, $places, $path, $imageID, $began, false, $live);
         if (null !== $refusal) {
             return $refusal;
         }
-        foreach (StorageNode::itemsAt('image', ...$place) as $other) {
+        foreach ($live() as $other) {
             if ($other['id'] !== $imageID && $other['path'] === StorageNode::plainPath($path)) {
                 return sprintf(
                     _('Another image now has its files in the folder %s. Change the path of this image. Nothing was moved or deleted.'),
@@ -530,7 +567,8 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             // The lock went with a lost database connection, or a writer does
             // not take it. The generation and the file list of that copy stay.
             $done = !$changing
-                && (null === $this->_generation || RemotePull::imageGeneration($imageID) === $this->_generation);
+                && (null === $this->_generation || RemotePull::imageGeneration($imageID) === $this->_generation)
+                && null !== $this->_receiverIsCurrent && ($this->_receiverIsCurrent)();
             if (!$done) {
                 if (RemoteImage::STATE_MOVING === (string)$row['riState']) {
                     RemotePull::set('images', 'imageID', $imageID, ['imageEnabled' => (int)$row['riWasEnabled']]);

@@ -60,7 +60,7 @@ The limits of the path:
   Recently Deleted leaves these rows out for a caller who fails the check.
 - Audit rows with the reported strings: each started deploy, and the refusals
   for no valid address, no enabled image (on any model or on the matched one),
-  no match, two matches, blank strings, an image that is not one of the
+  no match, blank strings, an image that is not one of the
   model's, a deploy the server refuses, and a task that cannot be saved. No
   row: `FOG_NO_MENU`, an entry this machine is not shown (network limit,
   menu setting), a registered machine, and a menu password (the
@@ -84,12 +84,10 @@ manufacturer. The value can be a serial number or an asset tag. The rules of
 this ADR could not say that (#3584).
 
 - A rule may have no manufacturer (`hwrManufacturerID` NULL, "Any
-  manufacturer"). The rules of the machine's own manufacturer are tried
-  first, as D5 says. The rules of any manufacturer are tried only when that
-  gives no match, or when the manufacturer is unknown or blank. An ambiguous
-  first try stays ambiguous. So no machine that matches today changes its
-  model. When the second try finds nothing, the reason of the first try
-  stands.
+  manufacturer"). It matches whatever the manufacturer of the machine is,
+  and also when that is unknown or blank. Until #3829 such a rule was tried
+  only when no rule of the machine's own manufacturer matched. Now its place
+  in the list decides (see the amendment of 2026-12-25).
 - "Any" must be asked for. A create sends 0 or null. A create that leaves the
   manufacturer out, or sends an empty string, is refused with a 400, or a 422
   on v1 and v2. An edit that leaves it out keeps the stored value.
@@ -99,8 +97,8 @@ this ADR could not say that (#3584).
 - Two more sources: `sysserial` and `caseasset`. A read with a blank
   manufacturer and three blank model strings says too little to change a
   model. A host that has a model keeps it, whatever the rules of any
-  manufacturer say. A host with no model gets one only when those rules name
-  exactly one by its serial number or its asset tag.
+  manufacturer say. A host with no model gets the model of the first one that
+  matches its serial number or its asset tag.
 - The rule form warns when the pattern of a serial number or an asset tag is a
   value that firmware ships unset (`SmbiosIdentity::PLACEHOLDERS`). Such a rule
   matches every machine with that value. The rule still saves, and the REST
@@ -108,8 +106,8 @@ this ADR could not say that (#3584).
 - The unique key does not stop two rules with a NULL manufacturer.
   `HardwareModelRule::save()` refuses the second one with a 409. A restore
   from Recently Deleted leaves out a rule that a newer one repeats, and says
-  so. Two creates at the same moment can still both land. They then name one
-  model, or the machine is ambiguous and gets none.
+  so. Two creates at the same moment can still both land. The one that is
+  higher in the list decides.
 
 The checks on a write do not change. A create or an edit of a rule of any
 manufacturer on a model that holds images or bundles needs the full check. So
@@ -117,17 +115,62 @@ does an image or a bundle added to a model that has such a rule.
 
 **Accepted consequence: a change elsewhere can uncover a rule of any
 manufacturer.** The rename of a manufacturer, the edit of an alias, or the
-delete of a rule can make the first try give no match. A rule of any
-manufacturer then decides. The caller of that change needs no right on the
+delete of a rule can make a rule match no more. A rule below it in the list
+then decides. The caller of that change needs no right on the
 images or bundles of the model that the rule names. This is accepted, because
 the rule already declares that its model may go to every machine with that
-string, and the person who made it passed the full check. The same is true
-between an exact and a wildcard rule of one manufacturer.
+string, and the person who made it passed the full check.
 
 A check in the other direction was considered: refuse a rename, an alias edit
 or a delete while a rule of any manufacturer names a model that holds images
 or bundles. It lost. Once one such rule exists, a caller bounded to sites
 could not rename any manufacturer.
+
+## Amended 2026-12-25 — the user orders the rules, and the first match wins
+
+The maintainer asked for this (#3829): the user puts the rules in order, and
+FOG stops at the first match. It replaces D5 and the second try of the rules
+of any manufacturer.
+
+- **One list for all models.** Two rules that compete belong to two models, so
+  an order inside one model could not decide between them. FOG does not rank
+  rules: not Equals before the other modes, and not a named manufacturer
+  before any manufacturer. A machine that two rules match gets the model of
+  the higher one, so no machine is ambiguous any more.
+- **Storage.** `hardwareModelRules.hwrOrder`, NULL by default. The order is the
+  rows with a number, by number, then the rows with NULL, then `hwrID`.
+  NULL is the default because `gh3584-retire-capone` inserts rules with SQL
+  before the column exists. A write through the page or REST numbers the
+  whole list 1, 2, 3 in one transaction that locks it.
+- **The upgrade.** The step `gh3829-hardware-rule-order` numbers the rules that
+  exist, once, in the order that FOG used before: a named manufacturer before
+  any manufacturer, then Equals before the other modes, then `hwrID`. So every
+  machine that gets a model before the upgrade gets the same model after it.
+  **One thing changes:** a machine that matched two models at one level got
+  no model before, and gets the first of them now, at its next inventory or at
+  "Apply rules now". When the model holds an image, that machine can also
+  deploy the image with no login. "Update Approved Firmware" from the PXE
+  menu refused an unregistered machine of that kind, and now uses the
+  firmware policy of the first model.
+- **New and restored rules go to the end.** Every other rule then still wins
+  over them.
+- **An order is refused when it is not the list of now.** Save order sends
+  the id of every rule. When somebody added or removed a rule since the page
+  was opened, the answer is 409 and nothing is written. Two people who order
+  the same rules at the same time do not get a 409: the last one wins.
+- **Who may change the order.** `hardwaremodel.edit`, also for a REST create
+  that puts the new rule before the end. A new order can also
+  widen what a model matches: a rule that now stands before a rule of another
+  model, which it stood after, can take machines from it. So the model of each
+  such rule must pass the check that a create and an edit of a rule have. The
+  check looks at the order only, not at whether the two rules can match one
+  machine.
+- **REST.** `order` is a field of `hardwaremodelrule`. A write puts the rule at
+  that place and moves the others down, with the same check.
+
+Two other designs were considered. A number for each rule that the user types
+makes ties, and FOG would need its own rule to break them. An order for each
+model cannot say which of two models wins.
 
 ## Context
 
@@ -152,8 +195,7 @@ hold a model code, a marketing name, or a family.
 - **D3. A rule names a manufacturer.** The matcher resolves the normalized
   sysman string to a manufacturer by its name or an alias, and the rules of
   that manufacturer apply. The same product string from two vendors is two
-  different machines. A rule may name any manufacturer instead. It is tried
-  only when no rule of the machine's own manufacturer matches (see the
+  different machines. A rule may name any manufacturer instead (see the
   amendment of 2026-12-24).
 - **D4. Literal matching.** A rule names a source (`sysproduct`,
   `sysversion`, `mbproductname`, `sysserial` or `caseasset`), a mode (`exact`,
@@ -165,11 +207,10 @@ hold a model code, a marketing name, or a family.
   run of white space made one space, ASCII letters in upper case. A wildcard
   mode needs at least 4 characters. The columns for source and mode are
   `varchar`, not `enum`, because an `ALTER` can invert an enum index.
-- **D5. Exact beats wildcard.** If an exact rule matches, only the exact
-  matches count. Otherwise the wildcard matches count. In the winning tier,
-  one distinct model is a match, and two or more models are ambiguous. Two
-  rules for the same model are not ambiguous. An ambiguous machine gets no
-  model. This keeps the answer independent of the order of the rows.
+- **D5. Exact beats wildcard.** Replaced by the amendment of 2026-12-25: the
+  first match in the user's order wins. Until then an exact match won over a
+  wildcard match, and a machine that matched two models at the same level got
+  none.
 - **D6. One guarded write.** Inventory runs
   `UPDATE hosts SET hostHardwareModelID = ? WHERE hostID = ? AND
   hostHardwareModelManual = 0 AND NOT (hostHardwareModelID <=> ?)`. A choice a

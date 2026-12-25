@@ -1054,6 +1054,7 @@ class Image extends FOGController
      * @param string $since   a stored time, '' for none
      * @param bool   $named   false for a text that is stored: nobody knows who
      *                        reads it, so it names no image
+     * @param callable|null $liveItems Reads live image rows on the selected pool.
      *
      * @return string|null the text for the user; null when nothing is there
      */
@@ -1063,7 +1064,8 @@ class Image extends FOGController
         string $shown,
         int $imageID = 0,
         string $since = '',
-        bool $named = true
+        bool $named = true,
+        ?callable $liveItems = null
     ): ?string {
         $folder = StorageNode::plainPath($path);
         if ('' === $folder) {
@@ -1072,9 +1074,10 @@ class Image extends FOGController
         $binNeeds = [];
         try {
             foreach ($places as list($group, $ip, $root)) {
-                $live = static function () use ($folder, $group, $ip, $root, $imageID): array {
+                $live = static function () use ($folder, $group, $ip, $root, $imageID, $liveItems): array {
                     $names = [];
-                    foreach (StorageNode::itemsAt('image', $group, $ip, $root) as $row) {
+                    $items = null === $liveItems ? StorageNode::itemsAt('image', $group, $ip, $root) : $liveItems();
+                    foreach ($items as $row) {
                         if ($row['id'] !== $imageID && 0 === strpos($row['path'] . '/', $folder . '/')) {
                             $names[$row['id']] = $row['name'];
                         }
