@@ -44,7 +44,8 @@ The rules:
   value of another form control is its form value. A multiple select matches
   when one selected option is in the list.
 - A controller that is not a form control states its value in `data-value`.
-  Image edit does this: the engine is a `<span>`, because it cannot change.
+  Image edit does this: the engine is a `<span>`, because a save cannot change
+  it.
 - The third argument of `fieldWhen()` says when the field is enabled. While it
   does not hold, the field is disabled and does not post. Use it when a posted
   value would be wrong, or when the page shows a disabled value on purpose.

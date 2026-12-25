@@ -126,7 +126,7 @@ try {
         if ($archived) {
             ArchiveUnicast::assertRunner($runner);
         } elseif (!$TaskType->isMulticast()) {
-            ImagingEngine::assertAllowed($Image, false, $runner);
+            ImagingEngine::assertAllowed($Image, false, $runner, (bool)$TaskType->isCapture());
             // The file of a task of an edition can change after the task was
             // made (#3571).
             $reason = WimEdition::taskRefusal($Task, $Image);

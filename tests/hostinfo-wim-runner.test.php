@@ -358,7 +358,7 @@ foreach (['capture' => PARITY_CAPTURE, 'deploy' => PARITY_DEPLOY] as $name => $t
 // the next network boot starts WinPE. The harness starts after the line that
 // sets samebootok, so this reads the order in the source.
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/hostinfo.php');
-$admit = strpos($src, 'ImagingEngine::assertAllowed($Image, false, $runner)');
+$admit = strpos($src, 'ImagingEngine::assertAllowed($Image, false, $runner, ');
 $same = strpos($src, "'samebootok' =>");
 $t->check(
     'hostinfo.php checks the runner before it answers samebootok',

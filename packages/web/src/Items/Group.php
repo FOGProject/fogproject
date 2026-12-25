@@ -1738,6 +1738,8 @@ class Group extends FOGController
             ? $TaskType->get('id') : $TaskType->id);
         $multicast = (bool)($TaskType instanceof TaskType
             ? $TaskType->isMulticast() : $TaskType->isMulticast);
+        $capture = (bool)($TaskType instanceof TaskType
+            ? $TaskType->isCapture() : $TaskType->isCapture);
         $deploy = (bool)($TaskType instanceof TaskType
             ? $TaskType->isDeploy() : $TaskType->isDeploy);
         $imageOf = static function (int $imageID) use ($deploy, $multicast): Image {
@@ -1755,7 +1757,8 @@ class Group extends FOGController
                     $typeID,
                     $multicast,
                     true,
-                    $firmwareFirst
+                    $firmwareFirst,
+                    $capture
                 );
             }
             return;
@@ -1779,7 +1782,8 @@ class Group extends FOGController
                 $typeID,
                 $multicast,
                 $registered,
-                $firmwareFirst
+                $firmwareFirst,
+                $capture
             );
         }
     }

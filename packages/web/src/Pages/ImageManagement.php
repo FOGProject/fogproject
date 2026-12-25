@@ -40,6 +40,7 @@ use FOG\Managers\RemoteImageManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImageEngineChange;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
@@ -476,7 +477,8 @@ class ImageManagement extends FOGPage
                 )
             ) => $ImageTypes,
             // WIM images are captured and deployed through WinPE (#3029).
-            // The engine is fixed once the image exists (Image::save()).
+            // A save cannot change the engine later (Image::save()), only
+            // changeengine() can.
             self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
                 '<select id="engine" name="engine" class="form-control">'
                 . '<option value="' . ImagingEngine::PARTCLONE . '"'
@@ -925,9 +927,11 @@ class ImageManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
-        // The engine cannot change, so only a WIM image gets these rows
-        // (#3384, #3578).
+        // A save cannot change the engine, and a change of it (changeengine())
+        // loads the page again. So only a WIM image gets these rows (#3384,
+        // #3578).
         $engine = $this->obj->get('engine') ?: ImagingEngine::PARTCLONE;
+        $mayChangeEngine = self::mayPost('image', 'changeengine');
         $wimFields = [];
         if (ImagingEngine::WIM === $engine) {
             $wimFields[
@@ -1080,13 +1084,23 @@ class ImageManagement extends FOGPage
                 'archID',
                 _('Architecture')
             ) => $Architectures,
-            // Read-only: the engine cannot change. data-value makes it the
-            // controller of the fields that declare _forEngine().
+            // Read-only: a save cannot change the engine, and changeengine()
+            // can (#3690). data-value makes it the controller of the fields
+            // that declare _forEngine().
             self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
                 '<span id="engine" data-value="' . \Initiator::e($engine) . '">'
-                . (ImagingEngine::WIM === $engine
-                    ? _('WIM (WinPE)') : 'Partclone')
+                . self::_engineName($engine)
                 . '</span>'
+                . (
+                    $mayChangeEngine
+                    ? ' ' . self::makeButton(
+                        'image-engine-change',
+                        _('Change engine'),
+                        'btn btn-secondary btn-sm',
+                        'type="button"'
+                    )
+                    : ''
+                )
         ] + $wimFields + [
             self::makeLabel(
                 $labelClass,
@@ -1287,7 +1301,84 @@ class ImageManagement extends FOGPage
         $rendered = self::formFields($fields);
         unset($fields);
 
+        $noData = ImagingEngine::dataRefusal($this->obj, false);
+        if ('' !== $noData) {
+            echo '<div class="alert alert-warning" id="image-no-data">'
+                . \Initiator::e($noData)
+                . '</div>';
+        }
         $this->renderGeneralForm('image', $rendered, $buttons);
+        if ($mayChangeEngine) {
+            // Not in the form: a button in it could save the form.
+            echo self::_engineModal();
+        }
+    }
+    /**
+     * The name of an imaging engine, as a person reads it.
+     *
+     * @param string $engine the engine
+     *
+     * @return string
+     */
+    private static function _engineName(string $engine): string
+    {
+        return ImagingEngine::WIM === $engine ? _('WIM (WinPE)') : 'Partclone';
+    }
+    /**
+     * The dialog of the Change engine button (#3690). It ships empty, and
+     * fog.image.edit.js fills it from the answer of enginepreview.
+     *
+     * @return string
+     */
+    private static function _engineModal(): string
+    {
+        return self::makeModal(
+            'image-engine-modal',
+            '<h4 class="card-title">' . _('Change imaging engine') . '</h4>',
+            '<div id="image-engine-text" data-i18n="'
+            . \Initiator::e((string)json_encode(self::_engineI18n()))
+            . '">'
+            . '<p id="image-engine-question"></p>'
+            . '<ul id="image-engine-refusals"></ul>'
+            . '<ul id="image-engine-warnings"></ul>'
+            . '<p id="image-engine-schedules-text"></p>'
+            . '<ul id="image-engine-schedules"></ul>'
+            . '<p id="image-engine-not-checked"></p>'
+            . '<div class="alert alert-danger d-none" id="image-engine-error"></div>'
+            . '</div>',
+            self::makeButton(
+                'image-engine-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'image-engine-send',
+                _('Change engine'),
+                'btn btn-primary float-end d-none',
+                'type="button"'
+            )
+        );
+    }
+    /**
+     * The texts of that dialog, translated here and not in JS. {name}, {from}
+     * and {to} are filled in there.
+     *
+     * @return array
+     */
+    private static function _engineI18n(): array
+    {
+        return [
+            'loading' => _('Checking the image and the storage nodes...'),
+            'toWim' => _('Change the imaging engine of {name} from {from} to {to}? This image has no data. You must capture or import before you can deploy it.'),
+            'toPartclone' => _('Change the imaging engine of {name} from {from} to {to}? This image has no data. You must capture before you can deploy it.'),
+            'reset' => _('FOG resets the image manager, the compression, the WIM options, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and ends its open transfers to other FOG servers.'),
+            'unsaved' => _('Unsaved changes on this page are lost.'),
+            'schedules' => _('These schedules cannot run with the new engine. They stay, and FOG refuses them:'),
+            'notChecked' => _('Not checked, because they are disabled: %s. Old files can still be there. Delete them before you enable the node again.'),
+            'refused' => _('FOG cannot change the engine of this image now:'),
+            'failed' => _('The server did not answer. Close this dialog and try again.')
+        ];
     }
     /**
      * imageGeneral() for an edition (#3571): only what an edit can change, and
@@ -2701,6 +2792,112 @@ class ImageManagement extends FOGPage
         );
     }
     /**
+     * Dispatch anchor for sub=enginepreview, as verifyimage().
+     *
+     * @return void
+     */
+    public function enginepreview()
+    {
+        $this->_postOnly(_('Change Imaging Engine Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=changeengine, as verifyimage().
+     *
+     * @return void
+     */
+    public function changeengine()
+    {
+        $this->_postOnly(_('Change Imaging Engine Failed'));
+    }
+    /**
+     * Answers if the imaging engine can change, and everything that stops it
+     * (#3690). It changes nothing.
+     *
+     * The route-level permission is image.edit: it opens an SSH session to
+     * each storage node.
+     *
+     * @return void
+     */
+    public function enginepreviewPost()
+    {
+        $this->_generationSub(
+            _('Change Imaging Engine Failed'),
+            function ($Image, $id) {
+                // A storage node can answer late, and every other page of
+                // this user waits for a session that is open.
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    session_write_close();
+                }
+                $body = ImageEngineChange::preview($id);
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    $body + [
+                        'fromName' => self::_engineName($body['from']),
+                        'toName' => self::_engineName($body['to']),
+                        'title' => _('Change Imaging Engine'),
+                        'msg' => _('The check is done. Nothing is changed yet.')
+                    ]
+                ];
+            }
+        );
+    }
+    /**
+     * Changes the imaging engine of an image that has no data.
+     *
+     * The route-level permission is image.edit.
+     *
+     * @return void
+     */
+    public function changeenginePost()
+    {
+        $this->_generationSub(
+            _('Change Imaging Engine Failed'),
+            function ($Image, $id) {
+                // The session stays open, unlike in the preview: the audit
+                // rows of the change and of each revoked boot PIN read from
+                // it how the user signed in.
+                $body = ImageEngineChange::change($id, $this->_postedEngine(), $this->_postedEngineToken());
+                Audit::record(
+                    ImageEngineChange::auditRow(
+                        $id,
+                        (string)$Image->get('name'),
+                        $body['from'],
+                        $body['engine']
+                    )
+                );
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    $body + [
+                        'title' => _('Change Imaging Engine'),
+                        'msg' => ImagingEngine::WIM === $body['engine']
+                            ? _('Imaging engine changed. Capture or import the image before you deploy it.')
+                            : _('Imaging engine changed. Capture the image before you deploy it.')
+                    ]
+                ];
+            }
+        );
+    }
+    /**
+     * The engine that the dialog posts. A method of its own, as
+     * _postedWimIndex() is.
+     *
+     * @return string '' when it is missing or a list, which is no engine
+     */
+    protected function _postedEngine()
+    {
+        return (string)filter_input(INPUT_POST, 'engine');
+    }
+    /**
+     * The token of the enginepreview answer. A method of its own, as
+     * _postedWimIndex() is.
+     *
+     * @return string '' when it is missing
+     */
+    protected function _postedEngineToken()
+    {
+        return (string)filter_input(INPUT_POST, 'token');
+    }
+    /**
      * The posted index, or a refusal.
      *
      * @throws \Exception code 400
@@ -2813,6 +3010,11 @@ class ImageManagement extends FOGPage
                     _('No such image.'),
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
+            }
+            // No files to verify (#3690).
+            $reason = ImagingEngine::dataRefusal($Image, false);
+            if ('' !== $reason) {
+                throw new \Exception($reason, HTTPResponseCodes::HTTP_CONFLICT);
             }
             ImageIntegrity::request($id);
             // The request is the one thing an administrator does in the

@@ -38,7 +38,7 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
    * Attempting to perform Group -> Group image replication.
-  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1],"dataState":[0]}]
    | There are no images available!.
   [serviceRun end]
 
@@ -71,7 +71,7 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
    * Attempting to perform Group -> Group image replication.
-  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1],"dataState":[0]}]
   [getCount imageassociation find={"storagegroupID":3,"imageID":[11,22]}]
    | There is nothing to replicate.
    | Please physically associate images to a storage group.
@@ -116,7 +116,7 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
    * Attempting to perform Group -> Group image replication.
-  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1],"dataState":[0]}]
   [getCount imageassociation find={"storagegroupID":3,"imageID":[11,22]}]
   [getIds imageassociation field=imageID find={"storagegroupID":3,"imageID":[11,22]}]
   [getList image]
@@ -165,7 +165,7 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
    * Attempting to perform Group -> Group image replication.
-  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1],"dataState":[0]}]
   [getCount imageassociation find={"storagegroupID":3,"imageID":[11,22]}]
   [getIds imageassociation field=imageID find={"storagegroupID":3,"imageID":[11,22]}]
   [getList image]
@@ -209,7 +209,7 @@ log=/var/log/fogcustom/custom-name.log dev=/dev/tty9 zzz=600
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
    * Attempting to perform Group -> Group image replication.
-  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1],"dataState":[0]}]
   [getCount imageassociation find={"storagegroupID":3,"imageID":[11]}]
   [getIds imageassociation field=imageID find={"storagegroupID":3,"imageID":[11]}]
   [getList image]

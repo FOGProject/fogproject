@@ -3393,6 +3393,9 @@ class ImageVerify extends FOGService
      */
     protected function _verifyImage($StorageNode, $imageID, $tick = false)
     {
+        // Before the image is read: a request that comes after this moment
+        // is not cleared below.
+        $passStart = (new ImageVerificationManager())->dbNow();
         $Image = new Image($imageID);
         if (!$Image->isValid()) {
             return true;
@@ -3414,6 +3417,16 @@ class ImageVerify extends FOGService
             self::outall(
                 sprintf(' | %s: %s', $name, _('A capture is queued or running'))
             );
+            return true;
+        }
+        // Files in the folder are not of the image's engine, so a manifest
+        // of them would let a deploy run (#3690). The request is answered:
+        // without the clear, each look comes here again.
+        if ('' !== ImagingEngine::dataRefusal($Image, false)) {
+            self::outall(
+                sprintf(' | %s: %s', $name, _('The image has no data: the imaging engine was changed'))
+            );
+            (new ImageVerificationManager())->clearRequested($imageID, (int)$StorageNode->id, $passStart);
             return true;
         }
         $folder = self::imageFolder(

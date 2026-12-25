@@ -625,6 +625,7 @@ return array(
     'FOG\\Util\\ImageArchiveOverview' => $baseDir . '/src/Util/ImageArchiveOverview.php',
     'FOG\\Util\\ImageArchiveStore' => $baseDir . '/src/Util/ImageArchiveStore.php',
     'FOG\\Util\\ImageChunker' => $baseDir . '/src/Util/ImageChunker.php',
+    'FOG\\Util\\ImageEngineChange' => $baseDir . '/src/Util/ImageEngineChange.php',
     'FOG\\Util\\ImageGenerations' => $baseDir . '/src/Util/ImageGenerations.php',
     'FOG\\Util\\ImageIntegrity' => $baseDir . '/src/Util/ImageIntegrity.php',
     'FOG\\Util\\ImageRestoreOverview' => $baseDir . '/src/Util/ImageRestoreOverview.php',

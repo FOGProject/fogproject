@@ -3463,8 +3463,9 @@ class OpenAPI extends FOGBase
                     'default' => ImagingEngine::PARTCLONE,
                     'description' => 'The imaging engine of the image: '
                         . 'partclone or wim. It is set when the image is '
-                        . 'created and cannot change later: a PUT that '
-                        . 'names a different engine is refused with a 400. '
+                        . 'created. A PUT that names a different engine is '
+                        . 'refused with a 400. Only the web page of the '
+                        . 'image can change it, while the image has no data. '
                         . 'Any other value is refused with a 400. An image '
                         . 'created without it uses partclone. A wim image '
                         . 'is captured and deployed through WinPE: only a '
@@ -3518,6 +3519,14 @@ class OpenAPI extends FOGBase
                         . '`POST /image/{id}/wim/editions` sets it. null '
                         . 'means that this image has its own files, or that '
                         . 'the other image is outside your sites.'
+                ],
+                // Read-only too (#3690).
+                'datastate' => [
+                    'description' => 'Whether the image waits for data. '
+                        . 'Read-only. 0: normal. 1: the imaging engine was '
+                        . 'changed, and no capture, WIM import or remote pull '
+                        . 'is complete since then. A deploy is refused. Any '
+                        . 'other value: the image cannot be used now.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
@@ -7887,13 +7896,18 @@ class OpenAPI extends FOGBase
                         . 'recorded checksums. The request sets each node to '
                         . 'pending and returns at once. The service does the '
                         . 'work on its next pass, so read '
-                        . '`GET /image/{id}/integrity` for the result.'),
+                        . '`GET /image/{id}/integrity` for the result. An '
+                        . 'image that waits for data after a change of its '
+                        . 'imaging engine (`dataState` is not 0) is refused '
+                        . 'with 409.'),
                     [
                         '202' => self::_integrityRowsResponse(
                             _('Requested. The rows show the nodes as pending.')
                         ),
                         '404' => ['description' => _('No such image.')]
-                    ],
+                    ] + (self::$_v1 ? self::_conflictResponse(
+                        _('The image has no data: its imaging engine was changed. Nothing was requested.')
+                    ) : []),
                     [self::_idParameter()]
                 )
             ],

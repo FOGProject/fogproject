@@ -135,9 +135,13 @@ class Image extends FOGController
         // (#3578): 0 or 1. A Partclone image ignores it.
         'wimRecovery' => 'imageWimRecovery',
         // #3571: the image that holds the WIM file of an edition, NULL for an
-        // image with its own files. Only WimEdition writes it. Last, so no
-        // grid column position moves.
-        'wimSourceID' => 'imageWimSourceID'
+        // image with its own files. Only WimEdition writes it.
+        'wimSourceID' => 'imageWimSourceID',
+        // #3690: whether the image waits for data. ImagingEngine::DATA_READY
+        // or DATA_AWAITING; any other value is refused everywhere. Only
+        // ImageEngineChange sets it, and a capture, a WIM import or a remote
+        // pull clears it. Last, so no grid column position moves.
+        'dataState' => 'imageDataState'
     ];
     /**
      * The required fields
@@ -601,7 +605,7 @@ class Image extends FOGController
                 && $engine !== ($this->original['engine'] ?? ImagingEngine::PARTCLONE)
             ) {
                 throw new \InvalidArgumentException(
-                    _('The imaging engine cannot change after an image is created.'),
+                    _('A save cannot change the imaging engine of an image.'),
                     400
                 );
             }

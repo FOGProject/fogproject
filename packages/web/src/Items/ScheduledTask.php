@@ -152,7 +152,9 @@ class ScheduledTask extends FOGController
                 $Image,
                 (int)$type->get('id'),
                 (bool)$type->isMulticast(),
-                $Host->isValid() && !$Host->get('pending')
+                $Host->isValid() && !$Host->get('pending'),
+                false,
+                (bool)$type->isCapture()
             );
         }
         return parent::save();

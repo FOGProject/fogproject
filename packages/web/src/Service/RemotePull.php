@@ -463,7 +463,7 @@ class RemotePull extends FOGBase
      * friendly key => images column.
      *
      * The engine is not here. ImagePullRemoteSource::done() writes these
-     * columns on every pull, and the engine is fixed at creation (#3577).
+     * columns on every pull, and a pull never changes the engine (#3577).
      * wimRecovery is not here either: only the pick copies it (#3578).
      *
      * @var array
