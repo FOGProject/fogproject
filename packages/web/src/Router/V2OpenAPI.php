@@ -145,8 +145,7 @@ final class V2OpenAPI extends FOGBase
         'macaddressassociation' => ' The addresses of a host that waits for approval are not here. An address that '
             . 'waits for approval on an approved host is here, with pending set to true.',
         'inventory' => ' The inventory of a host that waits for approval is not here. The inventory that this server '
-            . 'collects for a host it pulled from another server is not here yet. A later version adds the ID of '
-            . 'the origin server and the ID of the origin host to the row.',
+            . 'collects for a host it pulled from another server is here only with observations=1.',
     ];
     /**
      * What each secret is, by the class that has it.
