@@ -714,5 +714,5 @@ return [
     // policy removal can be authorized and audited.
     ['child' => 'hardwareModelFirmwareMinimums', 'column' => 'hfmModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 32],
     // Keep an active capture's store until the capture has finished.
-    ['child' => 'tasks', 'column' => 'taskCapturePathID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 34],
+    ['child' => 'tasks', 'column' => 'taskCapturePathID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 36],
 ];
