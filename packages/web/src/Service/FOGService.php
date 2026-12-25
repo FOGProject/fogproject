@@ -1372,16 +1372,14 @@ abstract class FOGService extends FOGBase
                 )
             );
         }
-        $destination = null;
-        $pushBlocked = function ($StorageNode, $nodename) use (
+        $pushBlocked = function ($StorageNode, $nodename, ?array $destination) use (
             $guardPush,
             $imageIDForPush,
             $myStorageGroupID,
             $shownName,
             $Obj,
             $myStorageNode,
-            $sourcePlacement,
-            &$destination
+            $sourcePlacement
         ) {
             if (null !== $sourcePlacement) {
                 try {
@@ -1639,7 +1637,7 @@ abstract class FOGService extends FOGBase
             }
             $running = $this->_transferRunning($itemType, $procKey, $i);
             if (null !== $running && null !== $placementKey
-                && ($this->replicaPlacements[$itemType][$procKey][$i] ?? null) !== $placementKey
+                && ($this->replicaPlacements[$itemType][$procKey][$i] ?? $placementKey) !== $placementKey
             ) {
                 $this->stopTransfers($itemType, $procKey, $i);
                 $running = null;
@@ -2450,7 +2448,7 @@ abstract class FOGService extends FOGBase
                     // Verified while the file is gone.
                     // The source or a pending capture may have changed since
                     // the compare began (#2961): stop before the delete.
-                    if ($pushBlocked($StorageNode, $nodename)) {
+                    if ($pushBlocked($StorageNode, $nodename, $destination)) {
                         continue 2;
                     }
                     if ($repairOn) {
@@ -2711,7 +2709,7 @@ abstract class FOGService extends FOGBase
                 // not say Verified while the file is gone.
                 // The source or a pending capture may have changed since the
                 // compare began (#2961): stop before the delete.
-                if ($pushBlocked($StorageNode, $nodename)) {
+                if ($pushBlocked($StorageNode, $nodename, $destination)) {
                     continue 2;
                 }
                 if ($repairOn) {
@@ -2997,7 +2995,7 @@ abstract class FOGService extends FOGBase
             // The last look before lftp starts (#2961): the compare above can
             // take minutes, and a capture may be pending into the target's
             // group, or the source may have moved, since it began.
-            if ($pushBlocked($StorageNode, $nodename)) {
+            if ($pushBlocked($StorageNode, $nodename, $destination)) {
                 continue;
             }
             unset($includeFile, $remItem, $myAddItem);
@@ -4208,7 +4206,7 @@ abstract class FOGService extends FOGBase
         unset($this->procRef[$itemType][$filename][$index]);
         if (isset($this->replicaPlacements[$itemType][$filename][$index])) {
             unset($this->replicaPlacements[$itemType][$filename][$index]);
-            if (!$this->replicaPlacements[$itemType][$filename]) {
+            if ([] === $this->replicaPlacements[$itemType][$filename]) {
                 unset($this->replicaPlacements[$itemType][$filename]);
             }
         }

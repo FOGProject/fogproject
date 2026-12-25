@@ -40,6 +40,9 @@ ReplicateItemsHarness::load(
     public static $owner = '1000     1000    ';
     public $deleted = [];
     public $_link;
+    private $cwd;
+    public function chdirStub($path) { $this->cwd = realpath($path); return false !== $this->cwd; }
+    public function pwdStub() { return $this->cwd; }
     public function connect() { $this->_link = $this; return true; }
     public function lastFailure() { return ''; }
     public function size($p) { return is_file($p) ? filesize($p) : 0; }

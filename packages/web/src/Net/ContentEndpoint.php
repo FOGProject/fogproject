@@ -392,7 +392,6 @@ class ContentEndpoint extends FOGBase
      * @param string   $who            the caller, for the send log
      * @param array    $query          the query string values: op, imageid, path
      * @param array    $io             the seams
-     * @param bool     $taskPlacement  use the task image's node-local placement
      * @param array|null $archive      the task-bound Ready source
      *
      * @return array
@@ -1241,8 +1240,8 @@ class ContentEndpoint extends FOGBase
     /**
      * The chunk index of one file the manifest names (op=index, node path
      * only). The checks of op=file come first, from the same helper. The
-     * index sits under the selected pool. Its header must carry the manifest's sha256 and size for the path, so a
-     * stale index is never served.
+     * index sits under the selected pool. Its header must carry the
+     * manifest's sha256 and size for the path, so a stale index is never served.
      *
      * @param int    $imageID    the image
      * @param int    $generation the image's current generation
