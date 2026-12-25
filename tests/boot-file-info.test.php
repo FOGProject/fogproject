@@ -230,11 +230,13 @@ $cached = 'served-from-the-record-not-the-file';
 // own banner, not from this column. A row-based test would re-read it.
 $rowVersion = 'cached';
 $rowFile = 'bzImage';
+$rowRole = 'kernel';
 $db->responder = function ($sql, $params) use (
     $dir,
     $cached,
     &$rowVersion,
-    &$rowFile
+    &$rowFile,
+    &$rowRole
 ) {
     if (false !== stripos($sql, 'FROM `globalSettings`')) {
         return [
@@ -254,7 +256,7 @@ $db->responder = function ($sql, $params) use (
                     filemtime($dir . '/' . $rowFile)
                 ),
                 'bfChecksum' => $cached,
-                'bfRole' => 'kernel',
+                'bfRole' => $rowRole,
                 'bfKernelVersion' => $rowVersion,
                 'bfReleaseTag' => 'cached-tag',
                 'bfInspected' => gmdate('Y-m-d H:i:s'),
@@ -351,6 +353,23 @@ $t->check(
     'a stored kernel role for wimboot is re-inspected as a payload',
     'payload' === $wimboot['role']
     && hash_file('sha256', $dir . '/wimboot') === $wimboot['checksum']
+);
+
+/**
+ * #3729. arm_dtbs.tar.gz is gzip, so it was stored as an init. A fresh init
+ * row for it must heal on read, or the pickers offer it until the file changes.
+ */
+file_put_contents(
+    $dir . '/arm_dtbs.tar.gz',
+    gzencode(substr_replace(str_repeat("\x00", 1024), "ustar  \x00", 257, 8))
+);
+$rowFile = 'arm_dtbs.tar.gz';
+$rowRole = 'init';
+FogTestHarness::setStatic($page, '_bootFileRows', null);
+$dtbs = $page::bootFileInfo($dir . '/arm_dtbs.tar.gz');
+$t->check(
+    'a stored init role for a compressed tar is re-inspected',
+    'unclassified' === $dtbs['role']
 );
 
 // --- the panel no longer hardcodes six names or drops stderr -------------
