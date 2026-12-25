@@ -849,6 +849,19 @@ dd {
     font-size: 1.1rem;
   }
 
+  // AdminLTE's .callout has no margin and no position, unlike .alert. Without
+  // a position the close button lands beside the page title, not in the box.
+  .callout {
+    margin-bottom: 1rem;
+
+    // The padding keeps the text out from under the button: .callout sets its
+    // own padding after .alert-dismissible does.
+    &.alert-dismissible {
+      position: relative;
+      padding-right: 3rem;
+    }
+  }
+
   // Edit-page tab strips: match the sidebar's tighter link padding (the text
   // size inherits from the pane). Sidebar nav-links live outside .app-main.
   .nav-tabs .nav-link {
