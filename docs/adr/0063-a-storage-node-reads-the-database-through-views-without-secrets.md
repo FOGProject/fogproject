@@ -123,6 +123,14 @@ the scheduler, the status page and `content.php`.
   uses its generation manifest when it has that file. An unavailable result prevents
   deletion and hand-back. [Maintainer decision](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8073951061)
 
+  Upgrading the receiving node prepares `replica-hash/queue` and
+  `replica-hash/results` under the FOG program directory. The web service
+  writes requests to the queue and FOGImageVerify publishes results. The
+  worker applies `IMAGEVERIFYREADLIMIT` when reading a queued file. During a
+  rolling upgrade, a managed replica on a receiver without this operation
+  remains unconfirmed. Keep FOGImageVerify running on upgraded receivers so
+  they can finish queued comparisons.
+
 ## Gaps
 
 A stolen node can still:

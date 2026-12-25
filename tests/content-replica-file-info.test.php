@@ -73,7 +73,7 @@ $io = [
     },
     'replicaPool' => static function () use (&$resolves, &$pool): ?string {
         $resolves++;
-        return $pool;
+        return empty($pool) ? null : $pool;
     }
 ];
 $operation = ContentEndpoint::REPLICA_FILE_INFO;
@@ -118,7 +118,7 @@ $t->check('a missing pool stays unconfirmed', (static function () use ($send, &$
     $pool = $root . '/pool';
     return 503 === $answer['status'];
 })());
-$pool = null;
+$pool = '';
 $t->check('legacy placement does not use this signed managed operation', 503 === $send()['status']);
 $pool = $root . '/pool';
 $pending = $send();
