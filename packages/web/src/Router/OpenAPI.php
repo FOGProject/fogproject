@@ -3489,6 +3489,12 @@ class OpenAPI extends FOGBase
                         . 'partition with WinRE. Off by default. A partclone '
                         . 'image ignores it.'
                 ],
+                'wimfaststartupoff' => [
+                    'description' => 'Whether a WIM deploy turns Fast Startup '
+                        . 'off in the deployed Windows. Off by default: the '
+                        . 'deploy then does not change that setting. A '
+                        . 'partclone image ignores it.'
+                ],
                 'cleanbootentries' => [
                     'description' => 'Whether FOS removes dead UEFI boot '
                         . 'entries after a deploy of this image (1) or not '

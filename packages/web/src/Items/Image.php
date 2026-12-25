@@ -140,8 +140,12 @@ class Image extends FOGController
         // #3690: whether the image waits for data. ImagingEngine::DATA_READY
         // or DATA_AWAITING; any other value is refused everywhere. Only
         // ImageEngineChange sets it, and a capture, a WIM import or a remote
-        // pull clears it. Last, so no grid column position moves.
-        'dataState' => 'imageDataState'
+        // pull clears it.
+        'dataState' => 'imageDataState',
+        // Whether a WIM deploy turns Fast Startup off in the deployed Windows
+        // (#3790): 0 or 1. A Partclone image ignores it. Last, so no grid
+        // column position moves.
+        'wimFastStartupOff' => 'imageWimFastStartupOff'
     ];
     /**
      * The required fields
@@ -648,6 +652,10 @@ class Image extends FOGController
         if (array_key_exists('wimRecovery', $this->dirty)) {
             ImagingEngine::assertWimRecovery($this->data['wimRecovery']);
             $this->set('wimRecovery', (int)$this->data['wimRecovery']);
+        }
+        if (array_key_exists('wimFastStartupOff', $this->dirty)) {
+            ImagingEngine::assertWimFastStartupOff($this->data['wimFastStartupOff']);
+            $this->set('wimFastStartupOff', (int)$this->data['wimFastStartupOff']);
         }
         $changed = $this->_changedFields(['name', 'path', 'archiveKeep']);
         // The name goes into the transfer log name that the lftp script

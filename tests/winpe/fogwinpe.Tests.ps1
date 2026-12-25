@@ -766,6 +766,10 @@ $layout = @{
     UEFI = 'diskpart select disk 0, clean, convert gpt, create partition efi size=260, format quick fs=fat32 label="System", assign letter=S, create partition msr size=16, create partition primary, shrink minimum=6144, format quick fs=ntfs label="Windows", assign letter=W, create partition primary, format quick fs=ntfs label="FOG staging", assign letter=T, exit'
     BIOS = 'diskpart select disk 0, clean, convert mbr, create partition primary size=100, format quick fs=ntfs label="System", assign letter=S, active, create partition primary, shrink minimum=6144, format quick fs=ntfs label="Windows", assign letter=W, create partition primary, format quick fs=ntfs label="FOG staging", assign letter=T, exit'
 }
+$load = 'reg.exe load HKLM\FOGSRC {0}:\Windows\System32\config\SYSTEM'
+$unload = 'reg.exe unload HKLM\FOGSRC'
+$off = 'set FOGSRC\ControlSet00{0}\Control\Session Manager\Power HiberbootEnabled=0'
+$starts = @{}
 foreach ($firmware in 'UEFI', 'BIOS') {
     $start = @('manifest', 'save X:\fog-image.json', 'first byte image.wim', $layout[$firmware], 'save T:\image.wim',
         'dism /Apply-Image /ImageFile:T:\image.wim /Index:1 /ApplyDir:W:\', "bcdboot.exe W:\Windows /s S: /f $firmware")
@@ -775,7 +779,40 @@ foreach ($firmware in 'UEFI', 'BIOS') {
     $last = if ('UEFI' -eq $firmware) { @($entry, $enable, $markUefi) } else { @($entryBios, $enable, $markBios) }
     CheckRecovery "deploy $firmware, wimrecovery 1: the recovery steps after bcdboot" (
         $start + @($size, $letterR, ($create -f 0)) + $copy + @($set, $info) + $last + @('end')) @('-Deploy', '1', '-Firmware', $firmware)
+    $starts[$firmware] = $start
+    # Fast Startup (#3790) is the last step of either finish.
+    CheckRecovery "deploy $firmware, wimfaststartupoff 1: Fast Startup is turned off after the plain finish" (
+        $start + @($finish, ($load -f 'W'), ($off -f 1), $unload, 'end')) @('-Deploy', '0', '-FastStartup', '1', '-Firmware', $firmware)
+    CheckRecovery "deploy $firmware, both options: Fast Startup is turned off after the recovery steps" (
+        $start + @($size, $letterR, ($create -f 0)) + $copy + @($set, $info) + $last + @(($load -f 'W'), ($off -f 1), $unload, 'end')) @(
+        '-Deploy', '1', '-FastStartup', '1', '-Firmware', $firmware)
 }
+
+# ----- the Fast Startup option of a deploy (#3790)
+
+function CheckFastStartup {
+    param([string]$Label, [string[]]$Want, [string[]]$Arguments)
+    CheckRecovery "Fast Startup, $Label" ($starts['UEFI'] + @($finish) + $Want + @('end')) (@('-Deploy', '0') + $Arguments)
+}
+foreach ($value in 'missing', '0', 'yes', '01') {
+    CheckFastStartup "wimfaststartupoff ${value}: the registry is not opened" @() @('-FastStartup', $value)
+}
+CheckFastStartup 'the current control set is 2: that one is changed' @(($load -f 'W'), ($off -f 2), $unload) @('-FastStartup', '1', '-ControlSet', '2')
+CheckFastStartup 'it is off already: the same steps' @(($load -f 'W'), ($off -f 1), $unload) @('-FastStartup', '1', '-Hiberboot', '0')
+CheckFastStartup 'no Power key: it is made' @(($load -f 'W'), "$($off -f 1), a new key", $unload) @('-FastStartup', '1', '-Hiberboot', 'nokey')
+$notOff = 'warning Fast Startup was not turned off in the deployed Windows: {0}'
+CheckFastStartup 'the hive does not load: nothing to unload, a warning, and the deploy goes on' @(
+    ($load -f 'W'), ($notOff -f 'reg load failed (exit 1): ERROR: Access is denied.')) @('-FastStartup', '1', '-Fail', 'load')
+CheckFastStartup 'Select has no Current: the hive is unloaded, a warning, and the deploy goes on' @(
+    ($load -f 'W'), $unload, ($notOff -f 'stub: no value Current')) @('-FastStartup', '1', '-Fail', 'select')
+CheckFastStartup 'Current is 0: the hive is unloaded, a warning, and the deploy goes on' @(
+    ($load -f 'W'), $unload, ($notOff -f 'the registry names no current control set')) @('-FastStartup', '1', '-ControlSet', '0')
+CheckFastStartup 'the write fails: the hive is unloaded, a warning, and the deploy goes on' @(
+    ($load -f 'W'), $unload, ($notOff -f 'stub: the write failed')) @('-FastStartup', '1', '-Fail', 'write')
+CheckFastStartup 'the hive does not unload: a warning, and the deploy goes on' @(
+    ($load -f 'W'), ($off -f 1), $unload, ($notOff -f 'reg unload failed (exit 1): ERROR: Access is denied.')) @('-FastStartup', '1', '-Fail', 'unload')
+Check 'Fast Startup: the write uses the call that makes a missing key, with a DWORD' (
+    (Get-Command Set-FogRegistryDword).Definition -like '*`[Microsoft.Win32.Registry`]::SetValue("HKEY_LOCAL_MACHINE\$Key", $Name, $Value, `[Microsoft.Win32.RegistryValueKind`]::DWord)*')
 
 # ----- the real Invoke-FogCapture: winre.wim from the recovery partition (#3676)
 
@@ -831,6 +868,32 @@ Check "capture, a file that is not the copy of this capture is not replaced and 
     $got -clike "*; $($failed -f '*'); dism /Capture-Image of 10000, winre.wim: 1 bytes; *; after: winre.wim: 1 bytes, ReAgent.xml: True")
 CheckCapture 'dism fails and the task stops: the copy is removed' @($clean, ($taking -f 4), $with, 'stop dism failed', $clean, $gone) @('-Fail', 'dism')
 CheckCapture 'the upload throws: the copy is removed' @($clean, ($taking -f 4), $with, $clean, 'threw the upload failed', $gone) @('-Fail', 'upload')
+
+# ----- the Fast Startup warning of a capture (#3790)
+
+function CheckCaptureWarning {
+    param([string]$Label, [string[]]$Want, [string[]]$Arguments)
+    CheckCapture "Fast Startup, $Label" ($Want + @($clean) + $asBefore) (@('-Recovery', '0', '-ShowHive') + $Arguments)
+}
+$loadC = $load -f 'C'
+$carried = 'log Warning: Fast Startup (HiberbootEnabled) is on in this Windows; the deployed copies carry it.'
+$checkFailed = 'log   The Fast Startup check failed: {0}'
+foreach ($value in 'missing', '0', 'yes') {
+    CheckCaptureWarning "on in Windows, wimfaststartupoff ${value}: the warning, and the hive is unloaded" @($loadC, $carried, $unload) @(
+        '-FastStartup', $value, '-Hiberboot', '1')
+}
+CheckCaptureWarning 'on in Windows, wimfaststartupoff 1: no warning, and the source is not opened' @() @('-FastStartup', '1', '-Hiberboot', '1')
+foreach ($value in '0', 'nokey') {
+    CheckCaptureWarning "HiberbootEnabled ${value}: no warning" @($loadC, $unload) @('-Hiberboot', $value)
+}
+CheckCaptureWarning 'the current control set is 2: that one is read' @($loadC, $carried, $unload) @('-ControlSet', '2', '-Hiberboot', '1')
+CheckCaptureWarning 'the hive does not load: the log says so, and the capture goes on' @(
+    $loadC, ($checkFailed -f 'reg load failed (exit 1): ERROR: Access is denied.')) @('-Fail', 'load', '-Hiberboot', '1')
+CheckCaptureWarning 'Select has no Current: the hive is unloaded, and the capture goes on' @(
+    $loadC, $unload, ($checkFailed -f 'stub: no value Current')) @('-Fail', 'select', '-Hiberboot', '1')
+$stuck = 'reg unload failed (exit 1): ERROR: Access is denied.'
+CheckCaptureWarning 'the hive does not unload: the warning stays, the log says so, and the capture goes on' @(
+    $loadC, $carried, $unload, "log   $stuck", ($checkFailed -f $stuck)) @('-Fail', 'unload', '-Hiberboot', '1')
 
 # The header, read by the real Get-FogAnswer from a real response.
 foreach ($value in 'none', '') {
@@ -1062,6 +1125,11 @@ $script:ManifestFiles = @{ 'image.wim' = @{ Size = 500; Sha256 = $hexA } }
 Deploy @{ wimindex = '3'; wimappliedbytes = '9000' }
 Check "deploy: an imported file needs no image.json, and dism gets its index and size ($($script:Calls -join ' | '))" (
     'manifest True | first byte image.wim of 500 False | partition the disk | save image.wim | dism /Apply-Image /ImageFile:T:\image.wim /Index:3 /ApplyDir:W:\ of 9000 | remove the staging partition' -ceq ($script:Calls -join ' | '))
+# The option works for an imported file too (#3790).
+function Disable-FogFastStartup { param([string]$Letter) $script:Calls += "Fast Startup off on $Letter" }
+Deploy @{ wimindex = '3'; wimappliedbytes = '9000'; wimfaststartupoff = '1' }
+Check "deploy: an imported file, with Fast Startup turned off at the end ($($script:Calls -join ' | '))" (
+    ($script:Calls -join ' | ').EndsWith('/Index:3 /ApplyDir:W:\ of 9000 | remove the staging partition | Fast Startup off on W'))
 # On this system X:\fog-image.json is the name of a file in the current folder.
 $work = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)

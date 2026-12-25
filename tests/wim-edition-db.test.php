@@ -158,7 +158,7 @@ $current = static function () {
 
 $seed();
 // Not the defaults, so that a setting that is not copied shows.
-$pdo->exec("UPDATE `images` SET `imageWimCompress` = 'fast', `imageWimRecovery` = 1 WHERE `imageID` = 1");
+$pdo->exec("UPDATE `images` SET `imageWimCompress` = 'fast', `imageWimRecovery` = 1, `imageWimFastStartupOff` = 1 WHERE `imageID` = 1");
 $owner = $pdo->query('SELECT * FROM `images` WHERE `imageID` = 1')->fetch(\PDO::FETCH_ASSOC);
 $groups = $one('SELECT CONCAT_WS(\':\', `igaImageID`, `igaStorageGroupID`, `igaPrimary`) FROM `imageGroupAssoc` ORDER BY `igaID`');
 $count = (int)$one('SELECT COUNT(*) FROM `images`');
@@ -175,7 +175,8 @@ $t->check(
 $copied = [
     'osID' => 'imageOSID', 'imageTypeID' => 'imageTypeID', 'imagePartitionTypeID' => 'imagePartitionTypeID',
     'archID' => 'imageArchID', 'format' => 'imageFormat', 'compress' => 'imageCompress',
-    'wimCompress' => 'imageWimCompress', 'wimRecovery' => 'imageWimRecovery', 'engine' => 'imageEngine'
+    'wimCompress' => 'imageWimCompress', 'wimRecovery' => 'imageWimRecovery',
+    'wimFastStartupOff' => 'imageWimFastStartupOff', 'engine' => 'imageEngine'
 ];
 $t->check('every copied field is tested', array_keys($copied) === (new \ReflectionClassConstant(WimEdition::class, 'COPIED'))->getValue());
 $t->check(
@@ -450,7 +451,8 @@ foreach ($ways as $what => $change) {
 $fixed = '400 Image Win11 Pro uses the WIM file of another image. Only its name, description, Enabled and Protected can change.';
 $changes = [
     'path' => 'other', 'osID' => 2, 'imageTypeID' => 2, 'imagePartitionTypeID' => 2, 'archID' => 2, 'format' => 0,
-    'compress' => 9, 'wimCompress' => 'fast', 'wimRecovery' => 1, 'toReplicate' => 1, 'allowRemotePull' => 1, 'archiveKeep' => 3
+    'compress' => 9, 'wimCompress' => 'fast', 'wimRecovery' => 1, 'wimFastStartupOff' => 1, 'toReplicate' => 1,
+    'allowRemotePull' => 1, 'archiveKeep' => 3
 ];
 $t->check('every fixed field is tested', array_keys($changes) === (new \ReflectionClassConstant(WimEdition::class, 'FIXED'))->getValue());
 foreach ($changes as $field => $value) {

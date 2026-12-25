@@ -1025,20 +1025,21 @@ $t->check(
     && 0 === $world->fileRequests('image.wim') && $gen1 === rpfLive($root . '/win11')
 );
 $clearStaging();
-// The recovery partition option (#3578) is the choice of this server after
-// the pick, so a pull changes it in neither direction.
+// The recovery partition option (#3578) and the Fast Startup option (#3790)
+// are the choice of this server after the pick. So a pull changes them in
+// neither direction.
 foreach ([[0, '1'], [1, '0']] as list($here, $source)) {
     $localWim();
-    $pdo->exec("UPDATE images SET imageWimRecovery = $here WHERE imageID = 10");
-    $world->imageRow = ['wimRecovery' => $source] + $wimRow;
+    $pdo->exec("UPDATE images SET imageWimRecovery = $here, imageWimFastStartupOff = $here WHERE imageID = 10");
+    $world->imageRow = ['wimRecovery' => $source, 'wimFastStartupOff' => $source] + $wimRow;
     $pass();
-    $after = rpfRow($pdo, 'SELECT imageWimRecovery, imageGeneration FROM images WHERE imageID = 10');
+    $after = rpfRow($pdo, 'SELECT imageWimRecovery, imageWimFastStartupOff, imageGeneration FROM images WHERE imageID = 10');
     $t->check(
-        "WIM: a pull keeps the local recovery partition option $here when the source sends $source (" . json_encode($after) . ')',
-        [(string)$here, '2'] === array_map('strval', array_values($after))
+        "WIM: a pull keeps the two local deploy options $here when the source sends $source (" . json_encode($after) . ')',
+        [(string)$here, (string)$here, '2'] === array_map('strval', array_values($after))
     );
 }
-$pdo->exec('UPDATE images SET imageWimRecovery = 0 WHERE imageID = 10');
+$pdo->exec('UPDATE images SET imageWimRecovery = 0, imageWimFastStartupOff = 0 WHERE imageID = 10');
 
 // A row that cannot be used moves no file.
 $unknownEngine = 'The source sent an imaging engine that this server does not know.';

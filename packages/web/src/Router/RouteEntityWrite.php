@@ -844,6 +844,9 @@ final class RouteEntityWrite extends FOGBase
         if ('image' === $classname && property_exists($vars, 'wimRecovery')) {
             ImagingEngine::assertWimRecovery($vars->wimRecovery);
         }
+        if ('image' === $classname && property_exists($vars, 'wimFastStartupOff')) {
+            ImagingEngine::assertWimFastStartupOff($vars->wimFastStartupOff);
+        }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
         $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars);
@@ -3361,6 +3364,9 @@ final class RouteEntityWrite extends FOGBase
         }
         if ('image' === $classname && property_exists($vars, 'wimRecovery')) {
             ImagingEngine::assertWimRecovery($vars->wimRecovery);
+        }
+        if ('image' === $classname && property_exists($vars, 'wimFastStartupOff')) {
+            ImagingEngine::assertWimFastStartupOff($vars->wimFastStartupOff);
         }
         // Collected, so the create names every problem at once (#3294).
         $problems = [];
