@@ -1053,6 +1053,9 @@ applySmb() {
         fi
         dieAfterRollback "The change of Samba failed."
     fi
+    # Samba did not have this name before. A connection to it is from an older
+    # share, whose end was cut off, and it still has the access of that share.
+    closeShare "$name"
     trap 'exit 1' HUP INT TERM
 }
 

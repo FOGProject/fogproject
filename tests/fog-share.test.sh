@@ -438,6 +438,8 @@ for eol in with without; do
     is "$(stat -c %a "$S/etc/samba/smb.conf")" 640 "smb.conf keeps its mode"
     cmp -s "$work/smb.before" "$S"/etc/samba/smb.conf.fog-share.* && ok || bad "there is a dated copy of smb.conf"
     has "$(cat "$STUB/log")" "systemctl reload smb" "Samba is reloaded"
+    # A connection to an older share of this name can have more access.
+    is "$(grep -E 'systemctl reload|close-share' "$STUB/log" | tail -n 1)" "smbcontrol smbd close-share media" "a new share ends the old connections to its name, after the reload"
     has "$out" "exports the image store read-only over NFS to every address" "the NFS trap is said"
     has "$out" "setsebool -P samba_export_all_ro on" "SELinux is said"
     [[ $out != *hunter2* ]] && ok || bad "no value of .fogsettings is printed"
@@ -459,6 +461,7 @@ for eol in with without; do
     is "$out" "smb  media  $S/images/media  read-only  users: ann, @staff, DOM\\bob  networks: 10.0.5.0/24, fd00:5::/64
 smb  Guests  $S/data/my files  read-only  guest" "list"
 
+    : > "$STUB/log"
     run remove media
     is "$rc" 0 "remove"
     has "$(cat "$STUB/log")" "smbcontrol smbd close-share media" "open connections are closed"
