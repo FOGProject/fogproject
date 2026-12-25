@@ -30,6 +30,10 @@
  * permission, role or membership row is judged like its delete, on the state
  * it leaves.
  *
+ * #3747 adds the last administrator who can sign in without a directory: an
+ * API-only account does not count as one, and that administrator cannot
+ * become API-only.
+ *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
  *
@@ -328,7 +332,7 @@ foreach ([
     $apiLocal();
     $pdo->exec('UPDATE `users` SET `uAPIOnly` = 0 WHERE `uId` = 22');
     $r = wsafeRequest(__FILE__, $db, $method, $uri, $body);
-    $t->check("and with a second one who can sign in it $label, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $r['status'] < 300 && 0 === $there());
+    $t->check("allowed when a second one can sign in: $label, got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $r['status'] < 300 && 0 === $there());
 }
 // Nothing left to protect: an install with only directory administrators.
 $apiLocal();

@@ -320,6 +320,12 @@ check(
     $failures,
     $checks
 );
+check(
+    'uAPIOnly read fails: assertLocalAdminRemains throws too (#3747)',
+    true === lockoutThrew($makeLocal),
+    $failures,
+    $checks
+);
 
 // 8. Transient failure: the column reads fine until the baseline read inside
 // the assert. That first read is the one that fails, so the assert must tell
