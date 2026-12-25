@@ -156,17 +156,18 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
         }
     }
 
-    // A host with no snapins of its own: All Snapins is refused, and the
-    // snapin that is queued for it stays queued.
-    foreach (['', 'true'] as $value) {
+    // Every snapin of a host that has none is refused, and the task and the
+    // snapin that are queued for it stay as they are.
+    foreach ([[12, ''], [12, 'true'], [13, 'true'], [13, '-1']] as list($type, $value)) {
         $reset();
         $before = $rows();
-        $r = $post("$prefix/host/2/task", 12, $value);
+        $r = $post("$prefix/host/2/task", $type, $value);
+        $name = "$prefix/host/2/task type $type, deploySnapins " . ('' === $value ? 'absent' : $value) . ' with no snapins';
         $t->check(
-            "$prefix/host/2/task All Snapins with no snapins is refused: " . $r['status'] . ' ' . $r['body'],
+            "$name is refused: " . $r['status'] . ' ' . $r['body'],
             400 === $r['status'] && false !== strpos($r['body'], 'No snapins associated')
         );
-        $t->check("$prefix/host/2/task the refusal changes nothing: " . $rows(), $before === $rows());
+        $t->check("$name changes nothing: " . $rows(), $before === $rows());
     }
     // A group whose hosts have none makes no task, as before.
     $reset();
