@@ -71,13 +71,23 @@ interface ImagePullSource
     public function foundLocalFiles(): void;
 
     /**
+     * The edition that the pulled image.wim must hold (#3577). The child reads
+     * the file before the move and refuses the pull without it.
+     *
+     * @return array|null ['index', 'appliedBytes' (0 for a FOG capture)];
+     *                    null when this pull has no WIM file to check
+     */
+    public function wimEdition(): ?array;
+
+    /**
      * Called when every file is staged and before the move phase.
      *
      * @param bool $changes True when the move changes the image folder: a
      *                      staged file to move or an extra file to delete.
      *
      * @return bool false: nothing may move, because the image is in use or
-     *              changed on this server
+     *              changed on this server, or its folder has the files of
+     *              another image
      */
     public function beforeMove(bool $changes): bool;
 

@@ -394,6 +394,26 @@ $probe('storage node row by id', function () {
 $probe('storage node object', function () {
     new \FOG\Items\StorageNode(1);
 });
+$pdo->exec(
+    "INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled)"
+    . " VALUES (101, 2, '/extra-images', '/ftp-extra-images', 1)"
+);
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (10, 2, 101)');
+$t->check('a restricted site node reads its explicit image root and distinct alias',
+    ['path' => '/extra-images', 'ftppath' => '/ftp-extra-images'] === \FOG\Util\StoragePaths::resolve(
+        new \FOG\Items\Image(10),
+        new \FOG\Items\StorageNode(2)
+    ));
+$t->check('the restricted account refuses the legacy pull root only on the assigned node',
+    \FOG\Util\StoragePaths::usesLegacyImageRoot(10, 1)
+    && !\FOG\Util\StoragePaths::usesLegacyImageRoot(10, 2));
+$pdo->exec('UPDATE imageOnNode SET ionMoving = 1 WHERE ionImageID = 10 AND ionNodeID = 2');
+try {
+    \FOG\Util\StoragePaths::resolve(new \FOG\Items\Image(10), new \FOG\Items\StorageNode(2));
+    $t->check('a restricted site node refuses a moving image', false);
+} catch (\RuntimeException $error) {
+    $t->check('a restricted site node refuses a moving image', strpos($error->getMessage(), 'being moved') !== false);
+}
 $probe('storage group', function () {
     \FOG\Router\Route::getList('storagegroup', []);
     $group = new \FOG\Items\StorageGroup(1);
@@ -454,6 +474,128 @@ $probe('the node views the status pages and content.php boot through', function 
     FOGBase::getSetting('FOG_WEB_ROOT');
     FOGBase::getSetting('FOG_DEFAULT_LOCALE');
 });
+
+// 3b. Recently Deleted (#3523): the archive sweep reads the saved copies of
+// deleted images. A node sees those rows only, and of each copy the archive
+// rows, the image ID and the image path only.
+$save = $pdo->prepare(
+    'INSERT INTO `deletedObjects` (`doID`, `doType`, `doObjectID`, `doName`, `doSnapshot`, `doDeletedBy`, `doDeletedAt`,'
+    . " `doFilePath`, `doFileGroups`) VALUES (?, ?, ?, 'canary-name', ?, 77, '2026-01-02 03:04:05', 'canary-path', '[1]')"
+);
+$archived = [
+    ['iaID' => 1, 'iaImageID' => 40, 'iaGeneration' => 1, 'iaNodeID' => 1, 'iaState' => 'archived', 'iaPendingPath' => ''],
+    ['iaID' => 2, 'iaImageID' => 40, 'iaGeneration' => 2, 'iaNodeID' => 1, 'iaState' => 'pending', 'iaPendingPath' => 'pending/ü "q"-2'],
+    ['iaID' => 3, 'iaImageID' => 40, 'iaGeneration' => 3, 'iaNodeID' => 1, 'iaState' => 'deleting', 'iaPendingPath' => ''],
+    ['iaID' => 4, 'iaImageID' => 40, 'iaGeneration' => 4, 'iaNodeID' => 2, 'iaState' => 'archived', 'iaPendingPath' => ''],
+];
+$copy = static function (int $id, array $tables): string {
+    return (string)json_encode([
+        'version' => 1,
+        'root' => ['table' => 'images', 'row' => [
+            'imageID' => $id, 'imageName' => 'canary-image', 'imagePath' => 'bin/ü' . $id, 'imageCreateBy' => 'canary-person'
+        ]],
+        'tables' => $tables + ['contentTransfers' => [['ctTokenHash' => 'canary-hash']]],
+        'affected' => [['table' => 'hosts', 'rows' => [['id' => 1]]]],
+        'extra' => ['plugin' => ['secret' => 'canary-extra', 'imageArchive' => 'canary-nested']]
+    ]);
+};
+$save->execute([1, 'image', 40, $copy(40, ['imageArchive' => $archived])]);
+$save->execute([2, 'image', 41, $copy(41, [])]);
+$save->execute([3, 'image', 42, $copy(42, ['imageArchive' => null])]);
+foreach (['host', 'user', 'setting', 'storagenode', 'IMAGE', 'image '] as $n => $type) {
+    $save->execute([10 + $n, $type, 40, $copy(40, ['imageArchive' => $archived])]);
+}
+$binned = [];
+try {
+    foreach ($node->query('SELECT * FROM `deletedObjects` ORDER BY `doID`')->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+        $binned[(int)$r['doID']] = $r;
+    }
+} catch (\PDOException $e) {
+    $t->check('a node reads deletedObjects (' . $e->getMessage() . ')', false);
+}
+$t->check('a node sees the deleted images, and no row of another type', [1, 2, 3] === array_keys($binned));
+$t->check(
+    'the view has every column of deletedObjects, in order',
+    $pdo->query('SHOW COLUMNS FROM `deletedObjects`')->fetchAll(\PDO::FETCH_COLUMN) === array_keys($binned[1] ?? [])
+);
+$t->check(
+    'the name and the account of a deleted image are not readable',
+    '' === ($binned[1]['doName'] ?? null) && array_key_exists('doDeletedBy', $binned[1]) && null === $binned[1]['doDeletedBy']
+);
+$t->check(
+    'the place of its files is not readable (#3781)',
+    '' === ($binned[1]['doFilePath'] ?? null) && '' === ($binned[1]['doFileGroups'] ?? null)
+);
+$t->check('nothing else of a saved copy is readable', $binned && false === strpos(serialize($binned), 'canary'));
+$t->check(
+    'a saved copy holds the image ID, the image path and the archive rows',
+    ['root' => ['row' => ['imageID' => 40, 'imagePath' => 'bin/ü40']], 'tables' => ['imageArchive' => $archived]]
+        == json_decode((string)($binned[1]['doSnapshot'] ?? ''), true)
+);
+$t->check(
+    'no column of imageArchive is masked, so the saved rows show no more than its view',
+    [] === array_filter(
+        $pdo->query('SHOW COLUMNS FROM `imageArchive`')->fetchAll(\PDO::FETCH_COLUMN),
+        static function ($column) {
+            return NodeReadSchema::masked('imageArchive', (string)$column);
+        }
+    )
+);
+// A condition of the caller must not see a hidden row either. The subquery
+// gives error 1242 only when the condition holds for some row.
+$seen = static function (string $condition) use ($node): bool {
+    try {
+        $node->query('SELECT 1 FROM `deletedObjects` WHERE IF(' . $condition . ', (SELECT 1 UNION SELECT 2), 1)')->fetchAll();
+        return false;
+    } catch (\PDOException $e) {
+        if (1242 !== (int)($e->errorInfo[1] ?? 0)) {
+            throw $e;
+        }
+        return true;
+    }
+};
+$hidden = $pdo->query("SELECT * FROM `deletedObjects` WHERE BINARY `doType` <> 'image'")->fetchAll(\PDO::FETCH_ASSOC);
+$t->check('there are hidden rows to ask about', count($hidden) > 0);
+foreach ($hidden as $r) {
+    $t->check(
+        'a condition does not find the hidden row ' . $r['doID'] . ' (' . $r['doType'] . ')',
+        !$seen('BINARY `doType` = ' . $pdo->quote((string)$r['doType']))
+        && !$seen('`doID` = ' . (int)$r['doID'] . ' AND `doObjectID` = ' . (int)$r['doObjectID'])
+        && !$seen('`doID` = ' . (int)$r['doID'] . ' AND `doDeletedAt` IS NOT NULL')
+        && !$seen('`doID` = ' . (int)$r['doID'] . ' AND `doSnapshot` IS NOT NULL')
+    );
+}
+$t->check('the same question finds an image row', $seen("BINARY `doType` = 'image'"));
+// The sweep's own read, on the node connection.
+$binnedKeep = static function (): array {
+    try {
+        return (new \FOG\Managers\ImageArchiveManager())->binnedKeep([1]);
+    } catch (\Throwable $e) {
+        return ['error' => get_class($e) . ': ' . $e->getMessage()];
+    }
+};
+$kept = $binnedKeep();
+$t->check(
+    'binnedKeep() works on a node, and a copy with no archive rows adds none (' . json_encode($kept) . ')',
+    ['keep' => ['40/1', '40/2'], 'pending' => ['pending/ü "q"-2']] === $kept
+);
+$onMain = [];
+foreach ($pdo->query("SELECT `doSnapshot` FROM `deletedObjects` WHERE BINARY `doType` = 'image' ORDER BY `doID`")->fetchAll() as $r) {
+    $onMain[] = json_decode((string)$r['doSnapshot'], true)['tables']['imageArchive'] ?? [];
+}
+$t->check('the main server holds the same archive rows', [$archived, [], []] === $onMain);
+// A copy that cannot be read stops the sweep, with or without the word that
+// binnedKeep() looks for.
+foreach (['{"tables":{"imageArchive":[', 'cut short', '', '"text"', '[1]', 'null'] as $bad) {
+    $pdo->exec('DELETE FROM `deletedObjects` WHERE `doID` = 20');
+    $save->execute([20, 'image', 43, $bad]);
+    $kept = $binnedKeep();
+    $t->check(
+        'an unreadable copy stops the sweep: ' . json_encode($bad) . ' (' . json_encode($kept) . ')',
+        0 === strpos((string)($kept['error'] ?? ''), 'RuntimeException')
+    );
+}
+$pdo->exec('DELETE FROM `deletedObjects`');
 
 // 4. A setting that is not on the allowlist is not readable.
 $t->check('a held setting reads as absent', null === FOGBase::getSetting('FOG_STORAGENODE_MYSQLPASS'));

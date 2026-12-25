@@ -334,6 +334,9 @@ class ImageSource extends FOGBase
      * right before it deletes a file or starts a transfer, because a capture
      * or a promote can land between its first look and the write.
      *
+     * False too when the image waits for data after a change of its imaging
+     * engine (#3690), and when its row cannot be read.
+     *
      * @param int $imageID     The image.
      * @param int $targetGroup The group the files go into.
      * @param int $fromGroupID The group that sends.
@@ -345,6 +348,17 @@ class ImageSource extends FOGBase
         int $targetGroup,
         int $fromGroupID
     ): bool {
+        $state = self::$DB->query(
+            'SELECT `imageDataState` AS `state` FROM `images` WHERE `imageID` = :image',
+            [],
+            [':image' => $imageID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($state)
+            || !isset($state[0]['state'])
+            || ImagingEngine::DATA_READY !== (int)$state[0]['state']
+        ) {
+            return false;
+        }
         if (!self::isSource($fromGroupID, $imageID)) {
             return false;
         }

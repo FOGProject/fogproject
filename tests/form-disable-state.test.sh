@@ -5,16 +5,18 @@
 # $.fn.setContainerDisable(true) records each element's disabled state, and
 # setContainerDisable(false) restores it. Before, unlock set everything to
 # enabled, so the Printer edit form's hidden type sections (disabled by
-# showType) came back enabled after the first save, and the second save posted
-# every copy of port/ip/inf. fogEditConflictSettable reads the recorded state,
+# the type rule) came back enabled after the first save, and the second save
+# posted every copy of port/ip/inf. fogEditConflictSettable reads the recorded
+# state,
 # so a field that was enabled before the save is settable while the form is
 # locked for it.
 #
 # This EXECUTES the real code from fog.common.js on a real DOM (jsdom) with
-# the real jQuery: $.fn.setContainerDisable, $.fn.initPrinterFormUI (showType)
-# and fogEditConflictSettable. The Printer markup copies the shape that
-# PrinterManagement emits: .printer-type-section blocks, d-none, one port input
-# per section.
+# the real jQuery: $.fn.setContainerDisable, $.fn.initPrinterFormUI
+# and fogEditConflictSettable, plus fog.conditional.fields.js, which disables
+# the hidden sections. The Printer markup copies the shape that
+# PrinterManagement emits: .printer-type-section blocks, d-none, the show and
+# enable rules, one port input per section.
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
 # global npm root. With node or jsdom missing the test FAILS if CI is set, and
@@ -129,7 +131,15 @@ win.eval(liftAssign('$.fn.setContainerDisable = function')
   + liftAssign('$.fn.initPrinterFormUI = function')
   + liftFunction('fogEditConflictSettable')
   + '\nwindow.__settable = fogEditConflictSettable;');
+const conditional = fs.readFileSync(path.join(process.env.FOG_TEST_ROOT,
+  'packages/web/management/js/fog/fog.conditional.fields.js'), 'utf8');
+win.eval(conditional);
 const $ = win.$;
+// The attributes FOGPageRender::fieldWhen() writes on a printer type section.
+function typeRule(type) {
+  const rule = '\'{"printertype":["' + type + '"]}\'';
+  return ' data-show-when=' + rule + ' data-enable-when=' + rule;
+}
 
 let failures = 0;
 function check(name, cond) {
@@ -161,17 +171,21 @@ check('unlock keeps the input that was disabled before the lock disabled',
 check('unlock enables the inputs that were enabled before the lock',
   ['a', 's', 't', 'k'].every(function(id) { return !el(id).disabled; }));
 
-// 2. The Printer shape: showType disables the hidden sections.
+// 2. The Printer shape: the type rule disables the hidden sections.
 const section = function(type) {
-  return '<div class="printer-type-section ' + type + ' d-none">'
-    + '<input id="port-' + type + '" name="port" class="printerport-input"'
-    + ' value="' + type + '"></div>';
+  const name = type.toLowerCase();
+  return '<div class="printer-type-section ' + name + ' d-none"'
+    + typeRule(type) + '>'
+    + '<input id="port-' + name + '" name="port" class="printerport-input"'
+    + ' value="' + name + '"></div>';
 };
 f = form('<input id="name" name="name">'
-  + '<select name="printertype"><option value="Network">Network</option>'
+  + '<select name="printertype" id="printertype">'
+  + '<option value="Network">Network</option>'
   + '<option value="Local">Local</option></select>'
-  + section('network') + section('local'));
+  + section('Network') + section('Local'));
 f.initPrinterFormUI();
+win.FogConditionalFields.apply();
 check('printer: the visible section is enabled and the hidden one disabled',
   !el('port-network').disabled && el('port-local').disabled);
 f.setContainerDisable(true);
@@ -229,7 +243,7 @@ check('unlocked form: enabled is settable, disabled is not',
 // 409 handler, the conflict modal and the modal safety net. Only the wire is
 // stubbed (an ajax transport) and Bootstrap's modal (show and hide fire the
 // events). The page is Printer-shaped: Network is shown, Local is hidden and
-// disabled by showType, and both hold a "port". The 409 body is the shape
+// disabled by the type rule, and both hold a "port". The 409 body is the shape
 // FOGController::_editConflictEntry builds. The visible port declares
 // data-fog-field so the conflict finds it.
 function bootPage() {
@@ -241,6 +255,7 @@ function bootPage() {
   w.eval(fs.readFileSync(process.argv[3], 'utf8'));
   w.Pace = {track: function(fn) { fn(); }};
   w.eval(src);
+  w.eval(conditional);
   const j = w.$;
   j.notifyFromAPI = function() {};
   j.fn.modal = function(act) {
@@ -259,17 +274,19 @@ function bootPage() {
     + '<form id="f" method="post" action="../management/index.php?node=printer'
     + '&sub=edit&id=1&tab=printer-general">'
     + '<input id="name" name="name" value="p1">'
-    + '<select name="printertype"><option value="Network">Network</option>'
+    + '<select name="printertype" id="printertype">'
+    + '<option value="Network">Network</option>'
     + '<option value="Local">Local</option></select>'
-    + '<div class="printer-type-section network d-none">'
+    + '<div class="printer-type-section network d-none"' + typeRule('Network') + '>'
     + '<label for="port-network">Printer Port</label>'
     + '<input id="port-network" name="port" class="printerport-input"'
     + ' data-fog-field="port" value="9100"></div>'
-    + '<div class="printer-type-section local d-none">'
+    + '<div class="printer-type-section local d-none"' + typeRule('Local') + '>'
     + '<input id="port-local" name="port" class="printerport-input"'
     + ' value="LPT1"></div></form>';
   const form = j('#f');
   form.initPrinterFormUI();
+  w.FogConditionalFields.apply();
   return {w: w, $: j, form: form};
 }
 function realCaller(answers) {

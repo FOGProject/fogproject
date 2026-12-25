@@ -65,19 +65,33 @@ $t->check(
     $headers === count($columns)
 );
 $t->check(
-    'the columns are the expected four, in order',
-    ['mainlink', 'display', 'api', 'apionly'] === $columns
+    'the columns are the expected five, in order',
+    ['mainlink', 'display', 'api', 'apionly', 'disabled'] === $columns
 );
 $t->check(
     'the API Only? header is present',
     false !== strpos($headerBlock, "_('API Only?')")
 );
 $t->check(
+    'the Enabled? header is present (#3158 U5a)',
+    false !== strpos($headerBlock, "_('Enabled?')")
+);
+$t->check(
     'every column has a width attribute entry or an empty one',
     (bool)preg_match(
         '/attributes = \[\s*\[\],\s*\[\],\s*'
-        . "\['width' => 22\],\s*\['width' => 22\]\s*\];/s",
+        . "\['width' => 22\],\s*\['width' => 22\],\s*\['width' => 22\]\s*\];/s",
         $pageSrc
+    )
+);
+// The disabled column: a check for an enabled account, a cross for a
+// disabled one. The field is "disabled", so the renderer inverts it.
+$t->check(
+    'the disabled column has a renderer bound to targets: 4',
+    (bool)preg_match(
+        "/render: function\(data, type, row\) \{[^}]*?accountEnabled[^}]*?\}"
+        . ".*?targets: 4/s",
+        $jsSrc
     )
 );
 

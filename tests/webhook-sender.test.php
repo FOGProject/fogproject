@@ -457,7 +457,8 @@ $matcher = (string)preg_replace('#/\*.*?\*/|//[^\n]*#s', '', $matcher);
 $t->check(
     'the default policy asks Authorization::can, objectInScope, isUnrestricted and SiteScope::isUnscoped with the owner',
     false !== strpos($matcher, "Authorization::can(\$perm, \$owner)")
-    && false !== strpos($matcher, "Authorization::objectInScope('host', \$host, \$owner)")
+    && false !== strpos($matcher, "Authorization::objectInScope(\$class, \$id, \$owner)")
+    && false !== strpos($matcher, "self::_realObjectInScope('host', \$host, \$owner)")
     && false !== strpos($matcher, 'Authorization::isUnrestricted($owner)')
     && false !== strpos($matcher, 'SiteScope::isUnscoped($owner)')
     && false !== strpos($matcher, "'webhook.view'")

@@ -26,6 +26,7 @@ use FOG\Router\Route;
 require __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('getids-body');
+FogTestHarness::setStatic('DatabaseManager', '_tableColumns', ['hosts' => ['hostid', 'hostname']]);
 $db = FogTestHarness::fakeDb();
 $t = new FogChecks();
 

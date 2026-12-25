@@ -198,7 +198,7 @@ $t->check(
     [2, 3] === groupsOf($pdo, 3)
 );
 
-// The same edit built the way Route::_applyEditAssociations() builds it.
+// The same edit built the way RouteEntityWrite::_applyEditAssociations() builds it.
 $pdo->exec('DELETE FROM `groupMembers` WHERE `gmHostID` = 3');
 $pdo->exec('INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (3, 1)');
 $g = new Host(3);
