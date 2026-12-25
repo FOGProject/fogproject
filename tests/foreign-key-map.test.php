@@ -483,6 +483,8 @@ $expected = [
     'snapinTransfers.sptSnapinID',
     'snapinTransfers.sptNodeID',
     'snapinTransfers.sptAPITokenID',
+    'remoteSnapins.rspServerID',
+    'remoteSnapins.rspLocalID',
     // The puller's tables (schema 563, ADR 0055, slice 3b). A remoteImages row
     // goes with its server and its local image (satellite, CASCADE). A
     // server's storage group is config, SET NULL: the server stays, with none.

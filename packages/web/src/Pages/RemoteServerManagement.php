@@ -38,6 +38,7 @@ use FOG\Service\ImagePull;
 use FOG\Service\RemoteApply;
 use FOG\Service\RemoteApplySchedule;
 use FOG\Service\RemotePull;
+use FOG\Service\RemoteSnapinPick;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
 use FOG\Util\RemoteSecret;
@@ -278,6 +279,28 @@ class RemoteServerManagement extends FOGPage
                     // pickPost() and pullgroupPost() check.
                     'may-pull' => self::mayPost('remoteserver', 'pick')
                         && Authorization::can('image.create') ? '1' : '',
+                    'may-pick-snapin' => self::mayPost('remoteserver', 'picksnapin')
+                        && Authorization::can('snapin.create') ? '1' : '',
+                    'show-snapins' => _('Show source snapins'),
+                    'pick-snapin' => _('Pick snapin'),
+                    'snapin-file' => _('Local file name'),
+                    'snapin-kind' => _('Snapin type'),
+                    'normal-snapin' => _('Normal Snapin'),
+                    'snapin-pack' => _('Snapin Pack'),
+                    'snapin-run-with' => _('Run with'),
+                    'snapin-run-with-args' => _('Run with arguments'),
+                    'snapin-args' => _('Snapin arguments'),
+                    'snapin-os' => _('Operating system'),
+                    'snapin-any' => _('Any'),
+                    'snapin-choose' => _('Choose'),
+                    'snapin-close' => _('Close'),
+                    'snapin-no-args' => _('The source has arguments. Enter local values or confirm that none are needed.'),
+                    'snapin-next' => _('Next page'),
+                    'snapin-pick-queued' => _('Queued'),
+                    'snapin-pick-running' => _('Downloading'),
+                    'snapin-pick-cleanup' => _('Finishing'),
+                    'snapin-pick-complete' => _('Picked'),
+                    'snapin-pick-failed' => _('Failed'),
                     'may-pull-group' => self::mayPost('remoteserver', 'pullgroup')
                         && Authorization::can('group.create')
                         && Authorization::can('host.create') ? '1' : '',
@@ -843,6 +866,40 @@ class RemoteServerManagement extends FOGPage
      *
      * @return void
      */
+    public function getRemoteSnapins()
+    {
+        header('Content-type: application/json');
+        try {
+            $peer = (int)self::requestParam('id', 0);
+            $after = max(0, (int)self::requestParam('after', 0));
+            echo json_encode(RemoteSnapinPick::catalog($peer, $after) + [
+                'picks' => RemoteSnapinPick::status($peer), 'groups' => RemoteSnapinPick::groups(),
+            ]);
+        } catch (\Exception $error) {
+            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('The snapin catalog is unavailable.')) : $error, _('Remote snapins'));
+        }
+    }
+
+    public function pickSnapinPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $fields = [];
+            foreach (['name', 'file', 'group', 'type', 'run', 'args', 'rwa', 'os', 'noArgs', 'sourceName', 'sourceHash'] as $field) {
+                $fields[$field] = self::requestParam($field, '');
+            }
+            $result = RemoteSnapinPick::queue(
+                (int)self::requestParam('id', 0),
+                (int)self::requestParam('source', 0),
+                $fields
+            );
+            self::_sendDone(_('Snapin pick status updated.'), _('Remote snapins'), $result);
+        } catch (\Exception $error) {
+            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('The snapin pick could not be saved.')) : $error, _('Remote snapins'));
+        }
+    }
+
     public function getRemoteImages()
     {
         header('Content-type: application/json');

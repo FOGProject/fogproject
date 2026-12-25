@@ -438,6 +438,7 @@ class Snapin extends FOGController
      *                     isEnabled, toReplicate, isHidden,
      *                     beforeSoftware, os, timeout, action, args
      * @param array $files $_FILES (looks for 'snapinfile' key)
+     * @param array|null $verifiedFile File metadata from an authorized local pick.
      *
      * @return Snapin The newly saved Snapin
      *
@@ -447,7 +448,7 @@ class Snapin extends FOGController
      * @throws DuplicateKey another snapin row names this uploaded file on
      *                      the group, or a unique key refused the insert
      */
-    public static function uploadAndCreate(array $post, array $files)
+    public static function uploadAndCreate(array $post, array $files, ?array $verifiedFile = null)
     {
         $snapin = trim((string)($post['snapin'] ?? ''));
         $description = trim((string)($post['description'] ?? ''));
@@ -505,8 +506,7 @@ class Snapin extends FOGController
         // both. Was an open-coded copy of the 'ssl' check plus the
         // normalization regex, which let '.' through (035 / 2.3.1).
         $snapinfile = self::sanitizeSnapinFileName($snapinfile);
-        $StorageGroup = new StorageGroup($storagegroup);
-        $StorageNode = $StorageGroup->getMasterStorageNode();
+        $StorageNode = $verifiedFile === null ? (new StorageGroup($storagegroup))->getMasterStorageNode() : null;
         if ($uploadfile) {
             // Scorecard row 22: another snapin row that names this file on
             // this group owns the bytes at $dest. Refuse before any node
@@ -524,14 +524,16 @@ class Snapin extends FOGController
             dirname($files['snapinfile']['tmp_name'] ?? ''),
             basename($files['snapinfile']['tmp_name'] ?? '')
         );
-        $dest = sprintf(
+        $dest = $StorageNode === null ? '' : sprintf(
             '/%s/%s',
             trim($StorageNode->get('snapinpath'), '/'),
             $snapinfile
         );
         set_time_limit(0);
-        $hash = '';
-        $size = 0;
+        // A remote pick supplies metadata only after checking and placing the
+        // file locally. Its transaction owns publication and rollback.
+        $hash = $verifiedFile['sha512'] ?? '';
+        $size = $verifiedFile['size'] ?? 0;
         $tmp = '';
         if ($uploadfile) {
             $hash = hash_file('sha512', $src);

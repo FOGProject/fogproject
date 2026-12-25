@@ -70,6 +70,9 @@ class SyncReplicator extends FOGReplicator
     /** @var resource|null */
     private $remoteApplyWorker;
 
+    /** @var resource|null */
+    private $remoteSnapinWorker;
+
     /** @var int */
     private $_nextApplyTick = 0;
 
@@ -77,6 +80,7 @@ class SyncReplicator extends FOGReplicator
     public function serviceRun()
     {
         $this->_remoteApply();
+        $this->_remoteSnapinPick();
         parent::serviceRun();
     }
 
@@ -101,7 +105,34 @@ class SyncReplicator extends FOGReplicator
         // The wait released the database connection; the look needs it.
         $this->waitDbReady();
         $this->_remoteApply();
+        $this->_remoteSnapinPick();
         $this->releaseDbWhileIdle();
+    }
+
+    private function _remoteSnapinPick(): void
+    {
+        if (is_resource($this->remoteSnapinWorker) && !proc_get_status($this->remoteSnapinWorker)['running']) {
+            proc_close($this->remoteSnapinWorker);
+            $this->remoteSnapinWorker = null;
+        }
+        try {
+            $entry = realpath($_SERVER['SCRIPT_FILENAME'] ?? '');
+            $script = $entry === false ? '' : dirname($entry) . '/snapinpick.php';
+            if ($this->remoteSnapinWorker === null && basename((string)$entry) === 'FOGSyncReplicator'
+                && is_file($script) && !is_link($script)
+                && (int)self::getSetting('SYNCREPLICATORGLOBALENABLED') > 0
+                && self::isMainServer() && RemoteSnapinPick::hasDue()
+            ) {
+                $worker = proc_open([PHP_BINARY, $script], [
+                    0 => ['file', '/dev/null', 'r'],
+                    1 => ['file', '/dev/null', 'w'],
+                    2 => ['file', '/dev/null', 'w'],
+                ], $pipes);
+                $this->remoteSnapinWorker = is_resource($worker) ? $worker : null;
+            }
+        } catch (\Throwable $error) {
+            self::wlog(_('Could not start the remote snapin worker.'), FOG_LOG_DIR . DS . 'fogsyncreplicator.log');
+        }
     }
 
     /** Starts the scheduled Apply worker when a schedule is due and no worker runs. */

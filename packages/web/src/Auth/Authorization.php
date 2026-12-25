@@ -295,6 +295,8 @@ class Authorization extends FOGBase
             'comparesharedsettings' => 'remoteserver.view',
             'applysharedsettings' => 'settings.edit',
             'getremoteimages' => 'remoteserver.view',
+            'getremotesnapins' => 'remoteserver.edit',
+            'picksnapin' => 'remoteserver.edit',
             'getremotegroups' => 'remoteserver.view',
             // Test reads only, as the lists do: same node.
             'testserver' => 'remoteserver.view',
