@@ -14,6 +14,9 @@
  * url_stat() with the STREAM_URL_STAT_LINK flag, as the real wrapper does for
  * filetype().
  *
+ * It also runs listDir() and delete() on "/", and isGone() on what is directly
+ * in it (#3682).
+ *
  * Usage: php tests/fogssh-scanfilesystem.test.php
  * Exit status 0 = pass, 1 = fail.
  */
@@ -54,6 +57,10 @@ class LocalSftpWrapper
 
     public function dir_opendir($path, $options)
     {
+        // The wrapper of the ssh2 extension opens "/." and not "/" (#3682).
+        if ('' === rtrim(substr($path, strlen('ssh2.sftp://')), '/')) {
+            return false;
+        }
         $this->_dh = @opendir(self::_local($path));
 
         return false !== $this->_dh;
@@ -248,5 +255,23 @@ symlink($root . '/no-such-target', $root . '/dangling');
 $t->check('a dangling link is not gone', false === $fs->isGone('/dangling'));
 unlink($root . '/dangling');
 $t->check('the same path is gone once the link is removed', true === $fs->isGone('/dangling'));
+
+// "/" itself, for a node whose image folder is "/". An empty path is the
+// parent of an image directly in it (#3682).
+$here = array_values(array_diff(scandir($root), ['.', '..']));
+foreach (['/', ''] as $path) {
+    $t->check("listDir('$path') lists the root", $here === $fs->listDir($path));
+    $t->check(
+        "delete('$path') refuses and removes nothing",
+        false === $fs->delete($path) && $here === array_values(array_diff(scandir($root), ['.', '..']))
+    );
+}
+$t->check('a folder that cannot be listed is still null', null === $fs->listDir('/nope'));
+// The path of a node can be wrong for an SFTP user that is locked into one
+// folder. Its first folder is then not in "/", and that says nothing.
+foreach (['/volume1/f.exe', '/volume1/snapins/f.exe', '/volume1//snapins/f.exe', '//volume1/f.exe'] as $path) {
+    $t->check("$path: its first folder is not in \"/\", so it is not gone", false === $fs->isGone($path));
+}
+$t->check('a file whose folder is gone from a folder that is there is gone', true === $fs->isGone('/a/nope/f.exe'));
 
 $t->finish();

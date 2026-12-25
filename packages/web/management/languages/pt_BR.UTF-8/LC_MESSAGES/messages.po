@@ -11830,6 +11830,10 @@ msgstr "Nó"
 msgid "No %1$s exists with ID %2$s"
 msgstr ""
 
+#, php-format
+msgid "No %1$s on %2$s (is the image disk mounted?), so FOG cannot tell whether %3$s is gone. Will retry on the next cycle."
+msgstr ""
+
 #, fuzzy
 msgid "No Action"
 msgstr "Açao"

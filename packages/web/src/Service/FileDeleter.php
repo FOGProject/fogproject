@@ -210,7 +210,7 @@ class FileDeleter extends FOGService
             self::outall(
                 sprintf(
                     _('Cannot list %1$s on %2$s, so FOG cannot tell whether older copies of the image are there. Will retry on the next cycle.'),
-                    $parent,
+                    '' === $parent ? '/' : $parent,
                     $StorageNode->name
                 )
             );
@@ -307,6 +307,24 @@ class FileDeleter extends FOGService
             ),
             'retry' => false
         ];
+    }
+    /**
+     * Looks for the .mntcheck file in the image folder of a node (#3682).
+     *
+     * The installer makes that file, and FOS and ImageVerify need it too. The
+     * mount point of a disk that is not mounted is an empty folder, so every
+     * image looks gone there, and only the missing file tells the difference.
+     *
+     * @param object $StorageNode the node, with the SSH session open
+     *
+     * @return string|null the full path when no such file is there, else null
+     */
+    private function _missingMarker($StorageNode)
+    {
+        $marker = rtrim((string)$StorageNode->ftppath, '/') . '/.mntcheck';
+        $stat = @self::$FOGSSH->sftp_stat($marker);
+        $isFile = is_array($stat) && 0100000 === ((int)($stat['mode'] ?? 0) & 0170000);
+        return $isFile ? null : $marker;
     }
     /**
      * Makes the output for this service
@@ -509,6 +527,19 @@ class FileDeleter extends FOGService
                             );
                             $unfinished = true;
                             continue;
+                        } elseif (!$isSnapin
+                            && null !== ($marker = $this->_missingMarker($StorageNode))
+                            && self::$FOGSSH->isGone($deleteFile)
+                        ) {
+                            self::outall(
+                                sprintf(
+                                    _('No %1$s on %2$s (is the image disk mounted?), so FOG cannot tell whether %3$s is gone. Will retry on the next cycle.'),
+                                    $marker,
+                                    $StorageNode->name,
+                                    $deleteFile
+                                )
+                            );
+                            $unfinished = true;
                         } elseif (self::$FOGSSH->isGone($deleteFile)) {
                             // isGone(), not exists(): exists() follows a link, so
                             // a dangling one read as absent and was never removed
@@ -617,7 +648,7 @@ class FileDeleter extends FOGService
                 }
                 if ($unfinished) {
                     // The next cycle retries. A node already cleaned answers
-                    // "Nothing to do".
+                    // "Nothing to do", or waits for its .mntcheck (#3682).
                     self::outall(
                         _(' * Kept in the queue: at least one storage node still holds the file.')
                     );
