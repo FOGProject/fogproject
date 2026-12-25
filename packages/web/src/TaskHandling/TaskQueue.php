@@ -1857,6 +1857,10 @@ class TaskQueue extends TaskingElement
      * with. So with another path, or with no image, nothing lands: FOS asks
      * again, and that request starts with the new path.
      *
+     * Nothing lands either while FOG changes the engine of the image (#3643):
+     * it deletes the files of that folder. The task is not committed yet, so
+     * FOS asks again until the change is done.
+     *
      * @throws \Exception
      *
      * @return void
@@ -1876,6 +1880,14 @@ class TaskQueue extends TaskingElement
             throw new \Exception(
                 sprintf(
                     _('The path of image %s changed while its capture waited. This upload is kept in the capture folder, and nothing was moved or deleted. The next try uses the new path.'),
+                    $image->get('name')
+                )
+            );
+        }
+        if ('' !== ImagingEngine::dataRefusal($image, true)) {
+            throw new \Exception(
+                sprintf(
+                    _('The imaging engine of image %s is being changed. This upload is kept in the capture folder, and nothing was moved or deleted.'),
                     $image->get('name')
                 )
             );

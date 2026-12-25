@@ -138,9 +138,10 @@ class Image extends FOGController
         // image with its own files. Only WimEdition writes it.
         'wimSourceID' => 'imageWimSourceID',
         // #3690: whether the image waits for data. ImagingEngine::DATA_READY
-        // or DATA_AWAITING; any other value is refused everywhere. Only
-        // ImageEngineChange sets it, and a capture, a WIM import or a remote
-        // pull clears it. Last, so no grid column position moves.
+        // or DATA_AWAITING; any other value is refused everywhere, also
+        // DATA_CHANGING (#3643), which nothing writes yet. Only
+        // ImageEngineChange sets this field, and a capture, a WIM import or a
+        // remote pull clears it. Last, so no grid column position moves.
         'dataState' => 'imageDataState'
     ];
     /**
@@ -375,6 +376,70 @@ class Image extends FOGController
             sprintf($message, $outside),
             \FOG\Router\HTTPResponseCodes::HTTP_CONFLICT
         );
+    }
+    /**
+     * Why nothing may write to this image or copy it now, '' when it may
+     * (#3643).
+     *
+     * One plain statement, so a caller sees the stored state and not that of
+     * an object it loaded before. An image that is not there refuses nothing:
+     * the caller has its own answer for that.
+     *
+     * @param int    $imageID the image
+     * @param string $lock    '', ' FOR UPDATE' or ' LOCK IN SHARE MODE'. A
+     *                        lock needs a transaction of the caller.
+     *
+     * @throws \InvalidArgumentException for another lock
+     * @throws \PDOException             when the read fails, so the caller
+     *                                   refuses
+     *
+     * @return string
+     */
+    public static function changingRefusal(int $imageID, string $lock = ''): string
+    {
+        if (!in_array($lock, ['', ' FOR UPDATE', ' LOCK IN SHARE MODE'], true)) {
+            throw new \InvalidArgumentException('Unknown row lock');
+        }
+        $query = self::$DB->link()->prepare(
+            'SELECT `imageDataState` FROM `images` WHERE `imageID` = ?' . $lock
+        );
+        $query->execute([$imageID]);
+        $state = $query->fetchColumn();
+        $query->closeCursor();
+        return false === $state ? '' : ImagingEngine::stateRefusal($state);
+    }
+    /**
+     * Refuses to delete an image while FOG changes its engine (#3643).
+     *
+     * Recently Deleted would keep the state, and a restored copy would have
+     * it with nothing that works on it. The text names no image.
+     *
+     * @param array $ids the image ids about to be deleted
+     *
+     * @throws \Exception code 409
+     *
+     * @return void
+     */
+    public static function assertNoneChanging(array $ids): void
+    {
+        $ids = self::positiveIntIds($ids);
+        if (count($ids) < 1) {
+            return;
+        }
+        $query = self::$DB->link()->prepare(
+            'SELECT 1 FROM `images` WHERE `imageDataState` NOT IN ('
+            . ImagingEngine::DATA_READY . ', ' . ImagingEngine::DATA_AWAITING . ') AND `imageID` IN ('
+            . implode(',', array_fill(0, count($ids), '?')) . ') LIMIT 1'
+        );
+        $query->execute($ids);
+        $changing = $query->fetchColumn();
+        $query->closeCursor();
+        if (false !== $changing) {
+            throw new \Exception(
+                _('The imaging engine of an image is being changed. Wait until it is done, or cancel the change, then delete the image.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
     }
     /**
      * The fields that a save gives a new or a changed value.
@@ -672,6 +737,18 @@ class Image extends FOGController
         // so an unrelated save of an image never reads the sync items.
         $path = (string)$this->get('path');
         if (in_array('path', $changed, true)) {
+            // FOG deletes the files of the stored path in this state, so the
+            // path must not move (#3643). An old edit page that did not touch
+            // the path posts the one it showed, and that is not written.
+            if ((int)$this->get('id') > 0
+                && !$this->editUntouched('path')
+                && '' !== self::changingRefusal((int)$this->get('id'))
+            ) {
+                throw new \InvalidArgumentException(
+                    _('The imaging engine of this image is being changed. Change the path when that is done.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
             // The path reaches the lftp script too: no control character.
             if (SyncPathRules::hasControlChar($path)) {
                 throw new \InvalidArgumentException(

@@ -316,7 +316,8 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      *
      * @param bool $changes True when the move changes the image folder.
      *
-     * @return bool false when a task uses the image, or a local capture is newer
+     * @return bool false when a task uses the image, a local capture is newer,
+     *              or FOG changes the engine of the image (#3643)
      */
     public function beforeMove(bool $changes): bool
     {
@@ -344,6 +345,14 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 $linkID,
                 ['riMessage' => _('Waiting: a capture, a WIM import or a remote pull is writing the files of this image')]
             );
+            return false;
+        }
+        // Before anything of the image is written: FOG deletes the files of
+        // this image, and no file may come in (#3643). A failed read throws,
+        // and release() frees the locks.
+        $refusal = Image::changingRefusal($imageID);
+        if ('' !== $refusal) {
+            RemotePull::set('remoteImages', 'riID', $linkID, ['riMessage' => $refusal]);
             return false;
         }
         $resume = RemoteImage::STATE_MOVING === (string)$row['riState'];
@@ -456,7 +465,8 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * @param array $stats      started, readAt, capture (the text of the
      *                          pulled image.json, for a WIM image).
      *
-     * @return string done, or stopped when the link is gone or a capture ended meanwhile
+     * @return string done, or stopped when the link is gone, a capture ended
+     *                meanwhile, or FOG changes the engine of the image (#3643)
      */
     public function done(int $generation, array $files, array $stats): string
     {
@@ -467,10 +477,15 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         $linkID = (int)$this->_link['riID'];
         $done = true;
         self::$DB->transaction(function () use ($generation, $files, $stats, $imageID, $linkID, &$done) {
+            // First, and with the lock of the row: the change of the engine
+            // can start after beforeMove(), and then the state must stay as
+            // it is (#3643).
+            $changing = '' !== Image::changingRefusal($imageID, ' FOR UPDATE');
             $row = RemotePull::rows('SELECT * FROM `remoteImages` WHERE `riID` = :id', [':id' => $linkID])[0];
             // The lock went with a lost database connection, or a writer does
             // not take it. The generation and the file list of that copy stay.
-            $done = null === $this->_generation || RemotePull::imageGeneration($imageID) === $this->_generation;
+            $done = !$changing
+                && (null === $this->_generation || RemotePull::imageGeneration($imageID) === $this->_generation);
             if (!$done) {
                 if (RemoteImage::STATE_MOVING === (string)$row['riState']) {
                     RemotePull::set('images', 'imageID', $imageID, ['imageEnabled' => (int)$row['riWasEnabled']]);

@@ -502,6 +502,13 @@ class ImageGenerations extends FOGBase
             if (null === $again || 'archived' !== $again['state']) {
                 throw new \Exception($changed, HTTPResponseCodes::HTTP_CONFLICT);
             }
+            // After the save too (#3643): a request to change the engine
+            // locks the image and then looks for an open restore, so one of
+            // the two always sees the other.
+            $refusal = Image::changingRefusal($imageID);
+            if ('' !== $refusal) {
+                throw new \Exception($refusal, HTTPResponseCodes::HTTP_CONFLICT);
+            }
         } catch (\Throwable $e) {
             // \Throwable, not \Exception: a TypeError from a hook inside the
             // save must not skip the rollback. Each removal runs on its own,

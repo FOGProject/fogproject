@@ -835,6 +835,8 @@ class WimEdition extends FOGBase
      * Call it in a transaction, before any other read. The edition is locked
      * in the same statement, so that all writers lock in one order.
      *
+     * It refuses an owner whose engine FOG changes too: its file goes (#3643).
+     *
      * @param Image $Owner     The owner, read before its file.
      * @param int   $editionID An edition that this transaction changes.
      *
@@ -847,12 +849,16 @@ class WimEdition extends FOGBase
         $ownerID = (int)$Owner->get('id');
         $ids = $editionID > 0 ? [$ownerID, $editionID] : [$ownerID];
         $rows = self::$DB->link()->prepare(
-            'SELECT `imageID`, `imageGeneration` FROM `images` WHERE `imageID` IN ('
+            'SELECT `imageID`, `imageGeneration`, `imageDataState` FROM `images` WHERE `imageID` IN ('
             . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY `imageID` FOR UPDATE'
         );
         $rows->execute($ids);
-        $stored = $rows->fetchAll(\PDO::FETCH_KEY_PAIR);
-        if (!isset($stored[$ownerID]) || (int)$Owner->get('generation') !== (int)$stored[$ownerID]) {
+        $stored = array_column($rows->fetchAll(\PDO::FETCH_ASSOC), null, 'imageID')[$ownerID] ?? null;
+        $refusal = null === $stored ? '' : ImagingEngine::stateRefusal($stored['imageDataState']);
+        if ('' !== $refusal) {
+            throw self::_refuse($refusal);
+        }
+        if (null === $stored || (int)$Owner->get('generation') !== (int)$stored['imageGeneration']) {
             throw self::_refuse(_('The WIM file changed while FOG read it. Try again.'));
         }
     }
