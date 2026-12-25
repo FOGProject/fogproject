@@ -4133,6 +4133,10 @@ class Authorization extends FOGBase
      *                         values. Consulted unless 'countDisabled'.
      * - 'countDisabled'    => true count disabled administrators too. For
      *                         the PRESERVES guards only.
+     * - 'interactiveOnly'  => true count only administrators who can sign in
+     *                         to the web interface.
+     * - 'apiOnly'          => [userID => bool] proposed users.uAPIOnly
+     *                         values. Only consulted under 'interactiveOnly'.
      *
      * A user is an effective administrator when they hold '*', counting
      * roles reached both directly and through any group they belong to, and
@@ -4142,8 +4146,8 @@ class Authorization extends FOGBase
      * That column makes an account unable to log in with a local password
      * (see User::passwordValidate()), so an install whose every
      * administrator carries one has no way in at all while its directory is
-     * unreachable. This is the question the break-glass guards ask; every
-     * other caller wants the plain one.
+     * unreachable. The break-glass guards ask this together with
+     * 'interactiveOnly' (see localAdminExists()).
      *
      * A fog-user-token deliberately does NOT count. It reaches the API and
      * not the UI, and it is a bearer secret that can be rotated, revoked or
@@ -4228,10 +4232,10 @@ class Authorization extends FOGBase
         /*
          * Independent of localOnly, and deliberately so. They answer
          * different questions: localOnly asks who can get in without the
-         * directory, this asks who can reach the UI at all. An API-only
-         * account with a local password is still a local administrator --
-         * it just cannot use a browser -- and a directory-sourced account
-         * that can sign in interactively is still an interactive one.
+         * directory, this asks who can reach the UI at all. A
+         * directory-sourced account that can sign in interactively is an
+         * interactive one. localAdminExists() asks both, because an
+         * API-only account with a local password is no way in (#3747).
          */
         if (!empty($changes['interactiveOnly'])) {
             $apiOnly = self::_apiOnlyUsers($changes);
@@ -4673,7 +4677,7 @@ class Authorization extends FOGBase
             return;
         }
         if (self::interactiveAdminExists($changes)
-            || self::_onlyDisabledBefore('interactiveOnly', $changes)
+            || self::_onlyDisabledBefore(['interactiveOnly' => true], $changes)
         ) {
             return;
         }
@@ -4700,30 +4704,32 @@ class Authorization extends FOGBase
      * goes from yes to no for neither, so the change took nothing away: it
      * is, for example, the delete of an unrelated user.
      *
-     * @param string $kind    'localOnly' or 'interactiveOnly'
+     * @param array  $kind    the flags of adminExistsGiven() that name the kind
      * @param array  $changes the proposed changes (see adminExistsGiven())
      *
      * @throws \Exception when the disabled flags cannot be read
      * @return bool false too when a flag cannot be read, so the guard refuses
      */
-    private static function _onlyDisabledBefore($kind, array $changes)
+    private static function _onlyDisabledBefore(array $kind, array $changes)
     {
         // The read of the change itself failed: that is not "none remains".
         self::_refuseDisabledUnreadable();
         if (self::$_adminColumnUnreadable) {
             return false;
         }
-        $now = self::adminExistsGiven([$kind => true]);
+        $now = self::adminExistsGiven($kind);
         self::_refuseDisabledUnreadable();
         if ($now || self::$_adminColumnUnreadable) {
             return false;
         }
         return self::adminExistsGiven(
-            [$kind => true, 'countDisabled' => true] + $changes
+            $kind + ['countDisabled' => true] + $changes
         );
     }
     /**
      * Is there an administrator who can sign in without a directory?
+     *
+     * An API-only account is not one: it cannot sign in at all (#3747).
      *
      * @param array $changes the proposed changes (see adminExistsGiven())
      *
@@ -4732,6 +4738,7 @@ class Authorization extends FOGBase
     public static function localAdminExists($changes = [])
     {
         $changes['localOnly'] = true;
+        $changes['interactiveOnly'] = true;
         return self::adminExistsGiven($changes);
     }
     /**
@@ -4739,7 +4746,8 @@ class Authorization extends FOGBase
      * without its directory.
      *
      * PRESERVES rather than REQUIRES, and the difference matters: it only
-     * refuses when a locally-authenticating administrator exists right now.
+     * refuses when an administrator who can sign in with a local password
+     * exists right now.
      * An install that has deliberately moved every administrator to a
      * directory has nothing left for this to protect, and refusing its
      * operations would brick it to defend a property it already gave up.
@@ -4748,13 +4756,13 @@ class Authorization extends FOGBase
      * which is the same standing property assertAdminRemainsAfterDelete()
      * holds for administrators in general.
      *
-     * When the uAuthSource column cannot be read, it refuses: it cannot
-     * tell whether a local administrator exists (#2659).
+     * When the uAuthSource or uAPIOnly column cannot be read, it refuses: it
+     * cannot tell whether such an administrator exists (#2659).
      *
      * @param array $changes the proposed changes (see adminExistsGiven())
      *
      * @throws Exception when the last local administrator would be lost, or
-     *                   when the uAuthSource column cannot be read
+     *                   when one of the two columns cannot be read
      * @return void
      */
     public static function assertLocalAdminRemains($changes = [])
@@ -4762,16 +4770,16 @@ class Authorization extends FOGBase
         // A disabled administrator counts here (see 'countDisabled').
         if (!self::localAdminExists(['countDisabled' => true])) {
             // "No local admin" lets the change through. An unreadable
-            // uAuthSource column also answers false, so tell the two apart
-            // from this same read, and refuse on the second (#2659).
+            // column also answers false, so tell the two apart from this
+            // same read, and refuse on the second (#2659).
             if (self::$_adminColumnUnreadable) {
                 self::_auditRefusal(
                     'guard.lastlocaladmin',
-                    'the account sign-in sources could not be read'
+                    'the account sign-in settings could not be read'
                 );
                 throw new \Exception(
                     _(
-                        'The account sign-in sources could not be read, so '
+                        'The account sign-in settings could not be read, so '
                         . 'this change is refused.'
                     )
                 );
@@ -4779,7 +4787,7 @@ class Authorization extends FOGBase
             return;
         }
         if (self::localAdminExists($changes)
-            || self::_onlyDisabledBefore('localOnly', $changes)
+            || self::_onlyDisabledBefore(['localOnly' => true, 'interactiveOnly' => true], $changes)
         ) {
             return;
         }
@@ -4922,13 +4930,6 @@ class Authorization extends FOGBase
         switch (strtolower((string)$classname)) {
             case 'user':
                 $changes = ['excludeUsers' => $ids];
-                // Deleting an administrator can also be what takes away the
-                // last account able to sign in without the directory, and
-                // the check below would not notice: it counts every
-                // administrator, so an install left with nothing but
-                // directory-sourced admins passes it while being one
-                // outage away from locked out.
-                self::assertLocalAdminRemains($changes);
                 break;
             case 'role':
                 $changes = ['removeRoles' => $ids];
@@ -4953,6 +4954,13 @@ class Authorization extends FOGBase
             strtolower((string)$classname),
             $ids
         );
+        if (isset($changes['excludeUsers'])) {
+            // Deleting an administrator can also be what takes away the last
+            // account able to sign in without the directory. The check above
+            // does not notice: an install left with nothing but directory
+            // administrators passes it, one outage away from locked out.
+            self::assertLocalAdminRemains($changes);
+        }
     }
     /**
      * Refuses a disable that would lock someone out (#3158 U5a).
@@ -4963,8 +4971,8 @@ class Authorization extends FOGBase
      * A user may not disable their own account: the acting user, or the
      * real administrator behind an impersonation mask. The account they are
      * signed in as is the one they would lose. Then the change must leave an
-     * enabled administrator, one who can sign in without the directory, and
-     * one who can reach the UI, the same three questions a user delete
+     * enabled administrator, one who can reach the UI, and one who can sign
+     * in without the directory, the same three questions a user delete
      * asks. The plain question goes first, because its message is the one
      * that describes this change.
      *
@@ -4996,8 +5004,8 @@ class Authorization extends FOGBase
         if (!self::adminExistsGiven($changes)) {
             self::_refuseNoAdmin('user', [$userID]);
         }
-        self::assertLocalAdminRemains($changes);
         self::assertInteractiveAdminRemains($changes, 'user', [$userID]);
+        self::assertLocalAdminRemains($changes);
     }
     /**
      * Refuses a change that would leave no enabled administrator.

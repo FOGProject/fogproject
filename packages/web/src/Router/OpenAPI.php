@@ -4031,6 +4031,7 @@ class OpenAPI extends FOGBase
                 // assertAdminRemainsAfterDelete() refuses these (#3719).
                 . (in_array($class, Authorization::ADMIN_GUARD_CLASSES, true) ? ' ' . _('A delete that would leave no administrator, or none who can sign in to the web interface, '
                     . 'answers 406, or 422 on `/api/v1`, and nothing is deleted.') : '')
+                . ('user' === $class ? ' ' . _('The same answer protects the last administrator who can sign in without an identity provider.') : '')
                 . self::_takesAwayNote($class),
                 self::_emptyResponse() + self::_conflictResponse(
                     _('Another record still refers to this one and the '
