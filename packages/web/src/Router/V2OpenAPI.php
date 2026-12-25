@@ -372,7 +372,7 @@ final class V2OpenAPI extends FOGBase
                     . ' with the canonical host reference and the collecting server ID. Tags are excluded.';
                 $parameters[] = [
                     'name' => 'observations', 'in' => 'query',
-                    'schema' => ['type' => 'string', 'enum' => ['1']],
+                    'schema' => ['$ref' => '#/components/schemas/PeerInventoryObservationVersion'],
                     'description' => 'Use the observation representation if the host export advertises inventoryObservations.',
                 ];
             }
@@ -543,7 +543,8 @@ final class V2OpenAPI extends FOGBase
                 $out = ['200' => ['description' => 'One page.', 'content' => $ref($name . 'List')]];
                 break;
             case 'peerExport':
-                $out = ['200' => ['description' => 'One export page.', 'content' => $ref('PeerExport' . $name . 'Page')]];
+                $page = 'inventory' === $class ? 'PeerExportInventoryResponse' : 'PeerExport' . $name . 'Page';
+                $out = ['200' => ['description' => 'One export page.', 'content' => $ref($page)]];
                 break;
             case 'get':
                 $out = [
@@ -1572,25 +1573,36 @@ final class V2OpenAPI extends FOGBase
             'links' => ['$ref' => '#/components/schemas/PageLinks'],
         ];
         $schemas[$record . 'Page'] = self::_object($page, array_keys($page));
+        $observationVersion = ['$ref' => '#/components/schemas/PeerInventoryObservationVersion'];
         if ('host' === $class) {
-            $schemas[$record . 'Page']['properties']['inventoryObservations'] = ['type' => 'integer', 'enum' => [1]];
+            $schemas[$record . 'Page']['properties']['inventoryObservations'] = $observationVersion;
         }
         if ('inventory' === $class) {
             $hardware = array_intersect_key($fields, V2PeerExport::hardwareFields());
-            $server = ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$'];
+            $server = ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$', 'example' => str_repeat('a', 32)];
+            $schemas['PeerInventoryObservationVersion'] = ['type' => 'integer', 'enum' => [1]];
+            $schemas['PeerInventoryObservationHostType'] = ['type' => 'string', 'enum' => ['host']];
+            $schemas['PeerInventoryObservationHost'] = self::_object([
+                'serverId' => $server,
+                'type' => ['$ref' => '#/components/schemas/PeerInventoryObservationHostType'],
+                'id' => $fields['id'],
+            ], ['serverId', 'type', 'id']);
+            $schemas['PeerInventoryObservationHardware'] = self::_object($hardware, []) + ['minProperties' => 1];
             $schemas['PeerInventoryObservation'] = self::_object([
                 'id' => $fields['id'],
-                'host' => self::_object(['serverId' => $server, 'type' => ['type' => 'string', 'enum' => ['host']],
-                    'id' => $fields['id']], ['serverId', 'type', 'id']),
+                'host' => ['$ref' => '#/components/schemas/PeerInventoryObservationHost'],
                 'observerServerId' => $server,
                 V2PeerExport::COLLECTED => ['type' => 'string', 'format' => 'date-time'],
-                'hardware' => self::_object($hardware, []) + ['minProperties' => 1],
+                'hardware' => ['$ref' => '#/components/schemas/PeerInventoryObservationHardware'],
             ], ['id', 'host', 'observerServerId', V2PeerExport::COLLECTED, 'hardware']);
-            $page['inventoryObservations'] = ['type' => 'integer', 'enum' => [1]];
+            $page['inventoryObservations'] = $observationVersion;
             $page['data']['items'] = ['$ref' => '#/components/schemas/PeerInventoryObservation'];
             $schemas['PeerInventoryObservationPage'] = self::_object($page, array_keys($page));
-            $schemas[$record . 'Page'] = [
-                'oneOf' => [$schemas[$record . 'Page'], ['$ref' => '#/components/schemas/PeerInventoryObservationPage']],
+            $schemas['PeerExportInventoryResponse'] = [
+                'oneOf' => [
+                    ['$ref' => '#/components/schemas/' . $record . 'Page'],
+                    ['$ref' => '#/components/schemas/PeerInventoryObservationPage'],
+                ],
             ];
         }
     }
