@@ -1429,7 +1429,8 @@ class MenuPinArchivePdo extends FogFakePdo
     public function prepare($sql)
     {
         if (0 === strpos($sql, 'SELECT `iaGeneration`,')) {
-            return new FogFakeStatement([0 => false]);
+            // Generation 0, no recorded settings, the engine of the image.
+            return new FogFakeStatement([[0, null, 'partclone']]);
         }
         if (0 === strpos($sql, 'SELECT `iaID`, `iaGeneration`,')) {
             return new FogFakeStatement([[

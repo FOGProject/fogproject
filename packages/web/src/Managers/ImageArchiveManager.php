@@ -19,6 +19,7 @@ use FOG\Items\Architecture;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
+use FOG\Util\ImagingEngine;
 use FOG\Util\WimImport;
 
 /**
@@ -111,6 +112,31 @@ class ImageArchiveManager extends FOGManagerController
             'wimIndex' => (int)$image->get('wimIndex'),
             'wimAppliedBytes' => (int)$image->get('wimAppliedBytes'),
         ];
+    }
+
+    /**
+     * The settings a native deploy of an archived generation uses, or null
+     * when its engine is not Partclone.
+     *
+     * The one rule of what FOG offers and what it refuses. A generation with
+     * no recorded settings, or none for the engine, has those of the image.
+     *
+     * @param string|null $recorded The iaCaptureSettings of the generation.
+     * @param array       $legacy   captureSettings() of the image. The engine
+     *                              alone is enough to ask only whether.
+     *
+     * @throws \JsonException When the recorded text is damaged.
+     *
+     * @return array|null
+     */
+    public static function partcloneSettings(?string $recorded, array $legacy): ?array
+    {
+        $settings = null === $recorded
+            ? $legacy
+            : json_decode($recorded, true, 512, JSON_THROW_ON_ERROR);
+        return is_array($settings) && ImagingEngine::PARTCLONE === ($settings['engine'] ?? $legacy['engine'])
+            ? $settings
+            : null;
     }
 
     /**
@@ -563,16 +589,31 @@ class ImageArchiveManager extends FOGManagerController
     /**
      * List selectable generations and indicate which recorded settings.
      *
+     * A generation that a deploy refuses for its engine, or whose settings
+     * cannot be read, is not in the list (#3718).
+     *
      * @return array<int, bool> Generation => whether settings were recorded.
      */
     public function deploymentChoices(int $imageID): array
     {
         $query = self::$DB->link()->prepare(
-            "SELECT `iaGeneration`, `iaCaptureSettings` IS NOT NULL FROM `imageArchive`"
+            "SELECT `iaGeneration`, `iaCaptureSettings`, `imageEngine` FROM `imageArchive`"
+            . " JOIN `images` ON `imageID` = `iaImageID`"
             . " WHERE `iaImageID` = ? AND `iaState` = 'archived' ORDER BY `iaGeneration` DESC"
         );
         $query->execute([$imageID]);
-        return array_map('boolval', $query->fetchAll(\PDO::FETCH_KEY_PAIR));
+        $choices = [];
+        foreach ($query->fetchAll(\PDO::FETCH_NUM) as [$generation, $recorded, $engine]) {
+            try {
+                $settings = self::partcloneSettings($recorded, ['engine' => $engine]);
+            } catch (\JsonException $error) {
+                continue;
+            }
+            if (null !== $settings) {
+                $choices[(int)$generation] = null !== $recorded;
+            }
+        }
+        return $choices;
     }
 
     /**
