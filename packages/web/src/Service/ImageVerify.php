@@ -1407,9 +1407,6 @@ class ImageVerify extends FOGService
                 break;
             }
         }
-        if (static::chunkSweepBlocked()) {
-            return;
-        }
         $this->_chunkSweepLast = $nodeID;
         $this->startChunkIndex(
             $due[$nodeID]['ftppath'],
@@ -1419,12 +1416,6 @@ class ImageVerify extends FOGService
             0
         );
     }
-    /** Do not remove stale indexes while an engine job is removing its source files. */
-    protected static function chunkSweepBlocked(): bool
-    {
-        return [] !== (new ImageArchiveManager())->changingImagesForSweep();
-    }
-
     /**
      * The archive tier's step of a full pass (#2331, S2).
      *
@@ -1901,7 +1892,8 @@ class ImageVerify extends FOGService
      *   IMAGEARCHIVEGENERATIONS become `deleting` (0 or none trims nothing).
      * - A pending row with no .done and no pending folder is broken.
      * - A deleting row whose recipe folder the sweep removed loses its
-     *   manifest rows and its archive row.
+     *   manifest rows and its archive row. While the engine of its image
+     *   changes, its waiting copy must go first.
      *
      * @param ImageArchiveManager $archives The rows.
      * @param string              $ftppath   The ftppath.
@@ -2013,6 +2005,17 @@ class ImageVerify extends FOGService
         }
         foreach ($archives->rowsInState($nodeIDs, 'deleting') as $row) {
             if (ImageArchiveStore::recipeExists($ftppath, $serverDir, $row['imageID'], $row['generation'])) {
+                continue;
+            }
+            // The engine job deletes a broken generation, whose copy still
+            // waits. With the row gone nothing would know the copy, and it
+            // would stay for ever, so the sweep takes the copy first.
+            if ('' !== $row['pendingPath']
+                && isset($archives->changingImagesForSweep()[$row['imageID']])
+                && ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath'])
+                && !$this->_archiveHeld($ftppath, $row['pendingPath'], $row['imageID'])
+            ) {
+                $this->archiveDeletePending[$ftppath][$row['pendingPath']] = true;
                 continue;
             }
             $gen = $row['generation'];
@@ -2247,9 +2250,12 @@ class ImageVerify extends FOGService
         // are read twice, in turn: an image that is deleted, restored or both
         // in between is then in one of the lists (#3523).
         $named = $keep = [];
-        $changing = $archives->changingImagesForSweep();
         try {
             $sharing = array_values(array_unique(array_merge($nodeIDs, $archives->nodeIDsWithPath($ftppath))));
+            $changing = [$archives->changingImagesForSweep(), []];
+            foreach ($archives->rowsInState($sharing, 'deleting') as $row) {
+                $changing[1][$row['imageID'] . '/' . $row['generation']] = true;
+            }
             for ($read = 0; $read < 2; ++$read) {
                 $binned = $archives->binnedKeep($sharing);
                 $named = array_merge(
@@ -2278,7 +2284,8 @@ class ImageVerify extends FOGService
             $own = '/\.img(\d+)\.gen\d+(' . preg_quote(ImageArchiveStore::DROP, '/') . ')?$/D';
             $imageID = preg_match($own, (string)$rel, $id) ? (int)$id[1] : 0;
             $pending = substr((string)$rel, strlen(ImageArchiveStore::pendingPrefix($serverDir)));
-            if (isset($changing[$imageID])
+            // A path that another row names is a copy that waits.
+            if (in_array((string)$rel, $named, true)
                 || self::pendingOfChangingImage($pending, $changing)
                 || $this->_archiveHeld($ftppath, (string)$rel, $imageID)
             ) {
@@ -2338,25 +2345,41 @@ class ImageVerify extends FOGService
         }
         return $started;
     }
-    /** Whether a pending path, including an old name without an ID, can be held by the engine job. */
+    /**
+     * Whether a pending folder is a copy of an image whose engine changes, so
+     * it stays. A copy whose own row is `deleting` does not: the engine job
+     * waits until it is gone.
+     *
+     * The ID in the name decides. A name from before the ID was in it goes by
+     * the image path. A folder above a copy is not one: _archiveJudge() keeps
+     * it for what is below it.
+     *
+     * @param string $pending  The path below the pending folder.
+     * @param array  $changing [image ID => path of the images whose engine
+     *                         changes, "<imageID>/<generation>" => true of
+     *                         the `deleting` rows].
+     *
+     * @return bool
+     */
     private static function pendingOfChangingImage(string $pending, array $changing): bool
     {
-        $pending = StorageNode::plainPath($pending);
-        if (preg_match('/\.img(\d+)\.gen\d+(?:\.drop)?$/D', $pending, $id) && isset($changing[(int)$id[1]])) {
-            return true;
+        list($images, $deleting) = $changing;
+        $end = '\.gen(\d+)(?:' . preg_quote(ImageArchiveStore::DROP, '/') . ')?$/D';
+        if (1 === preg_match('/\.img(\d+)' . $end, $pending, $copy)) {
+            return isset($images[(int)$copy[1]]) && !isset($deleting[(int)$copy[1] . '/' . (int)$copy[2]]);
         }
-        foreach ($changing as $path) {
-            $path = StorageNode::plainPath((string)$path);
-            if ('' !== $path && (0 === strpos($pending, $path . '.gen')
-                || 0 === strpos($pending, $path . '.img')
-                || 0 === strpos($path, $pending . '/'))
+        if (1 !== preg_match('/^(.+)' . $end, $pending, $copy)) {
+            return false;
+        }
+        foreach ($images as $id => $path) {
+            if (StorageNode::plainPath((string)$path) === StorageNode::plainPath($copy[1])
+                && !isset($deleting[$id . '/' . (int)$copy[2]])
             ) {
                 return true;
             }
         }
         return false;
     }
-
     /**
      * The pending folders of one ftppath that no pending or broken row names
      * and that the sweep may delete (#3494): each is over ORPHAN_AGE old, and
@@ -2388,8 +2411,7 @@ class ImageVerify extends FOGService
      * @param string              $serverDir The per-server archive folder.
      * @param string[]            $named     The paths that a pending or a
      *                                       broken row names.
-     *
-     * @param array               $changing  Images with an active imaging-engine job.
+     * @param array               $changing  As for pendingOfChangingImage().
      *
      * @return string[] the paths, relative to the ftppath
      */
@@ -2417,7 +2439,7 @@ class ImageVerify extends FOGService
      * @param string[] $named     The paths that a row names.
      * @param array    $known     ImageArchiveManager::pathsAndSettled().
      * @param int|null $claimed   The ctime of the owner file.
-     * @param array    $changing  Images with an active imaging-engine job.
+     * @param array    $changing  As for pendingOfChangingImage().
      * @param string   $folder    Below the pending folder; '' for the pending
      *                            folder itself.
      *

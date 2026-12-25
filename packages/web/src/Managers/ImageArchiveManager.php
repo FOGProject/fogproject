@@ -46,6 +46,20 @@ class ImageArchiveManager extends FOGManagerController
      */
     private const DEPLOY_HOLD = 'EXISTS (SELECT 1 FROM `imageDeploySources`'
         . ' WHERE `idsArchiveID` = `iaID` AND `idsState` IN (\'preparing\', \'ready\'))';
+    /**
+     * How long directoryIdentity() may take for one path, and
+     * nodeIDsWithPath() for all of them, in seconds.
+     *
+     * @var int
+     */
+    const STAT_SECONDS = 5;
+    const STAT_TOTAL_SECONDS = 30;
+    /**
+     * The killed children of directoryIdentity() that did not end, by path.
+     *
+     * @var resource[]
+     */
+    private static $_hungStats = [];
 
     /**
      * Lock archives before checking their sources in the parent delete transaction.
@@ -843,17 +857,25 @@ class ImageArchiveManager extends FOGManagerController
     /**
      * Every node record that can own data on this store. Disabled nodes
      * still own their archives, and a configured alias can name the same
-     * directory as the node that runs the sweep.
+     * directory as the node that runs the sweep. A node with a path that
+     * cannot be checked counts too: keeping too much only leaves an orphan.
      *
      * @param string $ftppath The root the worker is about to sweep.
+     *
+     * @throws \RuntimeException when the root itself cannot be checked: the
+     *                           caller does not sweep (fails closed)
      *
      * @return int[] The node IDs.
      */
     public function nodeIDsWithPath($ftppath)
     {
         $want = rtrim((string)$ftppath, '/') ?: '/';
-        clearstatcache(true);
-        $root = @stat($want);
+        $end = microtime(true) + static::STAT_TOTAL_SECONDS;
+        $root = static::directoryIdentity($want, static::STAT_SECONDS);
+        if (null === $root || '' === $root) {
+            throw new \RuntimeException(sprintf(_('The folder %s cannot be read.'), $want));
+        }
+        $seen = [];
         $ids = [];
         $st = self::$DB->link()->query(
             'SELECT n.ngmID, n.ngmRootPath, n.ngmFTPPath, p.snpPath, p.snpFtpPath'
@@ -861,10 +883,10 @@ class ImageArchiveManager extends FOGManagerController
         );
         foreach ($st->fetchAll(\PDO::FETCH_NUM) as $row) {
             $id = (int)array_shift($row);
-            if (isset($ids[$id])) {
-                continue;
-            }
             foreach ($row as $path) {
+                if (isset($ids[$id])) {
+                    break;
+                }
                 if (null === $path || '' === $path) {
                     continue;
                 }
@@ -873,17 +895,92 @@ class ImageArchiveManager extends FOGManagerController
                     $ids[$id] = $id;
                     break;
                 }
-                $candidate = @stat($path);
-                if (false !== $root && false !== $candidate
-                    && $root['dev'] === $candidate['dev'] && $root['ino'] === $candidate['ino']
-                ) {
+                if (!array_key_exists($path, $seen)) {
+                    // Many dead mounts must not hold up the service: past
+                    // the total time the rest counts as not checkable.
+                    $left = min(static::STAT_SECONDS, $end - microtime(true));
+                    $seen[$path] = $left > 0 ? static::directoryIdentity($path, $left) : null;
+                }
+                if (null === $seen[$path] || $root === $seen[$path]) {
                     $ids[$id] = $id;
-                    break;
                 }
             }
         }
         sort($ids, SORT_NUMERIC);
         return $ids;
+    }
+    /**
+     * Which directory a path is, links followed. A child process asks,
+     * because a stat() on a dead hard NFS mount never returns.
+     *
+     * @param string $path    The path.
+     * @param float  $seconds How long the child may take.
+     *
+     * @return string|null "<device>:<inode>", '' when nothing is there, null
+     *                     when that cannot be told
+     */
+    protected static function directoryIdentity(string $path, float $seconds): ?string
+    {
+        // A killed child that still hangs on the mount answers for its path,
+        // so a dead mount does not collect one more child with each pass.
+        if (isset(self::$_hungStats[$path]) && proc_get_status(self::$_hungStats[$path])['running']) {
+            return null;
+        }
+        unset(self::$_hungStats[$path]);
+        if (!function_exists('proc_open')) {
+            return null;
+        }
+        $proc = @proc_open(
+            ['stat', '-L', '-c', '%d:%i', '--', $path],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            '/',
+            ['PATH' => getenv('PATH') ?: '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL' => 'C']
+        );
+        if (!is_resource($proc)) {
+            return null;
+        }
+        $text = [1 => '', 2 => ''];
+        $end = microtime(true) + $seconds;
+        for ($open = $pipes; $open && ($left = $end - microtime(true)) > 0;) {
+            $read = $open;
+            $write = $except = null;
+            // A signal ends the wait early; the loop then waits again.
+            if (!@stream_select($read, $write, $except, (int)$left, (int)(fmod($left, 1) * 1000000))) {
+                continue;
+            }
+            foreach ($read as $n => $pipe) {
+                $chunk = (string)fread($pipe, 8192);
+                $text[$n] .= $chunk;
+                if ('' === $chunk) {
+                    unset($open[$n]);
+                }
+            }
+        }
+        if ($open) {
+            proc_terminate($proc, 9);
+        }
+        array_map('fclose', $pipes);
+        // Never proc_close(): it waits for ever for a child that a dead mount
+        // holds. The release of $proc does not wait.
+        for ($i = 0; ($running = proc_get_status($proc)['running']) && $i < 100; ++$i) {
+            usleep(10000);
+        }
+        if ($running) {
+            self::$_hungStats[$path] = $proc;
+        }
+        if ($open) {
+            return null;
+        }
+        // The text decides, not the exit status: the service can reap the
+        // child first, and then the status is lost.
+        if (1 === preg_match('/^\d+:\d+$/D', trim($text[1]))) {
+            return trim($text[1]);
+        }
+        // Only stat's own words: a missing stat command says the same.
+        return 1 === preg_match('/^stat: .*: (?:No such file or directory|Not a directory)$/sD', trim($text[2]))
+            ? ''
+            : null;
     }
 
     /** @return array<int, string> Images whose engine-change job still owns their files. */
