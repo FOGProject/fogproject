@@ -51,9 +51,12 @@ $commit = [
 // Split buttons, which makeSplitButton() draws.
 $split = ['macaddress-table-update-image', 'scheduleBtn'];
 // Not a write to this page: each keeps its own check, or writes nothing.
-// tasking-send posts to sub=deploy, which needs the task permission.
+// tasking-send posts to sub=deploy, which needs the task permission. The two
+// Remove buttons post to subs that need delete, not edit.
 $other = [
     'tasking-send',
+    'hardwaremodel-rule-remove',
+    'hardwaremanufacturer-alias-remove',
     'host-group-create',
     'host-group-create-send',
     'host-group-create-cancel',

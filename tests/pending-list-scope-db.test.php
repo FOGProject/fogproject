@@ -105,7 +105,16 @@ $sameSql = static function ($who, $name, array $sql) use ($t, $golden, &$capture
 foreach (['admin' => true, 'nosites' => false] as $who => $sites) {
     siteWalkSeed($pdo, $sites);
     $rules = json_decode(siteWalkRun(__FILE__, $pdo, $people[$who], ['kind' => 'owners'])['body'], true)['rules'] ?? null;
-    $t->check("$who: no class has a site rule, got " . substr(json_encode($rules), 0, 200), [] === $rules);
+    // The rows of a temporary maintenance host are hidden from everyone
+    // (#3146). That rule reads no site.
+    $regular = '(%1$s IS NULL OR %1$s NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))';
+    $everyone = [
+        'host' => '`hosts`.`hostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)',
+        'inventory' => sprintf($regular, '`inventory`.`iHostID`'),
+        'macaddressassociation' => sprintf($regular, '`hostMAC`.`hmHostID`'),
+    ];
+    ksort($rules);
+    $t->check("$who: only the maintenance visibility rules apply, got " . json_encode($rules), $everyone === $rules);
     foreach ($lists as $name => list($request, $all)) {
         $got = siteWalkRun(__FILE__, $pdo, $people[$who], $request);
         $sameSql($who, $name, $got['sql']);

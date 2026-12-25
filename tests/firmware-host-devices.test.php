@@ -161,6 +161,12 @@ $db->responder = function ($sql, $params) use ($hosts, $inventory, $hostFirmware
         }
         return $out;
     }
+    // No host of this world is a temporary firmware host (#3146).
+    if (false !== strpos($sql, 'IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1')
+        && false === strpos($sql, 'NOT IN (SELECT')
+    ) {
+        return [];
+    }
     if (false !== strpos($sql, 'FROM `firmwareOffer`')) {
         return array_values(array_filter($offers, function ($o) use ($inScope) {
             return $inScope($o['foHostID']);
@@ -236,10 +242,10 @@ $t->check(
 );
 $js = (string)file_get_contents($web . '/management/js/fog/firmware/fog.firmware.list.js');
 $t->check(
-    'the JS draws hardwareModel after model, and the offered filter reads data[7]',
+    'the JS keeps Hardware model in place and sends the offered filter to the server',
     1 === preg_match("/escaped\('model'\)[^;]*?escaped\('hardwareModel'\)/s", $js)
-        && false !== strpos($js, "data[7] !== ''")
-        && false === strpos($js, "data[6] !== ''")
+        && false !== strpos($js, "request.offeredOnly = offeredOnly.is(':checked')")
+        && false !== strpos($js, 'serverSide: true')
 );
 
 // The Firmware policy column (#2651): the effective mode, the stricter of
@@ -275,7 +281,7 @@ $t->check(
 );
 $t->check(
     'the Host devices table and the script carry the policy column last',
-    1 === preg_match("/_\('Reported'\),\s*_\('Firmware policy'\)\s*\] as \\\$title/", $fwPage)
+    1 === preg_match("/_\('Reported'\),\s*_\('Firmware policy'\)\s*\] as \\\$index => \\\$title/", $fwPage)
         && 1 === preg_match("/escaped\('date'\),\s*escaped\('policy'\)\s*\],/", $js)
 );
 
@@ -337,11 +343,11 @@ $page = (string)file_get_contents($web . '/src/Pages/FirmwareManagement.php');
 $t->check(
     'the page passes the host scope to both lists',
     1 === preg_match(
-        "/hostDeviceRows\(\s*Authorization::scopedObjectWhere\(\s*'host',\s*'`hostFirmware`\.`hfHostID`'/",
+        "/\\\$scope = RouteQuery::_requestScopeWhere\(\s*'host',\s*'`hostFirmware`\.`hfHostID`'/",
         $page
     )
         && 1 === preg_match(
-            "/scopedGroups\(\s*Authorization::scopedObjectWhere\(\s*'host',\s*'`firmwareOffer`\.`foHostID`'/",
+            "/scopedGroups\(\s*RouteQuery::_requestScopeWhere\(\s*'host',\s*'`firmwareOffer`\.`foHostID`'/",
             $page
         )
 );

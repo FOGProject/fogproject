@@ -471,9 +471,12 @@ $seen = [];
 $db->responder = responder($tasks, $seen);
 FogTestHarness::setStatic('FOGBase', 'Host', new Host());
 $tq = queueFor(new Task(7));
+// The deploy source is an UPDATE of the row just logged (#3129).
+$db->affected = 1;
 ob_start();
 $tq->checkIn();
 $out = ob_get_clean();
+$db->affected = 0;
 
 $t->check("checkIn answers '##@GO' (got: $out)", '##@GO' === $out);
 // Each save writes only the columns it changed, so the task as the request

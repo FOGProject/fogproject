@@ -20,6 +20,10 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('named-action-buttons-need-permission');
 $db = FogTestHarness::fakeDb();
+// The kernel page picks its default FOS channel from the version.
+if (!defined('FOG_VERSION')) {
+    define('FOG_VERSION', '1.9.0-test');
+}
 
 $user = (new User())->set('id', 3)->set('name', 'viewer');
 foreach (['FOGBase', 'Authorization'] as $class) {
@@ -199,13 +203,16 @@ foreach (
 // [node, sub, class, method, arguments, the mark in the page, the
 // permissions that show it, the permissions that do not].
 $rows = [
-    ['hardwaremodel', 'edit', 'HardwareModelManagement', 'hardwaremodelRules', [], 'data-may-deleterule="1"', ['hardwaremodel.delete'], ['hardwaremodel.edit', 'hardwaremodel.create']],
-    ['hardwaremodel', 'manufacturers', 'HardwareModelManagement', 'manufacturers', [], 'id="hardwaremanufacturer-add"', ['hardwaremodel.create'], ['hardwaremodel.edit', 'hardwaremodel.delete']],
-    ['hardwaremodel', 'manufacturers', 'HardwareModelManagement', 'manufacturers', [], 'data-may-addalias="1"', ['hardwaremodel.create'], ['hardwaremodel.edit', 'hardwaremodel.delete']],
-    ['hardwaremodel', 'manufacturers', 'HardwareModelManagement', 'manufacturers', [], 'data-may-editmanufacturer="1"', ['hardwaremodel.edit'], ['hardwaremodel.create', 'hardwaremodel.delete']],
-    ['hardwaremodel', 'manufacturers', 'HardwareModelManagement', 'manufacturers', [], 'data-may-deletemanufacturer="1"', ['hardwaremodel.delete'], ['hardwaremodel.create', 'hardwaremodel.edit']],
-    ['hardwaremodel', 'manufacturers', 'HardwareModelManagement', 'manufacturers', [], 'data-may-deletealias="1"', ['hardwaremodel.delete'], ['hardwaremodel.create', 'hardwaremodel.edit']],
-    ['hardwaremodel', 'unassigned', 'HardwareModelManagement', 'unassigned', [], 'data-may-addrule="1"', ['host.view', 'hardwaremodel.create'], ['host.view', 'hardwaremodel.edit']],
+    ['hardwaremodel', 'edit', 'HardwareModelManagement', 'hardwaremodelRules', [], 'id="hardwaremodel-rule-remove"', ['hardwaremodel.delete'], ['hardwaremodel.edit', 'hardwaremodel.create']],
+    ['hardwaremodel', 'edit', 'HardwareModelManagement', 'hardwaremodelRules', [], 'id="hardwaremodel-rule-edit"', ['hardwaremodel.edit'], ['hardwaremodel.view', 'hardwaremodel.create', 'hardwaremodel.delete']],
+    ['hardwaremodel', 'edit', 'HardwareModelManagement', 'hardwaremodelRules', [], 'id="hardwaremodel-rule-modal"', ['hardwaremodel.edit'], ['hardwaremodel.view', 'hardwaremodel.delete']],
+    ['hardwaremodel', 'edit', 'HardwareModelManagement', 'hardwaremodelRules', [], 'id="hardwaremodel-apply"', ['hardwaremodel.edit', 'host.edit'], ['hardwaremodel.edit', 'hardwaremodel.create']],
+    ['hardwaremanufacturer', 'edit', 'HardwareManufacturerManagement', 'hardwaremanufacturerAliases', [], 'id="hardwaremanufacturer-alias-add"', ['hardwaremodel.view', 'hardwaremodel.create'], ['hardwaremodel.view', 'hardwaremodel.edit', 'hardwaremodel.delete']],
+    ['hardwaremanufacturer', 'edit', 'HardwareManufacturerManagement', 'hardwaremanufacturerAliases', [], 'id="hardwaremanufacturer-alias-modal"', ['hardwaremodel.view', 'hardwaremodel.create'], ['hardwaremodel.view', 'hardwaremodel.edit', 'hardwaremodel.delete']],
+    ['hardwaremanufacturer', 'edit', 'HardwareManufacturerManagement', 'hardwaremanufacturerAliases', [], 'id="hardwaremanufacturer-alias-remove"', ['hardwaremodel.view', 'hardwaremodel.delete'], ['hardwaremodel.view', 'hardwaremodel.create', 'hardwaremodel.edit']],
+    ['hardwaremodel', 'unassigned', 'HardwareModelManagement', 'unassigned', [], 'id="hardwaremodel-create-rule"', ['host.view', 'hardwaremodel.create'], ['host.view', 'hardwaremodel.edit']],
+    ['hardwaremodel', 'unassigned', 'HardwareModelManagement', 'unassigned', [], 'id="hardwaremodel-unassigned-modal"', ['host.view', 'hardwaremodel.create'], ['host.view', 'hardwaremodel.edit']],
+    ['firmware', 'list', 'FirmwareManagement', 'index', [], 'id="firmware-fetch-approved"', ['firmware.approve'], ['firmware.view']],
     ['firmware', 'list', 'FirmwareManagement', 'index', [], 'id="firmware-approve"', ['firmware.approve'], ['firmware.view']],
     ['firmware', 'list', 'FirmwareManagement', 'index', [], 'id="firmware-exclude"', ['firmware.approve'], ['firmware.view']],
     ['firmware', 'list', 'FirmwareManagement', 'index', [], 'id="firmware-clear"', ['firmware.approve'], ['firmware.view']],
@@ -263,10 +270,31 @@ foreach (['no', 'yes'] as $answer) {
     }
     $rows[] = ['task', 'active', 'TaskManagement', '_paneButtons', ['active', 'active'], "id=\"shutdown-$answer-selected-active\"", ['task.task', 'tasktype.1'], ['tasktype.1']];
 }
+// Force start takes a deploy or a capture, and Request PIN a multicast.
+foreach ([1, 2, 17] as $type) {
+    foreach ([4, 8] as $other) {
+        $rows[] = ['task', 'active', 'TaskManagement', '_paneButtons', ['active', 'active'], 'id="force-start-selected-active"', ['task.task', "tasktype.$type"], ['task.task', "tasktype.$other"]];
+    }
+    $rows[] = ['task', 'activemulticast', 'TaskManagement', '_paneButtons', ['activemulticast', 'multicast'], 'id="request-pin-multicast"', ['task.task', 'tasktype.8'], ['task.task', "tasktype.$type"]];
+}
+$rows[] = ['task', 'active', 'TaskManagement', '_paneButtons', ['active', 'active'], 'id="force-start-selected-active"', ['task.task', 'tasktype.1'], ['tasktype.1']];
+$rows[] = ['task', 'activemulticast', 'TaskManagement', '_paneButtons', ['activemulticast', 'multicast'], 'id="request-pin-multicast"', ['task.task', 'tasktype.8'], ['tasktype.8']];
 $client = (new \FOG\Items\Host())->set('id', 7)->set('sec_tok', 'x')->set('sec_vouched', 0);
 foreach ($rows as list($node, $sub, $class, $method, $args, $mark, $shown, $hidden)) {
     $props = '_legacyClientVouchPanel' === $method ? ['obj' => $client] : [];
-    foreach ([[$shown, true], [$hidden, false], [['*'], true]] as list($perms, $want)) {
+    $cases = [[$shown, true], [$hidden, false], [['*'], true]];
+    // The Multicast Image page sends a '*' user to the Tasks tab, which ends
+    // the request: tests/multicast-session-entry.test.php. Its buttons are
+    // for a user who keeps the page.
+    if ('multicast' === $method) {
+        array_pop($cases);
+        $as($node, $sub, ['*']);
+        $t->check(
+            'image multicast, *: the Tasks tab replaces the page',
+            \FOG\Pages\ImageManagement::tasksTabReplacesPage()
+        );
+    }
+    foreach ($cases as list($perms, $want)) {
         $as($node, $sub, array_merge(["$node.view"], $perms));
         $html = $render($class, $method, $args, $props);
         $t->check(
@@ -308,12 +336,12 @@ foreach (
         implode(' ', $perms) . ": Force start types '$types'",
         false !== strpos($html, 'id="force-start-config" data-types="' . $types . '"')
     );
-    // The PIN column and its modal need the Multi-Cast type, together.
+    // The Request PIN button and its modal need the Multi-Cast type, together.
     $pin = ['*'] === $perms || in_array('tasktype.8', $perms, true);
     $t->check(implode(' ', $perms) . ': Boot PIN modal', $pin === $has($html, 'boot-pin-modal'));
     $t->check(
-        implode(' ', $perms) . ': Boot PIN column',
-        $pin === (1 === preg_match('/<th[^>]*>\s*Boot PIN/', $html))
+        implode(' ', $perms) . ': Request PIN button',
+        $pin === $has($html, 'request-pin-multicast')
     );
 }
 

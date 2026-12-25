@@ -279,6 +279,43 @@ _removeAllBut() {
     return $st
 }
 
+# The SMB and NFS shares that an administrator made with bin/fog-share.sh
+# (#3808). That script knows its files, so it names and removes them. It is
+# sourced in a subshell: it sets -u and has names of its own.
+_fogShareScript="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../bin" 2>/dev/null && pwd)/fog-share.sh"
+_fogShareFiles() {
+    [[ -r $_fogShareScript ]] || return 0
+    (
+        . "$_fogShareScript"
+        [[ -f $SMB_SHARES ]] && echo "     $SMB_SHARES, and its include line in $SMB_CONF"
+        [[ -f $NFS_SHARES ]] && echo "     $NFS_SHARES"
+        true
+    )
+}
+# The copies of the Samba configuration from before the first share. They are the
+# administrator's configuration, so the uninstaller only names them.
+_fogShareCopies() {
+    [[ -r $_fogShareScript ]] || return 0
+    (
+        . "$_fogShareScript"
+        copies=$(smbCopies)
+        [[ -z $copies ]] && return 0
+        echo "   The following will be LEFT in place:"
+        echo
+        echo "$copies" | sed 's/^ */     /'
+        echo
+    )
+}
+_removeFogShares() {
+    [[ -r $_fogShareScript ]] || return 0
+    local st
+    # Shown after the step, so it does not land in the middle of its line.
+    fogShareText=$( . "$_fogShareScript"; removeAllShares 2>&1)
+    st=$?
+    [[ -z $fogShareText ]] || echo "$fogShareText" >>$error_log
+    return $st
+}
+
 uninstallFOG() {
     local reply st plan_db plan_images plan_snapins plan_ssl plan_user treeWhere
 
@@ -340,6 +377,7 @@ uninstallFOG() {
     _ifPresent "/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "/usr/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "$nfsfogexports"
+    _fogShareFiles
     # $etcconf is FOG's own vhost on most distros (fog.conf / 001-fog.conf) but
     # on Alpine it is /etc/nginx/http.d/default.conf -- the distro's default
     # config. Deleting that would leave nginx with no server block at all, so
@@ -361,6 +399,7 @@ uninstallFOG() {
     esac
     echo "     (the current versions are kept as <file>.fog-uninstall.$timestamp)"
     echo
+    _fogShareCopies
 
     plan_db="KEPT"; plan_images="KEPT"; plan_snapins="KEPT"
     plan_ssl="KEPT"; plan_user="KEPT"
@@ -503,9 +542,15 @@ uninstallFOG() {
     if [[ -L /var/log/fog ]]; then
         rm -f /var/log/fog >>$error_log 2>&1 || st=1
     fi
+    # Only on a systemd install: $systemctl is "no" on OpenRC and SysV.
+    if [[ $systemctl == yes ]] && autoUpdateSystemdAvailable; then
+        systemctl disable --now fog-update.timer >>$error_log 2>&1
+    fi
+    rm -f "${autoUpdateUnitDir%/}/fog-update.service" "${autoUpdateUnitDir%/}/fog-update.timer" >>$error_log 2>&1 || st=1
     rm -f /etc/cron.d/fog_reporting >>$error_log 2>&1 || st=1
     rm -f /etc/nfs.conf.d/fog-nfs.conf /usr/etc/nfs.conf.d/fog-nfs.conf >>$error_log 2>&1
     rm -f "$nfsfogexports" >>$error_log 2>&1
+    _removeFogShares || st=1
     case $(basename "$etcconf" 2>/dev/null) in
         fog.conf|001-fog.conf)
             rm -f "$etcconf" >>$error_log 2>&1 || st=1
@@ -519,6 +564,7 @@ uninstallFOG() {
         rm -rf "${tftpdirdst:?}"/* >>$error_log 2>&1
     fi
     errorStat $st
+    if [[ -n $fogShareText ]]; then echo "$fogShareText" | sed 's/^/     /'; fi
 
     echo " * Restoring pre-FOG configuration files"
     restorePreFogConfig "$nfsconfig"

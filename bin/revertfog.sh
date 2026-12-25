@@ -25,6 +25,10 @@
 # reason restorekernel.sh is: it has to be usable when the thing you must not
 # re-run is the installer.
 #
+# The installer keeps only the 3 most recent dumps and the 3 most recent web
+# copies (pruneInstallBackups, #3796). So the 1.5 dump or the 1.5 web copy goes
+# when there are three newer ones, and this script then says that it found none.
+#
 # WHY THERE IS NO DOWN-MIGRATION, AND WHY THERE NEVER WILL BE
 # -----------------------------------------------------------
 # The obvious-looking alternative -- walk commons/schema.php backwards from
@@ -464,7 +468,11 @@ else
                  "" \
                  "$(printf '%s' "$rejects")" \
                  "Every candidate is a 1.6 dump or unreadable. Restoring one onto" \
-                 "1.5 code would leave a database 1.5 cannot migrate."
+                 "1.5 code would leave a database 1.5 cannot migrate." \
+                 "" \
+                 "The installer keeps only the 3 most recent dumps, so three more" \
+                 "installs after the upgrade remove the 1.5 one. If you copied it to" \
+                 "another folder, name it with --dump."
         fi
     fi
 fi
@@ -567,10 +575,9 @@ elif [[ -n $websUnreadable ]]; then
     echo "      bin/installfog.sh from your 1.5 checkout after this finishes."
 else
     echo "   4. SKIP the web tree -- no 1.5-era fog_web_*.BACKUP was found under"
-    echo "      ${DB_backup_path%/}. configureHttpd() overwrites that directory on"
-    echo "      every install, so a second install run replaces the 1.5 copy with"
-    echo "      the 1.6 one. Re-run bin/installfog.sh from your 1.5 checkout after"
-    echo "      this finishes."
+    echo "      ${DB_backup_path%/}. The installer keeps only the 3 most recent web"
+    echo "      copies, so the 1.5 one is gone when there are three newer ones."
+    echo "      Re-run bin/installfog.sh from your 1.5 checkout after this finishes."
 fi
 echo "   5. add the pre-1.6 key spellings back to ${fogprogramdir}/.fogsettings"
 echo "      (a copy of the current file is kept alongside it)"
