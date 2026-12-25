@@ -77,8 +77,6 @@ if ('' !== $dir) {
                 usleep(50000);
                 clearstatcache();
             }
-            // The log out did not end in time, so this request came first.
-            $early = is_file($dir . '/slow');
             session_start();
             $user->isLoggedIn();
             $user->isLoggedIn();
@@ -99,7 +97,6 @@ if ('' !== $dir) {
         'keep' => $_SESSION['FOG_AUTH_SOURCE'] ?? '',
         'pages' => $_SESSION['pages'] ?? 0,
         'keys' => array_keys($_SESSION),
-        'early' => $early ?? false,
     ]);
     ob_end_clean();
     echo $answer;
@@ -113,18 +110,17 @@ $dir = sys_get_temp_dir() . '/fog-session-id-' . bin2hex(random_bytes(6));
 mkdir($dir, 0700);
 $log = $dir . '.log';
 $address = '';
-/** @var resource|null $server */
-$server = null;
-// The server and its workers get their own process group, because PHP 7.4
+$addresses = [];
+/** @var resource[] $servers */
+$servers = [];
+// A server and its workers get their own process group, because PHP 7.4
 // does not end the workers with the server.
-$stop = static function () use (&$server): void {
-    if (is_resource($server)) {
-        posix_kill(-proc_get_status($server)['pid'], 9);
-        proc_close($server);
-    }
+$stop = static function ($server): void {
+    posix_kill(-proc_get_status($server)['pid'], 9);
+    proc_close($server);
 };
-register_shutdown_function(static function () use ($stop, $dir, $log): void {
-    $stop();
+register_shutdown_function(static function () use ($stop, &$servers, $dir, $log): void {
+    array_map($stop, $servers);
     array_map('unlink', (array)glob($dir . '/*'));
     @rmdir($dir);
     @unlink($log);
@@ -172,28 +168,37 @@ $send = static function (string $path, string $id, int $times = 1) use ($open, $
 $one = static function (string $path, string $id = '') use ($send): array {
     return $send($path, $id)[0];
 };
-// Another process can take the free port before the server does: try again.
-for ($start = 0, $up = false; $start < 5 && !$up; $start++) {
-    $stop();
-    $probe = stream_socket_server('tcp://127.0.0.1:0');
-    $address = (string)stream_socket_get_name($probe, false);
-    fclose($probe);
-    $server = proc_open(
-        ['setsid', PHP_BINARY, '-d', 'output_buffering=0', '-S', $address, __FILE__],
-        [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']],
-        $pipes,
-        null,
-        ['SESSION_ID_TEST_DIR' => $dir, 'PHP_CLI_SERVER_WORKERS' => '6', 'PATH' => (string)getenv('PATH')]
-    );
-    for ($try = 0; $try < 200 && !$up && proc_get_status($server)['running']; $try++) {
-        $answers = $send('/ping', '');
-        $up = $answers && 0 === $answers[0]['user'];
-        $up || usleep(100000);
+// Two servers with the same sessions. The second one runs the slow request:
+// on PHP 7.4 a request can wait for a busy worker while others are idle.
+foreach (['slow', 'main'] as $which) {
+    // Another process can take the free port before the server does: try again.
+    for ($start = 0, $up = false; $start < 5 && !$up; $start++) {
+        $probe = stream_socket_server('tcp://127.0.0.1:0');
+        $address = (string)stream_socket_get_name($probe, false);
+        fclose($probe);
+        $server = proc_open(
+            ['setsid', PHP_BINARY, '-d', 'output_buffering=0', '-S', $address, __FILE__],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']],
+            $pipes,
+            null,
+            ['SESSION_ID_TEST_DIR' => $dir, 'PHP_CLI_SERVER_WORKERS' => '6', 'PATH' => (string)getenv('PATH')]
+        );
+        for ($try = 0; $try < 200 && !$up && proc_get_status($server)['running']; $try++) {
+            $answers = $send('/ping', '');
+            $up = $answers && 0 === $answers[0]['user'];
+            $up || usleep(100000);
+        }
+        if ($up) {
+            $servers[$which] = $server;
+        } else {
+            $stop($server);
+        }
     }
-}
-if (!$up) {
-    $t->check('the server starts: ' . (string)file_get_contents($log), false);
-    $t->finish();
+    if (!$up) {
+        $t->check("the $which server starts: " . (string)file_get_contents($log), false);
+        $t->finish();
+    }
+    $addresses[$which] = $address;
 }
 
 // A sign-in.
@@ -251,20 +256,18 @@ $new = $one('/page', $id)['id'];
 $one('/logout', $new);
 $t->check('and its log out ends its copies', $new !== $id && 0 === $one('/page', $id)['user']);
 
-// A log out while a request runs without its session. On a busy box the log
-// out can end after that request stopped waiting for it. That is the other
-// order, which proves nothing here: try again.
-for ($try = 0, $r = ['early' => true]; $try < 3 && !empty($r['early']); $try++) {
-    $id = $one('/login')['id'];
-    $slow = $open('/slow', $id);
-    for ($i = 0; $i < 200 && !is_file($dir . '/slow'); $i++) {
-        usleep(50000);
-        clearstatcache();
-    }
-    $one('/logout', $id);
-    @unlink($dir . '/slow');
-    $r = $read($slow)[0];
+// A log out while a request runs without its session.
+$id = $one('/login')['id'];
+$address = $addresses['slow'];
+$slow = $open('/slow', $id);
+$address = $addresses['main'];
+for ($i = 0; $i < 200 && !is_file($dir . '/slow'); $i++) {
+    usleep(50000);
+    clearstatcache();
 }
+$one('/logout', $id);
+unlink($dir . '/slow');
+$r = $read($slow)[0];
 $t->check('a request that was running does not sign in again: ' . json_encode($r), 0 === $r['user'] && 0 === $one('/page', $r['id'])['user']);
 
 // Many requests at once with the old cookie, then a log out.
