@@ -78,9 +78,8 @@ class ScheduledTask extends FOGController
     /**
      * A sent isGroupTask as 0 or 1, or null for a value that is neither.
      *
-     * Every write goes through this: the pages, the API and the import. It
-     * reads what a client sends, so "no" is not a group. A stored value is
-     * read by get().
+     * Every write goes through this, by set() or by the API. It reads what a
+     * client sends, so "no" is not a group. A stored value is read by get().
      *
      * @param mixed $value the value to read
      *
@@ -104,9 +103,9 @@ class ScheduledTask extends FOGController
     /**
      * Reads isGroupTask as 0 or 1.
      *
-     * The column is text, and a row from before #3697 can hold "y". The
-     * scheduler always ran every text but '' and '0' as a group, so each
-     * reader gets that same answer.
+     * The column is text, and until the schema step of #3697 runs, a row can
+     * hold "y". The scheduler always ran every text but '' and '0' as a
+     * group, so this answers the same.
      *
      * @param string $key the key to get
      *

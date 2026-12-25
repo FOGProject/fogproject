@@ -113,8 +113,8 @@ $new = ['name' => 'was', 'type' => 'S', 'taskTypeID' => 1];
 foreach (
     [
         ["a mixed group's ID", 'YES', 901, 403],
-        ["a group ID of the site that is another site's host", 'n', 906, 404],
-        ["a host ID of the site that is another site's group", true, 905, 404],
+        ['a group ID of the site that is a host outside the site', 'n', 906, 404],
+        ['a host ID of the site that is a group outside the site', true, 905, 404],
     ] as list($what, $sent, $target, $want)
 ) {
     $before = $rows();
@@ -147,6 +147,12 @@ foreach ($accepted as list($want, $values)) {
         $item = (new ScheduledTask())->set('isGroupTask', $sent);
         $t->check("set() of $says reads as $want", $want === $item->get('isGroupTask') && (bool)$want === $item->isGroupBased());
     }
+}
+// 902 is a host and no group, so the target is looked up by the stored value.
+foreach ($edits as $door => list($method, $uri, $more)) {
+    $put(1, '1', 903);
+    $r = $call($method, $uri, ['isGroupTask' => 'no', 'hostID' => 902] + $more);
+    $t->check("$door of \"no\" finds the target as a host, got " . $r['status'] . ' ' . $row(1), $r['status'] < 300 && 'was|0|902' === $row(1));
 }
 $put(1, '1', 903);
 foreach ($refused as $sent) {
@@ -275,7 +281,7 @@ $list = static function (array $env) use ($call) {
     return implode(',', $names);
 };
 $t->check('an administrator lists the three, got ' . $list([]), 'group-903,group-905,host-905' === $list([]));
-$t->check("a site user's list has no schedule of another site's group, got " . $list($scoped), 'group-903,host-905' === $list($scoped));
+$t->check("a site user's list has no schedule of a group outside the site, got " . $list($scoped), 'group-903,host-905' === $list($scoped));
 (new Host(905))->destroy();
 $t->check('a host delete keeps the schedule of the group with its ID, got ' . $left(), 'group-903,group-905' === $left());
 (new Group(905))->destroy();

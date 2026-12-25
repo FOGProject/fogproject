@@ -2703,7 +2703,7 @@ class OpenAPI extends FOGBase
             'macaddressassociation' => ['mac_vendor'],
             'plugin' => ['hash'],
             'pxemenuoptions' => ['regMenuText', 'networks'],
-            'scheduledtask' => ['group', 'tasktype', 'runtime', 'starttime', 'taskTypeName'],
+            'scheduledtask' => ['group', 'host', 'tasktype', 'runtime', 'starttime', 'taskTypeName'],
             'storagenode' => ['storagegroupName', 'clientload'],
             'site' => ['hostcount', 'usercount', 'groupcount', 'usergroupcount'],
             'snapin' => ['storagegroupname'],
