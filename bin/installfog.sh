@@ -1895,6 +1895,8 @@ while [[ -z $blGo ]]; do
                     # this path backs the reports up and so has to put them
                     # back too.
                     restoreReports
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     configureStorage
                     # Before configureDHCP, not with the rest of the TFTP
                     # staging in configureTFTPandPXE. The generated DHCP config
@@ -2048,6 +2050,8 @@ while [[ -z $blGo ]]; do
                     # before checkWebTier means the tier is checked in the
                     # state it will actually be served in.
                     restoreReports
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     checkWebTier
                     backupDB
                     # Immediately before the migration, so offerRevert() can

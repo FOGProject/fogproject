@@ -3987,6 +3987,8 @@ restoreReports() {
     # Cleared on the way out, for the same reason it is cleared on the way in.
     [[ $warn -eq 0 ]] && rm -rf ../rpttmp >>$error_log 2>&1
     [[ $warn -ne 0 ]] && echo -n "(some reports could not be restored) "
+    # The web backup then keeps its marker: see _finishWebBackup().
+    [[ $warn -ne 0 ]] && webrestorefailed=1
     errorStat 0
 }
 installFOGServices() {
@@ -18692,6 +18694,10 @@ _warnUnrecognizedPlugins() {
 # with a timestamp. The run that made it did not finish, so it can be the only
 # good copy, and the live folder can be half built (#3824).
 #
+# $webbackupkept is the new name of a marked backup of either kind, for
+# _reportKeptWebBackup(). A stopped upgrade leaves one that holds the older
+# release.
+#
 # Returns the status of the rename, and leaves its error on stderr: a backup
 # that could not be set aside must not be replaced (#3824).
 _setAsideOtherVersionWebBackup() {
@@ -18705,15 +18711,37 @@ _setAsideOtherVersionWebBackup() {
     done
     held="${held:-$version}"
     [[ $held == "$version" && ! -f $backup/$webbackupmarker ]] && return 0
-    local dest="${DB_backup_path}/fog_web_${held}.BACKUP"
-    [[ -e $dest ]] && dest="${DB_backup_path}/fog_web_${held}_$(date +%Y%m%d_%H%M%S).BACKUP"
-    mv "$backup" "$dest"
+    local dest="${DB_backup_path%/}/fog_web_${held}.BACKUP"
+    [[ -e $dest ]] && dest="${DB_backup_path%/}/fog_web_${held}_$(date +%Y%m%d_%H%M%S).BACKUP"
+    mv "$backup" "$dest" || return 1
+    [[ -f $dest/$webbackupmarker ]] && webbackupkept="$dest"
+    return 0
 }
 # A file with this name in a web backup means that the run which made it has
-# not restored everything from it yet. configureHttpd() removes it at its end.
+# not restored everything from it yet. _finishWebBackup() removes it.
 # It must never be in a live web folder. --oldcopy copies with a *, which skips
 # a dot name, and bin/revertfog.sh removes it from the folder it restores.
 webbackupmarker=".fog-web-incomplete"
+# Removes $webbackupmarker, so the next run of the same release can replace the
+# backup. bin/installfog.sh calls it directly after restoreReports(), the last
+# step that restores what only the backup still holds. Until then a stopped run
+# keeps its backup: backupReports() empties ../rpttmp at the start of the next
+# run. A failed restore keeps the marker too.
+_finishWebBackup() {
+    [[ -z $webrestorefailed ]] && rm -f "${DB_backup_path}/fog_web_${version}.BACKUP/$webbackupmarker" >>$error_log 2>&1
+    return 0
+}
+# Names the backup of a stopped run that _setAsideOtherVersionWebBackup() kept.
+# This run does not restore from it, so the admin has to know where it is.
+_reportKeptWebBackup() {
+    [[ -n $webbackupkept ]] || return 0
+    echo
+    echo "   An earlier run of the installer did not finish. The web files from"
+    echo "   before that run are in:"
+    echo "     $webbackupkept"
+    echo "   Files that you added, such as a logo or a report, can be only there."
+    echo
+}
 # _backupWebTree <web folder>
 #
 # Copies the web folder to fog_web_${version}.BACKUP, or stops the installer
@@ -18734,6 +18762,9 @@ _backupWebTree() {
     # The backup path can be gone since the last run. backupDB() makes it too.
     if work=$(mkdir -p "$DB_backup_path" 2>&1 && mktemp -d "${backup%.BACKUP}.partial.XXXXXX" 2>&1); then
         if err=$(_replaceWebBackup "$src" "$work" "$backup" 2>&1); then
+            # Its last line. A variable set in the subshell is lost here.
+            webbackupkept="${err##*$'\n'}"
+            webbackupkept="${webbackupkept#kept=}"
             rm -rf "$work" >>$error_log 2>&1
             return 0
         fi
@@ -18779,7 +18810,10 @@ _backupWebTree() {
 #
 # The steps of _backupWebTree() that can fail. Errors go to stderr. An earlier
 # backup moves into the work folder only when the new copy is complete, and
-# moves back when the new copy cannot take its name.
+# moves back when the new copy cannot take its name. So does the marked backup
+# of a stopped run, or the next run would not report it.
+#
+# On success the last line of the output is "kept=" and $webbackupkept.
 _replaceWebBackup() {
     local src="$1" work="$2" backup="$3"
     cp -RT "$src" "$work/new" || return 1
@@ -18791,8 +18825,12 @@ _replaceWebBackup() {
     if [[ -d $backup ]]; then
         mv "$backup" "$work/earlier" || return 1
     fi
-    mv "$work/new" "$backup" && return 0
+    if mv "$work/new" "$backup"; then
+        echo "kept=$webbackupkept"
+        return 0
+    fi
     [[ -d $work/earlier ]] && mv "$work/earlier" "$backup"
+    [[ -n $webbackupkept ]] && mv "$webbackupkept" "$backup"
     return 1
 }
 # writeFogConfig <dest> <token>
@@ -19243,8 +19281,10 @@ configureHttpd() {
     # why that has to be said out loud.
     webbackedup=""
     # Set when a copy from the backup fails. The backup then keeps its marker,
-    # so the next run does not delete it.
+    # so the next run does not delete it. See _finishWebBackup().
     webrestorefailed=""
+    # The backup of an earlier stopped run, when this step keeps one.
+    webbackupkept=""
     # Which retired plugins were actually in the tree just backed up. Set by
     # _stripRetiredPlugins below, read by _warnUnrecognizedPlugins, because by
     # the time that runs the evidence has been deleted. The list itself is
@@ -19322,6 +19362,7 @@ configureHttpd() {
     else
         echo "Skipped"
     fi
+    _reportKeptWebBackup
     # Independent of --oldcopy: the backup this step just took is where a
     # hand-placed plugin now only exists, whether or not anything copies it
     # back automatically.
@@ -19678,9 +19719,6 @@ die();
         "${webdirdest%/}"/lib/events/*.log >>$error_log 2>&1
     chown -R ${apacheuser}:${apacheuser} "$webdirdest"
     chown -R ${SVC_user}:${apacheuser} "$webdirdest/service/ipxe"
-    # Nothing reads the backup after this. createSSLCA above was the last step
-    # that does.
-    [[ -z $webrestorefailed ]] && rm -f "${DB_backup_path}/fog_web_${version}.BACKUP/$webbackupmarker" >>$error_log 2>&1
     _openWebDownloads
 }
 # Forum 18336: kernels, inits and client installers come from the download
