@@ -77,6 +77,8 @@ if ('' !== $dir) {
                 usleep(50000);
                 clearstatcache();
             }
+            // The log out did not end in time, so this request came first.
+            $early = is_file($dir . '/slow');
             session_start();
             $user->isLoggedIn();
             $user->isLoggedIn();
@@ -97,6 +99,7 @@ if ('' !== $dir) {
         'keep' => $_SESSION['FOG_AUTH_SOURCE'] ?? '',
         'pages' => $_SESSION['pages'] ?? 0,
         'keys' => array_keys($_SESSION),
+        'early' => $early ?? false,
     ]);
     ob_end_clean();
     echo $answer;
@@ -248,16 +251,20 @@ $new = $one('/page', $id)['id'];
 $one('/logout', $new);
 $t->check('and its log out ends its copies', $new !== $id && 0 === $one('/page', $id)['user']);
 
-// A log out while a request runs without its session.
-$id = $one('/login')['id'];
-$slow = $open('/slow', $id);
-for ($i = 0; $i < 200 && !is_file($dir . '/slow'); $i++) {
-    usleep(50000);
-    clearstatcache();
+// A log out while a request runs without its session. On a busy box the log
+// out can end after that request stopped waiting for it. That is the other
+// order, which proves nothing here: try again.
+for ($try = 0, $r = ['early' => true]; $try < 3 && !empty($r['early']); $try++) {
+    $id = $one('/login')['id'];
+    $slow = $open('/slow', $id);
+    for ($i = 0; $i < 200 && !is_file($dir . '/slow'); $i++) {
+        usleep(50000);
+        clearstatcache();
+    }
+    $one('/logout', $id);
+    @unlink($dir . '/slow');
+    $r = $read($slow)[0];
 }
-$one('/logout', $id);
-unlink($dir . '/slow');
-$r = $read($slow)[0];
 $t->check('a request that was running does not sign in again: ' . json_encode($r), 0 === $r['user'] && 0 === $one('/page', $r['id'])['user']);
 
 // Many requests at once with the old cookie, then a log out.
