@@ -794,7 +794,9 @@ class RemotePull extends FOGBase
     }
     /**
      * The local image ids whose staged files stay on a storage root: the
-     * linked images that are pulling or moving there (decision 11).
+     * linked images that are pulling or moving there (decision 11). An image
+     * whose pool cannot be read now stays on every root: any of them can hold
+     * its files.
      *
      * @param string $root The storage root, as ImagePull::sweepKey() gives it.
      *
@@ -821,7 +823,12 @@ class RemotePull extends FOGBase
                 continue;
             }
             $imageID = (int)$row['riLocalImageID'];
-            $selected = $this->_puller->receiverRoot($roots[$group], $imageID);
+            try {
+                $selected = $this->_puller->receiverRoot($roots[$group], $imageID);
+            } catch (\RuntimeException $error) {
+                $keep[] = $imageID;
+                continue;
+            }
             if ((realpath($selected) ?: rtrim($selected, '/')) === $root) {
                 $keep[] = $imageID;
             }

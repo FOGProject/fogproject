@@ -41,17 +41,23 @@ ReplicateItemsHarness::load(
     public $deleted = [];
     public $_link;
     private $cwd;
-    public function chdirStub($path) { $this->cwd = realpath($path); return false !== $this->cwd; }
+    // The folder that is "/" for the FTP account (chroot_local_user).
+    public static $chroot = '';
+    public function chdirStub($path) {
+        $real = realpath(self::$chroot . $path);
+        $this->cwd = false === $real ? false : (substr($real, strlen(self::$chroot)) ?: '/');
+        return false !== $real;
+    }
     public function pwdStub() { return $this->cwd; }
     public function connect() { $this->_link = $this; return true; }
     public function lastFailure() { return ''; }
-    public function size($p) { return is_file($p) ? filesize($p) : 0; }
-    public function mdtm($p) { return is_file($p) ? filemtime($p) : -1; }
+    public function size($p) { $p = self::$chroot . $p; return is_file($p) ? filesize($p) : 0; }
+    public function mdtm($p) { $p = self::$chroot . $p; return is_file($p) ? filemtime($p) : -1; }
     public function delete($p) { $this->deleted[] = $p; }
     // Without -a vsftpd leaves out every name that starts with a dot.
     public function rawlist($arg) {
         $all = 0 === strpos($arg, '-a ');
-        $dir = $all ? substr($arg, 3) : $arg;
+        $dir = self::$chroot . ($all ? substr($arg, 3) : $arg);
         $lines = [];
         foreach (is_dir($dir) ? scandir($dir) : [] as $name) {
             if (!$all && '.' === $name[0]) { continue; }
@@ -377,6 +383,35 @@ $t->check(
 $t->check(
     'a missing explicit source never runs a push using the legacy tree',
     [0, [], []] === compare(['legacy.img' => 'from'], ['legacy.img' => 'to'], false, null, [1 => false])
+);
+// An FTP account whose root is the pool: the alias is "/", and PWD says "/".
+\FOGTest\Ftp::$chroot = $otherThere;
+$rooted = $placements;
+$rooted[2]['ftppath'] = '/';
+$ran = compare(['legacy.img' => 'same'], ['legacy.img' => 'same'], false, null, $rooted);
+$t->check(
+    'the push accepts a pool whose FTP alias is "/": ' . json_encode($ran),
+    1 === ($ran[0] ?? null) && 0 === logged('/Not syncing/')
+);
+unlink($otherThere . '/.mntcheck');
+$t->check(
+    'the alias "/" still needs the .mntcheck file',
+    0 === compare(['legacy.img' => 'same'], ['legacy.img' => 'same'], false, null, $rooted)[0]
+        && 1 === logged('/assigned storage pool is unavailable/')
+);
+touch($otherThere . '/.mntcheck');
+\FOGTest\Ftp::$chroot = '';
+// The folder is there, but it is a link to a folder that FOG does not expect.
+symlink($otherThere, $work . '/linked-alias');
+$linked = $placements;
+$linked[2]['ftppath'] = $work . '/linked-alias';
+$t->check(
+    'the push refuses a linked pool root, and names the folder it expected and the one the server reported',
+    0 === compare(['legacy.img' => 'same'], ['legacy.img' => 'same'], false, null, $linked)[0]
+        && 1 === logged(
+            '#expected the storage pool folder ' . preg_quote($work . '/linked-alias', '#')
+            . ', but the server reported ' . preg_quote((string)realpath($otherThere), '#') . '$#'
+        )
 );
 
 $t->finish();

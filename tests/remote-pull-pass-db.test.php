@@ -1404,5 +1404,278 @@ $pdo->exec("UPDATE `images` SET `imagePath` = 'elsewhere' WHERE `imageID` = 51")
 $live = $repeat('oldpath');
 $t->check('no image needs the folder: the pull runs (' . $link()['riState'] . ')', $gen2 === $live && 'idle' === $link()['riState']);
 
+// ---------------------------------------------------------------------------
+// The storage pool of one image is not there for a while (#3128). The real
+// receiverRoot() reads the placement of each image. That image waits, with
+// its live and staged files, and the other images are pulled.
+// ---------------------------------------------------------------------------
+/**
+ * The puller with the real placement check, and a node side that a test can
+ * switch on.
+ */
+class RpfPoolPull extends RpfPull
+{
+    /** @var int[] the images the node pulls */
+    public static $ids = [];
+    /** @var int the image whose pool goes away at the next file request; 0 for none */
+    public static $breakAt = 0;
+    /** @var string[] each receiverRoot() call: "node:image" */
+    private static $_asked = [];
+    /** @var string[] the lines of the last pass */
+    private static $_lines = [];
+
+    /** The receiverRoot() calls since the last call of this. */
+    public static function takeAsked(): string
+    {
+        $asked = implode(' ', self::$_asked);
+        self::$_asked = [];
+        return $asked;
+    }
+    public static function logLine(string $line): void
+    {
+        self::$_lines[] = $line;
+    }
+    public static function newLog(): void
+    {
+        self::$_lines = [];
+    }
+    public static function logged(string $line): bool
+    {
+        return in_array($line, self::$_lines, true);
+    }
+    public function receiverRoot($node, int $imageID): string
+    {
+        self::$_asked[] = $node->id . ':' . $imageID;
+        return ImagePull::receiverRoot($node, $imageID);
+    }
+    public function sources(object $node, int $imageID, string $path): array
+    {
+        return $this->chunkSources($node, $imageID, $path);
+    }
+    protected function imageIDs(int $groupID): array
+    {
+        return self::$ids;
+    }
+    protected function eligible(int $nodeID, int $imageID): bool
+    {
+        return true;
+    }
+    protected function secret(): string
+    {
+        return '';
+    }
+    protected function masterRow(int $groupID): ?array
+    {
+        return ['ngmID' => 7, 'ngmHostname' => '127.0.0.1', 'ngmWebroot' => 'fog', 'ngmTlsPin' => str_repeat('P', 43) . '='];
+    }
+}
+$poolPuller = static function (): RpfPoolPull {
+    RpfPoolPull::newLog();
+    return new RpfPoolPull(
+        ['uid' => 4242, 'gid' => 4343, 'name' => 'a', 'dir' => '/'],
+        '/usr/bin/setpriv',
+        [],
+        RpfPull::$script,
+        [RpfPoolPull::class, 'logLine']
+    );
+};
+$replica = $ctx['work'] . '/replica';
+$gonePool = $ctx['work'] . '/gone-pool';
+$waits = "Waiting: Storage path $gonePool is unavailable";
+mkdir($replica);
+$addNode = $pdo->prepare(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`, `ngmHostname`, `ngmIsExternal`, `ngmUser`) '
+    . "VALUES (?, ?, 1, ?, ?, ?, 0, 'test')"
+);
+$addPool = $pdo->prepare('INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`, `snpFilesystemUUID`) VALUES (?, ?, ?, ?, ?)');
+foreach ([7 => $root, 8 => $replica] as $id => $dir) {
+    $addNode->execute([$id, 'pool-node' . $id, $dir, $dir, '127.0.0.' . $id]);
+    // The pool is enabled, but its folder is not there: nothing is mounted.
+    $addPool->execute([$id, $id, $gonePool, $gonePool, 'abcd-1234']);
+}
+$wipe($root . '/win11');
+$wipe($root . '/oldpath');
+mkdir($root . '/win11');
+$restoreLocal();
+$clearStaging();
+$pdo->exec("UPDATE images SET imagePath = 'win11', imageName = 'first' WHERE imageID = 10");
+rpfLocalImage($pdo, $root, 12, 'second', $gen1, 1, 1);
+$reset();
+// Link 1 is the image on the missing pool, so the pass meets it first.
+$pdo->exec('UPDATE remoteImages SET riRemoteImageID = 42 WHERE riID = 1');
+$pdo->prepare(
+    'INSERT INTO `remoteImages` (`riID`, `riRemoteServerID`, `riRemoteImageID`, `riLocalImageID`, `riAuto`, `riWasEnabled`, `riState`, '
+    . '`riRemoteGeneration`, `riLocalGeneration`, `riManifestSha256`, `riLastSuccess`) '
+    . "VALUES (2, 1, 41, 12, 1, 1, 'idle', 1, 1, ?, '2026-01-01 00:00:00')"
+)->execute([rpfLocalManifestSha(12, 1)]);
+$world->generation = 2;
+$world->files = $gen2;
+$world->listMore = [['id' => 42, 'name' => 'first', 'generation' => 2, 'size' => 90, 'transferable' => true]];
+$pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (10, 7, 7)');
+$stage = static function (string $dir, int $id): string {
+    // The child refuses a temporary folder with another mode.
+    @mkdir("$dir/.fog-pull/$id", 0700, true);
+    $file = "$dir/.fog-pull/$id/" . hash('sha256', 'A.img') . '.ok';
+    file_put_contents($file, 'staged');
+    return $file;
+};
+$other = static function () use ($pdo): array {
+    return rpfRow($pdo, 'SELECT * FROM remoteImages WHERE riID = 2');
+};
+$verified = static function (int $imageID, int $nodeID) use ($pdo): string {
+    $row = rpfRow($pdo, "SELECT ivState, ivGeneration FROM imageVerifications WHERE ivImageID = $imageID AND ivNodeID = $nodeID");
+    return ($row['ivState'] ?? '') . ' ' . ($row['ivGeneration'] ?? '');
+};
+$kept = $stage($root, 10);
+$nobody = $stage($root, 99);
+$poolPuller()->run([]);
+$t->check(
+    'remote, a pool that is not there: the link still pulls and shows why (' . $link()['riState'] . ': ' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && $waits === $link()['riMessage'] && $gen1 === rpfLive($root . '/win11')
+);
+$t->check(
+    'remote, a pool that is not there: the next image is pulled',
+    'idle' === $other()['riState'] && $gen2 === rpfLive($root . '/second')
+);
+$t->check(
+    'remote, a pool that is not there: the sweep keeps its staged files and removes those of an image nobody pulls',
+    is_file($kept) && !file_exists($nobody)
+);
+// The query of the pulling links fails: no sweep at all.
+$nobody = $stage($root, 99);
+$pdo->exec('RENAME TABLE `remoteImages` TO `remoteImagesGone`');
+$poolPuller()->run([]);
+$pdo->exec('RENAME TABLE `remoteImagesGone` TO `remoteImages`');
+$t->check(
+    'the query of the pulling links fails: the cleanup is skipped',
+    is_file($nobody) && is_file($kept)
+    && RpfPoolPull::logged(' * The staged pulls could not be checked. The cleanup was skipped.')
+);
+// An engine change is a wait too.
+$pdo->exec('DELETE FROM `imageOnNode`');
+$pdo->exec('UPDATE images SET imageDataState = 2 WHERE imageID = 10');
+$poolPuller()->run([]);
+$t->check(
+    'remote, FOG changes the engine: the link still pulls and shows why, and the staged files stay (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'Waiting: This image cannot be used now.')
+    && is_file($kept)
+);
+$pdo->exec('UPDATE images SET imageDataState = 0 WHERE imageID = 10');
+$world->remoteID = 42;
+$world->listMore = [];
+$poolPuller()->run([]);
+$t->check(
+    'remote, the pool is back: the next pass finishes the pull with no Pull now (' . $link()['riState'] . ' ' . $link()['riMessage'] . ')',
+    'idle' === $link()['riState'] && $gen2 === rpfLive($root . '/win11')
+);
+
+// The node pull: a replica on node 8.
+$pdo->exec('UPDATE remoteServers SET rsEnabled = 0');
+RpfPoolPull::$ids = [10, 12];
+ImagePull::$fetcher = static function (string $url, array $options, callable $onBody) use ($pdo, $gen2): array {
+    parse_str((string)parse_url($url, PHP_URL_QUERY), $q);
+    $body = '';
+    if ('manifest' === $q['op']) {
+        $files = [];
+        foreach ($gen2 as $path => $bytes) {
+            $files[] = ['path' => $path, 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes)];
+        }
+        $body = (string)json_encode(['generation' => 2, 'files' => $files]);
+    } elseif ('file' === $q['op']) {
+        if (RpfPoolPull::$breakAt > 0) {
+            // While image 10 downloads, the pool of this image goes away.
+            $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (' . RpfPoolPull::$breakAt . ', 8, 8)');
+            RpfPoolPull::$breakAt = 0;
+        }
+        $body = $gen2[$q['path']];
+    }
+    $status = '' === $body ? 404 : 200;
+    $onBody($body, $status);
+    return ['status' => $status, 'error' => '', 'errno' => 0, 'headers' => []];
+};
+$pullNode = (object)['id' => 8, 'name' => 'replica', 'ip' => '127.0.0.8', 'ftppath' => $replica, 'storagegroupID' => 1];
+$nodeScene = static function () use ($pdo, $replica, $wipe, $gen1): void {
+    $pdo->exec('DELETE FROM `imageOnNode`');
+    $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivNodeID` = 8');
+    foreach (['.fog-pull', 'win11', 'second'] as $dir) {
+        $wipe("$replica/$dir");
+    }
+    foreach ([10 => 'win11', 12 => 'second'] as $id => $dir) {
+        mkdir("$replica/$dir");
+        foreach ($gen1 as $path => $bytes) {
+            file_put_contents("$replica/$dir/$path", $bytes);
+        }
+        (new \FOG\Managers\ImageVerificationManager())->record($id, 8, ['generation' => 1, 'state' => 'verified']);
+    }
+};
+$runNode = static function () use ($poolPuller, $pullNode): string {
+    try {
+        $poolPuller()->run([$pullNode]);
+    } catch (\RuntimeException $e) {
+        return $e->getMessage();
+    }
+    return '';
+};
+$nodeScene();
+$pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (10, 8, 8)');
+$kept = $stage($replica, 10);
+$nobody = $stage($replica, 99);
+$ended = $runNode();
+$t->check(
+    'node, a pool that is not there: the Verified copy stays Verified, and the log says why (' . $verified(10, 8) . ')',
+    '' === $ended && 'verified 1' === $verified(10, 8) && $gen1 === rpfLive($replica . '/win11')
+    && RpfPoolPull::logged(" * Image first: $waits")
+);
+$t->check(
+    'node, a pool that is not there: the next image is pulled (' . $verified(12, 8) . ')',
+    'verified 2' === $verified(12, 8) && $gen2 === rpfLive($replica . '/second')
+);
+$t->check(
+    'node, a pool that is not there: the sweep keeps its staged files and removes those of an image nobody pulls',
+    is_file($kept) && !file_exists($nobody)
+);
+// The pool goes away while its image downloads.
+$nodeScene();
+RpfPoolPull::$breakAt = 10;
+$ended = $runNode();
+$t->check(
+    'node, the pool goes away before the move: the pass goes on, and the live and staged files stay (' . $ended . ')',
+    '' === $ended && 'verified 1' === $verified(10, 8) && $gen1 === rpfLive($replica . '/win11')
+    && 2 === count(glob($replica . '/.fog-pull/10/*.ok') ?: [])
+);
+$t->check('node, the pool goes away before the move: the next image is pulled', 'verified 2' === $verified(12, 8));
+// Image 10 looked up the pool of image 12 for its chunks. The pull of image
+// 12 must not use that answer.
+$nodeScene();
+RpfPoolPull::$breakAt = 12;
+$ended = $runNode();
+$t->check(
+    'node, the pool of the next image goes away: its pull does not use the answer kept for the chunk list',
+    '' === $ended && 'verified 2' === $verified(10, 8) && 'verified 1' === $verified(12, 8)
+    && $gen1 === rpfLive($replica . '/second')
+);
+// The chunk list asks for each other image once in a pass.
+$nodeScene();
+$pdo->exec("UPDATE images SET imageName = 'second' WHERE imageID = 12");
+rpfLocalImage($pdo, $root, 14, 'third', $gen1, 1, 1);
+$pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (14, 8, 8)');
+RpfPoolPull::$ids = [10, 12, 14];
+$counted = $poolPuller();
+RpfPoolPull::takeAsked();
+$lists = [];
+foreach ([10 => 'win11', 12 => 'second', 14 => 'third'] as $id => $path) {
+    $lists[] = array_column($counted->sources($pullNode, $id, $path), 'folder');
+}
+$asked = RpfPoolPull::takeAsked();
+$t->check(
+    'the chunk lists of three images look up each image once, an unavailable one too: ' . $asked,
+    '8:12 8:14 8:10' === $asked
+    && [['win11', 'second'], ['second', 'win11'], ['third', 'win11', 'second']] === $lists
+);
+$counted->run([]);
+RpfPoolPull::takeAsked();
+$counted->sources($pullNode, 10, 'win11');
+$t->check('a new pass looks them up again', '8:12 8:14' === RpfPoolPull::takeAsked());
+
 ImagePull::$fetcher = null;
 $t->finish();

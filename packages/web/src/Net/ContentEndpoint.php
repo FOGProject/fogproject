@@ -45,7 +45,7 @@ use FOG\Util\StoragePaths;
  *
  *  - 401 no token, a wrong token, or a task that is not live;
  *  - 503 the task's node record is not this machine, or the web server has no
- *    send path, or its send root is not the node's image path. FOS fails
+ *    send path, or the image's selected storage pool cannot be read. FOS fails
  *    closed (fos#252): a 503 fails the task like any other node-side
  *    failure. Only four empty content values from hostinfo mean NFS;
  *  - 403 an image id that is not the task's;
@@ -377,10 +377,12 @@ class ContentEndpoint extends FOGBase
      * The order of the answers, first match wins:
      *
      *  - 503 the node's record is not this machine, or the web server has no
-     *    send path, or its send root is not the node's image path;
+     *    send path;
      *  - 404 an operation that is not in $ops;
      *  - 403 an image id that is not $allowedImageID;
      *  - 404 no such image;
+     *  - 503 FOG changes the engine of the image, or its selected storage
+     *    pool cannot be read or has no send path (_readablePool());
      *  - then the manifest, or the file or index the request names.
      *
      * @param int      $nodeID         the node whose record must be this machine
@@ -567,11 +569,13 @@ class ContentEndpoint extends FOGBase
      *    IP literal, or it is not the source address; or nodeid is not the
      *    master of the node's group;
      *  - 503 the nodeid record is not this machine, or the web server has no
-     *    send path for its image path;
+     *    send path;
      *  - 404 an unknown operation;
      *  - 403 an image id that is not a number;
      *  - 404 no such image;
      *  - 403 the node does not pull this image (StorageNode::pullEligible());
+     *  - 503 FOG changes the engine of the image, or its selected storage
+     *    pool cannot be read or has no send path (_readablePool());
      *  - then the task path's rules: the manifest of the current generation,
      *    or a file it names.
      *

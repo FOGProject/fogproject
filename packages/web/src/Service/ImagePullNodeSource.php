@@ -67,6 +67,23 @@ class ImagePullNodeSource implements ImagePullSource
         $this->_receiverIsCurrent = $isCurrent;
     }
     /**
+     * Whether the pull still writes to the image's selected pool. A pool that
+     * cannot be read now is a no: a throw would end the pass for every image.
+     *
+     * @return bool
+     */
+    private function _receiverCurrent(): bool
+    {
+        if (null === $this->_receiverIsCurrent) {
+            return true;
+        }
+        try {
+            return (bool)($this->_receiverIsCurrent)();
+        } catch (\RuntimeException $error) {
+            return false;
+        }
+    }
+    /**
      * Builds the source of one image.
      *
      * @param object $node    The record that pulls.
@@ -211,6 +228,17 @@ class ImagePullNodeSource implements ImagePullSource
     {
     }
     /**
+     * Nothing to write: the row of the node keeps its last result, and the
+     * log has the reason.
+     *
+     * @param string $message Why, one line.
+     *
+     * @return void
+     */
+    public function waiting(string $message): void
+    {
+    }
+    /**
      * A node copies the master's files of the same image, so there is no
      * index from another server to check.
      *
@@ -234,7 +262,7 @@ class ImagePullNodeSource implements ImagePullSource
         // The state is read again before anything is written: FOG deletes the
         // files of an image whose engine it changes, and no file may come in
         // (#3806). A read that fails is not eligible, so it refuses too.
-        if (!$this->eligible() || (null !== $this->_receiverIsCurrent && !($this->_receiverIsCurrent)())) {
+        if (!$this->eligible() || !$this->_receiverCurrent()) {
             return false;
         }
         // Nothing to move and nothing to delete: no row.
@@ -258,7 +286,7 @@ class ImagePullNodeSource implements ImagePullSource
      */
     public function done(int $generation, array $files, array $stats): string
     {
-        if (!$this->eligible() || (null !== $this->_receiverIsCurrent && !($this->_receiverIsCurrent)())) {
+        if (!$this->eligible() || !$this->_receiverCurrent()) {
             return 'stopped';
         }
         ($this->_seams['record'])(
@@ -321,7 +349,7 @@ class ImagePullNodeSource implements ImagePullSource
      */
     private function _fail(string $result, string $message, int $generation, int $started): string
     {
-        if (!$this->eligible() || (null !== $this->_receiverIsCurrent && !($this->_receiverIsCurrent)())) {
+        if (!$this->eligible() || !$this->_receiverCurrent()) {
             return 'stopped';
         }
         ($this->_seams['record'])(

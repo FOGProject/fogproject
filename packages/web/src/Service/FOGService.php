@@ -1965,11 +1965,23 @@ abstract class FOGService extends FOGBase
             }
             $removeDir = '/' . trim($destination['ftppath'] ?? $StorageNode->{$pathField}, '/') . '/';
             if ($destination['managed'] ?? false) {
+                // The alias is "/" for an FTP account whose root is the pool.
+                $alias = rtrim($removeDir, '/') ?: '/';
                 $effective = self::$FOGFTP->realDir($removeDir);
-                if (!in_array($effective, [rtrim($removeDir, '/'), rtrim($destination['path'], '/')], true)
-                    || !self::$FOGFTP->exists($removeDir . '.mntcheck')
+                $reason = null;
+                if (false !== $effective
+                    && !in_array($effective, [$alias, rtrim($destination['path'], '/') ?: '/'], true)
                 ) {
-                    $refuseValue((int)$StorageNode->id, $nodename, _('The assigned storage pool is unavailable'));
+                    $reason = sprintf(
+                        _('FOG expected the storage pool folder %1$s, but the server reported %2$s'),
+                        addcslashes($alias, "\0..\37\177"),
+                        addcslashes($effective, "\0..\37\177")
+                    );
+                } elseif (false === $effective || !self::$FOGFTP->exists($removeDir . '.mntcheck')) {
+                    $reason = _('The assigned storage pool is unavailable');
+                }
+                if (null !== $reason) {
+                    $refuseValue((int)$StorageNode->id, $nodename, $reason);
                     continue;
                 }
             }

@@ -171,6 +171,14 @@ class ImagePull extends FOGBase
      */
     private $_roots = [];
     /**
+     * The receiver roots chunkSources() found in this pass: "node:image" =>
+     * root, null when it cannot be used. It only picks chunk folders. A move
+     * or a record must ask receiverRoot() again.
+     *
+     * @var array
+     */
+    private $_chunkRoots = [];
+    /**
      * The storage account, or null when there is none.
      *
      * @var array|null
@@ -287,10 +295,16 @@ class ImagePull extends FOGBase
     {
         $this->_passStart = $this->now();
         $this->_roots = [];
-        // The sweep runs once for each storage root, after both passes, and
-        // on an exception too (a database error in record(), say): it
-        // empties every .fog-pull/<id> but a kept one, and a child still
-        // running is killed first.
+        $this->_chunkRoots = [];
+        // The images whose receiver cannot be resolved now. Any root can hold
+        // their staged files, so every sweep of this pass keeps them.
+        $unplaced = [];
+        $complete = false;
+        // The sweep runs once for each storage root, after both passes. It
+        // empties every .fog-pull/<id> but a kept one. After an exception (a
+        // database error in record(), say) the keep lists are not complete,
+        // so it does not run, and the next good pass cleans up. A child still
+        // running is killed in both cases.
         try {
             foreach ($nodes as $node) {
                 $this->noteRoot($node);
@@ -299,6 +313,7 @@ class ImagePull extends FOGBase
                     try {
                         $receiver = $this->_receiver($node, (int)$imageID);
                     } catch (\RuntimeException $error) {
+                        $unplaced[] = (int)$imageID;
                         continue;
                     }
                     $this->noteRoot($receiver);
@@ -310,16 +325,20 @@ class ImagePull extends FOGBase
             if (!$this->_timeUp()) {
                 $this->remotePass();
             }
+            $complete = true;
         } finally {
             $this->_killChild();
-            foreach ($this->_roots as $root => $entry) {
+            if (!$complete) {
+                $this->_line(_('The image pull pass stopped early. The cleanup of the staged files was skipped.'));
+            }
+            foreach ($complete ? $this->_roots : [] as $root => $entry) {
                 try {
                     $keep = $this->remoteKeep((string)$root);
                 } catch (\RuntimeException $error) {
                     $this->_line(_('The staged pulls could not be checked. The cleanup was skipped.'));
                     continue;
                 }
-                $this->sweep($entry['node'], array_merge($entry['keep'], $keep));
+                $this->sweep($entry['node'], array_merge($entry['keep'], $unplaced, $keep));
             }
         }
     }
@@ -587,14 +606,17 @@ class ImagePull extends FOGBase
         if ('' !== $refusal) {
             return $this->_failed($src, $name, $generation, $refusal, $started);
         }
+        // An engine change ends, and an unmounted pool comes back. Neither is
+        // a failure of the image: a Verified copy stays Verified, and a
+        // remote link tries again by itself.
         $refusal = ImagingEngine::stateRefusal($image['dataState'] ?? null);
         if ('' !== $refusal) {
-            return $this->_failed($src, $name, $generation, $refusal, $started);
+            return $this->_waiting($src, $name, $refusal);
         }
         try {
             $receiver = $this->_receiver($target, $imageID);
         } catch (\RuntimeException $error) {
-            return $this->_failed($src, $name, $generation, $error->getMessage(), $started);
+            return $this->_waiting($src, $name, $error->getMessage());
         }
         $this->noteRoot($receiver);
         $folder = ImageVerify::imageFolder((string)$receiver->ftppath, (string)$image['path']);
@@ -1017,6 +1039,23 @@ class ImagePull extends FOGBase
         return 'waiting';
     }
     /**
+     * Ends an image that cannot be pulled now, before any request. No result
+     * is recorded, and the next pass tries again.
+     *
+     * @param ImagePullSource $src    The source.
+     * @param string          $name   The image name, escaped.
+     * @param string          $reason Why, one line.
+     *
+     * @return string waiting
+     */
+    private function _waiting(ImagePullSource $src, string $name, string $reason): string
+    {
+        $message = sprintf(_('Waiting: %s'), addcslashes($reason, "\0..\37\177"));
+        $src->waiting($message);
+        $this->_line(sprintf(_('Image %1$s: %2$s'), $name, $message));
+        return 'waiting';
+    }
+    /**
      * Starts the child once more to remove every <ftppath>/.fog-pull/<id>
      * folder not in $keep.
      *
@@ -1199,15 +1238,32 @@ class ImagePull extends FOGBase
             if (null === $row || '' !== ImagingEngine::stateRefusal($row['dataState'] ?? null)) {
                 continue;
             }
-            try {
-                if ($this->receiverRoot($node, (int)$other) === (string)$node->ftppath) {
-                    $add((string)$row['path']);
-                }
-            } catch (\RuntimeException $error) {
-                continue;
+            if ($this->_chunkRoot($node, (int)$other) === (string)$node->ftppath) {
+                $add((string)$row['path']);
             }
         }
         return $out;
+    }
+    /**
+     * The receiver root of another image, looked up once for each pass. Each
+     * pulled image asks for all the others, and one lookup runs findmnt.
+     *
+     * @param object $node    The record that pulls.
+     * @param int    $imageID The other image.
+     *
+     * @return string|null null when the root cannot be used
+     */
+    private function _chunkRoot($node, int $imageID): ?string
+    {
+        $key = (int)$node->id . ':' . $imageID;
+        if (!array_key_exists($key, $this->_chunkRoots)) {
+            try {
+                $this->_chunkRoots[$key] = $this->receiverRoot($node, $imageID);
+            } catch (\RuntimeException $error) {
+                $this->_chunkRoots[$key] = null;
+            }
+        }
+        return $this->_chunkRoots[$key];
     }
     /**
      * The real path of the installed ImageChunker.php for the child to

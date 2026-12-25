@@ -293,6 +293,22 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         );
     }
     /**
+     * The link stays pulling (or moving) and shows the reason.
+     *
+     * @param string $message Why, one line.
+     *
+     * @return void
+     */
+    public function waiting(string $message): void
+    {
+        RemotePull::set(
+            'remoteImages',
+            'riID',
+            (int)$this->_link['riID'],
+            ['riMessage' => mb_substr($message, 0, 1000)]
+        );
+    }
+    /**
      * The index and the applied size of the grant's image row, for a WIM
      * image (#3577). The source says them, so the pulled file is checked for
      * them.
