@@ -27,6 +27,7 @@ use FOG\Managers\BootPinManager;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Service\RemotePull;
+use FOG\Util\ImageEngineChange;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
@@ -320,6 +321,93 @@ final class RouteImages extends FOGBase
         return ['id' => $newID];
     }
     /**
+     * Tells if the imaging engine of one image can change, and everything
+     * that stops it (#3691). It changes nothing, so a refused preview is an
+     * answer and not an error.
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imageEngine($id)
+    {
+        self::_scopedImage($id);
+        // As the page does (ImageManagement::enginepreviewPost()).
+        try {
+            $body = ImageEngineChange::preview((int)$id);
+        } catch (\Exception $e) {
+            throw self::_refusal('imageengine', $e);
+        }
+        // The dialog of the page needs the name. A client has the image.
+        unset($body['name']);
+
+        return $body;
+    }
+    /**
+     * Changes the imaging engine of one image that has no data. It needs the
+     * token of imageEngine(), so it refuses an image that changed after it.
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imageEngineChange($id)
+    {
+        // Before the body: the answer of an image out of scope.
+        $Image = self::_scopedImage($id);
+        $given = RouteRequest::_requestObject();
+        foreach ([
+            'engine' => _('Imaging engine must be partclone or wim.'),
+            'token' => _('token must be the text that the preview gave.')
+        ] as $field => $text) {
+            if (!is_string($given->{$field} ?? null)) {
+                throw RouteProblem::coded(
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    'imageengine.bad_request',
+                    $text
+                );
+            }
+        }
+        // As the page does (ImageManagement::changeenginePost()).
+        try {
+            $body = ImageEngineChange::change((int)$id, $given->engine, $given->token);
+        } catch (\Exception $e) {
+            throw self::_refusal('imageengine', $e);
+        }
+        Audit::record(
+            ImageEngineChange::auditRow(
+                (int)$id,
+                (string)$Image->get('name'),
+                $body['from'],
+                $body['engine']
+            )
+        );
+
+        return $body;
+    }
+    /**
+     * One image, when the caller may see it. An image out of scope and a
+     * missing one get the same answer on v1 and v2.
+     *
+     * @param int $id the image
+     *
+     * @throws RouteProblem
+     *
+     * @return Image
+     */
+    private static function _scopedImage($id): Image
+    {
+        Authorization::assertApiObjectScope('image', (int)$id);
+        $Image = new Image((int)$id);
+        if (!$Image->isValid()) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('image')
+            );
+        }
+        return $Image;
+    }
+    /**
      * Asks for one archived generation to be restored as a new image.
      *
      * The new image is disabled until the service has rebuilt and checked
@@ -424,9 +512,10 @@ final class RouteImages extends FOGBase
         return $body;
     }
     /**
-     * The answer for a refusal of ImageGenerations or WimImport: its
-     * exception code is the status. A 400 (Image::save() refusing the derived
-     * name or path) stays a 400.
+     * The answer for a refusal of ImageGenerations, WimImport or
+     * ImageEngineChange: its exception code is the status. A 400
+     * (Image::save() refusing the derived name or path, or an engine that FOG
+     * does not know) stays a 400.
      *
      * @param string     $prefix the first part of the problem code
      * @param \Exception $e      the refusal

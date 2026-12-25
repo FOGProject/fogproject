@@ -3464,8 +3464,8 @@ class OpenAPI extends FOGBase
                     'description' => 'The imaging engine of the image: '
                         . 'partclone or wim. It is set when the image is '
                         . 'created. A PUT that names a different engine is '
-                        . 'refused with a 400. Only the web page of the '
-                        . 'image can change it, while the image has no data. '
+                        . 'refused with a 400. POST /image/{id}/engine '
+                        . 'changes it when the image has no data. '
                         . 'Any other value is refused with a 400. An image '
                         . 'created without it uses partclone. A wim image '
                         . 'is captured and deployed through WinPE: only a '
@@ -4742,6 +4742,8 @@ class OpenAPI extends FOGBase
             'imagewim' => 'GetWim',
             'imagewimimport' => 'ImportWim',
             'imagewimedition' => 'CreateWimEdition',
+            'imageengine' => 'GetEngineChange',
+            'imageenginechange' => 'ChangeEngine',
             'imagegenerations' => 'ListGenerations',
             'imagerestore' => 'RestoreGeneration',
             'imagegenerationdelete' => 'DeleteGeneration',
@@ -4819,6 +4821,8 @@ class OpenAPI extends FOGBase
             'imagewim' => 'Image',
             'imagewimimport' => 'Image',
             'imagewimedition' => 'Image',
+            'imageengine' => 'Image',
+            'imageenginechange' => 'Image',
             'imagegenerations' => 'Image',
             'imagerestore' => 'Image',
             'imagegenerationdelete' => 'Image',
@@ -6585,6 +6589,18 @@ class OpenAPI extends FOGBase
         );
     }
     /**
+     * The schema of an imaging engine, in a body of the two engine routes.
+     *
+     * @return array
+     */
+    private static function _engineSchema()
+    {
+        return [
+            'type' => 'string',
+            'enum' => [ImagingEngine::PARTCLONE, ImagingEngine::WIM]
+        ];
+    }
+    /**
      * The optional request body of the two boot PIN routes.
      *
      * @param bool $unattended True for the image route, which adds the
@@ -7909,6 +7925,116 @@ class OpenAPI extends FOGBase
                         _('The image has no data: its imaging engine was changed. Nothing was requested.')
                     ) : []),
                     [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/engine' => [
+                'get' => self::_op(
+                    '',
+                    'imageengine',
+                    _('Check if the imaging engine of an image can change'),
+                    _('Asks every enabled storage node if it holds data of '
+                        . 'the image, and changes nothing. A refused check is '
+                        . 'a 200 too: `allowed` is false, `token` is empty '
+                        . 'and `refusals` says why. Send the `token` with '
+                        . '`POST /image/{id}/engine`. Needs image.edit, '
+                        . 'because it opens an SSH session to each storage '
+                        . 'node.'),
+                    [
+                        '200' => [
+                            'description' => _('The answer of the check.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'from' => self::_engineSchema(),
+                                    'to' => self::_engineSchema(),
+                                    'allowed' => ['type' => 'boolean'],
+                                    'token' => [
+                                        'type' => 'string',
+                                        'description' => _('Identifies the state that the preview saw. Send it with the change. Do not parse it.')
+                                    ],
+                                    'refusals' => [
+                                        'type' => 'array',
+                                        'description' => _('Everything that stops the change.'),
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'code' => [
+                                                    'type' => 'string',
+                                                    'description' => _('A client must accept a code it does not know.')
+                                                ],
+                                                'text' => ['type' => 'string']
+                                            ]
+                                        ]
+                                    ],
+                                    'warnings' => [
+                                        'type' => 'array',
+                                        'description' => _('What to check before the next capture. A warning stops nothing.'),
+                                        'items' => ['type' => 'string']
+                                    ],
+                                    'schedules' => [
+                                        'type' => 'array',
+                                        'description' => _('The names of the active schedules that cannot run with the new engine.'),
+                                        'items' => ['type' => 'string']
+                                    ],
+                                    'notChecked' => [
+                                        'type' => 'array',
+                                        'description' => _('The disabled storage nodes that FOG did not check. '
+                                            . 'Old files can still be there. Delete them before you enable the node again.'),
+                                        'items' => ['type' => 'string']
+                                    ]
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('This version of FOG does not know the imaging engine of the image.')
+                    ),
+                    [self::_idParameter()]
+                ),
+                'post' => self::_op(
+                    '',
+                    'imageenginechange',
+                    _('Change the imaging engine of an image that has no data'),
+                    _('Stores the new engine, resets the capture settings to '
+                        . 'their defaults, revokes the boot PINs of the image, '
+                        . 'ends its open transfers and raises its generation. '
+                        . 'Then the image waits for data: capture it, or '
+                        . 'import a WIM file, before you deploy it. Every '
+                        . 'check of `GET /image/{id}/engine` runs again. '
+                        . 'Needs image.edit.'),
+                    [
+                        '200' => [
+                            'description' => _('The engine is changed.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'engine' => self::_engineSchema(),
+                                    'from' => self::_engineSchema(),
+                                    'generation' => ['type' => 'integer']
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The image has data or is in use, it already has this engine, or it changed after the preview. '
+                            . '`error` holds every reason.')
+                    ),
+                    [self::_idParameter()],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['engine', 'token'],
+                            'properties' => [
+                                'engine' => self::_engineSchema() + ['description' => _('The new engine.')],
+                                'token' => [
+                                    'type' => 'string',
+                                    'minLength' => 1,
+                                    'description' => _('The `token` of the `GET /image/{id}/engine` answer.')
+                                ]
+                            ]
+                        ]]]
+                    ]
                 )
             ],
             '/image/{id}/wim' => [

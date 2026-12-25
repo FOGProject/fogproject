@@ -88,6 +88,13 @@ final class V2OpenAPI extends FOGBase
             'shutdown' => 'Shut down after deploy. It applies to Deploy by Hardware Model on the boot '
                 . 'menu only, not to the tasks of registered hosts.',
         ],
+        'image' => [
+            'engine' => 'The imaging engine of the image. It is set when the image is created, and an image '
+                . 'created without it uses partclone. A PUT or a PATCH that names a different engine is '
+                . 'refused with a 400. The action change-engine changes it when the image has no data. A wim '
+                . 'image is captured and deployed through WinPE: only a unicast deploy or capture of a '
+                . 'registered host, with no firmware-first step.',
+        ],
         'plugin' => [
             'icon' => 'The icon the plugin declares: Font Awesome classes, such as `fas fa-plug fa-fw`, or the '
                 . 'address of an image. It is null when there is none.',
@@ -382,6 +389,7 @@ final class V2OpenAPI extends FOGBase
             'removeAgentSeat' => 'AgentSeatRemoval',
             'importWim' => 'ImageWimImport',
             'createWimEdition' => 'ImageWimEditionCreate',
+            'changeEngine' => 'ImageEngineChange',
         ];
         if (isset($bodies[$op])) {
             $operation['requestBody'] = [
@@ -463,6 +471,8 @@ final class V2OpenAPI extends FOGBase
             'readWim' => 'List the editions of the WIM file in the folder of an image.',
             'importWim' => 'Import one index of the WIM file in the folder of an image.',
             'createWimEdition' => 'Make another image from the WIM file of an image.',
+            'previewEngine' => 'Check if the imaging engine of an image can change.',
+            'changeEngine' => 'Change the imaging engine of an image that has no data.',
             'install' => 'Install a plugin.',
             'rotateSecret' => 'Make a new signing secret for a webhook.',
             'approve' => 'Approve the sign-up of an agent.',
@@ -607,6 +617,14 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'createWimEdition':
                 $out = ['201' => ['description' => 'The new image.', 'content' => $ref('ImageWimEditionCreated')]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'previewEngine':
+                $out = ['200' => ['description' => 'The answer of the check. A refused check is a 200 too.', 'content' => $ref('ImageEnginePreview')]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'changeEngine':
+                $out = ['200' => ['description' => 'The engine is changed.', 'content' => $ref('ImageEngineChanged')]];
                 array_push($errors, '400', '404', '409');
                 break;
             case 'install':
@@ -1351,6 +1369,8 @@ final class V2OpenAPI extends FOGBase
     {
         $text = ['type' => 'string'];
         $textOrNull = ['type' => 'string', 'nullable' => true];
+        // The enum of the field `engine` of an image.
+        $engine = ['$ref' => '#/components/schemas/ImageEngine'];
 
         return [
             'PeerExportVersion' => ['type' => 'integer', 'enum' => [V2PeerExport::VERSION]],
@@ -1451,6 +1471,41 @@ final class V2OpenAPI extends FOGBase
             'ImageWimEditionCreated' => self::_object(
                 ['id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The id of the new image.']],
                 ['id']
+            ),
+            'ImageEnginePreview' => self::_object(
+                [
+                    'from' => $engine + ['description' => 'The engine of the image now.'],
+                    'to' => $engine + ['description' => 'The engine after the change.'],
+                    'allowed' => ['type' => 'boolean', 'description' => 'Whether the engine can change now.'],
+                    'token' => $text + ['description' => 'Identifies the state that the preview saw. Send it with the change. Do not parse it. Empty when `allowed` is false.'],
+                    'refusals' => ['type' => 'array', 'description' => 'Everything that stops the change.', 'items' => ['$ref' => '#/components/schemas/ImageEngineRefusal']],
+                    'warnings' => ['type' => 'array', 'description' => 'What to check before the next capture. A warning stops nothing.', 'items' => $text],
+                    'schedules' => ['type' => 'array', 'description' => 'The names of the active schedules that cannot run with the new engine.', 'items' => $text],
+                    'notChecked' => ['type' => 'array', 'description' => 'The disabled storage nodes that FOG did not check. Old files can still be there. Delete them before you enable the node again.', 'items' => $text],
+                ],
+                ['from', 'to', 'allowed', 'token', 'refusals', 'warnings', 'schedules', 'notChecked']
+            ),
+            'ImageEngineRefusal' => self::_object(
+                [
+                    'code' => $text + ['description' => 'The kind of the refusal. A client must accept a code it does not know.', 'example' => 'protected'],
+                    'text' => $text + ['description' => 'What stops the change, and what to do.'],
+                ],
+                ['code', 'text']
+            ),
+            'ImageEngineChange' => self::_object(
+                [
+                    'engine' => $engine + ['description' => 'The new engine.'],
+                    'token' => $text + ['minLength' => 1, 'description' => 'The `token` of the preview-engine answer. The change is refused with a 409 when the image or a storage node changed after the preview.'],
+                ],
+                ['engine', 'token']
+            ),
+            'ImageEngineChanged' => self::_object(
+                [
+                    'engine' => $engine + ['description' => 'The engine of the image now.'],
+                    'from' => $engine + ['description' => 'The engine before the change.'],
+                    'generation' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The new generation of the image.'],
+                ],
+                ['engine', 'from', 'generation']
             ),
             'OpenApiDocument' => ['type' => 'object', 'description' => 'An OpenAPI 3.1 document.'],
             'SnapinFilesUpload' => self::_object(
