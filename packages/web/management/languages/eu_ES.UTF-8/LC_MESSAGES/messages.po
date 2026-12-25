@@ -1075,6 +1075,9 @@ msgstr ""
 msgid "A dead or delivered delivery goes back to pending with 0 attempts, due now. The sender sends it on its next pass."
 msgstr ""
 
+msgid "A delete that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is deleted."
+msgstr ""
+
 msgid "A deleted version has no content to restore."
 msgstr ""
 
@@ -2654,6 +2657,16 @@ msgid "An alias points at a host record of this page, or at the name of the FOG 
 msgstr ""
 
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
+msgstr ""
+
+#, fuzzy
+msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+msgid "An edit that sets `apionly` or `authsource` answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr ""
+
+msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
 msgstr ""
 
 msgid "An empty list is every event."
@@ -15219,12 +15232,6 @@ msgstr "Drucker-Update fehlgeschlagen!"
 msgid "Removing the password failed!"
 msgstr "Drucker-Update fehlgeschlagen!"
 
-msgid "Removing this group would leave no user with administrator access."
-msgstr ""
-
-msgid "Removing this role would leave no user with administrator access."
-msgstr ""
-
 #, fuzzy
 msgid "Rename"
 msgstr "Benutzername"
@@ -18617,6 +18624,9 @@ msgstr "Task-Typ ist nicht gültig"
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
+msgid "The API-only setting must be 0 or 1."
+msgstr ""
+
 msgid "The CA certificate path is too long (255 characters max)"
 msgstr ""
 
@@ -21427,9 +21437,6 @@ msgid "This cannot be undone."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "This cannot be undone. Every token the client issued is deleted with it."
-msgstr ""
-
-msgid "This change would leave no user with administrator access."
 msgstr ""
 
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."
