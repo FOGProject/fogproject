@@ -56,19 +56,6 @@ class FOGSSH
      */
     const MOUNTINFO_MAX_BYTES = 1048576;
     /**
-     * The most that _bannerArrives() reads while it waits for the banner.
-     *
-     * @var int
-     */
-    const BANNER_MAX_BYTES = 65536;
-    /**
-     * How long one banner from a node stands for the next connect() in this
-     * process. See _bannerArrives().
-     *
-     * @var int
-     */
-    const BANNER_REUSE_SECONDS = 2;
-    /**
      * The default data layout
      *
      * @var array
@@ -78,8 +65,8 @@ class FOGSSH
         'username' => '',
         'password' => '',
         'port' => 22,
-        // Seconds for the banner check in connect(), and for the TCP
-        // connection of ssh2_connect(). The port test uses the same 30.
+        // Seconds ssh2_connect() waits for the TCP connection; the port
+        // test uses the same 30.
         'timeout' => 30,
         'usekey' => true,
     ];
@@ -117,12 +104,6 @@ class FOGSSH
      * @var string
      */
     private $_authMethod = '';
-    /**
-     * When each node last sent its banner: target => hrtime() seconds.
-     *
-     * @var array
-     */
-    private static $_bannerSeen = [];
     /**
      * Copy connection settings without sharing the original client's session.
      *
@@ -328,33 +309,22 @@ class FOGSSH
                     _('The PHP ssh2 extension is not loaded')
                 );
             }
-            // A node with no banner fails the same way as a failed
-            // ssh2_connect().
-            $this->_link = false;
-            if ($this->_bannerArrives($host, $port)) {
-                // ssh2_connect() takes no limit of its own: it uses
-                // default_socket_timeout for the TCP connection. Set it for
-                // this call only, so other streams in the request keep their
-                // value.
-                $oldTimeout = ini_set(
-                    'default_socket_timeout',
-                    (string)$this->data['timeout']
-                );
-                try {
-                    // ext-ssh2 takes an IPv6 address without brackets only.
-                    $this->_link = ssh2_connect(
-                        trim((string)$host, '[]'),
-                        $port
-                    );
-                } finally {
-                    if ($oldTimeout !== false) {
-                        ini_set('default_socket_timeout', $oldTimeout);
-                    }
+            // ssh2_connect() takes no limit of its own: it uses
+            // default_socket_timeout for the TCP connection. Set it for this
+            // call only, so other streams in the request keep their value.
+            $oldTimeout = ini_set(
+                'default_socket_timeout',
+                (string)$this->data['timeout']
+            );
+            try {
+                // ext-ssh2 takes an IPv6 address without brackets only.
+                $this->_link = ssh2_connect(trim((string)$host, '[]'), $port);
+            } finally {
+                if ($oldTimeout !== false) {
+                    ini_set('default_socket_timeout', $oldTimeout);
                 }
             }
             if ($this->_link === false) {
-                // Ask this node for its banner again next time.
-                unset(self::$_bannerSeen[self::_bannerTarget($host, $port)]);
                 trigger_error(_('SSH Connection Failed'), E_USER_NOTICE);
                 $this->ssherror($this->data);
             }
@@ -368,96 +338,6 @@ class FOGSSH
             return false;
         }
         return $this;
-    }
-    /**
-     * The address the banner check opens, and the key it remembers.
-     *
-     * @param string $host the node, IPv6 with or without brackets
-     * @param int    $port the SSH port
-     *
-     * @return string
-     */
-    private static function _bannerTarget($host, $port)
-    {
-        return 'tcp://' . FOGCore::urlHost($host) . ':' . (int)$port;
-    }
-    /**
-     * Whether the node sends an SSH banner within the declared timeout.
-     *
-     * ssh2_connect() waits for the banner without a limit, and ext-ssh2 has
-     * no setting for it: ssh2_set_timeout() needs the session that
-     * ssh2_connect() returns. So a plain socket asks first. RFC 4253 section
-     * 4.2 lets a server send other lines before the banner.
-     *
-     * Known limit: a node that sends the banner and then stops still holds
-     * ssh2_connect(). So does a node that stops answering less than
-     * BANNER_REUSE_SECONDS after its last banner, because no new check runs.
-     *
-     * sshd (OpenSSH 9.8 and later) counts each such connection against the
-     * source address, and refuses that address after about 16 quick ones.
-     * The penalty of one is 1 second. FileDeleter connects once for each
-     * queued file. So a banner stands for BANNER_REUSE_SECONDS, and a loop in
-     * one process checks more slowly than the penalty runs out.
-     *
-     * @param string $host the node, IPv6 with or without brackets
-     * @param int    $port the SSH port
-     *
-     * @return bool
-     */
-    protected function _bannerArrives($host, $port)
-    {
-        $target = self::_bannerTarget($host, $port);
-        $now = hrtime(true) / 1e9;
-        if (isset(self::$_bannerSeen[$target])
-            && $now - self::$_bannerSeen[$target] < self::BANNER_REUSE_SECONDS
-        ) {
-            return true;
-        }
-        $timeout = (float)$this->data['timeout'];
-        $deadline = $now + $timeout;
-        $socket = @stream_socket_client($target, $errno, $errstr, $timeout);
-        if (false === $socket) {
-            return false;
-        }
-        stream_set_blocking($socket, false);
-        $buffer = '';
-        $total = 0;
-        $found = false;
-        while (!$found && $total < self::BANNER_MAX_BYTES) {
-            $left = (int)(($deadline - hrtime(true) / 1e9) * 1e6);
-            $read = [$socket];
-            $write = $except = null;
-            if ($left <= 0
-                || !@stream_select(
-                    $read,
-                    $write,
-                    $except,
-                    intdiv($left, 1000000),
-                    $left % 1000000
-                )
-            ) {
-                break;
-            }
-            $chunk = (string)fread($socket, 1024);
-            if ('' === $chunk) {
-                // Readable with nothing to read: the node closed.
-                break;
-            }
-            $total += strlen($chunk);
-            $buffer .= $chunk;
-            while (false !== ($end = strpos($buffer, "\n"))) {
-                if (0 === strncmp($buffer, 'SSH-', 4)) {
-                    $found = true;
-                    break;
-                }
-                $buffer = substr($buffer, $end + 1);
-            }
-        }
-        fclose($socket);
-        if ($found) {
-            self::$_bannerSeen[$target] = hrtime(true) / 1e9;
-        }
-        return $found;
     }
     /**
      * Connects to the TFTP host as the storage account.
