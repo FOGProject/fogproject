@@ -57,6 +57,33 @@ class ImagePullNodeSource implements ImagePullSource
      * @var array
      */
     private $_seams;
+
+    /** @var callable|null */
+    private $_receiverIsCurrent = null;
+
+    /** Check the receiver placement after the live eligibility check. */
+    public function setReceiverCheck(callable $isCurrent): void
+    {
+        $this->_receiverIsCurrent = $isCurrent;
+    }
+    /**
+     * Whether the pull still writes to the image's selected pool. A pool that
+     * cannot be read now is a no: a throw would end the pass for every image.
+     * A database error is a no too (a PDOException is a RuntimeException).
+     *
+     * @return bool
+     */
+    private function _receiverCurrent(): bool
+    {
+        if (null === $this->_receiverIsCurrent) {
+            return true;
+        }
+        try {
+            return (bool)($this->_receiverIsCurrent)();
+        } catch (\RuntimeException $error) {
+            return false;
+        }
+    }
     /**
      * Builds the source of one image.
      *
@@ -202,6 +229,17 @@ class ImagePullNodeSource implements ImagePullSource
     {
     }
     /**
+     * Nothing to write: the row of the node keeps its last result, and the
+     * log has the reason.
+     *
+     * @param string $message Why, one line.
+     *
+     * @return void
+     */
+    public function waiting(string $message): void
+    {
+    }
+    /**
      * A node copies the master's files of the same image, so there is no
      * index from another server to check.
      *
@@ -217,11 +255,18 @@ class ImagePullNodeSource implements ImagePullSource
      *
      * @param bool $changes True when the move changes the image folder.
      *
-     * @return bool true
+     * @return bool false when the image is not eligible any more, such as
+     *              when FOG changes its engine (#3643)
      */
     public function beforeMove(bool $changes): bool
     {
-        // Nothing to move and nothing to delete: no row, no gate.
+        // The state is read again before anything is written: FOG deletes the
+        // files of an image whose engine it changes, and no file may come in
+        // (#3806). A read that fails is not eligible, so it refuses too.
+        if (!$this->eligible() || !$this->_receiverCurrent()) {
+            return false;
+        }
+        // Nothing to move and nothing to delete: no row.
         if ($changes) {
             ($this->_seams['record'])(
                 $this->_imageID,
@@ -242,7 +287,7 @@ class ImagePullNodeSource implements ImagePullSource
      */
     public function done(int $generation, array $files, array $stats): string
     {
-        if (!$this->eligible()) {
+        if (!$this->eligible() || !$this->_receiverCurrent()) {
             return 'stopped';
         }
         ($this->_seams['record'])(
@@ -305,7 +350,7 @@ class ImagePullNodeSource implements ImagePullSource
      */
     private function _fail(string $result, string $message, int $generation, int $started): string
     {
-        if (!$this->eligible()) {
+        if (!$this->eligible() || !$this->_receiverCurrent()) {
             return 'stopped';
         }
         ($this->_seams['record'])(

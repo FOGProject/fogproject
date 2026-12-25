@@ -29,6 +29,7 @@ use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareModel;
 use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\HardwareModelImageAssociation;
+use FOG\Items\HardwareModelRule;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\NodeAddress;
@@ -1141,6 +1142,8 @@ final class RouteEntityDelete extends FOGBase
             // locked, so a member added after the request was read counts.
             'group' => [Group::class, 'assertDeleteInScope'],
             'image' => static function (array $ids) {
+                // An image that FOG changes to the other engine stays (#3643).
+                Image::assertNoneChanging($ids);
                 self::assertNoneProtected('image', $ids);
                 // An image that holds the WIM file of others stays (#3571),
                 // unless this delete removes those too (#3730). The foreign
@@ -1269,6 +1272,10 @@ final class RouteEntityDelete extends FOGBase
             HardwareModel::dropOrphanRules($ids);
         } elseif ('hardwaremanufacturer' === $classname) {
             HardwareManufacturer::dropOrphanAliases($ids);
+        }
+        // Both take rules out of the list (#3829).
+        if (in_array($classname, ['hardwaremodel', 'hardwaremodelrule'], true)) {
+            HardwareModelRule::settleOrder();
         }
         if (null !== $catchAllDeleted) {
             Site::auditCatchAllDeleted($catchAllDeleted);

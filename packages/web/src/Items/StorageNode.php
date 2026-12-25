@@ -1048,28 +1048,7 @@ class StorageNode extends FOGController
      */
     protected function loadUsedtasks()
     {
-        // explode() always returns at least one element -- on an unset or
-        // blank setting it returns [''] -- so the old `count($used) < 1`
-        // guard could never be true and this fallback had never run. Which
-        // is just as well: TaskType::DEPLOY_CAPTURE does not exist, so
-        // reaching it would have been fatal. 1/15/17 is what the setting
-        // ships as (schema step 142) and what StorageGroup falls back to.
-        $used = array_values(
-            array_filter(
-                explode(',', (string) self::getSetting('FOG_USED_TASKS')),
-                static function ($taskTypeId) {
-                    return trim($taskTypeId) !== '';
-                }
-            )
-        );
-        if (count($used) < 1) {
-            $used = [
-                TaskType::DEPLOY,
-                TaskType::DEPLOY_DEBUG,
-                TaskType::DEPLOY_NO_SNAPINS
-            ];
-        }
-        $this->set('usedtasks', $used);
+        $this->set('usedtasks', TaskType::slotIDs());
     }
     /**
      * Gets this node's used count.
@@ -1124,14 +1103,14 @@ class StorageNode extends FOGController
      * A task takes one slot on the node it records, except a multicast task.
      * A multicast SESSION takes ONE slot, on the master node of the session's
      * storage group, whatever number of hosts it serves:
-     *   - The per-task count leaves MULTICAST out of its type list. A
+     *   - The per-task count leaves the multicast types out of its list. A
      *     queued multicast task made for one host carries the group's optimal
      *     node until check-in rewrites it to the master, and counting the
      *     tasks would add one slot per host besides.
      *   - The sessions are found from the multicast tasks of ALL nodes, then
      *     counted once each (DISTINCT msID), when this node is the master of
-     *     the session's group. Only when Multicast is one of the used task
-     *     types (FOG_USED_TASKS); it is not by default.
+     *     the session's group. Only when a multicast type is one of the used
+     *     task types (FOG_USED_TASKS); none is by default.
      *   - A session pinned to a site node (msNodeID, #2892) counts on that
      *     node instead, and not on the master of its group.
      *
@@ -1141,26 +1120,19 @@ class StorageNode extends FOGController
      */
     private function _slotCount($states)
     {
-        $usedtasks = $this->get('usedtasks');
-        $taskTypes = array_values(
-            array_filter(
-                $usedtasks,
-                static function ($typeID) {
-                    return (int)$typeID !== TaskType::MULTICAST;
-                }
-            )
-        );
+        $multicast = array_intersect((array)$this->get('usedtasks'), TaskType::multicastIDs());
+        $taskTypes = array_diff((array)$this->get('usedtasks'), $multicast);
         // Node 0 would mean any node, so a node with no id has no tasks.
         $countTasks = (int)$this->get('id') > 0
             ? count(self::slotTasks($states, $taskTypes, (int)$this->get('id')))
             : 0;
-        if (!in_array(TaskType::MULTICAST, array_map('intval', (array)$usedtasks), true)
+        if (count($multicast) < 1
             || '1' !== (string)$this->get('isEnabled')
         ) {
             return $countTasks;
         }
         $isMaster = '1' === (string)$this->get('isMaster');
-        $taskids = array_column(self::slotTasks($states, [TaskType::MULTICAST]), 'taskID');
+        $taskids = array_column(self::slotTasks($states, $multicast), 'taskID');
         $msids = array_unique(
             (array)Route::getIds(
                 'multicastsessionassociation',
@@ -1213,7 +1185,7 @@ class StorageNode extends FOGController
      * The host of each unicast deploy that runs on this node now (#2506).
      *
      * One host id per in-progress task that records this node and has a
-     * deploy type. MULTICAST is left out: a session counts once, by its own
+     * deploy type. A multicast is left out: a session counts once, by its own
      * rate, through MulticastManager::runningDemands(). A task with no host
      * gives 0. No dedupe: each task is one transfer.
      *
@@ -1221,10 +1193,6 @@ class StorageNode extends FOGController
      */
     public function runningDeployHostIDs(): array
     {
-        // TaskType::DEPLOYTASKS is the list TaskType::isDeploy(true) returns.
-        $types = array_values(
-            array_diff(TaskType::DEPLOYTASKS, [TaskType::MULTICAST])
-        );
         return array_map(
             'intval',
             (array)Route::getIds(
@@ -1232,7 +1200,7 @@ class StorageNode extends FOGController
                 [
                     'stateID' => self::getProgressState(),
                     'storagenodeID' => $this->get('id'),
-                    'typeID' => $types
+                    'typeID' => TaskType::unicastDeployIDs()
                 ],
                 'hostID'
             )
@@ -1513,6 +1481,7 @@ class StorageNode extends FOGController
      * @param int    $groupId the node's group
      * @param string $ip      the node's address
      * @param string $path    the node's path for the type
+     * @param bool $collocatedGroups Include the other groups at the node's location.
      *
      * @return array rows of ['id' => int, 'name' => string, 'path' => string],
      *               the path as plainPath() gives it
@@ -1521,7 +1490,8 @@ class StorageNode extends FOGController
         string $type,
         int $groupId,
         string $ip,
-        string $path
+        string $path,
+        bool $collocatedGroups = true
     ): array {
         list($table, $id, $name, $file, $assoc, $item, $group) = 'image' === $type
             ? ['images', 'imageID', 'imageName', 'imagePath', 'imageGroupAssoc', 'igaImageID', 'igaStorageGroupID']
@@ -1530,7 +1500,7 @@ class StorageNode extends FOGController
         $statement = self::$DB->link()->prepare(
             "SELECT DISTINCT `o`.`$id`, `o`.`$name`, `o`.`$file` FROM `$table` `o` "
             . "LEFT JOIN `$assoc` `a` ON `a`.`$item` = `o`.`$id` "
-            . "WHERE $on IN (" . implode(',', self::groupsAt($type, $groupId, $ip, $path)) . ') '
+            . "WHERE $on IN (" . implode(',', $collocatedGroups ? self::groupsAt($type, $groupId, $ip, $path) : [$groupId]) . ') '
             . "ORDER BY `o`.`$id`"
         );
         $statement->execute();

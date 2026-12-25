@@ -32,6 +32,7 @@ use FOG\Service\NodeReportClient;
 use FOG\Service\NodeWrites;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\ImageChunker;
+use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
 
 /**
@@ -44,7 +45,7 @@ use FOG\Util\StoragePaths;
  *
  *  - 401 no token, a wrong token, or a task that is not live;
  *  - 503 the task's node record is not this machine, or the web server has no
- *    send path, or its send root is not the node's image path. FOS fails
+ *    send path, or the image's selected storage pool cannot be read. FOS fails
  *    closed (fos#252): a 503 fails the task like any other node-side
  *    failure. Only four empty content values from hostinfo mean NFS;
  *  - 403 an image id that is not the task's;
@@ -132,12 +133,13 @@ class ContentEndpoint extends FOGBase
      *                           and nodeid for a node request; kind and task
      *                           for a snapin download; task, path, offset,
      *                           size and sha256 for a capture upload
-     * @param array       $io    seams: rows, isLocal, liveStates, secret,
-     *                           now, pulls, storageNow, transferAllowed,
-     *                           snapinStates, snapinSecret, openSnapin,
-     *                           markSnapin, sendSnapin, log; for a capture
-     *                           upload method, length (the CONTENT_LENGTH
-     *                           text) and input (a reader of the body)
+     * @param array       $io    seams: rows, readPool, isLocal, liveStates,
+     *                           secret, now, pulls, storageNow,
+     *                           transferAllowed, snapinStates, snapinSecret,
+     *                           openSnapin, markSnapin, sendSnapin, log; for
+     *                           a capture upload method, length (the
+     *                           CONTENT_LENGTH text) and input (a reader of
+     *                           the body)
      * @param array       $peer  a node request's id, time and mac (the
      *                           X-FOG-Node-* headers) and addr (REMOTE_ADDR)
      *
@@ -223,7 +225,6 @@ class ContentEndpoint extends FOGBase
             sprintf('task %d', (int)$task['taskID']),
             $query,
             $io,
-            true,
             $archive
         );
     }
@@ -377,10 +378,12 @@ class ContentEndpoint extends FOGBase
      * The order of the answers, first match wins:
      *
      *  - 503 the node's record is not this machine, or the web server has no
-     *    send path, or its send root is not the node's image path;
+     *    send path;
      *  - 404 an operation that is not in $ops;
      *  - 403 an image id that is not $allowedImageID;
      *  - 404 no such image;
+     *  - 503 FOG changes the engine of the image, or its selected storage
+     *    pool cannot be read or has no send path (_readablePool());
      *  - then the manifest, or the file or index the request names.
      *
      * @param int      $nodeID         the node whose record must be this machine
@@ -392,7 +395,6 @@ class ContentEndpoint extends FOGBase
      * @param string   $who            the caller, for the send log
      * @param array    $query          the query string values: op, imageid, path
      * @param array    $io             the seams
-     * @param bool     $taskPlacement  use the task image's node-local placement
      * @param array|null $archive      the task-bound Ready source
      *
      * @return array
@@ -405,7 +407,6 @@ class ContentEndpoint extends FOGBase
         string $who,
         array $query,
         array $io,
-        bool $taskPlacement = false,
         ?array $archive = null
     ): array {
         $node = $io['rows'](
@@ -416,7 +417,6 @@ class ContentEndpoint extends FOGBase
         if (null === $node
             || !$io['isLocal'](trim((string)$node['ngmHostname']))
             || !ContentSender::available($archive['root'] ?? null)
-            || (!$taskPlacement && rtrim((string)$node['ngmRootPath'], '/') !== ContentSender::root())
         ) {
             return self::_text(503, 'unavailable');
         }
@@ -431,25 +431,17 @@ class ContentEndpoint extends FOGBase
             return self::_text(403, 'forbidden');
         }
         $image = $io['rows'](
-            'SELECT `imagePath`, `imageGeneration` FROM `images` '
+            'SELECT `imagePath`, `imageGeneration`, `imageDataState` FROM `images` '
             . 'WHERE `imageID` = :id',
             [':id' => (int)$imageID]
         )[0] ?? null;
         if (null === $image) {
             return self::_text(404, 'not found');
         }
-        $poolRoot = $archive['root'] ?? null;
-        if (null === $archive && $taskPlacement) {
-            try {
-                $poolRoot = $io['readPool']((int)$imageID, $nodeID);
-            } catch (\RuntimeException $e) {
-                self::logFault(sprintf('FOG content: %s: %s', $who, $e->getMessage()));
-                return self::_text(503, 'unavailable');
-            }
-            if (!ContentSender::available($poolRoot)) {
-                return self::_text(503, 'unavailable');
-            }
-        } elseif (null === $archive && !$io['usesLegacyRoot']((int)$imageID, $nodeID)) {
+        $poolRoot = null === $archive
+            ? self::_readablePool((int)$imageID, $nodeID, $image, $who, $io)
+            : ($archive['root'] ?? null);
+        if (null === $poolRoot) {
             return self::_text(503, 'unavailable');
         }
         if (null === $generation) {
@@ -466,7 +458,8 @@ class ContentEndpoint extends FOGBase
                 $path,
                 (string)$image['imagePath'],
                 $who,
-                $io
+                $io,
+                $poolRoot
             );
         }
         return self::_file(
@@ -577,11 +570,13 @@ class ContentEndpoint extends FOGBase
      *    IP literal, or it is not the source address; or nodeid is not the
      *    master of the node's group;
      *  - 503 the nodeid record is not this machine, or the web server has no
-     *    send path for its image path;
+     *    send path;
      *  - 404 an unknown operation;
      *  - 403 an image id that is not a number;
      *  - 404 no such image;
      *  - 403 the node does not pull this image (StorageNode::pullEligible());
+     *  - 503 FOG changes the engine of the image, or its selected storage
+     *    pool cannot be read or has no send path (_readablePool());
      *  - then the task path's rules: the manifest of the current generation,
      *    or a file it names.
      *
@@ -684,7 +679,6 @@ class ContentEndpoint extends FOGBase
         if (null === $node
             || !$io['isLocal'](trim((string)$node['ngmHostname']))
             || !ContentSender::available()
-            || rtrim((string)$node['ngmRootPath'], '/') !== ContentSender::root()
         ) {
             return self::_text(503, 'unavailable');
         }
@@ -697,7 +691,7 @@ class ContentEndpoint extends FOGBase
             return self::_text(403, 'forbidden');
         }
         $image = $io['rows'](
-            'SELECT `imagePath`, `imageGeneration` FROM `images` '
+            'SELECT `imagePath`, `imageGeneration`, `imageDataState` FROM `images` '
             . 'WHERE `imageID` = :id',
             [':id' => (int)$imageID]
         )[0] ?? null;
@@ -707,14 +701,15 @@ class ContentEndpoint extends FOGBase
         if (!$io['pulls']((int)$id, (int)$imageID)) {
             return self::_text(403, 'forbidden');
         }
-        if (!$io['usesLegacyRoot']((int)$imageID, (int)$nodeID)) {
+        $who = sprintf('node %d', (int)$id);
+        $poolRoot = self::_readablePool((int)$imageID, (int)$nodeID, $image, $who, $io);
+        if (null === $poolRoot) {
             return self::_text(503, 'unavailable');
         }
         $generation = (int)$image['imageGeneration'];
         if ('manifest' === $op) {
             return self::_manifest((int)$imageID, $generation, $io);
         }
-        $who = sprintf('node %d', (int)$id);
         if ('index' === $op) {
             return self::_index(
                 (int)$imageID,
@@ -722,7 +717,8 @@ class ContentEndpoint extends FOGBase
                 $path,
                 (string)$image['imagePath'],
                 $who,
-                $io
+                $io,
+                $poolRoot
             );
         }
         return self::_file(
@@ -731,8 +727,29 @@ class ContentEndpoint extends FOGBase
             $path,
             (string)$image['imagePath'],
             $who,
-            $io
+            $io,
+            $poolRoot
         );
+    }
+
+    /** Resolve an authorized Current read and confirm its web-server mapping. */
+    private static function _readablePool(
+        int $imageID,
+        int $nodeID,
+        array $image,
+        string $who,
+        array $io
+    ): ?string {
+        if ('' !== ImagingEngine::stateRefusal($image['imageDataState'] ?? null)) {
+            return null;
+        }
+        try {
+            $root = $io['readPool']($imageID, $nodeID);
+        } catch (\RuntimeException $error) {
+            self::logFault(sprintf('FOG content: %s: %s', $who, $error->getMessage()));
+            return null;
+        }
+        return ContentSender::available($root) ? $root : null;
     }
     /**
      * The X-FOG-Node-Mac of a node request. The node signs with it and the
@@ -800,7 +817,6 @@ class ContentEndpoint extends FOGBase
             'readPool' => static function (int $imageID, int $nodeID): string {
                 return StoragePaths::resolve(new Image($imageID), new StorageNode($nodeID), true)['path'];
             },
-            'usesLegacyRoot' => [StoragePaths::class, 'usesLegacyImageRoot'],
             'rows' => [ContentToken::class, 'rows'],
             'poolWrite' => [StoragePaths::class, 'assertPoolWrite'],
             'isLocal' => function (string $host): bool {
@@ -1229,9 +1245,8 @@ class ContentEndpoint extends FOGBase
     /**
      * The chunk index of one file the manifest names (op=index, node path
      * only). The checks of op=file come first, from the same helper. The
-     * index sits under ContentSender::root(), where ImageVerify builds it, and
-     * its header must carry the manifest's sha256 and size for the path, so a
-     * stale index is never served.
+     * index sits under the selected pool. Its header must carry the
+     * manifest's sha256 and size for the path, so a stale index is never served.
      *
      * @param int    $imageID    the image
      * @param int    $generation the image's current generation
@@ -1248,14 +1263,15 @@ class ContentEndpoint extends FOGBase
         string $path,
         string $imagePath,
         string $who,
-        array $io
+        array $io,
+        string $poolRoot
     ): array {
         $refused = sprintf('FOG content: could not send an index of %s', $who);
         $target = self::_target($imageID, $generation, $path, $imagePath, $refused, $io);
         if (isset($target['response'])) {
             return $target['response'];
         }
-        $root = ContentSender::root();
+        $root = $poolRoot;
         // Resolve the path once: the header is read from, and the send is
         // of, the same file.
         $idx = ImageChunker::indexPath($root, $target['folder'], $path);
@@ -1272,7 +1288,7 @@ class ContentEndpoint extends FOGBase
         ) {
             return self::_text(404, 'not found');
         }
-        if (!ContentSender::send($idx)) {
+        if (!ContentSender::send($idx, $poolRoot)) {
             self::logFault($refused);
             return self::_text(500, 'server error');
         }
@@ -1451,10 +1467,7 @@ class ContentEndpoint extends FOGBase
         // The capture test of TaskType::isCapture(): the two capture types,
         // or a type whose kernel arguments say so.
         $isCapture = in_array((int)$row['taskTypeID'], TaskType::CAPTURETASKS, true)
-            || 1 === preg_match(
-                '#type=(' . implode('|', TaskType::CAPTURETASKS) . '|up)#i',
-                (string)$row['ttKernelArgs']
-            );
+            || 1 === preg_match(TaskType::CAPTUREPATTERN, (string)$row['ttKernelArgs']);
         if (!$isCapture) {
             return $unauthorized;
         }

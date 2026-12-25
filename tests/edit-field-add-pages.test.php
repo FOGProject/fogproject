@@ -122,9 +122,10 @@ const PINNED = [
     // for the cleanBootEntries checkbox row (#3567) and for the wimRecovery
     // checkbox row (#3578): with the new row cut out, both pages still give
     // the pins from before that row. Then again because the allowRemotePull
-    // box lost that attribute: both engines have it (#3577).
-    'image add' => '2bebd2cc3f818e13515e08b3db4499eb38fcd361:8488:0',
-    'image addModal' => 'e305fb3fda1fe517471f06745d4ca12dc5e77bda:8159:0',
+    // box lost that attribute: both engines have it (#3577). And for the
+    // wimFastStartupOff checkbox row (#3790), checked the same way.
+    'image add' => '87bf0fa8b2dab5ef581db56d2b15f7f7b3d2a4cb:9172:0',
+    'image addModal' => 'f9a4c823b8afd515e27291473b849cc34b2e577b:8843:0',
     'snapin add' => 'af6a3bd2e1b89620cede8fb5f74dfe27308f0c2e:11296:0',
     'snapin addModal' => '330e5abfcfa8d583504139f47390222267c519c7:10964:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),

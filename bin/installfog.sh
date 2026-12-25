@@ -1923,6 +1923,8 @@ while [[ -z $blGo ]]; do
                     # this path backs the reports up and so has to put them
                     # back too.
                     restoreReports
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     configureStorage
                     # Before configureDHCP, not with the rest of the TFTP
                     # staging in configureTFTPandPXE. The generated DHCP config
@@ -2005,6 +2007,9 @@ while [[ -z $blGo ]]; do
                     # Warn only, never fails.
                     _warnSshPasswordAuth
                     [[ -n ${DB_host} ]] && fogserver=${DB_host} || fogserver="fog-server"
+                    # #3796: after every step that can stop the install, so a
+                    # run that fails keeps every backup.
+                    pruneInstallBackups
                     echo
                     echo " * Setup complete"
                     echo
@@ -2106,6 +2111,8 @@ while [[ -z $blGo ]]; do
                     # the admin's own files back on top of fresh defaults
                     # rather than being overwritten by them.
                     restorePreservedCustomizations
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     # AFTER the restore, not with the kernels inside
                     # downloadfiles(): the restore above copies the preserved
                     # refind set back unconditionally, so anything signed
@@ -2237,11 +2244,13 @@ while [[ -z $blGo ]]; do
                     # certificate on disk for _resolveNetbootHost to read.
                     recordNetbootWebHost
                     setupFogReporting
-                    # Last, so it is the part still on screen. An admin who
+                    # Near the end, so it is easy to find. An admin who
                     # asked for HTTPS and got HTTP netboot has to be told; the
                     # resolution used to happen silently in the middle of
                     # writing default.ipxe.
                     _reportNetbootProto
+                    # #3796: see the storage branch.
+                    pruneInstallBackups
                     echo
                     echo " * Setup complete"
                     echo

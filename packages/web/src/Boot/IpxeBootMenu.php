@@ -56,6 +56,7 @@ use FOG\Util\HardwareCatalogJson;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\PxeMenuOrder;
+use FOG\Util\StoragePaths;
 use FOG\Util\WinpeStore;
 use FOG\Util\ImagingEngine;
 
@@ -3541,6 +3542,20 @@ class IpxeBootMenu extends BootMenuBase
             $this->_printDeployRefused($e->getMessage());
             return false;
         }
+        try {
+            $storageRoot = $archive['root'] ?? StoragePaths::resolve(
+                $Image,
+                $StorageNode,
+                FosTlsPin::isLocalHost((string)$StorageNode->get('ip'))
+            )['path'];
+        } catch (\PDOException $error) {
+            self::logFault($error->getMessage());
+            $this->_printDeployRefused(_('The server could not resolve the image storage.'));
+            return false;
+        } catch (\RuntimeException $error) {
+            $this->_printDeployRefused($error->getMessage());
+            return false;
+        }
         $osid = $Image->get('osID');
         $osfamily = $Image->getOSFamily();
         // A multicast session sent in one IP family (#2152): storage=,
@@ -3567,7 +3582,7 @@ class IpxeBootMenu extends BootMenuBase
         ) . escapeshellcmd(
             sprintf(
                 ':/%s/%s',
-                trim($archive['root'] ?? $StorageNode->get('path'), '/'),
+                trim($storageRoot, '/'),
                 ''
             )
         );
@@ -3837,12 +3852,10 @@ class IpxeBootMenu extends BootMenuBase
             $modelID = (int)$match['modelID'];
             $reason = $match['reason'];
             if (HardwareModelMatcher::MATCHED !== $reason) {
-                $sentences = [
-                    HardwareModelMatcher::BLANK => _('This computer reports no hardware model strings.'),
-                    HardwareModelMatcher::AMBIGUOUS => _('More than one hardware model matches this computer.')
-                ];
                 $this->_refuseModelDeploy(
-                    $sentences[$reason] ?? _('No hardware model matches this computer.'),
+                    HardwareModelMatcher::BLANK === $reason
+                        ? _('This computer reports no hardware model strings.')
+                        : _('No hardware model matches this computer.'),
                     0,
                     '',
                     $reported

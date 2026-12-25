@@ -121,6 +121,7 @@ hardwaremodelrule	3	hwrManufacturerID	manufacturerID	-	-
 hardwaremodelrule	4	hwrSource	source	-	-
 hardwaremodelrule	5	hwrMode	mode	-	-
 hardwaremodelrule	6	hwrPattern	pattern	-	-
+hardwaremodelrule	7	hwrOrder	order	-	-
 history	0	hID	id	-	-
 history	1	hID	DT_RowId	f	-
 history	2	hText	info	-	-
@@ -323,6 +324,7 @@ image	31	imageWimAppliedBytes	wimAppliedBytes	-	-
 image	32	imageWimRecovery	wimRecovery	-	-
 image	33	imageWimSourceID	wimSourceID	-	-
 image	34	imageDataState	dataState	-	-
+image	35	imageWimFastStartupOff	wimFastStartupOff	-	-
 imageassociation	0	igaID	id	-	-
 imageassociation	1	igaID	DT_RowId	f	-
 imageassociation	2	igaImageID	imageID	-	-

@@ -26,6 +26,8 @@
  *    and the new local manifest does not name its files (#3549);
  *  - a first pull into a folder that holds files no pull put there: conflict,
  *    and the files stay until an admin accepts the source copy (#3647);
+ *  - a repeat pull into a folder with the files of an image in Recently
+ *    Deleted, or of a live image with the same folder: it waits (#3781);
  *  - Image::save() refuses isEnabled = 1 while the link is moving and before
  *    the first pull ever finished (decision 7);
  *  - a WIM image (#3577): a new generation sets the compression, the index and
@@ -53,12 +55,14 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/remote-pull-fixture.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
 require_once __DIR__ . '/lib/wim-file.php';
 
 use FOG\Items\Image;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\WimImport;
+use FOG\Util\StoragePaths;
 
 $ctx = rpfBoot('rppass');
 $t = new FogChecks();
@@ -1025,20 +1029,21 @@ $t->check(
     && 0 === $world->fileRequests('image.wim') && $gen1 === rpfLive($root . '/win11')
 );
 $clearStaging();
-// The recovery partition option (#3578) is the choice of this server after
-// the pick, so a pull changes it in neither direction.
+// The recovery partition option (#3578) and the Fast Startup option (#3790)
+// are the choice of this server after the pick. So a pull changes them in
+// neither direction.
 foreach ([[0, '1'], [1, '0']] as list($here, $source)) {
     $localWim();
-    $pdo->exec("UPDATE images SET imageWimRecovery = $here WHERE imageID = 10");
-    $world->imageRow = ['wimRecovery' => $source] + $wimRow;
+    $pdo->exec("UPDATE images SET imageWimRecovery = $here, imageWimFastStartupOff = $here WHERE imageID = 10");
+    $world->imageRow = ['wimRecovery' => $source, 'wimFastStartupOff' => $source] + $wimRow;
     $pass();
-    $after = rpfRow($pdo, 'SELECT imageWimRecovery, imageGeneration FROM images WHERE imageID = 10');
+    $after = rpfRow($pdo, 'SELECT imageWimRecovery, imageWimFastStartupOff, imageGeneration FROM images WHERE imageID = 10');
     $t->check(
-        "WIM: a pull keeps the local recovery partition option $here when the source sends $source (" . json_encode($after) . ')',
-        [(string)$here, '2'] === array_map('strval', array_values($after))
+        "WIM: a pull keeps the two local deploy options $here when the source sends $source (" . json_encode($after) . ')',
+        [(string)$here, (string)$here, '2'] === array_map('strval', array_values($after))
     );
 }
-$pdo->exec('UPDATE images SET imageWimRecovery = 0 WHERE imageID = 10');
+$pdo->exec('UPDATE images SET imageWimRecovery = 0, imageWimFastStartupOff = 0 WHERE imageID = 10');
 
 // A row that cannot be used moves no file.
 $unknownEngine = 'The source sent an imaging engine that this server does not know.';
@@ -1315,6 +1320,571 @@ RpfPull::$command = null;
 $t->check('a first pull that stops half way is moving, with one file in place', 'moving' === $link()['riState'] && 1 === count(rpfLive($root . '/win11')));
 $pass();
 $t->check('and the next pass finishes it: its own files are no conflict', $pulled());
+
+// ---------------------------------------------------------------------------
+// The path of a linked image is now that of an image in Recently Deleted, or
+// around it (#3781). A pull would replace the files that a restore needs.
+// ---------------------------------------------------------------------------
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (51, 'Back', 'elsewhere')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (51, 1, 1)');
+$old = ['A.img' => 'old A', 'd1p1.img' => 'old d1p1'];
+$text = 'An image in Recently Deleted still has its files in the folder oldpath. ';
+// A repeat pull of image 10 into oldpath, where another image has its files
+// in $folder. $sql changes the link before it. The files below oldpath after it.
+$repeat = function (string $folder, string $sql = '') use ($root, $old, $wipe, $restoreLocal, $clearStaging, $reset, $world, $gen2, $pdo, $pass): array {
+    $wipe($root . '/win11');
+    $wipe($root . '/oldpath');
+    mkdir($root . '/win11', 0755, true);
+    mkdir("$root/$folder", 0755, true);
+    foreach ($old as $name => $bytes) {
+        file_put_contents("$root/$folder/$name", $bytes);
+    }
+    $restoreLocal();
+    $clearStaging();
+    $reset();
+    $world->generation = 2;
+    $world->files = $gen2;
+    $pdo->exec("UPDATE `images` SET `imagePath` = 'oldpath' WHERE `imageID` = 10");
+    '' === $sql || $pdo->exec($sql);
+    $pass();
+    return rpfLive($root . '/oldpath');
+};
+foreach (['oldpath' => $old, 'oldpath/inner' => ['inner/A.img' => 'old A', 'inner/d1p1.img' => 'old d1p1']] as $path => $want) {
+    binImage($pdo, 50, 'Old', $path);
+    $live = $repeat($path);
+    $l = $link();
+    $t->check(
+        "a repeat pull into oldpath, $path in Recently Deleted: nothing moves, and the message names no image (" . $l['riMessage'] . ')',
+        $want === $live && 'pulling' === $l['riState'] && 1 === $enabled() && 0 === strpos((string)$l['riMessage'], $text)
+    );
+    $pdo->exec('DELETE FROM `deletedObjects`');
+}
+// The admin restores it after the refusal: the next passes must not take it.
+// Nor the first pull, when the admin accepted the source copy before that.
+$back = 'Another image now has its files in the folder oldpath. ';
+$pdo->exec("UPDATE `images` SET `imagePath` = '/OldPath/' WHERE `imageID` = 51");
+foreach (['a repeat pull' => '', 'an accepted first pull' => 'UPDATE `remoteImages` SET `riLastSuccess` = NULL, `riLocalGeneration` = 1'] as $what => $sql) {
+    $live = $repeat('oldpath', $sql);
+    $t->check(
+        "$what, an image that came back has the folder: nothing moves (" . $link()['riMessage'] . ')',
+        $old === $live && 0 === strpos((string)$link()['riMessage'], $back)
+    );
+}
+// Inside the folder it is left out of the pull (#3549), also when it came back
+// after the last pull. When it comes back during a pull, that one stops.
+$inner = ['lab/A.img' => 'old A', 'lab/d1p1.img' => 'old d1p1'];
+$restored = "INSERT INTO `auditLog` (`alType`, `alSubjectID`, `alCreatedTime`) VALUES ('image.restored', 51, '%s')";
+$pdo->exec("UPDATE `images` SET `imagePath` = 'oldpath/lab' WHERE `imageID` = 51");
+$pdo->exec(sprintf($restored, '2026-01-02 00:00:00'));
+$live = $repeat('oldpath/lab');
+$t->check(
+    'an inner image that came back after the last pull: the pull runs, and its files stay (' . $link()['riMessage'] . ')',
+    $gen2 + $inner === $live && 'idle' === $link()['riState']
+);
+$pdo->exec("UPDATE `images` SET `imagePath` = 'elsewhere' WHERE `imageID` = 51");
+$world->onRequest = function ($kind) use ($pdo, $restored) {
+    if ('file' === $kind) {
+        $pdo->exec("UPDATE `images` SET `imagePath` = 'oldpath/lab' WHERE `imageID` = 51");
+        $pdo->exec(sprintf($restored, \FOG\Base\FOGBase::storageNow()));
+    }
+};
+$live = $repeat('oldpath/lab');
+$world->onRequest = null;
+$t->check(
+    'an inner image that comes back during the pull: nothing moves (' . $link()['riMessage'] . ')',
+    $inner === $live && 0 === strpos((string)$link()['riMessage'], $back)
+);
+// The next pass, later than the second of the restore.
+$pdo->exec("UPDATE `auditLog` SET `alCreatedTime` = '2026-01-02 00:00:00' WHERE `alType` = 'image.restored'");
+$pass();
+$t->check(
+    '...and the next pass runs without it (' . $link()['riMessage'] . ')',
+    $gen2 + $inner === rpfLive($root . '/oldpath') && 'idle' === $link()['riState']
+);
+$pdo->exec("UPDATE `images` SET `imagePath` = 'elsewhere' WHERE `imageID` = 51");
+$live = $repeat('oldpath');
+$t->check('no image needs the folder: the pull runs (' . $link()['riState'] . ')', $gen2 === $live && 'idle' === $link()['riState']);
+
+// ---------------------------------------------------------------------------
+// The storage pool of one image is not there for a while (#3128). The real
+// receiverRoot() reads the placement of each image. That image waits, with
+// its live and staged files, and the other images are pulled.
+// ---------------------------------------------------------------------------
+/**
+ * The puller with the real placement check, and a node side that a test can
+ * switch on.
+ */
+class RpfPoolPull extends RpfPull
+{
+    /** @var int[] the images the node pulls */
+    public static $ids = [];
+    /** @var int the image whose pool goes away at the next file request; 0 for none */
+    public static $breakAt = 0;
+    /** @var bool the node's master sends B.img with other bytes than its manifest says */
+    public static $corrupt = false;
+    /** @var string|null another root that every image is on now */
+    public static $placed = null;
+    /** @var bool the read of the other images fails */
+    public static $nestedFails = false;
+    /** @var string[] each receiverRoot() call: "node:image" */
+    private static $_asked = [];
+    /** @var string[] the lines of the last pass */
+    private static $_lines = [];
+
+    /** The receiverRoot() calls since the last call of this. */
+    public static function takeAsked(): string
+    {
+        $asked = implode(' ', self::$_asked);
+        self::$_asked = [];
+        return $asked;
+    }
+    public static function logLine(string $line): void
+    {
+        self::$_lines[] = $line;
+    }
+    public static function newLog(): void
+    {
+        self::$_lines = [];
+    }
+    public static function logged(string $line): bool
+    {
+        return in_array($line, self::$_lines, true);
+    }
+    public static function loggedLike(string $regex): bool
+    {
+        return [] !== preg_grep($regex, self::$_lines);
+    }
+    public function receiverRoot($node, int $imageID): string
+    {
+        self::$_asked[] = $node->id . ':' . $imageID;
+        return self::$placed ?? ImagePull::receiverRoot($node, $imageID);
+    }
+    protected function nestedFolders(int $imageID, string $path): array
+    {
+        if (self::$nestedFails) {
+            throw new \PDOException('SQLSTATE[HY000] raw text');
+        }
+        return parent::nestedFolders($imageID, $path);
+    }
+    public function sources(object $node, int $imageID, string $path): array
+    {
+        return $this->chunkSources($node, $imageID, $path);
+    }
+    protected function imageIDs(int $groupID): array
+    {
+        return self::$ids;
+    }
+    protected function eligible(int $nodeID, int $imageID): bool
+    {
+        return true;
+    }
+    protected function secret(): string
+    {
+        return '';
+    }
+    protected function masterRow(int $groupID): ?array
+    {
+        return ['ngmID' => 7, 'ngmHostname' => '127.0.0.1', 'ngmWebroot' => 'fog', 'ngmTlsPin' => str_repeat('P', 43) . '='];
+    }
+}
+$poolPuller = static function (): RpfPoolPull {
+    RpfPoolPull::newLog();
+    return new RpfPoolPull(
+        ['uid' => 4242, 'gid' => 4343, 'name' => 'a', 'dir' => '/'],
+        '/usr/bin/setpriv',
+        [],
+        RpfPull::$script,
+        [RpfPoolPull::class, 'logLine']
+    );
+};
+$replica = $ctx['work'] . '/replica';
+$gonePool = $ctx['work'] . '/gone-pool';
+$waits = "Waiting: Storage path $gonePool is unavailable";
+mkdir($replica);
+$addNode = $pdo->prepare(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`, `ngmHostname`, `ngmIsExternal`, `ngmUser`) '
+    . "VALUES (?, ?, 1, ?, ?, ?, 0, 'test')"
+);
+$addPool = $pdo->prepare('INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`, `snpFilesystemUUID`) VALUES (?, ?, ?, ?, ?)');
+foreach ([7 => $root, 8 => $replica] as $id => $dir) {
+    $addNode->execute([$id, 'pool-node' . $id, $dir, $dir, '127.0.0.' . $id]);
+    // The pool is enabled, but its folder is not there: nothing is mounted.
+    $addPool->execute([$id, $id, $gonePool, $gonePool, 'abcd-1234']);
+}
+$wipe($root . '/win11');
+$wipe($root . '/oldpath');
+mkdir($root . '/win11');
+$restoreLocal();
+$clearStaging();
+$pdo->exec("UPDATE images SET imagePath = 'win11', imageName = 'first' WHERE imageID = 10");
+rpfLocalImage($pdo, $root, 12, 'second', $gen1, 1, 1);
+$reset();
+// Link 1 is the image on the missing pool, so the pass meets it first.
+$pdo->exec('UPDATE remoteImages SET riRemoteImageID = 42 WHERE riID = 1');
+$pdo->prepare(
+    'INSERT INTO `remoteImages` (`riID`, `riRemoteServerID`, `riRemoteImageID`, `riLocalImageID`, `riAuto`, `riWasEnabled`, `riState`, '
+    . '`riRemoteGeneration`, `riLocalGeneration`, `riManifestSha256`, `riLastSuccess`) '
+    . "VALUES (2, 1, 41, 12, 1, 1, 'idle', 1, 1, ?, '2026-01-01 00:00:00')"
+)->execute([rpfLocalManifestSha(12, 1)]);
+$world->generation = 2;
+$world->files = $gen2;
+$world->listMore = [['id' => 42, 'name' => 'first', 'generation' => 2, 'size' => 90, 'transferable' => true]];
+$pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (10, 7, 7)');
+$stage = static function (string $dir, int $id): string {
+    // The child refuses a temporary folder with another mode.
+    @mkdir("$dir/.fog-pull/$id", 0700, true);
+    $file = "$dir/.fog-pull/$id/" . hash('sha256', 'A.img') . '.ok';
+    file_put_contents($file, 'staged');
+    return $file;
+};
+$other = static function () use ($pdo): array {
+    return rpfRow($pdo, 'SELECT * FROM remoteImages WHERE riID = 2');
+};
+$verified = static function (int $imageID, int $nodeID) use ($pdo): string {
+    $row = rpfRow($pdo, "SELECT ivState, ivGeneration FROM imageVerifications WHERE ivImageID = $imageID AND ivNodeID = $nodeID");
+    return ($row['ivState'] ?? '') . ' ' . ($row['ivGeneration'] ?? '');
+};
+$kept = $stage($root, 10);
+$nobody = $stage($root, 99);
+$poolPuller()->run([]);
+$t->check(
+    'remote, a pool that is not there: the link still pulls and shows why (' . $link()['riState'] . ': ' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && $waits === $link()['riMessage'] && $gen1 === rpfLive($root . '/win11')
+);
+$t->check(
+    'remote, a pool that is not there: the next image is pulled',
+    'idle' === $other()['riState'] && $gen2 === rpfLive($root . '/second')
+);
+$t->check(
+    'remote, a pool that is not there: the sweep keeps its staged files and removes those of an image nobody pulls',
+    is_file($kept) && !file_exists($nobody)
+);
+// The query of the pulling links fails: no sweep at all.
+$nobody = $stage($root, 99);
+$pdo->exec('RENAME TABLE `remoteImages` TO `remoteImagesGone`');
+$poolPuller()->run([]);
+$pdo->exec('RENAME TABLE `remoteImagesGone` TO `remoteImages`');
+$t->check(
+    'the query of the pulling links fails: the cleanup is skipped',
+    is_file($nobody) && is_file($kept)
+    && RpfPoolPull::logged(' * The staged pulls could not be checked. The cleanup was skipped.')
+);
+// An engine change is a wait too.
+$pdo->exec('DELETE FROM `imageOnNode`');
+$pdo->exec('UPDATE images SET imageDataState = 2 WHERE imageID = 10');
+$poolPuller()->run([]);
+$t->check(
+    'remote, FOG changes the engine: the link still pulls and shows why, and the staged files stay (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'Waiting: This image cannot be used now.')
+    && is_file($kept)
+);
+$pdo->exec('UPDATE images SET imageDataState = 0 WHERE imageID = 10');
+$world->remoteID = 42;
+$world->listMore = [];
+$poolPuller()->run([]);
+$t->check(
+    'remote, the pool is back: the next pass finishes the pull with no Pull now (' . $link()['riState'] . ' ' . $link()['riMessage'] . ')',
+    'idle' === $link()['riState'] && $gen2 === rpfLive($root . '/win11')
+);
+// The child fails during the download, because B.img is not what the manifest
+// says. $during runs at the first file request.
+$gen3 = ['A.img' => str_repeat('a3', 40), 'B.img' => str_repeat('b3', 50)];
+$badDownload = static function (callable $during) use ($pdo, $world, $gen3, $poolPuller): void {
+    $pdo->exec('UPDATE remoteImages SET riPullRequested = 1 WHERE riID = 1');
+    $world->generation = 3;
+    $world->files = $gen3;
+    $world->onRequest = static function ($kind) use ($world, $during): void {
+        if ('file' === $kind) {
+            $world->onRequest = null;
+            $world->files['B.img'] = str_repeat('xx', 50);
+            $during();
+        }
+    };
+    $poolPuller()->run([]);
+    $world->onRequest = null;
+    $world->files = $gen3;
+};
+$badDownload(static function () use ($pdo): void {
+    $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (10, 7, 7)');
+});
+$t->check(
+    'remote, the pool goes away while the child works: the link still pulls and shows why (' . $link()['riState'] . ': ' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && $waits === $link()['riMessage'] && $gen2 === rpfLive($root . '/win11')
+);
+$pdo->exec('DELETE FROM `imageOnNode`');
+foreach ([
+    'the pool is there' => static function (): void {
+    },
+    'the image is on another pool now' => static function () use ($ctx): void {
+        RpfPoolPull::$placed = $ctx['work'] . '/another';
+    }
+] as $label => $during) {
+    $badDownload($during);
+    RpfPoolPull::$placed = null;
+    $t->check(
+        "remote, the child fails and $label: the pull failed (" . $link()['riState'] . ': ' . $link()['riMessage'] . ')',
+        'failed' === $link()['riState'] && 0 !== strpos((string)$link()['riMessage'], 'Waiting')
+    );
+}
+// A database error: the link shows a fixed sentence, the log has the detail.
+$fixed = 'the database could not be read';
+$pullNow = static function () use ($pdo, $poolPuller): void {
+    $pdo->exec('UPDATE remoteImages SET riPullRequested = 1 WHERE riID = 1');
+    $poolPuller()->run([]);
+};
+$pdo->exec('RENAME TABLE `storageNodePaths` TO `storageNodePathsGone`');
+$pullNow();
+$pdo->exec('RENAME TABLE `storageNodePathsGone` TO `storageNodePaths`');
+$t->check(
+    'remote, the placement query fails: no database text in the message (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && "Waiting: $fixed" === $link()['riMessage'] && RpfPoolPull::loggedLike('/SQLSTATE.*storageNodePaths/')
+);
+RpfPoolPull::$nestedFails = true;
+$pullNow();
+RpfPoolPull::$nestedFails = false;
+$t->check(
+    'remote, the read of the other images fails: the link shows why, with no database text (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState']
+    && "Waiting: could not check whether the folder of another image is inside its folder" === $link()['riMessage']
+    && RpfPoolPull::loggedLike('/raw text/')
+);
+RpfSource::$taskHook = static function () {
+    throw new \PDOException('SQLSTATE[HY000] raw text');
+};
+$pullNow();
+RpfSource::$taskHook = null;
+$t->check(
+    'remote, a query fails at the move: no database text in the message (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && "Stopped: $fixed" === $link()['riMessage'] && RpfPoolPull::loggedLike('/raw text/')
+);
+
+// Equal relative paths are only a live ownership conflict on the same pool.
+$selectedPool = $ctx['work'] . '/selected-pool';
+mkdir($selectedPool . '/win11', 0755, true);
+$addPool->execute([70, 7, $selectedPool, '/selected-alias', 'abcd-1234']);
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (10, 7, 70)');
+$pdo->exec("UPDATE images SET imagePath = 'win11' WHERE imageID = 51");
+// Keep the local mount check deterministic on CI filesystems without a UUID.
+RpfPoolPull::$placed = $selectedPool;
+$world->generation = 2;
+$world->files = $gen2;
+$world->remoteID = 42;
+$world->listMore = [];
+$resetPoolCase = static function () use ($reset, $restoreLocal, $selectedPool, $gen1, $root): void {
+    $restoreLocal();
+    $reset();
+    foreach ($gen1 as $name => $bytes) {
+        file_put_contents("$selectedPool/win11/$name", $bytes);
+    }
+    file_put_contents($root . '/win11/A.img', 'legacy owner');
+};
+$resetPoolCase();
+$pullNow();
+$t->check(
+    'remote, an image with the same path on the legacy root does not block the selected pool (' . $link()['riMessage'] . ')',
+    'idle' === $link()['riState'] && $gen2 === rpfLive($selectedPool . '/win11')
+        && 'legacy owner' === file_get_contents($root . '/win11/A.img')
+);
+
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (51, 7, 70)');
+$resetPoolCase();
+$pullNow();
+$t->check(
+    'remote, an image assigned to the same pool and path prevents publication (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'Another image now has its files')
+        && $gen1 === rpfLive($selectedPool . '/win11')
+);
+// One folder can have two names: the path of one pool, the FTP alias of another.
+$addPool->execute([71, 7, $ctx['work'] . '/other-name', '/selected-alias', 'abcd-1234']);
+$pdo->exec('UPDATE imageOnNode SET ionPathID = 71 WHERE ionImageID = 51');
+$resetPoolCase();
+$pullNow();
+$t->check(
+    'remote, an image on the same folder under its other name prevents publication (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'Another image now has its files')
+        && $gen1 === rpfLive($selectedPool . '/win11')
+);
+$pdo->exec("UPDATE images SET imagePath = 'elsewhere' WHERE imageID = 51");
+// A deleted image has no pool assignment left. Its group has this pool too.
+$addNode->execute([9, 'pool-node9', $ctx['work'] . '/node9', $ctx['work'] . '/node9', '127.0.0.1']);
+$pdo->exec('UPDATE nfsGroupMembers SET ngmGroupID = 2 WHERE ngmID = 9');
+$addPool->execute([72, 9, $selectedPool, '/selected-alias', 'abcd-1234']);
+binImage($pdo, 50, 'Old', 'win11', 2);
+$resetPoolCase();
+$pullNow();
+$t->check(
+    'remote, an image of another group in Recently Deleted on the same pool prevents publication (' . $link()['riMessage'] . ')',
+    'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'An image in Recently Deleted still has its files')
+        && $gen1 === rpfLive($selectedPool . '/win11')
+);
+$pdo->exec('DELETE FROM storageNodePaths WHERE snpID = 72');
+$resetPoolCase();
+$pullNow();
+$t->check(
+    'remote, that group without this pool does not block it (' . $link()['riMessage'] . ')',
+    'idle' === $link()['riState'] && $gen2 === rpfLive($selectedPool . '/win11')
+);
+$pdo->exec('DELETE FROM `deletedObjects`');
+$pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID = 9');
+// The owners that the pull must find, by the read that it uses.
+$owners = static function () use ($selectedPool, $root): array {
+    $target = (object)['id' => 7, 'ip' => '127.0.0.1', 'storagegroupID' => 1, 'ftppath' => $root];
+    return array_column(StoragePaths::imagesAtRoot($target, $selectedPool, 'win11', 10), 'id');
+};
+$pdo->exec("UPDATE images SET imagePath = 'win11' WHERE imageID = 51");
+$place = static function (int $nodeID, int $pathID, int $moving = 0) use ($pdo): void {
+    $pdo->exec('DELETE FROM imageOnNode WHERE ionImageID = 51');
+    $pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID, ionMoving) VALUES (51, $nodeID, $pathID, $moving)");
+};
+$addPool->execute([73, 7, $ctx['work'] . '/third-pool', '/third-alias', 'abcd-1234']);
+$place(7, 73);
+$t->check('an image on another pool is no owner', [] === $owners());
+$place(7, 73, 1);
+$t->check('an image that moves is an owner on every pool', [51] === $owners());
+$place(7, 70);
+$pdo->exec('UPDATE imageGroupAssoc SET igaStorageGroupID = 2 WHERE igaImageID = 51');
+$t->check('an image placed on the node, but not in its group, is an owner', [51] === $owners());
+$pdo->exec('UPDATE imageGroupAssoc SET igaStorageGroupID = 1 WHERE igaImageID = 51');
+// One machine with a record by address and one by name.
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '127.0.0.1' WHERE ngmID = 7");
+$addNode->execute([9, 'pool-node9', $ctx['work'] . '/node9', $ctx['work'] . '/node9', 'localhost']);
+$addPool->execute([72, 9, $selectedPool, '/selected-alias', 'abcd-1234']);
+$place(9, 72);
+$t->check('an image on the same pool through the other name of the machine is an owner', [51] === $owners());
+// A node of another group, with this folder as its own path and no pool row.
+$pdo->exec('DELETE FROM imageOnNode WHERE ionImageID = 51');
+$pdo->exec('DELETE FROM storageNodePaths WHERE snpNodeID = 9');
+$pdo->prepare('UPDATE nfsGroupMembers SET ngmGroupID = 2, ngmRootPath = ?, ngmFTPPath = ? WHERE ngmID = 9')->execute([$selectedPool, '/']);
+$target = (object)['id' => 7, 'ip' => '127.0.0.1', 'storagegroupID' => 1, 'ftppath' => $root];
+$t->check(
+    'a deleted image: the group of a node with this path and no pool row counts',
+    in_array(2, array_column(StoragePaths::deletedPlaces($target, $selectedPool, 10), 0), true)
+);
+$pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID = 9');
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '127.0.0.7' WHERE ngmID = 7");
+$pdo->exec('DELETE FROM storageNodePaths WHERE snpID = 73');
+$pdo->exec("DELETE FROM imageOnNode WHERE ionImageID IN (10, 51)");
+$pdo->exec("UPDATE images SET imagePath = 'elsewhere' WHERE imageID = 51");
+RpfPoolPull::$placed = null;
+
+// The node pull: a replica on node 8.
+$pdo->exec('UPDATE remoteServers SET rsEnabled = 0');
+RpfPoolPull::$ids = [10, 12];
+ImagePull::$fetcher = static function (string $url, array $options, callable $onBody) use ($pdo, $gen2): array {
+    parse_str((string)parse_url($url, PHP_URL_QUERY), $q);
+    $body = '';
+    if ('manifest' === $q['op']) {
+        $files = [];
+        foreach ($gen2 as $path => $bytes) {
+            $files[] = ['path' => $path, 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes)];
+        }
+        $body = (string)json_encode(['generation' => 2, 'files' => $files]);
+    } elseif ('file' === $q['op']) {
+        if (RpfPoolPull::$breakAt > 0) {
+            // While image 10 downloads, the pool of this image goes away.
+            $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (' . RpfPoolPull::$breakAt . ', 8, 8)');
+            RpfPoolPull::$breakAt = 0;
+        }
+        $body = RpfPoolPull::$corrupt && 'B.img' === $q['path'] ? str_repeat('xx', 50) : $gen2[$q['path']];
+    }
+    $status = '' === $body ? 404 : 200;
+    $onBody($body, $status);
+    return ['status' => $status, 'error' => '', 'errno' => 0, 'headers' => []];
+};
+$pullNode = (object)['id' => 8, 'name' => 'replica', 'ip' => '127.0.0.8', 'ftppath' => $replica, 'storagegroupID' => 1];
+$nodeScene = static function () use ($pdo, $replica, $wipe, $gen1): void {
+    $pdo->exec('DELETE FROM `imageOnNode`');
+    $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivNodeID` = 8');
+    foreach (['.fog-pull', 'win11', 'second'] as $dir) {
+        $wipe("$replica/$dir");
+    }
+    foreach ([10 => 'win11', 12 => 'second'] as $id => $dir) {
+        mkdir("$replica/$dir");
+        foreach ($gen1 as $path => $bytes) {
+            file_put_contents("$replica/$dir/$path", $bytes);
+        }
+        (new \FOG\Managers\ImageVerificationManager())->record($id, 8, ['generation' => 1, 'state' => 'verified']);
+    }
+};
+$runNode = static function () use ($poolPuller, $pullNode): string {
+    try {
+        $poolPuller()->run([$pullNode]);
+    } catch (\RuntimeException $e) {
+        return $e->getMessage();
+    }
+    return '';
+};
+$nodeScene();
+$pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (10, 8, 8)');
+$kept = $stage($replica, 10);
+$nobody = $stage($replica, 99);
+$ended = $runNode();
+$t->check(
+    'node, a pool that is not there: the Verified copy stays Verified, and the log says why (' . $verified(10, 8) . ')',
+    '' === $ended && 'verified 1' === $verified(10, 8) && $gen1 === rpfLive($replica . '/win11')
+    && RpfPoolPull::logged(" * Image first: $waits")
+);
+$t->check(
+    'node, a pool that is not there: the next image is pulled (' . $verified(12, 8) . ')',
+    'verified 2' === $verified(12, 8) && $gen2 === rpfLive($replica . '/second')
+);
+$t->check(
+    'node, a pool that is not there: the sweep keeps its staged files and removes those of an image nobody pulls',
+    is_file($kept) && !file_exists($nobody)
+);
+// The pool goes away while its image downloads.
+$nodeScene();
+RpfPoolPull::$breakAt = 10;
+$ended = $runNode();
+$t->check(
+    'node, the pool goes away before the move: the pass goes on, and the live and staged files stay (' . $ended . ')',
+    '' === $ended && 'verified 1' === $verified(10, 8) && $gen1 === rpfLive($replica . '/win11')
+    && 2 === count(glob($replica . '/.fog-pull/10/*.ok') ?: [])
+);
+$t->check('node, the pool goes away before the move: the next image is pulled', 'verified 2' === $verified(12, 8));
+// The same, and the child fails on the files.
+$nodeScene();
+RpfPoolPull::$breakAt = 10;
+RpfPoolPull::$corrupt = true;
+$ended = $runNode();
+RpfPoolPull::$corrupt = false;
+$t->check(
+    'node, the pool goes away while the child works: the Verified copy stays Verified (' . $verified(10, 8) . '); a failure with the pool there is a failure ('
+    . $verified(12, 8) . ')',
+    '' === $ended && 'verified 1' === $verified(10, 8) && 'failed 2' === $verified(12, 8)
+);
+// Image 10 looked up the pool of image 12 for its chunks. The pull of image
+// 12 must not use that answer.
+$nodeScene();
+RpfPoolPull::$breakAt = 12;
+$ended = $runNode();
+$t->check(
+    'node, the pool of the next image goes away: its pull does not use the answer kept for the chunk list',
+    '' === $ended && 'verified 2' === $verified(10, 8) && 'verified 1' === $verified(12, 8)
+    && $gen1 === rpfLive($replica . '/second')
+);
+// The chunk list asks for each other image once in a pass.
+$nodeScene();
+$pdo->exec("UPDATE images SET imageName = 'second' WHERE imageID = 12");
+rpfLocalImage($pdo, $root, 14, 'third', $gen1, 1, 1);
+$pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (14, 8, 8)');
+RpfPoolPull::$ids = [10, 12, 14];
+$counted = $poolPuller();
+RpfPoolPull::takeAsked();
+$lists = [];
+foreach ([10 => 'win11', 12 => 'second', 14 => 'third'] as $id => $path) {
+    $lists[] = array_column($counted->sources($pullNode, $id, $path), 'folder');
+}
+$asked = RpfPoolPull::takeAsked();
+$t->check(
+    'the chunk lists of three images look up each image once, an unavailable one too: ' . $asked,
+    '8:12 8:14 8:10' === $asked
+    && [['win11', 'second'], ['second', 'win11'], ['third', 'win11', 'second']] === $lists
+);
+$counted->run([]);
+RpfPoolPull::takeAsked();
+$counted->sources($pullNode, 10, 'win11');
+$t->check('a new pass looks them up again', '8:12 8:14' === RpfPoolPull::takeAsked());
 
 ImagePull::$fetcher = null;
 $t->finish();

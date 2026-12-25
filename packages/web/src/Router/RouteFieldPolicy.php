@@ -574,14 +574,21 @@ final class RouteFieldPolicy extends FOGBase
             'always' => (array)$always,
             'exempt' => (array)$exempt
         ];
-        self::$HookManager->processEvent(
-            'API_SENSITIVE_FIELDS',
-            [
-                'fields' => &$fields,
-                'always' => &$always,
-                'exempt' => &$exempt
-            ]
-        );
+        try {
+            self::$HookManager->processEvent(
+                'API_SENSITIVE_FIELDS',
+                [
+                    'fields' => &$fields,
+                    'always' => &$always,
+                    'exempt' => &$exempt
+                ]
+            );
+        } catch (\Throwable $e) {
+            // A transaction can run again (#3799). The core tiers must not
+            // stay as the answer, or a plugin's secret would be shown.
+            self::$_sensitiveMap = null;
+            throw $e;
+        }
         return self::$_sensitiveMap = [
             'fields' => (array)$fields,
             'always' => (array)$always,
@@ -608,10 +615,16 @@ final class RouteFieldPolicy extends FOGBase
             // (no path from processEvent() consults this map), but it is the
             // same construction one call site away from the same OOM.
             self::$_serverOwnedMap = (array)$fields;
-            self::$HookManager->processEvent(
-                'API_SERVER_OWNED_FIELDS',
-                ['fields' => &$fields]
-            );
+            try {
+                self::$HookManager->processEvent(
+                    'API_SERVER_OWNED_FIELDS',
+                    ['fields' => &$fields]
+                );
+            } catch (\Throwable $e) {
+                // As in sensitiveFieldMap().
+                self::$_serverOwnedMap = null;
+                throw $e;
+            }
             self::$_serverOwnedMap = (array)$fields;
         }
         $classname = strtolower((string)$class);

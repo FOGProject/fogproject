@@ -204,6 +204,9 @@ foreach (
 // permissions that show it, the permissions that do not].
 $rows = [
     ['hardwaremodel', 'edit', 'HardwareModelManagement', 'hardwaremodelRules', [], 'id="hardwaremodel-rule-remove"', ['hardwaremodel.delete'], ['hardwaremodel.edit', 'hardwaremodel.create']],
+    ['hardwaremodel', 'edit', 'HardwareModelManagement', 'hardwaremodelRules', [], 'id="hardwaremodel-rule-edit"', ['hardwaremodel.edit'], ['hardwaremodel.view', 'hardwaremodel.create', 'hardwaremodel.delete']],
+    ['hardwaremodel', 'edit', 'HardwareModelManagement', 'hardwaremodelRules', [], 'id="hardwaremodel-rule-modal"', ['hardwaremodel.edit'], ['hardwaremodel.view', 'hardwaremodel.delete']],
+    ['hardwaremodel', 'edit', 'HardwareModelManagement', 'hardwaremodelRules', [], 'id="hardwaremodel-apply"', ['hardwaremodel.edit', 'host.edit'], ['hardwaremodel.edit', 'hardwaremodel.create']],
     ['hardwaremanufacturer', 'edit', 'HardwareManufacturerManagement', 'hardwaremanufacturerAliases', [], 'id="hardwaremanufacturer-alias-add"', ['hardwaremodel.view', 'hardwaremodel.create'], ['hardwaremodel.view', 'hardwaremodel.edit', 'hardwaremodel.delete']],
     ['hardwaremanufacturer', 'edit', 'HardwareManufacturerManagement', 'hardwaremanufacturerAliases', [], 'id="hardwaremanufacturer-alias-modal"', ['hardwaremodel.view', 'hardwaremodel.create'], ['hardwaremodel.view', 'hardwaremodel.edit', 'hardwaremodel.delete']],
     ['hardwaremanufacturer', 'edit', 'HardwareManufacturerManagement', 'hardwaremanufacturerAliases', [], 'id="hardwaremanufacturer-alias-remove"', ['hardwaremodel.view', 'hardwaremodel.delete'], ['hardwaremodel.view', 'hardwaremodel.create', 'hardwaremodel.edit']],

@@ -49,6 +49,14 @@ status code or required field changed. An existing rule keeps its values. The
 frozen document test now fails when a captured schema gains `nullable`. The
 fixture was captured again with `--capture`.
 
+Amended 2026-12-25 (#3829): the hardware model rule gains `order` in every
+document: the place of the rule in the one list of all rules. A client that
+does not send it keeps working: a new rule goes to the end, and an edit keeps
+the place. The meaning of `mode` changes: the first rule that matches wins, and
+an exact match does not beat the other modes any more. The old sentence would
+make the frozen document false. A cursor sort on `order` is refused, because
+the column can be null.
+
 ## Amended 2026-12-22 — the gaps before the v2 freeze
 
 This closes the open points of the v2 preview, amended below on the same day.

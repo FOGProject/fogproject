@@ -44,6 +44,8 @@ class RpfWorld
     public $transferable = true;
     /** @var array optional fields the source adds to its listing */
     public $listFields = [];
+    /** @var array[] more rows of the listing, for other images */
+    public $listMore = [];
     /** @var bool whether the list names the image */
     public $listed = true;
     /** @var array class => the body of the source's /{class}/export */
@@ -176,7 +178,7 @@ class RpfWorld
                 'id' => $this->remoteID, 'name' => $this->name, 'generation' => $this->generation,
                 'size' => array_sum(array_map('strlen', $this->files)), 'transferable' => $this->transferable,
             ] + $this->listFields] : [];
-            return $deliver(json_encode(['data' => $rows, 'page' => [], 'links' => []]), 200);
+            return $deliver(json_encode(['data' => array_merge($rows, $this->listMore),'page' => [], 'links' => []]), 200);
         }
         if (1 === preg_match('#/api/v1/imagetransfer/(\d+)$#', $path, $m)) {
             $this->log[] = [$method, 'grant', $m[1]];

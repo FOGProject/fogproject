@@ -163,7 +163,7 @@ token on every request (D4).
 
 | Field | Meaning |
 |---|---|
-| `image` | The image's definition, in the shape that `GET /image/export` emits for one row. References go by name. The puller ignores its `path` (D7). It also has `wimIndex` and `wimAppliedBytes`, which the export leaves out (#3577). The pick copies `wimRecovery` of a WIM image (#3578). A later pull does not change it, because the disk layout is a choice of the server that deploys. |
+| `image` | The image's definition, in the shape that `GET /image/export` emits for one row. References go by name. The puller ignores its `path` (D7). It also has `wimIndex` and `wimAppliedBytes`, which the export leaves out (#3577). The pick copies `wimRecovery` (#3578) and `wimFastStartupOff` (#3790) of a WIM image. A later pull does not change them, because what a deploy does is a choice of the server that deploys. |
 | `generation` | The generation that the grant reads. |
 | `manifest` | The SHA-256 of the manifest body that the node serves for that generation. |
 | `url`, `pin` | The chosen node's content URL and TLS pin. |
@@ -407,8 +407,9 @@ For the remote pull, the parent answers `move` through `beforeMove()`:
 - The result transaction (below) puts `isEnabled` back to `riWasEnabled`.
 
 The step 2 node pull stages the same way (#2810). Its gate has no disable and
-no task check: the parent sets the node's verification row to `pulling` and
-answers `move`.
+no task check. The parent asks once more whether the image is eligible
+(#3806), and then sets the node's verification row to `pulling` and answers
+`move`. An image that is not eligible any more waits for the next pass.
 
 **Tests.** The cut-pull test (`tests/remote-pull-cut-db.test.php`) stages one
 changed file, then cuts the pull. The live folder still holds the old
@@ -436,7 +437,9 @@ by FTP.
 **One sweep per storage root.** The step 2 pass and the step 3 pass can use
 the same storage root. Each sweep would remove the other's paused folder. So
 the daemon runs one sweep per root, after both passes, with the union of
-both keep lists.
+both keep lists. An image whose storage pool cannot be resolved is kept on
+every root, and a pass that ends by an exception runs no sweep (amended
+2026-12-25).
 
 When `riAuto = 1` and the source's generation is the one already pulled, the
 pass reads the list route only. An idle link can use `createdTime` from that
@@ -461,6 +464,10 @@ its grant. A new source generation continues to refresh the capture metadata.
   and is checked again. A partial `.part` file is deleted and fetched again
   from its start. The chunk pull already limits that cost, so `Range` resume
   inside a file is not part of this design.
+- A storage pool that is not available, or an image whose engine is being
+  changed, is a wait and not a failure (amended 2026-12-25). The link stays
+  `pulling` or `moving` with the message "Waiting: ...", and every pass tries
+  again.
 - A cut during the move phase leaves the image disabled, `riState = moving`
   and `riWasEnabled` kept. The image cannot be deployed until a pass finishes
   the moves. An unlink in this state keeps the image disabled, and the page

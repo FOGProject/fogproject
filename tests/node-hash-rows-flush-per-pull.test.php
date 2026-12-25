@@ -144,6 +144,10 @@ $src = new class implements ImagePullSource {
     {
     }
 
+    public function waiting(string $message): void
+    {
+    }
+
     public function wimEdition(): ?array
     {
         return null;

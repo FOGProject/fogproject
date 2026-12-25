@@ -89,6 +89,11 @@ class RpfRemote extends RemotePull
  */
 class RpfPull extends ImagePull
 {
+    public function receiverRoot($node, int $imageID): string
+    {
+        return (string)$node->ftppath;
+    }
+
     /** @var array|null the child's argv, or null for the shipped script */
     public static $command = null;
     /** @var string the shipped child script */
