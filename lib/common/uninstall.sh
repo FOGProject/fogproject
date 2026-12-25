@@ -308,7 +308,12 @@ _fogShareCopies() {
 }
 _removeFogShares() {
     [[ -r $_fogShareScript ]] || return 0
-    ( . "$_fogShareScript"; removeAllShares ) >>$error_log 2>&1
+    local st
+    # Shown after the step, so it does not land in the middle of its line.
+    fogShareText=$( . "$_fogShareScript"; removeAllShares 2>&1)
+    st=$?
+    [[ -z $fogShareText ]] || echo "$fogShareText" >>$error_log
+    return $st
 }
 
 uninstallFOG() {
@@ -559,6 +564,7 @@ uninstallFOG() {
         rm -rf "${tftpdirdst:?}"/* >>$error_log 2>&1
     fi
     errorStat $st
+    if [[ -n $fogShareText ]]; then echo "$fogShareText" | sed 's/^/     /'; fi
 
     echo " * Restoring pre-FOG configuration files"
     restorePreFogConfig "$nfsconfig"

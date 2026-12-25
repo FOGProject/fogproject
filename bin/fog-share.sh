@@ -307,7 +307,11 @@ checkNetwork() {
 # gives a folder a second path, and no link shows it. The device and the path
 # inside its file system are the same for the two.
 #
-# Prints "path <device>:<path in the file system>" for each path, in order, and
+# A network file system has no such device: two exports of one NAS can share a
+# number, and the path in them is always "/". Its place is the source of the
+# mount, such as nas:/vol/images, and the path below it.
+#
+# Prints "path <device>:<path in the file system>", or "path net:<source>/<path>", for each path, in order, and
 # "inner ..." for each mount that is below the first path. The paths must be
 # resolved. Prints nothing when the file has no mount at /. See proc(5).
 truePlaces() {
@@ -333,9 +337,23 @@ truePlaces() {
             rest = (point[id] == "/") ? p : substr(p, length(point[id]) + 1)
             if (rest == "/") rest = ""
             rest = (root[id] == "/" ? "" : root[id]) rest
-            return dev[id] ":" (rest == "" ? "/" : rest)
+            return at(id, rest)
         }
-        kind == "mounts" { ids[++n] = $1; parent[$1] = $2; dev[$1] = $3; root[$1] = $4; point[$1] = $5
+        # A source has its own ":", as in nas:/vol, so a path follows it at once.
+        function at(id, path) {
+            if (path == "") path = "/"
+            if (!(id in net)) return dev[id] ":" path
+            return dev[id] (path == "/" && dev[id] !~ /:$/ ? "" : path)
+        }
+        kind == "mounts" {
+            for (i = 7; i <= NF && $i != "-"; i++);
+            type = $(i + 1); source = $(i + 2)
+            if (type ~ /^(nfs|nfs4|cifs|smb3|smbfs|ceph|afs|glusterfs)$/ || source ~ /^\/\// || source ~ /^[^\/]+:\//) {
+                gsub(/\\040/, " ", source); sub(/\/+$/, "", source)
+                $3 = "net:" source
+                net[$1] = 1
+            }
+            ids[++n] = $1; parent[$1] = $2; dev[$1] = $3; root[$1] = $4; point[$1] = $5
             # The file writes a space as \040.
             gsub(/\\040/, " ", root[$1]); gsub(/\\040/, " ", point[$1]); next }
         top == "" {
@@ -352,7 +370,7 @@ truePlaces() {
             for (i = 1; i <= n; i++) {
                 id = ids[i]
                 if (point[id] != first && under(point[id], first) && root[id] ~ /^\// && holder(point[id]) == id)
-                    print "inner " dev[id] ":" root[id]
+                    print "inner " at(id, root[id])
             }
         }' kind=mounts "$1" kind=paths -
 }
@@ -454,7 +472,7 @@ PRIVATE_FILES=(-name '.mntcheck' -o -name '.srvprivate*' -o -name '.fogCA.key' -
 # Resolve $1 and refuse a folder that FOG or the system keeps for itself. The
 # resolved path is in $REPLY, and IN_STORE says if it is below an image store.
 checkFolder() {
-    local raw="$1" path a c d r first hit stored
+    local raw="$1" path a c d r top first hit stored
     local -a homes varPlaces
     local private='dev dev-https postdownloadscripts postinitscripts fos-scripts'
     # The characters that FOG accepts in the path of a storage pool. Samba
@@ -472,7 +490,14 @@ checkFolder() {
     [[ "$path/" != *" /"* && $path != *"/ "* ]] || die "A folder name in the path starts or ends with a space. A share cannot use it."
     [[ $path != *"/."* ]] || die "$path is a hidden folder, or is inside one. It can hold keys or files that FOG works with."
 
+    # The two rules on names look at the true place too. On openSUSE the place of
+    # / itself is in .snapshots, so the part that / has is left out.
+    readPlaces /
+    top="${PLACES[1]}"
     readPlaces "$path"
+    a="${PLACES[1]}"
+    ! isWithin "$a" "$top" || a="/${a#"${top%/}/"}"
+    [[ $a != *"/."* ]] || die "$path is a mount of a hidden folder. It can hold keys or files that FOG works with."
     CANDIDATE=("${PLACES[@]}" "${INNER[@]+"${INNER[@]}"}")
     for d in "${SYSTEM_FOLDERS[@]}"; do
         ! placesOf "$d" || ! overlaps ||
@@ -493,7 +518,7 @@ checkFolder() {
         ! placesOf "$d" || ! overlaps ||
             die "$path is a folder that FOG keeps for itself, or it holds one (program, keys, web, TFTP, snapins, captures or backups)."
     done
-    if [[ $path == *"/fog_web_"* ]] || { placesOf "$BACKUP_DIR" && holds; }; then
+    if [[ "${CANDIDATE[*]}" == *"/fog_web_"* ]] || { placesOf "$BACKUP_DIR" && holds; }; then
         die "$path holds the backups of FOG."
     fi
 
@@ -625,24 +650,38 @@ smbConfWithout() {
         }' "$1"
 }
 
+# Whether an smbd runs, whatever starts it.
+sambaRuns() { pgrep -x smbd >/dev/null 2>&1 || smbcontrol smbd ping >/dev/null 2>&1; }
+# Send message $@ to Samba. On a domain controller smbd is a part of another
+# service, and then only "all" can reach it.
+tellSamba() { smbcontrol smbd "$@" >/dev/null 2>&1 || smbcontrol all "$@" >/dev/null 2>&1; }
 # Reload Samba if it runs. The unit is smbd on Debian and Ubuntu, smb on
-# RHEL, Fedora and Arch, samba on Alpine (OpenRC).
+# RHEL, Fedora and Arch, samba on Alpine (OpenRC). For any other unit, such as
+# samba-ad-dc, smbcontrol asks smbd itself.
 reloadSamba() {
     local unit
     SAMBA_STOPPED=0
     for unit in smbd smb samba; do
         if [[ -d $SYSTEMD_DIR ]]; then
             systemctl is-active --quiet "$unit" 2>/dev/null || continue
-            systemctl reload "$unit"
-            return
+            systemctl reload "$unit" && return 0
         elif command -v rc-service >/dev/null 2>&1; then
             rc-service "$unit" status >/dev/null 2>&1 || continue
-            rc-service "$unit" reload
-            return
+            rc-service "$unit" reload && return 0
         fi
     done
+    if sambaRuns; then
+        tellSamba reload-config
+        return
+    fi
     SAMBA_STOPPED=1
     return 0
+}
+# End the open connections to share $1. A reload does not do that.
+closeShare() {
+    [[ $SAMBA_STOPPED -eq 0 ]] || return 0
+    tellSamba close-share "$1" ||
+        note "A client that is connected to $1 now can keep its connection. To end it, restart Samba."
 }
 
 # Put the new text of $SMB_SHARES, file $1, in place: check, move, reload. An
@@ -825,10 +864,38 @@ nfsClients() {
     nfsTable | awk -v path="$1" -v fsid="$2" '
         { client = $2; id = $1; sub(/^[^ ]+ [^ ]+ /, "") } id == fsid && $0 == path { print client }'
 }
-# "<fsid> <path>" for each export line in file $1, which this script wrote.
-nfsLines() {
-    awk '/^\// { path = $1; gsub(/\\040/, " ", path); match($0, /fsid=[0-9]+/)
-        print substr($0, RSTART + 5, RLENGTH - 5), path }' "$1"
+# "<fsid> <path>" for each export line in file $1, or "- <path>" for a line
+# without a fsid. The path can have quotes, and a \ at the end goes on.
+exportLines() {
+    awk '
+        { line = line $0 }
+        /\\$/ { sub(/\\$/, "", line); next }
+        { show(line); line = "" }
+        END { show(line) }
+        function show(l,   path, q, id, seen) {
+            if (l ~ /^[ \t]*"/) { split(l, q, "\""); path = q[2]; sub(/^[ \t]*"[^"]*"/, "", l) }
+            else if (l ~ /^[ \t]*\//) { sub(/^[ \t]+/, "", l); path = l; sub(/[ \t].*/, "", path); l = substr(l, length(path) + 1) }
+            else return
+            gsub(/\\040/, " ", path)
+            if (path != "/") sub(/\/+$/, "", path)
+            if (l !~ /fsid=[0-9]/) print "-", path
+            while (match(l, /fsid=[0-9]+/)) {
+                id = substr(l, RSTART + 5, RLENGTH - 5)
+                l = substr(l, RSTART + RLENGTH)
+                if (!(id in seen)) print id, path
+                seen[id] = 1
+            }
+        }' "$1"
+}
+# The files that export folder $1, with fsid $2 when it is given.
+exportedBy() {
+    local file
+    for file in "$NFS_CONF" "${NFS_SHARES%/*}"/*.exports; do
+        [[ -f $file ]] || continue
+        exportLines "$file" | P="$1" awk -v fsid="${2:-}" '
+            { id = $1; sub(/^[^ ]+ /, "") } $0 == ENVIRON["P"] && (fsid == "" || id == fsid) { found = 1 }
+            END { exit !found }' && printf '%s\n' "$file"
+    done
 }
 
 # Run exportfs -ra. It answers 1 for any export with a fault, such as a folder
@@ -840,10 +907,15 @@ reloadNfs() {
     printf 'WARNING: exportfs reports a fault in the exports of this server:\n%s\n' "${text:-(no text)}" >&2
     return 0
 }
-# After a reload: end the export of folder $1 with fsid $2 if it is still there.
-# Returns 1 when it stays.
+# After our line is out and a reload ran: end the export of folder $1 with fsid
+# $2 if it is still there. Returns 1 when it stays. An export that a file of the
+# administrator asks for is theirs: it stays, and this names the file.
 stopNfs() {
-    local client
+    local client file
+    while IFS= read -r file; do
+        [[ -z $file ]] || printf 'WARNING: %s also exports %s, so that folder is still shared over NFS.\n' "$file" "$1" >&2
+    done <<< "$(exportedBy "$1")"
+    [[ -z $(exportedBy "$1" "$2") ]] || return 0
     while IFS= read -r client; do
         # exportfs wants an IPv6 network as [address]/prefix.
         [[ $client != *:* ]] || client="[${client%/*}]/${client##*/}"
@@ -878,7 +950,7 @@ applyNfsAdd() {
 # line back: that would share the folder again.
 applyNfsRemove() {
     local name="$1" new="" fsid path
-    read -r fsid path < <(awk -v want="# share: ${name,,}" 'hit { print; exit } tolower($0) == want { hit = 1 }' "$NFS_SHARES" | nfsLines -)
+    read -r fsid path < <(awk -v want="# share: ${name,,}" 'hit { print; exit } tolower($0) == want { hit = 1 }' "$NFS_SHARES" | exportLines -)
     if [[ $(nfsNames | wc -l) -gt 1 ]]; then
         tempFor "$NFS_SHARES"; new="$REPLY"
         nfsWithout "$name" > "$new" || die "Could not write $new. Nothing was changed."
@@ -894,14 +966,15 @@ applyNfsRemove() {
         die "The share is out of the file, but the folder $path is STILL SHARED over NFS. Restart the NFS server to end it."
     trap 'exit 1' HUP INT TERM
 }
-# Exports with an fsid of this script that no exports file has: a removal that
-# was killed before the reload. Prints "<fsid> <path>".
+# Exports with an fsid of this script's range that no exports file has: from a
+# removal that was killed before the reload, or made by the administrator with
+# exportfs -o. Nothing tells the two apart. Prints the path of each.
 nfsLeftovers() {
     local files
     files=" $(cat "$NFS_CONF" "${NFS_SHARES%/*}"/*.exports 2>/dev/null | grep -oE 'fsid=[0-9]+' | cut -d= -f2 | tr '\n' ' ')"
     nfsTable | awk -v files="$files" -v first="$FSID_FIRST" -v last="$FSID_LAST" '
         $1 != "-" && $1 + 0 >= first && $1 + 0 <= last && !index(files, " " $1 " ") {
-            id = $1; sub(/^[^ ]+ [^ ]+ /, ""); if (!seen[id, $0]++) print id, $0 }'
+            sub(/^[^ ]+ [^ ]+ /, ""); if (!seen[$0]++) print }'
 }
 
 # The first free fsid of the range. FOG has 0 and 1, and the installer gives
@@ -921,10 +994,9 @@ addNfs() {
     # Two lines for one folder: exportfs would mix the options of the two.
     for file in "$NFS_CONF" "${NFS_SHARES%/*}"/*.exports; do
         [[ -f $file ]] || continue
-        while IFS= read -r other; do
+        while read -r _ other; do
             [[ ! $other -ef $path ]] || die "$file already exports $path over NFS."
-        done < <(awk '/^[ \t]*"/ { split($0, q, "\""); print q[2]; next }
-            /^[ \t]*\// { p = $1; gsub(/\\040/, " ", p); print p }' "$file")
+        done < <(exportLines "$file")
     done
     uid=$(id -u "$NOBODY") && gid=$(id -g "$NOBODY") || die "This server has no account '$NOBODY'."
     fsid=$(freeFsid) || die "There are too many NFS shares."
@@ -1034,7 +1106,7 @@ smbCopies() {
 }
 
 cmdRemove() {
-    local name="${1:-}" new="" left fsid path
+    local name="${1:-}" new="" left
     [[ $# -eq 1 ]] || die "'remove' needs one name. See --help."
     checkName "$name"
     takeLock
@@ -1049,10 +1121,7 @@ cmdRemove() {
             smbWithout "$name" > "$new" || die "Could not write $new. Nothing was changed."
         fi
         applySmb "$new"
-        # A reload does not end a connection that is open.
-        if [[ $SAMBA_STOPPED -eq 0 ]] && ! smbcontrol smbd close-share "$name" >/dev/null 2>&1; then
-            note "A client that is connected now can keep its connection. To end it, restart Samba."
-        fi
+        closeShare "$name"
         if [[ -z $new && -n $(smbCopies) ]]; then
             note "The copies of $SMB_CONF from before the include line are still there. Delete them when you do not need them:"
             smbCopies
@@ -1063,24 +1132,21 @@ cmdRemove() {
     else
         left=""
         ! command -v exportfs >/dev/null 2>&1 || left=$(nfsLeftovers)
-        [[ -n $left ]] || die "This script made no share with the name '$name'. See 'list'."
-        # A run that was killed took the line out and did not reload.
-        reloadNfs
-        while read -r fsid path; do
-            stopNfs "$path" "$fsid" || die "The folder $path is STILL SHARED over NFS. Restart the NFS server to end it."
-            printf 'The folder %s was still shared over NFS after an earlier removal. That is ended now.\n' "$path"
-        done <<< "$left"
-        printf "There is no share with the name '%s' in the files.\n" "$name"
-        return 0
+        if [[ -n $left ]]; then
+            printf 'These folders are shared over NFS now, but no exports file has a line for them:\n%s\n' "$left"
+            printf 'An earlier removal can have been stopped, or somebody shared them by hand. This ends them all: exportfs -ra\n'
+        fi
+        die "There is no share with the name '$name'. See 'list'."
     fi
     printf 'Removed the share %s. The folder and its files are still there.\n' "$name"
 }
 
 # For lib/common/uninstall.sh: take both files and the include line out. Samba
-# and NFS can be gone by now, so a failed reload does not stop it. Prints each
-# file that it cannot remove, and then returns 1.
+# and NFS can be gone by now, so a failed reload does not stop it. Prints what
+# the administrator must know, and returns 1 for a file that it cannot remove or
+# a folder that stays shared.
 removeAllShares() {
-    local conf new lines fsid path st=0
+    local conf new lines fsid path name names st=0
     if [[ -f $SMB_CONF ]] && hasOurInclude "$SMB_CONF"; then
         conf=$(readlink -f "$SMB_CONF")
         if new=$(mktemp "$conf.tmp.XXXXXX") && cp -p "$conf" "$new" &&
@@ -1093,11 +1159,16 @@ removeAllShares() {
         fi
     fi
     if isOwnFile "$SMB_SHARES"; then
+        names=$(smbNames)
         rm -f -- "$SMB_SHARES" || { printf 'Could not remove %s\n' "$SMB_SHARES"; st=1; }
-        reloadSamba >/dev/null 2>&1
+        if reloadSamba >/dev/null 2>&1; then
+            while IFS= read -r name; do [[ -z $name ]] || closeShare "$name"; done <<< "$names"
+        else
+            printf 'WARNING: Samba did not reload. The SMB shares can still be active until you restart Samba.\n'
+        fi
     fi
     if isOwnFile "$NFS_SHARES"; then
-        lines=$(nfsLines "$NFS_SHARES")
+        lines=$(exportLines "$NFS_SHARES")
         rm -f -- "$NFS_SHARES" || { printf 'Could not remove %s\n' "$NFS_SHARES"; st=1; }
         if command -v exportfs >/dev/null 2>&1; then
             reloadNfs

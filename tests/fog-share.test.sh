@@ -85,11 +85,19 @@ cat > "$work/bin/systemctl" <<'EOF'
 #!/bin/bash
 echo "systemctl $*" >> "$STUB/log"
 case "$1" in
-    is-active) [[ ! -e $STUB/samba-stopped && $3 == smb ]] ;;
+    is-active) [[ ! -e $STUB/samba-stopped && ! -e $STUB/other-unit && $3 == smb ]] ;;
     reload) [[ ! -e $STUB/reload-fails ]] ;;
 esac
 EOF
-printf '#!/bin/bash\necho "smbcontrol $*" >> "$STUB/log"\n' > "$work/bin/smbcontrol"
+# Samba runs unless samba-stopped is there. With other-unit no unit that the
+# script names is active, as on a domain controller (samba-ad-dc).
+cat > "$work/bin/smbcontrol" <<'EOF'
+#!/bin/bash
+echo "smbcontrol $*" >> "$STUB/log"
+[[ ! -e $STUB/samba-stopped && ! -e $STUB/smbcontrol-fails ]] || exit 1
+[[ $2 != reload-config || ! -e $STUB/reload-fails ]]
+EOF
+printf '#!/bin/bash\n[[ ! -e $STUB/samba-stopped ]]\n' > "$work/bin/pgrep"
 printf '#!/bin/bash\nexit 0\n' > "$work/bin/smbd"
 # As the flock of BusyBox: no -w, and the status 1 for an error too.
 cat > "$work/bin/flock" <<'EOF'
@@ -340,7 +348,7 @@ smb  Guests  $S/data/my files  guest" "list"
     cmp -s "$work/smb.before" "$S/etc/samba/smb.conf" && ok || bad "smb.conf is byte for byte as before ($eol a last line end)"
     [[ ! -e $S/etc/samba/fog-shares.conf ]] && ok || bad "the file is gone"
     has "$out" "$(ls "$S"/etc/samba/smb.conf.fog-share.*)" "the last remove names the copy of smb.conf"
-    refused "made no share" remove media
+    refused "There is no share" remove media
 done
 
 # Lines that the administrator adds after ours stay.
@@ -434,6 +442,28 @@ touch "$STUB/samba-stopped"
 run add smb media "$media" --guest
 is "$rc" 0 "a Samba that does not run is no error"
 has "$out" "Samba does not run" "it is said"
+# Samba runs in a unit with another name.
+newServer
+touch "$STUB/other-unit"
+run add smb media "$media" --guest
+is "$rc" 0 "add works with another Samba unit"
+[[ $out != *"Samba does not run"* ]] && ok || bad "it does not say that Samba does not run"
+has "$(cat "$STUB/log")" "smbcontrol smbd reload-config" "smbcontrol reloads it"
+run remove media
+has "$(cat "$STUB/log")" "smbcontrol smbd close-share media" "smbcontrol closes the share"
+[[ $out != *"keep its connection"* ]] && ok || bad "no note when it works"
+run add smb media "$media" --guest
+printf '#!/bin/bash\n[[ $2 == reload-config ]]\n' > "$work/bin/smbcontrol.new"
+cp "$work/bin/smbcontrol" "$work/smbcontrol.keep"; cp "$work/bin/smbcontrol.new" "$work/bin/smbcontrol"
+run remove media
+is "$rc" 0 "remove works when the share cannot be closed"
+has "$out" "can keep its connection" "the open connection is said"
+cp "$work/smbcontrol.keep" "$work/bin/smbcontrol"
+run add smb media "$media" --guest
+touch "$STUB/smbcontrol-fails"
+run remove media
+is "$rc" 1 "remove: smbd runs and does not reload"
+has "$out" "can still be shared until you restart Samba" "it says so for another unit"
 newServer
 echo '[mine]' > "$S/etc/samba/fog-shares.conf"
 refused "is not a file that this script wrote" add smb media "$media" --guest
@@ -500,14 +530,32 @@ is "$rc" 1 "remove fails when the export stays"
 has "$out" "$media is STILL SHARED" "it says that the folder is still shared"
 [[ ! -e $S/etc/exports.d/fog-shares.exports ]] && ok || bad "the line does not come back"
 
-# A kill after the line went out and before the reload.
+# No line has the name: nothing is changed. The left-over export and one that the
+# administrator made by hand look the same, so both are only named.
 rm "$STUB/etab-stuck" "$STUB/unexport-fails"
-has "$(etab)" "$media" "the export is left over"
+printf '%s\t10.4.4.4(ro,sync,fsid=1500,sec=sys)\n' "$S/by-hand" >> "$S/etab"
+before=$(etab); : > "$STUB/log"
+refused "There is no share with the name 'media'" remove media
+has "$out" "$media
+$S/by-hand" "the exports without a line are listed"
+has "$out" "exportfs -ra" "the command that ends them is named"
+is "$(etab)" "$before" "no export is ended"
+[[ $(cat "$STUB/log") != *exportfs* ]] && ok || bad "exportfs does not run"
+exportfs -ra 2>/dev/null
+refused "There is no share with the name 'media'" remove media
+[[ $out != *"exportfs -ra"* ]] && ok || bad "nothing is listed when nothing is left"
+
+# The administrator copied our line to their own file.
+newServer
+run add nfs media "$media" --network 10.0.5.0/24
+grep '^/' "$S/etc/exports.d/fog-shares.exports" >> "$S/etc/exports"
+: > "$STUB/log"
 run remove media
-is "$rc" 0 "remove ends an export without a line"
-has "$out" "$media was still shared over NFS after an earlier removal" "it says so"
-[[ $(etab) != *"$media"* ]] && ok || bad "it is ended" "$(etab)"
-refused "made no share" remove media
+is "$rc" 0 "remove works beside a copy of the line"
+has "$out" "$S/etc/exports also exports $media" "the file that still exports the folder is named"
+[[ $(cat "$STUB/log") != *"exportfs -u"* ]] && ok || bad "the export of the administrator is not ended"
+has "$(etab)" "$media" "the export of the administrator stays"
+newServer
 # A kill after the line went in and before the reload.
 run add nfs media "$media" --network 10.0.5.0/24
 : > "$S/etab"
@@ -560,6 +608,60 @@ done
 for pair in '/data/media /images/dev' '/home/ann/x /etc' '/data /opt/fog' '/home/ann/x /root' '/images/media /images/dev' '/opt/fogx /opt/fog'; do
     ! overlap ${pair} && ok || bad "these do not overlap: $pair"
 done
+# Two exports of one NAS: one device number, and "/" as the path of each.
+cat > "$work/mountinfo" <<'EOF'
+46 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw
+80 46 0:50 / /images rw,relatime shared:4 - nfs4 nas:/vol/images rw,vers=4.2
+81 46 0:50 / /data rw,relatime shared:5 - nfs4 nas:/vol/data/ rw,vers=4.2
+82 46 0:50 / /all rw,relatime - nfs4 nas:/vol rw
+83 46 0:51 / /top rw,relatime master:1 - nfs nas:/ rw
+84 46 0:52 /sub /win rw,relatime - cifs //nas/my\040share rw
+85 46 0:53 / /ssh rw,relatime - fuse.sshfs ann@nas:/vol/images rw
+EOF
+is "$(places /images /data/public /data /all/images/x /top /top/vol /win/x /ssh/y)" "path net:nas:/vol/images
+path net:nas:/vol/data/public
+path net:nas:/vol/data
+path net:nas:/vol/images/x
+path net:nas:/
+path net:nas:/vol
+path net://nas/my share/sub/x
+path net:ann@nas:/vol/images/y" "the place on a network file system"
+for pair in '/data /images' '/data/public /images' '/images2 /images'; do
+    ! overlap ${pair} && ok || bad "these do not overlap on a NAS: $pair"
+done
+for pair in '/all /images' '/images /all' '/top /images' '/top/vol/images/dev /images' '/all/images/dev /images'; do
+    overlap ${pair} && ok || bad "these overlap on a NAS: $pair"
+done
+newServer
+nas() {
+    printf '%s\n' "46 1 8:1 ${2:-/} / rw - ext4 /dev/sda1 rw" "80 46 0:50 / $S/images rw - nfs4 nas:/vol/images rw" \
+        "81 46 0:50 / $S/data rw - nfs4 nas:/vol/data rw" "$1" > "$work/mountinfo"
+    export FOG_SHARE_MOUNTINFO="$work/mountinfo"
+}
+nas ""
+run add smb whole "$S/data" --guest
+is "$rc" 0 "a data export of the NAS that holds the images is accepted"
+[[ $out != *WARNING* ]] && ok || bad "without the warning of the image store"
+run add smb part "$S/data/media" --guest
+is "$rc" 0 "a folder in it too"
+[[ $out != *WARNING* ]] && ok || bad "without the warning of the image store, for a folder in it"
+run add smb store "$S/images/media" --guest
+has "$out" "WARNING" "a folder of the image store on a NAS has the warning"
+
+# A mount of a hidden folder, or of a web backup of FOG, under a plain name.
+for place in /home/ann/.ssh /home/ann/.config/x; do
+    nas "90 81 8:1 $place $S/data/media rw - ext4 /dev/sda1 rw"
+    refused "hidden folder" add smb hid "$S/data/media" --guest
+done
+nas "90 81 8:9 /old/fog_web_1.8.BACKUP $S/data/media rw - ext4 /dev/sdb1 rw"
+refused "holds the backups" add smb web "$S/data/media" --guest
+refused "holds the backups" add smb web "$S/data" --guest
+# openSUSE: / itself is a snapshot.
+nas "90 81 8:1 /@/.snapshots/1/snapshot/srv/x $S/data/media rw - btrfs /dev/sda1 rw" /@/.snapshots/1/snapshot
+run add smb suse "$S/data/media" --guest
+is "$rc" 0 "a root file system in .snapshots is no hidden folder"
+nas "90 81 8:1 /@/.snapshots/1/snapshot/srv/.x $S/data/media rw - btrfs /dev/sda1 rw" /@/.snapshots/1/snapshot
+refused "hidden folder" add smb suse2 "$S/data/media" --guest
 newServer
 export FOG_SHARE_MOUNTINFO=/dev/null
 refused "Could not read the mounts" add smb media "$media" --guest
@@ -625,14 +727,20 @@ has "$out" "fog-shares.conf" "the uninstaller names the SMB file"
 has "$out" "fog-shares.exports" "the uninstaller names the NFS file"
 has "$out" "rc=0" "the uninstaller step works"
 [[ $(etab) != *"$S/data/p"* ]] && ok || bad "the uninstaller ends the NFS export"
+has "$(cat "$STUB/log")" "close-share media" "the uninstaller closes the open connections"
 out=$( . "$root/lib/common/uninstall.sh"; _fogShareCopies)
 has "$out" "LEFT in place" "the uninstaller says that the copies stay"
 has "$out" "$(ls "$S"/etc/samba/smb.conf.fog-share.*)" "it names the copy of smb.conf"
 is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "the uninstaller takes the include line out"
 [[ ! -e $S/etc/samba/fog-shares.conf && ! -e $S/etc/exports.d/fog-shares.exports ]] && ok || bad "the uninstaller removes both files"
+run add smb media "$media" --guest
+touch "$STUB/reload-fails"
+out=$(error_log="$S/err"; . "$root/lib/common/uninstall.sh"; _removeFogShares; echo "rc=$? $fogShareText")
+has "$out" "rc=0 WARNING: Samba did not reload" "the uninstaller says that Samba did not reload, and goes on"
 body=$(sed -n '/^uninstallFOG() {/,$p' "$root/lib/common/uninstall.sh")
 has "$body" "_fogShareFiles" "uninstallFOG names the shares"
 has "$body" "_fogShareCopies" "uninstallFOG names the copies"
+has "$body" 'echo "$fogShareText"' "uninstallFOG shows what the step says"
 has "$body" "_removeFogShares" "uninstallFOG removes the shares"
 is "$(grep -rlE 'fog-shares|smb\.conf' "$root/lib" "$root/bin" "$root/packages/web/src" | sort)" "$script" \
     "no installer step names the files of the shares, so an update keeps them"
