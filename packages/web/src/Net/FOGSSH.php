@@ -992,24 +992,27 @@ class FOGSSH
         // target is gone reads as "not there" and was never unlinked, and a
         // directory holding one then failed its rmdir (#2613). lstat sees the
         // link itself and never touches its target.
-        if (false === @$this->sftp_lstat($path)) {
+        $st = @$this->sftp_lstat($path);
+        if (false === $st) {
             return $this->isGone($path);
         }
-        // A directory that is not empty fails both of these, which is the
-        // signal to empty it and try again -- and so does a path that simply
-        // cannot be removed, which is why the retry below happens once.
-        if ($this->sftp_rmdir($path) || $this->sftp_unlink($path)) {
+        // The answer of the server to a removal proves nothing: a Synology NAS
+        // answers OK to an unlink of a folder that is not empty, and removes
+        // nothing (#3866). So the type picks the call, and a lookup decides.
+        //
+        // Only a real folder is emptied. listDir() follows a link to a folder,
+        // so for a link this would empty its target (#2613).
+        if (0040000 !== ((int)($st['mode'] ?? 0) & 0170000)) {
+            return (@$this->sftp_unlink($path) && false === @$this->sftp_lstat($path))
+                || $this->isGone($path);
+        }
+        // Fails while the folder is not empty, which is the signal to empty it
+        // and try once more.
+        if (@$this->sftp_rmdir($path) && false === @$this->sftp_lstat($path)) {
             return true;
         }
-        // A link that could not be unlinked (its parent is not writable) must
-        // stop here. listDir() follows a link to a directory, so going on would
-        // empty the link's target (#2613).
-        $st = @$this->sftp_lstat($path);
-        if (is_array($st) && 0120000 === ((int)($st['mode'] ?? 0) & 0170000)) {
-            return false;
-        }
-        // Null for a plain file or a directory that cannot be read: nothing to
-        // empty, and the retry below answers.
+        // Null for a folder that cannot be read: nothing to empty, and the
+        // retry below answers.
         $emptied = true;
         foreach ((array)$this->listDir($path) as $name) {
             if (!$this->delete(rtrim($path, '/') . '/' . $name)) {
@@ -1019,7 +1022,7 @@ class FOGSSH
         if (!$emptied) {
             return false;
         }
-        if ($this->sftp_rmdir($path) || $this->sftp_unlink($path)) {
+        if (@$this->sftp_rmdir($path) && false === @$this->sftp_lstat($path)) {
             return true;
         }
 
