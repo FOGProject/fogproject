@@ -1138,35 +1138,51 @@ $t->check(
 );
 
 ImagePull::$fetcher = null;
-$moveEvents = new ArrayObject();
+/** Records the publication steps driven by the source callbacks. */
+final class PullPublicationOrder
+{
+    /** @var string[] */
+    private array $events = [];
+
+    public function add(string $step): void
+    {
+        $this->events[] = $step;
+    }
+
+    public function take(): string
+    {
+        $order = implode(',', $this->events);
+        $this->events = [];
+        return $order;
+    }
+}
+
+$moveEvents = new PullPublicationOrder();
 $moveEligible = false;
 $movePlacementMatches = false;
 $source = new ImagePullNodeSource((object)['id' => 2], [], 3, [
     'eligible' => static function () use ($moveEvents, &$moveEligible): bool {
-        $moveEvents->append('eligibility');
+        $moveEvents->add('eligibility');
         return $moveEligible;
     },
     'record' => static function () use ($moveEvents): void {
-        $moveEvents->append('record');
+        $moveEvents->add('record');
     }
 ]);
 $source->setReceiverCheck(static function () use ($moveEvents, &$movePlacementMatches): bool {
-    $moveEvents->append('placement');
+    $moveEvents->add('placement');
     return $movePlacementMatches;
 });
 $t->check('an ineligible node pull refuses before resolving placement',
-    !$source->beforeMove(true) && ['eligibility'] === $moveEvents->getArrayCopy());
+    !$source->beforeMove(true) && 'eligibility' === $moveEvents->take());
 $moveEligible = true;
-$moveEvents->exchangeArray([]);
 $t->check('an eligible node pull checks placement before recording a move',
-    !$source->beforeMove(true) && ['eligibility', 'placement'] === $moveEvents->getArrayCopy());
+    !$source->beforeMove(true) && 'eligibility,placement' === $moveEvents->take());
 $movePlacementMatches = true;
-$moveEvents->exchangeArray([]);
 $t->check('matching placement is checked after eligibility and before publication',
-    $source->beforeMove(true) && ['eligibility', 'placement', 'record'] === $moveEvents->getArrayCopy());
+    $source->beforeMove(true) && 'eligibility,placement,record' === $moveEvents->take());
 $movePlacementMatches = false;
-$moveEvents->exchangeArray([]);
 $t->check('a moved pool is never marked verified',
-    'stopped' === $source->done(1, [], []) && ['eligibility', 'placement'] === $moveEvents->getArrayCopy());
+    'stopped' === $source->done(1, [], []) && 'eligibility,placement' === $moveEvents->take());
 
 $t->finish();
