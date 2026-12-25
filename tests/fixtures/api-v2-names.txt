@@ -424,6 +424,7 @@ snapin.anon3 anon3
 snapin.rerunLimit rerunLimit
 snapin.fileMtime fileMtime
 snapin.fileSource fileSource
+snapin.allowRemotePull allowRemotePull
 snapinassociation.id id
 snapinassociation.hostID hostId
 snapinassociation.snapinID snapinId
@@ -602,6 +603,8 @@ hardwaremodelrule.source source
 hardwaremodelrule.mode mode
 hardwaremodelrule.pattern pattern
 hardwaremodelrule.order order
+hardwaremodelrule.conditions conditions
+hardwaremodelrule.conditionsKey conditionsKey
 hardwaremodelimageassociation.id id
 hardwaremodelimageassociation.modelID modelId
 hardwaremodelimageassociation.imageID imageId

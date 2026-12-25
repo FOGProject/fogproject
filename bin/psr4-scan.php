@@ -163,6 +163,8 @@ const TABLE = [
     'RemoteApply' => 'Service',
     'RemoteApplySchedule' => 'Service',
     'RemotePull' => 'Service',
+    // Managed replica file confirmations are queued and served by ImageVerify.
+    'ReplicaFileHash' => 'Service',
     // The providers read scoped joins without owning model tables.
     'ArchiveOperationSnapshot' => 'Util',
     'BackgroundOperationOverview' => 'Util',
@@ -196,6 +198,8 @@ const TABLE = [
     // FOGBase only for the database handle and the settings, so no RULES
     // ancestry rule places it. Util, beside DeployPolicy.
     'FirmwareApproval' => 'Util',
+    // Firmware minimum comparison and model-level report evaluation.
+    'FirmwareCompliance' => 'Util',
     // The firmware update that follows a deploy (#3147). It sits beside
     // FirmwareApproval, whose setting it reads.
     'FirmwareAfterDeploy' => 'Util',
@@ -243,6 +247,9 @@ const TABLE = [
     'WimEdition' => 'Util',
     // The change of the imaging engine (#3690). All static, as WimImport.
     'ImageEngineChange' => 'Util',
+    // The job that deletes the files of an image and then changes its engine
+    // (#3643). All static, as ImageEngineChange.
+    'ImageEngineJob' => 'Util',
     // The readiness checks of WIM imaging (#3670). All static, a pure read.
     'WimReadiness' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,
@@ -288,6 +295,7 @@ const TABLE = [
     'RouteJoining' => 'Router',
     'RouteSystem' => 'Router',
     'RouteImages' => 'Router',
+    'RouteSnapinTransfer' => 'Router',
     'RouteAgent' => 'Router',
     'RoutePreferences' => 'Router',
     'RouteImportExport' => 'Router',
@@ -343,7 +351,7 @@ const TABLE = [
     'SiteScope' => 'Auth',
     'Redaction' => 'Auth',
     // Auth, not Audit, even though its most load-bearing consumer is
-    // Audit::_actor(): it decides WHICH IDENTITY a request is acting under,
+    // Audit::actor(): it decides WHICH IDENTITY a request is acting under,
     // which is the same question Authorization and SiteScope answer about
     // that identity's reach. The audit is a reader of the answer, not its
     // owner. See ADR 0033.
@@ -398,6 +406,8 @@ const TABLE = [
     // ancestry rule places. Net.
     'ContentToken' => 'Net',
     'ContentEndpoint' => 'Net',
+    // Peer snapin grants are read by the HTTPS content endpoint.
+    'SnapinTransfer' => 'Net',
     // The decisions of service/fosscripts.php: it serves the FOS root scripts
     // from the script store, and extends FOGBase for the fault log. Net,
     // beside ContentEndpoint.

@@ -1751,6 +1751,12 @@ $addNode->execute([9, 'pool-node9', $ctx['work'] . '/node9', $ctx['work'] . '/no
 $addPool->execute([72, 9, $selectedPool, '/selected-alias', 'abcd-1234']);
 $place(9, 72);
 $t->check('an image on the same pool through the other name of the machine is an owner', [51] === $owners());
+// One with another address of this server.
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '127.0.0.9' WHERE ngmID = 9");
+$t->check('and so through another address of the machine', [51] === $owners());
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '10.9.9.9' WHERE ngmID = 9");
+$t->check('and not on another machine', [] === $owners());
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = 'localhost' WHERE ngmID = 9");
 // A node of another group, with this folder as its own path and no pool row.
 $pdo->exec('DELETE FROM imageOnNode WHERE ionImageID = 51');
 $pdo->exec('DELETE FROM storageNodePaths WHERE snpNodeID = 9');
@@ -1792,6 +1798,10 @@ ImagePull::$fetcher = static function (string $url, array $options, callable $on
     return ['status' => $status, 'error' => '', 'errno' => 0, 'headers' => []];
 };
 $pullNode = (object)['id' => 8, 'name' => 'replica', 'ip' => '127.0.0.8', 'ftppath' => $replica, 'storagegroupID' => 1];
+$t->check(
+    'a remote pull asks for its folder in its own source, under its locks, and not in the puller too (#3834)',
+    0 === RpfPull::$folderAsked
+);
 $nodeScene = static function () use ($pdo, $replica, $wipe, $gen1): void {
     $pdo->exec('DELETE FROM `imageOnNode`');
     $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivNodeID` = 8');

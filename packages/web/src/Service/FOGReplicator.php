@@ -310,13 +310,12 @@ abstract class FOGReplicator extends FOGService
             return;
         }
         try {
-            $done = self::$DB->query(
-                'DELETE FROM `contentTransfers` WHERE `ctExpires` < :now',
-                [],
-                [':now' => self::storageNow()]
-            );
-            if (false === $done) {
-                throw new \RuntimeException(_('the query failed'));
+            $now = self::storageNow();
+            foreach (['contentTransfers' => 'ctExpires', 'snapinTransfers' => 'sptExpires'] as $table => $column) {
+                $done = self::$DB->query("DELETE FROM `$table` WHERE `$column` < :now", [], [':now' => $now]);
+                if (false === $done || false !== $done->error) {
+                    throw new \RuntimeException(_('the query failed'));
+                }
             }
         } catch (\Throwable $e) {
             self::outall(
@@ -429,6 +428,7 @@ abstract class FOGReplicator extends FOGService
      */
     private function _pushCycle(array $StorageNodes)
     {
+        $this->binNeeds = $this->freedCopies = [];
         // A node checks this master's certificate against the master
         // record's tlsPin when it pulls over HTTPS (ADR 0046, step 2).
         $this->pinOwnMasters($StorageNodes);

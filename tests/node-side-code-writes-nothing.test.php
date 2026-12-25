@@ -87,6 +87,7 @@ const WIDENED = [
     'web/src/TaskHandling/TaskQueue.php' => [14, false, 'FOS check-in and check-out, main server (web=)'],
     'web/src/Util/FirmwareAfterDeploy.php' => [3, false, 'the firmware task or schedule after a deploy, and its mark, from TaskQueue, TaskError and TaskScheduler, main server'],
     'web/src/Net/ContentToken.php' => [1, false, 'stores read, report and upload token hashes in hostinfo.php, main server'],
+    'web/src/Net/SnapinTransfer.php' => [1, false, 'mint(): the API route that grants a snapin transfer, main server'],
     'web/src/Net/NetworkProfileDbWriter.php' => [1, false, 'the web UI import of a network profile, main server'],
     'web/src/Net/NodeIdentity.php' => [5, false, 'the key rows of nodereport.php and noderegister.php, main server'],
     'web/src/Net/NodeRegisterEndpoint.php' => [4, false, 'noderegister.php, main server'],
@@ -106,6 +107,7 @@ const WIDENED = [
     'web/src/Util/WimImport.php' => [1, false, 'the image page and the API, main server'],
     'web/src/Util/WimEdition.php' => [2, false, 'the image page and the API, main server'],
     'web/src/Util/ImageEngineChange.php' => [4, false, 'the image page and the API, main server'],
+    'web/src/Util/ImageEngineJob.php' => [10, false, 'the image page, the API and the FOGFileDeleter service, main server'],
     'web/src/Util/PeerExportOrigin.php' => [1, true, 'admin ownership confirmation, refused when NodeWrites is active'],
     // The fog-client agent API: its server address is the main server.
     'web/src/Agent/DirectoryFacts.php' => [1, false, 'the agent API, main server'],

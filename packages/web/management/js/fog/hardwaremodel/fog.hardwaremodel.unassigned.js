@@ -2,13 +2,13 @@
  * Hosts with an inventory and no hardware model (#2651).
  *
  * Create rule from selected opens the rule dialog for the selected host, with
- * the manufacturer of the host chosen
- * when the catalog knows its manufacturer string, the source set to the
- * system product, and the pattern filled from that source of the host. The
- * administrator chooses the model. Assign model to selected sets one model on
- * every selected host. The server refuses a bad rule and answers
- * with the reason. Every value from the server is escaped before it goes
- * into markup.
+ * the manufacturer of the host chosen when the catalog knows its manufacturer
+ * string, and one condition on the system product of the host. The administrator
+ * chooses the model, and can add conditions. A new condition, and one whose
+ * source changes, gets the value that the host has for that source. Assign model
+ * to selected sets one model on every selected host. The server refuses a bad
+ * rule and answers with the reason. Every value from the server is escaped
+ * before it goes into markup.
  */
 (function($) {
   var root = $('#hardwaremodel-unassigned'),
@@ -99,21 +99,15 @@
     }
     $('#hwm-new-model').val('');
     $('#hwm-new-manufacturer').val(row.manufacturerID ? String(row.manufacturerID) : '');
-    $('#hwm-new-source').val('sysproduct');
-    $('#hwm-new-mode').val('exact');
-    $('#hwm-new-pattern').val(row.sysproduct || '');
-    showWarning();
+    conditions.fill([{source: 'sysproduct', mode: 'exact', pattern: valueOf('sysproduct')}]);
     modal.modal('show');
   });
 
-  // The pattern follows the source until the administrator types a pattern.
-  $('#hwm-new-source').on('change', function() {
-    if (row) {
-      $('#hwm-new-pattern').val(row[$(this).val()] || '');
-    }
-  });
-  // After the handler above, so it reads the pattern that handler set.
-  var showWarning = $.registerPlaceholderWarning('hwm-new');
+  // What the selected host has for a source.
+  function valueOf(source) {
+    return row && row[source] || '';
+  }
+  var conditions = $.registerRuleConditions('hwm-new', valueOf);
 
   commit.on('click', function(ev) {
     ev.preventDefault();
@@ -126,13 +120,10 @@
       return;
     }
     commit.prop('disabled', true);
-    $.apiCall('post', base + 'addrule', {
+    $.apiCall('post', base + 'addrule', $.extend({
       modelID: $('#hwm-new-model').val(),
-      manufacturerID: $('#hwm-new-manufacturer').val(),
-      source: $('#hwm-new-source').val(),
-      mode: $('#hwm-new-mode').val(),
-      pattern: $('#hwm-new-pattern').val()
-    }, function(err) {
+      manufacturerID: $('#hwm-new-manufacturer').val()
+    }, conditions.fields()), function(err) {
       commit.prop('disabled', false);
       if (err) {
         return;

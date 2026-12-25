@@ -332,10 +332,11 @@ final class V2Entity extends FOGBase
                 'flag' => $flag,
                 'names' => $names,
                 // A computed value with the type of its column is null when
-                // it is not shown. NULL is off in a flag, and has a name in a
-                // named column.
+                // it is not shown. One with a schema of its own says it
+                // there. NULL is off in a flag, and has a name in a named
+                // column.
                 'nullable' => array_key_exists($key, $computed)
-                    ? null === $computed[$key]
+                    ? null === $computed[$key] || !empty($computed[$key]['nullable'])
                     : !$flag && null === $names && self::WRITE_ONLY !== $mode && V1Shape::nullable($definition),
                 'parent' => $parents[$column] ?? null,
                 // A NOT NULL reference has no default that exists.
@@ -1114,9 +1115,9 @@ final class V2Entity extends FOGBase
                 $errors[] = self::noReference($name, $converted);
                 continue;
             }
-            // '' clears a nullable field in the write services; a null there
-            // reads as a field the body left out.
-            $vars->{$field['key']} = null === $converted ? '' : $converted;
+            // '' clears a nullable field in the write services, and [] a list;
+            // a null there reads as a field the body left out.
+            $vars->{$field['key']} = $converted ?? (null === $field['schema'] ? '' : []);
         }
         if ($replace) {
             foreach (array_merge(array_keys($fields), array_keys($relations)) as $name) {

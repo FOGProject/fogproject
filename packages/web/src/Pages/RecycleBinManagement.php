@@ -258,7 +258,7 @@ class RecycleBinManagement extends FOGPage
                 'permission' => _('Bundle #%1$d of hardware model #%2$d was not restored: you cannot change what a hardware model grants.')
             ],
             'hardwaremodelrule' => [
-                'duplicate' => _('Rule #%1$d of hardware model #%2$d was not restored: another rule for any manufacturer has the same source, mode and pattern.')
+                'duplicate' => _('Rule #%1$d of hardware model #%2$d was not restored: another rule for any manufacturer has the same conditions.')
             ]
         ];
         $defaultOffText = [
@@ -375,7 +375,9 @@ class RecycleBinManagement extends FOGPage
                 : _(
                     'The user is restored and turned off, with no password and no API token. '
                     . 'Set a new password, then turn on Enabled on the General tab.'
-                )
+                ),
+            'image' => _('It is not shared with other FOG servers any more. Turn on "Allow remote pull" again if you want that.'),
+            'snapin' => _('It is not shared with other FOG servers any more. Turn on "Allow remote snapin pull" again if you want that.')
         ];
         if (!empty($report['restoredAs']) && isset($restoredAsText[$report['type'] ?? ''])) {
             $skipped[] = $restoredAsText[$report['type']];
@@ -394,7 +396,7 @@ class RecycleBinManagement extends FOGPage
         $hooks = (int)($omittedRows['webhookEndpoints'] ?? 0);
         // A transfer grant is not a sign-in credential, and the other server
         // asks for a new one: there is nothing to tell (#3523).
-        unset($omittedRows['webhookEndpoints'], $omittedRows['contentTransfers']);
+        unset($omittedRows['webhookEndpoints'], $omittedRows['contentTransfers'], $omittedRows['snapinTransfers']);
         $credentials = array_sum(array_intersect_key($omittedRows, array_flip(RecyclePolicy::CREDENTIAL_TABLES)));
         if ($credentials) {
             $skipped[] = sprintf(

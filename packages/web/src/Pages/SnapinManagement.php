@@ -1229,6 +1229,29 @@ class SnapinManagement extends FOGPage
             ),
             self::makeLabel(
                 $labelClass,
+                'allowRemotePull',
+                _('Allow remote snapin pull')
+                . '&nbsp;&nbsp;'
+                . self::makeInfoTooltip(
+                    'icon fas fa-circle-info fa-lg hand',
+                    'snapin-allow-remote-pull-info',
+                    _('Another FOG server whose token has the snapin transfer permission can download this file.')
+                )
+            ) => self::makeInput(
+                '',
+                'allowRemotePull',
+                '',
+                'checkbox',
+                'allowRemotePull',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                ($this->obj->get('allowRemotePull') ? 'checked' : '') . self::fogField('allowRemotePull')
+            ),
+            self::makeLabel(
+                $labelClass,
                 'toReplicate',
                 _('Snapin Replicate')
             ) => self::makeInput(
@@ -1672,6 +1695,7 @@ class SnapinManagement extends FOGPage
             ->set('runWithArgs', $runWithArgs)
             ->set('protected', $protected)
             ->set('isEnabled', $isEnabled)
+            ->set('allowRemotePull', (int)isset($_POST['allowRemotePull']))
             ->set('toReplicate', $toReplicate)
             ->set('hide', $hide)
             ->set('beforeSoftware', $beforeSoftware)

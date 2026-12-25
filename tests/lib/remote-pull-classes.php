@@ -98,7 +98,14 @@ class RpfPull extends ImagePull
     public static $command = null;
     /** @var string the shipped child script */
     public static $script = '';
+    /** @var int how often the puller itself asked for the image folder (#3834) */
+    public static $folderAsked = 0;
 
+    protected function folderRefusal($node, int $imageID, string $path, array $nested): ?string
+    {
+        self::$folderAsked++;
+        return parent::folderRefusal($node, $imageID, $path, $nested);
+    }
     protected function imageIDs(int $groupID): array
     {
         return [];

@@ -5,8 +5,8 @@
 #   tests/web-backup-keeps-other-release.test.sh
 #
 # configureHttpd() names the web backup fog_web_${version}.BACKUP, after the
-# version being INSTALLED, and removes any existing one before it copies the
-# current tree in. A 1.5 -> 1.6 upgrade that is run twice therefore replaced the
+# version being INSTALLED, and replaces any existing one with a copy of the
+# current tree. A 1.5 -> 1.6 upgrade that is run twice therefore replaced the
 # 1.5 tree with the 1.6 one, and bin/revertfog.sh had no web tree left to
 # restore (GH-2000). _setAsideOtherVersionWebBackup() renames a backup of a
 # different release out of the way instead.
@@ -34,19 +34,15 @@ check() {
 }
 
 snippet=$(awk '
-    /^_setAsideOtherVersionWebBackup\(\) \{/ { grab = 1 }
+    /^(_setAsideOtherVersionWebBackup|_datedWebBackup)\(\) \{/ { grab = 1 }
     grab { print }
-    grab && /^\}$/ { exit }
+    /^\}$/ { grab = 0 }
 ' "$functions")
-if [[ -z $snippet ]]; then
-    echo "FAIL: could not find _setAsideOtherVersionWebBackup in lib/common/functions.sh" >&2
+eval "$snippet"
+if ! declare -F _setAsideOtherVersionWebBackup _datedWebBackup >/dev/null; then
+    echo "FAIL: could not find _setAsideOtherVersionWebBackup and _datedWebBackup in lib/common/functions.sh" >&2
     exit 1
 fi
-eval "$snippet"
-
-# The backup step must call it before it removes the old backup.
-grep -Pzo '_setAsideOtherVersionWebBackup\n    if \[\[ -d \$\{DB_backup_path\}/fog_web_\$\{version\}\.BACKUP \]\]; then\n        rm -rf' "$functions" >/dev/null
-check "configureHttpd() calls it before removing fog_web_\${version}.BACKUP" $?
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

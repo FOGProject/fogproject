@@ -3018,6 +3018,53 @@ class OpenAPI extends FOGBase
         return $out;
     }
     /**
+     * The schema of `conditions` of a hardware model rule (#3828), for the
+     * documents of every API version.
+     *
+     * @param string $removes how a client keeps and removes the conditions.
+     *                        The versions do not agree on a null.
+     *
+     * @return array
+     */
+    public static function ruleConditions($removes)
+    {
+        return [
+            'type' => 'array',
+            'nullable' => true,
+            'maxItems' => HardwareModelMatcher::MAX_CONDITIONS - 1,
+            'items' => [
+                'type' => 'object',
+                'properties' => [
+                    'source' => [
+                        'type' => 'string',
+                        'description' => 'As `source` of the rule.',
+                    ],
+                    'mode' => [
+                        'type' => 'string',
+                        'description' => 'As `mode` of the rule.',
+                    ],
+                    'pattern' => [
+                        'type' => 'string',
+                        'description' => 'As `pattern` of the rule.',
+                    ],
+                ],
+                'required' => ['source', 'mode', 'pattern'],
+                'additionalProperties' => false,
+            ],
+            'description' => 'The conditions of the rule after the first one. `source`, `mode` and '
+                . '`pattern` are the first. The rule matches when all of them match. null is a rule '
+                . 'with one condition. A client that reads only `source`, `mode` and `pattern` sees '
+                . 'the first condition only. FOG sorts the conditions, so the first one can be '
+                . 'another than the one sent as the first. To change one of them when somebody '
+                . 'else can edit the rule too, use If-Match, or send all four fields with an empty list '
+                . 'for no other condition. '
+                . 'The same condition twice, more than '
+                . HardwareModelMatcher::MAX_CONDITIONS . ' conditions, and an entry with another '
+                . 'key are refused with a 400. ' . $removes . ' The answer is null too when the '
+                . 'stored conditions cannot be read. Such a rule matches no machine.',
+        ];
+    }
+    /**
      * What Route::getter() changes on a single GET, beyond the columns.
      *
      * GH-1953. getter() merges extras over the row for a few classes, and
@@ -3113,6 +3160,11 @@ class OpenAPI extends FOGBase
                     'The ping state. A list row carries an HTML badge here.'
                 )
             ];
+        }
+        if ('hardwaremodelrule' === $class) {
+            $shape['retype']['conditions'] = self::ruleConditions(
+                'An edit that leaves the field out or sends null keeps them. An empty list removes them.'
+            );
         }
         if ('scheduledtask' === $class) {
             $shape['retype']['isActive'] = [
@@ -3540,6 +3592,7 @@ class OpenAPI extends FOGBase
             // strings in the column, so the enum is the only place the
             // document can name the values the model accepts.
             'hardwaremodelrule' => [
+                // `conditions` is in _getterShape(): the answer is no text.
                 'manufacturerid' => [
                     'description' => 'The manufacturer whose machines the '
                         . 'rule matches. null is any manufacturer: the rule '
@@ -3551,21 +3604,23 @@ class OpenAPI extends FOGBase
                 ],
                 'source' => [
                     'enum' => HardwareModelMatcher::SOURCES,
-                    'description' => 'The inventory string the pattern is '
-                        . 'compared with. sysserial is the serial number and '
+                    'description' => 'The inventory string that the pattern '
+                        . 'of the first condition is compared with. sysserial is the serial number and '
                         . 'caseasset is the asset tag. The list is open: a '
                         . 'later release can add a value, so a client must '
                         . 'accept a value it does not know.'
                 ],
                 'mode' => [
                     'enum' => ['exact', 'prefix', 'suffix', 'contains'],
-                    'description' => 'How the pattern is compared. The '
+                    'description' => 'How the pattern of the first '
+                        . 'condition is compared. The '
                         . 'comparison is literal: a %, an _ or a * in the '
                         . 'pattern is an ordinary character. No mode beats '
                         . 'another: order decides.'
                 ],
                 'pattern' => [
-                    'description' => 'The pattern. The server stores it '
+                    'description' => 'The pattern of the first condition. '
+                        . 'The server stores it '
                         . 'trimmed, with each run of white space as one '
                         . 'space and the ASCII letters in upper case. The '
                         . 'comparison ignores case. A prefix, suffix or '
@@ -4785,6 +4840,8 @@ class OpenAPI extends FOGBase
             // The image transfer routes (ADR 0055).
             'imagetransferlist' => 'List',
             'imagetransfergrant' => 'Grant',
+            'snapintransferlist' => 'List',
+            'snapintransfergrant' => 'Grant',
             'peerversioninformation' => 'GetVersions',
             'peerfirmwarecache' => 'GetFirmwareCache',
             'peersharedsettings' => 'GetSharedSettings',
@@ -4863,6 +4920,8 @@ class OpenAPI extends FOGBase
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
             'imagetransfergrant' => 'Imagetransfer',
+            'snapintransferlist' => 'Snapintransfer',
+            'snapintransfergrant' => 'Snapintransfer',
             'peerversioninformation' => 'Imagetransfer',
             'peerfirmwarecache' => 'Imagetransfer',
             'peersharedsettings' => 'Imagetransfer',
@@ -5925,6 +5984,7 @@ class OpenAPI extends FOGBase
             . 'is missing or empty, or a string is longer than its column '
             . '(see maxLength). One answer names every missing or refused '
             . 'field, each in `errors`.')
+            . ('snapin' === $class ? ' ' . _('Also answered when allowRemotePull is on: share a snapin in an edit.') : '')
             . self::_badReferenceNote($class, true)
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
@@ -9547,8 +9607,94 @@ class OpenAPI extends FOGBase
                 'parameters' => [self::_idParameter()],
                 'post' => self::_pluginInstallOp()
             ]
-        ] + self::_webhookPaths() + self::_imageTransferPaths();
+        ] + self::_webhookPaths() + self::_imageTransferPaths() + self::_snapinTransferPaths();
     }
+
+    /** @return array Paths of the source-side Remote FOG snapin transfer API. */
+    private static function _snapinTransferPaths()
+    {
+        if (!self::$_v1) {
+            return [];
+        }
+        $item = [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'required' => ['id', 'name', 'size', 'sha512', 'hasArguments'],
+            'properties' => [
+                'id' => ['type' => 'integer', 'minimum' => 1],
+                'name' => ['type' => 'string'],
+                'size' => ['type' => 'integer', 'minimum' => 0],
+                'sha512' => ['type' => 'string', 'pattern' => '^[0-9a-f]{128}$'],
+                'hasArguments' => ['type' => 'boolean'],
+            ],
+        ];
+        // The catalog also says whether a grant can name a node now.
+        $listed = $item;
+        $listed['required'][] = 'transferable';
+        $listed['properties']['transferable'] = [
+            'type' => 'boolean',
+            'description' => _('True when a node can serve the file over HTTPS.'),
+        ];
+        $transport = _('Requires HTTPS and an API token with the explicit snapintransfer.pull scope.');
+        $refused = _('`auth.tls_required`: the request did not use HTTPS. `auth.forbidden`: the token or its user does not have the snapintransfer.pull permission by name.');
+        $bearer = _('`auth.bearer_required`: this route needs a Bearer API token.');
+        return [
+            '/snapintransfer' => [
+                'get' => self::_op(
+                    '',
+                    'snapintransferlist',
+                    _('List snapins shared for remote pull'),
+                    $transport,
+                    ['200' => [
+                        'description' => _('The shared snapins and the next cursor.'),
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['data', 'next'],
+                            'properties' => [
+                                'data' => ['type' => 'array', 'items' => $listed],
+                                'next' => ['type' => 'integer', 'nullable' => true],
+                            ],
+                        ]]],
+                    ]] + self::_errorResponse('400', _('Invalid cursor or limit.'))
+                    + self::_errorResponse('401', $bearer)
+                    + self::_errorResponse('403', $refused),
+                    [
+                        ['name' => 'after', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1]],
+                        ['name' => 'limit', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100]],
+                    ]
+                ),
+            ],
+            '/snapintransfer/{id}' => [
+                'parameters' => [self::_idParameter()],
+                'post' => self::_op(
+                    '',
+                    'snapintransfergrant',
+                    _('Mint a transfer grant for a shared snapin'),
+                    $transport . ' ' . _('Send the grant as a Bearer token to the returned HTTPS content URL. Verify the node pin, byte count and SHA-512 before accepting the file.'),
+                    ['201' => [
+                        'description' => _('The short-lived snapin grant.'),
+                        'headers' => ['Cache-Control' => ['schema' => ['type' => 'string'], 'description' => 'no-store']],
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['snapin', 'url', 'pin', 'token', 'expires'],
+                            'properties' => [
+                                'snapin' => $item,
+                                'url' => ['type' => 'string', 'format' => 'uri'],
+                                'pin' => ['type' => 'string'],
+                                'token' => ['type' => 'string'],
+                                // Nullable as every v1 date-time is. The grant always sends a value.
+                                'expires' => ['type' => 'string', 'format' => 'date-time', 'nullable' => true],
+                            ],
+                        ]]],
+                    ]] + self::_errorResponse('401', $bearer)
+                    + self::_errorResponse('403', $refused)
+                    + self::_errorResponse('404', _('No shared snapin is available to this token.'))
+                    + self::_errorResponse('409', _('`snapintransfer.no_serving_node`: no server can serve this snapin over HTTPS.'))
+                ),
+            ],
+        ];
+    }
+
 
     /**
      * The two image transfer routes (ADR 0055, D3), for /api/v1 only.

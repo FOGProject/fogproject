@@ -53,6 +53,33 @@ a ticked image gives the whole `image.wim`, with every index in it. That is
 also true when an unticked image uses the same folder. A ticked Partclone image
 on that folder needs no `engines` value. This is how shared folders work today.
 
+Amended 2026-12-25 (#3089): the source side of a snapin pull. It is built
+beside the image pull and shares none of its credentials.
+
+- **Permission.** `snapintransfer.pull`, on its own node. No role holds it after
+  an upgrade. It is enough alone, and it gives no other access to snapins.
+- **`*` does not include it.** The scope of the API token must hold
+  `snapintransfer.pull` by name. A token scoped `*`, and an old token with no
+  scope, are refused with 403. The owner must hold the permission too, and
+  there a `*` role counts, as for any permission.
+- **Box.** `snapins.sAllowRemotePull`, off by default. Only `snapin.edit`
+  changes it. A create, an import and a restore leave it off.
+- **Routes.** `GET /api/v1/snapintransfer` lists the shared snapins, and
+  `POST /api/v1/snapintransfer/{id}` mints a grant. Both take a Bearer token
+  over HTTPS only. Snapin arguments are never sent, only whether there are any.
+- **Token kind.** `fogsnapin_` and 64 hexadecimal digits, in `snapinTransfers`,
+  as a SHA-256. It lives for 300 seconds. It is bound to one snapin, one node,
+  one API token, and the SHA-512 and size of the file. `service/content.php`
+  takes it only with `kind=peer-snapin`, and it opens no other path there.
+- **Node operation.** `snapinTransferCheck`. A storage node sends the token on
+  the signed node channel, and the main server answers with the file, its hash
+  and its size only when the grant names that node.
+- **Check on every download.** The main server reads the API token, its owner,
+  the scope, both objects, the box, the recorded hash and the node again.
+
+`docs/development/remote-fog-snapin-transfer.md` has the requests, the limits
+and the retry.
+
 ## Context
 
 ADR 0046 step 3 reads: "A pull from an independent server. This is
@@ -407,9 +434,12 @@ For the remote pull, the parent answers `move` through `beforeMove()`:
 - The result transaction (below) puts `isEnabled` back to `riWasEnabled`.
 
 The step 2 node pull stages the same way (#2810). Its gate has no disable and
-no task check. The parent asks once more whether the image is eligible
-(#3806), and then sets the node's verification row to `pulling` and answers
-`move`. An image that is not eligible any more waits for the next pass.
+no task check. When the move changes a file, the parent asks once more whether
+an image in Recently Deleted needs the files in that folder (#3834). It asks
+once more whether the image is eligible (#3806), and then sets the node's
+verification row to `pulling`. Then it answers `move`. An image that
+is not eligible any more waits for the next pass. So does one whose folder is
+needed: the row says why, and the staged files stay until the pull may go on.
 
 **Tests.** The cut-pull test (`tests/remote-pull-cut-db.test.php`) stages one
 changed file, then cuts the pull. The live folder still holds the old
@@ -570,8 +600,10 @@ declined them:
 - bidirectional sync, and push;
 - the offline readiness check.
 
-Also out of scope: snapins (ADR 0046 step 5), the post-init and post-download
-scripts (ADR 0047), and send-side, per-image, or scheduled bandwidth limits.
+Also out of scope: the post-init and post-download scripts (ADR 0047), and
+send-side, per-image, or scheduled bandwidth limits. Snapins were out of scope
+until the amendment of 2026-12-25 (#3089), which adds their source side. The
+receiver side of a snapin pull is not built.
 
 ### Receive bandwidth
 
@@ -639,6 +671,12 @@ each request.
 | `RemotePull::localPathAllowed()`, `RemotePull::conflict()`, `RemotePull::localMaster()` | Narrow: a safe local folder, no overwrite of local work, a target on this machine. |
 | `ImagePullRemoteSource::beforeMove()` | Locks the image files, disables the image, checks for tasks and for a local change (D7), and restores. |
 | The child's `_staged()` (amended 2026-12-14) | Accepts a staged file when its sidecar path and size match the manifest and its SHA-256 matches. |
+| `Authorization` registry and `resolveApiPermission()` (amended 2026-12-25, #3089) | `snapintransfer.pull`, a new node, required by both snapin routes. |
+| `RouteSnapinTransfer::authorize()` (amended 2026-12-25, #3089) | A Bearer token whose scope names `snapintransfer.pull` lists the shared snapins and mints a grant. This is a new credential path. |
+| `ContentEndpoint::_peerSnapin()` and `SnapinTransfer::check()` (amended 2026-12-25, #3089) | A `fogsnapin_` grant reads the one file it names, from the one node it names, while every check still passes. |
+| `NodeReportOps`, `snapinTransferCheck` (amended 2026-12-25, #3089) | A signed node asks whether a grant is valid, and learns the file name, hash and size of a grant that names it. |
+| `Snapin::save()` (amended 2026-12-25, #3089) | Narrows: a change of the box needs `snapin.edit`, and a new row is never shared. |
+| `RecyclePolicy::RESTORE_AS` (amended 2026-12-25, #3089) | Narrows: a restored image or snapin is not shared. |
 
 ## Paths around the checks
 

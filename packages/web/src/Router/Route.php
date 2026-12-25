@@ -221,6 +221,7 @@ class Route extends FOGBase
         'imagepin' => 'answers a boot PIN',
         'multicastsessionpin' => 'answers a boot PIN',
         'imagetransfergrant' => 'answers a transfer credential',
+        'snapintransfergrant' => 'answers a transfer credential',
         'webhookcreate' => 'answers the signing secret (ADR 0051)',
         'webhookrotate' => 'answers the signing secret (ADR 0051)',
         'agentpeerapproval' => 'read-only',
@@ -706,6 +707,8 @@ class Route extends FOGBase
             'wimEditionID',
         ],
         'multicastsession' => ['archiveGeneration'],
+        // Internal: the hash of `conditions`, for the unique key (#3828).
+        'hardwaremodelrule' => ['conditionsKey'],
         'storagenode' => [
             'pass',
             'key',
@@ -839,6 +842,11 @@ class Route extends FOGBase
             'archiveGeneration',
             'nodeID',
             'parentID',
+        ],
+        // The hash of `conditions` (#3828). Only HardwareModelRule::save()
+        // makes it. Another value would let the same rule be stored twice.
+        'hardwaremodelrule' => [
+            'conditionsKey',
         ],
         'task' => [
             'pct',
@@ -2008,6 +2016,8 @@ class Route extends FOGBase
         // route class no unversioned route owns, and it is not in
         // $validClasses. Both handlers answer 404 unless the request is on
         // /api/v1, so the frozen unversioned answers do not change.
+        self::_registerRoute($r, 'GET', '/snapintransfer', [__CLASS__, 'snapinTransferList'], 'snapintransferlist');
+        self::_registerRoute($r, 'POST', '/snapintransfer/[i:id]', [__CLASS__, 'snapinTransferGrant'], 'snapintransfergrant');
         self::_registerRoute($r, 'GET', '/imagetransfer', [__CLASS__, 'imageTransferList'], 'imagetransferlist');
         self::_registerRoute($r, 'POST', '/imagetransfer/[i:id]', [__CLASS__, 'imageTransferGrant'], 'imagetransfergrant');
         self::_registerRoute(
@@ -3451,6 +3461,21 @@ class Route extends FOGBase
         header('Cache-Control: no-store');
         self::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, json_encode($approval));
     }
+    /** @return void */
+    public static function snapinTransferList()
+    {
+        $body = self::_handle([RouteSnapinTransfer::class, 'catalog']);
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+
+    /** @return void */
+    public static function snapinTransferGrant($id)
+    {
+        $body = self::_handle(static fn () => RouteSnapinTransfer::grant((int)$id));
+        header('Cache-Control: no-store');
+        self::printer($body, HTTPResponseCodes::HTTP_CREATED);
+    }
+
     /**
      * The handler of RouteImages::imageTransferList() (ADR 0066).
      *

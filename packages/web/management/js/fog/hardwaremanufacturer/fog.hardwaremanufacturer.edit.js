@@ -115,9 +115,7 @@ $(function() {
               : d;
           }
         },
-        $.escapedColumn('source'),
-        $.escapedColumn('mode'),
-        $.escapedColumn('pattern')
+        $.escapedColumn('text')
       ],
       order: [[0, 'asc']],
       rowId: 'id',

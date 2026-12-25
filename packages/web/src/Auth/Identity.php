@@ -37,7 +37,7 @@ use FOG\Items\User;
  * LoadGlobals binds $GLOBALS['currentUser'] from the mask, and FOGBase binds
  * self::$FOGUser as a REFERENCE to that global (fogbase.php _init), so ONE
  * assignment moves permissions, SiteScope, displayTimeZone(), displayTheme(),
- * the sidebar and the menu together. Audit::_actor() reads the same
+ * the sidebar and the menu together. Audit::actor() reads the same
  * reference, so the same one assignment would have silently rewritten
  * alCreatedBy to the impersonated user -- an audit trail naming somebody who
  * did not act is worse than no audit trail at all, because it destroys
@@ -741,7 +741,7 @@ class Identity extends FOGBase
         // span it belonged to, and the very next thing the ordinary exit
         // path does -- User::logout() -- reads its own name for the logout
         // row and records the TARGET as having ended a session they never
-        // had. Same class of mistake as _actor() reading the mask, arriving
+        // had. Same class of mistake as actor() reading the mask, arriving
         // by a different door.
         $realID = self::realUserID();
         if ($realID > 0) {

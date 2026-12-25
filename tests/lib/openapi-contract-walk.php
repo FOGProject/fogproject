@@ -171,6 +171,7 @@ const CFW_NO_2XX_UNVERSIONED = [
  * CFW_NO_2XX for operations only the v1 document lists. The same rule.
  */
 const CFW_NO_2XX_V1 = [
+    'POST /snapintransfer/{id}' => 'The contract walk seeds no shared snapin on an HTTPS storage node. tests/api-snapintransfer-db.test.php checks the 201 body.',
     'POST /imagetransfer/{id}' => 'A grant needs a node that serves the image over HTTPS and answers the live TLS pin probe (ContentToken::nodeOffer()). The walk runs with no network, so every grant is refused (404 or 409). tests/api-imagetransfer-db.test.php checks the 201 body.',
 ];
 /**
@@ -185,7 +186,9 @@ const CFW_LOG_ALLOWED = [];
  * with the reason. "POST /path: field". Any other drop is a finding. May only
  * shrink: an entry that was not dropped this run fails until it is removed.
  */
-const CFW_DROP_ALLOWED = [];
+const CFW_DROP_ALLOWED = [
+    'POST /snapin: allowRemotePull' => 'A new snapin cannot be shared: a create needs only snapin.create, and sharing needs snapin.edit (#3089).',
+];
 /**
  * Operations whose body may carry a stored secret, by design, with the reason.
  * Their child log is still scanned.
@@ -842,6 +845,20 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
             unset($allow->by['']);
         }
     }
+    if (isset($doc['paths']['/snapintransfer'])) {
+        $scope = json_encode(['snapintransfer.pull']);
+        $pdo->prepare('UPDATE apiTokens SET atScopes=? WHERE atHash=?')->execute([$scope, hash('sha256', WSAFE_BEARER)]);
+        try {
+            $bearer = ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
+            yield from $walk('GET', '/snapintransfer', '/snapintransfer', null, $bearer);
+            // The token pair: a documented 401.
+            yield from $walk('GET', '/snapintransfer', '/snapintransfer');
+            yield from $walk('POST', '/snapintransfer/{id}', '/snapintransfer/1', null, $bearer);
+        } finally {
+            $pdo->prepare('UPDATE apiTokens SET atScopes=NULL WHERE atHash=?')->execute([hash('sha256', WSAFE_BEARER)]);
+        }
+    }
+
     // The agent management routes: unversioned only (the v1 router answers 404
     // for /agent/*, and the v1 document does not list them).
     if (isset($doc['paths']['/agent/tokens'])) {

@@ -502,9 +502,10 @@ $clearLogs();
 $overrides = [
     'BundleItem' => ['type' => 'snapin', 'state' => ''],
     'GroupSoftwareAssociation' => ['state' => 'present'],
-    // A model rule's source and mode are fixed values. The generated hardware
-    // model id of a host names no model, and Host::save() refuses that (400).
-    'HardwareModelRule' => ['source' => 'sysproduct', 'mode' => 'exact'],
+    // A model rule's source and mode are fixed values, and its other conditions
+    // are a list, not text. The generated hardware model id of a host names no
+    // model, and Host::save() refuses that (400).
+    'HardwareModelRule' => ['source' => 'sysproduct', 'mode' => 'exact', 'conditions' => null],
     // The same for the site scope pin (#2959): a generated id names no scope.
     'Host' => ['hardwareModelID' => '', 'siteScopeID' => ''],
     // The firmware policy is one of four values (ADR 0057); a filler is a 400.

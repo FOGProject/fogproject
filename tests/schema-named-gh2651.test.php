@@ -97,12 +97,18 @@ foreach (['hardwareManufacturers', 'hardwareManufacturerAliases', 'hardwareModel
             $table['create']
         );
     }
-    // And gh3584-rule-any-manufacturer made this column nullable, and
-    // gh3829-hardware-rule-order added the order.
+    // And gh3584-rule-any-manufacturer made this column nullable,
+    // gh3829-hardware-rule-order added the order, and gh3828-rule-conditions
+    // the other conditions with their place in the unique key.
     if ('hardwareModelRules' === $name && null !== $table) {
         $table['create'] = str_replace(
-            ['`hwrManufacturerID` int(11) DEFAULT NULL,', ' `hwrOrder` int(11) DEFAULT NULL,'],
-            ['`hwrManufacturerID` int(11) NOT NULL,', ''],
+            [
+                '`hwrManufacturerID` int(11) DEFAULT NULL,',
+                ' `hwrOrder` int(11) DEFAULT NULL,',
+                " `hwrConditions` text DEFAULT NULL, `hwrConditionsKey` varchar(64) NOT NULL DEFAULT '',",
+                ',`hwrConditionsKey`)'
+            ],
+            ['`hwrManufacturerID` int(11) NOT NULL,', '', '', ')'],
             $table['create']
         );
     }
@@ -116,8 +122,8 @@ foreach (['hardwareManufacturers', 'hardwareManufacturerAliases', 'hardwareModel
 
 $rules = $manifest['tables']['hardwareModelRules'] ?? ['create' => '', 'columns' => []];
 $t->check(
-    'a rule is unique on manufacturer, source, mode and pattern',
-    false !== strpos($rules['create'], 'UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`)')
+    'a rule is unique on the manufacturer and all of its conditions',
+    false !== strpos($rules['create'], 'UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`,`hwrConditionsKey`)')
 );
 $t->check(
     'the rule source and mode are varchar, not enum (an enum stores an index, and an ALTER can invert it)',

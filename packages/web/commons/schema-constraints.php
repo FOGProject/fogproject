@@ -606,6 +606,11 @@ return [
     ['child' => 'contentTransfers', 'column' => 'ctImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
     ['child' => 'contentTransfers', 'column' => 'ctNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
     ['child' => 'contentTransfers', 'column' => 'ctAPITokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
+    // Snapin transfer grants (named step gh3089-snapin-transfer, #3089), as
+    // the image grants above. The table is new, so there is nothing to sweep.
+    ['child' => 'snapinTransfers', 'column' => 'sptSnapinID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
+    ['child' => 'snapinTransfers', 'column' => 'sptNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
+    ['child' => 'snapinTransfers', 'column' => 'sptAPITokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
     // The puller's tables (schema 563, ADR 0055, slice 3b). A remoteImages row
     // means nothing once its server or its local image is gone, so each goes
     // with its parent (`satellite`, CASCADE). The storage group of a server is
@@ -700,4 +705,12 @@ return [
     // deleted. taskWimIndex still says that it was a task of an edition. The
     // column is new and NULL, so there is nothing to sweep.
     ['child' => 'tasks', 'column' => 'taskWimEditionID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 31],
+    // The job that deletes the files of an image and then changes its engine
+    // (gh3643-image-engine-jobs, #3643). `satellite` and CASCADE: a job means
+    // nothing once its image is gone. The table is new, so there is nothing
+    // to sweep.
+    ['child' => 'imageEngineJobs', 'column' => 'iejImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 33],
+    // Require explicit removal before deleting a model with minimums so the
+    // policy removal can be authorized and audited.
+    ['child' => 'hardwareModelFirmwareMinimums', 'column' => 'hfmModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 32],
 ];

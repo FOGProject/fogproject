@@ -643,7 +643,11 @@ class RowSnapshot extends FOGBase
         }
         // D8: the columns a restore writes whatever the copy holds.
         $restoredAs = RecyclePolicy::RESTORE_AS[$table] ?? [];
+        // A user always comes back changed. The share flag of an image or a
+        // snapin is news only when the copy was shared.
+        $changedAs = 'users' === $table;
         foreach ($restoredAs as $column => $value) {
+            $changedAs = $changedAs || (string)($row[$column] ?? $value) !== (string)$value;
             $row[$column] = $value;
         }
         // 1. Locks. A flag that another row holds now stays with that row
@@ -770,7 +774,7 @@ class RowSnapshot extends FOGBase
             'nulled' => [],
             'repointed' => 0,
             'notRepointed' => $notRepointed,
-            'restoredAs' => [] !== $restoredAs,
+            'restoredAs' => $changedAs,
             'yielded' => $yielded
         ];
         foreach (self::_parentsOf($table, $row, [], $relations) as $parent) {
@@ -838,7 +842,8 @@ class RowSnapshot extends FOGBase
                     && HardwareModelRule::anyRuleExists(
                         (string)($dependent['hwrSource'] ?? ''),
                         (string)($dependent['hwrMode'] ?? ''),
-                        (string)($dependent['hwrPattern'] ?? '')
+                        (string)($dependent['hwrPattern'] ?? ''),
+                        (string)($dependent['hwrConditionsKey'] ?? '')
                     )
                 ) {
                     $report['skipped'][] = [

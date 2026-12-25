@@ -891,6 +891,7 @@ eval(
     // _verifyNode() after its image loop (pinned in the source checks).
     . "    protected function _myNodes() { return self::\$nodes; }\n"
     . "    private function _checkDeployments(array \$nodes) {}\n"
+    . "    protected function serveReplicaHashes() {}\n"
     . "    private function _verifyNode(\$n) { \$this->_chunkIndexNode(\$n, [1]); }\n"
     // The archive step (#2331) has its own test, image-archive-ingest.
     . "    private function _archivePass(array \$n) { }\n"
@@ -1347,8 +1348,8 @@ $t->check(
         && 1 === preg_match('/\|\| \(int\)self::getSetting\(\'IMAGECHUNKINDEX\'\) < 1\s*\) \{\s*return;/', $body('_chunkIndexSweep'))
 );
 $t->check(
-    'deployment work comes first, then per-node verification and indexing, archive work, and the index sweep',
-    1 === preg_match('/foreach \(\$imageIDs as \$imageID\) \{\s*\$this->_verifyImage\(\$StorageNode, \(int\)\$imageID\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
+    'deployment work comes first, then per-node verification (replica hashes after each image) and indexing, archive work, and the index sweep',
+    1 === preg_match('/foreach \(\$imageIDs as \$imageID\) \{\s*\$this->_verifyImage\(\$StorageNode, \(int\)\$imageID\);\s*\$this->serveReplicaHashes\(\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
         && 1 === preg_match('/foreach \(\$nodes as \$StorageNode\) \{\s*\$this->_verifyNode\(\$StorageNode\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_archivePass\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexSweep\(\);/', $body('_commonOutput'))
         && 1 === substr_count($iv, '->_chunkIndexNode(')
         && 1 === substr_count($iv, '->_chunkIndexSweep(')

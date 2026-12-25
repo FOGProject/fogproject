@@ -54,7 +54,7 @@ const CFX_ROWS = 4;
 const CFX_DANGLING_IMAGE_ROW = 4;
 const CFX_DANGLING_IMAGE = '999999';
 /** Tables seeded besides the class tables: the fixed routes and the agent lists read them. */
-const CFX_EXTRA_TABLES = ['apiTokens', 'oauthClients', 'webhookEndpoints', 'webhookEvents', 'webhookDeliveries', 'webhookAttempts', 'savedFilters', 'userPrefs', 'agentEnrollment', 'agentEnrollToken', 'contentTransfers', 'remoteServers', 'nodeIdentities'];
+const CFX_EXTRA_TABLES = ['apiTokens', 'oauthClients', 'webhookEndpoints', 'webhookEvents', 'webhookDeliveries', 'webhookAttempts', 'savedFilters', 'userPrefs', 'agentEnrollment', 'agentEnrollToken', 'contentTransfers', 'snapinTransfers', 'remoteServers', 'nodeIdentities'];
 /** Datetimes by row: k 1 after, k 2 before, k 3 inside the window. */
 const CFX_DATETIMES = [1 => '2026-09-15 12:00:00', 2 => '2026-05-20 12:00:00', 3 => '2026-06-01 01:30:00'];
 
@@ -401,6 +401,20 @@ function cfxSeedCore(\PDO $pdo, array &$ids)
 }
 
 /**
+ * The conditions after the first of the hardware model rule in row k.
+ *
+ * @param int $k The row, 0..3.
+ *
+ * @return string|null hwrConditions
+ */
+function cfxRuleConditions($k)
+{
+    return 0 === $k % 2
+        ? null
+        : (string)json_encode([['source' => 'caseasset', 'mode' => 'exact', 'pattern' => 'CFTAG' . $k]]);
+}
+
+/**
  * Rows by table that need more than the generic value of a column.
  *
  * Returns column => callable(k) or a list indexed by k. A column here wins
@@ -548,6 +562,20 @@ function cfxOverrides($table)
             'hwrPattern' => static function ($k) {
                 return 'CFPATTERN' . $k;
             },
+            // The asset tag is the last source, so each list is in the order
+            // that a save gives it (#3828). No route may answer the key: row 2
+            // has a canary there. A save of that row clears it, so it is not
+            // row 0, which a PUT must leave as it was.
+            'hwrConditions' => static function ($k) {
+                return cfxRuleConditions($k);
+            },
+            'hwrConditionsKey' => static function ($k) {
+                if (2 === $k) {
+                    return cfxCanary('hardwareModelRules.hwrConditionsKey.2');
+                }
+
+                return 0 === $k ? '' : hash('sha256', cfxRuleConditions($k));
+            },
         ],
         // The firmware policy of a model is one of four values (ADR 0057),
         // so a filler string is refused with 400.
@@ -666,7 +694,8 @@ function cfxSeedTable(\PDO $pdo, array $manifest, array $fks, $table, array &$id
 {
     $spec = $manifest['tables'][$table];
     preg_match('/PRIMARY KEY \(`([^`]+)`\)/', $spec['create'], $pk);
-    $pkCol = $pk[1] ?? null;
+    // Only a counted key fills itself: the key of snapinTransfers is a hash.
+    $pkCol = false === strpos($spec['create'], 'AUTO_INCREMENT') ? null : ($pk[1] ?? null);
     $over = cfxOverrides($table);
     $sensitive = cfxSecretColumns();
     // A table other tables point at gets one spare row nothing points at, so
@@ -860,7 +889,8 @@ const CFX_SECRET_UNSEEDED_COUNT = 15;
 // 7 with remoteServers.rsPeerApprovalTokenID (#3089): the id of the API token
 // a paired server's peer approvals use, an int and not a secret, as
 // ctAPITokenID is.
-const CFX_SECRET_CANNOT_COUNT = 7;
+// 8 with snapinTransfers.sptAPITokenID (#3089): an id, as ctAPITokenID is.
+const CFX_SECRET_CANNOT_COUNT = 8;
 
 /**
  * Every manifest column whose name matches CFX_SECRET_NAME_PATTERN, sorted

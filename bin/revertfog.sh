@@ -28,6 +28,7 @@
 # The installer keeps only the 3 most recent dumps and the 3 most recent web
 # copies (pruneInstallBackups, #3796). So the 1.5 dump or the 1.5 web copy goes
 # when there are three newer ones, and this script then says that it found none.
+# The web copy of a run that did not finish stays, and it does not count (#3824).
 #
 # WHY THERE IS NO DOWN-MIGRATION, AND WHY THERE NEVER WILL BE
 # -----------------------------------------------------------
@@ -325,8 +326,8 @@ _candidateDumps() {
 # ---------------------------------------------------------------------------
 # Is this web-tree backup a 1.5 tree?
 # ---------------------------------------------------------------------------
-# Same problem as the dump and the same answer. configureHttpd() REMOVES an
-# existing fog_web_<ver>.BACKUP before writing a new one, so a second
+# Same problem as the dump and the same answer. configureHttpd() REPLACES an
+# existing fog_web_<ver>.BACKUP with a new one, so a second
 # installfog.sh run after a failed upgrade used to overwrite the 1.5 tree with
 # the 1.6 one it just laid down -- and the directory name, which carries the
 # version being installed, looks identical either way. The installer now
@@ -716,6 +717,9 @@ if [[ -n $webbackup ]]; then
         fi
         [[ $webstat -eq 0 ]] && { mkdir -p "${webdirdest%/}" >>$error_log 2>&1 || webstat=1; }
         [[ $webstat -eq 0 ]] && { cp -RT "$webbackup" "${webdirdest%/}" >>$error_log 2>&1 || webstat=1; }
+        # The installer's own note in the backup of a run that did not finish.
+        # The backup keeps it.
+        [[ $webstat -eq 0 ]] && rm -f "${webdirdest%/}/$webbackupmarker" "${webdirdest%/}/$webbackupkept" >>$error_log 2>&1
         if [[ $webstat -ne 0 ]]; then
             echo "Failed"
             echo " * Could not put the 1.5 web tree back. See $error_log."
@@ -792,7 +796,10 @@ else
                 sslpath=legacySslPath; do
                 oldkey="${pair%%=*}"
                 newkey="${pair#*=}"
-                printf "%s='%s'\n" "$oldkey" "${!newkey}"
+                # A quote in the value becomes '\'', as in writeUpdateFile():
+                # the file is sourced, so a bare quote breaks all of it.
+                newval="${!newkey}"
+                printf "%s='%s'\n" "$oldkey" "${newval//\'/\'\\\'\'}"
             done
         } >> "${fogprogramdir}/.fogsettings" 2>>$error_log || setstat=1
     fi

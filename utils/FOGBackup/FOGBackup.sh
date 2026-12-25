@@ -92,10 +92,13 @@ if [[ ! -d ${DB_backup_path} ]]; then
 fi
 backupDate=$(date +"%Y%m%d");
 backupDir="${DB_backup_path}/$backupDate"
-cd ${DB_backup_path}
-countBackup=`ls | grep $backupDate | wc -l`
+cd "${DB_backup_path}" || handleError "Could not enter the backup path ${DB_backup_path}" 21
+countBackup=`ls | grep "$backupDate" | wc -l`
 backupDir="${backupDir}_$countBackup"
-[[ ! -d $backupDir ]] && mkdir -p $backupDir/{images,mysql,snapins,reports,logs} >/dev/null 2>&1
+if [[ ! -d $backupDir ]]; then
+    mkdir -p "$backupDir"/{images,mysql,snapins,reports,logs} >/dev/null 2>&1 \
+        || handleError "Could not create the backup folder $backupDir" 21
+fi
 backupDB() {
     dots "Backing up database"
     # GH-314: this used to fetch management/export.php, which does not exist in
@@ -127,7 +130,7 @@ backupDB() {
     # --quick so a large tasks/imaging history is streamed rather than buffered.
     $sqldump --defaults-extra-file="$defaults" --single-transaction --quick \
         "${DB_name:-fog}" > "$backupDir/mysql/fog.sql" \
-        2>>$backupDir/logs/error.log
+        2>>"$backupDir/logs/error.log"
     stat=$?
     rm -f "$defaults"
     # A failed dump can still leave a zero-byte file behind, and reporting
@@ -142,7 +145,7 @@ backupImages() {
     imageLocation=${STORAGE_image_share_path}
     [[ ! -d $imageLocation ]] && handleError "Images location:$imageLocation does not exist on this server" 15
     dots "Backing up images"
-    cp -auv $imageLocation $backupDir/images/ 2>>$backupDir/logs/error.log 1>>$backupDir/logs/progress.log 2>&1
+    cp -auv "$imageLocation" "$backupDir/images/" 2>>"$backupDir/logs/error.log" 1>>"$backupDir/logs/progress.log" 2>&1
     stat=$?
     if [[ ! $stat -eq 0 ]]; then
         echo "Failed"
@@ -155,7 +158,7 @@ backupSnapins() {
     [[ -z $snapinLocation ]] && snapinLocation="$fogprogramdir/snapins"
     [[ ! -d $snapinLocation ]] && handleError "Snapins location:$snapinLocation does not exist on this server. Please add snapinLocation='/path/to/snapins' to .fogsettings." 16
     dots "Backing up snapins"
-    cp -auv $snapinLocation/ $backupDir/snapins/ 2>>$backupDir/logs/error.log 1>>$backupDir/logs/progress.log 2>&1
+    cp -auv "$snapinLocation/" "$backupDir/snapins/" 2>>"$backupDir/logs/error.log" 1>>"$backupDir/logs/progress.log" 2>&1
     stat=$?
     if [[ ! $stat -eq 0 ]]; then
         echo "Failed"
@@ -169,7 +172,7 @@ backupReports() {
     dots "Backing up reports"
     reportLocation="$webdirdest/lib/reports"
     [[ ! -d $reportLocation ]] && handleError "Reports location: $reportLocation does not exist on this server" 18
-    cp -auv $reportLocation/ $backupDir/reports/ 2>>$backupDir/logs/error.log 1>>$backupDir/logs/progress.log 2>&1
+    cp -auv "$reportLocation/" "$backupDir/reports/" 2>>"$backupDir/logs/error.log" 1>>"$backupDir/logs/progress.log" 2>&1
     stat=$?
     if [[ ! $stat -eq 0 ]]; then
         echo "Failed"

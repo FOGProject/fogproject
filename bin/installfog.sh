@@ -1904,6 +1904,9 @@ while [[ -z $blGo ]]; do
                 [Ss])
                     checkDatabaseConnection
                     backupReports
+                    # #3869: a node serves service/ipxe to its own PXE clients,
+                    # and configureMinHttpd removes it with the web root.
+                    backupPreservedCustomizations
                     # Before configureMinHttpd, for the same reason as on the
                     # full-server branch: it re-lays the web root from
                     # packages/web, and the plugins are fetched into that
@@ -1937,6 +1940,10 @@ while [[ -z $blGo ]]; do
                     # Does nothing unless --dhcp6-range was given.
                     configureDHCP6
                     configureTFTPandPXE
+                    # After configureTFTPandPXE, as on the full server.
+                    restorePreservedCustomizations
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     configureFTP
                     configureSnapins
                     # After configureSnapins, whose recursive chown over $snapindir
@@ -2109,6 +2116,8 @@ while [[ -z $blGo ]]; do
                     # the admin's own files back on top of fresh defaults
                     # rather than being overwritten by them.
                     restorePreservedCustomizations
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     # AFTER the restore, not with the kernels inside
                     # downloadfiles(): the restore above copies the preserved
                     # refind set back unconditionally, so anything signed
@@ -2221,6 +2230,10 @@ while [[ -z $blGo ]]; do
                     # node by its address.
                     updateStorageNodeAddress
                     updateStorageNodeCredentials
+                    # Master only: a storage node enrolls its key above. After
+                    # the address move, because the key goes to the record at
+                    # this server's address.
+                    _enrollMainNodeKey
                     configureAdditionalStoragePools
                     # Master only: the scripts FOS runs as root live on the
                     # FOG server, never on a share. The folder is made after

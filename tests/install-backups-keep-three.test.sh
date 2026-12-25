@@ -59,6 +59,7 @@ for f in pruneInstallBackups _pruneBackupSet backupDB; do
     eval "$snippet"
 done
 
+eval "$(grep -E '^webbackup(marker|kept)=' "$functions")"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 error_log="$work/error.log"
@@ -122,6 +123,21 @@ $last"
     prune
     is "nothing to remove: prints nothing $where" "$out" ""
     is "nothing to remove: returns 0 $where" "$rc" 0
+done
+
+# --- the web copy of a run that did not finish --------------------------------
+# It can be the only one with some of the admin's files (#3824). It stays, and
+# it takes no place of the 3.
+for mark in "$webbackupmarker" "$webbackupkept"; do
+    reset
+    five
+    web "fog_web_1.8.1_20261101_100000.BACKUP" "2026-11-01 10:00:00"
+    web "fog_web_1.8.2_20261220_100000.BACKUP" "2026-12-20 10:00:00"
+    : > "$bk/fog_web_1.8.1_20261101_100000.BACKUP/$mark"
+    : > "$bk/fog_web_1.8.2_20261220_100000.BACKUP/$mark"
+    prune
+    is "copies with $mark stay and are not counted" "$(names "$bk" 'fog_web_*')" \
+        "fog_web_1.8.1_20261101_100000.BACKUP fog_web_1.8.2_20261220_100000.BACKUP fog_web_1.9.0-beta.101.BACKUP fog_web_1.9.0-beta.102.BACKUP fog_web_1.9.0-beta.103.BACKUP"
 done
 
 # --- one kind over the limit, the other not -----------------------------------
@@ -341,7 +357,8 @@ reset
 for n in 1 2 3; do dump "fog_sql_1.9.0_2026120${n}_100000.sql" "2026-12-0$n 10:00:00"; done
 good=$(names "$dumps" '*')
 for n in 4 5 6; do said=$(backupDB); backupDB >/dev/null; done
-is "a failed dump is reported" "$said" "Failed"
+is "a failed dump is reported, with the reason" "$said" \
+    "Failed"$'\n'"    Reason: fakedump exited 3:Lost connection"
 is "a failed dump is not published as the dump of this install" "$fogPreUpgradeDump" ""
 prune
 is "failed dumps push out no good dump, and leave nothing" "$(names "$dumps" '*')" "$good"
@@ -376,7 +393,8 @@ is "and holds the dump" "$(cat "$fogPreUpgradeDump")" "-- a whole dump"
 is "and leaves no incomplete dump" "$(names "$dumps" '*.partial')" ""
 prune
 gone "and then the oldest good dump goes" "$dumps/fog_sql_1.9.0_20261201_100000.sql"
-is "a rename that fails is a failed dump" "$(mv() { return 1; }; n=8; backupDB)" "Failed"
+is "a rename that fails is a failed dump" "$(mv() { return 1; }; n=8; backupDB)" \
+    "Failed"$'\n'"    Reason: the dump could not be renamed to ${DB_backup_path}/fogDBbackups/fog_sql_${version}_20261228_100000.sql"
 unset -f date
 
 # --- the two call sites, executed ---------------------------------------------

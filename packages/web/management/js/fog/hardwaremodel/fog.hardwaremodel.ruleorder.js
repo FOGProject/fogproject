@@ -64,7 +64,7 @@ $(function() {
   }
 
   columns = [{data: 'position'}].concat($.map(
-    ['model', 'manufacturer', 'source', 'mode', 'pattern'],
+    ['model', 'manufacturer', 'text'],
     escaped
   ));
   if (maySave) {
