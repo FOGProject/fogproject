@@ -1876,6 +1876,9 @@ while [[ -z $blGo ]]; do
                 [Ss])
                     checkDatabaseConnection
                     backupReports
+                    # #3869: a node serves service/ipxe to its own PXE clients,
+                    # and configureMinHttpd removes it with the web root.
+                    backupPreservedCustomizations
                     # Before configureMinHttpd, for the same reason as on the
                     # full-server branch: it re-lays the web root from
                     # packages/web, and the plugins are fetched into that
@@ -1895,8 +1898,6 @@ while [[ -z $blGo ]]; do
                     # this path backs the reports up and so has to put them
                     # back too.
                     restoreReports
-                    # #3824: directly after the last restore, not earlier.
-                    _finishWebBackup
                     configureStorage
                     # Before configureDHCP, not with the rest of the TFTP
                     # staging in configureTFTPandPXE. The generated DHCP config
@@ -1911,6 +1912,10 @@ while [[ -z $blGo ]]; do
                     # Does nothing unless --dhcp6-range was given.
                     configureDHCP6
                     configureTFTPandPXE
+                    # After configureTFTPandPXE, as on the full server.
+                    restorePreservedCustomizations
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     configureFTP
                     configureSnapins
                     # After configureSnapins, whose recursive chown over $snapindir

@@ -593,17 +593,35 @@ backupPreservedCustomizations() {
     #
     # On a first-ever install globalSettings does not exist yet -- updateDB()
     # runs after configureHttpd() -- so this errors into $error_log and leaves
-    # $bgfile empty, which is treated exactly like "nothing customized". No
-    # special-casing needed for a fresh install.
-    bgfile=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
-        --execute="SELECT settingValue FROM globalSettings WHERE settingKey='FOG_IPXE_BG_FILE'" \
-        ${DB_name} 2>>$error_log)
+    # $bgfile empty, which a full server treats exactly like "nothing
+    # customized". No special-casing needed for a fresh install.
+    #
+    # A storage node reads the settings from the views in ${DB_name}_node, and
+    # from ${DB_name} only while the main server has not built the views
+    # (ADR 0063).
+    local db node="" warn=0
+    local -a settingsdbs=("${DB_name}")
+    if [[ ${FOG_install_type} == [Ss] ]]; then
+        node=1
+        settingsdbs=("${DB_name}_node" "${DB_name}")
+    fi
+    for db in "${settingsdbs[@]}"; do
+        bgfile=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
+            --execute="SELECT settingValue FROM globalSettings WHERE settingKey='FOG_IPXE_BG_FILE'" \
+            "$db" 2>>$error_log) && break
+    done
+    # No database answered, so the name can be another one than the default
+    # below. The web backup then keeps its marker.
+    [[ $? -ne 0 && -n $node && -d $ipxedir ]] && warn=1
     # Strip surrounding whitespace, and treat mysql's literal NULL output as
     # empty -- an unset settingValue comes back as the four characters "NULL"
     # under -N, which would otherwise be looked for as a filename.
     bgfile="${bgfile#"${bgfile%%[![:space:]]*}"}"
     bgfile="${bgfile%"${bgfile##*[![:space:]]}"}"
     [[ $bgfile == NULL ]] && bgfile=""
+    # A node that gets no name keeps the file with the default name. FOG ships
+    # one too, so the kernel snapshot below skips it and it would be lost.
+    [[ -z $bgfile && -n $node ]] && bgfile="bg.png"
     # basename guards against a settingValue containing a path: this string
     # reaches a cp destination, and "../../something" would write outside the
     # backup directory entirely.
@@ -615,7 +633,6 @@ backupPreservedCustomizations() {
         _svcCopyOut "${ipxedir}/${bgfile}" "${customizationsDir}/ipxe-bg/${bgfile}" || st=1
     fi
 
-    local warn=0
     for f in refind.conf refind.efi refind_x64.efi refind_ia32.efi refind_aa64.efi; do
         [[ -f "${ipxedir}/${f}" ]] && { _svcCopyOut "${ipxedir}/${f}" "${customizationsDir}/ipxe-legacy/${f}" || warn=1; }
     done
@@ -744,6 +761,9 @@ backupPreservedCustomizations() {
             case $bn in
                 bzImage.*|bzImage32.*|arm_Image.*|init.xz.*|init_32.xz.*|arm_init.cpio.gz.*) continue ;;
             esac
+            # cp -a kept a link that the storage account planted. A later copy
+            # of a plain file would write through it, as root.
+            [[ -L "${kbdir}/gen-1/${bn}" ]] && rm -f -- "${kbdir}/gen-1/${bn}"
             cp -a "$kf" "${kbdir}/gen-1/${bn}" >>$error_log 2>&1 || warn=1
         done
         # A custom kernel installed under a DEFAULT name is the case none of
@@ -790,6 +810,11 @@ restorePreservedCustomizations() {
     _resolveCustomizationsDir
     local ipxedir="${webdirdest}service/ipxe"
     local f st=0
+
+    # The storage account reads the copies through $fogprogramdir, which an
+    # install under umask 027 left closed. installFOGServices() opens it, but on
+    # a storage node that runs after this step.
+    chmod a+x "$fogprogramdir" >>$error_log 2>&1
 
     # Every copy into $ipxedir runs as the storage account, which owns it
     # (configureTFTPandPXE). cp writes through a link at its destination, so a
@@ -18811,16 +18836,15 @@ _dateKeptWebBackups() {
 }
 # Removes $webbackupmarker, so the next run of the same release can replace the
 # backup. bin/installfog.sh calls it directly after the last step that puts the
-# admin's files back: restorePreservedCustomizations() on a full server,
-# restoreReports() on a storage node. Until then a stopped run keeps its
-# backup, because the next run makes the other copies of those files again from
-# the half-built web folder.
+# admin's files back, restorePreservedCustomizations(). Until then a stopped
+# run keeps its backup, because the next run makes the other copies of those
+# files again from the half-built web folder.
 #
 # In the dated backups, which this run named, it becomes $webbackupkept: a later
 # run does not name them again. The date of the folder stays, because
 # bin/revertfog.sh picks the newest backup by it. After a failed restore, or a
 # failed copy in backupReports() or backupPreservedCustomizations(), all markers
-# stay.
+# stay. They also stay on a node that cannot read the name of its background.
 _finishWebBackup() {
     local kept own="${DB_backup_path%/}/fog_web_${version}.BACKUP"
     [[ -z $webrestorefailed && -z $asidefailed ]] || return 0
@@ -21420,8 +21444,7 @@ _resignKernels() {
 # followed rEFInd's own Secure Boot documentation may have enrolled Rod's
 # certificate. Removing it would break them for no gain.
 #
-# Master only. Storage nodes get configureMinHttpd, which never lays down the
-# web package's service/ipxe tree, so there is no rEFInd there to sign.
+# Master only. The storage-node path of installfog.sh does not call it.
 #
 # PEM path of the certificate an image signed by this server VERIFIES against,
 # which in split-PKI mode is NOT the certificate it is signed WITH.
