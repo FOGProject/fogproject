@@ -4455,6 +4455,16 @@ function fogSeedColWidths(parts) {
   return widths;
 }
 
+// DataTables keeps the <col> of a column that is switched off, with its width.
+// The other columns take that space, so the old width would make the table too
+// wide when the column comes back. Clear it, so that makeColumnsResizable()
+// measures the column as a new one (#3802).
+function fogForgetHiddenColWidth(settings, column, visible) {
+  if (!visible) {
+    settings.aoColumns[column].colEl[0].style.width = '';
+  }
+}
+
 // `api` is the table's DataTables API, and it is optional only so that this
 // stays a plain jQuery plugin any caller can use. With it, a column is
 // remembered by name and the layout is saved through the table's state (so it
@@ -7141,6 +7151,9 @@ $.fn.registerTable = function(onSelect, opts) {
     // re-measuring the header on every scroll tick for nothing.
     table.on('column-sizing.dt', function() {
       tableNode.makeColumnsResizable(table);
+    });
+    table.on('column-visibility.dt', function(e, settings, column, visible) {
+      fogForgetHiddenColWidth(settings, column, visible);
     });
     // First pass deferred: at this point an ajax table has not drawn yet and
     // the scroll header clone may not exist.

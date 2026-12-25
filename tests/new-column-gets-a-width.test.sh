@@ -56,6 +56,7 @@ function lift(re, what) {
 const source = [
   'fogTableKey', 'fogColKey', 'fogCurrentColWidths', 'fogRestoredColWidths',
   'fogSetCols', 'fogSeedColWidths', 'fogReleaseColWidths',
+  'fogForgetHiddenColWidth',
 ].map((name) => lift(
   new RegExp('^function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}', 'm'), name
 )).concat(lift(
@@ -120,9 +121,14 @@ function model({ split, total, store }) {
     }
     if (table.classes.has('fog-table-fixed')) {
       const px = table.cols.map((c) => parseFloat(c.style.width) || 0);
+      const sum = px.reduce((a, b) => a + b, 0);
+      const empty = px.filter((w) => !w).length;
+      // Columns that do not fill the table stretch; too wide ones stay so.
+      if (!empty) {
+        return px[i] * Math.max(1, total / sum);
+      }
       // Chrome reports a sliver, not 0, for a column that gets nothing.
-      const left = Math.max(0.015625, total - px.reduce((a, b) => a + b, 0));
-      return px[i] || left / px.filter((w) => !w).length;
+      return px[i] || Math.max(0.015625, total - sum) / empty;
     }
     const px = table.cols.map((c, k) =>
       parseFloat(c.style.width) || need(t.columns[k]));
@@ -130,7 +136,7 @@ function model({ split, total, store }) {
   }
 
   const env = new Function('$', 'fogTableParts', 'fogColWidthStore',
-    source + '\nreturn { run: $.fn.makeColumnsResizable, release: fogReleaseColWidths };');
+    source + '\nreturn { run: $.fn.makeColumnsResizable, release: fogReleaseColWidths, forget: fogForgetHiddenColWidth };');
   const parts = () => ({
     columns: t.columns.map((c) => ({ data: c.name })),
     visibleHead: new Q([head]),
@@ -146,7 +152,7 @@ function model({ split, total, store }) {
     }))),
     domIndex: t.columns.map((c, i) => i),
   });
-  const { run, release } = env($, parts, { grid: store });
+  const { run, release, forget } = env($, parts, { grid: store });
   const api = {
     state: { save() {} },
     columns: {
@@ -164,6 +170,21 @@ function model({ split, total, store }) {
   t.show = (name, title, content) => {
     t.columns.push({ name, title, content });
     tables.forEach((x) => x.cols.push({ style: { width: '' } }));
+  };
+  // DataTables detaches the <col> of a hidden column and puts it back as it was.
+  t.hideLast = () => {
+    const column = t.columns.length - 1;
+    const kept = tables.map((x) => x.cols.pop());
+    const def = t.columns.pop();
+    forget({ aoColumns: { [column]: { colEl: [kept[tables.length - 1]] } } }, column, false);
+    t.adjust();
+    return () => {
+      t.columns.push(def);
+      // The header table gets a copy of the <col> of the rows.
+      const width = kept[tables.length - 1].style.width;
+      tables.forEach((x) => x.cols.push({ style: { width } }));
+      t.adjust();
+    };
   };
   t.adjust = () => { log.length = 0; api.columns.adjust(); };
   // What fogAdjustAllTables() does when a tab is shown.
@@ -225,6 +246,14 @@ for (const split of [false, true]) {
     kind + 'later passes do not shrink the new column, got ' + t.widths()
   );
 
+  // Off and on again: the table stays inside its container.
+  const showAgain = t.hideLast();
+  showAgain();
+  check(
+    same(t.widths(), [150, 150, 300, 600]),
+    kind + 'a column switched off and on does not widen the table, got ' + t.widths()
+  );
+
   // A tab that is not visible measures 0: no reset until it is shown.
   t = model({ split, total: 1200 });
   t.adjust();
@@ -247,6 +276,10 @@ plain.show('model', 90, 600);
 plain.withoutApi();
 check(same(plain.widths(), [300, 100, 200, 600]), 'without an API it measures too, got ' + plain.widths());
 
+check(
+  /table\.on\('column-visibility\.dt', function\(e, settings, column, visible\) \{\s*fogForgetHiddenColWidth\(settings, column, visible\);/.test(common),
+  'registerTable() clears the width of a column that is switched off'
+);
 check(!/console\.log/.test(hostEdit), 'fog.host.edit.js does not log to the console');
 
 process.exit(failed ? 1 : 0);
