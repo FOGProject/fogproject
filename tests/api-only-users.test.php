@@ -119,7 +119,7 @@ $bodyOf = function ($src, $signature) {
 
 $pwBody = $bodyOf($userSrc, 'public function passwordValidate(');
 $esBody = $bodyOf($userSrc, 'public function establishSession(');
-$liBody = $bodyOf($userSrc, 'private function _isLoggedIn()');
+$liBody = $bodyOf($userSrc, 'private function _isLoggedIn(');
 
 $t->check(
     'passwordValidate() refuses an API-only account',
