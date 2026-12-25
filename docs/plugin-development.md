@@ -930,8 +930,10 @@ did not happen.
 Core refuses to assign a role that grants more than the signed-in user holds
 (`Authorization::assertCanAssignRoles()`, 403). It also refuses to change the
 name, password, type, API fields or `authsource` of an account that holds more
-than the signed-in user (`Authorization::assertCanChangeSignIn()`, 403). A sign-in does not act for the
-account that still holds the browser session, so both checks are off inside the
+than the signed-in user (`Authorization::assertCanChangeSignIn()`, 403). It
+refuses to delete such an account, and to take away a role or a user group that
+gives more than the signed-in user holds (403). A sign-in does not act for the
+account that still holds the browser session, so these checks are off inside the
 `USER_LOGGING_IN` event and inside a route declared `'auth' => 'public'`. If
 your plugin writes an account at a sign-in anywhere else, wrap that write in
 `Authorization::asSignIn()`. Never wrap a write that a person asked for.

@@ -4,9 +4,9 @@
  *
  * user.delete was enough to delete an administrator, and user.edit was
  * enough to take the administrator role off one. The rule sits in
- * Authorization::assertAdminRemainsAfterDelete(), which every delete passes:
- * the REST delete, the pages (deletemass()), a model destroy() and the links
- * that User::save(), Role::save() and UserGroup::save() drop.
+ * Authorization::assertAdminRemainsAfterDelete(), which every top-level
+ * delete by id passes: the REST delete, the pages (deletemass()), a model
+ * destroy() and the links that User::save(), Role::save() and UserGroup::save() drop.
  *
  * A second administrator exists in every case, so the last-administrator
  * check never answers in place of this rule.
@@ -107,6 +107,7 @@ foreach ([
     $reset();
     $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/' . $path, json_encode($body), ['SNAP_PERMS' => $held]);
     $t->check("PUT $path takes no administrator access away, got " . $r['status'], 403 === $r['status'] && 1 === $count($table, $where));
+    $t->check("PUT $path: one refusal in the audit log", 1 === $count('auditLog', "`alType` = 'guard.assign'"));
 }
 
 // --- a token with a scope list -----------------------------------------------
@@ -236,6 +237,25 @@ $user = $run(static function () {
 $pdo->exec('RENAME TABLE `rolePermissionsAway` TO `rolePermissions`');
 $t->check("a role that cannot be read stays, got $code", 0 !== $code && 1 === $count('roleUserAssoc', '`ruaID` = 1'));
 $t->check("an account whose access cannot be read stays, got $user", 0 !== $user && 1 === $count('users', '`uId` = 10'));
+
+// The LDAP uninstall deletes its accounts last, so the page asks first.
+$ask = new \ReflectionMethod(\FOG\Pages\PluginManagement::class, '_assertUsersRemovable');
+$ask->setAccessible(true);
+$pdo->exec("INSERT INTO `plugins` (`pID`, `pName`, `pState`, `pInstalled`) VALUES (77, 'ldap', 1, 1), (78, 'oidc', 1, 1)");
+foreach ([
+    ['an administrator from LDAP', 10, 77, $held, 403],
+    ['the same, by an administrator', 10, 77, '*', 0],
+    ['a covered LDAP account', 11, 77, $held, 0],
+    ['another plugin', 10, 78, $held, 0],
+] as list($label, $id, $plugin, $perms, $want)) {
+    $reset();
+    $as($perms);
+    $pdo->exec("UPDATE `users` SET `uAuthSource` = 'ldap' WHERE `uId` = $id");
+    $code = $run(static function () use ($ask, $plugin) {
+        $ask->invoke(null, [$plugin]);
+    });
+    $t->check("uninstall with $label: $want, got $code", $want === $code);
+}
 
 // Sites count, as for a password.
 $reset();

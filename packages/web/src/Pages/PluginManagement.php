@@ -890,6 +890,30 @@ class PluginManagement extends FOGPage
     {
     }
     /**
+     * Refuses an uninstall whose account delete would be refused (#3767).
+     *
+     * The LDAP uninstall deletes every LDAP account, after the plugin is off
+     * and its settings are gone. A refusal there stops halfway, so the same
+     * question comes first, before anything changes. LDAP is the only plugin
+     * whose uninstall deletes accounts.
+     *
+     * @param array $pluginIDs the plugins to uninstall
+     *
+     * @throws \Exception when the accounts may not be deleted
+     * @return void
+     */
+    private static function _assertUsersRemovable(array $pluginIDs)
+    {
+        $find = ['id' => $pluginIDs, 'name' => 'ldap', 'installed' => 1];
+        if (count($pluginIDs) < 1 || !Route::getCount('plugin', $find)) {
+            return;
+        }
+        Authorization::assertAdminRemainsAfterDelete(
+            'user',
+            Route::getIds('user', ['authsource' => 'ldap'])
+        );
+    }
+    /**
      * Actually perform uninstall.
      *
      * @return void
@@ -923,6 +947,7 @@ class PluginManagement extends FOGPage
             // "Base table or view not found".
             $install = ['installed' => 0, 'schema' => 0];
             $PluginManager = new PluginManager();
+            self::_assertUsersRemovable((array)$plugins);
             if (!$PluginManager->update($ids, '', $state)) {
                 $serverFault = true;
                 throw new \Exception(_('Deactivate plugins failed!'));

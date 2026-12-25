@@ -1316,7 +1316,8 @@ class User extends FOGController
         return Authorization::can($perm, (int)$this->get('id'));
     }
     /**
-     * Refuses a save that gives access the caller does not hold.
+     * Refuses a save that gives, or takes away, access the caller does not
+     * hold.
      *
      * Roles and user groups are one way. The fields that decide how an
      * account signs in are the other: whoever sets them can sign in as it.

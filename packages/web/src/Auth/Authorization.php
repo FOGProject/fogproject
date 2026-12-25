@@ -4499,7 +4499,8 @@ class Authorization extends FOGBase
      * what makes it a standing property rather than a UI courtesy.
      *
      * It also asks whether the caller may take that much access away
-     * (_assertCanTakeAway(), #3767), because every delete passes here.
+     * (_assertCanTakeAway(), #3767), because every top-level delete by id
+     * passes here.
      *
      * Unrecognized classes are not RBAC-relevant and pass through
      * untouched.
@@ -4987,9 +4988,9 @@ class Authorization extends FOGBase
      *
      * A sign-in through a directory (LDAP, OIDC) stores the roles that the
      * directory grants. Another account can still hold the browser session at
-     * that moment, and its permissions say nothing about that grant. The role
-     * assignment check and the check of the sign-in fields are off for the
-     * call only.
+     * that moment, and its permissions say nothing about that grant. The checks
+     * of a role given or taken away, of the sign-in fields and of an account
+     * delete are off for the call only.
      *
      * @param callable $work the work to run
      *
@@ -5108,7 +5109,8 @@ class Authorization extends FOGBase
         );
     }
     /**
-     * Refuses to give a user a site that the caller is not in.
+     * Refuses to give a user a site that the caller is not in, or to take
+     * away what gives one.
      *
      * Not limited: a sign-in, a run with no signed-in user, full access, a
      * member of the catch-all site, and a server that uses no site. A read
@@ -5268,9 +5270,10 @@ class Authorization extends FOGBase
             return;
         }
         list(, $table, $idCol, , $valueCol) = self::ADMIN_GUARD_LINKS[$classname];
+        // The latest row, not a snapshot from before the lock (#3351).
         $given = array_column(
-            self::_grantRows("SELECT `$idCol` AS `id`, `$valueCol` AS `value` FROM `$table` WHERE `$idCol` IN (%s)", $ids),
-            'value'
+            self::_guardRead($table, "SELECT `$valueCol` FROM `$table`", $idCol, $ids),
+            $valueCol
         );
         if ('usergroupmember' === $classname) {
             self::assertCanJoinUserGroups($given, true);
@@ -5279,8 +5282,8 @@ class Authorization extends FOGBase
         self::assertCanAssignRoles($given, true);
     }
     /**
-     * Rows for the assignment check. A read that fails throws, because an
-     * empty answer would let the assignment through.
+     * Rows for the checks of a link given or taken away. A read that fails
+     * throws, because an empty answer would let the change through.
      *
      * @param string $sql the statement, with %s where the id list goes
      * @param array  $ids positive integers
