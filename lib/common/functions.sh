@@ -323,6 +323,12 @@ offerRevert() {
 
     head=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
     [[ -z $head || $head == $recorded ]] && return 0
+    # An admin pastes the commands below, so each path is quoted for the shell.
+    # %q leaves a path with only plain characters as it is (#3861).
+    local gitarg binarg dumparg
+    printf -v gitarg '%q' "${FOG_git_path}"
+    printf -v binarg '%q' "${FOG_git_path}/bin"
+    printf -v dumparg '%q' "$fogPreUpgradeDump"
     echo
     # --detach, not `reset --hard`. The case this exists for is an update that
     # switched channels and then failed, so the checkout is on (say)
@@ -338,8 +344,8 @@ offerRevert() {
     echo " * This install did not finish, and the checkout has moved since the"
     echo " | last one that did. To put the code back where it was and re-run:"
     echo " |"
-    echo " |     git -C ${FOG_git_path} checkout --detach ${recorded}"
-    echo " |     cd ${FOG_git_path}/bin && ./installfog.sh"
+    echo " |     git -C ${gitarg} checkout --detach ${recorded}"
+    echo " |     cd ${binarg} && ./installfog.sh"
     echo " |"
     echo " | bin/revertupdate.sh does the same checkout for you, and it can be run"
     echo " | later -- this message appears only now, the script reads the same record."
@@ -381,9 +387,9 @@ offerRevert() {
             echo " | Restore the dump taken immediately before the migration, after"
             echo " | the checkout above so the code matches it:"
             echo " |"
-            echo " |     cd ${FOG_git_path}/bin && ./revertupdate.sh --checkout --restore-db ${fogPreUpgradeDump}"
+            echo " |     cd ${binarg} && ./revertupdate.sh --checkout --restore-db ${dumparg}"
             echo " |"
-            echo " | or by hand:  ${sqlclient} -u ${DB_user} -p ${DB_name} < ${fogPreUpgradeDump}"
+            echo " | or by hand:  ${sqlclient} -u ${DB_user} -p ${DB_name} < ${dumparg}"
         else
             echo " |"
             echo " | No pre-migration dump was written for this run, so there is"
@@ -2066,16 +2072,21 @@ backupDB() {
     # ${DB_password} are settled; a fresh install has no tables and still skips.
     local dbhastables=""
     dbhastables=$($sqlclient $sqloptionsuser --password="${DB_password}" --skip-column-names --execute="SHOW TABLES" ${DB_name} 2>>$error_log | head -n 1)
-    if [[ -n $dbhastables ]]; then
-        [[ ! -d ${DB_backup_path}/fogDBbackups ]] && mkdir -p ${DB_backup_path}/fogDBbackups >>$error_log 2>&1
+    local dbdumpdir="${DB_backup_path}/fogDBbackups"
+    local dbmkdirerr=""
+    if [[ -n $dbhastables ]] && ! dbmkdirerr=$(mkdir -p "$dbdumpdir" 2>&1); then
+        dbbackupstat=1
+        dbwhy="could not make the folder ${dbdumpdir}: ${dbmkdirerr}"
+        echo "Database backup failed: $dbwhy" >>$error_log 2>&1
+    elif [[ -n $dbhastables ]]; then
         # Root-only: each dump is the whole database, users and hashes
         # included. Set every run, so a directory an older install left open
         # is closed too. revertfog.sh and revertupdate.sh read it as root.
-        chmod 0700 "${DB_backup_path}/fogDBbackups" >>$error_log 2>&1
+        chmod 0700 "$dbdumpdir" >>$error_log 2>&1
         # %H, not %I: %I is the 12-hour clock with no AM/PM marker, so an
         # update run at 05:57 and one at 17:57 on the same day produced the
         # same filename and the second silently overwrote the first.
-        dbbackupfile="${DB_backup_path}/fogDBbackups/fog_sql_${version}_$(date +"%Y%m%d_%H%M%S").sql"
+        dbbackupfile="${dbdumpdir}/fog_sql_${version}_$(date +"%Y%m%d_%H%M%S").sql"
         # GH-2529: mysqldump directly, with the credentials this installer
         # already holds, the same way the SHOW TABLES probe above reaches the
         # database. This used to fetch maintenance/backup_db.php over HTTPS --
@@ -2117,7 +2128,7 @@ backupDB() {
         fi
         rm -f "$dbdumperr" >/dev/null 2>&1
     fi
-    if [[ -z $dbbackupfile ]]; then
+    if [[ -z $dbbackupfile && $dbbackupstat -eq 0 ]]; then
         # No prior install to back up. Saying "Done" over a step that never ran
         # is the same misreport this function was just fixed for.
         echo "Skipped"
@@ -2135,6 +2146,9 @@ backupDB() {
             echo "    restore from. Press [Enter] to proceed anyway, or Ctrl+C"
             echo "    to stop the installer."
             read
+        else
+            # -y asks nothing, but the reason still belongs on screen.
+            echo "    Reason: $dbwhy"
         fi
     else
         # Published for offerRevert(). A failed install AFTER updateDB() cannot
