@@ -56,6 +56,7 @@ use FOG\Util\HardwareCatalogJson;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\PxeMenuOrder;
+use FOG\Util\StoragePaths;
 use FOG\Util\WinpeStore;
 use FOG\Util\ImagingEngine;
 
@@ -3532,6 +3533,16 @@ class IpxeBootMenu extends BootMenuBase
             $this->_printDeployRefused($e->getMessage());
             return false;
         }
+        try {
+            $storageRoot = $archive['root'] ?? StoragePaths::resolve(
+                $Image,
+                $StorageNode,
+                FosTlsPin::isLocalHost((string)$StorageNode->get('ip'))
+            )['path'];
+        } catch (\RuntimeException $error) {
+            $this->_printDeployRefused($error->getMessage());
+            return false;
+        }
         $osid = $Image->get('osID');
         $osfamily = $Image->getOSFamily();
         // A multicast session sent in one IP family (#2152): storage=,
@@ -3558,7 +3569,7 @@ class IpxeBootMenu extends BootMenuBase
         ) . escapeshellcmd(
             sprintf(
                 ':/%s/%s',
-                trim($archive['root'] ?? $StorageNode->get('path'), '/'),
+                trim($storageRoot, '/'),
                 ''
             )
         );

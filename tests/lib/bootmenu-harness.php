@@ -2614,6 +2614,23 @@ class StorageNode extends StubModel
     }
 }
 
+/** The boot path consumes the selected node's placement from the resolver. */
+class StoragePaths
+{
+    /** @var array<int, string|null> Fixture root by node ID, or null to refuse. */
+    public static $roots = [];
+
+    public static function resolve(Image $image, StorageNode $node, bool $checkLocalMount = false): array
+    {
+        $id = (int)$node->get('id');
+        $path = array_key_exists($id, self::$roots) ? self::$roots[$id] : (string)$node->get('path');
+        if (null === $path) {
+            throw new \RuntimeException('Assigned storage path is unavailable');
+        }
+        return ['path' => $path, 'ftppath' => $path];
+    }
+}
+
 /**
  * PXE menu option, looked up by id from the fixture rows.
  */

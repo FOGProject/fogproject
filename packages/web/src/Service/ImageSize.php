@@ -12,7 +12,10 @@
  */
 namespace FOG\Service;
 
+use FOG\Items\Image;
+use FOG\Items\StorageNode;
 use FOG\Util\ImageSource;
+use FOG\Util\StoragePaths;
 
 /**
  * Image size service for images.
@@ -120,12 +123,15 @@ class ImageSize extends FOGItemScanner
     {
         return true;
     }
+
+    protected function itemRoot(StorageNode $node, $item): string
+    {
+        return StoragePaths::resolve(new Image((int)$item->id), $node, true)['path'];
+    }
     /**
      * Where an image is on a remote master, as SFTP sees it.
      *
-     * The one place the remote scan builds its path. Today it is the node's
-     * ftppath, the path capture finalization uses; the per-image storage
-     * path of #3128 replaces it here and nowhere else.
+     * The caller resolves the node's SFTP alias for this image first.
      *
      * @param string $ftppath  The node's storage directory.
      * @param string $itemPath The image's path column.
@@ -220,11 +226,9 @@ class ImageSize extends FOGItemScanner
      */
     protected function updateItemRemote($ssh, $StorageNode, $item)
     {
-        $size = self::remoteSize(
-            $ssh,
-            (string)$StorageNode->get('ftppath'),
-            (string)$item->path
-        );
+        $placement = StoragePaths::resolve(new Image((int)$item->id), $StorageNode);
+        $alias = $placement['ftppath'];
+        $size = '' === trim($alias) ? null : self::remoteSize($ssh, $alias, (string)$item->path);
         if (null === $size) {
             // Keep the last known size; see remoteSize().
             self::outall(
