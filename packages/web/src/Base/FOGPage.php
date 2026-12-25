@@ -3699,9 +3699,8 @@ abstract class FOGPage extends FOGBase
                 'application/x-www-form-urlencoded',
                 true
             );
-            echo '<div id="'
-                . $node
-                . '-active-directory" class="">';
+            // No ID: the tab pane has $node-active-directory (#3709).
+            echo '<div>';
 
             echo '  <div class="card-body">';
         }
