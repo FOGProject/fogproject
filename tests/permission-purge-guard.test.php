@@ -110,7 +110,7 @@ foreach (array_keys($core) as $node) {
  *    plugin's permissions orphaned in every role's matrix after uninstall --
  *    the problem purgePermissions was written to solve.
  */
-foreach (['capone', 'ldap', 'wolbroadcast', 'definitelynotanode', ''] as $node) {
+foreach (['location', 'ldap', 'wolbroadcast', 'definitelynotanode', ''] as $node) {
     check(
         "isCoreOwnedNode('$node') is false",
         Authorization::isCoreOwnedNode($node) === false,

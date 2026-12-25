@@ -23,9 +23,8 @@ use FOG\Router\Route;
 /**
  * API Documentation Page
  *
- * Renders the document served by GET {webroot}/system/openapi, which is
- * generated per request from this server's live routing and model metadata
- * (see the OpenAPI class).
+ * Renders documents generated per request from this server's live routing
+ * and model metadata (see the OpenAPI class).
  *
  * Rendered here, inside the web UI, rather than published to the docs site,
  * and the reason is try-it. A console on a static docs page has no server to
@@ -83,14 +82,18 @@ class ApiDocumentation extends FOGPage
             Route::webrootbase()
         );
 
-        // The v1 document, built the way $specUrl is.
-        $v1Url = sprintf(
-            '%s://%s%s%s/system/openapi',
+        $v1Base = sprintf(
+            '%s://%s%s%s',
             self::$httpproto,
             self::$httphost,
             Route::webrootbase(),
             Route::API_V1_SEGMENT
         );
+        $v1Url = $v1Base . '/system/openapi';
+        $definitions = [
+            ['name' => _('API v1'), 'url' => $v1Base . Route::OPENAPI_UI_PATH],
+            ['name' => _('Unversioned (frozen)'), 'url' => $specUrl],
+        ];
 
         if (!$apiEnabled) {
             /**
@@ -124,27 +127,9 @@ class ApiDocumentation extends FOGPage
         echo '<p>';
         printf(
             _(
-                // translators: %s is a URL.
-                'Generated from this server\'s own routing and model metadata, '
-                . 'so it describes the classes and routes this install '
-                . 'exposes. The raw document is at %s.'
-            ),
-            sprintf(
-                '<a href="%1$s" target="_blank" rel="noopener">%1$s</a>',
-                htmlentities($specUrl, ENT_QUOTES, 'utf-8')
-            )
-        );
-        echo '</p>';
-        // Webhooks and request examples are in the v1 document only, and it
-        // is OpenAPI 3.1, which this reference renders slowly (see
-        // OpenAPI::OAS_VERSION), so the page stays on the unversioned one.
-        echo '<p>';
-        printf(
-            _(
                 // translators: %1$s and %2$s are OpenAPI versions, %3$s a URL.
-                'This page shows the unversioned OpenAPI %1$s document. '
-                . 'The v1 document, OpenAPI %2$s with webhooks and request '
-                . 'examples, is at %3$s.'
+                'This console uses OpenAPI %1$s for faster browsing. '
+                . 'For webhook definitions, see the full API v1 OpenAPI %2$s document at %3$s.'
             ),
             OpenAPI::OAS_VERSION,
             OpenAPI::OAS_VERSION_V1,
@@ -154,6 +139,11 @@ class ApiDocumentation extends FOGPage
             )
         );
         echo '</p>';
+        if ('https' !== self::$httpproto && '1' !== (string)self::getSetting('FOG_API_ALLOW_HTTP')) {
+            echo '<p>';
+            echo _('API v1 requires HTTPS on this server. Open API Documentation over HTTPS to use API v1.');
+            echo '</p>';
+        }
         echo '<p>';
         echo _(
             'Use Authorize to enter your API tokens before trying a call. '
@@ -165,14 +155,10 @@ class ApiDocumentation extends FOGPage
         echo '</div></div></div></div>';
 
         echo '<div class="row"><div class="col-md-12">';
-        /**
-         * spec-url is read by the JS rather than being set as an attribute
-         * here, so the URL is escaped once, as JSON, by the same code that
-         * uses it.
-         */
         printf(
-            '<div id="apidocs-container" data-spec-url="%s"></div>',
-            htmlentities($specUrl, ENT_QUOTES, 'utf-8')
+            '<div id="apidocs-container" data-definitions="%s" data-v1-url="%s"></div>',
+            \Initiator::e(json_encode($definitions, JSON_INVALID_UTF8_SUBSTITUTE)),
+            \Initiator::e($v1Url)
         );
         echo '</div></div>';
     }

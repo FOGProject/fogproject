@@ -364,7 +364,7 @@ jobs:
     # its merge commit landed, and commit that here. It worked -- for exactly
     # one pull request at a time.
     #
-    # FOG_VERSION is `git rev-list master..HEAD --count`, so the value is a
+    # FOG_VERSION ends in a commit count, so the value is a
     # property of the commit graph while the storage is a single tracked line
     # of packages/web/src/Base/System.php. Predicting it on a branch means
     # predicting "the count after MY merge", and only one open pull request can

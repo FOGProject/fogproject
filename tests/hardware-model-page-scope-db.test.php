@@ -20,6 +20,7 @@
  *  - host 3 (site 11): model 1, Dell inventory (Apply would remove it)
  *  - host 4 (site 11): no model, T580 inventory (Apply would set it)
  *  - host 5 (site 10): no model, T580 inventory
+ *  - hosts 6 and 7 (site 10): temporary firmware hosts, in no list
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
@@ -71,7 +72,13 @@ foreach ([
     $host->execute([$id, $h[0], $h[1]]);
     $inv->execute([$id, $h[2][0], $h[2][1], $h[2][2], $h[2][3]]);
 }
+// Hosts 6 and 7 are temporary firmware hosts in site 10 (#3146): in no list.
+$host->execute([6, 'fw-in-model', 1]);
+$host->execute([7, 'fw-in-none', null]);
+$inv->execute(array_merge([7], $dell));
+$pdo->exec('UPDATE `hosts` SET `hostMaintenanceOnly` = 1 WHERE `hostID` IN (6, 7)');
 $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (10, 'hms-a'), (11, 'hms-b')");
+$pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (10, 6), (10, 7)');
 $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (10, 2)');
 $pdo->exec(
     'INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (10, 1), (10, 2), (10, 5), (11, 3), (11, 4)'
@@ -128,6 +135,8 @@ $t->check('model hosts: only host 1, got ' . json_encode($ids($body)), 200 === $
 list($status, $body) = $call('getUnassignedList');
 $t->check('unassigned: hosts 2 and 5, not host 4, got ' . json_encode($ids($body)), 200 === $status && [2, 5] === $ids($body));
 
+// A real temporary host has no inventory row, so the rules never meet one.
+$pdo->exec('DELETE FROM `inventory` WHERE `iHostID` = 7');
 list($status, $body) = $call('applyrulesPost');
 $counts = (array)($body['counts'] ?? []);
 $t->check(

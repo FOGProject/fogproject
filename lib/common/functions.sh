@@ -266,6 +266,191 @@ branchToChannel() {
         *) return 1 ;;
     esac
 }
+# ---------------------------------------------------------------------------
+# Opt-in unattended updates (--auto-update / --no-auto-update).
+#
+# A root-side systemd timer runs `updatefog.sh --unattended`. Data flows from
+# root to the web only: the installer writes /etc/fog/update.conf and the unit
+# files, the run writes update-status.json and update-log.txt in /var/lib/fog,
+# and nothing the web can write is ever read by the timer. update.conf is never
+# read from the database.
+# ---------------------------------------------------------------------------
+autoUpdateConfFile="${autoUpdateConfFile:-/etc/fog/update.conf}"
+autoUpdateUnitDir="${autoUpdateUnitDir:-/etc/systemd/system}"
+# The channels a timer may follow. A narrower set than normalizeChannel(): rc is
+# a pre-release line and is not something to apply unattended.
+validAutoUpdateChannel() {
+    case "$1" in
+        stable | patches | beta) return 0 ;;
+    esac
+    return 1
+}
+validAutoUpdateFosChannel() {
+    case "$1" in
+        release | latest) return 0 ;;
+    esac
+    return 1
+}
+# systemd is running as init, not merely installed.
+autoUpdateSystemdAvailable() {
+    [[ -d ${autoUpdateSystemdRunDir:-/run/systemd/system} ]] && command -v systemctl >/dev/null 2>&1
+}
+# update.conf holds exactly three keys. Empty fos_channel means release.
+renderUpdateConf() {
+    local channel="$1" fosChannel="${2:-release}" enabled="${3:-1}"
+    validAutoUpdateChannel "$channel" || return 1
+    validAutoUpdateFosChannel "$fosChannel" || return 1
+    [[ $enabled == 0 || $enabled == 1 ]] || return 1
+    echo "## Written by the FOG installer -- DO NOT EDIT."
+    echo "## Read by fog-update.service through updatefog.sh --unattended."
+    echo "## Change it by re-running installfog.sh with --auto-update."
+    echo "channel=${channel}"
+    echo "fos_channel=${fosChannel}"
+    echo "enabled=${enabled}"
+}
+# The unit takes its working directory from the checkout and nothing else:
+# every value that matters comes from update.conf.
+renderUpdateService() {
+    local updater="$1"
+    # No whitespace, quotes, backslashes or % (a systemd specifier).
+    [[ $updater == /* && $updater != *[[:space:]\"\'\\%$]* ]] || return 1
+    echo "[Unit]"
+    echo "Description=FOG unattended update"
+    echo "After=network-online.target"
+    echo "Wants=network-online.target"
+    echo
+    echo "[Service]"
+    echo "Type=oneshot"
+    echo "ExecStart=/bin/bash ${updater} --unattended"
+}
+renderUpdateTimer() {
+    echo "[Unit]"
+    echo "Description=FOG unattended update schedule"
+    echo
+    echo "[Timer]"
+    echo "OnCalendar=*-*-* 03:00"
+    echo "RandomizedDelaySec=1h"
+    echo "Persistent=true"
+    echo
+    echo "[Install]"
+    echo "WantedBy=timers.target"
+}
+# Resolves the --auto-update / --no-auto-update inputs against the persisted
+# FOG_auto_update. Run after .fogsettings is sourced and --channel is applied.
+# Returns 3 for an invalid channel; the caller prints and exits.
+resolveAutoUpdate() {
+    local want="${sAutoUpdate}" channel
+    [[ -n $sNoAutoUpdate ]] && { want=""; }
+    if [[ -n $sNoAutoUpdate || -n $want ]]; then
+        if ! autoUpdateSystemdAvailable; then
+            echo " * Unattended updates need systemd, which is not running here."
+            echo " | --auto-update and --no-auto-update are unsupported; nothing was changed."
+            sAutoUpdate=""
+            sNoAutoUpdate=""
+            return 0
+        fi
+    fi
+    if [[ -n $sNoAutoUpdate ]]; then
+        FOG_auto_update=""
+        return 0
+    fi
+    [[ -n $want ]] || return 0
+    channel="$want"
+    # Bare --auto-update follows the channel this server already tracks.
+    if [[ $channel == on ]]; then
+        channel="$(normalizeChannel "${FOG_update_channel}" 2>/dev/null)"
+    fi
+    if ! validAutoUpdateChannel "$channel"; then
+        echo "--auto-update requires one of: stable, patches, beta"
+        return 3
+    fi
+    FOG_auto_update="$channel"
+    return 0
+}
+# Applies the resolved state. Enable (every run, so the units follow a moved
+# checkout) when FOG_auto_update is set; disable only on an explicit
+# --no-auto-update, so a plain upgrade never turns a timer off.
+configureAutoUpdate() {
+    local fosChannel unitdir="${autoUpdateUnitDir%/}" updater status rc
+    if [[ -n $sNoAutoUpdate ]]; then
+        dots "Disabling unattended updates"
+        systemctl disable --now fog-update.timer >>$error_log 2>&1
+        if [[ -f $autoUpdateConfFile ]]; then
+            sed -i 's/^enabled=.*/enabled=0/' "$autoUpdateConfFile" >>$error_log 2>&1
+        fi
+        errorStat $?
+        return 0
+    fi
+    [[ -n ${FOG_auto_update} ]] || return 0
+    autoUpdateSystemdAvailable || return 0
+    # A value the file lists is checked again here: it may have come from a
+    # hand-edited .fogsettings.
+    fosChannel="${BOOT_fos_channel:-release}"
+    updater="${FOG_git_path%/}/bin/updatefog.sh"
+    dots "Configuring unattended updates"
+    mkdir -p "$(dirname "$autoUpdateConfFile")" "$unitdir" >>$error_log 2>&1
+    renderUpdateConf "${FOG_auto_update}" "$fosChannel" 1 > "$autoUpdateConfFile" 2>>$error_log \
+        && renderUpdateService "$updater" > "$unitdir/fog-update.service" 2>>$error_log \
+        && renderUpdateTimer > "$unitdir/fog-update.timer" 2>>$error_log \
+        && chown root:root "$autoUpdateConfFile" "$unitdir/fog-update.service" "$unitdir/fog-update.timer" >>$error_log 2>&1 \
+        && chmod 0644 "$autoUpdateConfFile" "$unitdir/fog-update.service" "$unitdir/fog-update.timer" >>$error_log 2>&1 \
+        && systemctl daemon-reload >>$error_log 2>&1 \
+        && systemctl enable --now fog-update.timer >>$error_log 2>&1
+    status=$?
+    errorStat $status
+    rc=$?
+    [[ $status -eq 0 ]] && warnAutoUpdateOrigin
+    return $rc
+}
+# Warns, and never fails the install, when the timer's unattended run could not
+# reach the checkout's origin. The timer runs updatefog.sh as root from systemd:
+# no terminal, no SSH agent, no SUDO_UID. Its channel lookup runs
+# `git ls-remote` as root, and its fetch runs as the checkout's owner through
+# repoGit (runuser). An SSH origin fails both, every night, and the only sign
+# is `result: failure` in update-status.json. So probe both the way the timer
+# will: non-interactive, bounded, and with SUDO_UID unset for the owner probe.
+warnAutoUpdateOrigin() {
+    local origin probeCmd=() okRoot=1 okOwner=1
+    origin=$(repoGit "${FOG_git_path}" remote get-url origin 2>/dev/null)
+    # No checkout or no origin: nothing the timer would fetch from.
+    [[ -n $origin ]] || return 0
+    command -v timeout >/dev/null 2>&1 && probeCmd=(timeout 30)
+    # Both probes run with the timer's environment: no agent, no caller's
+    # GIT_SSH_COMMAND, no terminal to prompt on (BatchMode stands in for that).
+    # `env -u`, not `unset`: unset removes only the innermost layer of a
+    # variable that a caller also set in a function's temporary environment.
+    local sshCfg probeEnv=(env -u SSH_AUTH_SOCK -u SUDO_UID -u GIT_SSH GIT_TERMINAL_PROMPT=0)
+    local sshOpts='-o BatchMode=yes -o ConnectTimeout=15'
+    # Probe 1: as root, the way the channel lookup runs. That lookup runs
+    # outside the checkout, so the checkout's core.sshCommand does not apply.
+    "${probeEnv[@]}" "GIT_SSH_COMMAND=ssh $sshOpts" "${probeCmd[@]}" \
+        git ls-remote --heads "$origin" >/dev/null 2>>$error_log || okRoot=0
+    # Probe 2: through repoGit, the way the fetch runs; with SUDO_UID gone it
+    # picks the checkout's owner, as under systemd. The fetch runs inside the
+    # checkout, so its core.sshCommand (a deploy key, say) applies. timeout
+    # cannot run a shell function, so the functions are exported to a child
+    # bash, inside a subshell so the export does not outlive the probe.
+    sshCfg=$(repoGit "${FOG_git_path}" config --get core.sshCommand 2>/dev/null)
+    (
+        export -f repoGit asRepoOwner repoOwner
+        "${probeEnv[@]}" "GIT_SSH_COMMAND=${sshCfg:-ssh} $sshOpts" "${probeCmd[@]}" \
+            bash -c 'repoGit "$1" ls-remote --heads origin' _ "${FOG_git_path}" >/dev/null 2>>$error_log
+    ) || okOwner=0
+    [[ $okRoot -eq 1 && $okOwner -eq 1 ]] && return 0
+    echo " * The update timer is enabled, but the update cannot reach origin"
+    echo " | without a terminal or an SSH agent, so every unattended run will fail."
+    # Strip any user:token an https origin carries: install output gets pasted.
+    echo " | Origin is: $(sed -E 's#(://)[^/@]*@#\1#' <<< "$origin")"
+    if [[ ${origin,,} =~ ^(ssh://)?git@github\.com[:/]fogproject/fogproject(\.git)?/?$ ]]; then
+        echo " | To fix it, fetch over https and keep pushes on SSH:"
+        echo " |"
+        echo " |     git -C ${FOG_git_path} remote set-url origin https://github.com/FOGProject/fogproject.git"
+        echo " |     git -C ${FOG_git_path} remote set-url --push origin ${origin}"
+    else
+        echo " | To fix it, give origin a URL that root can fetch without credentials."
+    fi
+    return 0
+}
 # Records the commit this install is being built from, so a LATER failed run
 # can name something to go back to. Called immediately before writeUpdateFile,
 # which is what persists it -- see FOG_last_good_commit in managedKeys for why
@@ -1288,6 +1473,8 @@ registerStorageNode() {
     # ${DB_password}.)
     storageNodeExists=$(_nodeExistsReply)
     echo "Done"
+    local filesystemUUID=
+    filesystemUUID=$(findmnt -rn -o UUID --target "$STORAGE_image_share_path" 2>/dev/null) || filesystemUUID=
     if [[ $storageNodeExists != exists ]]; then
         [[ -z $maxClients ]] && maxClients=10
         # See _nodeRegistrationName: registering under a hostname rather than an
@@ -1314,7 +1501,7 @@ registerStorageNode() {
         # --bandwidth is the replication limit in Kbps. 0 is no limit, as the
         # web form stores an empty field (#3443).
         # The password goes on stdin (--pass=-), not in the argument list.
-        regbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php newNode "${groupArg[@]}" --name="$nodeRegName" --path="${STORAGE_image_share_path}" --ftppath="${STORAGE_image_share_path}" --snapinpath="$snapindir" --sslpath="${PKI_client_cert_dir}" --ip="${NET_fog_server_ip}" --maxClients="$maxClients" --user="${SVC_user}" --pass=- --interface="${NET_interface}" --bandwidth=0 --webroot="${WEB_root}")
+        regbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php newNode "${groupArg[@]}" --name="$nodeRegName" --path="${STORAGE_image_share_path}" --ftppath="${STORAGE_image_share_path}" --snapinpath="$snapindir" --sslpath="${PKI_client_cert_dir}" --ip="${NET_fog_server_ip}" --maxClients="$maxClients" --user="${SVC_user}" --pass=- --interface="${NET_interface}" --bandwidth=0 --webroot="${WEB_root}" --filesystemUUID="$filesystemUUID")
         regstatus=$?
         # A failed registration sets _nodeRegisterFailed, so the credential
         # update that follows skips itself: with no node record there is
@@ -1328,6 +1515,14 @@ registerStorageNode() {
         fi
     else
         echo " * Node is registered"
+        if [[ -n $filesystemUUID ]]; then
+            dots "Recording the node's image filesystem UUID"
+            if regbody=$(_runMaintenanceScript create_update_node.php newNode --ip="$NET_fog_server_ip" --path="$STORAGE_image_share_path" --filesystemUUID="$filesystemUUID"); then
+                echo "Done"
+            else
+                _reportNodeStepFailure 1 "$regbody" "the image filesystem UUID was not recorded"
+            fi
+        fi
     fi
 }
 updateStorageNodeCredentials() {
@@ -1868,6 +2063,22 @@ applyNewInstallDefaults() {
     [[ $trackedRows -ne 0 ]] && return 0
     dots "Setting the new-install retention window for host login records"
     $sqlclient $sqloptionsuser --password="${DB_password}" --execute="UPDATE globalSettings SET settingValue='365' WHERE settingKey='FOG_USERTRACKING_RETENTION_DAYS' AND settingValue='0'" ${DB_name} >>$error_log 2>&1
+    errorStat $?
+}
+# #3043: the master node a fresh install creates serves images over HTTPS.
+# Same two-condition guard as applyNewInstallDefaults: no prior
+# .fogsettings, and a database with one node and no image, so a
+# re-install over a working database changes nothing.
+applyNewInstallNodeDefaults() {
+    [[ $priorInstall -eq 1 ]] && return 0
+    local nodes images
+    nodes=$($sqlclient $sqloptionsuser --password="${DB_password}" --skip-column-names --batch \
+        --execute="SELECT COUNT(*) FROM nfsGroupMembers" ${DB_name} 2>>$error_log)
+    images=$($sqlclient $sqloptionsuser --password="${DB_password}" --skip-column-names --batch \
+        --execute="SELECT COUNT(*) FROM images" ${DB_name} 2>>$error_log)
+    [[ $nodes == 1 && $images == 0 ]] || return 0
+    dots "Turning on Serve images over HTTPS for the new master node"
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="UPDATE nfsGroupMembers SET ngmServeHttps=1 WHERE ngmIsMasterNode=1 AND ngmServeHttps=0" ${DB_name} >>$error_log 2>&1
     errorStat $?
 }
 recordGitUpdateSettings() {
@@ -8503,6 +8714,275 @@ _stripFogExportsFrom() {
     }
     return 0
 }
+# One plan line from create_update_node.php poolPlan: a pool ID and an
+# absolute path with the characters that script accepts. Any other line is
+# refused, so an empty or stray line can never render an export of "/dev".
+_storagePoolPlanLineValid() {
+    local id="$1" path="$2"
+    [[ $id =~ ^[1-9][0-9]*$ ]] || return 1
+    [[ $path =~ ^(/[A-Za-z0-9._\ -]+)+$ ]] || return 1
+    [[ /$path/ != */./* && /$path/ != */../* ]]
+}
+# Render extra pools separately from the legacy export pair. Keep the IDs in
+# the previous managed file and reserve IDs named by the administrator.
+renderStoragePoolExports() {
+    local plan="$1" old="$2" id path escaped offset fsid
+    shift 2
+    local -A used=([0]=1 [1]=1) previous=() adminPaths=()
+    local input
+    for input in "$@"; do
+        [[ -f $input && $input != "$old" ]] || continue
+        while IFS=$'\t' read -r path fsid; do
+            if [[ -n $path ]]; then adminPaths[$path]=1; fi
+            if [[ -n $fsid ]]; then used[$fsid]=1; fi
+        done < <(awk '
+            /^[[:space:]]*($|#)/ { next }
+            {
+                path = $1
+                if ($0 ~ /^[[:space:]]*"/) {
+                    split($0, quoted, "\"")
+                    path = quoted[2]
+                }
+                gsub(/\\040/, " ", path)
+                sub(/\/+$/, "", path)
+                if (path != "") printf "%s\t\n", path
+                sub(/#.*/, "", $0)
+                while (match($0, /fsid=[0-9]+/)) {
+                    printf "%s\t%d\n", path, substr($0,RSTART+5,RLENGTH-5)+0
+                    $0=substr($0,RSTART+RLENGTH)
+                }
+            }
+        ' "$input")
+    done
+    if [[ -f $old ]]; then
+        while IFS=$'\t' read -r path fsid; do
+            previous[$path]=$fsid
+        done < <(awk '!/^#/ && match($0, /fsid=[0-9]+/) { printf "%s\t%s\n", $1, substr($0,RSTART+5,RLENGTH-5)+0 }' "$old")
+    fi
+    # Reserve existing IDs before allocating new ones, even if a new path
+    # happens to come first in the database order.
+    local -A kept=()
+    for path in "${!previous[@]}"; do
+        fsid=${previous[$path]}
+        if [[ ! ${used[$fsid]+set} ]]; then
+            kept[$path]=$fsid
+            used[$fsid]=1
+        fi
+    done
+    local uid gid
+    uid=$(id -u "$SVC_user") && gid=$(id -g "$SVC_user") || return 1
+    printf '# Written by the FOG installer for additional storage pools.\n'
+    while IFS=$'\t' read -r id path; do
+        [[ -n $id ]] || continue
+        if ! _storagePoolPlanLineValid "$id" "$path"; then
+            printf 'Refused storage pool plan line: %q %q\n' "$id" "$path" >&2
+            return 1
+        fi
+        escaped=${path// /\\040}
+        if [[ ${adminPaths[$path]+set} || ${adminPaths[$path/dev]+set} ]]; then
+            printf 'An existing NFS export already uses storage pool %s\n' "$path" >&2
+            return 1
+        fi
+        for offset in root dev; do
+            local opts='ro,sync,no_wdelay,subtree_check,insecure_locks,all_squash'
+            local exportpath="$escaped"
+            if [[ $offset == dev ]]; then
+                exportpath+=/dev
+                opts='rw,async,no_wdelay,subtree_check,all_squash'
+            fi
+            if [[ ${kept[$exportpath]+set} ]]; then
+                fsid=${kept[$exportpath]}
+            else
+                fsid=2
+                while [[ ${used[$fsid]+set} ]]; do ((fsid+=1)); done
+                used[$fsid]=1
+            fi
+            printf '%s *(%s,anonuid=%s,anongid=%s,fsid=%s)\n' "$exportpath" "$opts" "$uid" "$gid" "$fsid"
+        done
+    done <<< "$plan"
+}
+
+# These fragments are included by the regular installer-generated vhost.
+# PHP receives only paths the same installer has given to the web server.
+renderStoragePoolSend() {
+    local plan="$1" nginxLocations="$2" nginxPhp="$3" apache="$4"
+    local id path encoded entries=''
+    while IFS=$'\t' read -r id path; do
+        [[ -n $id ]] || continue
+        _storagePoolPlanLineValid "$id" "$path" || return 1
+        encoded=$(printf '%s' "$path" | base64 | tr -d '\n') || return 1
+        entries+="${entries:+,}$id:$encoded"
+        printf 'location ^~ /fog-internal-images-%s/ {\n    internal;\n    alias "%s/";\n}\n' "$id" "$path" >> "$nginxLocations" || return 1
+        printf 'XSendFilePath "%s"\n' "$path" >> "$apache" || return 1
+    done <<< "$plan"
+    if [[ -n $entries ]]; then
+        printf 'fastcgi_param FOG_SEND_POOLS %s;\n' "$entries" >> "$nginxPhp" || return 1
+        printf 'SetEnv FOG_SEND_POOLS %s\n' "$entries" >> "$apache" || return 1
+    fi
+}
+
+# FOS checks the same marker after mounting a read-only pool root or a
+# writable dev export. Create missing markers as the storage account, just
+# as for the legacy share. Only the UUID-validated automatic plan calls this.
+_prepareStoragePoolMountChecks() {
+    local plan="$1" id path
+    while IFS=$'\t' read -r id path; do
+        [[ -n $id ]] || continue
+        _storagePoolPlanLineValid "$id" "$path" || return 1
+        _asSvc /bin/sh -s -- "$path" "$path/dev" <<'EOF' || return 1
+for dir do
+    marker="$dir/.mntcheck"
+    # The caller's warning points at the log, so name the path and the reason.
+    [ ! -L "$marker" ] || { printf 'Refused storage pool mount marker %s: it is a symbolic link\n' "$marker" >&2; exit 1; }
+    [ -f "$marker" ] && continue
+    [ ! -e "$marker" ] || { printf 'Refused storage pool mount marker %s: it is not a regular file\n' "$marker" >&2; exit 1; }
+    (umask 022; set -C; : > "$marker") || { printf 'Could not create storage pool mount marker %s\n' "$marker" >&2; exit 1; }
+done
+EOF
+    done <<< "$plan"
+}
+
+# Refresh only installer-owned additional-pool fragments. A failed parse or
+# service reload restores the previous fragments before reapplying them.
+configureStoragePools() {
+    local plan="$1" dir="${2:-/etc/fog}"
+    local exports="${nfsfogexports%.exports}-pools.exports"
+    local oldExports="$exports"
+    _installerOwnsPoolExports "$exports.inactive" && oldExports="$exports.inactive"
+    local -a files=("$exports" "$dir/fog-pools-nginx-location.conf" "$dir/fog-pools-nginx-php.conf" "$dir/fog-pools-apache.conf")
+    [[ -n $plan || -e $oldExports ]] || return 0
+    if [[ -e $exports ]] && ! _installerOwnsPoolExports "$exports"; then
+        printf 'Additional storage pool exports are managed by the administrator.\n' >> "$error_log"
+        return 1
+    fi
+    if [[ -n $plan && ${novhost,,} == y* ]]; then
+        printf 'Additional image storage pools require the installer-managed web configuration.\n' >> "$error_log"
+        return 1
+    fi
+    local service="${WEB_server_engine}" check i rc=0
+    case $service in
+        nginx) check=nginx ;;
+        *)
+            check=$(command -v apache2ctl || command -v apachectl || command -v httpd) || return 1
+            [[ ${FOG_os_id} == 4 ]] && service=httpd
+            ;;
+    esac
+    mkdir -p "$(dirname "$exports")" "$dir" || return 1
+    local -a next=() previous=() installed=()
+    for i in "${!files[@]}"; do
+        next[i]=$(mktemp "${files[i]}.tmp.XXXXXX") || { rc=1; break; }
+        if [[ -f ${files[i]} ]]; then
+            previous[i]=$(mktemp "${files[i]}.old.XXXXXX") && cp -p "${files[i]}" "${previous[i]}" || { rc=1; break; }
+        fi
+    done
+    if [[ $rc -eq 0 ]]; then
+        renderStoragePoolExports "$plan" "$oldExports" "$nfsconfig" "$(dirname "$exports")"/*.exports > "${next[0]}" &&
+            renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" &&
+            _prepareStoragePoolMountChecks "$plan" >> "$error_log" 2>&1 || rc=1
+    fi
+    if [[ $rc -eq 0 ]]; then
+        for i in "${!files[@]}"; do
+            if chmod 644 "${next[i]}" && mv -f "${next[i]}" "${files[i]}"; then
+                installed+=("$i")
+                # As configureNFS does for fog.exports: give the new file the
+                # SELinux label of its neighbors so mountd and the web server
+                # can read it. A no-op where restorecon is absent.
+                command -v restorecon >/dev/null 2>&1 && restorecon -F "${files[i]}" >>"$error_log" 2>&1
+            else
+                rc=1
+                break
+            fi
+        done
+    fi
+    if [[ $rc -eq 0 ]]; then
+        "$check" -t && exportfs -ra && _reloadStoragePoolWeb "$service" || rc=1
+    fi >> "$error_log" 2>&1
+    if [[ $rc -ne 0 && ${#installed[@]} -gt 0 ]]; then
+        for i in "${installed[@]}"; do
+            if [[ ${previous[i]+set} ]]; then
+                mv -f "${previous[i]}" "${files[i]}"
+            else
+                rm -f "${files[i]}"
+            fi
+        done
+        exportfs -ra >> "$error_log" 2>&1
+        _reloadStoragePoolWeb "$service" >> "$error_log" 2>&1
+    fi
+    rm -f "${next[@]}" "${previous[@]}"
+    if [[ $rc -eq 0 && $oldExports != "$exports" ]]; then
+        rm -f "$oldExports"
+    fi
+    return "$rc"
+}
+
+_reloadStoragePoolWeb() {
+    case ${FOG_os_id} in
+        3) rc-service "$1" reload ;;
+        *) systemctl reload "$1" ;;
+    esac
+}
+
+_installerOwnsPoolExports() {
+    [[ -f $1 && ! -L $1 ]] &&
+        grep -qxF '# Written by the FOG installer for additional storage pools.' "$1"
+}
+
+# The legacy NFS setup restarts mountd. Hold the previous generated pool file
+# outside the exports glob until the additional filesystems are verified.
+# Its previous IDs are reused on a successful run.
+suspendManagedStoragePoolExports() {
+    local exports="${nfsfogexports%.exports}-pools.exports"
+    [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || return 0
+    _installerOwnsPoolExports "$exports" || return 0
+    if { [[ -e $exports.inactive || -L $exports.inactive ]] && ! _installerOwnsPoolExports "$exports.inactive"; } ||
+        ! mv -f "$exports" "$exports.inactive" >> "$error_log" 2>&1; then
+        printf 'Warning: could not set aside the previous additional storage pool exports.\n'
+    fi
+    return 0
+}
+
+# True when suspendManagedStoragePoolExports set the previous pool exports file
+# aside: the set-aside copy is installer-written and the live file is gone.
+_storagePoolExportsWithdrawn() {
+    local exports="${nfsfogexports%.exports}-pools.exports"
+    [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || return 1
+    [[ ! -e $exports && ! -L $exports ]] && _installerOwnsPoolExports "$exports.inactive"
+}
+
+configureAdditionalStoragePools() {
+    local plan id path paths='' mode=auto
+    [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || mode=manual
+    if ! plan=$(_runMaintenanceScript create_update_node.php poolPlan --ip="${NET_fog_server_ip}" --mode="$mode"); then
+        if _storagePoolExportsWithdrawn; then
+            printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. %s\n' "$plan"
+            printf 'Additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. %s\n' "$plan" >> "$error_log"
+            return 0
+        fi
+        printf 'Warning: additional storage pool provisioning skipped. %s\n' "$plan"
+        printf 'Additional storage pool provisioning skipped. %s\n' "$plan" >> "$error_log"
+        return 0
+    fi
+    if [[ $mode == manual ]]; then
+        while IFS=$'\t' read -r id path; do
+            [[ -n $id ]] || continue
+            _storagePoolPlanLineValid "$id" "$path" || continue
+            printf -v paths '%s %q' "$paths" "$path"
+        done <<< "$plan"
+        if [[ -n $paths ]]; then
+            printf 'Manually export the root and dev directory for these additional pools:%s\n' "$paths"
+        fi
+        return 0
+    fi
+    if ! configureStoragePools "$plan"; then
+        if _storagePoolExportsWithdrawn; then
+            printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. See %s.\n' "$error_log"
+        else
+            printf 'Warning: additional storage pool provisioning failed. See %s.\n' "$error_log"
+        fi
+    fi
+    return 0
+}
+
 configureNFS() {
     dots "Setting up NFS configuration file"
     if [[ -f "/etc/nfs.conf" ]]; then
@@ -12343,6 +12823,12 @@ writeUpdateFile() {
         # forward on every upgrade, not just on the run it was made. Its VALUES
         # are untouched pending GH-1279, which reconciles them with FOG_CHANNEL.
         FOG_git_path FOG_update_channel
+        # Opt-in unattended updates: empty (off) or the channel the systemd timer
+        # updates from (stable, patches or beta). A genuine persisted
+        # preference, set by --auto-update and cleared by --no-auto-update. The
+        # timer itself never reads this file: it reads /etc/fog/update.conf,
+        # which the installer writes from this value.
+        FOG_auto_update
         # The commit that the last install to reach writeUpdateFile was built
         # from. A RECORD, and deliberately not a control: nothing reads it to
         # decide what to check out. Its only consumer is offerRevert(), which
@@ -13296,6 +13782,7 @@ emitNginxPhpBody() {
     if [[ -n $(_sendRoot) ]]; then
         echo "    fastcgi_param FOG_SEND_HEADER X-Accel-Redirect;" >> "$1"
         echo "    fastcgi_param FOG_SEND_ROOT $(_sendRoot);" >> "$1"
+        echo '    include /etc/fog/fog-pools-nginx-php[.]conf;' >> "$1"
     fi
     echo "    fastcgi_buffers 16 16k;" >> "$1"
     echo "    fastcgi_buffer_size 32k;" >> "$1"
@@ -13321,6 +13808,7 @@ emitNginxSendLocation() {
     echo "        internal;" >> "$1"
     echo "        alias $(_sendRoot)/;" >> "$1"
     echo "    }" >> "$1"
+    echo '    include /etc/fog/fog-pools-nginx-location[.]conf;' >> "$1"
 }
 # The Apache half of the send path. mod_proxy_fcgi passes SetEnv values to
 # PHP in $_SERVER. The guard keeps Apache starting when mod_xsendfile is
@@ -13333,6 +13821,7 @@ emitApacheSendFile() {
     echo "        XSendFilePath $(_sendRoot)" >> "$1"
     echo "        SetEnv FOG_SEND_HEADER X-Sendfile" >> "$1"
     echo "        SetEnv FOG_SEND_ROOT $(_sendRoot)" >> "$1"
+    echo '        IncludeOptional /etc/fog/fog-pools-apache.conf' >> "$1"
     echo "    </IfModule>" >> "$1"
 }
 # The body cap of service/content.php on Apache (#3028): a capture upload sends
@@ -13967,6 +14456,38 @@ _ensureWebhookKey() {
 # ${apacheuser}.
 _ensureRemoteKey() {
     _ensureSecretKey remote.key "remote server token"
+}
+# The key that seals every reversible credential FOG stores in its database:
+# the AD, LDAP, storage node and plugin passwords (#3156). PHP reads it in
+# FOG\Util\StoredSecret. The web tier, the daemons and bin/fog-node-key.php
+# all run as ${apacheuser} or root.
+#
+# A database restored onto a rebuilt server needs the OLD key, and this helper
+# makes a new one when the file is absent. So before it creates one, it looks
+# for sealed values (the canary setting, or a "fogsec1:" password) and says
+# loudly that the old key must be restored. The check is a database read: on
+# a first install, or when the read fails, nothing is found and nothing is
+# printed. The key is still created, so the installer never stops here.
+_ensureStoredSecretKey() {
+    local key="$(_pkiRootDir)/secrets/stored.key" sealedCount=""
+    if [[ ! -e $key && -n ${sqlclient:-} && -n ${DB_name:-} ]]; then
+        sealedCount=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
+            --execute="SELECT (SELECT COUNT(*) FROM globalSettings WHERE settingKey='FOG_STORED_SECRET_CHECK') + (SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmPass LIKE 'fogsec1:%') + (SELECT COUNT(*) FROM hosts WHERE hostADPass LIKE 'fogsec1:%')" \
+            ${DB_name} 2>>$error_log | tail -n 1)
+        if [[ $sealedCount =~ ^[0-9]+$ && $sealedCount -gt 0 ]]; then
+            echo
+            echo "   * WARNING: this database holds stored passwords that were sealed with"
+            echo "     a key, and ${key} does not exist."
+            echo "     The installer is about to make a NEW key. A new key cannot open them:"
+            echo "     AD joins, LDAP binds and storage node logins fail until each password"
+            echo "     is typed again. If you restored a backup, stop now, put the old"
+            echo "     stored.key back in $(dirname "$key"), and run the installer again."
+            echo "     If you already ran it, replace the new stored.key with the old one."
+            echo
+            echo "WARNING: sealed stored secrets found and ${key} is absent; a new key is made" >>$error_log
+        fi
+    fi
+    _ensureSecretKey stored.key "stored secret"
 }
 # The client zone's leaf directory, and the compatibility links that keep the
 # canonical names working.
@@ -17318,6 +17839,9 @@ createSSLCA() {
     # The remote server token key. Not fatal: with no key a remote server
     # cannot be saved, and the pass skips a token it cannot read.
     _ensureRemoteKey
+    # The stored secret key. Not fatal: with no key a new password is stored
+    # as typed, and the next schema update seals it.
+    _ensureStoredSecretKey
     # Now the signing CA is known. Drop the IPv6 SANs it cannot permit.
     _dropUncoveredIp6Sans
     _resolveWebLeafPaths
@@ -18556,28 +19080,34 @@ createSSLCA() {
 # not a hand-kept list that would drift the moment a plugin joins or leaves
 # fog-plugins.
 #
-# Bundled plugins 1.6 RETIRES rather than relocates, in the order they should
-# be reported.
+# Bundled plugins that core RETIRES rather than relocates, in the order they
+# should be reported.
 #
 # Top level rather than inside the backup step so it is a property of the
 # installer that both _stripRetiredPlugins and the test suite can read. A copy
 # living inside one step would let the list and its coverage drift apart
 # silently, which is the whole failure mode a retirement list exists to stop.
 #
-# Each is deleted from the backup so --oldcopy cannot lay it back down beside
-# the core that replaced it, and each gets its OWN advice in
-# _warnUnrecognizedPlugins -- the "copy it to $fogprogramdir/plugins" line the
-# rest of that notice gives would tell an admin to reinstall what this upgrade
-# just removed.
-retiredplugins="accesscontrol persistentgroups"
+# Each one that this release no longer bundles is deleted from the backup, so
+# --oldcopy cannot lay it back down beside the core that replaced it, and each
+# gets its OWN advice in _warnUnrecognizedPlugins -- the "copy it to
+# $fogprogramdir/plugins" line the rest of that notice gives would tell an admin
+# to reinstall what this upgrade just removed.
+#
+# capone (#3584) left fog-plugins in v1.6.50; FOG 1.8 pins a release that has it.
+# location and ou (#3688) left it in v1.6.53.
+# A retired plugin that this release still bundles is left alone: every tree
+# holds it, so its notice would show on every install.
+retiredplugins="accesscontrol persistentgroups capone location ou"
 # Remove each RETIRED bundled plugin from the backup, remembering which were
 # there.
 #
 # The removal itself is old behavior and is right: 1.6 replaces these plugins
 # with core, their registration rows are deleted by schema steps (307 for
-# accesscontrol, 402 for persistentgroups), and --oldcopy restoring their PHP
-# into a 1.6 tree would lay a retired plugin back down beside the core that
-# retired it.
+# accesscontrol, 402 for persistentgroups, gh3584-retire-capone for capone,
+# gh3688-retire-location for location and gh3688-retire-ou for ou), and
+# --oldcopy restoring their PHP into a 1.6 tree would lay a retired plugin back
+# down beside the core that retired it.
 #
 # What was missing is the record. This runs inside the backup step, which is
 # BEFORE _warnUnrecognizedPlugins scans that same backup -- so by the time
@@ -18593,6 +19123,7 @@ retiredplugins="accesscontrol persistentgroups"
 _stripRetiredPlugins() {
     local name dir
     for name in $retiredplugins; do
+        [[ -d ${webdirsrc}/lib/plugins/${name} ]] && continue
         dir="${DB_backup_path}/fog_web_${version}.BACKUP/lib/plugins/${name}"
         [[ -d $dir ]] && retiredpluginsstripped="${retiredpluginsstripped} ${name}"
         rm -rf "$dir"
@@ -18639,6 +19170,36 @@ _warnUnrecognizedPlugins() {
                 echo "  the code never stopped it firing."
                 echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: installing it"
                 echo "  again re-creates that trigger."
+                ;;
+            capone)
+                echo "  The retired capone plugin was in the old web tree."
+                echo "  1.9 replaces it with Deploy by Hardware Model on the boot menu: put"
+                echo "  images on a hardware model."
+                echo "  If the plugin is active, the database update converts its rules to"
+                echo "  hardware models. The Audit Log then says what it did not convert."
+                echo "  Your old rules stay in the capone database table."
+                echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: FOG does not"
+                echo "  activate it."
+                ;;
+            location)
+                echo "  The retired location plugin was in the old web tree."
+                echo "  1.9 replaces it with sites on the DHCP Scopes page. A site needs no"
+                echo "  network, and a host page has a site setting."
+                echo "  If the plugin is active, the database update converts its locations"
+                echo "  to sites. The Audit Log then says what it did not convert."
+                echo "  Your old locations stay in the location database table."
+                echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: FOG does not"
+                echo "  activate it."
+                ;;
+            ou)
+                echo "  The retired ou plugin was in the old web tree."
+                echo "  1.9 replaces it with the Organizational Unit of the host and with the"
+                echo "  Directory Groups plugin."
+                echo "  If the plugin is active, the database update writes its OUs into the"
+                echo "  hosts. The Audit Log then says what it did not convert."
+                echo "  Your old OUs stay in the ou database table."
+                echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: FOG does not"
+                echo "  activate it."
                 ;;
         esac
         echo
