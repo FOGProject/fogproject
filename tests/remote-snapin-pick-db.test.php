@@ -7,6 +7,23 @@ use FOG\Service\RemotePull;
 use FOG\Service\RemoteSnapinPick;
 use FOG\Util\RemoteSecret;
 
+final class RemoteSnapinPickWire
+{
+    /** @var callable|null */
+    public $onDownload;
+
+    public bool $interrupted = false;
+
+    public function download(string $body, callable $receive): array
+    {
+        if ($this->onDownload !== null) {
+            ($this->onDownload)();
+        }
+        $accepted = $receive($this->interrupted ? substr($body, 0, 3) : $body, 200);
+        return ['status' => 200, 'error' => $accepted && !$this->interrupted ? '' : 'aborted'];
+    }
+}
+
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP: FOG_TEST_DSN not set\n";
     exit(0);
@@ -52,15 +69,11 @@ RemotePull::$resolver = static fn (): array => ['192.0.2.4'];
 
 $bytes = 'test snapin';
 $fileBody = $bytes;
-$control = (object)['onDownload' => null, 'interrupted' => false];
+$control = new RemoteSnapinPickWire();
 $wire = ['id' => 17, 'name' => 'Fixture', 'size' => strlen($bytes), 'sha512' => hash('sha512', $bytes), 'hasArguments' => true];
 ImagePull::$fetcher = static function ($url, $options, $receive) use (&$wire, &$fileBody, $control, $pin): array {
     if (substr($url, -16) === 'kind=peer-snapin') {
-        if ($control->onDownload !== null) {
-            ($control->onDownload)();
-        }
-        $accepted = $receive($control->interrupted ? substr($fileBody, 0, 3) : $fileBody, 200);
-        return ['status' => 200, 'error' => $accepted && !$control->interrupted ? '' : 'aborted'];
+        return $control->download($fileBody, $receive);
     }
     $item = $wire + ['args' => 'PRIVATE_SOURCE_CANARY'];
     $grant = strpos($url, '/snapintransfer/') !== false;
