@@ -313,9 +313,8 @@ class Host extends FOGController
                 return false;
             }
             $site = $host['hostMaintenanceSiteID'] === null ? null : (int)$host['hostMaintenanceSiteID'];
-            if (SiteScope::sitesInUse() && !SiteScope::isUnscoped($userID)
-                && !in_array($site, SiteScope::userSiteIDs($userID), true)
-            ) {
+            $sites = self::maintenanceSites($userID);
+            if (null !== $sites && !in_array($site, $sites, true)) {
                 return false;
             }
             $active = self::$DB->query(

@@ -371,6 +371,11 @@ class Registration extends FOGBase
             (new HostManager())->getHostByMacAddresses($this->PriMAC);
             if (!self::$Host->isValid()) {
                 (new HostManager())->getHostByMacAddresses($this->MACs);
+            } elseif (self::$Host->isMaintenanceOnly()) {
+                // The first MAC is a shared adapter that is reserved for
+                // firmware maintenance (#3146). The constructor found a
+                // registered host with all of the MACs.
+                (new HostManager())->getHostByMacAddresses(array_merge([$this->PriMAC], $this->MACs));
             }
             if (self::$Host->isValid()) {
                 $macID = (int)self::$Host->get('id');

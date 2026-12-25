@@ -833,8 +833,9 @@ class IpxeBootMenu extends BootMenuBase
         // what it is, and this is the only moment FOG ever hears it.
         // Identity first -- the two records below write onto the host.
         // A temporary firmware host with live or unresolved work keeps its
-        // MAC. Without it, a registered computer that uses the same adapter
-        // may be found by its firmware. Nothing is recorded on the former.
+        // MAC. When it has no such work, the firmware may name a registered
+        // computer that uses the same adapter. Nothing is recorded on a
+        // temporary host.
         if (null === self::_maintenanceMode()
             && !(self::$Host->isMaintenanceOnly() && self::$Host->hasMaintenanceWork())
         ) {

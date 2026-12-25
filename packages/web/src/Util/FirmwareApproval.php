@@ -14,6 +14,7 @@
 namespace FOG\Util;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Items\Host;
@@ -961,7 +962,11 @@ class FirmwareApproval extends FOGBase
     {
         /** @var \FOG\Items\User|null $user */
         $user = self::$FOGUser;
-        $ownTemporary = self::_temporaryOffers(Host::maintenanceSites($user ? (int)$user->get('id') : 0));
+        $userID = $user ? (int)$user->get('id') : 0;
+        // The host list does not limit an administrator to their sites.
+        $ownTemporary = self::_temporaryOffers(
+            Authorization::can('*', $userID) ? null : Host::maintenanceSites($userID)
+        );
         $groups = self::groups(
             array_merge(self::offerRows($scope), $ownTemporary),
             self::fullDecisionRows()
@@ -1023,7 +1028,8 @@ class FirmwareApproval extends FOGBase
      * Offer rows of a uefi_dbx device are left out.
      *
      * @param array $offers    offer rows: guids, name, vendor, plugin,
-     *                         version, cab, sha256, hostID
+     *                         version, cab, sha256, hostID (0 is a
+     *                         temporary host, which is not counted)
      * @param array $decisions decision rows: guid, version, state, cab,
      *                         sha256, name, vendor, plugin, user, date
      *

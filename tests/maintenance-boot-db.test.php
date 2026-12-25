@@ -964,6 +964,11 @@ $r = $dockBoot('register', [], ['sysserial' => 'DOCK-B']);
 $t->check('dock: the serial clash of register mode does not run on a temporary host' . $show($r), 200 === $r['status']
     && [] === $r['won'] && false === strpos($r['log'], 'booting as an unregistered machine'));
 
+// A registered computer that sends the reserved dock MAC first.
+$r = $send('register', [], ['REGISTER_METHOD' => 'regExists', 'REGISTER_MACS' => "$dock,02:00:00:00:01:01"]);
+$t->check('dock: a repeated registration names the registered host' . $show($r),
+    false !== strpos($r['body'], 'already registered as registered') && false === strpos($r['body'], 'fw-'));
+
 // Create Host answers a reserved MAC as the PXE registration does.
 $create = static function (string $address) use ($db): array {
     return webPageFormPost(

@@ -148,7 +148,8 @@ class HardwareModel extends FOGController
         return self::_hostsOfModels($ids, '');
     }
     /**
-     * Returns the ids of the hosts that hold one of these models.
+     * Returns the ids of the hosts that hold one of these models. A temporary
+     * firmware host (#3146) is left out: no webhook names it.
      *
      * @param int[]  $ids   the models
      * @param string $extra a fixed SQL term and its trailing AND, or ''
@@ -161,10 +162,12 @@ class HardwareModel extends FOGController
         if (!count($ids)) {
             return [];
         }
+        $regular = Host::regularHostWhere('`hostID`');
         $q = self::$DB->link()->prepare(
             'SELECT `hostID` FROM `hosts` WHERE ' . $extra
             . '`hostHardwareModelID` IN ('
             . implode(',', array_fill(0, count($ids), '?')) . ')'
+            . (null === $regular ? '' : ' AND ' . $regular)
         );
         $q->execute($ids);
         $hostIDs = array_map('intval', $q->fetchAll(\PDO::FETCH_COLUMN));

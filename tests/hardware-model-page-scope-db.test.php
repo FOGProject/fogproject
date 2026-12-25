@@ -20,6 +20,7 @@
  *  - host 3 (site 11): model 1, Dell inventory (Apply would remove it)
  *  - host 4 (site 11): no model, T580 inventory (Apply would set it)
  *  - host 5 (site 10): no model, T580 inventory
+ *  - hosts 6 and 7 (site 10): temporary firmware hosts, in no list
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.

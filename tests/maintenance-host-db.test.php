@@ -643,13 +643,13 @@ foreach ($releases as $version => [$offered, $decided]) {
             . "VALUES ('g1', ?, 'x.cab', 'BIOS', 'approved', 'boss', '2026-12-01 10:00:00')")->execute([$version]);
     }
 }
-// No '*' here: the page needs no more than the right to see it.
-$listFor = static function (int $userID): array {
+// No '*' by default: the page needs no more than the right to see it.
+$listFor = static function (int $userID, array $can = ['firmware.view', 'host.view']): array {
     SiteScope::forgetCaches();
     foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
         FogTestHarness::setStatic($class, 'FOGUser', new User($userID));
     }
-    FogTestHarness::setStatic('Authorization', '_permCache', [$userID => ['firmware.view', 'host.view']]);
+    FogTestHarness::setStatic('Authorization', '_permCache', [$userID => $can]);
     $scope = \FOG\Router\RouteQuery::_andWhere(
         \FOG\Auth\Authorization::scopedObjectWhere('host', '`firmwareOffer`.`foHostID`'),
         Host::regularHostWhere('`firmwareOffer`.`foHostID`')
@@ -679,6 +679,9 @@ foreach ($wanted as $label => [$userID, $want]) {
     $got = $listFor($userID);
     $t->check("Firmware page, $label: " . json_encode($got), $want === $got);
 }
+$got = $listFor(12, ['*']);
+$t->check('Firmware page, an administrator with a site sees what a user with no limit sees: ' . json_encode($got),
+    $wanted['a user with no site limit sees every release, and no temporary host is counted'][1] === $got);
 $pdo->exec('ALTER TABLE siteUserMembers CHANGE sumSiteID siteGone int');
 $got = $listFor(12);
 $pdo->exec('ALTER TABLE siteUserMembers CHANGE siteGone sumSiteID int');
@@ -693,6 +696,10 @@ $t->check('and the release of a temporary host can be approved', 1 === \FOG\Util
     'boss',
     '2026-12-02 10:00:00'
 ) && 1 === (int)$pdo->query("SELECT COUNT(*) FROM firmwareDecision WHERE fdVersion = 'own' AND fdState = 'approved'")->fetchColumn());
+// The hosts that a deleted hardware model announces (HardwareModel::releaseHosts()).
+$pdo->exec("INSERT INTO hardwareModels (hwmID, hwmName) VALUES (77, 'model')");
+$pdo->exec('UPDATE hosts SET hostHardwareModelID = 77 WHERE hostID IN (700, 710)');
+$t->check('a deleted hardware model announces no temporary host', [700] === \FOG\Items\HardwareModel::modelHostIDs([77]));
 // With no site at all, nobody has a limit.
 $pdo->exec('DELETE FROM sites');
 $got = $listFor(15);
