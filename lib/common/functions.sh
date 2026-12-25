@@ -18808,15 +18808,16 @@ _dateKeptWebBackups() {
 # failed copy in backupReports() or backupPreservedCustomizations(), all markers
 # stay.
 _finishWebBackup() {
-    local kept stamp own="${DB_backup_path%/}/fog_web_${version}.BACKUP"
+    local kept own="${DB_backup_path%/}/fog_web_${version}.BACKUP"
     [[ -z $webrestorefailed && -z $asidefailed ]] || return 0
     for kept in "${DB_backup_path%/}"/fog_web_*.BACKUP; do
         if [[ $kept == "$own" ]]; then
             rm -f "$kept/$webbackupmarker" >>$error_log 2>&1
         elif [[ $kept =~ $webbackupdated && -f $kept/$webbackupmarker ]]; then
-            stamp=$(mktemp) && touch -r "$kept" "$stamp"
-            mv -f "$kept/$webbackupmarker" "$kept/$webbackupkept" >>$error_log 2>&1
-            [[ -n $stamp ]] && touch -r "$stamp" "$kept" && rm -f "$stamp"
+            # The marker holds the date of the folder while the rename changes it.
+            touch -r "$kept" "$kept/$webbackupmarker" >>$error_log 2>&1
+            mv -f "$kept/$webbackupmarker" "$kept/$webbackupkept" >>$error_log 2>&1 \
+                && touch -r "$kept/$webbackupkept" "$kept" >>$error_log 2>&1
         fi
     done
     return 0
