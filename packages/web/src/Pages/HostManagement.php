@@ -70,6 +70,7 @@ use FOG\Util\MassEdit;
 use FOG\Util\PeerExportOrigin;
 use FOG\Util\SharedHostValues;
 use FOG\Util\WimEdition;
+use FOG\Util\WimReadiness;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -10916,6 +10917,8 @@ class HostManagement extends FOGPage
             // picked one. Every other imaging task still drops the hosts
             // with no image.
             $imageID = 0;
+            // The images of the hosts that a unicast imaging task uses.
+            $imageIDs = [];
             if (null !== $generation) {
                 $imageID = (int)filter_input(INPUT_POST, 'archiveImageID', FILTER_VALIDATE_INT);
                 if ($imageID < 1 || count($hosts) !== $submittedCount
@@ -10932,7 +10935,7 @@ class HostManagement extends FOGPage
                 // The id comes from the browser: checked like the image page.
                 Authorization::requirePageObjectScope('image', $imageID);
             } elseif ($TaskType->isImagingTask()) {
-                $withImage = $imageIDs = [];
+                $withImage = [];
                 foreach (Route::getList('host', ['id' => $hosts]) as $Host) {
                     if (!$Host->imageID) {
                         continue;
@@ -11086,7 +11089,7 @@ class HostManagement extends FOGPage
                         count($hosts)
                     ),
                     'title' => _('Create Task Success')
-                ]
+                ] + WimReadiness::taskWarning($imageIDs, $TaskType->isCapture())
             );
         } catch (MulticastSplitRequired $e) {
             // The selection spans storage groups and nothing was created.
@@ -11593,7 +11596,13 @@ class HostManagement extends FOGPage
                 [
                     'msg' => _('Create tasking succeeded'),
                     'title' => _('Create Task Success')
-                ]
+                ] + WimReadiness::taskWarning(
+                    // An archived generation is Partclone and runs in FOS.
+                    $TaskType->isImagingTask && null === $archiveGeneration
+                        ? [(int)$this->obj->get('imageID')]
+                        : [],
+                    (bool)$TaskType->isCapture
+                )
             );
         } catch (\Exception $e) {
             // Before the status: a server fault sets $serverFault here.

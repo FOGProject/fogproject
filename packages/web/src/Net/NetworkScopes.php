@@ -1569,6 +1569,24 @@ class NetworkScopes
         return null === $scope ? [] : self::_siteNodeIDsOf($scope);
     }
     /**
+     * The site node ids of every scope (#3670).
+     *
+     * A host can be pinned to any scope, also a disabled one, so these are
+     * all the nodes that siteNodeIDsForHost() can name.
+     *
+     * @return int[] node ids, ascending
+     */
+    public static function allSiteNodeIDs(): array
+    {
+        $ids = [];
+        foreach ((new NetworkScopeManager())->all() as $scope) {
+            $ids = array_merge($ids, self::_siteNodeIDsOf($scope));
+        }
+        $ids = array_values(array_unique($ids));
+        sort($ids);
+        return $ids;
+    }
+    /**
      * The site node ids of one scope row.
      *
      * @param array $scope the scope row

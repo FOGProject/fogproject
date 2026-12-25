@@ -5029,15 +5029,21 @@ function fogToastContainer() {
 //
 // `stay` keeps the toast until the user closes it, for a note that is too long
 // to read before the countdown ends.
-$.notify = function(title, body, type, stay) {
+//
+// `link` ({url, text}) adds one link under the body. The url must be a page of
+// this site, `?node=...`; anything else is left out.
+$.notify = function(title, body, type, stay, link) {
   type = TOAST_TYPES[type] ? type : 'success';
+  link = link && String(link.url).indexOf('?node=') === 0 ? link : null;
   // De-dupe identical, still-visible notices. Repeated identical actions
   // (clicking a button several times, or several genuine updates in a row)
   // should collapse into the existing toast -- refreshing its auto-hide timer
   // and showing a running count -- instead of piling separate toasts on the
   // stack. Distinct messages still stack normally.
   var active = ($.notify._active = $.notify._active || {});
-  var key = type + '\u0000' + (title || '') + '\u0000' + (body || '');
+  // The link too: the same warning for two images has two links.
+  var key = type + '\u0000' + (title || '') + '\u0000' + (body || '')
+    + '\u0000' + (link ? link.url : '');
   var existing = active[key];
   // isConnected as well as isShown: a toast removed from the document by
   // anything other than its own hidden.bs.toast handler keeps both its `show`
@@ -5138,6 +5144,13 @@ $.notify = function(title, body, type, stay) {
   // A note taller than the window scrolls, so its end can always be read.
   bodyEl.style.maxHeight = '60vh';
   bodyEl.style.overflowY = 'auto';
+  if (link) {
+    var linkEl = document.createElement('a');
+    linkEl.href = link.url;
+    linkEl.className = 'd-block mt-1';
+    linkEl.textContent = link.text || link.url;
+    bodyEl.appendChild(linkEl);
+  }
 
   el.appendChild(header);
   el.appendChild(bodyEl);
@@ -5232,10 +5245,13 @@ $.notifyFromAPI = function(res, isError) {
     msg = 'Bad Response';
   }
 
+  // A toast with a link stays, so there is time to use it.
   $.notify(
     title || 'Bad Response',
     msg,
-    type
+    type,
+    !!res.link,
+    res.link
   );
   $.debugLog(res);
 };
@@ -8149,7 +8165,86 @@ function reinitialize() {
   setupUniversalSearch();
   setupInfoCard();
   setupInfoCardActions();
+  setupWimReadiness();
 };
+
+/**
+ * The box "WIM imaging readiness" and its button (#3670), on the WinPE Boot
+ * Media and Image edit pages. FOG\Base\WimReadinessPage draws the empty box and
+ * answers it.
+ *
+ * The box loads when its tab is shown, and again on the event
+ * fogWimReadinessLoad and after the button's post. The dialog and the plan
+ * come from the same answer, so the post holds what the dialog shows. The
+ * server refuses a plan that is no longer the same.
+ */
+function setupWimReadiness() {
+  var box = $('#wim-readiness');
+  if (!box.length) {
+    return;
+  }
+  var pane = box.closest('.tab-pane'),
+    tab = $('a[data-bs-toggle="tab"][href="#' + pane.attr('id') + '"]'),
+    body = box.find('.card-body'),
+    open = $('#wim-readiness-open'),
+    modal = $('#wim-readiness-modal'),
+    send = $('#wim-readiness-send'),
+    plan = '',
+    seq = 0;
+
+  function show(content, data) {
+    plan = data.plan || '';
+    body.html(content);
+    // Both strings are HTML that the server escaped.
+    modal.find('.modal-body').html(data.dialog || '');
+    open.toggleClass('d-none', plan === '');
+  }
+  function load() {
+    // Only the last answer counts: an older one can arrive after it.
+    var mine = ++seq;
+    $.ajax({
+      url: box.data('url'),
+      dataType: 'json',
+      cache: false,
+      success: function(data) {
+        if (mine === seq) {
+          show(data.content, data);
+        }
+      },
+      error: function() {
+        if (mine === seq) {
+          show($.escapeHtml(box.data('error')), {});
+        }
+      }
+    });
+  }
+
+  box.on('fogWimReadinessLoad', load);
+  open.on('click', function() {
+    modal.modal('show');
+  });
+  send.on('click', function() {
+    if (plan === '') {
+      return;
+    }
+    send.prop('disabled', true);
+    $.apiCall('post', box.data('send'), {plan: plan}, function() {
+      // Also after a refusal: the box then shows what is true now.
+      send.prop('disabled', false);
+      $.hideModal(modal);
+      load();
+    });
+  });
+  if (pane.hasClass('active')) {
+    load();
+    return;
+  }
+  tab.one('shown.bs.tab', load);
+  // The link in the answer of a new task names the tab.
+  if (location.hash === '#' + pane.attr('id')) {
+    tab.tab('show');
+  }
+}
 
 /**
  * Keep the edit page's info card in step with the form under it.
