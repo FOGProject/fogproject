@@ -1584,6 +1584,11 @@ class Route
  */
 class FOGBase
 {
+    /** No persistent log in the rendering harness. */
+    public static function logFault($message)
+    {
+    }
+
     /**
      * A class name without its namespace, as the real FOGBase::shortName()
      * gives it: the WIM boot guard logs a failed read with it (#3029 U2).
@@ -2617,13 +2622,16 @@ class StorageNode extends StubModel
 /** The boot path consumes the selected node's placement from the resolver. */
 class StoragePaths
 {
-    /** @var array<int, string|null> Fixture root by node ID, or null to refuse. */
+    /** @var array<int, string|false|null> Root, a database fault, or a refusal by node ID. */
     public static $roots = [];
 
     public static function resolve(Image $image, StorageNode $node, bool $checkLocalMount = false): array
     {
         $id = (int)$node->get('id');
         $path = array_key_exists($id, self::$roots) ? self::$roots[$id] : (string)$node->get('path');
+        if (false === $path) {
+            throw new \PDOException('private database fault');
+        }
         if (null === $path) {
             throw new \RuntimeException('Assigned storage path is unavailable');
         }

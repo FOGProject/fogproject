@@ -948,6 +948,11 @@ $checks = [
         'expectLine' => ['echo Assigned storage path is unavailable', '#boottoken []'],
         'refuteLine' => ['type=down'],
     ],
+    'a hostless deployment keeps database faults out of the boot response' => [
+        'scenario' => $scenarios['falsetasking-pending-host'] + ['storagePoolRoots' => [1 => false]],
+        'expectLine' => ['echo The server could not resolve the image storage.', '#boottoken []'],
+        'refuteLine' => ['private database fault', 'type=down'],
+    ],
     /*
      * A false tasking issues one boot token for a hostless task (forum
      * 18086). Exactly one call, carrying the first request MAC, the image's
