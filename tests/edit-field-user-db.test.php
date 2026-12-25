@@ -94,6 +94,9 @@ function efuSeed(\PDO $pdo, $authSource, $apiOnly, $api)
     );
     // The token is stored as its hash (#3169).
     $q->execute([$efuHash, $api, 'sha256:' . hash('sha256', EFU_TOKEN), $authSource, $apiOnly]);
+    // The administrator guard fires these. The first firing on an empty
+    // database records the name, and that is no write of the edit.
+    $pdo->exec("INSERT IGNORE INTO `hookEvents` (`heName`) VALUES ('USER_TYPE_HOOK'), ('USER_TYPE_VALID')");
 }
 
 $base = [

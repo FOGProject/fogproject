@@ -6345,8 +6345,9 @@ class OpenAPI extends FOGBase
         if ('user' !== $class) {
             return '';
         }
-        return ' ' . _('An edit that sets `apionly`, `authsource`, `disabled` or a `type` that cannot sign in answers this '
-            . 'too while another change to administrator access is in progress. '
+        return ' ' . _('An edit that sets `apionly`, `authsource`, `disabled` or a `type` that '
+            . 'does not allow sign-in answers this too while another change '
+            . 'to administrator access is in progress. '
             . 'Nothing is written; try again.');
     }
     /**

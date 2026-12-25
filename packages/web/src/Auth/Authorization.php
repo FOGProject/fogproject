@@ -4617,11 +4617,10 @@ class Authorization extends FOGBase
         return $disabled;
     }
     /**
-     * The user ids whose account type no sign-in accepts, after applying any
-     * proposed users.uType changes (#3791).
+     * The user ids whose account type the password sign-in refuses, after
+     * applying any proposed users.uType changes (#3791).
      *
-     * User::typeSignsIn() decides, so the guard and the sign-in give one
-     * answer. It is asked once for each type.
+     * User::typeSignsIn() decides, as for the password sign-in. It is asked once for each type.
      *
      * @param array $changes the proposed changes; 'types' is honored
      *
