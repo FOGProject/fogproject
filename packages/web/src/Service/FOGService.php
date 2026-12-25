@@ -696,9 +696,9 @@ abstract class FOGService extends FOGBase
      * Kept while a transfer is live: waitUntilDue() reaps it through
      * doHousekeeping(), which can query. The idle wait otherwise reads
      * nothing from the database, and run() reconnects before the next pass.
-     * ImageVerify is the exception: its waitUntilDue() override looks for a
-     * verify request every minute, so it reconnects for that look
-     * (waitDbReady()) and calls this method again when the look is done.
+     * ImageVerify and SyncReplicator are the exceptions: their waitUntilDue()
+     * overrides look for work every minute, so they reconnect for that look
+     * (waitDbReady()) and call this method again when the look is done.
      *
      * @return void
      */

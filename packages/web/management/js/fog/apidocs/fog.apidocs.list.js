@@ -10,14 +10,13 @@
  * executing. swagger-ui-bundle.js is 1.5MB, so it loses that race every time,
  * and the page then reported a missing file when the file was there all along.
  *
- * The spec URL comes from a data attribute rather than being templated into
- * the script, so it is escaped once, by PHP, as part of the markup.
+ * The definitions come from an attribute escaped by the page.
  *
  * Deliberately does not pre-fill the signed-in user's API token. It would
  * save a paste, at the cost of writing a live credential into the page for
  * anything with DOM access to read. Use Authorize instead.
  */
-/* global SwaggerUIBundle, FogRequestSnippets */
+/* global SwaggerUIBundle, SwaggerUIStandalonePreset, FogRequestSnippets */
 (function () {
     'use strict';
 
@@ -26,7 +25,7 @@
     var POLL_MS = 100;
     var MAX_TRIES = 200;
 
-    function report(container, specUrl, waitedMs) {
+    function report(container, canonicalUrl, waitedMs) {
         // Name which of the two things went wrong rather than always blaming
         // the file, which sent someone looking for an asset that was present.
         var heading = document.createElement('div');
@@ -40,29 +39,32 @@
 
         var link = document.createElement('p');
         var anchor = document.createElement('a');
-        anchor.href = specUrl;
+        anchor.href = canonicalUrl;
         anchor.target = '_blank';
         anchor.rel = 'noopener';
         anchor.textContent = 'The raw OpenAPI document is still available here.';
         link.appendChild(anchor);
         container.appendChild(link);
 
-        var bundleUrl = '../management/js/swagger-ui-bundle.js';
+        var asset = typeof SwaggerUIBundle === 'undefined'
+            ? 'swagger-ui-bundle.js'
+            : 'swagger-ui-standalone-preset.js';
+        var bundleUrl = '../management/js/' + asset;
         window.fetch(bundleUrl, { method: 'HEAD', credentials: 'same-origin' })
             .then(function (response) {
                 if (response.ok) {
-                    detail.textContent = 'swagger-ui-bundle.js is present but had not finished '
+                    detail.textContent = asset + ' is present but had not finished '
                         + 'loading after ' + Math.round(waitedMs / 1000) + ' seconds. Reload the '
                         + 'page; if it keeps happening, check the browser console for a script '
                         + 'error.';
                 } else {
-                    detail.textContent = 'swagger-ui-bundle.js is missing from the web root '
+                    detail.textContent = asset + ' is missing from the web root '
                         + '(HTTP ' + response.status + '). Re-run the installer so the '
                         + 'management assets are copied into place.';
                 }
             })
             .catch(function () {
-                detail.textContent = 'swagger-ui-bundle.js could not be fetched at all. Check '
+                detail.textContent = asset + ' could not be fetched at all. Check '
                     + 'that the web server serves management/js/, then reload.';
             });
     }
@@ -92,20 +94,48 @@
         };
     }
 
-    function render(specUrl, mount) {
+    function fogStandalonePreset() {
+        function empty() {
+            return null;
+        }
+        return SwaggerUIStandalonePreset.map(function (plugin) {
+            return function (system) {
+                var definition = plugin(system);
+                var Topbar = definition.components && definition.components.Topbar;
+                if (!Topbar) {
+                    return definition;
+                }
+                // Adapt the native component before the preset wraps it
+                // in its error boundary.
+                definition.components = Object.assign({}, definition.components, {
+                    Logo: empty,
+                    DarkModeToggle: empty,
+                    Topbar: class extends Topbar {
+                        constructor(props, context) {
+                            super(props, context);
+                            // FOG owns the navigation URL and its history state.
+                            this.setSearch = function () {};
+                        }
+                    }
+                });
+                return definition;
+            };
+        });
+    }
+
+    function render(definitions, mount) {
         SwaggerUIBundle(Object.assign({
-            url: specUrl,
+            urls: definitions,
+            'urls.primaryName': definitions[0].name,
             // domNode rather than dom_id, because the node this renders into
             // is one we own and keep (see boot()), not the server-rendered
             // container, which is thrown away on every page navigation.
             domNode: mount,
             deepLinking: true,
-            presets: [SwaggerUIBundle.presets.apis],
-            // BaseLayout deliberately, not StandaloneLayout. The latter adds
-            // the topbar with a spec URL box and an Explore button, which
-            // invites pointing this at some other server's document. There is
-            // one spec worth reading here and it is this server's.
-            layout: 'BaseLayout',
+            presets: [SwaggerUIBundle.presets.apis, fogStandalonePreset()],
+            // With urls set, the native Topbar renders a definition selector.
+            layout: 'StandaloneLayout',
+            validatorUrl: null,
             // 'none', not 'list'. 'list' expands every tag group on load, and
             // this document is generated: 69 tags x the ten generic routes each
             // class gets (list, create, get, update, delete, search, count,
@@ -136,8 +166,8 @@
         if (!container) {
             return;
         }
-        var specUrl = container.getAttribute('data-spec-url');
-        if (!specUrl) {
+        var definitionConfig = container.getAttribute('data-definitions');
+        if (!definitionConfig) {
             return;
         }
         // A full page load fires DOMContentLoaded and an AJAX navigation calls
@@ -175,7 +205,7 @@
          * fresh, empty one every time.
          */
         var cached = window.fogApidocsConsole;
-        if (cached && cached.getAttribute('data-spec-url') === specUrl) {
+        if (cached && cached.getAttribute('data-definitions') === definitionConfig) {
             container.appendChild(cached);
             return;
         }
@@ -183,13 +213,16 @@
         // Our own node inside the server-rendered container. The container is
         // replaced on every navigation; this is what survives.
         var mount = document.createElement('div');
-        mount.setAttribute('data-spec-url', specUrl);
+        mount.setAttribute('data-definitions', definitionConfig);
         container.appendChild(mount);
 
         var tries = 0;
         (function waitForBundle() {
-            if (typeof SwaggerUIBundle !== 'undefined') {
-                render(specUrl, mount);
+            if (!container.isConnected) {
+                return;
+            }
+            if (typeof SwaggerUIBundle !== 'undefined' && typeof SwaggerUIStandalonePreset !== 'undefined') {
+                render(JSON.parse(definitionConfig), mount);
                 // Only cache once it has actually rendered, so a failed load
                 // is retried on the next visit instead of being remembered.
                 window.fogApidocsConsole = mount;
@@ -197,7 +230,7 @@
             }
             tries += 1;
             if (tries >= MAX_TRIES) {
-                report(container, specUrl, POLL_MS * tries);
+                report(container, container.getAttribute('data-v1-url'), POLL_MS * tries);
                 return;
             }
             window.setTimeout(waitForBundle, POLL_MS);

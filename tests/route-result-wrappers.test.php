@@ -79,7 +79,14 @@ if (!class_exists(\FOG\Router\Route::class)) {
 
 $ref = new \ReflectionClass(\FOG\Router\Route::class);
 
-foreach (['getList', 'getItem', 'getIds', 'getNames', 'asValue', 'objectify', 'unwrapData'] as $method) {
+// The two helpers the wrappers share live in the read core (ADR 0066).
+$read = new \ReflectionClass(\FOG\Router\RouteRead::class);
+foreach (['objectify', 'unwrapData'] as $method) {
+    if (!$read->hasMethod($method)) {
+        $failures[] = "RouteRead::$method() is missing";
+    }
+}
+foreach (['getList', 'getItem', 'getIds', 'getNames', 'asValue'] as $method) {
     if (!$ref->hasMethod($method)) {
         $failures[] = "Route::$method() is missing";
     }
@@ -93,7 +100,7 @@ if (count($failures) > 0) {
 
 // ---- 1. objectify() matches the json round-trip -------------------------
 
-$objectify = $ref->getMethod('objectify');
+$objectify = $read->getMethod('objectify');
 $objectify->setAccessible(true);
 
 $shapes = [
@@ -188,7 +195,7 @@ expect($failures, 'asValue clears Route::$data', '', $dataProp->getValue());
 // list whose member is the answer -- silent, and the bug this closed.
 // Dropping too much (treating any single-key array as an envelope) would eat
 // a legitimate row.
-$unwrap = $ref->getMethod('unwrapData');
+$unwrap = $read->getMethod('unwrapData');
 $unwrap->setAccessible(true);
 
 $cases = [

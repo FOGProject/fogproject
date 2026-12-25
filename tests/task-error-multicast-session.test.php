@@ -65,12 +65,14 @@ class QuietNotifier
 if ('cli' !== PHP_SAPI) {
     // Task 7 is the reporting task. Tasks 8 and 9 are the other hosts of
     // session 10, which was sized for three.
-    $typeID = ('plain' === ($_GET['case'] ?? '')) ? 1 : 8;
+    $typeID = in_array($_GET['case'] ?? '', ['plain', 'queued'], true) ? 1 : 8;
     $tasks = [
         7 => hostlessRow([
             'taskTypeID' => $typeID,
             'taskTokenHash' => hash('sha256', RAW),
-            'taskStateID' => TaskState::getProgressState(),
+            'taskStateID' => 'queued' === ($_GET['case'] ?? '')
+                ? TaskState::getQueuedState()
+                : TaskState::getProgressState(),
         ]),
     ];
     $tables = new MulticastSessionTables();
@@ -134,6 +136,9 @@ if ('cli' !== PHP_SAPI) {
         }
         echo 'LOGGED ' . ($logged ? 'yes' : 'no') . "\n";
         echo 'FAILED ' . ($failed ? 'yes' : 'no') . "\n";
+        // Any write to the task row at all, whatever the state.
+        $wrote = preg_grep('/^(INSERT INTO|UPDATE|DELETE FROM) `tasks`/', array_column($seen, 0));
+        echo 'WROTE ' . (count($wrote) > 0 ? 'yes' : 'no') . "\n";
     });
     ini_set('display_errors', '1');
     error_reporting(E_ERROR | E_PARSE);
@@ -185,7 +190,7 @@ function reportChild($case, $type)
     proc_close($proc);
     $found = [];
     foreach (preg_split('/\r?\n/', $out) as $line) {
-        if (preg_match('/^(ASSOC|SESS|LOGGED|FAILED) (.*)$/', trim($line), $m)) {
+        if (preg_match('/^(ASSOC|SESS|LOGGED|FAILED|WROTE) (.*)$/', trim($line), $m)) {
             $found[$m[1]] = $m[2];
         } elseif (false !== strpos($line, 'Fatal error')) {
             $found['CRASH'] = trim($line);
@@ -261,6 +266,22 @@ $t->check(
     'yes' === ($found['FAILED'] ?? '')
     && '[7,8,9]' === ($found['ASSOC'] ?? '')
     && '3' === ($found['SESS'] ?? '')
+);
+
+// --- a warning for a task that is still queued ------------------------------
+// The FOG WinPE script warns, and does not report an error, when it restarts
+// before its check-in: the task must stay for the PXE attempt (#3388).
+$found = reportChild('queued', 'warning');
+$crash = $found['CRASH'] ?? '';
+$t->check("the queued warning report ran to its end (got: $crash)", '' === $crash);
+$t->check(
+    'a warning leaves a queued task queued: logged, and the task row not written',
+    'yes' === ($found['LOGGED'] ?? '') && 'no' === ($found['WROTE'] ?? '')
+);
+$found = reportChild('queued', 'error');
+$t->check(
+    'control: an error fails the same queued task',
+    'yes' === ($found['FAILED'] ?? '') && 'yes' === ($found['WROTE'] ?? '')
 );
 
 // --- the running session drops a Failed member ------------------------------

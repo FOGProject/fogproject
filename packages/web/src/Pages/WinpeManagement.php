@@ -14,6 +14,8 @@
 namespace FOG\Pages;
 
 use FOG\Base\FOGPage;
+use FOG\Base\WimReadinessPage;
+use FOG\Items\Image;
 use FOG\Items\WinpeMedia;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Util\UploadLimit;
@@ -36,6 +38,7 @@ use FOG\Util\WinpeStore;
  */
 class WinpeManagement extends FOGPage
 {
+    use WimReadinessPage;
     /**
      * The node that uses this class
      *
@@ -154,6 +157,17 @@ class WinpeManagement extends FOGPage
         );
     }
     /**
+     * The posted WIM imaging flag (#3029): 1 when the box was checked.
+     *
+     * A browser sends a checkbox only when it is checked.
+     *
+     * @return int
+     */
+    private static function _postedWimImaging(): int
+    {
+        return null !== filter_input(INPUT_POST, 'wimImaging') ? 1 : 0;
+    }
+    /**
      * What the form says about the file a key holds now.
      *
      * @param string $key bcd, sdi or wim
@@ -196,6 +210,9 @@ class WinpeManagement extends FOGPage
     {
         $name = $isNew ? '' : (string)$this->obj->get('name');
         $description = $isNew ? '' : (string)$this->obj->get('description');
+        $wimImaging = !$isNew && 1 === (int)$this->obj->get('wimImaging')
+            ? 'checked'
+            : '';
         $labelClass = 'col-sm-3 col-form-label';
         $fields = [
             self::makeLabel(
@@ -228,11 +245,40 @@ class WinpeManagement extends FOGPage
                 false,
                 false,
                 self::fogFieldIf(!$isNew, 'description')
-            )
+            ),
+            // The WIM imaging flag (#3029). Only a media built with the
+            // WinPE PowerShell components can run the FOG script.
+            self::makeLabel(
+                $labelClass,
+                'wimImaging',
+                _('Use for WIM imaging')
+            ) => self::makeInput(
+                'winpewimimaging-input',
+                'wimImaging',
+                '',
+                'checkbox',
+                'wimImaging',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $wimImaging . self::fogFieldIf(!$isNew, 'wimImaging')
+            ) . '<p class="form-text">'
+                . \Initiator::e(
+                    _(
+                        'A WIM deploy or capture task boots this media. The '
+                        . 'media must hold the WinPE PowerShell components. '
+                        . 'When more than one media is flagged, the oldest '
+                        . 'one that shows Ready is used.'
+                    )
+                )
+                . '</p>'
         ];
         $maxSize = UploadLimit::maxSizeNote();
         foreach (WinpeStore::KEYS as $key) {
             $field = WinpeStore::FIELDS[$key];
+            $accept = WinpeStore::ACCEPT[$key];
             $fields[self::makeLabel(
                 $labelClass,
                 $field,
@@ -249,6 +295,7 @@ class WinpeManagement extends FOGPage
                 -1,
                 -1,
                 self::fogNoField()
+                . ('' !== $accept ? ' accept="' . $accept . '"' : '')
             ) . $this->_fileHelp($key, $isNew);
         }
         return $fields;
@@ -414,7 +461,8 @@ class WinpeManagement extends FOGPage
                     ->set(
                         'description',
                         trim((string)filter_input(INPUT_POST, 'description'))
-                    );
+                    )
+                    ->set('wimImaging', self::_postedWimImaging());
                 if (!self::savePlainInsert($Media, _('Add WinPE boot media failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add WinPE boot media failed!'));
@@ -467,6 +515,24 @@ class WinpeManagement extends FOGPage
             $buttons,
             'multipart/form-data'
         );
+        $this->wimReadinessBox();
+    }
+    /**
+     * Every enabled storage node: the media is for all of them (#3670).
+     *
+     * @throws \Exception 404 when the media does not exist
+     *
+     * @return Image|null always null
+     */
+    protected function wimReadinessImage(): ?Image
+    {
+        if (!$this->obj->isValid()) {
+            throw new \Exception(
+                _('No such boot media.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        return null;
     }
     /**
      * The edit display method
@@ -485,6 +551,35 @@ class WinpeManagement extends FOGPage
             ]
         ];
         $this->renderEditTabs($tabData, $this->obj);
+        $this->wimReadinessDialog();
+    }
+    /**
+     * A description as the edit form can express it, to compare two.
+     *
+     * A browser sends a textarea with CRLF line breaks. A description
+     * stored through the API may hold bare LF or outer spaces.
+     *
+     * @param string $text a posted or a stored description
+     *
+     * @return string
+     */
+    private static function _comparable(string $text): string
+    {
+        return trim((string)preg_replace('/\r\n?/', "\n", $text));
+    }
+    /**
+     * The files chosen on the edit form, checked.
+     *
+     * A method of its own so a test can stand in for is_uploaded_file(),
+     * which is true only for a real HTTP upload.
+     *
+     * @throws \InvalidArgumentException with the refusal
+     *
+     * @return array key => local temporary path
+     */
+    protected function _postedFiles()
+    {
+        return WinpeStore::collectUploads($_FILES);
     }
     /**
      * Submit the edit function.
@@ -493,6 +588,10 @@ class WinpeManagement extends FOGPage
      * or a taken name) happens before any file moves. Then the files that
      * were chosen replace the stored ones. Any subset of the three may be
      * replaced.
+     *
+     * When the name, the description and the WIM imaging switch are as
+     * stored and no file was chosen, nothing is written and the answer says
+     * so (#3786). A chosen file is always stored, even an identical one.
      *
      * @return void
      */
@@ -509,13 +608,26 @@ class WinpeManagement extends FOGPage
                 if ('winpe-general' !== $tab) {
                     return;
                 }
-                $files = WinpeStore::collectUploads($_FILES);
+                $files = $this->_postedFiles();
+                $name = trim((string)filter_input(INPUT_POST, 'winpe'));
+                $description = trim(
+                    (string)filter_input(INPUT_POST, 'description')
+                );
+                $wimImaging = self::_postedWimImaging();
+                if (!count($files)
+                    && $name === (string)$this->obj->get('name')
+                    && self::_comparable($description) === self::_comparable(
+                        (string)$this->obj->get('description')
+                    )
+                    && $wimImaging === (int)$this->obj->get('wimImaging')
+                ) {
+                    $this->editPostMessage = _('No changes to save.');
+                    return;
+                }
                 $this->obj
-                    ->set('name', trim((string)filter_input(INPUT_POST, 'winpe')))
-                    ->set(
-                        'description',
-                        trim((string)filter_input(INPUT_POST, 'description'))
-                    );
+                    ->set('name', $name)
+                    ->set('description', $description)
+                    ->set('wimImaging', $wimImaging);
                 if (!$this->obj->save()) {
                     $serverFault = true;
                     throw new \Exception(_('WinPE boot media update failed!'));

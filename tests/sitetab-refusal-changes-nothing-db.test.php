@@ -436,7 +436,7 @@ foreach ($cases as $node => $case) {
 $creates = [
     'user' => [
         StpUserPage::class, 'siteUserMembers', 'sumUserID', 'users', 'uId', 'uName',
-        ['user' => 'stpnewuser', 'password' => 'Zz9!qwertyuiopASDF', 'display' => 'New']
+        ['user' => 'stpnewuser', 'password' => 'Zz9!qwertyuiopASDF', 'password_name' => 'Zz9!qwertyuiopASDF', 'display' => 'New']
     ],
     'group' => [
         StpGroupPage::class, 'siteGroupMembers', 'sgmGroupID', 'groups', 'groupID', 'groupName',

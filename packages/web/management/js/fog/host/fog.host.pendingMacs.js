@@ -5,24 +5,23 @@
         approveModal = $('#approveModal'),
         confirmApprove = $('#confirmApproveModal'),
         cancelApprove = $('#cancelApprovalModal'),
-        // Delete
-        deleteSelected = $('#delete'),
         // Form to work with.
         pendingForm = $('#mac-pending-form'),
         method = pendingForm.attr('method'),
         action = pendingForm.attr('action');
 
-    function disableButtons (disable) {
-        approveSelected.prop('disabled', disable);
-        deleteSelected.prop('disabled', disable);
-    }
-    function onSelect (selected) {
-        var disabled = selected.count() == 0;
-        disableButtons(disabled);
-    }
-
-    disableButtons(true);
-    var table = $('#dataTable').registerTable(onSelect, {
+    // Delete is the standard Delete selected of $.registerListPage; Approve
+    // follows the same selection.
+    approveSelected.prop('disabled', true);
+    var table = $.registerListPage({
+        deleteButton: '#delete',
+        createModal: false,
+        onSelect: function (selected) {
+            approveSelected.prop('disabled', selected.count() == 0);
+        },
+        deleteOpts: {
+            url: '../management/index.php?node=' + Common.node + '&sub=' + Common.sub
+        },
         order: [
             [0, 'asc']
         ],
@@ -42,32 +41,14 @@
             }
         ],
         rowId: 'id',
-        processing: true,
-        serverSide: true,
-        ajax: {
-            url: '../management/index.php?node='
+        url: '../management/index.php?node='
             + Common.node
-            + '&sub=getPendingMacList',
-            type: 'post'
-        }
-    });
-
-    if (Common.search && Common.search.length > 0) {
-        table.search(Common.search).draw();
-    }
-
-    disableButtons(true);
-    deleteSelected.on('click', function(e) {
-        disableButtons(true);
-        $.deleteSelected(table, function(err) {
-            if (err) {
-                disableButtons(false);
-            }
-        }, {url: '../management/index.php?node=' + Common.node + '&sub=' + Common.sub});
+            + '&sub=getPendingMacList'
     });
 
     approveSelected.on('click', function() {
-        disableButtons(true);
+        approveSelected.prop('disabled', true);
+        $('#delete').prop('disabled', true);
         var rows = table.rows({selected: true}),
             toApprove = $.getSelectedIds(table),
             opts = {
@@ -75,7 +56,8 @@
                 pending: toApprove
             };
         $.apiCall(method,action,opts,function(err) {
-            disableButtons(false);
+            approveSelected.prop('disabled', false);
+            $('#delete').prop('disabled', false);
             if (err) {
                 return;
             }

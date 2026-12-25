@@ -1,0 +1,517 @@
+<?php
+/**
+ * FileDeleter::deleteOnNode() for the folder of a live image (#3643).
+ *
+ * The queue never deletes the folder of an image that still exists. A job for
+ * a live image names that image in $exceptImageID, so it does not count as a
+ * user of its own folder. The risk is data loss: every other user must still
+ * keep the folder, and a check that cannot be made must keep it too.
+ *
+ * Image 5 owns the folder img5 in every check. Only the SSH layer is stubbed.
+ *
+ * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
+ * Its scratch database is per run: efdBoot() names it with getmypid().
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/filedeleter-except-image-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP filedeleter except image DB: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+use FOG\Service\FileDeleter;
+
+require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
+$pdo = efdBoot('filedeleter-except');
+$t = new FogChecks();
+
+/**
+ * The SSH stub: a node with the folders in $tree, by path. A folder with null
+ * cannot be listed. A path in $refuse cannot be deleted.
+ */
+class FdeSsh
+{
+    public $username = '';
+    public $password = '';
+    public $host = '';
+    public $tree = [];
+    public $refuse = [];
+    public $deleted = [];
+    /** @var int the connects, so a check can prove there was none */
+    public $connects = 0;
+    /** @var bool false to refuse the connection */
+    public $up = true;
+    public function connect($a = '', $port = 22)
+    {
+        $this->connects++;
+        return $this->up;
+    }
+    public function sftp_stat($path)
+    {
+        // The .mntcheck of the image folder is there (#3682).
+        return ['mode' => 0100775];
+    }
+    public function sftp_lstat($path)
+    {
+        return array_key_exists($path, $this->tree) ? ['mode' => 0040775] : false;
+    }
+    public function isGone($path)
+    {
+        return !array_key_exists($path, $this->tree);
+    }
+    public function listDir($path)
+    {
+        return $this->tree[$path] ?? null;
+    }
+    /** @var array each path that a delete was tried on in this run */
+    public $tried = [];
+    /** @var string a path whose delete throws */
+    public $breaks = '';
+    public function delete($path)
+    {
+        $this->tried[] = $path;
+        if ($path === $this->breaks) {
+            throw new \Exception('session lost');
+        }
+        if (in_array($path, $this->refuse, true)) {
+            return false;
+        }
+        $this->deleted[] = $path;
+        return true;
+    }
+    public function disconnect()
+    {
+        return true;
+    }
+}
+
+$log = tempnam(sys_get_temp_dir(), 'fdelog');
+register_shutdown_function(static function () use ($log) {
+    @unlink($log);
+});
+$ssh = new FdeSsh();
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', $ssh);
+FogTestHarness::setStatic('FOGService', 'log', $log);
+$pdo->exec("SET SESSION sql_mode = ''");
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1')");
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`,'
+    . ' `ngmSnapinPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`) VALUES '
+    . "(1, 'n1', 1, '/', '/images', '/opt/fog/snapins', '1', '10.9.0.1', 'u', 'p')"
+);
+$node = (object)[
+    'id' => 1, 'name' => 'n1', 'ip' => '10.9.0.1', 'user' => 'u', 'pass' => 'p',
+    'ftppath' => '/images', 'snapinpath' => '/opt/fog/snapins', 'sshport' => 22
+];
+
+/**
+ * Seed the images, id => path. All are in group 1. Recently Deleted is empty.
+ *
+ * @param array $images id => path
+ *
+ * @return void
+ */
+$seed = static function (array $images) use ($pdo, $ssh) {
+    foreach (['images', 'imageGroupAssoc', 'deletedObjects', 'fileHashes'] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    foreach ($images as $id => $path) {
+        $pdo->prepare('INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (?, ?, ?)')
+            ->execute([$id, "image$id", $path]);
+        $pdo->exec("INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES ($id, 1, 1)");
+    }
+    $pdo->exec(
+        'INSERT INTO `fileHashes` (`fhNodeID`,`fhPath`,`fhPathHash`,`fhSize`,`fhMtime`,`fhCtime`,`fhSha256`,`fhHashedAt`)'
+        . " VALUES (1, '/images/img5/d1p1.img', '" . hash('sha256', '/images/img5/d1p1.img') . "', 1, 1, 1, 'x', '2000-01-01 00:00:00')"
+    );
+    $ssh->tree = ['/images' => ['img5'], '/images/img5' => []];
+    $ssh->refuse = $ssh->deleted = [];
+    $ssh->connects = 0;
+    $ssh->up = true;
+};
+$run = static function ($path = 'img5', $except = 5, $type = 'Image') use ($node, $log, $ssh) {
+    file_put_contents($log, '');
+    $ssh->tried = [];
+    $binNeeds = [];
+    $out = FileDeleter::deleteOnNode($type, $path, 1, $node, $binNeeds, $except);
+    $out['log'] = (string)file_get_contents($log);
+    return $out;
+};
+$hashes = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT COUNT(*) FROM `fileHashes`')->fetchColumn();
+};
+$check = static function ($label, array $out, $result, array $deleted, $says = '') use ($t, $ssh) {
+    $t->check(
+        $label . ' (' . json_encode([$out, $ssh->deleted]) . ')',
+        $result === $out['result'] && $deleted === $ssh->deleted
+            && ('' === $says || false !== strpos($out['text'], $says)) && false !== strpos($out['log'], $out['text'])
+            // On every answer: true when a delete was tried, whatever came of it.
+            && ([] !== $ssh->tried) === ($out['touched'] ?? null)
+    );
+};
+
+// The image alone uses the folder.
+$seed([5 => 'img5']);
+$check('no ID: the image itself keeps its folder', $run('img5', 0), FileDeleter::USED, [], 'image image5 (id 5) still uses it');
+$t->check('no ID: the hash rows stay', 1 === $hashes());
+$check('its own ID, no other user: deleted', $run(), FileDeleter::DELETED, ['/images/img5']);
+$t->check('its own ID: the hash rows go', 0 === $hashes());
+$seed([5 => 'img5']);
+$check('the ID of another image: the folder stays', $run('img5', 6), FileDeleter::USED, [], 'image image5 (id 5)');
+
+// A second image on the folder, before and behind the one that is left out.
+foreach ([9 => 'the lower', 3 => 'the higher'] as $other => $which) {
+    $seed([5 => 'img5', $other => '/IMG5/']);
+    $check("two images, the one left out has $which ID: used", $run(), FileDeleter::USED, [], "image image$other (id $other) still uses it");
+}
+$seed([5 => 'img5', 9 => 'img5/inner']);
+$check('another image in a subfolder: used', $run(), FileDeleter::USED, [], 'image image9 (id 9)');
+$seed([5 => 'img5', 9 => 'img50']);
+$check('another image with a longer name is no user', $run(), FileDeleter::DELETED, ['/images/img5']);
+
+// A kept copy in the folder.
+foreach ([9 => FileDeleter::USED, 5 => FileDeleter::DELETED] as $of => $result) {
+    $seed([5 => 'img5', 9 => 'elsewhere']);
+    $copy = "old.movetmp.img$of.gen2";
+    $ssh->tree = [
+        '/images' => ['img5', 'img5.movetmp.img5.gen1'], '/images/img5' => ['sub'], '/images/img5/sub' => [$copy],
+        "/images/img5/sub/$copy" => []
+    ];
+    $out = $run();
+    if (9 === $of) {
+        $check('a kept copy of another image in it: used, and its own copies stay', $out, $result, [], 'is a kept copy of image image9 (id 9)');
+    } else {
+        $check('only a kept copy of its own in it: deleted', $out, $result, ['/images/img5', '/images/img5.movetmp.img5.gen1']);
+    }
+}
+$ssh->deleted = [];
+$ssh->tree['/images/img5/sub'] = null;
+$check('a folder in it cannot be read: failed, nothing deleted', $run(), FileDeleter::FAILED, [], 'cannot be read');
+
+// A kept copy in the folder while image 9 is in Recently Deleted (#3735).
+$holding = static function (...$copies) use ($seed, $pdo, $ssh) {
+    $seed([5 => 'img5']);
+    binImage($pdo, 9, 'binned', 'elsewhere');
+    foreach ($copies as $copy) {
+        $at = '/images/img5';
+        foreach (explode('/', $copy) as $name) {
+            $ssh->tree[$at][] = $name;
+            $at .= '/' . $name;
+            $ssh->tree += [$at => []];
+        }
+    }
+};
+foreach (['old.movetmp.img9.gen2', 'sub/old.movetmp.img9.gen2', 'sub/Old.MOVETMP.img9.gen2.3'] as $copy) {
+    $holding($copy);
+    $out = $run();
+    $check(
+        "$copy of an image in Recently Deleted: used",
+        $out,
+        FileDeleter::USED,
+        [],
+        "Not deleting image folder img5 on n1: /images/img5/$copy in it is a kept copy of image binned (id 9), which is in Recently Deleted."
+    );
+    $t->check("$copy of an image in Recently Deleted: tried again", $out['retry']);
+}
+foreach (
+    [
+        'old.movetmp' => 'with no ID', 'old.movetmp.img9.gen2.drop' => 'whose delete began', 'old.movetmp.img8.gen2' => 'of an image that is gone'
+    ] as $copy => $which
+) {
+    $holding($copy);
+    $check("a copy $which does not count", $run(), FileDeleter::DELETED, ['/images/img5']);
+}
+$holding('old.movetmp.img5.gen2');
+binImage($pdo, 5, 'itself', 'elsewhere');
+$check('its own copy does not count, whatever is in Recently Deleted', $run(), FileDeleter::DELETED, ['/images/img5']);
+// A live owner decides, wherever its copy is: the row is done, as before.
+foreach ([['a.movetmp.img9.gen1', 'b.movetmp.img7.gen1'], ['b.movetmp.img7.gen1', 'a.movetmp.img9.gen1']] as $copies) {
+    $holding(...$copies);
+    $pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (7, 'live', 'elsewhere')");
+    $out = $run();
+    $check('a copy of each: the live image is named', $out, FileDeleter::USED, [], 'b.movetmp.img7.gen1 in it is a kept copy of image live (id 7).');
+    $t->check('a copy of each: not tried again', !$out['retry']);
+}
+// Between two reads of the check of the copy. The first read is the one of
+// the folder itself.
+foreach (
+    [
+        'a restore' => ["INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (9, 'restored', 'elsewhere')", FileDeleter::USED, 'image restored (id 9).'],
+        'a failure' => ['RENAME TABLE `deletedObjects` TO `gone_deletedObjects`', FileDeleter::FAILED, 'could not check whether another image uses it']
+    ] as $what => list($sql, $result, $says)
+) {
+    $holding('sub/old.movetmp.img9.gen2');
+    $pdo->exec('DELETE FROM `deletedObjects`');
+    BinReadStatement::arm($pdo, 1, static function () use ($pdo, $sql) {
+        $pdo->exec($sql);
+    });
+    $out = $run();
+    $ran = BinReadStatement::disarm();
+    $t->check("$what came between the two reads", $ran);
+    $check("$what between the two reads: the folder stays", $out, $result, [], $says);
+    $t->check("$what between the two reads: retry", ('a failure' === $what) === $out['retry']);
+    if ($ran && 'a failure' === $what) {
+        $pdo->exec('RENAME TABLE `gone_deletedObjects` TO `deletedObjects`');
+    }
+}
+
+// The kept copies beside the folder.
+$beside = ['img5', 'img5.movetmp', 'img5.movetmp.img5.gen1', 'img5.movetmp.img9.gen1'];
+$seed([5 => 'img5', 9 => 'elsewhere']);
+$ssh->tree['/images'] = $beside;
+$check(
+    'the copies beside it: its own go, the one of another image stays',
+    $run(),
+    FileDeleter::DELETED,
+    ['/images/img5', '/images/img5.movetmp', '/images/img5.movetmp.img5.gen1']
+);
+// A copy beside it holds a kept copy of image 9: an old build could capture
+// around one (#3735).
+$nested = '/images/img5.movetmp.img5.gen1';
+foreach (
+    [
+        // The live images, the one in Recently Deleted, the answer, what goes,
+        // the retry, the log lines, and how they name the owner.
+        'in Recently Deleted' => [[], 9, FileDeleter::USED, ['/images/img5'], true, 1, 'binned (id 9), which is in Recently Deleted.'],
+        'live' => [[9 => 'elsewhere'], 8, FileDeleter::DELETED, ['/images/img5'], false, 1, 'image9 (id 9).'],
+        'gone' => [[], 8, FileDeleter::DELETED, ['/images/img5', $nested], false, 0, '']
+    ] as $which => list($live, $binned, $result, $deleted, $retry, $lines, $owner)
+) {
+    $seed([5 => 'img5'] + $live);
+    binImage($pdo, $binned, 'binned', 'elsewhere');
+    $ssh->tree = [
+        '/images' => ['img5', basename($nested)], '/images/img5' => [], $nested => ['old.movetmp.img9.gen2'],
+        "$nested/old.movetmp.img9.gen2" => []
+    ];
+    $out = $run();
+    $check("a copy beside it holds one of an image that is $which", $out, $result, $deleted);
+    $t->check("a copy beside it holds one of an image that is $which: the retry", $retry === $out['retry']);
+    $t->check(
+        "a copy beside it holds one of an image that is $which: the log lines",
+        $lines === substr_count($out['log'], "$nested/old.movetmp.img9.gen2 in it is a kept copy of image $owner")
+    );
+}
+$seed([5 => 'img5', 9 => 'img5.movetmp.img5.gen1']);
+$ssh->tree['/images'] = $beside;
+$out = $run();
+$t->check(
+    'a folder that another image has as its own path stays, whatever its name says (' . json_encode($ssh->deleted) . ')',
+    ['/images/img5', '/images/img5.movetmp'] === $ssh->deleted
+);
+$seed([5 => 'img5']);
+$ssh->tree = ['/images' => ['img5.movetmp.img5.gen1']];
+$check('the folder is gone already: its own copies still go', $run(), FileDeleter::GONE, ['/images/img5.movetmp.img5.gen1']);
+$ssh->tree = ['/images' => ['img5'], '/images/img5' => []];
+$ssh->deleted = [];
+$ssh->tree['/images'] = $beside;
+$ssh->refuse = ['/images/img5'];
+$check('the delete is refused: failed, and its own copies stay', $run(), FileDeleter::FAILED, []);
+$ssh->refuse = ['/images/img5.movetmp.img5.gen1'];
+$out = $run();
+$t->check(
+    'a copy that stays is no success (' . json_encode($out) . ')',
+    FileDeleter::FAILED === $out['result'] && $out['retry'] && false !== strpos($out['text'], 'img5.movetmp.img5.gen1')
+);
+
+// Recently Deleted.
+foreach (['img5', 'img5/inner'] as $path) {
+    $seed([5 => 'img5']);
+    binImage($pdo, 9, 'binned', $path);
+    $check("Recently Deleted needs $path: used", $run(), FileDeleter::USED, [], '(id 9) in Recently Deleted still needs it');
+}
+$seed([5 => 'img5']);
+binImage($pdo, 9, 'binned', 'elsewhere');
+$ssh->tree['/images'] = $beside;
+$out = $run();
+$t->check(
+    'a copy beside it of an image in Recently Deleted stays, and it is no success (' . json_encode([$out, $ssh->deleted]) . ')',
+    FileDeleter::USED === $out['result'] && $out['retry'] && !in_array('/images/img5.movetmp.img9.gen1', $ssh->deleted, true)
+);
+
+// A path that could be the image store itself, or leave it. Each is refused
+// before the node is asked for anything.
+foreach (['', ' ', '/', '/images/img5', '\\img5', '.', '..', './img5', 'img5/.', 'img5/..', '../img5', 'a/../img5', 'a\\..\\img5'] as $path) {
+    $seed([5 => 'img5']);
+    $out = $run($path);
+    $check('refused: ' . json_encode($path), $out, FileDeleter::FAILED, [], 'unsafe');
+    $t->check('no connection for ' . json_encode($path), 0 === $ssh->connects);
+}
+
+// The node cannot be reached.
+$seed([5 => 'img5']);
+$ssh->up = false;
+$check('no connection: failed', $run(), FileDeleter::FAILED, [], 'Failed to SSH');
+
+// A snapin file: the ID of an image says nothing about it.
+$seed([5 => 'img5']);
+$pdo->exec("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`) VALUES (5, 'snap', 'f.exe')");
+$pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (5, 1, 1)');
+$ssh->tree['/opt/fog/snapins/f.exe'] = [];
+$check('a snapin with that ID still keeps its file', $run('f.exe', 5, 'Snapin'), FileDeleter::USED, [], 'snapin snap (id 5)');
+
+// A database read that fails: the live images, then Recently Deleted.
+foreach (['deletedObjects', 'imageGroupAssoc'] as $table) {
+    $seed([5 => 'img5']);
+    $pdo->exec("RENAME TABLE `$table` TO `gone_$table`");
+    $check("$table cannot be read: failed, nothing deleted", $run(), FileDeleter::FAILED, [], 'could not check whether another image uses it');
+    $pdo->exec("RENAME TABLE `gone_$table` TO `$table`");
+}
+$seed([5 => 'img5']);
+binImage($pdo, 9, 'binned', 'img5');
+$pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{}'");
+$check('an entry of Recently Deleted cannot be read: failed, nothing deleted', $run(), FileDeleter::FAILED, [], 'cannot be read');
+
+// 'touched' when the answer is no success, and a delete was tried.
+$seed([5 => 'img5']);
+$ssh->breaks = '/images/img5';
+$out = $run();
+$check('the session is lost in the delete: failed, and files can be gone', $out, FileDeleter::FAILED, [], 'session lost');
+$t->check('that answer says touched', $out['touched']);
+$ssh->breaks = '/images/img5.movetmp.img5.gen1';
+$ssh->tree['/images'] = ['img5', 'img5.movetmp.img5.gen1'];
+$out = $run();
+$check('the session is lost at a kept copy: failed, and the folder is gone', $out, FileDeleter::FAILED, ['/images/img5'], 'session lost');
+$t->check('that answer says touched too', $out['touched']);
+$ssh->breaks = '';
+
+// 'touched' covers one call: the next one finds the folder gone.
+$seed([5 => 'img5']);
+$check('the first call deletes the folder', $run(), FileDeleter::DELETED, ['/images/img5']);
+$ssh->tree = ['/images' => []];
+$ssh->deleted = [];
+$out = $run();
+$check('the second call: gone', $out, FileDeleter::GONE, []);
+$t->check('the second call is not touched', !$out['touched']);
+
+// An unknown type has no folder on the node. Nothing asks the node.
+foreach (['IMAGE', 'Snapins', ''] as $type) {
+    $seed([]);
+    $ssh->tree = ['/' => ['etc'], '/etc' => []];
+    $out = $run('etc', 0, $type);
+    $check("the type '$type' is refused", $out, FileDeleter::FAILED, [], 'unsafe');
+    $t->check("the type '$type': no retry, no connection", false === $out['retry'] && 0 === $ssh->connects);
+}
+foreach (['Image' => 'ftppath', 'Snapin' => 'snapinpath'] as $type => $field) {
+    $was = $node->$field;
+    // The node is wrong, not the row: it is tried again.
+    foreach (['', ' ', '/..', '/images/..', '/images/../'] as $folder) {
+        $seed([]);
+        $ssh->tree = ['/etc' => [], rtrim($folder, '/') . '/etc' => []];
+        $node->$field = $folder;
+        $out = $run('etc', 0, $type);
+        if ('Snapin' === $type && '' === trim($folder)) {
+            $check("a node with the snapin folder '$folder' has no snapins", $out, FileDeleter::GONE, [], 'no snapin folder');
+            $t->check("Snapin, '$folder': no retry, no connection", !$out['retry'] && 0 === $ssh->connects);
+            continue;
+        }
+        $check("$type: a node with the folder '$folder' is refused", $out, FileDeleter::FAILED, [], "etc on n1: the folder \"$folder\" of the storage node");
+        $t->check("$type, '$folder': retry, no connection", $out['retry'] && 0 === $ssh->connects);
+        $out = $run('.', 0, $type);
+        $t->check("$type, '$folder': an unsafe path is no reason to retry", FileDeleter::FAILED === $out['result'] && !$out['retry']);
+    }
+    // '/' is right: a chrooted SFTP user sees the storage folder there.
+    foreach (['/', '//'] as $folder) {
+        $seed([]);
+        $ssh->tree = ['/lab' => ['file'], '/lab/file' => []];
+        $node->$field = $folder;
+        $check("$type: a node with the folder '$folder' deletes", $run('lab/file', 0, $type), FileDeleter::DELETED, ['/lab/file']);
+    }
+    $node->$field = $was;
+}
+
+// The folders that FOG keeps for itself.
+$node->ftppath = '/images';
+foreach (
+    ['.chunks', '.chunks/fog-x/archive', '.CHUNKS', '.CHUNKS/index', ' .chunks', '.chunks\\x', '.fog-pull', '.fog-pull/x', '.Fog-Pull'] as $path
+) {
+    foreach ([0, 5] as $except) {
+        $seed([5 => 'img5']);
+        $ssh->tree["/images/$path"] = [];
+        $out = $run($path, $except);
+        $check("$path is refused, with the ID $except", $out, FileDeleter::FAILED, [], 'unsafe');
+        $t->check("$path, $except: no retry, no connection", false === $out['retry'] && 0 === $ssh->connects);
+    }
+}
+foreach (['img5.movetmp', 'img5.movetmp.img5.gen1', 'lab/img5.MOVETMP.drop', 'img5.movetmp/x'] as $path) {
+    $seed([5 => $path]);
+    $ssh->tree["/images/$path"] = [];
+    $out = $run($path);
+    $check("$path is refused as the folder of a live image", $out, FileDeleter::FAILED, [], 'unsafe');
+    $t->check("$path: no retry, no connection", false === $out['retry'] && 0 === $ssh->connects);
+    // A user with full access can queue it, and so can the delete of an old
+    // image with such a path.
+    $seed([]);
+    $ssh->tree["/images/$path"] = [];
+    $check("$path goes for the queue", $run($path, 0), FileDeleter::DELETED, ["/images/$path"]);
+}
+foreach (['.chunksx', 'win/.chunks', 'img5.movetmpx'] as $path) {
+    $seed([5 => $path]);
+    $ssh->tree["/images/$path"] = [];
+    $check("$path is no reserved path", $run($path), FileDeleter::DELETED, ["/images/$path"]);
+}
+$seed([]);
+$ssh->tree = ['/opt/fog/snapins/.chunks' => []];
+$check('a snapin file has no reserved names', $run('.chunks', 0, 'Snapin'), FileDeleter::DELETED, ['/opt/fog/snapins/.chunks']);
+
+// The queue: a refused row is complete, and a row of a kept copy is done.
+$pdo->exec("INSERT INTO `globalSettings` (`settingKey`, `settingValue`) VALUES ('FILEDELETEQUEUEGLOBALENABLED', '1')");
+FogTestHarness::setStatic('FOGService', 'zzz', 0);
+$seed([]);
+$ssh->tree = ['/' => ['etc'], '/etc' => []];
+$rows = ['etc' => 'IMAGE', '.chunks/fog-x' => 'Image', 'img5.movetmp.img5.gen1' => 'Image', 'after' => 'Image'];
+foreach ($rows as $path => $type) {
+    $ssh->tree["/images/$path"] = [];
+    $pdo->prepare(
+        'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`, `fdqCreateBy`, `fdqState`, `fdqPathType`)'
+        . " VALUES (?, 1, '2000-01-01 00:00:00', 'tester', 1, ?)"
+    )->execute([$path, $type]);
+}
+file_put_contents($log, '');
+$pass = new \ReflectionMethod(FileDeleter::class, '_commonOutput');
+if (PHP_VERSION_ID < 80100) {
+    $pass->setAccessible(true);
+}
+$pass->invoke((new \ReflectionClass(FileDeleter::class))->newInstanceWithoutConstructor());
+$t->check(
+    'the queue deletes the kept copy and the next row, and nothing else (' . json_encode($ssh->deleted) . ')',
+    ['/images/img5.movetmp.img5.gen1', '/images/after'] === $ssh->deleted
+);
+$t->check(
+    'every row is complete, and the log names two as unsafe',
+    count($rows) === (int)$pdo->query('SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqState` = 4')->fetchColumn()
+        && 2 === substr_count((string)file_get_contents($log), 'Skipping unsafe queued delete path')
+);
+// A wrong folder of the node: the rows stay in the queue, and go when it is right.
+$queued = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqState` = 1')->fetchColumn();
+};
+$service = (new \ReflectionClass(FileDeleter::class))->newInstanceWithoutConstructor();
+foreach (['', '/..', '/images/..'] as $folder) {
+    $pdo->exec('DELETE FROM `fileDeleteQueue`');
+    $seed([]);
+    $ssh->tree = ['/images' => ['f'], '/images/f' => [], '/snap' => ['f'], '/snap/f' => []];
+    foreach (['Image', 'Snapin'] as $type) {
+        $pdo->exec(
+            'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`, `fdqCreateBy`, `fdqState`, `fdqPathType`)'
+            . " VALUES ('f', 1, '2000-01-01 00:00:00', 'tester', 1, '$type')"
+        );
+    }
+    $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmFTPPath` = ?, `ngmSnapinPath` = ?')->execute([$folder, $folder]);
+    $pass->invoke($service);
+    // With no snapin folder the snapin row is done.
+    $t->check(
+        "the queue, the node has the folder '$folder': the rows stay",
+        [] === $ssh->deleted && ('' === $folder ? 1 : 2) === $queued()
+    );
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/images', `ngmSnapinPath` = '/snap'");
+    $pass->invoke($service);
+    $t->check(
+        "the queue, '$folder' is corrected: every row is done",
+        ('' === $folder ? ['/images/f'] : ['/images/f', '/snap/f']) === $ssh->deleted && 0 === $queued()
+    );
+}
+
+$t->finish();

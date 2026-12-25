@@ -192,7 +192,7 @@ psrfix
 
 # FOG_VERSION IS NOT STAMPED HERE ANY MORE. That is deliberate.
 #
-# The version is `git rev-list master..HEAD --count` put through
+# The version ends in a commit count from
 # .githooks/lib/fog-version.sh -- a function of the commit graph. Stamping it
 # into a tracked line of packages/web/src/Base/System.php on every commit meant
 # that any two branches open at once wrote DIFFERENT values to the SAME line,

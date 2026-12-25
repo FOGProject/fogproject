@@ -50,6 +50,15 @@ is()  { [[ "$1" == "$2" ]] && ok "$3" || bad "$3 (expected '$2', got '$1')"; }
 there()   { [[ -e $1 || -L $1 ]] && ok "$2" || bad "$2 (missing: ${1#$WORK/})"; }
 gone()    { [[ ! -e $1 && ! -L $1 ]] && ok "$2" || bad "$2 (still there: ${1#$WORK/})"; }
 
+# A PATH stub for systemctl, so the auto-update timer teardown never reaches the
+# real one (it can raise a polkit prompt on a desktop). It logs each call.
+mkdir -p "$WORK/bin" "$WORK/run-systemd"
+printf '#!/bin/sh\necho "$*" >> "%s/systemctl.log"\nexit 0\n' "$WORK" > "$WORK/bin/systemctl"
+chmod +x "$WORK/bin/systemctl"
+PATH="$WORK/bin:$PATH"
+autoUpdateSystemdRunDir="$WORK/run-systemd"
+autoUpdateUnitDir="$WORK/units"
+
 error_log="$WORK/error.log"
 : > "$error_log"
 
@@ -304,6 +313,21 @@ there "$T/etc/nginx/sites-enabled/001-fog.conf" "nginx site: --dry-run removes n
 gone "$etcconf" "nginx site: the vhost is removed"
 gone "$T/etc/nginx/sites-enabled/001-fog.conf" "nginx site: the sites-enabled link is removed, no dangling link"
 there "$T/etc/nginx/sites-enabled/admin.conf" "nginx site: another site's link is kept"
+
+# --- 7c. the auto-update timer teardown follows $systemctl -------------------
+# systemctl=no (OpenRC, SysV): the uninstaller must not call systemctl at all.
+# systemctl=yes: it disables the timer, here through the stub.
+newserver timerno
+: > "$WORK/systemctl.log"
+( uninstallFOG ) > "$WORK/timerno.out" 2>&1
+is "$(cat "$WORK/systemctl.log")" "" "timer: systemctl=no never calls systemctl"
+newserver timeryes
+systemctl="yes"
+: > "$WORK/systemctl.log"
+( uninstallFOG ) > "$WORK/timeryes.out" 2>&1
+grep -q "disable --now fog-update.timer" "$WORK/systemctl.log" \
+    && ok "timer: systemctl=yes disables the timer (through the stub)" \
+    || bad "timer: systemctl=yes did not disable the timer"
 
 # --- 8. the sandbox held ----------------------------------------------------
 if [[ -s $WORK/refused.log ]]; then
