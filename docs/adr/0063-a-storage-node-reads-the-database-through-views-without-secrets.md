@@ -114,6 +114,16 @@ the scheduler, the status page and `content.php`.
   `doName` as an empty string and `doDeletedBy` as NULL. The rest of the saved
   copy, and the rows of every other type, stay on the main server.
 
+  The view has one column that the table does not have: `doNodePlaces`, always
+  1. A view that an older main server made has no snapins and no `doFilePath`,
+  and a read of it says that no entry needs the files. A node reads the marker
+  with each list of entries. Without the marker the read fails, and the node
+  copies no image and no snapin. The reason on the image page and in the
+  Storage Sync overview says what to do. Update the main server first. If it
+  is up to date, run its installer again, which makes the views again. A node
+  that reads the main database, because there is no node database, has no
+  marker either and waits in the same way.
+
 ## Gaps
 
 A stolen node can still:

@@ -121,7 +121,8 @@ class StoragePaths extends FOGBase
         $address = self::resolveHostname((string)$target->ip, 300);
         $nodes = [(int)$target->id => ['group' => (int)$target->storagegroupID, 'path' => '', 'ftpPath' => (string)$target->ftppath]];
         $rows = self::statement(
-            'SELECT ngmID, ngmGroupID AS `group`, ngmRootPath AS path, ngmFTPPath AS ftpPath, ngmHostname AS host FROM nfsGroupMembers'
+            'SELECT ngmID, ngmGroupID AS `group`, ngmRootPath AS path, ngmFTPPath AS ftpPath,'
+            . ' ngmSnapinPath AS snapinPath, ngmHostname AS host FROM nfsGroupMembers'
         )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
         foreach ($rows as $nodeID => $row) {
             if ((string)$target->ip === (string)$row['host'] || $address === self::resolveHostname((string)$row['host'], 300)) {
@@ -166,6 +167,28 @@ class StoragePaths extends FOGBase
             }
         }
         return $places;
+    }
+    /**
+     * deletedPlaces() for a snapin: every group with a node record of the same
+     * machine at the same snapin path. StorageNode::groupsAt() compares the
+     * address as it is written, and one record can have a name (#3834).
+     *
+     * @param object $target The node record.
+     *
+     * @return array rows of [group ID, address, snapin path]
+     */
+    public static function snapinPlaces(object $target): array
+    {
+        $path = StorageNode::plainPath((string)$target->snapinpath);
+        $groups = [(int)$target->storagegroupID];
+        foreach (self::nodesAt($target) as $node) {
+            if ($path === StorageNode::plainPath((string)($node['snapinPath'] ?? ''))) {
+                $groups[] = (int)$node['group'];
+            }
+        }
+        return array_map(static function (int $group) use ($target): array {
+            return [$group, (string)$target->ip, (string)$target->snapinpath];
+        }, array_values(array_unique($groups)));
     }
 
     /** The legacy root is selected only when there is no explicit or configured default pool. */

@@ -57,7 +57,9 @@ use FOG\Util\ImageIntegrity;
  *  - verify{due,repairing}: the mark of an image on a node T whose files the
  *    replicator changes (target rule, the item is the image).
  *  - verify{refused,unrefused}: why the replicator does not copy an image to a
- *    node T, and that nothing stops it any more (the same rule, #3834).
+ *    node T, and that nothing stops it any more (the same rule, #3834). The
+ *    node sends a code of Image::refusalText(), and the text is made here. A
+ *    confirmed copy keeps its row.
  *  - verify{record,scheduled,demote,clearRequested}: what a node read from its
  *    own files, so nodes of N only.
  *  - hashStore(rows): fileHashes rows of a node T (target rule with no item).
@@ -953,14 +955,15 @@ class NodeReportOps extends FOGBase
                 }
                 return self::_wrote($manager->markDue($image, $node));
             case 'refused':
-                $generation = self::int($op['generation'] ?? null);
-                $message = $op['message'] ?? null;
-                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'generation', 'message'])
-                    || null === $generation || !is_string($message) || strlen($message) > 4096
+                // A code, never a text: every viewer of the image reads it.
+                // markRefused() leaves a confirmed copy alone.
+                $reason = $op['reason'] ?? null;
+                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'reason'])
+                    || !is_string($reason) || null === Image::refusalText($reason, '')
                 ) {
                     return self::no();
                 }
-                return self::_wrote($manager->markRefused($image, $node, $generation, $message));
+                return self::_wrote($manager->markRefused($image, $node, $reason));
             case 'unrefused':
                 if (!self::_only($op, ['op', 'kind', 'image', 'node'])) {
                     return self::no();

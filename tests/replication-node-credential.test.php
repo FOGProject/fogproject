@@ -213,9 +213,9 @@ class Snapin
  */
 class RecycleBin
 {
-    public static function itemNeedingAt($type, $path, $group, $ip, $nodePath)
+    public static function itemNeedsPath($type, $path, array &$read, $skipLost)
     {
-        return null;
+        return false;
     }
 }
 
@@ -258,6 +258,7 @@ class Svc
     public static $FOGFTP;
     public static $FOGURLRequests;
     public $procRef = [];
+    protected $binNeeds = [];
 
     // Is this a storage node install (#2998)? A node takes the login of a
     // push target from the credential cache of nodeCreds.

@@ -517,8 +517,9 @@ try {
 }
 $t->check('a node sees the deleted images and snapins, and no row of another type', [1, 2, 3, 4] === array_keys($binned));
 $t->check(
-    'the view has every column of deletedObjects, in order',
-    $pdo->query('SHOW COLUMNS FROM `deletedObjects`')->fetchAll(\PDO::FETCH_COLUMN) === array_keys($binned[1] ?? [])
+    'the view has every column of deletedObjects, in order, and the marker of its places (#3834)',
+    array_merge($pdo->query('SHOW COLUMNS FROM `deletedObjects`')->fetchAll(\PDO::FETCH_COLUMN), ['doNodePlaces'])
+        === array_keys($binned[1] ?? [])
 );
 $t->check(
     'the names and the accounts of the entries are not readable',
@@ -593,17 +594,49 @@ $atNode = static function (int $group) use ($tmp): array {
     // Called by name, as above.
     $at = (object)['id' => 1 === $group ? 1 : 3, 'storagegroupID' => $group, 'ip' => $ip, 'ftppath' => '/images'];
     $refusal = call_user_func([\FOG\Items\Image::class, 'copyRefusal'], $at, '/images', 'bin/files', 10, []);
-    return [
-        null === $refusal ? '' : $refusal,
-        call_user_func([\FOG\Items\RecycleBin::class, 'itemNeedingAt'], 'snapin', 'bin/files', $group, $ip, $tmp . '/snapins')
-    ];
+    try {
+        $snapin = call_user_func([\FOG\Items\RecycleBin::class, 'itemNeedingAt'], 'snapin', 'bin/files', $group, $ip, $tmp . '/snapins');
+    } catch (\RuntimeException $e) {
+        $snapin = $e->getCode();
+    }
+    return [null === $refusal ? '' : $refusal, $snapin];
 };
 $t->check(
     'on a storage node, the folder and the file of a deleted item are refused in its group (' . json_encode($atNode(2)) . ')',
-    false !== strpos($atNode(2)[0], 'An image in Recently Deleted still has its files in the folder bin/files.')
-        && ['id' => 43, 'name' => ''] === $atNode(2)[1]
+    'deleted' === $atNode(2)[0] && ['id' => 43, 'name' => ''] === $atNode(2)[1]
 );
 $t->check('and nowhere else (' . json_encode($atNode(1)) . ')', ['', null] === $atNode(1));
+// The views of an older main server: no snapin, and no place of the files. A
+// read of them says that nothing needs the files, so FOG must not take it.
+// With no entry at all it still cannot know, so it refuses too.
+$oldView = 'CREATE OR REPLACE SQL SECURITY DEFINER VIEW `' . $nodeDb . '`.`deletedObjects` AS SELECT `doID`, `doType`, `doObjectID`,'
+    . " '' AS `doName`, `doDeletedAt`, `doSnapshot`, '' AS `doFilePath`, '' AS `doFileGroups` FROM `$mainDb`.`deletedObjects` WHERE `doType` = ";
+foreach (['with entries' => "'image'", 'with no entry' => "'none'"] as $what => $type) {
+    $pdo->exec($oldView . $type);
+    $got = $atNode(1);
+    $t->check(
+        "the view of an older main server, $what: an image and a snapin are refused (" . json_encode($got) . ')',
+        ['views', \FOG\Items\RecycleBin::OLD_VIEWS] === $got
+    );
+}
+$pdo->exec("DROP VIEW `$nodeDb`.`deletedObjects`");
+$t->check('and so with no view at all', ['views', \FOG\Items\RecycleBin::OLD_VIEWS] === $atNode(1));
+$t->check(
+    'the text says what to do',
+    false !== strpos((string)\FOG\Items\Image::refusalText('views', 'x'), 'Update the main FOG server first. If it is up to date, run its installer again.')
+);
+// With no node database, PDODB reads the main one, with the right that an
+// older main server gave. It holds the table itself, so the node still knows.
+$admin->exec("GRANT SELECT ON `$mainDb`.* TO '$nodeUser'@'%'");
+$db->link()->exec("USE `$mainDb`");
+$t->check(
+    'a node that reads the main database still copies, and still refuses (' . json_encode([$atNode(1), $atNode(2)]) . ')',
+    ['', null] === $atNode(1) && 'deleted' === $atNode(2)[0] && 43 === ($atNode(2)[1]['id'] ?? 0)
+);
+$db->link()->exec("USE `$nodeDb`");
+$admin->exec("REVOKE SELECT ON `$mainDb`.* FROM '$nodeUser'@'%'");
+NodeReadSchema::rebuild($pdo, $mainDb);
+$t->check('a rebuild ends it', ['', null] === $atNode(1) && 'deleted' === $atNode(2)[0]);
 $onMain = [];
 foreach ($pdo->query("SELECT `doSnapshot` FROM `deletedObjects` WHERE BINARY `doType` = 'image' ORDER BY `doID`")->fetchAll() as $r) {
     $onMain[] = json_decode((string)$r['doSnapshot'], true)['tables']['imageArchive'] ?? [];

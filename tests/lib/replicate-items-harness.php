@@ -189,7 +189,7 @@ final class ReplicateItemsHarness
             . "    public static \$real = null;\n"
             . "    public static \$refused = [];\n"
             . "    public static \$cleared = [];\n"
-            . "    public function markRefused(int \$i, int \$n, int \$g, string \$m) { self::\$refused[] = [\$i, \$n, \$g, \$m]; return self::\$real ? self::\$real->markRefused(\$i, \$n, \$g, \$m) : 1; }\n"
+            . "    public function markRefused(int \$i, int \$n, string \$r) { self::\$refused[] = [\$i, \$n, \$r]; return self::\$real ? self::\$real->markRefused(\$i, \$n, \$r) : 1; }\n"
             . "    public function isRefused(int \$i, int \$n): bool { return self::\$real && self::\$real->isRefused(\$i, \$n); }\n"
             . "    public function clearRefused(int \$i, int \$n) { self::\$cleared[] = [\$i, \$n]; return self::\$real ? self::\$real->clearRefused(\$i, \$n) : 0; }\n"
             . "    public function currentRow(\$i, \$n) { if (self::\$real) { return self::\$real->currentRow(\$i, \$n); } return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
@@ -330,10 +330,25 @@ final class ReplicateItemsHarness
             . "    public static function copyRefusal(object \$node, string \$root, string \$path, int \$imageID, ?array \$left, array &\$binNeeds = []): ?string {\n"
             . "        return self::\$refusal ? (self::\$refusal)(\$node, \$root, \$path, \$imageID, \$left, \$binNeeds) : null;\n"
             . "    }\n"
+            . "    public static function refusalText(string \$code, string \$shown): ?string { return \\FOG\\Items\\Image::refusalText(\$code, \$shown); }\n"
             . "}\n"
-            // The snapins there, in the same way.
+            // The snapins there, in the same way. $places is the function
+            // for the places of a node; the default is its own one.
+            . "class StoragePaths {\n"
+            . "    public static \$places = null;\n"
+            . "    public static function snapinPlaces(object \$node): array {\n"
+            . "        return self::\$places ? (self::\$places)(\$node) : [[(int)\$node->storagegroupID, (string)\$node->ip, (string)\$node->snapinpath]];\n"
+            . "    }\n"
+            . "}\n"
             . "class RecycleBin {\n"
+            . "    const OLD_VIEWS = \\FOG\\Items\\RecycleBin::OLD_VIEWS;\n"
             . "    public static \$needing = null;\n"
+            // A test sets $naming to the real first question. Without it, a
+            // file is in an entry when the test sets $needing.
+            . "    public static \$naming = null;\n"
+            . "    public static function itemNeedsPath(string \$type, string \$path, array &\$read, bool \$skipLost): bool {\n"
+            . "        return self::\$naming ? (self::\$naming)(\$type, \$path, \$read, \$skipLost) : null !== self::\$needing;\n"
+            . "    }\n"
             . "    public static function itemNeedingAt(string \$type, string \$path, int \$group, string \$ip, string \$nodePath, array &\$read = [], bool \$skipLost = false): ?array {\n"
             . "        return self::\$needing ? (self::\$needing)(\$type, \$path, \$group, \$ip, \$nodePath, \$read, \$skipLost) : null;\n"
             . "    }\n"
@@ -376,6 +391,7 @@ final class ReplicateItemsHarness
             . "    }\n"
             // The pass's own transfer log path (FOGService::\$transferLogPath).
             . "    public \$transferLogPath = '';\n"
+            . "    public \$binNeeds = [];\n"
             . "    public \$started = [];\n"
             . "    public \$startedArgv = [];\n"
             . "    public \$startedStdin = [];\n"

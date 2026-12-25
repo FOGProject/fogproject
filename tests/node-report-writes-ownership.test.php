@@ -175,7 +175,7 @@ foreach (['demote' => [], 'clearRequested' => ['passStart' => '2099-01-01 00:00:
 }
 // The marks of the replicator, for a copy it changes or may not change: a
 // member of the mastered group, or the master of another group of the image.
-$refusedOp = ['generation' => 1, 'message' => 'why'];
+$refusedOp = ['reason' => 'deleted'];
 foreach (['due' => [], 'repairing' => ['generation' => 1], 'refused' => $refusedOp] as $kind => $more) {
     $mark = static function (string $who, int $image, int $node) use ($kind, $more) {
         return wrOne($who, ['op' => 'verify', 'kind' => $kind, 'image' => $image, 'node' => $node] + $more)['ok'];
@@ -204,19 +204,53 @@ $state = static function (int $image, int $node) use ($pdo) {
 $mark = static function (string $who, string $kind, int $node, array $more = []) {
     return wrOne($who, ['op' => 'verify', 'kind' => $kind, 'image' => 12, 'node' => $node] + $more)['ok'];
 };
+// The text is of the main server: it names the path of the image itself.
+$why = static function (string $code) use ($pdo): string {
+    return 'failed|' . \FOG\Items\Image::refusalText($code, (string)wrVal($pdo, 'SELECT `imagePath` FROM `images` WHERE `imageID` = 12')) . '|1|[]';
+};
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 1 WHERE `imageID` = 12');
 $mark('A', 'refused', 3, $refusedOp);
-$t->check('verify refused stores Failed, the reason and an empty list of problems', 'failed|why|1|[]' === $state(12, 3));
+$t->check(
+    'verify refused stores Failed, the reason and an empty list of problems (' . $state(12, 3) . ')',
+    $why('deleted') === $state(12, 3) && false !== strpos($why('deleted'), 'An image in Recently Deleted still has its files in the folder ')
+);
 foreach ([
-    'no generation' => ['message' => 'why'],
-    'no message' => ['generation' => 1],
-    'a message that is no text' => ['generation' => 1, 'message' => ['why']],
-    'a message that is too long' => ['generation' => 1, 'message' => str_repeat('w', 4097)],
+    'no reason' => [],
+    'an unknown reason' => ['reason' => 'why'],
+    'a reason that is no text' => ['reason' => ['deleted']],
+    'a text' => ['reason' => 'deleted', 'message' => 'why'],
+    'a generation' => ['reason' => 'deleted', 'generation' => 1],
+    'the fields of an older node' => ['generation' => 1, 'message' => 'why'],
     'an unknown field' => $refusedOp + ['state' => 'verified'],
 ] as $what => $more) {
-    $t->check("verify refused with $what is refused", false === $mark('A', 'refused', 3, $more) && 'failed|why|1|[]' === $state(12, 3));
+    $t->check("verify refused with $what is refused", false === $mark('A', 'refused', 3, $more) && $why('deleted') === $state(12, 3));
 }
-$t->check('verify unrefused for a node of another key is refused', false === $mark('B', 'unrefused', 3) && 'failed|why|1|[]' === $state(12, 3));
-$t->check('verify unrefused with an unknown field is refused', false === $mark('A', 'unrefused', 3, ['message' => 'x']) && 'failed|why|1|[]' === $state(12, 3));
+// The main server decides: the word of a node does not make a copy that is
+// right Failed, which can stop the deploys from it.
+$pdo->exec("UPDATE `imageVerifications` SET `ivLastAttempt` = '2000-01-01 00:00:00' WHERE `ivImageID` = 12");
+$tried = static function () use ($pdo) {
+    return wrVal($pdo, 'SELECT `ivLastAttempt` FROM `imageVerifications` WHERE `ivImageID` = 12 AND `ivNodeID` = 3');
+};
+$t->check('the same refusal again writes nothing', true === $mark('A', 'refused', 3, $refusedOp) && '2000-01-01 00:00:00' === $tried());
+$mark('A', 'refused', 3, ['reason' => 'live']);
+$t->check('another reason is written', $why('live') === $state(12, 3) && '2000-01-01 00:00:00' !== $tried());
+foreach ([
+    'Verified' => ["`ivState` = 'verified', `ivGeneration` = 1", false],
+    'Pending on request, and Verified before' => ["`ivState` = 'pending', `ivGeneration` = 1, `ivRequested` = 1, `ivLastSuccessGeneration` = 1", false],
+    'Verified at an older generation' => ["`ivState` = 'verified', `ivGeneration` = 0", true],
+    'Verified, but due' => ["`ivState` = 'verified', `ivGeneration` = 1, `ivRequested` = 2", true],
+] as $what => list($set, $writes)) {
+    $pdo->exec("UPDATE `imageVerifications` SET `ivMessage` = '', `ivFailures` = NULL, `ivRequested` = 0, $set WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
+    $before = $state(12, 3);
+    $mark('A', 'refused', 3, $refusedOp);
+    $t->check(
+        "verify refused of a copy that is $what: " . ($writes ? 'written' : 'the row stays') . ' (' . $state(12, 3) . ')',
+        ($writes ? $why('deleted') : $before) === $state(12, 3)
+    );
+}
+$pdo->exec("UPDATE `imageVerifications` SET `ivRequested` = 0 WHERE `ivImageID` = 12");
+$t->check('verify unrefused for a node of another key is refused', false === $mark('B', 'unrefused', 3) && $why('deleted') === $state(12, 3));
+$t->check('verify unrefused with an unknown field is refused', false === $mark('A', 'unrefused', 3, ['message' => 'x']) && $why('deleted') === $state(12, 3));
 $t->check('verify unrefused makes it Not Verified, without the reason', true === $mark('A', 'unrefused', 3) && 'notverified||1|none' === $state(12, 3));
 $t->check(
     'and a check is due',

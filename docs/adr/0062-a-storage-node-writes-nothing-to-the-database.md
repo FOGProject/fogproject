@@ -79,6 +79,14 @@ and fail on a node: see "Known gaps".
     node pass copies to the nodes of a group it masters (the second part). Its
     group pass copies an item of its own group to the masters of the item's
     other groups (the third part). This is the rule since 2026-12-22.
+  - `verify refused` says why the replicator does not copy an image to a node
+    (#3834). The node sends a reason code. The main server refuses a code that
+    it does not know, and it makes the text, because every viewer of the image
+    reads it. It takes the generation and the path from the image. It writes
+    nothing when the copy on the target is confirmed (`copyConfirmed()`): a
+    Failed row can stop the deploys from that node, and the word of another
+    node is not enough for that. It writes nothing when the row already says
+    the same.
   - `verify record`, `demote`, `clearRequested` and `scheduled` accept nodes of
     N only: a node reads its own files (Image Verify, and the HTTPS pull).
   - `cacheNode` and `syncCycle` accept nodes of N only.

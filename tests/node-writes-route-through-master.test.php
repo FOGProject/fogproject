@@ -142,7 +142,7 @@ function rtWriters(string $keyFile): void
     $iv = new ImageVerificationManager();
     $iv->record(10, 1, ['state' => 'verified', 'generation' => 1]);
     $iv->markDue(10, 1);
-    $iv->markRefused(10, 1, 1, 'why');
+    $iv->markRefused(10, 1, 'deleted');
     // No row says that it is refused, so this sends nothing.
     $iv->clearRefused(10, 1);
     $iv->markRepairing(10, 1, 1);
@@ -201,6 +201,13 @@ foreach ($GLOBALS['sent'] as $ops) {
     }
 }
 $t->check('the verify operations are the seven kinds', $kinds === $verifyKinds);
+$t->check(
+    'a node sends the code of a refusal, and no text (#3834)',
+    [['op' => 'verify', 'kind' => 'refused', 'image' => 10, 'node' => 1, 'reason' => 'deleted']]
+        === array_values(array_filter(array_merge(...$GLOBALS['sent']), static function ($op) {
+            return 'refused' === ($op['kind'] ?? '');
+        }))
+);
 $forgets = array_values(array_filter(array_merge(...$GLOBALS['sent']), function ($op) {
     return 'hashForget' === $op['op'];
 }));
@@ -242,6 +249,27 @@ $GLOBALS['sent'] = [];
 $mark->invokeArgs(null, [new \FOG\Items\Image(10), 1, &$marked, 'node1']);
 $t->check('a node sends the repair mark', 1 === count($GLOBALS['sent']) && 'repairing' === $GLOBALS['sent'][0][0]['kind']);
 $t->check('and writes no audit row of the repair', 0 === rtRows($pdo, 'auditLog'));
+
+// A node sends no refusal that the row already has, and none with a reason
+// that FOG does not know (#3834).
+$pdo->prepare(
+    'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivGeneration`, `ivMessage`, `ivFailures`)'
+    . " SELECT 10, 1, 'failed', `imageGeneration`, REPLACE(?, '#', `imagePath`), '[]' FROM `images` WHERE `imageID` = 10"
+)->execute([\FOG\Items\Image::refusalText('deleted', '#')]);
+$GLOBALS['sent'] = [];
+(new ImageVerificationManager())->markRefused(10, 1, 'deleted');
+$t->check('a refusal that the row has is not sent', [] === $GLOBALS['sent']);
+(new ImageVerificationManager())->markRefused(10, 1, 'live');
+$t->check('another reason is', 'live' === ($GLOBALS['sent'][0][0]['reason'] ?? ''));
+$GLOBALS['sent'] = [];
+try {
+    (new ImageVerificationManager())->markRefused(10, 1, 'why');
+    $unknown = false;
+} catch (\InvalidArgumentException $e) {
+    $unknown = true;
+}
+$t->check('an unknown reason is an error, and nothing is sent', $unknown && [] === $GLOBALS['sent']);
+$pdo->exec('DELETE FROM `imageVerifications`');
 
 // A node takes a refusal back only when a row has one (#3834).
 $pdo->exec(

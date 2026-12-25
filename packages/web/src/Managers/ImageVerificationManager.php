@@ -14,6 +14,8 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Items\Image;
+use FOG\Service\FOGService;
 use FOG\Service\NodeWrites;
 use FOG\Util\ImageIntegrity;
 
@@ -624,27 +626,47 @@ class ImageVerificationManager extends FOGManagerController
      * The image page shows it as it shows a pull that failed
      * (ImagePullNodeSource): Failed, with the reason and no problem.
      *
-     * @param int    $imageID    The image.
-     * @param int    $nodeID     The storage node that gets no files.
-     * @param int    $generation The image's generation now.
-     * @param string $message    Why. Every viewer of the image reads it.
+     * A copy that is right keeps its row: it waits for nothing, and a Failed
+     * row can stop the deploys from the node. A row that says this already
+     * stays too: each pass asks again. Both are asked here, and so on the main
+     * server too: it does not take the word of a storage node. The generation
+     * and the path of the text are those of the image, for the same reason.
+     *
+     * @param int    $imageID The image.
+     * @param int    $nodeID  The storage node that gets no files.
+     * @param string $reason  Why, as a code of Image::refusalText(). Every
+     *                        viewer of the image reads its text.
+     *
+     * @throws \InvalidArgumentException For a code that FOG does not know.
      *
      * @return int|false The rows the write changed; false when it failed.
-     *                   0 on a storage node, which hands the write to the
-     *                   main server.
+     *                   0 when nothing is to be written, and on a storage
+     *                   node, which hands the write to the main server.
      */
-    public function markRefused(int $imageID, int $nodeID, int $generation, string $message)
+    public function markRefused(int $imageID, int $nodeID, string $reason)
     {
-        if (!NodeWrites::route(
-            [
-                'op' => 'verify',
-                'kind' => 'refused',
-                'image' => $imageID,
-                'node' => $nodeID,
-                'generation' => $generation,
-                'message' => $message
-            ]
-        )) {
+        $st = self::$DB->link()->prepare(
+            'SELECT `imagePath`, `imageGeneration`, `ivGeneration`, `ivState`, `ivFailures`, `ivMessage` FROM `images`'
+            . ' LEFT JOIN `imageVerifications` ON `ivImageID` = `imageID` AND `ivNodeID` = ? WHERE `imageID` = ?'
+        );
+        $st->execute([$nodeID, $imageID]);
+        $row = $st->fetch(\PDO::FETCH_NUM);
+        $st->closeCursor();
+        if (!$row) {
+            return 0;
+        }
+        $generation = (int)$row[1];
+        $message = Image::refusalText($reason, (string)$row[0]);
+        if (null === $message) {
+            throw new \InvalidArgumentException(sprintf('Unknown reason: %s', $reason));
+        }
+        $message = mb_substr($message, 0, 1000);
+        if ([(string)$generation, ImageIntegrity::FAILED, self::REFUSED, $message] === array_map('strval', array_slice($row, 2))
+            || FOGService::copyConfirmed($imageID, $nodeID, $generation, true)
+            || !NodeWrites::route(
+                ['op' => 'verify', 'kind' => 'refused', 'image' => $imageID, 'node' => $nodeID, 'reason' => $reason]
+            )
+        ) {
             return 0;
         }
         return $this->record(
@@ -655,7 +677,7 @@ class ImageVerificationManager extends FOGManagerController
                 'state' => ImageIntegrity::FAILED,
                 'lastAttempt' => self::storageNow(),
                 'failures' => self::REFUSED,
-                'message' => mb_substr($message, 0, 1000)
+                'message' => $message
             ]
         );
     }

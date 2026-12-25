@@ -1792,6 +1792,10 @@ ImagePull::$fetcher = static function (string $url, array $options, callable $on
     return ['status' => $status, 'error' => '', 'errno' => 0, 'headers' => []];
 };
 $pullNode = (object)['id' => 8, 'name' => 'replica', 'ip' => '127.0.0.8', 'ftppath' => $replica, 'storagegroupID' => 1];
+$t->check(
+    'a remote pull asks for its folder in its own source, under its locks, and not in the puller too (#3834)',
+    0 === RpfPull::$folderAsked
+);
 $nodeScene = static function () use ($pdo, $replica, $wipe, $gen1): void {
     $pdo->exec('DELETE FROM `imageOnNode`');
     $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivNodeID` = 8');

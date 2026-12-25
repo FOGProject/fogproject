@@ -45,6 +45,15 @@ class NodeReadSchema
      */
     const SUFFIX = '_node';
     /**
+     * A column that only the `deletedObjects` view has. It says that the view
+     * lists the snapins too, and the place of the files (#3834). A view of an
+     * older main server lacks it, so a node that selects it gets an error,
+     * and not an answer that says that no entry needs the files.
+     *
+     * @var string
+     */
+    const PLACES = 'doNodePlaces';
+    /**
      * A column name that holds a credential, token, key or hash. A listed
      * table's column that matches is masked unless EXEMPT names it.
      *
@@ -385,6 +394,7 @@ class NodeReadSchema
                     $list[$i] = "IF(BINARY `doType` IN ('image', 'snapin'), " . $expression . ', NULL) AS `' . $name . '`';
                 }
             }
+            $list[] = '1 AS `' . self::PLACES . '`';
         }
         $listed = '';
         if ('globalSettings' === $table) {

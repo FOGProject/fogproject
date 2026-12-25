@@ -407,10 +407,10 @@ For the remote pull, the parent answers `move` through `beforeMove()`:
 - The result transaction (below) puts `isEnabled` back to `riWasEnabled`.
 
 The step 2 node pull stages the same way (#2810). Its gate has no disable and
-no task check. The parent asks once more whether the image is eligible
-(#3806), and then sets the node's verification row to `pulling`. When the move
-changes a file, it also asks once more whether an image in Recently Deleted
-needs the files in that folder (#3834). Then it answers `move`. An image that
+no task check. When the move changes a file, the parent asks once more whether
+an image in Recently Deleted needs the files in that folder (#3834). It asks
+once more whether the image is eligible (#3806), and then sets the node's
+verification row to `pulling`. Then it answers `move`. An image that
 is not eligible any more waits for the next pass. So does one whose folder is
 needed: the row says why, and the staged files stay until the pull may go on.
 
