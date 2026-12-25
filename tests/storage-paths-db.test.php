@@ -341,4 +341,25 @@ $t->check('removal clears finished pins and preserves all task records',
     3 === (int)$pdo->query('SELECT COUNT(*) FROM tasks WHERE taskCapturePathID IS NULL AND taskID IN (901,902,903)')->fetchColumn()
     && 0 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $capturePool")->fetchColumn());
 
+$deletedPool = StoragePaths::addPool(1, '/deleted-image-pool', 'abcd-7552');
+$pdo->exec(
+    "INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID) "
+    . "VALUES (904, 'protected capture', 'protected-capture', 1, 1)"
+);
+$pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (904, 1, $deletedPool)");
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['image.delete']]);
+(new Image(904))->destroy();
+$t->check('image deletion retains its old pool in Recently Deleted',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM imageOnNode WHERE ionImageID = 904')->fetchColumn()
+    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM deletedObjects WHERE doType = 'image' AND doObjectID = 904")->fetchColumn());
+try {
+    StoragePaths::removePool(1, $deletedPool);
+    $t->check('a removed image still protects its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('a removed image still protects its pool',
+        false !== strpos($e->getMessage(), 'Recently Deleted')
+        && 1 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $deletedPool")->fetchColumn());
+}
+
 $t->finish();

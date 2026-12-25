@@ -922,6 +922,26 @@ class StoragePaths extends FOGBase
             if (false !== $active) {
                 throw new \RuntimeException(_('An active capture is using this storage pool'));
             }
+            // Image deletion removes a live placement and stores it in
+            // Recently Deleted in one transaction. Read the live placement
+            // with a lock first, so a concurrent delete cannot hide both.
+            $placement = self::statement(
+                'SELECT ionImageID FROM imageOnNode WHERE ionPathID = ? LIMIT 1 FOR UPDATE',
+                [$pathID]
+            )->fetchColumn();
+            if (false !== $placement) {
+                throw new \RuntimeException(_('An image is using this storage pool'));
+            }
+            $entries = self::statement(
+                "SELECT doSnapshot FROM deletedObjects WHERE doType = 'image' FOR UPDATE"
+            );
+            while (false !== ($json = $entries->fetchColumn())) {
+                $snapshot = json_decode((string)$json, true, 512, JSON_THROW_ON_ERROR);
+                $paths = array_column((array)($snapshot['tables']['imageOnNode'] ?? []), 'ionPathID');
+                if (in_array($pathID, array_map('intval', $paths), true)) {
+                    throw new \RuntimeException(_('An image in Recently Deleted is using this storage pool'));
+                }
+            }
             self::statement('UPDATE tasks SET taskCapturePathID = NULL WHERE taskCapturePathID = ?', [$pathID]);
             self::statement('DELETE FROM storageNodePaths WHERE snpID = ? AND snpNodeID = ?', [$pathID, $nodeID]);
         });
