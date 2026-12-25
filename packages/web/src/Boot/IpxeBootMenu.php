@@ -1979,7 +1979,8 @@ class IpxeBootMenu extends BootMenuBase
         ) {
             $mac = (string)(self::$requestMacs[0] ?? '');
             try {
-                $proof = MaintenanceInventory::resume(self::$Host, $mac);
+                $nvramTask = null;
+                $proof = MaintenanceInventory::resume(self::$Host, $mac, $nvramTask);
             } catch (\Throwable $e) {
                 self::logFault('FOG: could not resume temporary firmware verification: ' . self::shortName($e));
                 $proof = null;
@@ -1988,12 +1989,16 @@ class IpxeBootMenu extends BootMenuBase
                 $this->_kernel = str_replace($this->_storage, '', $this->_kernel);
                 // Without mac=, FOS sends the MAC of every card it has, and
                 // the proof is bound to this one.
-                $this->_printTasking([
+                $args = [
                     'mac=' . $mac,
                     'mode=fwmaintenanceverify',
                     'fwmaintenance=verify',
                     BootToken::FIELD . '=' . $proof,
-                ]);
+                ];
+                if ($nvramTask !== null) {
+                    $args[] = 'fwnvramtask=' . $nvramTask;
+                }
+                $this->_printTasking($args);
                 return;
             }
         }
@@ -4728,6 +4733,9 @@ class IpxeBootMenu extends BootMenuBase
                 ));
                 $args[] = $mode === MaintenanceInventory::UPDATE ? 'mode=fwmaintenanceupdate' : 'mode=firmware';
                 $args[] = 'fwmaintenance=' . $mode;
+                if ($mode === MaintenanceInventory::UPDATE) {
+                    $args[] = 'mac=' . $task->get('mac');
+                }
                 $args[] = BootToken::FIELD . '=' . $proof;
             };
             $identity = self::_requestedIdentity();

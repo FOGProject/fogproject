@@ -68,6 +68,7 @@ try {
             if ($task && MaintenanceInventory::mode($task) === MaintenanceInventory::UPDATE) {
                 $json = json_encode(FirmwareApproval::hostinfoFields($task, true) + [
                     'recovery' => MaintenanceInventory::hasRecoverySchema() ? 1 : 0,
+                    'nvramTask' => (int)$task->get('id'),
                 ]);
                 if (is_string($json) && ($policy = fopen('php://temp', 'w+b')) !== false) {
                     if (fwrite($policy, $json) === strlen($json) && rewind($policy)) {
@@ -89,7 +90,8 @@ try {
                     $version,
                     $file,
                     $sha,
-                    (string)filter_input(INPUT_POST, 'device')
+                    (string)filter_input(INPUT_POST, 'device'),
+                    (string)filter_input(INPUT_POST, 'delivery')
                 );
             }
         }

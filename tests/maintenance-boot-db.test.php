@@ -714,7 +714,8 @@ $r = $send('service/Pre_Stage1.php', $identity, $tls);
 $t->check('the native check-in accepts the update proof' . $show($r), false !== strpos($r['body'], '##@GO'));
 $r = $cache($identity + ['action' => 'policy']);
 $t->check('the task always receives required approval policy', $r['status'] === 200
-    && (json_decode($r['body'], true)['fwapproval'] ?? '') === 'required');
+    && (json_decode($r['body'], true)['fwapproval'] ?? '') === 'required'
+    && (json_decode($r['body'], true)['nvramTask'] ?? 0) === (int)$task['taskID']);
 $guid = '1c842681-4a14-42bf-9b74-4babda850a12';
 $report = json_encode(['Devices' => [[
     'DeviceId' => str_repeat('a', 40), 'Name' => 'Fixture BIOS', 'Plugin' => 'uefi_capsule',
@@ -742,7 +743,7 @@ $r = $send('service/firmware-cache.php', [], [
 ]);
 $t->check('temporary update cannot use the registered MAC-only CAB path', $r['status'] === 404);
 $pdo->exec("UPDATE firmwareDecision SET fdState = 'excluded' WHERE fdGuid = '$guid'");
-$grant = $identity + $file + ['action' => 'grant', 'device' => str_repeat('a', 40)];
+$grant = $identity + $file + ['action' => 'grant', 'device' => str_repeat('a', 40), 'delivery' => 'nvram'];
 $t->check('revocation after download refuses the write grant', $cache($grant)['status'] === 404);
 $pdo->exec("UPDATE firmwareDecision SET fdState = 'approved' WHERE fdGuid = '$guid'");
 $setting->execute(['FOG_FIRMWARE_MAX_CONCURRENT', '1']);
@@ -789,6 +790,7 @@ $t->check('PXE boots verification on the same host and task with a fresh proof' 
     isset($resume[1]) && $resume[1] !== $identity['fogtoken']
     && false !== strpos($r['body'], 'mode=fwmaintenanceverify')
     && false !== strpos($r['body'], 'mac=' . $updateMac . ' ')
+    && false !== strpos($r['body'], 'fwnvramtask=' . $task['taskID'] . ' ')
     && 1 === $count('tasks', 'taskID = ' . (int)$task['taskID'] . " AND taskMaintenanceMode = 'verify'"));
 $verifier = ['mac' => $updateMac, 'fogtoken' => $resume[1] ?? ''];
 $r = $bootReadback($updateMac);
@@ -819,6 +821,26 @@ $t->check('readback completes once and rejects contradictory evidence' . $show($
     && $readback($latest, $deviceReport('2.1'))['status'] === 409
     && 1 === $count('auditLog', "alType = 'firmware.maintenance.verified'"));
 $setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '1']);
+
+$failedMac = '02:00:00:00:24:0a';
+$r = $menu($failedMac, 'update', 'updater', $tls);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $failedProof);
+$failed = ['mac' => $failedMac, 'fogtoken' => $failedProof[1] ?? ''];
+$send('service/Pre_Stage1.php', $failed, $tls);
+$send('service/firmware.php', $failed + [
+    'firmware' => base64_encode((string)$report), 'maintenance_status' => 'metadata-verified'
+], $tls);
+$failedGrant = $failed + $file + ['action' => 'grant', 'device' => str_repeat('a', 40), 'delivery' => 'nvram'];
+$t->check('an unsupported delivery cannot consume the native write grant',
+    $cache(['delivery' => 'unknown'] + $failedGrant)['status'] === 404
+    && $cache($failedGrant)['status'] === 204);
+$r = $bootReadback($failedMac);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $failedProof);
+$failedVerifier = ['mac' => $failedMac, 'fogtoken' => $failedProof[1] ?? ''];
+$t->check('a rejected NVRAM capsule records the observed old version without authorizing another write',
+    $readback($failedVerifier, $deviceReport('1.0'))['status'] === 200
+    && $cache($failedVerifier + $failedGrant)['status'] === 404
+    && 1 === $count('auditLog', "alType = 'firmware.maintenance.verification-failed'"));
 
 // A powered-off device and an ended task with no devices in its last
 // report must both keep the original grant until readback or its deadline.
