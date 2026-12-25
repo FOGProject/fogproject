@@ -908,10 +908,12 @@ class PluginManagement extends FOGPage
         if (count($pluginIDs) < 1 || !Route::getCount('plugin', $find)) {
             return;
         }
-        Authorization::assertAdminRemainsAfterDelete(
-            'user',
-            Route::getIds('user', ['authsource' => 'ldap'])
-        );
+        $userIDs = Route::getIds('user', ['authsource' => 'ldap']);
+        // getIds() answers [] for a failed read, and [] passes the guard.
+        if (self::$DB->error) {
+            Authorization::refuseGuardUnreadable('users');
+        }
+        Authorization::assertAdminRemainsAfterDelete('user', $userIDs);
     }
     /**
      * Actually perform uninstall.
@@ -1001,11 +1003,7 @@ class PluginManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            $code = self::failureCode($e, $serverFault);
             $hook = 'PLUGIN_UNINSTALL_FAIL';
             $msg = json_encode(
                 [

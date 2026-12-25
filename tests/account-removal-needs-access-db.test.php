@@ -256,6 +256,17 @@ foreach ([
     });
     $t->check("uninstall with $label: $want, got $code", $want === $code);
 }
+$pdo->exec('RENAME TABLE `users` TO `usersAway`');
+$code = 'passed';
+try {
+    Route::asValue(static function () use ($ask) {
+        $ask->invoke(null, [77]);
+    });
+} catch (\Exception $e) {
+    $code = $e->getMessage();
+}
+$pdo->exec('RENAME TABLE `usersAway` TO `users`');
+$t->check("uninstall when the accounts cannot be read: refused, got $code", false !== strpos($code, 'could not read'));
 
 // Sites count, as for a password.
 $reset();

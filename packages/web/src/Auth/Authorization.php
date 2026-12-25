@@ -5283,7 +5283,8 @@ class Authorization extends FOGBase
     }
     /**
      * Rows for the checks of a link given or taken away. A read that fails
-     * throws, because an empty answer would let the change through.
+     * throws, because an empty answer would let the change through. In a
+     * transaction it reads the latest rows, as the guard does (#3351).
      *
      * @param string $sql the statement, with %s where the id list goes
      * @param array  $ids positive integers
@@ -5293,7 +5294,7 @@ class Authorization extends FOGBase
      */
     private static function _grantRows($sql, array $ids)
     {
-        $res = self::$DB->query(sprintf($sql, implode(',', array_map('intval', $ids))));
+        $res = self::$DB->query(self::_guardSql(sprintf($sql, implode(',', array_map('intval', $ids)))));
         $rows = false === $res->error
             ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
             : null;
