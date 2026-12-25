@@ -17236,6 +17236,9 @@ msgstr "現在のユーザーが無効です。"
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "レコードを書き込めませんでした。"
 
+msgid "The API-only setting must be 0 or 1."
+msgstr ""
+
 msgid "The CA certificate path is too long (255 characters max)"
 msgstr "CA 証明書のパスが長すぎます（最大 255 文字）"
 

@@ -17223,6 +17223,9 @@ msgstr "L'utilisateur actuel n'est pas valide."
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "Le compte rendu n'a pas pu être établi."
 
+msgid "The API-only setting must be 0 or 1."
+msgstr ""
+
 msgid "The CA certificate path is too long (255 characters max)"
 msgstr "Le chemin d'accès au certificat d'autorité de certification est trop long (255 caractères maximum)."
 

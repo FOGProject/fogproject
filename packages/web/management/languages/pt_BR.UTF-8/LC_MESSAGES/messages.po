@@ -18603,6 +18603,9 @@ msgstr "tipo de tarefa não é válido"
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "Não foi possível ler arquivo temporário"
 
+msgid "The API-only setting must be 0 or 1."
+msgstr ""
+
 msgid "The CA certificate path is too long (255 characters max)"
 msgstr ""
 

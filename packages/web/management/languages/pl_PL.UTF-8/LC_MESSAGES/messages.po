@@ -17148,6 +17148,9 @@ msgstr "Bieżący użytkownik jest nieprawidłowy."
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
+msgid "The API-only setting must be 0 or 1."
+msgstr ""
+
 msgid "The CA certificate path is too long (255 characters max)"
 msgstr "Ścieżka certyfikatu CA jest zbyt długa (maks. 255 znaków)"
 

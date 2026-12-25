@@ -307,10 +307,12 @@ class User extends FOGController
      * MySQL stores '01', ' 1' and '1e0' as 1, so a test for '1' alone let
      * them pass the last-administrator guard (#3719). Every number that is
      * not zero is 1, so a doubtful value is judged, not let through.
+     * Anything that is not a number has no answer: '1abc' would be stored
+     * as 1 and 'true' as 0.
      *
      * @param mixed $value the value to read
      *
-     * @return int
+     * @return int|null null when the value is not one
      */
     private static function _apiOnlyFlag($value)
     {
@@ -318,7 +320,11 @@ class User extends FOGController
             // is_numeric() accepts a space at the end only from PHP 8 on.
             $value = trim($value);
         }
-        return true === $value || (is_numeric($value) && 0.0 !== (float)$value) ? 1 : 0;
+        if (null === $value || '' === $value || is_bool($value)) {
+            return (int)$value;
+        }
+
+        return is_numeric($value) ? (int)(0.0 !== (float)$value) : null;
     }
     /**
      * The per-request cache of allowedNetworks(), keyed by user id.
@@ -990,8 +996,9 @@ class User extends FOGController
         ) {
             $value = self::generateHash($value);
         }
+        // A value that is no flag stays as it came: the API and save() refuse it.
         if ('apionly' === $this->key($key)) {
-            $value = self::_apiOnlyFlag($value);
+            $value = self::_apiOnlyFlag($value) ?? $value;
         }
         return parent::set($key, $value);
     }
@@ -1430,7 +1437,11 @@ class User extends FOGController
     {
         // A user built from an array did not pass through set().
         if (isset($this->data['apionly'])) {
-            $this->data['apionly'] = self::_apiOnlyFlag($this->data['apionly']);
+            $flag = self::_apiOnlyFlag($this->data['apionly']);
+            if (null === $flag) {
+                throw new \Exception(_('The API-only setting must be 0 or 1.'));
+            }
+            $this->data['apionly'] = $flag;
         }
         // #3719: two saves at once must not each count the other account.
         $taken = $this->_signInTaken();

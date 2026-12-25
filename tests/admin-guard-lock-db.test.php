@@ -400,6 +400,20 @@ foreach (['0', '"0"', '"0.0"', '""', 'false', 'null'] as $spelling) {
     $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"apionly":' . $spelling . '}');
     $t->check("PUT apionly $spelling is allowed and stores 0, got " . $r['status'] . ' ' . $flag(), 200 === $r['status'] && '0' === $flag());
 }
+// A value that is not a flag is refused: it must not turn API-only off.
+foreach (['"true"', '"yes"', '"on"', '"1abc"', '"0x1"', '[1]', '{"a":1}'] as $spelling) {
+    foreach (['/fog/user/21', '/fog/api/v1/user/21'] as $uri) {
+        $mixed();
+        $r = wsafeRequest(__FILE__, $db, 'PUT', $uri, '{"apionly":' . $spelling . '}');
+        $t->check(
+            "PUT $uri apionly $spelling of an API-only account is refused and unchanged, got " . $r['status'] . ' ' . $flag(21),
+            $r['status'] >= 400 && $r['status'] < 500 && '1' === $flag(21)
+        );
+    }
+    $r = wsafeRequest(__FILE__, $db, 'POST', '/fog/user', '{"name":"made","password":"Made-up-1234","apionly":' . $spelling . '}');
+    $made = $pdo->query("SELECT COUNT(*) FROM `users` WHERE `uName` = 'made'")->fetchColumn();
+    $t->check("POST user with apionly $spelling creates nothing, got " . $r['status'], $r['status'] >= 400 && $r['status'] < 500 && 0 === (int)$made);
+}
 // A row that holds 2 is API-only for the guard too.
 $mixed();
 $pdo->exec('UPDATE `users` SET `uAPIOnly` = 2 WHERE `uId` = 21');

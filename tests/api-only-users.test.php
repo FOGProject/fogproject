@@ -99,7 +99,7 @@ $t->check(
     )
     && (bool)preg_match(
         "/if \('apionly' === \\\$this->key\(\\\$key\)\) \{\s*"
-        . "\\\$value = self::_apiOnlyFlag\(\\\$value\);/s",
+        . "\\\$value = self::_apiOnlyFlag\(\\\$value\) \?\? \\\$value;/s",
         $userSrc
     )
 );
