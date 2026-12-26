@@ -30,6 +30,7 @@ use FOG\Auth\SiteScope;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
 use FOG\Exception\ServerFault;
+use FOG\Exception\SnapinFileProtected;
 use FOG\Items\Role;
 use FOG\Items\Site;
 use FOG\Items\TaskType;
@@ -70,6 +71,10 @@ trait FOGPagePost
         if ($withConflict && $e instanceof DuplicateKey) {
             return HTTPResponseCodes::HTTP_CONFLICT;
         }
+        // An uploaded file that a snapin in Recently Deleted needs (#3910).
+        if ($withConflict && $e instanceof SnapinFileProtected) {
+            return HTTPResponseCodes::HTTP_CONFLICT;
+        }
         if (HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode()) {
             return HTTPResponseCodes::HTTP_FORBIDDEN;
         }
@@ -99,6 +104,14 @@ trait FOGPagePost
 
         return $warning;
     }
+
+    /**
+     * Text an edit handler wants shown in place of the success message,
+     * such as when there was nothing to save. Empty means none.
+     *
+     * @var string
+     */
+    protected $editPostMessage = '';
 
     /**
      * A one-time value an edit handler hands to the page with its success
@@ -768,7 +781,9 @@ trait FOGPagePost
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = $hookBase . '_SUCCESS';
             $body = [
-                'msg' => $successMsg,
+                'msg' => '' !== $this->editPostMessage
+                    ? $this->editPostMessage
+                    : $successMsg,
                 'title' => $successTitle
             ];
             $warning = $this->_takeEditPostWarning();

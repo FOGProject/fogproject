@@ -52,7 +52,7 @@ and fail on a node: see "Known gaps".
   and the new `FOG\Service\NodeWrites` use it. A storage node install
   (`FOGService::onStorageNodeInstall()`) sends each write through
   `NodeWrites::route()`. Each manager has one routing point. The new
-  operations are in `FOG\Net\NodeReportOps`: `verify` (six kinds), `hashStore`
+  operations are in `FOG\Net\NodeReportOps`: `verify` (eight kinds), `hashStore`
   and `hashForget`, `syncState`, `cacheNode` (`record`, `restamp`),
   `syncCycle`, and the multicast operations `mcClaim`, `mcRelease`, `mcState`,
   `mcStats`, `mcCancel` and `mcComplete`. `mcCancel` and `mcComplete` run
@@ -65,7 +65,8 @@ and fail on a node: see "Known gaps".
 - **D3. The main server accepts a row only when the key may write it.** The
   acting set N is the node records the key is bound to.
   - The target rule, for a row about node T and the item it is about
-    (`verify due`, `verify repairing`, `hashStore`, `hashForget`, `syncState`):
+    (`verify due`, `verify repairing`, `verify refused`, `verify unrefused`,
+    `hashStore`, `hashForget`, `syncState`):
     T is in N, or a node of N is the enabled master of a group that holds T, or
     T is the enabled master of a group the item belongs to and a node of N is
     the enabled master of another group of the item. `hashStore`
@@ -78,6 +79,16 @@ and fail on a node: see "Known gaps".
     node pass copies to the nodes of a group it masters (the second part). Its
     group pass copies an item of its own group to the masters of the item's
     other groups (the third part). This is the rule since 2026-12-22.
+  - `verify refused` says why the replicator does not copy an image to a node
+    (#3834). The node sends a reason code. The main server refuses a code that
+    it does not know, and it makes the text, because every viewer of the image
+    reads it. It takes the generation and the path from the image. It writes
+    nothing when the copy on the target is confirmed (`copyConfirmed()`): a
+    Failed row can stop the deploys from that node, and the word of another
+    node is not enough for that. It writes nothing when a check found problems
+    in the copy at this generation: without that result, the bad copy could be
+    a source later. The write itself has both conditions. It writes nothing
+    when the row already says the same.
   - `verify record`, `demote`, `clearRequested` and `scheduled` accept nodes of
     N only: a node reads its own files (Image Verify, and the HTTPS pull).
   - `cacheNode` and `syncCycle` accept nodes of N only.

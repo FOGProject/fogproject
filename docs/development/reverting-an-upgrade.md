@@ -15,6 +15,15 @@ bin/revertfog.sh               # do it, with a confirmation prompt
 bin/revertfog.sh --yes         # do it unattended
 ```
 
+**The 1.5 backups do not stay forever.** An install that succeeds ends with
+`pruneInstallBackups()` (#3796). It keeps the 3 most recent database dumps and
+the 3 most recent web copies, and removes the older ones. A run that installs
+the same version again makes a new dump. So does a run that fails after the
+dump. The 1.5 dump goes when there are three newer dumps. The 1.5 web copy goes
+when there are three newer web copies. `revertfog.sh` then says that it found
+none. Copy both to another folder to keep them longer. The web copy of a run
+that stopped is the exception: it is never removed and does not count (#3824).
+
 ## What it does, in order
 
 Every precondition is checked **before** the first destructive act, so the
@@ -50,7 +59,8 @@ the dump over the top, so a database stopped at step N of the remaining steps
 reverts exactly like a complete one.
 
 **3. No dump present.** `backupDB()` has silently skipped in the field before
-(GH-314, and GH-1146 where a symlinked webroot meant it never ran). With no
+(GH-314, and GH-1146 where a symlinked webroot meant it never ran). The
+installer also removes the 1.5 dump when there are three newer ones. With no
 usable dump the script **refuses and does nothing** — no daemon stopped, no
 table dropped, no directory moved. It prints where it looked and, if candidate
 files were found, why each was rejected.
@@ -104,13 +114,14 @@ is the only residual ambiguity and it is benign by construction.
 `--force`.** A 1.6 dump restored onto 1.5 code is a server that boots to a
 schema page it can never satisfy.
 
-The web-tree backup is checked the same way and for the same reason:
-`configureHttpd()` *replaces* an existing `fog_web_<ver>.BACKUP` with a new one.
-A backup that holds another release, and the backup of a run that stopped, are
-renamed instead, with a name that still matches `fog_web_*.BACKUP`.
-Before GH-2000, a second `installfog.sh` run after a failed upgrade replaced the
-1.5 copy with the 1.6 one under an identical directory name. A backup counts as 1.5
-only if it has `lib/fog/system.class.php` and no `src/Base/System.php`.
+The web-tree backup is checked the same way and for the same reason. The
+directory name carries the version being *installed*, so it does not say what
+the copy holds. A second `installfog.sh` run renames a copy of another release
+after its own version (GH-2000). The backup of a run that stopped gets a dated
+name, and FOG does not delete it (GH-3824). Both names still match
+`fog_web_*.BACKUP`. A server upgraded before that change may hold
+only the 1.6 copy. A backup counts as 1.5 only if it has
+`lib/fog/system.class.php` and no `src/Base/System.php`.
 
 ## Why there is no down-migration, and why nobody should propose one
 
@@ -141,12 +152,10 @@ itself. Check these first, and stop if any is missing.
    `bin/revertfog.sh --list` answers the stronger question of whether it is
    restorable.
 3. **Do not re-run `installfog.sh` after a failed upgrade before reverting.**
-   The second run adds a second dump that is 1.6-era. The database dump is still
-   recoverable — the script picks the newest *usable* one, not simply the
-   newest. The 1.5 web tree is kept too: the second run renames its backup to
-   a name that starts with `fog_web_<1.5 version>`. An installer from before
-   GH-2000 replaced it with the 1.6 tree, and then it has to come back from a
-   1.5 checkout.
+   Each run adds a 1.6-era dump. The script still picks the newest *usable*
+   one, not simply the newest. But a run that succeeds keeps only the 3 most
+   recent dumps, so three more runs can remove the 1.5 one. Nothing else on the
+   server holds that database.
 4. **Keep a 1.5 checkout.** `revertfog.sh` restores data; only 1.5's own
    `installfog.sh` puts 1.5 code back in service.
 5. **Take your own backup as well.** `DB_backup_path` defaults to `/home/`, on

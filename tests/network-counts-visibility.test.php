@@ -93,8 +93,8 @@ $t->check(
 
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkLeaseManager.php');
 $t->check(
-    'hostsByMAC() and hostAddresses() both take the one visibility decision',
-    2 === substr_count($src, '$this->_visibleHostIds()')
+    'hostsByMAC(), hostAddresses() and hostPins() take the one visibility decision',
+    3 === substr_count($src, '$this->_visibleHostIds()')
 );
 $t->check(
     'the decision is private, so nothing overrides it',

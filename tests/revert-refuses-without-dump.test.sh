@@ -23,6 +23,7 @@
 #   F  a folder that cannot be read -> says that, not "no dump"; invokes NOTHING
 #   G  a 1.5-era dump, for real -> restores a web backup that an unfinished
 #                          run marked (#3824)
+#   H  three newer installs -> the 1.5 pair was pruned, and it says so (#3796)
 #
 # Every case runs with a `find` that refuses -printf, as BusyBox find does.
 #
@@ -499,6 +500,48 @@ is "$(cat "$WEBTREE/MARKER" 2>/dev/null)" "restored 1.5 tree" "G2. the 1.5 tree 
 absent "$WEBTREE/.fog-web-incomplete" "G3. the marker is not in the live web folder"
 absent "$WEBTREE/.fog-web-kept" "G3. nor is the one of a kept backup"
 exists "$WEBBAK/.fog-web-incomplete" "G4. the backup keeps it"
+
+# ---------------------------------------------------------------------------
+# H. Three newer versions were installed since, so the installer's own prune
+#    removed the 1.5 pair (#3796). The script says that it found none.
+# ---------------------------------------------------------------------------
+echo "  H. the 1.5 pair is gone after three newer versions"
+PROGDIR="$PROG"
+# Undo case G: the 1.5 copy has its own name again, and no marker.
+rm -rf "$BACKUPS/fog_web_1.6.0-beta.BACKUP" "$WEBBAK/.fog-web-incomplete" "$WEBBAK/.fog-web-kept"
+mv "$WEBBAK" "$BACKUPS/fog_web_1.6.0-beta.BACKUP"
+WEBBAK="$BACKUPS/fog_web_1.6.0-beta.BACKUP"
+eval "$(awk '
+    /^webbackup(marker|kept)=/ { print }
+    /^(pruneInstallBackups|_pruneBackupSet)\(\) \{/ { grab = 1 }
+    grab { print }
+    /^\}$/ { grab = 0 }
+' "$REPO/lib/common/functions.sh")"
+cp "$FIFTEEN" "$WORK/copied-elsewhere.sql"
+touch -d '2026-08-29 01:00:00' "$WEBBAK"
+touch -d '2026-08-30 02:00:00' "$DUMPS/fog_sql_1.6.0-beta_20260830_020000.sql"
+for n in 1 2 3; do
+    mkdir -p "$BACKUPS/fog_web_1.6.$n.BACKUP/src/Base"
+    echo "<?php" > "$BACKUPS/fog_web_1.6.$n.BACKUP/src/Base/System.php"
+    touch -d "2026-09-0$n 01:00:00" "$BACKUPS/fog_web_1.6.$n.BACKUP"
+    mk16 "$DUMPS/fog_sql_1.6.${n}_2026090${n}_010000.sql"
+    touch -d "2026-09-0$n 01:00:00" "$DUMPS/fog_sql_1.6.${n}_2026090${n}_010000.sql"
+done
+error_log="$WORK/prune.log" DB_backup_path="$BACKUPS/" version="1.6.3" pruneInstallBackups >/dev/null
+absent "$FIFTEEN" "H1. the 1.5 dump is gone"
+absent "$WEBBAK" "H2. the 1.5 web copy is gone"
+runrevert --list
+hasnt "$out" "USABLE" "H3. --list calls nothing usable"
+has "$out" "rejected fog_web_1.6.3.BACKUP  -- not a 1.5 tree" "H4. --list says why a web copy is not usable"
+runrevert --yes
+[[ $rc -ne 0 ]] && ok "H5. exits non-zero" || bad "H5. exits non-zero (got $rc)"
+has "$out" "no stored dump is a 1.5-era dump" "H6. says that it found no 1.5 dump"
+has "$out" "keeps only the 3 most recent dumps" "H7. says why it is gone"
+is  "$calls" "" "H8. invoked no external command at all"
+runrevert --dry-run --dump "$WORK/copied-elsewhere.sql"
+is "$rc" "0" "H9. a 1.5 dump that was copied elsewhere still works with --dump"
+has "$out" "SKIP the web tree -- no 1.5-era fog_web_*.BACKUP was found" "H10. says that it found no 1.5 web copy"
+has "$out" "keeps only the 3 most recent web" "H11. says why it is gone"
 
 echo
 echo "  $PASS passed, $FAIL failed"
