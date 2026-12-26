@@ -33,6 +33,7 @@ use FOG\Items\SyncPath;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
+use FOG\Net\NodeCertIssuer;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
@@ -4162,7 +4163,13 @@ abstract class FOGPage extends FOGBase
                     sprintf(
                         '%s: %s',
                         _('Error: Failed to sign the kernel for Secure Boot'),
-                        implode(' ', $output)
+                        str_replace(
+                            "\n",
+                            ' ',
+                            NodeCertIssuer::withoutSudoWarning(
+                                implode("\n", $output)
+                            )
+                        )
                     )
                 );
             }
