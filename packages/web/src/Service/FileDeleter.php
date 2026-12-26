@@ -72,15 +72,7 @@ class FileDeleter extends FOGService
             $log,
             $zzz
         ) = self::getSetting($schedulerkeys);
-        static::$log = sprintf(
-            '%s%s',
-            self::$logpath ?
-            self::$logpath :
-            FOG_LOG_DIR . DS,
-            $log ?
-            $log :
-            'fogfiledeletequeue.log'
-        );
+        static::$log = self::serviceLogFile('FILEDELETEQUEUELOGFILENAME', $log);
         // GH-497: the log used to be deleted here on every start, which threw
         // away the run that led up to a restart -- exactly the one worth
         // reading -- and made `tail -f` useless across a service restart. The

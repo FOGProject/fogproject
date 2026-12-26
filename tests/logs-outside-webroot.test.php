@@ -15,9 +15,9 @@
  *      $webdirdest, except the rm that deletes the old copies;
  *   3. the installer deletes those old copies on upgrade: management/logs,
  *      fog_schema_update_error.log, lib/hooks/*.log and lib/events/*.log;
- *   4. the installer creates $servicelogs/web with mode 2750, so a root
- *      daemon's daily log file carries the web group and no other account
- *      can read it;
+ *   4. the installer creates $servicelogs/web with mode 2750, so each log
+ *      file carries the web group and no other account can read it (a root
+ *      daemon has its own folder, tests/service-log-links.test.php);
  *   5. FOGLogPaths::FOG_SUBDIRS does not name that directory, so the Log
  *      Viewer, which any signed-in account can use, never lists it.
  *
@@ -172,8 +172,8 @@ foreach (array_keys($oldCopies) as $what) {
 }
 if (!$madeDir) {
     $failures[] = "the installer does not chmod 2750 \$servicelogs/$webSub,"
-        . ' so a root daemon that logs first locks the web user out of the'
-        . " day's log, or other accounts can read it";
+        . ' so other accounts can read the web logs, or a log does not carry'
+        . ' the web group';
 }
 
 // The Log Viewer offers every FOG_SUBDIRS entry to any signed-in account.

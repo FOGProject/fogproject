@@ -19,6 +19,7 @@ use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\ServiceLog;
 
 /**
  * The global settings class.
@@ -138,6 +139,17 @@ class Setting extends FOGController
                 }
             }
         }
+        // A service log name (#3924): FOG Settings checks it, and so does
+        // this. The stored value counts only for the same setting, so a
+        // create and a rename onto such a name are checked too.
+        $logName = trim((string)$this->get('name'));
+        self::assertLogFileName(
+            $logName,
+            trim((string)$this->get('value')),
+            null !== $stored && $logName === (string)$stored->get('name')
+                ? (string)$stored->get('value')
+                : null
+        );
         // The new name is trimmed because parent::save() trims every string
         // before it writes: " FOG_DEBUG_SSH_KEYS" is stored as the key name.
         // A stored name was trimmed by that same writer, so it compares as is.
@@ -230,6 +242,39 @@ class Setting extends FOGController
             && (int)$value !== (int)$old
         ) {
             Authorization::assertCanAssignRoles([(int)$value]);
+        }
+    }
+    /**
+     * Refuses a new service log name that is not a plain file name (#3924).
+     *
+     * A service joins the name to its log folder, and most run as root. The
+     * rule goes by the end of the setting name, so it covers each service.
+     * A bad value stored before this check stays: ServiceLog::fileName()
+     * makes the service use its default name.
+     *
+     * @param string      $name  the setting name
+     * @param string      $value the new value, trimmed as it will be stored
+     * @param string|null $old   the stored value, which is not refused; null
+     *                           when there is none
+     *
+     * @throws \InvalidArgumentException code 400 when the name is refused
+     *
+     * @return void
+     */
+    public static function assertLogFileName($name, $value, $old)
+    {
+        // Without regard to case, as in assertRoleSetting().
+        if (preg_match('/LOGFILENAME$/iD', $name)
+            && $value !== $old
+            && !ServiceLog::isFileName($value)
+        ) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('%s must be a plain file name: not empty, not . or .., and with no slash, backslash or control character'),
+                    $name
+                ),
+                400
+            );
         }
     }
     /**

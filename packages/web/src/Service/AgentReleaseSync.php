@@ -123,7 +123,11 @@ class AgentReleaseSync extends FOGService
         if (!is_dir($logdir)) {
             @mkdir($logdir, 0755, true);
         }
-        static::$log = $logdir . ($log ? $log : 'fogagentreleasesync.log');
+        static::$log = self::serviceLogFile(
+            'AGENTRELEASESYNCLOGFILENAME',
+            $log,
+            $logdir
+        );
         static::$dev = $dev ? $dev : '/dev/tty3';
         // An hour. The sleep is the sync interval, so it is also the longest
         // a new release waits before ring 0 can see it.

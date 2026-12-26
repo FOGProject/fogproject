@@ -27,6 +27,7 @@ use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\ServiceLog;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -94,6 +95,13 @@ abstract class FOGService extends FOGBase
      * @var string
      */
     public static $log = '';
+    /**
+     * The log paths and log name settings already reported as unusable, as
+     * keys, so each is reported once in the life of the process.
+     *
+     * @var array
+     */
+    private static $_badLogs = [];
     /**
      * Sleep time
      *
@@ -551,7 +559,9 @@ abstract class FOGService extends FOGBase
         if ('' === (string)$path) {
             return;
         }
-        if (file_exists($path)) {
+        // A log that append() will refuse is not rotated either. That
+        // includes a folder, such as web, whose name is a plain file name.
+        if (ServiceLog::isSafe($path) && is_file($path)) {
             $filesize = (float)self::getFilesize($path);
             $max_size = (float)self::getSetting('SERVICE_LOG_SIZE');
             if (!$max_size) {
@@ -561,19 +571,55 @@ abstract class FOGService extends FOGBase
                 self::rotateLog($path);
             }
         }
-        $fh = fopen($path, 'ab');
-        if (!$fh) {
+        $line = sprintf('[%s] %s', self::getDateTime(), $string);
+        if (ServiceLog::append($path, $line)) {
             return;
         }
-        fwrite(
-            $fh,
-            sprintf(
-                '[%s] %s',
-                self::getDateTime(),
-                $string
-            )
-        );
-        fclose($fh);
+        // Said once for each log, or this would fill the service master log.
+        if (!isset(self::$_badLogs[$path])) {
+            self::$_badLogs[$path] = true;
+            error_log(
+                'The log ' . $path . ' is not written. It must be a regular'
+                . ' file that this service can open, not a link, and for a'
+                . ' service that runs as root its folder must belong to root.'
+            );
+        }
+    }
+    /**
+     * The log file of a service, for its *LOGFILENAME setting (#3924).
+     *
+     * Every service gets its log from here. The setting is a file name and
+     * never a path, so no service joins it to a folder itself. For a value
+     * that is not a plain file name the service uses its default name, and
+     * says so in that log, once for each setting.
+     *
+     * @param string      $setting the setting
+     * @param string|null $value   its stored value
+     * @param string      $dir     the folder, with the separator at the end;
+     *                             '' for FOG's log folder
+     *
+     * @return string
+     */
+    protected static function serviceLogFile($setting, $value, $dir = '')
+    {
+        $name = ServiceLog::fileName($setting, $value);
+        $path = ($dir ?: (self::$logpath ?: rtrim(FOG_LOG_DIR, DS) . DS))
+            . $name;
+        if (!ServiceLog::isFileName($value)
+            && !isset(self::$_badLogs[$setting])
+        ) {
+            self::$_badLogs[$setting] = true;
+            self::wlog(
+                ' * ' . sprintf(
+                    _('%1$s is not a plain file name, so this service logs to %2$s.'),
+                    $setting,
+                    $name
+                ) . "\n",
+                $path
+            );
+        }
+
+        return $path;
     }
     /**
      * Attempts to start the service
@@ -3263,7 +3309,12 @@ abstract class FOGService extends FOGBase
      * their pass names its transfer logs after fogreplicator.log (the
      * transferLog descriptor key). The Log Viewer reads both forms.
      *
-     * @param string $log      the service log file name, e.g. fogreplicator.log
+     * The file stays in the folder of the service log. A node name can hold
+     * a slash, so only its last part is used. The four characters of ".log"
+     * come off the file name, not the path, and a name with nothing left
+     * keeps them (LogViewerManagement::_transferLogs() does the same).
+     *
+     * @param string $log      the service log file, e.g. fogreplicator.log
      * @param string $objType  the item's short class name
      * @param string $name     the item name
      * @param string $nodename the target node name
@@ -3272,10 +3323,13 @@ abstract class FOGService extends FOGBase
      */
     protected static function _transferLogName($log, $objType, $name, $nodename)
     {
-        return rtrim(substr($log, 0, -4), '.')
+        $file = basename($log);
+
+        return substr($log, 0, strlen($log) - strlen($file))
+            . (rtrim(substr($file, 0, -4), '.') ?: $file)
             . ('Image' === $objType ? '' : '.' . strtolower($objType))
             . '.' . basename($name)
-            . '.transfer.' . $nodename . '.log';
+            . '.transfer.' . basename($nodename) . '.log';
     }
     /**
      * Marks an image due for a check on a target node after a file of it was
@@ -3726,14 +3780,29 @@ abstract class FOGService extends FOGBase
         if (is_array($runAs)) {
             // Root made the log, so the account cannot write it. Only this
             // file changes owner: the log directory stays root's, so the
-            // account cannot plant a link there.
+            // account cannot plant a link there, and lchown() follows none.
+            // In a folder of another
+            // account root changes no owner, and the command still runs:
+            // lftp goes on when it cannot open its log, and a lost log must
+            // not stop replication.
             if (is_link($logname)
-                || !@chown($logname, (int)$runAs['uid'])
-                || !@chgrp($logname, (int)$runAs['gid'])
+                || (
+                    ServiceLog::isSafe($logname)
+                    && (
+                        !@lchown($logname, (int)$runAs['uid'])
+                        || !@lchgrp($logname, (int)$runAs['gid'])
+                    )
+                )
             ) {
                 $this->startFailure = self::START_FAILED_LOG;
                 return false;
             }
+        }
+        // proc_open() opens the log itself and follows a link. So a link, or a
+        // log in a folder of another account, is not opened, and the command
+        // still runs. A missing folder fails the start, as it always did.
+        if (is_dir(dirname($log)) && !ServiceLog::isSafe($log)) {
+            $log = '/dev/null';
         }
         $descriptor = [
             0 => ['pipe', 'r'],

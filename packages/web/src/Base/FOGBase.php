@@ -36,6 +36,7 @@ use FOG\Managers\UserPrefManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\OwnedFile;
+use FOG\Util\ServiceLog;
 
 /**
  * FOGBase, the base class for pretty much all of fog.
@@ -1445,15 +1446,12 @@ abstract class FOGBase
                 . DS . $prefix . '_'
                 . $date->format('d-m-Y')
                 . '.log';
-            // Whoever creates the day's file owns it, and file_put_contents
-            // creates 0666 masked by the umask -- 0644 under systemd. A root
-            // daemon that logs first therefore locks the web user out of
-            // today's file even when the DIRECTORY is right. Only the creator
-            // can chmod it, so widen it here, at creation, rather than trying
-            // to repair it from the side that has already been denied.
+            // Whoever creates the day's file owns it, and a new file is 0666
+            // masked by the umask -- 0644 under systemd. Only the creator
+            // can chmod it, so widen it to the group here, at creation, for
+            // a process of the web tier that runs as another account.
             $isNew = !file_exists($log_file_data);
-            file_put_contents($log_file_data, $string."\n", FILE_APPEND);
-            if ($isNew) {
+            if (ServiceLog::append($log_file_data, $string."\n") && $isNew) {
                 @chmod($log_file_data, 0664);
             }
         }
@@ -1473,14 +1471,24 @@ abstract class FOGBase
      * Deliberately NOT in FOGLogPaths::FOG_SUBDIRS. Those directories are
      * offered by the Log Viewer, and these logs are not for every account.
      *
-     * Both tiers write here: the web user, and root for the daemons that boot
-     * this web tree. The installer creates it for the web user, mode 2750, so
-     * a file a root daemon creates carries the web group; the writers widen
-     * the file mode to 0664 to match.
+     * The installer creates it for the web user, mode 2750. A root daemon that
+     * boots this web tree writes the same logs to its own folder, see
+     * ROOT_LOG_PREFIX.
      *
      * @var string
      */
     const WEB_LOG_SUBDIR = 'web';
+    /**
+     * What the name of root's own copy of a log subdirectory starts with.
+     *
+     * The web user owns web/ and faults/, so it can put a symbolic link there,
+     * and a root daemon that appended to a file in them wrote wherever the
+     * link pointed (#3924). So a root process writes to root-web/ and
+     * root-faults/, which the installer creates for root.
+     *
+     * @var string
+     */
+    const ROOT_LOG_PREFIX = 'root-';
     /**
      * The web tree's log directory, when it can be written.
      *
@@ -1493,7 +1501,9 @@ abstract class FOGBase
     /**
      * A subdirectory of FOG_LOG_DIR, when it exists and can be written.
      *
-     * Never created here. The installer creates each one, for the web user
+     * For a root process, root's own one: the name with ROOT_LOG_PREFIX.
+     *
+     * Never created here. The installer creates each one, for its owner
      * and with the right SELinux label: httpd_t may read /opt/fog but not
      * write it, so an unlabeled mkdir would swallow every write.
      *
@@ -1506,7 +1516,8 @@ abstract class FOGBase
         if (!defined('FOG_LOG_DIR')) {
             return '';
         }
-        $dir = rtrim(FOG_LOG_DIR, DS) . DS . $sub;
+        $dir = rtrim(FOG_LOG_DIR, DS) . DS
+            . (ServiceLog::isRoot() ? self::ROOT_LOG_PREFIX : '') . $sub;
         if (!is_dir($dir) || !is_writable($dir)) {
             return '';
         }
@@ -1709,7 +1720,7 @@ abstract class FOGBase
             $file = self::_faultLogPath();
             if ('' !== $file) {
                 self::_rotateFaultLog($file);
-                if (false !== @file_put_contents($file, $stamped, FILE_APPEND)) {
+                if (ServiceLog::append($file, $stamped)) {
                     return;
                 }
             }
@@ -1780,17 +1791,13 @@ abstract class FOGBase
     /**
      * The fault log's path, or '' if there is nowhere to write.
      *
-     * Split by SAPI, into faults-web.log and faults-service.log. This is the
-     * one FOG log directory written by BOTH tiers -- the web user, and root
-     * for the eight daemons -- and a single shared file would be owned by
-     * whichever wrote first. A root-owned file appears the moment any daemon
-     * hits a failed write, and from then on every web-tier fault would fall
-     * silently to error_log(). Silently diverting to a worse destination is
-     * the exact failure this whole path exists to end, so the two writers get
-     * two files instead.
+     * Split by SAPI, into faults-web.log and faults-service.log, so a line
+     * says which tier it came from. A daemon that runs as root writes
+     * faults-service.log in root's own folder (ROOT_LOG_PREFIX), and one that
+     * runs as the web user writes it beside faults-web.log.
      *
      * The directory is never created here. It is the installer's, which gives
-     * it to the web user with the right SELinux label (GH-964: /opt/fog
+     * it to its owner with the right SELinux label (GH-964: /opt/fog
      * inherits usr_t and httpd_t may read it but not write it, so an
      * unlabeled mkdir would produce a directory that looks right and
      * silently swallows every write on an enforcing host).

@@ -14,6 +14,7 @@
 use FOG\Base\FOGCore;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
+use FOG\Util\ServiceLog;
 
 /**
  * Service library
@@ -69,12 +70,18 @@ ini_set('mysqlnd.net_read_timeout', '300');
  */
 define('FOG_MACHINE_REQUEST', true);
 require WEBROOT.'/commons/base.inc.php';
+// The setting names a file, never a path, and a root daemon writes only to a
+// real file in a folder of root (#3924, ServiceLog).
+$service_logname = FOGCore::getSetting('SERVICEMASTERLOGFILENAME');
 $service_logpath = sprintf(
     '/%s/%s',
     trim(FOGCore::getSetting('SERVICE_LOG_PATH'), '/'),
-    FOGCore::getSetting('SERVICEMASTERLOGFILENAME')
+    ServiceLog::fileName('SERVICEMASTERLOGFILENAME', $service_logname)
 );
-if (!is_file($service_logpath)) {
+$service_log_refused = is_file($service_logpath) && !ServiceLog::isSafe($service_logpath) ?
+    $service_logpath :
+    '';
+if (!is_file($service_logpath) || '' !== $service_log_refused) {
     $service_logpath = FOG_LOG_DIR . DS . 'servicemaster.log';
 }
 $service_sleep_time = (int)FOGCore::getSetting('SERVICESLEEPTIME');
@@ -87,14 +94,29 @@ $service_child_pid = 0;
 // the script name and let Service_persist() refine it once it knows.
 $service_name_tag = basename(isset($argv[0]) ? $argv[0] : 'FOGService');
 // Now that the configured path is resolved, send PHP's own error output to
-// the same file the service writes to, so there is one place to look.
-ini_set('error_log', $service_logpath);
+// the same file the service writes to, so there is one place to look. PHP opens
+// that path itself and follows a link, so a path that is not safe is not given
+// to it: the output then goes to stderr, which is the journal.
+ini_set('error_log', ServiceLog::isSafe($service_logpath) ? $service_logpath : '');
 // The plugins are loaded once, at the start. A daemon that starts without
 // them runs without their hooks until somebody restarts it (#3909). So it
 // ends, and systemd or OpenRC starts it again, as when there is no database.
 if (FOGCore::$pluginsUnread) {
     error_log($service_name_tag . ': the list of plugins could not be read. Exiting to start again.');
     exit(1);
+}
+$service_log_shown = ini_get('error_log') ?: 'stderr';
+if (!ServiceLog::isFileName($service_logname)) {
+    error_log(
+        $service_name_tag . ': SERVICEMASTERLOGFILENAME is not a plain file name. The log is '
+        . $service_log_shown . '.'
+    );
+}
+if ('' !== $service_log_refused) {
+    error_log(
+        $service_name_tag . ': ' . $service_log_refused . ' is not used. It is a link, or its folder'
+        . ' does not belong to root. The log is ' . $service_log_shown . '.'
+    );
 }
 // PHP's own log line carries no pid and no service name, and all eight
 // daemons share servicemaster.log -- so a fatal additionally gets an
@@ -130,14 +152,14 @@ function Service_Log_message($logpath, $name, $msg)
     // daemon from inside the very routine meant to explain what went wrong --
     // and under the old @error_reporting(0) it died without a word (#917).
     // Fall back to error_log() so a bad path degrades to journald instead.
-    $logfile = @fopen($logpath, 'a');
-    if ($logfile === false) {
+    if (!ServiceLog::append($logpath, $msg)) {
+        // The error_log path can be the same file, and PHP follows a link
+        // that came there after the start.
+        if (!ServiceLog::isSafe(ini_get('error_log'))) {
+            ini_set('error_log', '');
+        }
         error_log(rtrim($msg));
-        return;
     }
-    fwrite($logfile, $msg);
-    fflush($logfile);
-    fclose($logfile);
 }
 /**
  * Records a fatal error against the daemon and process it killed.

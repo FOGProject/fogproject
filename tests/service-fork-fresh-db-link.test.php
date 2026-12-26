@@ -67,6 +67,12 @@ namespace FOG\Db {
         public static function getLink() { record("connect"); }
     }
 }
+namespace {
+    // The real boot autoloads these two; service_lib.php names its log and
+    // writes to it with them.
+    require ' . var_export($root . '/packages/web/src/Util/SyncPathRules.php', true) . ';
+    require ' . var_export($root . '/packages/web/src/Util/ServiceLog.php', true) . ';
+}
 ');
 
 // The daemon: two children. The first exits, so the supervisor forks a

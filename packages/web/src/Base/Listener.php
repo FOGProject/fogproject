@@ -28,6 +28,8 @@
 
 namespace FOG\Base;
 
+use FOG\Util\ServiceLog;
+
 /**
  * What a hook and an event both are, and nothing else.
  *
@@ -167,15 +169,9 @@ trait Listener
                 self::niceDate()->format('d-m-Y H:i:s'),
                 $txt
             );
-            // Widened at creation, as FOGBase::_writeLogLine() does, so a
-            // file a root daemon creates stays writable by the web user.
+            // Widened at creation, as FOGBase::_writeLogLine() does.
             $isNew = !file_exists($log);
-            file_put_contents(
-                $log,
-                $logtxt,
-                FILE_APPEND | LOCK_EX
-            );
-            if ($isNew) {
+            if (ServiceLog::append($log, $logtxt) && $isNew) {
                 @chmod($log, 0664);
             }
         }
