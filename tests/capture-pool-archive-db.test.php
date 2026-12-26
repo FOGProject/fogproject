@@ -48,8 +48,9 @@ require_once __DIR__ . '/lib/no-rand-wait.php';
 require_once __DIR__ . '/lib/local-disk-ssh.php';
 
 /**
- * The SSH session to the storage node, and what the node can do. As the real
- * one, it does nothing when it is closed, and a refused login leaves it open.
+ * The SSH session to the storage node, and what the node can do. As with the
+ * real one, a question, a look at the image or the upload, and a move need an
+ * open session, and a refused login leaves it open.
  */
 class PoolCaptureSsh extends LocalDiskSsh
 {

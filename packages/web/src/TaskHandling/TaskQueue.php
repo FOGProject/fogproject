@@ -2363,8 +2363,10 @@ class TaskQueue extends TaskingElement
                 ? _('The upload is kept in the capture folder. Nothing was moved or deleted.')
                 /* translators: %s is a folder */
                 : sprintf(_('The upload is kept in %s. Nothing was moved or deleted.'), $this->_uploadFolder($root));
-            // Not every reason ends with a period.
-            throw new \Exception(rtrim($why, '.') . '. ' . $kept, 0, $e);
+            // Not every reason ends with a period. U+3002 is the one of a
+            // Japanese or Chinese text.
+            $stop = preg_match('/[.\x{3002}]$/Du', $why) ? ' ' : '. ';
+            throw new \Exception($why . $stop . $kept, 0, $e);
         }
     }
 
