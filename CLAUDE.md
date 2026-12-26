@@ -378,7 +378,8 @@ early-exit pipe rule.)
 
 ### The `phpstan` check is two passes — run both, unscoped
 
-One check-run named `phpstan`, one job, **two steps**. Run both before pushing:
+One required check named `phpstan`, **two passes on two machines**. Run both
+before pushing:
 
 ```
 vendor/bin/phpstan analyse --memory-limit=2G --no-progress
@@ -387,9 +388,10 @@ vendor/bin/phpstan analyse -c phpstan-tests.neon --memory-limit=2G --no-progress
 
 `phpstan analyse <one file>` is not a smaller version of either. Naming a path
 overrides the config's own `paths`, so a scoped run skips the whole `tests/`
-pass and passes for reasons the real command never touches. The two live in the
-same job on purpose: the ruleset requires the single context `phpstan`, so
-neither pass can be required without the other.
+pass and passes for reasons the real command never touches. In CI each pass is
+one leg of the `phpstan_pass` job. The job `phpstan` holds the required name
+and only reports: it fails unless both legs succeeded, so neither pass can be
+required without the other.
 
 The second pass analyzes `tests/` against `phpstan-tests-baseline.neon`, and
 **that baseline counts occurrences, not lines.** Adding a second use of an

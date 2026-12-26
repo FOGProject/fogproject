@@ -7,8 +7,8 @@
  * fresh run against the corrected tree -- so the current run's suite is
  * testing a tree that is already gone.
  *
- * The guard that stops it is `needs.regen.outputs.pushed != 'true'` on both
- * dependent jobs. It was described in the comment above `suite:` for weeks
+ * The guard that stops it is `needs.regen.outputs.pushed != 'true'` on every
+ * dependent job. It was described in the comment above `suite:` for weeks
  * and never written into the expression, which cost a full suite on
  * essentially every push: the suite started, regen's push superseded the run
  * mid-flight, and everything ran again on the bot's commit. The comment puts
@@ -56,7 +56,8 @@ foreach (preg_split('#\r?\n#', $src) as $line) {
     }
 }
 
-// The two guarded jobs, by the condition they must carry. regen's own `if:`
+// The guarded jobs, by the condition they must carry: the suite, the two
+// phpstan passes (one matrix job) and `phpstan`, which reports them. regen's own `if:`
 // is a multi-line block scalar (`if: >-`) and so is not one of these.
 $guarded = array_values(
     array_filter(
@@ -75,12 +76,12 @@ $results[] = [
 ];
 
 $results[] = [
-    2 === count($guarded),
-    'exactly two jobs hang off regen (suite and phpstan), found '
+    3 === count($guarded),
+    'exactly three jobs hang off regen (suite, phpstan_pass and phpstan), found '
         . count($guarded),
 ];
 
-// THE FIX. Both must actually carry the guard, in the expression rather than
+// THE FIX. All must actually carry the guard, in the expression rather than
 // in the prose above it.
 $withGuard = array_values(
     array_filter(
@@ -95,7 +96,7 @@ $withGuard = array_values(
 );
 $results[] = [
     count($guarded) > 0 && count($withGuard) === count($guarded),
-    "both carry needs.regen.outputs.pushed != 'true', so a regen push "
+    "all carry needs.regen.outputs.pushed != 'true', so a regen push "
         . 'skips this run instead of racing it',
 ];
 
@@ -111,7 +112,7 @@ $withCancelGuard = array_values(
 );
 $results[] = [
     count($guarded) > 0 && count($withCancelGuard) === count($guarded),
-    'both keep !cancelled(), so a skipped or failed regen cannot strand '
+    'all keep !cancelled(), so a skipped or failed regen cannot strand '
         . 'the required contexts',
 ];
 
@@ -134,19 +135,44 @@ $results[] = [
         . '(regen skipped) still runs the suite',
 ];
 
-// Both jobs must still depend on regen at all; the guard reads its output.
+// The jobs must still depend on regen at all; the guard reads its output.
 // `needs` may be the scalar `regen`, a flow list (`[regen, changes]`) or a
 // block list (`- regen` lines) -- the suite and phpstan also need the path
 // filter job `changes`, so the list forms are the normal shape now.
 $results[] = [
-    2 === preg_match_all(
+    3 === preg_match_all(
         '#^\s+needs:\s*(?:regen\s*$'
             . '|\[[^\]\n]*\bregen\b[^\]\n]*\]\s*$'
             . '|\n(?:\s+-\s*[\w-]+\s*\n)*?\s+-\s*regen\s*$)#m',
         $src
     ),
-    'both jobs still declare regen in needs, which is what makes the output '
+    'the jobs still declare regen in needs, which is what makes the output '
         . 'readable',
+];
+
+// `phpstan` holds the required name and only reports the passes. It must run
+// whenever they do, wait for them, and take nothing but `success`: a pass that
+// was skipped or canceled analyzed nothing.
+$job = function ($name) use ($src) {
+    return preg_match('#^  ' . $name . ':\n((?:    .*\n|\s*\n|  \#.*\n)*)#m', $src, $m) ? $m[1] : '';
+};
+$if = function ($text) {
+    return preg_match('#^    if:\s*(.+?)\s*$#m', $text, $m) ? $m[1] : '';
+};
+$results[] = [
+    '' !== $if($job('phpstan')) && $if($job('phpstan')) === $if($job('phpstan_pass')),
+    'phpstan reports on every run that has the passes: the same if',
+];
+$results[] = [
+    1 === preg_match('#^    needs:.*\bphpstan_pass\b#m', $job('phpstan'))
+        && false !== strpos($job('phpstan'), 'RESULT: ${{ needs.phpstan_pass.result }}')
+        && false !== strpos($job('phpstan'), '[ "$RESULT" = success ] || {'),
+    'phpstan fails unless every pass succeeded',
+];
+$results[] = [
+    1 === preg_match('#config: phpstan\.neon$#m', $job('phpstan_pass'))
+        && 1 === preg_match('#config: phpstan-tests\.neon$#m', $job('phpstan_pass')),
+    'the application and tests/ are both analyzed',
 ];
 
 $failed = 0;
