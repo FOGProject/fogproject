@@ -35,10 +35,10 @@ class FirmwareCompliance extends FOGBase
     const BELOW = 'below-minimum';
     const COMPLIANT = 'compliant';
     /**
-     * Starts every firmware text of a state row. Not translated: the row and
-     * its reader can have different languages, and isReport() reads it.
+     * Marks the firmware text of a state row. Not translated: the row and its
+     * reader can have different languages, and isReport() reads it.
      */
-    const REPORT_PREFIX = 'Firmware verification: ';
+    const REPORT_MARKER = '[firmware] ';
 
     private const DECIMAL_SECTIONS = [
         'number' => 1,
@@ -214,7 +214,7 @@ class FirmwareCompliance extends FOGBase
             return $query->fetchAll(\PDO::FETCH_ASSOC);
         } catch (\PDOException $e) {
             // The code runs before the schema step: nobody could set a minimum.
-            if (1146 === (int)($e->errorInfo[1] ?? 0) || '42S02' === (string)$e->getCode()) {
+            if (1146 === (int)($e->errorInfo[1] ?? 0)) {
                 return [];
             }
             // Any other error can hide a minimum, so the caller must stop. The
@@ -269,19 +269,25 @@ class FirmwareCompliance extends FOGBase
             return '';
         }
         $labels = [
-            self::COMPLIANT => _('Compliant'),
-            self::BELOW => _('Below required minimum'),
-            self::UNKNOWN => _('Unknown or outdated inventory'),
-            self::PENDING => _('Verification pending'),
+            self::COMPLIANT => _('Firmware verification: Compliant'),
+            self::BELOW => _('Firmware verification: Below required minimum'),
+            self::UNKNOWN => _('Firmware verification: Unknown or outdated inventory'),
+            self::PENDING => _('Firmware verification: Verification pending'),
         ];
-        $message = self::REPORT_PREFIX . $labels[$status];
+        $message = self::REPORT_MARKER . $labels[$status];
         return '' === $reason ? $message : $message . '. ' . $reason;
     }
 
     /** @return bool Whether a task log text is one that reportMessage() made. */
     public static function isReport(string $text): bool
     {
-        return 0 === strpos($text, self::REPORT_PREFIX);
+        return 0 === strpos($text, self::REPORT_MARKER);
+    }
+
+    /** @return string The text for a person: without the marker, if it has one. */
+    public static function reportText(string $text): string
+    {
+        return self::isReport($text) ? substr($text, strlen(self::REPORT_MARKER)) : $text;
     }
 
     /**

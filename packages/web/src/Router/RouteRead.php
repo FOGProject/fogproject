@@ -1818,7 +1818,7 @@ final class RouteRead extends FOGBase
                         // A firmware verdict names no host, image or state
                         // either. It follows the assembled line.
                         $verdict = $isState && !$completed && FirmwareCompliance::isReport($text)
-                            ? '. ' . $text
+                            ? '. ' . FirmwareCompliance::reportText($text)
                             : '';
                         if ('' !== $text && !$completed && '' === $verdict) {
                             return $text;

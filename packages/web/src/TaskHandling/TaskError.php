@@ -195,19 +195,7 @@ class TaskError extends FOGBase
             // on a bad disk is exactly as worth having in the task's log as a
             // deploy that dies on a bad image, and this is the half of the
             // report that carries no notification consequences.
-            self::_logRow($Task, $type, $text);
-            // Flattened: _record() writes one timestamped line per report and
-            // `tail`ing this file depends on that holding. The row written
-            // just above is where the trace keeps its line breaks.
-            self::_record(
-                sprintf(
-                    'FOG: %s reported by host %s (task %d): %s',
-                    $type,
-                    $label,
-                    (int) $Task->get('id'),
-                    self::_flatten($text)
-                )
-            );
+            self::logReport($Task, $type, $label, $text);
             if (TaskLog::TYPE_ERROR !== $type) {
                 // A warning means FOS carried on. Nothing failed, so nothing
                 // gets told that something did.
@@ -243,12 +231,42 @@ class TaskError extends FOGBase
                 )
             );
         } finally {
-            // In a finally so the two early returns above (a warning, and a
-            // task that is not imaging) answer the same as everything else.
-            // They used to skip the ack and answer with an empty body, which
-            // told a caller apart a MAC with an active task from one without.
+            // In a finally so the early return above (a warning) answers the
+            // same as everything else. It used to skip the ack and answer
+            // with an empty body, which told a caller apart a MAC with an
+            // active task from one without.
             self::_ack();
         }
+    }
+
+    /**
+     * Writes a report where a person finds it: a row in the log of the task,
+     * and a line in fosreports.log.
+     *
+     * TaskQueue calls it too, for a deploy that a firmware minimum refused.
+     *
+     * @param Task   $Task  the task the report is about
+     * @param string $type  a TaskLog type constant
+     * @param string $label the name of its computer (BootToken::label())
+     * @param string $text  the report
+     *
+     * @return void
+     */
+    public static function logReport($Task, $type, $label, $text)
+    {
+        self::_logRow($Task, $type, $text);
+        // Flattened: _record() writes one timestamped line per report and
+        // `tail`ing this file depends on that holding. The row written
+        // just above is where the trace keeps its line breaks.
+        self::_record(
+            sprintf(
+                'FOG: %s reported by host %s (task %d): %s',
+                $type,
+                $label,
+                (int) $Task->get('id'),
+                self::_flatten($text)
+            )
+        );
     }
 
     /**
@@ -291,9 +309,9 @@ class TaskError extends FOGBase
         // Same rule as TaskQueue::_notifyImagingOutcome(): HOST_IMAGE_FAIL
         // is an imaging event, and this endpoint is reachable from a wipe
         // or an inventory task too. Firing it for one of those would be
-        // the defect #1202 just removed, in the other direction. The row
-        // and the log line above are written either way, so the report is
-        // not lost by falling through here.
+        // the defect #1202 just removed, in the other direction. The callers
+        // write the row and the log line (logReport()) before this, for every
+        // task type, so the report is not lost by falling through here.
         //
         // A failed task that is not imaging fires TASK_FAILED instead
         // (ADR 0051 section 6), so HOST_IMAGE_FAIL keeps meaning an

@@ -43,6 +43,7 @@ use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
+use FOG\TaskHandling\TaskError;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
 use FOG\Util\FirmwareObservation;
@@ -419,10 +420,21 @@ $after = static function ($id) use ($events, $rows) {
         array_column($rows("SELECT logText FROM taskLog WHERE taskID = $id AND logType = 'error'"), 0),
     ];
 };
+// The lines of a task in fosreports.log.
+@mkdir(FOG_LOG_DIR . '/' . TaskError::LOG_SUBDIR, 0700, true);
+$reports = static function ($id): array {
+    $file = FOG_LOG_DIR . '/' . TaskError::LOG_SUBDIR . '/' . TaskError::LOG_FILE;
+    return array_values(preg_grep("/\\(task $id\\): /", is_file($file) ? file($file, FILE_IGNORE_NEW_LINES) : []));
+};
+// The number of hosts a session expects.
+$expects = static function ($ms) use ($rows): int {
+    return (int)$rows("SELECT msSessClients FROM multicastSessions WHERE msID = $ms")[0][0];
+};
 $guid = '12345678-1111-2222-aaaa-123456789abc';
 $other->prepare('INSERT INTO hardwareModelFirmwareMinimums (hfmModelID, hfmGuid, hfmVersion, hfmVersionFormat) VALUES (1, ?, ?, ?)')
     ->execute([$guid, '1.2.3', 'triplet']);
 [$ms, $first, $second] = $session(2);
+$other->exec("UPDATE multicastSessions SET msSessClients = 2 WHERE msID = $ms");
 $notJoined = $mc($ms)[0];
 $other->exec("UPDATE hosts JOIN tasks ON taskHostID = hostID SET hostHardwareModelID = 1 WHERE taskID IN ($first, $second)");
 $scan = static function (string $version) use ($guid): string {
@@ -440,7 +452,7 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
     $t->check('required firmware prepares even when automatic updates are off' . $say($prepared),
         '##@VERIFY nofirmware' === $prepared && $notJoined === $mc($ms)[0]
         && [] === MulticastSession::arrivedTaskIDs([$id]));
-    $pending = $other->prepare("SELECT COUNT(*) FROM taskLog WHERE taskID = ? AND logText = 'Firmware verification: Verification pending'");
+    $pending = $other->prepare("SELECT COUNT(*) FROM taskLog WHERE taskID = ? AND logText = '[firmware] Firmware verification: Verification pending'");
     $checkIn($id, false, $request + ['firmware_verification' => 'prepare']);
     $pending->execute([$id]);
     $t->check('retrying preparation records the pending status only once', 1 === (int)$pending->fetchColumn());
@@ -456,6 +468,12 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
         $t->check('the refusal does what follows every failed deploy, once' . $say([$notices, $removed]),
             1 === count($notices[0]) && false !== strpos($notices[0][0][2], '1.2.2')
             && 1 === $notices[1] && 1 === count($notices[2]) && [$hostID] === array_map('intval', $removed));
+        $t->check('no text for a person has the marker of the log', false === strpos((string)json_encode($notices), '[firmware]')
+            && 0 === strpos($notices[2][0], 'Firmware verification: Below required minimum. '));
+        $lines = $reports($id);
+        $t->check('fosreports.log has one line with the host, the task and the reason' . $say($lines), 1 === count($lines)
+            && false !== strpos($lines[0], "FOG: error reported by host mc$hostID (task $id): Firmware verification: Below"));
+        $t->check('the session expects one host less, once' . $say($expects($ms)), 1 === $expects($ms));
         $t->check('the low-version host is refused without joining' . $say($admission),
             0 === strpos($admission, '##@FAIL Firmware for System firmware is 1.2.2') && $notJoined === $mc($ms)[0]);
         $t->check('refusal releases just the low-version host from the session',
@@ -472,7 +490,7 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
             }));
         $t->check('retrying the answer in the same boot does not join twice',
             '##@GO' === $checkIn($id, false, $request + ['firmware_verification' => 'admit']) && 1 === $mc($ms)[0]);
-        $t->check('the committed handoff stores the compliant status', 'Firmware verification: Compliant' ===
+        $t->check('the committed handoff stores the compliant status', '[firmware] Firmware verification: Compliant' ===
             $other->query("SELECT logText FROM taskLog WHERE taskID = $id ORDER BY id DESC LIMIT 1")->fetchColumn());
         $renewed = FirmwareObservation::newBoot(new Task($id), true);
         $t->check('a new boot stops the previous image offer', $renewed !== $token
@@ -495,6 +513,26 @@ $logText = (string)$other->query("SELECT logText FROM taskLog WHERE taskID = $un
 $t->check('a missing required device reports unknown inventory with its GUID', 0 === strpos($refused, '##@FAIL ')
     && false !== strpos($logText, 'Unknown or outdated inventory') && false !== strpos($logText, $guid));
 
+// ------------------------------- PHP stops after the refusal is committed
+
+[$ms, $stopped, $peer] = $session(2);
+$other->exec("UPDATE multicastSessions SET msSessClients = 2 WHERE msID = $ms");
+$stoppedTask = new Task($stopped);
+$stoppedHost = (int)$stoppedTask->get('hostID');
+$other->exec("UPDATE hosts SET hostHardwareModelID = 1 WHERE hostID = $stoppedHost");
+$stoppedToken = FirmwareObservation::newBoot($stoppedTask, true);
+$stoppedRequest = [ReportToken::FIELD => $stoppedToken];
+$checkIn($stopped, false, $stoppedRequest + ['firmware_verification' => 'prepare']);
+FirmwareObservation::record($stopped, $stoppedHost, $stoppedToken, $scan('1.2.2'));
+// Not a list, so the first step after the commit throws and the rest do not run.
+$tftp('stop');
+$out = $checkIn($stopped, false, $stoppedRequest + ['firmware_verification' => 'admit']);
+$tftp();
+$t->check('the steps after the commit did not run' . $say($after($stopped)), 0 === strpos($out, '##@FAIL ')
+    && 6 === $task($stopped)[0] && [[], 0, []] === $after($stopped));
+$t->check('the failed host is out of the session all the same, and is counted once' . $say($expects($ms)),
+    [$peer] === array_map('intval', (new MulticastSession($ms))->getAssociatedTaskIDs()) && 1 === $expects($ms));
+
 // ------------------------------------- a host of a stream that has ended
 
 [$ms, $back] = $session(1);
@@ -516,9 +554,26 @@ $t->check('nor can a host of an ended stream while the next one transfers' . $sa
 $other->exec("UPDATE multicastSessions SET msSenderPID = 0 WHERE msID = $ms");
 [$out, $token] = $boot($back, 'prepare');
 $t->check('a host of an ended stream prepares for the next one' . $say($out), '##@VERIFY nofirmware' === $out && 1 === $mc($ms)[0]);
+$checkedIn = $rows("SELECT taskCheckIn FROM tasks WHERE taskID = $back")[0][0];
+$t->check('it keeps its stage and its check-in time' . $say($checkedIn), [3, 0, 0, 2] === $task($back) && '2026-01-01 10:00:00' === $checkedIn);
 FirmwareObservation::record($back, $backHost, $token, $scan('1.2.3'));
+// The next stream starts to transfer while this host verifies.
+$other->exec("UPDATE multicastSessions SET msSenderPID = 7 WHERE msID = $ms");
+[$out] = $boot($back, 'admit', $token);
+$t->check('it does not join a stream that transfers by then' . $say($out), false !== strpos($out, 'cannot rejoin') && 1 === $mc($ms)[0]);
+$other->exec("UPDATE multicastSessions SET msSenderPID = 0 WHERE msID = $ms");
 [$out] = $boot($back, 'admit', $token);
 $t->check('and joins it' . $say($out), '##@GO' === $out && 2 === $mc($ms)[0] && 2 === $task($back)[3]);
+// The whole session is Complete when the host comes back.
+$other->exec("UPDATE multicastSessions SET msState = 4, msClients = 0, msCompleteDateTime = '2026-01-01 11:00:00' WHERE msID = $ms");
+[$out] = $boot($back, 'prepare');
+$t->check('a host that joined after the end of a Complete session is refused' . $say($out), 0 === strpos($out, '##@FAIL ') && 4 === $mc($ms)[1]);
+$other->exec($joined);
+[$out, $token] = $boot($back, 'prepare');
+$t->check('a host of a Complete session prepares' . $say($out), '##@VERIFY nofirmware' === $out && [0, 4] === $mc($ms));
+FirmwareObservation::record($back, $backHost, $token, $scan('1.2.3'));
+[$out] = $boot($back, 'admit', $token);
+$t->check('and its admission starts the session again' . $say($out), '##@GO' === $out && [1, 3] === $mc($ms) && 2 === $task($back)[3]);
 $other->exec('ALTER TABLE tasks RENAME COLUMN taskFirmwareVerification TO away');
 [$out] = $boot($back, 'admit', $token);
 $other->exec('ALTER TABLE tasks RENAME COLUMN away TO taskFirmwareVerification');

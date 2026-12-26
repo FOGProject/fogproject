@@ -679,9 +679,7 @@ try {
         );
     }
 } catch (\PDOException $e) {
-    // Its text holds the statement and the database's own words.
-    FOGCore::logFault('hostinfo: ' . $e->getMessage());
-    echo Initiator::e(_('The server could not read its database. Try again.'));
+    echo Initiator::e(FOGCore::databaseFault('hostinfo', $e));
     exit(1);
 } catch (\Exception $e) {
     echo Initiator::e($e->getMessage());

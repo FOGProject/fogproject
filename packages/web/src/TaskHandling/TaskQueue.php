@@ -348,23 +348,25 @@ class TaskQueue extends TaskingElement
             'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
             'firmwareStage' => FirmwareApproval::STAGE_RUNNING
         ];
-        if (null !== $prepare && !$this->_multicastSession()->takesHosts()) {
-            throw new \RuntimeException('##@FAIL ' . _('The multicast session is no longer accepting participants.'));
-        }
         if (FirmwareApproval::STAGE_JOINED === $stage) {
             if (null === $prepare) {
                 return '##@GO nofirmware';
             }
             // The exception of checkIn(): a host of a stream that has ended
-            // gets in until the next one transfers.
+            // gets in until the next one transfers. The session can be
+            // Complete, so this comes before takesHosts(). The stage and the
+            // check-in time stay, because checkIn() asks the same at admit.
             $Session = $this->_multicastSession();
             if (!$Session->isFromEarlierStream($this->Task) || $Session->isTransferring()) {
                 throw new \RuntimeException('##@FAIL ' . _('This computer has already joined the multicast session.'));
             }
-            if (!$this->Task->saveLive($start, $prepare)) {
+            if (!$this->Task->saveLive(['stateID' => self::getProgressState()], $prepare)) {
                 throw $this->_taskEnded();
             }
             return '##@VERIFY nofirmware';
+        }
+        if (null !== $prepare && !$this->_multicastSession()->takesHosts()) {
+            throw new \RuntimeException('##@FAIL ' . _('The multicast session is no longer accepting participants.'));
         }
         if (!FirmwareApproval::isFirmwareFirst($this->Task)) {
             if (null === $prepare) {
@@ -971,12 +973,9 @@ class TaskQueue extends TaskingElement
                 Audit::markOutcome(Audit::FAILED, $reason);
                 $this->_endFirmwareRefusal($report, $reason, '' === $firmwareRefusal ? $reason : $firmwareRefusal);
             }
-            if ($e instanceof \PDOException) {
-                // Its text holds the statement and the database's own words.
-                self::logFault('check-in: ' . $e->getMessage());
-                $e = new \Exception(_('The server could not read its database. Try again.'));
-            }
-            echo \Initiator::e($e->getMessage());
+            echo \Initiator::e(
+                $e instanceof \PDOException ? self::databaseFault('check-in', $e) : $e->getMessage()
+            );
         }
     }
 
@@ -1002,6 +1001,10 @@ class TaskQueue extends TaskingElement
                     throw new \RuntimeException('Could not record the firmware refusal.');
                 }
                 FirmwareObservation::refuse((int)$this->Task->get('id'), $hash, $answer);
+                // Here, so that a stop after the commit leaves no failed host
+                // in the session. afterFailure() then finds nothing to leave,
+                // so the session counts the host once.
+                $this->Task->leaveMulticastSession();
             });
         } catch (\PDOException $e) {
             Outbox::notSaved($e, _('The firmware refusal could not be recorded.'));
@@ -1015,8 +1018,10 @@ class TaskQueue extends TaskingElement
         // TaskError takes none of these steps.
         try {
             UbootTftpSync::remove($this->Task->getHost());
-            TaskError::_logRow($this->Task, TaskLog::TYPE_ERROR, $reason);
-            TaskError::afterFailure($this->Task, BootToken::label($this->Task, self::$Host), $reason);
+            $label = BootToken::label($this->Task, self::$Host);
+            $text = FirmwareCompliance::reportText($reason);
+            TaskError::logReport($this->Task, TaskLog::TYPE_ERROR, $label, $text);
+            TaskError::afterFailure($this->Task, $label, $text);
         } catch (\Throwable $e) {
             self::logFault('The steps after a firmware refusal did not finish: ' . $e->getMessage());
         }
@@ -3361,7 +3366,7 @@ class TaskQueue extends TaskingElement
         $generation = $deployment['generation'];
         $text = sprintf($archived ? _('Archived generation %d') : _('Current generation %d'), $generation);
         if ('' !== $deployment['message']) {
-            $text .= '. ' . $deployment['message'];
+            $text .= '. ' . FirmwareCompliance::reportText($deployment['message']);
         }
         $history = TaskLog::recordState(
             $this->Task,

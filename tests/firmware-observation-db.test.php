@@ -164,6 +164,29 @@ $t->check('only the new final scan provides a compliant verdict for the renewed 
     FirmwareObservation::record(11, 1, $renewed, $scan($postUpdate))
     && '1.2.4' === (FirmwareObservation::forAttempt(11, 1, $renewed)['devices'][0]['version'] ?? null)
     && FirmwareCompliance::COMPLIANT === $statusFor($renewed) && FirmwareCompliance::UNKNOWN === $statusFor($token));
+// A second deploy in the same boot keeps the token.
+$logged = 0;
+$again = static function () use ($renewed, &$logged): bool {
+    return FirmwareObservation::prepare(11, 1, $renewed, static function () use (&$logged): void {
+        $logged++;
+    });
+};
+$admitted = static function () use ($renewed): bool {
+    return true === FirmwareObservation::withAdmission(11, 1, $renewed, static function (): bool {
+        return true;
+    });
+};
+$t->check('a repeated prepare keeps the stored scan and is not logged again',
+    $again() && 0 === $logged &&FirmwareCompliance::COMPLIANT === $statusFor($renewed));
+$t->check('the attempt is admitted', FirmwareCompliance::COMPLIANT === FirmwareObservation::admit(11, 1, $renewed, $requirements)['status'] && $admitted());
+$t->check('a prepare after the admission starts a new attempt without it',
+    $again() && 1 === $logged &&!$admitted() && FirmwareCompliance::PENDING === $statusFor($renewed));
+$t->check('a repeat of that prepare after a lost answer changes nothing',
+    $again() && 1 === $logged &&!$admitted() && FirmwareCompliance::PENDING === $statusFor($renewed));
+$t->check('its scan alone admits nothing',
+    FirmwareObservation::record(11, 1, $renewed, $scan($postUpdate)) && $again() && 1 === $logged &&!$admitted());
+$t->check('and the new attempt is admitted on its own scan',
+    FirmwareCompliance::COMPLIANT === FirmwareObservation::admit(11, 1, $renewed, $requirements)['status'] && $admitted());
 $fileHosts = [];
 $t->check('the native task manager cancels the deployment', (new TaskManager())->cancelTaskRows([11], $fileHosts));
 $t->check('a canceled task cannot be prepared, recorded or read as evidence',

@@ -63,7 +63,10 @@ class FirmwareObservation extends FOGBase
             if (null === $attempt) {
                 return false;
             }
-            if (null === $attempt['observation']) {
+            // An admitted attempt is over: this is a second deploy in the same
+            // boot. A repeat after a lost answer is not admitted yet, and
+            // keeps what it has.
+            if (null === $attempt['observation'] || true === ($attempt['observation']['admitted'] ?? false)) {
                 self::_save($taskID, $attempt['hash'], null);
                 if (null !== $onPrepared) {
                     $onPrepared();
