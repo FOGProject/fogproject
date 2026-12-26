@@ -103,11 +103,12 @@ S2-R08 and the sweep assertions in S2-R06 and S2-R11 belong to the separate swee
 | S2-R07 | Placement change, worker failure or worker reap on an unavailable root | Preserve the worker slot and parent checks. Discard stale output and keep previous valid references. |
 | S2-R08 | Partial inventory and unavailable, moving or held references during sweep | Cleanup waits until the root and owner inventory are proven. |
 | S2-R09 | Archive deployment and holds after Current moves to another pool | Deploy from the pinned archive source and preserve the hold until normal release. Retain existing archive evidence and rerun affected coverage if shared paths change. |
-| S2-R10 | Native LAB verification and indexing on independent pools | Qualify changed paths on the existing LAB pair, record the exact revision and CI, and preserve the baseline and PXE entries. |
+| S2-R10 | Verify the same image and generation concurrently on LAB-MASTER and LAB-NODE, each with its own assigned pool. Exercise publication, indexing, and an unavailable pool. | Both nodes hash without the image-files lock. Main and node use the same lock name and hold it only for the final placement and generation check and publication. Only a result accepted in the current pass permits indexing. An unavailable pool retains the request and starts no index. Preserve the LAB baseline and PXE entries. |
 | S2-R11 | Queue an imaging-engine change through the engine job path and serve verification and indexing while the job is active. Exercise sweep separately once it is in scope. | The job owns the image through its active states. No verification result, index work or sweep touches that image, and unrelated images continue. |
 
 Extend the existing ImageVerify, StoragePaths, imaging-engine, chunker and archive regression suites. Preserve the signed Step 1 operation, the legacy size and hash endpoints, and the prior native installer, long-running hash and archive evidence. Publish Step 2 in a separate draft after approval.
 
+S2-R10 passed on LAB-MASTER and LAB-NODE on the runtime from `5f24a5cfa` in #3908. Both workers hashed the same image and generation on their assigned pools while the shared file lock was free. The observed publication lock windows were 40 ms on LAB-MASTER and 111 ms on LAB-NODE. The paired test checked the current-pass index launch, the disabled-pool request, and contention between the main database and the node view schema. The per-node placement and native index guard suites passed separately, with 20 and 42 checks per machine. Existing native chunker results for unaffected paths are retained.
 
 ## Phase 5 follow-up
 
