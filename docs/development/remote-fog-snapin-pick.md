@@ -22,13 +22,16 @@ the installer leaves it alone. It goes when it is empty after a job.
 
 The child refuses a file that does not fit in the free space. It verifies the
 size and SHA-512, and links the file at its final name without replacing an
-existing path. Then it compares that name with the file it verified, and
-removes the name when they differ. The file belongs to the storage account.
+existing path. Then it compares that name with the file it verified. When they
+differ, the pick fails. The child removes the name only when it is the staged
+file: a file that another upload put there stays. The file belongs to the
+storage account.
 
 A link records the pairing, source Snapin ID, source name, verified hash and
-local Snapin ID. An unchanged repeat names the local Snapin. The list says when
-the name or the file changed on the remote server. A source change or
-destination conflict needs operator review. Removing the pairing removes
+local Snapin ID. The list names the local Snapin of a pick, to an operator with
+`snapin.view` only, and offers no second pick. When the name or the file changed
+on the remote server, the list says so: delete the local Snapin to pick it
+again. A destination conflict needs operator review. Removing the pairing removes
 the link, leaving the local Snapin available for separate administration.
 
 The imported Snapin starts disabled and unshared. Local replication defaults

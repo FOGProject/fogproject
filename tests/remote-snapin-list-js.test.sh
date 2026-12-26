@@ -84,8 +84,8 @@ const pick = (id, name, hash, more) => Object.assign({
 const answer = {
   next: null, groups: [{id: 1, name: 'g'}],
   data: [entry(1, 'New', 'a'), entry(2, 'Same', 'b'), entry(3, 'Name now', 'c'), entry(4, 'File', 'now'),
-    entry(5, 'Broken', 'e'), entry(6, 'Busy', 'f')],
-  picks: [pick(2, 'Same', 'b'), pick(3, 'Name then', 'c'), pick(4, 'File', 'then'),
+    entry(5, 'Broken', 'e'), entry(6, 'Busy', 'f'), entry(7, 'Hidden', 'g')],
+  picks: [pick(7, 'Hidden', 'g', {sName: ''}), pick(2, 'Same', 'b'), pick(3, 'Name then', 'c'), pick(4, 'File', 'then'),
     pick(5, 'Broken', 'then', {rspState: 'failed', rspLocalID: null, sName: null, rspMessage: 'No <i>space</i>'}),
     pick(6, 'Busy', 'f', {rspState: 'running', rspLocalID: null, sName: null})]
 };
@@ -96,14 +96,16 @@ new window.Function('$', 't', 'get', 'size', 'snapinDialog', source.slice(start,
 const cell = (id, column) => $('#card tbody tr').eq(id - 1).children().eq(column);
 const local = id => cell(id, 3), button = id => cell(id, 4).find('button');
 const checks = {
-  'every snapin has one row of five cells': $('#card tbody tr').length === 6
+  'every snapin has one row of five cells': $('#card tbody tr').length === 7
     && $('#card tbody tr').get().every(tr => tr.children.length === 5),
   'a snapin that is not picked offers the button': local(1).text() === '' && button(1).length === 1 && !button(1).prop('disabled'),
   'an unchanged pick names the local snapin with a link': local(2).text() === 'snapin-pick-complete <b>Local 2</b>'
     && local(2).find('a').attr('href') === '../management/index.php?node=snapin&sub=edit&id=102',
   'an unchanged pick has no button': button(2).length === 0,
-  'a changed name says so': local(3).text().indexOf('snapin-pick-changed') === 0,
-  'a changed file says so': local(4).text().indexOf('snapin-pick-changed') === 0,
+  'a changed name says so, with no button': local(3).text().indexOf('snapin-pick-changed') === 0 && button(3).length === 0,
+  'a changed file says so, with no button': local(4).text().indexOf('snapin-pick-changed') === 0 && button(4).length === 0,
+  'a pick with no name of its local snapin has no link': local(7).text() === 'snapin-pick-complete' && local(7).find('a').length === 0
+    && button(7).length === 0,
   'a failed pick shows its reason and offers the button': local(5).text() === 'snapin-pick-failed: No <i>space</i>'
     && !button(5).prop('disabled') && local(5).find('a').length === 0,
   'a running pick has a disabled button': local(6).text() === 'snapin-pick-running' && button(6).prop('disabled'),

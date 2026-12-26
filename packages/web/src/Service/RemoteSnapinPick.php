@@ -90,10 +90,19 @@ final class RemoteSnapinPick extends FOGBase
             . ' FROM remoteSnapins LEFT JOIN snapins ON sID=rspLocalID WHERE rspServerID=?',
             [$peer]
         );
-        return array_values(array_filter($rows, static function (array $row): bool {
+        $rows = array_values(array_filter($rows, static function (array $row): bool {
             return Authorization::objectInScope('storagegroup', (int)$row['rspGroupID'])
                 && (!$row['rspLocalID'] || Authorization::objectInScope('snapin', (int)$row['rspLocalID']));
         }));
+        // The current name of a local snapin is for a user who can view it.
+        // One check for the list, so a refusal is one audit row.
+        if (array_filter(array_column($rows, 'sName')) && Authorization::refuses('snapin.view')) {
+            foreach ($rows as &$row) {
+                $row['sName'] = '';
+            }
+            unset($row);
+        }
+        return $rows;
     }
 
     private static function settings(array $input): array
@@ -187,7 +196,7 @@ final class RemoteSnapinPick extends FOGBase
             $link = RemotePull::rows('SELECT * FROM remoteSnapins WHERE rspServerID=? AND rspSourceID=? FOR UPDATE', [$peer, $source])[0] ?? null;
             if ($link && $link['rspState'] !== 'failed') {
                 if ($link['rspSourceName'] !== $entry['name'] || $link['rspHash'] !== $entry['sha512']) {
-                    throw new \RuntimeException(_('The source has a different name or file. Review the existing pick.'), 409);
+                    throw new \RuntimeException(_('Changed on the remote server. Delete the local snapin to pick it again.'), 409);
                 }
                 if (!Authorization::objectInScope('storagegroup', (int)$link['rspGroupID'])
                     || ($link['rspLocalID'] && !Authorization::objectInScope('snapin', (int)$link['rspLocalID']))

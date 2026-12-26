@@ -59,8 +59,8 @@ register_shutdown_function(static function () use ($root): void {
 });
 $stage = $root . '/snapins/.fog-snapin-pick';
 // The real child, without setpriv. $root/child.json changes what it sees:
-// "free" bytes, its "uid", and "swap": another file takes the staging name just
-// before the link.
+// "free" bytes, its "uid", "swap": another file takes the staging name just
+// before the link, and "upload": another file takes the final name after it.
 file_put_contents($root . '/child.php', '<?php
 require ' . var_export(dirname(__DIR__) . '/packages/service/FOGSyncReplicator/imagepull.php', true) . ';
 $set = json_decode((string)@file_get_contents(__DIR__ . "/child.json"), true) ?: [];
@@ -76,6 +76,14 @@ if (isset($set["swap"])) {
         unlink($from);
         file_put_contents($from, "planted");
         return link($from, $to);
+    };
+}
+if (isset($set["upload"])) {
+    $child->link = function ($from, $to) {
+        $linked = link($from, $to);
+        unlink($to);
+        file_put_contents($to, "uploaded");
+        return $linked;
     };
 }
 exit($child->run());
@@ -326,6 +334,12 @@ $pick('Swaplate');
 RemoteSnapinPick::runOne();
 $test->check('a swap between the check and the link: the published name is compared and removed',
     !file_exists($file('Swaplate')) && 0 === $snapins('Swaplate') && 'failed' === $row()[0]);
+$childSees(['upload' => true]);
+$pick('Uploaded');
+RemoteSnapinPick::runOne();
+$test->check('an upload that takes the name just after the link keeps its file, and the pick fails',
+    'uploaded' === @file_get_contents($file('Uploaded')) && 0 === $snapins('Uploaded') && 'failed' === $row()[0]
+    && false !== strpos($row()[1], 'Another file took the name'));
 $childSees([]);
 symlink($outside, $stage);
 $part = $pick('Linkdir') . '.part';
@@ -510,9 +524,23 @@ $test->check('a name with a control character is refused at the request, with th
 // 11. What the page needs to compare, and the three refusals of a source.
 $pick('Compared');
 RemoteSnapinPick::runOne();
+$pdo->exec("UPDATE snapins SET sName='Renamed here' WHERE sName='Compared'");
+$status = RemoteSnapinPick::status(2)[0];
+$test->check('a user without snapin.view gets no name of the local snapin', '' === $status['sName']
+    && false === strpos(json_encode($status), 'Renamed here') && 'complete' === $status['rspState']);
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'snapin.view')");
+Authorization::resetCache();
 $status = RemoteSnapinPick::status(2)[0];
 $test->check('the list has the picked name, the hash and the local snapin', $wire['name'] === $status['rspSourceName']
-    && $wire['sha512'] === $status['rspHash'] && 'Compared' === $status['sName'] && (int)$status['rspLocalID'] > 0);
+    && $wire['sha512'] === $status['rspHash'] && 'Renamed here' === $status['sName'] && (int)$status['rspLocalID'] > 0);
+$was = $wire['name'];
+$wire['name'] = 'Changed there';
+$message = $refusal(static fn () => $submit(2, ['sourceName' => 'Changed there', 'name' => 'Again', 'file' => 'again.bin']));
+$wire['name'] = $was;
+$page = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/RemoteServerManagement.php');
+$test->check('a pick of a changed source says what to do, in the words of the page',
+    'Changed on the remote server. Delete the local snapin to pick it again.' === $message
+    && false !== strpos($page, "'snapin-pick-changed' => _('$message')"));
 foreach ([401 => 'snapintransfer.pull', 403 => 'snapintransfer.pull', 404 => 'too old'] as $code => $want) {
     $control->status = $code;
     $message = $refusal(static fn () => RemoteSnapinPick::catalog(2, 0));

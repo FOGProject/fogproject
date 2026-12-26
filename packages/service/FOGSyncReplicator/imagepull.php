@@ -2353,9 +2353,17 @@ class ImagePullChild
         }
         // The name must be the file whose bytes were checked: the open one.
         clearstatcache();
-        if (!self::_sameFile(fstat($fh), @lstat($dest))) {
-            @unlink($dest);
-            return $this->_fail('', 'Another file was put in place of the checked file, so it was removed');
+        $there = @lstat($dest);
+        if (!self::_sameFile(fstat($fh), $there)) {
+            // The link made it from a changed temporary file: it goes. A
+            // symlink counts too. Any other file is an upload that took the
+            // name after the link, and it stays.
+            $from = @lstat($part);
+            if ($there && $from && $there['dev'] === $from['dev'] && $there['ino'] === $from['ino']) {
+                @unlink($dest);
+                return $this->_fail('', 'Another file was put in place of the checked file, so it was removed');
+            }
+            return $this->_fail('', 'Another file took the name while the checked file was put in place');
         }
         $this->_send(['published' => true]);
         // The open file stays the proof until the daemon ends the job.

@@ -1034,8 +1034,9 @@ class Snapin extends FOGController
      * at this place is refused with DuplicateKey, by the same rule as
      * uploadAndCreate() (row 22, fileNamedAtLocation()). Every name is
      * checked before the node is called, so one refused file means nothing
-     * is written. A file at that name that no snapin row names is
-     * overwritten.
+     * is written. Each name is checked again just before its transfer. A
+     * refusal there is as any failed transfer: the files before it stay. A
+     * file at that name that no snapin row names is overwritten.
      *
      * @param StorageNode $StorageNode The destination node
      * @param array       $filesArray  $_FILES['snapinfiles']
@@ -1131,7 +1132,13 @@ class Snapin extends FOGController
                     trim($rdir, '/'),
                     $t['basename']
                 );
-                if (self::$FOGSSH->exists($dest)) {
+                $there = self::$FOGSSH->exists($dest);
+                // The same check again: a remote pick or a create can take
+                // the name while the files before this one upload (#3089).
+                if (self::fileNamedAtLocation($t['basename'], $storagegroup, $StorageNode)) {
+                    throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['snapinfiles']);
+                }
+                if ($there) {
                     // See uploadAndCreate above -- non-recursive
                     // removal only (035 / 2.3.1).
                     if (!self::$FOGSSH->unlinkFile($dest)) {

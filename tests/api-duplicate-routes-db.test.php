@@ -144,6 +144,7 @@ class DupFakeSsh
             wsafePdo((string)getenv('SNAP_REAL_DB'))
                 ->prepare("INSERT INTO `snapins` (`sName`, `sFilePath`, `sArgs`) VALUES (?, ?, '')")
                 ->execute([$this->race['name'], $this->race['file']]);
+            $this->race = null;
         }
 
         return true;
@@ -676,6 +677,22 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
         "$label uploadsnapinfiles: it replaces the old bytes and leaves the snapin's file",
         ['/opt/fog/snapin/' . $owned => 'OWNER-BYTES', '/opt/fog/snapin/' . $free => 'NEW-FREE'] === $getFiles()
     );
+
+    // A snapin takes the second name while the first file uploads (a remote
+    // pick, #3089): 409, its file stays, and so does the first upload.
+    $picked = $random('picked-') . '.bin';
+    $setFiles($start + ['/opt/fog/snapin/' . $picked => 'PICKED-BYTES']);
+    $race = ['SNAP_DUP_RACE' => json_encode(['name' => $random('pick-'), 'file' => $picked])];
+    $r = $uploadFiles($prefix, 1, [$free => 'NEW-FREE', $picked => 'NEW-BYTES'], $race);
+    $body = json_decode($r['body'], true) ?: [];
+    $t->check(
+        "$label uploadsnapinfiles: a name taken during the upload answers 409 for snapinfiles [" . $r['status'] . ']',
+        409 === $r['status'] && ['snapinfiles'] === $fieldsOf($body)
+    );
+    $files = $getFiles();
+    $t->check("$label uploadsnapinfiles: the file of that name keeps its bytes", 'PICKED-BYTES' === ($files['/opt/fog/snapin/' . $picked] ?? ''));
+    $t->check("$label uploadsnapinfiles: the file before it stays uploaded", 'NEW-FREE' === ($files['/opt/fog/snapin/' . $free] ?? ''));
+    $pdo->exec('DELETE FROM `snapins` WHERE `sID` <> 77');
 
     // Another group at the same place (same node address and snapin path):
     // the same 409. At another place: allowed.

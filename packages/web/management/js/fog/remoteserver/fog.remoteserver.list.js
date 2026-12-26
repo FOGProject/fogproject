@@ -549,11 +549,13 @@
         $('<td>').text(size(entry.size)).appendTo(row);
         $('<td class="text-break">').text(entry.sha512).appendTo(row);
         var local = $('<td>').text(pick ? t('snapin-pick-' + (changed ? 'changed' : pick.rspState)) + (pick.rspMessage ? ': ' + pick.rspMessage : '') : '').appendTo(row);
-        if (done) {
+        // The server sends no name to a user who may not view snapins.
+        if (done && pick.sName) {
           local.append(' ', $('<a>').attr('href', '../management/index.php?node=snapin&sub=edit&id=' + encodeURIComponent(pick.rspLocalID)).text(pick.sName));
         }
-        // An unchanged repeat has nothing to pick.
-        if (done && !changed) {
+        // One local snapin for each remote snapin: only its delete allows
+        // another pick.
+        if (done) {
           $('<td>').appendTo(row);
           table.find('tbody').append(row);
           return;

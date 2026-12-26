@@ -301,7 +301,7 @@ class RemoteServerManagement extends FOGPage
                     'snapin-pick-cleanup' => _('Finishing'),
                     'snapin-pick-complete' => _('Picked'),
                     'snapin-pick-failed' => _('Failed'),
-                    'snapin-pick-changed' => _('Changed on the remote server'),
+                    'snapin-pick-changed' => _('Changed on the remote server. Delete the local snapin to pick it again.'),
                     'may-pull-group' => self::mayPost('remoteserver', 'pullgroup')
                         && Authorization::can('group.create')
                         && Authorization::can('host.create') ? '1' : '',
