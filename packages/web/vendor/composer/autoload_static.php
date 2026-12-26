@@ -661,6 +661,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\FirmwareApproval' => __DIR__ . '/../..' . '/src/Util/FirmwareApproval.php',
         'FOG\\Util\\FirmwareCompliance' => __DIR__ . '/../..' . '/src/Util/FirmwareCompliance.php',
         'FOG\\Util\\FirmwareHold' => __DIR__ . '/../..' . '/src/Util/FirmwareHold.php',
+        'FOG\\Util\\FirmwareObservation' => __DIR__ . '/../..' . '/src/Util/FirmwareObservation.php',
         'FOG\\Util\\FosScriptImport' => __DIR__ . '/../..' . '/src/Util/FosScriptImport.php',
         'FOG\\Util\\FosScriptStore' => __DIR__ . '/../..' . '/src/Util/FosScriptStore.php',
         'FOG\\Util\\HardwareCatalogJson' => __DIR__ . '/../..' . '/src/Util/HardwareCatalogJson.php',
