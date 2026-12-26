@@ -135,6 +135,8 @@ the machine's own notes.
   regenerates the SSL cert
 - Use this after editing in the git repo to deploy and test changes live
 - Usage: `copybacktrunk.sh "" "" "1.6"`
+- The FOG services that run as root do not load this deploy (ADR 0065). After a
+  change that they use, run `sudo bin/fog-service-code.sh` too
 
 **`CopyToSVN/copytosvn.sh`** — Web → Git (pull live edits back)
 - rsync's the webroot → `~/fogproject/packages/web/`
