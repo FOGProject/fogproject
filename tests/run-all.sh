@@ -39,16 +39,35 @@
 #     database.
 #
 # Results print as each test finishes, so their order varies from run to run.
-# The failure output and the totals come at the end, in file order.
+# The failure output and the totals come at the end.
 #
 # FOG_TEST_JOBS=1 runs everything serially, for when a failure looks like two
 # tests interfering with each other.
 #
+# FOG_TEST_PART=2/4 runs the second of four parts, for a CI that splits the
+# suite over several machines. Every test is in exactly one part, whatever the
+# number of parts is. tests/timings.txt only decides WHICH part: the parts get
+# about the same work, and each serial chain about the same length. A test that
+# the file does not name counts as short, so a new test needs no edit there,
+# and an old number costs balance, never coverage.
+# tests/run-all-parts.test.sh pins that. FOG_TEST_LIST=1 prints the tests of
+# the run, one path on each line, and runs nothing.
+#
 # Usage: sh tests/run-all.sh [test ...]
 # With no argument it runs every test in this directory. With arguments it runs
-# exactly those paths, in the order given. A relative path is relative to the
-# current directory.
+# exactly those paths. A relative path is relative to the current directory.
+# The tests that take longest start first, so that no long one runs alone at
+# the end.
 # Exit status 0 = every test passed or skipped, 1 = at least one failed.
+
+# The clock in milliseconds. A date without %N (BusyBox) counts whole seconds.
+millis() {
+    now=$(date +%s%3N)
+    case $now in
+        *[!0-9]*) echo "$(date +%s)000" ;;
+        *) echo "$now" ;;
+    esac
+}
 
 # Internal: one test, run by a worker. Writes the test's output and exit status
 # to the results directory and prints its one-line result.
@@ -85,10 +104,10 @@ if [ "$1" = '--one' ]; then
     # Output is captured rather than streamed so a passing test contributes one
     # line instead of its own chatter; a failing one gets its output replayed in
     # full at the end, which is when it is actually wanted.
-    began=$(date +%s)
+    began=$(millis)
     "$interp" "$t" >"$results/$name.out" 2>&1
     status=$?
-    echo "$(($(date +%s) - began)) $name" >"$results/$name.sec"
+    echo "$(($(millis) - began)) $name" >"$results/$name.ms"
     echo "$status" >"$results/$name.rc"
 
     if [ "$status" -eq 0 ]; then
@@ -113,10 +132,9 @@ trap 'exit 1' INT TERM
 IFS='
 '
 
-# Every test, in file order -- the PHP tests, then the shell tests, as the
-# serial runner always ran them -- split into the serial chain and the pool.
-# With no serial tests, `grep -vxF ""` matches only empty lines, so the pool
-# keeps every test. Arguments replace the list, in the order given.
+# Every test -- the PHP tests, then the shell tests -- split into the serial
+# chain and the pool. With no serial tests, `grep -vxF ""` matches only empty
+# lines, so the pool keeps every test. Arguments replace the list.
 if [ $# -gt 0 ]; then
     all=$(printf '%s\n' "$@")
 else
@@ -125,7 +143,50 @@ fi
 # The paths are expanded unquoted from here on, so no glob may re-expand them:
 # a checkout under a directory named like x[ab] would match a sibling.
 set -f
+
+# The order and the part. Longest first, by tests/timings.txt. A part takes
+# each serial test where the chain is the shortest, then each other test where
+# the total is the smallest. Every run of the same tree gives the same parts.
+part=${FOG_TEST_PART:-1/1}
+case $part in
+    *[!0-9/]* | */*/* | /* | */ | 0*/* | */0*) part='' ;;
+    */*) [ "${part%/*}" -le "${part#*/}" ] || part='' ;;
+    *) part='' ;;
+esac
+if [ -z "$part" ]; then
+    echo "run-all: FOG_TEST_PART is not <part>/<parts>: $FOG_TEST_PART" >&2
+    exit 1
+fi
+# A database test mostly skips without a database, so each has two times.
+[ -n "${FOG_TEST_DSN:-}" ] && column=2 || column=1
+timings="$testdir/timings.txt"
+[ -r "$timings" ] || timings=/dev/null
 # </dev/null: with no tests at all, grep would otherwise read the terminal.
+db=$(grep -lE 'FOG_TEST_SERIAL|REHEARSAL_CI_DB' $all </dev/null 2>/dev/null)
+printf '%s\n' "$db" >"$results/serial"
+printf '%s\n' "$all" >"$results/all"
+all=$(awk -v column="$column" '
+    FILENAME == ARGV[1] { if ($0 !~ /^#/ && NF == 3) time[$3] = $column; next }
+    FILENAME == ARGV[2] { if ($0 != "") serial[$0] = 1; next }
+    $0 != "" { n = split($0, dir, "/"); t = (dir[n] in time) ? time[dir[n]] : column / 4
+        print (($0 in serial) ? 0 : 1) "\t" t "\t" $0 }
+' "$timings" "$results/serial" "$results/all" | LC_ALL=C sort -t "$(printf '\t')" -k1,1n -k2,2nr -k3 |
+    awk -F '\t' -v part="${part%/*}" -v parts="${part#*/}" '
+    {
+        best = 1
+        for (p = 2; p <= parts; p++) if (load[p] < load[best]) best = p
+        load[best] += $2
+        if (best == part) print $3
+    }')
+if [ "${FOG_TEST_LIST:-}" = 1 ]; then
+    [ -z "$all" ] || printf '%s\n' "$all"
+    exit 0
+fi
+# A part with no test is a wrong split, not a pass.
+if [ -z "$all" ] && [ "$part" != 1/1 ]; then
+    echo "run-all: part $part has no tests" >&2
+    exit 1
+fi
 db=$(grep -lE 'FOG_TEST_SERIAL|REHEARSAL_CI_DB' $all </dev/null 2>/dev/null)
 pool=$(printf '%s\n' "$all" | grep -vxF "$db")
 
@@ -148,7 +209,7 @@ if [ -n "$pool" ]; then
     printf '%s\n' "$pool" | tr '\n' '\000' | xargs -0 -n 1 -P "$jobs" sh "$self" --one "$results"
 fi
 
-# Tally in file order. A test with no recorded status never finished -- a
+# Tally in the order of the run. A test with no recorded status never finished -- a
 # worker that died, or a runner that was interrupted -- and counts as a failure
 # rather than vanishing from the totals.
 pass=0
@@ -167,10 +228,13 @@ for t in $all; do
     sed 's/^/      /' "$results/$name.out" 2>/dev/null
 done
 
-# Where the time went. A test that waits on its neighbors reads high here, so
-# compare runs with the same number of jobs.
+# Where the time went: the 30 slowest, and every other test of two seconds or
+# more, for tests/timings.txt. A test that waits on its neighbors reads high
+# here, so compare runs with the same number of jobs.
 printf '\nslowest tests, in seconds (%s jobs):\n' "$jobs"
-find "$results" -name '*.sec' -exec cat {} + | sort -rn | awk 'NR <= 25 {print "  " $0}'
+find "$results" -name '*.ms' -exec cat {} + | sort -rn |
+    awk '{sum += $1} NR <= 30 || $1 >= 2000 {printf "  %.1f %s\n", $1 / 1000, $2}
+        END {printf "  %.0f seconds in %d tests\n", sum / 1000, NR}'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 
