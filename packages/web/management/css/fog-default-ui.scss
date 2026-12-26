@@ -2064,6 +2064,15 @@ table.dataTable {
   }
 }
 
+// The Name column of the Storage Sync lists holds a name of 30 characters.
+// The width, !important and the phone limit: as for the Progress column above.
+@media (min-width: 768px) {
+  .fog-syncpath-name-col {
+    width: 16rem;
+    min-width: 16rem !important;
+  }
+}
+
 // The drag strip $.fn.makeColumnsResizable() puts on each header. Sits on the
 // column's trailing edge, and stays invisible until pointed at so it does not
 // add furniture to a table nobody is resizing.
