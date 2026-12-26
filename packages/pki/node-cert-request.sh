@@ -214,7 +214,7 @@ _enrollNodeIdentity() {
 # root can change, not the one in the web folder (#3929).
 #
 # Returns non-zero on any failure, and the caller carries on: the first daemon
-# pass asks again.
+# pass or the next installer run asks again.
 _fetchNodeCreds() {
     local errlog="${error_log:-/dev/null}"
     local script

@@ -22,11 +22,11 @@ and wait until a service starts.
 - **D1. The installer builds a copy in `/opt/fog/lib/web`.** It holds `commons`,
   `src`, `vendor` and `lib`, with the plugins that come with FOG, and the two
   scripts of `maintenance/` that the installer runs as root: `node_creds.php` on
-  a storage node, and `main_node_key.php` on the main server (#3930). It runs
-  them only from a copy that it installed in the same run. The source is the
-  installer's own `packages/web` and never the web folder, where `--oldcopy` can
-  leave the files of an older release. A link to a plugin in the source is left
-  out, and any other link stops the build.
+  a storage node, and `main_node_key.php` on the main server (#3930). The
+  installer runs them only from a copy that it installed in the same run. The
+  source is the installer's own `packages/web` and never the web folder, where
+  `--oldcopy` can leave the files of an older release. A link to a plugin in the
+  source is left out, and any other link stops the build.
 - **D2. All of it belongs to root**, mode 0755 and 0644. The installer writes
   `config.class.php` and `fogpaths.php` in it. `config.class.php` is 0600, so
   there are now two files with the database password. The programs that a service
