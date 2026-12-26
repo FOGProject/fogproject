@@ -15,6 +15,7 @@ use FOG\Items\Image;
 use FOG\Items\RecycleBin;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
+use FOG\Service\NodeWrites;
 
 class StoragePaths extends FOGBase
 {
@@ -561,7 +562,7 @@ class StoragePaths extends FOGBase
             . 'LEFT JOIN storageNodePaths d ON d.snpNodeID = n.ngmID AND d.snpDefault = 1 '
             . 'WHERE n.ngmID = ?',
             [$imageID, $nodeID]
-        )->fetch(\PDO::FETCH_ASSOC);
+        )->fetchAll(\PDO::FETCH_ASSOC)[0] ?? false;
     }
 
     /**
@@ -960,6 +961,9 @@ class StoragePaths extends FOGBase
     /** Remove an unused additional pool without changing a live capture's route. */
     public static function removePool(int $nodeID, int $pathID): void
     {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Storage pools must be removed on the main server'));
+        }
         self::$DB->transaction(static function () use ($nodeID, $pathID): void {
             self::lockNativeNode($nodeID);
             $pool = self::statement(
@@ -1039,8 +1043,11 @@ class StoragePaths extends FOGBase
         return preg_match('/^[a-z0-9][a-z0-9-]{0,127}$/Di', $uuid) ? strtolower($uuid) : null;
     }
 
-    /** @param list<int|string|null> $parameters */
-    private static function statement(string $sql, array $parameters = []): \PDOStatement
+    /**
+     * @param list<int|string|null> $parameters
+     * @return \PDOStatement
+     */
+    private static function statement(string $sql, array $parameters = [])
     {
         $statement = self::$DB->link()->prepare($sql);
         $statement->execute($parameters);

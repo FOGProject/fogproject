@@ -2181,12 +2181,14 @@ class TaskQueue extends TaskingElement
         }
         // Check before touching either the destination or its recovery copy.
         try {
-            $pool = $this->_checkCapturePool();
-            if ($pool && !self::$FOGSSH->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
-                throw new \RuntimeException(sprintf(
-                    _('The capture pool mount or its SFTP alias is unavailable. The upload remains in %s.'),
-                    $src
-                ));
+            if ((int)$this->Task->get('capturePathID') > 0) {
+                $pool = $this->_checkCapturePool();
+                if (!$pool || !self::$FOGSSH->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
+                    throw new \RuntimeException(sprintf(
+                        _('The capture pool mount or its SFTP alias is unavailable. The upload remains in %s.'),
+                        $src
+                    ));
+                }
             }
             $hasDestination = self::$FOGSSH->captureDestinationExists(
                 (string)$this->StorageNode->get('ftppath'),

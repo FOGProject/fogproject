@@ -38,6 +38,23 @@ use FOG\Webhook\Outbox;
  */
 class Task extends TaskType
 {
+    /** Keep the capture binding in persistence without adding an API field. */
+    public function __construct($data = '')
+    {
+        $this->databaseFields['capturePathID'] = 'taskCapturePathID';
+        parent::__construct($data);
+    }
+
+    /** @return mixed */
+    public function get($key = '')
+    {
+        $value = parent::get($key);
+        if ('' === $key && is_array($value)) {
+            unset($value['capturePathID']);
+        }
+        return $value;
+    }
+
     /** True only while a locked, existing maintenance task changes state. */
     private $maintenanceTransition = false;
     /**
@@ -99,7 +116,6 @@ class Task extends TaskType
         // service/hostinfo.php sets it, through UploadToken::forTask(), and
         // TaskQueue::_moveUpload() reads it to pick the source folder.
         'uploadTokenHash' => 'taskUploadTokenHash',
-        'capturePathID' => 'taskCapturePathID',
         // The multicast session the task was created for (#2259). Written
         // wherever a multicastSessionsAssoc row is, and never cleared on
         // cancel or complete: the assoc row is deleted then, and this is
