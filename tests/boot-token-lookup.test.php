@@ -74,7 +74,7 @@ function lookupChild($case, $body)
     proc_close($proc);
     $lines = [];
     foreach (preg_split('/\r?\n/', $out) as $line) {
-        if (preg_match('/^(##|RESOLVED|NONE|HASHQ|UPDATE|CRASH|ECHO)/', trim($line))) {
+        if (preg_match('/^(##|RESOLVED|REFUSED|NONE|HASHQ|UPDATE|CRASH|ECHO)/', trim($line))) {
             $lines[] = trim($line);
         }
     }
@@ -117,7 +117,12 @@ if ('cli' !== PHP_SAPI) {
         return $n;
     };
     if ('resolve' === $case) {
-        $Task = BootToken::resolve();
+        try {
+            $Task = BootToken::resolve();
+        } catch (\Exception $e) {
+            echo 'REFUSED ' . $e->getMessage() . "\n";
+            exit;
+        }
         if (null === $Task) {
             echo "NONE\n";
         } else {
@@ -317,26 +322,43 @@ $t->check(
     'a filtered address still finds its task (got: ' . implode(' | ', $lines) . ')',
     in_array('RESOLVED id=7 hostValid=0', $lines, true)
 );
+// A token that finds no active task never falls through to the host (#3898).
+$refused = 'REFUSED No Active Task found for Host:  (%s)';
 $lines = lookupChild('resolve', $post(['fogtoken' => $other, 'mac' => MAC, 'macfilter' => 'aa:bb:cc']));
 $t->check(
-    'a filtered address with a wrong token finds nothing (got: ' . implode(' | ', $lines) . ')',
-    in_array('NONE', $lines, true)
+    'a filtered address with a wrong token is refused (got: ' . implode(' | ', $lines) . ')',
+    [sprintf($refused, MAC)] === $lines
 );
 $lines = lookupChild('ack', $post(['fogtoken' => RAW, 'mac' => MAC, 'type' => 'down', 'macfilter' => 'aa:bb:cc']));
 $t->check(
     'a retried checkout from a filtered address is acked (got: ' . implode(' | ', $lines) . ')',
     in_array('##', $lines, true)
 );
-$lines = lookupChild('resolve', $post(['fogtoken' => $other, 'mac' => MAC]));
+foreach ([$other, strtoupper($other)] as $token) {
+    $lines = lookupChild('resolve', $post(['fogtoken' => $token, 'mac' => MAC]));
+    $t->check(
+        "a posted wrong token $token is refused (got: " . implode(' | ', $lines) . ')',
+        [sprintf($refused, MAC)] === $lines
+    );
+}
+$lines = lookupChild('resolve', $post(['fogtoken' => $other]));
 $t->check(
-    'a posted wrong token resolves nothing (got: ' . implode(' | ', $lines) . ')',
-    in_array('NONE', $lines, true)
+    'a posted token with no MAC is refused (got: ' . implode(' | ', $lines) . ')',
+    [sprintf($refused, '')] === $lines
 );
+// Not 64 hex characters: no token, so the host path runs.
+foreach (['not-a-token', substr(RAW, 1), RAW . 'a', substr(RAW, 1) . 'g'] as $token) {
+    $lines = lookupChild('resolve', $post(['fogtoken' => $token, 'mac' => MAC]));
+    $t->check(
+        "the value $token is no token and resolves nothing (got: " . implode(' | ', $lines) . ')',
+        ['NONE', 'HASHQ 0'] === $lines
+    );
+}
 $lines = lookupChild('resolve', $post(['fogtoken' => RAW, 'mac' => '11:22:33:44:55:66']));
 $t->check(
-    'a posted token from the wrong MAC resolves nothing'
+    'a posted token from the wrong MAC is refused'
     . ' (got: ' . implode(' | ', $lines) . ')',
-    in_array('NONE', $lines, true)
+    [sprintf($refused, '11:22:33:44:55:66')] === $lines
 );
 // A registered host sends no token. It must take the host path, and the
 // token lookup must not even be attempted.
@@ -348,7 +370,7 @@ $t->check(
 );
 
 // TaskQueue::ackIfAlreadyComplete() with a token: '##' for the Complete
-// hostless deploy, and nothing (the normal flow carries on) for a wrong one.
+// hostless deploy, and nothing for a wrong one: checkout() refuses it.
 $lines = lookupChild('ack', $post(['fogtoken' => RAW, 'mac' => MAC, 'type' => 'down']));
 $t->check(
     "a retried checkout of a Complete hostless deploy is acked '##'"

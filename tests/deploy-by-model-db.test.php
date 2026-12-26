@@ -169,7 +169,13 @@ if ('--fos' === ($argv[1] ?? '')) {
     require __DIR__ . '/lib/filter-input-request-shim.php';
     dmChildBoot($argv[2]);
     $_POST = ['mac' => $argv[3], 'fogtoken' => $argv[4], 'type' => 'down'];
-    $task = FOG\TaskHandling\BootToken::resolve();
+    try {
+        $task = FOG\TaskHandling\BootToken::resolve();
+    } catch (\Exception $e) {
+        // A token that finds no active task is refused (#3898).
+        $task = null;
+        echo "REFUSED\n";
+    }
     echo 'CHECKIN=' . ($task ? (int)$task->get('id') : 0) . "\n";
     if ($task) {
         // What the completion reply tells FOS to do at the end (#2286).
@@ -587,8 +593,8 @@ $setting('FOG_HOSTKEY_ALLOWED_SOURCES', '192.0.2.0/24');
 foreach (['another address' => ['02:cc:00:00:00:01', $token], 'a wrong token' => [$extra, str_repeat('0', 64)]] as $label => $sent) {
     $fos = $child(['--fos', $db, $sent[0], $sent[1]]);
     $t->check(
-        "FOS with $label finds no task" . $tail($fos),
-        false !== strpos($fos, 'CHECKIN=0') && false === strpos($fos, 'SECRETS=') && false === strpos($fos, '##')
+        "FOS with $label is refused and finds no task" . $tail($fos),
+        false !== strpos($fos, "REFUSED\nCHECKIN=0") && false === strpos($fos, 'SECRETS=') && false === strpos($fos, '##')
     );
 }
 $fos = $child(['--fos', $db, $extra, $token]);

@@ -1,24 +1,26 @@
 <?php
 /**
- * A report with the boot token of an ended deploy acts on no other task
- * (#3877).
+ * A report with the boot token of an ended or deleted deploy acts on no other
+ * task (#3877, #3898).
  *
  * THE BUG. A deploy to an unregistered computer reports with a boot token.
  * When that deploy was canceled, its token found no active task, and the
  * server went on to the host with that MAC. If the computer was registered in
  * the meantime, a late error marked the task of that host Failed, and a late
- * check-out marked it Complete.
+ * check-out marked it Complete. #3877 found the ended deploy by its row, so
+ * the same happened when that row was deleted (#3898).
  *
  * Each request here is one php-cgi process that does what Pre_Stage1.php,
  * Post_Stage3.php, taskerror.php and progress.php do, with a real POST.
  *
  *  1. The token of an ended deploy: a check-in, a check-out, an error report
  *     and a progress report are refused, and nothing is written or notified.
- *  2. The same when the read that looks for the ended deploy fails.
+ *  2. The same when the row of the ended deploy is deleted, when the token
+ *     comes from another address, and when the read of the deploy fails.
  *  3. A check-out is not acknowledged for a finished deploy of the host. It
  *     is acknowledged for the token's own finished deploy.
- *  4. Unchanged: no token, a value that is no token, a token of no task, and
- *     the token of an active deploy.
+ *  4. Unchanged: no token, a value that is no token, and the token of an
+ *     active deploy.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -42,6 +44,7 @@ require_once __DIR__ . '/lib/no-rand-wait.php';
 require_once __DIR__ . '/lib/problem-cgi.php';
 
 const MAC = '02:00:00:00:00:01';
+const MAC2 = '02:00:00:00:00:02';
 const HOST_TASK = 1;
 const HOSTLESS_TASK = 2;
 
@@ -51,15 +54,13 @@ if ('cli' !== PHP_SAPI) {
     $link = efdConnect((string)getenv('EHT_DB'));
     $link->exec("SET SESSION sql_mode = ''");
     efdBind($link, (string)getenv('EHT_DB'));
-    /** Fails the read of a token in any state, when EHT_FAIL asks for it. */
+    /** Fails each read by a token, when EHT_FAIL asks for it. */
     class EhtDb extends PDODB
     {
         public function query($sql, $data = [], $paramvals = [])
         {
-            // Not the read of active tasks, and not that of a Complete one.
             if ('1' === getenv('EHT_FAIL')
                 && false !== strpos($sql, '`taskTokenHash` = :hash')
-                && false === strpos($sql, '`taskStateID`')
             ) {
                 return parent::query('SELECT `nothing` FROM `no_such_table`');
             }
@@ -138,7 +139,6 @@ $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `i
 $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (1, '" . MAC . "', '1')");
 
 $raw = hash('sha256', 'the boot token');
-$other = hash('sha256', 'the token of no task');
 
 // The registered host with its task, and the hostless deploy of its MAC.
 $fresh = static function ($hostState, $hostlessState, array $hostless = [], array $host = []) use ($pdo, $raw) {
@@ -175,7 +175,7 @@ $fields = [
     'taskerror' => ['type' => 'error', 'text' => 'the disk is gone'],
     'progress' => ['status' => base64_encode(' 13.11GB@00:10@00:20@1G@2G@50')]
 ];
-$ask = static function ($case, $token, $fail = '') use ($database, $fields) {
+$ask = static function ($case, $token, $fail = '', $mac = MAC) use ($database, $fields) {
     $env = [
         'REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
         'EHT_DB' => $database, 'EHT_FAIL' => $fail
@@ -185,22 +185,26 @@ $ask = static function ($case, $token, $fail = '') use ($database, $fields) {
             $env[$name] = getenv($name);
         }
     }
-    $post = $fields[$case] + ['mac' => MAC] + ('' === $token ? [] : ['fogtoken' => $token]);
+    $post = $fields[$case] + ['mac' => $mac] + ('' === $token ? [] : ['fogtoken' => $token]);
     $got = problemCgi(__FILE__, $case, $env, http_build_query($post));
     $got['body'] = trim($got['body']);
     preg_match_all('/NOTIFIED (\S+)/', $got['log'], $m);
     $got['notified'] = $m[1];
     return $got;
 };
-$refused = 'No Active Task found for Host:  (' . MAC . ')';
-$answers = ['checkin' => $refused, 'checkout' => $refused, 'taskerror' => '##', 'progress' => $refused];
+// The answer to each report when there is no active task.
+$answers = static function ($mac = MAC) {
+    $refused = 'No Active Task found for Host:  (' . $mac . ')';
+    return ['checkin' => $refused, 'checkout' => $refused, 'taskerror' => '##', 'progress' => $refused];
+};
+$cases = array_keys($answers());
 // The host's task waits for its own check-in, and runs for the other reports.
 $hostState = ['checkin' => 1, 'checkout' => 3, 'taskerror' => 3, 'progress' => 3];
 
-$refusal = static function ($what, $case, $fail = '') use ($t, $ask, $stored, $raw, $answers) {
+$refusal = static function ($what, $case, $fail = '', $mac = MAC) use ($t, $ask, $stored, $raw, $answers) {
     $before = $stored();
-    $got = $ask($case, $raw, $fail);
-    $t->check("$what: $case gets the answer for no active task ({$got['body']})", $answers[$case] === $got['body']);
+    $got = $ask($case, $raw, $fail, $mac);
+    $t->check("$what: $case is refused ({$got['body']})", $answers($mac)[$case] === $got['body']);
     $t->check("$what: $case answers 200 ({$got['status']})", 200 === $got['status']);
     $after = $stored();
     foreach (array_keys($before) as $table) {
@@ -213,17 +217,27 @@ $refusal = static function ($what, $case, $fail = '') use ($t, $ask, $stored, $r
 
 foreach ([5 => 'a canceled deploy', 4 => 'a deploy completed long ago', 6 => 'a failed deploy',
     7 => 'a deploy with no report'] as $state => $what) {
-    foreach (array_keys($answers) as $case) {
+    foreach ($cases as $case) {
         $fresh($hostState[$case], $state);
         $refusal($what, $case);
     }
 }
 
-// ------------------------------------------------------ 2. A read that fails
+// ------------------- 2. A deleted deploy, another address, a read that fails
 
-foreach (array_keys($answers) as $case) {
+// The same host, by a second address.
+$pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (1, '" . MAC2 . "', '0')");
+foreach ($cases as $case) {
     $fresh($hostState[$case], 5);
-    $refusal('the read of the ended deploy fails', $case, '1');
+    $pdo->exec('DELETE FROM `tasks` WHERE `taskID` = ' . HOSTLESS_TASK);
+    $refusal('a canceled deploy that was deleted', $case);
+
+    $fresh($hostState[$case], $hostState[$case]);
+    $refusal('the token of an active deploy from another address', $case, '', MAC2);
+
+    // Active, so only the failed read can refuse it.
+    $fresh($hostState[$case], $hostState[$case]);
+    $refusal('the read of the active deploy fails', $case, '1');
 }
 
 // ----------------------------------------- 3. A check-out that is sent again
@@ -231,6 +245,8 @@ foreach (array_keys($answers) as $case) {
 $now = FOGBase::niceDate()->format('Y-m-d H:i:s');
 $fresh(4, 5, [], ['taskCheckIn' => $now, 'taskShutdown' => '1']);
 $refusal('the host has just finished a deploy of its own', 'checkout');
+$pdo->exec('DELETE FROM `tasks` WHERE `taskID` = ' . HOSTLESS_TASK);
+$refusal('the same, and the deploy of the token was deleted', 'checkout');
 $got = $ask('checkout', $raw);
 $t->check('and its shutdown flag is not sent', !isset($got['headers']['x-fog-shutdown']));
 $got = $ask('checkout', '');
@@ -273,7 +289,6 @@ $task = static function ($id) use ($stored) {
 foreach ([
     ['no token', '', 5, HOST_TASK, HOSTLESS_TASK],
     ['a value that is no token', 'not-a-token', 5, HOST_TASK, HOSTLESS_TASK],
-    ['a token of no task', $other, 5, HOST_TASK, HOSTLESS_TASK],
     ['the token of an active deploy', $raw, 0, HOSTLESS_TASK, HOST_TASK]
 ] as list($what, $token, $hostlessState, $mine, $theirs)) {
     foreach ($does as $case => list($answer, $state, $percent, $events)) {

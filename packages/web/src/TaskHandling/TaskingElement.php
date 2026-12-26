@@ -89,9 +89,9 @@ abstract class TaskingElement extends FOGBase
         try {
             // Token first, then host. A posted boot token that finds an
             // active hostless task skips the host lookup and leaves
-            // self::$Host an empty Host; with no token, or one that matches
-            // no task, the host flow runs exactly as it always has. A token
-            // of a deploy that ended throws, and FOS gets the message.
+            // self::$Host an empty Host; with no token the host flow runs
+            // exactly as it always has. A token that finds no active task
+            // throws, and FOS gets the message.
             $this->Task = BootToken::resolve();
             if (null === $this->Task) {
                 // Taken back below, once the task is known to wait.

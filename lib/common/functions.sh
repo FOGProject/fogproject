@@ -56,6 +56,46 @@ linkIfAbsent() {
     [[ -e $link || -L $link ]] && return 0
     ln -s "$target" "$link" >>$error_log 2>&1
 }
+# Give installed copies Unix line endings (#3905).
+#
+# A checkout made on Windows (core.autocrlf=true) can hold Windows line endings.
+# Linux cannot start a script whose first line ends in a carriage return. Pass
+# INSTALLED copies only, never a file of the source tree.
+#
+# A file that holds a control byte no text file has is binary. It is not changed.
+_unixLineEndings() {
+    local f st=0
+    for f in "$@"; do
+        [[ -f $f ]] || continue
+        LC_ALL=C grep -q $'\r$' "$f" || continue
+        [[ $(LC_ALL=C tr -d '\011\012\014\015\033\040-\176\200-\377' < "$f" | wc -c) -eq 0 ]] || continue
+        LC_ALL=C sed -i 's/\r$//' "$f" >>$error_log 2>&1 || st=1
+    done
+    return $st
+}
+# Install one of FOG's own scripts, owned by root, with Unix line endings.
+_installScript() {
+    local mode="$1" src="$2" dest="$3"
+    install -o root -g root -m "$mode" "$src" "$dest" >>$error_log 2>&1 || return 1
+    _unixLineEndings "$dest"
+}
+# Finish an "Installing ... helper" line: "Done" only if the helper can start.
+#
+# SHELLOPTS=noexec starts the helper the way sudo does, through its first line.
+# bash then reads the whole script but runs none of it, so the call changes
+# nothing. fog-sign-kernel needs that: it takes no arguments, and a plain call
+# signs whatever is staged.
+_reportHelperStart() {
+    local helper="$1" effect="$2"
+    if env SHELLOPTS=noexec "$helper" </dev/null >>$error_log 2>&1; then
+        echo "Done"
+        return 0
+    fi
+    echo "Failed"
+    echo " * $helper is installed but cannot start,"
+    echo "   so $effect."
+    echo "   See $error_log."
+}
 # ONE channel vocabulary, shared by the update track and the version label.
 #
 # FOG used to have two things called a channel that shared the word and shared
@@ -4331,10 +4371,13 @@ installFOGServices() {
     # umask, so under 027 it never reached "other". It covers only the trees
     # copied from $servicesrc. The old "chmod +x -R $servicedst/" also walked
     # $servicedst/etc, which can hold a 1.5-era pki/ with private keys.
-    local svcitem permrc=0
+    local svcitem svcfile permrc=0
     chmod a+rx "$servicedst" >>$error_log 2>&1 || permrc=1
     for svcitem in "$servicesrc"/*; do
         chmod -R a+rx "$servicedst/$(basename "$svcitem")" >>$error_log 2>&1 || permrc=1
+        while IFS= read -r -d '' svcfile; do
+            _unixLineEndings "$svcfile" || permrc=1
+        done < <(find "$servicedst/$(basename "$svcitem")" -type f -print0 2>>$error_log)
     done
     # Traverse only, not list. $servicelogs: $apacheuser must reach its own
     # subdirectories below (plugins/, retention/, agentreleasesync/, fos/).
@@ -4344,7 +4387,7 @@ installFOGServices() {
     chmod a+x "$fogprogramdir" "$servicelogs" >>$error_log 2>&1 || permrc=1
     # Warn, never exit: this runs before updateDB, and stopping the install
     # here costs more than the three web-user daemons failing to start.
-    [[ $permrc -ne 0 ]] && echo -n "(some modes could not be set, see $error_log) "
+    [[ $permrc -ne 0 ]] && echo -n "(some modes or line endings could not be set, see $error_log) "
     errorStat 0
     # ADR 0010: FOGPluginRunner runs as the web user, so it cannot write into
     # $servicelogs, which is root's. It gets its own subdirectory instead of
@@ -7380,6 +7423,8 @@ installSELinuxModule() {
     # checkmodule writes its outputs beside its input, so build in the temp
     # directory rather than dropping fog.mod/fog.pp into the source tree.
     cp -f "$src" "$workdir/fog.te" >>$error_log 2>&1
+    # checkmodule stops at a carriage return.
+    _unixLineEndings "$workdir/fog.te"
     if ! (cd "$workdir" && checkmodule -M -m -o fog.mod fog.te \
         && semodule_package -o fog.pp -m fog.mod) >>$error_log 2>&1 \
         || ! semodule -i "$workdir/fog.pp" >>$error_log 2>&1; then
@@ -8245,6 +8290,9 @@ installInitScript() {
     dots "Installing FOG System Scripts"
     cp -f $initdsrc/* $initdpath/ >>$error_log 2>&1
     local cpstat=$? unitfile
+    for unitfile in $initdsrc/*; do
+        _unixLineEndings "$initdpath/$(basename $unitfile)" || cpstat=1
+    done
     # GH-850: the shipped unit and init scripts hard-code /opt/fog/service in
     # their ExecStart/DAEMON/command lines and used to be copied verbatim, so a
     # non-default $servicedst installed cleanly and then every daemon failed to
@@ -9385,7 +9433,7 @@ _installNodeCertSigner() {
 
     dots "Installing node certificate signing helper"
     mkdir -p "$bindir" >>$error_log 2>&1
-    install -o root -g root -m 0755 ../packages/pki/fog-sign-node-cert "$helper" >>$error_log 2>&1 || {
+    _installScript 0755 ../packages/pki/fog-sign-node-cert "$helper" || {
         echo "Failed"
         return 0
     }
@@ -9450,7 +9498,7 @@ _installNodeCertSigner() {
     if visudo -cqf "${sudoersfile}.tmp" >>$error_log 2>&1; then
         mv -f "${sudoersfile}.tmp" "$sudoersfile" >>$error_log 2>&1
         chown root:root "$sudoersfile" >>$error_log 2>&1
-        echo "Done"
+        _reportHelperStart "$helper" "storage nodes and agents cannot get certificates from this server"
     else
         rm -f "${sudoersfile}.tmp" >>$error_log 2>&1
         echo "Failed"
@@ -9518,7 +9566,7 @@ _installPkiAdminHelper() {
     # root:root, and mkdir -p keeps it. Traverse only, not list;
     # fog-build-sb-authvars in the same directory stays 0700.
     chmod a+x "$bindir" >>$error_log 2>&1
-    install -o root -g root -m 0755 ../packages/pki/fog-pki-admin "$helper" >>$error_log 2>&1 || {
+    _installScript 0755 ../packages/pki/fog-pki-admin "$helper" || {
         echo "Failed"
         return 0
     }
@@ -9608,7 +9656,7 @@ _installPkiAdminHelper() {
     if visudo -cqf "${sudoersfile}.tmp" >>$error_log 2>&1; then
         mv -f "${sudoersfile}.tmp" "$sudoersfile" >>$error_log 2>&1
         chown root:root "$sudoersfile" >>$error_log 2>&1
-        echo "Done"
+        _reportHelperStart "$helper" "the Certificates page cannot show or change the chain"
     else
         rm -f "${sudoersfile}.tmp" >>$error_log 2>&1
         echo "Failed"
@@ -10923,15 +10971,15 @@ _hardenPkiPermissions() {
     [[ ${PKI_client_cert_dir} == "${snapindir%/}"/* ]] \
         && setSELinuxContext "${PKI_client_cert_dir}" fog_share_t
     mkdir -p "${fogprogramdir}/bin" >>$error_log 2>&1
-    install -o root -g root -m 0755 ../packages/pki/fog-offline-ca-key \
-        "${fogprogramdir}/bin/fog-offline-ca-key" >>$error_log 2>&1
+    _installScript 0755 ../packages/pki/fog-offline-ca-key \
+        "${fogprogramdir}/bin/fog-offline-ca-key"
     mkdir -p "$(_pkiRootDir)" >>$error_log 2>&1
-    install -o root -g root -m 0755 ../packages/pki/renewal-helper \
-        "$(_pkiRootDir)/renewal-helper" >>$error_log 2>&1
+    _installScript 0755 ../packages/pki/renewal-helper \
+        "$(_pkiRootDir)/renewal-helper"
     # renewal-helper sources this beside itself on a storage node (#2592). It is
     # a library, not a command, so 0644.
-    install -o root -g root -m 0644 ../packages/pki/node-cert-request.sh \
-        "$(_pkiRootDir)/node-cert-request.sh" >>$error_log 2>&1
+    _installScript 0644 ../packages/pki/node-cert-request.sh \
+        "$(_pkiRootDir)/node-cert-request.sh"
     # The daily --if-due job (#2590). A failure here must not fail the install.
     _installCertRenewalJob \
         || echo " * WARNING: could not install the daily web certificate renewal job. See $error_log"
@@ -21541,6 +21589,7 @@ _publishSecureBootKit() {
     fi
     cp -f ../packages/secureboot/fog-enroll-mok.sh "${kitdir}/" >>$error_log 2>&1
     cp -f ../packages/secureboot/fog-enroll-mok.desktop "${kitdir}/" >>$error_log 2>&1
+    _unixLineEndings "${kitdir}/fog-enroll-mok.sh" "${kitdir}/fog-enroll-mok.desktop"
     # MokManager (mmx64.efi / mmaa64.efi) is NOT copied here. It comes from
     # $tftpdirdst/secureboot, which downloadipxesecureboot and
     # configureTFTPandPXE fill AFTER this runs -- see _publishMokManager().
@@ -21823,8 +21872,7 @@ _publishSecureBootAuthVars() {
     # 0700 and no sudoers rule, unlike fog-sign-kernel: nothing but root ever
     # runs this, so the web user should not even be able to execute it.
     mkdir -p "${fogprogramdir}/bin" >>$error_log 2>&1
-    install -o root -g root -m 0700 ../packages/secureboot/fog-build-sb-authvars \
-        "$helper" >>$error_log 2>&1 || {
+    _installScript 0700 ../packages/secureboot/fog-build-sb-authvars "$helper" || {
         echo "Failed"
         # The only arm here that used to print a bare "Failed" with no cause,
         # which is the same complaint as GH-1266 one line down.
@@ -21934,7 +21982,7 @@ _installSecureBootSigner() {
     # umask fails that test, and kernels then download unsigned with no error.
     # Traverse only.
     chmod a+x "$bindir" >>$error_log 2>&1
-    install -o root -g root -m 0755 ../packages/secureboot/fog-sign-kernel "$helper" >>$error_log 2>&1 || {
+    _installScript 0755 ../packages/secureboot/fog-sign-kernel "$helper" || {
         echo "Failed"
         return 0
     }
@@ -21994,7 +22042,7 @@ _installSecureBootSigner() {
     if visudo -cqf "${sudoersfile}.tmp" >>$error_log 2>&1; then
         mv -f "${sudoersfile}.tmp" "$sudoersfile" >>$error_log 2>&1
         chown root:root "$sudoersfile" >>$error_log 2>&1
-        echo "Done"
+        _reportHelperStart "$helper" "the web Kernel Update page cannot sign kernels"
     else
         rm -f "${sudoersfile}.tmp" >>$error_log 2>&1
         echo "Failed"
