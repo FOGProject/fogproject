@@ -155,7 +155,7 @@ $approves = new class ($next[2]) extends DbArchiveWrites {
     {
         $this->_next = $next;
     }
-    public function stats(array $nodeIDs, array $stats)
+    public function stats(array $nodeIDs, array $stats, ?int $poolID = null)
     {
         $this->approved = NodeIdentity::approvePending(1, $this->_next);
     }
