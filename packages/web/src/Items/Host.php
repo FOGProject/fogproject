@@ -3439,6 +3439,10 @@ class Host extends FOGController
                     ): void {
                         self::lockRows([(int)$this->get('id')]);
                         $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
+                        // Refuses an unavailable store before $cancelPrior(),
+                        // which removes TFTP files that a rollback cannot
+                        // bring back.
+                        ImageArchiveManager::deploymentStore($sourceNodeID, $archive);
                         $legacy = ImageArchiveManager::captureSettings($Image);
                         $settings = ImageArchiveManager::partcloneSettings($archive['iaCaptureSettings'], $legacy);
                         if (null === $settings) {

@@ -8,6 +8,7 @@
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
@@ -94,7 +95,13 @@ final class ArchiveUnicast extends FOGBase
         if ($admitting && (int)$node->get('maxClients') < 1) {
             throw new DeployRefused(_('Archived deployment source has no client slots'));
         }
-        return self::ready((int)$task->get('id'), (int)$task->get('imageID'), $nodeID, (int)$task->get('archiveGeneration'));
+        return self::ready(
+            (int)$task->get('id'),
+            (int)$task->get('imageID'),
+            $nodeID,
+            (int)$task->get('archiveGeneration'),
+            FosTlsPin::isLocalHost((string)$node->get('ip'))
+        );
     }
 
     /**

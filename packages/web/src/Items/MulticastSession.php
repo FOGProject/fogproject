@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
 use FOG\Boot\BootMenuBase;
+use FOG\Boot\FosTlsPin;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
@@ -1729,7 +1730,8 @@ class MulticastSession extends FOGController
      *
      * @param int|null $senderID If supplied, the node starting udp-sender.
      * @param int      $taskID   The task that asks, or 0 for a session read.
-     * @param bool     $checkLocalMount The sender is running on this host.
+     * @param bool     $checkLocalMount The caller runs on the storage node. A
+     *                                  node of this machine is always checked.
      * @return array The verified folder and its captured settings.
      */
     public function archivedSource(?int $senderID = null, int $taskID = 0, bool $checkLocalMount = false): array
@@ -1750,6 +1752,7 @@ class MulticastSession extends FOGController
             }
             $nodeID = (int)$node->get('id');
             $sessionID = (int)$this->get('id');
+            $checkLocalMount = $checkLocalMount || FosTlsPin::isLocalHost((string)$node->get('ip'));
             $archives = new ImageArchiveManager();
             $source = $archives->readyDeployment('session', $sessionID, $nodeID, null, $imageID, $checkLocalMount);
             $server = ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));

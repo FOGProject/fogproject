@@ -253,6 +253,57 @@ $checks->check("a failed source cancels its session and its task, and says so on
     && 5 === (int)$db->query('SELECT taskStateID FROM tasks WHERE taskID = 303')->fetchColumn());
 $db->exec("UPDATE multicastSessions SET msState = 1 WHERE msID = $secondID");
 
+// An archive on its own storage pool.
+$db->exec('UPDATE imageArchive SET iaPathID = 91 WHERE iaID = 12');
+$refuses('a disabled pool of the archive refuses before creating a session', static function () use ($newSession, $site): void {
+    $newSession('disabled pool', 2, 4014)->saveArchived($site, 0);
+});
+$db->exec('UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = 91');
+$pooled = $newSession('pooled session', 2, 4014);
+$pooled->saveArchived($site, 0);
+$pooledID = (int)$pooled->get('id');
+$db->exec("UPDATE imageDeploySources SET idsState = 'ready' WHERE idsOwnerID = $pooledID");
+$checks->check('the hold and the clients use the pool of the archive, not the folder of the node',
+    '/current-multicast' === $db->query("SELECT idsRoot FROM imageDeploySources WHERE idsOwnerID = $pooledID")->fetchColumn()
+    && '/current-multicast' === (new MulticastSession($pooledID))->archivedSource()['root']);
+// The sender looks at the disk, and this pool is not mounted here.
+$db->exec("UPDATE multicastSessions SET msState = 5 WHERE msID = $secondID");
+$pooledStart = $db->prepare("UPDATE multicastSessions SET msStartDateTime = ? WHERE msID = $pooledID");
+$pooledStart->execute([FOGBase::niceDate()->format('Y-m-d H:i:s')]);
+$said = $listed();
+$checks->check("a session whose pool is not mounted waits; got '$said'",
+    1 === substr_count($said, "Session $pooledID (pooled session) cannot start: ")
+    && 1 === (int)$db->query("SELECT msState FROM multicastSessions WHERE msID = $pooledID")->fetchColumn());
+$pooledStart->execute([FOGBase::niceDate('-1 hour')->format('Y-m-d H:i:s')]);
+$said = $listed();
+$checks->check("...and is canceled after its max wait; got '$said'",
+    1 === substr_count($said, 'still unavailable after the maximum wait')
+    && 5 === (int)$db->query("SELECT msState FROM multicastSessions WHERE msID = $pooledID")->fetchColumn());
+
+// The worker prepares the copy on that pool too.
+$worker = (new \ReflectionClass(\FOG\Service\ImageVerify::class))->newInstanceWithoutConstructor();
+$workerRoot = new \ReflectionMethod(\FOG\Service\ImageVerify::class, '_deploymentRoot');
+$workerRoot->setAccessible(true);
+$prepare = static function (?int $poolID) use ($worker, $workerRoot, $testRoot): string {
+    try {
+        return $workerRoot->invoke($worker, ['iaImageID' => 10, 'iaState' => 'archived', 'iaNodeID' => 2,
+            'iaPathID' => $poolID, 'idsRoot' => $testRoot]);
+    } catch (\RuntimeException $error) {
+        return 'refused: ' . $error->getMessage();
+    }
+};
+$db->prepare('UPDATE nfsGroupMembers SET ngmRootPath = ?, ngmFTPPath = ? WHERE ngmID = 2')->execute([$testRoot, $testRoot]);
+$db->prepare('UPDATE storageNodePaths SET snpPath = ?, snpFtpPath = ? WHERE snpID = 91')->execute([$testRoot, $testRoot . '/.']);
+$got = $prepare(null);
+$checks->check("the worker prepares an older archive in the folder of the node; got '$got'", $testRoot === $got);
+$got = $prepare(91);
+$checks->check("the worker refuses a pool on another filesystem; got '$got'", 0 === strpos($got, 'refused: Filesystem UUID'));
+$db->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images', ngmFTPPath = '/images' WHERE ngmID = 2");
+$db->exec("UPDATE storageNodePaths SET snpPath = '/current-multicast', snpFtpPath = '/current-multicast', snpEnabled = 0 WHERE snpID = 91");
+$db->exec('UPDATE imageArchive SET iaPathID = NULL WHERE iaID = 12');
+$db->exec("DELETE FROM imageDeploySources WHERE idsOwnerID = $pooledID");
+$db->exec("UPDATE multicastSessions SET msState = 1 WHERE msID = $secondID");
+
 // The rendezvous address is the group master's.
 $pinned = static function (int $nodeID, int $parentID = 0, int $groupID = 1): bool {
     return (new MulticastSession())->set('nodeID', $nodeID)->set('parentID', $parentID)
