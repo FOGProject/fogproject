@@ -67,6 +67,12 @@ namespace FOG\Db {
         public static function getLink() { record("connect"); }
     }
 }
+namespace FOG\Items {
+    // A service asks at its start which plugins root did not approve (#3928).
+    class Plugin {
+        public static function approvalNotices() { return []; }
+    }
+}
 namespace {
     // The real boot autoloads these two; service_lib.php names its log and
     // writes to it with them.

@@ -360,7 +360,7 @@ class StorageNode extends FOGController
         foreach ([
             '.fogvlans.d', 'agent', 'bin', 'customizations', 'firmware',
             'fos-scripts', 'ipxe', 'lib', 'log', 'nodecert-staging',
-            'pkiadmin-staging', 'reporting', 'secureboot',
+            'pkiadmin-staging', 'plugins-approved', 'reporting', 'secureboot',
             'secureboot-staging', 'service', 'softwarecache',
             'softwarecache-work', 'utils', 'winpe'
         ] as $dir) {

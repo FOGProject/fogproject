@@ -172,6 +172,13 @@ class Initiator
         if (!defined('FOG_PLUGIN_DIR')) {
             define('FOG_PLUGIN_DIR', FOG_BASE_DIR . DS . 'plugins');
         }
+        // The copies of external plugins that root approved (#3928). When
+        // uploads are on, FOG_PLUGIN_DIR belongs to the web server user. So a
+        // process of root loads these copies in its place: mayLoadPlugin().
+        // bin/fog-plugin-approve.sh is the only writer.
+        if (!defined('FOG_PLUGIN_APPROVED_DIR')) {
+            define('FOG_PLUGIN_APPROVED_DIR', FOG_BASE_DIR . DS . 'plugins-approved');
+        }
         // FOG's own PHP session store. Created 0700 by the installer and
         // pointed at by _configureSessionStorage() below; see that method for
         // why FOG stops sharing the distro's session directory.
@@ -453,6 +460,9 @@ class Initiator
     /** In-process map of plugin directory name => cased namespace segment. */
     private static ?array $pluginSegments = null;
 
+    /** In-process memo of approvedPluginFault(), by plugin name. */
+    private static array $approvedFaults = [];
+
     /**
      * In-process map of lowercased class name => fully qualified name.
      *
@@ -486,6 +496,7 @@ class Initiator
         self::$pluginFileList = null;
         self::$pluginShortMap = null;
         self::$pluginSegments = null;
+        self::$approvedFaults = [];
         // The plugin source list heals on the same TTL, so leaving it would
         // mean an uploaded plugin resolving under its namespaced name (the
         // autoloader derives that and consults nothing) but not under a bare
@@ -791,6 +802,9 @@ class Initiator
                 if (!is_file($pdir . DS . 'config' . DS . 'plugin.config.php')) {
                     continue;
                 }
+                if (!self::mayLoadPlugin($pdir)) {
+                    continue;
+                }
                 $src = $pdir . DS . 'src';
                 if (!is_dir($src)) {
                     foreach ($legacy as $old) {
@@ -1040,15 +1054,181 @@ class Initiator
      * prefix, and without it a root would also match a sibling directory
      * whose name merely starts the same way.
      *
+     * A folder in one of these roots is not yet a plugin this process may
+     * load. A caller that runs plugin code asks mayLoadPlugin() too.
+     *
      * @return string[]
      */
     private static function _pluginRoots(): array
     {
         $roots = [rtrim(BASEPATH, DS) . DS . 'lib' . DS . 'plugins' . DS];
-        if (defined('FOG_PLUGIN_DIR') && FOG_PLUGIN_DIR) {
-            $roots[] = rtrim(FOG_PLUGIN_DIR, DS) . DS;
+        $external = self::externalPluginRoot();
+        if ('' !== $external) {
+            $roots[] = $external;
         }
         return $roots;
+    }
+
+    /**
+     * Does this process run as root?
+     *
+     * Yes when the user ID cannot be read: a wrong yes keeps external plugins
+     * out, and a wrong no would run the code of another user as root (#3928).
+     *
+     * @return bool
+     */
+    public static function isRootProcess(): bool
+    {
+        return !function_exists('posix_geteuid') || 0 === posix_geteuid();
+    }
+
+    /**
+     * The folder this process loads external plugins from (#3928).
+     *
+     * @return string with a trailing separator; '' when there is none
+     */
+    public static function externalPluginRoot(): string
+    {
+        $name = self::isRootProcess() ? 'FOG_PLUGIN_APPROVED_DIR' : 'FOG_PLUGIN_DIR';
+        $dir = defined($name) ? (string) constant($name) : '';
+        return '' === $dir ? '' : rtrim($dir, DS) . DS;
+    }
+
+    /**
+     * May this process run the code in this plugin folder (#3928)?
+     *
+     * A process that does not run as root: always, as before. Root: a plugin
+     * that ships with FOG, and an external one from its approved copy.
+     *
+     * The web server user owns FOG_PLUGIN_DIR when uploads are on. A link in
+     * lib/plugins is never a plugin that ships with FOG: it is the asset link
+     * of an external one (Plugin::syncAssetLinks()), or a link an admin made.
+     *
+     * @param string $dir the plugin's folder, directly in a plugin root
+     *
+     * @return bool
+     */
+    public static function mayLoadPlugin(string $dir): bool
+    {
+        if (!self::isRootProcess()) {
+            return true;
+        }
+        $dir = rtrim($dir, DS);
+        $root = dirname($dir) . DS;
+        if ($root === self::externalPluginRoot()) {
+            return '' === self::approvedPluginFault(basename($dir));
+        }
+        return $root === self::_pluginRoots()[0] && !is_link($dir);
+    }
+
+    /**
+     * Why root does not load the approved copy of a plugin, or '' (#3928).
+     *
+     * Root trusts the copy only when nobody else can change it: every file
+     * and folder in it, and every folder above it, belongs to root, has no
+     * write permission for the group or for others, and is not a link. A
+     * check that cannot be made is a reason too. In a user namespace, a file
+     * of a user outside it does not belong to root.
+     *
+     * The answer is kept for the life of the process: what passed can be
+     * changed only by root. So a service that runs while root approves another
+     * version has the old classes, and loads its next one from the new copy.
+     * That is why the command asks for a restart.
+     *
+     * @param string $name the plugin's folder name
+     *
+     * @return string
+     */
+    public static function approvedPluginFault(string $name): string
+    {
+        if (!isset(self::$approvedFaults[$name])) {
+            self::$approvedFaults[$name] = self::_findApprovedFault($name);
+        }
+        return self::$approvedFaults[$name];
+    }
+
+    /**
+     * The checks of approvedPluginFault().
+     *
+     * @param string $name the plugin's folder name
+     *
+     * @return string
+     */
+    private static function _findApprovedFault(string $name): string
+    {
+        // The name rule of an upload (Plugin::stageArchive()). The folder that
+        // the command fills before it renames it starts with a dot.
+        if (1 !== preg_match('#^[a-z0-9][a-z0-9_-]*\z#', $name)) {
+            return 'the name is not a plugin name';
+        }
+        $top = rtrim(FOG_PLUGIN_APPROVED_DIR, DS);
+        if (DS !== substr($top, 0, 1)) {
+            return 'there is no folder for approved copies';
+        }
+        clearstatcache();
+        if (false === @lstat($top . DS . $name)) {
+            return 'it has no approved copy';
+        }
+        $path = $top;
+        do {
+            $fault = self::_rootOnlyFault($path);
+            if ('' !== $fault) {
+                return $fault;
+            }
+            $below = $path;
+            $path = dirname($path);
+        } while ($path !== $below);
+        $todo = [$top . DS . $name];
+        while ($todo) {
+            $path = array_pop($todo);
+            $fault = self::_rootOnlyFault($path);
+            if ('' !== $fault) {
+                return $fault;
+            }
+            if (!is_dir($path)) {
+                continue;
+            }
+            $entries = @scandir($path);
+            if (false === $entries) {
+                return $path . ' cannot be read';
+            }
+            foreach (array_diff($entries, ['.', '..']) as $entry) {
+                $todo[] = $path . DS . $entry;
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Why somebody other than root can change this path, or ''.
+     *
+     * One path, and no link is followed. An ACL that lets another user write
+     * shows in the group permission, which is then its mask.
+     *
+     * @param string $path the path
+     *
+     * @return string
+     */
+    private static function _rootOnlyFault(string $path): string
+    {
+        $stat = @lstat($path);
+        if (false === $stat) {
+            return $path . ' cannot be read';
+        }
+        $type = $stat['mode'] & 0170000;
+        if (0120000 === $type) {
+            return $path . ' is a symbolic link';
+        }
+        if (0100000 !== $type && 0040000 !== $type) {
+            return $path . ' is not a file or a folder';
+        }
+        if (0 !== $stat['uid']) {
+            return $path . ' does not belong to root';
+        }
+        if (0 !== ($stat['mode'] & 0022)) {
+            return $path . ' can be written by another user';
+        }
+        return '';
     }
 
     /**
@@ -1201,11 +1381,7 @@ class Initiator
     private static function _pluginVendorAutoloads(): array
     {
         $found = [];
-        $roots = [rtrim(BASEPATH, DS) . DS . 'lib' . DS . 'plugins'];
-        if (defined('FOG_PLUGIN_DIR') && FOG_PLUGIN_DIR) {
-            $roots[] = rtrim(FOG_PLUGIN_DIR, DS);
-        }
-        foreach ($roots as $root) {
+        foreach (self::_pluginRoots() as $root) {
             if (!is_dir($root)) {
                 continue;
             }
@@ -1213,8 +1389,8 @@ class Initiator
                 if ('.' === $entry || '..' === $entry) {
                     continue;
                 }
-                $file = $root . DS . $entry . DS . 'vendor' . DS . 'autoload.php';
-                if (is_readable($file)) {
+                $file = $root . $entry . DS . 'vendor' . DS . 'autoload.php';
+                if (is_readable($file) && self::mayLoadPlugin($root . $entry)) {
                     $found[$entry] = $file;
                 }
             }
@@ -1329,11 +1505,11 @@ class Initiator
             $rest = substr($class, strlen(self::PLUGIN_NS));
             $parts = explode('\\', $rest);
             if (count($parts) === 3) {
-                $tail = strtolower(array_shift($parts)) . DS . 'src' . DS
-                    . implode(DS, $parts) . '.php';
+                $plugin = strtolower(array_shift($parts));
+                $tail = DS . 'src' . DS . implode(DS, $parts) . '.php';
                 foreach (self::_pluginRoots() as $root) {
-                    $file = $root . $tail;
-                    if (is_file($file)) {
+                    $file = $root . $plugin . $tail;
+                    if (is_file($file) && self::mayLoadPlugin($root . $plugin)) {
                         // include_once, not include. PHP does not call an
                         // autoloader twice for a name it managed to declare
                         // -- but it calls it every time for one it did not,

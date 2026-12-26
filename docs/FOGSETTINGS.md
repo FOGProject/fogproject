@@ -477,6 +477,7 @@ the keys.
 | `bin/installfog.sh`, `bin/updatefog.sh` | root | Source it, then `config.sh`, in that order |
 | `bin/restorekernel.sh` | root | Same order — `.fogsettings` records `WEB_docroot`/`WEB_root` but **not** `webdirdest`, which `config.sh` derives as `"${WEB_docroot}fog/"`. Sourcing only `.fogsettings` leaves `$webdirdest` empty |
 | `bin/fog-plugin-uploads.sh` | root | Guards on `[[ -r ]]` |
+| `bin/fog-plugin-approve.sh` | root | Guards on `[[ -r ]]`. Reads only the program folder |
 | `utils/FOGBackup/FOGBackup.sh` | root | Reads `DB_*` and `STORAGE_image_share_path` |
 | `utils/reporting/report.sh` | root | Reads `DB_*`, `WEB_docroot`, `WEB_root` |
 | `Route::whoami()` | web user | Reads `.fogsettings.pub`. **The only non-root reader of `.fogsettings` data** |
