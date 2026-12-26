@@ -1157,6 +1157,14 @@ class SyncPathManagement extends FOGPage
     const OVERVIEW_ITEM_ROWS = 200;
 
     /**
+     * The seconds without a sign of the service after which the Overview shows
+     * the time of the last sign of a Sync now that is active (#3848).
+     *
+     * @var int
+     */
+    const SYNC_NOW_SILENT = 600;
+
+    /**
      * The kinds the Overview shows, in the order of the list. The key is the
      * value of the Type filter: fog.overview.js reads only numbers.
      *
@@ -1250,7 +1258,7 @@ class SyncPathManagement extends FOGPage
         // Answers 404 or 403 for a kind that the user cannot open.
         $this->_overviewKind();
         $this->title = _('Storage Sync Overview');
-        $nodes = self::overviewNodes();
+        $nodes = self::_onlyVisible(self::overviewNodes(), self::_visibleNodeIDs());
         $nodeOptions = [];
         foreach ($nodes as $n) {
             $nodeOptions[] = [$n['id'], $n['name'], ['group' => $n['group']]];
@@ -1344,6 +1352,9 @@ class SyncPathManagement extends FOGPage
         if ($addKinds) {
             echo self::_addToGroupModal($addKinds);
         }
+        if (self::mayPost('syncpath', 'syncnow')) {
+            echo self::_syncNowModal();
+        }
     }
 
     /**
@@ -1433,6 +1444,66 @@ class SyncPathManagement extends FOGPage
                 'btn btn-primary float-end',
                 'type="button"'
             )
+        );
+    }
+
+    /**
+     * The dialog that asks for a copy of one sync item now (#3848).
+     *
+     * It ships empty. fog.syncpath.overview.js fills it from the plan of
+     * getOverview() when it opens.
+     *
+     * @return string
+     */
+    private static function _syncNowModal()
+    {
+        // Text for the script, so it is translated here and not in JS.
+        $i18n = [
+            'follows' => _('%1$s gets the files that %2$s has now.'),
+            'noNodes' => _('No storage node can get this item now.'),
+            'selectOne' => _('Select %s')
+        ];
+        $head = '<th><input type="checkbox" class="form-check-input" id="syncpath-syncnow-all"'
+            . ' aria-label="' . \Initiator::e(_('Select all storage nodes')) . '"></th>';
+        foreach (
+            [_('Storage Node'), _('Storage Group'), _('Copied from'), _('State')] as $heading
+        ) {
+            $head .= '<th>' . \Initiator::e($heading) . '</th>';
+        }
+
+        return self::makeModal(
+            'syncpath-syncnow-modal',
+            _('Sync now'),
+            '<div id="syncpath-syncnow" data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '">'
+            . '<p class="mb-1"><strong id="syncpath-syncnow-name"></strong></p>'
+            . '<p>' . \Initiator::e(_('Folder')) . ': <code id="syncpath-syncnow-path"></code></p>'
+            . '<div class="table-responsive"><table class="table table-sm table-striped"'
+            . ' id="syncpath-syncnow-nodes"><thead><tr>' . $head . '</tr></thead><tbody></tbody></table></div>'
+            . '<div id="syncpath-syncnow-refused" hidden><p class="mb-1">'
+            . \Initiator::e(_('These storage nodes cannot be selected:')) . '</p><ul></ul></div>'
+            . '<p class="mb-1">'
+            . \Initiator::e(_('FOG replaces the files that differ on the selected nodes.')) . ' '
+            . \Initiator::e(_('The folder can hold old and new files while the copy runs.')) . '</p>'
+            . '<p class="mb-1" id="syncpath-syncnow-replicate" hidden>'
+            . \Initiator::e(_('The schedule also copies this item to its other nodes.')) . '</p>'
+            . '<ul id="syncpath-syncnow-follows" aria-live="polite"></ul>'
+            . '<p class="text-danger mb-0" id="syncpath-syncnow-error" role="alert"></p>'
+            . '</div>',
+            self::makeButton(
+                'syncpath-syncnow-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'syncpath-syncnow-start',
+                _('Start'),
+                'btn btn-primary float-end',
+                'type="button" disabled'
+            ),
+            '',
+            'default',
+            'modal-lg modal-dialog-scrollable'
         );
     }
 
@@ -1579,7 +1650,11 @@ class SyncPathManagement extends FOGPage
      * Overview page.
      *
      * The markup ships with empty placeholders. fog.syncpath.overview.js
-     * fills it from getOverview() every 10 minutes.
+     * fills it from getOverview() every 10 minutes, and every 5 seconds while
+     * a Sync now of the item runs.
+     *
+     * A custom sync item that is enabled and not set to replicate is manual
+     * only: the schedule skips it and a Sync now copies it (#3848).
      *
      * An image has no sync state, so its pane has no tiles. It shows the
      * integrity of the image on each target node instead (#3844).
@@ -1605,7 +1680,11 @@ class SyncPathManagement extends FOGPage
             . '</a>';
         echo '</h3>';
         echo self::_overviewSettings($kind, $item);
-        if (!$item['copied']) {
+        if ($item['manual']) {
+            echo '<p class="text-muted">'
+                . \Initiator::e(_('Manual only: the schedule skips this item. Use Sync now to copy it.'))
+                . '</p>';
+        } elseif (!$item['copied']) {
             echo '<p class="text-muted">'
                 . \Initiator::e(
                     $item['builtIn']
@@ -1634,6 +1713,21 @@ class SyncPathManagement extends FOGPage
                 'pending' => _('Waiting for a hash check')
             ]
         ];
+        // The row passed the test above, so it is a sync item that a Sync now
+        // can copy: a custom one, with Enabled on.
+        $syncNow = 'syncpath' === $kind;
+        if ($syncNow) {
+            $i18n['syncNow'] = [
+                SyncNow::WAITING => _('Waiting'),
+                SyncNow::COPYING => _('Copying'),
+                SyncNow::CHECKING => _('Checking'),
+                SyncNow::DONE => _('Done'),
+                SyncNow::FAILED => _('Failed')
+            ];
+            $i18n['waitsFor'] = _('Waiting for the sync service of %s.');
+            $i18n['lastSign'] = _('Last sign: %s');
+            $i18n['tryAgain'] = _('Try again');
+        }
         echo '<div id="syncpath-overview-card" data-item-id="' . $itemID
             . '" data-kind="' . \Initiator::e($kind) . '" data-i18n="'
             . \Initiator::e((string)json_encode($i18n)) . '">';
@@ -1684,14 +1778,50 @@ class SyncPathManagement extends FOGPage
                 _('Last Check'),
                 _('Message')
             ];
+        if ($syncNow) {
+            $headings[] = _('Sync now');
+        }
         foreach ($headings as $heading) {
             echo '<th>' . \Initiator::e($heading) . '</th>';
         }
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
+        echo $syncNow ? self::_syncNowFooter() : '';
         echo '</div>';
-        echo '<p class="form-text">' . _('Refreshes every 10 minutes.') . '</p>';
+        echo '<p class="form-text">' . _('Refreshes every 10 minutes.')
+            . ($syncNow ? ' ' . _('While a Sync now runs, it refreshes every 5 seconds.') : '')
+            . '</p>';
         echo '</div>';
+    }
+
+    /**
+     * The footer of the card Nodes of a sync item: the button Sync now, or why
+     * there is none (#3848).
+     *
+     * The button ships disabled. The script turns it on when it has the plan
+     * for the dialog.
+     *
+     * @return string Empty for a user who may not start a Sync now.
+     */
+    private static function _syncNowFooter()
+    {
+        if (!self::mayPost('syncpath', 'syncnow')) {
+            return '';
+        }
+        $off = SyncNow::offReason();
+
+        return '<div class="card-footer">'
+            . (
+                '' === $off
+                    ? self::makeButton(
+                        'syncpath-overview-syncnow',
+                        _('Sync now'),
+                        'btn btn-primary float-end',
+                        'type="button" disabled'
+                    )
+                    : '<p class="form-text mb-0">' . \Initiator::e($off) . '</p>'
+            )
+            . '</div>';
     }
 
     /**
@@ -1744,7 +1874,163 @@ class SyncPathManagement extends FOGPage
         $this->postItemSwitch();
     }
     /**
-     * Sends one item's per-node state as JSON, for the 10 minute poll.
+     * Dispatch anchor for sub=syncnow. A GET never does the work.
+     *
+     * @return void
+     */
+    public function syncnow()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Asks for a copy of one sync item to the chosen storage nodes (#3848).
+     *
+     * The post has `item`, `path` and `nodes[<node ID>] = <source ID>`, as the
+     * dialog showed them. Not `id`: FOGPage loads a SyncPath from it. The sub
+     * takes syncpath.edit, as each POST that has no rule of its own.
+     *
+     * One bad node refuses the whole request. SyncNow::request() reads the
+     * item and the nodes again, and no request stays without its audit row.
+     *
+     * @return void
+     */
+    public function syncnowPost()
+    {
+        self::requirePostMethod();
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('Sync Now Fail');
+        $itemID = max(0, (int)filter_var(self::requestParam('item', 0), FILTER_VALIDATE_INT));
+        // As sent: the boot-time trim must not make another folder of it.
+        $path = (string)self::rawRequestParam('path', '');
+        $seen = self::_postedSyncNowNodes();
+        $nodeIDs = array_keys($seen ?? []);
+        $name = self::_overviewItem('syncpath', $itemID)['name'] ?? '';
+        $record = static function ($outcome, $text, $count = 0) use ($itemID, $name) {
+            return Audit::recordAside(
+                [
+                    'type' => Audit::SYNCPATH_SYNCNOW_REQUESTED,
+                    'subjectType' => 'syncpath',
+                    'subjectID' => $itemID,
+                    'subjectLabel' => $name,
+                    'permission' => 'syncpath.edit',
+                    'outcome' => $outcome,
+                    'affectedCount' => $count,
+                    'renderable' => 1,
+                    'text' => $text
+                ]
+            );
+        };
+        $refused = static function ($outcome, $reason) use ($record, $path, $nodeIDs) {
+            $record(
+                $outcome,
+                sprintf(
+                    'Sync now refused: %s Folder %s, nodes: %s',
+                    SyncNow::storable($reason),
+                    SyncNow::storable($path),
+                    implode(', ', $nodeIDs)
+                )
+            );
+        };
+        try {
+            if ($itemID < 1 || null === $seen) {
+                throw new \Exception(
+                    _('The request has an item or a storage node that is not a number.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            // The two checks below answer and exit, and write no row.
+            $outside = array_filter(
+                $nodeIDs,
+                static function ($id) {
+                    return !Authorization::objectInScope('storagenode', $id);
+                }
+            );
+            if ($outside || !Authorization::objectInScope('syncpath', $itemID)) {
+                $refused(Audit::DENIED, 'out of scope.');
+                Audit::markOutcome(Audit::DENIED, 'out of scope');
+            }
+            Authorization::requirePageObjectScope('syncpath', $itemID);
+            Authorization::requirePageObjectScopeMass('storagenode', $nodeIDs);
+            $off = SyncNow::offReason();
+            if ('' !== $off) {
+                throw new \Exception($off, HTTPResponseCodes::HTTP_CONFLICT);
+            }
+            $visible = self::_visibleNodeIDs();
+            list($new, $running) = self::$DB->retryTransaction(
+                static function () use ($itemID, $nodeIDs, $path, $seen, $visible, $record) {
+                    $asked = SyncNow::request($itemID, $nodeIDs, $path, $seen, Audit::actor(), $visible);
+                    // From the plan, not from states(): this transaction can
+                    // be older than the active row of another user.
+                    $names = array_map(
+                        static function (array $entry): string {
+                            return implode(', ', $entry['names']);
+                        },
+                        array_intersect_key(SyncNow::plan($itemID, $visible), $seen)
+                    );
+                    $new = array_intersect_key($names, array_flip($asked));
+                    $running = array_diff_key($names, $new);
+                    $audit = $record(
+                        Audit::ALLOWED,
+                        sprintf(
+                            'Sync now of the folder %s. Nodes: %s. Already active: %s.',
+                            $path,
+                            implode(', ', $new) ?: 'none',
+                            implode(', ', $running) ?: 'none'
+                        ),
+                        count($new)
+                    );
+                    if (!$audit) {
+                        throw new \Exception(_('The audit log could not be written. Nothing was asked for.'));
+                    }
+
+                    return [$new, $running];
+                }
+            );
+        } catch (\Exception $e) {
+            $refused(Audit::FAILED, $e->getMessage());
+            self::sendFail($e, $title);
+        }
+        $lines = [];
+        if ($new) {
+            $lines[] = sprintf(_('These storage nodes wait for the copy now: %s.'), implode(', ', $new));
+        }
+        if ($running) {
+            $lines[] = sprintf(_('A Sync now already runs on: %s.'), implode(', ', $running));
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            (string)json_encode(['msg' => implode(' ', $lines), 'title' => _('Sync now')])
+        );
+    }
+
+    /**
+     * The posted nodes of a Sync now.
+     *
+     * @return array|null [nodeID => the source ID the dialog showed], null
+     *                    when one of them is not a number.
+     */
+    private static function _postedSyncNowNodes()
+    {
+        $posted = self::requestParam('nodes', []);
+        if (!is_array($posted)) {
+            return null;
+        }
+        $out = [];
+        foreach ($posted as $id => $source) {
+            $source = filter_var($source, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            if (!is_int($id) || $id < 1 || false === $source) {
+                return null;
+            }
+            $out[$id] = $source;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Sends one item's per-node state as JSON, for the poll of the pane.
      *
      * The get prefix maps to the view permission in Authorization.
      *
@@ -1817,11 +2103,14 @@ class SyncPathManagement extends FOGPage
      * @param string $search Text the name must contain; '' for all.
      * @param int    $itemID One item, or 0 for all.
      *
-     * @return array List of [id, name, enabled, replicate, builtIn, edition,
-     *               copied]. builtIn is true for a built-in sync item.
-     *               edition is true for an image that uses the WIM file of
-     *               another image. copied is true when the item is enabled and
-     *               set to replicate, and is not built-in.
+     * @return array List of [id, name, path, enabled, replicate, builtIn,
+     *               edition, copied, manual]. path is '' for a snapin and an
+     *               image. builtIn is true for a built-in sync item. edition
+     *               is true for an image that uses the WIM file of another
+     *               image. copied is true when the item is enabled and set to
+     *               replicate, and is not built-in. manual is true for a sync
+     *               item that only a Sync now copies (#3848): the same, but
+     *               not set to replicate.
      */
     private static function _overviewItemRows($kind, $search, $itemID = 0)
     {
@@ -1869,15 +2158,18 @@ class SyncPathManagement extends FOGPage
         foreach (self::_overviewQuery($sql, $binds) as $row) {
             $enabled = '1' === (string)$row['en'];
             $replicate = '1' === (string)$row['rep'];
-            $builtIn = SyncPath::isBuiltInPath((string)($row['path'] ?? ''));
+            $path = (string)($row['path'] ?? '');
+            $builtIn = SyncPath::isBuiltInPath($path);
             $out[] = [
                 'id' => (int)$row['id'],
                 'name' => (string)$row['name'],
+                'path' => $path,
                 'enabled' => $enabled,
                 'replicate' => $replicate,
                 'builtIn' => $builtIn,
                 'edition' => (int)($row['src'] ?? 0) > 0,
-                'copied' => $enabled && $replicate && !$builtIn
+                'copied' => $enabled && $replicate && !$builtIn,
+                'manual' => 'syncpath' === $kind && $enabled && !$replicate && !$builtIn
             ];
         }
 
@@ -1980,6 +2272,58 @@ class SyncPathManagement extends FOGPage
         }
 
         return $out;
+    }
+
+    /**
+     * The storage nodes that the user may see.
+     *
+     * FOG has no boundary for storage nodes. A plugin can set one.
+     *
+     * @return int[]|null null when there is no boundary. A read that fails
+     *                    answers no node, never all of them.
+     */
+    private static function _visibleNodeIDs()
+    {
+        $scope = Authorization::scopedObjectWhere('storagenode', '`nfsGroupMembers`.`ngmID`');
+        if (null === $scope) {
+            return null;
+        }
+
+        return array_map(
+            'intval',
+            array_column(
+                self::_overviewQuery('SELECT `ngmID` AS `id` FROM `nfsGroupMembers` WHERE (' . $scope . ')'),
+                'id'
+            )
+        );
+    }
+
+    /**
+     * Leaves out the nodes that the user may not see.
+     *
+     * Call it after the targets are known. The rule for the targets needs
+     * every node: a hidden master is still the source of its group.
+     *
+     * @param array      $nodes   overviewNodes(), or a part of it.
+     * @param int[]|null $visible _visibleNodeIDs().
+     *
+     * @return array
+     */
+    private static function _onlyVisible(array $nodes, ?array $visible)
+    {
+        if (null === $visible) {
+            return $nodes;
+        }
+        $visible = array_flip($visible);
+
+        return array_values(
+            array_filter(
+                $nodes,
+                static function (array $n) use ($visible): bool {
+                    return isset($visible[$n['id']]);
+                }
+            )
+        );
     }
 
     /**
@@ -2117,13 +2461,15 @@ class SyncPathManagement extends FOGPage
      * The node rows of one item: its targets, joined to its states, and
      * filtered by group and node. The list and the pane both use it.
      *
-     * @param string $kind   The kind.
-     * @param array  $item   The item row; 'copied' says the service copies it.
-     * @param array  $nodes  overviewNodes().
-     * @param array  $assoc  The item's associated storage groups.
-     * @param array  $states The item's stored states, by node.
-     * @param int    $group  Keep one storage group; 0 for all.
-     * @param int    $node   Keep one storage node; 0 for all.
+     * @param string     $kind    The kind.
+     * @param array      $item    The item row; 'copied' or 'manual' says that
+     *                            the service can copy it.
+     * @param array      $nodes   overviewNodes().
+     * @param array      $assoc   The item's associated storage groups.
+     * @param array      $states  The item's stored states, by node.
+     * @param int[]|null $visible _visibleNodeIDs().
+     * @param int        $group   Keep one storage group; 0 for all.
+     * @param int        $node    Keep one storage node; 0 for all.
      *
      * @return array overviewRows() rows.
      */
@@ -2133,15 +2479,16 @@ class SyncPathManagement extends FOGPage
         array $nodes,
         array $assoc,
         array $states,
+        ?array $visible,
         $group,
         $node
     ) {
         // An item the service does not copy has no target.
-        $targets = $item['copied']
+        $targets = $item['copied'] || $item['manual']
             ? self::overviewTargets($nodes, $assoc, 'syncpath' === $kind)
             : [];
 
-        return self::overviewRows($targets, $states, $group, $node);
+        return self::overviewRows(self::_onlyVisible($targets, $visible), $states, $group, $node);
     }
 
     /**
@@ -2160,6 +2507,7 @@ class SyncPathManagement extends FOGPage
     public static function overviewItems($search, array $kinds, $group, $node)
     {
         $nodes = self::overviewNodes();
+        $visible = self::_visibleNodeIDs();
         $filtered = $group > 0 || $node > 0;
         $out = [];
         foreach ($kinds as $kind) {
@@ -2180,6 +2528,7 @@ class SyncPathManagement extends FOGPage
                     $nodes,
                     $assoc[$item['id']] ?? [],
                     $states[$item['id']] ?? [],
+                    $visible,
                     $group,
                     $node
                 );
@@ -2222,8 +2571,79 @@ class SyncPathManagement extends FOGPage
     }
 
     /**
+     * The last Sync now of an item, as the node table shows it.
+     *
+     * @param array $row One of SyncNow::states().
+     *
+     * @return array 'time' is the end, or the request while the row is active.
+     *               'lastSign' is '' unless an active row had no sign of its
+     *               service for 10 minutes.
+     */
+    private static function _syncNowRow(array $row)
+    {
+        return [
+            'state' => $row['state'],
+            'active' => $row['active'],
+            'time' => self::_overviewTime($row['ended']) ?: self::_overviewTime($row['time']),
+            'by' => $row['by'],
+            'message' => $row['message'],
+            'source' => $row['sourceName'],
+            'lastSign' => $row['active'] && $row['silence'] >= self::SYNC_NOW_SILENT
+                ? self::_overviewTime($row['seen'])
+                : ''
+        ];
+    }
+
+    /**
+     * What a Sync now can copy the item to, for the dialog (#3848).
+     *
+     * @param array $item   The item row.
+     * @param array $plan   SyncNow::plan().
+     * @param array $states The item's stored states, by node.
+     *
+     * @return array ['name', 'path', 'replicate', 'nodes', 'refused']. A
+     *               refused entry has the name and the reason.
+     */
+    private static function _syncNowPlan(array $item, array $plan, array $states)
+    {
+        $nodes = [];
+        $refused = [];
+        foreach ($plan as $entry) {
+            // Two records of one place get one copy.
+            $name = implode(', ', $entry['names']);
+            if ('' !== $entry['reason']) {
+                $refused[] = ['name' => $name, 'reason' => $entry['reason']];
+                continue;
+            }
+            $state = $states[$entry['id']] ?? [];
+            $nodes[] = [
+                'id' => $entry['id'],
+                'ids' => $entry['ids'],
+                'name' => $name,
+                'group' => $entry['groupName'],
+                'source' => $entry['source'],
+                'sourceName' => $entry['sourceName'],
+                'state' => $state['state'] ?? '',
+                'lastChange' => self::_overviewTime($state['lastChange'] ?? '')
+            ];
+        }
+
+        return [
+            'name' => $item['name'],
+            'path' => $item['path'],
+            'replicate' => $item['replicate'],
+            'nodes' => $nodes,
+            'refused' => $refused
+        ];
+    }
+
+    /**
      * The numbers and the node table of one item's pane. A row of an image
      * also has the integrity of the image on that node.
+     *
+     * A sync item that a Sync now can copy also has 'syncNow' in each row that
+     * had one, and 'active' when one of them runs (#3848). 'plan' is there for
+     * a user who can start one now. The group and node filters do not cut it.
      *
      * @param string $kind   The kind.
      * @param int    $itemID The item.
@@ -2236,12 +2656,15 @@ class SyncPathManagement extends FOGPage
     public static function overviewPaneData($kind, $itemID, array $item, $group, $node)
     {
         $assoc = self::_overviewAssoc($kind);
+        $states = self::overviewStates($kind, $itemID)[$itemID] ?? [];
+        $visible = self::_visibleNodeIDs();
         $rows = self::_overviewItemTargetRows(
             $kind,
             $item,
             self::overviewNodes(),
             $assoc[$itemID] ?? [],
-            self::overviewStates($kind, $itemID)[$itemID] ?? [],
+            $states,
+            $visible,
             $group,
             $node
         );
@@ -2264,6 +2687,15 @@ class SyncPathManagement extends FOGPage
         $integrity = $isImage
             ? array_column(ImageIntegrity::rows($itemID), 'state', 'nodeID')
             : [];
+        $syncNow = 'syncpath' === $kind && ($item['copied'] || $item['manual']);
+        $plan = $syncNow ? SyncNow::plan($itemID, $visible) : [];
+        $results = $syncNow ? SyncNow::states($itemID, $visible) : [];
+        // Two records of one place have one result, on the first of them.
+        $first = [];
+        foreach ($plan as $entry) {
+            $first += array_fill_keys($entry['ids'], $entry['id']);
+        }
+        $active = false;
         $out = [];
         foreach ($rows as $r) {
             $row = [
@@ -2283,10 +2715,14 @@ class SyncPathManagement extends FOGPage
                     'color' => ImageIntegrity::STATES[$state]
                 ];
             }
+            $result = $results[$first[$r['id']] ?? 0] ?? $results[$r['id']] ?? null;
+            if (null !== $result) {
+                $row['syncNow'] = self::_syncNowRow($result);
+                $active = $active || $result['active'];
+            }
             $out[] = $row;
         }
-
-        return [
+        $data = [
             'cycle' => self::_overviewTime($cycle),
             'total' => $sum['total'],
             'insync' => $sum['insync'],
@@ -2294,5 +2730,13 @@ class SyncPathManagement extends FOGPage
             'lastCopy' => self::_overviewTime($sum['lastCopy']),
             'rows' => $out
         ];
+        if ($syncNow) {
+            $data['active'] = $active;
+            if (self::mayPost('syncpath', 'syncnow') && '' === SyncNow::offReason()) {
+                $data['plan'] = self::_syncNowPlan($item, $plan, $states);
+            }
+        }
+
+        return $data;
     }
 }
