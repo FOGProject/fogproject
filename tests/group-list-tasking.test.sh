@@ -280,6 +280,24 @@ w.fogSyncActionBox(boxTable);
 check('one row: only the action that needs more says so', titles() === '-,two rows,-,mine,-', titles());
 check('one row: the arrow is on, as one action of its menu is', !$('#arrow').prop('disabled'));
 
+// A draw that takes the ticked rows away sends no deselect event.
+let sync, seen = [];
+const later = w.setTimeout;
+w.setTimeout = f => f();
+w.fogWatchActionBox(Object.assign({on: (e, f) => { sync = f; }}, boxTable), rows => {
+  seen.push(rows.count());
+  $('#main, #any').prop('disabled', !rows.count());
+});
+check('at the start the page is not asked', seen.length === 0);
+ticked = [];
+sync({type: 'draw'});
+check('a draw that drops the ticked row turns the buttons and the arrow off',
+  seen.join() === '0' && $('#main').prop('disabled') && $('#arrow').prop('disabled') && titles().indexOf('rows first') === 0,
+  seen.join() + ' ' + titles());
+sync({type: 'draw'});
+check('a draw that changes no tick does not ask the page', seen.length === 1);
+w.setTimeout = later;
+
 if (failures) {
   console.log(failures + ' check(s) failed');
   process.exit(1);

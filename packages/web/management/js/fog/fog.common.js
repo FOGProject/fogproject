@@ -5241,6 +5241,26 @@ function fogSyncActionBox(table) {
     btn.data('fogHint', !!hint).attr('title', hint || null);
   });
 }
+// Runs fogSyncActionBox() after the page's own handlers of the same event, in any
+// order, and once now: a list that never gets an answer draws nothing. A search or
+// a delete can take the ticked rows away with a draw and no deselect event, so a
+// draw that changes their number calls the page's onSelect() too.
+function fogWatchActionBox(table, onSelect) {
+  var ticked = 0;
+  function sync(e) {
+    setTimeout(function() {
+      var selected = table.rows({selected: true}), count = selected.count();
+      if (e && e.type === 'draw' && count !== ticked && typeof onSelect === 'function') {
+        onSelect(selected);
+      }
+      ticked = count;
+      fogSyncActionBox(table);
+    }, 0);
+  }
+  // preInit: the table is built only when its saved state is here.
+  table.on('preInit.dt select.dt deselect.dt draw.dt', sync);
+  sync();
+}
 // $.registerItemSwitch(table, buttons) - the item switch buttons of a list. They
 // are off while no row is selected. So is the arrow that opens a menu: the items
 // in it are links, and a link has no off state. A page with several lists passes
@@ -7834,10 +7854,7 @@ $.fn.registerTable = function(onSelect, opts) {
 
   var table = fogHoldEarlyDraw($(this).DataTable(opts));
 
-  // After the page's own handlers of the same event, in any order.
-  table.on('select.dt deselect.dt draw.dt', function() {
-    setTimeout(function() { fogSyncActionBox(table); }, 0);
-  });
+  fogWatchActionBox(table, onSelect);
 
   // Responsive builds its child rows from cell data, so the date shows the
   // machine string there; repaint it when a child row is shown (#3154).
