@@ -67,7 +67,10 @@ if [[ ${1:-} != --as-root ]]; then
     fi
     out=$(grep -rlE 'fog-plugin-approve' "$REPO/packages/pki" "$REPO/packages/secureboot" 2>/dev/null)
     is "$out" "" "no helper of the web server user knows the command"
-    out=$(grep -nE 'sudoers' "$FUNCS" | grep -F 'plugin-approve')
+    # A rule and the command it names can be on two lines of one function.
+    out=$(awk '/^[A-Za-z_]+\(\) *\{/ { body = "" }
+        { body = body $0 "\n" }
+        /^\}/ { if (body ~ /[sS]udoers|NOPASSWD/ && body ~ /plugin-approve/) print "a rule"; body = "" }' "$FUNCS")
     is "$out" "" "the installer writes no sudo rule for it"
 
     # --- 8. a service says it once, at its start ----------------------------
@@ -93,6 +96,8 @@ fi
 # ------------------------------------------------------------ as root, in /opt
 # This half empties /opt/fog/plugins, so it must not run on a real server.
 [[ -n ${FOG_NS_ROOT:-} ]] || { echo "ERROR: --as-root is only for tests/lib/ns-root.sh" >&2; exit 1; }
+# The user outside cannot delete what belongs to another one.
+trap 'chown -hR 0:0 /opt 2>/dev/null' EXIT
 PROG=/opt/fog
 PLUGINS=$PROG/plugins
 APPROVED=$PROG/plugins-approved
@@ -268,6 +273,16 @@ is "$?" "0" "list ends when an uploaded plugin has huge files"
 has "$out" "changed since" "...and the big plugin is not the approved one"
 rm "$PLUGINS/demo/big"
 plugin other 1.0
+# 100 names of one file of 10 MB are 1000 MB to read.
+truncate -s 10M "$PLUGINS/demo/name0"
+for i in {1..99}; do ln "$PLUGINS/demo/name0" "$PLUGINS/demo/name$i"; done
+refuse demo "a plugin that is big because of hard links" "too big"
+rm "$PLUGINS/demo"/name*
+plugin _own 1.0
+run approve --yes _own
+is "$rc" "0" "a name that starts with _ works, as on the web pages"
+run remove _own
+rm -r "$PLUGINS/_own"
 # A pipe in place of a file, after list looked: reading it never ends.
 printf '#!/bin/bash\n[[ $1 == 60 ]] && shift && set -- 1 "$@"\nexec /usr/bin/timeout "$@"\n' > /opt/stubs/timeout
 printf '#!/bin/bash\n[[ $PWD == %q && $1 == -- ]] && exec cat /opt/pipe\nexec /usr/bin/sha256sum "$@"\n' "$PLUGINS/demo" > /opt/stubs/sha256sum
@@ -325,6 +340,8 @@ no "$out" "approve shipped" "not a plugin that ships with FOG"
 touch /opt/no-database
 has "$(_reportUnapprovedPlugins 2>&1)" "approve idle" "with no answer from the database it names every one"
 rm /opt/no-database
+has "$(sqlclient="" _reportUnapprovedPlugins 2>&1)" "approve idle" "with no database client too"
+no "$(cat "$error_log")" "--password" "...and the password does not get into the log"
 out=$(FOG_install_type=S _installPluginApproval 2>&1)
 has "$out" "approve other" "a storage node says it, with the command"
 no "$(_installPluginApproval 2>&1)" "approve other" "a main server says it only once, at the end"

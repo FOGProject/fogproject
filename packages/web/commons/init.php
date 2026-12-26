@@ -448,6 +448,16 @@ class Initiator
      */
     private const PLUGIN_NS = 'FOG\\Plugins\\';
 
+    /**
+     * The folder names that root accepts for an external plugin (#3928).
+     *
+     * The name goes into a path and into a log line, so it holds no slash, no
+     * dot and no control character. bin/fog-plugin-approve.sh has the same
+     * rule. An upload may not start with _ (Plugin::stageArchive()), but a
+     * folder that an admin copied can, and it works on the web pages.
+     */
+    public const PLUGIN_NAME = '#^[a-z0-9_][a-z0-9_-]*\z#';
+
     /** In-process map of lowercased class name => absolute path under src/. */
     private static ?array $srcMap = null;
 
@@ -1156,9 +1166,9 @@ class Initiator
      */
     private static function _findApprovedFault(string $name): string
     {
-        // The name rule of an upload (Plugin::stageArchive()). The folder that
-        // the command fills before it renames it starts with a dot.
-        if (1 !== preg_match('#^[a-z0-9][a-z0-9_-]*\z#', $name)) {
+        // The folder that the command fills before it renames it starts with a
+        // dot, so it is never a plugin.
+        if (1 !== preg_match(self::PLUGIN_NAME, $name)) {
             return 'the name is not a plugin name';
         }
         $top = rtrim(FOG_PLUGIN_APPROVED_DIR, DS);

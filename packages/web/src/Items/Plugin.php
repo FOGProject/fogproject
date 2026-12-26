@@ -204,7 +204,7 @@ class Plugin extends FOGController
     public static function isExternal($name)
     {
         $name = strtolower((string)$name);
-        return 1 === preg_match('#^[a-z0-9][a-z0-9_-]*\z#', $name)
+        return 1 === preg_match(\Initiator::PLUGIN_NAME, $name)
             && !self::isBundled($name)
             && defined('FOG_PLUGIN_DIR')
             && is_dir(rtrim(FOG_PLUGIN_DIR, DS) . DS . $name);
@@ -228,7 +228,7 @@ class Plugin extends FOGController
             return \Initiator::approvedPluginFault($name);
         }
         $path = self::bundledRoot() . $name;
-        return 1 === preg_match('#^[a-z0-9][a-z0-9_-]*\z#', $name)
+        return 1 === preg_match(\Initiator::PLUGIN_NAME, $name)
             && self::isBundled($name)
             && is_link($path)
             ? $path . ' is a symbolic link'

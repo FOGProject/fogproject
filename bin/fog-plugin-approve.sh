@@ -81,10 +81,10 @@ die() {
     exit 1
 }
 
-# The rule for an uploaded plugin, Plugin::stageArchive(). It refuses a slash,
-# "..", a control character and a leading dash or dot.
+# Initiator::PLUGIN_NAME in commons/init.php is the same rule. It refuses a
+# slash, "..", a control character and a leading dash or dot.
 checkName() {
-    [[ $1 =~ ^[a-z0-9][a-z0-9_-]*$ ]] \
+    [[ $1 =~ ^[a-z0-9_][a-z0-9_-]*$ ]] \
         || die "$(printf '%q' "$1") is not a plugin name. Use lowercase letters, digits, - and _."
 }
 
@@ -152,11 +152,12 @@ treeHash() {
     )
 }
 
-# Prints the size of a folder when it is over a limit, or nothing.
+# Prints the size of a folder when it is over a limit, or nothing. A file counts
+# for each of its names (du -l), because each one is read and hashed.
 overLimit() {
     local files mb
     files=$(find "$1" -print0 2>/dev/null | tr -cd '\0' | wc -c)
-    mb=$(du -sm --apparent-size -- "$1" 2>/dev/null | cut -f 1)
+    mb=$(du -slm --apparent-size -- "$1" 2>/dev/null | cut -f 1)
     [[ $files -le $maxfiles && ${mb:-$maxmb} -lt $maxmb ]] \
         || echo "$files files and folders, ${mb:-?} MB. The limit is $maxfiles, and $maxmb MB"
 }

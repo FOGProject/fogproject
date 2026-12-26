@@ -4516,9 +4516,11 @@ _reportUnapprovedPlugins() {
     # while the main server has not built them (ADR 0063).
     [[ ${FOG_install_type} == [Ss] ]] && pluginsdbs=("${DB_name}_node" "${DB_name}")
     for db in "${pluginsdbs[@]}"; do
-        installed=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
-            --execute="SELECT LOWER(pName) FROM plugins WHERE pInstalled='1'" \
-            "$db" 2>>$error_log) && break
+        # With no client, bash would take --password for the command, and log it.
+        installed=$([[ -n $sqlclient ]] \
+            && $sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
+                --execute="SELECT LOWER(pName) FROM plugins WHERE pInstalled='1'" \
+                "$db" 2>>$error_log) && break
         # No answer: name every plugin that is not approved, not none of them.
         installed="*"
     done
