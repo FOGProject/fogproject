@@ -208,8 +208,11 @@ class ImageManagement extends FOGPage
             _('Remove dead UEFI boot entries'),
             _('Also remove known OS entries on disconnected disks'),
         ];
+        // Disabled too, not only hidden, so a WIM image posts no value and
+        // stores Off.
+        $when = ['engine' => [ImagingEngine::PARTCLONE]];
         $select = '<select id="cleanBootEntries" name="cleanBootEntries" class="form-control"'
-            . $extra . self::_forEngine(ImagingEngine::PARTCLONE) . '>';
+            . $extra . self::fieldWhen($when, [], $when) . '>';
         foreach ($labels as $value => $label) {
             $select .= '<option value="' . $value . '"'
                 . ($value === $selected ? ' selected' : '')

@@ -46,7 +46,7 @@ What the columns mean:
 | fogproject | Image add / edit / create modal | `wimCompress` | engine = wim | yes | yes | yes |
 | fogproject | Image add / edit / create modal | `wimRecovery` | engine = wim | no | no | yes |
 | fogproject | Image add / edit / create modal | `wimFastStartupOff` | engine = wim | no | no | yes |
-| fogproject | Image add / edit / create modal | `cleanBootEntries` | engine = partclone (hidden for wim; the server ignores it for wim) | no | no | yes |
+| fogproject | Image add / edit / create modal | `cleanBootEntries` | engine = partclone (hidden and disabled for wim, so it stores Off; the server ignores it for wim) | no | no | yes |
 | fogproject | Image edit, Boot PIN modal | `image-boot-pin-amount` | image-boot-pin-expires-at empty (disabled when set) | no | no | yes |
 | fogproject | Image edit, Boot PIN modal | `image-boot-pin-unit` | image-boot-pin-expires-at empty (disabled when set) | no | no | yes |
 | fogproject | Printer add / edit / create modal | `ip` | printertype = Local, required; Cups, optional | yes | yes | yes |

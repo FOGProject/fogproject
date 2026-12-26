@@ -125,8 +125,9 @@ const PINNED = [
     // box lost that attribute: both engines have it (#3577). And for the
     // wimFastStartupOff checkbox row (#3790), checked the same way. The boot
     // entry cleanup row now has a third choice and updated help text (#3989).
-    'image add' => '3961437459b28c5f76b58ed5676cf1dc2fb75be4:9354:0',
-    'image addModal' => '8d3f56718ee504f14312134075dd487b5ace29e9:9025:0',
+    // It is also disabled for a WIM image, so that image stores Off.
+    'image add' => 'ac0f648e0a3bee2c608816daf589b632eca6cae4:9398:0',
+    'image addModal' => '0ab48dcaab4691b5a0680a9747821096da1b6bce:9069:0',
     'snapin add' => 'af6a3bd2e1b89620cede8fb5f74dfe27308f0c2e:11296:0',
     'snapin addModal' => '330e5abfcfa8d583504139f47390222267c519c7:10964:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
