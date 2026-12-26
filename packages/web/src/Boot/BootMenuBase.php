@@ -396,6 +396,24 @@ abstract class BootMenuBase extends FOGBase
                     return;
                 }
             }
+            // Read-only: the node, group, hooks and task saves are above.
+            try {
+                $kernelArgsArray = self::taskKernelArgs(
+                    $Task,
+                    $TaskType,
+                    isset($Image) ? $Image : null,
+                    isset($StorageNode) ? $StorageNode : null,
+                    isset($MulticastSession) ? $MulticastSession : null,
+                    self::_extraArgs()
+                );
+            } catch (DeployRefused $e) {
+                $this->_printDeployRefused($e->getMessage());
+                return;
+            } catch (\PDOException $e) {
+                self::logFault($e->getMessage());
+                $this->_printDeployRefused(_('The server could not resolve the image storage.'));
+                return;
+            }
             // The first IP that boots a task owns its FOS secrets (#2607).
             // After every DeployRefused return above: a refused deploy never
             // boots FOS. This is a new boot of the task, so a boot from the
@@ -411,15 +429,6 @@ abstract class BootMenuBase extends FOGBase
                     (string)self::$Host->get('name')
                 );
             }
-            // Read-only: the node, group, hooks and task saves are above.
-            $kernelArgsArray = self::taskKernelArgs(
-                $Task,
-                $TaskType,
-                isset($Image) ? $Image : null,
-                isset($StorageNode) ? $StorageNode : null,
-                isset($MulticastSession) ? $MulticastSession : null,
-                self::_extraArgs()
-            );
             if ($Task->get('typeID') == 4) {
                 // Memtest is a memdisk image, not a kernel-and-init
                 // chain, so none of the arguments computed above apply to
@@ -1305,6 +1314,7 @@ abstract class BootMenuBase extends FOGBase
             );
         }
         $archiveArgs = [];
+        $managedArgs = [];
         if (null !== $archive) {
             ArchiveUnicast::assertRunner($runner);
         } elseif ($imagingTasks || $TaskType->isMulticast()) {
@@ -1377,13 +1387,26 @@ abstract class BootMenuBase extends FOGBase
                     ) ? $MulticastSession->get('family') : null
                 );
                 $ftp = $ip;
+                $root = $archive['root'] ?? null;
+                $managedSource = false;
+                if (null === $root && $TaskType->isDeploy()) {
+                    try {
+                        $placement = StoragePaths::placement($Image, $StorageNode, FosTlsPin::ownsHost($ip));
+                    } catch (\PDOException $e) {
+                        throw $e;
+                    } catch (\RuntimeException $e) {
+                        throw new DeployRefused($e->getMessage());
+                    }
+                    $root = $placement['path'];
+                    $managedSource = $placement['managed'];
+                }
                 // The host is bracketed after escapeshellcmd(), which would
                 // put a backslash before each bracket.
                 $storage = self::urlHost(escapeshellcmd($ip))
                     . escapeshellcmd(
                         sprintf(
                             ':/%s/%s',
-                            trim($archive['root'] ?? $StorageNode->get('path'), '/'),
+                            trim($root ?? $StorageNode->get('path'), '/'),
                             (
                                 $TaskType->isCapture() ?
                                 'dev/' :
@@ -1392,6 +1415,10 @@ abstract class BootMenuBase extends FOGBase
                         )
                     );
                 $storageip = $ip;
+                if ($managedSource) {
+                    // Keep the managed source after task and host arguments.
+                    $managedArgs = ["ftp=$ftp", "storage=$storage", "storageip=$storageip"];
+                }
                 $mcastrdv = self::mcastRdvForNode($mcastrdv, $storageip);
                 // A session a site node sends has no rendezvous: the address
                 // is the group master's, and its sender drops the option too
@@ -1498,10 +1525,10 @@ abstract class BootMenuBase extends FOGBase
         // Keep TASK_KEYS in step with the keys in this array.
         $args = [
             "mac=$mac",
-            "ftp=" . (isset($ftp) ? $ftp : ''),
-            "storage=" . (isset($storage) ? $storage : ''),
+            $managedArgs ? '' : "ftp=" . (isset($ftp) ? $ftp : ''),
+            $managedArgs ? '' : "storage=" . (isset($storage) ? $storage : ''),
             "fosscripts=" . (isset($fosscripts) ? $fosscripts : 0),
-            "storageip=" . (isset($storageip) ? $storageip : ''),
+            $managedArgs ? '' : "storageip=" . (isset($storageip) ? $storageip : ''),
             "osid=" . (isset($osid) ? $osid : ''),
             "osfamily=" . (isset($osfamily) ? $osfamily : ''),
             "irqpoll",
@@ -1713,7 +1740,7 @@ abstract class BootMenuBase extends FOGBase
             isset($kargs) ? $kargs : '',
             self::$Host->get('kernelArgs'),
         ];
-        return array_merge($args, $archiveArgs);
+        return array_merge($args, $archiveArgs, $managedArgs);
     }
 
     /**
