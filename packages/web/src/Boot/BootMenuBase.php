@@ -1310,7 +1310,7 @@ abstract class BootMenuBase extends FOGBase
             );
         }
         $archiveArgs = [];
-        $managedSource = false;
+        $managedArgs = [];
         if (null !== $archive) {
             ArchiveUnicast::assertRunner($runner);
         } elseif ($imagingTasks || $TaskType->isMulticast()) {
@@ -1384,6 +1384,7 @@ abstract class BootMenuBase extends FOGBase
                 );
                 $ftp = $ip;
                 $root = $archive['root'] ?? null;
+                $managedSource = false;
                 if (null === $root && $TaskType->isDeploy()) {
                     try {
                         $placement = StoragePaths::placement($Image, $StorageNode, FosTlsPin::isLocalHost($ip));
@@ -1410,6 +1411,10 @@ abstract class BootMenuBase extends FOGBase
                         )
                     );
                 $storageip = $ip;
+                if ($managedSource) {
+                    // Keep the managed source after task and host arguments.
+                    $managedArgs = ["ftp=$ftp", "storage=$storage", "storageip=$storageip"];
+                }
                 $mcastrdv = self::mcastRdvForNode($mcastrdv, $storageip);
                 // A session a site node sends has no rendezvous: the address
                 // is the group master's, and its sender drops the option too
@@ -1516,10 +1521,10 @@ abstract class BootMenuBase extends FOGBase
         // Keep TASK_KEYS in step with the keys in this array.
         $args = [
             "mac=$mac",
-            $managedSource ? '' : "ftp=" . (isset($ftp) ? $ftp : ''),
-            $managedSource ? '' : "storage=" . (isset($storage) ? $storage : ''),
+            $managedArgs ? '' : "ftp=" . (isset($ftp) ? $ftp : ''),
+            $managedArgs ? '' : "storage=" . (isset($storage) ? $storage : ''),
             "fosscripts=" . (isset($fosscripts) ? $fosscripts : 0),
-            $managedSource ? '' : "storageip=" . (isset($storageip) ? $storageip : ''),
+            $managedArgs ? '' : "storageip=" . (isset($storageip) ? $storageip : ''),
             "osid=" . (isset($osid) ? $osid : ''),
             "osfamily=" . (isset($osfamily) ? $osfamily : ''),
             "irqpoll",
@@ -1731,9 +1736,7 @@ abstract class BootMenuBase extends FOGBase
             isset($kargs) ? $kargs : '',
             self::$Host->get('kernelArgs'),
         ];
-        // Keep the managed source after task and host arguments, just as for
-        // a historical generation. NFS and HTTPS must use the same node.
-        return array_merge($args, $managedSource ? ["ftp=$ftp", "storage=$storage", "storageip=$storageip"] : $archiveArgs);
+        return array_merge($args, $archiveArgs, $managedArgs);
     }
 
     /**
