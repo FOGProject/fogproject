@@ -18977,6 +18977,10 @@ msgstr "tipo de tarefa não é válido"
 msgid "The alias is longer than 250 characters."
 msgstr "não foi capaz de salvar"
 
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "Não foi possível ler arquivo temporário"
+
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr ""
