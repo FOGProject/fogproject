@@ -132,6 +132,16 @@ $t->check('one plugin waits', 0 === strpos($seen['plugin-update']['title'] ?? ''
 $t->check('the certificate has 20 days', false !== strpos($seen['https-certificate']['title'] ?? '', '20 days'));
 $t->check('six minutes later a normal load checks again', $all === array_keys($load(false, 360)));
 
+Notices::forgetCertificate($session);
+$t->check(
+    'a new certificate drops each kept end time, and no other answer',
+    !isset($session['cert_expiry'])
+    && !isset($session[Notices::SESSION_KEY][1]['https-certificate'])
+    && isset($session[Notices::SESSION_KEY][1]['stored-key'])
+    && !is_file(FOG_CACHE_DIR . '/cert-expiry.cache.json')
+);
+$certificate($end);
+
 $as(3);
 $t->check('a user without the permissions gets two', ['stored-key', 'https-certificate'] === array_keys($load()));
 
