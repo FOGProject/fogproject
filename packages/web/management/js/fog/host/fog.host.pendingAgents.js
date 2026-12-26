@@ -137,7 +137,7 @@
         opts[which] = 1;
         $.apiCall(method, action, opts, function(err) {
             $.hideModal(modal);
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             // Redraw whatever happened: a partial failure has still
             // decided some rows, and the error toast names the rest.
             table.ajax.reload(null, false);
