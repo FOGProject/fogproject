@@ -27,6 +27,8 @@ and wait until a service starts.
   source is the installer's own `packages/web` and never the web folder, where
   `--oldcopy` can leave the files of an older release. A link to a plugin in the
   source is left out, and any other link stops the build.
+  `bin/fog-node-key.php`, which an admin runs as root, loads its classes from
+  the source folder that holds it and reads the web folder only as text.
 - **D2. All of it belongs to root**, mode 0755 and 0644. The installer writes
   `config.class.php` and `fogpaths.php` in it. `config.class.php` is 0600, so
   there are now two files with the database password. The programs that a service
