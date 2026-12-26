@@ -33,11 +33,11 @@ require __DIR__ . '/lib/fog-test-harness.php';
  * @param string $class  the class
  * @param string $method the method
  *
- * @return ReflectionMethod
+ * @return \ReflectionMethod
  */
-function pkiMethod(string $class, string $method): ReflectionMethod
+function pkiMethod(string $class, string $method): \ReflectionMethod
 {
-    $found = new ReflectionMethod($class, $method);
+    $found = new \ReflectionMethod($class, $method);
     if (PHP_VERSION_ID < 80100) {
         $found->setAccessible(true);
     }
@@ -69,9 +69,9 @@ foreach ($scripts as $name => $text) {
 }
 register_shutdown_function(static function () use ($base) {
     // The boot makes its own folders in FOG_BASE_DIR, so the whole tree goes.
-    $tree = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($base, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::CHILD_FIRST
+    $tree = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS),
+        \RecursiveIteratorIterator::CHILD_FIRST
     );
     foreach ($tree as $path => $entry) {
         $entry->isDir() && !$entry->isLink() ? rmdir($path) : unlink($path);
