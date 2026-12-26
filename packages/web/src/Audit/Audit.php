@@ -261,6 +261,14 @@ class Audit extends FOGBase
     // The button "Turn on for WIM imaging" turned a switch on (#3670). One row
     // for each storage node, the subject; the text names the settings.
     const STORAGENODE_WIM_TURNED_ON = 'storagenode.wim.turnedon';
+    // A user asks for a Sync now of a sync item (#3848), at the web page. The
+    // subject is the item; the text names the folder and the nodes. A refusal
+    // writes a row too, with the reason.
+    const SYNCPATH_SYNCNOW_REQUESTED = 'syncpath.syncnow.requested';
+    // A Sync now of a sync item on one storage node ended (#3848), well or
+    // not. The replicator writes it as MACHINE_ACTOR. The subject is the item;
+    // the text names the node and the result.
+    const SYNCPATH_SYNCNOW_ENDED = 'syncpath.syncnow.ended';
     // The authSource of those service rows: the daemon that wrote them.
     const SOURCE_IMAGE_VERIFY = 'image-verify';
     const SOURCE_REPLICATOR = 'replicator';

@@ -3522,10 +3522,13 @@ class OpenAPI extends FOGBase
                         . 'in that request, which deletes the data first. '
                         . 'Any other value is refused with a 400. An image '
                         . 'created without it uses partclone. A wim image '
-                        . 'is captured and deployed through WinPE: only a '
+                        . 'is captured and deployed through WinPE. A task '
+                        . 'for it that is made through the API is only a '
                         . 'unicast deploy or capture of a registered host, '
-                        . 'with no firmware-first step; any other task for '
-                        . 'it is refused with a 400.'
+                        . 'with no firmware-first step; any other one is '
+                        . 'refused with a 400. An unregistered computer '
+                        . 'deploys it from the boot menu, with a login or a '
+                        . 'boot PIN.'
                 ],
                 // The same plain varchar (#3384).
                 'wimcompress' => [
@@ -4130,6 +4133,9 @@ class OpenAPI extends FOGBase
                         . 'what is holding it; retry once that is reassigned '
                         . 'or removed.')
                     . (in_array($class, ['image', 'snapin'], true) ? ' ' . _('Also the answer when protected is set on the object. '
+                        . 'Nothing is deleted.') : '')
+                    // StoragePaths::releaseNodePools() refuses it (#3128).
+                    . ('storagenode' === $class ? ' ' . _('Also the answer while an active capture writes to a storage pool of the node. '
                         . 'Nothing is deleted.') : '')
                 ) + self::_preconditionResponses(),
                 [['$ref' => '#/components/parameters/IfMatch']]
@@ -6058,7 +6064,11 @@ class OpenAPI extends FOGBase
         if ('task' === $class) {
             return ' ' . _('Also answered when the write makes the task a '
                 . 'capture of a protected image, or makes a finished or '
-                . 'canceled one active again. Nothing is written.');
+                . 'canceled one active again. Nothing is written.')
+                . ' ' . _('Also answered when the write makes the task a '
+                . 'capture on a storage node where its image is on a storage '
+                . 'pool, or moves an active capture to one. Start a new '
+                . 'capture instead. Nothing is written.');
         }
         if ('scheduledtask' === $class) {
             return ' ' . _('Also answered when the write makes it a capture '
@@ -6219,7 +6229,8 @@ class OpenAPI extends FOGBase
      *
      * RouteEntityWrite::_assertUserPassword() refuses a user password that breaks the
      * rules, and Setting::save() refuses a FOG_USER_VALIDPASSCHARS pattern
-     * that no password matches (#2514). Other classes have neither.
+     * that no password matches (#2514). Other classes have neither. A setting
+     * has a second rule: Setting::assertLogFileName() (#3924).
      *
      * @param string $class The class the operation writes.
      *
@@ -6235,6 +6246,10 @@ class OpenAPI extends FOGBase
             case 'setting':
                 return ' ' . _('A FOG_USER_VALIDPASSCHARS value that no '
                     . 'password can match, or that does not compile, is '
+                    . 'refused.')
+                    . ' ' . _('A value of a setting whose name ends in '
+                    . 'LOGFILENAME must be a plain file name, with no slash, '
+                    . 'backslash or control character. Any other value is '
                     . 'refused.');
         }
         return '';
@@ -10617,8 +10632,10 @@ class OpenAPI extends FOGBase
                 . 'propagates it to the rest of the group on its normal '
                 . 'cycle. The file name must not be named by another snapin '
                 . 'stored in the same place (409 `resource.duplicate`, field '
-                . '`file`); a file that no snapin names is replaced. Names '
-                . 'matching /ssl/i are refused -- that path is reserved.'),
+                . '`file`), nor needed by a snapin in Recently Deleted (409 '
+                . '`request.conflict`); a file that no snapin needs is '
+                . 'replaced. Names matching /ssl/i are refused -- that path '
+                . 'is reserved.'),
             [
                 '201' => [
                     'description' => _('Created. The body is the new snapin, '
@@ -10633,7 +10650,11 @@ class OpenAPI extends FOGBase
                 ] : []),
                 '409' => [
                     'description' => ltrim(self::_duplicateResource())
-                        . ' ' . _('The fields are `name` and `file`.'),
+                        . ' ' . _('The fields are `name` and `file`.')
+                        . ' ' . _('`request.conflict`: a snapin in Recently '
+                            . 'Deleted needs the file, or FOG could not check '
+                            . 'that. `detail` says what to do. Nothing is '
+                            . 'written.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [
@@ -10772,13 +10793,15 @@ class OpenAPI extends FOGBase
                 . 'is created or touched, so this is how a caller pre-stages '
                 . 'files to attach later. The field name must be snapinfiles[] '
                 . 'even for a single file. Every file is validated before any '
-                . 'transfer begins, but a failure part way through a batch '
-                . 'leaves the earlier files in place. A file that a snapin '
+                . 'transfer begins, and a transfer that fails replaces no '
+                . 'file. If a file cannot be moved into place at the end, the '
+                . 'files moved before it stay. A file that a snapin '
                 . 'names in the same place is refused before any transfer '
-                . '(409 `resource.duplicate`, field `snapinfiles`), and then '
-                . 'no file is written; a file that no snapin names is replaced. '
-                . 'A name that a snapin takes during the upload gets the same '
-                . '409, and the earlier files stay in place.'),
+                . '(409 `resource.duplicate`, field `snapinfiles`), and so is '
+                . 'one that a snapin in Recently Deleted needs (409 '
+                . '`request.conflict`). A name that a snapin takes during the '
+                . 'upload gets the same 409. Then no file is written. A file '
+                . 'that no snapin needs is replaced.'),
             [
                 '204' => ['description' => _('Every file was uploaded.')],
                 '409' => [
@@ -10786,8 +10809,11 @@ class OpenAPI extends FOGBase
                         . 'one of the files in the same place (the same '
                         . 'storage group, or a group with a node at the same '
                         . 'address and snapin path). The field in `errors` is '
-                        . '`snapinfiles`. That file was not written. Upload under '
-                        . 'another name, or change that snapin first.'),
+                        . '`snapinfiles`. Upload under another name, or change '
+                        . 'that snapin first. `request.conflict`: a snapin in '
+                        . 'Recently Deleted needs one of the files, or FOG '
+                        . 'could not check that. `detail` names the file and '
+                        . 'says what to do. No file was written.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [

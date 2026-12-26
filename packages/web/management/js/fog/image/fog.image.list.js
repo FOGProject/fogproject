@@ -101,6 +101,16 @@
             targets: colIndex.isEnabled
         });
     }
+    if ('toReplicate' in colIndex) {
+        columnDefs.push({
+            render: function(data, type, row) {
+                var on = '<span class="badge text-bg-success"><i class="fas fa-circle-check"></i></span>';
+                var off = '<span class="badge text-bg-danger"><i class="fas fa-circle-xmark"></i></span>';
+                return row.toReplicate > 0 ? on : off;
+            },
+            targets: colIndex.toReplicate
+        });
+    }
 
     // Multi-Cast makes one session of one image. FOG refuses a WIM image.
     var multicast = $('.btn-actionbox .quicktask');
@@ -115,6 +125,7 @@
             multicast.prop('disabled', selected.count() !== 1 || selected.data()[0].engine === 'wim');
         }
     });
+    $.registerItemSwitch(table);
     if (multicast.length) {
         var openSession = $.registerSessionCreate();
         multicast.on('click', function(e) {

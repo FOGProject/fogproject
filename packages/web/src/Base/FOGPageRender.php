@@ -3090,7 +3090,8 @@ trait FOGPageRender
     public static function renderStatTiles(array $tiles, $cols = 3)
     {
         ob_start();
-        echo '<div class="row">';
+        // row-gap-3: the tiles that wrap to a second row keep the gap of the cards.
+        echo '<div class="row row-gap-3">';
         foreach ($tiles as $tile) {
             $value = $tile['value'] ?? 0;
             $warn = !empty($tile['warn']) && (float)$value > 0;
@@ -3247,7 +3248,7 @@ trait FOGPageRender
             . ' data-selected="' . (int)$o['selected']
             . '" data-i18n="'
             . \Initiator::e((string)json_encode($o['i18n'])) . '">';
-        echo '<div class="row">';
+        echo '<div class="row row-gap-3">';
         // The list.
         echo '<div class="col-lg-3">';
         echo '<div class="card card-primary card-outline">';
@@ -3312,6 +3313,53 @@ trait FOGPageRender
         echo '</div>';
 
         return ob_get_clean();
+    }
+    /**
+     * The buttons that post to sub=itemswitch (#3843).
+     *
+     * $.itemSwitch() of fog.common.js reads the field, the value and the
+     * question from each button, so the text is translated here.
+     *
+     * A list draws all of them, off until a row is selected. An Overview gives
+     * the current values and gets one visible button for each field: the one
+     * that changes it. $.itemSwitchState() swaps the two after a refresh.
+     *
+     * @param string     $offText More text for the question before Disable.
+     * @param array|null $current null for a list, or field => current value.
+     *                            A field that is not in it gets no button.
+     * @param string     $node    The page that the buttons post to, for a page
+     *                            that shows the items of several pages. Each
+     *                            node gets its own IDs. Empty: this page.
+     *
+     * @return string
+     */
+    protected static function itemSwitchButtons($offText = '', $current = null, $node = '')
+    {
+        $question = _('No new copy starts. A copy that runs now can continue to its end. The files on the storage nodes stay.');
+        $html = '';
+        foreach (
+            [
+                ['isEnabled', 1, _('Enable'), ''],
+                ['isEnabled', 0, _('Disable'), trim($question . ' ' . $offText)],
+                ['toReplicate', 1, _('Replicate on'), ''],
+                ['toReplicate', 0, _('Replicate off'), $question]
+            ] as list($field, $value, $label, $confirm)
+        ) {
+            if (null !== $current && !isset($current[$field])) {
+                continue;
+            }
+            $hidden = null !== $current && $value === (int)$current[$field];
+            $html .= self::makeButton(
+                ('' === $node ? '' : $node . '-') . 'itemswitch-' . $field . '-' . $value,
+                $label,
+                'btn btn-secondary float-start item-switch' . ($hidden ? ' d-none' : ''),
+                'type="button" data-field="' . $field . '" data-value="' . $value . '"'
+                . ('' === $node ? '' : ' data-node="' . $node . '"')
+                . ('' === $confirm ? '' : ' data-confirm="' . \Initiator::e($confirm) . '"')
+                . (null === $current ? ' disabled' : '')
+            );
+        }
+        return $html;
     }
     /**
      * One chart, with its data alongside it.

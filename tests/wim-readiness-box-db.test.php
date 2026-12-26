@@ -20,7 +20,10 @@
  *  - an edition (#3571) has the storage nodes of the image that holds its file
  *    and no capture line, and no box for a user who may not see that image;
  *  - the edit pages draw the box empty and outside a form, and a Partclone
- *    image has none.
+ *    image has none;
+ *  - the WinPE Boot Media Overview (#3842) asks with no ID, also when there is
+ *    no media at all. The answer, the button and the scope of the user are the
+ *    same as with an ID.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * It makes its own scratch database, fog_editfield_wimbox_<pid>.
@@ -418,16 +421,50 @@ list($status) = $box('image', 4);
 $t->check("box of an edition whose owner is not hidden: 200 (got $status)", 200 === $status);
 wrwUser();
 
-// An image with no box, and a request that names no object.
+// An image with no box, and an image page that names no image.
 wrwSeed($pdo);
 foreach ([
-    'a Partclone image' => ['image', 1], 'no image' => ['image', 0], 'no media' => ['winpe', 0]
+    'a Partclone image' => ['image', 1], 'no image' => ['image', 0]
 ] as $what => list($on, $objectID)) {
     foreach (['getWimReadiness', 'wimturnonPost'] as $method) {
         list($status) = wrwAsk($on, $method, $objectID, ['plan' => WRW_PLAN]);
         $t->check("$method of $what: 404 (got $status)", 404 === $status && WRW_START === wrwSwitches($pdo));
     }
 }
+
+// The Overview asks with no ID: the answer is about the server.
+wrwSeed($pdo);
+wrwUser();
+list($status, $body) = $box('winpe', 0);
+$t->check('box with no ID: the answer of a media: ' . json_encode($body), 200 === $status && $box() === [200, $body] && WRW_PLAN === $body['plan']);
+$pdo->exec('DELETE FROM `winpeMedia`');
+list($status, $body) = $box('winpe', 0);
+$t->check(
+    'box with no ID and no media at all: the nodes, and the media is missing',
+    200 === $status && wrwHas($body, 'node-one') && wrwHas($body, 'No complete WinPE media is set to "Use for WIM imaging".')
+);
+$turnOn = static function (string $plan = WRW_PLAN): int {
+    return wrwAsk('winpe', 'wimturnonPost', 0, ['plan' => $plan])[0];
+};
+wrwUser(['winpe.view', 'winpe.edit', 'storagenode.view']);
+$status = $turnOn();
+$t->check("button with no ID, without storagenode.edit: 403, nothing changed (got $status)", 403 === $status && WRW_START === wrwSwitches($pdo));
+wrwUser(['winpe.view', 'winpe.edit', 'storagenode.view', 'storagenode.edit']);
+$GLOBALS['wrw_hidden'] = ['storagenode' => [2]];
+list(, $body) = $box('winpe', 0);
+$t->check(
+    'box with no ID: a node out of scope is not named and not in the plan',
+    !wrwHas($body, 'node-two') && wrwHas($body, $others) && '1:serveHttps+acceptUpload' === $body['plan']
+);
+$status = $turnOn();
+$t->check("button with no ID: a plan with a node out of scope is 403, nothing changed (got $status)", 403 === $status && WRW_START === wrwSwitches($pdo));
+$status = $turnOn('1:serveHttps+acceptUpload');
+$t->check(
+    "button with no ID: the plan of the user changes only its node (got $status, " . wrwSwitches($pdo) . ')',
+    202 === $status && '11,00,00,00,11' === wrwSwitches($pdo)
+);
+wrwSeed($pdo);
+wrwUser();
 
 // ---------------------------------------------------------- 4. the edit pages
 
@@ -479,5 +516,39 @@ $t->check(
     'image page of an edition whose owner is hidden: no box and no dialog',
     null === $doc->getElementById('wim-readiness') && null === $doc->getElementById('wim-readiness-modal')
 );
+wrwSeed($pdo);
+wrwUser();
+foreach (['winpe' => 1, 'image' => 2] as $on => $objectID) {
+    $card = $render($on, $objectID)->getElementById('wim-readiness');
+    $t->check(
+        "$on page: the requests of the box name the object",
+        "?node=$on&id=$objectID&sub=getWimReadiness" === $card->getAttribute('data-url')
+        && "?node=$on&id=$objectID&sub=wimturnon" === $card->getAttribute('data-send')
+    );
+}
+
+// ------------------------------------- 5. the Overview, against the real tables
+
+// tests/winpe-overview-page.test.php holds its rules, on SQLite.
+$pdo->exec("INSERT INTO `winpeMedia` (`wpmID`, `wpmName`, `wpmWimImaging`) VALUES (2, '50% done', 1), (3, '500 done', 0)");
+$pdo->exec("DELETE FROM `pxeMenu`");
+$pdo->exec("INSERT INTO `pxeMenu` (`pxeID`, `pxeName`, `pxeWinpeID`) VALUES (21, 'fog.winpe.1', 1), (22, 'tools', 1), (23, 'other', NULL)");
+$_GET = ['search' => '50%'];
+list($status, $body) = wrwAsk('winpe', 'getOverviewMedia', 0);
+$_GET = [];
+$t->check(
+    'Overview: a search with % is a literal match: ' . json_encode($body),
+    200 === $status && false === $body['more']
+    && [['id' => 2, 'name' => '50% done', 'missing' => 3, 'badgeClass' => 'text-bg-warning']] === $body['media']
+);
+list($status, $body) = wrwAsk('winpe', 'getOverview', 1);
+$t->check(
+    'Overview: the summary has the entries of the media, and says that a WIM task boots it: ' . json_encode($body),
+    200 === $status && false !== strpos($body['content'], '<a href="?node=ipxe&sub=edit&id=21">fog.winpe.1</a>')
+    && false !== strpos($body['content'], '<a href="?node=ipxe&sub=edit&id=22">tools</a>') && !wrwHas($body, 'other')
+    && wrwHas($body, 'A WIM deploy or capture task boots this media now.')
+);
+list(, $body) = wrwAsk('winpe', 'getOverview', 2);
+$t->check('Overview: a flagged media with no file boots no WIM task', wrwHas($body, 'A WIM deploy or capture task does not boot this media now.'));
 
 $t->finish();

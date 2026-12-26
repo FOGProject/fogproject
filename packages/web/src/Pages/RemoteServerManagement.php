@@ -2573,7 +2573,7 @@ class RemoteServerManagement extends FOGPage
         }
         $limit = self::niceDate('now')->modify('+365 days')->format('Y-m-d H:i:s');
         $cap = APIToken::expiryLimit();
-        if (null !== $cap && strtotime($cap) < strtotime($limit)) {
+        if (null !== $cap && APIToken::LIMIT_UNREAD !== $cap && strtotime($cap) < strtotime($limit)) {
             $limit = $cap;
         }
         $sites = self::_replicationSites();

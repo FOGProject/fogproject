@@ -214,7 +214,8 @@ class FirmwareCompliance extends FOGBase
         if ($task->isHostless() || !$task->isImagingTask() || $task->isCapture()) {
             return [];
         }
-        return self::minimums((int)$task->getHost()->get('hardwareModelID'));
+        $host = $task->getHost();
+        return is_object($host) ? self::minimums((int)$host->get('hardwareModelID')) : [];
     }
 
     /** @return string An explanation of the first device with the decisive status. */

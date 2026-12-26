@@ -30,6 +30,7 @@ use FOG\Auth\SiteScope;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
 use FOG\Exception\ServerFault;
+use FOG\Exception\SnapinFileProtected;
 use FOG\Items\Role;
 use FOG\Items\Site;
 use FOG\Items\TaskType;
@@ -68,6 +69,10 @@ trait FOGPagePost
         // Only the edit path passes $withConflict, so create, delete and
         // import keep their status.
         if ($withConflict && $e instanceof DuplicateKey) {
+            return HTTPResponseCodes::HTTP_CONFLICT;
+        }
+        // An uploaded file that a snapin in Recently Deleted needs (#3910).
+        if ($withConflict && $e instanceof SnapinFileProtected) {
             return HTTPResponseCodes::HTTP_CONFLICT;
         }
         if (HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode()) {
@@ -1376,6 +1381,177 @@ trait FOGPagePost
             return;
         }
         $this->siteTabPost($node, $obj, $siteID);
+    }
+    /**
+     * Sets Enabled or Replicate of the posted items (#3843).
+     *
+     * The body of itemswitchPost() of the image, the snapin and the storage
+     * sync page. The page gate asks for the edit permission of the page.
+     *
+     * Post: items[], field (isEnabled or toReplicate) and value (0 or 1). Not
+     * "id": the page constructor loads that as the object of the page. It sets
+     * the value and is no toggle, so a second request changes nothing.
+     *
+     * save() of the model holds the rules, writes only the changed column and
+     * writes the audit change. An item that refuses does not stop the others.
+     *
+     * No edit hook runs: a listener of IMAGE_EDIT_POST or SNAPIN_EDIT_POST
+     * reads the whole edit form.
+     *
+     * @return void
+     */
+    protected function postItemSwitch()
+    {
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('Update Fail');
+        try {
+            list($ids, $field, $value) = self::_postedItemSwitch();
+        } catch (\Exception $e) {
+            self::sendFail($e, $title);
+        }
+        Authorization::requirePageObjectScopeMass($this->node, $ids);
+        $changed = [];
+        $already = [];
+        // ID => sentence.
+        $refused = [];
+        $serverFault = false;
+        foreach ($ids as $id) {
+            $name = sprintf(_('ID %d'), $id);
+            try {
+                if ($this->_itemSwitchOne($id, $field, $value, $name)) {
+                    $changed[] = $name;
+                } else {
+                    $already[] = $name;
+                }
+            } catch (\Throwable $e) {
+                $reason = $e->getMessage();
+                if ($e instanceof \PDOException || $e instanceof \Error) {
+                    // Its text can hold SQL or a path, so it goes to the log.
+                    self::logFault("itemswitch $this->node $id: $reason");
+                    $reason = _('The server reported an error. The fault log has the details.');
+                    $serverFault = true;
+                } elseif ($e instanceof ServerFault) {
+                    $serverFault = true;
+                }
+                $refused[$id] = sprintf(_('Not changed: %1$s. %2$s'), $name, $reason);
+            }
+        }
+        $lines = array_values($refused);
+        if ([] !== $already) {
+            array_unshift($lines, sprintf(_('No change was needed: %s.'), implode(', ', $already)));
+        }
+        if ([] !== $changed) {
+            array_unshift($lines, sprintf(_('Changed: %s.'), implode(', ', $changed)));
+        }
+        $text = implode("\n", $lines);
+        $detail = sprintf(
+            'set %s to %d: changed %d, no change needed %d, not changed %d',
+            $field,
+            $value,
+            count($changed),
+            count($already),
+            count($refused)
+        );
+        if ([] !== $refused) {
+            Audit::markOutcome(
+                [] === $changed ? Audit::FAILED : Audit::PARTIAL,
+                $detail . ' (ID ' . implode(', ', array_keys($refused)) . ')'
+            );
+            static::jsonSend(
+                $serverFault
+                    ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                    : HTTPResponseCodes::HTTP_BAD_REQUEST,
+                (string)json_encode(['error' => $text, 'title' => $title])
+            );
+        }
+        Audit::markOutcome(Audit::ALLOWED, $detail);
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            (string)json_encode(['msg' => $text, 'title' => _('Update Success')])
+        );
+    }
+    /**
+     * The checked fields of postItemSwitch().
+     *
+     * One item that is not an ID refuses the request: a cast would name
+     * another item.
+     *
+     * @throws \Exception code 400
+     *
+     * @return array [int[] the IDs, each one once; string field; int value]
+     */
+    private static function _postedItemSwitch(): array
+    {
+        $field = self::requestParam('field');
+        $value = filter_var(
+            self::requestParam('value'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 0, 'max_range' => 1]]
+        );
+        if (!in_array($field, ['isEnabled', 'toReplicate'], true) || false === $value) {
+            throw new \Exception(
+                _('Nothing was changed. The request does not name a setting and a value of 0 or 1.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $items = self::requestParam('items');
+        $ids = [];
+        foreach (is_array($items) ? $items : [] as $item) {
+            $ids[] = filter_var($item, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        }
+        if ([] === $ids || in_array(false, $ids, true)) {
+            throw new \Exception(
+                _('Nothing was changed. The request does not name the items.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        return [array_values(array_unique($ids)), $field, $value];
+    }
+    /**
+     * Sets the field of one item of postItemSwitch().
+     *
+     * @param int    $id    The ID of the item.
+     * @param string $field isEnabled or toReplicate.
+     * @param int    $value 0 or 1.
+     * @param string $name  Gets the name of the item as soon as it is known.
+     *
+     * @throws \Throwable the reason, when the item was not saved
+     *
+     * @return bool whether the item had another value before
+     */
+    private function _itemSwitchOne(int $id, string $field, int $value, string &$name): bool
+    {
+        $Item = self::getClass($this->node, $id);
+        // Before the save: save() makes a row for an ID that has none.
+        self::_requireSwitchItem($Item);
+        $name = (string)$Item->get('name');
+        $changes = $value !== (int)$Item->get($field);
+        if (!$Item->set($field, $value)->save()) {
+            // Somebody can delete it between the load and the save.
+            self::_requireSwitchItem(self::getClass($this->node, $id));
+            throw new ServerFault(_('The database did not save it. The fault log has the details.'));
+        }
+        return $changes;
+    }
+    /**
+     * Refuses an item of postItemSwitch() that has no row.
+     *
+     * @param FOGController $Item The item, just loaded.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private static function _requireSwitchItem($Item)
+    {
+        if ($Item->wasFound()) {
+            return;
+        }
+        if (self::$DB->error) {
+            throw new ServerFault(_('The database could not read it. The fault log has the details.'));
+        }
+        throw new \Exception(_('It no longer exists.'));
     }
     /**
      * Saves the new object of a create form together with its site, both or

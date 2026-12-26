@@ -223,6 +223,7 @@ class ScheduledTask extends FOGController
                 $Host->isValid() && !$Host->get('pending'),
                 false,
                 (bool)$type->isCapture(),
+                false,
                 (int)$Host->get('hardwareModelID')
             );
         }

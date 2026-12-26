@@ -394,7 +394,7 @@ if ('web' === $type) {
     );
 }
 
-$root = BASEPATH . 'management' . DS . 'other' . DS . 'ca.cert.pem';
+$root = FOG_WEB_DIR . DS . 'management' . DS . 'other' . DS . 'ca.cert.pem';
 // The node asks with curl -k, so TLS does not tell it who answered. This mac
 // does (#2916): the node recomputes it with the same shared secret and refuses
 // an answer that does not match, before it writes the leaf and chain or

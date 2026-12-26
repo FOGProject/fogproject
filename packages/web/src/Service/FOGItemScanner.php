@@ -67,7 +67,6 @@ abstract class FOGItemScanner extends FOGService
      *
      * Required keys:
      *   prefix        settings-key prefix, e.g. 'IMAGESIZE'
-     *   log           default log filename
      *   dev           default console device
      *   zzz           default sleep, seconds
      *   route         route class for the item, e.g. 'image'
@@ -187,19 +186,7 @@ abstract class FOGItemScanner extends FOGService
                 static::$sleeptime
             ]
         );
-        static::$log = sprintf(
-            '%s%s',
-            (
-                self::$logpath ?
-                self::$logpath :
-                FOG_LOG_DIR . DS
-            ),
-            (
-                $log ?
-                $log :
-                $this->d('log')
-            )
-        );
+        static::$log = self::serviceLogFile($prefix . 'LOGFILENAME', $log);
         // GH-497: the log is not deleted on start. Rotation is handled by
         // FOGService, so a restart no longer throws away the evidence of
         // whatever made the admin restart the service.

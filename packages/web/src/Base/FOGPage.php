@@ -145,7 +145,8 @@ abstract class FOGPage extends FOGBase
      * The sub that this page's "Delete selected" posts to.
      *
      * process() draws the button for a user whom that post accepts. A page
-     * whose list script posts somewhere else names that sub here.
+     * whose list script posts somewhere else names that sub here. Empty: the
+     * page has no "Delete selected".
      *
      * @var string
      */
@@ -1557,7 +1558,9 @@ abstract class FOGPage extends FOGBase
                 return ['list' => _('List All Ipxe Menus'),
                         'add' => _('Create New Ipxe Menu')];
             case 'winpe':
-                return ['list' => _('List All WinPE Boot Media'),
+                // Overview first, as for images and snapins (#3842). winpe.view.
+                return ['overview' => _('Overview'),
+                        'list' => _('List All WinPE Boot Media'),
                         'add' => _('Create New WinPE Boot Media')];
             case 'module':
                 return ['list' => _('List All Modules'),
@@ -2950,6 +2953,47 @@ abstract class FOGPage extends FOGBase
             . '</div>';
     }
     /**
+     * The dialog with the create form of the page, addModal().
+     *
+     * process() draws it behind Add. A page that offers the create somewhere
+     * else as well (Storage Sync -> Overview) draws the same one.
+     *
+     * @return string Empty for a page with no create form.
+     */
+    protected function renderCreateModal()
+    {
+        global $node;
+        if (!method_exists($this, 'addModal')) {
+            return '';
+        }
+        ob_start();
+        $this->addModal();
+        $add = ob_get_clean();
+        return self::makeModal(
+            'createnewModal',
+            // A page whose node reads badly capitalized
+            // ("Hardwaremanufacturer") says the whole title itself.
+            method_exists($this, 'createModalTitle') ?
+            $this->createModalTitle() :
+            _('Create New') . ' ' . ucfirst(_($node)),
+            $add,
+            self::makeButton(
+                'closecreateModal',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'send',
+                _('Create'),
+                'btn btn-primary float-end'
+            ),
+            '',
+            'primary',
+            'modal-lg'
+        );
+    }
+    /**
      * Process the information
      *
      * @param int    $colsize    Column Size.
@@ -3002,7 +3046,8 @@ abstract class FOGPage extends FOGBase
                             )
                         );
                     };
-                    $canDelete = $may($this->deleteSub);
+                    $canDelete = '' !== $this->deleteSub
+                        && $may($this->deleteSub);
                     // A page that passes its own #deleteSelected in $buttons
                     // (API tokens, Boot PINs, Webhooks) gets one button, not
                     // two: the second had no handler, so it never disabled
@@ -3036,6 +3081,15 @@ abstract class FOGPage extends FOGBase
                         $mass = $this->massEditActions();
                         $actionbox .= $mass['button'];
                         $modals .= $mass['modal'];
+                    }
+                    // Enable, Disable, Replicate on and Replicate off
+                    // (#3843): the same seam and the same side.
+                    if (method_exists($this, 'itemSwitchActions')
+                        && $may('itemswitch')
+                    ) {
+                        $switch = $this->itemSwitchActions();
+                        $actionbox .= $switch['button'];
+                        $modals .= $switch['modal'];
                     }
                     // Set hardware model (#3205): the same seam. It acts on
                     // the ticked rows, so it sits left beside Mass edit.
@@ -3096,33 +3150,7 @@ abstract class FOGPage extends FOGBase
                             _('Add'),
                             'btn btn-primary float-end'
                         );
-                        ob_start();
-                        $this->addModal();
-                        $add = ob_get_clean();
-                        $modals .= self::makeModal(
-                            'createnewModal',
-                            // A page whose node reads badly capitalized
-                            // ("Hardwaremanufacturer") says the whole title
-                            // itself.
-                            method_exists($this, 'createModalTitle') ?
-                            $this->createModalTitle() :
-                            _('Create New') . ' ' . ucfirst(_($node)),
-                            $add,
-                            self::makeButton(
-                                'closecreateModal',
-                                _('Cancel'),
-                                'btn btn-outline-secondary float-start',
-                                'data-bs-dismiss="modal"'
-                            )
-                            . self::makeButton(
-                                'send',
-                                _('Create'),
-                                'btn btn-primary float-end'
-                            ),
-                            '',
-                            'primary',
-                            'modal-lg'
-                        );
+                        $modals .= $this->renderCreateModal();
                     }
                     if ($editGroups) {
                         $modals .= self::makeModal(
@@ -4478,6 +4506,63 @@ abstract class FOGPage extends FOGBase
         }
     }
     /**
+     * The question of the delete dialog, with the name the page uses for the
+     * thing: "hardware model", not the node name "hardwaremodel" (#3901).
+     *
+     * Whole phrases, as _nodeMenuStrings() has them. A node that is not listed
+     * is a plugin's, and keeps its node name.
+     *
+     * @param string $node the node of the page
+     *
+     * @return string
+     */
+    private static function _deleteQuestion($node)
+    {
+        switch (strtolower($node)) {
+            case 'bundle':
+                return _('Confirm you would like to delete this bundle');
+            case 'group':
+                return _('Confirm you would like to delete this group');
+            case 'hardwaremanufacturer':
+                return _('Confirm you would like to delete this hardware manufacturer');
+            case 'hardwaremodel':
+                return _('Confirm you would like to delete this hardware model');
+            case 'host':
+                return _('Confirm you would like to delete this host');
+            case 'image':
+                return _('Confirm you would like to delete this image');
+            case 'ipxe':
+                return _('Confirm you would like to delete this iPXE menu item');
+            case 'module':
+                return _('Confirm you would like to delete this module');
+            case 'printer':
+                return _('Confirm you would like to delete this printer');
+            case 'regprofile':
+                return _('Confirm you would like to delete this registration profile');
+            case 'role':
+                return _('Confirm you would like to delete this role');
+            case 'site':
+                return _('Confirm you would like to delete this site');
+            case 'snapin':
+                return _('Confirm you would like to delete this snapin');
+            case 'software':
+                return _('Confirm you would like to delete this software');
+            case 'storagegroup':
+                return _('Confirm you would like to delete this storage group');
+            case 'storagenode':
+                return _('Confirm you would like to delete this storage node');
+            case 'syncpath':
+                return _('Confirm you would like to delete this storage sync item');
+            case 'user':
+                return _('Confirm you would like to delete this user');
+            case 'usergroup':
+                return _('Confirm you would like to delete this user group');
+            case 'winpe':
+                return _('Confirm you would like to delete this WinPE boot media');
+        }
+        return sprintf(_('Confirm you would like to delete this %s'), $node);
+    }
+    /**
      * Presents the delete modal.
      *
      * @return string
@@ -4542,7 +4627,7 @@ abstract class FOGPage extends FOGBase
             _('Delete')
             . ': '
             . \Initiator::e($this->obj->get('name')),
-            sprintf(_('Confirm you would like to delete this %s'), $node)
+            self::_deleteQuestion((string)$node)
             . $extra,
             self::makeButton(
                 'closeDeleteModal',

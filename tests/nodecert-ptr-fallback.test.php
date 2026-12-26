@@ -338,7 +338,7 @@ namespace FOG\Router {
 namespace {
     define('FOG_BASE_DIR', getenv('NC_TREE'));
     define('DS', '/');
-    define('BASEPATH', getenv('NC_TREE') . '/');
+    define('FOG_WEB_DIR', getenv('NC_TREE'));
     require getenv('NC_ISSUER');
 }
 STUB

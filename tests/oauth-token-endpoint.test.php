@@ -627,6 +627,20 @@ $t->check('...and one refused audit row says server_error', 1 === $count("SELECT
 $t->check('...and nothing was issued', 0 === $count('SELECT COUNT(*) FROM `apiTokens` WHERE `atClientID` IS NOT NULL'));
 $t->check('the next request, trigger gone, is issued', 200 === $tok($grant, $basic(OC_ID_A, OC_SECRET_A))['status']);
 
+// A FOG_API_TOKEN_MAX_DAYS that cannot be read is not "no limit" (#3909).
+// The same refusal is written once a minute, so forget the one above.
+$reset();
+$tokens = $count('SELECT COUNT(*) FROM `apiTokens`');
+$refused = "SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'oauth.token.refused' AND `alText` LIKE '%error=server_error%'";
+$refusals = $count($refused);
+wsafeBreakSetting($pdo, 'FOG_API_TOKEN_MAX_DAYS');
+$r = $tok($grant, $basic(OC_ID_A, OC_SECRET_A));
+wsafeMendSettings($pdo);
+$t->check('a failed read of FOG_API_TOKEN_MAX_DAYS is a 500 with an error', 500 === $r['status'] && '' !== (string)($json($r)['error'] ?? ''));
+$t->check('...the error log has the cause', false !== strpos($r['log'], 'FOG_API_TOKEN_MAX_DAYS could not be read'));
+$t->check('...no token is stored', $tokens === $count('SELECT COUNT(*) FROM `apiTokens`'));
+$t->check('...and the refusal is in the audit log', $refusals + 1 === $count($refused));
+
 // A2: a rotate or a disable that commits between authenticate() and the
 // issue. The child runs the rival UPDATE just before the lock on the client
 // row, so the secret that authenticated is no longer the stored one. This

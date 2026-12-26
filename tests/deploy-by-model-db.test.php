@@ -11,7 +11,9 @@
  *          give a list and no task; an id that is not an image of the model, a
  *          disabled image, a registered host, no match, two matches, blank
  *          strings, a menu password, a network limit and FOG_NO_MENU are all
- *          refused with no task and no host row written. A machine is also
+ *          refused with no task and no host row written. A WIM image is
+ *          refused too: that deploy needs a login or a boot PIN (#3576). A
+ *          machine is also
  *          registered by an ignored, pending or filtered address and by its
  *          firmware. A task that cannot be saved boots nothing.
  *  STEP    the schema step puts the entry in a submenu in every menu layout,
@@ -700,6 +702,24 @@ $t->check(
 $pdo->exec('DROP TRIGGER `dm_no_task`');
 $out = $menu();
 $t->check('control: the same request starts with the trigger gone' . $tail($out), $started($out));
+
+// --- A WIM image (#3576) -------------------------------------------------------
+$pdo->exec("UPDATE `images` SET `imageEngine` = 'wim' WHERE `imageID` = 950");
+foreach (['an unregistered' => [], 'a pending' => $pending] as $who => $posted) {
+    $out = $menu($posted);
+    $rows = $audit();
+    $t->check(
+        "a WIM image, $who machine: refused with no task and no token" . $tail($out),
+        [] === $tasks() && false !== strpos($out, 'echo A WIM task needs a registered host.')
+        && false === strpos($out, 'fogtoken') && false === strpos($out, '/ipxe/wimboot')
+    );
+    $t->check(
+        "a WIM image, $who machine: one denied audit row with the reason " . json_encode($rows),
+        1 === count($rows) && 'modeldeploy.refused' === $rows[0]['alType'] && 'denied' === $rows[0]['alOutcome']
+        && false !== strpos($rows[0]['alText'], 'A WIM task needs a registered host.')
+    );
+}
+$pdo->exec("UPDATE `images` SET `imageEngine` = 'partclone' WHERE `imageID` = 950");
 
 // --- A two-image pick behind a password --------------------------------------
 $pdo->exec("INSERT INTO `pxeMenuPasswords` (`pmpMenuID`, `pmpHash`) VALUES (71, " . $pdo->quote(password_hash('pw', PASSWORD_DEFAULT)) . ')');

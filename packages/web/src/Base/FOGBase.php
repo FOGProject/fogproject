@@ -37,6 +37,7 @@ use FOG\Managers\UserPrefManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\OwnedFile;
+use FOG\Util\ServiceLog;
 use FOG\Util\StoredSecret;
 
 /**
@@ -86,6 +87,14 @@ abstract class FOGBase
      * @var array
      */
     public static $pluginsinstalled = [];
+    /**
+     * Whether the read of the installed plugins failed in this process.
+     * $pluginsinstalled is empty then, but plugins can be installed, so the
+     * limits they add are missing. See requirePlugins().
+     *
+     * @var bool
+     */
+    public static $pluginsUnread = false;
     /**
      * Plugin system available
      *
@@ -1239,14 +1248,31 @@ abstract class FOGBase
     /**
      * Returns array of plugins installed.
      *
-     * @return array
+     * A failed read is not "no plugins" (#3909). A setting with no row, and
+     * a table that does not exist (a server before its first schema step),
+     * still are: the installer and the schema page must load there.
+     *
+     * @return array|null null when the read failed
      */
     protected static function getActivePlugins()
     {
-        if (!self::getSetting('FOG_PLUGINSYS_ENABLED')) {
+        $enabled = self::getSetting('FOG_PLUGINSYS_ENABLED');
+        if (null === $enabled
+            && !self::settingHasNoRow('FOG_PLUGINSYS_ENABLED')
+        ) {
+            return self::_tableIsMissing() ? [] : null;
+        }
+        if (!$enabled) {
             return [];
         }
-        (new Plugin())->getPlugins();
+        $found = [];
+        try {
+            $found = (new Plugin())->getPlugins();
+        } catch (\Exception $e) {
+            // This looks for new plugins on disk. The read below says which
+            // ones are installed, and whether the database answers.
+            self::logFault('Plugin discovery failed: ' . $e->getMessage());
+        }
         $find = [
             'installed' => 1,
             'state' => 1,
@@ -1256,7 +1282,63 @@ abstract class FOGBase
             $find,
             'name'
         );
-        return array_map('strtolower', $plugins);
+        if (!empty(self::$DB->error)) {
+            return self::_tableIsMissing() ? [] : null;
+        }
+        $plugins = array_map('strtolower', $plugins);
+        if (!\Initiator::isRootProcess()) {
+            return $plugins;
+        }
+        // Not active for root (#3928): a plugin that root did not approve,
+        // because another plugin can ask for it here and then use a class of
+        // it; and one that does not fit this FOG. getPlugins() turned that one
+        // off, but as root it writes no row, so the row still says active.
+        $off = [];
+        foreach ($found as $plugin) {
+            if ('0' === (string)$plugin->get('state')) {
+                $off[] = $plugin->get('name');
+            }
+        }
+        foreach ($plugins as $name) {
+            if ('' !== Plugin::rootFault($name)) {
+                $off[] = $name;
+            }
+        }
+        return array_values(array_diff($plugins, $off));
+    }
+    /**
+     * Whether the last statement failed because its table does not exist.
+     *
+     * @return bool
+     */
+    private static function _tableIsMissing(): bool
+    {
+        return !empty(self::$DB->error)
+            && 1146 === (int)self::$DB->errorCode;
+    }
+    /**
+     * Ends the request with a 503 when the installed plugins are not known.
+     *
+     * A plugin can limit what a person may see and do, so a request that
+     * needs a sign-in must not go on without the plugins (#3909). A request
+     * that needs none goes on. Route answers for the API.
+     *
+     * @return void
+     */
+    protected static function requirePlugins()
+    {
+        if (!self::$pluginsUnread) {
+            return;
+        }
+        HTTPResponseCodes::breakHead(
+            HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+            json_encode(
+                [
+                    'error' => _('The list of plugins could not be read from the database. Try again.'),
+                    'title' => _('Service unavailable')
+                ]
+            )
+        );
     }
     /**
      * Converts our string if needed.
@@ -1387,15 +1469,12 @@ abstract class FOGBase
                 . DS . $prefix . '_'
                 . $date->format('d-m-Y')
                 . '.log';
-            // Whoever creates the day's file owns it, and file_put_contents
-            // creates 0666 masked by the umask -- 0644 under systemd. A root
-            // daemon that logs first therefore locks the web user out of
-            // today's file even when the DIRECTORY is right. Only the creator
-            // can chmod it, so widen it here, at creation, rather than trying
-            // to repair it from the side that has already been denied.
+            // Whoever creates the day's file owns it, and a new file is 0666
+            // masked by the umask -- 0644 under systemd. Only the creator
+            // can chmod it, so widen it to the group here, at creation, for
+            // a process of the web tier that runs as another account.
             $isNew = !file_exists($log_file_data);
-            file_put_contents($log_file_data, $string."\n", FILE_APPEND);
-            if ($isNew) {
+            if (ServiceLog::append($log_file_data, $string."\n") && $isNew) {
                 @chmod($log_file_data, 0664);
             }
         }
@@ -1409,20 +1488,30 @@ abstract class FOGBase
      *
      * The daily error/debug/info logs, the hook and event logs, and the
      * schema updater's error log. Outside the web tree on purpose: the web
-     * server serves any file under BASEPATH, with no session, and these logs
+     * server serves any file under FOG_WEB_DIR, with no session, and these logs
      * can carry bound values.
      *
      * Deliberately NOT in FOGLogPaths::FOG_SUBDIRS. Those directories are
      * offered by the Log Viewer, and these logs are not for every account.
      *
-     * Both tiers write here: the web user, and root for the daemons that boot
-     * this web tree. The installer creates it for the web user, mode 2750, so
-     * a file a root daemon creates carries the web group; the writers widen
-     * the file mode to 0664 to match.
+     * The installer creates it for the web user, mode 2750. A root daemon that
+     * boots this web tree writes the same logs to its own folder, see
+     * ROOT_LOG_PREFIX.
      *
      * @var string
      */
     const WEB_LOG_SUBDIR = 'web';
+    /**
+     * What the name of root's own copy of a log subdirectory starts with.
+     *
+     * The web user owns web/ and faults/, so it can put a symbolic link there,
+     * and a root daemon that appended to a file in them wrote wherever the
+     * link pointed (#3924). So a root process writes to root-web/ and
+     * root-faults/, which the installer creates for root.
+     *
+     * @var string
+     */
+    const ROOT_LOG_PREFIX = 'root-';
     /**
      * The web tree's log directory, when it can be written.
      *
@@ -1435,7 +1524,9 @@ abstract class FOGBase
     /**
      * A subdirectory of FOG_LOG_DIR, when it exists and can be written.
      *
-     * Never created here. The installer creates each one, for the web user
+     * For a root process, root's own one: the name with ROOT_LOG_PREFIX.
+     *
+     * Never created here. The installer creates each one, for its owner
      * and with the right SELinux label: httpd_t may read /opt/fog but not
      * write it, so an unlabeled mkdir would swallow every write.
      *
@@ -1448,7 +1539,8 @@ abstract class FOGBase
         if (!defined('FOG_LOG_DIR')) {
             return '';
         }
-        $dir = rtrim(FOG_LOG_DIR, DS) . DS . $sub;
+        $dir = rtrim(FOG_LOG_DIR, DS) . DS
+            . (ServiceLog::isRoot() ? self::ROOT_LOG_PREFIX : '') . $sub;
         if (!is_dir($dir) || !is_writable($dir)) {
             return '';
         }
@@ -1651,7 +1743,7 @@ abstract class FOGBase
             $file = self::_faultLogPath();
             if ('' !== $file) {
                 self::_rotateFaultLog($file);
-                if (false !== @file_put_contents($file, $stamped, FILE_APPEND)) {
+                if (ServiceLog::append($file, $stamped)) {
                     return;
                 }
             }
@@ -1722,17 +1814,13 @@ abstract class FOGBase
     /**
      * The fault log's path, or '' if there is nowhere to write.
      *
-     * Split by SAPI, into faults-web.log and faults-service.log. This is the
-     * one FOG log directory written by BOTH tiers -- the web user, and root
-     * for the eight daemons -- and a single shared file would be owned by
-     * whichever wrote first. A root-owned file appears the moment any daemon
-     * hits a failed write, and from then on every web-tier fault would fall
-     * silently to error_log(). Silently diverting to a worse destination is
-     * the exact failure this whole path exists to end, so the two writers get
-     * two files instead.
+     * Split by SAPI, into faults-web.log and faults-service.log, so a line
+     * says which tier it came from. A daemon that runs as root writes
+     * faults-service.log in root's own folder (ROOT_LOG_PREFIX), and one that
+     * runs as the web user writes it beside faults-web.log.
      *
      * The directory is never created here. It is the installer's, which gives
-     * it to the web user with the right SELinux label (GH-964: /opt/fog
+     * it to its owner with the right SELinux label (GH-964: /opt/fog
      * inherits usr_t and httpd_t may read it but not write it, so an
      * unlabeled mkdir would produce a directory that looks right and
      * silently swallows every write on an enforcing host).
@@ -3225,6 +3313,26 @@ abstract class FOGBase
         return $sbin;
     }
     /**
+     * Whether the database says that a setting has no row.
+     *
+     * getSetting() answers null for a row that is missing and for a read
+     * that failed. Ask this after a null, before taking it for "not set".
+     * It asks for the row: only a read that worked and found none is true. A
+     * row that is there holds a value the caller did not get, so it is false.
+     *
+     * @param string $key The setting's name, never a value from a request.
+     *
+     * @return bool
+     */
+    protected static function settingHasNoRow($key): bool
+    {
+        $rows = self::$DB->query(
+            "SELECT `settingKey` FROM `globalSettings` "
+            . "WHERE `settingKey` = '" . $key . "'"
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return [] === $rows && empty(self::$DB->error);
+    }
+    /**
      * Tells whether a caller may be issued a host token.
      *
      * Aisle 016. status/hostgetkey.php is unauthenticated by necessity -- FOS
@@ -3261,15 +3369,8 @@ abstract class FOGBase
     {
         $allowed = self::getSetting('FOG_HOSTKEY_ALLOWED_SOURCES');
         if (null === $allowed) {
-            // getSetting() answers null for a row that is missing and for a
-            // read that failed. Ask for the row: only a read that worked and
-            // found none is "unconfigured". A row that is there holds a value
-            // this request did not get, so it refuses.
-            $rows = self::$DB->query(
-                "SELECT `settingKey` FROM `globalSettings` "
-                . "WHERE `settingKey` = 'FOG_HOSTKEY_ALLOWED_SOURCES'"
-            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-            return [] === $rows && empty(self::$DB->error);
+            // Only a missing row is "unconfigured".
+            return self::settingHasNoRow('FOG_HOSTKEY_ALLOWED_SOURCES');
         }
         $allowed = trim((string)$allowed);
         if ($allowed === '') {

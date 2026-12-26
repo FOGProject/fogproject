@@ -125,6 +125,7 @@ eval(
     . FogTestHarness::liftMethod($sync, 'descriptors')
     . FogTestHarness::liftMethod($replicator, '_d')
     . FogTestHarness::liftMethod($replicator, '_replicateGroup')
+    . FogTestHarness::liftMethod($replicator, 'beforeItem')
     . FogTestHarness::liftMethod($replicator, '_banner')
     . FogTestHarness::liftMethod($replicator, '_deleteTargetOnlyFiles')
     . '}'

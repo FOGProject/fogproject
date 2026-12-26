@@ -794,16 +794,16 @@ class HardwareModelManagement extends FOGPage
         if (Authorization::can('hardwaremodel.edit') && Authorization::can('firmware.approve')) {
             echo self::makeFormTag('', 'hardwaremodel-minimum-form', self::makeTabUpdateURL('hardwaremodel-minimums', $id), 'post', 'application/x-www-form-urlencoded', true);
             echo '<label class="form-label" for="firmware-minimum-guid">' . \Initiator::e(_('Device GUID')) . '</label>'
-                . '<input class="form-control" id="firmware-minimum-guid" name="firmwareMinimumGuid" maxlength="36" required>';
+                . '<input class="form-control" id="firmware-minimum-guid" name="firmwareMinimumGuid" maxlength="36" required' . self::fogNoField() . '>';
             echo '<label class="form-label mt-2" for="firmware-minimum-version">' . \Initiator::e(_('Minimum version')) . '</label>'
-                . '<input class="form-control" id="firmware-minimum-version" name="firmwareMinimumVersion">';
+                . '<input class="form-control" id="firmware-minimum-version" name="firmwareMinimumVersion"' . self::fogNoField() . '>';
             echo '<label class="form-label mt-2" for="firmware-minimum-format">' . \Initiator::e(_('Version format')) . '</label>'
-                . '<select class="form-select" id="firmware-minimum-format" name="firmwareMinimumFormat">'
+                . '<select class="form-select" id="firmware-minimum-format" name="firmwareMinimumFormat"' . self::fogNoField() . '>'
                 . '<option value="">' . \Initiator::e(_('Choose the fwupd version format')) . '</option>';
             foreach (FirmwareCompliance::versionFormats() as $format) {
                 echo '<option value="' . \Initiator::e($format) . '">' . \Initiator::e($format) . '</option>';
             }
-            echo '</select><div class="form-check my-3"><input type="checkbox" class="form-check-input" id="firmware-minimum-remove" name="firmwareMinimumRemove" value="1">'
+            echo '</select><div class="form-check my-3"><input type="checkbox" class="form-check-input" id="firmware-minimum-remove" name="firmwareMinimumRemove" value="1"' . self::fogNoField() . '>'
                 . '<label class="form-check-label" for="firmware-minimum-remove">' . \Initiator::e(_('Remove minimum for this GUID')) . '</label></div>'
                 . '<button class="btn btn-primary" type="submit">' . \Initiator::e(_('Save firmware minimum')) . '</button></form>';
         }

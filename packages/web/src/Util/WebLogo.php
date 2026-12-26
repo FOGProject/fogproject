@@ -320,6 +320,6 @@ class WebLogo extends FOGBase
      */
     private static function _path(string $name): string
     {
-        return BASEPATH . '/management/other/' . $name;
+        return FOG_WEB_DIR . '/management/other/' . $name;
     }
 }

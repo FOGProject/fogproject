@@ -48,7 +48,6 @@ class SnapinHash extends FOGItemScanner
     {
         return [
             'prefix' => 'SNAPINHASH',
-            'log' => 'fogsnapinhash.log',
             'dev' => '/dev/tty6',
             'zzz' => 1800,
             'route' => 'snapin',

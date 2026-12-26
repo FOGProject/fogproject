@@ -29,11 +29,11 @@ if (!$task || !$task->isValid()) {
     http_response_code(404);
     return;
 }
-$queue = (new ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor();
+$queue = (new \ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor();
 foreach ([
     'Task' => $task, 'imagingTask' => true, 'Image' => $task->getImage(), 'StorageNode' => new StorageNode(1),
 ] as $property => $value) {
-    $field = new ReflectionProperty(TaskingElement::class, $property);
+    $field = new \ReflectionProperty(TaskingElement::class, $property);
     if (PHP_VERSION_ID < 80100) {
         $field->setAccessible(true);
     }

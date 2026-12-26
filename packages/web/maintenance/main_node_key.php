@@ -22,7 +22,8 @@ use FOG\Service\FOGService;
  * The replicator signs the file check of a copied image with the node key of
  * this machine. A storage node enrolls its key through service/nodecert.php.
  * The main server holds the database, so the installer runs this as root. The
- * key stays root-only here: no web request signs with it.
+ * key stays root-only here: no web request signs with it. The installer runs it
+ * from the copy of the code that only root can change (#3930, ADR 0069).
  *
  *   php main_node_key.php --ip=<address of this server>
  *

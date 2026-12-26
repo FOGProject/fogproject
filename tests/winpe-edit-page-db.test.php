@@ -12,6 +12,8 @@
  *  - an unchanged Update answers "No changes to save." and writes nothing;
  *  - a change of only the name, the description or the switch saves;
  *  - a file alone is stored, also one with the content already stored;
+ *  - the answer of a save with a file holds the new help lines, so the page
+ *    can stay open, and a save with no file holds none (#3841);
  *  - boot.wim and boot.sdi have an accept filter, the BCD field has none,
  *    on the create form and on the edit page.
  *
@@ -140,6 +142,7 @@ list(, $body) = $send($on);
 $t->check('a switch left on is no change', 'No changes to save.' === ($body['msg'] ?? ''));
 list(, $body) = $send(['winpe' => 'new name', 'description' => 'second']);
 $t->check('turning the switch off saves', $updated === ($body['msg'] ?? '') && 0 === (int)$row()['wpmWimImaging']);
+$t->check('a save with no file answers no help lines', !isset($body['fileHelp']));
 
 // --- a file alone -------------------------------------------------------------
 $upload = [
@@ -153,6 +156,14 @@ list(, $body) = $send($fields, $upload);
 $t->check(
     'a file alone is stored',
     $updated === ($body['msg'] ?? '') && count($renames) > 0 && hash_file('sha256', $wim) === $row()['wpmWimSHA256']
+);
+$help = (array)($body['fileHelp'] ?? []);
+$t->check('the answer has the help line of each file', WinpeStore::KEYS === array_keys($help));
+$t->check(
+    'the line of boot.wim has the new size and hash: ' . ($help['wim'] ?? ''),
+    0 === strpos($help['wim'] ?? '', '<p class="form-text" id="winpe-help-wim">')
+    && false !== strpos($help['wim'], number_format((int)filesize($wim)))
+    && false !== strpos($help['wim'], (string)hash_file('sha256', $wim))
 );
 $renames->exchangeArray([]);
 list(, $body) = $send($fields, $upload);
@@ -184,6 +195,18 @@ ob_start();
 (new WeeWinpePage())->edit();
 $html = ob_get_clean();
 $t->check('the edit page filters boot.sdi and boot.wim, not the BCD store', $want === $accepts($html));
+
+// --- the marks that the script of the edit page uses (#3841) ------------------
+foreach ($help as $key => $line) {
+    $t->check(
+        "the page draws the line of $key as the answer had it",
+        1 === substr_count($html, 'id="winpe-help-' . $key . '"') && false !== strpos($html, $line)
+    );
+}
+$t->check(
+    'the edit page has one place for the upload progress',
+    1 === substr_count($html, 'filedisp') && 1 === substr_count($html, '<div class="filedisp"></div>')
+);
 
 WinpeStore::useTransport(null);
 $t->finish();

@@ -528,4 +528,29 @@ $t->check('confined() refuses a path that is now a symlink', false === ContentEn
 fclose($h);
 unlink($dir . '/in.img');
 
+$poolRoot = $root . '/pool';
+$poolDir = $poolRoot . '/dev-https/001122334455';
+mkdir($poolDir, 0777, true);
+$tables['tasks'][1]['taskCapturePathID'] = 27;
+$checks = [];
+$pinned = [
+    'capturePool' => static function (int $node, int $pool, bool $check) use ($poolRoot, &$checks): array {
+        $checks[] = [$node, $pool, $check];
+        return ['path' => $poolRoot, 'ftppath' => $poolRoot, 'uuid' => 'fake-uuid'];
+    },
+];
+$put($tok['one'], 'pinned.img', 0, 'capture', $pinned);
+$t->check('upload resolves the task pool on its own node with mount verification',
+    [[5, 27, true]] === $checks);
+$t->check('pinned upload writes only to the admitted store',
+    is_file($poolDir . '/pinned.img.part') && !file_exists($dir . '/pinned.img.part'));
+$refused = $put($tok['one'], 'refused.img', 0, 'capture', [
+    'capturePool' => static function (): array {
+        throw new \RuntimeException('pool unavailable');
+    },
+]);
+$t->check('an unavailable pin fails closed without writing to either store',
+    503 === $refused['status']
+    && !file_exists($dir . '/refused.img.part') && !file_exists($poolDir . '/refused.img.part'));
+
 $t->finish();

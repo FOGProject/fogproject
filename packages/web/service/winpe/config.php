@@ -19,8 +19,10 @@ use FOG\Boot\WinpeConfig;
  * inferred from the absence of one -- see Authorization::_hasNoPrincipal()
  * for what it licenses and why the distinction matters.
  *
- * No login and no input: the reply is the web address and TLS pin every
- * tasked host's boot script already prints. See FOG\Boot\WinpeConfig.
+ * No login: the reply is the web address and TLS pin every tasked host's
+ * boot script already prints. The one input is the boot token of a computer
+ * with no host record. It is posted, and it only comes back in the reply.
+ * See FOG\Boot\WinpeConfig.
  */
 define('FOG_MACHINE_REQUEST', true);
 

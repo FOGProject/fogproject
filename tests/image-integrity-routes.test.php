@@ -470,7 +470,9 @@ $grant = function (array $perms) {
     FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
     FogTestHarness::setStatic('Authorization', '_permCache', [7 => $perms]);
 };
-$button = '/<div class="card-footer"><button id="%s" class="btn btn-primary float-end" type="button">Verify Image<\/button><\/div>/';
+$button = '/<div class="card-footer"><button id="%s" class="btn btn-primary float-end" type="button">Verify Image<\/button>%s<\/div>/';
+// The Overview footer also holds the Enabled and Replicate buttons (#3843).
+$switches = '(<button id="itemswitch-[^>]*>[^<]*<\/button>)+';
 $grant(['image.view']);
 $tab = $render('imageIntegrity');
 $pane = $render('overviewPane');
@@ -485,11 +487,11 @@ $tab = $render('imageIntegrity');
 $pane = $render('overviewPane');
 $t->check(
     'an editor sees Verify Image as a primary button on the right of the tab card footer',
-    1 === preg_match(sprintf($button, 'image-verify'), $tab)
+    1 === preg_match(sprintf($button, 'image-verify', ''), $tab)
 );
 $t->check(
     'an editor sees Verify Image in the Storage card of the Overview pane (R11), after the node table',
-    1 === preg_match(sprintf($button, 'image-overview-verify'), $pane)
+    1 === preg_match(sprintf($button, 'image-overview-verify', $switches), $pane)
         && strpos($pane, 'id="image-overview-nodes"') < strpos($pane, 'id="image-overview-verify"')
 );
 $t->check(

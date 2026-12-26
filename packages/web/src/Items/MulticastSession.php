@@ -2242,17 +2242,17 @@ class MulticastSession extends FOGController
             $id = (int)$this->get('id');
             // Two refused hosts can leave together. Decrement the stored
             // count instead of replacing it with a stale object's count.
-            self::$DB->query(
-                'UPDATE `multicastSessions` SET `msSessClients` = GREATEST(CAST(`msSessClients` AS SIGNED) - :removed, 0)'
-                . ' WHERE `msID` = :id AND `msSessClients` > 0',
-                [],
-                [':removed' => $removed, ':id' => $id]
-            );
-            return (int)self::$DB->query(
+            $row = self::$DB->query(
                 'SELECT `msSessClients` FROM `multicastSessions` WHERE `msID` = :id FOR UPDATE',
                 [],
                 [':id' => $id]
-            )->fetch()->get('msSessClients');
+            )->fetch()->get();
+            $remaining = (int)($row['msSessClients'] ?? 0);
+            $left = max(0, $remaining - $removed);
+            if ($left !== $remaining) {
+                (new MulticastSessionManager())->update(['id' => $id], '', ['sessclients' => $left]);
+            }
+            return $left;
         });
         $this->set('sessclients', $left);
         return $left;

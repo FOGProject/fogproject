@@ -91,6 +91,7 @@ use FOG\Items\Image;
 use FOG\Items\NodeAddress;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Task;
+use FOG\Items\TaskType;
 use FOG\Pages\ImageManagement;
 use FOG\Router\Route;
 use FOG\Util\ImagingEngine;
@@ -251,6 +252,9 @@ $got = wedAsk($host(3));
 $t->check('a WIM task for a model without minimums can still be created', '3:1:1:' . WET_EDU === wedTasks($pdo));
 $pdo->exec("INSERT INTO `hardwareModelFirmwareMinimums` VALUES (401, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')");
 $modelMinimum = 'WinPE cannot verify the firmware minimums for this hardware model.';
+$t->check('selecting a WIM edition also requires the model minimum policy', $modelMinimum === ImagingEngine::taskRefusal(
+    new Image(5), TaskType::DEPLOY, false, true, false, false, false, 401
+));
 $waiting = new Task((int)$one('SELECT MAX(`taskID`) FROM `tasks`'));
 $t->check('adding a minimum also stops WinPE from booting a previously queued deployment', $modelMinimum === ImagingEngine::hostTaskRefusal(
     $waiting, $waiting->getTaskType(), new Image(1), new Host(3)

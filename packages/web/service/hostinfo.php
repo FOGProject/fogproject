@@ -251,6 +251,9 @@ try {
                 throw new \Exception($reason);
             }
             $localWinpe = true;
+        } elseif ((int)$Task->get('capturePathID') > 0) {
+            $StorageNode = $Task->pinnedCaptureNode();
+            $StorageGroup = $Task->getStorageGroup();
         } elseif ('1' === (string)FOGCore::requestParam('taskinfo', '')
             && $RecordedNode
             && $RecordedNode->isValid()

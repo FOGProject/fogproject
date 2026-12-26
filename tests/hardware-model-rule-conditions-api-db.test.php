@@ -165,6 +165,12 @@ foreach (
         "$version: the same rule in another order is 409, and the answer names no internal field" . $said($r),
         409 === $r['status'] && 3 === $count() && false === strpos($r['body'], 'conditionsKey')
     );
+    $t->check(
+        "$version: the text says that the rule exists, and the problem code stays (#3901)" . $said($r),
+        false !== strpos($r['body'], 'This rule already exists for this manufacturer')
+            && false === strpos($r['body'], 'The value of manufacturerID')
+            && false !== strpos($r['body'], 'resource.duplicate')
+    );
     $r = $call('POST', $path, $rule(['conditions' => [TAG]]));
     $t->check("$version: the same first condition with other extras is stored" . $said($r), $ok($r) && 4 === $count());
     $r = $call($edit, "$path/12", ['conditions' => [TAG]]);

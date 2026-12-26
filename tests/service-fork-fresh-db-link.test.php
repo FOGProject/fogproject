@@ -30,7 +30,7 @@ if (!function_exists('pcntl_fork') || !function_exists('posix_kill')) {
 }
 
 $root = $argv[1] ?? dirname(__DIR__);
-$lib = $root . '/packages/service/lib/service_lib.php';
+require_once __DIR__ . '/lib/service-log-fixture.php';
 $tmp = sys_get_temp_dir() . '/fog-service-fork-' . getmypid();
 @mkdir($tmp . '/commons', 0700, true);
 $events = $tmp . '/events';
@@ -43,6 +43,7 @@ touch($tmp . '/servicemaster.log');
 file_put_contents($tmp . '/commons/base.inc.php', '<?php
 namespace FOG\Base {
     class FOGCore {
+        public static $pluginsUnread = false;
         public static function getSetting($key) {
             return [
                 "SERVICE_LOG_PATH" => ' . var_export($tmp, true) . ',
@@ -66,6 +67,18 @@ namespace FOG\Db {
         public static function getLink() { record("connect"); }
     }
 }
+namespace FOG\Items {
+    // A service asks at its start which plugins root did not approve (#3928).
+    class Plugin {
+        public static function approvalNotices() { return []; }
+    }
+}
+namespace {
+    // The real boot autoloads these two; service_lib.php names its log and
+    // writes to it with them.
+    require ' . var_export($root . '/packages/web/src/Util/SyncPathRules.php', true) . ';
+    require ' . var_export($root . '/packages/web/src/Util/ServiceLog.php', true) . ';
+}
 ');
 
 // The daemon: two children. The first exits, so the supervisor forks a
@@ -75,7 +88,7 @@ file_put_contents($daemon, '<?php
 define("WEBROOT", ' . var_export($tmp, true) . ');
 define("DS", "/");
 define("FOG_LOG_DIR", ' . var_export($tmp, true) . ');
-require ' . var_export($lib, true) . ';
+require ' . var_export(slfLibrary($tmp), true) . ';
 Service_persist("ForkTest");
 $sup = (string)posix_getppid();
 // The last database call the supervisor made before it forked this child,

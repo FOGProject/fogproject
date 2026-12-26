@@ -146,6 +146,10 @@ const TABLE = [
     // no RULES ancestry rule places it. Service: the image verification
     // service is its only caller.
     'VerifySlots' => 'Service',
+    // The locks that keep a scheduled and a requested copy of one sync item
+    // apart (#3848): like VerifySlots, static, and it extends FOGBase only for
+    // the database handle. Service: the sync replicator is its only caller.
+    'SyncItemLock' => 'Service',
     // The replicator's side of an HTTPS image pull (#2497), and the master's
     // write of its own TLS pin. Static, no parent, so no RULES ancestry rule
     // places them. Service: the replicator is their only caller.
@@ -190,6 +194,10 @@ const TABLE = [
     // database handle, so no RULES ancestry rule places it. Util, beside
     // ImageIntegrity, whose capture-state set it reuses.
     'ImageSource' => 'Util',
+    // The requests to copy a sync item now, and the rule that says which node
+    // gets it from which (#3848). Static, and it extends FOGBase only for the
+    // database handle. Util: a page, two services and the node report share it.
+    'SyncNow' => 'Util',
     'StoragePaths' => 'Util',
     'ImagingEngine' => 'Util',           // image and task compatibility policy
     // The image deploy policy (#2429): off, warn or require verified. Static,
@@ -573,6 +581,9 @@ const TABLE = [
     // fog.ini that iPXE injects into WinPE for a WIM task (#3029), built from
     // FosTlsPin::kernelWeb(), the kernel line's web= and fogpin=.
     'WinpeConfig' => 'Boot',
+    // Extends FOGBase directly, for its settings and source check. Boot, beside
+    // WinpeConfig: the same WinPE script reads both (#3576).
+    'WinpeTaskInfo' => 'Boot',
     // Extends FOGBase directly, like MACAddress: a static store with no ORM
     // row of its own. Items, not Boot: it is the iPXE menu item's password
     // record, and the boot menu and the item page both read it.
@@ -724,6 +735,9 @@ const TABLE = [
     // and the Storage Sync page and SyncPath::save() will. None owns it
     // (#2336).
     'SyncPathRules' => 'Util',
+    // Util for the same reason: every service, service_lib.php, FOGBase's own
+    // logs, the Log Viewer and Setting::save() use it (#3924).
+    'ServiceLog' => 'Util',
     'StorageScriptConflict' => 'Exception',
     // The refusal of a group multicast deploy that spans storage groups
     // (#2313). No class it extends is placed by RULES.
@@ -740,6 +754,7 @@ const TABLE = [
     // placed by RULES.
     'ImageProtected' => 'Exception',
     'SnapinSaveException' => 'Exception',
+    'SnapinFileProtected' => 'Exception',
     'UploadException' => 'Exception',
     // The 409 an edit POST answers when two writers changed one column
     // (#2693). It extends \Exception, which RULES does not place.

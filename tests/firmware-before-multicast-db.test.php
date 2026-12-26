@@ -434,20 +434,20 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
 if (getenv('FOG_TEST_FOS_TREE')) {
     $probe = stream_socket_server('tcp://127.0.0.1:0');
     if (!$probe) {
-        throw new RuntimeException('Could not allocate a loopback listener for the FOS test.');
+        throw new \RuntimeException('Could not allocate a loopback listener for the FOS test.');
     }
     $address = stream_socket_get_name($probe, false);
     fclose($probe);
     $serverLog = tempnam(sys_get_temp_dir(), 'fog-firmware-http-');
     if (false === $address || false === $serverLog) {
-        throw new RuntimeException('Could not initialize the FOS HTTP test.');
+        throw new \RuntimeException('Could not initialize the FOS HTTP test.');
     }
     $serverEnv = ['FOG_TEST_FIRMWARE_DB' => $db] + getenv();
     $server = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=1', '-d', 'opcache.validate_timestamps=0', '-S', $address, __DIR__ . '/lib/firmware-deploy-http.php'], [
         0 => ['file', '/dev/null', 'r'], 1 => ['file', $serverLog, 'a'], 2 => ['file', $serverLog, 'a'],
     ], $serverPipes, null, $serverEnv);
     if (!is_resource($server)) {
-        throw new RuntimeException('Could not start the FOS HTTP test server.');
+        throw new \RuntimeException('Could not start the FOS HTTP test server.');
     }
     register_shutdown_function(static function () use ($server, $serverLog): void {
         proc_terminate($server);

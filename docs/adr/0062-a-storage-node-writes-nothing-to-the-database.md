@@ -139,6 +139,14 @@ and fail on a node: see "Known gaps".
     booting address. The answer carries the token and nothing else. The token
     goes on the kernel line to FOS, as it does when the main server renders
     the menu.
+  - `syncNow` (#3848): the requests to copy a sync item now. A node cannot read
+    their table, so `take` and `due` answer from it. `take` names source nodes
+    and gets their active requests. The main server checks each request again
+    first, and it notes that the node asked. `due` names target nodes and gets
+    the item and the folder of each request that waits for a full hash. Every
+    named node must be in N. `report` writes the state of one request: its
+    source node is in N, and the target rule holds for its target and its
+    item.
   - A menu action that follows a sign-in is not an operation. These are the
     five `Host::createImagePackage()` callers (the session create and join,
     the boot PIN deploy, the firmware tasking and Deploy Image) and the

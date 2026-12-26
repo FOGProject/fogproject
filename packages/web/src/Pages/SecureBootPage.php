@@ -76,7 +76,7 @@ class SecureBootPage extends FOGPage
      */
     public function secureBoot()
     {
-        $kitdir = BASEPATH . 'service/secureboot';
+        $kitdir = FOG_WEB_DIR . DS . 'service/secureboot';
         $certfile = $kitdir . DS . 'MOK.der';
         $kiturl = rtrim(self::getSetting('FOG_WEB_ROOT'), '/')
             . '/service/secureboot';

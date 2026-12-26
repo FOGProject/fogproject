@@ -550,4 +550,79 @@ $control->status = 404;
 $message = $refusal(static fn () => $submit(2, ['name' => 'Gone', 'file' => 'gone.bin']));
 $test->check('HTTP 404 of a grant does not call the source too old', '' !== $message && false === strpos($message, 'too old'));
 $control->status = 0;
+
+// 12. A snapin in Recently Deleted needs the file name (#3910). Its file is on
+// the node in the first case, as after a normal delete. Then it is gone.
+$bin = static function () use ($pdo): void {
+    $pdo->exec("INSERT INTO deletedObjects (doType,doObjectID,doName,doDeletedAt,doSnapshot,doFilePath,doFileGroups)
+        VALUES ('snapin',777,'Secret','2000-01-01 00:00:00','{}','binned.bin','[9]')");
+};
+$jobs = static fn (): int => (int)$pdo->query('SELECT COUNT(*) FROM remoteSnapins WHERE rspServerID=2')->fetchColumn();
+$needs = ' in Recently Deleted still needs the file binned.bin. Delete it there for good, or use another file name.';
+$bin();
+file_put_contents($file('Binned'), 'of the deleted snapin');
+foreach (['a file' => 'of the deleted snapin', 'the name of a gone file' => false] as $what => $kept) {
+    $message = $refusal(static fn () => $pick('Binned'));
+    $test->check("$what that a deleted snapin needs is refused at the request, with what to do [$message]",
+        'The snapin "Secret"' . $needs . ' The file is not replaced.' === $message && 0 === $jobs()
+        && $kept === @file_get_contents($file('Binned')));
+    @unlink($file('Binned'));
+}
+$pdo->exec("DELETE FROM rolePermissions WHERE rpName='snapin.view'");
+Authorization::resetCache();
+$message = $refusal(static fn () => $pick('Binned'));
+$test->check("a user without snapin.view gets no name of it [$message]",
+    0 === strpos($message, 'A snapin' . $needs) && false === strpos($message, 'Secret') && 0 === $jobs());
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'snapin.view')");
+Authorization::resetCache();
+$pdo->exec('DELETE FROM deletedObjects');
+$pdo->exec('RENAME TABLE deletedObjects TO deletedObjectsGone');
+$message = $refusal(static fn () => $pick('Binned'));
+$pdo->exec('RENAME TABLE deletedObjectsGone TO deletedObjects');
+$test->check("a failed read of Recently Deleted refuses [$message]",
+    false !== strpos($message, 'The FOG error log has the cause') && 0 === $jobs());
+$pick('Binned');
+$control->onDownload = $bin;
+RemoteSnapinPick::runOne();
+$control->onDownload = null;
+$test->check('a delete during the download publishes nothing, and the job says why with no name of the snapin ' . json_encode($row()),
+    'failed' === $row()[0] && 0 === strpos($row()[1], 'A snapin in Recently Deleted needs this file name')
+    && false !== strpos($row()[1], 'the FOG error log has the cause.') && false === strpos($row()[1], 'Secret')
+    && !file_exists($file('Binned')) && 0 === $snapins('Binned'));
+$pdo->exec('DELETE FROM deletedObjects');
+// If the check above failed, its snapin and file are there: take them away, so
+// that the next check does not fail for that reason.
+$forget('Binned');
+@unlink($file('Binned'));
+$pick('Binned');
+RemoteSnapinPick::runOne();
+$test->check('an entry that is gone refuses nothing', 'complete' === $row()[0] && $bytes === @file_get_contents($file('Binned')));
+// 13. The files that a stopped worker published stay for a snapin in Recently
+// Deleted (#3910): a restore needs them.
+$leave = static function () use ($stage, $root): void {
+    // The worker removes the folder when it is empty.
+    @mkdir($stage, 0700);
+    foreach ([90011 => 'binned.bin', 90012 => 'unneeded.bin'] as $id => $name) {
+        @unlink($root . '/snapins/' . $name);
+        file_put_contents($stage . "/$id.part", "bytes $id");
+        link($stage . "/$id.part", $root . '/snapins/' . $name);
+    }
+};
+$left = static function () use ($root): array {
+    clearstatcache();
+    return array_map('file_exists', [$root . '/snapins/binned.bin', $root . '/snapins/unneeded.bin']);
+};
+// Only the deleted snapin names the file from here on.
+$forget('Binned');
+$leave();
+$bin();
+RemoteSnapinPick::runOne();
+$test->check('a left file that a deleted snapin needs stays, and another one goes', [true, false] === $left());
+$pdo->exec('DELETE FROM deletedObjects');
+$leave();
+$pdo->exec('RENAME TABLE deletedObjects TO deletedObjectsGone');
+RemoteSnapinPick::runOne();
+$pdo->exec('RENAME TABLE deletedObjectsGone TO deletedObjects');
+$test->check('a failed read of Recently Deleted removes no left file', [true, true] === $left());
+$test->check('the staged files are gone each time', [] === glob($stage . '/9001*.part'));
 $test->finish();

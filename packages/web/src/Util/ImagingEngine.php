@@ -211,7 +211,8 @@ final class ImagingEngine
             return _('WIM images do not support multicast.');
         }
         if (WimEdition::isEdition($image)) {
-            return WimEdition::filesRefusal($image);
+            $reason = WimEdition::filesRefusal($image);
+            return '' !== $reason || $capture ? $reason : self::wimFirmwareRefusal($modelID);
         }
         // A WIM task boots WinPE (#3029 U5). A FOS that asks for one, such
         // as an older FOS or a USB boot, is refused.
@@ -274,11 +275,14 @@ final class ImagingEngine
      * the FOG WinPE script, which finds its task by the MAC of a registered
      * host, as FOS does (#3029 U5). So a WIM task is created only when the
      * boot menu can boot it: a unicast deploy or capture of a registered
-     * host, with no firmware-first step. The WinPE script asks for the target
-     * disk itself (#3575), so a disk menu is no reason to refuse. The boot
-     * menu asks this too (BootMenuBase::_winpeTaskRefusal()), so a task
-     * stored by any path is refused at boot with the same text. A unicast
-     * deploy of an edition (#3571) asks about the image that holds its file
+     * host, with no firmware-first step. The one other WIM task is the plain
+     * Deploy of a computer with no host record: its boot token is in fog.ini,
+     * and the script trades it for the task (#3576, ADR 0044). The WinPE
+     * script asks for the target disk itself (#3575), so a disk menu is no
+     * reason to refuse. The boot menu asks this too
+     * (BootMenuBase::_winpeTaskRefusal()), so a task stored by any path is
+     * refused at boot with the same text. A unicast deploy of an edition
+     * (#3571) asks about the image that holds its file
      * (WimEdition::forTask()). An edition that reaches this rule is refused
      * with the text of WimEdition, after the text for a multicast. An image of
      * either engine that waits for data takes only a capture (#3690).
@@ -295,6 +299,9 @@ final class ImagingEngine
      *                                  that has the type passes its
      *                                  isCapture(), which knows a custom
      *                                  type too. null reads the type id.
+     * @param bool      $bootToken      A new task with no host that its boot
+     *                                  token authorizes (#3576). It counts
+     *                                  only for TaskType::DEPLOY.
      * @param int       $modelID        The host's current hardware model, or 0
      *
      * @return string An empty string when the task can be created
@@ -306,6 +313,7 @@ final class ImagingEngine
         bool $registeredHost,
         bool $firmwareFirst = false,
         ?bool $capture = null,
+        bool $bootToken = false,
         int $modelID = 0
     ): string {
         $capture = $capture ?? in_array($typeID, TaskType::CAPTURETASKS, true);
@@ -321,7 +329,7 @@ final class ImagingEngine
         if (!in_array($typeID, self::WIM_TASKS, true)) {
             return _('WIM images support only deploy and capture tasks.');
         }
-        if (!$registeredHost) {
+        if (!$registeredHost && !($bootToken && TaskType::DEPLOY === $typeID)) {
             return _('A WIM task needs a registered host.');
         }
         if ($firmwareFirst) {
@@ -383,6 +391,7 @@ final class ImagingEngine
                 && '' === trim((string)$Task->get('tokenHash')),
             (bool)$Task->get('firmwareFirst'),
             (bool)$TaskType->isCapture(),
+            false,
             (int)$Host->get('hardwareModelID')
         );
         if ('' !== $reason) {
@@ -405,6 +414,7 @@ final class ImagingEngine
      *                                  first
      * @param bool|null $capture        Whether the task captures, null reads
      *                                  the type id
+     * @param bool      $bootToken      As taskRefusal()
      * @param int       $modelID        The host's current hardware model, or 0
      *
      * @return void
@@ -416,6 +426,7 @@ final class ImagingEngine
         bool $registeredHost,
         bool $firmwareFirst = false,
         ?bool $capture = null,
+        bool $bootToken = false,
         int $modelID = 0
     ): void {
         $reason = self::taskRefusal(
@@ -425,6 +436,7 @@ final class ImagingEngine
             $registeredHost,
             $firmwareFirst,
             $capture,
+            $bootToken,
             $modelID
         );
         if ('' !== $reason) {
@@ -563,6 +575,11 @@ final class ImagingEngine
             // The offer below makes this test. The pin of this machine is a
             // TLS connection to itself, so it is read once.
             unset($tests['pin']);
+            // A pinned capture verifies the root and its SFTP alias on
+            // the node before upload staging is prepared.
+            if ((int)$Task->get('capturePathID') > 0) {
+                unset($tests['ftppath']);
+            }
         }
         foreach ($tests as $test) {
             $reason = $test();
