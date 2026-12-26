@@ -295,6 +295,7 @@ final class ImagingEngine
      *                                  that has the type passes its
      *                                  isCapture(), which knows a custom
      *                                  type too. null reads the type id.
+     * @param int       $modelID        The host's current hardware model, or 0
      *
      * @return string An empty string when the task can be created
      */
@@ -304,7 +305,8 @@ final class ImagingEngine
         bool $multicast,
         bool $registeredHost,
         bool $firmwareFirst = false,
-        ?bool $capture = null
+        ?bool $capture = null,
+        int $modelID = 0
     ): string {
         $capture = $capture ?? in_array($typeID, TaskType::CAPTURETASKS, true);
         if (!is_object($image) || self::WIM !== $image->get('engine')) {
@@ -325,7 +327,28 @@ final class ImagingEngine
         if ($firmwareFirst) {
             return _('WIM tasks do not support firmware-first deploys.');
         }
+        if (!$capture) {
+            $firmware = self::wimFirmwareRefusal($modelID);
+            if ('' !== $firmware) {
+                return $firmware;
+            }
+        }
         return self::dataRefusal($image, $capture);
+    }
+
+    /**
+     * Why a WIM deployment cannot satisfy a model's firmware policy.
+     * WinPE has no pre-deployment firmware verification step.
+     *
+     * @param int $modelID the current hardware model, or 0 when unassigned
+     *
+     * @return string the refusal, or an empty string without a minimum
+     */
+    public static function wimFirmwareRefusal(int $modelID): string
+    {
+        return $modelID > 0 && FirmwareCompliance::NO_REQUIREMENT !== FirmwareCompliance::forModel($modelID, null)['status']
+            ? _('WinPE cannot verify the firmware minimums for this hardware model.')
+            : '';
     }
 
     /**
@@ -359,7 +382,8 @@ final class ImagingEngine
                 && $hostID === (int)$Task->get('hostID')
                 && '' === trim((string)$Task->get('tokenHash')),
             (bool)$Task->get('firmwareFirst'),
-            (bool)$TaskType->isCapture()
+            (bool)$TaskType->isCapture(),
+            (int)$Host->get('hardwareModelID')
         );
         if ('' !== $reason) {
             return $reason;
@@ -381,6 +405,7 @@ final class ImagingEngine
      *                                  first
      * @param bool|null $capture        Whether the task captures, null reads
      *                                  the type id
+     * @param int       $modelID        The host's current hardware model, or 0
      *
      * @return void
      */
@@ -390,7 +415,8 @@ final class ImagingEngine
         bool $multicast,
         bool $registeredHost,
         bool $firmwareFirst = false,
-        ?bool $capture = null
+        ?bool $capture = null,
+        int $modelID = 0
     ): void {
         $reason = self::taskRefusal(
             $image,
@@ -398,7 +424,8 @@ final class ImagingEngine
             $multicast,
             $registeredHost,
             $firmwareFirst,
-            $capture
+            $capture,
+            $modelID
         );
         if ('' !== $reason) {
             throw new \InvalidArgumentException($reason, 400);

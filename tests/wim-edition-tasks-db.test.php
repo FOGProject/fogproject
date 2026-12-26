@@ -245,6 +245,44 @@ $makes('a deploy of a picked edition', $host(4, 1, 5), '4:1:1:' . WET_EDU);
 $makes('a deploy of the picked owner to a host with an edition', $host(2, 1, 1), '2:1:1:' . WET_NONE);
 $makes('a group with one file', $group(4), '2:1:1:' . WET_PRO . ',3:1:1:' . WET_EDU . ',4:1:1:' . WET_NONE);
 $seed();
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (401, 'Fixture model')");
+$pdo->exec('UPDATE `hosts` SET `hostHardwareModelID` = 401 WHERE `hostID` = 3');
+$got = wedAsk($host(3));
+$t->check('a WIM task for a model without minimums can still be created', '3:1:1:' . WET_EDU === wedTasks($pdo));
+$pdo->exec("INSERT INTO `hardwareModelFirmwareMinimums` VALUES (401, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')");
+$modelMinimum = 'WinPE cannot verify the firmware minimums for this hardware model.';
+$waiting = new Task((int)$one('SELECT MAX(`taskID`) FROM `tasks`'));
+$t->check('adding a minimum also stops WinPE from booting a previously queued deployment', $modelMinimum === ImagingEngine::hostTaskRefusal(
+    $waiting, $waiting->getTaskType(), new Image(1), new Host(3)
+));
+foreach ([
+    'host' => $host(3),
+    'group sharing the same WIM file across models' => $group(4),
+    'scheduled deployment' => $schedule(['hostID' => 3, 'isGroupTask' => 0]),
+    'direct task write' => static function () {
+        return (new Task())->set('name', 'wim')->set('hostID', 3)->set('imageID', 1)->set('typeID', 1)->save();
+    },
+] as $what => $call) {
+    $seed();
+    $pdo->exec('UPDATE `hosts` SET `hostHardwareModelID` = 401 WHERE `hostID` = 3');
+    $before = wedTaskRows($pdo);
+    $got = wedAsk($call);
+    $t->check("$what refuses a deployment on a WIM image with a minimum: " . json_encode($got),
+        is_string($got) && false !== strpos($got, $modelMinimum) && $before === wedTaskRows($pdo));
+}
+foreach ([
+    ['/fog/api/v1/host/3/task', 'taskTypeID', 400],
+    ['/fog/api/v2/hosts/3/tasks', 'taskTypeId', 422],
+] as [$uri, $typeField, $status]) {
+    $before = wedTaskRows($pdo);
+    [$code, $answer] = $http('POST', $uri, [$typeField => 1]);
+    $t->check("POST $uri refuses WIM creation, got $code " . substr($answer, 0, 200),
+        $status === $code && false !== strpos($answer, $modelMinimum) && $before === wedTaskRows($pdo));
+}
+$pdo->exec('DELETE FROM `hardwareModelFirmwareMinimums` WHERE `hfmModelID` = 401');
+$pdo->exec('UPDATE `hosts` SET `hostHardwareModelID` = NULL WHERE `hostHardwareModelID` = 401');
+$pdo->exec('DELETE FROM `hardwareModels` WHERE `hwmID` = 401');
+$seed();
 $got = wedAsk($host(3, 15));
 $t->check('a debug deploy has the refusal of every WIM image: ' . json_encode($got), is_string($got) && false !== strpos($got, 'WIM images support only deploy and capture tasks.') && '' === wedTasks($pdo));
 $makes('a group with mixed images', $group(1), '1:1:3:' . WET_NONE . ',2:1:1:' . WET_PRO);

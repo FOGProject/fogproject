@@ -53,6 +53,7 @@ final class V2Handler extends FOGBase
         'patch',
         'startTask',
         'removeAgentSeat',
+        'setFirmwareMinimum',
         'uploadSnapinFiles',
         'importWim',
         'createWimEdition',

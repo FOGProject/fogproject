@@ -1018,7 +1018,8 @@ class Task extends TaskType
                         $Host && $Host->isValid() && !$Host->get('pending')
                             && '' === trim((string)$this->get('tokenHash')),
                         (bool)$this->get('firmwareFirst'),
-                        (bool)$type->isCapture()
+                        (bool)$type->isCapture(),
+                        $Host ? (int)$Host->get('hardwareModelID') : 0
                     );
                 }
             }

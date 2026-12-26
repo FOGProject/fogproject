@@ -2238,12 +2238,22 @@ class MulticastSession extends FOGController
         if ($expected < 1 || $removed < 1) {
             return max(0, $expected);
         }
-        $left = max(0, $expected - $removed);
-        (new MulticastSessionManager())->update(
-            ['id' => $this->get('id')],
-            '',
-            ['sessclients' => $left]
-        );
+        $left = self::$DB->retryTransaction(function () use ($removed): int {
+            $id = (int)$this->get('id');
+            // Two refused hosts can leave together. Decrement the stored
+            // count instead of replacing it with a stale object's count.
+            self::$DB->query(
+                'UPDATE `multicastSessions` SET `msSessClients` = GREATEST(CAST(`msSessClients` AS SIGNED) - :removed, 0)'
+                . ' WHERE `msID` = :id AND `msSessClients` > 0',
+                [],
+                [':removed' => $removed, ':id' => $id]
+            );
+            return (int)self::$DB->query(
+                'SELECT `msSessClients` FROM `multicastSessions` WHERE `msID` = :id FOR UPDATE',
+                [],
+                [':id' => $id]
+            )->fetch()->get('msSessClients');
+        });
         $this->set('sessclients', $left);
         return $left;
     }

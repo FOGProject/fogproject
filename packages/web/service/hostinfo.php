@@ -17,12 +17,15 @@ use FOG\Boot\BootMenuBase;
 use FOG\Boot\WinpeConfig;
 use FOG\Exception\DeployRefused;
 use FOG\Items\MulticastSession;
+use FOG\Items\Task;
 use FOG\Net\ContentToken;
 use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
 use FOG\Net\TaskBootArm;
 use FOG\Net\UploadToken;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\FirmwareCompliance;
+use FOG\Util\FirmwareObservation;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\ArchiveUnicast;
@@ -574,7 +577,29 @@ try {
     // line. Minting it saves the hash of the task. FOS asks with content=1
     // only where it keeps the four out of the environment, so an older FOS
     // or a USB boot gets them empty.
-    foreach (ContentToken::forTask(
+    $hasFirmwareMinimums = $Task instanceof Task && FirmwareCompliance::deploymentMinimums($Task);
+    $firmwareContent = $hasFirmwareMinimums && '1' === (string)FOGCore::requestParam('firmwarecontent', '');
+    $currentReport = '';
+    if ($firmwareContent) {
+        $currentReport = ReportToken::posted();
+        $contentNode = $StorageNode ?? null;
+        $contentFields = FirmwareObservation::withAdmission(
+            (int)$Task->get('id'),
+            (int)$Task->get('hostID'),
+            $currentReport,
+            static function () use ($Task, $TaskType, $Image, $contentNode): array {
+                return ContentToken::forTask($Task, $TaskType, $Image, $contentNode, true);
+            }
+        );
+        if (null === $contentFields) {
+            http_response_code(409);
+            throw new \RuntimeException(_('This boot no longer has firmware clearance for imaging.'));
+        }
+    } elseif ($hasFirmwareMinimums) {
+        $currentReport = FirmwareObservation::newBoot($Task, '1' === (string)FOGCore::requestParam('report', ''));
+        $contentFields = array_fill_keys(ContentToken::NAMES, '');
+    }
+    foreach ($contentFields ?? ContentToken::forTask(
         $Task,
         $TaskType,
         $Image,
@@ -602,7 +627,7 @@ try {
     // report=1: no listener and no kernel argument decides it. Minting it
     // replaces the task's stored hash, so an earlier boot's token stops
     // working.
-    $repFields[ReportToken::FIELD] = ReportToken::forTask(
+    $repFields[ReportToken::FIELD] = $hasFirmwareMinimums ? $currentReport : ReportToken::forTask(
         $Task,
         '1' === (string)FOGCore::requestParam('report', '')
     );

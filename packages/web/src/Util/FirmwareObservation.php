@@ -16,8 +16,10 @@ namespace FOG\Util;
 
 use FOG\Base\FOGBase;
 use FOG\Items\HostFirmware;
+use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\TaskManager;
+use FOG\Net\ContentToken;
 use FOG\Net\ReportToken;
 use FOG\Service\NodeWrites;
 
@@ -27,6 +29,22 @@ use FOG\Service\NodeWrites;
  */
 class FirmwareObservation extends FOGBase
 {
+    /** Rotate a required boot's report and revoke its old image offer together. */
+    public static function newBoot(Task $task, bool $asked): string
+    {
+        return self::$DB->retryTransaction(static function () use ($task, $asked): string {
+            $id = (int)$task->get('id');
+            if (!(new TaskManager())->lockLive($id)) {
+                throw new \RuntimeException('The deployment ended before the new boot.');
+            }
+            $locked = new Task($id);
+            if (!ContentToken::storeTaskHash($locked, 'readTokenHash', '', ContentToken::defaultIo())) {
+                throw new \RuntimeException('Could not revoke the previous image offer.');
+            }
+            return ReportToken::forTask($locked, $asked);
+        });
+    }
+
     /**
      * Mark an attempt ready for a verification report. The caller must be
      * the authorized prepare step before deployment admission.
@@ -114,6 +132,37 @@ class FirmwareObservation extends FOGBase
     }
 
     /**
+     * Record admission for the current attempt under the caller's task lock.
+     * The same transaction must commit the imaging handoff.
+     */
+    public static function admit(int $taskID, int $hostID, string $token, array $minimums): string
+    {
+        $attempt = self::_lockAttempt($taskID, $hostID, $token);
+        $observation = $attempt['observation'] ?? null;
+        $devices = $observation['devices'] ?? null;
+        $verdict = FirmwareCompliance::evaluate($minimums, $devices, null !== $observation && null === $devices);
+        $reason = FirmwareCompliance::refusal($verdict);
+        if ('' === $reason && null !== $observation) {
+            $observation['admitted'] = true;
+            self::_store($taskID, $observation);
+        }
+        return $reason;
+    }
+
+    /**
+     * Run a read-token offer while the admitted report attempt is still current.
+     * An initial boot or a replaced token cannot use this path.
+     */
+    public static function withAdmission(int $taskID, int $hostID, string $token, callable $offer)
+    {
+        return self::$DB->retryTransaction(static function () use ($taskID, $hostID, $token, $offer) {
+            $attempt = self::_lockAttempt($taskID, $hostID, $token);
+            $observation = $attempt['observation'] ?? [];
+            return true === ($observation['admitted'] ?? false) ? $offer() : null;
+        });
+    }
+
+    /**
      * Lock through the native task lifecycle, then validate the stored
      * credential, type and host against the fresh database row.
      *
@@ -136,6 +185,7 @@ class FirmwareObservation extends FOGBase
             throw new \RuntimeException('Could not read the task firmware observation.');
         }
         $row = $query->fetch(\PDO::FETCH_ASSOC);
+        $query->closeCursor();
         if (!$row || '' !== ReportToken::refusalForHash($row['taskReportTokenHash'], $token)
             || !in_array((int)$row['taskTypeID'], TaskType::deployIDs(), true)
         ) {
@@ -163,11 +213,16 @@ class FirmwareObservation extends FOGBase
      */
     private static function _save(int $taskID, string $hash, ?array $devices): void
     {
-        $data = json_encode([
+        self::_store($taskID, [
             'hash' => $hash,
             'observedAt' => null === $devices ? null : self::storageNow(),
             'devices' => $devices,
-        ], JSON_THROW_ON_ERROR);
+        ]);
+    }
+
+    private static function _store(int $taskID, array $observation): void
+    {
+        $data = json_encode($observation, JSON_THROW_ON_ERROR);
         $query = self::$DB->link()->prepare('UPDATE `tasks` SET `taskFirmwareVerification` = ? WHERE `taskID` = ?');
         if (false === $query || !$query->execute([$data, $taskID])) {
             throw new \RuntimeException('Could not save the task firmware observation.');

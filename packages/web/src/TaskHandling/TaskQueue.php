@@ -30,6 +30,7 @@ use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
+use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
@@ -37,6 +38,7 @@ use FOG\Managers\ImageManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\UploadToken;
+use FOG\Net\ReportToken;
 use FOG\Router\Route;
 use FOG\Service\MulticastManager;
 use FOG\Service\NodeWrites;
@@ -44,7 +46,9 @@ use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareAfterDeploy;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\FirmwareCompliance;
 use FOG\Util\FirmwareHold;
+use FOG\Util\FirmwareObservation;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
 use FOG\Util\StoragePaths;
@@ -253,11 +257,14 @@ class TaskQueue extends TaskingElement
      *
      * @return bool|null As Task::saveLive().
      */
-    private function _dropFirmware(string $reason)
+    private function _dropFirmware(string $reason, array $fields = [], ?callable $also = null)
     {
         return $this->Task->saveLive(
-            ['firmwareFirst' => 0, 'firmwareBySetting' => 0],
-            function () use ($reason) {
+            ['firmwareFirst' => 0, 'firmwareBySetting' => 0] + $fields,
+            function () use ($reason, $also) {
+                if (null !== $also) {
+                    $also();
+                }
                 TaskError::_logRow(
                     $this->Task,
                     TaskLog::TYPE_WARNING,
@@ -300,20 +307,33 @@ class TaskQueue extends TaskingElement
      *
      * @return string the answer for FOS
      */
-    private function _firmwareStage(): string
+    private function _firmwareStage(?callable $prepare = null): string
     {
         $stage = (int)$this->Task->get('firmwareStage');
-        if (!FirmwareApproval::isFirmwareFirst($this->Task)
-            || FirmwareApproval::STAGE_JOINED === $stage
-        ) {
-            return '##@GO nofirmware';
-        }
         $answer = '##@GO';
         $start = [
             'stateID' => self::getProgressState(),
             'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
             'firmwareStage' => FirmwareApproval::STAGE_RUNNING
         ];
+        if (null !== $prepare && !$this->_multicastSession()->takesHosts()) {
+            throw new \RuntimeException('##@FAIL ' . _('The multicast session is no longer accepting participants.'));
+        }
+        if (FirmwareApproval::STAGE_JOINED === $stage) {
+            if (null !== $prepare) {
+                throw new \RuntimeException('##@FAIL ' . _('This computer has already joined the multicast session.'));
+            }
+            return '##@GO nofirmware';
+        }
+        if (!FirmwareApproval::isFirmwareFirst($this->Task)) {
+            if (null === $prepare) {
+                return '##@GO nofirmware';
+            }
+            if (!$this->Task->saveLive($start, $prepare)) {
+                throw $this->_taskEnded();
+            }
+            return '##@VERIFY nofirmware';
+        }
         $saved = null;
         $Session = $this->_multicastSession();
         if (FirmwareApproval::STAGE_RUNNING !== $stage
@@ -334,18 +354,20 @@ class TaskQueue extends TaskingElement
             // A host back from a capsule reboot is never held.
             try {
                 FirmwareHold::assertMayStart($this->Task);
-                $saved = $this->_startFirmware($start);
+                $saved = $this->_startFirmware($start, $prepare);
             } catch (\Exception $e) {
                 if (0 !== strpos($e->getMessage(), FirmwareHold::PREFIX)) {
                     throw $e;
                 }
                 $answer = '##@GO nofirmware';
                 $saved = $this->_dropFirmware(
-                    substr($e->getMessage(), strlen(FirmwareHold::PREFIX))
+                    substr($e->getMessage(), strlen(FirmwareHold::PREFIX)),
+                    null === $prepare ? [] : $start,
+                    $prepare
                 );
             }
         } else {
-            $saved = $this->Task->saveLive($start);
+            $saved = $this->Task->saveLive($start, $prepare);
         }
         if (false === $saved) {
             throw $this->_taskEnded();
@@ -353,7 +375,7 @@ class TaskQueue extends TaskingElement
         if (!$saved) {
             throw new \Exception(_('Failed to update Task'));
         }
-        return $answer;
+        return null === $prepare ? $answer : str_replace('##@GO', '##@VERIFY', $answer);
     }
     /**
      * Save the start of a firmware task.
@@ -393,6 +415,8 @@ class TaskQueue extends TaskingElement
      */
     public function checkIn()
     {
+        $phase = '';
+        $report = '';
         try {
             // FOS or the FOG WinPE script (#3029): a WIM task checks in only
             // for the WinPE runner, a Partclone task only for FOS.
@@ -415,11 +439,52 @@ class TaskQueue extends TaskingElement
                         $runner,
                         (bool)$this->Task->isCapture()
                     );
+                    if (ImagingEngine::RUNNER_WINPE === $runner && !$this->Task->isCapture()) {
+                        $Host = $this->Task->getHost();
+                        $reason = ImagingEngine::wimFirmwareRefusal($Host ? (int)$Host->get('hardwareModelID') : 0);
+                        if ('' !== $reason) {
+                            throw new DeployRefused($reason);
+                        }
+                    }
+                }
+            }
+            $minimums = $this->imagingTask ? FirmwareCompliance::deploymentMinimums($this->Task) : [];
+            $prepare = null;
+            if ($minimums) {
+                $phase = (string)self::requestParam('firmware_verification');
+                $report = (string)self::requestParam(ReportToken::FIELD);
+                if (!in_array($phase, ['prepare', 'admit'], true)
+                    || '' !== ReportToken::refusalForHash((string)$this->Task->get('reportTokenHash'), $report)
+                ) {
+                    echo '##@FAIL ' . _('This deployment requires a FOS build that can verify firmware and a current report token.');
+                    return;
+                }
+                $taskID = (int)$this->Task->get('id');
+                $hostID = (int)$this->Task->get('hostID');
+                if ('admit' === $phase && $this->Task->isMulticast()
+                    && FirmwareObservation::withAdmission($taskID, $hostID, $report, static function (): bool {
+                        return true;
+                    })
+                ) {
+                    echo '##@GO';
+                    return;
+                }
+                if ('prepare' === $phase) {
+                    $prepare = static function () use ($taskID, $hostID, $report): void {
+                        if (!FirmwareObservation::prepare($taskID, $hostID, $report)) {
+                            throw new \RuntimeException('##@FAIL ' . _('This boot cannot prepare firmware verification.'));
+                        }
+                    };
+                    if ($this->Task->isMulticast()) {
+                        echo $this->_firmwareStage($prepare);
+                        return;
+                    }
                 }
             }
             // A multicast host updates its firmware before it joins (#3147).
             if ('1' === (string)self::requestParam('fwstage')
                 && $this->Task->isMulticast()
+                && !$minimums
             ) {
                 echo $this->_firmwareStage();
                 return;
@@ -524,7 +589,9 @@ class TaskQueue extends TaskingElement
                     );
                 }
             }
-            if (false === $this->Task->taskCheckIn()) {
+            // A verifying multicast participant remains in its firmware stage
+            // until the admission transaction commits its join.
+            if (!($minimums && $MulticastSession) && false === $this->Task->taskCheckIn()) {
                 throw $this->_taskEnded();
             }
             // The firmware hold (#2457). After taskCheckIn(), so a held task
@@ -704,6 +771,19 @@ class TaskQueue extends TaskingElement
                     );
                 }
             }
+            if (null !== $prepare) {
+                $fields['stateID'] = self::getProgressState();
+                $fields['checkInTime'] = self::niceDate()->format('Y-m-d H:i:s');
+                $updates = FirmwareApproval::isFirmwareFirst($this->Task);
+                $prepared = $updates && $priorState !== (int)self::getProgressState()
+                    ? $this->_startFirmware($fields, $prepare)
+                    : $this->Task->saveLive($fields, $prepare);
+                if (!$prepared) {
+                    throw $this->_taskEnded();
+                }
+                echo $updates ? '##@VERIFY' : '##@VERIFY nofirmware';
+                return;
+            }
             // Here rather than at the top of the method: a host waiting in
             // the queue calls checkIn() on every poll and throws above, so a
             // header written on entry would record one row per poll for the
@@ -768,8 +848,20 @@ class TaskQueue extends TaskingElement
                 }
             }
             // Only a committed admission can supply the generation to checkout.
-            $recordDeployment = null === $deployment ? null : function () use ($deployment): void {
-                if (!TaskLog::recordState($this->Task, '', $deployment)) {
+            $recordDeployment = !$this->imagingTask || $this->Task->isCapture() ? null : function () use ($deployment, $report): void {
+                $minimums = FirmwareCompliance::deploymentMinimums($this->Task);
+                if ($minimums) {
+                    $reason = FirmwareObservation::admit(
+                        (int)$this->Task->get('id'),
+                        (int)$this->Task->get('hostID'),
+                        $report,
+                        $minimums
+                    );
+                    if ('' !== $reason) {
+                        throw new \RuntimeException('##@FAIL ' . $reason);
+                    }
+                }
+                if (null !== $deployment && !TaskLog::recordState($this->Task, '', $deployment)) {
                     throw new \PDOException('the deployment handoff was not logged');
                 }
             };
@@ -785,11 +877,11 @@ class TaskQueue extends TaskingElement
                 }
             } else {
                 $saved = $this->Task->saveLive($fields, function () use ($join, $recordDeployment) {
-                    if (null !== $join) {
-                        $join();
-                    }
                     if (null !== $recordDeployment) {
                         $recordDeployment();
+                    }
+                    if (null !== $join) {
+                        $join();
                     }
                 });
             }
@@ -845,7 +937,32 @@ class TaskQueue extends TaskingElement
             }
             echo \Initiator::e($e->getMessage());
         } catch (\Exception $e) {
+            if ('admit' === $phase && 0 === strpos($e->getMessage(), '##@FAIL ')) {
+                $reason = substr($e->getMessage(), 8);
+                Audit::markOutcome(Audit::FAILED, $reason);
+                $this->_endFirmwareRefusal($report, $reason);
+            }
             echo \Initiator::e($e->getMessage());
+        }
+    }
+
+    /** End a refused attempt once and release its multicast place. */
+    private function _endFirmwareRefusal(string $report, string $reason): void
+    {
+        try {
+            $this->Task->endOnce(TaskState::getFailedState(), Outbox::TASK_FAILED, [], function () use ($report, $reason): void {
+                if ('' !== ReportToken::refusalForHash((string)$this->Task->get('reportTokenHash'), $report)) {
+                    throw new \RuntimeException('The report token changed before the firmware refusal.');
+                }
+                if (!TaskLog::recordState($this->Task, $reason)) {
+                    throw new \RuntimeException('Could not record the firmware refusal.');
+                }
+                $this->Task->leaveMulticastSession();
+            });
+        } catch (\PDOException $e) {
+            Outbox::notSaved($e, _('The firmware refusal could not be recorded.'));
+        } catch (\RuntimeException $e) {
+            Audit::markOutcome(Audit::FAILED, $e->getMessage());
         }
     }
     /**

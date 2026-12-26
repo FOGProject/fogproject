@@ -41,8 +41,10 @@ use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Net\FirmwareCache;
+use FOG\Net\ReportToken;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
+use FOG\Util\FirmwareObservation;
 
 FogTestHarness::boot('firmware-before-multicast');
 FogTestHarness::fakeDb();
@@ -164,7 +166,9 @@ $session = static function ($hosts, $imageID = 1) use ($other) {
 /**
  * What mc_checkin.php runs, as a new request.
  */
-$checkIn = static function ($taskID, $stage = false) {
+$checkIn = static function ($taskID, $stage = false, array $fields = []) {
+    $previous = $_POST;
+    $_POST = $fields + $previous;
     unset($_POST['fwstage']);
     if ($stage) {
         $_POST['fwstage'] = '1';
@@ -186,7 +190,7 @@ $checkIn = static function ($taskID, $stage = false) {
     }
     ob_start();
     $queue->checkIn();
-    unset($_POST['fwstage']);
+    $_POST = $previous;
     return (string)ob_get_clean();
 };
 // state, firmwareFirst, firmwareBySetting, firmwareStage
@@ -377,4 +381,138 @@ $other->exec("UPDATE tasks SET taskStateID = 5 WHERE taskID = $a");
 $out = $checkIn($a, true);
 $t->check('a canceled task does not start the step' . $say($out), 0 !== strpos($out, '##@GO') && 5 === $task($a)[0]);
 
+$set('off');
+$guid = '12345678-1111-2222-aaaa-123456789abc';
+$other->prepare('INSERT INTO hardwareModelFirmwareMinimums (hfmModelID, hfmGuid, hfmVersion, hfmVersionFormat) VALUES (1, ?, ?, ?)')
+    ->execute([$guid, '1.2.3', 'triplet']);
+[$ms, $first, $second] = $session(2);
+$notJoined = $mc($ms)[0];
+$other->exec("UPDATE hosts JOIN tasks ON taskHostID = hostID SET hostHardwareModelID = 1 WHERE taskID IN ($first, $second)");
+$scan = static function (string $version) use ($guid): string {
+    return (string)json_encode(['Devices' => [[
+        'DeviceId' => str_repeat('a', 40), 'Name' => 'System firmware', 'Guid' => [$guid],
+        'Version' => $version, 'VersionFormat' => 'triplet',
+    ]]]);
+};
+foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
+    $client = new Task($id);
+    $hostID = (int)$client->get('hostID');
+    $token = FirmwareObservation::newBoot($client, true);
+    $request = [ReportToken::FIELD => $token];
+    $prepared = $checkIn($id, false, $request + ['firmware_verification' => 'prepare']);
+    $t->check('required firmware prepares even when automatic updates are off' . $say($prepared),
+        '##@VERIFY nofirmware' === $prepared && $notJoined === $mc($ms)[0]
+        && [] === MulticastSession::arrivedTaskIDs([$id]));
+    $t->check('preparation alone does not grant content access', null === FirmwareObservation::withAdmission($id, $hostID, $token, static function (): bool {
+        return true;
+    }));
+    $t->check('the current boot can submit its final firmware observation', FirmwareObservation::record($id, $hostID, $token, $scan($version)));
+    $admission = $checkIn($id, false, $request + ['firmware_verification' => 'admit']);
+    if ($id === $first) {
+        $t->check('the low-version host is refused without joining' . $say($admission),
+            0 === strpos($admission, '##@FAIL Firmware for System firmware is 1.2.2') && $notJoined === $mc($ms)[0]);
+        $t->check('refusal releases just the low-version host from the session',
+            [$second] === array_map('intval', (new MulticastSession($ms))->getAssociatedTaskIDs()));
+    } else {
+        $t->check('the other participant joins and can obtain its image offer' . $say($admission),
+            '##@GO' === $admission && 1 === $mc($ms)[0]
+            && true === FirmwareObservation::withAdmission($id, $hostID, $token, static function (): bool {
+                return true;
+            }));
+        $t->check('retrying the answer in the same boot does not join twice',
+            '##@GO' === $checkIn($id, false, $request + ['firmware_verification' => 'admit']) && 1 === $mc($ms)[0]);
+        $renewed = FirmwareObservation::newBoot(new Task($id), true);
+        $t->check('a new boot stops the previous image offer', $renewed !== $token
+            && null === FirmwareObservation::withAdmission($id, $hostID, $token, static function (): bool {
+                return true;
+            }));
+    }
+}
+
+// The optional cross-repository test uses the real FOS report transport and
+// check-in loop, the real Core handlers, and a loopback-only test server.
+if (getenv('FOG_TEST_FOS_TREE')) {
+    $probe = stream_socket_server('tcp://127.0.0.1:0');
+    if (!$probe) {
+        throw new RuntimeException('Could not allocate a loopback listener for the FOS test.');
+    }
+    $address = stream_socket_get_name($probe, false);
+    fclose($probe);
+    $serverLog = tempnam(sys_get_temp_dir(), 'fog-firmware-http-');
+    if (false === $address || false === $serverLog) {
+        throw new RuntimeException('Could not initialize the FOS HTTP test.');
+    }
+    $serverEnv = ['FOG_TEST_FIRMWARE_DB' => $db] + getenv();
+    $server = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=1', '-d', 'opcache.validate_timestamps=0', '-S', $address, __DIR__ . '/lib/firmware-deploy-http.php'], [
+        0 => ['file', '/dev/null', 'r'], 1 => ['file', $serverLog, 'a'], 2 => ['file', $serverLog, 'a'],
+    ], $serverPipes, null, $serverEnv);
+    if (!is_resource($server)) {
+        throw new RuntimeException('Could not start the FOS HTTP test server.');
+    }
+    register_shutdown_function(static function () use ($server, $serverLog): void {
+        proc_terminate($server);
+        proc_close($server);
+        unlink($serverLog);
+    });
+    for ($wait = 0; $wait < 40; $wait++) {
+        $ready = @stream_socket_client('tcp://' . $address, $number, $error, 0.1);
+        if ($ready) {
+            fclose($ready);
+            break;
+        }
+        usleep(50000);
+    }
+    $runFos = static function (Task $task, string $report, string $version, bool $prepareOnly = false) use ($scan, $address, $other, $serverLog): array {
+        $mac = $other->query('SELECT hmMAC FROM hostMAC WHERE hmHostID = ' . (int)$task->get('hostID'))->fetchColumn();
+        $env = [
+            'FOG_TEST_REPORT_TOKEN' => $report,
+            'FOG_TEST_HTTP' => 'http://' . $address,
+            'FOG_TEST_MAC' => (string)$mac,
+            'FOG_TEST_SCAN' => $scan($version),
+            'FOG_TEST_CHECKIN' => $task->isMulticast() ? 'mc_checkin.php' : 'Pre_Stage1.php',
+            'FOG_TEST_PREPARE_ONLY' => $prepareOnly ? '1' : '0',
+        ] + getenv();
+        $process = proc_open(['timeout', '420', 'bash', __DIR__ . '/lib/firmware-deploy-fos.sh'], [
+            0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w'],
+        ], $pipes, null, $env);
+        if (!is_resource($process)) {
+            return [1, 'Could not start the FOS check-in process.'];
+        }
+        $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $result = proc_close($process);
+        return [$result, $output . (0 !== $result && 3 !== $result ? substr((string)file_get_contents($serverLog), -1400) : '')];
+    };
+    foreach ([TaskType::DEPLOY, TaskType::DEPLOY_DEBUG, TaskType::MULTICAST] as $type) {
+        [$ms, $id] = $session(1);
+        $other->exec("UPDATE hosts JOIN tasks ON taskHostID = hostID SET hostHardwareModelID = 1 WHERE taskID = $id");
+        $other->exec("UPDATE tasks SET taskTypeID = $type WHERE taskID = $id");
+        $client = new Task($id);
+        $old = FirmwareObservation::newBoot($client, true);
+        $original = $runFos($client, $old, '1.2.2', true);
+        $hostID = (int)$client->get('hostID');
+        $t->check('FOS can prepare the first boot of type ' . $type . $say($original), 0 === $original[0]);
+        $t->check('the previous boot had a stored scan', FirmwareObservation::record($id, $hostID, $old, $scan('1.2.3')));
+        $new = FirmwareObservation::newBoot($client, true);
+        if (TaskType::DEPLOY === $type) {
+            $started = $runFos($client, $new, '1.2.3', true);
+            $t->check('a current boot can lose the acknowledgment for a compliant scan',
+                0 === $started[0] && FirmwareObservation::record($id, $hostID, $new, $scan('1.2.3')));
+        }
+        $result = $runFos($client, $new, TaskType::DEPLOY_DEBUG === $type ? '1.2.2' : '1.2.4');
+        $t->check('the real FOS and Core decide the new boot of type ' . $type . $say($result),
+            TaskType::DEPLOY_DEBUG === $type
+                ? 3 === $result[0] && false !== strpos($result[1], 'requires at least 1.2.3')
+                : 0 === $result[0] && false !== strpos($result[1], 'ADMITTED'));
+        if (TaskType::DEPLOY === $type) {
+            $t->check('an HTTP 409 leaves the decision to the current stored scan',
+                false !== strpos($result[1], 'OBSERVATION CONFLICT') && false !== strpos($result[1], 'ADMITTED'));
+        }
+        $t->check('the previous boot has no remaining image admission',
+            $old !== $new && null === FirmwareObservation::withAdmission($id, $hostID, $old, static function (): bool {
+                return true;
+            }));
+    }
+}
 $t->finish();

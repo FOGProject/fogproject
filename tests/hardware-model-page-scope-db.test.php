@@ -29,6 +29,7 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+use FOG\Items\HardwareModel;
 use FOG\Items\User;
 use FOG\Pages\HardwareModelManagement;
 
@@ -47,6 +48,12 @@ $t = new FogChecks();
 class HmsPage extends HardwareModelManagement
 {
     use EfdPageStub;
+
+    public function showModel(int $id): void
+    {
+        $this->obj = new HardwareModel($id);
+        $this->hardwaremodelGeneral();
+    }
 }
 
 $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (2, 'scoped', 'x')");
@@ -151,4 +158,40 @@ $t->check('apply: host 5 got the model, got ' . json_encode($state(5)), [1, 0] =
 $t->check('apply: out-of-scope host 4 is untouched, got ' . json_encode($state(4)), [null, 0] === $state(4));
 $t->check('apply: out-of-scope host 3 keeps its model, got ' . json_encode($state(3)), [1, 0] === $state(3));
 
+$pdo->exec("INSERT INTO hardwareModelFirmwareMinimums (hfmModelID, hfmGuid, hfmVersion, hfmVersionFormat) VALUES (1, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')");
+$view = static function (int $user): string {
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', new User($user));
+    efdRequest('hardwaremodel', 'edit', []);
+    ob_start();
+    (new HmsPage())->showModel(1);
+    return (string)ob_get_clean();
+};
+$editor = $view(2);
+$t->check('model edit without firmware approval can see the existing minimum but cannot submit changes',
+    false !== strpos($editor, '1.2.3') && false === strpos($editor, 'hardwaremodel-minimum-form'));
+$admin = $view(1);
+$t->check('the authorized administrator gets the native model minimum form',
+    false !== strpos($admin, 'hardwaremodel-minimum-form') && false !== strpos($admin, 'firmwareMinimumGuid'));
+
+$posted = [
+    'firmwareMinimumGuid' => '12345678-1111-2222-aaaa-123456789abc',
+    'firmwareMinimumVersion' => '1.2.4',
+    'firmwareMinimumFormat' => 'triplet',
+];
+$postMinimum = static function (int $user, array $fields): int {
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', new User($user));
+    return efdPost(HmsPage::class, 'hardwaremodel', 'hardwaremodel-minimums', $fields)[0];
+};
+$version = static function () use ($pdo) {
+    return $pdo->query('SELECT hfmVersion FROM hardwareModelFirmwareMinimums WHERE hfmModelID = 1')->fetchColumn();
+};
+$denied = $postMinimum(2, $posted);
+$t->check("a direct model form post needs firmware approval ($denied)", 403 === $denied && '1.2.3' === $version());
+$saved = $postMinimum(1, $posted);
+$t->check("the administrator can save a minimum through the model form ($saved)", 202 === $saved && '1.2.4' === $version());
+$removed = $postMinimum(1, $posted + ['firmwareMinimumRemove' => '1']);
+$t->check("the administrator can remove a minimum through the model form ($removed)", 202 === $removed && false === $version());
+$t->check('both model form changes are audited', 2 === (int)$pdo->query(
+    "SELECT COUNT(*) FROM auditLog WHERE alType = 'hardwaremodel.firmwareminimum' AND alSubjectID = 1"
+)->fetchColumn());
 $t->finish();

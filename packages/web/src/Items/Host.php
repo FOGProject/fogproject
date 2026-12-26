@@ -2977,7 +2977,8 @@ class Host extends FOGController
                         (bool)$TaskType->isMulticast,
                         !$this->get('pending'),
                         $firmwareFirst && TaskType::DEPLOY == $TaskType->id,
-                        (bool)$TaskType->isCapture
+                        (bool)$TaskType->isCapture,
+                        (int)$this->get('hardwareModelID')
                     );
                 }
                 if (!$Image->get('isEnabled')) {

@@ -1771,26 +1771,34 @@ class Group extends FOGController
             return;
         }
         $seen = [];
+        $images = [];
         foreach ((array)Route::getIds(
             'host',
             ['id' => $hostIDs],
-            ['id', 'imageID', 'pending']
+            ['id', 'imageID', 'pending', 'hardwareModelID']
         ) as $row) {
             $imageID = $chosenImageID > 0
                 ? $chosenImageID : (int)($row['imageID'] ?? 0);
             $registered = !($row['pending'] ?? 0);
-            $key = $imageID . ':' . (int)$registered;
-            if ($imageID < 1 || isset($seen[$key])) {
+            if ($imageID < 1) {
+                continue;
+            }
+            $Image = $images[$imageID] ??= $imageOf($imageID);
+            $modelID = ImagingEngine::WIM === $Image->get('engine')
+                ? (int)($row['hardwareModelID'] ?? 0) : 0;
+            $key = $imageID . ':' . (int)$registered . ':' . $modelID;
+            if (isset($seen[$key])) {
                 continue;
             }
             $seen[$key] = true;
             ImagingEngine::assertTaskAllowed(
-                $imageOf($imageID),
+                $Image,
                 $typeID,
                 $multicast,
                 $registered,
                 $firmwareFirst,
-                $capture
+                $capture,
+                $modelID
             );
         }
     }
