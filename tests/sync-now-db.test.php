@@ -217,7 +217,7 @@ $t->check('two records of one place are one entry, with both names', ['node15', 
 $t->check('an entry names its source and its group', 'node1' === $plan[2]['sourceName'] && 'g1' === $plan[2]['groupName']);
 foreach ([
     1 => 'This node is the source of the sync item.',
-    6 => 'The storage group of this master node is not associated with the sync item.',
+    6 => 'No storage node sends files to this master node, because its storage group is not associated with the sync item.',
     8 => 'The storage group of this node has no enabled master node.',
     11 => 'The storage group of the source has more than one enabled master node, so the source is not clear.',
     13 => 'The source node is external, so no FOG service runs there.',

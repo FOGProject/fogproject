@@ -291,7 +291,7 @@ class SyncNow extends FOGBase
         }
         return isset($assoc[$node['group']])
             ? _('The sync item has no primary storage group with an enabled master node.')
-            : _('The storage group of this master node is not associated with the sync item.');
+            : _('No storage node sends files to this master node, because its storage group is not associated with the sync item.');
     }
 
     /**
