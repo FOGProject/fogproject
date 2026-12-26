@@ -127,9 +127,11 @@ class SnapinManagement extends FOGPage
             _('Snapin Name'),
             _('Protected'),
             _('Enabled'),
+            _('Replicate'),
             _('Is Pack')
         ];
         $this->attributes = [
+            [],
             [],
             [],
             [],
@@ -2327,6 +2329,37 @@ class SnapinManagement extends FOGPage
     const OVERVIEW_RECENT_RUNS = 10;
 
     /**
+     * Dispatch anchor for sub=itemswitch. A GET never does the work.
+     *
+     * @return void
+     */
+    public function itemswitch()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Sets Enabled or Replicate of the posted snapins. See
+     * FOGPagePost::postItemSwitch().
+     *
+     * @return void
+     */
+    public function itemswitchPost()
+    {
+        $this->postItemSwitch();
+    }
+    /**
+     * The four buttons of the list that set Enabled and Replicate (#3843).
+     *
+     * FOGPage::process() draws them for a user whose post is accepted. Static,
+     * as massEditActions(): a public method that is not static is a sub.
+     *
+     * @return array ['button' => string, 'modal' => string]
+     */
+    public static function itemSwitchActions()
+    {
+        return ['button' => self::itemSwitchButtons(), 'modal' => ''];
+    }
+    /**
      * Snapins -> Overview: the snapins on the left, one snapin's summary on
      * the right. The shape of Images -> Overview (#2399).
      *
@@ -2395,7 +2428,11 @@ class SnapinManagement extends FOGPage
             'noRun' => _('None in the last year'),
             'noRate' => _('No runs'),
             'noRecent' => _('No run has completed on a host you can see.'),
-            'primary' => _('Primary')
+            'primary' => _('Primary'),
+            'enabledOn' => _('This snapin is enabled.'),
+            'enabledOff' => _('This snapin is disabled. FOG starts no new copy of it.'),
+            'replicateOn' => _('Replicated to the other nodes of the group.'),
+            'replicateOff' => _('Not replicated: Replicate is off for this snapin.')
         ];
         echo '<h3 class="h5 mb-3">';
         echo '<a href="?node=snapin&sub=edit&id=' . $snapinID . '">'
@@ -2449,6 +2486,8 @@ class SnapinManagement extends FOGPage
         echo '<h4 class="card-title">' . _('Storage') . '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
+        echo '<p class="mb-0" id="snapin-overview-enabled"></p>';
+        echo '<p class="mb-2" id="snapin-overview-replicate"></p>';
         echo '<table id="snapin-overview-groups" '
             . 'class="table table-sm table-striped mb-0">';
         echo '<thead><tr>';
@@ -2460,6 +2499,18 @@ class SnapinManagement extends FOGPage
             . _('FOG does not record the size of a snapin on each node.')
             . '</p>';
         echo '</div>';
+        // fog.snapin.overview.js binds the click, as in the image pane.
+        if (Authorization::can('snapin.edit')) {
+            echo '<div class="card-footer">';
+            echo self::itemSwitchButtons(
+                '',
+                [
+                    'isEnabled' => (int)$this->obj->get('isEnabled'),
+                    'toReplicate' => (int)$this->obj->get('toReplicate')
+                ]
+            );
+            echo '</div>';
+        }
         echo '</div>';
         // 4. The last completed runs.
         echo '<div class="card card-primary card-outline">';
@@ -2847,6 +2898,8 @@ class SnapinManagement extends FOGPage
                     'lastRun' => $activity['last'],
                     'failureRate' => $activity['failureRate'],
                     'kinds' => $activity['kinds'],
+                    'enabled' => (bool)$this->obj->get('isEnabled'),
+                    'replicate' => (bool)$this->obj->get('toReplicate'),
                     'groups' => self::overviewGroups($snapinID),
                     'runs' => $activity['runs']
                 ]

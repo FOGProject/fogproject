@@ -84,6 +84,7 @@ class ImageManagement extends FOGPage
             _('Sector Size'),
             _('Protected'),
             _('Enabled'),
+            _('Replicate'),
             _('Captured')
         ];
         // Each <th> carries its DataTables data key, the same contract the
@@ -99,6 +100,7 @@ class ImageManagement extends FOGPage
             ['data-col' => 'sectorsize'],
             ['data-col' => 'protected'],
             ['data-col' => 'isEnabled'],
+            ['data-col' => 'toReplicate'],
             ['data-col' => 'deployed']
         ];
     }
@@ -3388,6 +3390,46 @@ class ImageManagement extends FOGPage
         return (string)filter_input(INPUT_POST, 'fileId');
     }
     /**
+     * Dispatch anchor for sub=itemswitch. A GET never does the work.
+     *
+     * @return void
+     */
+    public function itemswitch()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Sets Enabled or Replicate of the posted images. See
+     * FOGPagePost::postItemSwitch().
+     *
+     * @return void
+     */
+    public function itemswitchPost()
+    {
+        $this->postItemSwitch();
+    }
+    /**
+     * The four buttons of the list that set Enabled and Replicate (#3843).
+     *
+     * FOGPage::process() draws them for a user whose post is accepted. Static,
+     * as massEditActions(): a public method that is not static is a sub.
+     *
+     * @return array ['button' => string, 'modal' => string]
+     */
+    public static function itemSwitchActions()
+    {
+        return ['button' => self::itemSwitchButtons(self::_disableText()), 'modal' => ''];
+    }
+    /**
+     * What Disable also does to an image, for the question before it.
+     *
+     * @return string
+     */
+    private static function _disableText()
+    {
+        return _('FOG refuses a deploy of a disabled image.');
+    }
+    /**
      * Dispatch anchor for sub=verifyimage. A GET never does the work.
      *
      * FOGPageManager::render() looks the BASE method up first, so a sub that
@@ -5477,6 +5519,8 @@ class ImageManagement extends FOGPage
             'replica' => _('Replica node'),
             'enabled' => _('Enabled'),
             'disabled' => _('Disabled'),
+            'enabledOn' => _('This image is enabled.'),
+            'enabledOff' => _('This image is disabled. FOG refuses a deploy of it and starts no new copy.'),
             'replicateOn' => _('Replicated to the other nodes of the group.'),
             'replicateOff' => _('Not replicated: Replicate is off for this image.'),
             'primary' => _('Primary')
@@ -5530,6 +5574,7 @@ class ImageManagement extends FOGPage
         echo '<h4 class="card-title">' . _('Storage') . '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
+        echo '<p class="mb-0" id="image-overview-enabled"></p>';
         echo '<p class="mb-2" id="image-overview-replicate"></p>';
         echo '<table id="image-overview-nodes" '
             . 'class="table table-sm table-striped mb-0">';
@@ -5563,6 +5608,13 @@ class ImageManagement extends FOGPage
                 'btn btn-primary float-end',
                 'type="button"'
             );
+            $current = ['isEnabled' => (int)$this->obj->get('isEnabled')];
+            // Image::save() refuses Replicate for an image that uses the WIM
+            // file of another image: it has no files of its own.
+            if (!WimEdition::isEdition($this->obj)) {
+                $current['toReplicate'] = (int)$this->obj->get('toReplicate');
+            }
+            echo self::itemSwitchButtons(self::_disableText(), $current);
             echo '</div>';
         }
         echo '</div>';
@@ -5864,6 +5916,7 @@ class ImageManagement extends FOGPage
                     'lastCapture' => $activity['last']['capture'],
                     'lastDeploy' => $activity['last']['deploy'],
                     'kinds' => $activity['kinds'],
+                    'enabled' => (bool)$this->obj->get('isEnabled'),
                     'replicate' => (bool)$this->obj->get('toReplicate'),
                     'size' => self::formatByteSize($this->obj->get('srvsize')),
                     'groups' => $groups
