@@ -152,6 +152,12 @@ run
 is "$rc" "0" "node, --purge-images: exits 0"
 gone "$STORAGE_image_share_path" "node, --purge-images: the images are removed"
 
+echo "a storage node recorded as a lowercase s, which functions.sh accepts too"
+newserver node-lower s
+run
+is "$rc" "0" "node, type s: exits 0"
+is "$(cat "$WORK/db.log")" "" "node, type s: no dump program ran"
+
 echo "a full server: a dump that fails still stops the uninstall"
 newserver full N
 run

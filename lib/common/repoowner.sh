@@ -17,11 +17,12 @@
 #   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 # Runs the installer's git reads on the FOG checkout as the checkout's owner,
-# in the one case where git refuses them today.
+# in the one case where git refuses them today (repoOwner, repoGit). Gives the
+# files that git wrote as root under sudo back to the owner (giveBackCheckout).
 #
 # The installer runs as root, often on a clone another user owns. git refuses
 # such a clone as "dubious ownership" unless SUDO_UID names its owner. Under
-# sudo, git already works, and nothing here changes. Under `su -` or a root
+# sudo, git already works, and git still runs as root. Under `su -` or a root
 # login, every read failed: no version.php, no branch, no FOG_last_good_commit
 # (GH-2563). safe.directory from -c or GIT_CONFIG_* is ignored before git 2.38,
 # which Ubuntu 22.04 (2.34.1) still ships. Running git as the owner bypasses
@@ -79,6 +80,10 @@ repoGit() {
 # checkout would stop the two prunes from matching. No -execdir and no -printf:
 # BusyBox find (Alpine) does not have them. A failure goes to $error_log and
 # never stops the caller.
+#
+# The exclusions prevent accidents. They do not hold off the owner, who can
+# rename tmp, or swap a folder for a link between find and chown. That gives the
+# owner nothing new: root already runs this checkout's scripts for them.
 giveBackCheckout() {
     local owner dev entry
     [[ $(id -u) -eq 0 && -n ${SUDO_UID:-} ]] || return 0

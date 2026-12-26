@@ -283,8 +283,8 @@ uninstallFOG() {
     local reply st plan_db plan_images plan_snapins plan_ssl plan_user treeWhere
     # A storage node uses the database of the main server. It has no right to
     # dump that database, and it must never drop it (#3971).
-    local onNode=0
-    [[ ${FOG_install_type} == S ]] && onNode=1
+    local onNode=0 dbWhere=""
+    [[ ${FOG_install_type} == [Ss] ]] && onNode=1 && dbWhere=" (on the main server)"
 
     # Without .fogsettings we cannot know where anything was put -- which
     # docroot, which storage location, which database. Guessing here would mean
@@ -378,11 +378,7 @@ uninstallFOG() {
 
     echo "   Your data:"
     echo
-    if [[ $onNode -eq 1 ]]; then
-        printf '     %-42s %s\n' "database '${DB_name}'" "$plan_db (on the main server)"
-    else
-        printf '     %-42s %s\n' "database '${DB_name}'" "$plan_db"
-    fi
+    printf '     %-42s %s\n' "database '${DB_name}'" "${plan_db}${dbWhere}"
     printf '     %-42s %s\n' "images in ${STORAGE_image_share_path}" "$plan_images"
     printf '     %-42s %s\n' "snapins in $snapindir" "$plan_snapins"
     printf '     %-42s %s\n' "PKI tree in $(_pkiRootPath)" "$plan_ssl"
