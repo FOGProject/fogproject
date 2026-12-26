@@ -175,8 +175,9 @@ $t->check(
     && false === strpos($cfg, '<table class="table table-sm"')
 );
 $t->check(
-    'the grid is wired with registerTable',
-    (bool)preg_match("/\\\$\('#dataTable'\)\.registerTable\(/", $js)
+    'the grid is wired with registerListPage, on the pane\'s own row url',
+    (bool)preg_match("/\\\$\.registerListPage\(\{/", $js)
+    && false !== strpos($js, 'serverSide: false')
 );
 $t->check(
     'its rows come from the pane\'s own endpoint, not Route::listem',
@@ -193,7 +194,7 @@ $t->check(
 );
 $t->check(
     'delete reuses the shared helper, pointed at the token endpoint',
-    (bool)preg_match("/\\\$\.deleteSelected\(table,/", $js)
+    (bool)preg_match('/deleteOpts:\s*\{/', $js)
     && false !== strpos($js, 'sub=apitokendelete')
 );
 // Its OWN modal, and both surfaces point $.deleteSelected at it. Reusing
@@ -246,9 +247,9 @@ $t->check(
 );
 $t->check(
     'bulk buttons start disabled and follow the selection',
-    (bool)preg_match('/disableButtons\(true\);/', $js)
+    (bool)preg_match('/disableActions\(true\);/', $js)
     && (bool)preg_match(
-        '/disableButtons\(selected\.count\(\) === 0\)/',
+        '/disableActions\(selected\.count\(\) === 0\)/',
         $js
     )
 );

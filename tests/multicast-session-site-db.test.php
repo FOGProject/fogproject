@@ -513,6 +513,31 @@ $t->check(
     false !== strpos($out, $other) && $before === siteRows($pdo)
 );
 
+// A pending host and archived sessions of one name (#3407): it gets the
+// session of its own site, and a refusal only when no session takes it. The
+// archived one has no archive rows here, so the menu names the archive.
+foreach ([
+    'the site archived, another site archived' => [$both, [920 => 0, 921 => 0], 'rchived'],
+    'the site Current, another site archived' => [$both, [920 => 0], 'port=51042 '],
+    'another site archived only' => [[920 => ['lab', 901]], [920 => 0], ''],
+] as $what => list($sessions, $archived, $says)) {
+    $refused = '' === $says;
+    siteWorld($pdo, $sessions, [902]);
+    $pdo->exec("UPDATE `hosts` SET `hostPending` = '1' WHERE `hostID` = 911");
+    foreach ($archived as $id => $generation) {
+        $pdo->exec("UPDATE `multicastSessions` SET `msArchiveGeneration` = $generation WHERE `msID` = $id");
+    }
+    $before = siteRows($pdo);
+    $out = $child(['--menu', $db, 'sesscheck', 'lab']);
+    $t->check(
+        "menu, a pending host types a name, $what [" . substr($out, -400) . ']',
+        $refused === (false !== strpos($out, $other))
+        && ($refused || false !== strpos($out, $says))
+        && false === strpos($out, 'More than one multicast session')
+        && (!$refused || $before === siteRows($pdo))
+    );
+}
+
 // Another site's session in another storage group does not hold the name.
 $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (962, 'h')");
 foreach ([

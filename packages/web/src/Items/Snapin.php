@@ -13,11 +13,11 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
-use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\Route;
 use FOG\Util\SyncPathRules;
@@ -52,6 +52,19 @@ class Snapin extends FOGController
     const REBOOT_RERUNS_DEFAULT = 5;
     const REBOOT_RERUNS_MIN = 1;
     const REBOOT_RERUNS_MAX = 20;
+    /**
+     * Whether an allowRemotePull value of an API create or an import asks to
+     * share the snapin. Any value but an off one does.
+     *
+     * @param mixed $value the value, or null when none was sent
+     *
+     * @return bool
+     */
+    public static function asksToShare($value)
+    {
+        return null !== $value
+            && (!is_scalar($value) || false !== filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE));
+    }
     /**
      * A posted "Run on" value, or '' (any OS) when it is not in OSES.
      *
@@ -103,7 +116,13 @@ class Snapin extends FOGController
         'anon3' => 'sAnon3',
         // How many reboot_rerun answers the snapin may get (schema 493).
         // Last, so a headerless CSV keeps the positions it had.
-        'rerunLimit' => 'sRerunLimit'
+        'rerunLimit' => 'sRerunLimit',
+        // What the stored hash of a remote-master snapin was read from
+        // (#3259), so an unchanged file is not read again. After rerunLimit,
+        // so a headerless CSV keeps the positions it had.
+        'fileMtime' => 'sFileMtime',
+        'fileSource' => 'sFileSource',
+        'allowRemotePull' => 'sAllowRemotePull'
     ];
     /**
      * The required fields.
@@ -125,73 +144,19 @@ class Snapin extends FOGController
         'path'
     ];
     /**
-     * Removes the item from the database.
-     *
-     * @param string $key the key to remove
-     *
-     * @throws Exception
-     *
-     * @return object
-     */
-    public function destroy($key = 'id')
-    {
-        $find = ['snapinID' => $this->get('id')];
-        $snapinJobIDs = Route::getIds(
-            'snapintask',
-            $find,
-            'jobID'
-        );
-        Route::deletemass(
-            'snapintask',
-            $find
-        );
-        $snapinJobIDs = Route::getIds(
-            'snapinjob',
-            [
-                'id' => $snapinJobIDs,
-                'stateID' => self::fastmerge(
-                    self::getQueuedStates(),
-                    (array)self::getProgressState()
-                )
-            ]
-        );
-        $sjIDs = [];
-        foreach ((array)$snapinJobIDs as &$sjID) {
-            $jobCount = Route::getCount(
-                'snapintask',
-                ['jobID' => $sjID]
-            );
-            if ($jobCount > 0) {
-                continue;
-            }
-            $sjIDs[] = $sjID;
-        }
-        if (count($sjIDs ?: [])) {
-            (new SnapinJobManager())->cancel($sjIDs);
-        }
-        Route::deletemass(
-            'snapingroupassociation',
-            $find
-        );
-        Route::deletemass(
-            'snapinassociation',
-            $find
-        );
-        // Its items in bundles (#2707), by type: biItemID has no FK.
-        Route::deletemass(
-            'bundleitem',
-            ['itemID' => $this->get('id'), 'type' => BundleItem::TYPE_SNAPIN]
-        );
-
-        return parent::destroy($key);
-    }
-    /**
      * Stores data into the database.
      *
      * @return bool|object
      */
     public function save()
     {
+        if ((int)$this->get('id') < 1) {
+            // Creating a snapin never shares it. The API refuses the field
+            // (RouteEntityWrite), and an import warns (FOGPage::importText()).
+            $this->set('allowRemotePull', 0);
+        } elseif ((int)$this->get('allowRemotePull') !== (int)($this->original['allowRemotePull'] ?? 0)) {
+            Authorization::assertPermission('snapin.edit', _('Only an editor may share this snapin.'));
+        }
         // The file is one plain name inside the node's snapin folder. The
         // replicator copies it as root, so a name like ../../tftpboot/x is
         // refused here (#2336). Checked only for a new row or a changed
@@ -254,19 +219,6 @@ class Snapin extends FOGController
             }
         }
         return $this->load();
-    }
-    /**
-     * Queues the delete of the snapin file. Call it before destroy().
-     *
-     * @return bool
-     */
-    public function deleteFile()
-    {
-        if ($this->get('protected')) {
-            throw new \Exception(_('Snapin is protected and cannot be deleted'));
-        }
-        FileDeleteQueue::queueRows(FileDeleteQueue::rowsFor('Snapin', [$this->get('id')]));
-        return true;
     }
     /**
      * Loads hosts.
@@ -432,11 +384,11 @@ class Snapin extends FOGController
      * @param int $groupID  the id to set as primary
      * @param int $snapinID the id to use with primary group
      *
-     * @return array
+     * @return bool whether every row was written
      */
     public static function setPrimaryGroup($groupID, $snapinID)
     {
-        self::_setPrimaryGroup(
+        return self::_setPrimaryGroup(
             $groupID,
             $snapinID,
             'snapinID',

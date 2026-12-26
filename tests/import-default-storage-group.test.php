@@ -54,6 +54,11 @@ $db->responder = function ($sql, $params) use (&$groups, &$writes) {
     }
     return null;
 };
+// Image::save() asks for the names of the images that are editions, which can
+// have no storage group (#3571). None is.
+$db->pdo->rowFactory = static function (array $columns, $n) {
+    return ['imageName'] === $columns ? null : FogFakePdo::defaultRow($columns, $n);
+};
 
 /**
  * Runs the helper on one item, with $existing association rows.

@@ -21,7 +21,7 @@
  *   User::logout() names $this while masked     -> logout after a close red
  *   no session check in begin(), or in end()    -> that case red
  *   a '' answer kept in $_realName or $_maskName -> the names case red
- *   _actor() falls through to $FOGUser          -> the names case red
+ *   actor() falls through to $FOGUser          -> the names case red
  *
  * Usage: php tests/session-identity-after-close.test.php
  * Exit status 0 = pass, 1 = fail.

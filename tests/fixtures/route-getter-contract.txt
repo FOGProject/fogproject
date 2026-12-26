@@ -1,4 +1,5 @@
 group	hostcount	1
+hardwaremodelrule	conditions	NULL
 host	THREW	Error: Call to a member function get() on string
 image	THREW	Error: Call to a member function get() on string
 inventory	memory	'0.00 iB'
@@ -20,6 +21,7 @@ storagegroup	totalsupportedclients	0
 storagenode	THREW	Error: Call to a member function isAvailable() on null
 task	host	list
 task	image	list
+task	imageID	''
 task	state	list
 task	storagegroup	list
 task	storagenode	list

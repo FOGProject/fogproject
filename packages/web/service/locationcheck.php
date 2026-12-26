@@ -1,7 +1,10 @@
 <?php
 /**
- * Used for the location plugin and only checks if it is enabled
- * or not.
+ * Tells FOS whether full registration asks for a site.
+ *
+ * It answers '##' when at least one site has no network (#3688). No address
+ * can choose such a site, so a person must. The file keeps the name FOS
+ * calls it by.
  *
  * PHP version 7.4+
  *
@@ -12,11 +15,10 @@
  * @link     https://fogproject.org
  */
 
-use FOG\Base\FOGCore;
+use FOG\Managers\NetworkScopeManager;
 
 /**
- * Used for the location plugin and only checks if it is enabled
- * or not.
+ * Tells FOS whether full registration asks for a site.
  *
  * @category Locationcheck
  * @package  FOGProject
@@ -34,7 +36,7 @@ use FOG\Base\FOGCore;
 define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
-if (in_array('location', FOGCore::$pluginsinstalled)) {
+if (count((new NetworkScopeManager())->withoutNetwork()) > 0) {
     echo '##';
 }
 exit;

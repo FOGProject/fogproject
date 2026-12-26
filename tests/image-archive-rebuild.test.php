@@ -36,6 +36,7 @@
 
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageRestoreManager;
+use FOG\Util\BackgroundOperationOverview;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageGenerations;
@@ -130,6 +131,7 @@ eval(
     . "use FOG\\Items\\Image;\n"
     . "use FOG\\Items\\StorageNode;\n"
     . "use FOG\\Managers\\ImageArchiveManager;\n"
+    . "use FOG\\Managers\\FileHashManager;\n"
     . "use FOG\\Managers\\ImageManifestFileManager;\n"
     . "use FOG\\Managers\\ImageRestoreManager;\n"
     . "use FOG\\Util\\ImageArchiveStore;\n"
@@ -143,6 +145,8 @@ eval(
     . "    public \$archiveClaimFailed = [];\n"
     . "    public \$archiveMntLogged = [];\n"
     . "    public \$archiveKept = [];\n"
+    . "    public \$archiveNoManifest = [];\n"
+    . "    public static function auditBaseline(...\$row) {}\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$placeStarts = [];\n"
     . "    public function waitDbReady() {}\n"
@@ -176,6 +180,8 @@ eval(
     // it does that matters to the pass (a report to the main server) here.
     . "    private function _verifyNode(\$n) { if (null !== self::\$verifyHook) { (self::\$verifyHook)(); } }\n"
     . "    public function pass() { \$this->_commonOutput(); }\n"
+    . "    private function _checkDeployments(array \$nodes) {}\n"
+    . "    protected function serveReplicaHashes() {}\n"
     // What waitUntilDue() does after its reap.
     . "    public function follow() { \$this->_restoreFollow(); }\n"
     . \FogTestHarness::liftMethod($serviceSrc, '_runAsEnv') . "\n"
@@ -188,11 +194,16 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveManifests') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveManifest') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, 'shownName') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveJudge') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLogKept') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveHeld') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_localDisk') . "\n"
     . "    public static function niceDate(\$d = 'now') { return new \\DateTime(\$d); }\n"
     . "    protected static function isStorageNodeInstall() { return null !== self::\$writesFactory; }\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
@@ -462,6 +473,17 @@ foreach ([[7, 'img7', 'img7'], [8, 'img8', 'img8']] as $img) {
 }
 
 $t = new FogChecks();
+$pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (1, 'overviewer', 'fixture')");
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User(1));
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+$operation = static function (string $type, int $generation): array {
+    foreach (BackgroundOperationOverview::snapshot()['rows'] ?? [] as $row) {
+        if ($type === $row['operation'] && $generation === $row['sourceGeneration']) {
+            return $row;
+        }
+    }
+    return [];
+};
 $stubs = $work . '/stubs';
 mkdir($stubs);
 \FOGTestRebuild\Svc::$script = $script;
@@ -538,7 +560,7 @@ $svc = new \FOGTestRebuild\Svc();
  * Archives one generation of image 7 through the real ingest; $withManifest
  * also records the capture manifest rows.
  */
-$archiveGen = function (int $gen, array $files, bool $withManifest) use ($pdo, $root, $svc) {
+$archiveGen = function (int $gen, array $files, bool $withManifest, ?callable $observe = null) use ($pdo, $root, $svc) {
     arbPutFiles($root . '/.chunks/fog-arbA/pending/img7.gen' . $gen, $files);
     arbAddRow($pdo, 7, $gen, 3, 'pending', '.chunks/fog-arbA/pending/img7.gen' . $gen);
     if ($withManifest) {
@@ -549,6 +571,9 @@ $archiveGen = function (int $gen, array $files, bool $withManifest) use ($pdo, $
         foreach ($files as $rel => $data) {
             $ins->execute([$gen, (string)$rel, strlen($data), hash('sha256', $data), '2030-01-01 10:00:00']);
         }
+    }
+    if (null !== $observe) {
+        $observe();
     }
     for ($i = 0; $i < 8 && 'archived' !== arbGenState($pdo, 7, $gen); $i++) {
         arbCycle($svc);
@@ -573,7 +598,7 @@ $request = function (int $gen) {
  *
  * @return string[] the kinds of the children the passes started
  */
-$drive = function (int $restoreID, int $max = 8) use ($svc, $pdo) {
+$drive = function (int $restoreID, int $max = 8, ?callable $observe = null) use ($svc, $pdo) {
     $kinds = [];
     for ($i = 0; $i < $max; $i++) {
         $job = arbCycle($svc);
@@ -581,6 +606,9 @@ $drive = function (int $restoreID, int $max = 8) use ($svc, $pdo) {
             $kinds[] = (string)$job['kind'];
         }
         $row = arbRestoreRow($pdo, $restoreID);
+        if (null !== $observe) {
+            $observe();
+        }
         if (null === $row || in_array($row[0], ['done', 'failed'], true)) {
             break;
         }
@@ -618,8 +646,14 @@ foreach ([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] as $n) {
 // ---------------------------------------------------------------------------
 // 1. A rebuild whose files all match enables the image: checked = manifest.
 // ---------------------------------------------------------------------------
-$archiveGen(2, $g[2], true);
+$archiveGen(2, $g[2], true, static function () use ($t, $operation) {
+    $row = $operation('image-archive', 2);
+    $t->check('overview reads the native pending generation and archive node',
+        'pending' === ($row['status'] ?? '') && 'master' === $row['source'] && null === $row['progress']);
+});
 $t->check('setup: generation 2 is archived by the real ingest', 'archived' === arbGenState($pdo, 7, 2));
+$t->check('overview reads the archived state after native ingest',
+    'archived' === ($operation('image-archive', 2)['status'] ?? ''));
 $t->check(
     'the "Archived generation" line is logged when the write took (main server and node alike)',
     1 === count(
@@ -631,11 +665,32 @@ $t->check(
         )
     )
 );
+// A restore keeps the recovery partition option (#3578) and the Fast Startup
+// option (#3790) of the image.
+$options = static function (int $id) use ($pdo) {
+    return (string)$pdo->query('SELECT CONCAT(`imageWimRecovery`, `imageWimFastStartupOff`) FROM `images` WHERE `imageID` = ' . $id)->fetchColumn();
+};
+$pdo->exec('UPDATE `images` SET `imageWimRecovery` = 1, `imageWimFastStartupOff` = 1 WHERE `imageID` = 7');
 $r2 = $request(2);
 $t->check('setup: a restore of generation 2 is requested: a disabled new image and a queued row', null !== $r2
     && ['queued', '', '', $r2['imageID']] === arbRestoreRow($pdo, $r2['restoreID'])
     && 0 === arbImageEnabled($pdo, $r2['imageID']));
-$kinds = $drive($r2['restoreID']);
+$t->check('a restore of an image with the two options on keeps them', null !== $r2 && '11' === $options($r2['imageID']));
+$pdo->exec('UPDATE `images` SET `imageWimRecovery` = 0, `imageWimFastStartupOff` = 0 WHERE `imageID` = 7');
+$restoreStates = [];
+$observe = static function () use (&$restoreStates, $t, $operation) {
+    $row = $operation('image-restore', 2);
+    $state = $row['status'] ?? '';
+    if (!isset($restoreStates[$state])) {
+        $t->check("overview reads restore phase $state with no live progress claim",
+            'img7 (generation 2)' === ($row['targetImage'] ?? '') && null === $row['progress']);
+        $restoreStates[$state] = true;
+    }
+};
+$observe();
+$kinds = $drive($r2['restoreID'], 8, $observe);
+$t->check('overview sees the native restore advance from queued through placement to done',
+    ['queued', 'running', 'placing', 'done'] === array_keys($restoreStates));
 $row = arbRestoreRow($pdo, $r2['restoreID']);
 $t->check(
     'manifest: the restore ends done, checked = manifest, empty message, got ' . json_encode($row) . ' ' . json_encode($kinds),
@@ -651,15 +706,19 @@ $t->check('manifest: after the next sweep nothing is under restore/', [] === $le
 $t->check('manifest: the sweep left the placed image folder', $g[2] === arbReadTree($root . '/img7_gen2'));
 
 // ---------------------------------------------------------------------------
-// 2. No capture manifest: the check uses the ingest's .done and says so.
+// 2. No capture manifest. The main server records one from the archive when it
+// archives the generation (#3525). It takes none from a storage node for an
+// older generation, so there the check uses the ingest's .done and says so.
 // ---------------------------------------------------------------------------
+$checkedAs = '1' === getenv('FOG_ARCHIVE_VIA_API') ? 'ingest' : 'manifest';
 $archiveGen(3, $g[3], false);
 $r3 = $request(3);
+$t->check('a restore of an image with the two options off leaves them off', '00' === $options($r3['imageID']));
 $drive($r3['restoreID']);
 $row = arbRestoreRow($pdo, $r3['restoreID']);
 $t->check(
-    'ingest: the restore ends done, checked = ingest, got ' . json_encode($row),
-    ['done', 'ingest', ''] === array_slice((array)$row, 0, 3) && 1 === arbImageEnabled($pdo, $r3['imageID'])
+    "ingest: the restore ends done, checked = $checkedAs, got " . json_encode($row),
+    ['done', $checkedAs, ''] === array_slice((array)$row, 0, 3) && 1 === arbImageEnabled($pdo, $r3['imageID'])
 );
 $t->check('ingest: the files are the originals', $g[3] === arbReadTree($root . '/img7_gen3'));
 $t->check('ingest: the new image has manifest rows read from the placed files', count($g[3]) === arbManifestCount($pdo, $r3['imageID']));
@@ -718,6 +777,7 @@ $negative('store chunk with wrong bytes', 8, 'chunk', 'broken');
 // An empty expected list: no manifest rows and no readable .done.
 $archiveGen(9, $g[9], false);
 unlink($root . '/.chunks/fog-arbA/archive/7/9/.done');
+$pdo->exec('DELETE FROM `imageManifestFiles` WHERE `imfImageID` = 7 AND `imfGeneration` = 9');
 $negative('empty expected list', 9, null, 'archived');
 
 // The child itself refuses an empty list, a bad list and a duplicate path.

@@ -65,8 +65,8 @@ function alcMethod($src, $name)
 // 1. getItemsList() merges $extra into the echoed JSON.
 $ctl = alcRead($web . '/src/Base/FOGController.php');
 $gil = alcMethod($ctl, 'getItemsList');
-if (!preg_match('#array \$extra = \[\]\s*\)#', $gil)) {
-    $fails[] = 'getItemsList() has no trailing array $extra parameter';
+if (!preg_match('#array \$extra = \[\],\s*bool \$hostAssets = false\s*\)#', $gil)) {
+    $fails[] = 'getItemsList() does not preserve the optional array $extra parameter before the asset flag';
 }
 if (!preg_match('#echo json_encode\(\s*FOGManagerController::complex\(.*?\)\s*\+ \$extra\s*\)#s', $gil)) {
     $fails[] = 'getItemsList() does not merge $extra into the echoed JSON';
@@ -78,7 +78,7 @@ $ail = alcMethod($render, 'assocItemsList');
 if (!preg_match("#\\\$extra\\['recordsAssociated'\\] = \\(int\\)\\\$assocCount#", $ail)) {
     $fails[] = 'assocItemsList() does not set recordsAssociated from $assocCount';
 }
-if (!preg_match('#\$extra\s*\)\s*;#', $ail)) {
+if (!preg_match('#\$extra,\s*\x27host\x27 === \$itemType\s*\)\s*;#', $ail)) {
     $fails[] = 'assocItemsList() does not hand $extra to getItemsList()';
 }
 $nsa = alcMethod($render, 'noteSourceAttrs');

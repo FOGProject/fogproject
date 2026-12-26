@@ -62,6 +62,7 @@ class HostFirmware extends FOGController
     const MAX_NAME = 255;
     const MAX_VENDOR = 255;
     const MAX_VERSION = 128;
+    const MAX_VERSION_FORMAT = 32;
     const MAX_PLUGIN = 64;
     const MAX_GUID = 64;
     /**
@@ -96,7 +97,8 @@ class HostFirmware extends FOGController
         'plugin' => 'hfPlugin',
         'guids' => 'hfGuids',
         'updatable' => 'hfUpdatable',
-        'date' => 'hfDate'
+        'date' => 'hfDate',
+        'versionFormat' => 'hfVersionFormat'
     ];
     /**
      * The required fields.
@@ -185,6 +187,18 @@ class HostFirmware extends FOGController
                 }
             }
             $flags = $device['Flags'] ?? [];
+            $reportedVersion = $device['Version'] ?? null;
+            $version = HostDiskHealth::cleanText($reportedVersion, self::MAX_VERSION);
+            $format = $device['VersionFormat'] ?? null;
+            // The format describes the original version, which may have
+            // needed cleaning or truncation for the inventory display.
+            if ('' === $version || $reportedVersion !== $version
+                || !is_string($format)
+                || strlen($format) > self::MAX_VERSION_FORMAT
+                || 1 !== preg_match('/^[a-z][a-z0-9-]*$/D', $format)
+            ) {
+                $format = '';
+            }
             $row = [
                 'deviceID' => strtolower($deviceID),
                 'name' => $name,
@@ -192,10 +206,8 @@ class HostFirmware extends FOGController
                     $device['Vendor'] ?? null,
                     self::MAX_VENDOR
                 ),
-                'version' => HostDiskHealth::cleanText(
-                    $device['Version'] ?? null,
-                    self::MAX_VERSION
-                ),
+                'version' => $version,
+                'versionFormat' => $format,
                 'plugin' => HostDiskHealth::cleanText(
                     $device['Plugin'] ?? null,
                     self::MAX_PLUGIN

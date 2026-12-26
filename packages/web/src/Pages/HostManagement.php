@@ -19,6 +19,7 @@ use FOG\Agent\DirectoryPlacementIntent;
 use FOG\Agent\DirectoryRejoin;
 use FOG\Agent\Seat;
 use FOG\Agent\SoftwareSet;
+use FOG\Assign\InstalledSoftwareRemoval;
 use FOG\Assign\Resolver;
 use FOG\Assign\SoftwareGrid;
 use FOG\Audit\Audit;
@@ -41,6 +42,7 @@ use FOG\Items\HostPerfTest;
 use FOG\Items\Image;
 use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
+use FOG\Items\MulticastSession;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
@@ -52,18 +54,25 @@ use FOG\Managers\ArchitectureManager;
 use FOG\Managers\HostAutoLogoutManager;
 use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\HostManager;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Router\RouteQuery;
 use FOG\Util\FOGCron;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\MassEdit;
+use FOG\Util\PeerExportOrigin;
 use FOG\Util\SharedHostValues;
+use FOG\Util\WimEdition;
+use FOG\Util\WimReadiness;
+use FOG\Webhook\EntityEvents;
 
 /**
  * Host management page
@@ -106,11 +115,12 @@ class HostManagement extends FOGPage
      *
      * @var string[]
      */
-    private const SB_ENROLL_VIA = [
+    const SB_ENROLL_VIA = [
         'db',
         'trusted',
         'mok',
         'mok-pending',
+        'registration',
         'manual',
     ];
     /**
@@ -124,6 +134,9 @@ class HostManagement extends FOGPage
     {
         $this->name = _('Host Management');
         parent::__construct($this->name);
+        if ($this->obj instanceof Host && $this->obj->isMaintenanceOnly()) {
+            $this->obj = new Host();
+        }
         if (!($this->obj instanceof Host && $this->obj->isValid())) {
             $this->exitNorm = filter_input(INPUT_POST, 'bootTypeExit');
             $this->exitEfi = filter_input(INPUT_POST, 'efiBootTypeExit');
@@ -283,6 +296,7 @@ class HostManagement extends FOGPage
             ['data-col' => 'agentUpdateRing'],
             ['data-col' => 'description']
         );
+        $this->appendHostAssetHeaders();
     }
     /**
      * How many offline hosts the Overview lists by name.
@@ -307,11 +321,16 @@ class HostManagement extends FOGPage
             return;
         }
         $this->title = _('Hosts Overview');
+        /** @var \FOG\Items\User|null $user */
+        $user = self::$FOGUser;
+        if ($user && Host::maintenanceReservations($user, 1)) {
+            echo '<p><a href="?node=host&amp;sub=firmwareMaintenance">'
+                . \Initiator::e(_('Temporary Firmware Maintenance')) . '</a></p>';
+        }
         // Text for the script, so it is translated here and not in JS.
         $i18n = [
             'never' => _('Never'),
             'noOffline' => _('No host is offline.'),
-            'more' => _('%d more offline hosts are not listed.'),
             'onTarget' => _('%1$d of %2$d agents on %3$s'),
             'noAgents' => _('No agent has reported a version yet.'),
             'unknown' => _('unknown')
@@ -385,8 +404,8 @@ class HostManagement extends FOGPage
         echo '<th>' . _('Host') . '</th>';
         echo '<th>' . _('IP') . '</th>';
         echo '<th>' . _('Last Seen') . '</th>';
+        self::renderOverviewAssetHeaders();
         echo '</tr></thead><tbody></tbody></table>';
-        echo '<p class="mb-0 small text-muted" id="host-overview-offline-more"></p>';
         echo '</div>';
         echo '</div>';
         echo '</div>';
@@ -408,6 +427,7 @@ class HostManagement extends FOGPage
         echo '<th>' . _('Host') . '</th>';
         echo '<th>' . _('Version') . '</th>';
         echo '<th>' . _('Update State') . '</th>';
+        self::renderOverviewAssetHeaders();
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
@@ -416,6 +436,115 @@ class HostManagement extends FOGPage
         echo '</div>';
         // The list the Online, Offline and Agents Enrolled counts open.
         echo self::overviewListModal(['host']);
+    }
+    /**
+     * The temporary firmware maintenance hosts, with their read-only report
+     * and a button to release each one (#3146). For administrators only.
+     *
+     * @return void
+     */
+    public function firmwareMaintenance()
+    {
+        $this->title = _('Temporary Firmware Maintenance');
+        if (!Authorization::can('*')) {
+            http_response_code(403);
+            return;
+        }
+        $rows = Host::maintenanceReservations(self::$FOGUser);
+        // fog.host.firmwareMaintenance.js replaces what is in this element
+        // after a release.
+        echo '<div id="maintenanceHosts">';
+        if (!$rows) {
+            echo '<p>' . \Initiator::e(_('There are no temporary firmware maintenance hosts.')) . '</p></div>';
+            return;
+        }
+        echo '<p>' . \Initiator::e(
+            _('FOG removes a temporary host, its report and its MAC reservation no later than 24 hours after its task ends.')
+        ) . '</p>';
+        $ids = array_map('intval', array_column($rows, 'hostID'));
+        $firmware = [];
+        foreach (['hostfirmware' => _('Installed'), 'firmwareoffer' => _('Available')] as $class => $label) {
+            foreach (Route::getList($class, ['hostID' => $ids]) as $item) {
+                $firmware[(int)$item->hostID][] = sprintf('%s · %s %s', $label, $item->name, $item->version);
+            }
+        }
+        echo '<table class="table"><thead><tr><th>' . \Initiator::e(_('Host ID')) . '</th><th>'
+            . \Initiator::e(_('Boot MAC')) . '</th><th>' . \Initiator::e(_('Site ID')) . '</th><th>'
+            . \Initiator::e(_('Firmware Report')) . '</th><th></th></tr></thead><tbody>';
+        $statusLabels = [
+            'firmware.maintenance.inventory-reported' => _('Inventory reported'),
+            'firmware.maintenance.metadata-verified' => _('Signed metadata verified'),
+            'firmware.maintenance.metadata-unavailable' => _('Firmware metadata unavailable'),
+        ];
+        foreach ($rows as $row) {
+            $report = $firmware[(int)$row['hostID']] ?? [];
+            array_unshift($report, $statusLabels[$row['reportStatus'] ?? ''] ?? _('Waiting for a firmware report'));
+            echo '<tr><td>' . (int)$row['hostID'] . '</td><td>' . \Initiator::e((string)$row['hmMAC'])
+                . '</td><td>' . \Initiator::e((string)($row['hostMaintenanceSiteID'] ?? ''))
+                . '</td><td>' . implode('<br>', array_map([\Initiator::class, 'e'], $report))
+                . '</td><td>'
+                . self::makeButton(
+                    '',
+                    \Initiator::e(_('Release Reservation')),
+                    'btn btn-danger float-start maintenance-release',
+                    'type="button" data-id="' . (int)$row['hostID'] . '" data-mac="'
+                    . \Initiator::e((string)$row['hmMAC']) . '"'
+                )
+                . '</td></tr>';
+        }
+        echo '</tbody></table></div>';
+        echo self::makeModal(
+            'maintenanceReleaseModal',
+            _('Release Reservation'),
+            '<p>' . \Initiator::e(_('FOG removes this temporary host, its report and its MAC reservation.'))
+            . '</p><p><strong id="maintenanceReleaseMac"></strong></p>',
+            self::makeButton(
+                'closeMaintenanceReleaseModal',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'confirmMaintenanceRelease',
+                _('Release Reservation'),
+                'btn btn-outline-secondary float-end',
+                'type="button"'
+            ),
+            '',
+            'danger'
+        );
+    }
+    /**
+     * Releases one temporary host, as the button of firmwareMaintenance()
+     * asks. A missing CSRF token, a live task and a host in another site are
+     * refused. The answer is JSON, for $.apiCall() in the page's script.
+     *
+     * @return void
+     */
+    public function firmwareMaintenancePost()
+    {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $id = (int)filter_input(INPUT_POST, 'maintenanceHostID', FILTER_VALIDATE_INT);
+            if (!Host::releaseMaintenance(self::$FOGUser, $id)) {
+                throw new \RuntimeException(
+                    _('Firmware maintenance reservation not found.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+        } catch (\RuntimeException $error) {
+            // 403, 404 and 409 keep their code, any other fault is a 500.
+            self::sendFail($error, _('Release Reservation Fail'));
+        }
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            (string)json_encode([
+                'msg' => _('The reservation is released.'),
+                'title' => _('Release Reservation Success'),
+            ])
+        );
     }
     /**
      * The hosts behind the Online or Offline tile, as JSON.
@@ -442,7 +571,7 @@ class HostManagement extends FOGPage
                 [
                     'data' => self::overviewPingHosts(
                         $state,
-                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                        RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`')
                     )
                 ]
             )
@@ -484,6 +613,83 @@ class HostManagement extends FOGPage
         return $out;
     }
     /**
+     * Server-side Agent Versions table. The count opens the existing list.
+     *
+     * @return void
+     */
+    public function getOverviewAgentGrid()
+    {
+        $scope = RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`');
+        // Numeric sorting of dot-delimited versions, as in the Overview's
+        // original client-side sort. Non-numeric suffixes sort after the head.
+        $version = '`hostAgentVersion`';
+        $parts = [];
+        for ($i = 1; $i <= 4; ++$i) {
+            $part = "SUBSTRING_INDEX(SUBSTRING_INDEX($version, '.', $i), '.', -1)";
+            $parts[] = "IF(LENGTH($version) - LENGTH(REPLACE($version, '.', '')) >= " . ($i - 1)
+                . ", LPAD(REGEXP_SUBSTR($part, '^[0-9]+'), 10, '0'), '')";
+        }
+        $this->sendOverviewAssetGrid(
+            [
+                'id' => '`hostID`',
+                'name' => '`hostName`',
+                'version' => $version,
+                'versionOrder' => 'CONCAT_WS(\'.\', ' . implode(', ', $parts) . ", $version)",
+                'state' => '`hostAgentUpdateState`'
+            ],
+            '`hosts`',
+            "`hostAgentFingerprint` <> ''" . ($scope === null ? '' : ' AND (' . $scope . ')'),
+            [],
+            ['version' => 'versionOrder']
+        );
+    }
+
+    /**
+     * Server-side Offline Hosts table.
+     *
+     * @return void
+     */
+    public function getOverviewOfflineGrid()
+    {
+        $scope = RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`');
+        $refused = defined('SOCKET_ECONNREFUSED') ? (int)constant('SOCKET_ECONNREFUSED') : 111;
+        $where = self::$fogpingactive
+            ? "`hostPending` = 0 AND `hostPingCode` NOT IN (0, $refused)"
+            : '1 = 0';
+        $this->sendOverviewAssetGrid(
+            [
+                'id' => '`hostID`',
+                'name' => '`hostName`',
+                'ip' => '`hostIP`',
+                'lastseen' => self::overviewLastSeenSql()
+            ],
+            '`hosts`',
+            $where . ($scope === null ? '' : ' AND (' . $scope . ')'),
+            [
+                'lastseen' => static function ($value) {
+                    return self::validDate($value)
+                        ? self::toDisplayStored($value)->format(self::displayFormat('datetime'))
+                        : '';
+                }
+            ]
+        );
+    }
+
+    /**
+     * SQL for the latest ping or agent/client check-in.
+     *
+     * @return string
+     */
+    private static function overviewLastSeenSql(): string
+    {
+        $columns = [];
+        foreach (['hostLastPing', 'hostLastCheckin', 'hostAgentCheckin'] as $column) {
+            $columns[] = 'IF(' . self::noDateSql("`$column`") . ", '', `$column`)";
+        }
+        return 'NULLIF(GREATEST(' . implode(', ', $columns) . "), '')";
+    }
+
+    /**
      * The enrolled agent hosts for the Agent Versions table, as JSON
      * (#2385). Bounded by the user's site scope, as getOverview() is. One
      * query of four columns, not a Host object per row.
@@ -498,7 +704,7 @@ class HostManagement extends FOGPage
             json_encode(
                 [
                     'data' => self::overviewAgentHosts(
-                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                        RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`')
                     )
                 ]
             )
@@ -557,7 +763,9 @@ class HostManagement extends FOGPage
         $data = self::overviewData(
             Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
             (bool)self::$fogpingactive,
-            array_merge(self::getQueuedStates(), [self::getProgressState()])
+            array_merge(self::getQueuedStates(), [self::getProgressState()]),
+            Host::regularHostWhere('`hosts`.`hostID`'),
+            !self::requestParam('overviewGrid')
         );
         $data['agents']['desired'] = self::agentTarget();
         $this->jsonSend(
@@ -576,12 +784,23 @@ class HostManagement extends FOGPage
      * @param string|null $where        The scope fragment, or null.
      * @param bool        $pingActive   Whether host lookup (ping) is on.
      * @param array       $activeStates The task state ids that are active.
+     * @param string|null $regular      The fragment that hides temporary
+     *                                  firmware hosts (#3146), or null. The
+     *                                  active tasks do not use it: the Active
+     *                                  Tasks page shows the tasks of those
+     *                                  hosts too.
      *
      * @return array the getOverview() JSON, less the agent target
      */
-    public static function overviewData($where, bool $pingActive, array $activeStates)
-    {
-        $scope = (null === $where) ? '' : ' AND (' . $where . ')';
+    public static function overviewData(
+        $where,
+        bool $pingActive,
+        array $activeStates,
+        ?string $regular = null,
+        bool $withOffline = true
+    ) {
+        $taskScope = (null === $where) ? '' : ' AND (' . $where . ')';
+        $scope = $taskScope . (null === $regular ? '' : ' AND (' . $regular . ')');
 
         // One row per distinct ping code, classified in PHP by the group
         // Overview's own rule, so the two pages cannot count differently.
@@ -612,12 +831,12 @@ class HostManagement extends FOGPage
                     . "WHERE `taskStateID` IN ($stateList)"
                 : "SELECT COUNT(*) AS `n` FROM `tasks` "
                     . "JOIN `hosts` ON `hosts`.`hostID` = `tasks`.`taskHostID` "
-                    . "WHERE `tasks`.`taskStateID` IN ($stateList)" . $scope
+                    . "WHERE `tasks`.`taskStateID` IN ($stateList)" . $taskScope
         )->fetch()->get('n');
 
         $offline = [];
         $offlineMore = 0;
-        if ($counts['offlineCodes']) {
+        if ($withOffline && $counts['offlineCodes']) {
             $binds = [];
             $holders = [];
             foreach ($counts['offlineCodes'] as $i => $code) {
@@ -631,12 +850,7 @@ class HostManagement extends FOGPage
             // the zero date, see noDateSql()) is replaced by '' first, which
             // sorts below every date, and an all-empty result is turned back
             // into NULL.
-            $lastSeen = "NULLIF(GREATEST(";
-            foreach (['hostLastPing', 'hostLastCheckin', 'hostAgentCheckin'] as $i => $col) {
-                $lastSeen .= ($i ? ', ' : '')
-                    . 'IF(' . self::noDateSql("`$col`") . ", '', `$col`)";
-            }
-            $lastSeen .= "), '')";
+            $lastSeen = self::overviewLastSeenSql();
             $rows = self::$DB->query(
                 "SELECT `hostID` AS `id`, `hostName` AS `name`, "
                 . "`hostIP` AS `ip`, $lastSeen AS `lastseen` "
@@ -669,7 +883,7 @@ class HostManagement extends FOGPage
         $diskIssues = count(
             HostDiskHealthManager::issues(
                 HostDiskHealthManager::currentWorst(
-                    HostDiskHealthManager::reportedHostIds($where)
+                    HostDiskHealthManager::reportedHostIds(RouteQuery::_andWhere($where, $regular))
                 )
             )
         );
@@ -842,6 +1056,8 @@ class HostManagement extends FOGPage
             []
         ];
 
+        $this->appendHostAssetHeaders();
+
         // Approve posts to sub=pending, Delete selected to sub=deletemulti.
         $buttons = '';
         if (Authorization::can(
@@ -897,7 +1113,9 @@ class HostManagement extends FOGPage
         $deleteModal = self::makeModal(
             'deleteModal',
             _('Confirm delete'),
-            '<p>' . _('This cannot be undone.') . '</p>',
+            // A pending host is archived to Recently Deleted (#3158), so the
+            // wording matches the shared modal in FOGPage (#3296, #3298).
+            '<p>' . _('The selected items go to Recently Deleted. You can restore them from there.') . '</p>',
             $modalDeleteBtns,
             '',
             'danger'
@@ -1545,7 +1763,7 @@ class HostManagement extends FOGPage
             => self::makeInput('form-control', 'tokenName', _('What this token is for'), 'text', 'tokenName', '', true, false, -1, 191),
             self::makeLabel($labelClass, 'tokenUses', _('Uses'))
             => '<div class="input-group">'
-            . self::makeInput('form-control', 'tokenUses', '', 'number', 'tokenUses', '1', true, false, -1, -1, 'min="1"')
+            . self::makeInput('form-control', 'tokenUses', '', 'number', 'tokenUses', '1', true, false, -1, -1, 'min="1"' . self::fieldWhen([], [], ['tokenUnlimited' => 'unchecked']))
             . '<div class="input-group-text">'
             . self::makeInput('form-check-input mt-0', 'tokenUnlimited', '', 'checkbox', 'tokenUnlimited', '1')
             . ' <label for="tokenUnlimited" class="ms-1">' . _('Unlimited') . '</label>'
@@ -1900,6 +2118,11 @@ class HostManagement extends FOGPage
             ) => $imageSelector,
             self::makeLabel(
                 $labelClass,
+                'sitescope',
+                _('Site scope')
+            ) => self::_siteScopeSelect(filter_input(INPUT_POST, 'sitescope')),
+            self::makeLabel(
+                $labelClass,
                 'kernel',
                 _('Host Kernel')
             ) => self::kernelFileSelect(
@@ -1961,7 +2184,7 @@ class HostManagement extends FOGPage
                 'efiBootTypeExit',
                 _('Host EFI Exit Type')
             ) => $this->exitEfi
-        ];
+        ] + $this->_createInventoryFields();
         $fields = self::fastmerge($fields, self::_hostSiteField($labelClass));
 
         $buttons = self::makeButton(
@@ -2151,6 +2374,11 @@ class HostManagement extends FOGPage
             ) => $imageSelector,
             self::makeLabel(
                 $labelClass,
+                'sitescope',
+                _('Site scope')
+            ) => self::_siteScopeSelect(filter_input(INPUT_POST, 'sitescope')),
+            self::makeLabel(
+                $labelClass,
                 'kernel',
                 _('Host Kernel')
             ) => self::kernelFileSelect(
@@ -2212,7 +2440,7 @@ class HostManagement extends FOGPage
                 'efiBootTypeExit',
                 _('Host EFI Exit Type')
             ) => $this->exitEfi
-        ];
+        ] + $this->_createInventoryFields();
 
         return self::fastmerge($fields, self::_hostSiteField($labelClass));
     }
@@ -2273,7 +2501,7 @@ class HostManagement extends FOGPage
                 $enforce = filter_has_var(INPUT_POST, 'enforce') ? 1 : 0;
                 $image = (int)filter_input(INPUT_POST, 'image');
                 // The id comes from the browser: checked like the image page.
-                Authorization::requirePageObjectScope('image', $image);
+                WimEdition::requirePageMayGive($image);
                 $kernel = trim(
                     (string)filter_input(INPUT_POST, 'kernel')
                 );
@@ -2307,6 +2535,12 @@ class HostManagement extends FOGPage
                 (new HostManager())->getHostByMacAddresses(
                     $MAC->__toString()
                 );
+                if (self::$Host->isMaintenanceOnly()) {
+                    // The text of the PXE registration. It names no host.
+                    throw new \Exception(
+                        _('This computer is reserved for firmware maintenance. Register it when the reservation ends.')
+                    );
+                }
                 if (self::$Host->isValid()) {
                     throw new \Exception(
                         sprintf(
@@ -2318,6 +2552,12 @@ class HostManagement extends FOGPage
                 }
                 // Before the insert, so a refused post creates nothing.
                 $this->assertPostedSiteAllowed('host');
+                // The hardware model and Other Tags of the form (#3205).
+                // A model chosen here is a manual choice. Nothing is set when
+                // the fields are empty or Automatic.
+                list($other1, $other2) = $this->_applyCreateInventory(
+                    self::$Host
+                );
                 self::$Host
                     ->set('name', $host)
                     ->set('description', $description)
@@ -2330,6 +2570,8 @@ class HostManagement extends FOGPage
                     ->set('efiexit', $efiBootTypeExit)
                     ->set('productKey', $productKey)
                     ->set('enforce', $enforce)
+                    // save() refuses a scope that does not exist.
+                    ->set('siteScopeID', trim((string)filter_input(INPUT_POST, 'sitescope')))
                     ->addPriMAC($MAC)
                     ->setAD(
                         $useAD,
@@ -2342,6 +2584,7 @@ class HostManagement extends FOGPage
                         $productKey
                     );
                 $this->saveNewWithSite('host', self::$Host, _('Add host failed!'));
+                $this->_saveCreateTags(self::$Host, $other1, $other2);
                 return self::$Host;
             }
         );
@@ -2384,7 +2627,12 @@ class HostManagement extends FOGPage
             filter_input(INPUT_POST, 'sitescope') ?:
             ($this->obj->get('siteScopeID') ?: '')
         );
-        $siteScopeSelector = self::_siteScopeSelect($siteScope);
+        $siteScopeSelector = self::_siteScopeSelect(
+            $siteScope,
+            'sitescope',
+            'sitescope',
+            self::fogField('siteScopeID')
+        );
         // Either use the passed in or get the objects info.
         $host = (
             filter_input(INPUT_POST, 'host') ?:
@@ -2926,12 +3174,9 @@ class HostManagement extends FOGPage
             ),
             // ASSERTED -- editable, and the three below are one record.
             //
-            // Enrollment happens three ways and only two of them can write
-            // this themselves: fog.enrollsb reports the db and MOK paths, and
-            // a technician at the machine with a USB stick reports nothing at
-            // all. Leaving these hand-editable is what makes the third path
-            // recordable; it is also why they carry less authority than the
-            // reported state above, not more.
+            // The enrollment task and registration can write these fields.
+            // A technician can also record a manual enrollment here. Keep
+            // this record separate from the boot observation above.
             self::makeLabel(
                 $labelClass,
                 'sbenrolled',
@@ -2956,7 +3201,7 @@ class HostManagement extends FOGPage
             ) => self::makeInput(
                 'form-control hostsbenrollvia-input',
                 'sbenrollvia',
-                'db, trusted, mok, mok-pending, manual',
+                'db, trusted, mok, mok-pending, registration, manual',
                 'text',
                 'sbenrollvia',
                 $sbEnrollVia,
@@ -3014,6 +3259,35 @@ class HostManagement extends FOGPage
                 'text',
                 'sbenrollfresh',
                 $sbEnrollFresh,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField(),
+                true,
+                true
+            );
+        }
+        // Shown only for a bound host (#3680). The Remote FOG Servers page
+        // releases it, so this line has no control.
+        $source = Authorization::can('remoteserver.view')
+            ? PeerExportOrigin::sourceOf((int)$this->obj->get('id')) : [];
+        if ($source) {
+            $fields[
+                self::makeLabel(
+                    $labelClass,
+                    'remotesource',
+                    _('Bound to Remote FOG host')
+                )
+            ] = self::makeInput(
+                'form-control hostremotesource-input',
+                'remotesource',
+                '',
+                'text',
+                'remotesource',
+                '' === $source['server']
+                    ? sprintf(_('Source host ID %d on a server whose pairing was deleted'), $source['id'])
+                    : sprintf(_('Source host ID %1$d on %2$s'), $source['id'], $source['server']),
                 false,
                 false,
                 -1,
@@ -3152,7 +3426,7 @@ class HostManagement extends FOGPage
         if ('' !== $imageID) {
             $imageID = (int)$imageID;
             if ($imageID !== (int)$this->obj->get('imageID')) {
-                Authorization::requirePageObjectScope('image', $imageID);
+                WimEdition::requirePageMayGive($imageID);
             }
         }
         $key = trim(
@@ -3315,21 +3589,29 @@ class HostManagement extends FOGPage
             );
     }
     /**
-     * The site scope pick list of the host form (#2959).
+     * The site scope pick list of the host forms and the mass edit (#2959).
      *
      * One option per network scope, by name, plus a blank option that
      * means the host's own address picks the site. Every holder of
-     * host.edit sees every scope's name and nothing else about it: scopes
-     * are server config, not site-scoped objects (ADR 0006). Hand built,
-     * because buildSelectBox() lists a manager's rows and the scope
-     * manager is not one.
+     * host.create or host.edit sees every scope's name and nothing else
+     * about it: scopes are server config, not site-scoped objects (ADR
+     * 0006). Hand built, because buildSelectBox() lists a manager's rows and
+     * the scope manager is not one.
      *
-     * @param mixed $selected the scope id the host holds, '' for none
+     * @param mixed  $selected the scope id the host holds, '' for none
+     * @param string $name     the control name
+     * @param string $id       the control id
+     * @param string $extra    raw attribute text for the select, such as
+     *                         fogField('siteScopeID'). Not escaped.
      *
      * @return string
      */
-    private static function _siteScopeSelect($selected)
-    {
+    private static function _siteScopeSelect(
+        $selected,
+        $name = 'sitescope',
+        $id = 'sitescope',
+        $extra = ''
+    ) {
         $scopes = (new NetworkScopeManager())->all();
         usort(
             $scopes,
@@ -3337,8 +3619,8 @@ class HostManagement extends FOGPage
                 return strcasecmp($a['name'], $b['name']);
             }
         );
-        $html = '<select name="sitescope" id="sitescope" '
-            . 'class="form-control"' . self::fogField('siteScopeID') . '>'
+        $html = '<select name="' . $name . '" id="' . $id . '" '
+            . 'class="form-control"' . $extra . '>'
             . '<option value="">'
             . \Initiator::e(_('None: use the host address'))
             . '</option>';
@@ -3423,7 +3705,7 @@ class HostManagement extends FOGPage
             throw new \Exception(
                 _(
                     'Enrolled Via must be one of: db, trusted, mok, '
-                    . 'mok-pending, manual'
+                    . 'mok-pending, registration, manual'
                 )
             );
         }
@@ -3673,18 +3955,10 @@ class HostManagement extends FOGPage
         );
 
         // MAC Address Table
-        $buttons = '<div class="btn-group float-end">';
-        // Secondary, not primary: this sits immediately LEFT of the primary
-        // split button in the same group, and two blues touching read as one
-        // wide button. The split button acts on the selected rows and stays the
-        // primary; adding a new address supports it. Same relationship as
-        // "Create New X" sitting left of "Add selected" on association tabs.
-        $buttons .= self::makeButton(
-            'macaddress-add',
-            _('Add New MAC Address'),
-            'btn btn-secondary'
-        );
-        $buttons .= self::makeSplitButton(
+        // Two float-end siblings, not one group around both: the split button
+        // is a group itself, and the stylesheet joins siblings only. The first
+        // emitted lands rightmost.
+        $buttons = self::makeSplitButton(
             'macaddress-table-update-image',
             _('Mark selected image ignore'),
             [
@@ -3718,7 +3992,16 @@ class HostManagement extends FOGPage
             'primary',
             $props
         );
-        $buttons .= '</div>';
+        // Secondary, not primary: this sits immediately LEFT of the primary
+        // split button, and two blues touching read as one wide button. The
+        // split button acts on the selected rows and stays the primary;
+        // adding a new address supports it. Same relationship as "Create New
+        // X" sitting left of "Add selected" on association tabs.
+        $buttons .= self::makeButton(
+            'macaddress-add',
+            _('Add New MAC Address'),
+            'btn btn-secondary float-end'
+        );
         $buttons .= self::makeButton(
             'macaddress-table-delete',
             _('Delete selected'),
@@ -3819,15 +4102,20 @@ class HostManagement extends FOGPage
                 // The target host must exist. objectInScope() alone would
                 // pass an unknown id when no site is in use. wasFound(), not
                 // isValid(): isValid() also applies today's hostname rule,
-                // which an older host's stored name can fail.
+                // which an older host's stored name can fail. A temporary
+                // maintenance host gets the same answer: a user with
+                // host.edit does not learn that it exists (#3146).
                 $target = new Host($newHost);
-                if (!$target->wasFound()) {
+                if (!$target->wasFound() || $target->isMaintenanceOnly()) {
                     throw new \Exception(_('Target host not found'));
                 }
                 // This page's gate checked host.edit and this host's scope.
                 // The target is a second host, so it gets the same scope
                 // check: a user may only move a MAC to a host they can see.
                 Authorization::requirePageObjectScope('host', $newHost);
+                // The second guard of the same rule, as in every other writer:
+                // the bulk update() below does not check it itself.
+                Host::assertRegularAssignments([$newHost]);
                 // The primary MAC stays: a host with no primary MAC cannot
                 // be found at boot. Make another MAC primary first.
                 $isPrimary = Route::getIds(
@@ -4456,6 +4744,34 @@ class HostManagement extends FOGPage
             self::fogNoField()
         );
         $allowCreate = DirectoryRejoin::allowsCreate($config);
+        $phase = strtolower((string)($state['phase'] ?? ''));
+        // A stored operation that may have changed the computer or its
+        // account, or one nobody can read, is cleared by an operator's
+        // explicit decision. Nothing else clears it.
+        $needsReview = $unreadable
+            || in_array($phase, ['started', 'awaiting_reboot', 'unknown', 'failed'], true);
+        // An OU placement (Move) request that may have run, or whose result is
+        // unknown. An operator reads the directory, then clears an unknown
+        // one, or one stuck as may-have-run, so the next check-in may try again.
+        try {
+            $moves = DirectoryPlacementIntent::pendingReview($this->obj);
+        } catch (\Throwable $e) {
+            // The rest of the form still renders; the operator can see why
+            // the placement review is missing.
+            self::logFault('directory placement review unreadable for host ' . (int)$this->obj->get('id') . ': ' . $e->getMessage());
+            $moves = [];
+        }
+        // A save that clears a review applies no other setting, so those
+        // settings hide while a clear box is ticked. A rule names only the
+        // boxes this page draws: a rule with a missing box does nothing.
+        $notClearing = [];
+        if ($needsReview) {
+            $notClearing['rejoin_clear_review'] = 'unchecked';
+        }
+        if ($moves) {
+            $notClearing['rejoin_clear_intent'] = 'unchecked';
+        }
+        $notClearing = self::fieldWhen($notClearing);
         $fields[
             self::makeLabel(
                 $labelClass,
@@ -4475,6 +4791,7 @@ class HostManagement extends FOGPage
                 -1,
                 -1,
                 ($allowCreate ? 'checked' : '') . self::fogNoField()
+                    . $notClearing
             ) . '</div>';
 
         $formAction = self::makeTabUpdateURL(
@@ -4513,10 +4830,9 @@ class HostManagement extends FOGPage
                 . \Initiator::e(_('Inspect target candidate')) . '</button>'
                 : ''
             )
-            . '<div id="rejoin-target-candidate"></div>'
+            . '<div id="rejoin-target-candidate"' . $notClearing . '></div>'
             . '</div></details>';
 
-        $phase = strtolower((string)($state['phase'] ?? ''));
         $phaseLabels = [
             'ready' => _('Ready'),
             'started' => _('In progress'),
@@ -4598,11 +4914,6 @@ class HostManagement extends FOGPage
             && \FOG\Agent\DirectoryRejoin::canConfirmRetry($state)
             && $currentObservation
             && 'false' === ($observation['secure_channel'] ?? '');
-        // A stored operation that may have changed the computer or its
-        // account, or one nobody can read, is cleared by an operator's
-        // explicit decision. Nothing else clears it.
-        $needsReview = $unreadable
-            || in_array($phase, ['started', 'awaiting_reboot', 'unknown', 'failed'], true);
         if (!$unreadable && !\FOG\Agent\DirectoryRejoin::canConfirmRetry($state)) {
             $candidatePanel .= '<p class="small text-muted">'
                 . \Initiator::e(
@@ -4647,17 +4958,6 @@ class HostManagement extends FOGPage
                 . '<p class="small text-muted">'
                 . \Initiator::e(_('The previous operation may have changed this computer or its directory account. Clearing records your decision; it does not undo anything. The agent may still hold a local review marker until its own review.'))
                 . '</p>';
-        }
-        // An OU placement (Move) request that may have run, or whose result is
-        // unknown. An operator reads the directory, then clears an unknown
-        // one, or one stuck as may-have-run, so the next check-in may try again.
-        try {
-            $moves = DirectoryPlacementIntent::pendingReview($this->obj);
-        } catch (\Throwable $e) {
-            // The rest of the form still renders; the operator can see why
-            // the placement review is missing.
-            self::logFault('directory placement review unreadable for host ' . (int)$this->obj->get('id') . ': ' . $e->getMessage());
-            $moves = [];
         }
         if ($moves) {
             $move = $moves[0];
@@ -4725,7 +5025,7 @@ class HostManagement extends FOGPage
                     false,
                     -1,
                     -1,
-                    self::fogNoField()
+                    self::fogNoField() . $notClearing
                 ) . '</div>';
         }
 
@@ -5195,6 +5495,81 @@ class HostManagement extends FOGPage
         echo '</div>';
         echo '<div class="card-footer">';
         echo $orderButton;
+        echo '</div>';
+        echo '</div>';
+        $this->hostBundleModelGrants();
+    }
+    /**
+     * Prints the read-only card of the bundles the host's hardware model
+     * grants it (#3178).
+     *
+     * The list is Resolver::modelBundleGrants(), the query the resolution
+     * itself uses, so the card shows what the host gets after the OS
+     * condition. The card needs bundle.view. The model links to its page
+     * only with hardwaremodel.view.
+     *
+     * @return void
+     */
+    public function hostBundleModelGrants()
+    {
+        if (!Authorization::can('bundle.view')) {
+            return;
+        }
+        $hostID = (int)$this->obj->get('id');
+        $grants = Resolver::modelBundleGrants([$hostID])[$hostID] ?? [];
+        $bundleNames = [];
+        $modelNames = [];
+        if (count($grants) > 0) {
+            $bundleIDs = array_unique(array_column($grants, 'bundleID'));
+            foreach (Route::getList('bundle', ['id' => $bundleIDs]) as $item) {
+                $bundleNames[(int)$item->id] = (string)$item->name;
+            }
+            $modelIDs = array_unique(array_column($grants, 'modelID'));
+            foreach (
+                Route::getList('hardwaremodel', ['id' => $modelIDs]) as $item
+            ) {
+                $modelNames[(int)$item->id] = (string)$item->name;
+            }
+        }
+        $linkModel = Authorization::can('hardwaremodel.view');
+        echo '<div class="card card-primary card-outline" '
+            . 'id="host-bundle-model-grants">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . \Initiator::e(_('Bundles from the hardware model'))
+            . '</h4></div>';
+        echo '<div class="card-body">';
+        if (count($grants) < 1) {
+            echo '<p class="form-text">'
+                . \Initiator::e(
+                    _('This host gets no bundles from a hardware model.')
+                )
+                . '</p>';
+        } else {
+            echo '<table class="table table-sm" '
+                . 'id="host-bundle-model-grants-table"><thead><tr><th>'
+                . \Initiator::e(_('Bundle')) . '</th><th>'
+                . \Initiator::e(_('Hardware model'))
+                . '</th></tr></thead><tbody>';
+            foreach ($grants as $grant) {
+                $bundleID = $grant['bundleID'];
+                $modelID = $grant['modelID'];
+                $modelName = $modelNames[$modelID] ?? '';
+                echo '<tr><td>'
+                    . self::entityLink(
+                        'bundle',
+                        $bundleID,
+                        $bundleNames[$bundleID] ?? ''
+                    )
+                    . '</td><td>'
+                    . (
+                        $linkModel
+                        ? self::entityLink('hardwaremodel', $modelID, $modelName)
+                        : \Initiator::e($modelName)
+                    )
+                    . '</td></tr>';
+            }
+            echo '</tbody></table>';
+        }
         echo '</div>';
         echo '</div>';
     }
@@ -6038,42 +6413,10 @@ class HostManagement extends FOGPage
                     -1,
                     -1,
                     self::fogNoField()
-                ),
-                self::makeLabel(
-                    $labelClass,
-                    'other1',
-                    _('Other Tag #1')
-                ) => self::makeInput(
-                    'form-control',
-                    'other1',
-                    '',
-                    'text',
-                    'other1',
-                    $other1,
-                    false,
-                    false,
-                    -1,
-                    -1,
-                    self::fogNoField()
-                ),
-                self::makeLabel(
-                    $labelClass,
-                    'other2',
-                    _('Other Tag #2')
-                ) => self::makeInput(
-                    'form-control',
-                    'other2',
-                    '',
-                    'text',
-                    'other2',
-                    $other2,
-                    false,
-                    false,
-                    -1,
-                    -1,
-                    self::fogNoField()
                 )
             ];
+            // The two Other Tags come from the helper Host create uses too.
+            $fields += $this->_otherTagFields($labelClass, $other1, $other2);
             $buttons = self::makeButton(
                 'host-inventory-send',
                 _('Update'),
@@ -6088,7 +6431,7 @@ class HostManagement extends FOGPage
                     $labelClass,
                     'hardwaremodel',
                     _('Hardware model')
-                )] = $this->_hardwareModelSelect();
+                )] = $this->_hardwareModelSelect($this->obj);
             }
         } else {
             $fields = [
@@ -6647,6 +6990,127 @@ class HostManagement extends FOGPage
         }
     }
     /**
+     * The two Other Tag inputs, for Host edit -> Inventory and Host create.
+     *
+     * One place for both forms, so a label or a field change reaches both.
+     *
+     * @param string $labelClass The label class of the form.
+     * @param string $other1     The value of Other Tag #1.
+     * @param string $other2     The value of Other Tag #2.
+     *
+     * @return array label => input
+     */
+    private function _otherTagFields($labelClass, $other1, $other2)
+    {
+        [$l1, $l2] = self::otherTagLabels();
+        $fields = [];
+        foreach ([1 => $other1, 2 => $other2] as $n => $value) {
+            $name = 'other' . $n;
+            $label = \Initiator::e($n === 1 ? $l1 : $l2);
+            $fields[self::makeLabel($labelClass, $name, $label)]
+                = self::makeInput(
+                    'form-control',
+                    $name,
+                    '',
+                    'text',
+                    $name,
+                    $value,
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
+                );
+        }
+        return $fields;
+    }
+    /**
+     * The inventory fields of the Host create forms: the hardware model and
+     * both Other Tags (#3205). The same inputs Host edit -> Inventory draws.
+     * Drawn only for a holder of host.create, the verb of the form.
+     *
+     * @return array label => input
+     */
+    private function _createInventoryFields()
+    {
+        if (!Authorization::can('host.create')) {
+            return [];
+        }
+        $labelClass = 'col-sm-3 col-form-label';
+        $fields = $this->_otherTagFields(
+            $labelClass,
+            (string)filter_input(INPUT_POST, 'other1'),
+            (string)filter_input(INPUT_POST, 'other2')
+        );
+        $fields[self::makeLabel(
+            $labelClass,
+            'hardwaremodel',
+            _('Hardware model')
+        )] = $this->_hardwareModelSelect();
+        return $fields;
+    }
+    /**
+     * Writes what the create form posted for the inventory fields onto a new
+     * host (#3205). Call it before the host is inserted: the model rides the
+     * host row, and the tags go to the inventory row later through
+     * _saveCreateTags().
+     *
+     * A model chosen here is a manual choice, the same as on Host edit, so
+     * _setHardwareModel() sets the Manual flag. Automatic or no field leaves
+     * the host as it was. Nothing happens without host.create.
+     *
+     * @param Host $host The new host, not yet inserted.
+     *
+     * @return array the two tags to save after the insert
+     */
+    private function _applyCreateInventory(Host $host)
+    {
+        if (!Authorization::can('host.create')) {
+            return ['', ''];
+        }
+        $choice = filter_input(INPUT_POST, 'hardwaremodel');
+        if (is_string($choice) && '' !== $choice && 'auto' !== $choice) {
+            $this->_setHardwareModelOn($host, $choice);
+        }
+        return [
+            trim((string)filter_input(INPUT_POST, 'other1')),
+            trim((string)filter_input(INPUT_POST, 'other2'))
+        ];
+    }
+    /**
+     * Saves the Other Tags of a new host to its inventory row (#3205). Writes
+     * no row when both are empty, so a host created without them is the same
+     * as before.
+     *
+     * @param Host   $host   The inserted host.
+     * @param string $other1 Other Tag #1.
+     * @param string $other2 Other Tag #2.
+     *
+     * @return void
+     */
+    private function _saveCreateTags(Host $host, $other1, $other2)
+    {
+        if ('' === $other1 && '' === $other2) {
+            return;
+        }
+        $saved = false;
+        try {
+            $saved = (new Inventory())
+                ->set('hostID', $host->get('id'))
+                ->set('other1', $other1)
+                ->set('other2', $other2)
+                ->save();
+        } catch (\Exception $e) {
+            $saved = false;
+        }
+        if (!$saved) {
+            // The host exists. Say so, so a second submit is not a surprise.
+            throw new \Exception(
+                _('The host was added, but its Other Tags were not saved.')
+            );
+        }
+    }
+    /**
      * The Hardware model select of the Inventory tab (#2651).
      *
      * The first option is Automatic and names what the rules give the host
@@ -6656,31 +7120,39 @@ class HostManagement extends FOGPage
      *
      * @return string
      */
-    private function _hardwareModelSelect()
+    private function _hardwareModelSelect(?Host $host = null)
     {
-        $Inv = $this->obj->get('inventory');
         $catalog = HardwareModelAssignment::catalog();
-        $found = HardwareModelMatcher::match(
-            (string)$Inv->get('sysman'),
-            [
-                'sysproduct' => (string)$Inv->get('sysproduct'),
-                'sysversion' => (string)$Inv->get('sysversion'),
-                'mbproductname' => (string)$Inv->get('mbproductname')
-            ],
-            $catalog
-        );
-        if (null !== $found['modelID']
-            && isset($catalog['models'][$found['modelID']])
-        ) {
-            $auto = sprintf(
-                _('Automatic (now: %s)'),
-                $catalog['models'][$found['modelID']]
-            );
+        if (null === $host) {
+            // Host create: no inventory yet, so the rules have nothing to
+            // match. Automatic leaves the choice to inventory, later.
+            $auto = _('Automatic');
         } else {
-            $auto = sprintf(
-                _('Automatic (now: none, %s)'),
-                HardwareModelManagement::reasonLabel($found['reason'])
+            $Inv = $host->get('inventory');
+            $found = HardwareModelMatcher::match(
+                (string)$Inv->get('sysman'),
+                [
+                    'sysproduct' => (string)$Inv->get('sysproduct'),
+                    'sysversion' => (string)$Inv->get('sysversion'),
+                    'mbproductname' => (string)$Inv->get('mbproductname'),
+                    'sysserial' => (string)$Inv->get('sysserial'),
+                    'caseasset' => (string)$Inv->get('caseasset')
+                ],
+                $catalog
             );
+            if (null !== $found['modelID']
+                && isset($catalog['models'][$found['modelID']])
+            ) {
+                $auto = sprintf(
+                    _('Automatic (now: %s)'),
+                    $catalog['models'][$found['modelID']]
+                );
+            } else {
+                $auto = sprintf(
+                    _('Automatic (now: none, %s)'),
+                    HardwareModelManagement::reasonLabel($found['reason'])
+                );
+            }
         }
         $options = ['auto' => $auto, 'none' => _('None')];
         $names = (array)$catalog['models'];
@@ -6688,13 +7160,20 @@ class HostManagement extends FOGPage
         foreach ($names as $id => $name) {
             $options[(string)$id] = $name;
         }
-        $modelID = (int)$this->obj->get('hardwareModelID');
-        if (!(int)$this->obj->get('hardwareModelManual')) {
-            $selected = 'auto';
-        } elseif ($modelID > 0) {
-            $selected = (string)$modelID;
+        if (null === $host) {
+            // A rejected create posts the choice back. Keep it.
+            $posted = filter_input(INPUT_POST, 'hardwaremodel');
+            $selected = is_string($posted) && isset($options[$posted])
+                ? $posted : 'auto';
         } else {
-            $selected = 'none';
+            $modelID = (int)$host->get('hardwareModelID');
+            if (!(int)$host->get('hardwareModelManual')) {
+                $selected = 'auto';
+            } elseif ($modelID > 0) {
+                $selected = (string)$modelID;
+            } else {
+                $selected = 'none';
+            }
         }
         // A value the page sends back is auto, none or a model id, and the
         // model is the choice of the person, so this is not one column. The
@@ -6722,14 +7201,26 @@ class HostManagement extends FOGPage
      */
     private function _setHardwareModel($choice)
     {
+        $this->_setHardwareModelOn($this->obj, $choice);
+    }
+    /**
+     * Sets the hardware model on a host from a form choice.
+     *
+     * @param Host   $host   The host.
+     * @param string $choice auto, none or a model id
+     *
+     * @return void
+     */
+    private function _setHardwareModelOn(Host $host, $choice)
+    {
         if ('auto' === $choice) {
-            $this->obj
+            $host
                 ->set('hardwareModelID', '')
                 ->set('hardwareModelManual', 0);
             return;
         }
         if ('none' === $choice) {
-            $this->obj
+            $host
                 ->set('hardwareModelID', '')
                 ->set('hardwareModelManual', 1);
             return;
@@ -6745,7 +7236,7 @@ class HostManagement extends FOGPage
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
-        $this->obj
+        $host
             ->set('hardwareModelID', $id)
             ->set('hardwareModelManual', 1);
     }
@@ -6813,9 +7304,11 @@ class HostManagement extends FOGPage
                 _('Time'),
                 _('State'),
                 _('Task Type'),
-                _('Image')
+                _('Image'),
+                _('Message')
             ],
             [
+                [],
                 [],
                 [],
                 [],
@@ -6963,35 +7456,168 @@ class HostManagement extends FOGPage
     /**
      * Display the software the agent currently reports as installed.
      *
-     * Read only, and unlike Software Status above, not tied to anything an
-     * admin assigned (design 0006): every hostSoftware row currently open
-     * (hsRemovedAt IS NULL) for this host, whether or not FOG ever asked for
-     * it.
+     * The grid shows open inventory observations. Remove schedules an
+     * Absent assignment without changing the observation.
      *
      * @return void
      */
     public function hostInstalledSoftware()
     {
+        $columns = [
+            _('OS'),
+            _('Name'),
+            _('Version'),
+            _('Publisher'),
+            _('Source'),
+            _('Arch'),
+            _('Installed'),
+            _('First Seen'),
+            _('Last Seen')
+        ];
+        $canRemove = Authorization::can('host.edit') && Authorization::can('software.view');
+        if ($canRemove) {
+            $columns[] = _('Actions');
+        }
         $this->renderHistoryTab(
-            [
-                // OS first: each seat of a dual-boot host reports its own
-                // list, so the rows are told apart by it.
-                _('OS'),
-                _('Name'),
-                _('Version'),
-                _('Publisher'),
-                _('Source'),
-                _('Arch'),
-                _('Installed'),
-                _('First Seen'),
-                _('Last Seen')
-            ],
-            [
-                [], [], [], [], [], [], [], [], []
-            ],
+            $columns,
+            array_fill(0, count($columns), []),
             _('Installed Software'),
             'host-installed-software-table'
         );
+        if (!$canRemove) {
+            return;
+        }
+        $body = '<p id="installed-software-removal-item"></p>'
+            . '<p>' . \Initiator::e(_('Set this package to Absent for the host. The agent reports the result in Software Status.')) . '</p>'
+            . '<label for="installed-software-removal-package">'
+            . \Initiator::e(_('Software package')) . '</label>'
+            . '<select id="installed-software-removal-package" class="form-select" disabled'
+            . self::fogNoField() . '>'
+            . '<option value="">' . \Initiator::e(_('Select a software package')) . '</option></select>'
+            . '<p class="form-text" id="installed-software-removal-hint" role="status"'
+            . ' data-suggested="' . \Initiator::e(_('Previously selected for this inventory name.')) . '"'
+            . ' data-empty="' . \Initiator::e(_('No eligible software package is available.')) . '"></p>';
+        $buttons = self::makeButton(
+            'installed-software-removal-confirm',
+            _('Remove'),
+            'btn btn-danger float-end',
+            'type="button" disabled'
+        ) . self::makeButton(
+            'installed-software-removal-cancel',
+            _('Cancel'),
+            'btn btn-outline-secondary float-start',
+            'type="button" data-bs-dismiss="modal"'
+        );
+        echo self::makeModal(
+            'installed-software-removal',
+            \Initiator::e(_('Remove Installed Software')),
+            $body,
+            $buttons
+        );
+    }
+
+    /**
+     * Load the package picker from an open inventory row of the scoped host.
+     *
+     * @return void
+     */
+    public function getInstalledSoftwareRemoval()
+    {
+        $hostID = (int)filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+        $rowID = (int)filter_input(INPUT_GET, 'row', FILTER_VALIDATE_INT);
+        header('Content-Type: application/json');
+        if (!Authorization::can('host.edit')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to edit hosts.')])
+            );
+        }
+        if (!Authorization::can('software.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to view software packages.')])
+            );
+        }
+        Authorization::requirePageObjectScope('host', $hostID);
+        $code = HTTPResponseCodes::HTTP_SUCCESS;
+        try {
+            $observation = InstalledSoftwareRemoval::observation($hostID, $rowID);
+            $suggestion = InstalledSoftwareRemoval::suggestion($observation);
+            $choices = [];
+            foreach (Route::getList('software') as $row) {
+                $id = (int)$row->id;
+                if (in_array($row->backend, ['flatpak', 'snap'], true)
+                    || !Authorization::objectInScope('software', $id)
+                ) {
+                    continue;
+                }
+                $entry = new Software((array)$row);
+                $reason = InstalledSoftwareRemoval::refusal($entry, $observation);
+                $choices[] = [
+                    'id' => $id,
+                    'name' => (string)$row->name,
+                    'reason' => $reason,
+                    'suggested' => null === $reason && $id === $suggestion
+                ];
+            }
+            $body = ['choices' => $choices];
+        } catch (\DomainException $e) {
+            $code = (int)$e->getCode();
+            $body = ['error' => $e->getMessage()];
+        } catch (\Exception $e) {
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $body = ['error' => _('The software package picker could not be loaded.')];
+        }
+        $this->jsonSend($code, json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+
+    /**
+     * Refuse a request without the dispatcher's POST and CSRF checks.
+     *
+     * @return void
+     */
+    public function removeInstalledSoftware()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Set the selected software assignment to Absent and remember the choice.
+     *
+     * @return void
+     */
+    public function removeInstalledSoftwarePost()
+    {
+        $hostID = (int)filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+        $rowID = (int)filter_input(INPUT_POST, 'row', FILTER_VALIDATE_INT);
+        $softwareID = (int)filter_input(INPUT_POST, 'software', FILTER_VALIDATE_INT);
+        header('Content-Type: application/json');
+        if (!Authorization::can('software.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to view software packages.')])
+            );
+        }
+        if ($hostID < 1 || $rowID < 1 || $softwareID < 1) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Select an installed software record and a software package.')])
+            );
+        }
+        Authorization::requirePageObjectScope('host', $hostID);
+        Authorization::requirePageObjectScope('software', $softwareID);
+        $code = HTTPResponseCodes::HTTP_SUCCESS;
+        try {
+            InstalledSoftwareRemoval::remove($hostID, $rowID, $softwareID);
+            $body = ['msg' => _('Software removal scheduled.')];
+        } catch (\DomainException $e) {
+            $code = (int)$e->getCode();
+            $body = ['error' => $e->getMessage()];
+        } catch (\Exception $e) {
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $body = ['error' => _('The software removal could not be scheduled.')];
+        }
+        $this->jsonSend($code, json_encode($body));
     }
     /**
      * Display the host's Performance Test results.
@@ -7209,6 +7835,26 @@ class HostManagement extends FOGPage
         );
     }
     /**
+     * Dispatch anchor for the POST-only export ownership action.
+     *
+     * @return never
+     */
+    public function confirmorigin()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Confirms export ownership of the selected hosts.
+     *
+     * @return void
+     */
+    public function confirmoriginPost()
+    {
+        $this->confirmPeerExportOrigin();
+    }
+
+    /**
      * Edits an existing item.
      *
      * @return void
@@ -7263,6 +7909,7 @@ class HostManagement extends FOGPage
 
         $this->notes = [
             _('Host') => $this->obj->get('name'),
+            _('Export origin') => PeerExportOrigin::label('host', (int)$this->obj->get('id')),
             _('Primary MAC') => (string)$this->obj->get('mac'),
             _('Assigned Image') => $this->obj->getImageName(),
             _('Last Check-In') => $lastSpoke,
@@ -7768,8 +8415,8 @@ class HostManagement extends FOGPage
      * decision 10).
      *
      * It also carries the rest of what a single host's General tab can set:
-     * description, architecture, desired agent version and the Secure Boot
-     * enrollment record. The group page never pushed those, so ADR 0038 did
+     * description, site scope, architecture, desired agent version and the
+     * Secure Boot enrollment record. The group page never pushed those, so ADR 0038 did
      * not size them, and a setting you could change on one host had no bulk
      * path at all. The hostname is the one General field left out: it is
      * unique, so no single value fits two hosts.
@@ -7845,6 +8492,19 @@ class HostManagement extends FOGPage
                 'kind' => 'image',
                 'normalize' => static function ($value) {
                     return '' === $value ? null : $value;
+                },
+                'tab' => 'general'
+            ],
+            // A foreign key, so it clears to NULL: the host's address picks
+            // the site. The update() here skips Host::save(), so the save's
+            // check of the scope runs as the normalizer.
+            'sitescope' => [
+                'field' => 'siteScopeID',
+                'empty' => null,
+                'label' => _('Site scope'),
+                'kind' => 'sitescope',
+                'normalize' => static function ($value) {
+                    return Host::siteScopeResolve($value);
                 },
                 'tab' => 'general'
             ],
@@ -8359,6 +9019,8 @@ class HostManagement extends FOGPage
                 return Setting::buildExitSelector($name, '', true, $id);
             case 'arch':
                 return self::hostArchSelector($shared, $name, $id);
+            case 'sitescope':
+                return self::_siteScopeSelect('', $name, $id);
             case 'textarea':
                 return self::makeTextarea('form-control', $name, '', $id);
             case 'datetime':
@@ -8534,7 +9196,10 @@ class HostManagement extends FOGPage
         $hints = [];
         $shared = SharedHostValues::forHosts(
             $hostIDs,
-            $this->massEditColumnMap($core)
+            $this->massEditColumnMap($core),
+            array_keys(array_filter($core, static function ($spec) {
+                return !empty($spec['secret']);
+            }))
         );
         foreach ($core as $key => $spec) {
             if (!isset($shared[$key])) {
@@ -8640,6 +9305,26 @@ class HostManagement extends FOGPage
     ) {
         $labelClass = 'col-sm-3 col-form-label';
         $fields = [];
+        // The value control is enabled only while its action says SET, so the
+        // form shows "leave alone" as a gray box. The rule is on a wrapper: it
+        // disables every control inside, whatever a plugin puts there.
+        $cell = function ($key, array $spec, $value, $hint) {
+            return '<div class="row g-2">'
+                . '<div class="col-sm-4">'
+                . $this->massEditActionControl($key, $spec)
+                . '</div>'
+                . '<div class="col-sm-8">'
+                . '<div' . self::fieldWhen(
+                    [],
+                    [],
+                    [self::massEditControlId('action', $key) => [MassEdit::SET]]
+                ) . '>'
+                . $value
+                . '</div>'
+                . $hint
+                . '</div>'
+                . '</div>';
+        };
         foreach (array_merge($core, $rows) as $key => $spec) {
             $fields[$this->massEditTabFor($spec)][
                 self::makeLabel(
@@ -8647,15 +9332,12 @@ class HostManagement extends FOGPage
                     self::massEditControlId('value', $key),
                     $spec['label'] ?? $key
                 )
-            ] = '<div class="row g-2">'
-                . '<div class="col-sm-4">'
-                . $this->massEditActionControl($key, $spec)
-                . '</div>'
-                . '<div class="col-sm-8">'
-                . $this->massEditValueControl($key, $spec)
-                . ($hints[$key] ?? '')
-                . '</div>'
-                . '</div>';
+            ] = $cell(
+                $key,
+                $spec,
+                $this->massEditValueControl($key, $spec),
+                $hints[$key] ?? ''
+            );
         }
         foreach ($plugins as $key => $spec) {
             $fields['plugins'][
@@ -8664,15 +9346,12 @@ class HostManagement extends FOGPage
                     self::massEditControlId('value', $key),
                     $spec['label'] ?? $key
                 )
-            ] = '<div class="row g-2">'
-                . '<div class="col-sm-4">'
-                . $this->massEditActionControl($key, $spec)
-                . '</div>'
-                . '<div class="col-sm-8">'
-                . ($spec['input'] ?? '')
-                . ($spec['hint'] ?? '')
-                . '</div>'
-                . '</div>';
+            ] = $cell(
+                $key,
+                $spec,
+                $spec['input'] ?? '',
+                $spec['hint'] ?? ''
+            );
         }
 
         // A tab with nothing on it is not drawn -- Plugins is the one that is
@@ -8938,7 +9617,7 @@ class HostManagement extends FOGPage
             if (!empty($updates['imageID'])) {
                 $updates['imageID'] = (int)$updates['imageID'];
                 if (Image::isNewFor($updates['imageID'], $hosts)) {
-                    Authorization::requirePageObjectScope('image', $updates['imageID']);
+                    WimEdition::requirePageMayGive($updates['imageID']);
                 }
             }
             $affected = 0;
@@ -9271,6 +9950,288 @@ class HostManagement extends FOGPage
         $this->jsonSend($code, $msg);
     }
     /**
+     * The model choice select of the bulk actions (#3205).
+     *
+     * The values are the ones the Inventory tab uses: auto, none or a model
+     * id. The Hosts With No Model page offers no Automatic, because every
+     * host on it is Automatic already.
+     *
+     * @param string $id       The element id.
+     * @param bool   $withAuto Offer Automatic.
+     *
+     * @return string
+     */
+    public static function bulkModelSelect($id, $withAuto = true)
+    {
+        $names = (array)HardwareModelAssignment::catalog()['models'];
+        asort($names, SORT_NATURAL | SORT_FLAG_CASE);
+        $html = '<select class="form-control" id="' . \Initiator::e($id)
+            . '" name="hardwaremodel">'
+            . '<option value="">' . \Initiator::e(_('Choose a model'))
+            . '</option>';
+        if ($withAuto) {
+            $html .= '<option value="auto">' . \Initiator::e(_('Automatic'))
+                . '</option>';
+        }
+        $html .= '<option value="none">' . \Initiator::e(_('None'))
+            . '</option>';
+        foreach ($names as $modelID => $name) {
+            $html .= '<option value="' . (int)$modelID . '">'
+                . \Initiator::e($name) . '</option>';
+        }
+        return $html . '</select>';
+    }
+    /**
+     * The Set hardware model button and its modal for the host list (#3205).
+     * Drawn only for a holder of host.edit, the verb the write needs.
+     *
+     * @return array ['button' => string, 'modal' => string]
+     */
+    public function hardwareModelActions()
+    {
+        if (!Authorization::can('host.edit')) {
+            return ['button' => '', 'modal' => ''];
+        }
+        $button = self::makeButton(
+            'setHardwareModel',
+            _('Set hardware model'),
+            'btn btn-secondary float-start'
+        );
+        $modal = self::makeModal(
+            'setHardwareModelModal',
+            '<h4 class="card-title">' . _('Set hardware model')
+            . '<span class="hwm-host-count"></span></h4>',
+            '<p>' . _(
+                'The model is set on every selected host as a manual '
+                . 'choice, so the rules do not change it. Automatic hands '
+                . 'the hosts back to the rules.'
+            ) . '</p>'
+            . self::bulkModelSelect('setHardwareModelChoice'),
+            self::makeButton(
+                'setHardwareModelClose',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'setHardwareModelSend',
+                _('Set model'),
+                'btn btn-primary float-end'
+            ),
+            '',
+            'secondary'
+        );
+        return ['button' => $button, 'modal' => $modal];
+    }
+    /**
+     * Sets the hardware model of the selected hosts (#3205).
+     *
+     * The permission is the one a single Host edit needs: this sub is a POST
+     * with no verb prefix, so Authorization::resolvePagePermission() gives
+     * host.edit, and the handler asks for it again. The scope is the one a
+     * single edit meets: Authorization::requirePageObjectScopeMass() asks
+     * objectInScope('host', id) for every id, and one id out of scope ends
+     * the request with a 403 before anything is written.
+     *
+     * All or nothing. A malformed id, a host that does not exist and a model
+     * that does not exist each refuse the whole request; the write is one
+     * UPDATE inside a transaction that locks the rows first. Two requests at
+     * once end with the later one's value on every host, never a mix per
+     * host.
+     *
+     * The choice is a manual one (auto, none or a model id), the same as the
+     * Inventory tab: a model or none sets the Manual flag, auto clears both.
+     *
+     * @return void
+     */
+    public function setHardwareModel()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('Set Hardware Model Fail');
+        $fail = function ($code, $text) use ($title) {
+            $this->jsonSend(
+                $code,
+                json_encode(['error' => $text, 'title' => $title])
+            );
+        };
+        if ('POST' !== ($_SERVER['REQUEST_METHOD'] ?? '')) {
+            $fail(HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED, _('POST only'));
+        }
+        if (Authorization::refuses('host.edit')) {
+            $fail(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                _('You do not have permission to perform this action.')
+            );
+        }
+        $items = filter_input_array(
+            INPUT_POST,
+            ['hosts' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        );
+        $ids = [];
+        foreach ((array)($items['hosts'] ?? []) as $raw) {
+            $id = is_scalar($raw)
+                ? filter_var(
+                    (string)$raw,
+                    FILTER_VALIDATE_INT,
+                    ['options' => ['min_range' => 1]]
+                )
+                : false;
+            if (false === $id) {
+                $fail(
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    _('A selected host id is not valid.')
+                );
+            }
+            $ids[$id] = $id;
+        }
+        $ids = array_values($ids);
+        if (!count($ids)) {
+            $fail(HTTPResponseCodes::HTTP_BAD_REQUEST, _('No hosts are selected'));
+        }
+        // Every id, the way a single Host edit is bounded. Ends the request
+        // with a 403 for the first id out of scope; nothing is written.
+        Authorization::requirePageObjectScopeMass('host', $ids);
+        $choice = (string)filter_input(INPUT_POST, 'hardwaremodel');
+        if ('auto' === $choice) {
+            $model = null;
+            $manual = 0;
+        } elseif ('none' === $choice) {
+            $model = null;
+            $manual = 1;
+        } else {
+            $model = filter_var(
+                $choice,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            $manual = 1;
+            if (false === $model) {
+                $fail(
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    _('The hardware model does not exist.')
+                );
+            }
+        }
+        $db = self::$DB->link();
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $db->beginTransaction();
+        try {
+            // The locking read also gives the current pair, so the changed
+            // set is computed from rows no other request can change before
+            // the commit. A separate plain read would use the snapshot of the
+            // transaction and miss a write that a concurrent request
+            // committed while this one waited.
+            //
+            // It is the FIRST statement of the transaction, before any plain
+            // read. A plain read starts the snapshot, and MariaDB 11.6+
+            // (innodb_snapshot_isolation=ON by default) then refuses a
+            // locking read of a row committed after that snapshot with error
+            // 1020, "Record has changed since last read". With the model check
+            // first, the second of two requests at once answered 500.
+            $q = $db->prepare(
+                'SELECT `hostID`, `hostName`, `hostHardwareModelID`, '
+                . '`hostHardwareModelManual` FROM `hosts` WHERE `hostID` IN ('
+                . $marks . ') ORDER BY `hostID` FOR UPDATE'
+            );
+            $q->execute($ids);
+            $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
+            $q->closeCursor();
+            if (null !== $model) {
+                $q = $db->prepare(
+                    'SELECT COUNT(*) FROM `hardwareModels` WHERE `hwmID` = ?'
+                );
+                $q->execute([$model]);
+                $found = (int)$q->fetchColumn();
+                $q->closeCursor();
+                if (!$found) {
+                    throw new \InvalidArgumentException(
+                        _('The hardware model does not exist.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+            }
+            if (count($rows) !== count($ids)) {
+                throw new \InvalidArgumentException(
+                    _('A selected host does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $hosts = [];
+            $changed = [];
+            foreach ($rows as $row) {
+                $hostID = (int)$row['hostID'];
+                $hosts[$hostID] = $row['hostName'];
+                $held = null === $row['hostHardwareModelID']
+                    ? null
+                    : (int)$row['hostHardwareModelID'];
+                // Only the hosts whose pair changes are written and announced.
+                if ($held !== $model
+                    || (int)$row['hostHardwareModelManual'] !== $manual
+                ) {
+                    $changed[] = $hostID;
+                }
+            }
+            if (count($changed)) {
+                $q = $db->prepare(
+                    'UPDATE `hosts` SET `hostHardwareModelID` = ?, '
+                    . '`hostHardwareModelManual` = ? WHERE `hostID` IN ('
+                    . implode(',', array_fill(0, count($changed), '?')) . ')'
+                );
+                $q->execute(array_merge([$model, $manual], $changed));
+                $q->closeCursor();
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            try {
+                $db->rollBack();
+            } catch (\Throwable $ignored) {
+                // The server ended it already: the same end state.
+            }
+            $code = $e instanceof \InvalidArgumentException
+                ? (int)$e->getCode()
+                : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $fail(
+                $code,
+                $e instanceof \InvalidArgumentException
+                    ? $e->getMessage()
+                    : _('The hardware model was not set.')
+            );
+        }
+        if (count($changed)) {
+            EntityEvents::updatedMany(
+                'host',
+                $changed,
+                ['hardwareModelID', 'hardwareModelManual']
+            );
+            Audit::record(
+                [
+                    'type' => 'host.hardwaremodel',
+                    'subjectType' => 'host',
+                    'subjectLabel' => implode(
+                        ', ',
+                        array_intersect_key($hosts, array_flip($changed))
+                    ),
+                    'permission' => 'host.edit',
+                    'affectedCount' => count($changed),
+                    'renderable' => 1
+                ]
+            );
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            json_encode(
+                [
+                    'msg' => sprintf(
+                        _('Hardware model set on %d host(s).'),
+                        count($ids)
+                    ),
+                    'title' => _('Set Hardware Model Success')
+                ]
+            )
+        );
+    }
+    /**
      * Presents the groups list table.
      *
      * @return void
@@ -9479,7 +10440,11 @@ class HostManagement extends FOGPage
      */
     private static function _pendingRows($class)
     {
-        Route::listem($class, ['pending' => 1]);
+        if ('host' === $class) {
+            Route::listemGrid($class, ['pending' => 1]);
+        } else {
+            Route::listem($class, ['pending' => 1]);
+        }
         $listed = json_decode((string)Route::getData());
         if (is_object($listed)) {
             $listed->recordsTotal = Route::getVisibleCount($class, ['pending' => 1]);
@@ -9627,7 +10592,7 @@ class HostManagement extends FOGPage
         $button = self::makeButton(
             'massEditSelected',
             _('Mass edit'),
-            'btn btn-secondary float-start ms-2'
+            'btn btn-secondary float-start'
         );
 
         $modal = self::makeModal(
@@ -9719,27 +10684,16 @@ class HostManagement extends FOGPage
             'btn btn-success'
         );
 
-        $modal = self::makeModal(
-            'queueTaskModal',
-            '<h4 class="card-title">'
-            . _('Queue task on selected hosts')
-            . '<span class="queue-task-name"></span></h4>',
+        $modal = self::queueTaskModal(
+            _('Queue task on selected hosts')
+            . '<span class="queue-task-name"></span>',
             '<div id="queue-task-picker">' . $accordion . '</div>'
             . '<div id="queue-task-form-holder"></div>',
             self::makeButton(
-                'queueTaskClose',
-                _('Cancel'),
-                'btn btn-outline-secondary float-start',
-                'data-bs-dismiss="modal"'
-            )
-            . self::makeButton(
                 'queueTaskSend',
                 _('Create'),
                 'btn btn-primary float-end d-none'
-            ),
-            '',
-            'success',
-            'modal-lg'
+            )
         );
 
         return [
@@ -9902,14 +10856,14 @@ class HostManagement extends FOGPage
         }
     }
     /**
-     * The one-click task types offered beside the grid's own controls.
+     * The one-click task buttons, for the actionbox below the rows (rule R2).
      *
-     * Data only -- the buttons themselves are built by the browser, because
-     * they live in the DataTables button bar under the search box and that
-     * bar does not exist until the grid initializes. What the server owns is
-     * the part the browser cannot know: which of the three types this
-     * install actually has, what each is called in the reader's language,
-     * which icon it carries, and whether the reader may task at all.
+     * They act on the ticked rows, so they sit with the other selection
+     * actions and not in a grid header. The server builds them, disabled:
+     * which of the three types this install actually has, what each is
+     * called in the reader's language, which icon it carries, and whether
+     * the reader may task at all are all known here. fog.host.list.js
+     * enables them by how many rows are ticked.
      *
      * Three types and no more. Deploy and Capture are the pair a single
      * host wants; Deploy and Multi-Cast are the pair a set of hosts wants.
@@ -9929,44 +10883,11 @@ class HostManagement extends FOGPage
     private function _quickTaskItems()
     {
         // ?node=host&sub=deployMulti resolves to host.task
-        // (Authorization::_subToAction maps the 'deploy' prefix), so a user
-        // without it would be shown three buttons that can only be refused.
-        if (!Authorization::can('host.task')) {
-            return '';
-        }
-
-        $items = '';
-        $types = [TaskType::DEPLOY, TaskType::CAPTURE, TaskType::MULTICAST];
-        foreach ($types as $typeId) {
-            $TaskType = new TaskType($typeId);
-            // A server whose taskTypes row was deleted simply loses that
-            // button, the same way the accordion loses the entry.
-            if (!$TaskType->isValid()) {
-                continue;
-            }
-            // Nor a type the role may not start (GH-1878).
-            if (!Authorization::canTaskType($typeId)) {
-                continue;
-            }
-            // get(), not ->prop. These are FOGController instances built
-            // by getClass(); the class has no __get, so a property read
-            // answers null and the whole span comes out blank -- which is
-            // exactly what the first cut of this did. The accordion above
-            // reads properties because ITS objects come from
-            // Route::getList(), which hands back plain decoded objects.
-            $items .= '<span class="quicktaskitem" '
-                . 'data-type="' . (int)$TaskType->get('id') . '" '
-                . 'data-access="' . \Initiator::e($TaskType->get('access'))
-                . '" '
-                . 'data-icon="' . \Initiator::e($TaskType->get('icon')) . '" '
-                . 'data-name="' . \Initiator::e($TaskType->get('name'))
-                . '"></span>';
-        }
-        if ('' === $items) {
-            return '';
-        }
-
-        return '<div id="quick-task-data" class="d-none">' . $items . '</div>';
+        // (Authorization::_subToAction maps the 'deploy' prefix).
+        return self::quickTaskButtons(
+            'host.task',
+            [TaskType::DEPLOY, TaskType::CAPTURE, TaskType::MULTICAST]
+        );
     }
     /**
      * The task options form for an ad-hoc selection of hosts.
@@ -10014,15 +10935,18 @@ class HostManagement extends FOGPage
             $this->title = $TaskType->get('name');
 
             $labelClass = 'col-sm-3 col-form-label';
-            $fields = $this->taskingOptionFields($type, $labelClass);
 
             // A Multi-Cast task carries one image for every selected host,
             // so the admin picks it, first in the form. The selection's
             // shared image is preselected; with none shared nothing is, and
             // the admin has to choose. The hosts keep their own assigned
-            // image either way. Deploy needs no choice: each host deploys
-            // its own image.
-            if ($TaskType->isMulticast()) {
+            // image either way. Unicast can offer an archived generation
+            // of the image the selected hosts share.
+            $defaultID = '';
+            // The hosts whose images decide the options; empty unless the
+            // form was sent every one of them.
+            $formHosts = [];
+            if ($TaskType->isMulticast() || $TaskType->isDeploy()) {
                 $selected = filter_input(
                     INPUT_GET,
                     'hosts',
@@ -10036,13 +10960,20 @@ class HostManagement extends FOGPage
                         )
                     )
                 );
-                $defaultID = $selected
-                    ? (GroupManagement::sharedMemberImageID($selected) ?: '')
-                    : '';
-                $imageSelect = (new ImageManager())->buildSelectBox(
-                    $defaultID,
-                    'image'
-                );
+                $inScope = $selected && !array_filter($selected, static function ($id): bool {
+                    return !Authorization::objectInScope('host', $id);
+                });
+                if ($selected && ($TaskType->isMulticast() || $inScope)) {
+                    $defaultID = GroupManagement::sharedMemberImageID($selected) ?: '';
+                }
+                // A large selection sends a sample of its ids.
+                if ($inScope && count($selected) === $count) {
+                    $formHosts = $selected;
+                }
+            }
+            $fields = $this->taskingOptionFields($type, $labelClass, $formHosts);
+            if ($TaskType->isMulticast()) {
+                $imageSelect = ImageManagement::multicastImageSelect($defaultID);
                 $fields = self::fastmerge(
                     [
                         self::makeLabel(
@@ -10063,6 +10994,10 @@ class HostManagement extends FOGPage
                     ],
                     $fields
                 );
+            } elseif ($TaskType->isDeploy() && '' !== $defaultID && Authorization::objectInScope('image', $defaultID)) {
+                $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
+                    = self::generationWhen(self::selectForm('archiveGeneration', self::archiveChoices($defaultID), 'current', true))
+                    . '<input type="hidden" name="archiveImageID" value="' . (int)$defaultID . '">';
             }
 
             $buttons = '';
@@ -10211,6 +11146,11 @@ class HostManagement extends FOGPage
             // tasktype.30 (#2457). Refused before any task is created.
             $firmwareFirst = $this->_assertFirmwareFirstAllowed('host');
             $this->assertSelectionTaskable($TaskType, count($hosts));
+            $generation = self::archiveGenerationFor(
+                self::requestParam('archiveGeneration', 'current'),
+                $TaskType->isDeploy() && !$TaskType->isMulticast()
+            );
+            $submittedCount = count($hosts);
 
             // Pending hosts cannot be tasked -- the same refusal the single
             // host path makes, applied to the selection.
@@ -10231,7 +11171,17 @@ class HostManagement extends FOGPage
             // picked one. Every other imaging task still drops the hosts
             // with no image.
             $imageID = 0;
-            if ($TaskType->isMulticast()) {
+            // The images of the hosts that a unicast imaging task uses.
+            $imageIDs = [];
+            if (null !== $generation) {
+                $imageID = (int)filter_input(INPUT_POST, 'archiveImageID', FILTER_VALIDATE_INT);
+                if ($imageID < 1 || count($hosts) !== $submittedCount
+                    || $imageID !== GroupManagement::sharedMemberImageID($hosts)
+                ) {
+                    throw new \Exception(_('All selected hosts must be registered and still share the selected image'));
+                }
+                Authorization::requirePageObjectScope('image', $imageID);
+            } elseif ($TaskType->isMulticast()) {
                 $imageID = (int)filter_input(INPUT_POST, 'image');
                 if ($imageID < 1) {
                     throw new \Exception(_('Select an image to deploy'));
@@ -10245,9 +11195,13 @@ class HostManagement extends FOGPage
                         continue;
                     }
                     $withImage[] = (int)$Host->id;
+                    $imageIDs[] = (int)$Host->imageID;
                 }
                 if (count($withImage) < 1) {
                     throw new \Exception(_('No hosts are assigned an image'));
+                }
+                if (WimEdition::isUnicastDeploy($TaskType)) {
+                    WimEdition::requirePageMayDeploy($imageIDs);
                 }
                 $hosts = $withImage;
             }
@@ -10324,38 +11278,51 @@ class HostManagement extends FOGPage
             // Opt-in for a capture: createImagePackage() cancels the hosts'
             // queued snapins once the task is certain, so the capture is not
             // refused over them (forum 18325).
-            $Selection->createImagePackage(
-                $tasktype,
-                sprintf('%s Task', $TaskType->get('name')),
-                $enableShutdown,
-                $enableDebug,
-                $enableSnapins,
-                true,
-                self::$FOGUser->get('name'),
-                $passreset,
-                false,
-                $wol,
-                false,
-                $snapinAbortOnFailure,
-                0,
-                0,
-                isset($_POST['cancelSnapins']),
-                $family,
-                $imageID,
-                [],
-                $leftOutIDs,
-                // The admin's answer to the 409 below: one multicast
-                // session for each storage group (#2313).
-                '1' === (string)filter_input(
-                    INPUT_POST,
-                    'splitByStorageGroup'
-                ),
-                // Asks, then re-posted with the storage group confirmation
-                // above.
-                $speedSplit,
-                $slowHostIDs,
-                $firmwareFirst
-            );
+            if (null !== $generation) {
+                Host::createArchivedBulkDeployments($hosts, $imageID, $generation, $tasktype, [
+                    'name' => sprintf('%s Task', $TaskType->get('name')),
+                    'username' => self::$FOGUser->get('name'),
+                    'shutdown' => $enableShutdown,
+                    'debug' => $enableDebug,
+                    'snapins' => $enableSnapins,
+                    'snapinAbort' => $snapinAbortOnFailure,
+                    'wol' => $wol,
+                    'firmwareFirst' => $firmwareFirst,
+                ]);
+            } else {
+                $Selection->createImagePackage(
+                    $tasktype,
+                    sprintf('%s Task', $TaskType->get('name')),
+                    $enableShutdown,
+                    $enableDebug,
+                    $enableSnapins,
+                    true,
+                    self::$FOGUser->get('name'),
+                    $passreset,
+                    false,
+                    $wol,
+                    false,
+                    $snapinAbortOnFailure,
+                    0,
+                    0,
+                    isset($_POST['cancelSnapins']),
+                    $family,
+                    $imageID,
+                    [],
+                    $leftOutIDs,
+                    // The admin's answer to the 409 below: one multicast
+                    // session for each storage group (#2313).
+                    '1' === (string)filter_input(
+                        INPUT_POST,
+                        'splitByStorageGroup'
+                    ),
+                    // Asks, then re-posted with the storage group confirmation
+                    // above.
+                    $speedSplit,
+                    $slowHostIDs,
+                    $firmwareFirst
+                );
+            }
 
             $code = HTTPResponseCodes::HTTP_CREATED;
             $hook = 'HOST_DEPLOY_SUCCESS';
@@ -10376,7 +11343,7 @@ class HostManagement extends FOGPage
                         count($hosts)
                     ),
                     'title' => _('Create Task Success')
-                ]
+                ] + WimReadiness::taskWarning($imageIDs, $TaskType->isCapture())
             );
         } catch (MulticastSplitRequired $e) {
             // The selection spans storage groups and nothing was created.
@@ -10399,6 +11366,9 @@ class HostManagement extends FOGPage
             // A write createImagePackage() could not make is a 500 (#3459).
             $error = self::taskFailureText($e, $serverFault);
             $code = self::failureCode($e, $serverFault);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [
@@ -10485,10 +11455,22 @@ class HostManagement extends FOGPage
             $labelClass = 'col-sm-3 col-form-label';
             // Shared with GroupManagement::deploy() and deployMulti(); the
             // three forms differ only in which hosts they apply to.
-            $fields = $this->taskingOptionFields($type, $labelClass);
+            $fields = $this->taskingOptionFields(
+                $type,
+                $labelClass,
+                [],
+                (int)$image->get('id')
+            );
             // #2419: a single-host unicast Deploy can let the person at the
-            // client choose the target disk. Not wrapped in hideFromDebug: a
-            // debug Deploy reads the disk through the same FOS path.
+            // client choose the target disk. Shown on a debug Deploy too: it
+            // reads the disk through the same FOS path.
+            if ($TaskType->isDeploy) {
+                $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
+                    = self::generationWhen($TaskType->isMulticast
+                        ? self::multicastArchiveSelect((int)$image->get('id'))
+                        : self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true))
+                    . '<input type="hidden" name="archiveImageID" value="' . (int)$image->get('id') . '">';
+            }
             if ($TaskType->isDeploy && !$TaskType->isMulticast) {
                 $fields = self::fastmerge(
                     $fields,
@@ -10508,7 +11490,13 @@ class HostManagement extends FOGPage
                             false,
                             -1,
                             -1,
-                            ''
+                            // Only an instant task takes a disk choice. A
+                            // ticked box stays on the screen and posts, so the
+                            // server refuses it instead of dropping it.
+                            self::fieldWhen([
+                                ['instant' => ['checked']],
+                                ['diskselect' => ['checked']]
+                            ])
                         )
                     ]
                 );
@@ -10564,6 +11552,69 @@ class HostManagement extends FOGPage
         }
         $this->jsonSend($code, $msg);
     }
+    /**
+     * The generations a host form offers.
+     *
+     * @param int $imageID The host's image.
+     *
+     * @return array<string, string> Available Web generation selections.
+     */
+    private static function archiveChoices(int $imageID): array
+    {
+        $choices = ['current' => _('Current')];
+        foreach ((new ImageArchiveManager())->deploymentChoices($imageID) as $generation => $recorded) {
+            $choices['archive:' . $generation] = ImageArchiveManager::generationLabel($generation, $recorded);
+        }
+        return $choices;
+    }
+
+    /**
+     * The generation select of a host's Multi-Cast form.
+     *
+     * @param int $imageID The host's image.
+     *
+     * @return string
+     */
+    private static function multicastArchiveSelect(int $imageID): string
+    {
+        $choices = ['current' => _('Current')];
+        $sizes = (new ImageManifestFileManager())->generationSizes([$imageID])[$imageID] ?? [];
+        $disabled = [];
+        foreach ((new ImageArchiveManager())->deploymentChoices($imageID) as $generation => $recorded) {
+            $value = 'archive:' . $generation;
+            $option = ImageArchiveManager::multicastOption($generation, $recorded, $sizes[$generation] ?? null);
+            $choices[$value] = $option['label'];
+            if ($option['disabled']) {
+                $disabled['value="' . $value . '"'] = 'value="' . $value . '" disabled';
+            }
+        }
+        return strtr(self::selectForm('archiveGeneration', $choices, 'current', true), $disabled);
+    }
+
+    /**
+     * Read the Web form's explicit archived selection.
+     *
+     * @param mixed $choice Submitted form value.
+     * @param bool $instantUnicast Whether this task can select an archive.
+     * @param bool $instantMulticast Whether it is a multicast that can.
+     * @return int|null The generation, or null for Current.
+     */
+    public static function archiveGenerationFor($choice, bool $instantUnicast, bool $instantMulticast = false): ?int
+    {
+        if ('' === $choice || 'current' === $choice) {
+            return null;
+        }
+        if (($instantUnicast || $instantMulticast) && is_string($choice) && preg_match('/^archive:(0|[1-9][0-9]{0,9})$/D', $choice, $match)) {
+            $generation = filter_var($match[1], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]);
+            if (false !== $generation) {
+                return $generation;
+            }
+        }
+        throw new \Exception($instantMulticast
+            ? _('Select a valid archived generation for multicast')
+            : _('Select a valid archive generation for an instant unicast deploy'));
+    }
+
     /**
      * Actually creates the tasking.
      *
@@ -10680,6 +11731,24 @@ class HostManagement extends FOGPage
                 'month' => $month,
                 'dow' => $dow
             ] = $this->validateScheduleType();
+            $archiveGeneration = self::archiveGenerationFor(
+                self::requestParam('archiveGeneration', 'current'),
+                $TaskType->isDeploy && !$TaskType->isMulticast && 'instant' === $scheduleType,
+                $TaskType->isMulticast && 'instant' === $scheduleType
+            );
+            // The generation belongs to the image the form showed. The host
+            // can have another image by now.
+            if (null !== $archiveGeneration
+                && (int)filter_input(INPUT_POST, 'archiveImageID', FILTER_VALIDATE_INT)
+                    !== (int)$this->obj->get('imageID')
+            ) {
+                throw new \Exception(_('The host no longer uses the selected image'));
+            }
+            // Picking an old generation names the image, so it is checked as
+            // on the host list and in the API. The current one is not.
+            if (null !== $archiveGeneration) {
+                Authorization::requirePageObjectScope('image', (int)$this->obj->get('imageID'));
+            }
             if ($diskSelect && $scheduleType != 'instant') {
                 throw new \Exception(
                     _('Choosing the target disk at the client needs an instant task')
@@ -10711,11 +11780,14 @@ class HostManagement extends FOGPage
                 if ($TaskType->isCapture) {
                     $Image->assertCapturable();
                 }
+                if ($TaskType->isDeploy && !$TaskType->isMulticast) {
+                    WimEdition::requirePageMayDeploy([(int)$Image->get('id')]);
+                }
             }
 
             // Actually create tasking
             if ($scheduleType == 'instant') {
-                $this->obj->createImagePackage(
+                $createTask = fn () => $this->obj->createImagePackage(
                     $TaskType,
                     $taskName,
                     $enableShutdown,
@@ -10735,8 +11807,14 @@ class HostManagement extends FOGPage
                     0,
                     0,
                     $diskSelect,
-                    $firmwareFirst
+                    $firmwareFirst,
+                    $archiveGeneration
                 );
+                if (null !== $archiveGeneration && $TaskType->isMulticast) {
+                    $this->obj->createArchivedMulticast($createTask, (bool)$wol);
+                } else {
+                    $createTask();
+                }
             } else {
                 $ScheduledTask = (new ScheduledTask())
                     ->set('taskTypeID', $TaskType->id)
@@ -10777,22 +11855,26 @@ class HostManagement extends FOGPage
                 [
                     'msg' => _('Create tasking succeeded'),
                     'title' => _('Create Task Success')
-                ]
-            );
-        } catch (\Exception $e) {
-            // 403 for a task type the role may not start.
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $serverFault ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                ] + WimReadiness::taskWarning(
+                    // An archived generation is Partclone and runs in FOS.
+                    $TaskType->isImagingTask && null === $archiveGeneration
+                        ? [(int)$this->obj->get('imageID')]
+                        : [],
+                    (bool)$TaskType->isCapture
                 )
             );
+        } catch (\Exception $e) {
+            // Before the status: a server fault sets $serverFault here.
+            $error = self::taskFailureText($e, $serverFault);
+            // 403 for a task type the role may not start.
+            $code = self::failureCode($e, $serverFault);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Create Task Fail')
                 ]
             );
