@@ -10,6 +10,7 @@
 #   - the parts together are the whole list, with no test twice;
 #   - a new test, one that tests/timings.txt does not name, is in a part;
 #   - a part that fails makes the run fail, and a wrong part is refused;
+#   - a run with no test fails, in parts and in one piece;
 #   - the serial chains have about the same length.
 #
 # Exit status 0 = pass, 1 = fail.
@@ -61,6 +62,12 @@ for wrong in 0/2 3/2 2 a/2 1/ /2 1/2/3 1/0; do
 done
 out=$(FOG_TEST_PART=2/2 sh "$work/run-all.sh" "$work/a.test.sh" 2>&1)
 is "$?" 1 "a part with no test is an error"
+# The list comes from awk. When awk fails, the list is empty.
+mkdir "$work/bin"
+printf '#!/bin/sh\nexit 1\n' > "$work/bin/awk"
+chmod +x "$work/bin/awk"
+out=$(PATH="$work/bin:$PATH" sh "$work/run-all.sh" 2>&1)
+is "$? $out" "1 run-all: part 1/1 has no tests" "a run in one piece with no test is an error"
 
 echo 'echo broken; exit 3' > "$work/f.test.sh"
 codes=

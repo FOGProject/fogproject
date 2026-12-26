@@ -182,8 +182,8 @@ if [ "${FOG_TEST_LIST:-}" = 1 ]; then
     [ -z "$all" ] || printf '%s\n' "$all"
     exit 0
 fi
-# A part with no test is a wrong split, not a pass.
-if [ -z "$all" ] && [ "$part" != 1/1 ]; then
+# No test at all is a wrong split or a broken list, not a pass.
+if [ -z "$all" ]; then
     echo "run-all: part $part has no tests" >&2
     exit 1
 fi
