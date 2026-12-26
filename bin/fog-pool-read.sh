@@ -115,11 +115,12 @@ hasMarks() {
 # One job: the facts of folder $path, line $n, in one printf. It runs as a
 # process of its own, so the kernel can block it and nothing else.
 job() {
-    local n="$1" path="$2" out="" real="" size=""
+    local n="$1" path="$2" out="" real="" mount="" size=""
     # A folder on a dead disk can block a job for good. Its arguments show it to
     # the next request, so there is never a second one that waits for that disk.
     while earlierJob "$path"; do
-        if [[ $SECONDS -ge $((LIMIT - 1)) ]]; then
+        # Well before the parent stops to wait, so that it gets this line.
+        if [[ $SECONDS -ge $((LIMIT - 2)) ]]; then
             printf '%s\thung\tyes\n' "$n"
             return
         fi
@@ -131,15 +132,17 @@ job() {
         printf '%s' "$out"
         return
     fi
+    # A path that is a file has the same answer as one that is not there.
     if [[ -d $path ]]; then
         real=$(realpath -- "$path")
+        mount=$(mountOf "$path")
         read -r size < <(df -B1 --output=size,used,avail -- "$path" | tail -n 1 | tr -s ' ')
     fi
     add realpath "$real"
-    add mount "$(mountOf "$path")"
+    add mount "$mount"
     add size "$size"
-    add owned "$(yesNo test -O "$path")"
-    add writable "$(yesNo test -w "$path")"
+    add owned "$(yesNo test -d "$path" -a -O "$path")"
+    add writable "$(yesNo test -d "$path" -a -w "$path")"
     add dev "$(yesNo isPlainDev "$path")"
     add marks "$(yesNo hasMarks "$path")"
     if [[ -r /var/lib/nfs/etab ]]; then

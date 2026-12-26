@@ -96,21 +96,30 @@ final class NodeSshHostKeys extends FOGBase
     /**
      * Stores the host keys of one machine.
      *
-     * @param int[] $nodes The node records of its approved key.
-     * @param mixed $keys  The list as sent (see parse()).
+     * The write names the node key again. An admin can approve another one after
+     * the request was checked, and the machine of the old key must not store then.
      *
-     * @return bool false when the list is refused
+     * @param int[]  $nodes       The node records of its approved key.
+     * @param string $fingerprint The fingerprint of that key.
+     * @param mixed  $keys        The list as sent (see parse()).
+     *
+     * @return bool false when nothing is stored
      */
-    public static function store(array $nodes, $keys): bool
+    public static function store(array $nodes, string $fingerprint, $keys): bool
     {
         $text = self::parse($keys);
         if (null === $text || count($nodes) < 1) {
             return false;
         }
-        return self::$DB->link()->prepare(
-            'UPDATE `nodeIdentities` SET `niSshHostKeys` = ?'
-            . ' WHERE `niNodeID` IN (' . implode(',', array_fill(0, count($nodes), '?')) . ')'
-        )->execute(array_merge([$text], array_values($nodes)));
+        $where = ' WHERE `niNodeID` IN (' . implode(',', array_fill(0, count($nodes), '?')) . ')'
+            . ' AND `niFingerprint` = ?';
+        $bind = array_merge(array_values($nodes), [$fingerprint]);
+        $link = self::$DB->link();
+        $link->prepare('UPDATE `nodeIdentities` SET `niSshHostKeys` = ?' . $where)->execute(array_merge([$text], $bind));
+        // The count of the UPDATE is 0 when the same keys are there already.
+        $st = $link->prepare('SELECT COUNT(*) FROM `nodeIdentities`' . $where);
+        $st->execute($bind);
+        return (int)$st->fetchColumn() > 0;
     }
 
     /**

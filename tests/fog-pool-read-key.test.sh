@@ -49,7 +49,7 @@ SVC_user="$me" apacheuser="$me" ipaddress=127.0.0.1
 fogprogramdir="$WORK/opt fog"
 home="$WORK/home"
 auth="$home/.ssh/authorized_keys"
-mkdir -p "$home" "$WORK/sshbin" "$WORK/empty" "$fogprogramdir/bin"
+mkdir -p "$home" "$WORK/sshbin" "$fogprogramdir/bin"
 # Not $home: the functions have a local of that name.
 getent() { echo "$me:x:1000:1000::$WORK/home:/bin/sh"; }
 # Both need root. Each call is written down.
@@ -58,8 +58,7 @@ chown() { echo "chown $*" >>"$WORK/calls"; }
 # An sshd that answers -T only.
 cat >"$WORK/sshbin/sshd" <<STUB
 #!/bin/bash
-[[ -f "$WORK/sshd-T" ]] || exit 1
-cat "$WORK/sshd-T"
+cat "$WORK/sshd-T" && [[ ! -e "$WORK/sshd-fails" ]]
 STUB
 chmod +x "$WORK/sshbin/sshd"
 realPath="$PATH"
@@ -101,6 +100,9 @@ ssh-keygen -q -t ecdsa -b 256 -N '' -C x -f "$WORK/new" && new=$(awk '{ print $1
 printf '%s an open line of the same key\nrestrict,command="/old/bin/fog-pool-read" ecdsa-sha2-nistp256 AAAA x\n' "$new" >>"$auth"
 run _authorizePoolReadKey "$new"
 is "$(poolLines) $(grep -c "${new#* }" "$auth") $(wc -l <"$auth")" "1 1 4" "a new key takes the place of the old line, and of every line with that key"
+echo 'ssh-ed25519 AAAA backup for fog-pool-read' >>"$auth"
+run _authorizePoolReadKey "$new"
+is "$(grep -c '^ssh-ed25519 AAAA backup for fog-pool-read$' "$auth") $(poolLines)" "1 2" "a line of an admin that only ends in our name stays"
 good=$(cat "$auth")
 for k in "" "$new x" "$new"$'\n'"ssh-rsa AAAA" "command=\"sh\" $new" "ssh-rsa AAAAB3" 'ecdsa-sha2-nistp256 AA"A' "ecdsa-sha2-nistp256  AAAA"; do
     run _authorizePoolReadKey "$k"
@@ -136,11 +138,20 @@ sshdOK; echo 'forcecommand none' >>"$WORK/sshd-T"
 quiet "no ForceCommand: no warning"
 sshdOK; echo 'forcecommand internal-sftp' >>"$WORK/sshd-T"
 says "ForceCommand" "a ForceCommand, which wins over the line: one warning"
-is "$(cat "$auth")" "$(grep -v fog-pool-read <<<"$good")" "and the line goes"
-rm "$WORK/sshd-T"
-says "cannot be read" "no answer of sshd -T: one warning"
+without=$(grep -v '/bin/fog-pool-read"' <<<"$good")
+is "$(cat "$auth")" "$without" "and the line goes"
+_asSvc() { return 1; }
+printf '%s\n' "$good" >"$auth"
+says "is still in $auth" "a line that cannot go: the warning names the file"
+_asSvc() { "$@"; }
+for how in "rm $WORK/sshd-T" ": >$WORK/sshd-T" "touch $WORK/sshd-fails"; do
+    sshdOK; printf '%s\n' "$good" >"$auth"
+    eval "$how"
+    says "settings of sshd could not be read" "sshd -T fails or is empty (${how%% *}): one warning"
+    is "$(cat "$auth")" "$without" "and the line goes"
+done
+rm "$WORK/sshd-fails"
 sshdOK
-mkdir "$WORK/nokeygen"
 mv "$WORK/keys" "$WORK/keys.away"
 ssh-keygen() { return 127; }
 run _setupPoolReadKey
@@ -196,37 +207,52 @@ printf '%s\n' "$have" >"$auth"
 run _fetchFogSshKey
 is "$rc $(warnings) $(cat "$auth")" "0 0 $have" "a refusal of the main server changes nothing, and gives its own reason only"
 unset -f curl
-# node_creds.php ended with status 3: the credentials came, the host keys did not go.
+# node_creds.php ended with status 3 to 5: the credentials came, the host keys did not go.
 _nodeCertPhp() { echo "$WORK/php3"; }
 _rootCodeScript() { echo x; }
 printf '#!/bin/sh\nexit $(cat "%s/st")\n' "$WORK" >"$WORK/php3"; chmod +x "$WORK/php3"
-echo 3 >"$WORK/st"; run _fetchNodeCreds
-is "$rc $(warnings)" "0 1" "host keys that were not taken: one warning"
+for c in "3 were not stored there" "4 this node has no readable SSH host keys" "5 it is not ready for that. Update it"; do
+    echo "${c%% *}" >"$WORK/st"; run _fetchNodeCreds
+    [[ "$rc $(warnings)" == "0 1" && $out == *"${c#* }"* ]] && ok "status ${c%% *}: one warning, '${c#* }'" || bad "status $c (rc=$rc out='$out')"
+done
 echo 1 >"$WORK/st"; run _fetchNodeCreds
 is "$rc $(warnings)" "1 0" "credentials that did not come: the installer says so, as before"
-run eval 'echo 3 >"$WORK/st"; _fetchNodeCreds; _warnPoolRead "it sent no key"'
+run eval 'echo 5 >"$WORK/st"; _fetchNodeCreds; _installPoolReadKey 00 "{}"'
 is "$(warnings)" 1 "an old main server gives one warning, not two"
+run eval 'echo 4 >"$WORK/st"; _fetchNodeCreds; _installPoolReadKey 00 "{\"poolKey\":\"x\",\"poolHmac\":\"y\"}"'
+is "$(warnings)" 2 "two different reasons are both on the screen"
 
 echo "the files of the repository:"
 grep -q 'poolkey\\n' "$REPO/packages/web/service/nodesshkey.php" && ok "nodesshkey.php signs with the same first word" || bad "nodesshkey.php signs with another word"
 ! grep -rl 'fog_pool_read_key' "$REPO/packages/web" --include='*.php' | grep -v 'service/nodesshkey.php' >"$WORK/users" \
     && ok "no other PHP file names the key, FOGSSH neither" || bad "the key is named in $(cat "$WORK/users")"
-body=$(sed -n '/^installUtilities() {/,/^}/p' "$REPO/lib/common/functions.sh")
-[[ $body == *'chown root:root "$fogprogramdir/bin"'* && $body == *'chmod go-w "$fogprogramdir/bin"'* \
-    && $body == *'install -o root -g root -m 0755 "$workingdir/../bin/fog-pool-read.sh"'* ]] \
-    && ok "root owns the script and its folder, and only root can write them" || bad "the script or its folder is not closed"
+[[ $(declare -f installUtilities | grep -c '^ *_installPoolReadScript;\?$') -eq 1 ]] && ok "installUtilities installs the script" || bad "installUtilities does not install the script"
+workingdir="$REPO/bin"
+: >"$WORK/calls"
+install() { echo "install $*" >>"$WORK/calls"; cp "$REPO/bin/fog-pool-read.sh" "${*: -1}"; }
+chmod 777 "$fogprogramdir/bin"
+run _installPoolReadScript
+is "$rc [$out] $(stat -c %a "$fogprogramdir/bin")" "0 [] 755" "only root can write the folder of the script"
+is "$(cat "$WORK/calls")" "chown root:root $fogprogramdir/bin"$'\n'"install -o root -g root -m 0755 $workingdir/../bin/fog-pool-read.sh $fogprogramdir/bin/fog-pool-read" "root owns the folder and the script"
+install() { return 1; }
+run _installPoolReadScript
+is "$rc $(warnings) $(ls "$fogprogramdir/bin")" "0 1 " "a script that cannot be installed: one warning, and none is left"
+unset -f install
 [[ $(grep -c '^ *_setupPoolReadKey$' "$REPO/bin/installfog.sh") -eq 1 ]] && ok "the main install makes the key" || bad "the main install does not make the key"
-[[ $(grep -c 'php-bcmath bc openssh-clients"' "$REPO/lib/common/functions.sh") -eq 2 ]] && ok "an upgrade of the RHEL family gets openssh-clients" || bad "openssh-clients is missing"
 
 echo "uninstall:"
 printf '%s\n' "$have" >"$auth"
 touch "$fogprogramdir/bin/fog-pool-read"
 is "$(_poolReadKeysFile)" "$auth" "the plan names the file"
+_asSvc() { return 1; }
 _removePoolRead
-is "$? $(cat "$auth")" "0 ssh-rsa AAAAother me@pc"$'\n'"$main" "the line goes, and the others stay"
-[[ ! -e $fogprogramdir/bin/fog-pool-read ]] && ok "the script goes" || bad "the script is still there"
+is "$? $poolReadLeft" "0 $auth" "a line that cannot go is no failure, and its file is named"
+[[ ! -e $fogprogramdir/bin/fog-pool-read ]] && ok "the script goes all the same" || bad "the script is still there"
+_asSvc() { "$@"; }
 _removePoolRead
-is "$? $(_poolReadKeysFile)" "0 " "a second time is no failure"
+is "$?$poolReadLeft $(cat "$auth")" "0 ssh-rsa AAAAother me@pc"$'\n'"$main" "the line goes, and the others stay"
+_removePoolRead
+is "$?$poolReadLeft $(_poolReadKeysFile)" "0 " "a second time is no failure"
 
 # --- A real sshd ----------------------------------------------------------------
 echo "a real sshd:"

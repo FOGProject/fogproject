@@ -10,7 +10,10 @@
  *  - a pending key, an unknown key, a wrong signature and a report that names
  *    the record of another node change nothing;
  *  - one wrong host key, 9 keys or more than 8 KB refuse the whole list;
- *  - the approval of another node key empties the column;
+ *  - the approval of another node key empties the column, also while a report of
+ *    the old key runs;
+ *  - maintenance/node_creds.php sends that report, and each failure has its own
+ *    exit status;
  *  - a storage node reads no host key through its view of the table;
  *  - nodesshkey.php signs poolKey with its own first word, sends no comment and
  *    no private key, and answers 403 to an address that is not registered;
@@ -41,6 +44,7 @@ use FOG\Db\NodeReadSchema;
 use FOG\Net\NodeIdentity;
 use FOG\Net\NodeReportEndpoint;
 use FOG\Net\NodeSshHostKeys;
+use FOG\Service\DbArchiveWrites;
 
 $pdo = nodeReportRigOpen('hostkeys');
 $t = new FogChecks();
@@ -134,6 +138,40 @@ $r = nshkSend($keys['A'], $mine);
 $t->check('the old key stores nothing any more', 'HTTP 401' === ($r['error'] ?? '') && null === nshkRows($pdo)[1]);
 $keys['A'] = $keys['new'];
 $t->check('the new key does', true === $report([$rsa])['ok'] && $rsa === nshkRows($pdo)[1]);
+$t->check('and may send the same keys again', true === $report([$rsa])['ok'] && $rsa === nshkRows($pdo)[1]);
+// An admin approves another key while the request of the old key still runs.
+$next = nodeReportRigKey($dir, 'next.key');
+NodeIdentity::enroll([1], $next[1]);
+$approves = new class ($next[2]) extends DbArchiveWrites {
+    /**
+     * @var string
+     */
+    private $_next;
+    /**
+     * @var bool
+     */
+    public $approved = false;
+    public function __construct(string $next)
+    {
+        $this->_next = $next;
+    }
+    public function stats(array $nodeIDs, array $stats)
+    {
+        $this->approved = NodeIdentity::approvePending(1, $this->_next);
+    }
+};
+$now = ++$GLOBALS['clock'];
+list($headers, $body) = nodeReportRigRequest($keys['A'][0], $keys['A'][2], NSHK_PATH, ['ops' => [
+    ['op' => 'stats', 'nodeIDs' => [1], 'chunks' => 1, 'bytes' => 1, 'logical' => 1, 'at' => 1],
+    ['op' => 'sshHostKeys', 'keys' => [$rsa]]
+]], $now);
+list($code, $out) = NodeReportEndpoint::handle($headers, 'POST', NSHK_PATH, $body, $now, $approves);
+$t->check(
+    'an approval inside the request of the old key: nothing is stored: ' . json_encode($out),
+    200 === $code && $approves->approved && true === $out['results'][0]['ok']
+        && false === $out['results'][1]['ok'] && null === nshkRows($pdo)[1]
+);
+$keys['A'] = $next;
 
 // ---- the form of the list -----------------------------------------------------
 $types = array_map('nshkKey', NodeSshHostKeys::TYPES);
@@ -179,6 +217,57 @@ $t->check(
     count($own) . ' host keys of this machine, each of a good form',
     count($own) < 1 || null !== NodeSshHostKeys::parse($own)
 );
+
+// ---- maintenance/node_creds.php -----------------------------------------------
+// A copy of the script beside stubs of what it calls. The report that it sends
+// goes to the real endpoint here.
+mkdir($dir . '/creds/maintenance', 0700, true);
+mkdir($dir . '/creds/commons');
+copy(dirname(__DIR__) . '/packages/web/maintenance/node_creds.php', $dir . '/creds/maintenance/node_creds.php');
+file_put_contents($dir . '/creds/commons/base.inc.php', '<?php
+namespace FOG\Service;
+class FOGService {
+    public static function onStorageNodeInstall() { return true; }
+}
+class NodeCredsCache {
+    public static function refresh($client, $now) { return getenv("NSHK_STATE"); }
+}
+class NodeReportClient {
+    public function __construct(array $nodeIDs) {}
+    public function send(array $ops) {
+        file_put_contents(getenv("NSHK_SENT"), json_encode($ops));
+        return json_decode(getenv("NSHK_ANSWER"), true);
+    }
+}
+namespace FOG\Net;
+class NodeSshHostKeys {
+    public static function ofThisMachine() { return json_decode(getenv("NSHK_KEYS"), true); }
+}
+');
+$creds = static function (array $hostKeys, $answer, string $state = 'ok') use ($dir): array {
+    @unlink($dir . '/sent');
+    $env = '';
+    foreach (['STATE' => $state, 'SENT' => $dir . '/sent', 'ANSWER' => json_encode($answer), 'KEYS' => json_encode($hostKeys)] as $k => $v) {
+        $env .= "NSHK_$k=" . escapeshellarg((string)$v) . ' ';
+    }
+    exec($env . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($dir . '/creds/maintenance/node_creds.php'), $out, $status);
+    return [$status, implode("\n", $out), json_decode((string)@file_get_contents($dir . '/sent'), true)];
+};
+list($status, $said, $sent) = $creds([$ed, $rsa], [['ok' => true]]);
+$t->check("node_creds.php reports the host keys (exit $status, $said)", 0 === $status && is_array($sent) && 1 === count($sent));
+$t->check('and the main server stores that report', true === nshkSend($keys['A'], $sent[0] ?? [])['ok'] && "$ed\n$rsa" === nshkRows($pdo)[1]);
+foreach ([
+    'no answer' => [3, null],
+    'a refusal' => [3, [['ok' => false, 'error' => 'refused']]],
+    'an old main server' => [5, [\FOG\Net\NodeReportOps::no('unknown operation')]],
+] as $label => list($want, $answer)) {
+    list($status, $said) = $creds([$ed], $answer);
+    $t->check("$label ends with status $want (got $status, $said)", $want === $status && '' !== $said);
+}
+list($status, $said, $sent) = $creds([], [['ok' => true]]);
+$t->check("no host key on this node: status 4, and nothing is sent (got $status, $said)", 4 === $status && null === $sent);
+list($status, , $sent) = $creds([$ed], [['ok' => true]], 'no answer');
+$t->check("no credentials: status 1, and nothing is sent (got $status)", 1 === $status && null === $sent);
 
 // ---- the view of a storage node -----------------------------------------------
 $t->check('the view of a storage node masks the column', NodeReadSchema::masked('nodeIdentities', 'niSshHostKeys'));

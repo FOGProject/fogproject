@@ -159,12 +159,13 @@ class NodeReportOps extends FOGBase
     /**
      * Runs one operation of this class.
      *
-     * @param array $op    The operation.
-     * @param int[] $nodes N.
+     * @param array  $op          The operation.
+     * @param int[]  $nodes       N.
+     * @param string $fingerprint The node key that signed the request.
      *
      * @return array|null The result, or null when the name is not one of ours
      */
-    public static function run(array $op, array $nodes): ?array
+    public static function run(array $op, array $nodes, string $fingerprint = ''): ?array
     {
         switch ((string)($op['op'] ?? '')) {
             case 'verify':
@@ -223,7 +224,8 @@ class NodeReportOps extends FOGBase
             case 'syncNow':
                 return self::_syncNow($op, $nodes);
             case 'sshHostKeys':
-                return self::_only($op, ['op', 'keys']) && NodeSshHostKeys::store($nodes, $op['keys'] ?? null)
+                return self::_only($op, ['op', 'keys'])
+                    && NodeSshHostKeys::store($nodes, $fingerprint, $op['keys'] ?? null)
                     ? self::yes(true)
                     : self::no();
         }

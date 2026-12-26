@@ -43,12 +43,16 @@ answers. That is too much for a page that only reads.
   The installer on the node sends them in a report that is signed with the approved
   node key (operation `sshHostKeys`, column `nodeIdentities.niSshHostKeys`). FOG
   never learns a host key from the network. The approval of another node key empties
-  the column. With no host key there, the main server does not sign in.
+  the column, and the write names the node key that signed, so a report of the old
+  key that is still running stores nothing. With no host key there, the main server
+  does not sign in.
 - **D6. No fallback.** When the key does not work, the state is unknown. FOG does
   not use the password or the other key in its place.
 - **D7. No line under a `ForceCommand`.** A `ForceCommand` in `sshd_config` wins
   over the command of a line. With `internal-sftp` there, this key would read and
-  write files. So the installer removes the line, and says why.
+  write files. So the installer removes the line, and says why. It does the same
+  when `sshd -T` does not tell the settings, because there can be a `ForceCommand`
+  then.
 
 ## What a stolen private key gives
 
@@ -78,6 +82,8 @@ list of allowed folders, because it does not know a pool that is about to be add
 
 - After an update, run the installer on the main server and then on each node. Until
   then the state of a node is unknown.
+- The installer writes its line again on each run. A `from=` or another option that
+  an administrator adds to that line is lost then.
 - A new key: delete the pair, run the installer on the main server, then on each
   node. The same after `/etc/fog` is lost.
 - A node with new SSH host keys is unknown until its installer runs. A node that was

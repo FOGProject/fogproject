@@ -113,8 +113,6 @@ try {
         exit(1);
     }
     $state = NodeIdentity::enroll($nodeIDs, $pem);
-    $hostKeys = 'approved' === $state
-        && NodeSshHostKeys::store(array_map('intval', $nodeIDs), NodeSshHostKeys::ofThisMachine());
 } catch (\Exception $e) {
     error_log('FOG main node key: ' . $e->getMessage());
     echo 'failed: the node key was not stored; see the error log';
@@ -122,8 +120,19 @@ try {
 }
 if ('approved' === $state) {
     echo 'The node key of this server is trusted.';
-    if (!$hostKeys) {
-        echo ' Its SSH host keys were not found, so FOG cannot read the state of its storage folders.';
+    try {
+        $hostKeys = NodeSshHostKeys::ofThisMachine();
+        if (count($hostKeys) < 1) {
+            $why = 'were not found';
+        } elseif (!NodeSshHostKeys::store(array_map('intval', $nodeIDs), NodeIdentity::fingerprint($pem), $hostKeys)) {
+            $why = 'were not stored';
+        }
+    } catch (\Exception $e) {
+        error_log('FOG main node key: ' . $e->getMessage());
+        $why = 'were not stored (see the error log)';
+    }
+    if (isset($why)) {
+        echo " Its SSH host keys $why, so FOG cannot read the state of its storage folders.";
     }
     exit(0);
 }

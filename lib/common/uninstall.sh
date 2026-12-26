@@ -339,15 +339,17 @@ _poolReadKeysFile() {
     grep -q '/bin/fog-pool-read"' "$file" 2>/dev/null && echo "$file"
     return 0
 }
-# The line first: without it the key cannot sign in.
+# The line first: without it the key cannot sign in. A line that stays does not
+# stop the uninstall, because the script that it starts is gone. $poolReadLeft
+# then names its file.
 _removePoolRead() {
-    local file st=0
+    local file
+    poolReadLeft=""
     file=$(_poolReadKeysFile)
     if [[ -n $file ]]; then
-        _writePoolReadLine "${file%/.ssh/authorized_keys}" "" || st=1
+        _writePoolReadLine "${file%/.ssh/authorized_keys}" "" || poolReadLeft="$file"
     fi
-    rm -f "$fogprogramdir/bin/fog-pool-read" >>$error_log 2>&1 || st=1
-    return $st
+    rm -f "$fogprogramdir/bin/fog-pool-read" >>$error_log 2>&1
 }
 
 # Print the exports files of the additional image storage pools, one per line:
@@ -647,6 +649,9 @@ uninstallFOG() {
         rm -rf "${tftpdirdst:?}"/* >>$error_log 2>&1
     fi
     errorStat $st
+    if [[ -n $poolReadLeft ]]; then
+        echo " * The line with fog-pool-read in $poolReadLeft was not removed. Remove it by hand."
+    fi
     if [[ -n $fogShareText ]]; then echo "$fogShareText" | sed 's/^/     /'; fi
 
     echo " * Restoring pre-FOG configuration files"

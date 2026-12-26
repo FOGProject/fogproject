@@ -34,8 +34,10 @@ use FOG\Service\NodeReportClient;
  *
  * Exit status: 0 done, or nothing to do (the main server), 1 the main server
  * did not answer with the credentials (the reason is one line on stdout; the
- * first daemon pass tries again), 2 bad usage, 3 the credentials are here but
- * the main server did not take the host keys. Over a web SAPI it answers 404.
+ * first daemon pass tries again), 2 bad usage. With the credentials here, but
+ * no host keys on the main server: 3 the report failed, 4 this node has no
+ * readable host key, 5 the main server does not know this report yet. Over a
+ * web SAPI it answers 404.
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -66,11 +68,14 @@ if ('ok' !== $state) {
     echo 'the main server did not answer with the node credentials (' . $state . ')';
     exit(1);
 }
-$answer = (new NodeReportClient([]))->send(
-    [['op' => 'sshHostKeys', 'keys' => NodeSshHostKeys::ofThisMachine()]]
-);
+$hostKeys = NodeSshHostKeys::ofThisMachine();
+if (count($hostKeys) < 1) {
+    echo 'this node has no readable SSH host keys';
+    exit(4);
+}
+$answer = (new NodeReportClient([]))->send([['op' => 'sshHostKeys', 'keys' => $hostKeys]]);
 if (empty($answer[0]['ok'])) {
-    echo 'the main server did not take the SSH host keys';
-    exit(3);
+    echo 'the SSH host keys of this node were not stored on the main server';
+    exit('unknown operation' === ($answer[0]['error'] ?? '') ? 5 : 3);
 }
 exit(0);

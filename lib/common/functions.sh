@@ -10342,8 +10342,8 @@ _poolReadKeyValid() {
 # put a link there (see _asSvc). The new file is complete before it takes the
 # place of the old one, so a full disk costs no line.
 #
-# A line is ours when it starts the script, has its name as the comment, or
-# holds the same key: sshd uses the first line that has the key.
+# A line is ours when it starts the script, or holds the same key: sshd uses the
+# first line that has the key. The comment of a line does not count.
 _writePoolReadLine() {
     local home="$1" line="$2" key
     key="${line% fog-pool-read}"
@@ -10363,7 +10363,7 @@ tmp=$(mktemp "$file.XXXXXX") || exit 1
 trap 'rm -f "$tmp"' EXIT
 awk -v key="$3" '
     /^[ \t]*#/ { print; next }
-    index($0, "/bin/fog-pool-read\"") || $NF == "fog-pool-read" { next }
+    index($0, "/bin/fog-pool-read\"") { next }
     key != "" && index($0, key) { next }
     { print }
 ' "$file" >"$tmp" || exit 1
@@ -10382,16 +10382,23 @@ EOF
 #
 # A ForceCommand in sshd_config wins over the command of the line. With
 # `ForceCommand internal-sftp` this key would read and write files, so the line
-# goes.
+# goes. It also goes when sshd does not tell its settings.
 _authorizePoolReadKey() {
     local home sshd cfg="" cmd="${fogprogramdir%/}/bin/fog-pool-read" why=""
     home=$(getent passwd "${SVC_user}" | cut -d: -f6)
     home="${home%/}"
     sshd=$(PATH="$PATH:${sshdSearchDirs:-/usr/sbin:/usr/local/sbin:/sbin}" command -v sshd 2>/dev/null)
-    [[ -n $sshd ]] && cfg=$("$sshd" -T -C "user=${SVC_user},host=localhost,addr=${ipaddress:-127.0.0.1}" 2>>$error_log)
-    if grep -i '^forcecommand ' <<<"$cfg" | grep -vix 'forcecommand none' >/dev/null; then
-        [[ -z $home ]] || _writePoolReadLine "$home" ""
+    if [[ -n $sshd ]]; then
+        cfg=$("$sshd" -T -C "user=${SVC_user},host=localhost,addr=${ipaddress:-127.0.0.1}" 2>>$error_log) || cfg=""
+    fi
+    if [[ -z $cfg ]]; then
+        why="the settings of sshd could not be read, see ${error_log}"
+    elif grep -i '^forcecommand ' <<<"$cfg" | grep -vix 'forcecommand none' >/dev/null; then
         why="sshd has a ForceCommand for ${SVC_user}, which the key would start"
+    fi
+    if [[ -n $why ]]; then
+        [[ -z $home ]] || _writePoolReadLine "$home" "" \
+            || why="$why. An old line for fog-pool-read is still in $home/.ssh/authorized_keys"
     elif ! _poolReadKeyValid "$1"; then
         why="there is no usable key"
     # The login shell of the account reads this path, so only a space needs
@@ -10407,25 +10414,22 @@ _authorizePoolReadKey() {
     [[ -z $why ]] || _warnPoolRead "$why"
     return 0
 }
-# One warning for each run of the installer. A second reason goes to the log.
+# One warning for each reason in a run of the installer.
 _warnPoolRead() {
-    local text="The main server cannot read the state of the storage folders here: $1."
-    if [[ -n ${poolReadWarned:-} ]]; then
-        echo "$text" >>$error_log
-        return 0
-    fi
-    poolReadWarned=1
-    echo " * $text"
+    [[ ${poolReadWarned:-} != *"|$1|"* ]] || return 0
+    poolReadWarned="${poolReadWarned:-}|$1|"
+    echo " * The main server cannot read the state of the storage folders here: $1."
+}
+# The main server is old, or has no pool read key. An old one fails in two
+# places, so both use the same text.
+_warnPoolReadMainNotReady() {
+    _warnPoolRead "it is not ready for that. Update it and run its installer, then run the installer here again"
 }
 # Print why sshd, with settings $2 from sshd -T, does not use the
 # authorized_keys in home $1; nothing when it does. _warnSshPasswordAuth asks
 # only while the password sign-in is off.
 _poolReadSshdProblem() {
     local cfg="$2" entry files
-    if [[ -z $cfg ]]; then
-        echo "the settings of sshd cannot be read"
-        return 0
-    fi
     if grep -qix 'pubkeyauthentication no' <<<"$cfg"; then
         echo "sshd does not allow a sign-in with a key for ${SVC_user}"
         return 0
@@ -10487,7 +10491,7 @@ _installPoolReadKey() {
     key=$(echo "$2" | jq -r '.poolKey // empty' 2>/dev/null)
     mac=$(echo "$2" | jq -r '.poolHmac // empty' 2>/dev/null)
     if [[ -z $key || -z $mac ]]; then
-        _warnPoolRead "it sent no key for that. Update it, then run the installer here again"
+        _warnPoolReadMainNotReady
         return 0
     fi
     want=$(_fogHmacHex "${DB_password}" "poolkey"$'\n'"${nonce}"$'\n'"${key}")
@@ -11914,13 +11918,21 @@ installUtilities() {
     chmod a+x "$fogprogramdir/bin" >>$error_log 2>&1 || st=1
     install -o root -g root -m 0755 "$workingdir/../bin/fog-share.sh" \
         "$fogprogramdir/bin/fog-share" >>$error_log 2>&1 || st=1
-    # The one command of the pool read key (#3995). The storage account runs it,
-    # so that account must not be able to change it or its folder.
-    chown root:root "$fogprogramdir/bin" >>$error_log 2>&1 || st=1
-    chmod go-w "$fogprogramdir/bin" >>$error_log 2>&1 || st=1
-    install -o root -g root -m 0755 "$workingdir/../bin/fog-pool-read.sh" \
-        "$fogprogramdir/bin/fog-pool-read" >>$error_log 2>&1 || st=1
     errorStat $st
+    _installPoolReadScript
+}
+# The one command of the pool read key (#3995). The storage account runs it, so
+# that account must not be able to change it or its folder. A failure is one
+# warning, and leaves no script for the key.
+_installPoolReadScript() {
+    local bin="$fogprogramdir/bin"
+    chown root:root "$bin" >>$error_log 2>&1 \
+        && chmod go-w "$bin" >>$error_log 2>&1 \
+        && install -o root -g root -m 0755 "$workingdir/../bin/fog-pool-read.sh" \
+            "$bin/fog-pool-read" >>$error_log 2>&1 && return 0
+    rm -f "$bin/fog-pool-read" >>$error_log 2>&1
+    _warnPoolRead "fog-pool-read was not installed, see ${error_log}"
+    return 0
 }
 linkOptFogDir() {
     # GH-850: guard on `! -e` rather than the old `! -h`, and go through

@@ -33,7 +33,8 @@ hungJobs() { pgrep -f "^sleep 60.$$" | wc -l; }
 trap 'pkill -f "^sleep 60.$$"; rm -rf "$WORK"' EXIT
 
 mkdir -p "$WORK/bin" "$WORK/etc"
-# The path of a folder is the last argument of each of them.
+# realpath finds the path of the folder in its last argument. findmnt and df
+# answer the same for each folder.
 cat >"$WORK/bin/findmnt" <<'STUB'
 #!/bin/bash
 printf 'UUID="u-1" TARGET="/x" FSTYPE="ext4"\n'
@@ -130,6 +131,12 @@ is "$(fact 1 owned) $(fact 1 writable) $(fact 1 dev) $(fact 1 marks)" "yes yes y
 is "$(fact 1 etab)" "$enc *(ro,fsid=2)"$'\n'"$enc/dev *(rw,fsid=3)" "the exports of the folder and of its dev only"
 is "$(fact 2 owned) $(fact 2 dev) $(fact 2 marks) [$(fact 2 etab)]" "yes no no []" "a dev that is a link does not count"
 is "[$(fact 3 realpath)] [$(fact 3 size)] $(fact 3 owned) $(fact 3 writable)" "[] [] no no" "a missing folder"
+missing=$(awk -F'\t' '$1 == 3 { $1 = ""; print }' <<<"$out")
+touch "$WORK/file"
+facts <<<"$WORK/file"
+is "$(awk -F'\t' '$1 == 1 { $1 = ""; print }' <<<"$out")" "$missing" "a plain file has the same answer as a missing folder"
+[[ -n $missing ]] && ok "which is not empty" || bad "a missing folder has no lines"
+ask5
 is "$(fact 4 realpath)" "$WORK/pool one" "realpath follows a link"
 is "$(fact 4 etab)" "$(fact 1 etab)" "the exports of where a link leads"
 is "$(fact 5 realpath)" "$WORK/badname" "no control character in a value"
