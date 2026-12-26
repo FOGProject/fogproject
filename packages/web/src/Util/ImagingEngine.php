@@ -323,8 +323,7 @@ final class ImagingEngine
             return _('WIM images do not support multicast.');
         }
         if (WimEdition::isEdition($image)) {
-            $reason = WimEdition::filesRefusal($image);
-            return '' !== $reason || $capture ? $reason : self::wimFirmwareRefusal($modelID);
+            return WimEdition::filesRefusal($image);
         }
         if (!in_array($typeID, self::WIM_TASKS, true)) {
             return _('WIM images support only deploy and capture tasks.');
