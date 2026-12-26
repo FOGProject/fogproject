@@ -287,6 +287,13 @@ $t->check('an unavailable assigned pool leaves the deploy boot line out',
     && false !== strpos($out, 'Assigned storage path is unavailable'));
 $t->check('hostinfo refuses the same unavailable assigned pool',
     null === $fields && false !== strpos($out, '#hostinfo-refused "Assigned storage path is unavailable"'));
+list($kernel, , $out) = renderParity(parityScenario(PARITY_DEPLOY, [], [], [
+    'storagePoolRoots' => [1 => false],
+]));
+$t->check('a database fault about the pool is a refusal with no detail',
+    !array_key_exists('storage', kernelVars($kernel))
+    && false !== strpos($out, 'The server could not resolve the image storage.')
+    && false === strpos($kernel, 'private database fault'));
 list($kernel, $fields, $out) = renderParity(parityScenario(PARITY_DEPLOY, [], [], [
     'storageNodeIp' => 'localhost',
     'storagePoolRoots' => [1 => '/pools/assigned'],

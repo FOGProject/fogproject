@@ -20,10 +20,12 @@ use FOG\Items\ImagePartitionType;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
+use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Router\Route;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 
 /**
  * Multicast task generator/finder
@@ -315,7 +317,26 @@ class MulticastTask extends FOGService
                     self::outall(' | ' . $reason);
                     continue;
                 }
-                $fullPath = sprintf('%s/%s', $root, $Task->logpath);
+                // The clients read the partition files from the pool of the
+                // image (BootMenuBase::taskKernelArgs()), so send from it.
+                try {
+                    $placement = StoragePaths::placement($imageModel, new StorageNode((int)$myStorageNodeID), true);
+                } catch (\PDOException $error) {
+                    self::logFault($error->getMessage());
+                    continue;
+                } catch (\RuntimeException $error) {
+                    // As a refused archive above: a running sender goes on,
+                    // and a pool can come back until the maximum wait is over.
+                    self::_noteSession(_('Session %1$d (%2$s) cannot start: %3$s'), $Task, $error->getMessage());
+                    if ((int)$session->get('senderpid') < 1
+                        && $session->mayEndWithoutImage((int)$myStorageNodeID)
+                        && !MulticastSessionWrites::cancel($session)
+                    ) {
+                        self::_noteSession(_('Session %1$d (%2$s) could not be canceled'), $Task);
+                    }
+                    continue;
+                }
+                $fullPath = sprintf('%s/%s', $placement['managed'] ? rtrim($placement['path'], '/') : $root, $Task->logpath);
             }
             // A missing path can be a mount that comes back, so the session
             // waits as long as its sender would. After that it goes on to the

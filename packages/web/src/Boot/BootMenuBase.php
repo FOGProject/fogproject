@@ -409,6 +409,10 @@ abstract class BootMenuBase extends FOGBase
             } catch (DeployRefused $e) {
                 $this->_printDeployRefused($e->getMessage());
                 return;
+            } catch (\PDOException $e) {
+                self::logFault($e->getMessage());
+                $this->_printDeployRefused(_('The server could not resolve the image storage.'));
+                return;
             }
             // The first IP that boots a task owns its FOS secrets (#2607).
             // After every DeployRefused return above: a refused deploy never
