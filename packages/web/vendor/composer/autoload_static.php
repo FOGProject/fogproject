@@ -128,6 +128,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Boot\\UbootTftpSync' => __DIR__ . '/../..' . '/src/Boot/UbootTftpSync.php',
         'FOG\\Boot\\WakeOnLan' => __DIR__ . '/../..' . '/src/Boot/WakeOnLan.php',
         'FOG\\Boot\\WinpeConfig' => __DIR__ . '/../..' . '/src/Boot/WinpeConfig.php',
+        'FOG\\Boot\\WinpeTaskInfo' => __DIR__ . '/../..' . '/src/Boot/WinpeTaskInfo.php',
         'FOG\\Client\\Autologout' => __DIR__ . '/../..' . '/src/Client/Autologout.php',
         'FOG\\Client\\FOGClient' => __DIR__ . '/../..' . '/src/Client/FOGClient.php',
         'FOG\\Client\\HostnameChanger' => __DIR__ . '/../..' . '/src/Client/HostnameChanger.php',

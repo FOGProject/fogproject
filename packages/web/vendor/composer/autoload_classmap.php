@@ -91,6 +91,7 @@ return array(
     'FOG\\Boot\\UbootTftpSync' => $baseDir . '/src/Boot/UbootTftpSync.php',
     'FOG\\Boot\\WakeOnLan' => $baseDir . '/src/Boot/WakeOnLan.php',
     'FOG\\Boot\\WinpeConfig' => $baseDir . '/src/Boot/WinpeConfig.php',
+    'FOG\\Boot\\WinpeTaskInfo' => $baseDir . '/src/Boot/WinpeTaskInfo.php',
     'FOG\\Client\\Autologout' => $baseDir . '/src/Client/Autologout.php',
     'FOG\\Client\\FOGClient' => $baseDir . '/src/Client/FOGClient.php',
     'FOG\\Client\\HostnameChanger' => $baseDir . '/src/Client/HostnameChanger.php',

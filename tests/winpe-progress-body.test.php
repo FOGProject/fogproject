@@ -16,6 +16,12 @@
  *    parse()'s limits;
  *  - the body has no key parse() and the route do not read.
  *
+ * A computer with no host record posts to service/progress.php instead, with
+ * its boot token (#3576). That endpoint splits one status text on "@".
+ * New-FogProgressStatus makes the text, and here it goes through the rules of
+ * the endpoint: Task::normalizeRate(), and a percent of 0 to 100. Each size
+ * is the text of FOGBase::formatByteSize().
+ *
  * Fails without packages/web/service/winpe/fogwinpe.ps1. Needs pwsh: it
  * skips locally without it and fails in CI ($CI set). Needs no database.
  *
@@ -35,6 +41,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('winpe-progress-body');
 
+use FOG\Items\Task;
 use FOG\TaskHandling\FosProgress;
 
 $t = new FogChecks();
@@ -61,6 +68,7 @@ $cases = [
     'nothing yet' => ['m', 't', 0, 0, 0, 0],
     'a 5 TiB disk, slow' => ['m', 't', 1, 5 * $tib, 2592000, 5 * $tib],
     'complete' => ['m', 't', 100, 100, 7, 0],
+    'sizes that end in half of a hundredth' => ['m', 't', 352858406912, 353126842368, 60, 0],
 ];
 $calls = [];
 foreach ($cases as $args) {
@@ -68,6 +76,9 @@ foreach ($cases as $args) {
         return is_int($v) ? (string)$v : "'" . str_replace("'", "''", $v) . "'";
     }, $args);
     $calls[] = 'New-FogProgressBody ' . implode(' ', $quoted);
+}
+foreach ($cases as [, , $done, $total, $elapsed]) {
+    $calls[] = "New-FogProgressStatus $done $total $elapsed";
 }
 $ps = '. ' . "'" . str_replace("'", "''", $script) . "'" . '; '
     . implode('; ', $calls);
@@ -87,8 +98,8 @@ $lines = array_values(array_filter(array_map('trim', explode("\n", (string)$out)
     return '' !== $l;
 }));
 if (!$t->check(
-    "pwsh printed one body per case (exit $rc, " . count($lines) . ' lines)' . ('' === trim((string)$err) ? '' : ': ' . trim((string)$err)),
-    0 === $rc && count($lines) === count($cases)
+    "pwsh printed one body and one status text per case (exit $rc, " . count($lines) . ' lines)' . ('' === trim((string)$err) ? '' : ': ' . trim((string)$err)),
+    0 === $rc && count($lines) === 2 * count($cases)
 )) {
     $t->finish();
 }
@@ -116,5 +127,46 @@ foreach (array_keys($cases) as $i => $label) {
     );
     $want = $total > 0 ? round(100 * min($done, $total) / $total, 2) : 0.0;
     $t->check("$label: the percent", abs($want - $report['percent']) < 0.01);
+}
+
+// How service/progress.php reads the status text.
+$endpoint = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/progress.php');
+$t->check(
+    'progress.php splits the status on "@" and keeps the rate with normalizeRate()',
+    false !== strpos($endpoint, "explode('@', \$statusRaw)")
+    && false !== strpos($endpoint, 'Task::normalizeRate($str[0])')
+);
+foreach (array_keys($cases) as $i => $label) {
+    [, , $done, $total, $elapsed] = $cases[$label];
+    $done = min($done, $total);
+    $status = $lines[count($cases) + $i];
+    $str = explode('@', $status);
+    if (!$t->check("$label: the status text has six fields [$status]", 6 === count($str))) {
+        continue;
+    }
+    $t->check(
+        "$label: normalizeRate() keeps the rate and its unit",
+        1 === preg_match('/\A(\d+\.\d\d)MiB\z/', $str[0], $m) && "$m[1] MiB" === Task::normalizeRate($str[0])
+    );
+    // Whole bytes for each second, as rate_bps in the JSON body.
+    $rate = $elapsed > 0 ? round($done / $elapsed) * 60 / 1048576 : 0.0;
+    $t->check("$label: the rate is MiB for each minute", abs($rate - (float)$str[0]) < 0.011);
+    $t->check(
+        "$label: the elapsed time",
+        sprintf('%02d:%02d:%02d', intdiv($elapsed, 3600), intdiv($elapsed, 60) % 60, $elapsed % 60) === $str[1]
+    );
+    $t->check("$label: the remaining time is a time", 1 === preg_match('/\A\d{2,}:[0-5]\d:[0-5]\d\z/', $str[2]));
+    $t->check(
+        "$label: the sizes are those of formatByteSize()",
+        [$str[3], $str[4]] === array_map(static function (int $bytes): string {
+            return (string)FogTestHarness::callStatic('FOGBase', 'formatByteSize', [$bytes]);
+        }, [$done, $total])
+    );
+    $t->check("$label: strip_tags() changes nothing", $status === strip_tags($status));
+    $want = $total > 0 ? 100 * $done / $total : 0.0;
+    $t->check(
+        "$label: the percent, 0 to 100 with two decimals",
+        1 === preg_match('/\A\d{1,3}\.\d\d\z/', $str[5]) && (float)$str[5] <= 100 && abs($want - (float)$str[5]) < 0.011
+    );
 }
 $t->finish();

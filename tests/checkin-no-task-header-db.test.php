@@ -12,7 +12,9 @@
  * php-cgi child so that the headers are real:
  *   - no task, and a canceled task, answer the header, status 200 and the
  *     same text as before;
- *   - a waiting task and an unknown MAC answer no header.
+ *   - a waiting task answers no header, and an unknown MAC does;
+ *   - a boot token (#3576) with no active task answers the header, also when
+ *     a host with that MAC has a task. One with a waiting task does not.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS) and php-cgi; skips
  * without them. The database is fog_named_<pid>, made by
@@ -184,5 +186,37 @@ $t->check(
     'its own task: no header, and it goes on to the node: ' . $reply['body'],
     !isset($reply['headers']['x-fog-task']) && 'No nodes available' === $reply['body']
 );
+
+// A computer with no host posts its boot token. Host 1 has the same MAC and
+// the waiting task 9, which the token must never reach.
+$token = str_repeat('0123456789abcdef', 4);
+$none = 'No Active Task found for Host:  (' . MAC . ')';
+foreach ([
+    'a boot token whose task is canceled' => [TaskState::getCancelledState(), $token, '10', 'none', $none],
+    'a boot token whose task is complete' => [TaskState::getCompleteState(), $token, '10', 'none', $none],
+    'a boot token that no task has' => [TaskState::getQueuedState(), str_repeat('f', 64), '10', 'none', $none],
+    'a boot token with the ID of another task' => [
+        TaskState::getQueuedState(), $token, '9', 'none', 'The task this machine started is no longer active.'
+    ],
+    'a boot token whose task waits' => [TaskState::getQueuedState(), $token, '10', null, 'No nodes available'],
+    'a boot token whose task waits, from FOS, which posts no ID' => [TaskState::getQueuedState(), $token, null, null, 'No nodes available'],
+] as $label => [$state, $posted, $id, $header, $text]) {
+    $task((int)TaskState::getQueuedState());
+    $pdo->exec(
+        'INSERT INTO tasks (taskID, taskName, taskMAC, taskTokenHash, taskImageID, taskTypeID, taskStateID) '
+        . "VALUES (10, 't', '" . MAC . "', '" . hash('sha256', $token) . "', 0, " . TaskType::DEPLOY . ', ' . (int)$state . ')'
+    );
+    $before = $pdo->query('SELECT * FROM tasks WHERE taskID = 9')->fetch(\PDO::FETCH_ASSOC);
+    $reply = $send(MAC, ['fogtoken' => $posted] + (null === $id ? [] : ['taskid' => $id]));
+    $t->check(
+        "$label: " . (null === $header ? 'no header' : 'the header') . ': ' . $reply['body'],
+        200 === $reply['status'] && $header === ($reply['headers']['x-fog-task'] ?? null)
+        && $text === $reply['body']
+    );
+    $t->check(
+        "$label: the task of the host stays as it was",
+        $before === $pdo->query('SELECT * FROM tasks WHERE taskID = 9')->fetch(\PDO::FETCH_ASSOC)
+    );
+}
 
 $t->finish();

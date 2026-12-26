@@ -1232,6 +1232,34 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
+     * What the WinPE script needs to apply the WIM file of a task, by the
+     * name it reads. '' is a value that does not apply: the kernel line and
+     * service/hostinfo.php leave it out.
+     *
+     * service/winpe/taskinfo.php sends the same values to a computer with no
+     * host record (#3576).
+     *
+     * @param object $Task  the task
+     * @param object $Image its image, which holds the file
+     *
+     * @return array<string, string>
+     */
+    public static function wimApplyValues($Task, $Image): array
+    {
+        // The task of an edition has its own index and size (#3571). Only an
+        // imported file has a size here. Without it, the script reads the
+        // image.json of a capture.
+        $source = WimEdition::isTask($Task) ? $Task : $Image;
+        $bytes = (int)$source->get('wimAppliedBytes');
+        return [
+            'wimindex' => (string)(int)$source->get('wimIndex'),
+            'wimappliedbytes' => $bytes > 0 ? (string)$bytes : '',
+            'wimrecovery' => 1 === (int)$Image->get('wimRecovery') ? '1' : '',
+            'wimfaststartupoff' => 1 === (int)$Image->get('wimFastStartupOff') ? '1' : '',
+        ];
+    }
+
+    /**
      * Compute the task variables of a tasked host's kernel line.
      *
      * getTasking() chooses the storage node and group, runs the hooks and
@@ -1397,14 +1425,7 @@ abstract class BootMenuBase extends FOGBase
                 // never gets them: its kernel line is unchanged.
                 if (!$archiveMulticast && ImagingEngine::WIM === $Image->get('engine')) {
                     $wimcompress = (string)$Image->get('wimCompress');
-                    // The task of an edition has its own index and size
-                    // (#3571). Only an imported file has a size here. Without
-                    // the key, the script reads the image.json of a capture.
-                    $wimValues = WimEdition::isTask($Task) ? $Task : $Image;
-                    $wimindex = (int)$wimValues->get('wimIndex');
-                    $wimappliedbytes = (int)$wimValues->get('wimAppliedBytes');
-                    $wimrecovery = 1 === (int)$Image->get('wimRecovery');
-                    $wimfaststartupoff = 1 === (int)$Image->get('wimFastStartupOff');
+                    $wim = self::wimApplyValues($Task, $Image);
                 }
             } else {
                 // These setup so postinit scripts can operate.
@@ -1526,20 +1547,20 @@ abstract class BootMenuBase extends FOGBase
                 'active' => isset($wimcompress) && '' !== $wimcompress,
             ],
             [
-                'value' => 'wimindex=' . (isset($wimindex) ? $wimindex : ''),
-                'active' => isset($wimindex),
+                'value' => 'wimindex=' . ($wim['wimindex'] ?? ''),
+                'active' => '' !== ($wim['wimindex'] ?? ''),
             ],
             [
-                'value' => 'wimappliedbytes=' . (isset($wimappliedbytes) ? $wimappliedbytes : ''),
-                'active' => isset($wimappliedbytes) && $wimappliedbytes > 0,
+                'value' => 'wimappliedbytes=' . ($wim['wimappliedbytes'] ?? ''),
+                'active' => '' !== ($wim['wimappliedbytes'] ?? ''),
             ],
             [
-                'value' => 'wimrecovery=1',
-                'active' => isset($wimrecovery) && $wimrecovery,
+                'value' => 'wimrecovery=' . ($wim['wimrecovery'] ?? ''),
+                'active' => '' !== ($wim['wimrecovery'] ?? ''),
             ],
             [
-                'value' => 'wimfaststartupoff=1',
-                'active' => isset($wimfaststartupoff) && $wimfaststartupoff,
+                'value' => 'wimfaststartupoff=' . ($wim['wimfaststartupoff'] ?? ''),
+                'active' => '' !== ($wim['wimfaststartupoff'] ?? ''),
             ],
             [
                 'value' => 'shutdown=1',
