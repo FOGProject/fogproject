@@ -271,9 +271,7 @@ class SyncPathManagement extends FOGPage
         $this->attributes = $savedAttributes;
         $buttons = '';
         if (self::mayPost($kind, 'itemswitch')) {
-            $buttons = '<div class="btn-actionbox">'
-                . self::itemSwitchButtons(self::_disableText($kind), null, $kind)
-                . '</div>';
+            $buttons = self::actionBox(self::itemSwitchButtons(self::_disableText($kind), null, $kind));
         }
         return '<div class="card">'
             . '<div class="card-header">'

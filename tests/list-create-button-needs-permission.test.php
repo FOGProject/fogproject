@@ -44,16 +44,18 @@ class ListWithHostActions extends ListWithAddForm
     public static function massEditActions()
     {
         return [
-            'button' => '<button id="massEditSelected"></button>',
+            'items' => [['id' => 'massEditSelected', 'text' => 'Edit']],
             'modal' => '<div id="massEditModal"></div>'
         ];
     }
     public function queueTaskActions()
     {
         return [
-            'button' => '<button id="queueTask"></button>',
-            'modal' => '<div id="queueTaskModal"></div>',
-            'quick' => '<div id="quick-task-data"></div>'
+            'items' => [
+                ['id' => 'quicktask-1', 'text' => 'Deploy', 'class' => 'quicktask'],
+                ['id' => 'queueTask', 'text' => 'Queue Task']
+            ],
+            'modal' => '<div id="queueTaskModal"></div>'
         ];
     }
 }
@@ -132,7 +134,7 @@ foreach (['image', 'snapin', 'printer', 'host', 'group', 'storagenode', 'ipxe'] 
 $actions = [
     'Edit groups' => [['id="addSelectedToGroup"', 'id="addToGroupModal"'], 'savegroup'],
     'Mass edit' => [['id="massEditSelected"', 'id="massEditModal"'], 'massedit'],
-    'Queue Task' => [['id="queueTask"', 'id="queueTaskModal"', 'id="quick-task-data"'], 'deploymulti']
+    'Queue Task' => [['id="queueTask"', 'id="queueTaskModal"', 'id="quicktask-1"'], 'deploymulti']
 ];
 foreach (
     [
@@ -159,6 +161,41 @@ foreach (
 $t->check(
     'the host list keeps Edit groups without the create right',
     false !== strpos($draw(ListWithAddForm::class, 'host', ['host.view', 'group.edit']), 'id="addSelectedToGroup"')
+);
+
+// One button for the edits and one for the tasks: the first action that the user
+// may use is the button, the others are in its menu, and one alone has no menu.
+$run = static function ($html) {
+    preg_match_all(
+        '/<(?:button|a)\b[^>]*\bid="(deleteSelected|massEditSelected|addSelectedToGroup|createnew|quicktask-1|queueTask)"[^>]*>/',
+        $html,
+        $m,
+        PREG_SET_ORDER
+    );
+    $out = [];
+    foreach ($m as $one) {
+        $out[] = (false === strpos($one[0], 'dropdown-item') ? '' : 'menu:') . $one[1];
+    }
+    return implode(' ', $out);
+};
+foreach (
+    [
+        'deleteSelected massEditSelected menu:addSelectedToGroup createnew quicktask-1 menu:queueTask' => ['*'],
+        'massEditSelected' => ['host.view', 'host.edit'],
+        'addSelectedToGroup' => ['host.view', 'group.edit'],
+        'quicktask-1 menu:queueTask' => ['host.view', 'host.task']
+    ] as $want => $perms
+) {
+    $html = $draw(ListWithHostActions::class, 'host', $perms);
+    $t->check(implode(' ', $perms) . ": the row is $want", $want === $run($html), $run($html));
+    $t->check(
+        implode(' ', $perms) . ': a menu only where there is a second action',
+        substr_count($want, 'menu:') === substr_count($html, 'dropdown-toggle-split')
+    );
+}
+$t->check(
+    'the row says what to select for a button that is off',
+    false !== strpos($html, '<div class="btn-actionbox" data-select-hint="Select one or more rows first">')
 );
 
 // The pages that post the delete elsewhere, each with the right its post takes.

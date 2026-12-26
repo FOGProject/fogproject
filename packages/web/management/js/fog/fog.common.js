@@ -5206,6 +5206,41 @@ $.itemSwitch = function(btn, ids, done) {
     }
   });
 };
+// Turns the arrow of a split button off or on. Close an open menu first:
+// Bootstrap closes no menu whose arrow is off.
+function fogMenuToggle(toggles, off) {
+  if (off) {
+    toggles.each(function() {
+      var menu = window.bootstrap && bootstrap.Dropdown.getInstance(this);
+      if (menu) {
+        menu.hide();
+      }
+    });
+  }
+  toggles.prop('disabled', off);
+}
+// The buttons below a list, after the page set which ones are off
+// (FOGPage::actionBox() and makeActionGroup()): the arrow is off when every
+// action in its menu is off, and a button that is off says what to select.
+function fogSyncActionBox(table) {
+  var box = $(table.table().container()).nextAll('.btn-actionbox[data-select-hint]').first(),
+    none = !table.rows({selected: true}).count();
+  box.find('.dropdown-toggle-split').each(function() {
+    var actions = $(this).siblings('.dropdown-menu').find('button.dropdown-item');
+    if (actions.length) {
+      fogMenuToggle($(this), !actions.filter(':enabled').length);
+    }
+  });
+  box.find('button').each(function() {
+    var btn = $(this),
+      hint = this.disabled ? btn.attr('data-hint') || (none ? box.attr('data-select-hint') : '') : '';
+    // A title of the page's own stays.
+    if (btn.attr('title') && !btn.data('fogHint')) {
+      return;
+    }
+    btn.data('fogHint', !!hint).attr('title', hint || null);
+  });
+}
 // $.registerItemSwitch(table, buttons) - the item switch buttons of a list. They
 // are off while no row is selected. So is the arrow that opens a menu: the items
 // in it are links, and a link has no off state. A page with several lists passes
@@ -5219,16 +5254,7 @@ $.registerItemSwitch = function(table, buttons) {
   function refresh() {
     var off = !$.getSelectedIds(table).length;
     buttons.prop('disabled', off);
-    // Close an open menu first: Bootstrap closes no menu whose arrow is off.
-    if (off) {
-      toggles.each(function() {
-        var menu = window.bootstrap && bootstrap.Dropdown.getInstance(this);
-        if (menu) {
-          menu.hide();
-        }
-      });
-    }
-    toggles.prop('disabled', off);
+    fogMenuToggle(toggles, off);
   }
   table.on('select.dt deselect.dt draw.dt', refresh);
   buttons.on('click', function(e) {
@@ -7807,6 +7833,11 @@ $.fn.registerTable = function(onSelect, opts) {
   });
 
   var table = fogHoldEarlyDraw($(this).DataTable(opts));
+
+  // After the page's own handlers of the same event, in any order.
+  table.on('select.dt deselect.dt draw.dt', function() {
+    setTimeout(function() { fogSyncActionBox(table); }, 0);
+  });
 
   // Responsive builds its child rows from cell data, so the date shows the
   // machine string there; repaint it when a child row is shown (#3154).

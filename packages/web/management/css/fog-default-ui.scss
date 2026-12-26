@@ -107,6 +107,18 @@ $fog-row-hover:           #eef4f9; // table-hover rows
 .btn-actionbox {
   margin: 10px 0;
   overflow: visible;
+
+  // Bootstrap gives a button that is off no pointer events, so its title (what
+  // to select first) never shows. The icon in it gets none, so a click on the
+  // icon is a click on the button.
+  :is(.btn, .dropdown-item):disabled {
+    pointer-events: auto;
+    cursor: not-allowed;
+
+    > * {
+      pointer-events: none;
+    }
+  }
 }
 
 .box-footer {

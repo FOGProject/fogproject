@@ -262,6 +262,24 @@ $('#tasking-send').trigger('click');
 check('1,200 groups post every ticked id',
   field(posts[3], 'groupIDs') === many.join(','));
 
+// The buttons below a list: what to select, and the arrow of a split button.
+$('body').append('<div id="wrap"></div><div class="btn-actionbox" data-select-hint="rows first">'
+  + '<button id="main" disabled></button><button id="arrow" class="dropdown-toggle-split"></button>'
+  + '<ul class="dropdown-menu"><li><button id="one" class="dropdown-item" disabled data-hint="two rows"></button></li>'
+  + '<li><button id="any" class="dropdown-item" disabled></button></li></ul>'
+  + '<button id="own" title="mine" disabled></button><button id="add"></button></div>');
+const boxTable = {table: function() { return {container: function() { return $('#wrap')[0]; }}; }, rows: table.rows};
+const titles = () => ['main', 'one', 'any', 'own', 'add'].map(id => $('#' + id).attr('title') || '-').join();
+ticked = [];
+w.fogSyncActionBox(boxTable);
+check('no row: a button that is off says what to select', titles() === 'rows first,two rows,rows first,mine,-', titles());
+check('no row: the arrow is off, as every action in its menu', $('#arrow').prop('disabled'));
+ticked = ['7'];
+$('#main, #any').prop('disabled', false);
+w.fogSyncActionBox(boxTable);
+check('one row: only the action that needs more says so', titles() === '-,two rows,-,mine,-', titles());
+check('one row: the arrow is on, as one action of its menu is', !$('#arrow').prop('disabled'));
+
 if (failures) {
   console.log(failures + ' check(s) failed');
   process.exit(1);

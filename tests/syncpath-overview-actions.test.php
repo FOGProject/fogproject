@@ -484,7 +484,7 @@ $cards = [];
 foreach (['syncpath-snapins' => 'snapin', 'syncpath-images' => 'image'] as $table => $kind) {
     $card = (string)strstr($html, 'id="' . $table . '"');
     // To the end of the last split button and of the box.
-    preg_match('/<div class="btn-actionbox">(.*?)<\/div>\s*<\/div>/s', $card, $m);
+    preg_match('/<div class="btn-actionbox"[^>]*>(.*?)<\/div>\s*<\/div>/s', $card, $m);
     $cards[$kind] = $buttons($m[1] ?? '');
 }
 $t->check('list page: each card has the buttons of its own kind', ['snapin' => $four('snapin'), 'image' => $four('image')] === $cards);
