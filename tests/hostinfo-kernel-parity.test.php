@@ -54,6 +54,9 @@ $scenarios = [
             'FOG_MULTICAST_RENDEZVOUS' => '10.0.0.7',
         ],
     ]),
+    'assigned-deploy' => parityScenario(PARITY_DEPLOY, ['kernelArgs' => 'storage=192.0.2.9:/images/'], [], [
+        'storagePoolRoots' => [1 => '/pools/assigned'],
+    ]),
     'capture' => parityScenario(PARITY_CAPTURE, [], [], [
         'settings' => ['FOG_CAPTURERESIZEPCT' => '20', 'FOG_CAPTUREIGNOREPAGEHIBER' => '1'],
     ]),
@@ -268,7 +271,20 @@ $t->check(
 );
 $f = $results['ipv6-node'][1];
 $t->check('ipv6 node: storageip is the raw address', 'fd00::2' === ($f['storageip'] ?? ''));
+foreach (['deploy' => '10.0.0.1:/images/', 'assigned-deploy' => '10.0.0.1:/pools/assigned/'] as $name => $storage) {
+    list($v, $f) = $results[$name];
+    $t->check("$name sends the selected storage root in both replies",
+        $storage === ($v['storage'] ?? '') && $storage === ($f['storage'] ?? ''));
+}
 list($v, $f) = $results['extraargs-shutdown'];
+list($kernel, $fields, $out) = renderParity(parityScenario(PARITY_DEPLOY, [], [], [
+    'storagePoolRoots' => [1 => null],
+]));
+$t->check('an unavailable assigned pool leaves the deploy boot line out',
+    !array_key_exists('storage', kernelVars($kernel))
+    && false !== strpos($out, 'Assigned storage path is unavailable'));
+$t->check('hostinfo refuses the same unavailable assigned pool',
+    null === $fields && false !== strpos($out, '#hostinfo-refused "Assigned storage path is unavailable"'));
 $t->check(
     'extraargs: the kernel line has shutdown=1 and the reply has no shutdown key',
     '1' === ($v['shutdown'] ?? '') && !array_key_exists('shutdown', $f)

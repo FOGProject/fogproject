@@ -2675,6 +2675,12 @@ class StoragePaths
         return ['path' => $path, 'ftppath' => $path];
     }
 
+    public static function placement(BootMenuImageStub $image, StorageNode $node, bool $checkLocalMount = false): array
+    {
+        return self::resolve($image, $node, $checkLocalMount)
+            + ['managed' => array_key_exists((int)$node->get('id'), self::$roots)];
+    }
+
     /** @var array<int, int|string|false> The pool of the image, 'off', or false for a database fault, by node ID. */
     public static $pools = [];
 
