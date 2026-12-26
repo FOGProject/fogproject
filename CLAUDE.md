@@ -258,7 +258,9 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
   8.3, 8.4 and 8.5, mysql:8.0 and mysql:9 run nightly in fog-workflows'
   `fogproject-nightly.yml`, with README badges, and in the stable release
   gate. Which checks a pull request runs depends on its diff (see the path
-  filter below).
+  filter below). In a pull request and in the queue, the suite and each
+  database leg run in parts, on several machines (see **CI runs the tests in
+  parts**).
   `regenerate / …` is deliberately *not* required: it is skipped on
   fork PRs, and requiring it would leave those unmergeable.
   `fogproject / upgrade from stable` was added on 2026-10-28. It builds a real
@@ -376,9 +378,33 @@ bug in the test. Fix the test; do not re-run the check until it goes green.
 (#2527: `fogupdater-update-source.test.sh` failed 35 of 160 loaded runs on the
 early-exit pipe rule.)
 
+### CI runs the tests in parts
+
+In a pull request and in the merge queue, `tests (PHP 7.4)` is two machines,
+`schema on mariadb:10.5` is five, and each other schema leg is four. A part is `FOG_TEST_PART=<part>/<parts> sh
+tests/run-all.sh`, and every test is in exactly one part
+(`tests/run-all-parts.test.sh`). `tests (PHP 7.4)` itself only reports: it fails
+unless every part succeeded. The nightly and the stable release gate run the
+suite in one piece.
+
+`tests/timings.txt` holds the seconds of each long test, without and with a
+database. It decides only which part a test is in. A new test needs no line
+there. When one part takes much longer than the others, copy the numbers from
+the "slowest tests" list at the end of the CI logs.
+
+The serial chain (`FOG_TEST_SERIAL`) of a part sets how long that part takes,
+because it uses one core. Keep a test out of it when it does not need it, and
+do not wait on a real clock in it when a hook can shorten the wait.
+
+CI does not load the PHP extensions that FOG never uses: the list is in
+fog-workflows' `fogproject-tests.yml`. If FOG or a test starts to use one of
+them, take it off that list first. Otherwise the test skips and reads as a
+pass.
+
 ### The `phpstan` check is two passes — run both, unscoped
 
-One check-run named `phpstan`, one job, **two steps**. Run both before pushing:
+One required check named `phpstan`, **two passes on two machines**. Run both
+before pushing:
 
 ```
 vendor/bin/phpstan analyse --memory-limit=2G --no-progress
@@ -387,9 +413,12 @@ vendor/bin/phpstan analyse -c phpstan-tests.neon --memory-limit=2G --no-progress
 
 `phpstan analyse <one file>` is not a smaller version of either. Naming a path
 overrides the config's own `paths`, so a scoped run skips the whole `tests/`
-pass and passes for reasons the real command never touches. The two live in the
-same job on purpose: the ruleset requires the single context `phpstan`, so
-neither pass can be required without the other.
+pass and passes for reasons the real command never touches. In CI each pass is
+one leg of the `phpstan_pass` job. The job `phpstan` holds the required name
+and only reports. It always runs, because a required job that is skipped counts
+as success. It fails unless both legs succeeded, or were skipped on purpose
+(the path filter, or a commit that `regenerate` pushed). So neither pass can
+be required without the other.
 
 The second pass analyzes `tests/` against `phpstan-tests-baseline.neon`, and
 **that baseline counts occurrences, not lines.** Adding a second use of an
