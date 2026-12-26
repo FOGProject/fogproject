@@ -524,8 +524,16 @@ $stoppedRequest = [ReportToken::FIELD => $stoppedToken];
 $checkIn($stopped, false, $stoppedRequest + ['firmware_verification' => 'prepare']);
 FirmwareObservation::record($stopped, $stoppedHost, $stoppedToken, $scan('1.2.2'));
 // Not a list, so the first step after the commit throws and the rest do not run.
+// PHP 7.4 only warns there, so the handler throws.
 $tftp('stop');
+set_error_handler(static function ($level, $text) {
+    if (0 === strpos($text, 'array_merge()')) {
+        throw new \TypeError($text);
+    }
+    return false;
+});
 $out = $checkIn($stopped, false, $stoppedRequest + ['firmware_verification' => 'admit']);
+restore_error_handler();
 $tftp();
 $t->check('the steps after the commit did not run' . $say($after($stopped)), 0 === strpos($out, '##@FAIL ')
     && 6 === $task($stopped)[0] && [[], 0, []] === $after($stopped));
