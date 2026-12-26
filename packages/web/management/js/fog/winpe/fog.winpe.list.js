@@ -1,8 +1,9 @@
 /**
  * The WinPE Boot Media list (#2914).
  *
- * A client-side grid over one JSON list. The name and the description are
- * plain text an administrator typed, so every column escapes it.
+ * A client-side grid over one JSON list, so it is read again after a create
+ * and after a delete. The name and the description are plain text an
+ * administrator typed, so every column escapes it.
  */
 (function($) {
   var root = $('#winpe-list'),
@@ -12,7 +13,7 @@
     return;
   }
 
-  $('#dataTable').registerTable(null, {
+  $.registerListPage({
     order: [[0, 'asc']],
     columns: [
       {
@@ -28,12 +29,16 @@
       $.escapedColumn('status')
     ],
     rowId: 'id',
-    processing: true,
+    url: base + 'getWinpeList',
+    type: 'get',
     serverSide: false,
-    select: false,
-    ajax: {
-      url: base + 'getWinpeList',
-      type: 'get'
-    }
+    reloadAfterCreate: true,
+    reloadAfterDelete: true,
+    noun: 'boot media'
+  });
+
+  // Bound after registerListPage(), which clears the handlers of the dialog.
+  $('#createnewModal').on('hidden.bs.modal', function() {
+    $(this).find('input[type="file"]').val('');
   });
 })(jQuery);

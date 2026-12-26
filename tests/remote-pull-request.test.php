@@ -46,6 +46,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('remote-pull-request');
 
 use FOG\Service\ImagePull;
+use FOG\Service\ImagePullRateLimit;
 use FOG\Service\ImagePullRemoteSource;
 use FOG\Service\RemotePull;
 use FOG\Webhook\UrlGuard;
@@ -166,11 +167,84 @@ $t->check(
     && null === RemotePull::grantFromBody('not json')
 );
 
+// ---------------------------------------------------------------------------
+// The engine and the WIM values of a source image row (#3577).
+// ---------------------------------------------------------------------------
+foreach ([
+    [[], 'partclone'], [['engine' => ''], 'partclone'], [['engine' => 'partclone'], 'partclone'], [['engine' => 'wim'], 'wim'],
+    [['engine' => 'WIM'], null], [['engine' => ' wim'], null], [['engine' => 'dism'], null], [['engine' => ['wim']], null],
+    [['engine' => 0], null], [['engine' => false], null], [['engine' => true], null],
+] as list($row, $want)) {
+    $t->check('imageEngine ' . json_encode($row) . ' is ' . json_encode($want), $want === RemotePull::imageEngine($row));
+}
+$wimRow = ['engine' => 'wim', 'wimCompress' => 'fast', 'wimIndex' => '6', 'wimAppliedBytes' => '20000000000'];
+$wimValues = ['wimCompress' => 'fast', 'wimIndex' => 6, 'wimAppliedBytes' => 20000000000];
+$t->check('imageMetadata: the three WIM values, the two numbers as int', $wimValues === RemotePull::imageMetadata($wimRow));
+$t->check(
+    'imageMetadata: whole numbers are taken too, and every answered key has a column',
+    $wimValues === RemotePull::imageMetadata($wimValues + ['engine' => 'wim'])
+    && [] === array_diff_key($wimValues, RemotePull::IMAGE_METADATA)
+);
+foreach (['partclone', '', 'dism'] as $engine) {
+    $t->check(
+        "imageMetadata: no WIM value for the engine '$engine'",
+        [] === RemotePull::imageMetadata(['engine' => $engine] + $wimRow)
+    );
+}
+$badSettings = 'The source sent WIM settings that this server cannot use.';
+foreach ([
+    ['wimIndex', '1', 1], ['wimIndex', '9999', 9999], ['wimIndex', 9999, 9999], ['wimIndex', '10000', null], ['wimIndex', 10000, null],
+    ['wimIndex', '0', null], ['wimIndex', 0, null], ['wimIndex', '-1', null], ['wimIndex', -1, null], ['wimIndex', '1.5', null],
+    ['wimIndex', 1.5, null], ['wimIndex', 6.0, null], ['wimIndex', '01', null], ['wimIndex', "6\n", null], ['wimIndex', '', null],
+    ['wimIndex', null, null], ['wimIndex', true, null], ['wimIndex', ['6'], null], ['wimIndex', str_repeat('9', 20), null],
+    ['wimAppliedBytes', '0', 0], ['wimAppliedBytes', 0, 0], ['wimAppliedBytes', str_repeat('9', 18), 999999999999999999],
+    ['wimAppliedBytes', str_repeat('9', 20), null], ['wimAppliedBytes', (float)str_repeat('9', 20), null],
+    ['wimAppliedBytes', '-1', null], ['wimAppliedBytes', '1.5', null], ['wimAppliedBytes', '01', null],
+    ['wimAppliedBytes', '', null], ['wimAppliedBytes', ['1'], null],
+    ['wimCompress', 'none', 'none'], ['wimCompress', 'max', 'max'], ['wimCompress', 'recovery', null], ['wimCompress', 'MAX', null],
+    ['wimCompress', '', null], ['wimCompress', ['max'], null], ['wimCompress', 0, null],
+] as list($key, $value, $want)) {
+    $row = [$key => $value] + $wimRow;
+    $t->check(
+        "imageMetadata and imageRefusal: $key " . json_encode($value) . (null === $want ? ' is refused' : ' is taken'),
+        $want === (RemotePull::imageMetadata($row)[$key] ?? null)
+        && (null === $want ? $badSettings : null) === RemotePull::imageRefusal($row, 'wim')
+        && (null === $want ? $badSettings : null) === RemotePull::imageRefusal($row, null)
+    );
+}
+foreach (['wimCompress', 'wimIndex', 'wimAppliedBytes'] as $key) {
+    $t->check(
+        "imageRefusal: a WIM row without $key",
+        $badSettings === RemotePull::imageRefusal(array_diff_key($wimRow, [$key => 0]), null)
+    );
+}
+$unknown = 'The source sent an imaging engine that this server does not know.';
+$other = 'The source image uses another imaging engine than the local image. Pick the image again.';
+foreach ([
+    [[], null, null], [[], 'partclone', null], [['engine' => 'partclone'], 'partclone', null], [$wimRow, null, null], [$wimRow, 'wim', null],
+    // Partclone needs no WIM value.
+    [['engine' => 'partclone', 'wimIndex' => 'x'], 'partclone', null],
+    [['engine' => 'dism'], null, $unknown], [['engine' => 'dism'], 'wim', $unknown],
+    [$wimRow, 'partclone', $other], [[], 'wim', $other],
+    // The first match: the engine comes before its values.
+    [['engine' => 'wim'], 'partclone', $other],
+] as list($row, $local, $want)) {
+    $t->check(
+        'imageRefusal ' . json_encode($row) . ' for a local ' . json_encode($local) . ': ' . json_encode($want),
+        $want === RemotePull::imageRefusal($row, $local)
+    );
+}
+
 /**
  * The puller with a fixed clock and no real work.
  */
 class RequestPull extends ImagePull
 {
+    public function receiverRoot($node, int $imageID): string
+    {
+        return (string)$node->ftppath;
+    }
+
     public static $now = 1800000000;
     // run([]) only starts the time bound here.
     protected function remotePass(): void
@@ -291,7 +365,7 @@ $queue = [$grantAnswer(), ['status' => 200, 'body' => $manifestBody]];
 $answer = $near->request('manifest', '', $sink);
 $t->check(
     'a grant within 120 s of its end is renewed first: a POST to the grant route with the API token, then the request',
-    2 === count($calls) && 'https://src.example.test/fog/api/v1/imagetransfer/41' === $calls[0]['url']
+    2 === count($calls) && 'https://src.example.test/fog/api/v1/imagetransfer/41?engines=partclone,wim' === $calls[0]['url']
     && 'POST' === $calls[0]['options'][CURLOPT_CUSTOMREQUEST]
     && 'sha256//' . $apiPin === $calls[0]['options'][CURLOPT_PINNEDPUBLICKEY]
     && ['Authorization: Bearer the-api-token', 'Accept: application/json'] === $calls[0]['options'][CURLOPT_HTTPHEADER]
@@ -427,6 +501,70 @@ $refusedSource = new CheckedSource($pull, $srv, $link, $grantFor($clock + 3600),
 $queue = [['status' => 403], ['status' => 403]];
 $result = $mp->pullImage($target, $refusedSource, 10);
 $t->check('a 403 on the manifest request fails the image', 'failed' === $result);
+
+// Exercise the real request path with a clock shared by the test peers.
+$nowSeconds = 0.0;
+$monotonic = static function () use (&$nowSeconds): float {
+    return $nowSeconds;
+};
+$sleepFor = static function (int $us) use (&$nowSeconds): void {
+    $nowSeconds += $us / 1000000;
+};
+$limited = $srv + ['rateLimit' => new ImagePullRateLimit(1, $monotonic, $sleepFor)];
+$first = new ImagePullRemoteSource($pull, $limited, $link, $grantFor($clock + 3600), $target);
+$second = new ImagePullRemoteSource(
+    $pull,
+    $limited,
+    array_replace($link, ['riID' => 10, 'riRemoteImageID' => 42]),
+    $grantFor($clock + 3600),
+    $target
+);
+$accept = static function (): bool {
+    return true;
+};
+$calls = $fresh([]);
+$queue = array_fill(0, 48, ['status' => 206, 'body' => str_repeat('a', 8)]);
+for ($i = 0; $i < 24; $i++) {
+    $first->request('file', 'a.img', $accept, [CURLOPT_RANGE => '0-7']);
+    $second->request('file', 'b.img', $accept, [CURLOPT_RANGE => '0-7']);
+}
+$t->check(
+    'short range requests from two images share the peer budget',
+    48 === count($calls) && $nowSeconds >= 3.0 && $nowSeconds < 3.001
+);
+$o = $calls[0]['options'];
+$t->check(
+    'a low receive rate retains stall detection below the cap and bounds its read buffer',
+    128 === $o[CURLOPT_MAX_RECV_SPEED_LARGE] && 64 === $o[CURLOPT_LOW_SPEED_LIMIT]
+    && ImagePull::LOW_SPEED_TIME === $o[CURLOPT_LOW_SPEED_TIME]
+    && 1024 === $o[CURLOPT_BUFFERSIZE] && '0-7' === $o[CURLOPT_RANGE]
+);
+
+$fastPeer = array_replace($srv, [
+    'id' => 4,
+    'rateLimit' => new ImagePullRateLimit(4, $monotonic, $sleepFor),
+]);
+$fast = new ImagePullRemoteSource($pull, $fastPeer, $link, $grantFor($clock + 3600), $target);
+$calls = $fresh([]);
+$queue = [['status' => 200, 'body' => str_repeat('b', 512)]];
+$started = $nowSeconds;
+$fast->request('file', 'a.img', $accept);
+$t->check(
+    'a whole file on a different peer gets its own fresh rate',
+    512 === $calls[0]['options'][CURLOPT_MAX_RECV_SPEED_LARGE]
+    && $nowSeconds - $started >= 1.0 && $nowSeconds - $started < 1.001
+);
+$calls = $fresh([]);
+$queue = array_fill(0, 2, ['status' => 200, 'body' => str_repeat('c', 256)]);
+$started = $nowSeconds;
+$first->request('manifest', '', $accept);
+$source->request('file', 'a.img', $accept);
+$t->check(
+    'control requests and unlimited peers retain the existing transport options',
+    $nowSeconds === $started && $calls[0]['options'] === $calls[1]['options']
+    && !isset($calls[1]['options'][CURLOPT_MAX_RECV_SPEED_LARGE])
+    && ImagePull::LOW_SPEED_LIMIT === $calls[1]['options'][CURLOPT_LOW_SPEED_LIMIT]
+);
 
 ImagePull::$fetcher = null;
 RemotePull::$resolver = null;

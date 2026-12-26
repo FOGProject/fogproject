@@ -13,7 +13,11 @@
 
 namespace FOG\Pages;
 
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Base\WimReadinessPage;
+use FOG\Items\Image;
 use FOG\Items\WinpeMedia;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Util\UploadLimit;
@@ -36,18 +40,13 @@ use FOG\Util\WinpeStore;
  */
 class WinpeManagement extends FOGPage
 {
+    use WimReadinessPage;
     /**
      * The node that uses this class
      *
      * @var string
      */
     public $node = 'winpe';
-    /**
-     * The grid is client side and has no row selection.
-     *
-     * @var bool
-     */
-    public $selectable = false;
     /**
      * Initializes the boot media page
      *
@@ -65,6 +64,16 @@ class WinpeManagement extends FOGPage
             _('Status')
         ];
         $this->attributes = [[], [], []];
+    }
+    /**
+     * The title of the create dialog (FOGPage::process()), as a whole
+     * phrase. Protected, so no request can name it as a sub.
+     *
+     * @return string
+     */
+    protected function createModalTitle()
+    {
+        return _('Create New WinPE Boot Media');
     }
     /**
      * The words for the state of a media row.
@@ -154,12 +163,24 @@ class WinpeManagement extends FOGPage
         );
     }
     /**
+     * The posted WIM imaging flag (#3029): 1 when the box was checked.
+     *
+     * A browser sends a checkbox only when it is checked.
+     *
+     * @return int
+     */
+    private static function _postedWimImaging(): int
+    {
+        return null !== filter_input(INPUT_POST, 'wimImaging') ? 1 : 0;
+    }
+    /**
      * What the form says about the file a key holds now.
      *
      * @param string $key bcd, sdi or wim
      * @param bool   $new whether this is the create form
      *
-     * @return string escaped text for the help line under the input
+     * @return string the help line under the input, escaped. Its ID is how
+     *                fog.winpe.edit.js replaces it after a save
      */
     private function _fileHelp(string $key, bool $new): string
     {
@@ -179,7 +200,9 @@ class WinpeManagement extends FOGPage
                     $hash
                 ));
         }
-        return '<p class="form-text">' . \Initiator::e($text) . '</p>';
+        return '<p class="form-text" id="winpe-help-' . $key . '">'
+            . \Initiator::e($text)
+            . '</p>';
     }
     /**
      * The name, the description and the three file inputs.
@@ -196,6 +219,9 @@ class WinpeManagement extends FOGPage
     {
         $name = $isNew ? '' : (string)$this->obj->get('name');
         $description = $isNew ? '' : (string)$this->obj->get('description');
+        $wimImaging = !$isNew && 1 === (int)$this->obj->get('wimImaging')
+            ? 'checked'
+            : '';
         $labelClass = 'col-sm-3 col-form-label';
         $fields = [
             self::makeLabel(
@@ -228,16 +254,47 @@ class WinpeManagement extends FOGPage
                 false,
                 false,
                 self::fogFieldIf(!$isNew, 'description')
-            )
+            ),
+            // The WIM imaging flag (#3029). Only a media built with the
+            // WinPE PowerShell components can run the FOG script.
+            self::makeLabel(
+                $labelClass,
+                'wimImaging',
+                _('Use for WIM imaging')
+            ) => self::makeInput(
+                'winpewimimaging-input',
+                'wimImaging',
+                '',
+                'checkbox',
+                'wimImaging',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $wimImaging . self::fogFieldIf(!$isNew, 'wimImaging')
+            ) . '<p class="form-text">'
+                . \Initiator::e(
+                    _(
+                        'A WIM deploy or capture task boots this media. The '
+                        . 'media must hold the WinPE PowerShell components. '
+                        . 'When more than one media is flagged, the oldest '
+                        . 'one that shows Ready is used.'
+                    )
+                )
+                . '</p>'
         ];
         $maxSize = UploadLimit::maxSizeNote();
+        $label = '';
         foreach (WinpeStore::KEYS as $key) {
             $field = WinpeStore::FIELDS[$key];
-            $fields[self::makeLabel(
+            $accept = WinpeStore::ACCEPT[$key];
+            $label = self::makeLabel(
                 $labelClass,
                 $field,
                 WinpeStore::label($key) . $maxSize
-            )] = self::makeInput(
+            );
+            $fields[$label] = self::makeInput(
                 'form-control',
                 $field,
                 '',
@@ -249,12 +306,16 @@ class WinpeManagement extends FOGPage
                 -1,
                 -1,
                 self::fogNoField()
+                . ('' !== $accept ? ' accept="' . $accept . '"' : '')
             ) . $this->_fileHelp($key, $isNew);
         }
+        // $.apiCall draws the upload progress after this. Not on an input:
+        // fog.common.js sets the value of each .filedisp to a file name.
+        $fields[$label] .= '<div class="filedisp"></div>';
         return $fields;
     }
     /**
-     * Builds the create-form fields (shared by add()).
+     * Builds the create-form fields (shared by add() and addModal()).
      *
      * @return array
      */
@@ -272,6 +333,22 @@ class WinpeManagement extends FOGPage
         $this->renderAddForm(
             'winpe',
             _('Create New WinPE Boot Media'),
+            'WINPE_ADD_FIELDS',
+            'WinpeMedia',
+            null,
+            'multipart/form-data'
+        );
+    }
+    /**
+     * Create new boot media, as the dialog of the list page. It posts to
+     * addPost(), as the page does.
+     *
+     * @return void
+     */
+    public function addModal()
+    {
+        $this->renderAddModalForm(
+            'winpe',
             'WINPE_ADD_FIELDS',
             'WinpeMedia',
             null,
@@ -414,7 +491,8 @@ class WinpeManagement extends FOGPage
                     ->set(
                         'description',
                         trim((string)filter_input(INPUT_POST, 'description'))
-                    );
+                    )
+                    ->set('wimImaging', self::_postedWimImaging());
                 if (!self::savePlainInsert($Media, _('Add WinPE boot media failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add WinPE boot media failed!'));
@@ -467,6 +545,24 @@ class WinpeManagement extends FOGPage
             $buttons,
             'multipart/form-data'
         );
+        $this->wimReadinessBox();
+    }
+    /**
+     * Every enabled storage node: the media is for all of them (#3670).
+     *
+     * @throws \Exception 404 when the media does not exist
+     *
+     * @return Image|null always null
+     */
+    protected function wimReadinessImage(): ?Image
+    {
+        if (!$this->obj->isValid()) {
+            throw new \Exception(
+                _('No such boot media.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        return null;
     }
     /**
      * The edit display method
@@ -485,6 +581,35 @@ class WinpeManagement extends FOGPage
             ]
         ];
         $this->renderEditTabs($tabData, $this->obj);
+        $this->wimReadinessDialog();
+    }
+    /**
+     * A description as the edit form can express it, to compare two.
+     *
+     * A browser sends a textarea with CRLF line breaks. A description
+     * stored through the API may hold bare LF or outer spaces.
+     *
+     * @param string $text a posted or a stored description
+     *
+     * @return string
+     */
+    private static function _comparable(string $text): string
+    {
+        return trim((string)preg_replace('/\r\n?/', "\n", $text));
+    }
+    /**
+     * The files chosen on the edit form, checked.
+     *
+     * A method of its own so a test can stand in for is_uploaded_file(),
+     * which is true only for a real HTTP upload.
+     *
+     * @throws \InvalidArgumentException with the refusal
+     *
+     * @return array key => local temporary path
+     */
+    protected function _postedFiles()
+    {
+        return WinpeStore::collectUploads($_FILES);
     }
     /**
      * Submit the edit function.
@@ -493,6 +618,10 @@ class WinpeManagement extends FOGPage
      * or a taken name) happens before any file moves. Then the files that
      * were chosen replace the stored ones. Any subset of the three may be
      * replaced.
+     *
+     * When the name, the description and the WIM imaging switch are as
+     * stored and no file was chosen, nothing is written and the answer says
+     * so (#3786). A chosen file is always stored, even an identical one.
      *
      * @return void
      */
@@ -509,13 +638,26 @@ class WinpeManagement extends FOGPage
                 if ('winpe-general' !== $tab) {
                     return;
                 }
-                $files = WinpeStore::collectUploads($_FILES);
+                $files = $this->_postedFiles();
+                $name = trim((string)filter_input(INPUT_POST, 'winpe'));
+                $description = trim(
+                    (string)filter_input(INPUT_POST, 'description')
+                );
+                $wimImaging = self::_postedWimImaging();
+                if (!count($files)
+                    && $name === (string)$this->obj->get('name')
+                    && self::_comparable($description) === self::_comparable(
+                        (string)$this->obj->get('description')
+                    )
+                    && $wimImaging === (int)$this->obj->get('wimImaging')
+                ) {
+                    $this->editPostMessage = _('No changes to save.');
+                    return;
+                }
                 $this->obj
-                    ->set('name', trim((string)filter_input(INPUT_POST, 'winpe')))
-                    ->set(
-                        'description',
-                        trim((string)filter_input(INPUT_POST, 'description'))
-                    );
+                    ->set('name', $name)
+                    ->set('description', $description)
+                    ->set('wimImaging', $wimImaging);
                 if (!$this->obj->save()) {
                     $serverFault = true;
                     throw new \Exception(_('WinPE boot media update failed!'));
@@ -532,26 +674,178 @@ class WinpeManagement extends FOGPage
                         . ' ' . $e->getMessage()
                     );
                 }
+                // The page stays open, so it needs the new "Stored" lines.
+                $help = [];
+                foreach (WinpeStore::KEYS as $key) {
+                    $help[$key] = $this->_fileHelp($key, false);
+                }
+                $this->editPostReveal = ['fileHelp' => $help];
             }
         );
     }
     /**
-     * Mass delete is not offered. A delete must remove the files of the
-     * media, one set at a time, through destroy().
+     * Deletes the selected media, one after the other.
+     *
+     * Each one goes through WinpeMedia::destroy() and not through
+     * Route::deletemass(): only destroy() removes the folder, refuses a media
+     * that a menu entry uses, and deletes the media's own menu entry. A media
+     * that is not deleted does not stop the others, and the answer names it
+     * with the reason.
      *
      * @return void
      */
     public function deletemulti()
     {
         header('Content-type: application/json');
-        $this->jsonSend(
-            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
-            (string)json_encode(
-                [
-                    'error' => _('Delete boot media one set at a time.'),
-                    'title' => _('Remove Fail')
-                ]
+        $title = _('Remove Fail');
+        $selected = self::_mediaIDs(
+            filter_input(
+                INPUT_POST,
+                'remitems',
+                FILTER_DEFAULT,
+                FILTER_REQUIRE_ARRAY
             )
         );
+        if ([] === $selected) {
+            self::sendFail(
+                new \Exception(
+                    _('No WinPE boot media is selected.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                ),
+                $title
+            );
+        }
+        Authorization::requirePageObjectScopeMass($this->node, $selected);
+        $removing = $selected;
+        self::$HookManager->processEvent(
+            'MULTI_REMOVE',
+            ['removing' => &$removing]
+        );
+        $removing = self::_mediaIDs($removing);
+        // The selected media stay in the list, so the answer also names one
+        // that a listener took out.
+        $ids = $selected + $removing;
+        $done = [];
+        $failed = [];
+        foreach ($ids as $id) {
+            $media = new WinpeMedia($id);
+            $name = $media->isValid()
+                ? (string)$media->get('name')
+                : sprintf(_('ID %d'), $id);
+            $reason = isset($removing[$id])
+                ? self::_deleteOne($media)
+                : _('A plugin refused the delete.');
+            if ('' === $reason) {
+                $done[$id] = $name;
+            } else {
+                $failed[$id] = sprintf(
+                    _('Not deleted: %1$s. %2$s'),
+                    $name,
+                    $reason
+                );
+            }
+        }
+        if (count($ids) > 1) {
+            // Each destroy() put its media on the audit row of this request,
+            // which would then name only the last one.
+            Audit::identify($this->node, 0);
+        }
+        $outcome = Audit::ALLOWED;
+        if ([] !== $failed) {
+            $outcome = [] === $done ? Audit::FAILED : Audit::PARTIAL;
+        }
+        Audit::markOutcome(
+            $outcome,
+            sprintf(
+                'deleted %d of %d boot media (IDs deleted: %s; not deleted: %s)',
+                count($done),
+                count($ids),
+                implode(',', array_keys($done)) ?: 'none',
+                implode(',', array_keys($failed)) ?: 'none'
+            )
+        );
+        $lines = array_values($failed);
+        if ([] !== $done) {
+            array_unshift(
+                $lines,
+                sprintf(_('Deleted: %s.'), implode(', ', $done))
+            );
+        }
+        $this->jsonSend(
+            [] === $failed
+                ? HTTPResponseCodes::HTTP_SUCCESS
+                : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+            (string)json_encode(
+                [
+                    [] === $failed ? 'msg' : 'error' => implode("\n", $lines),
+                    'title' => [] === $failed ? _('Delete Success') : $title
+                ],
+                JSON_INVALID_UTF8_SUBSTITUTE
+            )
+        );
+    }
+    /**
+     * The media IDs in a list from a request or a hook listener.
+     *
+     * Not positiveIntIds(), which casts: '5 old' or true is no ID, and must
+     * not delete media 5 or media 1.
+     *
+     * @param mixed $values the list; anything else has no IDs
+     *
+     * @return array<int, int> each ID one time, by ID
+     */
+    private static function _mediaIDs($values): array
+    {
+        $ids = [];
+        foreach (is_array($values) ? $values : [] as $value) {
+            $id = is_bool($value) ? false : filter_var(
+                $value,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            if (false !== $id) {
+                $ids[$id] = $id;
+            }
+        }
+        return $ids;
+    }
+    /**
+     * Deletes one media of the selection.
+     *
+     * The lock is held around destroy(), which takes it again: the database
+     * counts the locks of one connection. So the row is read while no other
+     * request can change the media, and a media that another request deleted
+     * first is not reported as deleted by this one.
+     *
+     * @param WinpeMedia $media the media
+     *
+     * @return string why it was not deleted, or '' when it was
+     */
+    private static function _deleteOne(WinpeMedia $media): string
+    {
+        $gone = _('It does not exist any more.');
+        if (!$media->isValid()) {
+            return $gone;
+        }
+        $lock = $media->lockFiles();
+        if (null === $lock) {
+            return _('Another change to this WinPE media is in progress. Try again when it finishes.');
+        }
+        try {
+            if (!$media->rowExists()) {
+                return $gone;
+            }
+            if ($media->destroy()) {
+                return '';
+            }
+        } catch (\InvalidArgumentException $e) {
+            // The refusal of a media that a menu entry uses.
+            return $e->getMessage();
+        } catch (\Throwable $e) {
+            self::logFault('WinPE media delete: ' . $e->getMessage());
+        } finally {
+            WinpeMedia::unlockFiles($lock);
+        }
+        return _('Its files on the storage host, or its record, could not be removed.');
     }
 }

@@ -14,6 +14,8 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Router\HTTPResponseCodes;
+use FOG\Util\WimEdition;
 
 /**
  * The link between one remote image and the local image it became.
@@ -116,4 +118,27 @@ class RemoteImage extends FOGController
         'remoteImageID',
         'localImageID'
     ];
+
+    /**
+     * Saves the link.
+     *
+     * @throws \InvalidArgumentException code 400 for an edition of a WIM file,
+     *                                   which has no files of its own (#3571)
+     * @throws \Exception                code 409 for an image whose engine FOG
+     *                                   changes (#3643)
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        if ($this->isDirty('localImageID')) {
+            $imageID = (int)$this->get('localImageID');
+            WimEdition::assertNotPulled($imageID);
+            $refusal = Image::changingRefusal($imageID);
+            if ('' !== $refusal) {
+                throw new \Exception($refusal, HTTPResponseCodes::HTTP_CONFLICT);
+            }
+        }
+        return parent::save();
+    }
 }

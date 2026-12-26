@@ -5,8 +5,8 @@
  * The installer-only scripts used to be web pages behind a same-machine check.
  * A local user, or a reverse proxy on the same box, passed that check. Now:
  *
- *   - check_node_exists.php and create_update_node.php refuse every SAPI but
- *     the command line, and do it before anything loads;
+ *   - check_node_exists.php, create_update_node.php and main_node_key.php
+ *     refuse every SAPI but the command line, and do it before anything loads;
  *   - backup_db.php (an unauthenticated dump of the whole database) is gone,
  *     and nothing still lists it;
  *   - installfog.sh no longer removes maintenance/ at the end of an install,
@@ -63,7 +63,7 @@ function codeLines($path)
     }));
 }
 
-// 1. The two scripts refuse a web SAPI.
+// 1. The scripts refuse a web SAPI.
 // A free port from the kernel: bind to port 0, read the port, close it.
 $probe = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
 if (false === $probe) {
@@ -82,7 +82,7 @@ $server = proc_open(
     [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
     $sp
 );
-foreach (['check_node_exists.php', 'create_update_node.php'] as $script) {
+foreach (['check_node_exists.php', 'create_update_node.php', 'main_node_key.php'] as $script) {
     $answer = false;
     $headers = [];
     for ($i = 0; $i < 50 && false === $answer; $i++) {

@@ -82,6 +82,18 @@ final class WinpeStore
         'wim' => 'winpewim'
     ];
     /**
+     * The accept filter of each form field. A browser help only: refusal()
+     * still checks every file. BCD has none, because the file has no
+     * extension and accept cannot name that.
+     *
+     * @var array
+     */
+    const ACCEPT = [
+        'bcd' => '',
+        'sdi' => '.sdi',
+        'wim' => '.wim'
+    ];
+    /**
      * The exception code of install() when it could not put the old files
      * back. The caller marks the media incomplete.
      *

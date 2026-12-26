@@ -186,6 +186,8 @@ function chunksOf(ImageChunker $chunker, string $path): array
 
 /**
  * The files below a folder, relative, sorted; links listed, not followed.
+ *
+ * @phpstan-impure
  */
 function filesBelow(string $dir): array
 {
@@ -868,8 +870,16 @@ $serviceSrc = $repo . '/packages/web/src/Service/FOGService.php';
 eval(
     "namespace FOGTestChunk;\n"
     . "use FOG\\Util\\ImageChunker;\n"
+    . "class Image { public function __construct(\$id) {} public static function foldersInside(\$path, \$id) { return []; } }\n"
+    . "class StorageNode { public static function lockImageFiles(...\$args) { return static function () {}; } }\n"
+    . "class PDODB { public static function isConnected() { return true; } }\n"
+    . "class ImageVerificationManager { public function dbNow() { return ''; } }\n"
     . "class Svc {\n"
+    . "    const IDLE_TICK_CAP = 5;\n"
+    . "    public function waitDbReady() {}\n"
     . "    public \$chunkIndexProc = null;\n"
+    . "    private \$startingIndex = null;\n"
+    . "    private \$verifiedPlacements = [];\n"
     . "    public \$chunkIndexFailed = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$_chunkSweepDue = [];\n"
@@ -890,10 +900,13 @@ eval(
     // The pass: every node this machine is, and for each the hook of
     // _verifyNode() after its image loop (pinned in the source checks).
     . "    protected function _myNodes() { return self::\$nodes; }\n"
+    . "    private function _checkDeployments(array \$nodes) {}\n"
+    . "    protected function serveReplicaHashes() {}\n"
     . "    private function _verifyNode(\$n) { \$this->_chunkIndexNode(\$n, [1]); }\n"
     // The archive step (#2331) has its own test, image-archive-ingest.
     . "    private function _archivePass(array \$n) { }\n"
-    . "    protected function chunkIndexImages(\$nodeID, array \$ids) { return []; }\n"
+    . "    protected function chunkIndexImages(\$nodeID, array \$ids) { foreach (self::\$nodes as \$n) { if (\$n->id === \$nodeID && isset(self::\$targets[\$n->ftppath])) { \$target = self::\$targets[\$n->ftppath]; return [\$target['id'] => ['path' => \$target['path'], 'generation' => 1]]; } } return []; }\n"
+    . "    protected function imageWorkPlacement(\$image, \$node) { \$path = self::\$targets[\$node->ftppath]['path']; return ['root' => \$node->ftppath, 'folder' => \$node->ftppath . '/' . \$path, 'path' => \$path, 'managed' => false, 'generation' => 1]; }\n"
     . "    public static function chunkIndexTarget(\$ftppath, array \$images) { return self::\$targets[\$ftppath] ?? null; }\n"
     . "    public static function logFor(...\$a) { return self::_chunkIndexLog(...\$a); }\n"
     . "    public function pass() { \$this->_commonOutput(); }\n"
@@ -902,6 +915,8 @@ eval(
     . FogTestHarness::liftMethod($verifySrc, '_chunkerClassFile') . "\n"
     . FogTestHarness::liftMethod($verifySrc, 'startChunkIndex') . "\n"
     . FogTestHarness::liftMethod($verifySrc, 'reapChunkIndex') . "\n"
+    . FogTestHarness::liftMethod($verifySrc, '_answerIndexChild') . "\n"
+    . FogTestHarness::liftMethod($verifySrc, '_indexAnswer') . "\n"
     . FogTestHarness::liftMethod($verifySrc, '_chunkIndexLog') . "\n"
     . FogTestHarness::liftMethod($verifySrc, '_chunkIndexNode') . "\n"
     . FogTestHarness::liftMethod($verifySrc, '_chunkIndexSweep') . "\n"
@@ -1127,7 +1142,7 @@ foreach ([$rootN1, $rootN2, $rootN3] as $dir) {
     mkdir($dir);
 }
 $node = function ($id, $root, $name) {
-    return (object)['id' => $id, 'ftppath' => $root, 'name' => $name];
+    return (object)['id' => $id, 'ftppath' => $root, 'name' => $name, 'ip' => '127.0.0.1'];
 };
 \FOGTestChunk\Svc::$setpriv = stubSetpriv($stubs, 'pass', 2, 0);
 \FOGTestChunk\Svc::$log = [];
@@ -1237,6 +1252,34 @@ if ($asRoot) {
     );
 }
 
+// The real child and parent exchange a placement check before publication.
+if (!$asRoot) {
+    $guardRoot = $work . '/root-guard-protocol';
+    put($guardRoot . '/imgGuard/d1p1.img', seeded('fog-guard-protocol-', 100000));
+    $guardNode = $node(7, $guardRoot, 'node');
+    \FOGTestChunk\Svc::$nodes = [$guardNode];
+    \FOGTestChunk\Svc::$targets = [
+        $guardRoot => ['id' => 8, 'path' => 'imgGuard', 'files' => ['d1p1.img']]
+    ];
+    $guardedService = new \FOGTestChunk\Svc();
+    $guardedService->pass();
+    $t->check(
+        'the checked worker publishes after the parent confirms its placement',
+        reapUntilGone($guardedService, 30)
+            && is_file($guardRoot . '/.chunks/index/imgGuard/d1p1.img.idx')
+    );
+
+    unlink($guardRoot . '/.chunks/index/imgGuard/d1p1.img.idx');
+    $guardedService = new \FOGTestChunk\Svc();
+    $guardedService->pass();
+    \FOGTestChunk\Svc::$targets[$guardRoot]['path'] = 'moved';
+    $t->check(
+        'the checked worker leaves no index when the parent reports a changed placement',
+        reapUntilGone($guardedService, 30)
+            && !file_exists($guardRoot . '/.chunks/index/imgGuard/d1p1.img.idx')
+    );
+}
+
 // The real _chunkIndexScript(): <service dir>/lib/chunk-index.php, from the
 // daemon's own path; never a link.
 $svcDir = $work . '/svc';
@@ -1254,6 +1297,27 @@ $_SERVER['SCRIPT_FILENAME'] = $savedScript;
 $t->check(
     '_chunkIndexScript() finds lib/chunk-index.php beside the daemon folder, and refuses a link or no file',
     $svcDir . '/lib/chunk-index.php' === $found && null === $linked && null === $missing
+);
+
+// The parent can refuse an index publication after the read.
+$guarded = $work . '/guarded-index';
+put($guarded . '/imgG/d1p1.img', seeded('guarded-index', 50000));
+$checked = new ImageChunker($guarded);
+$t->check(
+    'an index stays unpublished after a stale placement, with no file left, and a retry publishes it',
+    null === $checked->indexFile('imgG', 'd1p1.img', static function () {
+        return false;
+    })
+        && [] === filesBelow($guarded . '/.chunks')
+        && is_array($checked->indexFile('imgG', 'd1p1.img', static function () {
+            return true;
+        }))
+        && ['index/imgG/d1p1.img.idx'] === filesBelow($guarded . '/.chunks')
+);
+put($guarded . '/single.img', seeded('single-index', 50000));
+$t->check(
+    'an image whose path is one file gets no index: nothing reads it',
+    null === ImageVerify::chunkIndexTarget($guarded, [5 => 'single.img'])
 );
 
 // The choice of the image (the root daemon reads only header lines).
@@ -1306,6 +1370,14 @@ $t->check(
         === filesBelow($selRoot . '/.chunks')
 );
 
+put($selRoot . '/parent/owned-by-other/disk.img', seeded('nested-owner', 50000));
+put($selRoot . '/parent/own.img', seeded('parent-owner', 50000));
+$selChunker->indexFile('parent', 'own.img');
+$t->check(
+    'the parent does not queue indexing for files in a nested image it does not own',
+    null === ImageVerify::chunkIndexTarget($selRoot, [4 => 'parent'], ['owned-by-other'])
+);
+
 // Source checks: where the hook is, and where it is not.
 $iv = (string)file_get_contents($verifySrc);
 $body = function ($name) use ($verifySrc) {
@@ -1346,12 +1418,15 @@ $t->check(
         && 1 === preg_match('/\|\| \(int\)self::getSetting\(\'IMAGECHUNKINDEX\'\) < 1\s*\) \{\s*return;/', $body('_chunkIndexSweep'))
 );
 $t->check(
-    'the hook is in _verifyNode(), after its loop over the images; the sweep is in _commonOutput(), after its loop over the nodes and the archive step (#2331); they and the archive step are the only starts',
-    1 === preg_match('/foreach \(\$imageIDs as \$imageID\) \{\s*\$this->_verifyImage\(\$StorageNode, \(int\)\$imageID\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
+    'deployment work comes first, then per-node verification (replica hashes after each image) and indexing, archive work, and the index sweep',
+    1 === preg_match('/foreach \(\$imageIDs as \$imageID\) \{\s*\$this->_verifyImage\(\$StorageNode, \(int\)\$imageID\);\s*\$this->serveReplicaHashes\(\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
         && 1 === preg_match('/foreach \(\$nodes as \$StorageNode\) \{\s*\$this->_verifyNode\(\$StorageNode\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_archivePass\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexSweep\(\);/', $body('_commonOutput'))
         && 1 === substr_count($iv, '->_chunkIndexNode(')
         && 1 === substr_count($iv, '->_chunkIndexSweep(')
-        && 8 === substr_count($iv, '->startChunkIndex(')
+        && strpos($body('_commonOutput'), '$this->_checkDeployments($nodes);')
+            < strpos($body('_commonOutput'), 'foreach ($nodes as $StorageNode)')
+        && 10 === substr_count($iv, '->startChunkIndex(')
+        && 2 === substr_count($body('_deploymentPass'), '->startChunkIndex(')
         // The claim ahead of the capture hand-off (#2857), called by _archivePass().
         && 1 === substr_count($body('_archiveClaim'), '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexNode'), '->startChunkIndex(')
@@ -1364,9 +1439,10 @@ $t->check(
 $look = $body('waitUntilDue') . $body('serveNodeRequests') . $body('_serveRequests')
     . $body('serveImage') . $body('_verifyImage');
 $t->check(
-    'serveImage(), _verifyImage() and the $tick look never start the child; the look only reaps',
+    'the tick can dispatch a deployment but ordinary verification still cannot start a child',
     0 === preg_match('/startChunkIndex|_chunkIndexNode|_chunkIndexSweep/', $look)
         && false !== strpos($body('waitUntilDue'), '$this->reapChunkIndex();')
+        && false !== strpos($body('waitUntilDue'), '$this->_checkDeployments(')
 );
 $t->check(
     'the root daemon opens an index without blocking, and refuses a handle that is not a regular file',
@@ -1466,6 +1542,22 @@ $t->check(
         return (new FOG\Items\Image(5))->set('path', '.fog-pull/legacy');
     })
 );
+// The disk of a node can ignore letter case, and a delete reads the path as
+// StorageNode::plainPath() does. So save() refuses the same names (#3643).
+foreach (
+    [
+        '.CHUNKS' => $reserved, ' .chunks' => $reserved, '.chunks\\x' => $reserved,
+        '.Fog-Pull' => $pullReserved, ' .fog-pull' => $pullReserved, '.fog-pull\\x' => $pullReserved
+    ] as $path => $message
+) {
+    $t->check(
+        "Image::save() refuses a new image at '$path'",
+        $message === $save(function () use ($path) {
+            return (new FOG\Items\Image())->set('name', 'New image')->set('path', $path)
+                ->set('imageTypeID', 1)->set('osID', 9);
+        })
+    );
+}
 // A capture keeps replaced copies beside the image under these names (#3494).
 foreach (['win10.movetmp', 'win10.movetmp.img5.gen3', 'win10.MOVETMP.img5.gen3.2.drop', 'lab/win10.movetmp.drop', 'win10.movetmp/x'] as $path) {
     $t->check(

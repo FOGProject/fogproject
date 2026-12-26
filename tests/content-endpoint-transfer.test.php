@@ -91,6 +91,9 @@ $tables = [
 $asked = [];
 $allowed = [77 => true, 88 => false];
 $io = [
+    'readPool' => static function () use ($store): string {
+        return $store;
+    },
     'rows' => function (string $sql, array $binds) use (&$tables): array {
         FogFakeDb::assertBindable($sql, $binds);
         if (false !== strpos($sql, 'FROM `contentTransfers`')) {
@@ -190,11 +193,51 @@ $t->check(
 );
 $r = $ask($tokens['task'], ['op' => 'index', 'imageid' => '10', 'path' => 'd1.img']);
 $t->check('404: a task token still cannot read op=index', 404 === $r['status'] && [] === $lines);
+foreach (['manifest', 'file', 'index'] as $op) {
+    $r = $ask($tokens['live'], ['op' => $op, 'imageid' => '10', 'path' => 'old.img'], [
+        'readPool' => static function (int $imageID, int $nodeID) use ($t): string {
+            $t->check('transfer checks the granted image and serving node', 10 === $imageID && 5 === $nodeID);
+            throw new \RuntimeException('assigned pool unavailable');
+        },
+    ]);
+    $t->check("503: explicit assignment forbids transfer $op from the default root", 503 === $r['status'] && [] === $lines);
+}
 $r = $ask($tokens['task'], ['op' => 'manifest', 'imageid' => '10']);
 $t->check(
     'a task token still reads the current generation, with no transfer check',
     200 === $r['status'] && 4 === (json_decode($r['body'], true)['generation'] ?? null) && [] === $asked
 );
+
+$tables['images'][10]['imageDataState'] = 2;
+$r = $ask($tokens['live'], ['op' => 'file', 'imageid' => '10', 'path' => 'old.img'], [
+    'readPool' => static function (): string {
+        throw new \LogicException('The engine guard must run before the resolver');
+    }
+]);
+$t->check('503: the engine guard refuses a transfer before pool resolution', 503 === $r['status'] && [] === $lines);
+unset($tables['images'][10]['imageDataState']);
+
+$assigned = $store . '/assigned';
+mkdir($assigned . '/imgA', 0700, true);
+mkdir($assigned . '/.chunks/index/imgA', 0700, true);
+file_put_contents($assigned . '/imgA/old.img', 'xyz');
+copy($store . '/.chunks/index/imgA/old.img.idx', $assigned . '/.chunks/index/imgA/old.img.idx');
+$_SERVER['FOG_SEND_POOLS'] = '8:' . base64_encode($assigned);
+foreach (['file' => 'imgA/old.img', 'index' => '.chunks/index/imgA/old.img.idx'] as $op => $path) {
+    $r = $ask($tokens['live'], ['op' => $op, 'imageid' => '10', 'path' => 'old.img'], [
+        'readPool' => static function () use ($assigned): string {
+            return $assigned;
+        }
+    ]);
+    $t->check("the $op comes from the assigned copy", 200 === $r['status']
+        && in_array('X-Accel-Redirect: /fog-internal-images-8/' . $path, $lines, true));
+}
+unset($_SERVER['FOG_SEND_POOLS']);
+unlink($assigned . '/imgA/old.img');
+unlink($assigned . '/.chunks/index/imgA/old.img.idx');
+foreach (['/.chunks/index/imgA', '/.chunks/index', '/.chunks', '/imgA', ''] as $dir) {
+    rmdir($assigned . $dir);
+}
 
 // 401.
 $r = $ask($tokens['expired'], ['op' => 'manifest', 'imageid' => '10']);

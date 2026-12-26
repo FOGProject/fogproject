@@ -144,6 +144,7 @@ class DupFakeSsh
             wsafePdo((string)getenv('SNAP_REAL_DB'))
                 ->prepare("INSERT INTO `snapins` (`sName`, `sFilePath`, `sArgs`) VALUES (?, ?, '')")
                 ->execute([$this->race['name'], $this->race['file']]);
+            $this->race = null;
         }
 
         return true;
@@ -316,6 +317,11 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $t->check("$label createwithfile: that refusal touched no node", false === strpos((string)file_get_contents($sshLog), 'put'));
     $t->check("$label createwithfile: the stored snapin is unchanged", $before === $dump('snapins'));
 
+    // A create cannot share the file with other FOG servers (#3089).
+    $r = $upload($prefix, $random('shared-'), 'new.bin', null, ['allowRemotePull' => '1']);
+    $t->check("$label createwithfile: allowRemotePull is refused with 400", 400 === $r['status'] && false !== strpos($r['body'], 'in an edit'));
+    $t->check("$label createwithfile: that refusal made no node call and no row", '' === (string)file_get_contents($sshLog) && $before === $dump('snapins'));
+
     // A rival create lands between the name check and the INSERT: 409, and the
     // uploaded file is taken back off the node.
     $pdo->exec('DELETE FROM `snapins`');
@@ -354,6 +360,27 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $t->check(
         "$label createwithfile: the final name is never unlinked",
         false === strpos((string)file_get_contents($sshLog), 'unlink /opt/fog/snapin/' . $file . "\n")
+    );
+
+    // The same race with another snapin name (a remote pick, #3089): the
+    // insert goes through, so only the check before the move can refuse.
+    $pdo->exec('DELETE FROM `snapins`');
+    $rival = $random('pick-');
+    $file = $random('picked-') . '.bin';
+    $setFiles(['/opt/fog/snapin/' . $file => 'PICKED-BYTES']);
+    $r = $upload($prefix, $random('upload-'), $file, ['name' => $rival, 'file' => $file]);
+    $body = json_decode($r['body'], true) ?: [];
+    $t->check(
+        "$label createwithfile: a file named during the upload answers 409 for the field file",
+        409 === $r['status'] && ['file'] === $fieldsOf($body)
+    );
+    $t->check(
+        "$label createwithfile: that file keeps its bytes and the upload is gone",
+        ['/opt/fog/snapin/' . $file => 'PICKED-BYTES'] === $getFiles()
+    );
+    $t->check(
+        "$label createwithfile: only the snapin that names it stays",
+        [$rival] === $pdo->query('SELECT `sName` FROM `snapins`')->fetchAll(\PDO::FETCH_COLUMN)
     );
 
     // Row 22: another snapin row names the same file on this group. The
@@ -554,11 +581,11 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
 // that a snapin row names in that place is refused 409 before any node call,
 // and a batch with one such file writes none. A file that no row names is
 // still overwritten.
-$multiFiles = static function (array $files) {
+$multiFiles = static function (array $files, $field = 'snapinfiles', $brackets = '[]') {
     $boundary = '----fogup' . bin2hex(random_bytes(6));
     $body = '';
     foreach ($files as $fileName => $content) {
-        $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"snapinfiles[]\"; filename=\"$fileName\"\r\n"
+        $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"{$field}{$brackets}\"; filename=\"$fileName\"\r\n"
             . "Content-Type: application/octet-stream\r\n\r\n$content\r\n";
     }
     $body .= "--$boundary--\r\n";
@@ -572,6 +599,51 @@ $uploadFiles = static function ($prefix, $group, array $files, $env = []) use ($
 
     return $req('POST', $prefix . '/storagegroup/' . (int)$group . '/uploadsnapinfiles', $body, $headers);
 };
+// v2 (ADR 0050): the same service, with the field in v2 spelling.
+$pdo->exec("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `sArgs`) VALUES (78, 'v2 owner', 'v2-owned.bin', '')");
+$pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (78, 1, 1)');
+$v2Upload = static function ($name, $bytes, $field = 'snapinFiles', array $env = [], $brackets = '[]') use ($req, $multiFiles, $setFiles, $sshLog, $sshFs) {
+    $setFiles([]);
+    file_put_contents($sshLog, '');
+    list($type, $body) = $multiFiles([$name => $bytes], $field, $brackets);
+    $r = $req('POST', '/fog/api/v2/storage-groups/1/snapin-files', $body, $env + [
+        'CONTENT_TYPE' => $type,
+        'SNAP_SSH_LOG' => $sshLog,
+        'SNAP_SSH_FS' => $sshFs,
+        'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER,
+        'HTTPS' => 'on',
+    ]);
+    $r['json'] = json_decode($r['body'], true) ?: [];
+
+    return $r;
+};
+$key = ['HTTP_IDEMPOTENCY_KEY' => 'v2-upload'];
+$r = $v2Upload('v2-new.bin', 'V2-BYTES', 'snapinFiles', $key);
+$t->check('v2 snapin-files: a file is uploaded (204) [' . $r['status'] . ' ' . $r['body'] . ']', 204 === $r['status'] && '' === $r['body']);
+$t->check('v2 snapin-files: its bytes are on the node', ['/opt/fog/snapin/v2-new.bin' => 'V2-BYTES'] === $getFiles());
+$r = $v2Upload('v2-new.bin', 'V2-BYTES', 'snapinFiles', $key);
+$t->check('v2 snapin-files: the same key and file runs once [' . $r['status'] . ']', 204 === $r['status'] && [] === $getFiles());
+$r = $v2Upload('v2-new.bin', 'OTHER-BYTES', 'snapinFiles', $key);
+$t->check('v2 snapin-files: the same key and another file is refused', 422 === $r['status'] && 'idempotency.key_reused' === ($r['json']['code'] ?? ''));
+$r = $v2Upload('v2-owned.bin', 'NEW');
+$t->check(
+    'v2 snapin-files: a file a snapin names answers 409 on snapinFiles [' . $r['status'] . ' ' . $r['body'] . ']',
+    409 === $r['status'] && 'resource.duplicate' === ($r['json']['code'] ?? '') && ['snapinFiles'] === $fieldsOf($r['json']) && [] === $getFiles()
+);
+$r = $v2Upload('v2-new.bin', 'V2-BYTES', 'snapinfiles');
+$t->check('v2 snapin-files: the v1 field is not read', 422 === $r['status'] && ['snapinFiles'] === $fieldsOf($r['json']) && [] === $getFiles());
+$r = $v2Upload('v2-new.bin', 'V2-BYTES', 'snapinFiles', ['SNAP_PERMS' => 'snapin.view,storagegroup.edit']);
+$t->check('v2 snapin-files: it needs snapin.create', 403 === $r['status'] && [] === $getFiles());
+// One file with no [], as a client that knows only the field name sends it.
+$key = ['HTTP_IDEMPOTENCY_KEY' => 'v2-upload-one'];
+$r = $v2Upload('v2-one.bin', 'V2-ONE', 'snapinFiles', $key, '');
+$t->check('v2 snapin-files: one file with no brackets is uploaded (204) [' . $r['status'] . ' ' . $r['body'] . ']', 204 === $r['status']);
+$t->check('v2 snapin-files: and its bytes are on the node', ['/opt/fog/snapin/v2-one.bin' => 'V2-ONE'] === $getFiles());
+$r = $v2Upload('v2-one.bin', 'V2-TWO', 'snapinFiles', $key, '');
+$t->check('v2 snapin-files: its key and another file is refused', 422 === $r['status'] && 'idempotency.key_reused' === ($r['json']['code'] ?? ''));
+$r = $v2Upload('v2-owned.bin', 'NEW', 'snapinFiles', [], '');
+$t->check('v2 snapin-files: a file a snapin names answers 409 here too', 409 === $r['status'] && ['snapinFiles'] === $fieldsOf($r['json']) && [] === $getFiles());
+
 foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $label = $v1 ? 'v1' : 'unversioned';
     $pdo->exec('DELETE FROM `snapins`');
@@ -605,6 +677,22 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
         "$label uploadsnapinfiles: it replaces the old bytes and leaves the snapin's file",
         ['/opt/fog/snapin/' . $owned => 'OWNER-BYTES', '/opt/fog/snapin/' . $free => 'NEW-FREE'] === $getFiles()
     );
+
+    // A snapin takes the second name while the first file uploads (a remote
+    // pick, #3089): 409, its file stays, and so does the first upload.
+    $picked = $random('picked-') . '.bin';
+    $setFiles($start + ['/opt/fog/snapin/' . $picked => 'PICKED-BYTES']);
+    $race = ['SNAP_DUP_RACE' => json_encode(['name' => $random('pick-'), 'file' => $picked])];
+    $r = $uploadFiles($prefix, 1, [$free => 'NEW-FREE', $picked => 'NEW-BYTES'], $race);
+    $body = json_decode($r['body'], true) ?: [];
+    $t->check(
+        "$label uploadsnapinfiles: a name taken during the upload answers 409 for snapinfiles [" . $r['status'] . ']',
+        409 === $r['status'] && ['snapinfiles'] === $fieldsOf($body)
+    );
+    $files = $getFiles();
+    $t->check("$label uploadsnapinfiles: the file of that name keeps its bytes", 'PICKED-BYTES' === ($files['/opt/fog/snapin/' . $picked] ?? ''));
+    $t->check("$label uploadsnapinfiles: the file before it stays uploaded", 'NEW-FREE' === ($files['/opt/fog/snapin/' . $free] ?? ''));
+    $pdo->exec('DELETE FROM `snapins` WHERE `sID` <> 77');
 
     // Another group at the same place (same node address and snapin path):
     // the same 409. At another place: allowed.

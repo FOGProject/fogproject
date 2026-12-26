@@ -330,8 +330,10 @@ $t->check(
         && 1 === substr_count($service, "require '../commons/base.inc.php';")
 );
 $t->check(
-    'the service reads no credential, token or request superglobal',
-    1 !== preg_match('/fogtoken|BootToken|\$_REQUEST|\$_POST|\$_GET/', $service)
+    'a temporary host report reads its boot proof from the POST body',
+    1 === substr_count($service, 'filter_input(INPUT_POST, BootToken::FIELD)')
+        && 1 !== preg_match('/fogtoken|\$_REQUEST|\$_POST|\$_GET/', $service)
+        && false !== strpos($service, 'MaintenanceInventory::report(')
 );
 $t->check(
     'MAX_RAW is the base64 length of MAX_BODY',
@@ -380,6 +382,15 @@ $t->check(
         )
 );
 $post = fweBody((string)$tricky);
+$formattedDevice = json_decode(fweJson(['BIOS']), true);
+$formattedDevice['Devices'][0]['VersionFormat'] = 'triplet';
+$formattedPost = fweBody((string)json_encode($formattedDevice));
+$run = fweRun([], $formattedPost);
+$every['accepted with version format'] = $run['raw'];
+$t->check(
+    'the token-authenticated firmware endpoint stores the device version format',
+    'triplet' === ($run['writes'][1][1][':hfVersionFormat_insert'] ?? null)
+);
 $t->check(
     'the encoded post holds %2B and %2F',
     false !== strpos($post, '%2B') && false !== strpos($post, '%2F')
@@ -556,6 +567,10 @@ $refused = [
 // The report token (#2549), inside HostFirmware::refusal(). These are the
 // credential refusals: HTTP 403, body ##, and no write.
 $credentialRefused = [
+    'a version format without a report token' => [
+        [],
+        fweBody((string)json_encode($formattedDevice), FWE_MAC, ''),
+    ],
     'no report token' => [[], fweBody(fweJson(['Dock']), FWE_MAC, null)],
     'an empty report token' => [[], fweBody(fweJson(['Dock']), FWE_MAC, '')],
     'a wrong report token' => [[], fweBody(fweJson(['Dock']), FWE_MAC, str_repeat('0', 64))],

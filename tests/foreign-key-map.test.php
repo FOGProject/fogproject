@@ -82,6 +82,11 @@ $notAReference = [
     // names a row in another server's database, so no local table can be its
     // parent. riLocalImageID is the local reference, and it is declared.
     'remoteImages.riRemoteImageID',
+    // Whether the image has data of its engine (0), or waits for it (1)
+    // (#3690, ImagingEngine). Not a row of taskStates.
+    'images.imageDataState',
+    // The value of that column before the job began (#3643).
+    'imageEngineJobs.iejPriorState',
 ];
 
 $validActions = ['CASCADE', 'RESTRICT', 'SET NULL', 'none'];
@@ -259,9 +264,9 @@ foreach ($map as $rel) {
  * Group 7 -- user preferences, schema step 392. The only group whose table
  *   was created by the release that constrains it, so the only one with no
  *   orphan sweep before it.
- * Groups 'location', 'ou', 'directorygroups', 'windowskey', 'ldap', 'oidc',
- *   'capone' and 'subnetgroup' -- the plugin tables, each applied by a step appended to
- *   that plugin's own schema() in the fog-plugins repo, not by a core step.
+ * Groups 'directorygroups', 'windowskey', 'ldap', 'oidc' and 'subnetgroup'
+ *   -- the plugin tables, each applied by a step appended to that plugin's
+ *   own schema() in the fog-plugins repo, not by a core step.
  */
 $expected = [
     // Group 1
@@ -316,6 +321,10 @@ $expected = [
     'images.imageOSID',
     'images.imageTypeID',
     'images.imagePartitionTypeID',
+    // The image that holds the WIM file of an edition (named step
+    // gh3571-wim-editions, #3571). `config` and RESTRICT: an edition without
+    // its owner has no file.
+    'images.imageWimSourceID',
     'scheduledTasks.stTaskTypeID',
     'scheduledTasks.stImageID',
     'fileDeleteQueue.fdqStorageGroupID',
@@ -368,6 +377,11 @@ $expected = [
     'groupSoftwareAssoc.gswaSoftwareID',
     'softwareStatus.sstHostID',
     'softwareStatus.sstSoftwareID',
+    'installedSoftwareMappings.ismSoftwareID',
+    'storageNodePaths.snpNodeID',
+    'imageOnNode.ionImageID',
+    'imageOnNode.ionNodeID',
+    'imageOnNode.ionPathID',
     'softwareCache.scSoftwareID',
     // Group 10 -- modules, the third declarative grant. Same CASCADE
     // reasoning as group 9.
@@ -451,6 +465,11 @@ $expected = [
     // to its image and to the node that holds the archive.
     'imageArchive.iaImageID',
     'imageArchive.iaNodeID',
+    'imageDeploySources.idsArchiveID',
+    // The job that changes the engine of an image with data (named step
+    // gh3643-image-engine-jobs, #3643). satellite, CASCADE: a job belongs to
+    // its image.
+    'imageEngineJobs.iejImageID',
     // The snapins a software entry runs (schema 559, #2793). config, SET
     // NULL: the entry stays when a snapin is deleted.
     'software.swInstallSnapinID',
@@ -460,12 +479,20 @@ $expected = [
     'contentTransfers.ctImageID',
     'contentTransfers.ctNodeID',
     'contentTransfers.ctAPITokenID',
+    // Snapin transfer grants (gh3089-snapin-transfer), the same three parents.
+    'snapinTransfers.sptSnapinID',
+    'snapinTransfers.sptNodeID',
+    'snapinTransfers.sptAPITokenID',
+    'remoteSnapins.rspServerID',
+    'remoteSnapins.rspLocalID',
     // The puller's tables (schema 563, ADR 0055, slice 3b). A remoteImages row
     // goes with its server and its local image (satellite, CASCADE). A
     // server's storage group is config, SET NULL: the server stays, with none.
     'remoteImages.riRemoteServerID',
     'remoteImages.riLocalImageID',
+    'remoteApplyPeers.rapRemoteID',
     'remoteServers.rsStorageGroupID',
+    'remoteServers.rsPeerApprovalTokenID',
     // A restore request of the archive tier (schema 564, #2331). satellite,
     // CASCADE: a row belongs to the image it came from and to the image it
     // made.
@@ -485,6 +512,19 @@ $expected = [
     'hardwareModelRules.hwrModelID',
     'hardwareModelRules.hwrManufacturerID',
     'hosts.hostHardwareModelID',
+    // A hardware model grants bundles (named step gh3178-model-bundle-grants,
+    // #3178). A grant goes with its model or its bundle (`junction`,
+    // CASCADE); the OS it names is `config` RESTRICT.
+    'hardwareModelBundleAssoc.hmbaModelID',
+    'hardwareModelBundleAssoc.hmbaBundleID',
+    'hardwareModelBundleAssoc.hmbaOSID',
+    // The images of a hardware model (named step gh3584-hardware-model-images,
+    // #3584). A row goes with its model or its image (`junction`, CASCADE).
+    'hardwareModelImageAssoc.hmiaModelID',
+    'hardwareModelImageAssoc.hmiaImageID',
+    // A file delete that Recently Deleted holds (named step
+    // gh3158-held-file-deletes, #3158). SET NULL: the entry going releases it.
+    'fileDeleteQueue.fdqHoldDoID',
     'hosts.hostSiteScopeID',
     // The site of a multicast session (#3535). SET NULL: the session stays,
     // for all sites.
@@ -527,6 +567,11 @@ $expected = [
     // The multicast session a task was created for (schema 491, #2259).
     // `work` and SET NULL: a deleted session must not delete the task.
     'tasks.taskMulticastSessionID',
+    // The edition that a task deploys (#3571). `work` and SET NULL: a deleted
+    // image must not delete the task.
+    'tasks.taskWimEditionID',
+    'hardwareModelFirmwareMinimums.hfmModelID',
+    'tasks.taskCapturePathID',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',
@@ -546,18 +591,12 @@ $expected = [
     // satellite of the host, CASCADE.
     'hostNetworkConnection.hncHostID',
     'nodeAddresses.naStorageNodeID',
+    // The marked shares of a node (gh3818-node-shares). `work` and CASCADE.
+    'nodeShares.nshNodeID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its
     // manager's schema(); see fog-plugins tests/foreign-keys.test.php,
     // which pins the call and its order from the other side.
-    // Group 'location'
-    'locationAssoc.laLocationID',
-    'locationAssoc.laHostID',
-    'location.lStorageGroupID',
-    'location.lStorageNodeID',
-    // Group 'ou'
-    'ouAssoc.oaOUID',
-    'ouAssoc.oaHostID',
     // Group 'directorygroups' (GH-1879, the ou plugin's replacement)
     'directoryOUs.doDomainID',
     'directoryOUs.doGroupID',
@@ -585,9 +624,6 @@ $expected = [
     'oidcGroupUserGroupAssoc.ogugGroupID',
     'oidcGroupUserGroupAssoc.ogugUserGroupID',
     'oidcUserGrant.ougUserID',
-    // Group 'capone'
-    'capone.cImageID',
-    'capone.cOSID',
     // Group 'subnetgroup'
     'subnetgroup.sgGroupID',
 ];
@@ -608,13 +644,10 @@ $expected = [
  * unswept.
  */
 $corePlugins = [
-    'location',
-    'ou',
     'directorygroups',
     'windowskey',
     'ldap',
     'oidc',
-    'capone',
     'subnetgroup',
 ];
 foreach ($map as $rel) {

@@ -228,6 +228,11 @@ namespace {
     $new = $s->fetch(\PDO::FETCH_ASSOC);
     $newID = false === $new ? 0 : (int)$new['hostID'];
     $t->check('[D] the new host is pending', false !== $new && 1 === (int)$new['hostPending']);
+    // #3089: it registered here, so it belongs to this server.
+    $t->check(
+        '[D] the new host is marked local',
+        'local' === $pdo->query("SELECT `hostExportOrigin` FROM `hosts` WHERE `hostName` = 'freepc'")->fetchColumn()
+    );
     $t->check(
         '[D] its first MAC is primary and the other confirmed',
         [[$newID, $n1, 1, 0]] === $mac($n1) && [[$newID, $n2, 0, 0]] === $mac($n2)

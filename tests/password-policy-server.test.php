@@ -29,6 +29,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('password-policy-server');
 $db = FogTestHarness::fakeDb();
@@ -144,9 +145,7 @@ $t->check(
     false !== strpos($pw, 'PasswordPolicy::error($password)')
         && strpos($pw, 'PasswordPolicy::error($password)') < strpos($pw, "->set('password', \$password)")
 );
-$route = $strip(file_get_contents(
-    dirname(__DIR__) . '/packages/web/src/Router/Route.php'
-));
+$route = $strip(fogRouteSource());
 $body = policyMethodBody($route, 'create');
 $assert = strpos($body, 'self::_assertUserPassword($classname, $vars);');
 $apply = strpos($body, 'self::_applyCreateFields(');
@@ -166,7 +165,7 @@ $t->check(
 foreach (['edit', '_joiningUpdate'] as $caller) {
     $t->check(
         "Route::$caller() sets fields through _applyEditFields()",
-        false !== strpos(policyMethodBody($route, $caller), 'self::_applyEditFields(')
+        1 === preg_match('/(?:self|RouteEntityWrite)::_applyEditFields\(/', policyMethodBody($route, $caller))
     );
 }
 $page = $strip(file_get_contents(

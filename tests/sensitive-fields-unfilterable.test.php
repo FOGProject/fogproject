@@ -28,6 +28,8 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $webroot = dirname(__DIR__) . '/packages/web';
 $routeFile = $webroot . '/src/Router/Route.php';
 $mgrFile = $webroot . '/src/Base/FOGManagerController.php';
@@ -39,7 +41,7 @@ foreach ([$routeFile, $mgrFile] as $needed) {
     }
 }
 
-$route = file_get_contents($routeFile);
+$route = fogRouteSource();
 $mgr = file_get_contents($mgrFile);
 
 $failures = [];
@@ -103,7 +105,7 @@ foreach (
 // 3. The refusal is a refusal, not a silent drop. Dropping the key answers
 //    with the UNFILTERED set, which is a worse surprise than an error.
 $checks++;
-$assert = $bodyOf($route, 'private static function _assertNoSensitiveFilter(');
+$assert = $bodyOf($route, 'static function _assertNoSensitiveFilter(');
 if (null === $assert) {
     $failures[] = '_assertNoSensitiveFilter() is gone';
 } elseif (false === strpos($assert, 'HTTP_BAD_REQUEST')) {

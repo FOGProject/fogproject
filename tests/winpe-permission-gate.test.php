@@ -20,9 +20,14 @@
  *    with the permissions of the neighbor nodes (host.*, ipxe.*,
  *    hardwaremodel.*), every sub is refused with 403 and writes nothing;
  *    with winpe.view alone the reads answer and every write is 403; the
- *    create form needs winpe.create; a delete needs winpe.delete; mass
- *    delete is refused for a holder of winpe.delete (it would skip the
- *    folder removal).
+ *    create form and its dialog need winpe.create; a delete needs
+ *    winpe.delete;
+ *  - Delete selected (#3841) also needs a POST, the CSRF token, and scope on
+ *    every ID, and deletes nothing when PHP dropped its body. What it deletes
+ *    is in tests/winpe-list-actions-db.test.php;
+ *  - the button "Turn on for WIM imaging" (#3670) needs winpe.edit AND
+ *    storagenode.edit AND the CSRF token, and a GET of it is 405. The box
+ *    needs winpe.view. tests/wim-readiness-button-db.test.php holds the rest.
  *
  * DB-free. Needs php-cgi.
  *
@@ -39,9 +44,11 @@ const WPG_VIEW = 53;
 const WPG_CREATE = 54;
 const WPG_EDIT = 55;
 const WPG_DELETE = 56;
+const WPG_TURN_ON = 57;
 
 /**
- * Child: one case, `<sub>:<user>:<method>`.
+ * Child: one case, `<sub>:<user>:<method>:<id>`. The ID is out of scope for
+ * the user; 0 is none.
  *
  * @param string $case the case
  *
@@ -49,7 +56,7 @@ const WPG_DELETE = 56;
  */
 function wpgChild($case)
 {
-    list($sub, $userID, $method) = explode(':', $case);
+    list($sub, $userID, $method, $hidden) = explode(':', $case);
     $isPost = 'POST' === $method;
     FogTestHarness::boot('winpe-permission-gate-child');
     $db = FogTestHarness::fakeDb();
@@ -73,6 +80,7 @@ function wpgChild($case)
         WPG_CREATE => ['winpe.view', 'winpe.create'],
         WPG_EDIT => ['winpe.view', 'winpe.edit'],
         WPG_DELETE => ['winpe.view', 'winpe.delete'],
+        WPG_TURN_ON => ['winpe.view', 'winpe.edit', 'storagenode.view', 'storagenode.edit'],
     ]);
     if ('edit' === $sub && $isPost) {
         $GLOBALS['tab'] = 'winpe-general';
@@ -93,6 +101,16 @@ function wpgChild($case)
     $GLOBALS['node'] = 'winpe';
     $GLOBALS['sub'] = $sub;
     $GLOBALS['id'] = 7;
+    if ((int)$hidden > 0) {
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'OBJECT_SCOPE_CHECK',
+            static function ($arguments) use ($hidden) {
+                if ('winpe' === $arguments['node'] && (int)$hidden === (int)$arguments['id']) {
+                    $arguments['allowed'] = false;
+                }
+            }
+        );
+    }
     unset($GLOBALS['groupid']);
     ob_start();
     register_shutdown_function(function () use ($db) {
@@ -100,7 +118,7 @@ function wpgChild($case)
         $writes = [];
         foreach (array_merge($db->log, $db->pdo->log) as $sql) {
             if (preg_match(
-                '/^\s*(INSERT INTO|UPDATE|DELETE(?: \w+)? FROM|DELETE|REPLACE INTO)\s+`winpeMedia`/i',
+                '/^\s*(INSERT INTO|UPDATE|DELETE(?: \w+)? FROM|DELETE|REPLACE INTO)\s+`(winpeMedia|nfsGroupMembers)`/i',
                 $sql
             )) {
                 $writes[] = preg_replace('/\s+/', ' ', substr($sql, 0, 100));
@@ -127,14 +145,18 @@ if (isset($_GET['case'])) {
  * @param string $sub    the sub
  * @param int    $user   the user id
  * @param string $method GET or POST
+ * @param string $body   the body of a POST
+ * @param int    $hidden an ID that is out of scope for the user, or 0
+ * @param array  $server more of the CGI environment
+ * @param array  $ini    more options of php-cgi
  *
  * @return array code, body, writes
  */
-function wpgRun($sub, $user, $method = 'POST')
+function wpgRun($sub, $user, $method = 'POST', $body = '_csrf=wpg-token', $hidden = 0, array $server = [], array $ini = [])
 {
-    $case = "$sub:$user:$method";
+    $case = "$sub:$user:$method:$hidden";
     $get = 'GET' === $method;
-    $raw = $get ? '' : '_csrf=wpg-token';
+    $raw = $get ? '' : $body;
     $env = [
         'REDIRECT_STATUS' => '200',
         'SCRIPT_FILENAME' => __FILE__,
@@ -143,11 +165,11 @@ function wpgRun($sub, $user, $method = 'POST')
         'CONTENT_LENGTH' => (string)strlen($raw),
         'QUERY_STRING' => 'case=' . rawurlencode($case),
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
-    ];
+    ] + $server;
     $pipes = [];
     $errFile = tempnam(sys_get_temp_dir(), 'wpg-err-');
     $proc = proc_open(
-        array_merge(['php-cgi', '-q', '-d', 'display_errors=0', '-d', 'log_errors=0'], problemCgiCacheOptions()),
+        array_merge(['php-cgi', '-q', '-d', 'display_errors=0', '-d', 'log_errors=0'], $ini, problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -220,9 +242,8 @@ $missing = [];
 foreach ($m[1] as $method) {
     $base = strtolower(preg_replace('/(Post|Ajax)$/', '', $method));
     // __construct is not a sub. winpeGeneral is a tab method that only
-    // edit() reaches. index is the '' sub. deletemulti is a refusal that
-    // resolves by the naming convention to delete.
-    if (in_array($base, ['__construct', 'winpegeneral', 'index', 'deletemulti'], true)) {
+    // edit() reaches. index is the '' sub.
+    if (in_array($base, ['__construct', 'winpegeneral', 'index'], true)) {
         continue;
     }
     if (!isset($map['winpe'][$base])) {
@@ -238,8 +259,8 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     exit(0);
 }
 
-$reads = ['', 'list', 'getWinpeList', 'edit', 'add'];
-$writes = ['add', 'edit', 'delete', 'deletemulti'];
+$reads = ['', 'list', 'getWinpeList', 'edit', 'add', 'addModal', 'getWimReadiness'];
+$writes = ['add', 'edit', 'delete', 'deletemulti', 'wimturnon'];
 
 foreach ([WPG_NONE => 'no permission', WPG_NEIGHBORS => 'host, ipxe, hardwaremodel and snapin rights'] as $user => $who) {
     foreach ($reads as $sub) {
@@ -258,11 +279,11 @@ foreach ([WPG_NONE => 'no permission', WPG_NEIGHBORS => 'host, ipxe, hardwaremod
     }
 }
 
-// winpe.view alone: reads answer, the create form and every write are refused.
+// winpe.view alone: reads answer, the create forms and every write are refused.
 foreach ($reads as $sub) {
     $r = wpgRun($sub, WPG_VIEW, 'GET');
-    if ('add' === $sub) {
-        $t->check("view alone: GET 'add' is 403 (" . json_encode($r) . ')', 403 === ($r['code'] ?? 0));
+    if (in_array($sub, ['add', 'addModal'], true)) {
+        $t->check("view alone: GET '$sub' is 403 (" . json_encode($r) . ')', 403 === ($r['code'] ?? 0));
         continue;
     }
     $t->check(
@@ -279,8 +300,14 @@ foreach ($writes as $sub) {
 }
 
 // Each verb opens its own sub and no other.
-$r = wpgRun('add', WPG_CREATE, 'GET');
-$t->check("create: GET 'add' is not 403 (" . json_encode($r) . ')', 403 !== ($r['code'] ?? 0) && 0 !== strpos((string)($r['body'] ?? ''), 'NO MARKER'));
+foreach (['add', 'addModal'] as $sub) {
+    $r = wpgRun($sub, WPG_CREATE, 'GET');
+    $t->check("create: GET '$sub' is not 403 (" . json_encode($r) . ')', 403 !== ($r['code'] ?? 0) && 0 !== strpos((string)($r['body'] ?? ''), 'NO MARKER'));
+}
+foreach ([WPG_EDIT => 'edit', WPG_DELETE => 'delete'] as $user => $who) {
+    $r = wpgRun('addModal', $user, 'GET');
+    $t->check("$who alone: GET 'addModal' is 403 (" . json_encode($r) . ')', 403 === ($r['code'] ?? 0));
+}
 foreach (['edit', 'delete', 'deletemulti'] as $sub) {
     $r = wpgRun($sub, WPG_CREATE, 'POST');
     $t->check("create alone: POST '$sub' is 403 (" . json_encode($r) . ')', 403 === ($r['code'] ?? 0));
@@ -295,11 +322,76 @@ foreach (['add', 'edit'] as $sub) {
     $r = wpgRun($sub, WPG_DELETE, 'POST');
     $t->check("delete alone: POST '$sub' is 403 (" . json_encode($r) . ')', 403 === ($r['code'] ?? 0));
 }
-// Mass delete would skip destroy() and leave the files, so even a holder of
-// winpe.delete is refused.
-$r = wpgRun('deletemulti', WPG_DELETE, 'POST');
+
+// --- Delete selected (#3841) --------------------------------------------------
+$two = 'remitems%5B%5D=7&remitems%5B%5D=9';
+// The control: the request passes every gate and the page names the media. The
+// stand-in database gives no lock, so nothing is deleted.
+$r = wpgRun('deletemulti', WPG_DELETE, 'POST', '_csrf=wpg-token&' . $two);
 $t->check(
-    "delete: POST 'deletemulti' is refused and writes nothing (" . json_encode($r) . ')',
+    'delete: Delete selected passes the gates (' . json_encode($r) . ')',
+    500 === ($r['code'] ?? 0) && false !== strpos((string)($r['body'] ?? ''), 'Not deleted: probe-media.')
+);
+$r = wpgRun('deletemulti', WPG_DELETE, 'POST', '_csrf=wpg-token&' . $two, 9);
+$t->check(
+    'delete: one ID out of scope refuses the whole request (' . json_encode($r) . ')',
+    403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+    && false === strpos((string)($r['body'] ?? ''), 'probe-media')
+);
+foreach (['no token' => '', 'a wrong token' => '_csrf=other&'] as $what => $token) {
+    $r = wpgRun('deletemulti', WPG_DELETE, 'POST', $token . $two);
+    $t->check(
+        "delete: Delete selected with $what is 403 and writes nothing (" . json_encode($r) . ')',
+        403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+    );
+}
+$r = wpgRun('deletemulti', WPG_DELETE, 'GET');
+$t->check(
+    'delete: a GET of Delete selected is 405 and writes nothing (' . json_encode($r) . ')',
+    405 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+// PHP drops a body over post_max_size. The token is in the header, as the
+// script sends it, so the request reaches the page with no ID.
+$r = wpgRun(
+    'deletemulti',
+    WPG_DELETE,
+    'POST',
+    $two . str_repeat('&remitems%5B%5D=7', 100),
+    0,
+    ['HTTP_X_CSRF_TOKEN' => 'wpg-token'],
+    ['-d', 'post_max_size=1K']
+);
+$t->check(
+    'delete: a body over post_max_size is 400 and writes nothing (' . json_encode($r) . ')',
+    400 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+
+// --- the button "Turn on for WIM imaging" (#3670) ---------------------------------
+$plan = '&plan=' . rawurlencode('1:serveHttps');
+$r = wpgRun('getWimReadiness', WPG_VIEW, 'GET');
+$t->check('view alone: the box answers (' . json_encode($r) . ')', 200 === ($r['code'] ?? 0));
+$r = wpgRun('wimturnon', WPG_EDIT, 'POST', '_csrf=wpg-token' . $plan);
+$t->check(
+    'winpe.edit without storagenode.edit: the button is 403 and writes nothing (' . json_encode($r) . ')',
+    403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+// The control: with both permissions and the token the request passes every
+// gate. The stand-in database has no storage node, so the plan is out of date.
+$r = wpgRun('wimturnon', WPG_TURN_ON, 'POST', '_csrf=wpg-token' . $plan);
+$t->check(
+    'both permissions and the token: the button passes the gates (' . json_encode($r) . ')',
+    409 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+foreach (['no token' => '', 'a wrong token' => '_csrf=other'] as $what => $token) {
+    $r = wpgRun('wimturnon', WPG_TURN_ON, 'POST', $token . $plan);
+    $t->check(
+        "both permissions and $what: the button is 403 and writes nothing (" . json_encode($r) . ')',
+        403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+    );
+}
+$r = wpgRun('wimturnon', WPG_TURN_ON, 'GET');
+$t->check(
+    'a GET of the button is 405 and writes nothing (' . json_encode($r) . ')',
     405 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
 );
 
