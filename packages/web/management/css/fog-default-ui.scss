@@ -1041,7 +1041,7 @@ dd {
   // A card is not always the sibling of the card before it. A tab form holds
   // its card inside a <form>, and a row of stat tiles holds each card in a
   // .col-*, so the form and the row stand in for their card here, as does a
-  // wrapper div with an id that a script or a helper draws cards into. A form
+  // wrapper div that a script or a helper draws cards into. A form
   // with no card child (an upload form in a card body) matches nothing.
   .card + .card,
   .card + form:has(> .card),
