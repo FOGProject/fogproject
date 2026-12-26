@@ -543,11 +543,21 @@
       var picks = {};
       $.each(response.picks, function(i, pick) { picks[pick.rspSourceID] = pick; });
       $.each(response.data, function(i, entry) {
-        var pick = picks[entry.id], row = $('<tr>');
+        var pick = picks[entry.id], row = $('<tr>'), done = !!pick && pick.rspState === 'complete',
+          changed = done && (pick.rspSourceName !== entry.name || pick.rspHash !== entry.sha512);
         $('<td>').text(entry.name).appendTo(row);
         $('<td>').text(size(entry.size)).appendTo(row);
         $('<td class="text-break">').text(entry.sha512).appendTo(row);
-        $('<td>').text(pick ? t('snapin-pick-' + pick.rspState) + (pick.rspMessage ? ': ' + pick.rspMessage : '') : '').appendTo(row);
+        var local = $('<td>').text(pick ? t('snapin-pick-' + (changed ? 'changed' : pick.rspState)) + (pick.rspMessage ? ': ' + pick.rspMessage : '') : '').appendTo(row);
+        if (done) {
+          local.append(' ', $('<a>').attr('href', '../management/index.php?node=snapin&sub=edit&id=' + encodeURIComponent(pick.rspLocalID)).text(pick.sName));
+        }
+        // An unchanged repeat has nothing to pick.
+        if (done && !changed) {
+          $('<td>').appendTo(row);
+          table.find('tbody').append(row);
+          return;
+        }
         var action = $('<button type="button" class="btn btn-sm btn-secondary">').text(t('pick-snapin'));
         action.prop('disabled', !entry.transferable || !response.groups.length || (!!pick && /^(queued|running|cleanup)$/.test(pick.rspState)));
         action.on('click', function() { snapinDialog(card, entry, response.groups); });

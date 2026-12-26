@@ -1134,6 +1134,87 @@ class ImagePull extends FOGBase
         }
     }
     /**
+     * Starts the child for one snapin message (#3089). The child runs as the
+     * storage account, like a pull. End it with snapinEnd(), whatever happens.
+     *
+     * @param string $name    The snapin name, for a refusal.
+     * @param array  $message The first message; see imagepull.php.
+     *
+     * @throws \RuntimeException With the reason, when it cannot start.
+     *
+     * @return void
+     */
+    public function snapinStart(string $name, array $message): void
+    {
+        $name = addcslashes($name, "\0..\37\177");
+        $refusal = FOGService::runAsRefusal($this->_runAs, $this->_setpriv, 'Snapin', $name);
+        if ('' === $refusal && null === $this->_script) {
+            $refusal = sprintf(_('Not syncing %1$s %2$s: the image pull helper is not installed.'), 'Snapin', $name);
+        }
+        if ('' !== $refusal) {
+            throw new \RuntimeException($refusal);
+        }
+        if (!$this->_startChild()) {
+            throw new \RuntimeException(_('The image pull helper could not be started'));
+        }
+        $this->snapinSend(json_encode($message, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+    }
+    /**
+     * Sends bytes to the child of snapinStart().
+     *
+     * @param string $data The bytes.
+     *
+     * @throws \RuntimeException With the reason, when the child stopped.
+     *
+     * @return void
+     */
+    public function snapinSend(string $data): void
+    {
+        try {
+            $this->_writeAll($data);
+        } catch (\RuntimeException $e) {
+            $this->_snapinStopped($e);
+        }
+    }
+    /**
+     * Reads the next answer of the child of snapinStart().
+     *
+     * @throws \RuntimeException With the reason, when the child stopped.
+     *
+     * @return array
+     */
+    public function snapinRead(): array
+    {
+        try {
+            return $this->_readMessage();
+        } catch (\RuntimeException $e) {
+            $this->_snapinStopped($e);
+        }
+    }
+    /**
+     * Ends the child of snapinStart(), if one runs. It removes nothing.
+     *
+     * @return void
+     */
+    public function snapinEnd(): void
+    {
+        $this->_endChild();
+    }
+    /**
+     * Kills a child that broke the protocol and says why.
+     *
+     * @param \RuntimeException $e What _writeAll() or _readLine() threw.
+     *
+     * @throws \RuntimeException Always.
+     *
+     * @return never
+     */
+    private function _snapinStopped(\RuntimeException $e)
+    {
+        $this->_killChild();
+        throw new \RuntimeException(sprintf(_('Image pull helper stopped: %s'), $e->getMessage()));
+    }
+    /**
      * The clock, in Unix seconds. A test replaces it.
      *
      * @return int

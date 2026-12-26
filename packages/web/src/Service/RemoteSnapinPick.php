@@ -14,9 +14,23 @@ use FOG\Managers\SnapinManager;
 use FOG\Util\RemoteSecret;
 use FOG\Util\SyncPathRules;
 
-/** A manual one-shot job and its eventual source-to-local link. */
+/**
+ * A manual one-shot job and its eventual source-to-local link.
+ *
+ * The worker runs as root, and the storage account owns the snapin folder. So
+ * root opens, changes and removes nothing there: the child of the image pull
+ * (FOGSyncReplicator/imagepull.php) does that as the storage account.
+ */
 final class RemoteSnapinPick extends FOGBase
 {
+    /**
+     * Makes the image pull whose child writes the file: fn(): ImagePull. Null
+     * uses the one of this machine. A test sets it.
+     *
+     * @var callable|null
+     */
+    public static $puller = null;
+
     private static function server(int $id, bool $lock = false): array
     {
         return RemotePull::rows('SELECT * FROM remoteServers WHERE rsID=?' . ($lock ? ' FOR UPDATE' : ''), [$id])[0] ?? [];
@@ -25,6 +39,19 @@ final class RemoteSnapinPick extends FOGBase
     private static function proof(array $server): string
     {
         return hash('sha256', serialize([$server['rsURL'], $server['rsPin'], $server['rsTokenCipher']]));
+    }
+
+    /** The pairing, when it is on and is still the one of the request. */
+    private static function paired(int $peer, string $proof, string $changed, bool $lock = false): array
+    {
+        $server = self::server($peer, $lock);
+        if ($server && (int)$server['rsEnabled'] !== 1) {
+            throw new \RuntimeException(_('The pairing is turned off.'), 409);
+        }
+        if (!$server || self::proof($server) !== $proof) {
+            throw new \RuntimeException($changed, 409);
+        }
+        return $server;
     }
 
     public static function permissions(int $peer, int $group = 0): void
@@ -59,7 +86,8 @@ final class RemoteSnapinPick extends FOGBase
     {
         self::permissions($peer);
         $rows = RemotePull::rows(
-            'SELECT rspID,rspSourceID,rspLocalID,rspGroupID,rspState,rspMessage FROM remoteSnapins WHERE rspServerID=?',
+            'SELECT rspID,rspSourceID,rspSourceName,rspHash,rspLocalID,sName,rspGroupID,rspState,rspMessage'
+            . ' FROM remoteSnapins LEFT JOIN snapins ON sID=rspLocalID WHERE rspServerID=?',
             [$peer]
         );
         return array_values(array_filter($rows, static function (array $row): bool {
@@ -81,6 +109,13 @@ final class RemoteSnapinPick extends FOGBase
         ) {
             throw new \RuntimeException(_('Enter a name, plain file name, storage group, snapin type and run-with program.'), 400);
         }
+        // Snapin::save() refuses it too, but only after the download.
+        if (SyncPathRules::hasControlChar($name)) {
+            throw new \RuntimeException(
+                sprintf(_('The snapin name %s has a control character.'), addcslashes($name, "\0..\37\177")),
+                400
+            );
+        }
         return [
             'snapin' => $name, 'snapinfileexist' => Snapin::sanitizeSnapinFileName($file),
             'storagegroup' => $group, 'packtype' => $type, 'rw' => $run,
@@ -97,16 +132,7 @@ final class RemoteSnapinPick extends FOGBase
         if ($root === false || $root === '/' || !is_dir($root)) {
             throw new \RuntimeException(_('The storage group needs a local master with a snapin directory.'), 409);
         }
-        $parent = dirname($root);
-        $filesystem = @stat($root);
-        $parentFilesystem = @stat($parent);
-        if (!$filesystem || !$parentFilesystem) {
-            throw new \RuntimeException(_('The snapin filesystem could not be inspected.'), 409);
-        }
-        $stage = $filesystem['dev'] === $parentFilesystem['dev']
-            ? $parent . '/' . SyncPathRules::SNAPIN_PICK_STAGE . '-' . basename($root)
-            : $root . '/' . SyncPathRules::SNAPIN_PICK_STAGE;
-        return [$node, $root . '/' . $file, $stage];
+        return [$node, $root . '/' . $file];
     }
 
     private static function localMaster(int $group): ?StorageNode
@@ -157,10 +183,7 @@ final class RemoteSnapinPick extends FOGBase
         }
         $argumentsConfirmed = ($input['noArgs'] ?? '') === '1' || trim($settings['args']) !== '' || trim($settings['rwa']) !== '';
         return self::$DB->retryTransaction(static function () use ($peer, $source, $group, $settings, $entry, $server, $argumentsConfirmed): array {
-            $current = self::server($peer, true);
-            if (!$current || self::proof($server) !== self::proof($current)) {
-                throw new \RuntimeException(_('The pairing changed. Review it before picking a snapin.'), 409);
-            }
+            $current = self::paired($peer, self::proof($server), _('The pairing changed. Review it before picking a snapin.'), true);
             $link = RemotePull::rows('SELECT * FROM remoteSnapins WHERE rspServerID=? AND rspSourceID=? FOR UPDATE', [$peer, $source])[0] ?? null;
             if ($link && $link['rspState'] !== 'failed') {
                 if ($link['rspSourceName'] !== $entry['name'] || $link['rspHash'] !== $entry['sha512']) {
@@ -173,11 +196,11 @@ final class RemoteSnapinPick extends FOGBase
                 }
                 return ['id' => (int)$link['rspID'], 'state' => $link['rspState']];
             }
-            [$node, $path, $directory] = self::target($group, $settings['snapinfileexist']);
+            [$node, $path] = self::target($group, $settings['snapinfileexist']);
             self::free($settings, $node, $path);
             $encoded = RemoteSecret::encrypt(json_encode([
                 'fields' => $settings, 'pair' => self::proof($current), 'path' => $path,
-                'directory' => $directory, 'node' => (int)$node->get('id'), 'argumentsConfirmed' => $argumentsConfirmed,
+                'node' => (int)$node->get('id'), 'argumentsConfirmed' => $argumentsConfirmed,
             ], JSON_THROW_ON_ERROR));
             $user = (int)self::$FOGUser->get('id');
             if ($link) {
@@ -256,6 +279,7 @@ final class RemoteSnapinPick extends FOGBase
             if ($job) {
                 self::runJob($job);
             }
+            self::sweep();
         } finally {
             self::$FOGUser = $previous;
             Authorization::resetCache();
@@ -271,9 +295,8 @@ final class RemoteSnapinPick extends FOGBase
         $actor = (int)$job['rspUserID'];
         $group = (int)$job['rspGroupID'];
         $config = json_decode(RemoteSecret::decrypt($job['rspSettings']) ?? '', true);
-        $stage = $config ? $config['directory'] . '/' . $id . '.part' : '';
         $path = $config['path'] ?? '';
-        $file = null;
+        $child = null;
         $committed = $job['rspState'] === 'cleanup';
         try {
             if (!$config || $job['rspState'] !== 'queued') {
@@ -281,11 +304,9 @@ final class RemoteSnapinPick extends FOGBase
             }
             RemotePull::write("UPDATE remoteSnapins SET rspState='running' WHERE rspID=?", [$id]);
             self::assumeUser($actor, $peer, $group);
-            [$node, $target, $directory] = self::target($group, $config['fields']['snapinfileexist']);
-            $server = self::server($peer);
-            if (!$server || self::proof($server) !== $config['pair'] || $target !== $path
-                || $directory !== $config['directory'] || (int)$node->get('id') !== $config['node']
-            ) {
+            [$node, $target] = self::target($group, $config['fields']['snapinfileexist']);
+            $server = self::paired($peer, $config['pair'], _('The pairing or storage master changed.'));
+            if ($target !== $path || (int)$node->get('id') !== $config['node']) {
                 throw new \RuntimeException(_('The pairing or storage master changed.'));
             }
             self::free($config['fields'], $node, $path);
@@ -297,35 +318,27 @@ final class RemoteSnapinPick extends FOGBase
             if ($source['hasArguments'] && !$config['argumentsConfirmed']) {
                 throw new \RuntimeException(_('Enter local arguments or confirm that none are needed.'));
             }
-            if (!is_dir($directory) && (!@mkdir($directory, 0700) || !@chmod($directory, 0700))) {
-                throw new \RuntimeException(_('The private snapin staging directory could not be created.'));
-            }
-            $stageDirectory = @lstat($directory);
-            if (!$stageDirectory || ($stageDirectory['mode'] & 0177777) !== 040700
-                || $stageDirectory['uid'] !== posix_geteuid() || !($file = @fopen($stage, 'x+b'))
-            ) {
-                throw new \RuntimeException(_('The private snapin staging file could not be created.'));
-            }
-            RemoteSnapinSource::download($grant, $file);
-            self::$DB->transaction(static function () use ($id, $peer, $actor, $group, $config, $node, $path, $stage, $source): void {
-                $server = self::server($peer, true);
-                if (!$server || self::proof($server) !== $config['pair']) {
-                    throw new \RuntimeException(_('The pairing changed during the download.'));
-                }
+            $child = self::puller();
+            $child->snapinStart($config['fields']['snapin'], ['snapin' => [
+                'root' => dirname($path), 'id' => $id, 'file' => basename($path),
+                'size' => $source['size'], 'sha512' => $source['sha512'],
+            ]]);
+            self::answer($child, 'ready', dirname($path));
+            RemoteSnapinSource::download($grant, [$child, 'snapinSend']);
+            self::answer($child, 'wrote', dirname($path));
+            self::$DB->transaction(static function () use ($id, $peer, $actor, $group, $config, $node, $path, $child, $source): void {
+                self::paired($peer, $config['pair'], _('The pairing changed during the download.'), true);
                 self::assumeUser($actor, $peer, $group);
-                [$master, $target, $stagingDirectory] = self::target($group, $config['fields']['snapinfileexist']);
-                if ($target !== $path || $stagingDirectory !== $config['directory']
-                    || (int)$master->get('id') !== (int)$node->get('id')
-                ) {
+                [$master, $target] = self::target($group, $config['fields']['snapinfileexist']);
+                if ($target !== $path || (int)$master->get('id') !== (int)$node->get('id')) {
                     throw new \RuntimeException(_('The storage master changed during the download.'));
                 }
                 self::free($config['fields'], $master, $path);
-                self::setFileOwnership($stage, dirname($target));
-                // link() is atomic and refuses an existing pathname. Keep the
-                // staging name as proof of ownership until the DB commit.
-                if (!@link($stage, $path)) {
-                    throw new \RuntimeException(_('The verified snapin file could not be published without overwriting a file.'));
-                }
+                // The child links the file, which refuses an existing name.
+                // The staging name stays until the commit: it proves which
+                // published file is ours.
+                $child->snapinSend(json_encode(['publish' => true]) . "\n");
+                self::answer($child, 'published', dirname($path));
                 $snapin = Snapin::uploadAndCreate($config['fields'], [], $source);
                 RemotePull::write("UPDATE remoteSnapins SET rspLocalID=?,rspState='cleanup' WHERE rspID=?", [(int)$snapin->get('id'), $id]);
                 if (!self::audit($id, $peer, $actor, 'complete', Audit::ALLOWED)) {
@@ -336,52 +349,135 @@ final class RemoteSnapinPick extends FOGBase
         } catch (\Throwable $error) {
             if (!$committed) {
                 self::logFailure($error);
+                // The answer to a COMMIT can get lost, so the row says what
+                // happened. The lock waits for a commit that still runs. A
+                // failed read leaves every file to the next pass. A row that
+                // is gone (a deleted pairing) leaves them to sweep().
+                $row = RemotePull::rows('SELECT rspState FROM remoteSnapins WHERE rspID=? FOR UPDATE', [$id])[0] ?? null;
+                if (!$row) {
+                    return;
+                }
+                $committed = $row['rspState'] === 'cleanup';
+            }
+            if (!$committed) {
                 // Only messages authored by this path are displayed; database
                 // messages can contain submitted values and must stay private.
                 // class-name consumer: only our plain runtime errors, never database subclasses.
                 $message = get_class($error) === \RuntimeException::class ? $error->getMessage() : _('The snapin pick failed.');
-                self::cleanup($stage, $path, false);
-                RemotePull::write("UPDATE remoteSnapins SET rspState='failed',rspMessage=?,rspSettings=NULL WHERE rspID=?", [$message, $id]);
+                if ($child) {
+                    $child->snapinEnd();
+                }
+                if ($path !== '') {
+                    self::drop(dirname($path), $id, [basename($path)]);
+                }
+                RemotePull::write(
+                    "UPDATE remoteSnapins SET rspState='failed',rspMessage=?,rspSettings=NULL WHERE rspID=?",
+                    [mb_substr($message, 0, 255), $id]
+                );
                 self::audit($id, $peer, $actor, 'failed', Audit::FAILED);
             }
         } finally {
-            if (is_resource($file)) {
-                fclose($file);
+            if ($child) {
+                $child->snapinEnd();
             }
         }
         if ($committed) {
-            self::cleanup($stage, $path, true);
+            if ($path !== '') {
+                self::drop(dirname($path), $id, []);
+            }
             RemotePull::write("UPDATE remoteSnapins SET rspState='complete',rspSettings=NULL WHERE rspID=?", [$id]);
         }
     }
 
-    private static function cleanup(string $stage, string $path, bool $committed): void
+    private static function puller(): ImagePull
     {
-        if ($stage === '' || !is_file($stage) || is_link($stage)) {
-            return;
+        return self::$puller ? (self::$puller)() : FOGService::imagePull(static function (string $line): void {
+        });
+    }
+
+    /** Reads one answer of the child, or throws the reason it gives instead. */
+    private static function answer(ImagePull $child, string $want, string $root): array
+    {
+        $reply = $child->snapinRead();
+        if (isset($reply[$want])) {
+            return $reply;
         }
-        clearstatcache();
-        $from = @lstat($stage);
-        $to = @lstat($path);
-        if (!$committed && $from && $to && $from['ino'] === $to['ino'] && $from['dev'] === $to['dev']) {
-            if (!@unlink($path)) {
-                throw new \RuntimeException(_('Could not remove the incomplete snapin file.'));
-            }
+        if (isset($reply['taken'])) {
+            throw new \RuntimeException(_('The verified snapin file could not be published without overwriting a file.'));
         }
-        if (!@unlink($stage)) {
-            throw new \RuntimeException(_('Could not remove the private snapin staging file.'));
+        if (is_array($reply['nospace'] ?? null)) {
+            throw new \RuntimeException(sprintf(
+                _('Not enough free space on %1$s for the pull: it needs %2$s and %3$s is free'),
+                addcslashes($root, "\0..\37\177"),
+                self::formatByteSize((int)($reply['nospace']['need'] ?? 0) + ImagePull::FREE_RESERVE),
+                self::formatByteSize((int)($reply['nospace']['free'] ?? 0))
+            ));
+        }
+        throw new \RuntimeException(sprintf(
+            _('The snapin file could not be stored: %s'),
+            (string)($reply['failed'] ?? 'an unexpected reply')
+        ));
+    }
+
+    /** One message to a child of its own, and its one answer. */
+    private static function ask(string $root, array $message, string $want): array
+    {
+        $child = self::puller();
+        try {
+            $child->snapinStart('', $message);
+            return self::answer($child, $want, $root);
+        } finally {
+            $child->snapinEnd();
         }
     }
 
-    private static function setFileOwnership(string $stage, string $root): void
+    /** Whether a snapin folder has the staging folder of a pick. */
+    private static function staged(string $root): bool
     {
-        $owner = @stat($root);
-        $file = @stat($stage);
-        if (!$owner || !$file || ($file['uid'] !== $owner['uid'] && !@chown($stage, $owner['uid']))
-            || ($file['gid'] !== $owner['gid'] && !@chgrp($stage, $owner['gid']))
-            || !@chmod($stage, 0644)
-        ) {
-            throw new \RuntimeException(_('The verified snapin file could not be prepared for the storage account.'));
+        $stage = $root . '/' . SyncPathRules::SNAPIN_PICK_STAGE;
+        clearstatcache(true, $stage);
+        return @lstat($stage) !== false;
+    }
+
+    /**
+     * Removes the staged file of a job, and those of $files that are the same
+     * file. It throws when they stay, so the job is tried again.
+     */
+    private static function drop(string $root, int $id, array $files): void
+    {
+        if (self::staged($root)) {
+            self::ask($root, ['snapindrop' => ['root' => $root, 'id' => $id, 'files' => $files]], 'done');
+        }
+    }
+
+    /**
+     * Removes what a stopped worker left of a job that has no row: a deleted
+     * pairing takes its jobs with it. The caller holds the worker lock.
+     */
+    private static function sweep(): void
+    {
+        $seen = [];
+        foreach (RemotePull::rows('SELECT ngmHostname,ngmSnapinPath FROM nfsGroupMembers') as $node) {
+            $root = (string)$node['ngmSnapinPath'] === '' ? false : realpath($node['ngmSnapinPath']);
+            if ($root === false || isset($seen[$root]) || !self::staged($root)
+                || !in_array(self::resolveHostname((string)$node['ngmHostname']), self::getIPAddress(), true)
+            ) {
+                continue;
+            }
+            $seen[$root] = true;
+            foreach (self::ask($root, ['snapinleft' => ['root' => $root]], 'left')['left'] as $left) {
+                if (RemotePull::rows('SELECT rspID FROM remoteSnapins WHERE rspID=?', [(int)$left['id']])) {
+                    continue;
+                }
+                // A file that any snapin names stays, wherever that snapin is.
+                self::drop($root, (int)$left['id'], array_values(array_filter(
+                    $left['files'],
+                    static fn (string $file): bool => !RemotePull::rows(
+                        "SELECT sID FROM snapins WHERE sFilePath=? OR sFilePath LIKE CONCAT('%/',?) LIMIT 1",
+                        [$file, $file]
+                    )
+                )));
+            }
         }
     }
 

@@ -40,7 +40,21 @@ final class RemoteSnapinSource
             }
         );
         $data = json_decode($body, true);
-        if (($reply['status'] ?? 0) !== $expected || !empty($reply['error']) || !is_array($data)) {
+        $status = (int)($reply['status'] ?? 0);
+        // 409, not the source's code: a 401 or a 403 here would read as this
+        // server refusing the administrator.
+        if ($status === 401 || $status === 403) {
+            throw new \RuntimeException(sprintf(
+                _('The remote server refused the token (HTTP %1$d). On the remote server, the token and its user need the permission %2$s.'),
+                $status,
+                SnapinTransfer::PERMISSION
+            ), 409);
+        }
+        // A grant also answers 404 when the snapin is gone.
+        if ($status === 404 && !$post) {
+            throw new \RuntimeException(_('The remote server is too old to offer its snapins. Update it to use this.'), 409);
+        }
+        if ($status !== $expected || !empty($reply['error']) || !is_array($data)) {
             throw new \RuntimeException(_('The remote snapin catalog or transfer grant is unavailable.'));
         }
         return $data;
@@ -95,8 +109,12 @@ final class RemoteSnapinSource
         return ['snapin' => $entry, 'url' => $url, 'pin' => $pin, 'token' => $token];
     }
 
-    /** The caller owns the temporary file and discards it on every failure. */
-    public static function download(array $grant, $file): void
+    /**
+     * Hands the bytes to $write and checks them. The caller discards what it
+     * wrote on every failure. The transfer has no total time limit: a slow
+     * link with a large file ends only at the low-speed limit of curlOptions().
+     */
+    public static function download(array $grant, callable $write): void
     {
         $checked = RemotePull::urlAllowed($grant['url']);
         if ($checked === null) {
@@ -107,18 +125,19 @@ final class RemoteSnapinSource
         $size = 0;
         $reply = ImagePull::fetch(
             $grant['url'],
-            RemotePull::curlOptions($grant['pin'], $checked, $grant['token']) + [CURLOPT_TIMEOUT => 3600],
-            static function (string $chunk, int $status) use ($file, $hash, &$size, $expected): bool {
+            RemotePull::curlOptions($grant['pin'], $checked, $grant['token']),
+            static function (string $chunk, int $status) use ($write, $hash, &$size, $expected): bool {
                 $bytes = strlen($chunk);
-                if ($status !== 200 || $bytes > $expected['size'] - $size || fwrite($file, $chunk) !== $bytes) {
+                if ($status !== 200 || $bytes > $expected['size'] - $size) {
                     return false;
                 }
+                $write($chunk);
                 $size += $bytes;
                 hash_update($hash, $chunk);
                 return true;
             }
         );
-        if (($reply['status'] ?? 0) !== 200 || !empty($reply['error']) || $size !== $expected['size'] || !fflush($file)
+        if (($reply['status'] ?? 0) !== 200 || !empty($reply['error']) || $size !== $expected['size']
             || !hash_equals($expected['sha512'], hash_final($hash))) {
             throw new \RuntimeException(_('The snapin download failed its size or SHA-512 check.'));
         }

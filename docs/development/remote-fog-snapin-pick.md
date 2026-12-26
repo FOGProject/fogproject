@@ -9,16 +9,26 @@ values or explicit confirmation that none are needed.
 The local operator needs `remoteserver.edit`, `snapin.create` and access to
 the chosen storage group. A one-time FOGSyncReplicator job runs on its local
 master. The worker checks the operator's current permissions immediately before
-publication. It stages the HTTPS download beside the snapin directory when
-both are on the same filesystem. A separately mounted snapin directory uses
-a private `0700` staging directory inside the mount. File listings, content
-delivery and replication exclude the staging directory. The worker verifies
-the size and SHA-512, sets the owner and group to those of the snapin directory,
-and publishes the file without replacing an existing path.
+publication, and that the pairing is still on.
+
+The worker runs as root, and the storage account owns the snapin directory.
+So root writes nothing there. The child of the image pull
+(`FOGSyncReplicator/imagepull.php`) does it as the storage account, through
+`setpriv`. It stages the HTTPS download in `.fog-snapin-pick`, a private `0700`
+directory inside the snapin directory. The storage account cannot write to the
+parent of the default snapin directory, and a link needs one filesystem. File
+listings, content delivery and replication exclude the staging directory, and
+the installer leaves it alone. It goes when it is empty after a job.
+
+The child refuses a file that does not fit in the free space. It verifies the
+size and SHA-512, and links the file at its final name without replacing an
+existing path. Then it compares that name with the file it verified, and
+removes the name when they differ. The file belongs to the storage account.
 
 A link records the pairing, source Snapin ID, source name, verified hash and
-local Snapin ID. An unchanged repeat shows the existing link. A source change
-or destination conflict needs operator review. Removing the pairing removes
+local Snapin ID. An unchanged repeat names the local Snapin. The list says when
+the name or the file changed on the remote server. A source change or
+destination conflict needs operator review. Removing the pairing removes
 the link, leaving the local Snapin available for separate administration.
 
 The imported Snapin starts disabled and unshared. Local replication defaults
@@ -27,7 +37,8 @@ chosen group while the Snapin is disabled. Assignments, recurring pulls,
 execution and replacing a previous import are outside this workflow.
 
 The job status records a failure or interruption. The next worker pass
-cleans up a staging file from a stopped worker. Worker failure logs include
+cleans up a staging file from a stopped worker, also when the pairing was
+deleted in between. Worker failure logs include
 the exception class without logging argument values, credentials or request
 data.
 

@@ -3372,22 +3372,11 @@ abstract class FOGService extends FOGBase
             // (ADR 0055) runs on its own, and the sweep of each storage root
             // runs once after both.
             $nodes = ImagePull::localPullNodes();
-            $runAs = static::_runAsAccount();
-            // The installed imagepull.php, beside the daemon's own script.
-            $self = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
-            $script = false === $self ? '' : dirname($self) . '/imagepull.php';
-            $script = '' !== $script && !is_link($script) && is_file($script)
-                ? $script
-                : null;
-            (new ImagePull(
-                $runAs,
-                static::_setprivPath(),
-                $runAs ? static::_runAsEnv($runAs) : [],
-                $script,
+            static::imagePull(
                 function ($line) {
                     static::outall($line);
                 }
-            ))->run($nodes);
+            )->run($nodes);
         } catch (\Throwable $e) {
             // A failed pull pass must not end the daemon child.
             static::outall(
@@ -3397,6 +3386,32 @@ abstract class FOGService extends FOGBase
                 )
             );
         }
+    }
+    /**
+     * The image pull of this machine, with what its child needs to run as the
+     * storage account. The snapin pick (#3089) writes its file with the same
+     * child.
+     *
+     * @param callable $log fn(string $line)
+     *
+     * @return ImagePull
+     */
+    public static function imagePull(callable $log): ImagePull
+    {
+        $runAs = static::_runAsAccount();
+        // The installed imagepull.php, beside the daemon's own script.
+        $self = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
+        $script = false === $self ? '' : dirname($self) . '/imagepull.php';
+        $script = '' !== $script && !is_link($script) && is_file($script)
+            ? $script
+            : null;
+        return new ImagePull(
+            $runAs,
+            static::_setprivPath(),
+            $runAs ? static::_runAsEnv($runAs) : [],
+            $script,
+            $log
+        );
     }
     /**
      * The refusal line when a transfer cannot run as the storage account

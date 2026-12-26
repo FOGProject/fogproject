@@ -612,6 +612,12 @@ class Snapin extends FOGController
         }
         if ($uploadfile) {
             try {
+                // The same check again: a remote pick or another create can
+                // take the name while this file uploads, and the move would
+                // replace its file (#3089).
+                if (self::fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode, (int)$Snapin->get('id'))) {
+                    throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
+                }
                 self::_moveIntoPlace($StorageNode, $tmp, $dest);
             } catch (\Throwable $e) {
                 // A row with no file at its name and no primary group is
