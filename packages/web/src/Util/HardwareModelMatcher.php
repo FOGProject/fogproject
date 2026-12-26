@@ -229,8 +229,8 @@ final class HardwareModelMatcher
             && self::_length($pattern) < self::MIN_WILDCARD_LENGTH
         ) {
             return _(
-                'A prefix, suffix or contains pattern needs at least 4 '
-                . 'characters.'
+                'A pattern for Starts with (prefix), Ends with (suffix) or '
+                . 'Contains needs at least 4 characters.'
             );
         }
         return null;

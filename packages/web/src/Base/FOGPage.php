@@ -4480,6 +4480,63 @@ abstract class FOGPage extends FOGBase
         }
     }
     /**
+     * The question of the delete dialog, with the name the page uses for the
+     * thing: "hardware model", not the node name "hardwaremodel" (#3901).
+     *
+     * Whole phrases, as _nodeMenuStrings() has them. A node that is not listed
+     * is a plugin's, and keeps its node name.
+     *
+     * @param string $node the node of the page
+     *
+     * @return string
+     */
+    private static function _deleteQuestion($node)
+    {
+        switch (strtolower($node)) {
+            case 'bundle':
+                return _('Confirm you would like to delete this bundle');
+            case 'group':
+                return _('Confirm you would like to delete this group');
+            case 'hardwaremanufacturer':
+                return _('Confirm you would like to delete this hardware manufacturer');
+            case 'hardwaremodel':
+                return _('Confirm you would like to delete this hardware model');
+            case 'host':
+                return _('Confirm you would like to delete this host');
+            case 'image':
+                return _('Confirm you would like to delete this image');
+            case 'ipxe':
+                return _('Confirm you would like to delete this iPXE menu item');
+            case 'module':
+                return _('Confirm you would like to delete this module');
+            case 'printer':
+                return _('Confirm you would like to delete this printer');
+            case 'regprofile':
+                return _('Confirm you would like to delete this registration profile');
+            case 'role':
+                return _('Confirm you would like to delete this role');
+            case 'site':
+                return _('Confirm you would like to delete this site');
+            case 'snapin':
+                return _('Confirm you would like to delete this snapin');
+            case 'software':
+                return _('Confirm you would like to delete this software');
+            case 'storagegroup':
+                return _('Confirm you would like to delete this storage group');
+            case 'storagenode':
+                return _('Confirm you would like to delete this storage node');
+            case 'syncpath':
+                return _('Confirm you would like to delete this storage sync item');
+            case 'user':
+                return _('Confirm you would like to delete this user');
+            case 'usergroup':
+                return _('Confirm you would like to delete this user group');
+            case 'winpe':
+                return _('Confirm you would like to delete this WinPE boot media');
+        }
+        return sprintf(_('Confirm you would like to delete this %s'), $node);
+    }
+    /**
      * Presents the delete modal.
      *
      * @return string
@@ -4544,7 +4601,7 @@ abstract class FOGPage extends FOGBase
             _('Delete')
             . ': '
             . \Initiator::e($this->obj->get('name')),
-            sprintf(_('Confirm you would like to delete this %s'), $node)
+            self::_deleteQuestion((string)$node)
             . $extra,
             self::makeButton(
                 'closeDeleteModal',
