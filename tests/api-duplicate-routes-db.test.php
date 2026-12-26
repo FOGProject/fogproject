@@ -16,6 +16,8 @@
  *     stub's put() inserts the rival row. The stub also records each call, so
  *     the test asserts the 409 AND that the uploaded file was taken back off
  *     the node, unless the rival row names the same file.
+ *  a3. The upload routes and a file that a snapin in Recently Deleted needs
+ *     (#3910): 409 request.conflict, and nothing is written.
  *  b. POST /{class}/import. A CSV row that hits a unique key other than the
  *     name (module short_name) answers 202 with the row in `warning`, the
  *     field name and never the value; the stored row is unchanged; the other
@@ -144,6 +146,10 @@ class DupFakeSsh
             wsafePdo((string)getenv('SNAP_REAL_DB'))
                 ->prepare("INSERT INTO `snapins` (`sName`, `sFilePath`, `sArgs`) VALUES (?, ?, '')")
                 ->execute([$this->race['name'], $this->race['file']]);
+        }
+        // SNAP_PUT_SQL: what another request does while the file is on its way.
+        if ('' !== (string)getenv('SNAP_PUT_SQL')) {
+            wsafePdo((string)getenv('SNAP_REAL_DB'))->exec((string)getenv('SNAP_PUT_SQL'));
         }
 
         return true;
@@ -687,6 +693,118 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` = 2');
     $pdo->exec('DELETE FROM `snapins`');
 }
+
+// a3. The file of a snapin in Recently Deleted (#3910) -----------------------
+// Every upload route refuses it with 409 request.conflict before any node call.
+// tests/snapin-upload-keeps-deleted-file-db.test.php has the web pages and the
+// other cases of the rule.
+$binSql = static function ($file) use ($pdo) {
+    return "INSERT INTO `deletedObjects` (`doType`, `doObjectID`, `doName`, `doDeletedAt`, `doSnapshot`, `doFilePath`, `doFileGroups`)"
+        . " VALUES ('snapin', 77, 'Secret', '2000-01-01 00:00:00', '{}', " . $pdo->quote($file) . ", '[1]')";
+};
+$create = static function ($prefix) use ($upload, $random) {
+    return static function (array $files, array $env = []) use ($upload, $random, $prefix) {
+        return $upload($prefix, $random('deleted-'), key($files), null, ['storagegroup' => '1'], $env);
+    };
+};
+$batch = static function ($prefix) use ($uploadFiles) {
+    return static function (array $files, array $env = []) use ($uploadFiles, $prefix) {
+        return $uploadFiles($prefix, 1, $files, $env);
+    };
+};
+$v2Batch = static function (array $files, array $env = []) use ($req, $multiFiles, $sshLog, $sshFs) {
+    file_put_contents($sshLog, '');
+    list($type, $body) = $multiFiles($files, 'snapinFiles');
+    return $req('POST', '/fog/api/v2/storage-groups/1/snapin-files', $body, $env + [
+        'CONTENT_TYPE' => $type,
+        'SNAP_SSH_LOG' => $sshLog,
+        'SNAP_SSH_FS' => $sshFs,
+        'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER,
+        'HTTPS' => 'on',
+    ]);
+};
+$canUpload = 'snapin.create,storagegroup.edit,storagegroup.view';
+foreach ([
+    'unversioned createwithfile' => [$create('/fog'), [200, 201], false],
+    'v1 createwithfile' => [$create('/fog/api/v1'), [201], false],
+    'unversioned uploadsnapinfiles' => [$batch('/fog'), [204], true],
+    'v1 uploadsnapinfiles' => [$batch('/fog/api/v1'), [204], true],
+    'v2 snapin-files' => [$v2Batch, [204], true],
+] as $route => list($send, $done, $isBatch)) {
+    $file = 'deleted.bin';
+    $at = '/opt/fog/snapin/' . $file;
+    $free = ['/opt/fog/snapin/first.bin' => 'OLD-FIRST'];
+    $start = [$at => 'DELETED-BYTES'] + $free;
+    $reset = static function ($binned) use ($pdo, $setFiles, $start, $binSql, $file) {
+        foreach (['snapins', 'snapinGroupAssoc', 'deletedObjects'] as $table) {
+            $pdo->exec('DELETE FROM `' . $table . '`');
+        }
+        $setFiles($start);
+        if ($binned) {
+            $pdo->exec($binSql($file));
+        }
+    };
+    $refuses = static function ($what, array $r, $text) use ($t, $route, $getFiles, $start, $sshLog, $count) {
+        $body = json_decode($r['body'], true) ?: [];
+        $t->check(
+            "$route: $what answers 409 request.conflict and says why [" . $r['status'] . ' ' . $r['body'] . ']',
+            409 === $r['status'] && 'request.conflict' === ($body['code'] ?? '') && $text === ($body['detail'] ?? '')
+        );
+        $t->check(
+            "$route: $what made no node call, changed no file and added no row",
+            '' === (string)file_get_contents($sshLog) && $start === $getFiles() && 0 === $count('snapins')
+        );
+    };
+    $needed = " in Recently Deleted still needs the file $file. Delete it there for good, or use another file name.";
+    $hidden = 'A snapin' . $needed . ' If you do not see it there, ask an administrator. The file is not replaced.';
+
+    $reset(true);
+    $refuses('a file that a deleted snapin needs', $send([$file => 'NEW']), 'The snapin "Secret"' . $needed . ' The file is not replaced.');
+    $r = $send([$file => 'NEW'], ['SNAP_PERMS' => $canUpload]);
+    $refuses('the same for a caller who may not view snapins', $r, $hidden);
+    $t->check("$route: and nothing in that answer has the name", false === strpos($r['raw'], 'Secret'));
+    $refuses(
+        'the same for a caller whose sites hide the snapin',
+        $send([$file => 'NEW'], ['SNAP_PERMS' => $canUpload . ',snapin.view', 'SNAP_HIDE_SNAPINS' => '77']),
+        $hidden
+    );
+    if ($isBatch) {
+        $refuses('a batch with one such file', $send(['first.bin' => 'NEW-FIRST', $file => 'NEW']), 'The snapin "Secret"' . $needed . ' The file is not replaced.');
+    }
+
+    $reset(false);
+    $pdo->exec('RENAME TABLE `deletedObjects` TO `deletedObjectsGone`');
+    $r = $send([$file => 'NEW']);
+    $pdo->exec('RENAME TABLE `deletedObjectsGone` TO `deletedObjects`');
+    $refuses(
+        'a failed read of Recently Deleted',
+        $r,
+        "FOG could not check whether a snapin in Recently Deleted needs the file $file. The FOG error log has the cause. The file is not replaced."
+    );
+
+    // A snapin with this file is deleted while the upload is on its way.
+    $reset(false);
+    $r = $send($isBatch ? ['first.bin' => 'NEW-FIRST', $file => 'NEW'] : [$file => 'NEW'], ['SNAP_PUT_SQL' => $binSql($file)]);
+    $t->check(
+        "$route: a delete during the transfer answers 409 and the deleted snapin's file stays [" . $r['status'] . ' ' . json_encode($getFiles()) . ']',
+        409 === $r['status'] && 0 === $count('snapins')
+            && [$at => 'DELETED-BYTES'] + ($isBatch ? ['/opt/fog/snapin/first.bin' => 'NEW-FIRST'] : $free) == $getFiles()
+    );
+
+    // The entry is gone for good, and another file name is free.
+    foreach (['an entry that is gone' => false, 'another file name' => true] as $what => $binned) {
+        $reset($binned);
+        $name = $binned ? 'first.bin' : $file;
+        $r = $send([$name => 'payload-' . $name]);
+        $t->check(
+            "$route: $what refuses nothing [" . $r['status'] . ']',
+            in_array($r['status'], $done, true) && ['/opt/fog/snapin/' . $name => 'payload-' . $name] + $start == $getFiles()
+        );
+    }
+}
+$pdo->exec('DELETE FROM `deletedObjects`');
+$pdo->exec('DELETE FROM `snapins`');
+$pdo->exec('DELETE FROM `snapinGroupAssoc`');
 
 // b. import ------------------------------------------------------------------
 foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
