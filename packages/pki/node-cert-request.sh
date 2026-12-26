@@ -217,10 +217,11 @@ _enrollNodeIdentity() {
 # pass asks again.
 _fetchNodeCreds() {
     local errlog="${error_log:-/dev/null}"
-    local script="${fogprogramdir%/}/lib/web/maintenance/node_creds.php"
+    local script
     command -v php >/dev/null 2>&1 || return 1
-    if [[ ! -f $script ]]; then
-        echo " * $script is missing. Run the installer again to build it."
+    # In lib/common/functions.sh. Only the installer calls this function.
+    if ! script=$(_rootCodeScript node_creds.php); then
+        echo " * $script." | tee -a "$errlog"
         return 1
     fi
     php "$script" >>"$errlog" 2>&1

@@ -1670,10 +1670,9 @@ updateStorageNodeCredentials() {
 # makes it.
 _enrollMainNodeKey() {
     local line script phpbin="php"
-    script="$(_rootCodeDir)/maintenance/main_node_key.php"
     [[ -n $php_apk ]] && command -v "php${php_apk}" >/dev/null 2>&1 && phpbin="php${php_apk}"
-    if [[ ! -f $script ]]; then
-        line="$script is missing. Run the installer again to build it"
+    if ! script=$(_rootCodeScript main_node_key.php); then
+        line="$script"
     elif line=$(cd / && "$phpbin" -d display_errors=stderr "$script" --ip="${NET_fog_server_ip}" 2>>$error_log); then
         [[ -n $line ]] && echo " * ${line}"
         return 0
@@ -4521,6 +4520,7 @@ _stageRootCode() {
 # first, also one that somebody started since the installer stopped them.
 installRootCode() {
     local st=0
+    rootCodeInstalled=""
     dots "Installing the code folder of the root services"
     # Only with -X: without it, buildRootCode ended the installer.
     if [[ -z $rootCodeStage ]]; then
@@ -4530,8 +4530,25 @@ installRootCode() {
     stopInitScript >/dev/null 2>&1
     _swapRootCode "$rootCodeStage" "$(_rootCodeDir)" || st=1
     [[ $st -ne 0 ]] && rm -rf "$rootCodeStage" >>$error_log 2>&1
+    [[ $st -eq 0 ]] && rootCodeInstalled=1
     rootCodeStage=""
     errorStat $st
+}
+# For a step of the installer that runs script $1 of maintenance/ as root:
+# prints its path in the copy, or fails and prints why root does not run it
+# (#3930).
+#
+# Only a copy that this run installed. With -X the installer goes on after a
+# failed buildRootCode, and what is in place can then be of an older release, or
+# in a folder that another account can change.
+_rootCodeScript() {
+    local script
+    script="$(_rootCodeDir)/maintenance/$1"
+    if [[ -z $rootCodeInstalled || ! -f $script ]]; then
+        echo "$script was not installed in this run. Run the installer again"
+        return 1
+    fi
+    echo "$script"
 }
 # Moves folder $1 to $2, and what was at $2 away. When that fails, $2 is as
 # before. One installer at a time, and no signal ends it between two renames.

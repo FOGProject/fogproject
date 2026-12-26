@@ -9,8 +9,8 @@
 # run as root. The real functions of the installer build the copy, and the real
 # FOGTaskScheduler starts on it, as root in tests/lib/ns-root.sh. This file runs
 # itself again in there, with the scratch folder as /opt. The code that the
-# service loads is a small fake, which writes down the folder it ran from. One
-# case uses the real packages/web.
+# service loads is a small fake, which writes down the folder it ran from. Two
+# cases use the real packages/web: a service, and main_node_key.php (#3930).
 #
 # Pinned:
 #   1. The order in installfog.sh, for a full server and for a storage node.
@@ -22,7 +22,8 @@
 #      writable for others or reached through a link, and the web folder. It
 #      says so in one line that names the installer: on stderr, and without
 #      systemd in the system log too.
-#   5. A failed build or a failed swap keeps the old copy and is an error.
+#   5. A failed build or a failed swap keeps the old copy and is an error. With
+#      -X, no step of the installer runs a script of that old copy (#3930).
 #   6. Two installers at once leave one complete copy.
 #   7. installUtilities keeps the copy, and its password file stays closed.
 #   8. removeRootCode, for revertfog.sh.
@@ -320,6 +321,12 @@ no "$out" "went on" "without -X the installer ends there"
 rootCodeStage=""
 out=$(installRootCode 2>&1)
 is "$?|$(state)" "1|$before" "with -X the swap is left out"
+is "$(_rootCodeScript main_node_key.php)" "$copy/maintenance/main_node_key.php" "a step of the installer runs a script of the copy that this run installed"
+is "$(installRootCode >/dev/null 2>&1; _rootCodeScript main_node_key.php; echo "rc $?")" \
+    "$copy/maintenance/main_node_key.php was not installed in this run. Run the installer again"$'\n'"rc 1" \
+    "...and not one of an older copy, after a swap that was left out"
+is "$(rootCodeStage=/opt/gone; _swapRootCode() { return 1; }; installRootCode >/dev/null 2>&1; _rootCodeScript main_node_key.php >/dev/null; echo "rc $?")" \
+    "rc 1" "...or that failed"
 mv /opt/vendor /opt/src/vendor
 mkfifo /opt/src/src/pipe
 out=$(buildRootCode 2>&1); failed $? "a pipe in the source" "/opt/src/src/pipe is a link or a special file"

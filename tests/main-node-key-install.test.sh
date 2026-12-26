@@ -11,7 +11,8 @@
 #      also with a remote database, prints the script's line, and on a failure
 #      prints one line and returns 0;
 #   3. a script that the web server user planted in the web folder never runs,
-#      also when the copy is missing. Then the one line says so;
+#      also when the copy is missing. A copy that this run did not install (-X
+#      after a failed build) does not run either. The one line says so;
 #   4. _enrollNodeIdentity and the web-readable key mode stay out of it.
 #
 # No root, no network, no FOG install.
@@ -73,6 +74,8 @@ echo 'echo "$FAKE_LINE"' > "$copy"
 echo "touch '$tmp/planted-ran'; echo planted" > "$planted"
 
 # run <exit status> <line the script prints>
+# installed: what installRootCode leaves in rootCodeInstalled.
+installed=1
 run() {
     rm -f "$tmp/args" "$tmp/err" "$tmp/planted-ran"
     PATH="$tmp/bin:$PATH" FAKE_STATUS="$1" FAKE_LINE="$2" bash -c "
@@ -81,7 +84,9 @@ run() {
         fogprogramdir='$tmp/fog'
         NET_fog_server_ip=10.0.0.5
         DB_host=db.example.com
+        rootCodeInstalled=$installed
         $(body _rootCodeDir)
+        $(body _rootCodeScript)
         $fn
         _enrollMainNodeKey
         echo \"rc=\$?\"
@@ -113,20 +118,27 @@ fi
     && ok "the reason is in the error log" || bad "the reason is not in the error log"
 
 echo
-echo "3. the copy is missing"
+echo "3. the copy is missing, or is not of this run"
 
+# not_run <case>
+not_run() {
+    out=$(run 0 "the script's line")
+    [[ ! -e $tmp/planted-ran && ! -e $tmp/args ]] && ok "$1: no php starts, and the script in the web folder does not run" \
+        || bad "$1: it ran: $(tr '\n' ' ' < "$tmp/args" 2>/dev/null)"
+    if [[ $out == *"node key is not ready"*"$copy was not installed in this run. Run the installer again"* \
+        && $out == *"rc=0" && $(printf '%s\n' "$out" | wc -l) -eq 2 ]]; then
+        ok "...one line names the file and what to do, and the install goes on"
+    else
+        bad "$1: it printed: $(printf '%s' "$out" | tr '\n' '|')"
+    fi
+    [[ $(cat "$tmp/err" 2>/dev/null) == *"$copy was not installed in this run"* ]] \
+        && ok "...the reason is in the error log" || bad "$1: the reason is not in the error log"
+}
+installed=""
+not_run "an old copy"
+installed=1
 rm "$copy"
-out=$(run 0 "the script's line")
-[[ ! -e $tmp/planted-ran && ! -e $tmp/args ]] && ok "no php starts, and the script in the web folder does not run" \
-    || bad "it ran: $(tr '\n' ' ' < "$tmp/args" 2>/dev/null)"
-if [[ $out == *"node key is not ready"*"$copy is missing"*"Run the installer again"* \
-    && $out == *"rc=0" && $(printf '%s\n' "$out" | wc -l) -eq 2 ]]; then
-    ok "one line names the missing file and what to do, and the install goes on"
-else
-    bad "with no copy it printed: $(printf '%s' "$out" | tr '\n' '|')"
-fi
-[[ $(cat "$tmp/err" 2>/dev/null) == *"$copy is missing"* ]] \
-    && ok "the reason is in the error log" || bad "the reason is not in the error log"
+not_run "no copy"
 
 echo
 echo "4. the storage node path is not used"
