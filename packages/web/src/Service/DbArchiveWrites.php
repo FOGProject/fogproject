@@ -21,6 +21,7 @@ use FOG\Util\ImageGenerations;
 /**
  * The main server's writes: the manager calls ImageVerify made before the
  * seam. The node report endpoint calls them too, after it checked a report.
+ * archived(), broken() and drop() work by the ID of the row, not by its pool.
  *
  * @category DbArchiveWrites
  * @package  FOGProject
@@ -33,7 +34,7 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function archived($id, $bytes, $imageID, ?callable $onOk = null)
+    public function archived($id, $bytes, $imageID, ?callable $onOk = null, ?int $poolID = null)
     {
         $archives = new ImageArchiveManager();
         $archives->markArchived($id, $bytes);
@@ -47,7 +48,7 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function broken($id)
+    public function broken($id, ?int $poolID = null)
     {
         (new ImageArchiveManager())->markBroken($id);
     }

@@ -906,7 +906,7 @@ eval(
     // The archive step (#2331) has its own test, image-archive-ingest.
     . "    private function _archivePass(array \$n) { }\n"
     . "    protected function chunkIndexImages(\$nodeID, array \$ids) { foreach (self::\$nodes as \$n) { if (\$n->id === \$nodeID && isset(self::\$targets[\$n->ftppath])) { \$target = self::\$targets[\$n->ftppath]; return [\$target['id'] => ['path' => \$target['path'], 'generation' => 1]]; } } return []; }\n"
-    . "    protected function imageWorkPlacement(\$image, \$node) { \$path = self::\$targets[\$node->ftppath]['path']; return ['root' => \$node->ftppath, 'folder' => \$node->ftppath . '/' . \$path, 'path' => \$path, 'managed' => false, 'generation' => 1]; }\n"
+    . "    protected function imageWorkPlacement(\$image, \$node) { \$path = self::\$targets[\$node->ftppath]['path']; return ['root' => \$node->ftppath, 'folder' => \$node->ftppath . '/' . \$path, 'path' => \$path, 'managed' => false, 'generation' => 1, 'uuid' => null]; }\n"
     . "    public static function chunkIndexTarget(\$ftppath, array \$images) { return self::\$targets[\$ftppath] ?? null; }\n"
     . "    public static function logFor(...\$a) { return self::_chunkIndexLog(...\$a); }\n"
     . "    public function pass() { \$this->_commonOutput(); }\n"

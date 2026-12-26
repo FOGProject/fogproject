@@ -148,6 +148,7 @@ eval(
     . "    public \$archiveSwept = [];\n"
     . "    public \$archiveClaimFailed = [];\n"
     . "    public \$archiveMntLogged = [];\n"
+    . "    public \$archivePoolLogged = [];\n"
     . "    public \$archiveKept = [];\n"
     . "    public \$archiveNoManifest = [];\n"
     . "    public static function auditBaseline(...\$row) {}\n"
@@ -197,6 +198,11 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_chunkIndexSweep') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_commonOutput') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveStores') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_poolStore') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_isArchiveStoreHere') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archivePoolWaits') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_isArchiveClaimDue') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveMounted') . "\n"
@@ -278,6 +284,8 @@ function arbPutFiles(string $dir, array $files): void
 
 /**
  * A setpriv stand-in that drops its options and execs the command after --.
+ * The child finds the stubs of the folder first: its environment is a clean
+ * one, and a child of a pool asks findmnt (#3999).
  */
 function arbSetpriv(string $dir): string
 {
@@ -285,6 +293,7 @@ function arbSetpriv(string $dir): string
     file_put_contents(
         $path,
         "#!/bin/sh\n"
+        . "PATH='$dir':\$PATH\n"
         . "while [ \"\$1\" != '--' ]; do shift; done\n"
         . "shift\n"
         . "exec \"\$@\"\n"
@@ -1678,7 +1687,8 @@ foreach ($pools as $id => $dir) {
     touch($dir . '/.mntcheck');
     $addPool($id, $dir);
 }
-// The ingest pass has no pool work yet, so the real child archives here.
+// The real child archives here, and the row is archived from the start.
+// tests/image-archive-pools-db.test.php has the ingest of the pass.
 $poolGen = function (int $poolID, int $gen) use (&$g, $mk, $pools, $pdo, $script, $classFile, $serverDir): void {
     $g[$gen] = $mk('g' . $gen);
     $pending = '.chunks/fog-arbA/pending/img7.gen' . $gen;

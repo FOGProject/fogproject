@@ -24,10 +24,10 @@ use FOG\Service\NodeWrites;
 class StoragePaths extends FOGBase
 {
     /**
-     * The configured pool aliases on the local nodes, including disabled pools.
+     * The configured pool aliases on some nodes, including disabled pools.
      *
-     * @param int[] $nodeIDs The local storage node IDs.
-     * @return string[] FTP paths that the archive worker can check for owned trees.
+     * @param int[] $nodeIDs The storage node IDs.
+     * @return string[] The FTP paths.
      */
     public static function ftpPathsForNodes(array $nodeIDs): array
     {
@@ -52,14 +52,16 @@ class StoragePaths extends FOGBase
     }
 
     /**
-     * Resolve the paths and whether the caller must check a managed mount.
+     * Resolve the paths and whether the caller must check a managed mount. The
+     * UUID is the recorded one of a pool, null in the node's own folder.
      *
-     * @return array{path: string, ftppath: string, managed: bool}
+     * @return array{path: string, ftppath: string, managed: bool, uuid: ?string}
      */
     public static function placement(Image $image, StorageNode $node, bool $checkLocalMount = false): array
     {
         $placement = self::resolvedPlacement($image, $node, $checkLocalMount);
-        return ['path' => $placement['path'], 'ftppath' => $placement['ftppath'], 'managed' => $placement['managed']];
+        unset($placement['capturePool']);
+        return $placement;
     }
 
     /** The task stores a pool ID only when capture uses roots besides the legacy ones. */
@@ -68,7 +70,7 @@ class StoragePaths extends FOGBase
         return self::resolvedPlacement($image, $node, false)['capturePool'];
     }
 
-    /** @return array{path: string, ftppath: string, managed: bool, capturePool: ?int} */
+    /** @return array{path: string, ftppath: string, managed: bool, uuid: ?string, capturePool: ?int} */
     private static function resolvedPlacement(Image $image, StorageNode $node, bool $checkLocalMount): array
     {
         $row = self::selection((int)$image->get('id'), (int)$node->get('id'));
@@ -110,6 +112,7 @@ class StoragePaths extends FOGBase
             'path' => $path,
             'ftppath' => $ftpPath,
             'managed' => $managed,
+            'uuid' => '' === (string)$uuid || self::isOwnFolder($ftpPath, (string)$row['legacyFtpPath']) ? null : (string)$uuid,
             'capturePool' => $legacy ? null : (int)$row[$pool . 'ID'],
         ];
     }
@@ -988,11 +991,60 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * The pool records of some nodes, each in the one archive store that has
+     * its rows. A record that archiveStore() answers with no pool is the own
+     * folder of its node, also when it is disabled, has no UUID or another root
+     * path, or is on a NAS node. A NAS node has no other pool.
+     *
+     * @param int[] $nodeIDs
+     *
+     * @return array{own: array<int, int[]>, extra: array<string, array<int, int>>}
+     *   own: node ID => its pool IDs. extra: SFTP root => [pool ID => node ID].
+     */
+    public static function archivePools(array $nodeIDs): array
+    {
+        $pools = ['own' => [], 'extra' => []];
+        if (!$nodeIDs) {
+            return $pools;
+        }
+        $marks = implode(',', array_fill(0, count($nodeIDs), '?'));
+        $rows = self::statement(
+            'SELECT p.snpID, p.snpNodeID, p.snpFtpPath, n.ngmFTPPath, n.ngmIsExternal FROM storageNodePaths p '
+            . 'JOIN nfsGroupMembers n ON n.ngmID = p.snpNodeID '
+            . 'WHERE p.snpNodeID IN (' . $marks . ') ORDER BY p.snpID',
+            array_values($nodeIDs)
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        foreach ($rows as $row) {
+            if (self::isOwnFolder((string)$row['snpFtpPath'], (string)$row['ngmFTPPath'])) {
+                $pools['own'][(int)$row['snpNodeID']][] = (int)$row['snpID'];
+            } elseif (!(int)$row['ngmIsExternal']) {
+                $pools['extra'][rtrim((string)$row['snpFtpPath'], '/')][(int)$row['snpID']] = (int)$row['snpNodeID'];
+            }
+        }
+        return $pools;
+    }
+
+    /**
+     * Whether a pool is the own folder of its node: the one at the FTP path of
+     * the node. It is the legacy route, so it needs no UUID: a remote node
+     * reports one only after its installer ran.
+     */
+    private static function isOwnFolder(string $ftpPath, string $legacyFtpPath): bool
+    {
+        $ftpPath = rtrim($ftpPath, '/');
+        return '' !== $ftpPath && $ftpPath === rtrim($legacyFtpPath, '/');
+    }
+
+    /**
      * Resolve an archive's recorded store without consulting Current placement.
      * Only work that already started may use a disabled pool: a deletion, or
      * a pending archive that settles.
      *
-     * @return array{path: string, ftppath: string, poolID: ?int}
+     * The UUID is the recorded one. It is null in the node's own folder, also
+     * when the pool record of that folder has one: a stale UUID must not refuse
+     * work there.
+     *
+     * @return array{path: string, ftppath: string, poolID: ?int, uuid: ?string}
      */
     public static function archiveStore(
         int $nodeID,
@@ -1015,16 +1067,14 @@ class StoragePaths extends FOGBase
             if ('' === $legacy) {
                 throw new \RuntimeException(_('The archive storage path is unavailable.'));
             }
-            return ['path' => (string)$row['legacyPath'], 'ftppath' => $legacy, 'poolID' => null];
+            return ['path' => (string)$row['legacyPath'], 'ftppath' => $legacy, 'poolID' => null, 'uuid' => null];
         }
 
         $path = rtrim((string)$row['path'], '/');
         $ftp = rtrim((string)$row['ftp'], '/');
         $uuid = (string)$row['uuid'];
-        // The pool of the FTP path itself is the legacy route, so it needs no
-        // UUID: a remote node reports one only after its installer ran.
-        if ('' !== $ftp && $ftp === $legacy) {
-            return ['path' => (string)$row['legacyPath'], 'ftppath' => $legacy, 'poolID' => null];
+        if (self::isOwnFolder($ftp, $legacy)) {
+            return ['path' => (string)$row['legacyPath'], 'ftppath' => $legacy, 'poolID' => null, 'uuid' => null];
         }
         $name = '' === $path ? (string)$poolID : $path;
         if ((int)$row['external'] || '' === $path || '' === $ftp || '' === $uuid
@@ -1041,7 +1091,7 @@ class StoragePaths extends FOGBase
                 throw new \RuntimeException(sprintf(_('Archive storage pool %s is unavailable.'), $name));
             }
         }
-        return ['path' => $path, 'ftppath' => $ftp, 'poolID' => $poolID];
+        return ['path' => $path, 'ftppath' => $ftp, 'poolID' => $poolID, 'uuid' => $uuid];
     }
 
     /**

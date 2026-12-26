@@ -297,6 +297,7 @@ eval(
     . "    public \$archiveSwept = [];\n"
     . "    public \$archiveClaimFailed = [];\n"
     . "    public \$archiveMntLogged = [];\n"
+    . "    public \$archivePoolLogged = [];\n"
     . "    public \$archiveKept = [];\n"
     . "    public \$poolWaits = [];\n"
     . "    public \$archiveNoManifest = [];\n"
@@ -347,6 +348,11 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_chunkIndexSweep') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_commonOutput') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveStores') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_poolStore') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_isArchiveStoreHere') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archivePoolWaits') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_isArchiveClaimDue') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_managedRestores') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_poolWaits') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
@@ -427,7 +433,8 @@ function putFiles(string $dir, array $files): void
 /**
  * A setpriv stand-in that drops its options and execs the command after --,
  * as the caller, after $sleep seconds. Each launch adds a line to
- * <dir>/launches, so a test can count the children started.
+ * <dir>/launches, so a test can count the children started. The child finds
+ * the stubs of <dir> first: its environment is a clean one.
  */
 function aivSetpriv(string $dir, string $name, int $sleep): string
 {
@@ -437,6 +444,7 @@ function aivSetpriv(string $dir, string $name, int $sleep): string
         "#!/bin/sh\n"
         . "echo launch >> '$dir/launches'\n"
         . "sleep $sleep\n"
+        . "PATH='$dir':\$PATH\n"
         . "while [ \"\$1\" != '--' ]; do shift; done\n"
         . "shift\n"
         . "exec \"\$@\"\n"
@@ -3187,23 +3195,25 @@ $binding = static function () use ($pdo, $managedRow): array {
     $result = $pdo->query('SELECT iaNodeID, iaPathID FROM imageArchive WHERE iaID = ' . $managedRow)->fetch(\PDO::FETCH_NUM);
     return array_map('intval', $result);
 };
-$mountBin = $work . '/takeover-bin';
-mkdir($mountBin);
-file_put_contents($mountBin . '/findmnt', "#!/bin/sh\nprintf '%s\\n' \"\$FOG_TEST_ARCHIVE_UUID\"\n");
-chmod($mountBin . '/findmnt', 0700);
+// The service and its children read the same UUID.
+$mountedUuid = static function (string $uuid) use ($stubs): void {
+    file_put_contents($stubs . '/uuid', $uuid . "\n");
+};
+file_put_contents($stubs . '/findmnt', "#!/bin/sh\ncat '$stubs/uuid'\n");
+chmod($stubs . '/findmnt', 0700);
 $previousPath = (string)getenv('PATH');
-putenv('PATH=' . $mountBin . ':' . $previousPath);
-putenv('FOG_TEST_ARCHIVE_UUID=abcd-4101');
+putenv('PATH=' . $stubs . ':' . $previousPath);
+$mountedUuid('abcd-4101');
 \FOGTestArchive\Svc::$nodes = [(object)['id' => 186, 'ftppath' => $legacy, 'name' => 'managed node']];
 $svc = new \FOGTestArchive\Svc();
 try {
     aivCycle($svc);
     $t->check('a missing pool mount marker keeps the source node and pool', [187, 202] === $binding());
     touch($managed . '/.mntcheck');
-    putenv('FOG_TEST_ARCHIVE_UUID=abcd-0000');
+    $mountedUuid('abcd-0000');
     aivCycle($svc);
     $t->check('a wrong filesystem UUID keeps both archive bindings', [187, 202] === $binding());
-    putenv('FOG_TEST_ARCHIVE_UUID=abcd-4101');
+    $mountedUuid('abcd-4101');
     file_put_contents($managed . '/.chunks/fog-aivA/owner', $theirs);
     aivCycle($svc);
     $t->check('a different worker owner keeps both archive bindings', [187, 202] === $binding());
@@ -3222,16 +3232,20 @@ try {
     $t->check('matching UUID and file name on a different directory do not transfer the binding',
         [187, 202] === $binding());
     $setPoolRoot->execute([$managed, $alias]);
-    aivCycle($svc);
+    $t->check('and the copy waits', file_exists($managed . '/' . $pending . '/d1p1.img'));
+    $job = aivCycle($svc);
     $t->check('the main pass updates the owner and pool together for a started copy through an alias',
-        [186, 201] === $binding() && file_exists($managed . '/' . $pending . '/d1p1.img'));
+        [186, 201] === $binding());
+    $t->check('and the same pass stores the copy in that pool, which is disabled (#3999)',
+        ['ingest', $alias] === [$job['kind'] ?? null, $job['ftppath'] ?? null] && !file_exists($managed . '/' . $pending)
+        && null !== ImageArchiveStore::readDone($managed, 'fog-aivA', 86, 1));
     aivCycle($svc);
-    $t->check('the next pass keeps the new managed pair without selecting it from the legacy store',
-        [186, 201] === $binding() && [1 => 'pending'] === aivStates($pdo, 86));
+    $t->check('the next pass keeps the new managed pair, archives the row and leaves the legacy store alone',
+        [186, 201] === $binding() && [1 => 'archived'] === aivStates($pdo, 86) && ['.', '..'] === scandir($legacy));
 } finally {
     \FOGTestArchive\Svc::$nodeInstall = false;
     putenv('PATH=' . $previousPath);
-    putenv('FOG_TEST_ARCHIVE_UUID');
+    unlink($stubs . '/findmnt');
     $pdo->exec('DELETE FROM imageArchive WHERE iaID = ' . $managedRow);
     $pdo->exec('DELETE FROM storageNodePaths WHERE snpID IN (201, 202)');
     $pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID IN (186, 187)');

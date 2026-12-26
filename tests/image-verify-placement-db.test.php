@@ -28,6 +28,8 @@ class PlacementVerifier extends ImageVerify
 {
     /** @var array List of child launches. */
     public $launches = [];
+    /** @var array The pool UUID of each launch. */
+    public $uuids = [];
 
     public function __construct()
     {
@@ -39,9 +41,10 @@ class PlacementVerifier extends ImageVerify
         $this->_verifyImage($node, $image, $tick);
     }
 
-    protected function startChunkIndex($ftppath, array $args, array $log, $nodeID = 0, $imageID = 0, $job = null, $stdin = null)
+    protected function startChunkIndex($ftppath, array $args, array $log, $nodeID = 0, $imageID = 0, $job = null, $stdin = null, ?string $poolUuid = null)
     {
         $this->launches[] = [$ftppath, (int)$imageID, $args];
+        $this->uuids[] = $poolUuid;
         return false;
     }
 }
@@ -87,6 +90,12 @@ $t->check('S2-R11 acknowledges the request without checking the changing image',
 $index->invoke($worker, $master, [1, 2]);
 $t->check('S2-R11 indexes the other image while the job owns the first',
     [[$master->ftppath, 2, ['index-checked', 'office', 'd1p1.img']]] === $worker->launches);
+// The record of that folder can have an old UUID, which must refuse nothing.
+$rig->sql('INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpDefault, snpEnabled, snpFilesystemUUID)'
+    . " SELECT ngmID, ngmRootPath, ngmFTPPath, 1, 1, 'ffff-0000' FROM nfsGroupMembers WHERE ngmID = 1");
+$index->invoke($worker, $master, [1, 2]);
+$t->check("the index child of the node's own folder gets no pool UUID, also when its pool record has one",
+    2 === count($worker->launches) && $worker->launches[0] === $worker->launches[1] && [null, null] === $worker->uuids);
 
 // A node with no FTP path gets a result that says so, not silence. The image
 // path is there below the current directory, which is / for the service.
@@ -142,6 +151,7 @@ $t->check('S2-R06 the same image path targets two distinct roots',
         [$rig->root . '/pool-a', 1, ['index-checked', 'win11', 'd1p1.img']],
         [$rig->root . '/pool-b', 1, ['index-checked', 'win11', 'd1p1.img']]
     ] === $worker->launches);
+$t->check('the index child of a pool gets the UUID of the pool (#3999)', [$uuid, $uuid] === array_slice($worker->uuids, -2));
 
 $rig->sql('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpNodeID = 3');
 $rig->sql('UPDATE imageVerifications SET ivRequested = 1 WHERE ivImageID = 1 AND ivNodeID = 3');

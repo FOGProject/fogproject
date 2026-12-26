@@ -120,17 +120,17 @@ class ApiArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function archived($id, $bytes, $imageID, ?callable $onOk = null)
+    public function archived($id, $bytes, $imageID, ?callable $onOk = null, ?int $poolID = null)
     {
-        $this->_hold(['op' => 'archived', 'id' => (int)$id, 'bytes' => (int)$bytes], $onOk);
+        $this->_hold(['op' => 'archived', 'id' => (int)$id, 'bytes' => (int)$bytes, 'poolID' => $poolID], $onOk);
     }
 
     /**
      * {@inheritdoc}
      */
-    public function broken($id)
+    public function broken($id, ?int $poolID = null)
     {
-        $this->_hold(['op' => 'broken', 'id' => (int)$id]);
+        $this->_hold(['op' => 'broken', 'id' => (int)$id, 'poolID' => $poolID]);
     }
 
     /**
@@ -146,7 +146,7 @@ class ApiArchiveWrites implements ArchiveWrites
      */
     public function drop(array $row, ?callable $onOk = null)
     {
-        $this->_hold(['op' => 'drop', 'id' => (int)$row['id']], $onOk);
+        $this->_hold(['op' => 'drop', 'id' => (int)$row['id'], 'poolID' => $row['poolID'] ?? null], $onOk);
     }
 
     /**
