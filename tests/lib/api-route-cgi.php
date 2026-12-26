@@ -32,6 +32,11 @@ require_once __DIR__ . '/problem-cgi.php';
  * SNAP_RACE_SKIP=<n> skips the first n matches. SNAP_RACE_OWN_CONN=1 runs the
  * statement on a second, autocommitting connection, so a request that holds a
  * transaction open does not roll the rival write back with its own.
+ *
+ * SNAP_LOCK_WAIT=<n> makes a GET_LOCK() wait n seconds at most. For a case
+ * that holds the lock itself and asks what a request does when it does not get
+ * it: the answer is the same after one second as after ten. A test that uses
+ * it also runs one such case with the real wait.
  */
 class ApiRouteSlowPdo extends \PDO
 {
@@ -94,6 +99,11 @@ class ApiRouteSlowPdo extends \PDO
                     $this->exec((string)getenv('SNAP_RACE_SQL'));
                 }
             }
+        }
+
+        $wait = (int)getenv('SNAP_LOCK_WAIT');
+        if ($wait > 0) {
+            $statement = preg_replace('/\bGET_LOCK\((.+), ?(:\w+|\d+)\)/', 'GET_LOCK($1, LEAST($2, ' . $wait . '))', $statement);
         }
 
         return parent::prepare($statement, $options);

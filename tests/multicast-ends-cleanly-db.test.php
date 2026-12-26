@@ -149,6 +149,33 @@ class McEndsManager extends MulticastManager
         if (++$this->_passes > 3) {
             throw new \LengthException('enough passes');
         }
+        if ($this->_passes > 1) {
+            self::_waitForSenders();
+        }
+        // The next pass is due at once: the wait is here, not in the loop.
+        static::$zzz = 0;
+    }
+
+    /**
+     * Waits the second between two passes, or less: until every process that
+     * this one started is over. With none there is nothing to wait for.
+     *
+     * @return void
+     */
+    private static function _waitForSenders()
+    {
+        for ($until = microtime(true) + 1; microtime(true) < $until; usleep(10000)) {
+            $live = 0;
+            foreach (glob('/proc/[0-9]*/stat') ?: [] as $file) {
+                // "pid (name) state parent ...": the name can hold a space.
+                $stat = (string)@file_get_contents($file);
+                $rest = explode(' ', (string)substr($stat, (int)strrpos($stat, ')') + 2));
+                $live += 'Z' !== $rest[0] && getmypid() === (int)($rest[1] ?? 0) ? 1 : 0;
+            }
+            if (0 === $live) {
+                return;
+            }
+        }
     }
 
     /**
