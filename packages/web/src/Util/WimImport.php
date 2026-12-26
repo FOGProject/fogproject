@@ -32,9 +32,9 @@ use FOG\Service\ImageVerify;
 /**
  * Reads the editions of `image.wim` and stores the one to deploy.
  *
- * The file stays where the admin copied it: the folder of the image on the
- * master node of the group that holds the newest copy. An import is a new
- * generation of the image, so no old verified copy lets it deploy.
+ * The file stays where the admin copied it: the folder of the image, in its
+ * storage pool on the master node of the group that holds the newest copy. An
+ * import is a new generation of the image, so no old verified copy lets it deploy.
  *
  * A refusal is an \Exception with code 404, 409 or 400 and a text for the
  * admin. A fault has code 500 and no detail. The caller checks the permission
@@ -123,9 +123,10 @@ class WimImport extends FOGBase
             );
         }
         $Node = self::_node($imageID);
+        $pool = self::_useStore($Image, $Node);
         $folder = self::_folder($Image, $Node);
         try {
-            self::_connect($Node);
+            self::_connect($Node, $pool);
             $file = self::_checkFolder($Node, $folder)['file'];
             $editions = self::_editions($Node, $folder, $file);
         } finally {
@@ -179,6 +180,7 @@ class WimImport extends FOGBase
             return false;
         }
         $Node = self::_node($imageID);
+        self::_useStore($Image, $Node);
         return $fileId === self::_fileId($Node, self::_folder($Image, $Node), $file);
     }
     /**
@@ -234,6 +236,7 @@ class WimImport extends FOGBase
     {
         $Image = self::image($imageID);
         $Node = self::_node($imageID);
+        self::_useStore($Image, $Node);
         $folder = self::_folder($Image, $Node);
         // The locks of a capture and a pull: a pull of this image into another
         // storage group holds the image, not this folder (#3577).
@@ -243,15 +246,16 @@ class WimImport extends FOGBase
         }
         try {
             // A capture that had the lock can have changed the image, its
-            // path or its newest copy.
+            // path or its newest copy. The storage pool can be another one too.
             $nodeID = (int)$Node->get('id');
             $Image = self::image($imageID);
             $Node = self::_node($imageID);
+            $pool = self::_useStore($Image, $Node);
             if ($nodeID !== (int)$Node->get('id') || $folder !== self::_folder($Image, $Node)) {
                 throw self::_changed($Image);
             }
             self::_checkFree($Image, $Node, $folder);
-            return self::_import($Image, $Node, $folder, $index, $fileId);
+            return self::_import($Image, $Node, $pool, $folder, $index, $fileId);
         } finally {
             $free();
         }
@@ -273,6 +277,7 @@ class WimImport extends FOGBase
                 return self::place(WimEdition::requireOwnerID($Image));
             }
             $Node = self::_node($imageID);
+            self::_useStore($Image, $Node);
             return [
                 'folder' => self::_folder($Image, $Node),
                 'nodeName' => (string)$Node->get('name')
@@ -488,10 +493,43 @@ class WimImport extends FOGBase
         return $Node;
     }
     /**
+     * Points the node at the store that holds the image (#3996), as
+     * Task::pinnedCaptureNode() does for a capture. Nothing saves this node.
+     *
+     * @param Image       $Image The image.
+     * @param StorageNode $Node  The node. It gets the FTP path of the pool.
+     *
+     * @throws \Exception with the reason, when the image has no store now
+     *
+     * @return array|null the pool for _connect(), as StoragePaths::capturePool()
+     *                    gives it. null for the main folder of the node
+     */
+    private static function _useStore(Image $Image, StorageNode $Node): ?array
+    {
+        try {
+            $root = StoragePaths::placement($Image, $Node)['ftppath'];
+            $poolID = StoragePaths::capturePlacement($Image, $Node);
+            $pool = null === $poolID ? null : StoragePaths::capturePool((int)$Node->get('id'), $poolID);
+        } catch (\PDOException $e) {
+            // A database error is one of the next type, with no text to show.
+            throw $e;
+        } catch (\RuntimeException $e) {
+            throw self::_refuse($e->getMessage());
+        }
+        // Three reads. When they do not agree, the store changed in between.
+        if (rtrim($root, '/') !== rtrim($pool['ftppath'] ?? (string)$Node->get('ftppath'), '/')) {
+            throw self::_changed($Image);
+        }
+        if (null !== $pool) {
+            $Node->set('ftppath', $pool['ftppath']);
+        }
+        return $pool;
+    }
+    /**
      * The folder of the image on the node.
      *
      * @param Image       $Image The image.
-     * @param StorageNode $Node  The node.
+     * @param StorageNode $Node  The node, from _useStore().
      *
      * @throws \Exception
      *
@@ -522,14 +560,21 @@ class WimImport extends FOGBase
     {
         $imageID = (int)$Image->get('id');
         $path = StorageNode::plainPath((string)$Image->get('path'));
-        $others = StorageNode::itemsAt(
-            'image',
-            (int)$Node->get('storagegroupID'),
-            (string)$Node->get('ip'),
-            (string)$Node->get('ftppath')
+        $others = StoragePaths::imagesAtRoot(
+            (object)[
+                'id' => (int)$Node->get('id'),
+                'name' => (string)$Node->get('name'),
+                'ip' => (string)$Node->get('ip'),
+                'storagegroupID' => (int)$Node->get('storagegroupID'),
+                'ftppath' => (string)$Node->get('ftppath')
+            ],
+            (string)$Node->get('ftppath'),
+            $path,
+            $imageID
         );
         foreach ($others as $other) {
-            if ($imageID !== $other['id'] && $path === $other['path']) {
+            // It lists the images in a folder below too. Those do not count.
+            if ($path === $other['path']) {
                 throw self::_refuse(
                     sprintf(
                         _('Another image uses the folder %s. Give this image a folder of its own.'),
@@ -561,6 +606,7 @@ class WimImport extends FOGBase
      *
      * @param Image       $Image  The image.
      * @param StorageNode $Node   The node.
+     * @param array|null  $pool   As _connect().
      * @param string      $folder The folder.
      * @param int         $index  The index in the file.
      * @param string|null $fileId As import().
@@ -569,12 +615,18 @@ class WimImport extends FOGBase
      *
      * @return array as import()
      */
-    private static function _import(Image $Image, StorageNode $Node, string $folder, int $index, ?string $fileId): array
-    {
+    private static function _import(
+        Image $Image,
+        StorageNode $Node,
+        ?array $pool,
+        string $folder,
+        int $index,
+        ?string $fileId
+    ): array {
         // The modes to put back when the import does not finish.
         $modes = [];
         try {
-            self::_connect($Node);
+            self::_connect($Node, $pool);
             $found = self::_checkFolder($Node, $folder);
             self::assertSameFile($fileId, self::_fileId($Node, $folder, $found['file']));
             $edition = self::edition(self::_editions($Node, $folder, $found['file']), $index);
@@ -589,7 +641,7 @@ class WimImport extends FOGBase
             }
             return self::_store($Image, $Node, $edition, $bytes, $found['file']);
         } catch (\Throwable $e) {
-            self::_putBack($Node, $modes);
+            self::_putBack($Node, $pool, $modes);
             throw $e;
         } finally {
             self::$FOGSSH->disconnect();
@@ -673,15 +725,16 @@ class WimImport extends FOGBase
         ];
     }
     /**
-     * Opens the SSH session to the node.
+     * Opens the SSH session to the node, and checks the pool before a read.
      *
      * @param StorageNode $Node The node.
+     * @param array|null  $pool The pool of the image, from _useStore().
      *
      * @throws \Exception
      *
      * @return void
      */
-    private static function _connect(StorageNode $Node): void
+    private static function _connect(StorageNode $Node, ?array $pool): void
     {
         self::$FOGSSH->username = $Node->get('user');
         self::$FOGSSH->password = $Node->get('pass');
@@ -693,6 +746,22 @@ class WimImport extends FOGBase
             // connect() keeps its error, and says only the stage: a wrong
             // address or a wrong password.
             throw self::_unreadable($Node, 'SSH failed at: ' . self::$FOGSSH->lastFailure());
+        }
+        // Without the mount, its folder is an empty one on another disk.
+        $isMounted = null === $pool || self::_ssh($Node, static function () use ($pool) {
+            return self::$FOGSSH->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid']);
+        });
+        if (!$isMounted) {
+            self::logFault(
+                sprintf(
+                    'WIM import: storage node %s: the storage pool %s is not mounted with the filesystem UUID %s, its FTP path %s is another folder, or the FOG user cannot run commands there',
+                    $Node->get('name'),
+                    $pool['path'],
+                    $pool['uuid'],
+                    $pool['ftppath']
+                )
+            );
+            throw self::_refuse(_('The storage pool is not mounted'));
         }
     }
     /**
@@ -819,17 +888,18 @@ class WimImport extends FOGBase
      * The session can be what failed, so one new session gets a second try.
      *
      * @param StorageNode $Node  The node.
+     * @param array|null  $pool  As _connect().
      * @param int[]       $modes The old modes, by path.
      *
      * @return void
      */
-    private static function _putBack(StorageNode $Node, array $modes): void
+    private static function _putBack(StorageNode $Node, ?array $pool, array $modes): void
     {
         for ($try = 1; $modes && $try <= 2; $try++) {
             try {
                 if ($try > 1) {
                     self::$FOGSSH->disconnect();
-                    self::_connect($Node);
+                    self::_connect($Node, $pool);
                 }
                 foreach ($modes as $path => $mode) {
                     $stat = self::_stat($Node, $path);

@@ -82,7 +82,7 @@ class ChunkIndexOverview extends FOGBase implements BackgroundOperationProvider
             : [];
         $imageIDs = [];
         foreach ($visible as $copy) {
-            if ((int)$copy['enabled'] && isset($addresses[$copy['host']])) {
+            if ((int)$copy['enabled'] && null !== $copy['root'] && isset($addresses[$copy['host']])) {
                 $imageIDs[(int)$copy['iid']] = (int)$copy['iid'];
             }
         }
@@ -99,6 +99,8 @@ class ChunkIndexOverview extends FOGBase implements BackgroundOperationProvider
             $state = 'unknown';
             if (!$enabled || !$nodeEnabled) {
                 $state = 'disabled';
+            } elseif (null === $copy['root']) {
+                $state = $copy['refusal'];
             } elseif (isset($addresses[$copy['host']]) && $files) {
                 if (count($files) > $remaining) {
                     $truncated = true;
@@ -144,17 +146,61 @@ class ChunkIndexOverview extends FOGBase implements BackgroundOperationProvider
             'SELECT `imageID` AS `iid`, `imageName` AS `image`, `imagePath` AS `path`, '
             . '`imageGeneration` AS `generation`, `ngName` AS `storagegroup`, '
             . '`ngmMemberName` AS `node`, `ngmHostname` AS `host`, '
-            . '`ngmFTPPath` AS `root`, `ngmIsEnabled` AS `enabled`, '
+            . '`ngmRootPath` AS `nodePath`, `ngmFTPPath` AS `nodeFtpPath`, `ngmIsExternal` AS `external`, '
+            . '`ionImageID` AS `placed`, `ionMoving` AS `moving`, '
+            . '`p`.`snpPath` AS `poolPath`, `p`.`snpEnabled` AS `poolEnabled`, '
+            . '`d`.`snpPath` AS `defaultPath`, `d`.`snpFtpPath` AS `defaultFtpPath`, `d`.`snpEnabled` AS `defaultEnabled`, '
+            . '`ngmIsEnabled` AS `enabled`, '
             . '`ivGeneration` AS `verifiedGeneration`, `ivState` AS `verification` '
             . 'FROM `imageGroupAssoc` '
             . 'JOIN `images` ON `imageID` = `igaImageID` '
             . 'JOIN `nfsGroups` ON `ngID` = `igaStorageGroupID` '
             . 'JOIN `nfsGroupMembers` ON `ngmGroupID` = `ngID` '
             . 'LEFT JOIN `imageVerifications` ON `ivImageID` = `imageID` AND `ivNodeID` = `ngmID` '
+            . 'LEFT JOIN `imageOnNode` ON `ionImageID` = `imageID` AND `ionNodeID` = `ngmID` '
+            . 'LEFT JOIN `storageNodePaths` `p` ON `p`.`snpID` = `ionPathID` AND `p`.`snpNodeID` = `ngmID` '
+            . 'LEFT JOIN `storageNodePaths` `d` ON `d`.`snpNodeID` = `ngmID` AND `d`.`snpDefault` = 1 '
             . 'WHERE ' . implode(' AND ', $where)
             . ' ORDER BY `imageName`, `imageID`, `ngID`, `ngmID` LIMIT ' . $limit
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        return self::$DB->error ? null : (is_array($rows) ? $rows : []);
+        if (self::$DB->error) {
+            return null;
+        }
+        return array_map(static function (array $copy): array {
+            return $copy + self::store($copy);
+        }, is_array($rows) ? $rows : []);
+    }
+
+    /**
+     * The store of a copy, or the state of one that has none now.
+     *
+     * The rules are those of StoragePaths::placement(), on the row of copies():
+     * that method reads one image at a time. The root has the name that the
+     * indexer uses (ImageVerify::imageWorkPlacement()): the path of a pool, and
+     * the FTP path in the folder of the node itself.
+     *
+     * @param array $copy The row.
+     *
+     * @return array ['root' => string|null, 'refusal' => the state for null]
+     */
+    private static function store(array $copy): array
+    {
+        $external = 1 === (int)$copy['external'];
+        if (null !== $copy['placed']) {
+            if ((int)$copy['moving']) {
+                return ['root' => null, 'refusal' => 'unknown'];
+            }
+            $isUsable = !$external && (int)$copy['poolEnabled'] && '' !== (string)$copy['poolPath'];
+            return ['root' => $isUsable ? $copy['poolPath'] : null, 'refusal' => 'disabled'];
+        }
+        if ($external || null === $copy['defaultPath']) {
+            return ['root' => (string)$copy['nodeFtpPath'], 'refusal' => ''];
+        }
+        if (!(int)$copy['defaultEnabled'] || '' === $copy['defaultPath']) {
+            return ['root' => null, 'refusal' => 'disabled'];
+        }
+        $isPool = rtrim($copy['defaultPath'], '/') !== rtrim((string)$copy['nodePath'], '/');
+        return ['root' => $copy[$isPool ? 'defaultPath' : 'defaultFtpPath'], 'refusal' => ''];
     }
 
     /**
