@@ -2690,7 +2690,9 @@ abstract class FOGPage extends FOGBase
      *                              'id' => 'someID',
      *                              'text' => 'SomeButtonText',
      *                              'props' => 'action="SomeAction" method="post"',
-     *                              'class' => 'moreClassesForTheItem'
+     *                              'class' => 'moreClassesForTheItem',
+     *                              'button' => true for a <button> in place
+     *                              of a link, so a script can disable it
      *                              ],
      *                              [
      *                              'divider' => true,
@@ -2757,6 +2759,16 @@ abstract class FOGPage extends FOGBase
             $dtext = isset($dropdown['text']) ? $dropdown['text'] : '';
             $dclass = isset($dropdown['class']) ? ' ' . $dropdown['class'] : '';
             echo '<li>';
+            if (!empty($dropdown['button'])) {
+                echo '<button type="button" class="dropdown-item' . $dclass . '"'
+                    . $did
+                    . $dprops
+                    . '>'
+                    . $dtext
+                    . '</button></li>';
+                unset($dropdown);
+                continue;
+            }
             echo '<a class="dropdown-item' . $dclass . '" href="'
                 . $href
                 . '"'
@@ -2771,6 +2783,63 @@ abstract class FOGPage extends FOGBase
         echo '</ul>';
         echo '</div>';
         return ob_get_clean();
+    }
+    /**
+     * One button for related actions of a list: the first action is the
+     * button, and the others are in its menu.
+     *
+     * The caller leaves out an action that the user may not use, so the next
+     * one becomes the button. One action alone gets no menu. Every action is a
+     * <button>, so the list's script finds it by ID and can disable it in both
+     * places.
+     *
+     * @param array  $actions [['id' =>, 'text' =>, 'props' =>, 'class' =>]]
+     * @param string $pull    'left' or 'right'
+     * @param string $class   the color, as in btn-<class>
+     *
+     * @return string '' for no action
+     */
+    public static function makeActionGroup(array $actions, $pull, $class = 'secondary')
+    {
+        $main = array_shift($actions);
+        if (null === $main) {
+            return '';
+        }
+        $props = $main['props'] ?? '';
+        $more = $main['class'] ?? '';
+        if (count($actions) < 1) {
+            return self::makeButton(
+                $main['id'],
+                $main['text'],
+                trim('btn btn-' . $class . ('left' === $pull ? ' float-start ' : ' float-end ') . $more),
+                trim('type="button" ' . $props)
+            );
+        }
+        foreach ($actions as &$action) {
+            $action['button'] = true;
+            unset($action);
+        }
+        return self::makeSplitButton($main['id'], $main['text'], $actions, $pull, $class, $props, '', $more);
+    }
+    /**
+     * The row of buttons below a list.
+     *
+     * fogSyncActionBox() of fog.common.js shows the hint on a button that is
+     * off because no row is selected.
+     *
+     * @param string $buttons the buttons
+     *
+     * @return string '' for no button
+     */
+    public static function actionBox($buttons)
+    {
+        if ('' === (string)$buttons) {
+            return '';
+        }
+        return '<div class="btn-actionbox" data-select-hint="'
+            . \Initiator::e(_('Select one or more rows first')) . '">'
+            . $buttons
+            . '</div>';
     }
     /**
      * Makes a modal for us.
@@ -3105,29 +3174,50 @@ abstract class FOGPage extends FOGBase
                             'btn btn-danger float-start'
                         );
                     }
-                    // Same seam as queueTaskActions() below: a page that can
-                    // edit its selection in bulk says so by defining the
-                    // method, and the toolbar does not learn a second node
-                    // name to do it.
+                    // Below, a page says that it has an action by defining its
+                    // method, so the toolbar does not learn a node name.
                     //
-                    // It sits on the LEFT, beside Delete selected, because
-                    // that is what it is: an action ON the rows that are
-                    // already ticked. The right-hand group is the opposite
-                    // half of the toolbar -- Queue Task, Add to group, Add
-                    // all bring something new into existence. Two floated
-                    // buttons stack in emission order, so emitting it after
-                    // Delete puts it to Delete's right. No margin class: the
-                    // stylesheet joins the run ("Joined button rows" in
+                    // The LEFT side acts ON the rows that are ticked: Delete
+                    // selected alone, then one button for what edits them. The
+                    // RIGHT side starts something: one button for the tasks,
+                    // beside Add. See makeActionGroup(). No margin class: the
+                    // stylesheet joins each side ("Joined button rows" in
                     // fog-default-ui.scss).
+                    $edit = [];
                     if (method_exists($this, 'massEditActions')
                         && $may('massedit')
                     ) {
                         $mass = $this->massEditActions();
-                        $actionbox .= $mass['button'];
+                        $edit = $mass['items'];
                         $modals .= $mass['modal'];
                     }
-                    // Enable, Disable, Replicate on and Replicate off
-                    // (#3843): the same seam and the same side.
+                    $editGroups = 'host' === $node && $may('savegroup');
+                    if ($editGroups) {
+                        $edit[] = [
+                            // Not "Add selected to group" any more: the
+                            // modal behind it removes as well now (ADR
+                            // 0038 Decision 16a requirement 2). The id is
+                            // unchanged, because it is what
+                            // fog.host.list.js addresses the button by.
+                            'id' => 'addSelectedToGroup',
+                            'text' => _('Edit groups'),
+                            'props' => 'disabled'
+                        ];
+                    }
+                    if (method_exists($this, 'hardwareModelActions')) {
+                        $hwm = $this->hardwareModelActions();
+                        $edit = array_merge($edit, $hwm['items']);
+                        $modals .= $hwm['modal'];
+                    }
+                    if (PeerExportOrigin::canConfirm((string)$node)) {
+                        $edit[] = [
+                            'id' => 'confirmExportOrigin',
+                            'text' => _('These belong to this server'),
+                            'props' => 'disabled'
+                        ];
+                    }
+                    $actionbox .= self::makeActionGroup($edit, 'left');
+                    // Enable, Disable, Replicate on and Replicate off (#3843).
                     if (method_exists($this, 'itemSwitchActions')
                         && $may('itemswitch')
                     ) {
@@ -3135,57 +3225,9 @@ abstract class FOGPage extends FOGBase
                         $actionbox .= $switch['button'];
                         $modals .= $switch['modal'];
                     }
-                    // Set hardware model (#3205): the same seam. It acts on
-                    // the ticked rows, so it sits left beside Mass edit.
-                    if (method_exists($this, 'hardwareModelActions')) {
-                        $hwm = $this->hardwareModelActions();
-                        $actionbox .= $hwm['button'];
-                        $modals .= $hwm['modal'];
-                    }
-                    if (PeerExportOrigin::canConfirm((string)$node)) {
-                        $actionbox .= self::makeButton(
-                            'confirmExportOrigin',
-                            _('These belong to this server'),
-                            'btn btn-secondary float-start',
-                            'disabled'
-                        );
-                    }
-                    $actionbox .= '<div class="btn-group float-end">';
-                    // Picked up the same way addModal() is, so the toolbar
-                    // stays generic: a page that can task its selection says
-                    // so by defining the method. The button is emitted first
-                    // because this is a btn-group -- a flex container, where
-                    // emission order IS left-to-right and the float classes
-                    // do nothing -- so the primary "Add" stays rightmost.
-                    // deployMulti and taskPowerMulti, the two posts behind
-                    // it, take the same permission.
-                    if (method_exists($this, 'queueTaskActions')
-                        && $may('deploymulti')
-                    ) {
-                        $queue = $this->queueTaskActions();
-                        // The one-click task buttons, ahead of Queue Task.
-                        // Empty when the page offers none.
-                        $actionbox .= $queue['quick'] ?? '';
-                        $actionbox .= $queue['button'];
-                        $modals .= $queue['modal'];
-                    }
-                    $editGroups = 'host' === $node && $may('savegroup');
-                    if (method_exists($this, 'addModal')) {
-                        if ($editGroups) {
-                            $actionbox .= self::makeButton(
-                                'addSelectedToGroup',
-                                // Not "Add selected to group" any more: the
-                                // modal behind it removes as well now (ADR
-                                // 0038 Decision 16a requirement 2). The id is
-                                // unchanged, because it is what
-                                // fog.host.list.js addresses the button by.
-                                _('Edit groups'),
-                                'btn btn-secondary'
-                            );
-                        }
-                    }
-                    // A new storage node also needs full access
-                    // (StorageNode::assertAssignable()).
+                    // Add comes before the tasks: the first float-end button is
+                    // the rightmost one. A new storage node also needs full
+                    // access (StorageNode::assertAssignable()).
                     if (method_exists($this, 'addModal') && $may('add')
                         && ('storagenode' !== $node || Authorization::can('*'))
                     ) {
@@ -3195,6 +3237,16 @@ abstract class FOGPage extends FOGBase
                             'btn btn-primary float-end'
                         );
                         $modals .= $this->renderCreateModal();
+                    }
+                    // deployMulti and taskPowerMulti, the two posts behind the
+                    // tasks, take the same permission. Green, because a task
+                    // starts work on machines and changes no record.
+                    if (method_exists($this, 'queueTaskActions')
+                        && $may('deploymulti')
+                    ) {
+                        $queue = $this->queueTaskActions();
+                        $actionbox .= self::makeActionGroup($queue['items'], 'right', 'success');
+                        $modals .= $queue['modal'];
                     }
                     if ($editGroups) {
                         $modals .= self::makeModal(
@@ -3238,7 +3290,6 @@ abstract class FOGPage extends FOGBase
                             'info'
                         );
                     }
-                    $actionbox .= '</div>';
                     $modals .= !$canDelete ? '' : self::makeModal(
                         'deleteModal',
                         _('Confirm delete'),
@@ -3303,11 +3354,7 @@ abstract class FOGPage extends FOGBase
                 'ACTIONBOX',
                 ['actionbox' => &$actionbox]
             );
-            if (strlen($actionbox) > 0) {
-                $actionbox = '<div class="btn-actionbox">'
-                    . $actionbox
-                    . '</div>';
-            }
+            $actionbox = self::actionBox($actionbox);
             ob_start();
             echo '<table id="'
                 . $tableId

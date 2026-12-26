@@ -1854,25 +1854,27 @@ trait FOGPageRender
     }
 
     /**
-     * The one-click task buttons of a list, for the actionbox below the rows.
+     * The one-click tasks of a list, for makeActionGroup().
      *
-     * The host list and the group list both use it. Every button starts
-     * disabled; the list's script enables it for the ticked rows.
+     * The host, group and image lists use it. Every action starts disabled;
+     * the list's script enables it for the ticked rows.
      *
      * @param string $permission what the create behind the buttons needs,
      *                           'host.task' or 'group.task'
      * @param int[]  $typeIds    TaskType ids, in the order they should appear
+     * @param array  $hints      TaskType id => what to select, for a task that
+     *                           does not take every selection
      *
-     * @return string '' when the user may not task
+     * @return array empty when the user may not task
      */
-    protected static function quickTaskButtons($permission, array $typeIds)
+    protected static function quickTaskItems($permission, array $typeIds, array $hints = [])
     {
         // A user without it would be shown buttons that can only be refused.
         if (!Authorization::can($permission)) {
-            return '';
+            return [];
         }
 
-        $items = '';
+        $items = [];
         foreach ($typeIds as $typeId) {
             $TaskType = new TaskType($typeId);
             // A server whose taskTypes row was deleted simply loses that
@@ -1890,25 +1892,33 @@ trait FOGPageRender
             // exactly what the first cut of this did. The accordion above
             // reads properties because ITS objects come from
             // Route::getList(), which hands back plain decoded objects.
-            // Outline green, not solid. These sit touching Queue Task (solid
-            // btn-success) in one btn-group, and four touching solid greens
-            // read as one wide button. Outline keeps them in the tasking
-            // color family while each one-click task reads as its own
-            // button. Queue Task stays solid: gray would put it against the
-            // gray Edit groups beside it, the case its own comment avoids.
-            $items .= self::makeButton(
-                'quicktask-' . (int)$TaskType->get('id'),
-                '<i class="fas fa-' . \Initiator::e($TaskType->get('icon'))
-                . '"></i> ' . \Initiator::e($TaskType->get('name')),
-                'btn btn-outline-success quicktask',
-                ' type="button" disabled="disabled"'
-                . ' data-type="' . (int)$TaskType->get('id') . '"'
-                . ' data-access="' . \Initiator::e($TaskType->get('access'))
-                . '" data-name="' . \Initiator::e($TaskType->get('name')) . '"'
-            );
+            $items[] = [
+                'id' => 'quicktask-' . (int)$TaskType->get('id'),
+                'text' => '<i class="fas fa-fw fa-' . \Initiator::e($TaskType->get('icon'))
+                    . '"></i> ' . \Initiator::e($TaskType->get('name')),
+                'class' => 'quicktask',
+                'props' => 'disabled="disabled"'
+                    . ' data-type="' . (int)$TaskType->get('id') . '"'
+                    . ' data-access="' . \Initiator::e($TaskType->get('access'))
+                    . '" data-name="' . \Initiator::e($TaskType->get('name')) . '"'
+                    . (isset($hints[$typeId]) ? ' data-hint="' . \Initiator::e($hints[$typeId]) . '"' : '')
+            ];
         }
 
         return $items;
+    }
+    /**
+     * The Queue Task action of a list, after its one-click tasks.
+     *
+     * @return array
+     */
+    protected static function queueTaskItem()
+    {
+        return [
+            'id' => 'queueTask',
+            'text' => '<i class="fas fa-fw fa-list-check"></i> ' . _('Queue Task'),
+            'props' => 'disabled'
+        ];
     }
 
     /**
