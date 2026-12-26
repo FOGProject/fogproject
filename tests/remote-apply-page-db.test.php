@@ -384,7 +384,35 @@ $applyImage = static fn (): array => $call('applyexportPost', ['id' => 4, 'image
 $hostImage = static fn (): int => (int)$pdo->query('SELECT hostImage FROM hosts WHERE hostID=11')->fetchColumn();
 [$status] = $applyImage();
 $t->check('an older source leaves the assignment alone', 202 === $status && 0 === $hostImage());
+$unsupported = 'The source server does not support image assignments. Update it to use this option.';
+[$status, $body] = $applyImage();
+$t->check('an older source is named in one line: ' . json_encode($body), 202 === $status
+    && 1 === count(array_keys($body['details'] ?? [], $unsupported, true)));
+[$status, $body] = $call('applyexportPost', ['id' => 4]);
+$t->check('without the opt-in an older source is not named: ' . json_encode($body), 202 === $status
+    && !isset($body['imageAssignmentsUnsupported']) && !in_array($unsupported, $body['details'] ?? [], true));
+$saved = $wire;
+$wire = array_fill_keys(array_keys($wire), []);
+[$status, $body] = $applyImage();
+$t->check('an older source with no hosts is named too: ' . json_encode($body), 202 === $status
+    && in_array($unsupported, $body['details'] ?? [], true));
+$wire = $saved;
 $imageVersion = true;
+[$status, $body] = $applyImage();
+$t->check('a source with the capability is not named as old: ' . json_encode($body), 202 === $status
+    && !isset($body['imageAssignmentsUnsupported']) && !in_array($unsupported, $body['details'] ?? [], true));
+$cleared = static function (string $what, int $want, bool $reported) use ($t, &$wire, $applyImage, $hostImage): void {
+    $offer = $wire['host'][0]['imageAssignment'];
+    $wire['host'][0]['imageAssignment'] = null;
+    [$status, $body] = $applyImage();
+    $t->check("$what: " . json_encode($body), 202 === $status && $want === $hostImage()
+        && $reported === (false !== strpos(implode(' ', $body['details'] ?? []), 'cleared its image assignment')));
+    $wire['host'][0]['imageAssignment'] = $offer;
+};
+$cleared('no image on either side is quiet', 0, false);
+$pdo->exec('UPDATE hosts SET hostImage=505 WHERE hostID=11');
+$cleared('a local image with none on the source is quiet', 505, false);
+$pdo->exec('UPDATE hosts SET hostImage=NULL WHERE hostID=11');
 [$status, $body] = $applyImage();
 $t->check('a source image without a pick is reported: ' . json_encode($body), 202 === $status && 0 === $hostImage()
     && false !== strpos(implode(' ', $body['details'] ?? []), 'No available mapped image'));
@@ -401,6 +429,12 @@ $pdo->exec('UPDATE images SET imageEnabled=0 WHERE imageID=404');
 $t->check('a previously verified but disabled destination is held for review', 202 === $status && 0 === $hostImage()
     && false !== strpos(implode(' ', $body['details'] ?? []), 'verified current copy'));
 $pdo->exec('UPDATE images SET imageEnabled=1 WHERE imageID=404');
+$pdo->exec('UPDATE hosts SET hostImage=404 WHERE hostID=11');
+[$status, $body] = $applyImage();
+$t->check('a host that already has the right image is not reported: ' . json_encode($body), 202 === $status
+    && [] === preg_grep('/image/', $body['details'] ?? []));
+$cleared('an image that a person chose, then cleared on the source, is quiet', 404, false);
+$pdo->exec('UPDATE hosts SET hostImage=NULL WHERE hostID=11');
 $held = static function (string $what, string $reason) use ($t, $applyImage, $hostImage): void {
     [$status, $body] = $applyImage();
     $t->check("$what: " . json_encode($body), 202 === $status && 0 === $hostImage()
@@ -480,6 +514,12 @@ $t->check('manual Apply uses the verified pick after pull, translating source ID
     . json_encode($body), 202 === $status && 404 === $hostImage());
 [$status, $body] = $applyImage();
 $t->check('retrying the same assignment is a no-op', 202 === $status && 404 === $hostImage() && 0 === $body['updated']);
+$cleared('an image that Apply set, then cleared on the source, is reported', 404, true);
+$pdo->exec('UPDATE hosts SET hostImage=505 WHERE hostID=11');
+$cleared('a local image that replaced the Apply image is quiet', 505, false);
+$pdo->exec('UPDATE hosts SET hostImage=NULL WHERE hostID=11');
+$cleared('an image removed here and on the source is quiet', 0, false);
+$pdo->exec('UPDATE hosts SET hostImage=404 WHERE hostID=11');
 $as(2, ['remoteserver.edit', 'host.view', 'host.edit', 'host.create', 'image.view']);
 FogTestHarness::setStatic('FOGBase', 'HookManager', $outside);
 [$status, $body] = $applyImage();
@@ -510,13 +550,28 @@ unset($wire['host'][0]['imageAssignment']);
 $t->check('a host that the source left out is counted, not listed, and keeps its image: ' . json_encode($body),
     202 === $status && 404 === $hostImage() && 1 === ($body['unshared'] ?? null)
     && 1 === count(preg_grep('/did not share the image assignment of 1 host\./', $body['details'] ?? []))
+    && 1 === count(preg_grep('/, and is not a WIM edition image,/', $body['details'] ?? []))
     && !in_array(['imageAssignment'], array_column($body['conflicts'] ?? [], 'fields'), true));
+$saved = $wire;
+$wire['host'][] = ['id' => $wire['host'][0]['id'] + 1, 'name' => 'left-out-too'];
+$wire['macaddressassociation'][] = ['id' => $wire['macaddressassociation'][0]['id'] + 1, 'hostId' => $wire['host'][0]['id'] + 1,
+    'mac' => '02:00:00:00:12:09', 'primary' => true, 'pending' => false];
+[$status, $body] = $applyImage();
+$t->check('the line for several hosts names the WIM edition too: ' . json_encode($body), 202 === $status
+    && 1 === count(preg_grep('/of 2 hosts\..*, and is not a WIM edition image,/', $body['details'] ?? [])));
+$wire = $saved;
+// The later checks expect one bound host.
+$pdo->exec("DELETE o FROM remoteApplyObjects o JOIN hosts h ON h.hostID=o.raoLocalID
+    WHERE o.raoType='host' AND h.hostName='left-out-too'");
+$pdo->exec("DELETE m FROM hostMAC m JOIN hosts h ON h.hostID=m.hmHostID WHERE h.hostName='left-out-too'");
+$pdo->exec("DELETE FROM hosts WHERE hostName='left-out-too'");
+$pdo->exec("DELETE FROM remoteApplyObjects WHERE raoType='macaddressassociation' AND raoLocalID NOT IN (SELECT hmID FROM hostMAC)");
 [$status, $body] = $call('applyexportPost', ['id' => 4]);
 $t->check('without the opt-in the left out host is not reported: ' . json_encode($body), 202 === $status
     && false === strpos(implode(' ', $body['details'] ?? []), 'did not share'));
 $imageVersion = false;
 [$status, $body] = $applyImage();
-$t->check('a source without the capability is not reported: ' . json_encode($body), 202 === $status
+$t->check('a source without the capability is not counted as left out: ' . json_encode($body), 202 === $status
     && false === strpos(implode(' ', $body['details'] ?? []), 'did not share'));
 $imageVersion = true;
 // A new host, for an operator who may create hosts but not edit them.

@@ -816,13 +816,12 @@ class MulticastTask extends FOGService
         // record of where the installer put the logs, not a second control
         // over it. This file has to land beside the other service logs or the
         // log viewer cannot reach it.
-        $filenam = self::getSetting('MULTICASTLOGFILENAME');
-        return $this->altLog = sprintf(
-            '%s%s.udpcast.%s',
-            rtrim(FOG_LOG_DIR, DS) . DS,
-            $filenam,
-            $this->getID()
+        $file = self::serviceLogFile(
+            'MULTICASTLOGFILENAME',
+            self::getSetting('MULTICASTLOGFILENAME'),
+            rtrim(FOG_LOG_DIR, DS) . DS
         );
+        return $this->altLog = $file . '.udpcast.' . $this->getID();
     }
     /**
      * The master node of the group this session streams from.

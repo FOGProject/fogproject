@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\FosTlsPin;
 use FOG\Db\DatabaseManager;
+use FOG\Db\NodeReadSchema;
 use FOG\Db\PDODB;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
@@ -399,6 +400,9 @@ class StorageNode extends FOGController
     /**
      * Is this path in, or above, the web root or a folder FOG uses itself?
      *
+     * BASEPATH is listed beside the web root: a service may run its code from
+     * another folder, and that folder is no place for an upload either.
+     *
      * A snapin upload writes files to the snapin path, and those folders hold
      * code that the web server or root runs. A folder above the web root can
      * be the document root. The sessions, cache and PKI folders hold
@@ -417,13 +421,13 @@ class StorageNode extends FOGController
             return false;
         }
         $path = self::_resolvePath($path) . '/';
-        $roots = [BASEPATH, FOG_PLUGIN_DIR, FOG_SESSION_DIR, FOG_CACHE_DIR, FOG_PKI_DIR];
+        $roots = [FOG_WEB_DIR, BASEPATH, FOG_PLUGIN_DIR, FOG_SESSION_DIR, FOG_CACHE_DIR, FOG_PKI_DIR];
         // The folders that FOG itself makes under its program folder. Not
         // every folder there: an install may keep its snapins in its own.
         foreach ([
             '.fogvlans.d', 'agent', 'bin', 'customizations', 'firmware',
             'fos-scripts', 'ipxe', 'lib', 'log', 'nodecert-staging',
-            'pkiadmin-staging', 'reporting', 'secureboot',
+            'pkiadmin-staging', 'plugins-approved', 'reporting', 'secureboot',
             'secureboot-staging', 'service', 'softwarecache',
             'softwarecache-work', 'utils', 'winpe'
         ] as $dir) {
@@ -1002,7 +1006,9 @@ class StorageNode extends FOGController
     public function getSnapinfiles()
     {
         $response = $this->_getData('snapinfiles');
-        $values = array_map('basename', (array)$response);
+        $values = array_values(array_filter(array_map('basename', (array)$response), static function (string $file): bool {
+            return $file !== \FOG\Util\SyncPathRules::SNAPIN_PICK_STAGE;
+        }));
         $this->set('snapinfiles', $values);
     }
     /**
@@ -1618,7 +1624,7 @@ class StorageNode extends FOGController
         $name = '';
         try {
             if ($own) {
-                $key = $link->query('SELECT DATABASE()')->fetchColumn() . '|' . $key;
+                $key = self::_mainDb($link) . '|' . $key;
             }
             // A lock name has 64 characters at the most.
             $name = 'fog_landing_' . md5($key);
@@ -1643,6 +1649,29 @@ class StorageNode extends FOGController
                 unset($e);
             }
         };
+    }
+    /**
+     * The name of the main database, on the main server and on a storage node,
+     * which reads the views of its own database (ADR 0063).
+     *
+     * @param \PDO $link The connection.
+     *
+     * @return string
+     */
+    private static function _mainDb(\PDO $link): string
+    {
+        $db = (string)$link->query('SELECT DATABASE()')->fetchColumn();
+        $main = NodeReadSchema::mainDb($db);
+        if ($main === $db) {
+            return $db;
+        }
+        // The name of a main database can end like one of a node, so ask what
+        // is in it: a node database has views only.
+        $type = $link->query(
+            'SELECT `TABLE_TYPE` FROM `information_schema`.`TABLES`'
+            . " WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'images'"
+        )->fetchColumn();
+        return 'VIEW' === $type ? $main : $db;
     }
     /**
      * A stored or queued path in one spelling, to ask whether two paths can

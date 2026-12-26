@@ -245,12 +245,12 @@ class OAuthToken extends FOGBase
         }
 
         // D5: the lifetime is the setting, cut to FOG_API_TOKEN_MAX_DAYS.
+        $limit = APIToken::expiryLimit();
+        if (APIToken::LIMIT_UNREAD === $limit) {
+            self::_failServer($client, 'FOG_API_TOKEN_MAX_DAYS could not be read.');
+        }
         $now = strtotime(self::storageNow());
-        $ttl = self::lifetime(
-            OAuthClient::tokenTTL(),
-            APIToken::expiryLimit(),
-            $now
-        );
+        $ttl = self::lifetime(OAuthClient::tokenTTL(), $limit, $now);
         // A token with less than OAuthClient::MIN_TTL left under
         // FOG_API_TOKEN_MAX_DAYS is not worth issuing.
         if ($ttl < OAuthClient::MIN_TTL) {
@@ -286,17 +286,7 @@ class OAuthToken extends FOGBase
             );
         }
         if (!is_string($result)) {
-            self::_audit(
-                Audit::OAUTH_TOKEN_REFUSED,
-                Audit::FAILED,
-                $client,
-                'error=server_error'
-            );
-            header('Cache-Control: no-store');
-            Route::sendResponse(
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                Problem::internalBody('server.internal')
-            );
+            self::_failServer($client, 'The token was not stored.');
         }
         self::_cleanup($now);
         try {
@@ -565,6 +555,30 @@ class OAuthToken extends FOGBase
                 JSON_UNESCAPED_SLASHES
             ),
             'application/json'
+        );
+    }
+
+    /**
+     * Audits and answers a fault of the server, then ends the response.
+     *
+     * @param OAuthClient $client The client.
+     * @param string      $cause  What failed, for the error log only.
+     *
+     * @return void
+     */
+    private static function _failServer(OAuthClient $client, $cause)
+    {
+        Problem::logInternal($cause, 'oauth token');
+        self::_audit(
+            Audit::OAUTH_TOKEN_REFUSED,
+            Audit::FAILED,
+            $client,
+            'error=server_error'
+        );
+        header('Cache-Control: no-store');
+        Route::sendResponse(
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+            Problem::internalBody('server.internal')
         );
     }
 

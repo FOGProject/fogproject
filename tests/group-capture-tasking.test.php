@@ -128,6 +128,10 @@ $db->pdo = new class($fixture) extends FogFakePdo {
     public function prepare($sql)
     {
         $this->log[] = $sql;
+        $placement = $this->legacyPlacementStatement($sql);
+        if (null !== $placement) {
+            return $placement;
+        }
         preg_match('/FROM `(\w+)`/', $sql, $m);
         $rows = $this->fx[$m[1] ?? ''] ?? [];
         if (preg_match('/`(\w+ID)` IN \(([^)]*)\)/', $sql, $in)) {
@@ -382,8 +386,8 @@ $testCases = [
     'scheduled multicast' => [static function () {
         (new ScheduledTask())->set('type', 'S')->set('taskTypeID', 8)->set('hostID', 1)->save();
     }, 'do not support multicast'],
-    'direct API task model without a host' => [static function () {
-        (new Task())->set('typeID', 1)->set('tokenHash', str_repeat('a', 64))->set('imageID', 7)->save();
+    'capture task model with a boot token and no host' => [static function () {
+        (new Task())->set('typeID', 2)->set('tokenHash', str_repeat('a', 64))->set('imageID', 7)->save();
     }, 'A WIM task needs a registered host.'],
     'FOS arguments for an already stored task' => [static function () use ($image) {
         BootMenuBase::taskKernelArgs(new Task(), new TaskType(1), $image, null, null, '');
@@ -417,8 +421,16 @@ $boot = new class extends IpxeBootMenu {
         $this->reason = $reason;
     }
 };
+// A login or a boot PIN opens a WIM image there (#3576), a deploy by hardware
+// model does not.
+$byModel = new \ReflectionProperty(IpxeBootMenu::class, '_requireToken');
+if (PHP_VERSION_ID < 80100) {
+    $byModel->setAccessible(true);
+}
+$byModel->setValue($boot, true);
 $boot->falseTasking(false, new Image(7));
-check('iPXE hostless deploy refuses before storage and token selection', false !== strpos($boot->reason, 'A WIM task needs a registered host.'), $fails, $checks);
+check('iPXE deploy by hardware model refuses before storage and token selection', false !== strpos($boot->reason, 'A WIM task needs a registered host.'), $fails, $checks);
+$byModel->setValue($boot, false);
 $boot->falseTasking($session);
 check('iPXE hostless join refuses a WIM session', false !== strpos($boot->reason, 'do not support multicast'), $fails, $checks);
 

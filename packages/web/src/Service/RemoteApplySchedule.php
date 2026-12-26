@@ -447,7 +447,8 @@ final class RemoteApplySchedule extends FOGBase
         $counts = ['created' => $result['created'], 'updated' => $result['updated'], 'conflicts' => count($result['conflicts']),
             'pending' => count($result['pending']), 'missing' => count($result['missing']),
             // Stored and shown, but nothing to review here.
-            'unshared' => $result['unshared']];
+            'unshared' => $result['unshared'],
+            'imageAssignmentsUnsupported' => !empty($result['imageAssignmentsUnsupported'])];
         $changed = $counts['created'] + $counts['updated'] + $visibilityChanges;
         if ($changed) {
             self::query('UPDATE auditLog SET alAffectedCount=? WHERE alID=?', [$changed, (int)self::$header->get('id')]);

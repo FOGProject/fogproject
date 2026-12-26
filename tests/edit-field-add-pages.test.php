@@ -146,8 +146,10 @@ const PINNED = [
     'site addModal' => '9333057723d0fc63b1949dbef319556edd70d844:749:0',
     'storagegroup add' => '85f6ef2c3ddde77f10210ac1e9e35b2f066c2918:1560:0',
     'storagegroup addModal' => '9283acdc98fd3fd70e0121e94aa70125f9ebd25c:1209:0',
-    'syncpath add' => 'ab732fd007ce0daaad2d0f05c23f9a09d1c39973:2103:0',
-    'syncpath addModal' => '722e051867403bedb340bdf88688936107092ad0:1756:0',
+    // Re-pinned for the note under Storage Groups, the only change: a dialog
+    // opens no edit page after the create (#3844).
+    'syncpath add' => 'eb1bab63cfd3eedbcffba31923af1fc3076c374c:2098:0',
+    'syncpath addModal' => '489e7c4764b7b765bae213dce8e466c9657d0e2a:1751:0',
     'usergroup add' => 'bd0995c5da05044b48f8f5d3ea9ebffe5f852209:1125:0',
     'usergroup addModal' => '3ac85e49bb8f78fb9fb133b50687bbfcd005f078:783:0',
     // Taken from dev-branch (slice 4a's tree) before slice 4b. The Host

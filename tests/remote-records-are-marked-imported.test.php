@@ -46,9 +46,17 @@ $fetchers = [
         ['/api/v2'],
         'reads the Remote FOG export of v2: object() marks each new host and group',
     ],
+    'web/src/Service/RemoteHostSnapinApply.php' => [
+        ['/api/v2'],
+        'reads host assignment references and writes only assignments of existing local hosts',
+    ],
     'web/src/Service/RemotePull.php' => [
         ['/api/v1/imagetransfer', '/api/v1/imagetransfer/', '/api/v1/imagetransfer/firmware'],
         'pulls images and firmware, no host and no group',
+    ],
+    'web/src/Service/RemoteSnapinSource.php' => [
+        ['/api/v1/snapintransfer'],
+        'reads and grants snapin files, no host and no group',
     ],
     'web/src/Pages/RemoteServerManagement.php' => [
         [

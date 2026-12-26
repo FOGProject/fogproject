@@ -35,9 +35,12 @@ use FOG\Net\FirmwareCache;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Service\RemoteHostSnapinApply;
+use FOG\Service\RemoteSnapinSource;
 use FOG\Service\RemoteApply;
 use FOG\Service\RemoteApplySchedule;
 use FOG\Service\RemotePull;
+use FOG\Service\RemoteSnapinPick;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
 use FOG\Util\RemoteSecret;
@@ -218,6 +221,17 @@ class RemoteServerManagement extends FOGPage
                     'schedule-interval' => _('Interval in minutes'),
                     'schedule-hosts' => _('Hosts, MAC addresses, and inventory'),
                     'apply-image-assignments' => _('Apply host image assignments'),
+                    'may-apply-host-snapins' => self::mayPost('remoteserver', 'applyhostsnapins')
+                        && Authorization::can('host.edit') && Authorization::can('snapin.view') ? '1' : '',
+                    'apply-host-snapins' => _('Apply host Snapin assignments'),
+                    'host-snapins-choose' => _('Choose a bound host'),
+                    'host-snapins-preview' => _('Preview assignments'),
+                    'host-snapins-add' => _('Add'),
+                    'host-snapins-remove' => _('Remove'),
+                    'host-snapins-enabled' => _('This enabled Snapin can run on this host with the next deployment. Confirm this assignment.'),
+                    'host-snapins-pending' => _('Some Snapins need a confirmed, unchanged local Pick before they can be assigned.'),
+                    'host-snapins-empty' => _('There are no changes to apply.'),
+                    'host-snapins-none' => _('The source shared no Snapin list of a host that is bound here.'),
                     'schedule-groups' => _('Groups'),
                     'schedule-group-ids' => _('Source group IDs'),
                     'schedule-group-help' => _('Leave empty for all visible records. When hosts are selected, the chosen groups include their visible hosts.'),
@@ -233,6 +247,7 @@ class RemoteServerManagement extends FOGPage
                     'schedule-pending' => _('Pending'),
                     'schedule-missing' => _('No longer visible'),
                     'schedule-unshared' => _('Image assignments not shared'),
+                    'schedule-images-unsupported' => self::_imagesUnsupported(),
                     'schedule-state-off' => _('Off'),
                     'schedule-state-waiting' => _('Waiting'),
                     'schedule-state-due' => _('Due'),
@@ -278,6 +293,29 @@ class RemoteServerManagement extends FOGPage
                     // pickPost() and pullgroupPost() check.
                     'may-pull' => self::mayPost('remoteserver', 'pick')
                         && Authorization::can('image.create') ? '1' : '',
+                    'may-pick-snapin' => self::mayPost('remoteserver', 'picksnapin')
+                        && Authorization::can('snapin.create') ? '1' : '',
+                    'show-snapins' => _('Show source snapins'),
+                    'pick-snapin' => _('Pick snapin'),
+                    'snapin-file' => _('Local file name'),
+                    'snapin-kind' => _('Snapin type'),
+                    'normal-snapin' => _('Normal Snapin'),
+                    'snapin-pack' => _('Snapin Pack'),
+                    'snapin-run-with' => _('Run with'),
+                    'snapin-run-with-args' => _('Run with arguments'),
+                    'snapin-args' => _('Snapin arguments'),
+                    'snapin-os' => _('Operating system'),
+                    'snapin-any' => _('Any'),
+                    'snapin-choose' => _('Choose'),
+                    'snapin-close' => _('Close'),
+                    'snapin-no-args' => _('The source has arguments. Enter local values or confirm that none are needed.'),
+                    'snapin-next' => _('Next page'),
+                    'snapin-pick-queued' => _('Queued'),
+                    'snapin-pick-running' => _('Downloading'),
+                    'snapin-pick-cleanup' => _('Finishing'),
+                    'snapin-pick-complete' => _('Picked'),
+                    'snapin-pick-failed' => _('Failed'),
+                    'snapin-pick-changed' => _('Changed on the remote server. Delete the local snapin to pick it again.'),
                     'may-pull-group' => self::mayPost('remoteserver', 'pullgroup')
                         && Authorization::can('group.create')
                         && Authorization::can('host.create') ? '1' : '',
@@ -843,6 +881,45 @@ class RemoteServerManagement extends FOGPage
      *
      * @return void
      */
+    public function getRemoteSnapins()
+    {
+        header('Content-type: application/json');
+        try {
+            $peer = (int)self::requestParam('id', 0);
+            $after = max(0, (int)self::requestParam('after', 0));
+            echo json_encode(RemoteSnapinPick::catalog($peer, $after) + [
+                'picks' => RemoteSnapinPick::status($peer), 'groups' => RemoteSnapinPick::groups(),
+            ]);
+        } catch (\Exception $error) {
+            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('The snapin catalog is unavailable.')) : $error, _('Remote snapins'));
+        }
+    }
+
+    public function pickSnapin()
+    {
+        $this->_postOnlyRefusal();
+    }
+
+    public function pickSnapinPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $fields = [];
+            foreach (['name', 'file', 'group', 'type', 'run', 'args', 'rwa', 'os', 'noArgs', 'sourceName', 'sourceHash'] as $field) {
+                $fields[$field] = self::requestParam($field, '');
+            }
+            $result = RemoteSnapinPick::queue(
+                (int)self::requestParam('id', 0),
+                (int)self::requestParam('source', 0),
+                $fields
+            );
+            self::_sendDone(_('Snapin pick status updated.'), _('Remote snapins'), $result);
+        } catch (\Exception $error) {
+            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('The snapin pick could not be saved.')) : $error, _('Remote snapins'));
+        }
+    }
+
     public function getRemoteImages()
     {
         header('Content-type: application/json');
@@ -2509,7 +2586,7 @@ class RemoteServerManagement extends FOGPage
         }
         $limit = self::niceDate('now')->modify('+365 days')->format('Y-m-d H:i:s');
         $cap = APIToken::expiryLimit();
-        if (null !== $cap && strtotime($cap) < strtotime($limit)) {
+        if (null !== $cap && APIToken::LIMIT_UNREAD !== $cap && strtotime($cap) < strtotime($limit)) {
             $limit = $cap;
         }
         $sites = self::_replicationSites();
@@ -2723,6 +2800,82 @@ class RemoteServerManagement extends FOGPage
         };
     }
 
+    public function applyhostsnapins()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** Read a preview or apply only the reviewed assignments of one host. */
+    public function applyhostsnapinsPost()
+    {
+        self::checkAuthAndCSRF();
+        set_time_limit(0);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        header('Content-Type: application/json');
+        $title = _('Apply host Snapin assignments');
+        try {
+            RemoteHostSnapinApply::authorize();
+            $peer = (int)self::requestParam('id', 0);
+            $host = (int)self::requestParam('source', 0);
+            $review = (string)self::requestParam('review', '');
+            $confirmed = json_decode((string)self::requestParam('confirmed', '[]'), true);
+            if ($peer < 1 || $host < 0 || !is_array($confirmed) || ($review !== '' && !preg_match('/^[0-9a-f]{64}$/D', $review))) {
+                throw new \RuntimeException(_('The Snapin assignment request is invalid.'), 400);
+            }
+            $result = RemoteApplySchedule::withPeer($peer, static function (callable $held) use ($peer, $host, $review, $confirmed): array {
+                $row = self::_serverRow($peer);
+                $server = RemoteApply::expected($peer);
+                if ($server === '' || (int)$row['rsEnabled'] !== 1 || self::_stateOf($row) !== RemoteServer::STATE_READY) {
+                    throw new \RuntimeException(_('Apply a verified export from this pairing first.'), 409);
+                }
+                $token = self::_readyToken($row);
+                $records = RemoteHostSnapinApply::fetch(self::_applyReader($row, $token), $server);
+                if ($host === 0) {
+                    $withheld = RemoteHostSnapinApply::withheld($records, $server);
+                    return [
+                        'hosts' => RemoteHostSnapinApply::hosts($records),
+                        'withheld' => $withheld < 1 ? '' : sprintf(
+                            ngettext(
+                                'The source did not share the Snapin list of %d host. Check there that each Snapin of the host allows remote pull and has a hash, and check the token permissions.',
+                                'The source did not share the Snapin lists of %d hosts. Check there that each Snapin of these hosts allows remote pull and has a hash, and check the token permissions.',
+                                $withheld
+                            ),
+                            $withheld
+                        ),
+                    ];
+                }
+                if (!array_key_exists($host, $records) || $records[$host] === null) {
+                    throw new \RuntimeException(_('The source did not share the complete Snapin assignment list for this host.'), 409);
+                }
+                $record = $records[$host];
+                $catalog = RemoteHostSnapinApply::catalog(new RemoteSnapinSource($row), $record['assignments']);
+                $pair = self::_applyPairLock($peer, $row);
+                return RemoteHostSnapinApply::take(
+                    $peer,
+                    $server,
+                    $host,
+                    $record['origin'],
+                    $record['assignments'],
+                    $catalog,
+                    static function () use ($held, $pair): string {
+                        $held();
+                        return $pair();
+                    },
+                    $review,
+                    $confirmed
+                );
+            });
+            if (isset($result['applied'])) {
+                self::_sendDone(_('Host Snapin assignments applied.'), $title, $result);
+            }
+            static::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
+        } catch (\Exception $error) {
+            self::sendFail($error, $title);
+        }
+    }
+
     /** @return void Read the paired source, then apply its complete export. */
     public function applyexportPost()
     {
@@ -2786,11 +2939,14 @@ class RemoteServerManagement extends FOGPage
                 Audit::markOutcome(Audit::ALLOWED, 'confirmed a new certificate for server ID ' . $snapshot['serverId']);
             }
             $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
+            if (!empty($result['imageAssignmentsUnsupported'])) {
+                $lines[] = self::_imagesUnsupported();
+            }
             if ($result['unshared'] > 0) {
                 $lines[] = sprintf(
                     ngettext(
-                        'The source did not share the image assignment of %d host. Check there that the image is enabled and allows remote pull, and check the token permissions.',
-                        'The source did not share the image assignment of %d hosts. Check there that the image is enabled and allows remote pull, and check the token permissions.',
+                        'The source did not share the image assignment of %d host. Check there that the image is enabled, allows remote pull, and is not a WIM edition image, and check the token permissions.',
+                        'The source did not share the image assignment of %d hosts. Check there that the image is enabled, allows remote pull, and is not a WIM edition image, and check the token permissions.',
                         $result['unshared']
                     ),
                     $result['unshared']
@@ -2828,6 +2984,12 @@ class RemoteServerManagement extends FOGPage
         } catch (\Exception $e) {
             self::sendFail($e, $title);
         }
+    }
+
+    /** @return string The line of the report and of the schedule card. */
+    private static function _imagesUnsupported(): string
+    {
+        return _('The source server does not support image assignments. Update it to use this option.');
     }
 
     /** @return never Schedule configuration is POST only. */

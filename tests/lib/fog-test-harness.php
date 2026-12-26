@@ -81,6 +81,16 @@ class FogFakeStatement
         return $this->_rows;
     }
 
+    /**
+     * The next row, or false, as PDOStatement::fetch().
+     *
+     * @return mixed
+     */
+    public function fetch($mode = null)
+    {
+        return array_shift($this->_rows) ?? false;
+    }
+
     public function closeCursor()
     {
         return true;
@@ -164,9 +174,28 @@ class FogFakePdo
         return $this->prepare($sql);
     }
 
+    /** The tasking fixtures put every image on a legacy storage node. */
+    public function legacyPlacementStatement($sql): ?FogFakeStatement
+    {
+        if (false === strpos($sql, 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ?')) {
+            return null;
+        }
+        return new FogFakeStatement([[
+            'legacyPath' => '/images',
+            'legacyFtpPath' => '/images',
+            'isExternal' => 0,
+            'imageID' => null,
+            'defaultPath' => null,
+        ]], $this->bindLog, $sql);
+    }
+
     public function prepare($sql)
     {
         $this->log[] = $sql;
+        $legacy = $this->legacyPlacementStatement($sql);
+        if (null !== $legacy) {
+            return $legacy;
+        }
         $lock = $this->lockStatement($sql);
         if (null !== $lock) {
             return $lock;
@@ -351,6 +380,9 @@ class FogFakeDb
     /** @var FogFakePdo */
     public $pdo;
 
+    /** @var \PDO|null Raw connection for code whose contract requires PDO. */
+    public $rawConnection = null;
+
     /**
      * @var callable|null fn(string $sql, array $params): array|null
      *                    Return null to fall through to the defaults.
@@ -366,7 +398,7 @@ class FogFakeDb
 
     public function link()
     {
-        return $this->pdo;
+        return $this->rawConnection ?? $this->pdo;
     }
 
     public function query($sql, $a = [], $params = [])

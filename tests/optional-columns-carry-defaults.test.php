@@ -273,6 +273,23 @@ $storageRequired = [
         'iejplaces' => true, 'iejcreatedby' => true, 'iejcreated' => true,
         'iejupdated' => true
     ],
+    // Another raw-SQL store, not a model: NodeShares::_replace() writes it
+    // with one INSERT that always names these columns (#3818). A share without
+    // its access, its rev or its state would show a false state on the page,
+    // and nobody may switch one without its machine. So they stay bare on
+    // purpose.
+    'nodeshares' => [
+        'nshname' => true, 'nshkind' => true, 'nshaccess' => true,
+        'nshpath' => true, 'nshwho' => true, 'nshstate' => true,
+        'nshrev' => true, 'nshreported' => true, 'nshmachine' => true
+    ],
+    // Another raw-SQL store, not a model: SyncNow::request() writes it with
+    // one INSERT that always names these columns (#3848). A request without
+    // its path could copy another folder than the user saw, and without its
+    // times it would have no order and no end. So they stay bare on purpose.
+    'syncnow' => [
+        'snpath' => true, 'snstate' => true, 'sntime' => true, 'snseen' => true
+    ],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [

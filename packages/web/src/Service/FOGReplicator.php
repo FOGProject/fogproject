@@ -69,7 +69,6 @@ abstract class FOGReplicator extends FOGService
      *
      * Required keys:
      *   prefix      settings-key prefix, e.g. 'SYNCREPLICATOR'
-     *   log         default log filename
      *   dev         default console device
      *   route       route class for the item, e.g. 'image'
      *   assocRoute  route class for the group association
@@ -112,7 +111,7 @@ abstract class FOGReplicator extends FOGService
      * Every descriptor this service runs in one pass, in order.
      *
      * One entry unless a subclass overrides it. The service-level keys
-     * (prefix, log, dev) always come from descriptor(), whatever this
+     * (prefix, dev) always come from descriptor(), whatever this
      * returns, so a service has one switch, one schedule and one log.
      *
      * @return array A list of descriptor arrays.
@@ -213,19 +212,7 @@ abstract class FOGReplicator extends FOGService
                 static::$sleeptime
             ]
         );
-        static::$log = sprintf(
-            '%s%s',
-            (
-                self::$logpath ?
-                self::$logpath :
-                FOG_LOG_DIR . DS
-            ),
-            (
-                $log ?
-                $log :
-                $this->_d('log')
-            )
-        );
+        static::$log = self::serviceLogFile($prefix . 'LOGFILENAME', $log);
         // GH-497: the log is not deleted on start. Rotation is handled by
         // FOGService, so a restart no longer throws away the evidence of
         // whatever made the admin restart the service.
@@ -442,22 +429,14 @@ abstract class FOGReplicator extends FOGService
             // The first pass's exception is logged here so it does not
             // end the cycle for the pass after it.
             foreach ($this->descriptors() as $desc) {
-                // A kind switch turns one pass off and leaves the item
-                // flags alone. A missing row (null) is on, so an install
-                // that has no row yet keeps copying. getSetting()
-                // re-reads on the daemon's settings TTL, like the service
-                // switch above.
-                if (!empty($desc['enabledSetting'])) {
-                    $kindOn = self::getSetting($desc['enabledSetting']);
-                    if (null !== $kindOn && (int) $kindOn < 1) {
-                        self::outall(
-                            sprintf(
-                                ' * %s',
-                                $desc['msg']['kindOff']
-                            )
-                        );
-                        continue;
-                    }
+                if (!$this->kindOn($desc)) {
+                    self::outall(
+                        sprintf(
+                            ' * %s',
+                            $desc['msg']['kindOff']
+                        )
+                    );
+                    continue;
                 }
                 $this->_current = $desc;
                 $this->transferLogPath = empty($desc['transferLog']) ?
@@ -492,6 +471,26 @@ abstract class FOGReplicator extends FOGService
             }
             $this->_stampCycle($StorageNodes, 'ngmSyncCycleEnd');
         }
+    }
+    /**
+     * Is a pass turned on?
+     *
+     * A kind switch (enabledSetting) turns one pass off and leaves the item
+     * flags alone. A missing row (null) is on, so an install that has no row
+     * yet keeps copying. getSetting() re-reads on the daemon's settings TTL,
+     * like the service switch.
+     *
+     * @param array $desc The descriptor of the pass.
+     *
+     * @return bool
+     */
+    protected function kindOn(array $desc): bool
+    {
+        if (empty($desc['enabledSetting'])) {
+            return true;
+        }
+        $on = self::getSetting($desc['enabledSetting']);
+        return null === $on || (int)$on > 0;
     }
     /**
      * Writes the start or the end of a cycle on the nodes this daemon masters.
@@ -622,7 +621,9 @@ abstract class FOGReplicator extends FOGService
         // pass below is opt-in.
         $everyGroup = (bool)$this->_d('nodesInEveryGroup');
         $nodeItemIDs = $everyGroup ? $this->_enabledItemIDs() : [];
-        if (!$itemIDs && !$nodeItemIDs) {
+        $disabledCopies = $this->_d('model') === 'Snapin'
+            ? RemoteSnapinPick::disabledCopiesInGroup((int)$myStorageGroupID) : [];
+        if (!$itemIDs && !$nodeItemIDs && !$disabledCopies) {
             return;
         }
         $Items = $itemIDs ? Route::getList(
@@ -635,6 +636,7 @@ abstract class FOGReplicator extends FOGService
         // #2961). Everything else keeps the primary group.
         $sourceMethod = ($this->_current ?: $this->descriptor())['isSource'] ?? 'getPrimaryGroup';
         foreach ($Items as $Item) {
+            $this->beforeItem();
             $model = $this->_modelClass();
             if (!$model::{$sourceMethod}($myStorageGroupID, $Item->id)) {
                 self::outall(
@@ -703,7 +705,8 @@ abstract class FOGReplicator extends FOGService
                 $Items
             );
         }
-        foreach ($nodeItemIDs as $itemID) {
+        foreach (array_merge($nodeItemIDs, $disabledCopies) as $itemID) {
+            $this->beforeItem();
             $Obj = $this->_newItem($itemID);
             $this->replicateItems(
                 $myStorageGroupID,
@@ -715,6 +718,48 @@ abstract class FOGReplicator extends FOGService
                 // (ADR 0046, step 2).
                 $this->pullingNodeIDs($myStorageGroupID, $Obj)
             );
+        }
+    }
+    /**
+     * Runs between two items of a pass, before the next one is loaded. What
+     * runs here can take hours, and the copy must use the settings of now.
+     *
+     * @return void
+     */
+    protected function beforeItem()
+    {
+    }
+    /**
+     * Replicates one item of the service's own kind (descriptor()) to chosen
+     * nodes, outside its turn (#3848). It can run between two items of a pass
+     * of another kind, so it puts the state of that pass back.
+     *
+     * @param int   $itemID  The item.
+     * @param int   $groupID The group of the source node.
+     * @param int   $nodeID  The source node, a master of this machine.
+     * @param bool  $master  True to copy to the masters of other groups.
+     * @param array $only    The last argument of replicateItems().
+     *
+     * @return void
+     */
+    protected function replicateChosen(int $itemID, int $groupID, int $nodeID, bool $master, array $only)
+    {
+        $pass = [$this->_current, $this->transferLogPath];
+        $this->_current = null;
+        $this->transferLogPath = '';
+        try {
+            $Obj = $this->_newItem($itemID);
+            $this->replicateItems(
+                $groupID,
+                $nodeID,
+                $Obj,
+                $master,
+                $this->_deleteTargetOnlyFiles($Obj),
+                [],
+                $only
+            );
+        } finally {
+            list($this->_current, $this->transferLogPath) = $pass;
         }
     }
     /**

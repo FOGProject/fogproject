@@ -85,10 +85,11 @@ function insertRow(array $captured)
  * Runs the real issue() and returns the raw token and both INSERTs.
  *
  * @param string $createdBy the menu user
+ * @param array  $more      the arguments after the menu user
  *
  * @return array [token, tasks row, taskLog row]
  */
-function issueOnce($createdBy)
+function issueOnce($createdBy, array $more = [])
 {
     global $db;
     $task = [];
@@ -109,7 +110,8 @@ function issueOnce($createdBy)
         (new IssueImage())->set('id', 5),
         $node,
         'AA:BB:CC:DD:EE:FF',
-        $createdBy
+        $createdBy,
+        ...$more
     );
     $db->responder = null;
     return [$raw, insertRow($task), insertRow($log)];
@@ -269,6 +271,36 @@ $t->check(
     'a join with no session leaves the task flag at its default',
     0 === (int)($plainRow['taskShutdown'] ?? 0)
 );
+
+// The fields of a WIM task (#3576), and the shutdown flag beside them.
+$wim = ['diskselect' => 2, 'wimIndex' => 3, 'wimAppliedBytes' => 20000000000, 'wimGeneration' => 4, 'wimEditionID' => 9];
+$columns = [
+    'taskDiskSelect' => 2, 'taskWimIndex' => 3, 'taskWimAppliedBytes' => 20000000000, 'taskWimGeneration' => 4,
+    'taskWimEditionID' => 9, 'taskShutdown' => 1
+];
+$armed = static function () use ($db) {
+    return count(array_filter($db->log, static function ($entry) {
+        return false !== strpos((string)json_encode($entry), 'taskBootIP');
+    }));
+};
+list($raw, $task, $log) = issueOnce('menuuser', [null, '', true, $wim]);
+$got = array_map('intval', array_intersect_key($task, $columns));
+ksort($got);
+ksort($columns);
+$t->check('a WIM task has its fields: ' . json_encode($got), is_string($raw) && $columns === $got && [] !== $log);
+$t->check('an empty boot address arms no task', 0 === $armed());
+issueOnce('menuuser', [null, '10.0.0.5']);
+$t->check('control: a boot address arms it', 0 < $armed());
+list($raw, $task) = issueOnce('menuuser', [null, '', false, ['diskselect' => 0] + \FOG\Util\WimEdition::TASK_FIELDS]);
+$t->check(
+    'a plain WIM image: every field at its default',
+    is_string($raw) && 0 === (int)$task['taskDiskSelect'] && 0 === (int)$task['taskWimIndex'] && null === ($task['taskWimEditionID'] ?? null)
+);
+// A field of the task that a caller must not set, beside good ones.
+foreach (['tokenHash' => str_repeat('a', 64), 'hostID' => 1, 'typeID' => 2, 'imageID' => 6, 'other' => 1, 0 => 'x'] as $key => $value) {
+    list($raw, $task, $log) = issueOnce('menuuser', [null, '', false, [$key => $value] + $wim]);
+    $t->check("the key $key is not on the list: no token and no row", null === $raw && [] === $task && [] === $log);
+}
 
 // A failed save returns null so the menu boots without a token.
 $db->responder = function ($sql, $params) {

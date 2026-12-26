@@ -41,6 +41,8 @@ use FOG\Service\ImageVerify;
 use FOG\Service\MulticastSessionWrites;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
+use FOG\Util\SyncNow;
 
 /**
  * The operations of NodeReportEndpoint that replace a storage node's own
@@ -110,6 +112,19 @@ use FOG\Util\ImageIntegrity;
  *    value the menu puts on the kernel line; the main server keeps sha256.
  *    The product key change of the menu is not an operation: it needs an
  *    account that only the main server can check.
+ *  - shares(shares): the full list of the shares that root marked on the
+ *    machine of the key (#3818, ADR 0068). It names no node: the rows are
+ *    those of the records that the key is bound to. NodeShares::parse()
+ *    checks the list, of at most 100 shares. The answer carries `wishes`,
+ *    what an administrator asked for: name, on or off, and the rev.
+ *  - syncNow{take,report,due}: the requests to copy a sync item now (#3848).
+ *    A node cannot read their table. SyncNow does the work.
+ *    take(nodes): the active requests whose source node is one of `nodes`,
+ *    all of N. The answer carries `rows`.
+ *    report(row, state, message): the new state of one request. Its source
+ *    node is in N, and the target rule holds for its node and item.
+ *    due(nodes): the sync items that `nodes`, all of N, must hash in full
+ *    now. The answer carries `folders`: the item and its folder, no more.
  *
  * Each operation checks its fields. A field it does not know is refused.
  *
@@ -200,8 +215,83 @@ class NodeReportOps extends FOGBase
                 return self::_hostIdentity($op);
             case 'bootToken':
                 return self::_bootToken($op, $nodes);
+            case 'shares':
+                return self::_shares($op, $nodes);
+            case 'syncNow':
+                return self::_syncNow($op, $nodes);
         }
         return null;
+    }
+
+    /**
+     * Operation syncNow: the Sync now requests of the machine of the key.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _syncNow(array $op, array $nodes): array
+    {
+        $kind = $op['kind'] ?? null;
+        if ('report' === $kind) {
+            return self::_syncNowReport($op, $nodes);
+        }
+        $asked = self::_nodeIDs($op['nodes'] ?? null);
+        if (!in_array($kind, ['take', 'due'], true) || !self::_only($op, ['op', 'kind', 'nodes'])
+            || !$asked || count(array_diff($asked, $nodes)) > 0
+        ) {
+            return self::no();
+        }
+        return 'take' === $kind
+            ? self::yes(false, ['rows' => SyncNow::take($asked)])
+            : self::yes(false, ['folders' => SyncNow::due($asked)]);
+    }
+
+    /**
+     * Operation syncNow, kind report.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _syncNowReport(array $op, array $nodes): array
+    {
+        $id = self::int($op['row'] ?? null, 1);
+        $state = $op['state'] ?? null;
+        $message = $op['message'] ?? null;
+        if (!self::_only($op, ['op', 'kind', 'row', 'state', 'message']) || null === $id
+            || !is_string($state) || !is_string($message) || strlen($message) > 4096
+        ) {
+            return self::no();
+        }
+        $row = SyncNow::row($id);
+        if (null === $row || !in_array($row['source'], $nodes, true)
+            || !self::_mayTarget($nodes, $row['node'], 'syncpath', $row['item'])
+            || !SyncNow::report($id, $nodes, $state, $message)
+        ) {
+            return self::no();
+        }
+        return self::yes(true);
+    }
+
+    /**
+     * Operation shares: NodeShares::store() for the machine of the key. A
+     * request can name fewer records than the key is bound to, but the home
+     * record is the lowest of them all.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _shares(array $op, array $nodes): array
+    {
+        $wishes = self::_only($op, ['op', 'shares'])
+            ? NodeShares::store(NodeIdentity::sameKey($nodes), $op['shares'] ?? null)
+            : null;
+        return null === $wishes ? self::no() : self::yes(true, ['wishes' => $wishes]);
     }
 
     /**
@@ -364,8 +454,9 @@ class NodeReportOps extends FOGBase
         $st = $db->prepare(
             'UPDATE `tasks` SET `taskNFSMemberID` = ?, `taskNFSGroupID` = ?'
             . ' WHERE `taskID` = ? AND `taskStateID` IN (' . $marks . ')'
+            . ' AND (`taskCapturePathID` IS NULL OR (`taskNFSMemberID` = ? AND `taskNFSGroupID` = ?))'
         );
-        $ok = $st->execute(array_merge([$node, (int)$group, $task], self::_activeStates()));
+        $ok = $st->execute(array_merge([$node, (int)$group, $task], self::_activeStates(), [$node, (int)$group]));
         // A task already bound to this node and group matches no changed row.
         return self::_wrote($ok ? $st->rowCount() : false);
     }
@@ -610,7 +701,8 @@ class NodeReportOps extends FOGBase
      * Operation bootToken: BootToken::issue() for a hostless deploy or join.
      * No task exists yet, so the rule is on what the task would use: the node
      * is enabled and its group holds a node of N, and the image is in that
-     * group. A join names its session, which must be of that group and image.
+     * group. A WIM image is refused (#3576). A join names its session, which
+     * must be of that group and image.
      * The main server mints the token and answers it once; it stores only the
      * hash.
      *
@@ -666,6 +758,11 @@ class NodeReportOps extends FOGBase
         $Image = new Image($image);
         $Node = new StorageNode($node);
         if (!$Image->isValid() || !$Node->isValid() || (null !== $Session && !$Session->isValid())) {
+            return self::no();
+        }
+        // The boot menu of a node starts no WIM deploy, so no node asks for
+        // one. Task::save() lets a new hostless one through (#3576).
+        if (ImagingEngine::WIM === $Image->get('engine')) {
             return self::no();
         }
         $raw = BootToken::issue(new TaskType($type), $Image, $Node, $mac, $who, $Session, $ip);

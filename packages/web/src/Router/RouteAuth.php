@@ -559,6 +559,10 @@ final class RouteAuth extends FOGBase
             // below are for humans and API tokens and would only 401 it.
             $isunauth = true;
         }
+        // LoadGlobals signed nobody in, so a session is refused here too.
+        if (!$isunauth || self::$_oauthTokenPath) {
+            self::_refuseUnreadPlugins();
+        }
         /**
          * The first API switch gate lets an AJAX request through, for the web
          * interface and its browser session. The client sets X-Requested-With.
@@ -746,6 +750,7 @@ final class RouteAuth extends FOGBase
                 _('An API credential is accepted over HTTPS only.')
             );
         }
+        self::_refuseUnreadPlugins();
         self::$_identities = self::_presentedIdentities();
         RateLimit::refuseBlockedSource(
             User::requestAddress(),
@@ -764,6 +769,25 @@ final class RouteAuth extends FOGBase
         }
         self::_requireNetwork();
         RateLimit::countPrincipal(self::$_bearerPrincipal);
+    }
+    /**
+     * Ends the request when the list of plugins could not be read: the limits
+     * that a plugin adds are not there (#3909). Call it before RateLimit and
+     * every credential test, so the fault counts no failed sign-in. A 500,
+     * which every route documents for a database fault.
+     *
+     * @return void
+     */
+    private static function _refuseUnreadPlugins()
+    {
+        if (!self::$pluginsUnread) {
+            return;
+        }
+        Problem::logInternal('The list of plugins could not be read.', 'plugins');
+        Route::sendResponse(
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+            Problem::internalBody('server.database')
+        );
     }
     /**
      * The caller behind the Bearer token of the request (see
@@ -1489,7 +1513,7 @@ final class RouteAuth extends FOGBase
     {
         $verified = \FOG\Agent\Principal::verify(
             $_SERVER,
-            BASEPATH . 'management/other/agent-ca-bundle.pem'
+            FOG_WEB_DIR . '/management/other/agent-ca-bundle.pem'
         );
         if (null === $verified) {
             // No client certificate reached PHP at all, or it does not

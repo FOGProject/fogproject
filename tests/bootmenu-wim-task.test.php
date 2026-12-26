@@ -31,7 +31,10 @@
  *  - fails open: a verified-copy read that fails refuses, and a node save
  *    that fails refuses; neither arms the task;
  *  - edge input: an FTP path with a trailing slash is the root path; a
- *    Partclone task with flagged media present still boots FOS.
+ *    Partclone task with flagged media present still boots FOS;
+ *  - a computer with no host record, after a login or a boot PIN (#3576): the
+ *    same lines, and the boot token in the one request of fog.ini. Every
+ *    refusal comes before the task is made, and no saved token boots nothing.
  *
  * Usage: php tests/bootmenu-wim-task.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -144,15 +147,18 @@ $capture['host']['task']['tasktype'] = [
 // carry the pin and the script (T2).
 $svc = "https://$web/fog/service";
 $tls = $svc;
-$block = function (int $media) use ($svc, $tls) {
+$block = function (int $media, string $token = '') use ($svc, $tls) {
     $fail = ' || goto winpetaskfailed';
+    $params = '' === $token ? '' : "params$fail\nparam fogtoken $token$fail\n";
+    $post = '' === $token ? '' : '##params';
     return "kernel $svc/ipxe/wimboot$fail\n"
         . "initrd $svc/ipxe/winpe/$media/bcd BCD$fail\n"
         . "initrd $svc/ipxe/winpe/$media/boot.sdi boot.sdi$fail\n"
         . "initrd $svc/ipxe/winpe/$media/boot.wim boot.wim$fail\n"
         . "initrd -n fogwinpe.ps1 $tls/winpe/fogwinpe.ps1 fogwinpe.ps1$fail\n"
         . "initrd -n winpeshl.ini $tls/winpe/winpeshl.ini winpeshl.ini$fail\n"
-        . "initrd -n fog.ini $tls/winpe/config.php fog.ini$fail\n"
+        . $params
+        . "initrd -n fog.ini $tls/winpe/config.php$post fog.ini$fail\n"
         . "boot$fail\n"
         . ":winpetaskfailed\n"
         . "echo Could not boot the WinPE task media.\n"
@@ -423,6 +429,190 @@ foreach ([3, 5] as $generation) {
         $refused($render($edition, $ipxe), 'The WIM file changed after this task was created. Create the task again.')
     );
 }
+
+// ----- a computer with no host record (#3576) ------------------------------
+
+$fixed = 'fixedtoken0123456789abcdef0123456789abcdef0123456789abcdef01';
+$first = 'aa:bb:cc:dd:ee:01';
+$booted = 'aa:bb:cc:dd:ee:02';
+$hostless = $deploy;
+unset($hostless['host'], $hostless['printTaskNode'], $hostless['printTaskWrites']);
+// boot.php puts mac0 first in the list of cards. The computer booted from the
+// second one.
+$hostless['request'] += ['mac0' => $first, 'macboot' => $booted];
+$hostless['requestMacs'] = [$first, $booted];
+$hostless['falseTasking'] = ['id' => 1, 'name' => 'win', 'imagetype' => 'n'] + $deploy['host']['task']['image'];
+$hostless['falseTaskingUser'] = 'menuuser';
+$hostless += ['remoteaddr' => '198.51.100.40', 'printBootTokenTask' => true, 'printArm' => true];
+$issuedFor = function (string $mac): string {
+    return "\n#boottoken [{\"taskType\":\"Deploy\",\"image\":\"win\",\"mac\":\"$mac\",\"createdBy\":\"menuuser\"}]\n";
+};
+// The default menu has FOS lines of its own, so only the ones of a deploy.
+$noDeploy = function (string $out) use ($fixed): bool {
+    foreach (['/ipxe/wimboot', 'type=down', 'img=wimimage', 'winpetaskfailed', $fixed, 'wimverifyretry'] as $line) {
+        if (false !== strpos($out, $line)) {
+            return false;
+        }
+    }
+    return true;
+};
+$refusedHostless = function (string $out, string $reason) use ($noDeploy): bool {
+    return $noDeploy($out)
+        && false !== strpos($out, $reason)
+        && false !== strpos($out, "\n#boottoken []\n")
+        && false !== strpos($out, "#arm []\n#arm-issue []\n");
+};
+
+$out = $render($hostless, $ipxe);
+$check('no host: the exact WinPE lines, with the token directly before fog.ini', false !== strpos($out, $block(5, $fixed)));
+$winpe = (string)strstr($out, "kernel $svc/ipxe/wimboot");
+$check('no host: one ##params and one token in the lines of the deploy', 1 === substr_count($winpe, '##params') && 1 === substr_count($out, $fixed));
+$check('no host: no FOS line of the deploy', false === strpos($out, 'type=down') && false === strpos($out, 'img=wimimage'));
+$check('no host: one token, for the card that booted', false !== strpos($out, $issuedFor($booted)));
+$check('no host: the task has the node, and the fields of a plain WIM image',
+    false !== strpos($out, '#boottoken-task [{"nodeID":1,"shutdown":false,"wim":{"diskselect":0,"wimIndex":0,"wimAppliedBytes":0,"wimGeneration":0,"wimEditionID":null}}]'));
+$check('no host: the task gets no boot address and is not armed', false !== strpos($out, "#arm []\n#arm-issue [\"\"]\n"));
+
+$case = $hostless;
+$case['request']['platform'] = 'bios';
+$check('no host: BIOS boots WinPE too', false !== strpos($render($case, $ipxe), $block(5, $fixed)));
+$case = $hostless;
+$case['host'] = ['id' => 1, 'name' => 'testhost', 'pending' => 1];
+$out = $render($case, $ipxe);
+$check('a pending host boots as a computer with no record', false !== strpos($out, $block(5, $fixed)) && false !== strpos($out, $issuedFor($booted)));
+$case = $hostless;
+unset($case['request']['macboot']);
+$check('no host: a loader that sends no macboot gives mac0', false !== strpos($render($case, $ipxe), $issuedFor($first)));
+$case['request']['mac0'] = 'AA:BB:CC:DD:EE:03|aa:bb:cc:dd:ee:04';
+$check('no host: the address is lower case, and one address', false !== strpos($render($case, $ipxe), $issuedFor('aa:bb:cc:dd:ee:03')));
+
+// Shutdown: WinPE has no kernel line, so the task holds each source of it.
+foreach (['shutdown=1' => 'true', 'shutdown=0' => 'false'] as $args => $want) {
+    $out = $render(['request' => ['extraargs' => $args] + $hostless['request']] + $hostless, $ipxe);
+    $check("no host: extraargs $args give the task shutdown $want", false !== strpos($out, "\"shutdown\":$want,"));
+}
+
+$pending = ['id' => 1, 'name' => 'testhost', 'pending' => 1];
+$sources = [
+    'FOG_KERNEL_ARGS' => function (string $args) use ($hostless): array {
+        return ['settings' => ['FOG_KERNEL_ARGS' => $args] + $hostless['settings']];
+    },
+    'a pending host' => function (string $args) use ($pending): array {
+        return ['host' => $pending + ['kernelArgs' => $args]];
+    },
+    'extraargs' => function (string $args) use ($hostless): array {
+        return ['request' => ['extraargs' => $args] + $hostless['request']];
+    },
+];
+foreach ($sources as $source => $with) {
+    $out = $render($with('quiet shutdown=1') + $hostless, $ipxe);
+    $check("no host: shutdown=1 of $source goes to the task", false !== strpos($out, '"shutdown":true,'));
+}
+
+// Every refusal, with no task made.
+$main = 'A WIM deploy to an unregistered computer must start from the main FOG server.';
+$noMac = 'This computer sent no valid network address.';
+$noMedia = 'No complete WinPE media is set to "Use for WIM imaging".';
+$request = $hostless['request'];
+$nodeFields = $hostless['storageNodeFields'];
+$policyOff = ['IMAGEVERIFYDEPLOYPOLICY' => 'off'] + $hostless['settings'];
+$refusals = [
+    'a storage node' => [['onNode' => true], $main],
+    // Only a pending host has a record that a plugin can read.
+    'a plugin that moved the web address' => [
+        [
+            'host' => ['id' => 1, 'name' => 'testhost', 'pending' => 1],
+            'hookMutations' => ['BOOT_ITEM_NEW_SETTINGS' => ['webserver' => '192.0.2.8']],
+        ],
+        $main,
+    ],
+    'no network address' => [['request' => ['macboot' => '', 'mac0' => ''] + $request], $noMac],
+    'an address that is none' => [['request' => ['macboot' => 'aa:bb:cc:dd:ee'] + $request], $noMac],
+    'an address with a line after it' => [['request' => ['macboot' => "$booted\nshell"] + $request], $noMac],
+    'a debug deploy' => [['request' => ['extraargs' => 'mode=debug'] + $request], 'WIM images support only deploy and capture tasks.'],
+    'an image that is disabled' => [['falseTasking' => ['isEnabled' => 0] + $hostless['falseTasking']], 'Image is not enabled'],
+    'ARM' => [['request' => ['arch' => 'arm64'] + $request], $x86],
+    '32-bit UEFI' => [['request' => ['buildarch' => 'i386'] + $request], $x86],
+    'an http boot' => [['httpproto' => 'http'], $httpsBoot],
+    'no TLS pin' => [['storageNodeFields' => ['tlsPin' => ''] + $nodeFields], $httpsBoot],
+    'no flagged media' => [['winpeMedia' => [5 => ['pe-plain', true]]], $noMedia],
+    'incomplete media' => [['winpeMedia' => [5 => ['pe-partial', false, true]]], $noMedia],
+    'a node without Serve images over HTTPS' => [
+        ['storageNodeFields' => ['serveHttps' => 0] + $nodeFields],
+        'WIM imaging needs "Serve images over HTTPS" on the storage node DefaultMember.',
+    ],
+    'no verified copy, with the policy off' => [
+        ['verifiedNodes' => [], 'settings' => $policyOff],
+        'WIM deploy needs a verified copy of the image on the storage node DefaultMember.',
+    ],
+    'a copy that waits for its verification' => [
+        ['verifiedNodes' => [], 'openVerifyNodes' => [1], 'settings' => $policyOff],
+        'WIM deploy needs a verified copy of the image on the storage node DefaultMember.',
+    ],
+    'Require Verified, a copy that waits' => [
+        ['verifiedNodes' => [], 'openVerifyNodes' => [1]],
+        'the deploy is refused (policy Require Verified)',
+    ],
+    'Require Verified, no node of the group' => [['groupRefusal' => $groupMessage], $groupMessage],
+    'a node read that fails' => [
+        ['verifyReadThrows' => true, 'settings' => $policyOff],
+        'WIM imaging could not read the storage node settings.',
+    ],
+    'a disabled pool or an image that moves' => [['storagePoolRoots' => [1 => null]], 'Assigned storage path is unavailable'],
+    'a storage query that fails' => [['storagePoolRoots' => [1 => false]], 'The server could not resolve the image storage.'],
+    'a multicast join' => [
+        ['falseTaskingSession' => ['id' => 5, 'port' => 9000, 'maxwait' => 5]],
+        'WIM images do not support multicast.',
+    ],
+    // Two at once: the first reason in the order of the checks.
+    'a node, and no address' => [['onNode' => true, 'request' => ['macboot' => '', 'mac0' => ''] + $request], $main],
+    'no address, and ARM' => [['request' => ['macboot' => 'x', 'arch' => 'arm64'] + $request], $noMac],
+    'ARM, and no media' => [['request' => ['arch' => 'arm64'] + $request, 'winpeMedia' => []], $x86],
+    'no media, and a node without HTTPS' => [
+        ['winpeMedia' => [], 'storageNodeFields' => ['serveHttps' => 0] + $nodeFields],
+        $noMedia,
+    ],
+];
+foreach ($refusals as $what => list($extra, $reason)) {
+    $check("no host: $what is refused before a task is made", $refusedHostless($render($extra + $hostless, $ipxe), $reason));
+}
+
+// An argument that names the disk, asks for it, or stops for a person. WinPE
+// does not get it, so the deploy would erase a disk that nobody chose.
+$lost = [
+    'fdrive=/dev/nvme0n1' => 'fdrive',
+    'quiet FDRIVE=SERIAL2' => 'fdrive',
+    'diskselect=1' => 'diskselect',
+    'isdebug=yes' => 'isdebug',
+    'mode=onlydebug' => 'mode',
+];
+foreach ($sources as $source => $with) {
+    foreach ($lost as $args => $name) {
+        if ('extraargs' === $source && in_array($name, ['isdebug', 'mode'], true)) {
+            continue;
+        }
+        $check("no host: $args in $source is refused before a task is made", $refusedHostless(
+            $render($with($args) + $hostless, $ipxe),
+            "A WIM deploy to an unregistered computer cannot use the kernel argument $name."
+        ));
+    }
+    foreach (['fdrive= quiet', 'xfdrive=1', 'isdebug=no', 'mode=quick'] as $args) {
+        $check("no host: $args in $source deploys", false !== strpos($render($with($args) + $hostless, $ipxe), $block(5, $fixed)));
+    }
+}
+
+// The task cannot be saved. FOS boots without one, WinPE does not.
+$out = $render($hostless + ['bootTokenFails' => true], $ipxe);
+$check('no host: a task that is not saved is refused, with no WinPE line and no token',
+    $noDeploy($out) && false !== strpos($out, 'The deploy task could not be saved.') && false !== strpos($out, $issuedFor($booted)));
+$plain = $hostless;
+$plain['falseTasking']['engine'] = 'partclone';
+$out = $render($plain, $ipxe);
+$check('no host: a Partclone image boots FOS as before, for the first card and with a boot address',
+    false !== strpos($out, " fogtoken=$fixed") && false === strpos($out, '/ipxe/wimboot')
+        && false !== strpos($out, $issuedFor($first)) && false !== strpos($out, '#arm-issue ["198.51.100.40"]'));
+$out = $render($plain + ['bootTokenFails' => true], $ipxe);
+$check('no host: a Partclone image with no saved task still boots FOS', false !== strpos($out, 'img=wimimage') && false === strpos($out, 'fogtoken='));
 
 if ($fails) {
     echo "FAIL (" . count($fails) . " of $checks):\n  - " . implode("\n  - ", $fails) . "\n";

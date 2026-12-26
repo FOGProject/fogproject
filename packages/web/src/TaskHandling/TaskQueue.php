@@ -19,6 +19,8 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
+use FOG\Exception\ImageProtected;
+use FOG\Items\Host;
 use FOG\Items\HostImagingRate;
 use FOG\Items\Image;
 use FOG\Items\ImageArchive;
@@ -43,6 +45,7 @@ use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareAfterDeploy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
+use FOG\Util\ImageGenerations;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
 use FOG\Util\StoragePaths;
@@ -96,10 +99,10 @@ class TaskQueue extends TaskingElement
             return;
         }
         // The token variant, for a hostless deploy: the newest Complete task
-        // with this token and MAC. Only a deploy has one ('down'). When the
-        // token matches no task the host flow below runs as it always has.
+        // with this token and MAC. Only a deploy has one ('down'). With no
+        // token the host flow below runs as it always has.
         $token = BootToken::posted();
-        if ('' !== $token) {
+        if (BootToken::isToken($token)) {
             try {
                 self::getHostItem(false, false, true);
             } catch (\Exception $e) {
@@ -108,17 +111,18 @@ class TaskQueue extends TaskingElement
             $done = 'down' === $type
                 ? BootToken::completedTask(self::$postedMacs, $token)
                 : null;
+            // The computer can be registered by now. Its own firmware task
+            // must not change how this deploy ends.
+            self::$Host = new Host();
             if (null !== $done) {
                 self::_sendShutdownHeader($done);
                 echo '##';
                 exit;
             }
             // The report is about the token's own task. A task of the host
-            // with this MAC must not answer it (#3877): checkout() takes the
-            // task or refuses.
-            if (BootToken::namesTask(self::$postedMacs, $token)) {
-                return;
-            }
+            // with this MAC must not answer it (#3877), also when the token's
+            // task is deleted (#3898): checkout() takes the task or refuses.
+            return;
         }
         try {
             self::getHostItem(false);
@@ -559,15 +563,6 @@ class TaskQueue extends TaskingElement
             }
             $fields = [];
             if ($this->imagingTask) {
-                if ($this->Task->isCapture()) {
-                    // Read again, so the save writes only this column: the
-                    // image that came with the task would write its whole old
-                    // row (#3806).
-                    $Image = new Image((int)$this->Image->get('id'));
-                    if ($Image->wasFound()) {
-                        $Image->set('size', '')->save();
-                    }
-                }
                 $method = ($this->Task->isCapture() || $this->Task->isMulticast())
                     ? 'getMasterStorageNode'
                     : 'getOptimalStorageNode';
@@ -575,6 +570,8 @@ class TaskQueue extends TaskingElement
                     // The session takes this host with the last save below.
                     // The host keeps its own assigned image; the task and the
                     // session carry the image (#2213).
+                } elseif ($this->Task->isForced() && (int)$this->Task->get('capturePathID') > 0) {
+                    $this->StorageNode = $this->Task->pinnedCaptureNode();
                 } elseif ($this->Task->isForced()) {
                     self::$HookManager->processEvent(
                         'TASK_GROUP',
@@ -620,7 +617,9 @@ class TaskQueue extends TaskingElement
                     $this->_requireVerified();
                 } else {
                     $this->StorageNode = self::nodeFail(
-                        new StorageNode($this->Task->get('storagenodeID')),
+                        (int)$this->Task->get('capturePathID') > 0
+                            ? $this->Task->pinnedCaptureNode()
+                            : new StorageNode($this->Task->get('storagenodeID')),
                         self::$Host->get('id')
                     );
                     $nodeOk = $this->StorageNode instanceof StorageNode &&
@@ -685,6 +684,17 @@ class TaskQueue extends TaskingElement
                     // A slot is free. The node's bandwidth budget may still
                     // hold the deploy (#2506).
                     $this->_holdForBudget($MyLineTime);
+                }
+                // Before FOS uploads: the checkout would refuse it at the end.
+                if ($this->Task->isCapture()) {
+                    StoragePaths::assertCaptureStore($this->Image, $this->StorageNode, (int)$this->Task->get('capturePathID'));
+                    // Read again, so the save writes only this column: the
+                    // image that came with the task would write its whole old
+                    // row (#3806).
+                    $Image = new Image((int)$this->Image->get('id'));
+                    if ($Image->wasFound()) {
+                        $Image->set('size', '')->save();
+                    }
                 }
                 $fields['storagenodeID'] = $this->StorageNode->get('id');
                 $this->Task->set('storagenodeID', $fields['storagenodeID']);
@@ -1881,10 +1891,13 @@ class TaskQueue extends TaskingElement
      * A capture can land in a group that its image is not in
      * (HOST_NEW_SETTINGS), and an image that left a group can still have its
      * files there. So an inner image that is not at this location counts when
-     * its folder is on the node. A lookup that fails counts as "it is there".
+     * its folder is on the node, also as an image of another store around this
+     * folder (#3890). A lookup that fails counts as "it is there".
      *
      * A kept copy of another image in the folder counts too, also when that
-     * image is in Recently Deleted: see Image::keptCopyInside().
+     * image is in Recently Deleted: see Image::keptCopyInside(). So does the
+     * image store of another storage node record of the machine (#3890): see
+     * Image::assertNoOtherStore().
      *
      * An image in Recently Deleted that has its own files in the folder counts
      * too: see Image::deletedImageRefusal() (#3781). One that was restored
@@ -1904,6 +1917,28 @@ class TaskQueue extends TaskingElement
     {
         $imageID = (int)$this->Image->get('id');
         $root = (string)$this->StorageNode->get('ftppath');
+        try {
+            $this->Image->assertNoOtherStore(
+                (object)[
+                    'id' => (int)$this->StorageNode->get('id'),
+                    'name' => (string)$this->StorageNode->get('name'),
+                    'ip' => (string)$this->StorageNode->get('ip'),
+                    'storagegroupID' => (int)$this->StorageNode->get('storagegroupID'),
+                    'ftppath' => $root
+                ],
+                (string)$this->Task->get('createdTime')
+            );
+        } catch (ImageProtected $e) {
+            throw new \Exception(
+                sprintf(
+                    /* translators: %s is the sentence that gives the reason */
+                    _('%s This upload is kept in the capture folder.'),
+                    $e->getMessage()
+                ),
+                0,
+                $e
+            );
+        }
         $inside = Image::foldersInside((string)$this->Image->get('path'), $imageID);
         $here = $inside ? StorageNode::itemsAt(
             'image',
@@ -1917,7 +1952,7 @@ class TaskQueue extends TaskingElement
         if (!$found) {
             $this->_connectNode();
             try {
-                foreach ($inside as $row) {
+                foreach (array_merge($inside, Image::foldersInsideStores($dest, $imageID)) as $row) {
                     if (!self::$FOGSSH->isGone($dest . '/' . $row['below'])) {
                         $found = [$row];
                         break;
@@ -2026,6 +2061,86 @@ class TaskQueue extends TaskingElement
         }
         $this->Image = $image;
     }
+
+    /** The staging folder of this capture's upload, under the root of a store. */
+    private function _uploadFolder(string $root): string
+    {
+        return $root . '/' . ('' === (string)$this->Task->get('uploadTokenHash') ? 'dev' : UploadToken::STAGING);
+    }
+
+    /**
+     * Ask a question about the store of this capture. A refusal says where the
+     * upload is. The text of a failed query goes to the log, not to the client.
+     *
+     * @param callable $ask
+     *
+     * @throws \Exception
+     *
+     * @return mixed
+     */
+    private function _askStore(callable $ask)
+    {
+        try {
+            return $ask();
+        } catch (\Exception $e) {
+            $why = $e->getMessage();
+            if ($e instanceof \PDOException) {
+                self::logFault($why);
+                $why = _('The server could not resolve the image storage.');
+            }
+            $pin = (int)$this->Task->get('capturePathID');
+            try {
+                $root = $pin ? StoragePaths::poolFtpPath($pin) : rtrim((string)$this->StorageNode->get('ftppath'), '/');
+            } catch (\PDOException $fault) {
+                self::logFault($fault->getMessage());
+                $root = '';
+            }
+            $kept = '' === $root
+                ? _('The upload is kept in the capture folder. Nothing was moved or deleted.')
+                /* translators: %s is a folder */
+                : sprintf(_('The upload is kept in %s. Nothing was moved or deleted.'), $this->_uploadFolder($root));
+            throw new \Exception($why . ' ' . $kept, 0, $e);
+        }
+    }
+
+    /**
+     * Recheck the store of a capture while the landing lock is held. The
+     * caller read the image after it got the lock, for a capture with no pin.
+     */
+    private function _checkCapturePool(): ?array
+    {
+        $pin = (int)$this->Task->get('capturePathID');
+        if (!$pin) {
+            $this->_askStore(function (): void {
+                StoragePaths::assertCaptureStore($this->Image, $this->StorageNode, 0);
+            });
+            return null;
+        }
+        $nodeID = (int)$this->StorageNode->get('id');
+        $task = new Task((int)$this->Task->get('id'));
+        $pool = $this->_askStore(static function () use ($nodeID, $pin): array {
+            return StoragePaths::capturePool($nodeID, $pin);
+        });
+        $this->_reloadImage();
+        $placed = $this->_askStore(function (): ?int {
+            return StoragePaths::capturePlacement($this->Image, $this->StorageNode);
+        });
+        if ((int)$task->get('capturePathID') !== $pin
+            || (int)$task->get('storagenodeID') !== $nodeID
+            || (int)$task->get('imageID') !== (int)$this->Image->get('id')
+            || $pool['path'] !== $this->StorageNode->get('path')
+            || $pool['ftppath'] !== $this->StorageNode->get('ftppath')
+            || $pin !== $placed
+            || ImageGenerations::keepFor($this->Image) > 0
+        ) {
+            throw new \RuntimeException(sprintf(
+                _('The capture placement or archive policy changed. The upload remains in %s and Current was not moved.'),
+                $this->_uploadFolder($pool['ftppath'])
+            ));
+        }
+        return $pool;
+    }
+
     /**
      * Opens the SSH session to the node of the capture.
      *
@@ -2147,6 +2262,15 @@ class TaskQueue extends TaskingElement
         }
         // Check before touching either the destination or its recovery copy.
         try {
+            if ((int)$this->Task->get('capturePathID') > 0) {
+                $pool = $this->_checkCapturePool();
+                if (!$pool || !self::$FOGSSH->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
+                    throw new \RuntimeException(sprintf(
+                        _('The capture pool mount or its SFTP alias is unavailable. The upload remains in %s.'),
+                        $src
+                    ));
+                }
+            }
             $hasDestination = self::$FOGSSH->captureDestinationExists(
                 (string)$this->StorageNode->get('ftppath'),
                 (string)$this->Image->get('path')
@@ -2583,10 +2707,14 @@ class TaskQueue extends TaskingElement
             $promoted = null;
             $deploymentRecorded = false;
             if ($isCapture) {
+                if ((int)$this->Task->get('capturePathID') > 0) {
+                    $this->StorageNode = $this->_askStore([$this->Task, 'pinnedCaptureNode']);
+                }
                 ImageSource::assertLandable($this->StorageNode);
                 // Held until the end of this method (#3532).
                 $endLanding = $this->_lockLanding();
                 $this->_reloadImage();
+                $this->_checkCapturePool();
                 $this->_assertNoImageInside();
                 $landGroup = (int)$this->StorageNode->get('storagegroupID');
             }

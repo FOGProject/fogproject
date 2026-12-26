@@ -34,6 +34,7 @@ use FOG\Util\DeployPolicy;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\ServiceLog;
 use FOG\Util\StoragePaths;
 use FOG\Util\SyncPathRules;
 
@@ -105,6 +106,13 @@ abstract class FOGService extends FOGBase
      * @var string
      */
     public static $log = '';
+    /**
+     * The log paths and log name settings already reported as unusable, as
+     * keys, so each is reported once in the life of the process.
+     *
+     * @var array
+     */
+    private static $_badLogs = [];
     /**
      * Sleep time
      *
@@ -321,6 +329,28 @@ abstract class FOGService extends FOGBase
             (string)array_shift($nodeIP)
         );
         return in_array($ip, self::$ips);
+    }
+    /**
+     * The storage node records at the addresses of this machine, masters or
+     * not.
+     *
+     * @param array $where Which records to look at. The address of each one is
+     *                     looked up, and a name that does not resolve can take
+     *                     seconds.
+     *
+     * @return int[]
+     */
+    public static function ownNodeIDs(array $where = ['isEnabled' => 1]): array
+    {
+        self::getIPAddress();
+        return array_values(
+            array_filter(
+                array_map('intval', (array)Route::getIds('storagenode', $where)),
+                static function (int $id): bool {
+                    return self::isLocalNode($id);
+                }
+            )
+        );
     }
     /**
      * Checks if the node runnning this is indeed the master
@@ -578,7 +608,9 @@ abstract class FOGService extends FOGBase
         if ('' === (string)$path) {
             return;
         }
-        if (file_exists($path)) {
+        // A log that append() will refuse is not rotated either. That
+        // includes a folder, such as web, whose name is a plain file name.
+        if (ServiceLog::isSafe($path) && is_file($path)) {
             $filesize = (float)self::getFilesize($path);
             $max_size = (float)self::getSetting('SERVICE_LOG_SIZE');
             if (!$max_size) {
@@ -588,19 +620,55 @@ abstract class FOGService extends FOGBase
                 self::rotateLog($path);
             }
         }
-        $fh = fopen($path, 'ab');
-        if (!$fh) {
+        $line = sprintf('[%s] %s', self::getDateTime(), $string);
+        if (ServiceLog::append($path, $line)) {
             return;
         }
-        fwrite(
-            $fh,
-            sprintf(
-                '[%s] %s',
-                self::getDateTime(),
-                $string
-            )
-        );
-        fclose($fh);
+        // Said once for each log, or this would fill the service master log.
+        if (!isset(self::$_badLogs[$path])) {
+            self::$_badLogs[$path] = true;
+            error_log(
+                'The log ' . $path . ' is not written. It must be a regular'
+                . ' file that this service can open, not a link, and for a'
+                . ' service that runs as root its folder must belong to root.'
+            );
+        }
+    }
+    /**
+     * The log file of a service, for its *LOGFILENAME setting (#3924).
+     *
+     * Every service gets its log from here. The setting is a file name and
+     * never a path, so no service joins it to a folder itself. For a value
+     * that is not a plain file name the service uses its default name, and
+     * says so in that log, once for each setting.
+     *
+     * @param string      $setting the setting
+     * @param string|null $value   its stored value
+     * @param string      $dir     the folder, with the separator at the end;
+     *                             '' for FOG's log folder
+     *
+     * @return string
+     */
+    protected static function serviceLogFile($setting, $value, $dir = '')
+    {
+        $name = ServiceLog::fileName($setting, $value);
+        $path = ($dir ?: (self::$logpath ?: rtrim(FOG_LOG_DIR, DS) . DS))
+            . $name;
+        if (!ServiceLog::isFileName($value)
+            && !isset(self::$_badLogs[$setting])
+        ) {
+            self::$_badLogs[$setting] = true;
+            self::wlog(
+                ' * ' . sprintf(
+                    _('%1$s is not a plain file name, so this service logs to %2$s.'),
+                    $setting,
+                    $name
+                ) . "\n",
+                $path
+            );
+        }
+
+        return $path;
     }
     /**
      * Attempts to start the service
@@ -1059,6 +1127,30 @@ abstract class FOGService extends FOGBase
      * @param array  $pullNodeIDs      the target nodes that pull this image
      *                                 over HTTPS, so get no FTP push (ADR
      *                                 0046, step 2).
+     * @param array|null $only         null, or a Sync now of a sync item
+     *                                 (#3848), for some of the targets:
+     *                                 'nodes' => int[], the chosen node IDs;
+     *                                 the pass touches no other node.
+     *                                 'checkOnly' => bool, compare only:
+     *                                 nothing is deleted and nothing starts.
+     *                                 'outcome' => callable(int $nodeID,
+     *                                 string $state, string $message, array
+     *                                 $detail): what the pass did with a
+     *                                 chosen node. $state is one that
+     *                                 syncStates has, or `differs` from a
+     *                                 compare only. $detail has the count
+     *                                 `partial` for a pending target with the
+     *                                 right files, some compared in part
+     *                                 only; `unread`, how many of these gave
+     *                                 no hash, so that only the size is
+     *                                 compared; `unreadSmall`, how many of
+     *                                 those are smaller than 10 MiB;
+     *                                 `removed` for a pending
+     *                                 target that lost its extra files;
+     *                                 `blocked` for a pending target that
+     *                                 mayChangeTarget() refused; and
+     *                                 `transfer`, the keys in procRef, for
+     *                                 copying.
      *
      * @return void
      */
@@ -1068,7 +1160,8 @@ abstract class FOGService extends FOGBase
         $Obj,
         $master = false,
         $deleteTargetOnlyFiles = true,
-        array $pullNodeIDs = []
+        array $pullNodeIDs = [],
+        ?array $only = null
     ) {
         // Compared as text. An array key would turn the name 1 into a number,
         // and array_filter() without a test drops the name 0 (#3475).
@@ -1141,7 +1234,12 @@ abstract class FOGService extends FOGBase
         // is logged and never ends the pass.
         $stateKind = $isSyncItem ? 'syncpath' : ($isSnapin ? 'snapin' : null);
         $stateItemID = (int)$Obj->get('id');
-        $recordState = function ($nodeID, $state, $message = '') use ($stateKind, $stateItemID) {
+        $recordState = function ($nodeID, $state, $message = '', array $detail = []) use ($stateKind, $stateItemID, $only) {
+            if (null !== $only) {
+                ($only['outcome'])((int)$nodeID, $state, (string)$message, $detail);
+            }
+            // The overview has no state for a compare that copies nothing.
+            $state = 'differs' === $state ? 'failed' : $state;
             if (null === $stateKind) {
                 return;
             }
@@ -1163,14 +1261,19 @@ abstract class FOGService extends FOGBase
                 );
             }
         };
+        // Whether a Sync now leaves a node out.
+        $notChosen = function ($nodeID) use ($only) {
+            return null !== $only && !in_array((int)$nodeID, $only['nodes'], true);
+        };
         // The same state for every target node of the item: the nodes of
         // the pass but this one, and, for a group to group pass, but the
         // nodes of this group.
         $targets = array_filter(
             $StorageNodes,
-            function ($target) use ($master, $myStorageNodeID, $myStorageGroupID) {
+            function ($target) use ($master, $myStorageNodeID, $myStorageGroupID, $notChosen) {
                 return $target->id != $myStorageNodeID
-                    && !($master && $target->storagegroupID == $myStorageGroupID);
+                    && !($master && $target->storagegroupID == $myStorageGroupID)
+                    && !$notChosen($target->id);
             }
         );
         $recordTargets = function ($state, $message) use ($recordState, $targets) {
@@ -1447,6 +1550,9 @@ abstract class FOGService extends FOGBase
             // and it did not.
             self::_auditForget($noSourceKey);
         }
+        if (null !== $only) {
+            $groupOrNodeCount = count($targets);
+        }
         self::outall(
             ' * ' . _('Found') . ' ' . _($objType) . ' ' . _('to transfer to')
             . ' ' . $groupOrNodeCount . ' '
@@ -1654,8 +1760,18 @@ abstract class FOGService extends FOGBase
             $shownName,
             $Obj,
             $myStorageNode,
-            $sourcePlacement
+            $sourcePlacement,
+            $recordState
         ) {
+            if (!$this->mayChangeTarget()) {
+                $why = sprintf(
+                    _('Another copy of this item runs, or FOG could not lock the item. Nothing is changed on %s now.'),
+                    $nodename
+                );
+                self::outall(' | ' . $shownName . ': ' . $why);
+                $recordState($StorageNode->id, 'pending', $why, ['blocked' => true]);
+                return true;
+            }
             if (null !== $sourcePlacement) {
                 try {
                     $same = $sourcePlacement === $this->imageReplicaPlacement($Obj, $myStorageNode, true)
@@ -1828,6 +1944,10 @@ abstract class FOGService extends FOGBase
         };
         foreach ($StorageNodes as $i => &$StorageNode) {
             if ($StorageNode->id == $myStorageNodeID) {
+                continue;
+            }
+            // Here, not in the list: $i is the key of a running transfer.
+            if ($notChosen($StorageNode->id)) {
                 continue;
             }
             // The node pulls this image over HTTPS (ADR 0046, step 2). No
@@ -2505,10 +2625,11 @@ abstract class FOGService extends FOGBase
                 }
                 // A sync folder with no file at all is what a missing mount
                 // looks like, so it never empties a target, whatever the
-                // item's delete option says.
+                // item's delete option says. A Sync now must not call an
+                // empty target done either.
                 if ($isSyncItem
                     && [] === $localfilescheck
-                    && [] !== array_filter((array)$remotefilescheck)
+                    && (null !== $only || [] !== array_filter((array)$remotefilescheck))
                 ) {
                     self::outall(
                         ' | ' . sprintf(
@@ -2694,6 +2815,27 @@ abstract class FOGService extends FOGBase
             $transfer = false;
             // Files that matched in size and in the compared part only.
             $unconfirmedCount = 0;
+            // Those of them that gave no hash: only the size is compared.
+            $unhashedCount = 0;
+            // How many of these the partial compare covers in full.
+            $unhashedSmall = 0;
+            // Files whose size on the target is not known.
+            $unsizedCount = 0;
+            // Files that were only on the target, and are deleted now.
+            $removedCount = 0;
+            // A compare only ends at the first difference, before a file is
+            // deleted or sent.
+            $stopHere = function () use ($only, $StorageNode, $nodename, $recordState) {
+                if (null === $only || !$only['checkOnly']) {
+                    return false;
+                }
+                $recordState(
+                    $StorageNode->id,
+                    'differs',
+                    sprintf(_('The files on %s differ from the source.'), $nodename)
+                );
+                return true;
+            };
             // Confirm all managed target files before doing any deletions
             // (ADR 0063, D15). $managedComparisons has the files that are
             // decided. A size that differs decides at once. A hash decides
@@ -2829,6 +2971,9 @@ abstract class FOGService extends FOGBase
                         . $filename
                         . '(' . $nodename . ')'
                     );
+                    if ($stopHere()) {
+                        continue 2;
+                    }
                     // The copy on the target is incomplete: Pending is the
                     // true state until the transfer is verified, so it is
                     // marked before the transfer starts (IMAGEVERIFYREPAIR,
@@ -2864,6 +3009,9 @@ abstract class FOGService extends FOGBase
                             )
                         );
                         continue;
+                    }
+                    if ($stopHere()) {
+                        continue 2;
                     }
                     self::outall(
                         '  # '
@@ -2901,6 +3049,7 @@ abstract class FOGService extends FOGBase
                     // the compare below must not run on the missing file: it
                     // reads two missing sizes and two missing hashes as equal.
                     $allsynced = false;
+                    $removedCount++;
                     continue;
                 }
                 if ($managed && !isset($managedComparisons[$filename])) {
@@ -2958,6 +3107,7 @@ abstract class FOGService extends FOGBase
                 } elseif (false === $remotesize) {
                     // The listing failed, so there is no size to compare.
                     $unconfirmed = true;
+                    $unsizedCount++;
                 } elseif ($localsize == $remotesize) {
                     // #2429: compare the whole file, not only its first and
                     // last 10 MiB. The master's own service-side cache gives
@@ -2969,9 +3119,12 @@ abstract class FOGService extends FOGBase
                     // partial compare below is only a quick filter.
                     // The target's row is looked up first, and the local file
                     // is hashed in full only when the row can decide: a
-                    // snapin or a sync file has no row and never pays for a
-                    // whole-file hash. The key is normalized by lookup(), the
-                    // same way the node's own service keys the row.
+                    // snapin has no row and never pays for a whole-file hash.
+                    // A file of a sync item has one when the target's
+                    // FOGImageVerify hashed the item: in its hourly pass, or
+                    // within a minute or two for a Sync now (#2429, #3848).
+                    // The key is normalized by lookup(), the same way the
+                    // node's own service keys the row.
                     $localfull = null;
                     $remoterow = FileHashCache::lookup(
                         $StorageNode->id,
@@ -3066,6 +3219,8 @@ abstract class FOGService extends FOGBase
                             // as unconfirmed and left in place.
                             $unconfirmed = true;
                         }
+                        $unhashedCount += $unconfirmed ? 1 : 0;
+                        $unhashedSmall += $unconfirmed && $partialIsFull ? 1 : 0;
                     }
                     // Strict: a hash that is missing ('' or false) never equals
                     // another missing hash, and two numeric-looking strings
@@ -3142,14 +3297,19 @@ abstract class FOGService extends FOGBase
                     continue;
                 }
                 $transfer = true;
+                if ($stopHere()) {
+                    continue 2;
+                }
                 self::outall(
                     ' | ' . _('Deleting remote file') . ': '
                     . $filename
                 );
                 // An image on the target is due for a check now, not at the
                 // next full pass. A snapin or a sync file has no
-                // verification row: its row is only forgotten, and the next
-                // full pass hashes it again. That wait is accepted. The mark
+                // verification row: its hash row is only forgotten, and the
+                // next full pass hashes a sync file again. That wait is
+                // accepted. For a Sync now the target hashes it at its next
+                // look (ImageVerify::_hashSyncNow(), #3848). The mark
                 // comes before the delete (IMAGEVERIFYREPAIR): the row must
                 // not say Verified while the file is gone.
                 // The source or a pending capture may have changed since the
@@ -3267,11 +3427,20 @@ abstract class FOGService extends FOGBase
                     // Only an unconfirmed file or a source that could not be
                     // read in full gets here with no transfer: a file could
                     // not be read, or the sizes match and the full hash, or
-                    // the list, is not complete.
+                    // the list, is not complete. A Sync now waits for a full
+                    // hash, and it checks again after a delete. Nothing else
+                    // here ends by itself.
+                    $settled = !$incomplete && [] === $unsent && [] === $unreadable && 0 === $unsizedCount;
                     $recordState(
                         $StorageNode->id,
                         'pending',
-                        $unconfirmedText
+                        $unconfirmedText,
+                        [
+                            'partial' => $settled ? $unconfirmedCount : 0,
+                            'unread' => $unhashedCount,
+                            'unreadSmall' => $unhashedSmall,
+                            'removed' => $settled ? $removedCount : 0
+                        ]
                     );
                 }
                 continue;
@@ -3502,7 +3671,7 @@ abstract class FOGService extends FOGBase
             // it: "copying" means the copy started, never that it finished.
             // The next pass compares again and says insync, or starts the
             // copy again.
-            $recordState($StorageNode->id, 'copying');
+            $recordState($StorageNode->id, 'copying', '', ['transfer' => [$itemType, $procKey, $i]]);
             unset($StorageNode);
         }
     }
@@ -3580,22 +3749,11 @@ abstract class FOGService extends FOGBase
             // (ADR 0055) runs on its own, and the sweep of each storage root
             // runs once after both.
             $nodes = ImagePull::localPullNodes();
-            $runAs = static::_runAsAccount();
-            // The installed imagepull.php, beside the daemon's own script.
-            $self = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
-            $script = false === $self ? '' : dirname($self) . '/imagepull.php';
-            $script = '' !== $script && !is_link($script) && is_file($script)
-                ? $script
-                : null;
-            (new ImagePull(
-                $runAs,
-                static::_setprivPath(),
-                $runAs ? static::_runAsEnv($runAs) : [],
-                $script,
+            static::imagePull(
                 function ($line) {
                     static::outall($line);
                 }
-            ))->run($nodes);
+            )->run($nodes);
         } catch (\Throwable $e) {
             // A failed pull pass must not end the daemon child.
             static::outall(
@@ -3605,6 +3763,32 @@ abstract class FOGService extends FOGBase
                 )
             );
         }
+    }
+    /**
+     * The image pull of this machine, with what its child needs to run as the
+     * storage account. The snapin pick (#3089) writes its file with the same
+     * child.
+     *
+     * @param callable $log fn(string $line)
+     *
+     * @return ImagePull
+     */
+    public static function imagePull(callable $log): ImagePull
+    {
+        $runAs = static::_runAsAccount();
+        // The installed imagepull.php, beside the daemon's own script.
+        $self = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
+        $script = false === $self ? '' : dirname($self) . '/imagepull.php';
+        $script = '' !== $script && !is_link($script) && is_file($script)
+            ? $script
+            : null;
+        return new ImagePull(
+            $runAs,
+            static::_setprivPath(),
+            $runAs ? static::_runAsEnv($runAs) : [],
+            $script,
+            $log
+        );
     }
     /**
      * The refusal line when a transfer cannot run as the storage account
@@ -3794,7 +3978,12 @@ abstract class FOGService extends FOGBase
      * their pass names its transfer logs after fogreplicator.log (the
      * transferLog descriptor key). The Log Viewer reads both forms.
      *
-     * @param string $log      the service log file name, e.g. fogreplicator.log
+     * The file stays in the folder of the service log. A node name can hold
+     * a slash, so only its last part is used. The four characters of ".log"
+     * come off the file name, not the path, and a name with nothing left
+     * keeps them (LogViewerManagement::_transferLogs() does the same).
+     *
+     * @param string $log      the service log file, e.g. fogreplicator.log
      * @param string $objType  the item's short class name
      * @param string $name     the item name
      * @param string $nodename the target node name
@@ -3803,10 +3992,13 @@ abstract class FOGService extends FOGBase
      */
     protected static function _transferLogName($log, $objType, $name, $nodename)
     {
-        return rtrim(substr($log, 0, -4), '.')
+        $file = basename($log);
+
+        return substr($log, 0, strlen($log) - strlen($file))
+            . (rtrim(substr($file, 0, -4), '.') ?: $file)
             . ('Image' === $objType ? '' : '.' . strtolower($objType))
             . '.' . basename($name)
-            . '.transfer.' . $nodename . '.log';
+            . '.transfer.' . basename($nodename) . '.log';
     }
     /**
      * Marks an image due for a check on a target node after a file of it was
@@ -4255,14 +4447,29 @@ abstract class FOGService extends FOGBase
         if (is_array($runAs)) {
             // Root made the log, so the account cannot write it. Only this
             // file changes owner: the log directory stays root's, so the
-            // account cannot plant a link there.
+            // account cannot plant a link there, and lchown() follows none.
+            // In a folder of another
+            // account root changes no owner, and the command still runs:
+            // lftp goes on when it cannot open its log, and a lost log must
+            // not stop replication.
             if (is_link($logname)
-                || !@chown($logname, (int)$runAs['uid'])
-                || !@chgrp($logname, (int)$runAs['gid'])
+                || (
+                    ServiceLog::isSafe($logname)
+                    && (
+                        !@lchown($logname, (int)$runAs['uid'])
+                        || !@lchgrp($logname, (int)$runAs['gid'])
+                    )
+                )
             ) {
                 $this->startFailure = self::START_FAILED_LOG;
                 return false;
             }
+        }
+        // proc_open() opens the log itself and follows a link. So a link, or a
+        // log in a folder of another account, is not opened, and the command
+        // still runs. A missing folder fails the start, as it always did.
+        if (is_dir(dirname($log)) && !ServiceLog::isSafe($log)) {
+            $log = '/dev/null';
         }
         $descriptor = [
             0 => ['pipe', 'r'],
@@ -4687,6 +4894,19 @@ abstract class FOGService extends FOGBase
         foreach ($indexes as $each) {
             $this->killTasking($each, $itemType, $procKey);
         }
+    }
+    /**
+     * May the running pass change a target now?
+     *
+     * replicateItems() asks right before each delete and before lftp starts:
+     * the compare before that can take hours. The replicator of the sync items
+     * answers no when it lost the lock of the item (#3848).
+     *
+     * @return bool
+     */
+    protected function mayChangeTarget(): bool
+    {
+        return true;
     }
     /**
      * Gets the pid of the running reference

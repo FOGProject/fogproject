@@ -45,9 +45,6 @@
                 + $.escapeHtml(i18n.noNodes || '') + '</td></tr>';
         }
         $('#image-overview-nodes tbody').html(rows);
-        $('#image-overview-replicate').text(
-            d.replicate ? i18n.replicateOn : i18n.replicateOff
-        );
     }
 
     function renderImageOverview(d) {
@@ -78,6 +75,7 @@
             i18n
         );
         renderNodes(d, i18n);
+        $.itemSwitchState('#image-overview', d, i18n);
     }
 
     function loadImageOverview() {
@@ -110,6 +108,21 @@
     });
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(loadImageOverview, PANE_POLL_MS);
+
+    // Enable, Disable, Replicate on and Replicate off (#3843). Delegated, since
+    // the pane is replaced when another image is selected.
+    $(ROOT).on('click', '.item-switch', function(e) {
+        e.preventDefault();
+        var card = document.querySelector('#image-overview-card');
+        if (!card) {
+            return;
+        }
+        $.itemSwitch(
+            $(this),
+            [parseInt(card.getAttribute('data-image-id'), 10)],
+            loadImageOverview
+        );
+    });
 
     // Verify Image asks every node to check the image again (#2429). The
     // pane is replaced when another image is selected, so the click is

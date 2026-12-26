@@ -57,6 +57,7 @@ use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\PxeMenuOrder;
 use FOG\Util\StoragePaths;
+use FOG\Util\WimEdition;
 use FOG\Util\WinpeStore;
 use FOG\Util\ImagingEngine;
 
@@ -286,7 +287,9 @@ class IpxeBootMenu extends BootMenuBase
     private $_refusedReason = '';
     /**
      * While true, falseTasking() refuses when BootToken::issue() gives no
-     * token. Only the deploy by hardware model sets it (#3584).
+     * token, and the creation rule gets no boot token, so it refuses a WIM
+     * image (#3576). Only the deploy by hardware model sets it: it has no
+     * login and no boot PIN (#3584).
      *
      * @var bool
      */
@@ -924,7 +927,7 @@ class IpxeBootMenu extends BootMenuBase
          */
         $refindfile = $arch['refindBinary'];
         if ('refind_x64.efi' === $refindfile
-            && file_exists(BASEPATH . '/service/ipxe/refind.efi')
+            && file_exists(FOG_WEB_DIR . '/service/ipxe/refind.efi')
         ) {
             $refindfile = 'refind.efi';
         }
@@ -1907,6 +1910,11 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Prepare the native WinPE loader for an eligible live task.
      *
+     * The caller gives the renderer the boot token of a task with no host
+     * (#3576), as its second argument: iPXE posts it for fog.ini, and
+     * service/winpe/config.php writes it in that file. The task is made after
+     * the media is found, so the token is not known here.
+     *
      * @return callable|null
      */
     protected function _winpeTaskRenderer(): ?callable
@@ -1916,7 +1924,7 @@ class IpxeBootMenu extends BootMenuBase
             return null;
         }
         $mediaID = (int)$media->get('id');
-        return function (bool $verificationPending = false) use ($mediaID): void {
+        return function (bool $verificationPending = false, string $token = '') use ($mediaID): void {
             if ($verificationPending) {
                 $this->_printWimVerificationWait();
                 return;
@@ -1929,8 +1937,13 @@ class IpxeBootMenu extends BootMenuBase
             $lines = $this->_winpeLines($mediaID, true, [
                 'fogwinpe.ps1' => "$this->_booturl/winpe/fogwinpe.ps1",
                 'winpeshl.ini' => "$this->_booturl/winpe/winpeshl.ini",
-                'fog.ini' => "$this->_booturl/winpe/config.php",
+                'fog.ini' => "$this->_booturl/winpe/config.php" . ('' === $token ? '' : '##params'),
             ]);
+            if ('' !== $token) {
+                // Directly before the line of fog.ini, the last one. iPXE
+                // posts the list to that one URL, so the token is in no URL.
+                array_splice($lines, -1, 0, ['params', 'param ' . BootToken::FIELD . " $token"]);
+            }
             $lines[] = 'boot';
             $lines = array_map(static function (string $line): string {
                 return $line . ' || goto winpetaskfailed';
@@ -3426,15 +3439,29 @@ class IpxeBootMenu extends BootMenuBase
                 return false;
             }
         }
-        // A hostless or boot PIN deploy has no registered host, so the
-        // creation rule refuses a WIM image here, by name (#3029 U5).
+        // The task of an edition names the image that holds its file (#3571).
+        $edition = [];
+        if (!$mc && $Image instanceof Image) {
+            try {
+                $edition = WimEdition::forTask($Image);
+            } catch (DeployRefused $error) {
+                $this->_printDeployRefused($error->getMessage());
+                return false;
+            }
+            $Image = $edition['image'];
+            unset($edition['image']);
+        }
+        // A login or a boot PIN lets a WIM image pass here with no registered
+        // host: its boot token authorizes the task (#3576). A deploy by
+        // hardware model has neither, so the creation rule refuses it.
         $reason = null !== $archive ? '' : ImagingEngine::taskRefusal(
             $Image,
             (int)$TaskType->get('id'),
             (bool)$mc,
             false,
             false,
-            (bool)$TaskType->isCapture()
+            (bool)$TaskType->isCapture(),
+            !$mc && !$this->_requireToken
         );
         if ('' !== $reason) {
             $this->_printDeployRefused($reason);
@@ -3471,11 +3498,12 @@ class IpxeBootMenu extends BootMenuBase
         // The kernel line gets the host's kernel arguments whenever the host
         // is valid (see the _kernel build), for example a pending host that
         // takes Quick Image or joins a session. They are fixed at boot too.
+        $hostArgs = self::$Host->isValid() ? (string)self::$Host->get('kernelArgs') : '';
         $shutdownForced = self::_shutdownForced(
             $TaskType->get('kernelArgs'),
             self::_extraArgs(),
             $kargs,
-            self::$Host->isValid() ? (string)self::$Host->get('kernelArgs') : ''
+            $hostArgs
         );
         $StorageGroup = $Image->getStorageGroup();
         $StorageNode = null;
@@ -3546,6 +3574,32 @@ class IpxeBootMenu extends BootMenuBase
         } catch (\RuntimeException $error) {
             $this->_printDeployRefused($error->getMessage());
             return false;
+        }
+        // #2640: ask for the target disk when several qualify. Not on a
+        // multicast join or an mpa image, not for an unattended Boot PIN, and
+        // not when FOG_NONREG_DEVICE names the disk: that is the admin's
+        // explicit choice.
+        $askForDisk = $askDisk
+            && !$mc
+            && 1 === (int)$diskselConsole
+            && 'mpa' !== $Image->getImageType()->get('type')
+            && !$nondev;
+        $createdBy = null === $username
+            ? $this->_signedInName
+            : (string)$username;
+        // The creation rule let this WIM image through, and FOS cannot run
+        // it. Not for a session: an archived one follows its own settings, and
+        // the image can have another engine now.
+        if (!$mc && ImagingEngine::WIM === $Image->get('engine')) {
+            return $this->_wimFalseTasking(
+                $TaskType,
+                $Image,
+                $StorageNode,
+                $createdBy,
+                $shutdown || $shutdownForced,
+                ['diskselect' => $askForDisk ? 2 : 0] + $edition,
+                implode(' ', [$TaskType->get('kernelArgs'), self::_extraArgs(), $kargs, $hostArgs])
+            );
         }
         $osid = $Image->get('osID');
         $osfamily = $Image->getOSFamily();
@@ -3629,9 +3683,7 @@ class IpxeBootMenu extends BootMenuBase
             $Image,
             $StorageNode,
             $mac,
-            null === $username
-                ? $this->_signedInName
-                : (string)$username,
+            $createdBy,
             $mc ?: null,
             // The first IP that boots the task owns its FOS secrets (#2607).
             (string)self::$remoteaddr,
@@ -3705,16 +3757,9 @@ class IpxeBootMenu extends BootMenuBase
                 'active' => in_array($diskcheck, ['warn', 'block'], true),
             ],
             [
-                // #2640: FOS asks for the target disk when several qualify.
-                // Not on a multicast join or an mpa image, not for an
-                // unattended Boot PIN, and not when FOG_NONREG_DEVICE names
-                // the disk: fdrive= below is the admin's explicit choice.
+                // With FOG_NONREG_DEVICE, fdrive= below names the disk.
                 'value' => 'diskselect=multi',
-                'active' => $askDisk
-                    && !$mc
-                    && 1 === (int)$diskselConsole
-                    && 'mpa' !== $imgType
-                    && !$nondev,
+                'active' => $askForDisk,
             ],
             // A false tasking is always a deploy, alone or in a session.
             self::cleanBootEntriesArg($Image),
@@ -3743,6 +3788,126 @@ class IpxeBootMenu extends BootMenuBase
             );
         }
         $this->_printTasking($kernelArgsArray);
+        return true;
+    }
+    /**
+     * The first kernel argument that names the target disk, asks for it, or
+     * stops for a person, '' when there is none.
+     *
+     * WinPE has no kernel line. A registered host gets these arguments in the
+     * answer of service/hostinfo.php, but service/winpe/taskinfo.php does not
+     * send them. The deploy would then erase a disk that the admin did not
+     * choose, or not wait, so it is refused (#3576).
+     *
+     * @param string $args the kernel arguments of every source
+     *
+     * @return string
+     */
+    private static function _wimLostArgument(string $args): string
+    {
+        $found = preg_match(
+            '#(?:^|\s)(fdrive|diskselect|isdebug(?==yes)|mode(?==(?:only)?debug))=\S#i',
+            $args,
+            $match
+        );
+        return 1 === $found ? strtolower($match[1]) : '';
+    }
+    /**
+     * Boots WinPE for the WIM deploy of a computer with no host record
+     * (#3576).
+     *
+     * The WinPE script finds its task by the boot token alone, so with no
+     * saved token nothing boots. Every test runs before the task is made, so
+     * a refusal leaves no task behind.
+     *
+     * A copy that waits for its verification is a plain refusal: the retry of
+     * that wait screen loses the login and the image.
+     *
+     * @param TaskType    $TaskType    the task type, a unicast deploy
+     * @param Image       $Image       the image that holds the file
+     * @param StorageNode $StorageNode the node that serves it
+     * @param string      $createdBy   the owner of the task
+     * @param bool        $shutdown    shut down after the deploy. All of its
+     *                                 sources: WinPE has no kernel line
+     * @param array       $wim         the WIM fields of BootToken::issue()
+     * @param string      $args        the kernel arguments of every source
+     *
+     * @return bool false when it was refused
+     */
+    private function _wimFalseTasking(
+        TaskType $TaskType,
+        Image $Image,
+        StorageNode $StorageNode,
+        string $createdBy,
+        bool $shutdown,
+        array $wim,
+        string $args
+    ): bool {
+        $mac = self::_postedMac();
+        $argument = self::_wimLostArgument($args);
+        if ($this->_loginToMain()) {
+            $reason = _('A WIM deploy to an unregistered computer must start from the main FOG server.');
+        } elseif (1 !== preg_match('/\A[0-9a-f]{2}(:[0-9a-f]{2}){5}\z/', $mac)) {
+            $reason = _('This computer sent no valid network address.');
+        } elseif (self::_wantsDebug(self::_extraArgs())) {
+            // The task has no debug flag, so the deploy would not stop for
+            // the person before it erases the disk.
+            $reason = _('WIM images support only deploy and capture tasks.');
+        } elseif ('' !== $argument) {
+            $reason = sprintf(
+                // TRANSLATORS: %s is a kernel argument, for example fdrive.
+                _('A WIM deploy to an unregistered computer cannot use the kernel argument %s. Register the computer, or remove the argument.'),
+                $argument
+            );
+        } elseif (!$Image->get('isEnabled')) {
+            // taskinfo.php would refuse it too, after WinPE has started.
+            $reason = _('Image is not enabled');
+        } else {
+            $reason = $this->_winpeClientRefusal();
+        }
+        $winpe = '' === $reason ? $this->_winpeTaskRenderer() : null;
+        if (null === $winpe) {
+            $this->_printDeployRefused(
+                '' !== $reason
+                    ? $reason
+                    : _('No complete WinPE media is set to "Use for WIM imaging".')
+            );
+            return false;
+        }
+        list($web, $pin) = $this->_winpeWeb();
+        // The transport test compares the node with the one of the task.
+        $reason = ImagingEngine::wimTransportRefusal(
+            (new Task())->set('storagenodeID', (int)$StorageNode->get('id')),
+            $TaskType,
+            $Image,
+            $StorageNode,
+            $web,
+            $pin
+        );
+        if ('' !== $reason) {
+            $this->_printDeployRefused($reason);
+            return false;
+        }
+        // No boot address: WinPE takes no FOS secrets, so the task is never
+        // armed for them (#2607). The card that booted, not the first card of
+        // the machine: WinPE does not send a card with no cable.
+        $token = BootToken::issue(
+            $TaskType,
+            $Image,
+            $StorageNode,
+            $mac,
+            $createdBy,
+            null,
+            '',
+            $shutdown,
+            $wim
+        );
+        if (null === $token) {
+            $this->_printDeployRefused(_('The deploy task could not be saved.'));
+            return false;
+        }
+        $this->_endPinRow(Audit::ALLOWED, 'joined by host');
+        $winpe(false, $token);
         return true;
     }
     /**
@@ -5763,7 +5928,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _enrollSecureBootRefusal()
     {
-        if (!file_exists(BASEPATH . 'service/secureboot' . DS . 'MOK.der')) {
+        if (!file_exists(FOG_WEB_DIR . DS . 'service/secureboot' . DS . 'MOK.der')) {
             return [
                 'echo Secure Boot signing is not configured on this FOG '
                 . 'server.',
@@ -5968,7 +6133,7 @@ class IpxeBootMenu extends BootMenuBase
          * The attended item is unaffected: it only ever needed MOK.der,
          * checked separately inside _enrollSecureBootChoice().
          */
-        $authDir = BASEPATH . 'service/secureboot' . DS;
+        $authDir = FOG_WEB_DIR . DS . 'service/secureboot' . DS;
         if (!file_exists($authDir . 'PK.auth')
             || !file_exists($authDir . 'KEK.auth')
             || !file_exists($authDir . 'db.auth')

@@ -5,7 +5,7 @@
  * IpxeBootMenu extends FOGBase and reaches storage only through FOGBase's statics
  * and the Route facade, so replacing those two replaces the entire world it
  * can see. Nothing here talks to MySQL, the network, or the filesystem outside
- * a caller-supplied BASEPATH, which is what lets the boot menu be rendered
+ * a caller-supplied FOG_WEB_DIR, which is what lets the boot menu be rendered
  * byte-for-byte in a test.
  *
  * Fidelity notes -- these are the places where a lazy stub would silently
@@ -283,6 +283,14 @@ class StubTask extends StubModel
 }
 
 /**
+ * The Task that the menu makes itself: falseTasking() hands an unsaved one
+ * that holds the node to the transport test (#3576).
+ */
+class Task extends StubTask
+{
+}
+
+/**
  * Task type stub.
  *
  * The four is*() predicates are what steer getTasking(): whether an init is
@@ -318,6 +326,7 @@ class TaskType extends StubModel
     {
         parent::__construct($data);
         if (is_int($data) && isset(self::$_names[$data])) {
+            $this->data['id'] = $data;
             $this->data['name'] = self::$_names[$data];
         }
     }
@@ -2096,6 +2105,10 @@ class FOGBase
 class BootToken
 {
     /**
+     * The name of the token in a request, as the real class has it.
+     */
+    const FIELD = 'fogtoken';
+    /**
      * The fixed raw token every issue() returns.
      */
     const FIXED = 'fixedtoken0123456789abcdef0123456789abcdef0123456789abcdef01';
@@ -2112,6 +2125,18 @@ class BootToken
      */
     public static $bootIps = [];
     /**
+     * The shutdown flag and the WIM fields of each call, in order (#3576).
+     *
+     * @var array
+     */
+    public static $tasks = [];
+    /**
+     * A scenario sets true: no task was saved, so issue() returns null.
+     *
+     * @var bool
+     */
+    public static $fails = false;
+    /**
      * Records one issue.
      *
      * @param mixed  $TaskType    the task type
@@ -2120,8 +2145,11 @@ class BootToken
      * @param string $mac         the machine's MAC
      * @param string $createdBy   the menu user's login
      * @param mixed  $mc          the multicast session, if any
+     * @param string $bootIp      the address to arm the task for
+     * @param mixed  $shutdown    whether the machine shuts down at the end
+     * @param array  $wim         the fields of a WIM task
      *
-     * @return string
+     * @return string|null
      */
     public static function issue(
         $TaskType,
@@ -2130,7 +2158,9 @@ class BootToken
         $mac,
         $createdBy,
         $mc = null,
-        $bootIp = ''
+        $bootIp = '',
+        $shutdown = false,
+        array $wim = []
     ) {
         self::$recorded[] = [
             'taskType' => $TaskType->get('name'),
@@ -2141,7 +2171,12 @@ class BootToken
         // The IP that owns the task's FOS secrets (#2607). Kept apart from
         // $recorded, which a golden prints: only a scenario that asks sees it.
         self::$bootIps[] = $bootIp;
-        return self::FIXED;
+        self::$tasks[] = [
+            'nodeID' => (int)$StorageNode->get('id'),
+            'shutdown' => (bool)$shutdown,
+            'wim' => $wim,
+        ];
+        return self::$fails ? null : self::FIXED;
     }
 }
 
@@ -2638,6 +2673,28 @@ class StoragePaths
             throw new \RuntimeException('Assigned storage path is unavailable');
         }
         return ['path' => $path, 'ftppath' => $path];
+    }
+
+    /** @var array<int, int|string|false> The pool of the image, 'off', or false for a database fault, by node ID. */
+    public static $pools = [];
+
+    public static function capturePlacement(BootMenuImageStub $image, StorageNode $node): ?int
+    {
+        $pool = self::$pools[(int)$node->get('id')] ?? null;
+        if (false === $pool) {
+            throw new \PDOException('private database fault');
+        }
+        if ('off' === $pool) {
+            throw new \RuntimeException('Assigned storage path is unavailable');
+        }
+        return null === $pool ? null : (int)$pool;
+    }
+
+    public static function assertCaptureStore(BootMenuImageStub $image, StorageNode $node, int $pin): void
+    {
+        if ((self::$pools[(int)$node->get('id')] ?? 0) !== $pin) {
+            throw new \FOG\Exception\DeployRefused('This capture does not go to the storage pool');
+        }
     }
 }
 

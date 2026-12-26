@@ -338,7 +338,7 @@ foreach ($rejects as $why => $input) {
 // -------------------------------------------------------------- freshness --
 // The comparison the column exists for (ADR 0029 decision 5). Asserted with
 // the server value INJECTED rather than read off disk, so these cases run
-// anywhere -- serverFingerprint() reads BASEPATH, which a DB-free test has no
+// anywhere -- serverFingerprint() reads FOG_WEB_DIR, which a DB-free test has no
 // business defining.
 $other = str_replace(':', '', $canonical);
 $other = implode(':', str_split(str_repeat('11', 32), 2));

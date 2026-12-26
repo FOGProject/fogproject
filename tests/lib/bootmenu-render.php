@@ -68,7 +68,9 @@ if (!is_file($classFile)) {
     exit(2);
 }
 StubTask::$saveResult = empty($scenario['taskSaveFails']);
+\FOG\BootToken::$fails = !empty($scenario['bootTokenFails']);
 \FOG\StoragePaths::$roots = $scenario['storagePoolRoots'] ?? [];
+\FOG\StoragePaths::$pools = $scenario['capturePools'] ?? [];
 // #2959: the stub host is a FOG\Items\Host, so the `?Host` type hints of the
 // site node code take it and a host's site scope pin (`siteScopeID` in the
 // scenario's host) is read.
@@ -93,7 +95,7 @@ if (!class_exists('FOG\\Items\\Host', false)) {
 }
 
 /*
- * BASEPATH decides which Secure Boot branches render: MOK.der gates the
+ * FOG_WEB_DIR decides which Secure Boot branches render: MOK.der gates the
  * attended enroll inside _enrollSecureBootChoice(), and PK/KEK/db.auth gate
  * whether _filterMenus() shows the unattended one at all. Point it at a
  * scenario-owned temp directory so every combination is reachable without
@@ -111,8 +113,8 @@ if (!empty($scenario['authvars'])) {
 foreach ($sbFiles as $f) {
     file_put_contents($base . 'service/secureboot/' . $f, 'test');
 }
-if (!defined('BASEPATH')) {
-    define('BASEPATH', $base);
+if (!defined('FOG_WEB_DIR')) {
+    define('FOG_WEB_DIR', rtrim($base, '/'));
 }
 
 /*
@@ -1044,6 +1046,10 @@ if ($falseTasking) {
     // FOG\BootToken; stub-buckets.php publishes it as
     // FOG\TaskHandling\BootToken.
     echo "\n#boottoken ", json_encode(\FOG\BootToken::$recorded), "\n";
+    // Only on request, so no golden changes (#3576).
+    if (!empty($scenario['printBootTokenTask'])) {
+        echo '#boottoken-task ', json_encode(\FOG\BootToken::$tasks), "\n";
+    }
 }
 
 /*

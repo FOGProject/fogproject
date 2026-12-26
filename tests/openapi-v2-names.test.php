@@ -8,6 +8,7 @@
  *    core ones are pinned, so a rename is a visible change.
  *  - No two classes share a schema name, and every $ref resolves.
  *  - Every body and every enum is a named component.
+ *  - A null belongs to the property, not to the named schema.
  *  - ProblemCode holds the codes of the registry.
  *  - No vendor extension but x-fog-*.
  *  - info.x-fog-version and each tag description are there.
@@ -123,8 +124,8 @@ foreach ($doc['paths'] as $path => $item) {
         if ('PeerExportGroupMembershipPage' === substr((string)($operation['responses']['200']['content']['application/json']['schema']['$ref'] ?? ''), 21)) {
             $needed[] = 'host.view';
         }
-        // Its handler asks for a second permission (#3571).
-        if ('/images/{id}/actions/create-wim-edition' === $path) {
+        // Its handler asks for a second permission (#3571, #3643).
+        if (in_array($path, ['/images/{id}/actions/create-wim-edition', '/images/{id}/actions/retry-engine-change'], true)) {
             $needed[] = 'image.edit';
         }
         $open = [] === array_diff($needed, array_keys($scopes));
@@ -238,6 +239,10 @@ foreach ($secret as $path) {
     }
     $t->check("no other schema has $member: " . implode(',', $holders), [$noun] === $holders);
 }
+$nullable = array_keys(array_filter($schemas, static function ($schema) {
+    return in_array('null', (array)($schema['type'] ?? []), true);
+}));
+$t->check('no named schema can itself be null, the property says it: ' . implode(', ', $nullable), [] === $nullable);
 $t->check('x-fog-version is the release', FOG_VERSION === ($doc['info']['x-fog-version'] ?? null));
 foreach ($doc['tags'] as $tag) {
     $t->check("the tag $tag[name] has a description", '' !== (string)($tag['description'] ?? ''));
@@ -250,7 +255,8 @@ $names = array_merge($names, ['PeerExportGroupMembershipGroup', 'PeerExportGroup
     'PeerExportGroupMembershipHost', 'PeerExportGroupMembershipHostType']);
 $names = array_merge($names, ['PeerExportHostImageAssignment', 'PeerExportInventoryResponse', 'PeerInventoryObservation',
     'PeerInventoryObservationHardware', 'PeerInventoryObservationHost', 'PeerInventoryObservationHostType',
-    'PeerInventoryObservationPage', 'PeerInventoryObservationVersion', 'PeerImageAssignmentVersion']);
+    'PeerInventoryObservationPage', 'PeerInventoryObservationVersion', 'PeerImageAssignmentVersion',
+    'PeerSnapinAssignmentVersion', 'PeerExportHostSnapinHost', 'PeerExportHostSnapinHostType']);
 foreach (V2Routes::all() as $route) {
     if ('peerExport' === $route['op']) {
         $name = 'PeerExport' . ('groupassociation' === $route['class'] ? 'GroupMembership' : V2Routes::noun($route['class']));
@@ -274,7 +280,8 @@ $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'Im
     'AgentEnrollmentConflictHost', 'AgentEnrollmentDecision', 'AgentSeatRemoval', 'AgentTokenIssued', 'BootPinCreate', 'BootPinIssued', 'WebhookIssued',
     'HardwareModelRuleCondition',
     'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported', 'ImageWimEditionCreate', 'ImageWimEditionCreated',
-    'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged']);
+    'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged',
+    'ImageEngineDelete', 'ImageEngineJob', 'ImageEngineJobAnswer', 'ImageEngineCanceled']);
 $wires = array_merge(\FOG\Webhook\Endpoints::WIRE_NAMES, [\FOG\Webhook\Endpoints::TEST_WIRE]);
 foreach ($wires as $wire) {
     $event = 'Event' . V2Name::pascal(str_replace('.', '-', $wire));
@@ -298,7 +305,7 @@ foreach ($schemas as $name => $schema) {
         $ref = (string)substr((string)($property['$ref'] ?? $property['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
         if ('' !== $ref && !isset($schemas[$ref]['enum']) && $ref !== $name . 'Data'
             && $ref !== $name . V2Name::pascal($field)
-            && !in_array($ref, ['ImageVerificationFailures', 'Page', 'PageLinks'], true)
+            && !in_array($ref, ['ImageEngineJob', 'ImageVerificationFailures', 'Page', 'PageLinks'], true)
         ) {
             $wrong[] = "$name.$field is $ref";
         }
