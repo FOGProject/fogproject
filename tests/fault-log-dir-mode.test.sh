@@ -14,14 +14,19 @@
 # shape of the statement that failed. So this directory is deliberately 0750
 # while every other FOG log directory is 0755, and that difference is the
 # thing most likely to be "tidied" back into line by someone matching the
-# block above it. Both writers are unaffected -- the web user owns it, and
-# the root-run daemons ignore the mode.
+# block above it. The writers are unaffected: the web user owns it.
 #
-# Pins three properties:
+# The daemons that run as root write to root-faults and root-web instead
+# (#3924). Those two must belong to root, or their owner could put a symlink
+# there and choose the file that root appends to.
+#
+# Pins four properties:
 #
 #   1. the directory is created at all;
 #   2. it is chowned to the web user, so the web tier can write it;
-#   3. it is chmodded 0750, and nothing later relaxes it.
+#   3. it is chmodded 0750, and nothing later relaxes it;
+#   4. root's two folders are made, belong to root, are closed to other
+#      accounts, and the web group can read root-faults only.
 #
 # Static: reads lib/common/functions.sh. No install, no network, no root.
 #
@@ -55,6 +60,24 @@ if grep -E 'chmod +0?7[0-9]?5 +\$servicelogs/faults' "$FUNCS" | grep -qv 'chmod 
 else
     ok "nothing relaxes the fault log directory afterward"
 fi
+
+# The installer's own lines, run with commands that record their arguments.
+# Two folders in a mkdir, so a plain grep for each one would miss a typo.
+block="$(sed -n '/dots "Creating FOG root log directories"/,/errorStat/p' "$FUNCS")"
+calls="$(
+    dots() { :; }; errorStat() { :; }
+    mkdir() { echo "mkdir $*" >&3; }; chown() { echo "chown $*" >&3; }; chmod() { echo "chmod $*" >&3; }
+    servicelogs=/L apacheuser=www error_log=/dev/null
+    eval "$block" 3>&1
+)"
+want='mkdir -p /L/root-faults /L/root-web
+chown root:www /L/root-faults
+chown root:root /L/root-web
+chmod 2750 /L/root-faults
+chmod 0750 /L/root-web'
+[[ $calls == "$want" ]] \
+    && ok "root's log folders belong to root, and the web group reads root-faults only" \
+    || bad "root's log folders are not made as expected: $calls"
 
 printf '%s: %d passed, %d failed\n' "$(basename "$0")" "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]]

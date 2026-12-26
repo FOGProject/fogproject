@@ -68,7 +68,6 @@ abstract class FOGReplicator extends FOGService
      *
      * Required keys:
      *   prefix      settings-key prefix, e.g. 'SYNCREPLICATOR'
-     *   log         default log filename
      *   dev         default console device
      *   route       route class for the item, e.g. 'image'
      *   assocRoute  route class for the group association
@@ -111,7 +110,7 @@ abstract class FOGReplicator extends FOGService
      * Every descriptor this service runs in one pass, in order.
      *
      * One entry unless a subclass overrides it. The service-level keys
-     * (prefix, log, dev) always come from descriptor(), whatever this
+     * (prefix, dev) always come from descriptor(), whatever this
      * returns, so a service has one switch, one schedule and one log.
      *
      * @return array A list of descriptor arrays.
@@ -212,19 +211,7 @@ abstract class FOGReplicator extends FOGService
                 static::$sleeptime
             ]
         );
-        static::$log = sprintf(
-            '%s%s',
-            (
-                self::$logpath ?
-                self::$logpath :
-                FOG_LOG_DIR . DS
-            ),
-            (
-                $log ?
-                $log :
-                $this->_d('log')
-            )
-        );
+        static::$log = self::serviceLogFile($prefix . 'LOGFILENAME', $log);
         // GH-497: the log is not deleted on start. Rotation is handled by
         // FOGService, so a restart no longer throws away the evidence of
         // whatever made the admin restart the service.

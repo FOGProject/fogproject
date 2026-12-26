@@ -587,6 +587,9 @@ const TABLE = [
     // and the Storage Sync page and SyncPath::save() will. None owns it
     // (#2336).
     'SyncPathRules' => 'Util',
+    // Util for the same reason: every service, service_lib.php, FOGBase's own
+    // logs, the Log Viewer and Setting::save() use it (#3924).
+    'ServiceLog' => 'Util',
     'StorageScriptConflict' => 'Exception',
     // The refusal of a group multicast deploy that spans storage groups
     // (#2313). No class it extends is placed by RULES.

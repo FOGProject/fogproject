@@ -230,6 +230,10 @@ file_put_contents(
     $dir . '/commons/base.inc.php',
     '<?php namespace FOG\Base; class FOGCore { public static $pluginsUnread = true;'
     . ' public static function getSetting($key) { return ""; } }'
+    // The real boot autoloads these two; service_lib.php names its log and
+    // writes to it with them.
+    . ' require ' . var_export(dirname(__DIR__) . '/packages/web/src/Util/SyncPathRules.php', true) . ';'
+    . ' require ' . var_export(dirname(__DIR__) . '/packages/web/src/Util/ServiceLog.php', true) . ';'
 );
 file_put_contents(
     $dir . '/daemon.php',

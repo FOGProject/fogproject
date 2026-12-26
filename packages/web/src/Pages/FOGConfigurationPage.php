@@ -3570,6 +3570,7 @@ class FOGConfigurationPage extends FOGPage
                     }
                 }
                 Setting::assertRoleSetting($name, $set ?? '', $val);
+                Setting::assertLogFileName($name, (string)($set ?? ''), $val);
                 switch ($name) {
                     case 'FOG_AD_DEFAULT_PASSWORD':
                     case 'FOG_API_ETAG_KEY':

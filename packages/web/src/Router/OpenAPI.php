@@ -5526,7 +5526,8 @@ class OpenAPI extends FOGBase
      *
      * Route::_assertUserPassword() refuses a user password that breaks the
      * rules, and Setting::save() refuses a FOG_USER_VALIDPASSCHARS pattern
-     * that no password matches (#2514). Other classes have neither.
+     * that no password matches (#2514). Other classes have neither. A setting
+     * has a second rule: Setting::assertLogFileName() (#3924).
      *
      * @param string $class The class the operation writes.
      *
@@ -5542,6 +5543,10 @@ class OpenAPI extends FOGBase
             case 'setting':
                 return ' ' . _('A FOG_USER_VALIDPASSCHARS value that no '
                     . 'password can match, or that does not compile, is '
+                    . 'refused.')
+                    . ' ' . _('A value of a setting whose name ends in '
+                    . 'LOGFILENAME must be a plain file name, with no slash, '
+                    . 'backslash or control character. Any other value is '
                     . 'refused.');
         }
         return '';

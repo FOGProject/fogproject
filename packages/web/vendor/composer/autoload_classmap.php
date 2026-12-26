@@ -570,6 +570,7 @@ return array(
     'FOG\\Util\\PxeMenuOrder' => $baseDir . '/src/Util/PxeMenuOrder.php',
     'FOG\\Util\\RemoteSecret' => $baseDir . '/src/Util/RemoteSecret.php',
     'FOG\\Util\\ScriptTree' => $baseDir . '/src/Util/ScriptTree.php',
+    'FOG\\Util\\ServiceLog' => $baseDir . '/src/Util/ServiceLog.php',
     'FOG\\Util\\SharedHostValues' => $baseDir . '/src/Util/SharedHostValues.php',
     'FOG\\Util\\ShellScriptCheck' => $baseDir . '/src/Util/ShellScriptCheck.php',
     'FOG\\Util\\StorageScripts' => $baseDir . '/src/Util/StorageScripts.php',

@@ -426,19 +426,7 @@ class NetworkServiceRunner extends FOGService
             'FOGNETSERVICESLOGFILENAME',
             self::$sleeptime
         ]);
-        static::$log = sprintf(
-            '%s%s',
-            (
-                self::$logpath ?
-                self::$logpath :
-                FOG_LOG_DIR . DS
-            ),
-            (
-                $log ?
-                $log :
-                'fognetworkservices.log'
-            )
-        );
+        static::$log = self::serviceLogFile('FOGNETSERVICESLOGFILENAME', $log);
         static::$dev = (
             $dev ?
             $dev :
