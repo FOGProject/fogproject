@@ -214,6 +214,10 @@ foreach ([
         "$when: its lines go to stderr, which is the journal",
         false !== strpos($out, 'the message') && false !== strpos($out, 'the error')
     );
+    $t->check(
+        "$when: no line says that the log is the file it refused",
+        false === strpos($out, 'The log is ' . $master)
+    );
 }
 
 // ---- 5. What stays --------------------------------------------------------------

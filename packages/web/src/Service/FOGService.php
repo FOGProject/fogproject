@@ -3780,7 +3780,8 @@ abstract class FOGService extends FOGBase
         if (is_array($runAs)) {
             // Root made the log, so the account cannot write it. Only this
             // file changes owner: the log directory stays root's, so the
-            // account cannot plant a link there. In a folder of another
+            // account cannot plant a link there, and lchown() follows none.
+            // In a folder of another
             // account root changes no owner, and the command still runs:
             // lftp goes on when it cannot open its log, and a lost log must
             // not stop replication.
@@ -3788,8 +3789,8 @@ abstract class FOGService extends FOGBase
                 || (
                     ServiceLog::isSafe($logname)
                     && (
-                        !@chown($logname, (int)$runAs['uid'])
-                        || !@chgrp($logname, (int)$runAs['gid'])
+                        !@lchown($logname, (int)$runAs['uid'])
+                        || !@lchgrp($logname, (int)$runAs['gid'])
                     )
                 )
             ) {

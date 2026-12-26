@@ -105,16 +105,17 @@ if (FOGCore::$pluginsUnread) {
     error_log($service_name_tag . ': the list of plugins could not be read. Exiting to start again.');
     exit(1);
 }
+$service_log_shown = ini_get('error_log') ?: 'stderr';
 if (!ServiceLog::isFileName($service_logname)) {
     error_log(
         $service_name_tag . ': SERVICEMASTERLOGFILENAME is not a plain file name. The log is '
-        . basename($service_logpath) . '.'
+        . $service_log_shown . '.'
     );
 }
 if ('' !== $service_log_refused) {
     error_log(
         $service_name_tag . ': ' . $service_log_refused . ' is not used. It is a link, or its folder'
-        . ' does not belong to root. The log is ' . $service_logpath . '.'
+        . ' does not belong to root. The log is ' . $service_log_shown . '.'
     );
 }
 // PHP's own log line carries no pid and no service name, and all eight
