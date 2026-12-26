@@ -12054,6 +12054,10 @@ msgid "No file was uploaded over HTTPS; the previous image is kept"
 msgstr ""
 
 #, fuzzy
+msgid "No file was uploaded."
+msgstr "Nenhum arquivo foi transferido"
+
+#, fuzzy
 msgid "No files in the boot directory."
 msgstr "Falha ao criar Snapin Job"
 
