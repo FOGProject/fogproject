@@ -4166,7 +4166,7 @@ _notRootOnlyUpward() {
 # does not judge $fogprogramdir itself: _prepareRootCodeParent repairs that one.
 checkRootCodeParent() {
     local path="${fogprogramdir%/}" fault=""
-    dots "Checking the folders above $path"
+    dots "Checking the folders above the FOG folder"
     while [[ ! -e $path && ! -L $path ]]; do
         path=$(dirname "$path")
     done
