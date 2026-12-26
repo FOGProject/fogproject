@@ -11,6 +11,7 @@ require_once __DIR__ . '/lib/filter-input-fixture.php';
 use FOG\Pages\KernelManagement;
 
 FogTestHarness::boot('fos-boot-download');
+FogTestHarness::fakeDb();
 
 class FosDownloadReply extends \Error
 {
@@ -38,6 +39,19 @@ $client = new class {
     }
 };
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $client);
+// The fetch methods take only a POST with a CSRF token, from a user who may
+// edit the settings (#3904).
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_SERVER['HTTP_X_CSRF_TOKEN'] = 'fos-boot-download';
+FogTestHarness::setStatic('FOGBase', 'reqmethod', 'POST');
+FogTestHarness::setStatic('FOGBase', 'post', true);
+FogTestHarness::setStatic('FOGBase', 'ajax', true);
+$user = (new \FOG\Items\User())->set('id', 7)->set('name', 'probe');
+foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+    FogTestHarness::setStatic($cls, 'FOGUser', $user);
+}
+FogTestHarness::setStatic('Authorization', '_registry', null);
+FogTestHarness::setStatic('Authorization', '_permCache', [7 => ['settings.edit']]);
 $t = new FogChecks();
 $blob = str_repeat('x', 1049000);
 foreach (['kernel' => 'kdl', 'initrd' => 'idl'] as $role => $flag) {
@@ -64,6 +78,7 @@ foreach (['kernel' => 'kdl', 'initrd' => 'idl'] as $role => $flag) {
     foreach ($cases as [$case, $client->http, $client->complete, $client->body, $expected]) {
         $file = FOG_CACHE_DIR . '/' . $role . '-' . bin2hex(random_bytes(6));
         $_SESSION = [
+            \FOG\Auth\CSRF::SESSION_KEY => 'fos-boot-download',
             'allow_ajax_' . $flag => true,
             'dest-' . $role . '-file' => $role === 'kernel' ? 'bzImage' : 'init.xz',
             'tmp-' . $role . '-file' => $file,
