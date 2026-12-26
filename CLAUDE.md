@@ -171,8 +171,9 @@ Net effect: a typical commit will often include `messages.pot` + `.po` churn and
 
 ### Why `FOG_VERSION` is not written on a branch
 
-`FOG_VERSION` is `git rev-list master..HEAD --count` put through
-`.githooks/lib/fog-version.sh` — a property of the commit graph. Anything that
+`FOG_VERSION` ends in a commit count from `.githooks/lib/fog-version.sh`.
+On `working-*` the count starts at the 1.6.0 release commit, so a release never
+lowers it (#3648). It is a property of the commit graph. Anything that
 writes it into a *tracked* file makes every branch open at the same time hold a
 **different value on the same line**, and each merge then leaves the others with
 a hand-resolved conflict on `System.php` before they can be updated (which the
@@ -755,6 +756,8 @@ reasoning and the rejected alternatives:
 - **Translation**: `_('string')` inline, with the whole phrase as one msgid. Never build a label from translated fragments. Do not read or add `$foglang` keys. `text.php` keeps only the language names and the keys old plugins read. `tests/no-foglang-reads-in-core.test.php` refuses any other use
 - **Newer files**: `declare(strict_types=1)` at top; older files do not have this — don't add it retroactively
 - **`getManager()`**: still the way to reach a model's manager, unchanged
+- **Conditional fields**: declare a field that depends on another field with `FOGPageRender::fieldWhen()`, and enforce
+  it in the model with `$databaseFieldsRequiredWhen`. No show-and-hide handler. See `docs/development/conditional-fields.md`
 
 ### Button color and alignment
 
@@ -779,6 +782,15 @@ one wide button, so the supporting action must be visibly a lesser one. The
 reference pair is an association tab: `[Create New X (secondary)][Add selected
 (primary)]`, and the host MAC table repeats it: `[Add New MAC Address
 (secondary)][Mark selected… (primary split)]`.
+
+**The buttons on one side of a row are joined.** They touch, and only the outer
+corners of the run are round. "Joined button rows" in `fog-default-ui.scss`
+does this for every `float-start` and `float-end` button, in core and plugins,
+and it skips hidden buttons. So put no `ms-*` or `me-*` on such a button
+(`tests/joined-button-rows.test.php` refuses it), and do not nest one
+`.btn-group` in another. Two or more grays in one run, or two or more reds,
+are drawn as outlines by the same rule: keep `btn-secondary` and `btn-danger`
+in the markup.
 
 Watch the emission order, and check what the *container* is first — **floats do
 nothing inside a flex container**, and most of the containers here are flex:

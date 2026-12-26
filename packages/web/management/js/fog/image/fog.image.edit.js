@@ -24,6 +24,12 @@
         deleteOpts: function() {
             $('#andFile').trigger('change');
             return opts;
+        },
+        // Another path clears the import of a WIM file.
+        onSuccess: function(data) {
+            if (data && data.wimFile) {
+                wimPlace(data.wimFile);
+            }
         }
     });
 
@@ -35,12 +41,23 @@
         e.preventDefault();
     });
     // Only for an image with no path: a stored path names files that exist, so
-    // it never follows the name.
-    if ($('.imagepath-input').val().length <= 0) {
+    // it never follows the name. An image that uses the WIM file of another
+    // image has no path field.
+    if ($('.imagepath-input').val() === '') {
         $('.imagename-input').mirror('.imagepath-input', /[^\w+\/\.-]/g);
     }
 
     $('.slider').slider();
+
+    // Multi-Cast: a named session of this image.
+    var multicast = $('#image-multicast');
+    if (multicast.length) {
+        var openSession = $.registerSessionCreate();
+        multicast.on('click', function(e) {
+            e.preventDefault();
+            openSession(multicast.data('image'), multicast.data('label'));
+        });
+    }
 
     // ASSOCIATIONS
     // ---------------------------------------------------------------
@@ -52,15 +69,17 @@
     });
 
     // ---------------------------------------------------------------
-    // STORAGEGROUP TAB
-    var imageStoragegroupsTable = $.registerAssociationTab({
-        slug: 'image-storagegroup',
-        item: 'storagegroup',
-        sub: 'getStoragegroupsList',
-        afterCommit: function() {
-            setTimeout(imageStoragegroupPrimarySelectorUpdate, 1000);
-        }
-    });
+    // STORAGEGROUP TAB. An image that uses the WIM file of another image has
+    // no such tab (#3571).
+    var hasStoragegroups = $('#image-storagegroup-table').length > 0,
+        imageStoragegroupsTable = hasStoragegroups && $.registerAssociationTab({
+            slug: 'image-storagegroup',
+            item: 'storagegroup',
+            sub: 'getStoragegroupsList',
+            afterCommit: function() {
+                setTimeout(imageStoragegroupPrimarySelectorUpdate, 1000);
+            }
+        });
 
     // Primary area
     var imageStoragegroupPrimaryUpdateBtn = $('#image-storagegroup-primary-send'),
@@ -145,7 +164,9 @@
         imageStoragegroupPrimaryUpdateBtn.prop('disabled', disable);
     }
 
-    imageStoragegroupPrimarySelectorUpdate();
+    if (hasStoragegroups) {
+        imageStoragegroupPrimarySelectorUpdate();
+    }
 
     imageStoragegroupPrimaryUpdateBtn.on('click', function(e) {
         e.preventDefault();
@@ -196,8 +217,6 @@
                 Number(form.data('maxMinutes'))
             ),
             shown = FogBootPinLifetime.describe(result, form.data());
-        // "Expires at" replaces the number and the unit.
-        $('#image-boot-pin-amount, #image-boot-pin-unit').prop('disabled', expiresAt !== '');
         $('#image-boot-pin-preview').text(shown.text).toggleClass('text-danger', shown.error);
         showUnattendedWarning(result);
         $('#image-boot-pin-submit').prop('disabled', shown.error || pinBusy);
@@ -242,7 +261,7 @@
     function showPinRequestState() {
         $('#image-boot-pin-amount').val('');
         $('#image-boot-pin-unit').val('minutes');
-        $('#image-boot-pin-expires-at').val('');
+        $('#image-boot-pin-expires-at').val('').trigger('change');
         // Unticked on every open: unattended is chosen per PIN.
         $('#image-boot-pin-unattended').prop('checked', false);
         $('#image-boot-pin-value').val('');
@@ -442,6 +461,367 @@
                 renderIntegrity(data.rows);
             }
         );
+    });
+
+    // ---------------------------------------------------------------
+    // WIM FILE TAB (#3574). Read file lists the editions of the image.wim on
+    // the storage node, and Import takes the selected one. The text comes
+    // from PHP in a data attribute.
+    var wimTable = $('#image-wim-table'),
+        wimI18n = wimTable.data('i18n') || {},
+        wimRead = $('#image-wim-read'),
+        wimImport = $('#image-wim-import'),
+        // Another image of the same file (#3571). Not there for an image
+        // that uses the file of another one.
+        wimNew = $('#image-wim-new'),
+        wimName = $('#image-wim-name'),
+        wimBusy = false,
+        // Raised by each call and by a save of another folder: an answer
+        // that is older than that is dropped.
+        wimSeq = 0,
+        // Did the import of this image go away since the last call began?
+        wimGone = false,
+        // The file that the editions are of. Import and New image from this
+        // edition send it back.
+        wimFileId = '';
+
+    function wimSelected() {
+        return parseInt(wimTable.find('input:checked').val(), 10) || 0;
+    }
+
+    function wimButtons() {
+        var none = wimBusy || !wimSelected();
+        wimRead.prop('disabled', wimBusy);
+        wimImport.prop('disabled', none);
+        wimNew.prop('disabled', none || $.trim(wimName.val()) === '');
+    }
+
+    function wimStatus(index) {
+        $('#image-wim-status').text(
+            index ? String(wimI18n.uses || '').replace('%d', index) : (wimI18n.none || '')
+        );
+        // A new image needs an imported file.
+        $('.image-wim-imported').toggleClass('d-none', !index);
+    }
+
+    function renderWim(data) {
+        var html = '';
+        $.each(data.editions || [], function(i, r) {
+            var index = parseInt(r.index, 10) || 0,
+                name = $.escapeHtml(r.name);
+            // A refused index has no radio button, and says why.
+            html += '<tr><td>' + (r.refusal ? '' : '<input type="radio" class="form-check-input" '
+                + 'name="image-wim-index" value="' + index + '" aria-label="' + name + '"'
+                + (index === data.index ? ' checked' : '') + '>')
+                + '</td><td>' + index + '</td><td>' + name
+                + (r.refusal ? '<div class="small text-muted">' + $.escapeHtml(r.refusal) + '</div>' : '')
+                + '</td><td>' + $.escapeHtml(r.edition)
+                + '</td><td>' + $.escapeHtml(r.arch)
+                + '</td><td>' + $.escapeHtml(r.size) + '</td></tr>';
+        });
+        wimTable.toggleClass('d-none', html === '').find('tbody').html(html);
+    }
+
+    // Shows where the file goes, or why it can go nowhere, and the index in
+    // use. The list of editions is of the old folder, so another one clears it.
+    function wimPlace(place) {
+        var error = place.error || '',
+            folder = $('#image-wim-place code'),
+            node = $('#image-wim-place strong');
+        if (folder.text() !== place.folder || node.text() !== place.nodeName) {
+            wimSeq++;
+            renderWim({});
+            wimButtons();
+        }
+        folder.text(place.folder);
+        node.text(place.nodeName);
+        $('#image-wim-place').toggleClass('d-none', error !== '');
+        $('#image-wim-no-place').text(error).toggleClass('d-none', error === '');
+        wimStatus(place.index);
+        if (!place.index) {
+            wimAgain();
+        }
+    }
+
+    // The reason of a refusal stays until the next call: the toast closes
+    // before a command in it can be copied.
+    function wimError(text) {
+        $('#image-wim-error').text(text).toggleClass('d-none', text === '');
+    }
+
+    // This image has another file now, or none, so each image of the list
+    // needs a choice.
+    function wimAgain() {
+        wimGone = true;
+        $('.image-wim-again').text(wimI18n.again || '');
+    }
+
+    // Posts to one sub. All the buttons stay disabled while it runs. With
+    // always, done() gets an answer from before the save of another folder
+    // too.
+    function wimCall(sub, data, done, always) {
+        var mySeq = ++wimSeq;
+        wimGone = false;
+        wimError('');
+        wimBusy = true;
+        wimButtons();
+        $.apiCall(
+            'post',
+            '../management/index.php?node=' + Common.node + '&sub=' + sub,
+            // NOT "id", for the reason the boot PIN request gives above.
+            $.extend({imageid: Common.id}, data),
+            function(err, answer) {
+                if (mySeq === wimSeq || always) {
+                    if (err && answer) {
+                        wimError(answer.error || '');
+                    }
+                    done(err || !answer ? null : answer);
+                }
+                wimBusy = false;
+                wimButtons();
+            }
+        );
+    }
+
+    wimTable.on('change', 'input', wimButtons);
+    wimName.on('input', wimButtons);
+    wimRead.on('click', function(e) {
+        e.preventDefault();
+        // A read that fails clears the list: it is of another file.
+        wimCall('readwim', {}, function(answer) {
+            if (answer) {
+                wimPlace(answer);
+                wimFileId = answer.fileId;
+            }
+            renderWim(answer || {});
+        });
+    });
+    wimImport.on('click', function(e) {
+        e.preventDefault();
+        wimCall('importwim', {index: wimSelected(), fileId: wimFileId}, function(answer) {
+            if (answer) {
+                wimStatus(answer.index);
+                $('#image-note-srvsize, #image-info-srvsize').text(answer.serverSize);
+                wimAgain();
+            }
+        });
+    });
+    wimNew.on('click', function(e) {
+        e.preventDefault();
+        wimCall('createwimedition', {index: wimSelected(), name: wimName.val(), fileId: wimFileId}, function(answer) {
+            if (!answer) {
+                return;
+            }
+            wimName.val('');
+            // The new image, with a link to it. FOG made it, so it is in the
+            // list also when this image got another folder in the meantime.
+            $('#image-wim-editions').removeClass('d-none').find('tbody').append(
+                '<tr><td><a href="?node=image&sub=edit&id=' + (parseInt(answer.id, 10) || 0) + '">'
+                    + $.escapeHtml(answer.name) + '</a></td><td>' + (parseInt(answer.index, 10) || 0)
+                    + '</td><td class="image-wim-again">' + (wimGone ? $.escapeHtml(wimI18n.again || '') : '') + '</td></tr>'
+            );
+        }, true);
+    });
+
+    // ---------------------------------------------------------------
+    // CHANGE ENGINE (#3690). The button and its modal are there only for a
+    // user who may edit the image. The modal asks the server first, and
+    // offers the change only when nothing stops it. The text comes from PHP
+    // in a data attribute. An image with data has another button, which the
+    // typed name of the image turns on (#3643).
+    var engineModal = $('#image-engine-modal'),
+        engineI18n = $('#image-engine-text').data('i18n') || {},
+        engineSend = $('#image-engine-send'),
+        engineDelete = $('#image-engine-delete'),
+        engineName = $('#image-engine-name'),
+        // Raised by each request and when the modal closes: an answer that is
+        // older than that is dropped.
+        engineSeq = 0,
+        // The answer that the modal shows, null when it offers no change.
+        engineAnswer = null;
+
+    function engineList(selector, texts) {
+        var html = '';
+        $.each(texts || [], function(i, text) {
+            html += '<li>' + $.escapeHtml(text) + '</li>';
+        });
+        $(selector).html(html).toggleClass('d-none', html === '');
+    }
+
+    // Fills in the {words} of a text. In one pass, so a name with "{to}" in it
+    // stays as it is.
+    function engineFill(text, words) {
+        return String(text || '').replace(/\{(\w+)\}/g, function(all, key) {
+            return undefined === words[key] ? all : words[key];
+        });
+    }
+
+    // Draws the modal. What is not given is empty, so no part of an older
+    // answer stays.
+    function engineShow(parts) {
+        var skipped = parts.notChecked || [],
+            schedules = parts.schedules || [],
+            folders = parts.folders || [],
+            generations = parts.generations || [],
+            hasData;
+        engineAnswer = parts.answer || null;
+        hasData = !!engineAnswer && !!engineAnswer.hasData;
+        $('#image-engine-question').text(parts.question || '');
+        engineList('#image-engine-refusals', parts.refusals);
+        $('#image-engine-folders-text').text(folders.length ? engineI18n.folders : '');
+        engineList('#image-engine-folders', folders);
+        $('#image-engine-generations').text(
+            generations.length ? engineFill(engineI18n.generations, {numbers: generations.join(', ')}) : ''
+        );
+        engineList('#image-engine-warnings', parts.warnings);
+        $('#image-engine-schedules-text').text(schedules.length ? engineI18n.schedules : '');
+        engineList('#image-engine-schedules', schedules);
+        $('#image-engine-not-checked').text(
+            // A function: a "$&" in a name is no pattern then.
+            skipped.length ? String(engineI18n.notChecked || '').replace('%s', function() {
+                return skipped.join(', ');
+            }) : ''
+        );
+        $('#image-engine-error').text(parts.error || '').toggleClass('d-none', !parts.error);
+        engineSend.toggleClass('d-none', !engineAnswer || hasData).prop('disabled', !engineAnswer || hasData);
+        $('#image-engine-confirm').toggleClass('d-none', !hasData);
+        if (hasData) {
+            engineName.val('').prop('disabled', false);
+        }
+        engineDelete.toggleClass('d-none', !hasData).prop('disabled', true);
+    }
+
+    // The server compares the name again.
+    function engineIsNamed() {
+        return !!engineAnswer && !!engineAnswer.hasData
+            && String(engineName.val()).trim() === String(engineAnswer.name).trim();
+    }
+
+    function enginePreview(answer) {
+        var question = answer.to === 'wim' ? engineI18n.toWim : engineI18n.toPartclone,
+            notes = [];
+        if (!answer.allowed) {
+            engineShow({
+                question: engineI18n.refused,
+                refusals: $.map(answer.refusals || [], function(refusal) {
+                    return refusal.text;
+                }),
+                notChecked: answer.notChecked
+            });
+            return;
+        }
+        if (answer.hasData) {
+            question = engineI18n['delete'];
+            notes = engineI18n.deleteNotes || [];
+        }
+        engineShow({
+            answer: answer,
+            question: engineFill(question, {name: answer.name, from: answer.fromName, to: answer.toName}),
+            folders: $.map(answer.willDelete || [], function(found) {
+                return engineFill(found.outside ? engineI18n.folderOutside : engineI18n.folder, found);
+            }),
+            generations: answer.generations,
+            warnings: notes.concat([engineI18n.reset, engineI18n.unsaved], answer.warnings || []),
+            schedules: answer.schedules,
+            notChecked: answer.notChecked
+        });
+    }
+
+    // As $.apiCall, but with no toast.
+    function engineQuiet(method, url, data, cb) {
+        $.ajax({
+            type: method,
+            url: url,
+            cache: false,
+            data: data,
+            success: function(answer) {
+                // A page in place of JSON is an error too.
+                cb(!answer || typeof answer !== 'object' ? true : null, answer);
+            },
+            error: function(jqXHR) {
+                cb(jqXHR, jqXHR.responseJSON);
+            }
+        });
+    }
+
+    // With a toast for an error only: the dialog shows the preview (#3773).
+    function engineAsk(method, url, data, cb) {
+        engineQuiet(method, url, data, function(err, answer) {
+            if (err) {
+                $.notifyFromAPI(answer, err);
+            }
+            cb(err, answer);
+        });
+    }
+
+    // failed() is for a call that is not of the modal.
+    function engineCall(call, sub, data, done, failed) {
+        var mySeq = ++engineSeq;
+        call(
+            'post',
+            '../management/index.php?node=' + Common.node + '&sub=' + sub,
+            // NOT "id", for the reason the boot PIN request gives above.
+            $.extend({imageid: Common.id}, data),
+            function(err, answer) {
+                if (!err && answer) {
+                    done(answer, mySeq !== engineSeq);
+                    return;
+                }
+                if (failed) {
+                    failed();
+                } else if (mySeq === engineSeq) {
+                    engineShow({error: (answer && answer.error) || engineI18n.failed});
+                }
+            }
+        );
+    }
+
+    $('#image-engine-change').on('click', function(e) {
+        e.preventDefault();
+        engineShow({question: engineI18n.loading});
+        engineModal.modal('show');
+        engineCall(engineAsk, 'enginepreview', {}, function(answer, stale) {
+            if (!stale) {
+                enginePreview(answer);
+            }
+        });
+    });
+    function engineChange(extra) {
+        engineCall(
+            $.apiCall,
+            'changeengine',
+            $.extend({engine: engineAnswer.to, token: engineAnswer.token}, extra),
+            function() {
+                // Also when the modal is closed by now: the engine is changed
+                // or its job runs, so this page shows the old state.
+                $.reloadKeepingToasts();
+            }
+        );
+    }
+    engineSend.on('click', function(e) {
+        e.preventDefault();
+        if (!engineAnswer) {
+            return;
+        }
+        engineSend.prop('disabled', true);
+        engineChange({});
+    });
+    engineName.on('input', function() {
+        engineDelete.prop('disabled', !engineIsNamed());
+    });
+    engineDelete.on('click', function(e) {
+        e.preventDefault();
+        if (!engineIsNamed()) {
+            return;
+        }
+        engineDelete.prop('disabled', true);
+        // Or the next letter would turn the button on again.
+        engineName.prop('disabled', true);
+        engineChange({deletedata: 1, confirmname: engineName.val()});
+    });
+    engineModal.on('hidden.bs.modal', function() {
+        engineSeq++;
+        engineShow({});
     });
 
     // ---------------------------------------------------------------
@@ -671,8 +1051,117 @@
         }
     }
 
+    // ---------------------------------------------------------------
+    // CHANGE ENGINE, PROGRESS (#3643). While FOG deletes the files of the
+    // image, PHP draws a card in place of the button and the modal. This
+    // draws it again, from the answers of enginestatus. The page is loaded
+    // again when the change is done or canceled.
+    var engineJobCard = document.querySelector('#image-engine-job'),
+        engineJob = $('#image-engine-job'),
+        engineJobI18n = engineJob.data('i18n') || {},
+        engineJobCancel = $('#image-engine-job-cancel'),
+        engineJobRetry = $('#image-engine-job-retry'),
+        // Can files be gone? The question of Cancel says so.
+        engineJobStarted = String(engineJob.data('started')) === '1',
+        // The calls with no answer yet.
+        engineJobOpen = 0,
+        engineJobTimer = null;
+
+    // Is the card of this page still there? Another image page has its own.
+    function engineJobShown() {
+        return engineJobCard !== null && document.querySelector('#image-engine-job') === engineJobCard;
+    }
+
+    function engineJobDraw(answer) {
+        var job = answer.job;
+        // Such an answer says nothing about the job.
+        if (!job) {
+            return;
+        }
+        engineJobStarted = !!job.started;
+        engineJob.toggleClass('alert-danger', !!job.needsHelp).toggleClass('alert-warning', !job.needsHelp);
+        $('#image-engine-job-title').text(
+            engineFill(engineJobI18n.title, {from: answer.fromName, to: answer.toName})
+        );
+        $('#image-engine-job-step').text((engineJobI18n.steps || {})[job.state] || '');
+        $('#image-engine-job-message').text(job.message || '');
+        $('#image-engine-job-by').text(
+            answer.created ? engineFill(engineJobI18n.by, {user: job.createdBy, time: answer.created}) : ''
+        );
+        $('#image-engine-job-updated').text(
+            answer.updated ? engineFill(engineJobI18n.updated, {time: answer.updated}) : ''
+        );
+        engineJobRetry.toggleClass('d-none', !job.canRetry);
+    }
+
+    function engineJobReload() {
+        // Or the next poll would start the load again.
+        clearInterval(engineJobTimer);
+        window.location.reload();
+    }
+
+    // ended() runs after each answer, also one that is not drawn.
+    function engineJobCall(call, sub, done, ended) {
+        engineJobOpen++;
+        engineCall(call, sub, {}, function(answer, stale) {
+            engineJobOpen--;
+            ended();
+            if (!stale && engineJobShown()) {
+                done(answer);
+            }
+        }, function() {
+            engineJobOpen--;
+            ended();
+        });
+    }
+
+    function engineJobPoll() {
+        if (!engineJobShown() || engineJobOpen > 0) {
+            return;
+        }
+        engineJobCall(engineQuiet, 'enginestatus', function(answer) {
+            if (answer.job === null) {
+                engineJobReload();
+            } else {
+                engineJobDraw(answer);
+            }
+        }, $.noop);
+    }
+
+    // A click on Retry or Cancel. $.apiCall shows the answer as a toast.
+    function engineJobPost(sub, done) {
+        var buttons = engineJobRetry.add(engineJobCancel);
+        buttons.prop('disabled', true);
+        engineJobCall($.apiCall, sub, done, function() {
+            buttons.prop('disabled', false);
+        });
+    }
+
+    engineJobRetry.on('click', function(e) {
+        e.preventDefault();
+        if (window.confirm(engineJobI18n.retry)) {
+            engineJobPost('retryengine', engineJobDraw);
+        }
+    });
+    engineJobCancel.on('click', function(e) {
+        e.preventDefault();
+        if (window.confirm(engineJobStarted ? engineJobI18n.cancelStarted : engineJobI18n.cancel)) {
+            engineJobPost('cancelengine', function() {
+                // Not engineJobReload(): a cancel answers with a message (#3922).
+                clearInterval(engineJobTimer);
+                $.reloadKeepingToasts();
+            });
+        }
+    });
+    if (engineJobCard) {
+        // An interval, because doPageLoad() clears those.
+        engineJobTimer = setInterval(engineJobPoll, 10000);
+    }
+
     if (Common.search && Common.search.length > 0) {
-        imageStoragegroupsTable.search(Common.search).draw();
+        if (hasStoragegroups) {
+            imageStoragegroupsTable.search(Common.search).draw();
+        }
         imageHostsTable.search(Common.search).draw();
     }
 })(jQuery);

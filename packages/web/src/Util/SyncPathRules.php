@@ -42,6 +42,8 @@ namespace FOG\Util;
  */
 final class SyncPathRules
 {
+    public const SNAPIN_PICK_STAGE = '.fog-snapin-pick';
+
     /**
      * One folder name. The first character refuses `.`, `..`, a dot-folder
      * and a leading `-`. The class refuses a space, a quote, a glob
@@ -351,7 +353,7 @@ final class SyncPathRules
         if ('' === $file) {
             return _('The snapin file name is empty.');
         }
-        if ('.' === $file || '..' === $file) {
+        if ('.' === $file || '..' === $file || self::SNAPIN_PICK_STAGE === $file) {
             return sprintf(
                 _('The snapin file name %s is a folder, not a file.'),
                 $file

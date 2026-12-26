@@ -33,6 +33,8 @@
  * @link     https://fogproject.org
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $web = $root . '/packages/web';
 
@@ -310,7 +312,7 @@ $check(
 // Not a new REST route. groupsnapinassociation and groupmoduleassociation
 // are not in $validClasses either; that list gates the HTTP API surface, and
 // a page driving its own grid does not need to widen it.
-$route = file_get_contents($web . '/src/Router/Route.php');
+$route = fogRouteSource();
 if (preg_match(
     '#public static \$validClasses = \[(.*?)\];#s',
     $route,

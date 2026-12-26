@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Db\NodeReadSchema;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
 
 /**
  * Plugin class.
@@ -634,18 +635,42 @@ class Plugin extends FOGController
         if (!in_array($name, self::RETIRED, true)) {
             return '';
         }
-        // Written inside _() as a literal, because the catalog extractor only
-        // finds strings written there -- a reason pulled out of an array
-        // would ship untranslated in every language. With one retired plugin
-        // this is a single return; the day a second is retired it becomes a
-        // switch on $name with one literal per case.
-        return _(
-            'was retired in FOG 1.6. A group now grants its snapins, '
-            . 'printers, modules and power schedules to every member, '
-            . 'hosts added later included, which is what this plugin '
-            . 'copied rows to imitate. Its database trigger was '
-            . 'removed by the upgrade and must not come back.'
-        );
+        // Each reason is written inside _() as a literal, because the catalog
+        // extractor only finds strings written there -- a reason pulled out
+        // of an array would ship untranslated in every language.
+        switch ($name) {
+            case 'capone':
+                return _(
+                    'was retired in FOG 1.9. "Deploy by Hardware Model" on '
+                    . 'the boot menu replaces it: put images on a hardware '
+                    . 'model. The upgrade to FOG 1.9 converts the rules of an '
+                    . 'active Capone, and the Audit Log says what it did not '
+                    . 'convert.'
+                );
+            case 'location':
+                return _(
+                    'was retired in FOG 1.9. A site on the DHCP Scopes page '
+                    . 'replaces it: give the site its storage nodes, and choose '
+                    . 'the site on the host. The upgrade to FOG 1.9 converts '
+                    . 'the locations of an active Location plugin, and the '
+                    . 'Audit Log says what it did not convert.'
+                );
+            case 'ou':
+                return _(
+                    'was retired in FOG 1.9. The Organizational Unit of the '
+                    . 'host replaces it, and Directory Groups can set it for '
+                    . 'you. The upgrade to FOG 1.9 writes the OUs of an active '
+                    . 'OU plugin into its hosts.'
+                );
+            case 'persistentgroups':
+                return _(
+                    'was retired in FOG 1.6. A group now grants its snapins, '
+                    . 'printers, modules and power schedules to every member, '
+                    . 'hosts added later included, which is what this plugin '
+                    . 'copied rows to imitate. Its database trigger was '
+                    . 'removed by the upgrade and must not come back.'
+                );
+        }
     }
     /**
      * Largest plugin archive accepted, before PHP's own upload limits.
@@ -686,7 +711,7 @@ class Plugin extends FOGController
      *
      * @var array
      */
-    const RETIRED = ['persistentgroups'];
+    const RETIRED = ['persistentgroups', 'capone', 'location', 'ou'];
     /**
      * Where an uploaded plugin waits between preview and confirmation.
      *
@@ -1196,6 +1221,34 @@ class Plugin extends FOGController
         return $blockers;
     }
     /**
+     * The icon a plugin declares, from the HTML getPlugins() stores for it.
+     *
+     * @param string $stored The stored icon.
+     *
+     * @return string|null The icon classes or the image address, or null when
+     *                     there is none or it is neither of them.
+     */
+    public static function declaredIcon($stored)
+    {
+        $stored = trim((string)$stored);
+        $icon = $stored;
+        if (preg_match('#^<i\s[^>]*?class="([^"]*)"#', $stored, $match)) {
+            $icon = trim((string)preg_replace('#\sfa-2x$#', '', $match[1]));
+        } elseif (preg_match('#^<img\s[^>]*?src="([^"]*)"#', $stored, $match)) {
+            $icon = trim($match[1]);
+        } elseif (false !== strpos($stored, '<')) {
+            $icon = '';
+        }
+
+        // The plugin writes the text, so only what an icon can be goes out:
+        // classes, or an address that is relative or http(s) and has no
+        // character that HTML gives a meaning.
+        $classes = '#^[\w -]+$#D';
+        $address = '#^(?:https?://|(?!//)(?![a-z][a-z0-9+.-]*:))(?!.*&[\#\w]+;)[^\s<>"\'`]+$#Di';
+
+        return preg_match($classes, $icon) || preg_match($address, $icon) ? $icon : null;
+    }
+    /**
      * Gets plugins.
      *
      * Reads every existing `plugins` row up front, in ONE query, and keys it
@@ -1445,6 +1498,8 @@ class Plugin extends FOGController
                 ? (bool)$manager->install()
                 : true;
             NodeReadSchema::rebuildQuietly(self::$DB->link());
+            // The plugin's own sealed fields are in the sweep (#3156).
+            StoredSecret::sweepQuietly(self::$DB->link());
             return $done;
         }
         $applied = (int)$this->get('schema');
@@ -1453,6 +1508,7 @@ class Plugin extends FOGController
             $this->set('schema', $res['applied'])->save();
         }
         NodeReadSchema::rebuildQuietly(self::$DB->link());
+        StoredSecret::sweepQuietly(self::$DB->link());
         return $res['error'] === null;
     }
     /**

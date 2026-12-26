@@ -17,6 +17,7 @@ use FOG\Auth\SiteScope;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
+use FOG\Items\Host;
 use FOG\Items\NodeAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
@@ -25,6 +26,7 @@ use FOG\Items\TaskType;
 use FOG\Managers\GroupPowerManagementManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
+use FOG\Util\FirmwareAfterDeploy;
 
 /**
  * Handles scheduled tasks and performs other "ondemand" related tasks.
@@ -56,6 +58,19 @@ class TaskScheduler extends FOGService
      * @var int|null
      */
     private static $_lastPass = null;
+    /**
+     * The process of the last pass over the marked shares (#3818).
+     *
+     * @var resource|null
+     */
+    private $_shareWorker = null;
+    /**
+     * Names this service start for that worker. It sends an empty list once
+     * for each service start.
+     *
+     * @var string
+     */
+    private $_shareStart = '';
     /**
      * Contains the string holding the service's sleep cycle
      *
@@ -218,6 +233,18 @@ class TaskScheduler extends FOGService
                             _('Marked no report, task'),
                             $taskID,
                             $why
+                        )
+                    );
+                }
+                // A failure here must not stop the scheduled tasks below.
+                try {
+                    Host::reapEndedMaintenance();
+                } catch (\Throwable $e) {
+                    self::outall(
+                        sprintf(
+                            ' * %s: %s',
+                            _('A temporary maintenance host could not be removed'),
+                            $e->getMessage()
                         )
                     );
                 }
@@ -432,6 +459,10 @@ class TaskScheduler extends FOGService
                             $Item->get('name')
                         )
                     );
+                    // FOS does not wait for a key after this one (#3147).
+                    if (FirmwareAfterDeploy::madeSchedule($Task)) {
+                        FirmwareAfterDeploy::mark((int)$Item->get('id'));
+                    }
                     // An automatic split is never silent (#2466).
                     $slowCount = Group::speedSplitCounts($made)['slow'];
                     if ($slowCount > 0) {
@@ -594,7 +625,41 @@ class TaskScheduler extends FOGService
      */
     public function serviceRun()
     {
+        // Not in _commonOutput(): its switch turns scheduled tasks off, and a
+        // wish to turn a share off must still reach the node.
+        $this->_startShareWorker();
         $this->_commonOutput();
         parent::serviceRun();
+    }
+    /**
+     * Starts the pass over the marked shares in a process of its own (#3818).
+     * No second one starts while it runs.
+     *
+     * @return void
+     */
+    private function _startShareWorker(): void
+    {
+        if (is_resource($this->_shareWorker)) {
+            if (proc_get_status($this->_shareWorker)['running']) {
+                return;
+            }
+            proc_close($this->_shareWorker);
+            $this->_shareWorker = null;
+        }
+        $entry = (string)realpath($_SERVER['SCRIPT_FILENAME'] ?? '');
+        $script = dirname($entry) . '/nodeshares.php';
+        if ('FOGTaskScheduler' !== basename($entry) || !is_file($script) || is_link($script)) {
+            return;
+        }
+        if ('' === $this->_shareStart) {
+            $this->_shareStart = bin2hex(random_bytes(8));
+        }
+        $null = ['file', '/dev/null', 'r+'];
+        $worker = proc_open([PHP_BINARY, $script, $this->_shareStart, static::$log], [$null, $null, $null], $pipes);
+        if (!is_resource($worker)) {
+            self::outall(' * ' . _('Could not start the worker for the shares of this machine.'));
+            return;
+        }
+        $this->_shareWorker = $worker;
     }
 }

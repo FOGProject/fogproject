@@ -241,6 +241,18 @@ class FileHashCache
     }
 }
 
+/** Disabled remote picks are exercised by the Snapin replication test. */
+class RemoteSnapinPickTranscript
+{
+    public static function disabledCopiesInGroup(int $group): array
+    {
+        return [];
+    }
+}
+class_alias(RemoteSnapinPickTranscript::class, 'FOG\\Service\\RemoteSnapinPick');
+// With no request the transcript is the one from before Sync now (#3848).
+require_once __DIR__ . '/no-sync-now.php';
+
 /**
  * Stands in for the database the cycle times are written to (schema 533).
  * It takes the UPDATE and says nothing, so the transcript is unchanged.
@@ -514,6 +526,8 @@ if (is_readable($dir . '/FOGReplicator.php')) {
             require_once $dir . '/' . $nodeClass . '.php';
         }
     }
+    // The data state that the image list asks for (#3690).
+    require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImagingEngine.php';
     require_once $dir . '/FOGReplicator.php';
 }
 // PSR-4: the basename is the class name exactly, no lowercasing and no

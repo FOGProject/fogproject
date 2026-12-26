@@ -304,7 +304,6 @@ before deleting an image, and the error the admin gets would be an InnoDB
 | `scheduledTasks.stImageID` → `images` | **RESTRICT** | yes |
 | `multicastSessions.msNFSGroupID`, `msSenderNode` | **RESTRICT** | yes |
 | `fileDeleteQueue.fdqStorageGroupID` | **RESTRICT** | yes |
-| `location.lStorageGroupID`, `lStorageNodeID` (plugin) | **RESTRICT** | yes |
 
 The RESTRICT rows are all cases where PHP does nothing today, so the current
 behavior is "the reference silently dangles". Each is a real behavior change
@@ -603,7 +602,7 @@ half-converted column.
 ## Phase D — plugins, and the direction rule
 
 18 plugin tables ship in `FOGProject/fog-plugins`. All 18 clone cleanly into
-the survey and 32 of the map's 238 relationships live in them.
+the survey and 24 of the map's 265 relationships live in them.
 
 ### Direction is the whole rule
 
@@ -757,7 +756,7 @@ reintroducing the early return turns it red.
 
 ### What CI gates
 
-`tests/foreign-key-map.test.php` (248 checks) gates the **map**, not the
+`tests/foreign-key-map.test.php` (255 checks) gates the **map**, not the
 constraint list -- gating the constraints would need a live server, and the
 thing that actually gets forgotten is not the constraint but the *decision*.
 Every `*ID` integer column in the manifest that is not its table's primary

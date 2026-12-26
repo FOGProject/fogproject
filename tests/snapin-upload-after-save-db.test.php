@@ -67,6 +67,10 @@ class SupSsh
     /** @var array<int, string> */
     public $fail = [];
     public $putThrows = false;
+    /** @var callable|null What happens on the server while put() runs. */
+    public $onPut;
+    /** @var callable|null What happens just before the first rename. */
+    public $onRename;
 
     public function connect($a = '', $port = 22)
     {
@@ -86,6 +90,11 @@ class SupSsh
         return in_array($path, $this->files, true);
     }
 
+    public function isFolder($path)
+    {
+        return false;
+    }
+
     public function sftp_mkdir($dir)
     {
         $this->calls[] = ['sftp_mkdir', $dir];
@@ -98,6 +107,9 @@ class SupSsh
         $this->files[] = $remote;
         if ($this->putThrows) {
             throw new \RuntimeException('transfer broke');
+        }
+        if ($this->onPut) {
+            ($this->onPut)();
         }
         return true;
     }
@@ -115,6 +127,10 @@ class SupSsh
     public function sftp_rename($from, $to)
     {
         $this->calls[] = ['sftp_rename', $from, $to];
+        if ($this->onRename) {
+            ($this->onRename)();
+            $this->onRename = null;
+        }
         // 'rename:<from suffix pattern>' fails a rename whose source matches.
         foreach ($this->fail as $f) {
             if (0 === strpos($f, 'rename:') && false !== strpos($from, substr($f, 7))) {
@@ -526,5 +542,63 @@ $t->check(
 );
 $t->check('h) the edited snapin row is unchanged', $before === efdRow($pdo, 'snapins', 'sID'));
 $t->check('h) no queue row', [] === $queueRows());
+
+// i) The same, but the other snapin takes the name while the file uploads (a
+// remote pick, #3089): the second check refuses, with the same answer. The
+// upload goes, and the other snapin's file never moves.
+$wantError = $error;
+$rival = static function () use ($pdo) {
+    $pdo->exec(
+        "INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `sArgs`) VALUES (2, 'othersnapin', 'b.sh', '')"
+    );
+    $pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (2, 1, 1)');
+};
+// The check cannot read its rows: refused too.
+$noRead = static function () use ($pdo) {
+    $pdo->exec('RENAME TABLE `nfsGroupMembers` TO `nfsGroupMembersGone`');
+};
+foreach (['i) taken during the upload' => $rival, 'j) a failed second check' => $noRead] as $case => $during) {
+    supSeed($pdo);
+    $post = supGeneralPost();
+    $post['description'] = 'desc-should-not-save';
+    $before = efdRow($pdo, 'snapins', 'sID');
+    $ssh = new SupSsh();
+    $ssh->files = [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'];
+    $ssh->onPut = $during;
+    list($status, $error) = supPost($post, 'b.sh', $ssh);
+    if ($during === $noRead) {
+        $pdo->exec('RENAME TABLE `nfsGroupMembersGone` TO `nfsGroupMembers`');
+    }
+    $w = supWrites($ssh);
+    $t->check("$case: 409 with the text of the first check [$status $error]", 409 === $status && $wantError === $error);
+    $t->check(
+        "$case: only the upload is removed",
+        2 === count($w) && 'put' === $w[0][0] && $tmpName($w[0]) && ['unlinkFile', $w[0][1]] === $w[1]
+        && [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'] === $sorted($ssh->files)
+    );
+    $t->check("$case: the edited row is unchanged", $before === efdRow($pdo, 'snapins', 'sID'));
+    $t->check("$case: no queue row", [] === $queueRows());
+    $t->check("$case: the session is disconnected", 'disconnect' === end($ssh->calls)[0]);
+}
+
+// k) The other snapin takes the name after the second check, so its file is
+// the one that moved aside. It goes back, and it is not deleted.
+supSeed($pdo);
+$post = supGeneralPost();
+$ssh = new SupSsh();
+$ssh->files = [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'];
+$ssh->onRename = $rival;
+list($status, $error) = supPost($post, 'b.sh', $ssh);
+$w = supWrites($ssh);
+$t->check(
+    "k) taken after the second check: 500 that names the uploaded file [$status $error]",
+    500 === $status && isset($w[0][1]) && false !== strpos($error, $w[0][1])
+);
+$t->check(
+    'k) the file moved aside goes back and nothing is deleted',
+    3 === count($w) && ['sftp_rename', $asideOf($w[0][1]), SUP_PATH . '/b.sh'] === $w[2]
+    && in_array(SUP_PATH . '/b.sh', $ssh->files, true)
+);
+$t->check('k) the session is disconnected', 'disconnect' === end($ssh->calls)[0]);
 
 $t->finish();

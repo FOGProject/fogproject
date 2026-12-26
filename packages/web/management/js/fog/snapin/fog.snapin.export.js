@@ -23,6 +23,9 @@
         {data: 'size', visible: false},
         {data: 'anon3', visible: false},
         {data: 'rerunLimit', visible: false},
+        {data: 'fileMtime', visible: false},
+        {data: 'fileSource', visible: false},
+        {data: 'allowRemotePull', visible: false},
         {data: 'associations', visible: false}
     ]);
 })(jQuery);
