@@ -314,6 +314,7 @@ uninstallFOG() {
     _ifPresent "$fogprogramdir/reporting"
     _ifPresent "$fogprogramdir/utils"
     _ifPresent "$fogprogramdir/lib"
+    _ifPresent "$fogprogramdir/lib/web" "$fogprogramdir/lib/web (the code of the root services, with the database password)"
     _ifPresent "$fogprogramdir/php.loc"
     _ifPresent "$fogprogramdir/.fogsettings"
     _ifPresent "$fogprogramdir/.fogsettings.pub"
@@ -472,6 +473,8 @@ uninstallFOG() {
     # this file about the CA that used to live under snapins/.
     # utils/ and lib/ are the utility scripts installUtilities() copies in
     # (GH-314); they are installer-owned like everything else on this line.
+    # lib/web is the code folder of the root services (#3929). It holds the
+    # database password too, so it must not stay.
     rm -rf "$servicedst" "$servicelogs" "$fogprogramdir/cache" \
         "$fogprogramdir/reporting" "$fogprogramdir/utils" \
         "$fogprogramdir/lib" >>$error_log 2>&1

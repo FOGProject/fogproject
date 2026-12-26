@@ -11,6 +11,8 @@
  *     copy. The web server user loads both, from the plugin folder.
  *   - Root loads the approved copy of `approved` and nothing else.
  *   - Root does not follow a link in lib/plugins to a planted plugin.
+ *   - Root runs from a copy of the code (#3929). A plugin or a link that an
+ *     admin put in the web folder does not load, and there is a reason to log.
  *   - An approved copy that another user owns or can write, or that holds a
  *     link, is refused, and so is one below a folder like that.
  *   - Root writes no plugin row and no asset link at boot.
@@ -142,7 +144,11 @@ if ('link' === getenv('PROBE')) {
     define('FOG_CACHE_DIR', getenv('PROBE_LOG') . '.cache');
     define('FOG_PLUGIN_DIR', $opt . '/none');
     ini_set('error_log', getenv('PROBE_LOG') . '.err');
-    require $opt . '/linkweb/commons/init.php';
+    if (false !== getenv('PROBE_CODE')) {
+        // The code is a copy beside the web folder, as for a service of root.
+        define('FOG_WEB_DIR', $opt . '/ownweb');
+    }
+    require $opt . (getenv('PROBE_CODE') ?: '/linkweb') . '/commons/init.php';
     new Initiator();
     class_exists('FOG\Plugins\Planted\Items\PlantedItem');
     class_exists('FOG\Plugins\Shipped\Items\ShippedItem');
@@ -153,6 +159,8 @@ if ('link' === getenv('PROBE')) {
             // to no plugin of FOG_PLUGIN_DIR.
             'link' => Plugin::rootFault('planted'),
             'shipped' => Plugin::rootFault('shipped'),
+            'own' => Plugin::rootFault('own'),
+            'none' => Plugin::rootFault('none'),
         ]
     );
     exit(0);
@@ -202,6 +210,16 @@ symlink($repo . '/packages/web/vendor', $work . '/linkweb/vendor');
 symlink($repo . '/packages/web/src', $work . '/linkweb/src');
 palPlugin($work . '/linkweb/lib/plugins/shipped', 'shipped');
 symlink($work . '/fog/plugins/planted', $work . '/linkweb/lib/plugins/planted');
+// The copy that the services of root run from (#3929), and a web folder with
+// what an admin added there: a plugin and a link. The copy has neither.
+@mkdir($work . '/codecopy/commons', 0755, true);
+copy($repo . '/packages/web/commons/init.php', $work . '/codecopy/commons/init.php');
+symlink($repo . '/packages/web/vendor', $work . '/codecopy/vendor');
+symlink($repo . '/packages/web/src', $work . '/codecopy/src');
+palPlugin($work . '/codecopy/lib/plugins/shipped', 'shipped');
+palPlugin($work . '/ownweb/lib/plugins/shipped', 'web-shipped');
+palPlugin($work . '/ownweb/lib/plugins/own', 'own');
+symlink($work . '/fog/plugins/planted', $work . '/ownweb/lib/plugins/planted');
 exec('chmod -R go-w ' . escapeshellarg($work));
 
 /**
@@ -345,6 +363,22 @@ $t->check(
     '/opt/linkweb/lib/plugins/planted is a symbolic link' === ($link['out']['link'] ?? null)
 );
 $t->check('root: no reason for a plugin that ships with FOG', '' === ($link['out']['shipped'] ?? null));
+$copied = $run('root', ['PROBE' => 'link', 'PROBE_CODE' => '/codecopy']);
+$only('root, code in a copy', $copied, ['root-copy vendor', 'shipped class', 'shipped vendor']);
+$t->check(
+    'root, code in a copy: it names what is only in the web folder, and why',
+    [
+        '/opt/ownweb/lib/plugins/planted is a symbolic link',
+        '/opt/ownweb/lib/plugins/own did not come with FOG',
+        '',
+        '',
+    ] === [
+        $copied['out']['link'] ?? null,
+        $copied['out']['own'] ?? null,
+        $copied['out']['shipped'] ?? null,
+        $copied['out']['none'] ?? null,
+    ]
+);
 
 // The Plugins page, for a web server user who sees copies that root owns.
 if ($otherUser) {

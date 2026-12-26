@@ -210,13 +210,14 @@ _enrollNodeIdentity() {
 # with no secret, so without this a new node has no key of its own until a
 # daemon makes its first pass, and the master's signed calls to it (getfiles,
 # freespace, hw) fail until then. Runs maintenance/node_creds.php as root: the
-# report key is root-only, as it is for a daemon.
+# report key is root-only, as it is for a daemon. So it runs the copy that only
+# root can change, not the one in the web folder (#3929).
 #
 # Returns non-zero on any failure, and the caller carries on: the first daemon
 # pass asks again.
 _fetchNodeCreds() {
     local errlog="${error_log:-/dev/null}"
-    local script="${webdirdest%/}/maintenance/node_creds.php"
+    local script="${fogprogramdir%/}/lib/web/maintenance/node_creds.php"
     command -v php >/dev/null 2>&1 || return 1
     [[ -f $script ]] || return 1
     php "$script" >>"$errlog" 2>&1
