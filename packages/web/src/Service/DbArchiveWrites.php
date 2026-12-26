@@ -74,9 +74,9 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function stats(array $nodeIDs, array $stats)
+    public function stats(array $nodeIDs, array $stats, ?int $poolID = null)
     {
-        (new ImageArchiveManager())->writeStats($nodeIDs, $stats);
+        (new ImageArchiveManager())->writeStats($nodeIDs, $stats, $poolID);
     }
 
     /**

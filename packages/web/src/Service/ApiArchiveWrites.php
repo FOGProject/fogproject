@@ -151,12 +151,13 @@ class ApiArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function stats(array $nodeIDs, array $stats)
+    public function stats(array $nodeIDs, array $stats, ?int $poolID = null)
     {
         $this->_hold(
             [
                 'op' => 'stats',
                 'nodeIDs' => array_values(array_unique(array_map('intval', $nodeIDs))),
+                'poolID' => $poolID,
                 'chunks' => (int)$stats['chunks'],
                 'bytes' => (int)$stats['bytes'],
                 'logical' => (int)$stats['logical'],

@@ -81,7 +81,7 @@ interface ArchiveWrites
      *
      * @return void
      */
-    public function stats(array $nodeIDs, array $stats);
+    public function stats(array $nodeIDs, array $stats, ?int $poolID = null);
 
     /**
      * Moves a restore between two states, only while it is in the first.

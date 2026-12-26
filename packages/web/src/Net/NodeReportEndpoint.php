@@ -25,6 +25,7 @@ use FOG\Service\DbArchiveWrites;
 use FOG\Service\ImageVerify;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\StoragePaths;
 
 /**
  * Checks a signed report from a storage node, then runs each operation in it
@@ -456,7 +457,17 @@ class NodeReportEndpoint extends FOGBase
         ) {
             return NodeReportOps::no('refused');
         }
-        $writes->stats($ints, $stats);
+        $poolID = null;
+        if (isset($op['poolID'])) {
+            $poolID = NodeReportOps::int($op['poolID'], 1);
+            if (null === $poolID || 1 !== count($ints)) {
+                return NodeReportOps::no('refused');
+            }
+            if (StoragePaths::archiveStore((int)$ints[0], $poolID)['poolID'] !== $poolID) {
+                return NodeReportOps::no('refused');
+            }
+        }
+        $writes->stats($ints, $stats, $poolID);
         return NodeReportOps::yes(true);
     }
 

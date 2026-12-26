@@ -1861,17 +1861,17 @@ class ImageVerify extends FOGService
      *
      * @return void
      */
-    private function _archiveStats($archives, $ftppath, $serverDir, array $nodeIDs)
+    private function _archiveStats($archives, $ftppath, $serverDir, array $nodeIDs, ?int $poolID = null)
     {
         $stats = ImageArchiveStore::readStats($ftppath, $serverDir);
         if (null === $stats) {
             return;
         }
-        $at = $archives->statsAt($nodeIDs);
+        $at = $archives->statsAt($nodeIDs, $poolID ?? 0);
         foreach ($nodeIDs as $nodeID) {
             if (($at[(int)$nodeID] ?? null) !== $stats['at']) {
                 $writes = static::archiveWrites($nodeIDs);
-                $writes->stats($nodeIDs, $stats);
+                $writes->stats($nodeIDs, $stats, $poolID);
                 $writes->flush();
                 return;
             }
@@ -2728,7 +2728,8 @@ class ImageVerify extends FOGService
                 );
                 continue;
             }
-            if ($archives->takeOver($row['id'], $row['nodeID'], $nodeID)) {
+            // This pass and pendingElsewhere() both select only legacy stores.
+            if ($archives->takeOver($row['id'], $row['nodeID'], $nodeID, null, null)) {
                 self::outall(
                     sprintf(
                         ' * %s',
@@ -3157,6 +3158,7 @@ class ImageVerify extends FOGService
                 continue;
             }
             $this->_restoreSettle($root, $serverDir, [$nodeID], $poolID);
+            $this->_archiveStats($archives, $root, $serverDir, [$nodeID], $poolID);
             if ($this->_restoreStart($archives, $root, $serverDir, $uuid, [$nodeID], $poolID)) {
                 return;
             }

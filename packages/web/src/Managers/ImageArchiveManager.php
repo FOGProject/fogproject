@@ -1307,7 +1307,7 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return bool true when the row changed
      */
-    public function takeOver($id, $from, $to, ?int $fromPool = null, ?int $toPool = null)
+    public function takeOver($id, $from, $to, ?int $fromPool, ?int $toPool)
     {
         $st = self::$DB->link()->prepare(
             "UPDATE `imageArchive` SET `iaNodeID` = ?, `iaPathID` = ?"
@@ -1488,22 +1488,20 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return void
      */
-    public function writeStats(array $nodeIDs, array $stats)
+    public function writeStats(array $nodeIDs, array $stats, ?int $poolID = null)
     {
         $st = self::$DB->link()->prepare(
             'REPLACE INTO `imageArchiveStats`'
-            . ' (`iasNodeID`, `iasChunks`, `iasBytes`, `iasLogical`, `iasAt`)'
-            . ' VALUES (?, ?, ?, ?, ?)'
+            . ' (`iasNodeID`, `iasChunks`, `iasBytes`, `iasLogical`, `iasAt`, `iasStoreID`)'
+            . (null === $poolID
+                ? ' VALUES (?, ?, ?, ?, ?, ?)'
+                : ' SELECT `snpNodeID`, ?, ?, ?, ?, `snpID` FROM `storageNodePaths`'
+                    . ' WHERE `snpID` = ? AND `snpNodeID` = ? AND `snpEnabled` = 1')
         );
+        $numbers = [(int)$stats['chunks'], (int)$stats['bytes'], (int)$stats['logical'], (int)$stats['at']];
         foreach (array_unique(array_map('intval', $nodeIDs)) as $nodeID) {
             $st->execute(
-                [
-                    $nodeID,
-                    (int)$stats['chunks'],
-                    (int)$stats['bytes'],
-                    (int)$stats['logical'],
-                    (int)$stats['at']
-                ]
+                null === $poolID ? array_merge([$nodeID], $numbers, [0]) : array_merge($numbers, [$poolID, $nodeID])
             );
         }
     }

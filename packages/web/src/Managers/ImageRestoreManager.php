@@ -145,7 +145,8 @@ class ImageRestoreManager extends FOGManagerController
     {
         return ' AND EXISTS (SELECT 1 FROM `imageArchive` a WHERE a.`iaImageID` = `irSourceImageID`'
             . ' AND a.`iaGeneration` = `irGeneration` AND (? IS NULL OR a.`iaNodeID` = ?)'
-            . ' AND a.`iaPathID` <=> ?)';
+            . ' AND a.`iaPathID` <=> ? AND (a.`iaPathID` IS NULL OR EXISTS (SELECT 1 FROM `storageNodePaths` p'
+            . ' WHERE p.`snpID` = a.`iaPathID` AND p.`snpNodeID` = a.`iaNodeID` AND p.`snpEnabled` = 1)))';
     }
     /**
      * Fails every open restore whose generation has no archive row any more:
