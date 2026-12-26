@@ -2734,9 +2734,11 @@ abstract class FOGPage extends FOGBase
             . '>';
         echo $text;
         echo '</button>';
+        // The menu belongs to the whole button, so it starts at the left edge
+        // of the group and not at the arrow.
         echo '<button type="button" class="btn btn-'
             . $class
-            . ' dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown"'
+            . ' dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" data-bs-reference="parent"'
             . ($toggleProps ? ' ' . $toggleProps : '')
             . '>';
         echo '<span class="visually-hidden">'

@@ -428,6 +428,11 @@ $fog-run-end: '#{$fog-run-member}.float-end:not(#{$fog-hidden})';
     @include fog-outline-colors($name, $text);
   }
 }
+// The menu of a split button is as wide as the button, or as its longest item.
+// Bootstrap's 10rem reached under the next button.
+.dropdown-toggle-split + .dropdown-menu {
+  min-width: 100%;
+}
 @mixin fog-outline-colors($name, $text) {
   --bs-btn-color: #{$text};
   --bs-btn-bg: transparent;

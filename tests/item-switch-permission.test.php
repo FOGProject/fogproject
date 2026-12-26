@@ -206,7 +206,7 @@ foreach (['image' => 'ImageManagement', 'snapin' => 'SnapinManagement'] as $page
     // state, so the arrow that opens the menu is off as well.
     $split = '<div class="btn-group float-start">'
         . '<button type="button" class="btn btn-secondary item-switch" id="itemswitch-%1$s-1"[^>]* disabled>%2$s<\/button>'
-        . '<button type="button" class="btn btn-secondary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" disabled>'
+        . '<button type="button" class="btn btn-secondary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" data-bs-reference="parent" disabled>'
         . '<span class="visually-hidden">Toggle Dropdown<\/span><\/button><ul class="dropdown-menu" role="menu">'
         . '<li><a class="dropdown-item item-switch" href="#" id="itemswitch-%1$s-0"[^>]*>%3$s<\/a><\/li><\/ul><\/div>';
     $t->check(
