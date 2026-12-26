@@ -1143,7 +1143,9 @@ abstract class FOGService extends FOGBase
      *                                 right files, some compared in part
      *                                 only; `unread`, how many of these gave
      *                                 no hash, so that only the size is
-     *                                 compared; `removed` for a pending
+     *                                 compared; `unreadSmall`, how many of
+     *                                 those are smaller than 10 MiB;
+     *                                 `removed` for a pending
      *                                 target that lost its extra files;
      *                                 `blocked` for a pending target that
      *                                 mayChangeTarget() refused; and
@@ -2815,6 +2817,8 @@ abstract class FOGService extends FOGBase
             $unconfirmedCount = 0;
             // Those of them that gave no hash: only the size is compared.
             $unhashedCount = 0;
+            // How many of these the partial compare covers in full.
+            $unhashedSmall = 0;
             // Files whose size on the target is not known.
             $unsizedCount = 0;
             // Files that were only on the target, and are deleted now.
@@ -3216,6 +3220,7 @@ abstract class FOGService extends FOGBase
                             $unconfirmed = true;
                         }
                         $unhashedCount += $unconfirmed ? 1 : 0;
+                        $unhashedSmall += $unconfirmed && $partialIsFull ? 1 : 0;
                     }
                     // Strict: a hash that is missing ('' or false) never equals
                     // another missing hash, and two numeric-looking strings
@@ -3433,6 +3438,7 @@ abstract class FOGService extends FOGBase
                         [
                             'partial' => $settled ? $unconfirmedCount : 0,
                             'unread' => $unhashedCount,
+                            'unreadSmall' => $unhashedSmall,
                             'removed' => $settled ? $removedCount : 0
                         ]
                     );

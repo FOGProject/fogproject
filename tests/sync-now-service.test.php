@@ -84,6 +84,8 @@ class World
     public static $locks = [];
     /** @var mixed The Copier of the last service. */
     public static $copier = null;
+    /** @var bool Whether take() fails. */
+    public static $takeError = false;
     /** @var bool Whether the lock query fails. */
     public static $lockError = false;
     /** @var callable|null Runs when a compare asks a target for a hash. */
@@ -534,6 +536,9 @@ class SyncNow
     public static function take(array $masterIDs): array
     {
         World::$takes[] = $masterIDs;
+        if (World::$takeError) {
+            throw new \RuntimeException('deadlock');
+        }
         return array_values(array_filter(World::$requests, static function (array $row) use ($masterIDs): bool {
             return in_array($row['source'], $masterIDs, true);
         }));
@@ -705,8 +710,14 @@ class Service extends \FOG\Service\SyncReplicator
     public function ageCompare(int $seconds): void
     {
         $now = self::_property('_syncNowNow')->getValue($this);
-        $now['at'] = time() - $seconds;
+        $now['next'] = time() + 60 - $seconds;
         self::_property('_syncNowNow')->setValue($this, $now);
+    }
+
+    /** Ends the wait after a look that got no answer. */
+    public function retryNow(): void
+    {
+        self::_property('_syncNowRetry')->setValue($this, time());
     }
 
     /** What the service knows of a request. */
@@ -1560,12 +1571,26 @@ foreach ([0, 1] as $on) {
         \FOGTest\Svc::$FOGURLRequests = $urls;
         ask(3, 7, ['external' => true]);
         $service->look();
+        $how = $urls instanceof HashUrl ? 'only in part' : 'by size only';
         $t->check(
-            "an external target makes no hash: done at once, and it says so (verification $on, " . get_class($urls) . ')',
-            ['done', 'Copied. 1 large file was not compared in full, because node3 runs no FOG service.'] === last(3)
+            "an external target makes no full hash: done at once, and it says so (verification $on, $how)",
+            ['done', "1 large file was compared $how, because node3 runs no FOG service."] === last(3)
         );
     }
 }
+// PHP cannot read a name with a # over FTP, so nothing compares this file.
+\FOGTest\Svc::$FOGURLRequests = new \FOGTest\UrlRequests();
+put(1, 'tools/a#b.txt', 'good');
+put(3, 'tools/a#b.txt', 'evil');
+ask(3, 7, ['external' => true]);
+$service->look();
+$t->check(
+    'a small file on an external target gave no hash: failed, not done',
+    ['failed', '1 file on node3 could not be compared: its hash could not be read.'] === last(3)
+);
+unlink(at(1, 'tools/a#b.txt'));
+unlink(at(3, 'tools/a#b.txt'));
+\FOGTest\Svc::$FOGURLRequests = new HashUrl();
 
 World::$settings['IMAGEVERIFYGLOBALENABLED'] = 1;
 ask(3);
@@ -1680,10 +1705,21 @@ NodeWrites::useForTest(new Client([]), true);
 Client::$code = 0;
 Client::$tries = 0;
 $service->pass();
-$t->check('no answer: the pass asks once', 1 === Client::tries() && 2 === count(World::now('images')));
+$t->check('no answer: the pass does not ask at each item', 1 === Client::tries() && 2 === count(World::now('images')));
+World::$images = [];
+Client::$tries = 0;
+World::$onImage = static function () use ($service): void {
+    $service->age(6);
+    $service->retryNow();
+};
+$service->pass();
+$t->check('no answer: it asks again when the time to wait is over', 1 < Client::tries() && 2 === count(World::now('images')));
 Client::$code = 200;
 World::$images = [];
 Client::$tries = 0;
+World::$onImage = static function () use ($service): void {
+    $service->age(6);
+};
 $service->pass();
 $t->check('an answer: it asks between the items again', Client::tries() > 1 && 2 === count(World::now('images')));
 NodeWrites::useForTest(null, false);
@@ -1701,7 +1737,7 @@ World::$onHash = static function (): void {
 $service->look();
 $t->check(
     'a request that ended during the compare of another node: nothing is changed on its node',
-    [2] === World::running() && ['a.txt' => 'old'] === files(3) && [3] !== recorded()
+    [2] === World::running() && ['a.txt' => 'old'] === files(3) && [2] === recorded()
 );
 $service = world();
 \FOGTest\Svc::$FOGURLRequests = new HashUrl();
@@ -1713,5 +1749,39 @@ World::$onHash = static function () use ($service): void {
 };
 $service->look();
 $t->check('and during its own compare: the same', [] === World::now('runs') && ['a.txt' => 'old'] === files(3));
+
+// No answer to that check does not stop a copy: a file is deleted already.
+foreach (['no answer', 'an error', 'the item is disabled'] as $label) {
+    $service = world();
+    put(3, 'tools/a.txt', 'old');
+    put(1, 'tools/b.txt', 'new');
+    put(3, 'tools/b.txt', 'old');
+    \FOGTest\Svc::$FOGURLRequests = new HashUrl();
+    NodeWrites::useForTest(new Client([]), true);
+    Client::$code = 200;
+    ask(3);
+    $hashes = 0;
+    World::$onHash = static function () use ($service, $label, &$hashes): void {
+        if (2 !== ++$hashes) {
+            return;
+        }
+        $service->ageCompare(61);
+        if ('no answer' === $label) {
+            Client::$code = 0;
+        } elseif ('an error' === $label) {
+            World::$takeError = true;
+        } else {
+            World::$requests[3]['enabled'] = false;
+        }
+    };
+    $service->look();
+    $t->check(
+        "$label after the first delete: the copy still starts",
+        [at(3, 'tools/a.txt')] === array_slice(World::now('deleted'), 0, 1) && [3] === World::running()
+    );
+    World::$takeError = false;
+    Client::$code = 200;
+    NodeWrites::useForTest(null, false);
+}
 
 $t->finish();
