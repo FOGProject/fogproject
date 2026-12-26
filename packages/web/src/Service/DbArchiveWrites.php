@@ -55,9 +55,9 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function brokenArchived($imageID, $generation)
+    public function brokenArchived($imageID, $generation, ?int $nodeID = null, ?int $poolID = null)
     {
-        (new ImageArchiveManager())->markBrokenArchived($imageID, $generation);
+        (new ImageArchiveManager())->markBrokenArchived($imageID, $generation, $nodeID, $poolID);
     }
 
     /**
@@ -74,17 +74,17 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function stats(array $nodeIDs, array $stats)
+    public function stats(array $nodeIDs, array $stats, ?int $poolID = null)
     {
-        (new ImageArchiveManager())->writeStats($nodeIDs, $stats);
+        (new ImageArchiveManager())->writeStats($nodeIDs, $stats, $poolID);
     }
 
     /**
      * {@inheritdoc}
      */
-    public function restoreMove($id, $from, $to, $message = '')
+    public function restoreMove($id, $from, $to, $message = '', ?int $nodeID = null, ?int $poolID = null)
     {
-        return (new ImageRestoreManager())->move($id, $from, $to, $message);
+        return (new ImageRestoreManager())->move($id, $from, $to, $message, $nodeID, $poolID);
     }
 
     /**
@@ -98,17 +98,25 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function restoreFail($id, $message)
+    public function restoreFail($id, $message, ?int $nodeID = null, ?int $poolID = null)
     {
-        (new ImageRestoreManager())->fail($id, $message);
+        (new ImageRestoreManager())->fail($id, $message, $nodeID, $poolID);
     }
 
     /**
      * {@inheritdoc}
      */
-    public function finishPlace($id, $newImageID, $generation, array $files, $checked)
+    public function finishPlace(
+        $id,
+        $newImageID,
+        $generation,
+        array $files,
+        $checked,
+        ?int $nodeID = null,
+        ?int $poolID = null
+    )
     {
-        (new ImageRestoreManager())->finishPlace($id, $newImageID, $generation, $files, $checked);
+        (new ImageRestoreManager())->finishPlace($id, $newImageID, $generation, $files, $checked, $nodeID, $poolID);
     }
 
     /**
