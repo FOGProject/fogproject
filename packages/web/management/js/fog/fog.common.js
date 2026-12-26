@@ -9990,7 +9990,8 @@ $.groupMemberCount = function(element, count, groupId, suffix, filter) {
   }
   var SEL = '.app-main .card-footer, .app-main .btn-actionbox';
   var watched = new Set();
-  var io = new IntersectionObserver(function(entries) {
+  var io;
+  function mark(entries) {
     entries.forEach(function(entry) {
       var el = entry.target;
       var root = entry.rootBounds;
@@ -10004,7 +10005,22 @@ $.groupMemberCount = function(element, count, groupId, suffix, filter) {
         && 'sticky' === window.getComputedStyle(el).position;
       el.classList.toggle('fog-stuck', stuck);
     });
-  }, {rootMargin: '0px 0px -1px 0px', threshold: [0, 1]});
+  }
+  // raised: how far above the bottom of the window the rows pin. The margin
+  // of an observer is fixed, so a new height needs a new one.
+  function watch(raised) {
+    if (io) {
+      io.disconnect();
+    }
+    io = new IntersectionObserver(mark, {
+      rootMargin: '0px 0px -' + (raised + 1) + 'px 0px',
+      threshold: [0, 1]
+    });
+    watched.forEach(function(el) {
+      io.observe(el);
+    });
+  }
+  watch(0);
   var queued = false;
   function scan() {
     queued = false;
@@ -10029,20 +10045,18 @@ $.groupMemberCount = function(element, count, groupId, suffix, filter) {
   }
   new MutationObserver(queue).observe(document.documentElement, {childList: true, subtree: true});
   queue();
-})();
 
-// A phone lays its keyboard over the page: the window, and with it the bottom
-// edge that a sticky row pins to, keeps its height behind the keyboard. Only
-// visualViewport shrinks, and it moves down inside the window as the page
-// scrolls. --fog-keyboard is the height still covered below it; the "Sticky
-// card actions" CSS raises the rows by it (#3940).
-(function() {
+  // A phone lays its keyboard over the page: the window, and with it the
+  // bottom edge that a sticky row pins to, keeps its height behind the
+  // keyboard. Only visualViewport shrinks, and it moves down inside the window
+  // as the page scrolls. --fog-keyboard is the height still covered below it;
+  // the CSS raises the rows by it (#3940).
   var vv = window.visualViewport;
   if (!vv) {
     return;
   }
   var last = 0;
-  function update() {
+  function raise() {
     var covered = window.innerHeight - vv.height;
     // Not a pinch zoom, and not the few pixels of a horizontal scroll bar.
     var gap = Math.abs(vv.scale - 1) < 0.01 && covered > 40
@@ -10051,8 +10065,9 @@ $.groupMemberCount = function(element, count, groupId, suffix, filter) {
     if (gap !== last) {
       last = gap;
       document.documentElement.style.setProperty('--fog-keyboard', gap + 'px');
+      watch(gap);
     }
   }
-  vv.addEventListener('resize', update);
-  vv.addEventListener('scroll', update);
+  vv.addEventListener('resize', raise);
+  vv.addEventListener('scroll', raise);
 })();

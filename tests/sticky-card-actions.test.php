@@ -74,6 +74,10 @@ if (!preg_match('#visualViewport.{0,1200}--fog-keyboard#s', $js)) {
     $fails[] = 'nothing in fog.common.js sets --fog-keyboard: a phone keyboard '
         . 'covers every pinned row (#3940)';
 }
+if (!preg_match('#--fog-keyboard.{0,80}\bwatch\(gap\)#s', $js)) {
+    $fails[] = 'the observer keeps the old bottom edge when a row is raised: '
+        . 'the row loses the line that separates it from the content (#3940)';
+}
 if (false === strpos($rules('.app-main .btn-actionbox:not(.modal .btn-actionbox)'), 'display:flow-root')) {
     $fails[] = '.btn-actionbox does not contain its floats: it is 0px tall, '
         . 'so a pinned actionbox leaves its buttons below the window';
@@ -150,7 +154,9 @@ if (!preg_match('#z-index:auto#', $open)) {
 }
 
 // The observer: no scroll listener, and it only marks a row CSS made sticky.
-if (!preg_match('#new IntersectionObserver\(.*?fog-stuck#s', $js)) {
+if (!preg_match('#toggle\(\'fog-stuck\'#', $js)
+    || false === strpos($js, 'new IntersectionObserver(mark,')
+) {
     $fails[] = 'fog.common.js no longer marks a pinned row with .fog-stuck '
         . 'from an IntersectionObserver';
 }
