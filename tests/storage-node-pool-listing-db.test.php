@@ -20,7 +20,7 @@ mkdir($scratch, 0700);
 $scratch = realpath($scratch);
 register_shutdown_function(static function () use ($scratch): void {
     foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($scratch, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $entry) {
-        $entry->isDir() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
+        $entry->isDir() && !$entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
     }
     rmdir($scratch);
 });
@@ -29,6 +29,7 @@ foreach (['legacy', 'extra', 'disabled', 'wrong-uuid', 'unmounted', 'remote', 'b
     file_put_contents($scratch . '/' . $name . '/image-' . $name, 'fixture');
 }
 mkdir($scratch . '/extra/dev');
+symlink($scratch . '/legacy', $scratch . '/link');
 file_put_contents($scratch . '/extra/.mntcheck', '');
 
 // Model findmnt's node-local replies. The paths in this fixture all exist,
@@ -37,7 +38,7 @@ $bin = $scratch . '/bin/findmnt';
 file_put_contents($bin, <<<'SH'
 #!/bin/sh
 case "$5" in
-    */extra|*/disabled) printf '%s\n' abcd-1234 ;;
+    */extra|*/disabled|*/link) printf '%s\n' abcd-1234 ;;
     */wrong-uuid) printf '%s\n' abcd-9999 ;;
     *) exit 1 ;;
 esac
@@ -58,6 +59,10 @@ $insertNode = $db->prepare(
 foreach ([[1, '127.0.0.1', 0], [2, '2001:db8::12', 0], [3, '127.0.0.1', 1], [4, '127.0.0.1', 0]] as [$node, $ip, $external]) {
     $insertNode->execute([$node, 'node-' . $node, $scratch . '/legacy', $scratch . '/legacy', $ip, $external]);
 }
+// Nodes whose own folder has a recorded filesystem, and is a symbolic link.
+foreach ([5, 6, 7] as $node) {
+    $insertNode->execute([$node, 'node-' . $node, $scratch . '/link', $scratch . '/link', '127.0.0.1', 0]);
+}
 $pool = $db->prepare(
     'INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpFilesystemUUID, snpEnabled)'
     . ' VALUES (?, ?, ?, ?, ?, ?)'
@@ -70,6 +75,10 @@ foreach ([
     [25, 1, 'unmounted', 'abcd-1234', 1],
     [26, 2, 'remote', 'abcd-1234', 1],
     [27, 4, 'legacy', null, 1],
+    [28, 5, 'link', 'abcd-1234', 1],
+    [29, 6, 'link', 'abcd-1234', 1],
+    [30, 6, 'extra', 'abcd-1234', 1],
+    [31, 7, 'link', 'abcd-1234', 0],
 ] as [$id, $node, $name, $uuid, $enabled]) {
     $root = $scratch . '/' . $name;
     $pool->execute([$id, $node, $root, $root, $uuid, $enabled]);
@@ -93,6 +102,91 @@ $checks->check(
 $checks->check(
     'a legacy-only node still uses the original listing protocol',
     [] === StoragePaths::imageListingRoots(4) && [] === StoragePaths::imageListingRoots(3)
+);
+$checks->check(
+    'a node with only its own folder keeps the original protocol when the filesystem is recorded',
+    [] === StoragePaths::imageListingRoots(5)
+);
+$linked = $listImages->invoke(null, 6);
+$checks->check(
+    'a symbolic link as the own folder of a node is available: ' . json_encode($linked),
+    $linked === [
+        'pools' => [29 => true, 30 => true],
+        'files' => [$scratch . '/link/image-legacy', $scratch . '/extra/image-extra'],
+    ]
+);
+$checks->check('a disabled own folder is not listed', [31 => null] === StoragePaths::imageListingRoots(7, true));
+$answer = new \ReflectionMethod(StorageNode::class, 'imageNodeAnswer');
+$checks->check(
+    'the endpoint answers only a signed request with a valid ID of a node here',
+    [403, null] === $answer->invoke(null, false, 1)
+    && [400, null] === $answer->invoke(null, true, false)
+    && [404, null] === $answer->invoke(null, true, 2)
+    && [200, $listing] === $answer->invoke(null, true, 1)
+);
+// The server that asks. logFault() never creates its folder.
+@mkdir(FOG_LOG_DIR . '/faults', 0700, true);
+$logged = static function (): string {
+    $text = '';
+    foreach (glob(FOG_LOG_DIR . '/faults/*.log') ?: [] as $file) {
+        $text .= file_get_contents($file);
+        file_put_contents($file, '');
+    }
+    return $text;
+};
+$http = new class {
+    public $answer = '';
+    /** @var string[] */
+    public $urls = [];
+    public function isAvailable(): array
+    {
+        return [true];
+    }
+    public function process($url)
+    {
+        $this->urls[] = $url;
+        return [$this->answer];
+    }
+};
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $http);
+$ask = static function (int $nodeID, string $answer) use ($http): array {
+    $http->answer = $answer;
+    $http->urls = [];
+    $node = new StorageNode($nodeID);
+    $node->set('online', true);
+    $read = new \ReflectionMethod(StorageNode::class, '_getData');
+    if (PHP_VERSION_ID < 80100) {
+        $read->setAccessible(true);
+    }
+    return [$read->invoke($node, 'images'), substr((string)strstr(implode(' ', $http->urls), '?'), 0, 11)];
+};
+$checks->check(
+    'a node with an additional pool is asked by its ID, and its files are the answer',
+    [[$scratch . '/extra/image-extra'], '?imageNode='] === $ask(1, (string)json_encode([
+        'pools' => [1 => true, 22 => true, 23 => false, 24 => true, 25 => true], 'files' => [$scratch . '/extra/image-extra', 7]
+    ]))
+);
+$text = $logged();
+$checks->check("a disabled pool is no fault ($text)", '' === $text);
+$ask(1, (string)json_encode(['pools' => [1 => true, 22 => true, 23 => false, 24 => false], 'files' => []]));
+$text = $logged();
+$checks->check(
+    "the log names the enabled pools that are off or not in the answer ($text)",
+    false !== strpos($text, 'Storage node node-1 lists no images of its storage pools 24, 25:')
+);
+$checks->check(
+    'an answer of an older node, and none, give no files',
+    [[], '?imageNode='] === $ask(1, '"Invalid"') && [[], '?imageNode='] === $ask(1, '')
+);
+$text = $logged();
+$checks->check(
+    "each such answer is logged ($text)",
+    2 === substr_count($text, 'Storage node node-1 did not list its images by storage pool.')
+);
+$own = $ask(5, (string)json_encode([$scratch . '/link/image-legacy']));
+$checks->check(
+    'a node with only its own folder is asked as before: ' . json_encode($own),
+    [$scratch . '/link/image-legacy'] === $own[0] && 0 === strpos($own[1], '?path=')
 );
 $checks->check(
     'the client selects the managed listing without verifying a remote filesystem locally',

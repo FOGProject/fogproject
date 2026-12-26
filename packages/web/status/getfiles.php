@@ -57,13 +57,9 @@ if (!FOGCore::validNodeSignature()) {
 }
 $imageNode = filter_input(INPUT_GET, 'imageNode', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 if (null !== $imageNode) {
-    if (!$signed || false === $imageNode) {
-        http_response_code($signed ? 400 : 403);
-        exit;
-    }
-    $listing = StorageNode::verifiedImageListing($imageNode);
+    list($code, $listing) = StorageNode::imageNodeAnswer($signed, $imageNode);
     if (null === $listing) {
-        http_response_code(404);
+        http_response_code($code);
         exit;
     }
     $listing['files'] = Initiator::sanitizeItems($listing['files']);

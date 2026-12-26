@@ -881,8 +881,28 @@ class StorageNode extends FOGController
                 false,
                 false
             );
-            $listing = json_decode($response[0] ?? '', true);
-            return self::filterListing(array_filter((array)($listing['files'] ?? []), 'is_string'));
+            $listing = json_decode((string)($response[0] ?? ''), true);
+            if (!is_array($listing) || !is_array($listing['files'] ?? null) || !is_array($listing['pools'] ?? null)) {
+                // Not "no images": say it, for the answer looks the same.
+                self::logFault(sprintf(
+                    'Storage node %s did not list its images by storage pool. It can run an older FOG, or its address %s is not on one of its network interfaces.',
+                    $this->get('name'),
+                    $this->get('ip')
+                ));
+                return [];
+            }
+            // Not for a pool that somebody disabled: that is no fault.
+            $off = array_filter(StoragePaths::enabledPools($nodeID), static function (int $poolID) use ($listing): bool {
+                return true !== ($listing['pools'][$poolID] ?? null);
+            });
+            if ($off) {
+                self::logFault(sprintf(
+                    'Storage node %s lists no images of its storage pools %s: not readable, or on another filesystem.',
+                    $this->get('name'),
+                    implode(', ', $off)
+                ));
+            }
+            return self::filterListing(array_filter($listing['files'], 'is_string'));
         }
         $imagePaths = [$this->get('path')];
         $snapinPaths = [$this->get('snapinpath')];
@@ -920,6 +940,26 @@ class StorageNode extends FOGController
         return self::filterListing(json_decode($response[0], true) ?? []);
     }
 
+    /**
+     * The answer of status/getfiles.php to ?imageNode=. Only a request that a
+     * server of this installation signed gets a listing.
+     *
+     * @param bool      $signed whether the request has a valid node signature
+     * @param int|false $nodeID the node of the request, false for no valid ID
+     *
+     * @return array the HTTP status, and the listing or null
+     */
+    public static function imageNodeAnswer(bool $signed, $nodeID): array
+    {
+        if (!$signed) {
+            return [403, null];
+        }
+        if (!is_int($nodeID) || $nodeID < 1) {
+            return [400, null];
+        }
+        $listing = self::verifiedImageListing($nodeID);
+        return [null === $listing ? 404 : 200, $listing];
+    }
     /**
      * List verified image roots belonging to a native record on this machine.
      * The status endpoint authenticates the internal request before calling.
