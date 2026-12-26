@@ -530,7 +530,8 @@ jobs:
     # waste here as it is there.
     #
     # The third term is the path filter: a docs-only change skips this job.
-    # Keep the expression equal to the one of the `phpstan` job below.
+    # A new term here needs a line in the `phpstan` job below, which tells a
+    # pass that was skipped on purpose from one that never ran.
     if: ${{ !cancelled() && needs.regen.outputs.pushed != 'true' && needs.changes.outputs.phpstan != 'false' }}
     runs-on: ubuntu-latest
     strategy:
@@ -586,18 +587,28 @@ jobs:
   phpstan:
     name: phpstan
     needs: [regen, changes, phpstan_pass]
-    # The expression of phpstan_pass. This job has no matrix, so when the path
-    # filter skips it, it keeps the name `phpstan` and the ruleset counts
-    # `skipped` as success.
-    if: ${{ !cancelled() && needs.regen.outputs.pushed != 'true' && needs.changes.outputs.phpstan != 'false' }}
+    # always(), not the expression of phpstan_pass: a required job that is
+    # skipped counts as success, so a canceled run would pass this gate with
+    # nothing analyzed.
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions: {}
     steps:
       - name: Both passes are clean
-        # Only `success` passes: a leg that was skipped or canceled analyzed
-        # nothing.
+        # Two skips are on purpose: regen pushed a commit, so a new run tests
+        # that tree, or the path filter found nothing to analyze. Any other
+        # skip, and a cancel, analyzed nothing and must not read as a pass.
         env:
           RESULT: ${{ needs.phpstan_pass.result }}
+          PUSHED: ${{ needs.regen.outputs.pushed }}
+          WANTED: ${{ needs.changes.outputs.phpstan }}
         run: |
-          echo "phpstan passes: $RESULT"
-          [ "$RESULT" = success ] || { echo "::error::A phpstan pass did not succeed ($RESULT). Read the 'phpstan pass (...)' jobs."; exit 1; }
+          case "$RESULT/$PUSHED/$WANTED" in
+            success/*) echo "Both phpstan passes succeeded." ;;
+            skipped/true/*) echo "regenerate pushed a commit. The run of that commit analyzes it." ;;
+            skipped/*/false) echo "This change has nothing for phpstan to analyze." ;;
+            *)
+              echo "::error::A phpstan pass did not succeed ($RESULT). Read the 'phpstan pass (...)' jobs."
+              exit 1
+              ;;
+          esac

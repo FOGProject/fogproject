@@ -390,8 +390,10 @@ vendor/bin/phpstan analyse -c phpstan-tests.neon --memory-limit=2G --no-progress
 overrides the config's own `paths`, so a scoped run skips the whole `tests/`
 pass and passes for reasons the real command never touches. In CI each pass is
 one leg of the `phpstan_pass` job. The job `phpstan` holds the required name
-and only reports: it fails unless both legs succeeded, so neither pass can be
-required without the other.
+and only reports. It always runs, because a required job that is skipped counts
+as success. It fails unless both legs succeeded, or were skipped on purpose
+(the path filter, or a commit that `regenerate` pushed). So neither pass can
+be required without the other.
 
 The second pass analyzes `tests/` against `phpstan-tests-baseline.neon`, and
 **that baseline counts occurrences, not lines.** Adding a second use of an
