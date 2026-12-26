@@ -17,7 +17,7 @@
 #   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 # Builds the code folder of the FOG services that run as root again, from a
-# source folder and without a full install (#3929, ADR 0065).
+# source folder and without a full install (#3929, ADR 0069).
 #
 # It is for developers: a change in packages/web reaches those services only
 # through this folder. The installer does the same work on each run, with the

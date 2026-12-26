@@ -29,7 +29,7 @@ nothing to restore.
 | 4 | Move the 1.6 web tree aside and restore the 1.5 one | yes, reported |
 | 5 | Append the pre-GH-1120 key spellings to `.fogsettings` | yes, reported |
 | 6 | Restore FOS kernels via `bin/restorekernel.sh --generation 1` | yes, reported |
-| 7 | Remove the code folder of the root daemons (`/opt/fog/lib/web`, [ADR 0065](../adr/0065-the-services-of-root-run-a-copy-of-the-code.md)) and write the `etc/config.php` of 1.5 | reported on failure |
+| 7 | Remove the code folder of the root daemons (`/opt/fog/lib/web`, [ADR 0069](../adr/0069-the-services-of-root-run-a-copy-of-the-code.md)) and write the `etc/config.php` of 1.5 | reported on failure |
 
 The daemons stay stopped. The daemon scripts on the server are still those of
 1.6, which cannot load a 1.5 web tree. `bin/installfog.sh` from the 1.5 checkout

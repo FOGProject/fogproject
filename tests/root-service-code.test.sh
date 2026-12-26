@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # The FOG services that run as root load FOG's code from a copy that only root
-# can change, and never from the web folder (#3929, ADR 0065).
+# can change, and never from the web folder (#3929, ADR 0069).
 #
 #   tests/root-service-code.test.sh
 #

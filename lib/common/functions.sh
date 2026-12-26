@@ -4115,7 +4115,7 @@ restoreReports() {
     [[ $warn -ne 0 ]] && webrestorefailed=1
     errorStat 0
 }
-# The folder with the web code that the services of root load (#3929, ADR 0065).
+# The folder with the web code that the services of root load (#3929, ADR 0069).
 # The web server user owns the web folder, so a service of root that loaded its
 # code from there would let that user run code as root.
 _rootCodeDir() {

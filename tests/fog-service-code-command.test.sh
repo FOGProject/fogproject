@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # bin/fog-service-code.sh builds the code folder of the root services again,
-# without a full install (#3929, ADR 0065).
+# without a full install (#3929, ADR 0069).
 #
 #   tests/fog-service-code-command.test.sh
 #

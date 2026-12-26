@@ -71,7 +71,7 @@ ini_set('mysqlnd.net_read_timeout', '300');
  */
 define('FOG_MACHINE_REQUEST', true);
 // A service that runs as root loads code only from a folder that nobody else can
-// change (#3929, ADR 0065). It never falls back to the web folder, which belongs
+// change (#3929, ADR 0069). It never falls back to the web folder, which belongs
 // to the web server user. systemd or OpenRC starts it again, so it runs as soon
 // as the installer has built the folder.
 $service_code_fault = Service_root_code_fault(WEBROOT);

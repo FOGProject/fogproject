@@ -1475,7 +1475,7 @@ then, a service has the old code in memory and can load a new file beside it.
 - **The services that run as root do not run code from the web folder.** They
   load FOG, and the plugins that ship with it, from the copy in
   `/opt/fog/lib/web`, which the installer builds
-  ([ADR 0065](adr/0065-the-services-of-root-run-a-copy-of-the-code.md)). So a
+  ([ADR 0069](adr/0069-the-services-of-root-run-a-copy-of-the-code.md)). So a
   plugin of your own in `lib/plugins` of the web folder works on the web pages
   only, like a link there. Those services name it in their log when they start.
   The Plugins page does not.
