@@ -149,6 +149,15 @@ $t->check(
     200 === $status && 'Successfully deleted: ' . $odd === (json_decode($text, true)['msg'] ?? null)
 );
 
+// A stored path that FOG refuses to delete: the refusal names the item as typed too.
+$seed();
+$pdo->prepare('UPDATE `images` SET `imageName` = ?, `imagePath` = ? WHERE `imageID` = 1')->execute([$odd, 'a/../b']);
+list($status, $text) = $delete('ui-single', 'Image', [1]);
+$t->check(
+    "a refused path names the item as typed, got $status $text",
+    400 === $status && 0 === strpos((string)(json_decode($text, true)['error'] ?? ''), $odd . ': ')
+);
+
 // A protected flag that cannot be read refuses.
 $seed();
 $pdo->exec('ALTER TABLE `images` CHANGE `imageProtect` `gone` MEDIUMINT NOT NULL DEFAULT 0');
