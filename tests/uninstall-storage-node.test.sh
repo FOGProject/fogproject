@@ -44,6 +44,8 @@ error_log="$WORK/error.log"
 # shellcheck source=/dev/null
 . "$REPO/lib/common/functions.sh" >/dev/null 2>&1
 # shellcheck source=/dev/null
+. "$REPO/lib/common/storage-pool-aliases.sh"
+# shellcheck source=/dev/null
 . "$REPO/lib/common/uninstall.sh" >/dev/null 2>&1
 _caTrustLayout() { return 1; }
 _removeCertRenewalJob() { :; }
