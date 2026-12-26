@@ -651,6 +651,20 @@ foreach (array_keys($apis) as $api) {
     }
 }
 
+// The stored preview of a token with image.delete names the folder. A token of
+// the same user without it gets a refusal and no part of that answer.
+$seed();
+$key = ['HTTP_IDEMPOTENCY_KEY' => 'iejr-preview'];
+$first = $ask('v2', 'read', '', 'full', $key);
+$narrow = $ask('v2', 'read', '', 'edit', $key);
+$again = $ask('v2', 'read', '', 'full', $key);
+$t->check(
+    "v2, the preview: a narrower token does not get the stored answer: $narrow[0] $narrow[3]",
+    200 === $first[0] && [] !== $first[1]['willDelete'] && 422 === $narrow[0] && 'idempotency.key_reused' === ($narrow[1]['code'] ?? '')
+        && false === strpos($narrow[3], 'win11') && false === strpos($narrow[3], (string)$first[1]['token'])
+);
+$t->check('v2, the preview: the same token gets it again', 200 === $again[0] && $first[1] === $again[1]);
+
 // ------------------------------------------------ 7. the other doors stay shut
 
 $job();

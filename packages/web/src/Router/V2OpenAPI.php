@@ -1782,7 +1782,7 @@ final class V2OpenAPI extends FOGBase
             ],
             'IdempotencyKey' => $header(
                 'Idempotency-Key',
-                'Makes a retry safe: the same key and request answers the first answer again for 24 hours.'
+                'Makes a retry safe: the same key and request answers the first answer again for 24 hours. A token with another scope list gets a 422.'
             ),
             'IfMatch' => $header('If-Match', 'The `etag` field of the version to change, as it is in the body. Another version answers 412, and so does a weak tag. A web server can change the ETag header when it compresses an answer, so do not send that one.'),
             'IfNoneMatch' => $header('If-None-Match', 'The ETag a client holds. The same version answers 304.'),

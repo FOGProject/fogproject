@@ -197,6 +197,9 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
   - The same secret goes only to the same caller: the request hash also covers
     the OAuth client id or the user id, and the scope list of the token.
     Another client of the same user gets the 422 `idempotency.key_reused`.
+  - Amended 2026-12-25: the request hash of every other v2 `POST` covers the
+    scope list too. The preview of an engine change shows more to a token with
+    `image.delete`, so a narrower token must not get the stored answer.
   - A server with no key file answers 503 before the operation runs. An answer
     that cannot be sealed is not stored.
   - v1 still ignores the header on its routes that answer a secret.
