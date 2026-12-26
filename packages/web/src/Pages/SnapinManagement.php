@@ -2500,7 +2500,7 @@ class SnapinManagement extends FOGPage
             . '</p>';
         echo '</div>';
         // fog.snapin.overview.js binds the click, as in the image pane.
-        if (Authorization::can('snapin.edit')) {
+        if (self::mayPost('snapin', 'itemswitch')) {
             echo '<div class="card-footer">';
             echo self::itemSwitchButtons(
                 '',

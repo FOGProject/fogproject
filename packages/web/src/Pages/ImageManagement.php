@@ -5608,13 +5608,15 @@ class ImageManagement extends FOGPage
                 'btn btn-primary float-end',
                 'type="button"'
             );
-            $current = ['isEnabled' => (int)$this->obj->get('isEnabled')];
-            // Image::save() refuses Replicate for an image that uses the WIM
-            // file of another image: it has no files of its own.
-            if (!WimEdition::isEdition($this->obj)) {
-                $current['toReplicate'] = (int)$this->obj->get('toReplicate');
+            if (self::mayPost('image', 'itemswitch')) {
+                $current = ['isEnabled' => (int)$this->obj->get('isEnabled')];
+                // Image::save() refuses Replicate for an image that uses the WIM
+                // file of another image: it has no files of its own.
+                if (!WimEdition::isEdition($this->obj)) {
+                    $current['toReplicate'] = (int)$this->obj->get('toReplicate');
+                }
+                echo self::itemSwitchButtons(self::_disableText(), $current);
             }
-            echo self::itemSwitchButtons(self::_disableText(), $current);
             echo '</div>';
         }
         echo '</div>';

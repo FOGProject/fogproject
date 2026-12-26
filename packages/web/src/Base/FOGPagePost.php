@@ -1413,6 +1413,7 @@ trait FOGPagePost
         Authorization::requirePageObjectScopeMass($this->node, $ids);
         $changed = [];
         $already = [];
+        // ID => sentence.
         $refused = [];
         $serverFault = false;
         foreach ($ids as $id) {
@@ -1433,10 +1434,10 @@ trait FOGPagePost
                 } elseif ($e instanceof ServerFault) {
                     $serverFault = true;
                 }
-                $refused[] = sprintf(_('Not changed: %1$s. %2$s'), $name, $reason);
+                $refused[$id] = sprintf(_('Not changed: %1$s. %2$s'), $name, $reason);
             }
         }
-        $lines = $refused;
+        $lines = array_values($refused);
         if ([] !== $already) {
             array_unshift($lines, sprintf(_('No change was needed: %s.'), implode(', ', $already)));
         }
@@ -1454,8 +1455,8 @@ trait FOGPagePost
         );
         if ([] !== $refused) {
             Audit::markOutcome(
-                count($refused) === count($ids) ? Audit::FAILED : Audit::PARTIAL,
-                $detail
+                [] === $changed ? Audit::FAILED : Audit::PARTIAL,
+                $detail . ' (ID ' . implode(', ', array_keys($refused)) . ')'
             );
             static::jsonSend(
                 $serverFault

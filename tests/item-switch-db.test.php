@@ -16,7 +16,8 @@
  *    and a delete before and during the save. The last three run as a second
  *    process that waits for a row lock;
  *  - an error: an image that waits for its first pull, and a save that the
- *    database refuses. The other items are saved;
+ *    database refuses. The other items are saved. A failed read, and a model
+ *    that throws;
  *  - edge input: an image that uses the WIM file of another image, no item, an
  *    item that is not an ID, the same ID twice, another field, and a value
  *    that is not 0 or 1.
@@ -75,10 +76,38 @@ class IswSyncPathPage extends \FOG\Pages\SyncPathManagement
 {
     use EfdPageStub;
 }
+/** A model whose save() throws. */
+class IswThrows
+{
+    /** @var \Throwable */
+    public static $thrown;
+    public function wasFound()
+    {
+        return true;
+    }
+    public function get($key)
+    {
+        return 'name' === $key ? 'probe' : 1;
+    }
+    public function set($key, $value)
+    {
+        return $this;
+    }
+    public function save()
+    {
+        throw self::$thrown;
+    }
+}
+/** The image page with that model: the helper loads the class of the node. */
+class IswThrowsPage extends IswImagePage
+{
+    public $node = 'iswthrows';
+}
 const ISW_PAGES = [
     'image' => IswImagePage::class,
     'snapin' => IswSnapinPage::class,
     'syncpath' => IswSyncPathPage::class,
+    'iswthrows' => IswThrowsPage::class,
 ];
 
 /**
@@ -300,7 +329,7 @@ $t->check(
 );
 $t->check(
     'the audit row says partial: ' . $outcome(),
-    'partial:set isEnabled to 1: changed 2, no change needed 0, not changed 1' === $outcome()
+    'partial:set isEnabled to 1: changed 2, no change needed 0, not changed 1 (ID 3)' === $outcome()
     && 2 === substr_count($changes(), 'image:')
 );
 foreach ([
@@ -319,6 +348,38 @@ foreach ([
     );
     $t->check("$what: the text of the database is not in the answer", false === strpos((string)json_encode($got), 'secret text'));
     $t->check("$what: the audit row says so: " . $outcome(), 0 === strpos($outcome(), $mark));
+}
+
+// Nothing was written, though one of the two has the value already.
+$seed();
+$got = iswAsk('image', $post(['1', '3', '99'], 'isEnabled', '1'));
+$t->check(
+    'nothing written and two refusals: the audit row says failed and names the IDs: ' . $outcome(),
+    400 === $got[0] && ISW_START === $images()
+    && 'failed:set isEnabled to 1: changed 0, no change needed 1, not changed 2 (ID 3, 99)' === $outcome()
+);
+
+// A failed read is not a deleted image.
+$seed();
+$pdo->exec('RENAME TABLE `images` TO `away`');
+try {
+    $got = iswAsk('image', $post(['1'], 'isEnabled', '0'));
+} finally {
+    $pdo->exec('RENAME TABLE `away` TO `images`');
+}
+$t->check(
+    'a failed read answers 500, and not that the image is gone: ' . json_encode($got),
+    500 === $got[0] && 0 === strpos((string)($got[1]['error'] ?? ''), 'Not changed: ID 1. The database could not read it.')
+);
+
+// A model that throws: the text can hold SQL or a path.
+foreach ([new \PDOException('secret text'), new \TypeError('secret text')] as $thrown) {
+    IswThrows::$thrown = $thrown;
+    $got = iswAsk('iswthrows', $post(['1'], 'isEnabled', '0'));
+    $t->check(
+        get_class($thrown) . ' answers 500 with a general text: ' . json_encode($got),
+        500 === $got[0] && 'Not changed: probe. The server reported an error. The fault log has the details.' === ($got[1]['error'] ?? '')
+    );
 }
 
 // ------------------------------------------------------------ 4. two at once
