@@ -55,7 +55,7 @@ $insertNode = $db->prepare(
     'INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmRootPath, ngmFTPPath,'
     . " ngmHostname, ngmIsExternal, ngmUser, ngmPass, ngmWebroot) VALUES (?, ?, 1, ?, ?, ?, ?, 'test', 'fixture', 'fog')"
 );
-foreach ([[1, '127.0.0.1', 0], [2, '192.0.2.12', 0], [3, '127.0.0.1', 1], [4, '127.0.0.1', 0]] as [$node, $ip, $external]) {
+foreach ([[1, '127.0.0.1', 0], [2, '2001:db8::12', 0], [3, '127.0.0.1', 1], [4, '127.0.0.1', 0]] as [$node, $ip, $external]) {
     $insertNode->execute([$node, 'node-' . $node, $scratch . '/legacy', $scratch . '/legacy', $ip, $external]);
 }
 $pool = $db->prepare(
@@ -75,7 +75,10 @@ foreach ([
     $pool->execute([$id, $node, $root, $root, $uuid, $enabled]);
 }
 
-$listing = StorageNode::verifiedImageListing(1);
+// Other test scripts define their own StorageNode. Invoke the method on the
+// real class loaded by this database fixture.
+$listImages = new \ReflectionMethod(StorageNode::class, 'verifiedImageListing');
+$listing = $listImages->invoke(null, 1);
 $checks->check(
     'only the legacy and UUID-verified enabled pools provide images: ' . json_encode($listing, JSON_INVALID_UTF8_SUBSTITUTE),
     $listing === [
@@ -85,7 +88,7 @@ $checks->check(
 );
 $checks->check(
     'a request cannot list a record belonging to another machine or an external node',
-    null === StorageNode::verifiedImageListing(2) && null === StorageNode::verifiedImageListing(3)
+    null === $listImages->invoke(null, 2) && null === $listImages->invoke(null, 3)
 );
 $checks->check(
     'a legacy-only node still uses the original listing protocol',

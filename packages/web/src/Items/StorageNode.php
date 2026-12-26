@@ -929,9 +929,12 @@ class StorageNode extends FOGController
     public static function verifiedImageListing(int $nodeID): ?array
     {
         $node = new self($nodeID);
-        if ((int)$node->get('id') !== $nodeID || $node->get('isExternal')
-            || !FosTlsPin::isLocalHost((string)$node->get('ip'))
-        ) {
+        if ((int)$node->get('id') !== $nodeID || $node->get('isExternal')) {
+            return null;
+        }
+        $host = (string)$node->get('ip');
+        $address = filter_var($host, FILTER_VALIDATE_IP) ? $host : gethostbyname($host);
+        if (!FosTlsPin::ownsAddress($address)) {
             return null;
         }
         $roots = StoragePaths::imageListingRoots($nodeID, true);
