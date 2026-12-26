@@ -611,6 +611,9 @@ foreach ([
     ['packages/web/src/Pages/ImageManagement.php', 'public function changeenginePost(', 'Audit::IMAGE_ENGINE_DELETE_REQUESTED'],
     ['packages/web/src/Pages/ImageManagement.php', 'public function retryenginePost(', 'Audit::IMAGE_ENGINE_DELETE_RETRIED'],
     ['packages/web/src/Pages/ImageManagement.php', 'public function cancelenginePost(', 'Audit::IMAGE_ENGINE_DELETE_CANCELED'],
+    ['packages/web/src/Router/Route.php', 'public static function imageEngineChange(', 'Audit::IMAGE_ENGINE_DELETE_REQUESTED'],
+    ['packages/web/src/Router/Route.php', 'public static function imageEngineRetry(', 'Audit::IMAGE_ENGINE_DELETE_RETRIED'],
+    ['packages/web/src/Router/Route.php', 'public static function imageEngineCancel(', 'Audit::IMAGE_ENGINE_DELETE_CANCELED'],
 ] as $entry) {
     list($path, $sig, $row) = $entry;
     $recorder = isset($entry[3]) ? $entry[3] : 'Audit::record(';

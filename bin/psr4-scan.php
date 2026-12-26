@@ -171,6 +171,7 @@ const TABLE = [
     'BackgroundOperationProvider' => 'Util',
     'ChunkIndexOverview' => 'Util',
     'ImageArchiveOverview' => 'Util',
+    'ImageReplicationOverview' => 'Util',
     'ImageRestoreOverview' => 'Util',
     'ImageVerificationOverview' => 'Util',
     'RemoteSyncOverview' => 'Util',
@@ -200,6 +201,7 @@ const TABLE = [
     'FirmwareApproval' => 'Util',
     // Firmware minimum comparison and model-level report evaluation.
     'FirmwareCompliance' => 'Util',
+    'FirmwareObservation' => 'Util',
     // The firmware update that follows a deploy (#3147). It sits beside
     // FirmwareApproval, whose setting it reads.
     'FirmwareAfterDeploy' => 'Util',

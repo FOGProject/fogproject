@@ -28,6 +28,7 @@ use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageEngineChange;
+use FOG\Util\ImageEngineJob;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
@@ -325,6 +326,9 @@ final class RouteImages extends FOGBase
      * that stops it (#3691). It changes nothing, so a refused preview is an
      * answer and not an error.
      *
+     * While FOG changes the engine of an image with data (#3643), it gives
+     * the progress in `job` and asks no storage node.
+     *
      * @param int $id the image
      *
      * @return array
@@ -334,18 +338,56 @@ final class RouteImages extends FOGBase
         self::_scopedImage($id);
         // As the page does (ImageManagement::enginepreviewPost()).
         try {
-            $body = ImageEngineChange::preview((int)$id);
+            $job = ImageEngineJob::view((int)$id);
+            if (null !== $job) {
+                return self::_engineChanging($job);
+            }
+            $body = ImageEngineChange::preview((int)$id, Authorization::can('image.delete'));
         } catch (\Exception $e) {
             throw self::_refusal('imageengine', $e);
         }
         // The dialog of the page needs the name. A client has the image.
         unset($body['name']);
+        // A user who may not delete the data, or not see where it is, gets it
+        // as a refusal.
+        $body['hasData'] = ($body['hasData'] ?? false)
+            || [] !== array_intersect(['data', 'generations'], array_column($body['refusals'], 'code'));
 
-        return $body;
+        return $body + ['willDelete' => [], 'generations' => [], 'job' => null];
     }
     /**
-     * Changes the imaging engine of one image that has no data. It needs the
-     * token of imageEngine(), so it refuses an image that changed after it.
+     * The answer of imageEngine() while a job deletes the data of the image.
+     *
+     * @param array $job The job, as ImageEngineJob::view() gives it.
+     *
+     * @return array
+     */
+    private static function _engineChanging(array $job): array
+    {
+        return [
+            'from' => $job['from'],
+            'to' => $job['to'],
+            'allowed' => false,
+            'token' => '',
+            'refusals' => [
+                ['code' => 'state', 'text' => ImagingEngine::stateRefusal(ImagingEngine::DATA_CHANGING)]
+            ],
+            'warnings' => [],
+            'schedules' => [],
+            'notChecked' => [],
+            'hasData' => true,
+            'willDelete' => [],
+            'generations' => [],
+            'job' => $job
+        ];
+    }
+    /**
+     * Changes the imaging engine of one image. It needs the token of
+     * imageEngine(), so it refuses an image that changed after it.
+     *
+     * With `deleteData` it starts the job that deletes the data of the image
+     * first (#3643), and the answer has that `job`. The route asks for
+     * image.edit; a delete needs more, see _assertMayDeleteData().
      *
      * @param int $id the image
      *
@@ -368,7 +410,33 @@ final class RouteImages extends FOGBase
                 );
             }
         }
+        if (property_exists($given, 'deleteData') && !is_bool($given->deleteData)) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                'imageengine.bad_request',
+                _('deleteData must be true or false.')
+            );
+        }
         // As the page does (ImageManagement::changeenginePost()).
+        if ($given->deleteData ?? false) {
+            self::_assertMayDeleteData((int)$id);
+            try {
+                $job = ImageEngineJob::request((int)$id, $given->engine, $given->token);
+            } catch (\Exception $e) {
+                throw self::_refusal('imageengine', $e);
+            }
+            Audit::record(
+                ImageEngineJob::auditRow(
+                    Audit::IMAGE_ENGINE_DELETE_REQUESTED,
+                    (int)$id,
+                    (string)$Image->get('name'),
+                    $job['from'],
+                    $job['to']
+                )
+            );
+
+            return ['job' => $job];
+        }
         try {
             $body = ImageEngineChange::change((int)$id, $given->engine, $given->token);
         } catch (\Exception $e) {
@@ -384,6 +452,100 @@ final class RouteImages extends FOGBase
         );
 
         return $body;
+    }
+    /**
+     * Starts a stopped change of the engine again (#3643). It deletes files,
+     * so it asks what the start asked.
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imageEngineRetry($id)
+    {
+        $Image = self::_scopedImage($id);
+        self::_assertMayDeleteData((int)$id);
+        // As the page does (ImageManagement::retryenginePost()).
+        try {
+            $job = ImageEngineJob::retry((int)$id);
+        } catch (\Exception $e) {
+            throw self::_refusal('imageengine', $e);
+        }
+        Audit::record(
+            ImageEngineJob::auditRow(
+                Audit::IMAGE_ENGINE_DELETE_RETRIED,
+                (int)$id,
+                (string)$Image->get('name'),
+                $job['from'],
+                $job['to'],
+                $job['started']
+            )
+        );
+
+        return ['job' => $job];
+    }
+    /**
+     * Ends a change of the engine that deletes files, and keeps the engine
+     * (#3643).
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imageEngineCancel($id)
+    {
+        $Image = self::_scopedImage($id);
+        // As the page does (ImageManagement::cancelenginePost()).
+        try {
+            // Read first: the cancel removes the job, and the audit row names
+            // both engines.
+            $job = ImageEngineJob::view((int)$id);
+            if (null === $job) {
+                throw ImageEngineChange::refuse(_('The imaging engine of this image is not being changed.'));
+            }
+            $body = ImageEngineJob::cancel((int)$id);
+        } catch (\Exception $e) {
+            throw self::_refusal('imageengine', $e);
+        }
+        Audit::record(
+            ImageEngineJob::auditRow(
+                Audit::IMAGE_ENGINE_DELETE_CANCELED,
+                (int)$id,
+                (string)$Image->get('name'),
+                $job['from'],
+                $job['to'],
+                $body['deleted']
+            )
+        );
+
+        return $body;
+    }
+    /**
+     * Refuses a caller who may not delete the data of an image and change its
+     * engine. A host outside their scope that uses the image refuses too, as
+     * it does for a delete of the image.
+     *
+     * Both permissions here: the one of the route is one of the two.
+     *
+     * @param int $id the image
+     *
+     * @throws RouteProblem 403, 409, or 500 when it cannot be read
+     *
+     * @return void
+     */
+    private static function _assertMayDeleteData(int $id): void
+    {
+        try {
+            Authorization::assertPermission('image.edit');
+            Authorization::assertPermission('image.delete');
+        } catch (\Exception $e) {
+            throw RouteProblem::caught($e);
+        }
+        try {
+            Image::assertDeleteInScope([$id]);
+        } catch (\Exception $e) {
+            throw self::_refusal('imageengine', $e);
+        }
     }
     /**
      * One image, when the caller may see it. An image out of scope and a
@@ -512,8 +674,8 @@ final class RouteImages extends FOGBase
         return $body;
     }
     /**
-     * The answer for a refusal of ImageGenerations, WimImport or
-     * ImageEngineChange: its exception code is the status. A 400
+     * The answer for a refusal of ImageGenerations, WimImport,
+     * ImageEngineChange or ImageEngineJob: its exception code is the status. A 400
      * (Image::save() refusing the derived name or path, or an engine that FOG
      * does not know) stays a 400.
      *

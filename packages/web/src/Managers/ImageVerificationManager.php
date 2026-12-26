@@ -197,7 +197,7 @@ class ImageVerificationManager extends FOGManagerController
      *
      * @return int|false The rows the write changed; false when it failed.
      *                   0 on a storage node, which hands the write to the
-     *                   main server.
+     *                   main server; false when that did not accept it.
      */
     public function record(
         $imageID,
@@ -215,9 +215,10 @@ class ImageVerificationManager extends FOGManagerController
                 'node' => (int)$nodeID,
                 'values' => $values,
                 'unless' => null === $unlessRepairedAfter ? null : (string)$unlessRepairedAfter,
-            ]
+            ],
+            $answer
         )) {
-            return 0;
+            return NodeWrites::accepted($answer) ? 0 : false;
         }
         $cols = ['`ivImageID`', '`ivNodeID`'];
         $args = [(int)$imageID, (int)$nodeID];

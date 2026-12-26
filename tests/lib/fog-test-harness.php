@@ -370,6 +370,9 @@ class FogFakeDb
     /** @var FogFakePdo */
     public $pdo;
 
+    /** @var \PDO|null Raw connection for code whose contract requires PDO. */
+    public $rawConnection = null;
+
     /**
      * @var callable|null fn(string $sql, array $params): array|null
      *                    Return null to fall through to the defaults.
@@ -385,7 +388,7 @@ class FogFakeDb
 
     public function link()
     {
-        return $this->pdo;
+        return $this->rawConnection ?? $this->pdo;
     }
 
     public function query($sql, $a = [], $params = [])

@@ -188,18 +188,29 @@ class ImageSource extends FOGBase
         $rows = self::$DB->query(
             'SELECT `a`.`igaImageID` AS `iid` FROM `imageGroupAssoc` `a` '
             . 'WHERE `a`.`igaStorageGroupID` = :group '
-            . 'AND `a`.`igaStorageGroupID` = ('
-            . 'SELECT `b`.`igaStorageGroupID` FROM `imageGroupAssoc` `b` '
-            . 'WHERE `b`.`igaImageID` = `a`.`igaImageID` '
-            . 'ORDER BY (`b`.`igaNewest` >= 1) DESC, '
-            . '(`b`.`igaNewest` < 1 AND `b`.`igaPrimary` = 1) DESC, '
-            . '`b`.`igaStorageGroupID` ASC LIMIT 1) '
+            . 'AND `a`.`igaStorageGroupID` = ' . self::sourceGroupSubquery('`a`.`igaImageID`') . ' '
             . 'ORDER BY `a`.`igaImageID` ASC',
             [],
             [':group' => $groupID]
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         // PDODB answers no rows with false.
         return is_array($rows) ? array_map('intval', array_column($rows, 'iid')) : [];
+    }
+
+    /**
+     * The configured source group, correlated to a caller's image ID column.
+     *
+     * @param string $imageID SQL column expression supplied by the caller.
+     *
+     * @return string
+     */
+    public static function sourceGroupSubquery(string $imageID): string
+    {
+        return '(SELECT `b`.`igaStorageGroupID` FROM `imageGroupAssoc` `b` '
+            . 'WHERE `b`.`igaImageID` = ' . $imageID . ' '
+            . 'ORDER BY (`b`.`igaNewest` >= 1) DESC, '
+            . '(`b`.`igaNewest` < 1 AND `b`.`igaPrimary` = 1) DESC, '
+            . '`b`.`igaStorageGroupID` ASC LIMIT 1)';
     }
     /**
      * The states in which a capture is pending: queued, checked in and in

@@ -333,7 +333,8 @@ foreach (array_keys($apis) as $api) {
     $want = [
         'from' => 'partclone', 'to' => 'wim', 'allowed' => true, 'token' => $body['token'] ?? null, 'refusals' => [],
         'warnings' => [$https, $winpe],
-        'schedules' => ['Nightly lab'], 'notChecked' => ['Old node']
+        'schedules' => ['Nightly lab'], 'notChecked' => ['Old node'],
+        'hasData' => false, 'willDelete' => [], 'generations' => [], 'job' => null
     ];
     $t->check("$api, the preview: $status " . json_encode($body), 200 === $status && $want === $body && $ssh);
     $pdo->exec(
@@ -456,8 +457,8 @@ foreach (array_keys($apis) as $api) {
         }
     }
 }
-list($status, $got) = $change('v2', $good + ['deleteData' => true]);
-$t->check("v2 refuses a field that it does not know: $status " . json_encode($got), 422 === $status && ['deleteData'] === array_column($got['errors'] ?? [], 'field'));
+list($status, $got) = $change('v2', $good + ['confirmName' => 'Win11']);
+$t->check("v2 refuses a field that it does not know: $status " . json_encode($got), 422 === $status && ['confirmName'] === array_column($got['errors'] ?? [], 'field'));
 $t->check('no bad request changes a thing', $before === $world());
 
 // ----------------------------------------------- 6. the other doors stay shut
@@ -579,7 +580,7 @@ foreach (array_keys($apis) as $api) {
 
 // ------------------------------------------------------------- 9. the documents
 
-$fields = ['from', 'to', 'allowed', 'token', 'refusals', 'warnings', 'schedules', 'notChecked'];
+$fields = ['from', 'to', 'allowed', 'token', 'refusals', 'warnings', 'schedules', 'notChecked', 'hasData', 'willDelete', 'generations', 'job'];
 foreach (['unversioned' => false, 'v1' => true] as $which => $versioned) {
     $path = OpenAPI::document($versioned)['paths']['/image/{id}/engine'] ?? [];
     $properties = static function (string $verb) use ($path): array {
