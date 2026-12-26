@@ -2358,6 +2358,41 @@ $.deleteSelected = function(table, cb, opts) {
   });
 };
 /**
+ * Wire the create dialog that FOGPage::renderCreateModal() draws: #createnew
+ * opens it, and #send posts its form. After a create the dialog closes. After a
+ * refusal it stays open.
+ *
+ * @param {Function} onCreate onCreate(data), with the answer of the create
+ * @param {String}   input    field selector given to processForm, for a form
+ *                            that must only send its visible inputs
+ */
+$.registerCreateModal = function(onCreate, input) {
+  var modal = $('#createnewModal'),
+    sendBtn = $('#send');
+  modal.registerModal(Common.createModalShow, Common.createModalHide);
+  $('#createnew').on('click', function(e) {
+    e.preventDefault();
+    modal.modal('show');
+  });
+  sendBtn.on('click', function(e) {
+    e.preventDefault();
+    // One request per click; re-enabled when the request completes. Enter in
+    // a field triggers this handler on a disabled button too.
+    if (sendBtn.prop('disabled')) {
+      return;
+    }
+    sendBtn.prop('disabled', true);
+    $('#create-form').processForm(function(err, data) {
+      sendBtn.prop('disabled', false);
+      if (err) {
+        return;
+      }
+      $.hideModal(modal);
+      onCreate(data);
+    }, input);
+  });
+};
+/**
  * Wire a standard management list page.
  *
  * Nearly every top-level list (usergroup, role, group, user, module, and every
@@ -2423,11 +2458,7 @@ $.registerListPage = function(opts) {
   opts = opts || {};
   var deleteSelected = $(opts.deleteButton || '#deleteSelected'),
     withCreate = opts.createModal !== false,
-    serverSide = opts.serverSide !== false,
-    createnewBtn = $('#createnew'),
-    createnewModal = $('#createnewModal'),
-    createForm = $('#create-form'),
-    createnewSendBtn = $('#send');
+    serverSide = opts.serverSide !== false;
 
   function disableButtons(disable) {
     deleteSelected.prop('disabled', disable);
@@ -2467,34 +2498,13 @@ $.registerListPage = function(opts) {
   }
 
   if (withCreate) {
-    createnewModal.registerModal(
-      Common.createModalShow,
-      Common.createModalHide
-    );
-    createnewBtn.on('click', function(e) {
-      e.preventDefault();
-      createnewModal.modal('show');
-    });
-    createnewSendBtn.on('click', function(e) {
-      e.preventDefault();
-      // One request per click; re-enabled when the request completes.
-      if (createnewSendBtn.prop('disabled')) {
-        return;
+    $.registerCreateModal(function() {
+      table.draw(false);
+      // A grid fed by ajax holds a cache without the new row.
+      if (opts.reloadAfterCreate) {
+        table.ajax.reload(null, false);
       }
-      createnewSendBtn.prop('disabled', true);
-      createForm.processForm(function(err) {
-        createnewSendBtn.prop('disabled', false);
-        if (err) {
-          return;
-        }
-        table.draw(false);
-        $.hideModal(createnewModal);
-        // A grid fed by ajax holds a cache without the new row.
-        if (opts.reloadAfterCreate) {
-          table.ajax.reload(null, false);
-        }
-      }, opts.processTarget);
-    });
+    }, opts.processTarget);
   }
   deleteSelected.on('click', function() {
     disableButtons(true);
@@ -5091,14 +5101,15 @@ $.registerPeerOriginConfirmation = function(table) {
 // FOGPageRender::itemSwitchButtons(): set Enabled or Replicate of the items.
 //
 // A button with a question (data-confirm) asks it first. The post goes to the
-// page that shows the items. done() runs after each answer, also after a
-// refusal: some of the items can have changed.
+// page that shows the items, or to the page that the button names (data-node).
+// done() runs after each answer, also after a refusal: some of the items can
+// have changed.
 $.itemSwitch = function(btn, ids, done) {
   function send() {
     btn.prop('disabled', true);
     // The items first. PHP drops the fields over max_input_vars, and a request
     // that lost its last fields is refused, so no item is left out in silence.
-    $.apiCall('post', '../management/index.php?node=' + Common.node + '&sub=itemswitch', {
+    $.apiCall('post', '../management/index.php?node=' + (btn.attr('data-node') || Common.node) + '&sub=itemswitch', {
       items: ids,
       field: btn.attr('data-field'),
       value: btn.attr('data-value')
@@ -5117,10 +5128,11 @@ $.itemSwitch = function(btn, ids, done) {
     }
   });
 };
-// $.registerItemSwitch(table) - the item switch buttons of a list. They are
-// off while no row is selected.
-$.registerItemSwitch = function(table) {
-  var buttons = $('.btn-actionbox .item-switch');
+// $.registerItemSwitch(table, buttons) - the item switch buttons of a list. They
+// are off while no row is selected. A page with several lists passes the buttons
+// of each one.
+$.registerItemSwitch = function(table, buttons) {
+  buttons = buttons || $('.btn-actionbox .item-switch');
   if (!buttons.length) {
     return;
   }

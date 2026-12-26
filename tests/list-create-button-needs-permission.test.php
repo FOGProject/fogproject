@@ -189,6 +189,18 @@ foreach (
         );
     }
 }
+// A page with no delete sub: an item is deleted from its own page (#3844).
+FogTestHarness::setStatic('Authorization', '_registry', null);
+FogTestHarness::setStatic('Authorization', '_permCache', [3 => ['*']]);
+$GLOBALS['node'] = 'image';
+$GLOBALS['sub'] = 'list';
+$page = new ListWithOwnDelete();
+$page->deleteSub = '';
+$html = $page->process();
+$t->check(
+    'a page with no delete sub: no Delete selected and no confirm modal, with full access',
+    false === strpos($html, 'id="deleteSelected"') && false === strpos($html, 'id="deleteModal"')
+);
 // A plugin page that registers no permission: the server takes full access only.
 $t->check('an unregistered page, view only', $none === $has($draw(ListWithAddForm::class, 'noplugin', ['host.view'])));
 $t->check('an unregistered page, full access', $all === $has($draw(ListWithAddForm::class, 'noplugin', ['*'])));

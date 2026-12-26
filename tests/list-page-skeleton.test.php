@@ -64,7 +64,6 @@ function js($path)
 // Files that keep their own create wiring, with the reason. The host list
 // carries quick-task buttons in its toolbar (D13) and is decided on its own.
 $ownSkeleton = [
-    'fog.common.js' => 'defines $.registerListPage itself',
     'host/fog.host.list.js' => 'quick tasks in the toolbar, decided by D13',
 ];
 
@@ -104,6 +103,7 @@ $migrated = [
     'host/fog.host.pending.js',
     'host/fog.host.pendingMacs.js',
     'winpe/fog.winpe.list.js',
+    'syncpath/fog.syncpath.list.js',
 ];
 foreach ($migrated as $rel) {
     $src = js("$jsRoot/$rel");

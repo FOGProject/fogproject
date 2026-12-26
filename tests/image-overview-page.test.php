@@ -91,6 +91,12 @@ $t->check(
     false === strpos($db->sql[0], 'imageID` IN')
 );
 $db->reset();
+ImageManagement::overviewImages('', null, '`images`.`imageID` IN (3)');
+$t->check(
+    'an image scope from a plugin bounds the list',
+    1 === substr_count($db->sql[0], 'AND (`images`.`imageID` IN (3))')
+);
+$db->reset();
 ImageManagement::overviewImages('50%_a!');
 $t->check(
     'the search is bound and its wildcards escaped',

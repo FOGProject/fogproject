@@ -1,8 +1,11 @@
 /**
  * The Storage Sync list (#2322): the built-in items and the items an
- * administrator added (#2336). The grid does not select, so there is no
- * delete selected. An item is created from the menu and deleted from its
- * own page.
+ * administrator added (#2336). Add creates an item. There is no delete
+ * selected: an item is deleted from its own page.
+ *
+ * The buttons of each table set Enabled and Replicate of the selected items
+ * (#3844). They post to the page of the items, so the page draws them only for
+ * a user who may edit the items.
  */
 (function($) {
     var yes = '<span class="badge text-bg-success"><i class="fas fa-circle-check"></i></span>',
@@ -17,7 +20,12 @@
         };
     }
 
-    $('#dataTable').registerTable(null, {
+    // The switches of one table. The page names the kind on each button.
+    function registerSwitches(table, kind) {
+        $.registerItemSwitch(table, $('.item-switch[data-node="' + kind + '"]'));
+    }
+
+    registerSwitches($.registerListPage({
         order: [
             [0, 'asc']
         ],
@@ -37,21 +45,14 @@
             {render: flag('toReplicate'), targets: 4},
             // Built by the page, not a column of the table.
             {orderable: false, targets: [2, 5, 6]}
-        ],
-        processing: true,
-        serverSide: true,
-        ajax: {
-            url: '../management/index.php?node=' + Common.node + '&sub=list',
-            type: 'post'
-        }
-    });
+        ]
+    }), 'syncpath');
 
     // The Snapins card (#2336) and the Images card (#2336 step 5): the items
-    // the service copies since #2386. Read-only, so no select. The page
-    // renders each card only for a user who holds snapin.view or image.view.
-    // Each table has its own id, so its saved layout is its own and not the
-    // sync items grid's.
-    function itemTable(selector, fileField, sub, withNewest) {
+    // the service copies since #2386. The page renders each card only for a
+    // user who holds snapin.view or image.view. Each table has its own id, so
+    // its saved layout is its own and not the sync items grid's.
+    function itemTable(kind, selector, fileField, sub, withNewest) {
         if (!$(selector).length) {
             return;
         }
@@ -68,7 +69,7 @@
         if (withNewest) {
             columns.push({data: 'newestgroup'});
         }
-        $(selector).registerTable(null, {
+        registerSwitches($(selector).registerTable(null, {
             order: [
                 [0, 'asc']
             ],
@@ -88,8 +89,8 @@
                     '&sub=' + sub,
                 type: 'post'
             }
-        });
+        }), kind);
     }
-    itemTable('#syncpath-snapins', 'file', 'getSnapinList', false);
-    itemTable('#syncpath-images', 'path', 'getImageList', true);
+    itemTable('snapin', '#syncpath-snapins', 'file', 'getSnapinList', false);
+    itemTable('image', '#syncpath-images', 'path', 'getImageList', true);
 })(jQuery);
