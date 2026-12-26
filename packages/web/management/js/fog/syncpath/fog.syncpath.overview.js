@@ -14,11 +14,13 @@
  * Groups tab sends it. A new sync item goes to node=syncpath&sub=add.
  *
  * The service records a state once for each cycle, so the pane refreshes every
- * 10 minutes. A faster poll would only add load.
+ * 10 minutes. A faster poll would only add load. While a Sync now of the shown
+ * item runs (#3848), the pane refreshes every 5 seconds.
  */
 (function($) {
     var ROOT = '#syncpath-overview',
         PANE_POLL_MS = 600000,
+        SYNC_NOW_POLL_MS = 5000,
         GROUP = '#syncpath-overview-filter-group',
         NODE = '#syncpath-overview-filter-storagenode',
         // The badge of each state. A copy that has started is not a problem.
@@ -30,7 +32,21 @@
             offline: 'text-bg-danger',
             failed: 'text-bg-danger',
             refused: 'text-bg-warning'
-        };
+        },
+        // The badge of each state of a Sync now.
+        SYNC_NOW_CLASS = {
+            waiting: 'text-bg-secondary',
+            copying: 'text-bg-info',
+            checking: 'text-bg-info',
+            done: 'text-bg-success',
+            failed: 'text-bg-danger'
+        },
+        // The request of the pane that runs now.
+        paneRequest = null,
+        // The data that the pane shows.
+        shown = null,
+        // A Sync now of the shown item runs, as far as this page knows.
+        syncNowRuns = false;
 
     // ---------------------------------------------------------------
     // FILTERS: a node belongs to one group.
@@ -69,6 +85,39 @@
     // ---------------------------------------------------------------
     // SUMMARY PANE
 
+    // Puts the values in the places %s, %1$s and %2$s of a text, in one pass:
+    // a name can hold such a place, or "$&".
+    function fill(text, first, second) {
+        return String(text || '').replace(/%(?:([12])\$)?s/g, function(place, n) {
+            return n === '2' ? second : first;
+        });
+    }
+
+    // The last Sync now of a node. mayStart: this user can start one now.
+    function syncNowCell(row, i18n, mayStart) {
+        var last = row.syncNow;
+        if (!last) {
+            return '';
+        }
+        var lines = [
+            last.state === 'waiting' ? fill(i18n.waitsFor, last.source) : '',
+            last.message,
+            last.lastSign ? fill(i18n.lastSign, last.lastSign) : ''
+        ];
+        return '<span class="badge ' + (SYNC_NOW_CLASS[last.state] || 'text-bg-secondary')
+            + '">' + $.escapeHtml((i18n.syncNow || {})[last.state] || last.state) + '</span> '
+            + '<span class="small text-muted">'
+            + $.escapeHtml([last.time, last.by].filter(Boolean).join(' · ')) + '</span>'
+            + $.map(lines.filter(Boolean), function(line) {
+                return '<div class="small">' + $.escapeHtml(line) + '</div>';
+            }).join('')
+            + (last.state === 'failed' && mayStart
+                ? '<button type="button" class="btn btn-secondary btn-sm mt-1'
+                    + ' syncpath-syncnow-again" data-node="' + (parseInt(row.id, 10) || 0)
+                    + '">' + $.escapeHtml(i18n.tryAgain) + '</button>'
+                : '');
+    }
+
     function stateCell(row, i18n) {
         if (!row.state) {
             return '<span class="text-muted">'
@@ -101,11 +150,14 @@
                     ? integrityCell(r)
                     : stateCell(r, i18n) + '</td><td>'
                         + $.escapeHtml(r.lastCheck) + '</td><td>'
-                        + $.escapeHtml(r.message))
+                        + $.escapeHtml(r.message)
+                        + (i18n.syncNow
+                            ? '</td><td>' + syncNowCell(r, i18n, !!d.plan)
+                            : ''))
                 + '</td></tr>';
         });
         if (rows === '') {
-            rows = '<tr><td colspan="' + (isImage ? 4 : 6) + '" class="text-muted">'
+            rows = '<tr><td colspan="' + (isImage ? 4 : (i18n.syncNow ? 7 : 6)) + '" class="text-muted">'
                 + $.escapeHtml(i18n.noRows || '') + '</td></tr>';
         }
         $('#syncpath-overview-nodes tbody').html(rows);
@@ -161,29 +213,77 @@
         );
         $.fogOverview.setTile('syncpath-overview-tile-lastcopy', d.lastCopy || '—');
         renderNodes(d, i18n, false);
+        $('#syncpath-overview-syncnow').prop('disabled', !d.plan);
     }
 
     function loadSyncOverview() {
         // doPageLoad() clears the interval, but a request in flight can land
-        // after the page is gone. Poll only the item whose pane is shown.
+        // after the page is gone. Poll only the item whose pane is shown, and
+        // never while a request runs.
         var card = document.querySelector('#syncpath-overview-card');
-        if (!card) {
+        if (!card || paneRequest) {
             return;
         }
         var id = parseInt(card.getAttribute('data-item-id'), 10),
             kind = overview.selectedKind() || card.getAttribute('data-kind');
-        $.ajax({
+        paneRequest = $.ajax({
             url: '../management/index.php?node=syncpath&sub=getOverview',
             data: $.extend({item: id, kind: kind}, overview.filters()),
             dataType: 'json',
-            success: function(d) {
+            // Without it, one request that hangs would stop the poll.
+            timeout: 30000,
+            // No complete option: it would take the place of the one in
+            // $.ajaxSetup, which takes the request out of $.xhrPool.
+            success: function(d, status, xhr) {
+                endPaneRequest(xhr);
                 // Dropped when the user has moved to another item.
                 if (id === overview.selectedId()
-                    && kind === (overview.selectedKind() || card.getAttribute('data-kind'))) {
-                    renderSyncOverview(d);
+                    && kind === (overview.selectedKind() || card.getAttribute('data-kind'))
+                    && document.contains(card)) {
+                    syncNowRuns = !!d.active;
+                    // The same answer is not drawn again, so a poll does not
+                    // take the focus from a button in the table.
+                    if (JSON.stringify(d) !== JSON.stringify(shown)) {
+                        shown = d;
+                        renderSyncOverview(d);
+                    }
+                    showNewPlan(id);
+                }
+            },
+            error: function(xhr) {
+                endPaneRequest(xhr);
+                // A refusal (no permission, no session) comes again each time.
+                // A network or server error can pass, so the fast poll goes on.
+                if (xhr.status > 0 && xhr.status < 500) {
+                    syncNowRuns = false;
+                }
+                // The item is gone, so the list is old and the poll must end.
+                if (xhr.status === 404 && document.contains(card)) {
+                    overview.reload();
                 }
             }
         });
+    }
+
+    // Not when a newer request took the place of this one.
+    function endPaneRequest(xhr) {
+        if (xhr === paneRequest) {
+            paneRequest = null;
+        }
+    }
+
+    // For a request whose answer can be older than what the user knows now.
+    function dropPaneRequest() {
+        var old = paneRequest;
+        paneRequest = null;
+        if (old) {
+            old.abort();
+        }
+    }
+
+    function reloadSyncOverview() {
+        dropPaneRequest();
+        loadSyncOverview();
     }
 
     // The list, the search, the filters, the selection and the pane load are
@@ -191,12 +291,19 @@
     var overview = $.fogOverview({
         root: ROOT,
         onPane: function() {
-            loadSyncOverview();
+            shown = null;
+            syncNowRuns = false;
+            reloadSyncOverview();
         }
     });
     fitNodes();
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(loadSyncOverview, PANE_POLL_MS);
+    setInterval(function() {
+        if (syncNowRuns) {
+            loadSyncOverview();
+        }
+    }, SYNC_NOW_POLL_MS);
 
     // ---------------------------------------------------------------
     // CHANGES (#3844)
@@ -362,6 +469,181 @@
             );
         });
     }
+
+    // ---------------------------------------------------------------
+    // SYNC NOW (#3848)
+
+    var syncModal = $('#syncpath-syncnow-modal'),
+        syncText = $('#syncpath-syncnow').data('i18n') || {},
+        syncBody = $('#syncpath-syncnow-nodes tbody'),
+        syncAll = $('#syncpath-syncnow-all'),
+        syncError = $('#syncpath-syncnow-error'),
+        syncStart = $('#syncpath-syncnow-start'),
+        // The item and the plan that the dialog shows. Start sends these, not
+        // a newer plan that the user did not see.
+        syncItem = 0,
+        syncPlan = null,
+        syncSending = false,
+        // The server refused the plan. The next one is shown.
+        syncStale = false,
+        // Counts the times the dialog opened, as addTurn does.
+        syncTurn = 0;
+
+    // The nodes with a check mark, from the plan.
+    function chosenNodes() {
+        var ids = syncBody.find('input:checked').map(function() {
+            return parseInt(this.value, 10);
+        }).get();
+        return (syncPlan ? syncPlan.nodes : []).filter(function(node) {
+            return ids.indexOf(node.id) !== -1;
+        });
+    }
+
+    // Start, the check mark in the header, and the nodes whose source is not
+    // selected, for the nodes that are selected now.
+    function fitSyncNow() {
+        var chosen = chosenNodes(),
+            boxes = syncBody.find('input'),
+            all = chosen.length > 0 && chosen.length === boxes.length;
+        syncAll.prop('checked', all)
+            .prop('indeterminate', chosen.length > 0 && !all)
+            .prop('disabled', !boxes.length);
+        syncStart.prop('disabled', syncSending || !chosen.length);
+        $('#syncpath-syncnow-follows').html($.map(
+            chosen.filter(function(node) {
+                return !chosen.some(function(other) {
+                    return other.ids.indexOf(node.source) !== -1;
+                });
+            }),
+            function(node) {
+                return '<li>' + $.escapeHtml(
+                    fill(syncText.follows, node.name, node.sourceName)
+                ) + '</li>';
+            }
+        ).join(''));
+    }
+
+    // nodeID: the node that is selected at the start, 0 for none.
+    function drawSyncNow(id, plan, nodeID) {
+        var i18n = $('#syncpath-overview-card').data('i18n') || {},
+            rows = $.map(plan.nodes, function(node) {
+                return '<tr><td><input type="checkbox" class="form-check-input" value="'
+                    + (parseInt(node.id, 10) || 0) + '" aria-label="'
+                    + $.escapeHtml(fill(syncText.selectOne, node.name)) + '"'
+                    + (node.ids.indexOf(nodeID) !== -1 ? ' checked' : '') + '></td><td>'
+                    + $.escapeHtml(node.name) + '</td><td>'
+                    + $.escapeHtml(node.group) + '</td><td>'
+                    + $.escapeHtml(node.sourceName) + '</td><td>'
+                    + stateCell(node, i18n) + '</td></tr>';
+            }).join('');
+        syncItem = id;
+        syncPlan = plan;
+        $('#syncpath-syncnow-name').text(plan.name);
+        $('#syncpath-syncnow-path').text(plan.path);
+        syncBody.html(rows || '<tr><td colspan="5" class="text-muted">'
+            + $.escapeHtml(syncText.noNodes) + '</td></tr>');
+        $('#syncpath-syncnow-refused').prop('hidden', !plan.refused.length)
+            .find('ul').html($.map(plan.refused, function(node) {
+                return '<li>' + $.escapeHtml(node.name) + ': '
+                    + $.escapeHtml(node.reason) + '</li>';
+            }).join(''));
+        $('#syncpath-syncnow-replicate').prop('hidden', !plan.replicate);
+        fitSyncNow();
+    }
+
+    // After a refusal of the server: the dialog loads again, with no node
+    // selected. The reason stays in it.
+    function showNewPlan(id) {
+        if (syncStale && id === syncItem && shown.plan) {
+            syncStale = false;
+            drawSyncNow(id, shown.plan, 0);
+        }
+    }
+
+    function openSyncNow(nodeID) {
+        var card = document.querySelector('#syncpath-overview-card');
+        if (!card || !shown || !shown.plan) {
+            return;
+        }
+        syncTurn++;
+        syncSending = false;
+        syncStale = false;
+        syncError.text('');
+        drawSyncNow(
+            parseInt(card.getAttribute('data-item-id'), 10),
+            shown.plan,
+            nodeID
+        );
+        syncModal.modal('show');
+    }
+
+    // Delegated: both buttons are in the pane. The server draws them only for
+    // a user who can start a Sync now, and so the dialog.
+    $(ROOT).on('click', '#syncpath-overview-syncnow', function(e) {
+        e.preventDefault();
+        openSyncNow(0);
+    });
+    $(ROOT).on('click', '.syncpath-syncnow-again', function(e) {
+        e.preventDefault();
+        openSyncNow(parseInt($(this).attr('data-node'), 10));
+    });
+    syncBody.on('change', 'input', fitSyncNow);
+    syncAll.on('change', function() {
+        syncBody.find('input').prop('checked', this.checked);
+        fitSyncNow();
+    });
+    // fitSyncNow() turns Start off with no node selected and while a request
+    // runs, so a click always has something to send.
+    syncStart.on('click', function(e) {
+        e.preventDefault();
+        var turn = syncTurn,
+            nodes = {};
+        $.each(chosenNodes(), function(i, node) {
+            nodes[node.id] = node.source;
+        });
+        syncError.text('');
+        syncSending = true;
+        fitSyncNow();
+        $.apiCall(
+            'post',
+            '../management/index.php?node=syncpath&sub=syncnow',
+            {item: syncItem, path: syncPlan.path, nodes: nodes},
+            function(err, data) {
+                var current = turn === syncTurn,
+                    changed = !!err && (err.status === 409 || err.status === 404);
+                if (current) {
+                    syncSending = false;
+                }
+                if (current && err) {
+                    // The dialog stays open with the reason.
+                    syncError.text((data && data.error) || '');
+                    if (changed) {
+                        // The plan is old, so nothing of it can be sent again.
+                        syncStale = true;
+                        syncPlan = null;
+                        syncBody.empty();
+                    }
+                    fitSyncNow();
+                }
+                if (changed) {
+                    // Its answer can have the old plan.
+                    dropPaneRequest();
+                    overview.reload();
+                } else {
+                    if (!err) {
+                        if (current) {
+                            $.hideModal(syncModal);
+                        }
+                        // Not only from the reload, which can fail.
+                        syncNowRuns = true;
+                    }
+                    // After an error too: the server can have taken the
+                    // request before its answer was lost.
+                    reloadSyncOverview();
+                }
+            }
+        );
+    });
 
     var operations = $('#syncpath-operations-pane');
     if (!operations.length) {
