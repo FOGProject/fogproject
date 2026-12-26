@@ -739,6 +739,39 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * The image roots registered to one native node. A null value describes
+     * a pool that the serving node could not verify.
+     *
+     * An empty result means the node still uses its legacy-only listing.
+     * Without a local check, only the keys are used to choose the protocol.
+     *
+     * @return array<int, string|null>
+     */
+    public static function imageListingRoots(int $nodeID, bool $checkLocalMount = false): array
+    {
+        $rows = self::statement(
+            'SELECT p.snpID, p.snpPath, p.snpFilesystemUUID, p.snpEnabled, n.ngmRootPath '
+            . 'FROM nfsGroupMembers n JOIN storageNodePaths p ON p.snpNodeID = n.ngmID '
+            . 'WHERE n.ngmID = ? AND n.ngmIsExternal = 0 ORDER BY p.snpID',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        $roots = [];
+        $requiresProbe = false;
+        foreach ($rows as $row) {
+            $path = rtrim((string)$row['snpPath'], '/');
+            $uuid = (string)$row['snpFilesystemUUID'];
+            $legacy = $path === rtrim((string)$row['ngmRootPath'], '/') && '' === $uuid;
+            $enabled = 1 === (int)$row['snpEnabled'];
+            $requiresProbe = $requiresProbe || !$legacy || !$enabled;
+            $available = $checkLocalMount && $enabled && '' !== $path
+                && realpath($path) === $path && is_dir($path) && is_readable($path)
+                && ($legacy || ('' !== $uuid && self::filesystemUuid($path) === $uuid));
+            $roots[(int)$row['snpID']] = $available ? $path : null;
+        }
+        return $requiresProbe ? $roots : [];
+    }
+
+    /**
      * Resolve a task's already selected capture pool on its native node.
      *
      * @return array{path: string, ftppath: string, uuid: string}
