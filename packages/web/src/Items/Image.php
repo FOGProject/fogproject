@@ -18,6 +18,7 @@ use FOG\Base\FOGController;
 use FOG\Exception\ImageProtected;
 use FOG\Managers\HostManager;
 use FOG\Managers\RemoteImageManager;
+use FOG\Net\UploadToken;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
@@ -726,13 +727,15 @@ class Image extends FOGController
     /**
      * Refuses a capture of a protected image: it would replace the files.
      * Refuses one of an image whose folder holds the folder of another image
-     * too: that folder moves as a whole when the capture lands (#3531).
+     * too: that folder moves as a whole when the capture lands (#3531). And
+     * one that another image store needs: assertNoOtherStore().
      *
      * Host::createImagePackage() and Group::createImagePackage() call it,
      * so every way to start a capture has the check. Route calls it when an
      * edit turns a task into one.
      *
      * @throws ImageProtected code 400
+     * @throws \PDOException  when a read fails, so nothing starts
      *
      * @return void
      */
@@ -744,20 +747,26 @@ class Image extends FOGController
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
-        $inside = self::foldersInside((string)$this->get('path'), (int)$this->get('id'));
-        if (!$inside) {
+        $path = (string)$this->get('path');
+        // No such image: the other checks of the caller answer that.
+        if ('' === $path) {
             return;
         }
-        // Only the places where a capture of this image can land. A plugin can
-        // still send it to another group, so TaskQueue::checkout() asks again.
+        $inside = self::foldersInside($path, (int)$this->get('id'));
+        // Only the places where a capture of this image can land: the site of
+        // the host picks one of them (BootMenuBase::captureSiteMaster()). A
+        // plugin can still send it to another group, so TaskQueue::checkout()
+        // asks again.
         $groups = (array)$this->get('storagegroups') ?: [$this->getStorageGroup()->get('id')];
         $masters = self::$DB->link()->prepare(
-            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath` FROM `nfsGroupMembers`'
+            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath`, `ngmMemberName` FROM `nfsGroupMembers`'
             . " WHERE `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' AND FIND_IN_SET(`ngmGroupID`, ?)"
         );
         $masters->execute([implode(',', $groups)]);
-        foreach ($masters->fetchAll(\PDO::FETCH_NUM) as list($group, $ip, $root)) {
-            foreach (StorageNode::itemsAt('image', (int)$group, (string)$ip, (string)$root) as $row) {
+        foreach ($masters->fetchAll(\PDO::FETCH_NUM) as list($group, $ip, $root, $node)) {
+            $this->assertNoOtherStore((int)$group, (string)$ip, (string)$root, (string)$node);
+            $here = $inside ? StorageNode::itemsAt('image', (int)$group, (string)$ip, (string)$root) : [];
+            foreach ($here as $row) {
                 if (isset($inside[$row['id']])) {
                     throw new ImageProtected(
                         sprintf(
@@ -770,6 +779,43 @@ class Image extends FOGController
                 }
             }
         }
+    }
+    /**
+     * Refuses a capture into a folder that the image store of another storage
+     * node record of the same machine needs (#3890): the store itself, a
+     * folder around it, or a folder in it that something there uses.
+     *
+     * The image paths do not show this. Each is relative to its own store, and
+     * one store can be in another. So folderUsedAt() compares full folders.
+     *
+     * @param int    $groupId the group of the node that the capture lands on
+     * @param string $ip      the address of that node
+     * @param string $path    its image path (ftppath)
+     * @param string $node    its name
+     *
+     * @throws ImageProtected code 400, also when FOG cannot tell whether two
+     *                        records are one machine
+     * @throws \PDOException  when a read fails, so the caller refuses
+     *
+     * @return void
+     */
+    public function assertNoOtherStore(int $groupId, string $ip, string $path, string $node): void
+    {
+        $other = self::folderUsedAt((string)$this->get('path'), $groupId, $ip, $path, false, (int)$this->get('id'));
+        if (null === $other) {
+            return;
+        }
+        throw new ImageProtected(
+            sprintf(
+                0 === $other['id']
+                    ? _('The folder of image %1$s is, holds or is part of the image store of storage node %2$s, so a capture of %1$s would remove files that this store needs. Change the image path of %1$s to a folder of its own.')
+                    : _('The folder of image %1$s is, or contains, the folder of image %2$s in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own.'),
+                $this->get('name'),
+                // No name: the store of the node that was asked about.
+                '' === $other['name'] ? $node : $other['name']
+            ),
+            HTTPResponseCodes::HTTP_BAD_REQUEST
+        );
     }
     /**
      * The images whose folder is inside a folder, on any storage group.
@@ -803,6 +849,34 @@ class Image extends FOGController
                 'name' => (string)$name,
                 'below' => implode('/', array_slice($parts, substr_count($outer, '/') + 1))
             ];
+        }
+        return $inside;
+    }
+    /**
+     * The same for a folder on a node, in every image store around it (#3890):
+     * one folder has another image path in each of them. The machine of a store
+     * does not count, so the caller looks on the disk for the folders.
+     *
+     * @param string $folder  the full path of the folder
+     * @param int    $imageID the image that has that folder
+     *
+     * @throws \Exception when the read fails, so the caller refuses
+     *
+     * @return array a list of what foldersInside() gives for each image
+     */
+    public static function foldersInsideStores(string $folder, int $imageID): array
+    {
+        $full = StorageNode::plainPath($folder);
+        $stores = self::$DB->link()->query(
+            'SELECT `ngmFTPPath` FROM `nfsGroupMembers` UNION SELECT `ngmRootPath` FROM `nfsGroupMembers`'
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        $inside = [];
+        foreach ($stores as $store) {
+            $store = StorageNode::plainPath((string)$store);
+            if ('' === $store || 0 === strpos($full, $store . '/')) {
+                $below = ltrim(substr($full, strlen($store)), '/');
+                $inside = array_merge($inside, self::foldersInside($below, $imageID));
+            }
         }
         return $inside;
     }
@@ -916,7 +990,8 @@ class Image extends FOGController
      * Finds an image that uses a folder at a node's location, or a folder
      * in it.
      *
-     * FOGFileDeleter asks this before it deletes an image folder on a node.
+     * FOGFileDeleter asks this before it deletes an image folder on a node, and
+     * assertNoOtherStore() before a capture replaces one.
      * It compares full paths with the image path and the FTP path of every node
      * record of the same machine (StorageNode::sameMachine()), disabled ones
      * too, because one store can be in another (#3882). A folder that is a
@@ -929,27 +1004,45 @@ class Image extends FOGController
      * for as long as it is there, whatever its path is now. A name with no ID
      * goes by the path.
      *
-     * @param string $folder  the folder the delete would remove
-     * @param int    $groupId the node's group
-     * @param string $ip      the node's address
-     * @param string $path    the node's image path (ftppath)
-     * @param bool   $kept    false to ask only for the folders themselves,
-     *                        not for the copies kept beside them
+     * For a capture ($exceptImageID) the captured image does not count. Nor
+     * does an image of a record with the same path as the node: two images may
+     * share one folder there, and TaskQueue::checkout() looks on the disk for
+     * one that is inside. In another store, what _storeUses() finds counts too.
      *
-     * @throws \Exception when the read fails, or when nobody can tell whether a
-     *                    record that needs the folder is the same machine, so
-     *                    the caller refuses
+     * The folder is compared under the FTP path and under the root path of its
+     * node, because the two can differ for one store.
+     *
+     * Limits: it compares text, so a store behind a symbolic link is not found.
+     * And an image that is not in the group of a store can have its files there.
+     * When that is this same folder, nothing says whose files are in it.
+     *
+     * @param string $folder        the folder that would be removed or replaced
+     * @param int    $groupId       the node's group
+     * @param string $ip            the node's address
+     * @param string $path          the node's image path (ftppath)
+     * @param bool   $kept          false to ask only for the folders
+     *                              themselves, not for the copies kept beside
+     *                              them
+     * @param int    $exceptImageID the image that a capture would replace: the
+     *                              rules for a capture above hold. 0 for a
+     *                              delete
+     *
+     * @throws \PDOException  when the read fails, so the caller refuses
+     * @throws ImageProtected when nobody can tell whether a record that needs
+     *                        the folder is the same machine, so the caller
+     *                        refuses
      *
      * @return array|null ['id' => int, 'name' => string] of an image that uses
-     *                    it; for a store, ID 0 and the name of its node; or
-     *                    null
+     *                    it; for a store, ID 0 and the name of its node, ''
+     *                    for the node of the caller; or null
      */
     public static function folderUsedAt(
         string $folder,
         int $groupId,
         string $ip,
         string $path,
-        bool $kept = true
+        bool $kept = true,
+        int $exceptImageID = 0
     ): ?array {
         $folder = StorageNode::plainPath($folder);
         $copy = $kept ? self::keptName($folder, (string)substr($folder, 0, (int)strripos($folder, self::ASIDE))) : null;
@@ -961,38 +1054,52 @@ class Image extends FOGController
                 return ['id' => $copy['image'], 'name' => (string)$name];
             }
         }
-        $rows = self::$DB->link()->query(
+        $rows = self::$DB->link()->prepare(
             'SELECT COALESCE(`igaStorageGroupID`, (SELECT MIN(`ngID`) FROM `nfsGroups`)), `imageID`, `imageName`, `imagePath`'
-            . ' FROM `images` LEFT JOIN `imageGroupAssoc` ON `igaImageID` = `imageID` ORDER BY `imageID`'
-        )->fetchAll(\PDO::FETCH_NUM);
+            . ' FROM `images` LEFT JOIN `imageGroupAssoc` ON `igaImageID` = `imageID` WHERE `imageID` <> ? ORDER BY `imageID`'
+        );
+        $rows->execute([$exceptImageID]);
         $images = [];
-        foreach ($rows as list($group, $id, $name, $imagePath)) {
+        foreach ($rows->fetchAll(\PDO::FETCH_NUM) as list($group, $id, $name, $imagePath)) {
             $images[(int)$group][] = [(int)$id, (string)$name, StorageNode::plainPath((string)$imagePath)];
         }
         $nodes = self::$DB->link()->query(
-            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath`, `ngmMemberName` FROM `nfsGroupMembers`'
-            . ' UNION SELECT `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmMemberName` FROM `nfsGroupMembers`'
+            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath`, `ngmMemberName`, `ngmRootPath` FROM `nfsGroupMembers`'
+            . ' UNION SELECT `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmMemberName`, `ngmFTPPath` FROM `nfsGroupMembers`'
         )->fetchAll(\PDO::FETCH_NUM);
         // First the node of the caller: its answer needs no name lookup, and it
         // counts when its record is gone by now.
-        array_unshift($nodes, [$groupId, $ip, $path, '']);
-        $full = ltrim(StorageNode::plainPath($path) . '/' . $folder, '/');
+        array_unshift($nodes, [$groupId, $ip, $path, '', '']);
+        // The names of the caller's store, and of the folder in each. An FTP
+        // server that shows its users another root gives a store two names.
+        $own = StorageNode::plainPath($path);
+        $fulls = [$own => trim($own . '/' . $folder, '/')];
+        foreach ($nodes as list($group, $host, $root, , $also)) {
+            if ((int)$group === $groupId && (string)$host === $ip && '' !== trim((string)$also)
+                && StorageNode::plainPath((string)$root) === $own
+            ) {
+                $name = StorageNode::plainPath((string)$also);
+                $fulls[$name] = trim($name . '/' . $folder, '/');
+            }
+        }
+        $capture = $exceptImageID > 0;
         $unknown = null;
         foreach ($nodes as list($group, $host, $root, $nodeName)) {
             $store = StorageNode::plainPath((string)$root);
             $usedBy = null;
-            if (0 === strpos($store . '/', $full . '/')) {
-                $usedBy = ['id' => 0, 'name' => (string)$nodeName];
-            } elseif ('' === $store || 0 === strpos($full, $store . '/')) {
-                $below = ltrim(substr($full, strlen($store)), '/');
-                foreach ($images[(int)$group] ?? [] as list($id, $name, $imagePath)) {
-                    if (0 === strpos($imagePath . '/', $below . '/')
-                        || ($copy && $copy['image'] < 1 && null !== self::keptName($below, $imagePath))
-                    ) {
-                        $usedBy = ['id' => $id, 'name' => $name];
-                        break;
-                    }
-                }
+            foreach ($fulls as $name => $full) {
+                // PHP makes an integer of a key such as '2024'.
+                $usedBy = $usedBy ?? self::_neededIn(
+                    $store,
+                    $full,
+                    (string)$name,
+                    $capture,
+                    $capture && isset($fulls[$store]),
+                    (int)$group,
+                    (string)$nodeName,
+                    $images[(int)$group] ?? [],
+                    $copy
+                );
             }
             // Only now, because a name that does not resolve can take seconds.
             $same = $usedBy ? StorageNode::sameMachine($ip, (string)$host) : false;
@@ -1002,14 +1109,107 @@ class Image extends FOGController
             $unknown = $unknown ?? (null === $same ? [$ip, (string)$host, (string)$nodeName] : null);
         }
         if ($unknown) {
-            throw new \Exception(
+            throw new ImageProtected(
                 vsprintf(
                     _('FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine: one of them does not resolve, or one has only IPv4 and the other only IPv6. Correct the address, add the missing address to the storage node, or delete the storage node if it is gone.'),
                     $unknown
-                )
+                ),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
         return null;
+    }
+    /**
+     * What needs a folder in one image store, for folderUsedAt(). All paths
+     * are full, from StorageNode::plainPath().
+     *
+     * @param string     $store     the image store
+     * @param string     $full      the folder
+     * @param string     $own       the store that the folder is in
+     * @param bool       $capture   true for a capture
+     * @param bool       $sameStore true to ask only whether the folder is, or
+     *                              holds, the store
+     * @param int        $groupId   the group of the store's node
+     * @param string     $nodeName  the name of the store's node
+     * @param array      $images    [id, name, path] of each image of the group
+     * @param array|null $copy      what keptName() reads in the folder
+     *
+     * @throws \PDOException when the read fails, so the caller refuses
+     *
+     * @return array|null as folderUsedAt()
+     */
+    private static function _neededIn(
+        string $store,
+        string $full,
+        string $own,
+        bool $capture,
+        bool $sameStore,
+        int $groupId,
+        string $nodeName,
+        array $images,
+        ?array $copy
+    ): ?array {
+        if (0 === strpos($store . '/', $full . '/')) {
+            return ['id' => 0, 'name' => $nodeName];
+        }
+        if ($sameStore || ('' !== $store && 0 !== strpos($full, $store . '/'))) {
+            return null;
+        }
+        $below = ltrim(substr($full, strlen($store)), '/');
+        foreach ($images as list($id, $name, $imagePath)) {
+            if (0 === strpos($imagePath . '/', $below . '/')
+                || ($copy && $copy['image'] < 1 && null !== self::keptName($below, $imagePath))
+            ) {
+                return ['id' => $id, 'name' => $name];
+            }
+        }
+        if (!$capture) {
+            return null;
+        }
+        $isInside = '' === $store || 0 === strpos($own, $store . '/');
+        $ownBelow = $isInside ? ltrim(substr($own, strlen($store)), '/') : '';
+        return self::_storeUses($below, $groupId, $ownBelow) ? ['id' => 0, 'name' => $nodeName] : null;
+    }
+    /**
+     * Whether a folder in an image store is, holds or lies in one that the
+     * store uses for more than an image (#3890): a folder of FOG itself, such
+     * as the captures in progress, or a sync item of the storage group. The
+     * snapin and SSL folders of a node do not count, as in save().
+     *
+     * A folder that holds the captured node's own store does not count, for
+     * example a store /images/dev beside the store /images. What is in that
+     * store is its own, and a refusal would stop every capture into it.
+     *
+     * @param string $below    the folder in the store, from plainPath()
+     * @param int    $groupId  the group of the store's node
+     * @param string $ownBelow the captured node's own store in this one, or ''
+     *
+     * @throws \PDOException when the read fails, so the caller refuses
+     *
+     * @return bool
+     */
+    private static function _storeUses(string $below, int $groupId, string $ownBelow): bool
+    {
+        $items = self::$DB->link()->prepare(
+            'SELECT `spPath` FROM `syncPaths` INNER JOIN `syncPathGroupAssoc` ON `spgaSyncPathID` = `spID`'
+            . ' WHERE `spgaStorageGroupID` = ?'
+        );
+        $items->execute([$groupId]);
+        $used = array_merge(
+            self::RESERVED_FOLDERS,
+            [UploadToken::STAGING, ImageChunker::CHUNK_DIR, ImagePull::PULL_DIR],
+            $items->fetchAll(\PDO::FETCH_COLUMN)
+        );
+        foreach ($used as $folder) {
+            $folder = StorageNode::plainPath((string)$folder);
+            if ('' !== $ownBelow && 0 === strpos($ownBelow . '/', $folder . '/')) {
+                continue;
+            }
+            if (0 === strpos($below . '/', $folder . '/') || 0 === strpos($folder . '/', $below . '/')) {
+                return true;
+            }
+        }
+        return false;
     }
     /**
      * Reads the name of a copy that a capture kept beside an image (#3494):
