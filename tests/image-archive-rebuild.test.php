@@ -139,6 +139,7 @@ eval(
     . "use FOG\\Util\\ImageChunker;\n"
     . "use FOG\\Util\\StoragePaths;\n"
     . "use FOG\\Service\\ApiArchiveWrites;\n"
+    . "use FOG\\Db\\PDODB;\n"
     . "class Svc {\n"
     . "    public \$chunkIndexProc = null;\n"
     . "    public \$chunkIndexFailed = [];\n"
@@ -1764,6 +1765,40 @@ $pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 1 WHERE `snpID` = 201')
 $drive($r['restoreID']);
 $t->check('pool: and it ends when the pool is back', 'done' === arbRestoreRow($pdo, $r['restoreID'])[0]);
 
+// The database ends the last write to break a deadlock (1213).
+$poolGen(201, 57);
+$r = $request(57);
+$drive($r['restoreID'], 2);
+$pdo->exec(
+    "CREATE TRIGGER `arb_deadlock` BEFORE UPDATE ON `images` FOR EACH ROW BEGIN IF NEW.`imageID` = {$r['imageID']}"
+    . " THEN SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'arb deadlock'; END IF; END"
+);
+$states = [arbRestoreRow($pdo, $r['restoreID'])[0]];
+$drive($r['restoreID'], 1);
+$states[] = arbRestoreRow($pdo, $r['restoreID'])[0];
+$states[] = arbImageEnabled($pdo, $r['imageID']);
+$pdo->exec('DROP TRIGGER `arb_deadlock`');
+$drive($r['restoreID'], 1);
+$states[] = arbRestoreRow($pdo, $r['restoreID'])[0];
+$states[] = arbImageEnabled($pdo, $r['imageID']);
+$t->check('pool: a deadlock at the last write leaves the restore as it is, and the next pass ends it, got ' . json_encode($states),
+    ['placing', 'placing', 0, 'done', 1] === $states
+        && 1 === preg_match('/wait: (.*arb deadlock|refused)$/', (string)(array_slice($waits($pools[201]), -1)[0] ?? '')));
+// The same fault still ends a restore from the node's own folder.
+$g[58] = $mk('g58');
+$archiveGen(58, $g[58], true);
+$r = $request(58);
+$drive($r['restoreID'], 2);
+$pdo->exec(
+    "CREATE TRIGGER `arb_deadlock` BEFORE UPDATE ON `images` FOR EACH ROW BEGIN IF NEW.`imageID` = {$r['imageID']}"
+    . " THEN SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'arb deadlock'; END IF; END"
+);
+$drive($r['restoreID'], 1);
+$pdo->exec('DROP TRIGGER `arb_deadlock`');
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check("own folder: a deadlock at the last write ends the restore, as before, got " . json_encode($row),
+    ['failed', 'The database refused the result'] === [$row[0], $row[2]]);
+
 // A reason that does not go away ends the restore, with the reason.
 $other = 'The restored image has a different storage placement';
 $poolGen(201, 52);
@@ -1817,9 +1852,12 @@ $drive($bad['restoreID']);
 // A generation in the node's own folder, while the default pool is another.
 $pdo->exec('UPDATE `storageNodePaths` SET `snpDefault` = 1 WHERE `snpID` = 202');
 $r = $request(56);
-$seen =$drivePlacing($r);
-$t->check('own folder: with no pool record of it the image gets no placement, as before, got ' . json_encode($seen),
-    null === $seen && null === $placement($r['imageID']) && 'done' === arbRestoreRow($pdo, $r['restoreID'])[0]);
+$seen = $drivePlacing($r);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check('own folder: with no pool record of it the restore ends before a file is placed, got ' . json_encode($row),
+    false === $seen && 'failed' === $row[0] && 0 === strpos($row[2], 'No storage pool has the path')
+        && null === $placement($r['imageID']) && !file_exists($root . '/img7_gen56')
+        && 0 === arbImageEnabled($pdo, $r['imageID']));
 $addPool(203, $root);
 $g[47] = $mk('g47');
 $archiveGen(47, $g[47], true);

@@ -180,7 +180,8 @@ class ImageRestoreManager extends FOGManagerController
      *
      * @return void
      *
-     * @throws \RuntimeException when the image has another placement
+     * @throws \RuntimeException when the image has another placement, or needs
+     *                           a pool record that is not there
      */
     private static function _bindPlacement(int $imageID, int $nodeID, ?int $poolID): void
     {
@@ -202,7 +203,13 @@ class ImageRestoreManager extends FOGManagerController
         $placed = $placement->fetch(\PDO::FETCH_NUM);
         $placement->closeCursor();
         if (false !== $placed && ($poolID !== (int)$placed[0] || (int)$placed[1])) {
-            throw new \RuntimeException('The restored image has a different storage placement');
+            throw new \RuntimeException(_('The restored image has a different storage placement'));
+        }
+        // With no record the image would be looked for in the default pool.
+        if ($bind && null === $poolID) {
+            throw new \RuntimeException(
+                _('No storage pool has the path and the FTP path of this storage node, so deploys would look for the image in the default pool. Add the folder of the node as a storage pool, then start the restore again.')
+            );
         }
     }
     /**
@@ -298,14 +305,18 @@ class ImageRestoreManager extends FOGManagerController
     )
     {
         $db = self::$DB->link();
+        $sourceID = null;
+        if (null !== $poolID) {
+            // Read before the transaction: a plain read in it would open the
+            // snapshot before the locks. The ID is compared again below.
+            $identity = $db->prepare('SELECT `irSourceImageID` FROM `imageRestore` WHERE `irID` = ?');
+            $identity->execute([(int)$id]);
+            $sourceID = (int)$identity->fetchColumn();
+            $identity->closeCursor();
+        }
         $db->beginTransaction();
         try {
-            $sourceID = null;
-            if (null !== $poolID) {
-                $identity = $db->prepare('SELECT `irSourceImageID` FROM `imageRestore` WHERE `irID` = ?');
-                $identity->execute([(int)$id]);
-                $sourceID = (int)$identity->fetchColumn();
-                $identity->closeCursor();
+            if (null !== $sourceID) {
                 $imageIDs = [$sourceID, (int)$newImageID];
                 sort($imageIDs, SORT_NUMERIC);
                 foreach ($imageIDs as $imageID) {
@@ -328,7 +339,7 @@ class ImageRestoreManager extends FOGManagerController
                 || (null !== $nodeID && $nodeID !== (int)$from['iaNodeID'])
                 || $poolID !== (null === $from['iaPathID'] ? null : (int)$from['iaPathID'])
             ) {
-                throw new \RuntimeException('The restore placement changed');
+                throw new \RuntimeException(_('The restore placement changed'));
             }
             if (null !== $poolID) {
                 $pool = $db->prepare(
@@ -339,7 +350,7 @@ class ImageRestoreManager extends FOGManagerController
                 $available = false !== $pool->fetchColumn();
                 $pool->closeCursor();
                 if (!$available || null === $nodeID) {
-                    throw new \RuntimeException('The restore storage pool is unavailable', self::E_POOL_WAITS);
+                    throw new \RuntimeException(_('The restore storage pool is unavailable'), self::E_POOL_WAITS);
                 }
                 try {
                     StoragePaths::archiveStore($nodeID, $poolID);
@@ -369,7 +380,7 @@ class ImageRestoreManager extends FOGManagerController
             );
             $st->execute([(string)$checked, mb_substr($why, 0, 255),(int)$id]);
             if (1 !== $st->rowCount()) {
-                throw new \RuntimeException('The restore is no longer placing');
+                throw new \RuntimeException(_('The restore is no longer placing'));
             }
             $db->commit();
             // #3216: the raw UPDATE skips Image::save(). After the commit,

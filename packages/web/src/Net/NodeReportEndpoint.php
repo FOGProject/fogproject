@@ -15,6 +15,7 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Db\PDODB;
 use FOG\Items\Image;
 use FOG\Items\ImageRestore;
 use FOG\Items\StorageNode;
@@ -511,8 +512,8 @@ class NodeReportEndpoint extends FOGBase
 
     /**
      * The answer for a restore step that the main server refused: the reason,
-     * and whether the restore waits for its pool. A database fault is not told
-     * to the node.
+     * and whether the restore waits. The text of a database fault is not told
+     * to the node, only that the step can run again when the database asks so.
      *
      * @param \RuntimeException $e The refusal.
      *
@@ -521,7 +522,7 @@ class NodeReportEndpoint extends FOGBase
     private static function _restoreRefusal(\RuntimeException $e): array
     {
         if ($e instanceof \PDOException) {
-            return NodeReportOps::no('refused');
+            return NodeReportOps::no('refused') + (PDODB::askedToRestart($e) ? ['wait' => true] : []);
         }
         return NodeReportOps::no($e->getMessage()) + ['wait' => ImageRestoreManager::E_POOL_WAITS === $e->getCode()];
     }

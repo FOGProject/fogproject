@@ -2972,9 +2972,10 @@ class ImageVerify extends FOGService
     /**
      * Ends a restore whose step was refused, or lets it wait.
      *
-     * It waits, unchanged, while the main server does not answer or the pool
-     * is unavailable: the next pass tries the step again. Every other reason
-     * is final. The image stays disabled; the folder stays as its files.
+     * It waits, unchanged, while the main server does not answer. A restore
+     * from a pool also waits while the pool is unavailable, and when the
+     * database asks to run the step again. The next pass tries it. Every other
+     * reason is final. The image stays disabled; the folder stays as its files.
      *
      * @param ArchiveWrites $writes The writer.
      * @param array         $row    The restore, in the state it was read in.
@@ -2984,10 +2985,14 @@ class ImageVerify extends FOGService
      */
     private function _restoreRefused($writes, array $row, \Throwable $e): void
     {
-        if (in_array($e->getCode(), [ApiArchiveWrites::E_UNAVAILABLE, ImageRestoreManager::E_POOL_WAITS], true)) {
-            if (null !== $row['poolID']) {
-                $this->_poolWaits($row, $e->getMessage());
+        if (null === $row['poolID']) {
+            if (ApiArchiveWrites::E_UNAVAILABLE === $e->getCode()) {
+                return;
             }
+        } elseif (in_array($e->getCode(), [ApiArchiveWrites::E_UNAVAILABLE, ImageRestoreManager::E_POOL_WAITS], true)
+            || PDODB::askedToRestart($e)
+        ) {
+            $this->_poolWaits($row, $e->getMessage());
             return;
         }
         $told = $e instanceof \RuntimeException && !$e instanceof \PDOException

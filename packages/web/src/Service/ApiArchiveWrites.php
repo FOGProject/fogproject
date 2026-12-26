@@ -187,7 +187,8 @@ class ApiArchiveWrites implements ArchiveWrites
             // Nothing moved. The caller waits and the next pass tries again.
             return false;
         }
-        if (isset($result['wait'])) {
+        // A move that waits is a move that did not happen: false, below.
+        if (false === ($result['wait'] ?? null)) {
             throw self::_refusal($result);
         }
         return !empty($result['ok']) && !empty($result['changed']);
