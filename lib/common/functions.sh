@@ -4137,7 +4137,7 @@ installFOGServices() {
     for svcitem in "$servicesrc"/*; do
         chmod -R a+rx "$servicedst/$(basename "$svcitem")" >>$error_log 2>&1 || permrc=1
         while IFS= read -r -d '' svcfile; do
-            _unixLineEndings "$svcfile"
+            _unixLineEndings "$svcfile" || permrc=1
         done < <(find "$servicedst/$(basename "$svcitem")" -type f -print0 2>>$error_log)
     done
     # Traverse only, not list. $servicelogs: $apacheuser must reach its own
@@ -4148,7 +4148,7 @@ installFOGServices() {
     chmod a+x "$fogprogramdir" "$servicelogs" >>$error_log 2>&1 || permrc=1
     # Warn, never exit: this runs before updateDB, and stopping the install
     # here costs more than the three web-user daemons failing to start.
-    [[ $permrc -ne 0 ]] && echo -n "(some modes could not be set, see $error_log) "
+    [[ $permrc -ne 0 ]] && echo -n "(some modes or line endings could not be set, see $error_log) "
     errorStat 0
     # ADR 0010: FOGPluginRunner runs as the web user, so it cannot write into
     # $servicelogs, which is root's. It gets its own subdirectory instead of

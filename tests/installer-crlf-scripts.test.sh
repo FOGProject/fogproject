@@ -92,7 +92,7 @@ echo "B. the installer, on a source tree with Windows line endings"
 src="$WORK/src"
 mkdir -p "$src/bin" "$src/packages"
 cp -R "$REPO/packages/pki" "$REPO/packages/secureboot" "$REPO/packages/init.d" \
-    "$REPO/packages/systemd" "$REPO/packages/service" "$src/packages/"
+    "$REPO/packages/systemd" "$REPO/packages/service" "$REPO/packages/selinux" "$src/packages/"
 while IFS= read -r -d '' f; do crlf "$f"; done \
     < <(find "$src/packages" -type f ! -name '*.crt' -print0)
 # A binary file with CR LF inside, in a folder that the installer copies.
@@ -136,6 +136,24 @@ left=$(LC_ALL=C grep -rl $'\r' "$servicedst" | grep -v 'blob.bin$')
     || bad "installFOGServices left carriage returns in: $left"
 cmp -s ../packages/service/lib/blob.bin "$servicedst/lib/blob.bin" && ok "installFOGServices: a binary file is unchanged" \
     || bad "installFOGServices changed a binary file"
+real_unix=$(declare -f _unixLineEndings)
+_unixLineEndings() { return 1; }
+said=$(installFOGServices 2>&1)
+eval "$real_unix"
+[[ $said == *"line endings could not be set"* ]] && ok "installFOGServices: a failed conversion is reported" \
+    || bad "installFOGServices hid a failed conversion: $said"
+
+# checkmodule refuses a carriage return, so the policy source needs it too.
+# The stub keeps what the compiler was given; the module is not built.
+(
+    selinuxenabled() { return 0; }
+    semodule() { return 0; }
+    semodule_package() { return 0; }
+    checkmodule() { cp fog.te "$WORK/compiled.te"; }
+    installSELinuxModule
+) >/dev/null 2>&1
+[[ -s $WORK/compiled.te ]] && ! has_cr "$WORK/compiled.te" && ok "installSELinuxModule: the policy source" \
+    || bad "installSELinuxModule compiled carriage returns, or nothing"
 
 echo "C. \"Done\" only for a helper that can start"
 # The three helpers that sudo runs, through their real installer functions.
@@ -151,7 +169,6 @@ PKI_web_ca_cert="$WORK/zone/ca/web.pem"
 PKI_root_ca_cert="$WORK/zone/ca/root.pem"
 PKI_sb_codesign_key="$WORK/zone/key"
 PKI_sb_codesign_cert="$WORK/zone/pem"
-real_unix=$(declare -f _unixLineEndings)
 for pair in _installNodeCertSigner:fog-sign-node-cert \
     _installPkiAdminHelper:fog-pki-admin \
     _installSecureBootSigner:fog-sign-kernel; do
