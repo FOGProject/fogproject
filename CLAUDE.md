@@ -380,8 +380,8 @@ early-exit pipe rule.)
 
 ### CI runs the tests in parts
 
-In a pull request and in the merge queue, `tests (PHP 7.4)` is two machines
-and each schema leg is four. A part is `FOG_TEST_PART=<part>/<parts> sh
+In a pull request and in the merge queue, `tests (PHP 7.4)` is two machines,
+`schema on mariadb:10.5` is five, and each other schema leg is four. A part is `FOG_TEST_PART=<part>/<parts> sh
 tests/run-all.sh`, and every test is in exactly one part
 (`tests/run-all-parts.test.sh`). `tests (PHP 7.4)` itself only reports: it fails
 unless every part succeeded. The nightly and the stable release gate run the

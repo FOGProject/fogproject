@@ -164,8 +164,7 @@ class McEndsManager extends MulticastManager
      */
     private static function _waitForSenders()
     {
-        $until = microtime(true) + 1;
-        do {
+        for ($until = microtime(true) + 1; microtime(true) < $until; usleep(10000)) {
             $live = 0;
             foreach (glob('/proc/[0-9]*/stat') ?: [] as $file) {
                 // "pid (name) state parent ...": the name can hold a space.
@@ -173,7 +172,10 @@ class McEndsManager extends MulticastManager
                 $rest = explode(' ', (string)substr($stat, (int)strrpos($stat, ')') + 2));
                 $live += 'Z' !== $rest[0] && getmypid() === (int)($rest[1] ?? 0) ? 1 : 0;
             }
-        } while ($live > 0 && microtime(true) < $until && null === usleep(10000));
+            if (0 === $live) {
+                return;
+            }
+        }
     }
 
     /**
