@@ -98,7 +98,7 @@ $pdo->exec(
     . " `ngmRootPath`, `ngmFTPPath`, `ngmSnapinPath`, `ngmHostname`, `ngmUser`, `ngmPass`, `ngmKey`) VALUES"
     . " (1, 'n1', 1, '1', '1', '/images', '/images', '" . $tmp . "/snapins', '127.0.0.1', 'u1', 'ngmpass-1', 'ngmkey-1'),"
     . " (2, 'n2', 1, '0', '1', '/images', '/images', '" . $tmp . "/snapins', '127.0.0.2', 'u2', 'ngmpass-2', 'ngmkey-2'),"
-    . " (3, 'n3', 2, '1', '1', '/images', '/images', '" . $tmp . "/snapins', '127.0.0.3', 'u3', 'ngmpass-3', 'ngmkey-3')"
+    . " (3, 'n3', 2, '1', '1', '/images', '/images', '" . $tmp . "/snapins', '10.9.0.3', 'u3', 'ngmpass-3', 'ngmkey-3')"
 );
 nodeReportRigImage($pdo, 10);
 $pdo->exec("INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (10, 1, 1), (10, 2, 0)");
@@ -394,6 +394,26 @@ $probe('storage node row by id', function () {
 $probe('storage node object', function () {
     new \FOG\Items\StorageNode(1);
 });
+$pdo->exec(
+    "INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled)"
+    . " VALUES (101, 2, '/extra-images', '/ftp-extra-images', 1)"
+);
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (10, 2, 101)');
+$t->check('a restricted site node reads its explicit image root and distinct alias',
+    ['path' => '/extra-images', 'ftppath' => '/ftp-extra-images'] === \FOG\Util\StoragePaths::resolve(
+        new \FOG\Items\Image(10),
+        new \FOG\Items\StorageNode(2)
+    ));
+$t->check('the restricted account refuses the legacy pull root only on the assigned node',
+    \FOG\Util\StoragePaths::usesLegacyImageRoot(10, 1)
+    && !\FOG\Util\StoragePaths::usesLegacyImageRoot(10, 2));
+$pdo->exec('UPDATE imageOnNode SET ionMoving = 1 WHERE ionImageID = 10 AND ionNodeID = 2');
+try {
+    \FOG\Util\StoragePaths::resolve(new \FOG\Items\Image(10), new \FOG\Items\StorageNode(2));
+    $t->check('a restricted site node refuses a moving image', false);
+} catch (\RuntimeException $error) {
+    $t->check('a restricted site node refuses a moving image', strpos($error->getMessage(), 'being moved') !== false);
+}
 $probe('storage group', function () {
     \FOG\Router\Route::getList('storagegroup', []);
     $group = new \FOG\Items\StorageGroup(1);
@@ -407,6 +427,10 @@ foreach (['image', 'snapin', 'syncpath', 'host', 'task', 'tasktype', 'scheduledt
 }
 $pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`, `msImage`, `msState`) VALUES (1, 'mc', 10, 0)");
 $pdo->exec("INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskImageID`, `taskNFSMemberID`, `taskStateID`) VALUES (1, 't', 1, 10, 1, 1)");
+$pdo->exec("UPDATE `tasks` SET `taskFirmwareVerification` = 'main server evidence' WHERE `taskID` = 1");
+$t->check('the node task view masks the private firmware observation', '' === $node->query(
+    'SELECT `taskFirmwareVerification` FROM `tasks` WHERE `taskID` = 1'
+)->fetchColumn());
 $pdo->exec("INSERT INTO `multicastSessionsAssoc` (`msaID`, `msID`, `tID`) VALUES (1, 1, 1)");
 $pdo->exec("INSERT INTO `taskStates` (`tsID`, `tsName`) VALUES (1, 'Queued')");
 $pdo->exec("INSERT INTO `taskTypes` (`ttID`, `ttName`) VALUES (1, 'Deploy')");
@@ -454,6 +478,217 @@ $probe('the node views the status pages and content.php boot through', function 
     FOGBase::getSetting('FOG_WEB_ROOT');
     FOGBase::getSetting('FOG_DEFAULT_LOCALE');
 });
+
+// 3b. Recently Deleted (#3523): the archive sweep reads the saved copies of
+// deleted images, and the replicator where the files of deleted images and
+// snapins are (#3834). A node sees those rows only, and of the copy of an image
+// the archive rows, the image ID and the image path only.
+$save = $pdo->prepare(
+    'INSERT INTO `deletedObjects` (`doID`, `doType`, `doObjectID`, `doName`, `doSnapshot`, `doDeletedBy`, `doDeletedAt`,'
+    . " `doFilePath`, `doFileGroups`) VALUES (?, ?, ?, 'canary-name', ?, 77, '2026-01-02 03:04:05', 'bin/files', '[2]')"
+);
+$archived = [
+    ['iaID' => 1, 'iaImageID' => 40, 'iaGeneration' => 1, 'iaNodeID' => 1, 'iaState' => 'archived', 'iaPendingPath' => ''],
+    ['iaID' => 2, 'iaImageID' => 40, 'iaGeneration' => 2, 'iaNodeID' => 1, 'iaState' => 'pending', 'iaPendingPath' => 'pending/ü "q"-2'],
+    ['iaID' => 3, 'iaImageID' => 40, 'iaGeneration' => 3, 'iaNodeID' => 1, 'iaState' => 'deleting', 'iaPendingPath' => ''],
+    ['iaID' => 4, 'iaImageID' => 40, 'iaGeneration' => 4, 'iaNodeID' => 2, 'iaState' => 'archived', 'iaPendingPath' => ''],
+];
+$copy = static function (int $id, array $tables): string {
+    return (string)json_encode([
+        'version' => 1,
+        'root' => ['table' => 'images', 'row' => [
+            'imageID' => $id, 'imageName' => 'canary-image', 'imagePath' => 'bin/ü' . $id, 'imageCreateBy' => 'canary-person'
+        ]],
+        'tables' => $tables + ['contentTransfers' => [['ctTokenHash' => 'canary-hash']]],
+        'affected' => [['table' => 'hosts', 'rows' => [['id' => 1]]]],
+        'extra' => ['plugin' => ['secret' => 'canary-extra', 'imageArchive' => 'canary-nested']]
+    ]);
+};
+$save->execute([1, 'image', 40, $copy(40, ['imageArchive' => $archived])]);
+$save->execute([2, 'image', 41, $copy(41, [])]);
+$save->execute([3, 'image', 42, $copy(42, ['imageArchive' => null])]);
+$save->execute([4, 'snapin', 43, $copy(43, ['imageArchive' => $archived])]);
+foreach (['host', 'user', 'setting', 'storagenode', 'IMAGE', 'image ', 'SNAPIN', 'snapin '] as $n => $type) {
+    $save->execute([10 + $n, $type, 40, $copy(40, ['imageArchive' => $archived])]);
+}
+$binned = [];
+try {
+    foreach ($node->query('SELECT * FROM `deletedObjects` ORDER BY `doID`')->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+        $binned[(int)$r['doID']] = $r;
+    }
+} catch (\PDOException $e) {
+    $t->check('a node reads deletedObjects (' . $e->getMessage() . ')', false);
+}
+$t->check('a node sees the deleted images and snapins, and no row of another type', [1, 2, 3, 4] === array_keys($binned));
+$t->check(
+    'the view has every column of deletedObjects, in order, and the marker of its places (#3834)',
+    array_merge($pdo->query('SHOW COLUMNS FROM `deletedObjects`')->fetchAll(\PDO::FETCH_COLUMN), ['doNodePlaces'])
+        === array_keys($binned[1] ?? [])
+);
+$t->check(
+    'the names and the accounts of the entries are not readable',
+    [''] === array_values(array_unique(array_column($binned, 'doName')))
+        && [null] === array_values(array_unique(array_column($binned, 'doDeletedBy')))
+);
+// Without the groups, a node takes the lowest group for an old entry, and its
+// replicator replaces the files.
+$t->check(
+    'the place of the files is readable (#3834)',
+    ['bin/files'] === array_values(array_unique(array_column($binned, 'doFilePath')))
+        && ['[2]'] === array_values(array_unique(array_column($binned, 'doFileGroups')))
+);
+$t->check('nothing of the saved copy of a snapin is readable', '' === ($binned[4]['doSnapshot'] ?? null));
+$t->check('nothing else of a saved copy is readable', $binned && false === strpos(serialize($binned), 'canary'));
+$t->check(
+    'a saved copy holds the image ID, the image path and the archive rows',
+    ['root' => ['row' => ['imageID' => 40, 'imagePath' => 'bin/ü40']], 'tables' => ['imageArchive' => $archived]]
+        == json_decode((string)($binned[1]['doSnapshot'] ?? ''), true)
+);
+$t->check(
+    'no column of imageArchive is masked, so the saved rows show no more than its view',
+    [] === array_filter(
+        $pdo->query('SHOW COLUMNS FROM `imageArchive`')->fetchAll(\PDO::FETCH_COLUMN),
+        static function ($column) {
+            return NodeReadSchema::masked('imageArchive', (string)$column);
+        }
+    )
+);
+// A condition of the caller must not see a hidden row either. The subquery
+// gives error 1242 only when the condition holds for some row.
+$seen = static function (string $condition) use ($node): bool {
+    try {
+        $node->query('SELECT 1 FROM `deletedObjects` WHERE IF(' . $condition . ', (SELECT 1 UNION SELECT 2), 1)')->fetchAll();
+        return false;
+    } catch (\PDOException $e) {
+        if (1242 !== (int)($e->errorInfo[1] ?? 0)) {
+            throw $e;
+        }
+        return true;
+    }
+};
+$hidden = $pdo->query("SELECT * FROM `deletedObjects` WHERE BINARY `doType` NOT IN ('image', 'snapin')")->fetchAll(\PDO::FETCH_ASSOC);
+$t->check('there are hidden rows to ask about', count($hidden) > 0);
+foreach ($hidden as $r) {
+    $t->check(
+        'a condition does not find the hidden row ' . $r['doID'] . ' (' . $r['doType'] . ')',
+        !$seen('BINARY `doType` = ' . $pdo->quote((string)$r['doType']))
+        && !$seen('`doID` = ' . (int)$r['doID'] . ' AND `doObjectID` = ' . (int)$r['doObjectID'])
+        && !$seen('`doID` = ' . (int)$r['doID'] . ' AND `doDeletedAt` IS NOT NULL')
+        && !$seen('`doID` = ' . (int)$r['doID'] . ' AND `doSnapshot` IS NOT NULL')
+    );
+}
+$t->check('the same question finds an image row', $seen("BINARY `doType` = 'image'"));
+// The sweep's own read, on the node connection.
+$binnedKeep = static function (): array {
+    try {
+        return (new \FOG\Managers\ImageArchiveManager())->binnedKeep([1]);
+    } catch (\Throwable $e) {
+        return ['error' => get_class($e) . ': ' . $e->getMessage()];
+    }
+};
+$kept = $binnedKeep();
+$t->check(
+    'binnedKeep() works on a node, and a copy with no archive rows adds none (' . json_encode($kept) . ')',
+    ['keep' => ['40/1', '40/2'], 'pending' => ['pending/ü "q"-2']] === $kept
+);
+// The questions of the replicator before it writes to a node (#3834), on the
+// node connection. The files are in group 2 only.
+$atNode = static function (int $group) use ($tmp): array {
+    // Every loopback address is this server, so node 3 has another one.
+    $ip = 1 === $group ? '127.0.0.1' : '10.9.0.3';
+    // Called by name, as above.
+    $at = (object)['id' => 1 === $group ? 1 : 3, 'storagegroupID' => $group, 'ip' => $ip, 'ftppath' => '/images'];
+    $refusal = call_user_func([\FOG\Items\Image::class, 'copyRefusal'], $at, '/images', 'bin/files', 10, []);
+    try {
+        $snapin = call_user_func([\FOG\Items\RecycleBin::class, 'itemNeedingAt'], 'snapin', 'bin/files', $group, $ip, $tmp . '/snapins');
+    } catch (\RuntimeException $e) {
+        $snapin = $e->getCode();
+    }
+    return [null === $refusal ? '' : $refusal, $snapin];
+};
+$t->check(
+    'on a storage node, the folder and the file of a deleted item are refused in its group (' . json_encode($atNode(2)) . ')',
+    'deleted' === $atNode(2)[0] && ['id' => 43, 'name' => ''] === $atNode(2)[1]
+);
+$t->check('and nowhere else (' . json_encode($atNode(1)) . ')', ['', null] === $atNode(1));
+// The views of an older main server: no snapin, and no place of the files. A
+// read of them says that nothing needs the files, so FOG must not take it.
+// With no entry at all it still cannot know, so it refuses too.
+$oldView = 'CREATE OR REPLACE SQL SECURITY DEFINER VIEW `' . $nodeDb . '`.`deletedObjects` AS SELECT `doID`, `doType`, `doObjectID`,'
+    . " '' AS `doName`, `doDeletedAt`, `doSnapshot`, '' AS `doFilePath`, '' AS `doFileGroups` FROM `$mainDb`.`deletedObjects` WHERE `doType` = ";
+foreach (['with entries' => "'image'", 'with no entry' => "'none'"] as $what => $type) {
+    $pdo->exec($oldView . $type);
+    $got = $atNode(1);
+    $t->check(
+        "the view of an older main server, $what: an image and a snapin are refused (" . json_encode($got) . ')',
+        ['views', \FOG\Items\RecycleBin::OLD_VIEWS] === $got
+    );
+    // The database user can have any name. Then FOG does not take the machine
+    // for a storage node, but the connection still reads the views.
+    \FOG\Service\NodeWrites::useForTest(null, false);
+    $got = $atNode(1);
+    \FOG\Service\NodeWrites::useForTest();
+    $t->check(
+        "and so for a database user of another name, $what (" . json_encode($got) . ')',
+        ['views', \FOG\Items\RecycleBin::OLD_VIEWS] === $got
+    );
+}
+$pdo->exec("DROP VIEW `$nodeDb`.`deletedObjects`");
+$t->check('and so with no view at all', ['views', \FOG\Items\RecycleBin::OLD_VIEWS] === $atNode(1));
+$t->check(
+    'the text says what to do',
+    false !== strpos((string)\FOG\Items\Image::refusalText('views', 'x'), 'Update the main FOG server first. If it is up to date, run its installer again.')
+);
+// With no node database, PDODB reads the main one, with the right that an
+// older main server gave. It holds the table itself, so the node still knows.
+$admin->exec("GRANT SELECT ON `$mainDb`.* TO '$nodeUser'@'%'");
+$db->link()->exec("USE `$mainDb`");
+$t->check(
+    'a node that reads the main database still copies, and still refuses (' . json_encode([$atNode(1), $atNode(2)]) . ')',
+    ['', null] === $atNode(1) && 'deleted' === $atNode(2)[0] && 43 === ($atNode(2)[1]['id'] ?? 0)
+);
+// A main database can have a name like that of a node database.
+$likeNode = $mainDb . '_x_node';
+$admin->exec("CREATE DATABASE `$likeNode`");
+$admin->exec("CREATE TABLE `$likeNode`.`deletedObjects` LIKE `$mainDb`.`deletedObjects`");
+$admin->exec("GRANT SELECT ON `$likeNode`.* TO '$nodeUser'@'%'");
+$db->link()->exec("USE `$likeNode`");
+$got = [];
+foreach (['a table', 'a view'] as $what) {
+    try {
+        $got[$what] = call_user_func([\FOG\Items\RecycleBin::class, 'itemNeedingAt'], 'snapin', 'bin/files', 1, '127.0.0.1', $tmp . '/snapins');
+    } catch (\RuntimeException $e) {
+        $got[$what] = $e->getCode();
+    }
+    $admin->exec("DROP TABLE IF EXISTS `$likeNode`.`deletedObjects`");
+    $admin->exec(str_replace("`$nodeDb`.", "`$likeNode`.", $oldView) . "'none'");
+}
+$admin->exec("DROP DATABASE `$likeNode`");
+$t->check(
+    'a table in a database with such a name is read, and a view is not (' . json_encode($got) . ')',
+    ['a table' => null, 'a view' => \FOG\Items\RecycleBin::OLD_VIEWS] === $got
+);
+$db->link()->exec("USE `$nodeDb`");
+$admin->exec("REVOKE SELECT ON `$mainDb`.* FROM '$nodeUser'@'%'");
+NodeReadSchema::rebuild($pdo, $mainDb);
+$t->check('a rebuild ends it', ['', null] === $atNode(1) && 'deleted' === $atNode(2)[0]);
+$onMain = [];
+foreach ($pdo->query("SELECT `doSnapshot` FROM `deletedObjects` WHERE BINARY `doType` = 'image' ORDER BY `doID`")->fetchAll() as $r) {
+    $onMain[] = json_decode((string)$r['doSnapshot'], true)['tables']['imageArchive'] ?? [];
+}
+$t->check('the main server holds the same archive rows', [$archived, [], []] === $onMain);
+// A copy that cannot be read stops the sweep, with or without the word that
+// binnedKeep() looks for.
+foreach (['{"tables":{"imageArchive":[', 'cut short', '', '"text"', '[1]', 'null'] as $bad) {
+    $pdo->exec('DELETE FROM `deletedObjects` WHERE `doID` = 20');
+    $save->execute([20, 'image', 43, $bad]);
+    $kept = $binnedKeep();
+    $t->check(
+        'an unreadable copy stops the sweep: ' . json_encode($bad) . ' (' . json_encode($kept) . ')',
+        0 === strpos((string)($kept['error'] ?? ''), 'RuntimeException')
+    );
+}
+$pdo->exec('DELETE FROM `deletedObjects`');
 
 // 4. A setting that is not on the allowlist is not readable.
 $t->check('a held setting reads as absent', null === FOGBase::getSetting('FOG_STORAGENODE_MYSQLPASS'));

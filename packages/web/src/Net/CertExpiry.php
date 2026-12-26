@@ -16,12 +16,12 @@ namespace FOG\Net;
 use FOG\Util\OwnedFile;
 
 /**
- * Reads when the served certificate ends, and decides the Dashboard banner.
+ * Reads when the served certificate ends, and decides the notice for it.
  *
- * The Network page and the Dashboard both ask here, so the two never
+ * The Network page and the notices (#3974) both ask here, so the two never
  * disagree on the days left. banner() and daysLeft() are pure. The one
  * connection is the served-certificate read of NetworkServices, which gives
- * up after three seconds. The Dashboard reads through cached(), so a page
+ * up after three seconds. The notices read through cached(), so a page
  * load does not open a TLS connection to this server every time.
  *
  * The cache holds the end time of the certificate, not the days left, so a
@@ -38,11 +38,25 @@ use FOG\Util\OwnedFile;
 final class CertExpiry
 {
     /**
-     * How long the Dashboard keeps a read of the certificate, in seconds.
+     * How long the notices keep a read of the certificate, in seconds.
      *
      * @var int
      */
     const CACHE_TTL = 3600;
+    /**
+     * How long they keep a read that shows a notice, in seconds. A new
+     * certificate, also one from the installer or the renewal helper, must
+     * end the notice soon.
+     *
+     * @var int
+     */
+    const CACHE_TTL_PROBLEM = 60;
+    /**
+     * The session key of the second cache.
+     *
+     * @var string
+     */
+    const SESSION_KEY = 'cert_expiry';
     /**
      * The end time (Unix seconds) of the certificate the HTTPS port serves.
      *
@@ -92,7 +106,7 @@ final class CertExpiry
         return null === $validTo ? null : (int)ceil(($validTo - $now) / 86400);
     }
     /**
-     * Whether the Dashboard shows a banner, and which one.
+     * Whether a notice shows, and which one.
      *
      * @param int|null $days the days left; null when unknown
      *
@@ -122,13 +136,19 @@ final class CertExpiry
      */
     private static function _fresh($data, int $now): bool
     {
-        return is_array($data)
-            && isset($data['ts'])
-            && is_int($data['ts'])
-            && $data['ts'] <= $now
-            && $now - $data['ts'] < self::CACHE_TTL
-            && array_key_exists('validTo', $data)
-            && (null === $data['validTo'] || is_int($data['validTo']));
+        if (!is_array($data)
+            || !isset($data['ts'])
+            || !is_int($data['ts'])
+            || $data['ts'] > $now
+            || !array_key_exists('validTo', $data)
+            || (null !== $data['validTo'] && !is_int($data['validTo']))
+        ) {
+            return false;
+        }
+        $ttl = null === self::banner(self::daysLeft($data['validTo'], $now))
+            ? self::CACHE_TTL
+            : self::CACHE_TTL_PROBLEM;
+        return $now - $data['ts'] < $ttl;
     }
     /**
      * The end time through a file cache, with the session as a second tier.
@@ -150,6 +170,8 @@ final class CertExpiry
      * @param int        $now     the time now, Unix seconds
      * @param array|null $session the session array, or null with no session
      *
+     * @param-out ($session is null ? null : array) $session
+     *
      * @return int|null the end time
      */
     public static function cached(
@@ -165,8 +187,8 @@ final class CertExpiry
         if (self::_fresh($data, $now)) {
             return $data['validTo'];
         }
-        if (self::_fresh($session['cert_expiry'] ?? null, $now)) {
-            return $session['cert_expiry']['validTo'];
+        if (self::_fresh($session[self::SESSION_KEY] ?? null, $now)) {
+            return $session[self::SESSION_KEY]['validTo'];
         }
         $validTo = $fetch();
         $entry = ['ts' => $now, 'validTo' => $validTo];
@@ -187,7 +209,7 @@ final class CertExpiry
         // process will not trust (no POSIX extension to read its owner), and
         // without this every page load would connect again.
         if (null !== $session) {
-            $session['cert_expiry'] = $entry;
+            $session[self::SESSION_KEY] = $entry;
         }
         return $validTo;
     }

@@ -428,6 +428,19 @@ class FosTlsPin
     }
 
     /**
+     * ownsAddress() for a storage node, which can have a name. Ask this before
+     * a check of the node's folders on this disk.
+     *
+     * @param string $host an address, or a name that resolves to one
+     *
+     * @return bool
+     */
+    public static function ownsHost(string $host): bool
+    {
+        return self::ownsAddress(filter_var($host, FILTER_VALIDATE_IP) ? $host : gethostbyname($host));
+    }
+
+    /**
      * The base64 SHA-256 of the key a TLS server presents, or ''.
      *
      * Verification is off on purpose: this reads the key in order to pin

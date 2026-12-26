@@ -17,7 +17,8 @@
  * INSERT and UPDATE) and SNAP_V1_BINDS=1 (the error log names every value a
  * list query bound). SNAP_V1_TEXTIDS=1 makes an integer column arrive as
  * text. SNAP_V1_SAVEDFILTERS=1 gives the user two saved filters, the first
- * modified at SNAP_V1_SFMODIFIED.
+ * modified at SNAP_V1_SFMODIFIED. SNAP_V1_CLEANBOOT is an image's stored
+ * cleanBootEntries.
  *
  * DB-free. Not a test: tests/run-all.sh runs only tests/*.test.*.
  */
@@ -49,6 +50,15 @@ function v1GoldenOverrides()
             'imageEnabled' => '1',
             'imageReplicate' => '0',
             'imageProtect' => '0',
+            'imageEngine' => 'partclone',
+            'imageWimCompress' => 'max',
+            'imageCleanBootEntries' => '0',
+            'imageWimIndex' => '1',
+            'imageWimAppliedBytes' => '0',
+            'imageWimRecovery' => '0',
+            'imageWimSourceID' => null,
+            'imageDataState' => '0',
+            'imageWimFastStartupOff' => '0',
         ],
         'snapin' => [
             'sCreateDate' => '2026-10-05 22:00:00',
@@ -83,6 +93,7 @@ function v1GoldenOverrides()
             'uCreateDate' => '2026-08-01 12:30:00',
             'uAllowAPI' => '1',
             'uAPIOnly' => '0',
+            'uDisabled' => '0',
         ],
         'setting' => [
             'settingValue' => 'plain',
@@ -101,6 +112,11 @@ function v1GoldenOverrides()
     // SNAP_V1_CREATED=<value>: a host's TIMESTAMP the case chooses.
     if ('' !== (string)getenv('SNAP_V1_CREATED')) {
         $all['host']['hostCreateDate'] = (string)getenv('SNAP_V1_CREATED');
+    }
+
+    // SNAP_V1_CLEANBOOT=<value>: an image's boot entry cleanup.
+    if ('' !== (string)getenv('SNAP_V1_CLEANBOOT')) {
+        $all['image']['imageCleanBootEntries'] = (string)getenv('SNAP_V1_CLEANBOOT');
     }
 
     return $all;
@@ -248,7 +264,7 @@ function apiRouteRigHook($db)
         // nothing for them otherwise. A configuration read puts a space
         // after its comma and does not match.
         if ($textIds
-            && 1 === preg_match('/^\s*SELECT\s+((?:`\w+`,?)+)\s+FROM\s+`(\w+)`/i', $sql, $m)
+            && 1 === preg_match('/^\s*SELECT\s+((?:`\w+`,?)+)\s+FROM\s+`(\w+)`/i', FogFakePdo::plainColumns($sql), $m)
             && 'hookEvents' !== $m[2]
             && false === strpos($sql, 'COUNT(')
         ) {

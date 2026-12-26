@@ -24,6 +24,22 @@
     });
   }
 
+  // Each category badge counts the settings that apply now (#3385). The
+  // server counts the setting rows, so the email test rows, outside the
+  // fieldset, stay out. A category with none left shows its line instead.
+  function countSettings() {
+    $('#settings-content .settings-panel').each(function() {
+      var cat = $(this).attr('data-cat'),
+        count = $(this).find('fieldset .settings-row').filter(function() {
+          return !$(this).closest('.settings-when.d-none').length;
+        }).length;
+      $('#settings-nav a').filter(function() {
+        return $(this).attr('data-cat') === cat;
+      }).find('.badge').text(count);
+      $(this).find('.settings-empty-note').toggleClass('d-none', count !== 0);
+    });
+  }
+
   function isMobile() {
     return window.matchMedia
       && window.matchMedia('(max-width: 767px)').matches;
@@ -50,7 +66,8 @@
     }
     activeCat = cat;
     $('.settings-layout').removeClass('searching');
-    $('.settings-panel').each(function() {
+    // A search leaves d-none on each panel with no match.
+    $('.settings-panel').removeClass('d-none').each(function() {
       $(this).toggleClass('active', $(this).attr('data-cat') === cat);
     });
     $('.settings-noresults').addClass('d-none');
@@ -97,7 +114,10 @@
 
   // Reload the settings body fragment after a save so derived values and any
   // server-side normalization are reflected, then restore the view state.
+  // Runs after a save. A notice above the page can ask for this setting, so
+  // the notices are checked again too.
   function reloadSettings() {
+    $.fogLoadNotices(true);
     $.get(contentUrl, function(html) {
       $('#settings-content').html(html);
       initSettings();
@@ -108,6 +128,58 @@
         showCategory(activeCat);
       }
     });
+  }
+
+  // #3135: FOG_SERVER_LABEL and FOG_SERVER_COLOR are rendered in the page
+  // shell (badge, header stripe, title prefix), outside the settings
+  // fragment. After either is saved, fetch the server's own identity and
+  // apply it, so the page and a fresh load cannot disagree. An empty value
+  // gives what the shell renders for it: no stripe, a plain secondary badge,
+  // no badge at all, no title prefix.
+  function applyServerIdentity(id) {
+    var $nav = $('nav.app-header'),
+      $holder = $('.fog-server-identity'),
+      $badge = $holder.find('.badge'),
+      prefix, title;
+    $nav.css('border-top', id.color ? '4px solid ' + id.color : '');
+    if (!id.label) {
+      $badge.remove();
+    } else {
+      if (!$badge.length) {
+        $badge = $('<span class="badge"></span>').prependTo($holder);
+      }
+      $badge.text(id.label);
+      if (id.color) {
+        $badge.removeClass('text-bg-secondary').css({
+          'background-color': id.color,
+          'color': id.textColor
+        });
+      } else {
+        $badge.addClass('text-bg-secondary').css({
+          'background-color': '',
+          'color': ''
+        });
+      }
+    }
+    // The shell title is "<label> · <page> | FOG Project"; the label it
+    // was rendered with sits on the holder as data-label.
+    prefix = $holder.attr('data-label') ? $holder.attr('data-label') + ' \u00b7 ' : '';
+    title = document.title;
+    if (prefix && title.indexOf(prefix) === 0) {
+      title = title.slice(prefix.length);
+    }
+    $holder.attr('data-label', id.label);
+    document.title = (id.label ? id.label + ' \u00b7 ' : '') + title;
+  }
+
+  function refreshServerIdentity(el) {
+    // The setting key is the input's id. Its name is the setting's row id
+    // ("4416"), so matching on name never fired.
+    var key = el.id;
+    if (key !== 'FOG_SERVER_LABEL' && key !== 'FOG_SERVER_COLOR') {
+      return;
+    }
+    $.get(base + '&sub=serverIdentityJson', applyServerIdentity, 'json');
   }
 
   // Settings whose row carries the .settings-refresh-note icon only take
@@ -203,7 +275,8 @@
   // body. Safe to call again after a fragment reload.
   function initSettings() {
     $('#settings-content .fog-jscolor').each(function() {
-      // The picker reads the field. An empty color stays empty (#3544).
+      // Each picker reads its own field (#3044). An empty color stays empty
+      // (#3544): an empty FOG_SERVER_COLOR means "no color".
       new jscolor(this, {'required': false});
     });
     $('#settings-content .slider').slider();
@@ -218,9 +291,12 @@
         );
       }
     });
-    $('#settings-content .input-group,#settings-content .form-control').css({
-      width: '100%'
-    });
+    // Not a field inside an input group: at full width it drops to a new line,
+    // below its eye button.
+    $('#settings-content .input-group,#settings-content .form-control')
+      .not('.input-group > .form-control').css({
+        width: '100%'
+      });
     Common.iCheck('#settings-content :input');
 
     $('#settings-content .resettoken').off('click.fogset')
@@ -237,7 +313,10 @@
                 if (err) {
                   return;
                 }
-                reloadSettings();
+                // FOG keeps only a hash of the token (#3169), so this is
+                // the one time it can be read. No reload: a reload would
+                // clear the field before the admin copies it.
+                $('.token').trigger('select');
               });
             },
             error: function() {}
@@ -252,7 +331,14 @@
       $(this).off(ev + '.fogset').on(ev + '.fogset', function(e) {
         e.preventDefault();
         var el = this,
-          opts = new FormData();
+          opts = new FormData(),
+          url = saveAction;
+        if (el.id === 'FOG_WEB_LOGO') {
+          if (!el.files.length) { return; }
+          // PHP drops the multipart fields when post_max_size is exceeded.
+          // The query parameter still identifies the attempted upload.
+          url += '&webLogoUpload=1';
+        }
         if (el.id === 'FOG_USER_VALIDPASSCHARS') {
           var patternError = passwordPatternError(el.value);
           if (patternError) {
@@ -261,11 +347,12 @@
           }
         }
         opts.append(el.name, el.files ? el.files[0] : el.value);
-        $.apiCall(method, saveAction, opts, function(err) {
+        $.apiCall(method, url, opts, function(err) {
           if (err) {
             return;
           }
           maybeNudgeRefresh(el);
+          refreshServerIdentity(el);
           reloadSettings();
         }, false);
       });
@@ -280,9 +367,29 @@
         if (e.target.checked) { return; }
         saveCheckbox(this, 0);
       });
+
+    FogConditionalFields.apply();
+    countSettings();
   }
 
   // Persistent handlers (chrome that survives body reloads).
+  // A refused save does not reload the body, so the rows and the badges are
+  // worked out on the change too. off() first: the script runs again on an
+  // AJAX page change.
+  $('#settings-content').off('change.fogcount').on('change.fogcount', function() {
+    FogConditionalFields.apply();
+    countSettings();
+  });
+  $('#settings-content').on('click', '#fog-web-logo-remove', function() {
+    var button = this;
+    $.apiCall(method, saveAction, {FOG_WEB_LOGO: 'remove'}, function(err) {
+      if (err) {
+        return;
+      }
+      maybeNudgeRefresh(button);
+      reloadSettings();
+    });
+  });
   $('#settings-content').on('click', '#settings-nav a', function(e) {
     e.preventDefault();
     $('#settings-search').val('');

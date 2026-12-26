@@ -1,0 +1,1572 @@
+<?php
+/**
+ * Node-local image storage paths (#3128).
+ *
+ * PHP version 7.4+
+ *
+ * @license https://opensource.org/licenses/GPL-3.0 GPLv3
+ */
+
+namespace FOG\Util;
+
+use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
+use FOG\Exception\DeployRefused;
+use FOG\Items\Image;
+use FOG\Items\RecycleBin;
+use FOG\Items\StorageNode;
+use FOG\Items\TaskState;
+use FOG\Net\UploadToken;
+use FOG\Router\HTTPResponseCodes;
+use FOG\Service\ImagePull;
+use FOG\Service\NodeWrites;
+
+class StoragePaths extends FOGBase
+{
+    /**
+     * The configured pool aliases on the local nodes, including disabled pools.
+     *
+     * @param int[] $nodeIDs The local storage node IDs.
+     * @return string[] FTP paths that the archive worker can check for owned trees.
+     */
+    public static function ftpPathsForNodes(array $nodeIDs): array
+    {
+        if (!$nodeIDs) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($nodeIDs), '?'));
+        $query = self::statement('SELECT snpFtpPath FROM storageNodePaths WHERE snpNodeID IN (' . $marks . ')', $nodeIDs);
+        return array_map('strval', $query->fetchAll(\PDO::FETCH_COLUMN));
+    }
+    /**
+     * Resolve storage for an image and a node the caller already selected.
+     *
+     * @param bool $checkLocalMount Verify the additional pool UUID on its owning node.
+     * @return array{path: string, ftppath: string} Image root and FTP/SFTP alias.
+     * @throws \RuntimeException If the assigned path cannot be used.
+     */
+    public static function resolve(Image $image, StorageNode $node, bool $checkLocalMount = false): array
+    {
+        $placement = self::placement($image, $node, $checkLocalMount);
+        return ['path' => $placement['path'], 'ftppath' => $placement['ftppath']];
+    }
+
+    /**
+     * Resolve the paths and whether the caller must check a managed mount.
+     *
+     * @return array{path: string, ftppath: string, managed: bool}
+     */
+    public static function placement(Image $image, StorageNode $node, bool $checkLocalMount = false): array
+    {
+        $placement = self::resolvedPlacement($image, $node, $checkLocalMount);
+        return ['path' => $placement['path'], 'ftppath' => $placement['ftppath'], 'managed' => $placement['managed']];
+    }
+
+    /** The task stores a pool ID only when capture uses roots besides the legacy ones. */
+    public static function capturePlacement(Image $image, StorageNode $node): ?int
+    {
+        return self::resolvedPlacement($image, $node, false)['capturePool'];
+    }
+
+    /** @return array{path: string, ftppath: string, managed: bool, capturePool: ?int} */
+    private static function resolvedPlacement(Image $image, StorageNode $node, bool $checkLocalMount): array
+    {
+        $row = self::selection((int)$image->get('id'), (int)$node->get('id'));
+        if (!$row) {
+            throw new \RuntimeException(_('Storage node does not exist.'));
+        }
+        $pool = self::selectedPool($row);
+        if ('pool' === $pool) {
+            if ((int)$row['moving']) {
+                throw new \RuntimeException(_('The image is being moved on this storage node.'));
+            }
+            if ((int)$row['isExternal'] || !(int)$row['poolEnabled'] || '' === (string)$row['poolPath']) {
+                throw new \RuntimeException(sprintf(
+                    _('Assigned storage path %s is unavailable on this node.'),
+                    (string)($row['poolPath'] ?? $row['poolID'])
+                ));
+            }
+        } elseif ('' === (string)$row[$pool . 'Path'] || ('default' === $pool && !(int)$row['defaultEnabled'])) {
+            throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable.'), (string)$row[$pool . 'Path']));
+        }
+
+        $path = (string)$row[$pool . 'Path'];
+        $ftpPath = (string)$row[$pool . 'FtpPath'];
+        $uuid = $row[$pool . 'Uuid'] ?? null;
+        $managed = self::isManaged($row, $pool);
+        if ($checkLocalMount && $managed) {
+            $root = rtrim($path, '/');
+            if (realpath($root) !== $root) {
+                throw new \RuntimeException(sprintf(_('Storage path %s is unavailable'), $path));
+            }
+            if (null === $uuid) {
+                throw new \RuntimeException(sprintf(_('No filesystem UUID recorded for storage path %s'), $path));
+            }
+            self::assertFilesystem($path, $uuid);
+        }
+        $legacy = rtrim($path, '/') === rtrim((string)$row['legacyPath'], '/')
+            && rtrim($ftpPath, '/') === rtrim((string)$row['legacyFtpPath'], '/');
+        return [
+            'path' => $path,
+            'ftppath' => $ftpPath,
+            'managed' => $managed,
+            'capturePool' => $legacy ? null : (int)$row[$pool . 'ID'],
+        ];
+    }
+
+    /**
+     * The SFTP root that is set for an image on a node, also when the image
+     * moves or its pool is off. A caller that writes there asks resolve().
+     *
+     * @return string empty when the data gives none
+     *
+     * @throws \PDOException when the read fails
+     */
+    public static function configuredFtpRoot(int $imageID, int $nodeID): string
+    {
+        $row = self::selection($imageID, $nodeID);
+        return $row ? (string)$row[self::selectedPool($row) . 'FtpPath'] : '';
+    }
+
+    /** Save the original group members and their selected stores before the image is removed. */
+    public static function bindDeleteTargets(int $queueID, int $imageID, int $groupID): void
+    {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('File delete targets must be recorded on the main server'));
+        }
+        $nodes = self::statement(
+            'SELECT ngmID FROM nfsGroupMembers WHERE ngmGroupID = ? ORDER BY ngmID FOR UPDATE',
+            [$groupID]
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        foreach ($nodes as $nodeID) {
+            $row = self::selection($imageID, (int)$nodeID);
+            if (!$row) {
+                throw new \RuntimeException(_('Storage node does not exist.'));
+            }
+            $pool = self::selectedPool($row);
+            $root = (string)$row[$pool . 'FtpPath'];
+            $legacy = rtrim($root, '/') === rtrim((string)$row['legacyFtpPath'], '/');
+            if (!$legacy && ('' === $root || '' === (string)$row[$pool . 'Uuid'])) {
+                throw new \RuntimeException(_('The image storage pool has no recorded filesystem identity.'));
+            }
+            self::statement(
+                'INSERT INTO fileDeleteTargets (fdtQueueID, fdtNodeID, fdtPoolID, fdtUUID, fdtRoot) VALUES (?, ?, ?, ?, ?)',
+                [$queueID, $nodeID, $legacy ? null : $row[$pool . 'ID'], $legacy ? null : $row[$pool . 'Uuid'], $root]
+            );
+        }
+    }
+
+    /**
+     * Check whether the recorded target still has the same configured identity.
+     *
+     * @param object $node  The storage node: id and name.
+     * @param string $image The image path, for the text of a refusal.
+     */
+    public static function deleteTargetPath(object $node, string $image, ?int $poolID, string $ftp, ?string $uuid): string
+    {
+        $row = self::statement(
+            'SELECT n.ngmFTPPath AS legacy, n.ngmIsExternal AS external,'
+            . ' p.snpPath AS path, p.snpFtpPath AS ftp, p.snpFilesystemUUID AS uuid'
+            . ' FROM nfsGroupMembers n LEFT JOIN storageNodePaths p ON p.snpNodeID = n.ngmID AND p.snpID = ?'
+            . ' WHERE n.ngmID = ?',
+            [$poolID, (int)$node->id]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if ($row && null === $poolID && rtrim((string)$row['legacy'], '/') === rtrim($ftp, '/')) {
+            return '';
+        }
+        if ($row && null !== $poolID && !(int)$row['external'] && '' !== (string)$row['path']
+            && rtrim((string)$row['ftp'], '/') === rtrim($ftp, '/') && null !== $uuid && (string)$row['uuid'] === $uuid
+        ) {
+            return rtrim((string)$row['path'], '/');
+        }
+        throw new \RuntimeException(sprintf(
+            _('Not deleting image folder %1$s on %2$s: the storage folder %3$s of the queued delete now has another path or filesystem UUID in the settings of the node. Will retry on the next cycle. You can cancel the queued delete in Task Management.'),
+            $image,
+            $node->name,
+            $ftp
+        ));
+    }
+
+    /**
+     * The image that keeps a folder in a pool from a queued delete: one with
+     * the path, in the group of the queued row, or in the group of or placed on
+     * any storage node record of the machine. It counts wherever its pool is, for a
+     * deleted folder cannot come back and the settings cannot prove that its
+     * files are elsewhere: a default can change after a capture, and two names
+     * can be one folder.
+     *
+     * @param object   $node          The node record: id, ip, storagegroupID, ftppath.
+     * @param string   $path          The image path of the folder.
+     * @param string[] $names         The names of the pool: its path and FTP path.
+     * @param int      $exceptImageID An image that does not count, 0 for none.
+     *
+     * @return array{id: int, name: string, retry: bool}|null retry is true when
+     *         the image is not known to be in this pool, so its use can end
+     */
+    public static function poolFolderUser(object $node, string $path, array $names, int $exceptImageID): ?array
+    {
+        $folder = StorageNode::plainPath($path);
+        $unsure = null;
+        foreach (self::nodesAt($node) as $nodeID => $record) {
+            $images = self::placedImages((int)$nodeID);
+            $groups = [(int)$record['group']];
+            if ($nodeID === (int)$node->id) {
+                $groups[] = (int)$node->storagegroupID;
+            }
+            foreach (array_unique($groups) as $groupID) {
+                $images = array_merge($images, StorageNode::itemsAt('image', $groupID, (string)$node->ip, (string)$node->ftppath, false));
+            }
+            foreach ($images as $image) {
+                if ($image['id'] === $exceptImageID || 0 !== strpos($image['path'] . '/', $folder . '/')) {
+                    continue;
+                }
+                $user = ['id' => $image['id'], 'name' => $image['name'], 'retry' => false];
+                if (self::shareRoot(self::configuredRoots($image['id'], (int)$nodeID), $names)) {
+                    return $user;
+                }
+                $unsure = $unsure ?? ['retry' => true] + $user;
+            }
+        }
+        return $unsure;
+    }
+
+    /** Does this node have a pool chosen for this image, usable or not? */
+    public static function isAssigned(int $imageID, int $nodeID): bool
+    {
+        $row = self::selection($imageID, $nodeID);
+        return $row && 'pool' === self::selectedPool($row);
+    }
+
+    /**
+     * The names of an image's configured root on a node: the path and the FTP
+     * alias. One folder can have both names, so an owner is compared on both.
+     * The assignment still owns its files when its pool is unavailable.
+     *
+     * @return string[] empty when old or incomplete data gives no root, and
+     *                  for an image that moves: it can have files on two roots
+     */
+    private static function configuredRoots(int $imageID, int $nodeID): array
+    {
+        $row = self::selection($imageID, $nodeID);
+        if (!$row || (int)$row['moving']) {
+            return [];
+        }
+        $pool = self::selectedPool($row);
+        return array_values(array_diff([(string)$row[$pool . 'Path'], (string)$row[$pool . 'FtpPath']], ['']));
+    }
+    /** Do two lists of root names have one folder in common? */
+    private static function shareRoot(array $one, array $two): bool
+    {
+        $plain = [StorageNode::class, 'plainPath'];
+        return [] !== array_intersect(array_map($plain, $one), array_map($plain, $two));
+    }
+    /**
+     * The storage nodes at the address of a node. One machine can have a
+     * record by name and one by address, or two addresses
+     * (StorageNode::sameMachine(), #3882).
+     *
+     * @return array<int, array<string, mixed>> by node ID
+     */
+    private static function nodesAt(object $target): array
+    {
+        $address = self::addressOf((int)$target->id, (string)($target->name ?? ''), (string)$target->ip);
+        $nodes = [];
+        foreach (self::records($target) as $nodeID => $row) {
+            if ($nodeID === (int)$target->id
+                || $address === self::addressOf($nodeID, (string)$row['name'], (string)$row['host'])
+                || true === self::sameMachine((string)$target->ip, (string)$row['host'], true)
+            ) {
+                $nodes[$nodeID] = $row;
+            }
+        }
+        return $nodes;
+    }
+    /**
+     * Every storage node record. The one of $target is there also when its row
+     * is gone.
+     *
+     * @return array<int, array<string, mixed>> by node ID
+     */
+    private static function records(object $target): array
+    {
+        $nodes = [(int)$target->id => [
+            'group' => (int)$target->storagegroupID, 'path' => '', 'ftpPath' => (string)$target->ftppath,
+            'host' => (string)$target->ip, 'name' => (string)($target->name ?? '')
+        ]];
+        $rows = self::statement(
+            'SELECT ngmID, ngmGroupID AS `group`, ngmRootPath AS path, ngmFTPPath AS ftpPath,'
+            . ' ngmSnapinPath AS snapinPath, ngmHostname AS host, ngmMemberName AS name FROM nfsGroupMembers'
+        )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+        foreach ($rows as $nodeID => $row) {
+            $nodes[(int)$nodeID] = $row;
+        }
+        return $nodes;
+    }
+    /**
+     * StorageNode::sameMachine(), with "nobody can tell" kept for 5 minutes: a
+     * name that does not resolve can take seconds each time. A delete asks the
+     * rest each time. A pull asks often, so with $keep every answer is kept, as
+     * resolveHostname() keeps an address.
+     */
+    private static function sameMachine(string $one, string $two, bool $keep = false): ?bool
+    {
+        static $known = [];
+        if (0 === strcasecmp(self::canonicalIP($one), self::canonicalIP($two))) {
+            return true;
+        }
+        $key = $one . '|' . $two;
+        list($same, $until) = $known[$key] ?? [null, 0];
+        if ($until > time() && ($keep || null === $same)) {
+            return $same;
+        }
+        $same = StorageNode::sameMachine($one, $two);
+        $known[$key] = [$same, time() + 300];
+        return $same;
+    }
+    /**
+     * The address of a storage node, as resolveHostname() gives it. A name that
+     * does not resolve can hide that two records are one machine, so the log
+     * names the record: once, until the name resolves again.
+     */
+    private static function addressOf(int $nodeID, string $name, string $host): string
+    {
+        static $logged = [];
+        $address = (string)self::resolveHostname($host, 300);
+        if ('' === $address || filter_var($address, FILTER_VALIDATE_IP)) {
+            unset($logged[$nodeID]);
+        } elseif ($host !== ($logged[$nodeID] ?? null)) {
+            $logged[$nodeID] = $host;
+            self::logFault(sprintf(
+                'The host name %1$s of the storage node %2$s (id %3$d) does not resolve, so FOG cannot tell whether another storage node is the same machine',
+                $host,
+                $name,
+                $nodeID
+            ));
+        }
+        return $address;
+    }
+    /**
+     * Where an image in Recently Deleted can have files that a pull or a push
+     * into $root would replace, for Image::deletedImageRefusal(). Its pool assignment is
+     * gone with its row, so every group with a pool or a node path at this root
+     * counts.
+     *
+     * @param object $target  The node record.
+     * @param string $root    The root that is written to.
+     * @param int    $imageID The image that is written.
+     *
+     * @return array rows of [group ID, address, root]
+     */
+    public static function deletedPlaces(object $target, string $root, int $imageID): array
+    {
+        $names = array_unique(array_merge([$root], self::configuredRoots($imageID, (int)$target->id)));
+        $groups = [(int)$target->storagegroupID];
+        $nodes = self::nodesAt($target);
+        $pools = self::statement(
+            'SELECT snpNodeID, snpPath, snpFtpPath FROM storageNodePaths WHERE snpNodeID IN ('
+            . implode(',', array_keys($nodes)) . ')'
+        )->fetchAll(\PDO::FETCH_NUM);
+        foreach ($nodes as $nodeID => $node) {
+            $pools[] = [$nodeID, $node['path'], $node['ftpPath']];
+        }
+        foreach ($pools as list($nodeID, $path, $ftpPath)) {
+            if (self::shareRoot(array_diff([(string)$path, (string)$ftpPath], ['']), $names)) {
+                $groups[] = (int)$nodes[(int)$nodeID]['group'];
+            }
+        }
+        $places = [];
+        foreach (array_unique($groups) as $group) {
+            foreach ($names as $name) {
+                $places[] = [$group, (string)$target->ip, $name];
+            }
+        }
+        return $places;
+    }
+    /**
+     * deletedPlaces() for a snapin: every group with a node record of the same
+     * machine at the same snapin path. StorageNode::groupsAt() compares the
+     * address as it is written, and one record can have a name (#3834).
+     *
+     * @param object $target The node record.
+     *
+     * @return array rows of [group ID, address, snapin path]
+     */
+    public static function snapinPlaces(object $target): array
+    {
+        $path = StorageNode::plainPath((string)$target->snapinpath);
+        $groups = [(int)$target->storagegroupID];
+        foreach (self::nodesAt($target) as $node) {
+            if ($path === StorageNode::plainPath((string)($node['snapinPath'] ?? ''))) {
+                $groups[] = (int)$node['group'];
+            }
+        }
+        return array_map(static function (int $group) use ($target): array {
+            return [$group, (string)$target->ip, (string)$target->snapinpath];
+        }, array_values(array_unique($groups)));
+    }
+
+    /** The legacy root is selected only when there is no explicit or configured default pool. */
+    private static function selectedPool(array $row): string
+    {
+        if (null !== $row['imageID']) {
+            return 'pool';
+        }
+        return (int)$row['isExternal'] || null === $row['defaultPath'] ? 'legacy' : 'default';
+    }
+
+    /** A pool explicitly assigned to an image is managed even if it uses the legacy path. */
+    private static function isManaged(array $row, string $pool): bool
+    {
+        return 'pool' === $pool || rtrim((string)$row[$pool . 'Path'], '/') !== rtrim((string)$row['legacyPath'], '/');
+    }
+
+    /**
+     * Live images at or under a folder on this node and collocated nodes.
+     *
+     * @param object $target  The node record.
+     * @param string $root    The root that is written to.
+     * @param string $folder  The image path of the folder.
+     * @param int    $exclude The image that is written, which is not listed.
+     *
+     * @return array<int, array{id: int, name: string, path: string}>
+     */
+    public static function imagesAtRoot(object $target, string $root, string $folder, int $exclude): array
+    {
+        $found = [];
+        $names = array_merge([$root], self::configuredRoots($exclude, (int)$target->id));
+        $folder = StorageNode::plainPath($folder);
+        foreach (self::nodesAt($target) as $nodeID => $node) {
+            // An image can have files on a node that is not in its group.
+            $images = StorageNode::itemsAt('image', (int)$node['group'], (string)$target->ip, $root, false);
+            foreach (array_merge($images, self::placedImages((int)$nodeID)) as $image) {
+                if ($image['id'] === $exclude || isset($found[$image['id']])
+                    || 0 !== strpos($image['path'] . '/', $folder . '/')
+                ) {
+                    continue;
+                }
+                $other = self::configuredRoots($image['id'], (int)$nodeID);
+                // Old or incomplete data cannot establish that the other image is elsewhere.
+                if (!$other || self::shareRoot($other, $names)) {
+                    $found[$image['id']] = $image;
+                }
+            }
+        }
+        return array_values($found);
+    }
+
+    /**
+     * The images that are assigned to a pool of a node, also when the node is
+     * not in their group.
+     *
+     * @return array<int, array{id: int, name: string, path: string}>
+     */
+    private static function placedImages(int $nodeID): array
+    {
+        $rows = self::statement(
+            'SELECT imageID, imageName, imagePath FROM images JOIN imageOnNode ON ionImageID = imageID WHERE ionNodeID = ?',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_NUM);
+        return array_map(static function (array $row): array {
+            return ['id' => (int)$row[0], 'name' => (string)$row[1], 'path' => StorageNode::plainPath((string)$row[2])];
+        }, $rows);
+    }
+
+    /**
+     * Who else needs a folder on the machine of a node, through any of its
+     * storage node records and pools (#3643). Two records can name one disk:
+     * one store can be inside the other one, or a record can have another name
+     * of the machine. A disabled record or pool counts too: its files are there.
+     * A record that needs the folder, and that nobody can place on this machine
+     * or another one, refuses it: this throws (#3882).
+     *
+     * A store has two names: its root path and its FTP path. They differ when
+     * the FTP user is chrooted, or for a link or a bind mount. FOG cannot tell
+     * which one, so each name of the folder is compared with both names of
+     * another store. A chrooted node can so keep a folder that nothing needs.
+     * An empty path is no name.
+     *
+     * Image::folderUsedAt() and RecycleBin::itemNeedingAt() answer for the
+     * group and the store of $node itself, and for a kept copy with the ID of
+     * an image. Ask them too.
+     *
+     * With $capture the question is whether a capture may replace the folder
+     * (#3890), and the rules differ. $exceptImageID does not turn them on: a
+     * delete has one too, and must keep every rule of a delete.
+     * - A live image in a store with the same path as $root does not count,
+     *   unless $isBack says so: two images may share one folder there. The
+     *   capture looks on the disk for one inside. An image in Recently Deleted
+     *   counts there as in any store: a restore of it needs its files. For the
+     *   group of $node the capture asks Image::deletedImageRefusal().
+     * - In a store with another path, what storeUses() finds counts too.
+     * - An entry in Recently Deleted whose folder nobody knows refuses nothing.
+     *
+     * Limits: it compares text, so a store behind a symbolic link is not found.
+     * And an image that is not in the group of a store can have its files there.
+     *
+     * @param object $node          The node record: id, ip, storagegroupID, ftppath.
+     * @param string $root          The image store of the folder.
+     * @param string $path          The folder, relative to $root.
+     * @param int    $exceptImageID An image that does not count, 0 for none.
+     * @param array  $binNeeds      as RecycleBin::itemNeedingAt()
+     * @param bool   $kept          false to ask only for the folder itself, as
+     *                              for Image::folderUsedAt()
+     * @param bool   $capture       true for a capture of $exceptImageID into the
+     *                              folder. Never for a delete
+     * @param callable|null $isBack with $capture: gets the ID of a live image
+     *                              with this path that does not count, for its
+     *                              store has the same path or its files are in
+     *                              another pool. It answers true for one that
+     *                              counts, such as after a restore: its pool
+     *                              assignment is lost then
+     *
+     * @throws \DomainException When nobody can tell whether a record that needs
+     *                          the folder is this machine. Its code is the ID
+     *                          of that record.
+     * @throws \Exception       When a read fails. Each time the caller keeps
+     *                          the folder.
+     *
+     * @return array|null ['id', 'name', 'deleted' => bool, true for an image
+     *                    in Recently Deleted]. For an image store in the folder,
+     *                    or one that uses it (storeUses()), the ID and the name
+     *                    are those of its node, and 'store' is its path. 'retry'
+     *                    is true when the use can end: for a store, and for an
+     *                    image that moves or whose pool is not known
+     */
+    public static function folderNeededBy(
+        object $node,
+        string $root,
+        string $path,
+        int $exceptImageID,
+        array &$binNeeds,
+        bool $kept = true,
+        bool $capture = false,
+        ?callable $isBack = null
+    ): ?array {
+        $plain = [StorageNode::class, 'plainPath'];
+        $nodes = self::records($node);
+        $machines = [(int)$node->id => true];
+        $isSame = static function (int $nodeID) use ($node, $nodes, &$machines): ?bool {
+            if (!array_key_exists($nodeID, $machines)) {
+                $machines[$nodeID] = self::sameMachine((string)$node->ip, (string)$nodes[$nodeID]['host']);
+            }
+            return $machines[$nodeID];
+        };
+        // Asked for a record that needs the folder.
+        $unsure = null;
+        $isHere = static function (int $nodeID) use ($isSame, &$unsure): bool {
+            $same = $isSame($nodeID);
+            if (null === $same) {
+                $unsure = $unsure ?? $nodeID;
+            }
+            return true === $same;
+        };
+        $isAddress = static function (string $host): bool {
+            return false !== filter_var(self::canonicalIP($host), FILTER_VALIDATE_IP);
+        };
+        // Each with its node, FTP path and root path.
+        $stores = self::statement(
+            'SELECT snpNodeID, snpFtpPath, snpPath FROM storageNodePaths WHERE snpNodeID IN (' . implode(',', array_keys($nodes)) . ')'
+        )->fetchAll(\PDO::FETCH_NUM);
+        foreach ($nodes as $nodeID => $record) {
+            $stores[] = [$nodeID, $record['ftpPath'], $record['path']];
+        }
+        $isOwn = static function (int $nodeID, string $ftpPath) use ($node, $root, $plain): bool {
+            return $nodeID === (int)$node->id && '' !== trim($ftpPath) && $plain($ftpPath) === $plain($root);
+        };
+        // The FTP name of the folder, and its root names. Each by the name of
+        // the store that it is in.
+        $folders = [$plain($root) => $plain($root . '/' . $path)];
+        foreach ($stores as list($nodeID, $ftpPath, $rootPath)) {
+            if ($isOwn((int)$nodeID, (string)$ftpPath) && '' !== trim((string)$rootPath)) {
+                $folders[$plain($rootPath)] = $plain($rootPath . '/' . $path);
+            }
+        }
+        $around = [];
+        foreach ($stores as list($nodeID, $ftpPath, $rootPath)) {
+            // '/' is a name. An empty path is none.
+            $names = array_filter([(string)$ftpPath, (string)$rootPath], static function (string $name): bool {
+                return '' !== trim($name);
+            });
+            foreach ($names as $name) {
+                $store = $plain($name);
+                foreach ($folders as $own => $folder) {
+                    if (0 === strpos($store . '/', $folder . '/')) {
+                        if (!$isHere((int)$nodeID)) {
+                            continue;
+                        }
+                        return [
+                            'id' => (int)$nodeID, 'name' => (string)$nodes[$nodeID]['name'], 'deleted' => false,
+                            'store' => rtrim($name, '/'), 'retry' => true
+                        ];
+                    }
+                    if ('' === $store || 0 === strpos($folder, $store . '/')) {
+                        $inner = ltrim(substr($folder, strlen($store)), '/');
+                        $isShared = $capture && isset($folders[$store]);
+                        // Image::deletedImageRefusal() answers for this group.
+                        // It needs no address, so it has the better text when
+                        // the one of this record does not resolve.
+                        if ($isShared && $inner === $plain($path) && (int)$nodes[$nodeID]['group'] === (int)$node->storagegroupID) {
+                            continue;
+                        }
+                        // PHP makes an integer of a key such as '2024'.
+                        $own = (string)$own;
+                        $isInside = '' === $store || 0 === strpos($own, $store . '/');
+                        $ownInner = $isInside ? ltrim(substr($own, strlen($store)), '/') : '';
+                        // A default pool often has the paths of its node.
+                        $around[implode('|', array_merge([$nodeID, (int)$isShared, $inner], array_map($plain, $names)))]
+                            = [(int)$nodeID, (string)$ftpPath, $names, $inner, $ownInner, rtrim($name, '/'), $isShared];
+                    }
+                }
+            }
+        }
+        $placed = [];
+        foreach ($around as list($nodeID, $ftpPath, $names, $inner, $ownInner, $storeName, $isShared)) {
+            $record = $nodes[$nodeID];
+            // Two addresses need no slow name lookup, so ask that first.
+            if ($isAddress((string)$node->ip) && $isAddress((string)$record['host']) && false === $isSame($nodeID)) {
+                continue;
+            }
+            // The other two questions read these. With one store on the
+            // machine nothing is read twice. They ask for the group of $node:
+            // that of a queued delete, which the node can have left (#3128).
+            $isKnown = $isOwn($nodeID, $ftpPath) && (int)$record['group'] === (int)$node->storagegroupID;
+            $images = $isKnown ? [] : StorageNode::itemsAt('image', (int)$record['group'], (string)$record['host'], $ftpPath, false);
+            $placed[$nodeID] = $placed[$nodeID] ?? self::placedImages($nodeID);
+            // A copy with no ID in its name goes by the path, as in
+            // Image::folderUsedAt().
+            $copy = $kept ? Image::keptName($inner, (string)substr($inner, 0, (int)strripos($inner, Image::ASIDE))) : null;
+            foreach (array_merge($images, $placed[$nodeID]) as $image) {
+                if ($image['id'] === $exceptImageID
+                    || (0 !== strpos($image['path'] . '/', $inner . '/')
+                    && (!$copy || $copy['image'] > 0 || null === Image::keptName($inner, $image['path'])))
+                ) {
+                    continue;
+                }
+                $configured = self::configuredRoots($image['id'], $nodeID);
+                // Old or incomplete data cannot establish that the image is elsewhere.
+                $counts = !$isShared && (!$configured || self::shareRoot($configured, $names));
+                if (($counts || ($isBack && $isBack($image['id']))) && $isHere($nodeID)) {
+                    return ['id' => $image['id'], 'name' => $image['name'], 'deleted' => false, 'retry' => !$configured];
+                }
+            }
+            $binned = $isKnown ? null : RecycleBin::itemNeedingAt(
+                'image',
+                $inner,
+                (int)$record['group'],
+                (string)$record['host'],
+                $ftpPath,
+                $binNeeds,
+                $capture
+            );
+            if (null !== $binned && $isHere($nodeID)) {
+                return $binned + ['deleted' => true];
+            }
+            if ($capture && !$isShared && self::storeUses($inner, (int)$record['group'], $ownInner) && $isHere($nodeID)) {
+                return [
+                    'id' => $nodeID, 'name' => (string)$record['name'], 'deleted' => false,
+                    'store' => $storeName, 'retry' => true
+                ];
+            }
+        }
+        if (null !== $unsure) {
+            throw new \DomainException(
+                sprintf(
+                    _('FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine: one of them does not resolve, or one has only IPv4 and the other only IPv6. Correct the address, add the missing address to the storage node, or delete the storage node if it is gone.'),
+                    $node->ip,
+                    $nodes[$unsure]['host'],
+                    $nodes[$unsure]['name']
+                ),
+                $unsure
+            );
+        }
+        return null;
+    }
+    /**
+     * Whether a folder in an image store is, holds or lies in one that the
+     * store uses for more than an image (#3890): a folder of FOG itself, such
+     * as the captures in progress, or a sync item of the storage group. The
+     * snapin and SSL folders of a node do not count, as in Image::save().
+     *
+     * A folder that holds the captured node's own store does not count, for
+     * example a store /images/dev beside the store /images. What is in that
+     * store is its own, and a refusal would stop every capture into it.
+     *
+     * @param string $inner    The folder in the store, from plainPath().
+     * @param int    $groupID  The group of the store's node.
+     * @param string $ownInner The captured node's own store in this one, or ''.
+     *
+     * @throws \PDOException When the read fails, so the caller refuses.
+     */
+    private static function storeUses(string $inner, int $groupID, string $ownInner): bool
+    {
+        $items = self::statement(
+            'SELECT spPath FROM syncPaths INNER JOIN syncPathGroupAssoc ON spgaSyncPathID = spID WHERE spgaStorageGroupID = ?',
+            [$groupID]
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        $used = array_merge(
+            Image::RESERVED_FOLDERS,
+            [UploadToken::STAGING, ImageChunker::CHUNK_DIR, ImagePull::PULL_DIR],
+            $items
+        );
+        foreach ($used as $folder) {
+            $folder = StorageNode::plainPath((string)$folder);
+            if ('' !== $ownInner && 0 === strpos($ownInner . '/', $folder . '/')) {
+                continue;
+            }
+            if (0 === strpos($inner . '/', $folder . '/') || 0 === strpos($folder . '/', $inner . '/')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Does nobody know yet where an image has its files on the machine of a
+     * node? It moves between two pools there, or its pool is not known.
+     *
+     * @param object $node    The node record, as for folderNeededBy().
+     * @param int    $imageID The image.
+     *
+     * @throws \Exception When a read fails.
+     */
+    public static function isPlaceUnknown(object $node, int $imageID): bool
+    {
+        $assigned = self::statement('SELECT ionNodeID FROM imageOnNode WHERE ionImageID = ?', [$imageID])->fetchAll(\PDO::FETCH_COLUMN);
+        $here = array_intersect(array_map('intval', $assigned), array_keys(self::nodesAt($node)));
+        foreach (array_merge([(int)$node->id], $here) as $nodeID) {
+            if ([] === self::configuredRoots($imageID, $nodeID)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A Phase 4 consumer may read the legacy root only while it is authoritative. */
+    public static function usesLegacyImageRoot(int $imageID, int $nodeID): bool
+    {
+        $row = self::selection($imageID, $nodeID);
+        if (!$row || null !== $row['imageID']) {
+            return false;
+        }
+        return (int)$row['isExternal'] || null === $row['defaultPath']
+            || ((int)$row['defaultEnabled']
+                && rtrim((string)$row['defaultPath'], '/') === rtrim((string)$row['legacyPath'], '/'));
+    }
+
+    /**
+     * Use a single database snapshot so a concurrent default change cannot
+     * make an implicit assignment skip its newly inserted explicit row.
+     *
+     * @return array<string, mixed>|false
+     */
+    private static function selection(int $imageID, int $nodeID)
+    {
+        return self::statement(
+            'SELECT n.ngmRootPath AS legacyPath, n.ngmFTPPath AS legacyFtpPath, n.ngmIsExternal AS isExternal, '
+            . 'i.ionImageID AS imageID, i.ionMoving AS moving, i.ionPathID AS poolID, '
+            . 'p.snpPath AS poolPath, p.snpFtpPath AS poolFtpPath, p.snpEnabled AS poolEnabled, p.snpFilesystemUUID AS poolUuid, '
+            . 'd.snpID AS defaultID, d.snpPath AS defaultPath, d.snpFtpPath AS defaultFtpPath, d.snpEnabled AS defaultEnabled, '
+            . 'd.snpFilesystemUUID AS defaultUuid '
+            . 'FROM nfsGroupMembers n '
+            . 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ? '
+            . 'LEFT JOIN storageNodePaths p ON p.snpID = i.ionPathID AND p.snpNodeID = n.ngmID '
+            . 'LEFT JOIN storageNodePaths d ON d.snpNodeID = n.ngmID AND d.snpDefault = 1 '
+            . 'WHERE n.ngmID = ?',
+            [$imageID, $nodeID]
+        )->fetchAll(\PDO::FETCH_ASSOC)[0] ?? false;
+    }
+
+    /**
+     * Carry a legacy edit into the default pool while the caller holds the
+     * node row lock. A separately selected default keeps its own paths.
+     *
+     * @param array{ngmRootPath: string, ngmFTPPath: string} $before
+     * @param array{ngmRootPath: string, ngmFTPPath: string} $after
+     */
+    public static function syncLegacyDefault(int $nodeID, array $before, array $after): void
+    {
+        if ($before === $after) {
+            return;
+        }
+        self::statement(
+            'UPDATE storageNodePaths SET snpPath = ?, '
+            . 'snpFtpPath = CASE WHEN BINARY snpFtpPath = BINARY ? THEN ? ELSE snpFtpPath END, '
+            . 'snpFilesystemUUID = NULL '
+            . 'WHERE snpNodeID = ? AND snpDefault = 1 AND BINARY snpPath = BINARY ? '
+            . 'AND (BINARY snpPath <> BINARY ? OR (BINARY snpFtpPath = BINARY ? AND BINARY snpFtpPath <> BINARY ?))',
+            [
+                $after['ngmRootPath'], $before['ngmFTPPath'], $after['ngmFTPPath'], $nodeID,
+                $before['ngmRootPath'], $after['ngmRootPath'], $before['ngmFTPPath'], $after['ngmFTPPath']
+            ]
+        );
+    }
+
+    /**
+     * Filesystem UUID of the local path, or null when it has no usable UUID.
+     */
+    public static function filesystemUuid(string $path): ?string
+    {
+        if (DIRECTORY_SEPARATOR !== '/' || '' === $path || !is_dir($path) || !function_exists('exec')) {
+            return null;
+        }
+        $lines = [];
+        exec('findmnt -rn -o UUID --target ' . escapeshellarg($path) . ' 2>/dev/null', $lines, $status);
+        return 0 === $status && 1 === count($lines) ? self::normalizeUuid(trim($lines[0])) : null;
+    }
+
+    /**
+     * The node-local writer compares the filesystem backing the selected pool.
+     * Legacy paths without a recorded UUID keep their existing behavior.
+     */
+    public static function assertFilesystem(string $path, ?string $expectedUuid): void
+    {
+        if (null !== $expectedUuid && self::filesystemUuid($path) !== $expectedUuid) {
+            throw new \RuntimeException(sprintf(_('Filesystem UUID does not match storage path %s.'), $path));
+        }
+    }
+
+    /**
+     * Installer input from the native records of this machine: one with this
+     * address, and one with a name or another address that is proven to be the
+     * same machine (StorageNode::sameMachine()). "Nobody can tell" is no proof.
+     * The caller verifies the address belongs to a local interface.
+     *
+     * With $withUnknown, the pools that nobody can tell about are in the list
+     * too, with "unknown" true: the installer says so when it exported one.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function installerPools(string $address, bool $withUnknown = false): array
+    {
+        $pools = self::statement(
+            'SELECT p.snpID, p.snpPath, p.snpFilesystemUUID, n.ngmRootPath, n.ngmHostname '
+            . 'FROM nfsGroupMembers n JOIN storageNodePaths p ON p.snpNodeID = n.ngmID '
+            . 'WHERE n.ngmIsExternal = 0 AND p.snpEnabled = 1 ORDER BY p.snpID'
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        $mine = [];
+        foreach ($pools as $pool) {
+            $isHere = self::sameMachine($address, (string)$pool['ngmHostname'], true);
+            if ($isHere || ($withUnknown && null === $isHere)) {
+                $mine[] = $pool + ['unknown' => null === $isHere];
+            }
+        }
+        return $mine;
+    }
+
+    /**
+     * The image roots registered to one native node. A null value describes
+     * a pool that the serving node could not verify.
+     *
+     * An empty result means the node still uses its legacy-only listing: its
+     * only pool is its own folder. That row normally has a filesystem UUID.
+     * Without a local check, only the keys are used to choose the protocol.
+     *
+     * The node's own folder can be a symbolic link, as a deploy allows it. An
+     * additional pool cannot (addPool()).
+     *
+     * @return array<int, string|null>
+     */
+    public static function imageListingRoots(int $nodeID, bool $checkLocalMount = false): array
+    {
+        $rows = self::statement(
+            'SELECT p.snpID, p.snpPath, p.snpFilesystemUUID, p.snpEnabled, n.ngmRootPath '
+            . 'FROM nfsGroupMembers n JOIN storageNodePaths p ON p.snpNodeID = n.ngmID '
+            . 'WHERE n.ngmID = ? AND n.ngmIsExternal = 0 ORDER BY p.snpID',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        $roots = [];
+        $requiresProbe = false;
+        foreach ($rows as $row) {
+            $path = rtrim((string)$row['snpPath'], '/');
+            $uuid = (string)$row['snpFilesystemUUID'];
+            $legacy = $path === rtrim((string)$row['ngmRootPath'], '/');
+            $enabled = 1 === (int)$row['snpEnabled'];
+            $requiresProbe = $requiresProbe || !$legacy || !$enabled;
+            $available = $checkLocalMount && $enabled && '' !== $path
+                && ($legacy || realpath($path) === $path) && is_dir($path) && is_readable($path)
+                && ('' === $uuid ? $legacy : self::filesystemUuid($path) === $uuid);
+            $roots[(int)$row['snpID']] = $available ? $path : null;
+        }
+        return $requiresProbe ? $roots : [];
+    }
+
+    /**
+     * The pools of a node that are not disabled.
+     *
+     * @return int[]
+     */
+    public static function enabledPools(int $nodeID): array
+    {
+        return array_map('intval', self::statement(
+            'SELECT snpID FROM storageNodePaths WHERE snpNodeID = ? AND snpEnabled = 1 ORDER BY snpID',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * Resolve a task's already selected capture pool on its native node.
+     *
+     * @return array{path: string, ftppath: string, uuid: string}
+     */
+    public static function capturePool(int $nodeID, int $poolID, bool $checkLocalMount = false): array
+    {
+        $row = self::statement(
+            'SELECT p.snpPath, p.snpFtpPath, p.snpFilesystemUUID '
+            . 'FROM storageNodePaths p JOIN nfsGroupMembers n ON n.ngmID = p.snpNodeID '
+            . 'WHERE p.snpID = ? AND p.snpNodeID = ? AND p.snpEnabled = 1 AND n.ngmIsExternal = 0',
+            [$poolID, $nodeID]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if (!$row || '' === (string)$row['snpFilesystemUUID']
+            || '' === (string)$row['snpPath'] || '' === (string)$row['snpFtpPath']
+        ) {
+            throw new \RuntimeException(_('The capture storage pool is unavailable.'));
+        }
+        $path = rtrim((string)$row['snpPath'], '/');
+        $uuid = (string)$row['snpFilesystemUUID'];
+        if ($checkLocalMount) {
+            if (realpath($path) !== $path) {
+                throw new \RuntimeException(_('The capture storage pool is unavailable.'));
+            }
+            self::assertFilesystem($path, $uuid);
+        }
+        return ['path' => $path, 'ftppath' => rtrim((string)$row['snpFtpPath'], '/'), 'uuid' => $uuid];
+    }
+
+    /** The SFTP root of a pool, also of one that is disabled. Empty when it is gone. */
+    public static function poolFtpPath(int $poolID): string
+    {
+        return rtrim((string)self::statement('SELECT snpFtpPath FROM storageNodePaths WHERE snpID = ?', [$poolID])->fetchColumn(), '/');
+    }
+
+    /**
+     * The pool record of the node's own folder, and whether an image without
+     * an assignment goes to another folder of the node.
+     *
+     * @return array{0: ?int, 1: bool}
+     */
+    public static function ownFolderPool(int $nodeID): array
+    {
+        $own = null;
+        $elsewhere = false;
+        $pools = self::statement(
+            'SELECT p.snpID, p.snpPath, p.snpFtpPath, p.snpDefault, n.ngmRootPath, n.ngmFTPPath, n.ngmIsExternal '
+            . 'FROM storageNodePaths p JOIN nfsGroupMembers n ON n.ngmID = p.snpNodeID '
+            . 'WHERE p.snpNodeID = ? ORDER BY p.snpID',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        foreach ($pools as $pool) {
+            if (rtrim((string)$pool['snpPath'], '/') === rtrim((string)$pool['ngmRootPath'], '/')
+                && rtrim((string)$pool['snpFtpPath'], '/') === rtrim((string)$pool['ngmFTPPath'], '/')
+            ) {
+                $own = $own ?? (int)$pool['snpID'];
+            } elseif ((int)$pool['snpDefault'] && !(int)$pool['ngmIsExternal']) {
+                $elsewhere = true;
+            }
+        }
+        return [$own, $elsewhere];
+    }
+
+    /**
+     * Pool bindings to validate on the nodes of the local archive worker.
+     *
+     * @param int[] $nodeIDs
+     * @return array<int, array{snpID: int|string, snpNodeID: int|string}>
+     */
+    public static function archivePoolCandidates(array $nodeIDs): array
+    {
+        if (!$nodeIDs) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($nodeIDs), '?'));
+        return self::statement(
+            'SELECT p.snpID, p.snpNodeID FROM storageNodePaths p '
+            . 'JOIN nfsGroupMembers n ON n.ngmID = p.snpNodeID '
+            . 'WHERE p.snpNodeID IN (' . $marks . ') AND n.ngmIsExternal = 0 '
+            . 'ORDER BY p.snpNodeID, p.snpID',
+            $nodeIDs
+        )->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Resolve an archive's recorded store without consulting Current placement.
+     * Only work that already started may use a disabled pool: a deletion, or
+     * a pending archive that settles.
+     *
+     * @return array{path: string, ftppath: string, poolID: ?int}
+     */
+    public static function archiveStore(
+        int $nodeID,
+        ?int $poolID,
+        bool $checkLocalMount = false,
+        bool $started = false
+    ): array {
+        $row = self::statement(
+            'SELECT n.ngmRootPath AS legacyPath, n.ngmFTPPath AS legacy, n.ngmIsExternal AS external, '
+            . 'p.snpPath AS path, p.snpFtpPath AS ftp, p.snpFilesystemUUID AS uuid, p.snpEnabled AS enabled '
+            . 'FROM nfsGroupMembers n LEFT JOIN storageNodePaths p ON p.snpNodeID = n.ngmID AND p.snpID = ? '
+            . 'WHERE n.ngmID = ?',
+            [$poolID, $nodeID]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if (false === $row) {
+            throw new \RuntimeException(_('Storage node does not exist.'));
+        }
+        $legacy = rtrim((string)$row['legacy'], '/');
+        if (null === $poolID) {
+            if ('' === $legacy) {
+                throw new \RuntimeException(_('The archive storage path is unavailable.'));
+            }
+            return ['path' => (string)$row['legacyPath'], 'ftppath' => $legacy, 'poolID' => null];
+        }
+
+        $path = rtrim((string)$row['path'], '/');
+        $ftp = rtrim((string)$row['ftp'], '/');
+        $uuid = (string)$row['uuid'];
+        // The pool of the FTP path itself is the legacy route, so it needs no
+        // UUID: a remote node reports one only after its installer ran.
+        if ('' !== $ftp && $ftp === $legacy) {
+            return ['path' => (string)$row['legacyPath'], 'ftppath' => $legacy, 'poolID' => null];
+        }
+        $name = '' === $path ? (string)$poolID : $path;
+        if ((int)$row['external'] || '' === $path || '' === $ftp || '' === $uuid
+            || (!(int)$row['enabled'] && !($started && $checkLocalMount))
+            || ($checkLocalMount && realpath($path) !== $path)
+        ) {
+            throw new \RuntimeException(sprintf(_('Archive storage pool %s is unavailable.'), $name));
+        }
+        if ($checkLocalMount) {
+            self::assertFilesystem($path, $uuid);
+            $root = @stat($path);
+            $alias = @stat($ftp);
+            if (!$root || !$alias || $root['dev'] !== $alias['dev'] || $root['ino'] !== $alias['ino']) {
+                throw new \RuntimeException(sprintf(_('Archive storage pool %s is unavailable.'), $name));
+            }
+        }
+        return ['path' => $path, 'ftppath' => $ftp, 'poolID' => $poolID];
+    }
+
+    /**
+     * Admit a capture before its task is made. Each writer of a new capture
+     * task asks this, and pins the pool on the task.
+     *
+     * @return int|null the pool to pin, null for the store of the node itself
+     *
+     * @throws DeployRefused when the capture cannot go to its store
+     * @throws \PDOException when a read fails, so nothing starts
+     */
+    public static function admitCapture(Image $image, StorageNode $node): ?int
+    {
+        try {
+            $poolID = self::capturePlacement($image, $node);
+            if (null !== $poolID) {
+                self::assertCaptureAdmission($image, $node, $poolID);
+            }
+            return $poolID;
+        } catch (\PDOException $e) {
+            throw $e;
+        } catch (\RuntimeException $e) {
+            throw new DeployRefused($e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * Refuse a stored capture task that would not write to the store of its
+     * image on this node: it has no pin and the image is on a pool, or it has
+     * the pin of another pool. The pool would keep the old files, and a deploy
+     * would serve them.
+     *
+     * @param int $pin the pool on the task, 0 for none
+     *
+     * @throws DeployRefused code 400, or 500 when a read fails: a client at its
+     *                       boot gets this text, so the fault goes to the log
+     */
+    public static function assertCaptureStore(Image $image, StorageNode $node, int $pin): void
+    {
+        try {
+            $poolID = (int)self::capturePlacement($image, $node);
+        } catch (\PDOException $e) {
+            self::logFault($e->getMessage());
+            throw new DeployRefused(_('The server could not resolve the image storage.'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $e);
+        } catch (\RuntimeException $e) {
+            throw new DeployRefused($e->getMessage(), HTTPResponseCodes::HTTP_BAD_REQUEST, $e);
+        }
+        if ($poolID !== $pin) {
+            throw new DeployRefused(
+                _('This capture does not go to the storage pool that its image uses on this storage node, so deploys would still get the old image. Cancel this task and start the capture again. If the new task is refused too, the site of the host sends its captures to another storage node: capture from a host that uses the primary storage group of the image.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+
+    /** Check the native capture transport before creating a task on its extra pool. */
+    public static function assertCaptureAdmission(Image $image, StorageNode $node, int $poolID): void
+    {
+        if (ImageGenerations::keepFor($image) > 0) {
+            throw new \RuntimeException(_('Capturing to an additional pool is unavailable while this image keeps archived generations'));
+        }
+        $nodeID = (int)$node->get('id');
+        $local = FosTlsPin::ownsHost((string)$node->get('ip'));
+        $pool = self::capturePool($nodeID, $poolID, $local);
+        if ($local) {
+            $root = @stat($pool['path']);
+            $alias = @stat($pool['ftppath']);
+            if (!$root || !$alias || $root['dev'] !== $alias['dev'] || $root['ino'] !== $alias['ino']) {
+                throw new \RuntimeException(_('The capture pool and its SFTP alias do not name the same folder'));
+            }
+            self::assertPoolWrite($nodeID, $pool['path']);
+        }
+        // The checkout asks this node over SSH too, also when it is local.
+        $ssh = clone self::$FOGSSH;
+        try {
+            $ssh->username = $node->get('user');
+            $ssh->password = $node->get('pass');
+            $ssh->host = $node->get('ip');
+            if (!$ssh->connect('', $node->sshPort())) {
+                throw new \RuntimeException(_('FOG cannot sign in to the storage node over SSH, so the capture could not be moved to its storage pool. Check the storage account of the node.'));
+            }
+            if (!$local && !$ssh->supportsPinnedCapture((string)$node->get('webroot'))) {
+                throw new \RuntimeException(_('The storage node does not confirm support for captures on additional pools. Update the node and try again.'));
+            }
+            if (!$ssh->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
+                throw new \RuntimeException(_('FOG cannot confirm the capture pool over SSH. Check that the pool is mounted, that its SFTP alias names the same folder, and that the storage account of the node can run commands.'));
+            }
+        } finally {
+            $ssh->disconnect();
+        }
+    }
+
+    /** Check the selected pool on the node that performs the write. */
+    public static function assertPoolWrite(int $nodeID, string $path): void
+    {
+        $pools = self::statement(
+            'SELECT n.ngmRootPath, n.ngmIsExternal, p.snpPath, p.snpFilesystemUUID, p.snpEnabled '
+            . 'FROM nfsGroupMembers n LEFT JOIN storageNodePaths p ON n.ngmID = p.snpNodeID WHERE n.ngmID = ?',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        if (!$pools) {
+            throw new \RuntimeException(_('The capture storage node is unavailable'));
+        }
+        $path = rtrim($path, '/');
+        $legacy = $path === rtrim($pools[0]['ngmRootPath'], '/');
+        if ((int)$pools[0]['ngmIsExternal']) {
+            if ($legacy) {
+                return;
+            }
+            throw new \RuntimeException(_('The capture storage pool is not configured on this node'));
+        }
+        foreach ($pools as $pool) {
+            if (null !== $pool['snpPath'] && $path === rtrim($pool['snpPath'], '/')) {
+                if (!(int)$pool['snpEnabled']) {
+                    throw new \RuntimeException(_('The capture storage pool is unavailable.'));
+                }
+                self::assertFilesystem($path, $pool['snpFilesystemUUID']);
+                if (!$legacy) {
+                    self::assertManagedExport($path, $pool['snpFilesystemUUID']);
+                }
+                return;
+            }
+        }
+        if (!$legacy) {
+            throw new \RuntimeException(_('The capture storage pool is not configured on this node'));
+        }
+    }
+
+    /** The NFS server records the currently loaded exports in its export table. */
+    private static function assertManagedExport(string $path, ?string $uuid): void
+    {
+        if (null === $uuid || realpath($path) !== $path || realpath($path . '/dev') !== $path . '/dev') {
+            throw new \RuntimeException(_('The capture storage pool is unavailable.'));
+        }
+        self::assertFilesystem($path . '/dev', $uuid);
+        $table = @file_get_contents('/var/lib/nfs/etab');
+        $exported = false !== $table ? self::hasExportPair($path, $table) : self::mountdHasExportPair($path);
+        if (!$exported) {
+            throw new \RuntimeException(_('The capture storage pool needs its NFS export pair'));
+        }
+    }
+
+    /**
+     * Some distributions keep etab root-readable. Check the installed
+     * options and ask the existing local mountd whether both paths are live.
+     */
+    private static function mountdHasExportPair(string $path): bool
+    {
+        $config = @file_get_contents('/etc/exports.d/fog-pools.exports');
+        if (false === $config || !self::hasExportPair($path, $config) || !function_exists('exec')) {
+            return false;
+        }
+        $showmount = is_executable('/usr/sbin/showmount') ? '/usr/sbin/showmount' : '/sbin/showmount';
+        $lines = [];
+        exec('timeout 3 ' . $showmount . ' --no-headers --exports 127.0.0.1 2>/dev/null', $lines, $status);
+        return 0 === $status && self::hasMountdPair($path, implode("\n", $lines));
+    }
+
+    /** Does the active export table grant the installer-managed pair? */
+    public static function hasExportPair(string $path, string $table): bool
+    {
+        $root = preg_quote(str_replace(' ', '\\040', $path), '~');
+        return 1 === preg_match('~^' . $root . '\h+\*\(ro(?:,|\))~m', $table)
+            && 1 === preg_match('~^' . $root . '/dev\h+\*\(rw(?:,|\))~m', $table);
+    }
+
+    /** Check the unprivileged mountd listing for the same two public paths. */
+    public static function hasMountdPair(string $path, string $table): bool
+    {
+        $root = preg_quote($path, '~');
+        $wildcard = '\h+(?:\*|\(everyone\))\h*$';
+        return 1 === preg_match('~^' . $root . $wildcard . '~m', $table)
+            && 1 === preg_match('~^' . $root . '/dev' . $wildcard . '~m', $table);
+    }
+
+    /**
+     * Change only the selected pool's identity after an intentional replacement.
+     * The root-side caller verifies the new filesystem on the owning node.
+     */
+    public static function replaceFilesystemUuid(int $nodeID, int $poolID, string $expected, string $observed): void
+    {
+        $expected = self::normalizeUuid($expected);
+        $observed = self::normalizeUuid($observed);
+        if (null === $expected || null === $observed) {
+            throw new \InvalidArgumentException(_('A disk replacement requires both filesystem UUIDs'));
+        }
+        self::$DB->transaction(static function () use ($nodeID, $poolID, $expected, $observed) {
+            self::lockNativeNode($nodeID);
+            $row = self::statement(
+                'SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = ? AND snpID = ? FOR UPDATE',
+                [$nodeID, $poolID]
+            )->fetch(\PDO::FETCH_ASSOC);
+            if (!$row || $row['snpFilesystemUUID'] !== $expected) {
+                throw new \RuntimeException(_('The selected storage pool or its recorded UUID changed'));
+            }
+            self::statement(
+                'UPDATE storageNodePaths SET snpFilesystemUUID = ? WHERE snpNodeID = ? AND snpID = ?',
+                [$observed, $nodeID, $poolID]
+            );
+        });
+    }
+
+    /**
+     * Record the main server's local defaults and preserve all other legacy
+     * defaults until those nodes report their own UUID at installer update.
+     */
+    public static function backfillDefaults(): bool
+    {
+        $rows = self::statement(
+            'SELECT ngmID, ngmHostname, ngmRootPath, ngmFTPPath, ngmIsExternal FROM nfsGroupMembers '
+            . 'WHERE NOT EXISTS (SELECT 1 FROM storageNodePaths WHERE snpNodeID = ngmID AND snpDefault = 1)'
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        foreach ($rows as $node) {
+            $uuid = !(int)$node['ngmIsExternal'] && FosTlsPin::isLocalAddress($node['ngmHostname'])
+                ? self::filesystemUuid((string)$node['ngmRootPath'])
+                : null;
+            self::insertDefault($node, $uuid);
+        }
+        return true;
+    }
+
+    /**
+     * Save the UUID reported by the existing authenticated installer request,
+     * for the configured path on records at its address. Never overwrite an
+     * already recorded UUID when a later installer run sees another disk.
+     */
+    public static function recordInstallerUuid(string $address, string $path, string $value): bool
+    {
+        $uuid = self::normalizeUuid($value);
+        if (null === $uuid || '' === $path) {
+            return false;
+        }
+        return (bool)self::$DB->transaction(static function () use ($address, $path, $uuid) {
+            $nodes = self::statement(
+                'SELECT ngmID, ngmRootPath, ngmFTPPath FROM nfsGroupMembers '
+                . 'WHERE ngmHostname = ? AND ngmIsExternal = 0 ORDER BY ngmID FOR UPDATE',
+                [$address]
+            )->fetchAll(\PDO::FETCH_ASSOC);
+            $changed = false;
+            foreach ($nodes as $node) {
+                if (rtrim((string)$node['ngmRootPath'], '/') !== rtrim($path, '/')) {
+                    continue;
+                }
+                $default = self::statement(
+                    'SELECT snpID, snpPath, snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = ? AND snpDefault = 1',
+                    [(int)$node['ngmID']]
+                )->fetch(\PDO::FETCH_ASSOC);
+                if (!$default) {
+                    self::insertDefault($node, $uuid);
+                    $changed = true;
+                } elseif (null === $default['snpFilesystemUUID']
+                    && rtrim((string)$default['snpPath'], '/') === rtrim($path, '/')
+                ) {
+                    self::statement(
+                        'UPDATE storageNodePaths SET snpFilesystemUUID = ? WHERE snpID = ?',
+                        [$uuid, (int)$default['snpID']]
+                    );
+                    $changed = true;
+                }
+            }
+            return $changed;
+        });
+    }
+
+    /**
+     * Add a native pool whose mounted filesystem UUID is already known.
+     */
+    public static function addPool(int $nodeID, string $path, string $uuid, int $minFree = 0): int
+    {
+        $uuid = self::normalizeUuid($uuid);
+        $path = rtrim($path, '/');
+        if (null === $uuid || $minFree < 0 || !preg_match('~^/(?:[^/\x00-\x1f]+/)*[^/\x00-\x1f]+$~D', $path)
+            || array_intersect(['.', '..'], explode('/', $path))
+        ) {
+            throw new \InvalidArgumentException(_('A storage pool needs an absolute path, filesystem UUID and valid minimum free space'));
+        }
+        return (int)self::$DB->transaction(static function () use ($nodeID, $path, $uuid, $minFree) {
+            $node = self::lockNativeNode($nodeID);
+            if (FosTlsPin::isLocalAddress($node['ngmHostname']) && realpath($path) !== $path) {
+                throw new \RuntimeException(sprintf(_('Storage path %s is missing or uses a symbolic link'), $path));
+            }
+            $rows = self::statement(
+                'SELECT snpPath, snpFtpPath, snpDefault FROM storageNodePaths WHERE snpNodeID = ?',
+                [$nodeID]
+            )->fetchAll(\PDO::FETCH_ASSOC);
+            $existing = [(string)$node['ngmRootPath'], (string)$node['ngmFTPPath']];
+            $hasDefault = false;
+            foreach ($rows as $row) {
+                $existing[] = (string)$row['snpPath'];
+                $existing[] = (string)$row['snpFtpPath'];
+                $hasDefault = $hasDefault || null !== $row['snpDefault'];
+            }
+            foreach ($existing as $other) {
+                $other = rtrim($other, '/');
+                if ('' !== $other && (0 === strpos($path . '/', $other . '/') || 0 === strpos($other . '/', $path . '/'))) {
+                    throw new \RuntimeException(sprintf(_('Storage path %s overlaps an existing pool'), $path));
+                }
+            }
+            if (!$hasDefault) {
+                self::insertDefault($node, null);
+            }
+            self::statement(
+                'INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpFilesystemUUID, snpMinFree) '
+                . 'VALUES (?, ?, ?, ?, ?)',
+                [$nodeID, $path, $path, $uuid, $minFree]
+            );
+            return (int)self::$DB->link()->lastInsertId();
+        });
+    }
+
+    /**
+     * Change the pool default, preserving the old effective placement of
+     * each known copy without an explicit assignment on this node.
+     * The legacy transport fields stay available to unconverted consumers.
+     */
+    public static function changeDefault(int $nodeID, int $pathID): void
+    {
+        self::$DB->transaction(static function () use ($nodeID, $pathID) {
+            $node = self::lockNativeNode($nodeID);
+            $target = self::statement(
+                'SELECT snpID FROM storageNodePaths WHERE snpID = ? AND snpNodeID = ? AND snpEnabled = 1',
+                [$pathID, $nodeID]
+            )->fetchColumn();
+            if (false === $target) {
+                throw new \RuntimeException(_('The requested default storage pool is unavailable on this node'));
+            }
+            $old = self::statement(
+                'SELECT snpID FROM storageNodePaths WHERE snpNodeID = ? AND snpDefault = 1',
+                [$nodeID]
+            )->fetchColumn();
+            if (false === $old) {
+                throw new \RuntimeException(_('The storage node has no default pool to preserve'));
+            }
+            if ((int)$old === $pathID) {
+                return;
+            }
+            self::statement(
+                'INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) '
+                . 'SELECT copies.imageID, ?, ? FROM ('
+                . 'SELECT igaImageID AS imageID FROM imageGroupAssoc WHERE igaStorageGroupID = ? '
+                // An image with no group row is on the lowest group.
+                . 'UNION SELECT imageID FROM images LEFT JOIN imageGroupAssoc ON igaImageID = imageID '
+                . 'WHERE igaImageID IS NULL AND ? = (SELECT MIN(ngID) FROM nfsGroups) '
+                . 'UNION SELECT ivImageID FROM imageVerifications WHERE ivNodeID = ? '
+                . 'UNION SELECT iaImageID FROM imageArchive WHERE iaNodeID = ?'
+                . ') copies INNER JOIN images ON images.imageID = copies.imageID '
+                . 'LEFT JOIN imageOnNode i ON i.ionImageID = copies.imageID AND i.ionNodeID = ? '
+                . 'WHERE i.ionImageID IS NULL',
+                [$nodeID, (int)$old, (int)$node['ngmGroupID'], (int)$node['ngmGroupID'], $nodeID, $nodeID, $nodeID]
+            );
+            self::statement('UPDATE storageNodePaths SET snpDefault = NULL WHERE snpID = ?', [(int)$old]);
+            self::statement('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = ?', [$pathID]);
+        });
+    }
+
+    /** Remove an unused additional pool without changing a live capture's route. */
+    public static function removePool(int $nodeID, int $pathID): void
+    {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Storage pools must be removed on the main server'));
+        }
+        self::$DB->transaction(static function () use ($nodeID, $pathID): void {
+            self::lockNativeNode($nodeID);
+            $pool = self::statement(
+                'SELECT snpDefault FROM storageNodePaths WHERE snpID = ? AND snpNodeID = ? FOR UPDATE',
+                [$pathID, $nodeID]
+            )->fetch(\PDO::FETCH_ASSOC);
+            if (!$pool || null !== $pool['snpDefault']) {
+                throw new \RuntimeException(_('Only an additional pool on this storage node can be removed'));
+            }
+            $queued = self::statement(
+                'SELECT q.fdqPathName, q.fdqHoldDoID FROM fileDeleteTargets t JOIN fileDeleteQueue q ON q.fdqID = t.fdtQueueID'
+                . ' WHERE t.fdtPoolID = ? LIMIT 1 FOR UPDATE',
+                [$pathID]
+            )->fetch(\PDO::FETCH_ASSOC);
+            if ($queued) {
+                throw new \RuntimeException(sprintf(
+                    // A held row waits for its entry, so it cannot finish.
+                    null !== $queued['fdqHoldDoID']
+                        ? _('The files of the image %s in Recently Deleted are in this storage pool. Restore the image or delete it permanently in Recently Deleted before removing this storage pool.')
+                        : _('Finish or cancel the queued image delete for %s before removing this storage pool.'),
+                    $queued['fdqPathName']
+                ));
+            }
+            self::unpinFinished([$pathID], _('An active capture is using this storage pool'));
+            // Image deletion removes a live placement and stores it in
+            // Recently Deleted in one transaction. Read the live placement
+            // with a lock first, so a concurrent delete cannot hide both.
+            $placement = self::statement(
+                'SELECT ionImageID FROM imageOnNode WHERE ionPathID = ? LIMIT 1 FOR UPDATE',
+                [$pathID]
+            )->fetchColumn();
+            if (false !== $placement) {
+                throw new \RuntimeException(_('An image is using this storage pool'));
+            }
+            $archive = self::statement(
+                'SELECT iaID FROM imageArchive WHERE iaPathID = ? LIMIT 1 FOR UPDATE',
+                [$pathID]
+            )->fetchColumn();
+            if (false !== $archive) {
+                throw new \RuntimeException(_('An archived generation is using this storage pool'));
+            }
+            $entries = self::statement(
+                "SELECT doName, doSnapshot FROM deletedObjects WHERE doType = 'image' FOR UPDATE"
+            );
+            while ($entry = $entries->fetch(\PDO::FETCH_ASSOC)) {
+                $failure = sprintf(_('The copy of %s in Recently Deleted cannot be read'), $entry['doName']);
+                try {
+                    $snapshot = json_decode((string)$entry['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
+                } catch (\JsonException $e) {
+                    throw new \RuntimeException($failure, 0, $e);
+                }
+                if (!is_array($snapshot)) {
+                    throw new \RuntimeException($failure);
+                }
+                $paths = array_column((array)($snapshot['tables']['imageOnNode'] ?? []), 'ionPathID');
+                if (in_array($pathID, array_map('intval', $paths), true)) {
+                    throw new \RuntimeException(_('An image in Recently Deleted is using this storage pool'));
+                }
+                $archives = array_column((array)($snapshot['tables']['imageArchive'] ?? []), 'iaPathID');
+                if (in_array($pathID, array_map('intval', $archives), true)) {
+                    throw new \RuntimeException(_('An archived generation in Recently Deleted is using this storage pool'));
+                }
+            }
+            self::statement('DELETE FROM imageArchiveStats WHERE iasNodeID = ? AND iasStoreID = ?', [$nodeID, $pathID]);
+            self::statement('DELETE FROM storageNodePaths WHERE snpID = ? AND snpNodeID = ?', [$pathID, $nodeID]);
+        });
+    }
+
+    /**
+     * Free the pools of storage nodes that the caller deletes in this
+     * transaction. The lock on the pools also stops a new pin.
+     *
+     * @param int[] $nodeIDs
+     *
+     * @throws \RuntimeException code 409, when a live capture writes to one
+     */
+    public static function releaseNodePools(array $nodeIDs): void
+    {
+        if (!$nodeIDs) {
+            return;
+        }
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Storage node pools must be released on the main server'));
+        }
+        if (!self::$DB->hasActiveTransaction()) {
+            throw new \LogicException('The release of storage pools requires a transaction');
+        }
+        $pools = self::statement(
+            'SELECT snpID FROM storageNodePaths WHERE snpNodeID IN (' . implode(',', array_fill(0, count($nodeIDs), '?')) . ') ORDER BY snpID FOR UPDATE',
+            array_values($nodeIDs)
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        self::unpinFinished(
+            $pools,
+            _('An active capture writes to a storage pool of this storage node. Wait until it ends or cancel the task, then delete the storage node. If you do not see the task, ask an administrator.')
+        );
+        self::statement(
+            'DELETE FROM fileDeleteTargets WHERE fdtNodeID IN (' . implode(',', array_fill(0, count($nodeIDs), '?')) . ')',
+            array_values($nodeIDs)
+        );
+    }
+
+    /**
+     * Clear the pins of the finished captures of these pools. A live one refuses.
+     *
+     * @param list<int|string> $poolIDs the pools, locked by the caller
+     */
+    private static function unpinFinished(array $poolIDs, string $refusal): void
+    {
+        if (!$poolIDs) {
+            return;
+        }
+        $pools = implode(',', array_fill(0, count($poolIDs), '?'));
+        $states = TaskState::getLiveStates();
+        $marks = implode(',', array_fill(0, count($states), '?'));
+        $active = self::statement(
+            'SELECT taskID FROM tasks WHERE taskCapturePathID IN (' . $pools . ') AND taskStateID IN (' . $marks . ') LIMIT 1 FOR UPDATE',
+            [...$poolIDs, ...$states]
+        )->fetchColumn();
+        if (false !== $active) {
+            throw new \RuntimeException($refusal, HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        self::statement('UPDATE tasks SET taskCapturePathID = NULL WHERE taskCapturePathID IN (' . $pools . ')', $poolIDs);
+    }
+
+    /** @return array<string, mixed> */
+    private static function lockNativeNode(int $nodeID): array
+    {
+        $node = self::statement(
+            'SELECT ngmID, ngmGroupID, ngmRootPath, ngmFTPPath, ngmHostname, ngmIsExternal FROM nfsGroupMembers WHERE ngmID = ? FOR UPDATE',
+            [$nodeID]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if (!$node || (int)$node['ngmIsExternal']) {
+            throw new \RuntimeException(_('Only native storage nodes can have multiple storage pools'));
+        }
+        return $node;
+    }
+
+    /** @param array<string, mixed> $node */
+    private static function insertDefault(array $node, ?string $uuid): void
+    {
+        self::statement(
+            'INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpDefault, snpFilesystemUUID) '
+            . 'VALUES (?, ?, ?, 1, ?) ON DUPLICATE KEY UPDATE snpID = snpID',
+            [(int)$node['ngmID'], (string)$node['ngmRootPath'], (string)$node['ngmFTPPath'], $uuid]
+        );
+    }
+
+    private static function normalizeUuid(string $uuid): ?string
+    {
+        return preg_match('/^[a-z0-9][a-z0-9-]{0,127}$/Di', $uuid) ? strtolower($uuid) : null;
+    }
+
+    /**
+     * No return type: a capture asks folderNeededBy(), and the tests of a
+     * capture with no database give a statement of their own.
+     *
+     * @param list<int|string|null> $parameters
+     *
+     * @return \PDOStatement
+     */
+    private static function statement(string $sql, array $parameters = [])
+    {
+        $statement = self::$DB->link()->prepare($sql);
+        $statement->execute($parameters);
+        return $statement;
+    }
+}

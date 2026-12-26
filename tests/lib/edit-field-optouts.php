@@ -36,6 +36,12 @@
  */
 
 const RATCHET_OPTOUTS = [
+    'HardwareModel' => [
+        'firmwareMinimumGuid' => ['identifies the device policy in a separate table', 'tables: hardwareModelFirmwareMinimums'],
+        'firmwareMinimumVersion' => ['writes the minimum version for the selected device', 'tables: hardwareModelFirmwareMinimums'],
+        'firmwareMinimumFormat' => ['writes the fwupd version format for the selected device', 'tables: hardwareModelFirmwareMinimums'],
+        'firmwareMinimumRemove' => ['removes the selected device policy', 'tables: hardwareModelFirmwareMinimums'],
+    ],
     'Host' => [
         'key' => ['the product key is resolved against the stored one before it is written', 'columns: productKey'],
         'lastping' => ['server-owned, shown disabled, never posted', 'none'],
@@ -44,6 +50,7 @@ const RATCHET_OPTOUTS = [
         'agentseats' => ['server-owned, shown disabled, never posted', 'none'],
         'sbstate' => ['server-owned report of the machine, no editable rendering (ADR 0029)', 'none'],
         'sbenrollfresh' => ['server-owned, shown read-only', 'none'],
+        'remotesource' => ['the binding of the host, shown read-only', 'none'],
         'newMac' => ['adds a row to another model (hostMAC)', 'tables: hostMAC'],
         'newMacDesc' => ['adds a row to another model (hostMAC)', 'tables: hostMAC'],
         'macadd' => ['posts a MAC action, not a host column', 'tables: hostMAC'],
@@ -125,8 +132,10 @@ const RATCHET_OPTOUTS = [
     // tests/edit-field-ratchet.test.php.
     'User' => [
         'password' => ['a secret, never declared; the post writes only the password column', 'columns: password'],
-        'password_name' => ['the password confirm box, never read', 'none'],
+        'password_name' => ['the password confirm box, read only by the create, which refuses it empty', 'none'],
         'authsource' => ['a read-only display, never read', 'none'],
+        // #3158 U5a: shown as Enabled, stored as users.uDisabled.
+        'enabled' => ['the Enabled box is inverted into the disabled column', 'columns: disabled'],
         'site' => ['the site tab writes the site association (another model)', 'tables: siteUserMembers']
     ],
     'Image' => [

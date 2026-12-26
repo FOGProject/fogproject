@@ -479,6 +479,7 @@ the keys.
 | `bin/fog-plugin-uploads.sh` | root | Guards on `[[ -r ]]` |
 | `bin/fog-plugin-approve.sh` | root | Guards on `[[ -r ]]`. Reads only the program folder |
 | `bin/fog-service-code.sh` | root | Same order as `bin/restorekernel.sh`. Writes `DB_*` and `SVC_*` into the `config.class.php` of `/opt/fog/lib/web` ([ADR 0069](adr/0069-the-services-of-root-run-a-copy-of-the-code.md)) |
+| `bin/fog-share.sh`, and its copy `$fogprogramdir/bin/fog-share` | root | Sources it in a subshell that returns only folder paths, to refuse a share of a folder that FOG keeps for itself |
 | `utils/FOGBackup/FOGBackup.sh` | root | Reads `DB_*` and `STORAGE_image_share_path` |
 | `utils/reporting/report.sh` | root | Reads `DB_*`, `WEB_docroot`, `WEB_root` |
 | `Route::whoami()` | web user | Reads `.fogsettings.pub`. **The only non-root reader of `.fogsettings` data** |

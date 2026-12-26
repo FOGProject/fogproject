@@ -18,7 +18,9 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
 use FOG\Util\PkiSecret;
+use FOG\Util\WimEdition;
 
 /**
  * One boot PIN: a short numeric credential for one multicast session.
@@ -669,6 +671,9 @@ class BootPin extends FOGController
      * the iPXE menu: nobody is signed in there, and the PIN runs as the
      * administrator who requested it.
      *
+     * An image that uses the WIM file of another image (#3571) needs both
+     * images in scope.
+     *
      * @param int      $imageID The image.
      * @param int|null $userID  The user to ask as. Null is the acting user.
      *
@@ -682,13 +687,13 @@ class BootPin extends FOGController
         if (null === $userID) {
             return count(
                 Route::getIds('image', ['id' => (int)$imageID], 'id')
-            ) > 0;
+            ) > 0 && WimEdition::mayGive((int)$imageID);
         }
         return Authorization::objectInScope(
             'image',
             (int)$imageID,
             (int)$userID
-        );
+        ) && WimEdition::mayGive((int)$imageID, (int)$userID);
     }
 
     /**
@@ -749,6 +754,21 @@ class BootPin extends FOGController
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
+        // The rule that the boot asks for a computer with no host (#3029 U5,
+        // #3576), so a PIN that could deploy nothing is refused now. For an
+        // edition the image that holds its file is judged. The PIN names the
+        // image that the person picked.
+        $taskImage = WimEdition::forTask($image)['image'];
+        ImagingEngine::assertTaskAllowed(
+            $taskImage,
+            TaskType::DEPLOY,
+            false,
+            false,
+            false,
+            null,
+            true
+        );
+        ImagingEngine::assertWimMedia($taskImage);
         $issued = self::issue(
             self::SCOPE_IMAGE,
             (int)$imageID,
@@ -940,16 +960,17 @@ class BootPin extends FOGController
      *
      * Called as the images are deleted. Redemption already refuses a deleted
      * image, but the row would stay active-looking on the Boot PINs list, and
-     * a reused image id would let the old PIN deploy a different image. It
-     * goes through revoke(), so each PIN writes a bootpin.revoked audit row,
-     * with the reason "image deleted" in its text. Session-scope PINs are not
-     * touched.
+     * a reused image id would let the old PIN deploy a different image. A
+     * change of the imaging engine calls it too (#3690). It goes through
+     * revoke(), so each PIN writes a bootpin.revoked audit row, with the
+     * reason in its text. Session-scope PINs are not touched.
      *
-     * @param array $imageIDs The images being deleted.
+     * @param array  $imageIDs The images.
+     * @param string $reason   Why, for the audit text. Untranslated.
      *
      * @return int How many PINs were revoked.
      */
-    public static function revokeForImages(array $imageIDs)
+    public static function revokeForImages(array $imageIDs, string $reason = 'image deleted')
     {
         $done = 0;
         foreach (array_unique(array_map('intval', $imageIDs)) as $imageID) {
@@ -966,7 +987,7 @@ class BootPin extends FOGController
                 ->get();
             foreach ((array)$rows as $row) {
                 if (is_array($row) && isset($row['bpID'])
-                    && self::revoke((int)$row['bpID'], 'image deleted')
+                    && self::revoke((int)$row['bpID'], $reason)
                 ) {
                     $done++;
                 }

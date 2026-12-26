@@ -35,6 +35,7 @@ use FOG\Auth\Authorization;
 use FOG\Util\ImageIntegrity;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('image-integrity-routes');
 $db = FogTestHarness::fakeDb();
@@ -333,10 +334,10 @@ eval(
     . '  public static function can($p) { return self::$can; }'
     . '}'
     . 'class Image {'
-    . '  public static $valid = true; public static $loaded = 0;'
+    . '  public static $valid = true; public static $loaded = 0; public static $state = 0;'
     . '  public function __construct($id) { self::$loaded++; }'
     . '  public function isValid() { return self::$valid; }'
-    . '  public function get($k) { return "img-name"; }'
+    . '  public function get($k) { return "dataState" === $k ? self::$state : "img-name"; }'
     . '}'
     // The audit writer: the real constants, and a record() that keeps the
     // row (#2429, the image.verify.requested row).
@@ -361,11 +362,12 @@ eval(
     'namespace FOG\IntegrityStub;'
     . 'use FOG\Router\HTTPResponseCodes;'
     . 'use FOG\Router\Problem;'
+    . 'use FOG\Util\ImagingEngine;'
     . 'class RouteStub {'
     . '  public static $sent = [];'
     . '  public static function sendResponse($code, $body) { self::$sent[] = [$code, $body]; throw new \RuntimeException("sent"); }'
     . '  public static function printer($data, $code) { self::$sent[] = [$code, $data]; }'
-    . FogTestHarness::liftMethod($web . '/src/Router/Route.php', 'imageVerify')
+    . FogTestHarness::liftMethod(fogRouteFileOf('imageVerify'), 'imageVerify')
     . '}'
 );
 \FOG\IntegrityStub\RouteStub::imageVerify(5);
@@ -401,6 +403,25 @@ $t->check(
         && 404 === \FOG\IntegrityStub\RouteStub::$sent[0][0]
 );
 \FOG\IntegrityStub\Image::$valid = true;
+// An image whose engine was changed has no files to verify (#3690).
+foreach ([1, 2] as $state) {
+    \FOG\IntegrityStub\Image::$state = $state;
+    \FOG\IntegrityStub\Audit::$rows = [];
+    \FOG\IntegrityStub\Authorization::$calls = [];
+    \FOG\IntegrityStub\RouteStub::$sent = [];
+    try {
+        \FOG\IntegrityStub\RouteStub::imageVerify(5);
+    } catch (\RuntimeException $e) {
+    }
+    list($code, $body) = \FOG\IntegrityStub\RouteStub::$sent[0];
+    $t->check(
+        "the verify route answers 409 for an image in data state $state, after the scope check, and asks for nothing",
+        409 === $code && 'request.conflict' === json_decode($body, true)['code']
+            && ['scope:image:5'] === \FOG\IntegrityStub\Authorization::$calls
+            && [] === \FOG\IntegrityStub\Audit::$rows
+    );
+}
+\FOG\IntegrityStub\Image::$state = 0;
 // The OpenAPI document, built for real (F6).
 $doc = \FOG\Router\OpenAPI::document();
 $t->check(
@@ -449,7 +470,9 @@ $grant = function (array $perms) {
     FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
     FogTestHarness::setStatic('Authorization', '_permCache', [7 => $perms]);
 };
-$button = '/<div class="card-footer"><button id="%s" class="btn btn-primary float-end" type="button">Verify Image<\/button><\/div>/';
+$button = '/<div class="card-footer"><button id="%s" class="btn btn-primary float-end" type="button">Verify Image<\/button>%s<\/div>/';
+// The Overview footer also holds the Enabled and Replicate buttons (#3843).
+$switches = '(<button id="itemswitch-[^>]*>[^<]*<\/button>)+';
 $grant(['image.view']);
 $tab = $render('imageIntegrity');
 $pane = $render('overviewPane');
@@ -464,11 +487,11 @@ $tab = $render('imageIntegrity');
 $pane = $render('overviewPane');
 $t->check(
     'an editor sees Verify Image as a primary button on the right of the tab card footer',
-    1 === preg_match(sprintf($button, 'image-verify'), $tab)
+    1 === preg_match(sprintf($button, 'image-verify', ''), $tab)
 );
 $t->check(
     'an editor sees Verify Image in the Storage card of the Overview pane (R11), after the node table',
-    1 === preg_match(sprintf($button, 'image-overview-verify'), $pane)
+    1 === preg_match(sprintf($button, 'image-overview-verify', $switches), $pane)
         && strpos($pane, 'id="image-overview-nodes"') < strpos($pane, 'id="image-overview-verify"')
 );
 $t->check(
@@ -481,6 +504,7 @@ $t->check(
 eval(
     'namespace FOG\IntegrityStub;'
     . 'use FOG\Router\HTTPResponseCodes;'
+    . 'use FOG\Util\ImagingEngine;'
     . 'class PageStub {'
     . '  public static $order = []; public static $posted = 0; public $sent = [];'
     . '  public static function checkAuthAndCSRF() { self::$order[] = "auth"; }'
@@ -541,8 +565,23 @@ $t->check(
     'no posted id is refused and nothing is requested',
     404 === $code && [] === \FOG\IntegrityStub\ImageIntegrity::$requested
 );
+foreach ([1, 2] as $state) {
+    \FOG\IntegrityStub\Image::$state = $state;
+    list($code, $body) = $post(5);
+    $t->check(
+        "an image in data state $state is refused with 409 and nothing is requested (#3690)",
+        409 === $code && '' !== $body['error'] && [] === \FOG\IntegrityStub\ImageIntegrity::$requested
+    );
+    \FOG\IntegrityStub\Authorization::$inScope = false;
+    $t->check(
+        "an image in data state $state out of the user's scope is still one that does not exist",
+        404 === $post(5)[0]
+    );
+    \FOG\IntegrityStub\Authorization::$inScope = true;
+}
+\FOG\IntegrityStub\Image::$state = 0;
 $t->check(
-    'a refused verify POST (scope, no image, no id) writes no audit row',
+    'a refused verify POST (scope, no image, no id, no data) writes no audit row',
     [] === \FOG\IntegrityStub\Audit::$rows
 );
 $js = $src('management/js/fog/image/fog.image.edit.js');

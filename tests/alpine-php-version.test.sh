@@ -169,6 +169,11 @@ has "$(val "$out" packages)" " coreutils " "24. the Alpine list names coreutils 
 has "$(cat "$FUNCS")" '|| FOG_packages="${FOG_packages} coreutils"' \
     "25. the Alpine extras arm adds coreutils for a saved list"
 
+# fog-pool-read calls findmnt, which BusyBox lacks (#3995).
+has "$(val "$out" packages) " " findmnt " "26. a fresh list names findmnt"
+out=$(SAVED_LIST="php84 php84-fpm curl" APK_INDEX="php84" APK_INSTALLED="php84" load)
+has "$(val "$out" packages) " " findmnt " "27. so does a saved list"
+
 echo
 echo "alpine-php-version: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

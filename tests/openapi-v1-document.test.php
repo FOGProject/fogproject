@@ -12,7 +12,7 @@
  *  - On v1 a create answers 201 with a Location header. Unversioned
  *    answers 200.
  *  - The request body and the filter parameter say a datetime needs a zone.
- *  - Both documents list the same paths.
+ *  - Both documents list the same shared paths and preserve their version-only paths.
  *  - The request decides: Problem::$strict selects the v1 document.
  *
  * The unversioned document is also proved unchanged against the tree before
@@ -55,6 +55,15 @@ $op = $old['components']['schemas']['Host']['properties']['pending'];
 $t->check('v1: a tinyint(1) column is boolean', 'boolean' === ($vp['type'] ?? ''));
 $t->check('v1: a boolean default is false, not "0"', false === ($vp['default'] ?? null));
 $t->check('unversioned: a tinyint(1) column stays integer', 'integer' === ($op['type'] ?? ''));
+
+// The boot entry cleanup has three values, so it is no boolean (#3989).
+foreach (['v1' => $v1, 'unversioned' => $old] as $version => $doc) {
+    $cleanup = $doc['components']['schemas']['Image']['properties']['cleanBootEntries'];
+    $t->check(
+        "$version: cleanBootEntries is the integer 0, 1 or 2 (got " . json_encode($cleanup) . ')',
+        'integer' === ($cleanup['type'] ?? '') && [0, 1, 2] === ($cleanup['enum'] ?? null)
+    );
+}
 
 // A schema accepts null in either spelling: 3.0 `nullable: true`, or the
 // 3.1 type array that holds 'null'. The v1 document is 3.1, the unversioned
@@ -133,6 +142,23 @@ $t->check(
 $t->check('v1 documents the Location header once', isset($v1['components']['headers']['Location']['description']));
 $t->check('unversioned create stays 200', isset($opost['200']) && !isset($opost['201']));
 $t->check('unversioned has no Location header', !isset($old['components']['headers']['Location']));
+
+foreach (['TaskRequest' => $old, 'HostTaskRequest' => $v1] as $hostSchema => $document) {
+    $schemas = $document['components']['schemas'];
+    $generation = $schemas[$hostSchema]['properties']['generation'] ?? [];
+    $taskPaths = $document['paths'];
+    $t->check('the host task request documents the optional generation in ' . $hostSchema,
+        '#/components/schemas/' . $hostSchema === ($taskPaths['/host/{id}/task']['post']['requestBody']['content']['application/json']['schema']['$ref'] ?? '')
+        && 'integer' === ($generation['type'] ?? null) && 0 === ($generation['minimum'] ?? null)
+        && 2147483647 === ($generation['maximum'] ?? null)
+        && !in_array('generation', $schemas[$hostSchema]['required'] ?? [], true));
+}
+$t->check('the v1 group task request documents the generation of a multicast, in the schema it always named',
+    '#/components/schemas/TaskRequest' === ($v1['paths']['/group/{id}/task']['post']['requestBody']['content']['application/json']['schema']['$ref'] ?? '')
+    && ($v1['components']['schemas']['HostTaskRequest']['properties']['generation'] ?? null)
+        === ($v1['components']['schemas']['TaskRequest']['properties']['generation'] ?? false)
+    && false !== strpos($v1['components']['schemas']['TaskRequest']['properties']['generation']['description'] ?? '', 'Multi-Cast task of a host or a group')
+    && false !== strpos($v1['components']['schemas']['TaskRequest']['properties']['generation']['description'], 'A group must name that image in `imageID`'));
 
 // Request body and filter.
 $vbody = $v1['paths']['/host']['post']['requestBody']['description'] ?? '';
@@ -213,15 +239,82 @@ $t->check('unversioned info has no data-layer paragraph', false === strpos($old[
 $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
 // And /oauth/token, which only /api/v1 has: /fog/oauth/token answers 404
 // (ADR 0054 D1).
-// And the two image transfer paths (ADR 0055, D3): they exist on /api/v1 only,
-// and the unversioned prefix answers 404, so only the v1 document lists them.
-$v1Only = ['/imagetransfer', '/imagetransfer/{id}'];
+// The image and snapin transfer and paired server paths are v1-only, as are
+// peer approval and the metrics (ADR 0067 D1).
+$v1Only = [
+    '/snapintransfer',
+    '/snapintransfer/{id}',
+    '/imagetransfer',
+    '/imagetransfer/{id}',
+    '/imagetransfer/versions',
+    '/imagetransfer/firmware',
+    '/imagetransfer/settings',
+    '/agent-peer-approval',
+    '/system/metrics',
+];
 $t->check(
-    'both documents list the same paths',
+    'both documents list the same shared paths',
     array_values(array_diff(array_keys($v1['paths']), array_merge(['/oauth/token'], $v1Only)))
         === array_values(array_diff(array_keys($old['paths']), $agentOnly))
 );
 $t->check('the v1 document lists /oauth/token and the unversioned one does not', isset($v1['paths']['/oauth/token']) && !isset($old['paths']['/oauth/token']));
+$t->check(
+    'the peer approval operation is documented only in v1',
+    isset($v1['paths']['/agent-peer-approval']['post']) && !isset($old['paths']['/agent-peer-approval'])
+);
+$t->check(
+    'peer versions are documented as a read-only v1 operation with the pairing permission',
+    array_keys($v1['paths']['/imagetransfer/versions'] ?? []) === ['get']
+    && ($v1['paths']['/imagetransfer/versions']['get']['x-fog-permission'] ?? null) === 'imagetransfer.pull'
+    && !isset($old['paths']['/imagetransfer/versions'])
+);
+foreach (['/snapintransfer' => 'get', '/snapintransfer/{id}' => 'post'] as $path => $method) {
+    $answers = $v1['paths'][$path][$method]['responses'] ?? [];
+    $t->check(
+        "$path names the codes of its 401 and 403",
+        false !== strpos(json_encode($answers['401'] ?? ''), 'auth.bearer_required')
+        && false !== strpos(json_encode($answers['403'] ?? ''), 'auth.tls_required')
+    );
+}
+$t->check(
+    'the snapin grant names the code of its 409',
+    false !== strpos(json_encode($v1['paths']['/snapintransfer/{id}']['post']['responses']['409'] ?? ''), 'snapintransfer.no_serving_node')
+);
+foreach (['/imagetransfer' => 'get', '/imagetransfer/{id}' => 'post'] as $path => $method) {
+    $engines = array_values(array_filter(
+        $v1['paths'][$path][$method]['parameters'] ?? [],
+        static function ($p) { return 'engines' === ($p['name'] ?? ''); }
+    ));
+    $t->check(
+        "v1: $method $path documents the optional engines query parameter (#3577)",
+        1 === count($engines) && 'query' === $engines[0]['in'] && false === $engines[0]['required']
+        && 'partclone,wim' === ($engines[0]['example'] ?? null)
+    );
+}
+$t->check(
+    'v1: the 409 of a grant names imagetransfer.engine_unsupported (#3577)',
+    false !== strpos((string)($v1['paths']['/imagetransfer/{id}']['post']['responses']['409']['description'] ?? ''), '`imagetransfer.engine_unsupported`')
+);
+$metricsOp = $v1['paths']['/system/metrics']['get'] ?? [];
+$t->check(
+    'the metrics are documented only in v1, for a Bearer or OAuth token that holds system.metrics.view',
+    !isset($old['paths']['/system/metrics'])
+    && 'system.metrics.view' === ($metricsOp['x-fog-permission'] ?? null)
+    && [['bearerAuth' => []], ['oauth2' => ['system.metrics.view']]] === ($metricsOp['security'] ?? null)
+    && isset($v1['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['scopes']['system.metrics.view'])
+);
+$t->check(
+    'the metrics operation describes both text formats and the 401, 403 and 429 answers',
+    ['text/plain', 'application/openmetrics-text'] === array_keys($metricsOp['responses']['200']['content'] ?? [])
+    && isset($metricsOp['responses']['401'], $metricsOp['responses']['403'], $metricsOp['responses']['429'])
+);
+$t->check(
+    'the firmware cache is a read-only v1 operation with the pairing permission',
+    array_keys($v1['paths']['/imagetransfer/firmware'] ?? []) === ['get']
+    && ($v1['paths']['/imagetransfer/firmware']['get']['x-fog-permission'] ?? null) === 'imagetransfer.pull'
+    && isset($v1['paths']['/imagetransfer/firmware']['get']['responses']['200']['content']['application/octet-stream'])
+    && !isset($old['paths']['/imagetransfer/firmware'])
+);
 $t->check(
     'the v1 document has the oauth2 clientCredentials scheme with the v1 tokenUrl, and the unversioned has none',
     $v1['servers'][0]['url'] . '/oauth/token' === ($v1['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['tokenUrl'] ?? '')

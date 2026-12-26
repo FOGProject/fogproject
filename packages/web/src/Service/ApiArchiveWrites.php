@@ -14,6 +14,7 @@
 namespace FOG\Service;
 
 use FOG\Managers\ImageManifestFileManager;
+use FOG\Managers\ImageRestoreManager;
 
 /**
  * A storage node cannot write the archive and restore rows (#2974, ADR 0059).
@@ -135,9 +136,9 @@ class ApiArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function brokenArchived($imageID, $generation)
+    public function brokenArchived($imageID, $generation, ?int $nodeID = null, ?int $poolID = null)
     {
-        $this->_hold(['op' => 'brokenArchived', 'image' => (int)$imageID, 'gen' => (int)$generation]);
+        $this->_hold(['op' => 'brokenArchived', 'image' => (int)$imageID, 'gen' => (int)$generation, 'poolID' => $poolID]);
     }
 
     /**
@@ -151,12 +152,13 @@ class ApiArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function stats(array $nodeIDs, array $stats)
+    public function stats(array $nodeIDs, array $stats, ?int $poolID = null)
     {
         $this->_hold(
             [
                 'op' => 'stats',
                 'nodeIDs' => array_values(array_unique(array_map('intval', $nodeIDs))),
+                'poolID' => $poolID,
                 'chunks' => (int)$stats['chunks'],
                 'bytes' => (int)$stats['bytes'],
                 'logical' => (int)$stats['logical'],
@@ -168,13 +170,14 @@ class ApiArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function restoreMove($id, $from, $to, $message = '')
+    public function restoreMove($id, $from, $to, $message = '', ?int $nodeID = null, ?int $poolID = null)
     {
         try {
             $result = $this->_now(
                 [
                     'op' => 'restoreMove',
                     'id' => (int)$id,
+                    'poolID' => $poolID,
                     'from' => (string)$from,
                     'to' => (string)$to,
                     'message' => (string)$message,
@@ -184,32 +187,75 @@ class ApiArchiveWrites implements ArchiveWrites
             // Nothing moved. The caller waits and the next pass tries again.
             return false;
         }
+        // A move that waits is a move that did not happen: false, below.
+        if (false === ($result['wait'] ?? null)) {
+            throw self::_refusal($result);
+        }
+        return !empty($result['ok']) && !empty($result['changed']);
+    }
+
+    /**
+     * The refusal of a restore step, as the main server gave it.
+     *
+     * @param array $result The result of the operation.
+     *
+     * @return \RuntimeException
+     */
+    private static function _refusal(array $result): \RuntimeException
+    {
+        return new \RuntimeException(
+            (string)($result['error'] ?? 'refused'),
+            empty($result['wait']) ? 0 : ImageRestoreManager::E_POOL_WAITS
+        );
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function restoreFail($id, $message, ?int $nodeID = null, ?int $poolID = null)
+    {
+        $this->_hold(['op' => 'restoreFail', 'id' => (int)$id, 'message' => (string)$message, 'poolID' => $poolID]);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function deploymentPrepared(int $sourceID, int $nodeID, string $state, ?int $poolID = null): bool
+    {
+        $result = $this->_now([
+            'op' => 'deployPrepared',
+            'id' => $sourceID,
+            'nodeID' => $nodeID,
+            'state' => $state,
+        ] + (null === $poolID ? [] : ['poolID' => $poolID]));
         return !empty($result['ok']) && !empty($result['changed']);
     }
 
     /**
      * {@inheritdoc}
      */
-    public function restoreFail($id, $message)
-    {
-        $this->_hold(['op' => 'restoreFail', 'id' => (int)$id, 'message' => (string)$message]);
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    public function finishPlace($id, $newImageID, $generation, array $files, $checked)
-    {
+    public function finishPlace(
+        $id,
+        $newImageID,
+        $generation,
+        array $files,
+        $checked,
+        ?int $nodeID = null,
+        ?int $poolID = null
+    ) {
         $list = [];
         foreach ($files as $path => $info) {
             $list[(string)$path] = ['size' => (int)$info['size'], 'sha256' => (string)$info['sha256']];
         }
         // The new image and its generation are the main server's own rows.
         $result = $this->_now(
-            ['op' => 'finishPlace', 'id' => (int)$id, 'files' => $list, 'checked' => (string)$checked]
+            [
+                'op' => 'finishPlace', 'id' => (int)$id, 'files' => $list, 'checked' => (string)$checked,
+                'poolID' => $poolID
+            ]
         );
         if (empty($result['ok'])) {
-            throw new \RuntimeException((string)($result['error'] ?? 'refused'));
+            throw self::_refusal($result);
         }
     }
 

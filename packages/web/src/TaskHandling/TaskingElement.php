@@ -18,6 +18,7 @@ use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskLog;
 use FOG\Router\Route;
+use FOG\Util\WimEdition;
 
 /**
  * The tasking element base class.
@@ -67,6 +68,19 @@ abstract class TaskingElement extends FOGBase
      */
     protected $imagingTask;
     /**
+     * Whether a caller whose task is gone also gets X-FOG-Task: none
+     * (#3388). service/Pre_Stage1.php sets it: the body is translated, and
+     * the FOG WinPE script must tell a canceled task from a reason to wait.
+     * Gone means that the host is unknown or has no active task, that the
+     * posted boot token finds no active task (#3576), or that the task is not
+     * the taskid the caller posts. A locally staged WinPE and a WinPE with a
+     * boot token post one: they must not check in a task they have no tokens
+     * for. A token lookup that fails sends the header too.
+     *
+     * @var bool
+     */
+    public static $signalNoTask = false;
+    /**
      * Initializes the Tasking stuff
      *
      * @return void
@@ -75,6 +89,10 @@ abstract class TaskingElement extends FOGBase
     {
         parent::__construct();
         try {
+            // Taken back below, once the task is known to wait.
+            if (self::$signalNoTask) {
+                header('X-FOG-Task: none');
+            }
             // Token first, then host. A posted boot token that finds an
             // active hostless task skips the host lookup and leaves
             // self::$Host an empty Host; with no token the host flow runs
@@ -83,6 +101,7 @@ abstract class TaskingElement extends FOGBase
             $this->Task = BootToken::resolve();
             if (null === $this->Task) {
                 self::getHostItem(false);
+                MaintenanceInventory::requireProof(self::$Host);
                 $this->Task = self::$Host
                     ->get('task');
                 // Only the host flow can come back without a task. A task
@@ -93,6 +112,13 @@ abstract class TaskingElement extends FOGBase
                     self::$Host->get('name'),
                     self::$Host->get('mac')
                 );
+            }
+            if (self::$signalNoTask) {
+                $asked = (string)self::requestParam('taskid', '');
+                if ('' !== $asked && $asked !== (string)$this->Task->get('id')) {
+                    throw new \Exception(_('The task this machine started is no longer active.'));
+                }
+                header_remove('X-FOG-Task');
             }
             $this->imagingTask = $this
                 ->Task
@@ -143,6 +169,9 @@ abstract class TaskingElement extends FOGBase
                 $this->Image = $this
                     ->Task
                     ->getImage();
+                // The texts of the deploy policy at the check-in then name
+                // the edition of the task (#3571).
+                WimEdition::shownImage($this->Task);
                 $getter = 'enablednodes';
                 if (!count($this->StorageGroup->get($getter) ?: [])) {
                     $getter = 'allnodes';
@@ -246,6 +275,9 @@ abstract class TaskingElement extends FOGBase
     }
     /**
      * Returns item listings more dynamically
+     *
+     * A class that no core file and no plugin provides answers nothing: an
+     * older FOS can still ask for the OUs of the retired OU plugin (#3688).
      *
      * @return void
      * @throws Exception

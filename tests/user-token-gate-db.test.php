@@ -81,7 +81,8 @@ function utgSeed(\PDO $pdo)
         'INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIToken`) VALUES (?, ?, ?, 1, ?)'
     );
     foreach ([1, 2, 3, 4, 5, 6, 7, 8] as $id) {
-        $q->execute([$id, "utguser$id", 'x', "utgtoken-original-$id"]);
+        // The token is stored as its hash (#3169).
+        $q->execute([$id, "utguser$id", 'x', 'sha256:' . hash('sha256', "utgtoken-original-$id")]);
     }
     $perms = [
         1 => ['*'],
@@ -200,7 +201,9 @@ foreach ($cases as $c) {
     $t->check("legacy token: $label: $want [$status $error]", $want === $status);
     $t->check(
         "legacy token: $label: " . ($written ? 'the token is written' : 'nothing is written'),
-        $written ? 'utgtoken-new-value' === $stored : "utgtoken-original-$target" === $stored
+        $written
+            ? 'sha256:' . hash('sha256', 'utgtoken-new-value') === $stored
+            : 'sha256:' . hash('sha256', "utgtoken-original-$target") === $stored
     );
     if (403 === $want) {
         // A target outside the caller's sites is refused by the page first.
@@ -236,7 +239,7 @@ list($status, $error) = utgPostToken(5, ['apienabled' => '1', 'apitoken' => ''])
 $t->check("legacy token: a post that changes nothing for a wider user is 202, with no DENIED row [$status $error]", 202 === $status && [] === utgDenied($pdo));
 list($status, $error) = utgPostToken(5, ['apienabled' => '1', 'apitoken' => base64_encode('utgtoken-original-5')]);
 $t->check("legacy token: the stored token posted back by an old page is 202, with no DENIED row [$status $error]", 202 === $status && [] === utgDenied($pdo));
-$t->check('legacy token: those posts keep the stored token', 'utgtoken-original-5' === utgToken($pdo, 5));
+$t->check('legacy token: those posts keep the stored token', 'sha256:' . hash('sha256', 'utgtoken-original-5') === utgToken($pdo, 5));
 
 // Reset Token is drawn only where the save would pass.
 foreach ([[1, 5, true], [2, 3, false], [2, 5, false], [6, 3, false], [6, 6, true]] as $c) {

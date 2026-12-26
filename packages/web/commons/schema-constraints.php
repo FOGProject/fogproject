@@ -212,6 +212,7 @@ return [
     ['child' => 'taskLog', 'column' => 'taskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'taskLog', 'column' => 'taskStateID', 'parent' => 'taskStates', 'pcolumn' => 'tsID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'taskLog', 'column' => 'logHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'audit', 'action' => 'none'],
+    ['child' => 'hosts', 'column' => 'hostMaintenanceSiteID', 'parent' => 'sites', 'pcolumn' => 'siteID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'taskLog', 'column' => 'logTaskTypeID', 'parent' => 'taskTypes', 'pcolumn' => 'ttID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'taskLog', 'column' => 'logImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'taskLog', 'column' => 'logStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'audit', 'action' => 'none'],
@@ -225,6 +226,8 @@ return [
     // A stored answer to an Idempotency-Key request. It is kept 24 hours and
     // pruned by age, so it must not hold a deleted user's id hostage.
     ['child' => 'apiIdempotencyKeys', 'column' => 'ikUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'audit', 'action' => 'none'],
+    ['child' => 'remoteSnapins', 'column' => 'rspUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'audit', 'action' => 'none'],
+    ['child' => 'remoteSnapins', 'column' => 'rspGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'audit', 'action' => 'none'],
 
     // ---- polymorphic: target table chosen by a sibling column -----------
     ['child' => 'scheduledTasks', 'column' => 'stGroupHostID', 'parent' => '(hosts|groups)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
@@ -237,6 +240,11 @@ return [
     // doObjectID is the id of the deleted object, and doType names its table
     // (schema 520, #2445). The object is gone by design, so no constraint.
     ['child' => 'deletedObjects', 'column' => 'doObjectID', 'parent' => '(doType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    // Both IDs depend on the resource type. The source ID belongs to another
+    // database, and a missing local row must leave its binding available for review.
+    ['child' => 'remoteApplyObjects', 'column' => 'raoSourceID', 'parent' => '(raoServerID,raoType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    ['child' => 'remoteApplyObjects', 'column' => 'raoLocalID', 'parent' => '(raoType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    ['child' => 'remoteSnapins', 'column' => 'rspSourceID', 'parent' => '(rspServerID)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
 
     // ---- plugin tables (fog-plugins repo) -------------------------------
     //
@@ -257,10 +265,6 @@ return [
     // child table, and planConstraints() skips a relationship whose table is
     // missing -- which is what lets the unfiltered reconcile after every
     // core update carry these safely on an install that has none of them.
-    ['child' => 'locationAssoc', 'column' => 'laLocationID', 'parent' => 'location', 'pcolumn' => 'lID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'location'],
-    ['child' => 'locationAssoc', 'column' => 'laHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'location'],
-    ['child' => 'ouAssoc', 'column' => 'oaOUID', 'parent' => 'ou', 'pcolumn' => 'ouID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'ou'],
-    ['child' => 'ouAssoc', 'column' => 'oaHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'ou'],
     // Directory Groups (GH-1879), the ou plugin's replacement. An OU belongs
     // to the domain it was read from and goes with it.
     ['child' => 'directoryOUs', 'column' => 'doDomainID', 'parent' => 'directoryDomains', 'pcolumn' => 'ddID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'directorygroups'],
@@ -288,10 +292,6 @@ return [
     ['child' => 'oidcGroupUserGroupAssoc', 'column' => 'ogugGroupID', 'parent' => 'OIDCGroups', 'pcolumn' => 'ogID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'oidc'],
     ['child' => 'oidcGroupUserGroupAssoc', 'column' => 'ogugUserGroupID', 'parent' => 'userGroups', 'pcolumn' => 'ugID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'oidc'],
     ['child' => 'oidcUserGrant', 'column' => 'ougUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'oidc'],
-    ['child' => 'location', 'column' => 'lStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 'location'],
-    ['child' => 'location', 'column' => 'lStorageNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'config', 'action' => 'SET NULL', 'sentinel' => 0, 'enabled' => true, 'group' => 'location'],
-    ['child' => 'capone', 'column' => 'cImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'config', 'action' => 'RESTRICT', 'sentinel' => 0, 'enabled' => true, 'group' => 'capone'],
-    ['child' => 'capone', 'column' => 'cOSID', 'parent' => 'os', 'pcolumn' => 'osID', 'class' => 'config', 'action' => 'RESTRICT', 'sentinel' => 0, 'enabled' => true, 'group' => 'capone'],
     ['child' => 'subnetgroup', 'column' => 'sgGroupID', 'parent' => 'groups', 'pcolumn' => 'groupID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'subnetgroup'],
     // Group 8: saved grid filters and who they are shared with
     // (schema 393/394/395).
@@ -337,6 +337,11 @@ return [
     ['child' => 'groupSoftwareAssoc', 'column' => 'gswaSoftwareID', 'parent' => 'software', 'pcolumn' => 'swID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 13],
     ['child' => 'softwareStatus', 'column' => 'sstHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 13],
     ['child' => 'softwareStatus', 'column' => 'sstSoftwareID', 'parent' => 'software', 'pcolumn' => 'swID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 13],
+    ['child' => 'installedSoftwareMappings', 'column' => 'ismSoftwareID', 'parent' => 'software', 'pcolumn' => 'swID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 13],
+    ['child' => 'storageNodePaths', 'column' => 'snpNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 13],
+    ['child' => 'imageOnNode', 'column' => 'ionImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 13],
+    ['child' => 'imageOnNode', 'column' => 'ionNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 13],
+    ['child' => 'imageOnNode', 'column' => 'ionPathID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'junction', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 13],
     // The cache row is owned by its software entry (#2236, schema 484):
     // deleting the entry deletes its cache record.
     ['child' => 'softwareCache', 'column' => 'scSoftwareID', 'parent' => 'software', 'pcolumn' => 'swID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 13],
@@ -604,6 +609,14 @@ return [
     ['child' => 'contentTransfers', 'column' => 'ctImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
     ['child' => 'contentTransfers', 'column' => 'ctNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
     ['child' => 'contentTransfers', 'column' => 'ctAPITokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
+    // Snapin transfer grants (named step gh3089-snapin-transfer, #3089), as
+    // the image grants above. The table is new, so there is nothing to sweep.
+    ['child' => 'snapinTransfers', 'column' => 'sptSnapinID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
+    ['child' => 'snapinTransfers', 'column' => 'sptNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
+    ['child' => 'snapinTransfers', 'column' => 'sptAPITokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
+    // A pick belongs to the confirmed pairing and, on completion, its local Snapin.
+    ['child' => 'remoteSnapins', 'column' => 'rspServerID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 35],
+    ['child' => 'remoteSnapins', 'column' => 'rspLocalID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 35],
     // The puller's tables (schema 563, ADR 0055, slice 3b). A remoteImages row
     // means nothing once its server or its local image is gone, so each goes
     // with its parent (`satellite`, CASCADE). The storage group of a server is
@@ -612,6 +625,10 @@ return [
     // nothing to sweep.
     ['child' => 'remoteImages', 'column' => 'riRemoteServerID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 20],
     ['child' => 'remoteImages', 'column' => 'riLocalImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 20],
+    // The server ID and the pin a pairing recorded on its first apply (#3089).
+    // The row stays without the pairing: it is what a later pairing with the
+    // same server ID is compared with. The table is new: nothing to sweep.
+    ['child' => 'remoteApplyPeers', 'column' => 'rapRemoteID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 20],
     ['child' => 'remoteServers', 'column' => 'rsStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 20],
     // A restore request of the archive tier (schema 564, #2331). `satellite`
     // and CASCADE on both: a request means nothing once the image it came
@@ -658,4 +675,72 @@ return [
     // its node list, or the nodes inside its network). The column is new and
     // NULL, so there is nothing to sweep.
     ['child' => 'networkScopes', 'column' => 'nsStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // Revoking the API token clears the inbound enrollment binding while
+    // keeping the peer's other Remote FOG Servers functions configured.
+    ['child' => 'remoteServers', 'column' => 'rsPeerApprovalTokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 24],
+    // A hardware model grants bundles (gh3178-model-bundle-grants, #3178). A
+    // row goes with either its model or its bundle (`junction`, CASCADE). The
+    // table is new, so there is nothing to sweep. hmbaOSID is the OS the
+    // host's image must have, NULL for any: `config` and RESTRICT, so an OS
+    // that a grant names cannot be deleted from under it (NULL is no
+    // constraint, so there is no sentinel row).
+    ['child' => 'hardwareModelBundleAssoc', 'column' => 'hmbaModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 25],
+    ['child' => 'hardwareModelBundleAssoc', 'column' => 'hmbaBundleID', 'parent' => 'bundles', 'pcolumn' => 'bID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 25],
+    ['child' => 'hardwareModelBundleAssoc', 'column' => 'hmbaOSID', 'parent' => 'os', 'pcolumn' => 'osID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 25],
+    // A file delete that Recently Deleted holds (gh3158-held-file-deletes,
+    // #3158). The row is work (`work`). SET NULL: a purge or the retention
+    // sweep removes the entry, and that releases the row, so FOGFileDeleter
+    // deletes the files then. NULL is "not held", so there is no sentinel.
+    // The column is new, so there is nothing to sweep.
+    ['child' => 'fileDeleteQueue', 'column' => 'fdqHoldDoID', 'parent' => 'deletedObjects', 'pcolumn' => 'doID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 26],
+    // Archive deployments keep their source until cleanup or archive pruning.
+    ['child' => 'imageDeploySources', 'column' => 'idsArchiveID', 'parent' => 'imageArchive', 'pcolumn' => 'iaID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 27],
+    ['child' => 'imageDeploySources', 'column' => 'idsOwnerID', 'parent' => '(tasks|multicastSessions)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    // The images of a hardware model (gh3584-hardware-model-images, #3584). A
+    // row goes with either its model or its image (`junction`, CASCADE). The
+    // table is new, so there is nothing to sweep.
+    ['child' => 'hardwareModelImageAssoc', 'column' => 'hmiaModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 29],
+    ['child' => 'hardwareModelImageAssoc', 'column' => 'hmiaImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 29],
+    // The image that holds the WIM file of an edition (gh3571-wim-editions,
+    // #3571). `config` and RESTRICT: an edition without its owner has no file.
+    // RouteEntityDelete refuses the delete before the database does. The
+    // column is new and NULL, so there is nothing to sweep.
+    ['child' => 'images', 'column' => 'imageWimSourceID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 30],
+    // The edition that a deploy task applies (gh3571-wim-edition-tasks,
+    // #3571). `work` and SET NULL: a finished task stays when its edition is
+    // deleted. taskWimIndex still says that it was a task of an edition. The
+    // column is new and NULL, so there is nothing to sweep.
+    ['child' => 'tasks', 'column' => 'taskWimEditionID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 31],
+    // The job that deletes the files of an image and then changes its engine
+    // (gh3643-image-engine-jobs, #3643). `satellite` and CASCADE: a job means
+    // nothing once its image is gone. The table is new, so there is nothing
+    // to sweep.
+    ['child' => 'imageEngineJobs', 'column' => 'iejImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 33],
+    // Require explicit removal before deleting a model with minimums so the
+    // policy removal can be authorized and audited.
+    ['child' => 'hardwareModelFirmwareMinimums', 'column' => 'hfmModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 32],
+    // Keep an active capture's store until the capture has finished.
+    ['child' => 'tasks', 'column' => 'taskCapturePathID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 36],
+    // The marked shares of a node, and the wish for each one
+    // (gh3818-node-shares, #3818). CASCADE: the rows mean nothing without the
+    // node. `work`, so Recently Deleted does not keep them: a restored node
+    // must not bring back an old wish. The table is new, so there is nothing
+    // to sweep.
+    ['child' => 'nodeShares', 'column' => 'nshNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 37],
+    // The last Sync now of a sync item on a storage node (gh3848-sync-now,
+    // #3848). `work`, so Recently Deleted does not keep them: a restored item
+    // or node must not start an old copy. A row with no source node does
+    // nothing, so SET NULL there. The table is new, so there is nothing to
+    // sweep.
+    ['child' => 'syncNow', 'column' => 'snItemID', 'parent' => 'syncPaths', 'pcolumn' => 'spID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 38],
+    ['child' => 'syncNow', 'column' => 'snNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 38],
+    ['child' => 'syncNow', 'column' => 'snSourceID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 38],
+    // Keep an archive's historical store until the archive is removed.
+    ['child' => 'imageArchive', 'column' => 'iaPathID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'satellite', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 39],
+    // Derived statistics use 0 for the legacy store and never keep a pool alive.
+    ['child' => 'imageArchiveStats', 'column' => 'iasStoreID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'audit', 'action' => 'none'],
+    // Targets exist only while this queued deletion still owns work.
+    ['child' => 'fileDeleteTargets', 'column' => 'fdtQueueID', 'parent' => 'fileDeleteQueue', 'pcolumn' => 'fdqID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 40],
+    ['child' => 'fileDeleteTargets', 'column' => 'fdtNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 40],
+    ['child' => 'fileDeleteTargets', 'column' => 'fdtPoolID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 40],
 ];

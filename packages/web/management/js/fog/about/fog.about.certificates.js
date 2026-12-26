@@ -95,7 +95,7 @@
         if (err) {
           return;
         }
-        location.reload();
+        $.reloadKeepingToasts();
       });
   });
 
@@ -115,7 +115,7 @@
       if (err) {
         return;
       }
-      location.reload();
+      $.reloadKeepingToasts();
     });
   });
 
@@ -131,7 +131,7 @@
       // chain table, the trust-anchor bundle's certificate count and whether
       // the Remove button exists. Re-rendering by hand would be three places
       // to keep in step with the server's own view of the same thing.
-      location.reload();
+      $.reloadKeepingToasts();
     });
   });
 
@@ -149,7 +149,7 @@
         if (err) {
           return;
         }
-        location.reload();
+        $.reloadKeepingToasts();
       });
   });
 
@@ -168,7 +168,7 @@
         if (err) {
           return;
         }
-        location.reload();
+        $.reloadKeepingToasts();
       });
   });
 
@@ -193,7 +193,7 @@
       // Reloaded rather than patched: adopting a certificate changes the chain
       // table, the derived "managed elsewhere" state, whether the key-exposure
       // alarm fires, and this tab's own summary of the directory.
-      location.reload();
+      $.reloadKeepingToasts();
     });
   });
 

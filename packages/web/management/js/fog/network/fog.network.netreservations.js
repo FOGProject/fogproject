@@ -61,7 +61,7 @@
       btn.prop('disabled', false);
       if (!err) {
         $.hideModal(delModal);
-        window.location.reload();
+        $.reloadKeepingToasts();
       }
     });
   });
@@ -74,18 +74,19 @@
       enabled: tr.data('enabled') === 1 ? 0 : 1
     }, function(err) {
       if (!err) {
-        window.location.reload();
+        $.reloadKeepingToasts();
       }
     });
   });
-  // Reserve, from a lease row on the DHCP Leases page: the add form, filled
-  // from the lease. The row is read from the lease grid at click time, so
-  // this file shares no variable with fog.network.netleases.js. The FOG
-  // host's name wins over the name the client chose for itself. The server
-  // checks every value, so a name it refuses shows as a field error.
-  $('#dataTable').on('click', '.lease-reserve', function(e) {
+  // Reserve selected, below the lease grid on the DHCP Leases page: the add
+  // form, filled from the selected lease. The row is read from the lease grid
+  // at click time, so this file shares no variable with
+  // fog.network.netleases.js. The FOG host's name wins over the name the
+  // client chose for itself. The server checks every value, so a name it
+  // refuses shows as a field error.
+  $('#leaseReserve').on('click', function(e) {
     e.preventDefault();
-    var row = $('#dataTable').DataTable().row($(this).closest('tr')).data();
+    var row = $('#dataTable').DataTable().row({selected: true}).data();
     if (!row) {
       return;
     }
@@ -190,7 +191,7 @@
     }, function(err) {
       if (!err) {
         $.hideModal(groupModal);
-        window.location.reload();
+        $.reloadKeepingToasts();
         return;
       }
       btn.prop('disabled', false);
@@ -205,7 +206,7 @@
       btn.prop('disabled', false);
       if (!err) {
         $.hideModal(modal);
-        window.location.reload();
+        $.reloadKeepingToasts();
         return;
       }
       // apiCall has already shown the server's message. The fields get theirs.

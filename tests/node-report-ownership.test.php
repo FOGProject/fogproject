@@ -44,6 +44,9 @@ require __DIR__ . '/lib/node-report-rig.php';
 
 use FOG\Net\NodeIdentity;
 use FOG\Net\NodeReportEndpoint;
+use FOG\Managers\ImageArchiveManager;
+use FOG\Service\ImageVerify;
+use FOG\Util\ImageArchiveStore;
 
 $pdo = nodeReportRigOpen('own');
 $t = new FogChecks();
@@ -98,6 +101,33 @@ function ownVal(\PDO $pdo, string $sql)
     return $pdo->query($sql)->fetchColumn();
 }
 
+final class DeploymentWorkerFixture extends ImageVerify
+{
+    public $starts = [];
+    public static $messages = [];
+
+    public static function getSetting($key): string
+    {
+        return 'FOG_UUID' === $key ? 'test-worker' : '';
+    }
+
+    protected static function isStorageNodeInstall()
+    {
+        return false;
+    }
+
+    public static function outall($string)
+    {
+        self::$messages[] = $string;
+    }
+
+    protected function startChunkIndex($ftppath, array $args, array $log, $nodeID = 0, $imageID = 0, $job = null, $stdin = null)
+    {
+        $this->starts[] = ['root' => $ftppath, 'args' => $args, 'job' => $job, 'stdin' => $stdin];
+        return true;
+    }
+}
+
 $sha = static function (string $s): string {
     return hash('sha256', $s);
 };
@@ -120,6 +150,135 @@ foreach ([[1, 10, 1, 1, 'pending'], [2, 10, 2, 1, 'pending'], [3, 10, 3, 2, 'pen
     [4, 10, 4, 1, 'deleting'], [5, 10, 5, 1, 'archived'], [6, 10, 6, 1, 'archived'],
     [7, 10, 7, 2, 'archived']] as $row) {
     $ar->execute($row);
+}
+
+$pdo->exec(
+    "INSERT INTO `imageDeploySources` (`idsID`, `idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsRoot`, `idsSettings`, `idsState`)"
+    . " VALUES (101, 5, 'task', 101, '/images', '{}', 'preparing'),"
+    . " (102, 5, 'session', 102, '/images', '{}', 'canceled'),"
+    . " (103, 5, 'task', 103, '/images', '{}', 'preparing')"
+);
+$outcome = ['op' => 'deployPrepared', 'id' => 101, 'nodeID' => 1, 'state' => 'ready'];
+$t->check('deployment result is refused from a foreign signing node', false === ownOne('B', $outcome)['ok']);
+$t->check('a key bound to its own node cannot report for an archive on another node', false === ownOne(
+    'B',
+    array_replace($outcome, ['nodeID' => 2])
+)['ok']);
+$t->check('the owning node can mark a preparing source Ready', true === ownOne('A', $outcome)['changed']);
+$t->check('Ready cannot be reopened by a report', false === ownOne('A', array_replace($outcome, ['state' => 'preparing']))['ok']);
+$t->check('canceled cannot be reopened by a late Ready report', false === ownOne('A', array_replace($outcome, ['id' => 102]))['ok']);
+$t->check('the owning node can mark a preparing source failed', true === ownOne(
+    'A',
+    array_replace($outcome, ['id' => 103, 'state' => 'failed'])
+)['changed']);
+$t->check('state changes affect only the accepted sources', ['ready', 'canceled', 'failed'] === $pdo->query(
+    'SELECT `idsState` FROM `imageDeploySources` ORDER BY `idsID`'
+)->fetchAll(\PDO::FETCH_COLUMN));
+$sources = new ImageArchiveManager();
+if ((new \ReflectionClass($sources))->hasMethod('readyDeployment')) {
+    $pdo->prepare('UPDATE `imageDeploySources` SET `idsSettings` = ? WHERE `idsID` = 101')
+        ->execute(['{"compress":null,"format":0,"osID":null,"imageTypeID":4}']);
+    $t->check('Ready lookup delivers format 0 as 0 and null as absent', [
+        'id' => 101,
+        'generation' => 5,
+        'settings' => ['compress' => null, 'format' => 0, 'osID' => null, 'imageTypeID' => 4],
+    ] === $sources->readyDeployment('task', 101, 1, '/images'));
+    // -1 is the image's own "use the global level" value, as on the native deploy path.
+    $pdo->prepare('UPDATE `imageDeploySources` SET `idsSettings` = ? WHERE `idsID` = 101')
+        ->execute(['{"compress":-1,"format":5,"osID":9}']);
+    $t->check('Ready lookup delivers compress -1 as -1 for the global level',
+        ['compress' => -1, 'format' => 5, 'osID' => 9]
+        === ($sources->readyDeployment('task', 101, 1, '/images')['settings'] ?? null));
+    $t->check('zero compression and recorded format and OS survive decoding',
+        ['compress' => 0, 'format' => 5, 'osID' => 9]
+        === ImageArchiveManager::decodeDeploymentSettings(['compress' => 0, 'format' => 5, 'osID' => 9]));
+    $t->check('Ready lookup refuses a changed root, wrong node or missing source',
+        null === $sources->readyDeployment('task', 101, 1, '/different')
+        && null === $sources->readyDeployment('task', 101, 2, '/images')
+        && null === $sources->readyDeployment('task', 999, 1, '/images'));
+    $pdo->exec(
+        "INSERT INTO `imageDeploySources` (`idsID`, `idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsRoot`, `idsSettings`, `idsState`)"
+        . " VALUES (104, 5, 'session', 104, '/images', '{}', 'preparing'),"
+        . " (105, 5, 'task', 105, '/images', '{}', 'ready')"
+    );
+    $pdo->exec("INSERT INTO `tasks` (`taskID`, `taskStateID`, `taskTypeID`, `taskImageID`) VALUES (105, 1, 1, 10)");
+    $t->check('reconciliation ends missing task and session sources while keeping an active owner',
+        2 === $sources->reconcileDeploymentOwners() && $sources->deploymentSourceOpen(105)
+        && !$sources->deploymentSourceOpen(101) && !$sources->deploymentSourceOpen(104));
+    $pdo->exec('UPDATE `tasks` SET `taskStateID` = 4 WHERE `taskID` = 105');
+    $t->check('terminal task reconciliation releases the hold and is idempotent',
+        1 === $sources->reconcileDeploymentOwners() && !$sources->deploymentSourceOpen(105)
+        && 0 === $sources->reconcileDeploymentOwners());
+    // The worker reads this on every look: terminal rows stay in the table,
+    // so the read returns Preparing rows only and stays bounded.
+    $t->check('the worker source read leaves out ready, failed, canceled and done rows',
+        [] === $sources->deploymentSources([1, 2]));
+    // Positive control: a Preparing row on the same nodes is returned.
+    $priorState = (string)$pdo->query('SELECT `idsState` FROM `imageDeploySources` WHERE `idsID` = 101')->fetchColumn();
+    $pdo->exec("UPDATE `imageDeploySources` SET `idsState` = 'preparing' WHERE `idsID` = 101");
+    $t->check('the worker source read returns a source set back to Preparing',
+        [101] === array_keys($sources->deploymentSources([1, 2])));
+    $pdo->prepare('UPDATE `imageDeploySources` SET `idsState` = ? WHERE `idsID` = 101')->execute([$priorState]);
+    $t->check('a late signed success cannot reopen a reconciled source', false === ownOne('A', $outcome)['ok']);
+    $pdo->exec('DELETE FROM `tasks` WHERE `taskID` = 105');
+
+    $workerRoot = $dir . '/images';
+    mkdir($workerRoot);
+    register_shutdown_function(static function () use ($dir, $workerRoot): void {
+        $files = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($workerRoot, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($files as $file) {
+            $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+        }
+        rmdir($workerRoot);
+        rmdir($dir);
+    });
+    touch($workerRoot . '/.mntcheck');
+    $serverDir = ImageArchiveStore::serverDir('test-worker');
+    $store = new ImageArchiveStore($workerRoot, $serverDir);
+    $store->claim('test-worker', ImageArchiveStore::localMachineId(), 'test-worker');
+    $tree = $workerRoot . '/.chunks/' . $serverDir . '/deploy';
+    mkdir($tree);
+    mkdir($tree . '/900');
+    $pdo->prepare('UPDATE nfsGroupMembers SET ngmRootPath = ?, ngmFTPPath = ? WHERE ngmID = 1')
+        ->execute([$workerRoot, $workerRoot]);
+    $pdo->exec("INSERT INTO `tasks` (`taskID`, `taskStateID`, `taskTypeID`, `taskImageID`) VALUES (106, 1, 1, 10)");
+    $pdo->prepare(
+        "INSERT INTO imageDeploySources (idsID,idsArchiveID,idsOwnerType,idsOwnerID,idsRoot,idsSettings,idsState)"
+        . " VALUES (106,5,'task',106,?,'{}','preparing')"
+    )->execute([$workerRoot]);
+    $pdo->prepare(
+        'INSERT INTO imageManifestFiles (imfImageID,imfGeneration,imfPath,imfSize,imfSha256,imfCreatedAt)'
+        . " VALUES (10,5,'partition.img',8,?,NOW())"
+    )->execute([$sha('archived')]);
+    $reflection = new \ReflectionClass(DeploymentWorkerFixture::class);
+    $worker = $reflection->newInstanceWithoutConstructor();
+    $tick = new \ReflectionMethod(ImageVerify::class, '_deploymentPass');
+    $completion = new \ReflectionProperty(ImageVerify::class, 'deploymentResult');
+    if (PHP_VERSION_ID < 80100) {
+        $tick->setAccessible(true);
+        $completion->setAccessible(true);
+    }
+    $nodes = [(object)['id' => 1, 'ftppath' => $workerRoot]];
+    $tick->invoke($worker, $nodes);
+    $t->check('the native worker queues preparation before orphan cleanup with the generation manifest ('
+        . implode(', ', DeploymentWorkerFixture::$messages) . ')',
+        'archive-deploy-prepare' === ($worker->starts[0]['args'][0] ?? null)
+        && $workerRoot === ($worker->starts[0]['root'] ?? null)
+        && [['path' => 'partition.img', 'size' => 8, 'sha256' => $sha('archived')]]
+            === json_decode($worker->starts[0]['stdin'] ?? '', true));
+    $completion->setValue($worker, ['id' => 106, 'nodeID' => 1, 'state' => 'ready']);
+    $tick->invoke($worker, $nodes);
+    $t->check('the worker reports Ready and queues teardown for the orphan',
+        null !== $sources->readyDeployment('task', 106, 1, $workerRoot)
+        && 'archive-deploy-drop' === ($worker->starts[1]['args'][0] ?? null)
+        && 900 === ($worker->starts[1]['args'][3] ?? null));
+    $pdo->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneration = 5');
+    $pdo->exec('DELETE FROM tasks WHERE taskID = 106');
+} else {
+    $t->check('native Ready lookup and owner reconciliation are available', false);
 }
 
 // ---- archived, broken ------------------------------------------------------
@@ -381,4 +540,97 @@ $res = ownSend('A', [['op' => 'nonsense'], 'text', ['op' => 'archived']]);
 $t->check('an unknown operation, a non-object and missing fields are each refused', 3 === count($res)
     && false === $res[0]['ok'] && false === $res[1]['ok'] && false === $res[2]['ok']);
 
+$pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)"
+    . " VALUES (201, 1, '/worker-a', '/worker-a', 1, 'aaaa-2001'), (202, 1, '/worker-b', '/worker-b', 1, 'bbbb-2002')");
+$stats = ['op' => 'stats', 'nodeIDs' => [1], 'poolID' => 201, 'chunks' => 1, 'bytes' => 8, 'logical' => 16, 'at' => 1];
+$t->check(
+    'a pool statistics report is scoped to its owning node record',
+    false === ownOne('B', array_replace($stats, ['nodeIDs' => [2]]))['ok']
+    && true === ownOne('A', $stats)['ok']
+    && 8 === (int)ownVal($pdo, 'SELECT iasBytes FROM imageArchiveStats WHERE iasNodeID = 1 AND iasStoreID = 201')
+);
+$ar->execute([292, 10, 292, 1, 'pending']);
+$pdo->exec('UPDATE imageArchive SET iaPathID = 201 WHERE iaID = 292');
+$report = ['op' => 'broken', 'id' => 292];
+$t->check('an old worker and a worker from another pool cannot mark a managed archive broken',
+    false === ownOne('A', $report)['ok']
+    && false === ownOne('A', $report + ['poolID' => 202])['ok']
+    && 'pending' === ownVal($pdo, 'SELECT iaState FROM imageArchive WHERE iaID = 292'));
+$t->check('a current report with the recorded pool can mark a managed archive broken',
+    true === ownOne('A', $report + ['poolID' => 201])['changed']
+    && 'broken' === ownVal($pdo, 'SELECT iaState FROM imageArchive WHERE iaID = 292'));
+
+$ar->execute([293, 10, 293, 1, 'archived']);
+$pdo->exec('UPDATE imageArchive SET iaPathID = 201 WHERE iaID = 293');
+$rs->execute([12, 10, 293, 30, 'placing']);
+$t->check(
+    'legacy and wrong-pool reports cannot publish a managed restore',
+    false === $fin('A', 12, $ing, 'ingest')['ok']
+    && false === $fin('A', 12, $ing, 'ingest', ['poolID' => 202])['ok']
+    && 'placing' === $state(12) && 0 === $enabled(30)
+);
+$pdo->exec('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = 201');
+$t->check(
+    'a disabled archive pool cannot publish a restore, and the node is told to wait',
+    true === ($fin('A', 12, $ing, 'ingest', ['poolID' => 201])['wait'] ?? null)
+    && 'placing' === $state(12) && 0 === $enabled(30)
+);
+$pdo->exec('UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = 201');
+$pdo->exec('UPDATE images SET imageDataState = 2 WHERE imageID = 10');
+$t->check(
+    'a source imaging-engine change prevents managed restore publication',
+    false === $fin('A', 12, $ing, 'ingest', ['poolID' => 201])['ok']
+    && 'placing' === $state(12) && 0 === $enabled(30)
+);
+$pdo->exec('UPDATE images SET imageDataState = 0 WHERE imageID = 10');
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (30, 1, 202)');
+$t->check(
+    'restore publication preserves a conflicting explicit placement',
+    ['ok' => false, 'changed' => false, 'error' => 'The restored image has a different storage placement', 'wait' => false]
+        === $fin('A', 12, $ing, 'ingest', ['poolID' => 201])
+    && 202 === (int)ownVal($pdo, 'SELECT ionPathID FROM imageOnNode WHERE ionImageID = 30 AND ionNodeID = 1')
+    && 'placing' === $state(12) && 0 === $enabled(30)
+);
+$pdo->exec('DELETE FROM imageOnNode WHERE ionImageID = 30 AND ionNodeID = 1');
+$t->check(
+    'restore publication commits the historical pool with the enabled image',
+    true === $fin('A', 12, $ing, 'ingest', ['poolID' => 201])['changed']
+    && 201 === (int)ownVal($pdo, 'SELECT ionPathID FROM imageOnNode WHERE ionImageID = 30 AND ionNodeID = 1')
+    && 'done' === $state(12) && 1 === $enabled(30)
+);
+// The move to `placing` records the pool. The answer to a refusal has the reason.
+$ar->execute([294, 10, 294, 1, 'archived']);
+$pdo->exec('UPDATE imageArchive SET iaPathID = 201 WHERE iaID = 294');
+$rs->execute([13, 10, 294, 21, 'running']);
+$toPlacing = ['op' => 'restoreMove', 'id' => 13, 'poolID' => 201, 'from' => 'running', 'to' => 'placing', 'message' => ''];
+$place = static function () use ($pdo) {
+    return ownVal($pdo, 'SELECT ionPathID FROM imageOnNode WHERE ionImageID = 21 AND ionNodeID = 1');
+};
+$t->check('another node or another pool cannot record a placement with a move',
+    false === ownOne('B', $toPlacing)['ok'] && false === ownOne('A', array_replace($toPlacing, ['poolID' => 202]))['ok']
+    && 'running' === $state(13) && false === $place());
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (21, 1, 202)');
+$t->check('a move to placing is refused with the reason when the new image is in another pool',
+    ['ok' => false, 'changed' => false, 'error' => 'The restored image has a different storage placement', 'wait' => false]
+        === ownOne('A', $toPlacing)
+    && 'running' === $state(13) && 202 === (int)$place());
+$pdo->exec('DELETE FROM imageOnNode WHERE ionImageID = 21 AND ionNodeID = 1');
+$t->check('a move to placing records the pool of the archive',
+    true === ownOne('A', $toPlacing)['changed'] && 'placing' === $state(13) && 201 === (int)$place());
+$t->check('the same report again answers ok with no change',
+    ['ok' => true, 'changed' => false] === ownOne('A', $toPlacing) && 201 === (int)$place());
+
+$pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)"
+    . " VALUES (101, 1, '/archive-a', '/archive-a', 1, 'aaaa-1001')");
+$ar->execute([92, 10, 92, 1, 'archived']);
+$pdo->exec('UPDATE imageArchive SET iaPathID = 101 WHERE iaID = 92');
+$pdo->exec("INSERT INTO imageDeploySources (idsID, idsArchiveID, idsOwnerType, idsOwnerID, idsRoot, idsSettings, idsState)"
+    . " VALUES (192, 92, 'task', 192, '/archive-a', '{}', 'preparing')");
+$poolOutcome = ['op' => 'deployPrepared', 'id' => 192, 'nodeID' => 1, 'state' => 'ready'];
+$t->check('an old or differently placed worker cannot mark a managed archive deployment ready',
+    false === ownOne('A', $poolOutcome)['ok']
+    && false === ownOne('A', $poolOutcome + ['poolID' => 102])['ok']
+    && 'preparing' === ownVal($pdo, 'SELECT idsState FROM imageDeploySources WHERE idsID = 192'));
+$t->check('the archived deployment accepts a report only for the recorded store',
+    true === ownOne('A', $poolOutcome + ['poolID' => 101])['changed']);
 $t->finish();

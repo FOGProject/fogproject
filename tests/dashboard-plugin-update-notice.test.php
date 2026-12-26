@@ -1,6 +1,6 @@
 <?php
 /**
- * The Dashboard says that plugins need a database update only to a user who
+ * The notices (#3974) say that plugins need a database update only to a user who
  * can apply the update.
  *
  * The update posts to node=plugin&sub=upgrade, so the notice asks the
@@ -12,7 +12,7 @@
  */
 
 use FOG\Items\User;
-use FOG\Pages\DashboardPage;
+use FOG\Util\Notices;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
@@ -35,9 +35,9 @@ foreach (
     FogTestHarness::setStatic('Authorization', '_registry', null);
     FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
     $db->log = [];
-    ob_start();
-    FogTestHarness::callStatic(DashboardPage::class, '_pluginUpdateNotice');
-    ob_end_clean();
+    // The certificate comes from the session, so no connection opens.
+    $session = ['cert_expiry' => ['ts' => time(), 'validTo' => null]];
+    Notices::visible(true, time(), $session);
     $read = [] !== preg_grep('/`plugins`/', $db->log);
     $t->check("$label: the plugins are read for the notice", $reads === $read);
 }

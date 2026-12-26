@@ -117,7 +117,7 @@ $img = ImageManagement::renderOverviewShell(
     ]
 );
 $old = '<div id="images-overview" data-selected="3" data-i18n="'
-    . '{&quot;noItems&quot;:&quot;N&quot;}"><div class="row">'
+    . '{&quot;noItems&quot;:&quot;N&quot;}"><div class="row row-gap-3">'
     . '<div class="col-lg-3"><div class="card card-primary card-outline">'
     . '<div class="card-header"><h4 class="card-title">Images</h4></div>'
     . '<div class="card-body p-2"><input type="search" '
@@ -130,7 +130,7 @@ $old = '<div id="images-overview" data-selected="3" data-i18n="'
     . '<p class="text-muted" id="images-overview-empty">'
     . 'Select an image to see its summary.</p></div></div></div>';
 $t->check(
-    'the markup is the old Images markup apart from the root data-* '
+    'the markup is the old Images markup apart from the row gap, the root data-* '
     . 'attributes and the scrolling list',
     $old === preg_replace(
         '/ data-(?:node|list-sub|items-key|badge-key)="[^"]*"/',

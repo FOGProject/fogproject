@@ -13,11 +13,18 @@
 
 namespace FOG\Items;
 
+use FOG\Boot\FosTlsPin;
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\PDODB;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
+use FOG\TaskHandling\MaintenanceInventory;
+use FOG\Util\ArchiveUnicast;
 use FOG\Util\FirmwareHold;
+use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
+use FOG\Util\WimEdition;
 use FOG\Webhook\Outbox;
 
 /**
@@ -31,6 +38,37 @@ use FOG\Webhook\Outbox;
  */
 class Task extends TaskType
 {
+    private const CAPTURE_POOL_FIELD = 'capturePathID';
+    /** The column of the pool of a capture. No field list has it. */
+    public const CAPTURE_POOL_COLUMN = 'taskCapturePathID';
+    /** Keep the capture binding in persistence without adding an API field. */
+    public function __construct($data = '')
+    {
+        $this->databaseFields[self::CAPTURE_POOL_FIELD] = self::CAPTURE_POOL_COLUMN;
+        parent::__construct($data);
+    }
+
+    /** Set the pool only while admitting the task. */
+    public function pinCapturePool(int $poolID): void
+    {
+        if ((int)$this->get('id') > 0) {
+            throw new \LogicException('The capture store is insert-only');
+        }
+        $this->set(self::CAPTURE_POOL_FIELD, $poolID);
+    }
+
+    /** @return mixed */
+    public function get($key = '')
+    {
+        $value = parent::get($key);
+        if ('' === $key && is_array($value)) {
+            unset($value['capturePathID']);
+        }
+        return $value;
+    }
+
+    /** True only while a locked, existing maintenance task changes state. */
+    private $maintenanceTransition = false;
     /**
      * The task table name.
      *
@@ -99,8 +137,8 @@ class Task extends TaskType
         // The link speed in Mb/s that FOS reported (#2391), the optional
         // eighth field of service/progress.php. NULL when FOS sent none.
         'linkMbps' => 'taskLinkMbps',
-        // '1' on a unicast deploy that installs the approved firmware
-        // updates first (#2457, phase 4). '0' on every other task.
+        // '1' on a unicast or multicast deploy that installs the approved
+        // firmware updates first (#2457, #3147). '0' on every other task.
         'firmwareFirst' => 'taskFirmwareFirst',
         // The first IP that booted the task, when it booted, and whether
         // the FOS secrets were sent for that boot (#2607). Server-owned:
@@ -108,7 +146,27 @@ class Task extends TaskType
         // raw atomic SQL.
         'bootIP' => 'taskBootIP',
         'bootTime' => 'taskBootTime',
-        'secretsServed' => 'taskSecretsServed'
+        'secretsServed' => 'taskSecretsServed',
+        'archiveGeneration' => 'taskArchiveGeneration',
+        // '1' when FOG_FIRMWARE_WITH_DEPLOY, and no person, set
+        // firmwareFirst (#3147). Never '1' without that flag. Server-owned.
+        'firmwareBySetting' => 'taskFirmwareBySetting',
+        // FirmwareApproval::STAGE_* of a multicast deploy with firmwareFirst
+        // (#3147), or STAGE_AFTER_DEPLOY on the Firmware Update task that
+        // follows a deploy. 0 before the firmware step and on every other
+        // task. Server-owned: only TaskQueue::checkIn() and
+        // FirmwareAfterDeploy::mark() set it.
+        'firmwareStage' => 'taskFirmwareStage',
+        // The edition that a unicast deploy applies (#3571, WimEdition).
+        // imageID names the image that holds the WIM file. wimIndex above 0
+        // is the test for such a task: it stays when the edition is deleted,
+        // and wimEditionID becomes NULL then. wimAppliedBytes is the size of
+        // that index, and wimGeneration the generation of the file when the
+        // task was made. Server-owned, and in no API reply.
+        'wimIndex' => 'taskWimIndex',
+        'wimAppliedBytes' => 'taskWimAppliedBytes',
+        'wimGeneration' => 'taskWimGeneration',
+        'wimEditionID' => 'taskWimEditionID'
     ];
     /**
      * Fields save() writes on a new task only (#2551).
@@ -127,9 +185,12 @@ class Task extends TaskType
         'readTokenHash',
         'reportTokenHash',
         'uploadTokenHash',
+        // Only admission pins the store. Pool removal can clear a finished pin.
+        'capturePathID',
         'bootIP',
         'bootTime',
-        'secretsServed'
+        'secretsServed',
+        'archiveGeneration'
     ];
     /**
      * Bytes in one of each unit partclone writes after its rate (#2286).
@@ -472,9 +533,21 @@ class Task extends TaskType
         }
 
         // One read of the hold for the list; none with no firmware task.
-        return array_values(
-            array_diff_key($inFront, FirmwareHold::holdReasons($firmware))
-        );
+        $held = FirmwareHold::holdReasons($firmware);
+        if ($held) {
+            // A deploy that only the setting flagged does not wait for the
+            // hold (#3147), so it keeps its place.
+            $held = array_diff_key(
+                $held,
+                array_flip(
+                    (array)Route::getIds(
+                        'task',
+                        ['id' => array_keys($held), 'firmwareBySetting' => 1]
+                    )
+                )
+            );
+        }
+        return array_values(array_diff_key($inFront, $held));
     }
     /**
      * Removes this task from its multicast session(s).
@@ -626,10 +699,17 @@ class Task extends TaskType
             if (count($live) < 1) {
                 return false;
             }
-            foreach ($fields as $key => $value) {
-                $this->set($key, $value);
+            $this->maintenanceTransition = '' !== MaintenanceInventory::mode($this)
+                && !array_diff(array_keys($fields), ['stateID', 'checkInTime', 'scheduledStartTime', 'pct', 'percent']);
+            try {
+                foreach ($fields as $key => $value) {
+                    $this->set($key, $value);
+                }
+                $saved = $save();
+            } finally {
+                $this->maintenanceTransition = false;
             }
-            if (!$save()) {
+            if (!$saved) {
                 // save() has logged it with the ID of this task, but not for
                 // a task with neither a host nor a token.
                 $logged = $this->_hasHostOrToken();
@@ -713,20 +793,29 @@ class Task extends TaskType
         }
         $this->leaveMulticastSession();
         // TASK_CANCELED is the internal event for the same fact (ADR
-        // 0051 section 6); nothing in core listens, a plugin can.
-        self::$EventManager->notify(
-            'TASK_CANCELED',
-            [
-                'Task' => $this,
-                'Host' => $this->getHost()
-            ]
-        );
-        // A direct call, not a listener: TASK_CANCELED above is for
-        // plugins, and the PXE file of a canceled task must go either
-        // way -- same reasoning as the materialize() call at task
-        // creation. Last, because a TFTP host that does not answer can end
-        // the request here.
-        UbootTftpSync::remove($this->getHost());
+        // 0051 section 6); nothing in core listens, a plugin can. The PXE
+        // file is removed by a direct call, not a listener, because it must
+        // go either way -- same reasoning as the materialize() call at task
+        // creation. Neither effect can be rolled back, so inside a
+        // transaction both wait for its COMMIT (#3402). Last, because a TFTP
+        // host that does not answer can end the request here.
+        $work = function (): void {
+            try {
+                self::$EventManager->notify(
+                    'TASK_CANCELED',
+                    [
+                        'Task' => $this,
+                        'Host' => $this->getHost()
+                    ]
+                );
+            } finally {
+                // notify() does not catch a listener's \Error.
+                UbootTftpSync::remove($this->getHost());
+            }
+        };
+        if (!PDODB::afterCommit($work)) {
+            $work();
+        }
 
         return $this;
     }
@@ -864,8 +953,83 @@ class Task extends TaskType
     {
         return parent::isValid() && $this->_hasHostOrToken();
     }
+
+    protected function assertRegularHostAssignment(): void
+    {
+        if (!$this->maintenanceTransition) {
+            parent::assertRegularHostAssignment();
+        }
+    }
+    /**
+     * Makes this a task of its own image again, not of an edition (#3571).
+     *
+     * @return void
+     */
+    public function clearEdition(): void
+    {
+        foreach (WimEdition::TASK_FIELDS as $field => $none) {
+            $this->set($field, $none);
+        }
+    }
+    /**
+     * Is this a task of an edition, or was it one when it was loaded?
+     *
+     * @return bool
+     */
+    public function isOrWasEdition(): bool
+    {
+        return WimEdition::isTask($this) || (int)($this->original['wimIndex'] ?? 0) > 0;
+    }
+    /**
+     * Is this a new task of a computer with no host record, which its boot
+     * token authorizes (#3576)?
+     *
+     * Only a new one: an edit of a stored task must not turn a hostless
+     * Partclone task into a WIM task, or a WIM deploy into a capture. The
+     * check-in and the checkout change none of the fields that save() judges.
+     *
+     * @return bool
+     */
+    private function _isNewBootTokenTask(): bool
+    {
+        return (int)$this->get('id') < 1
+            && $this->isHostless()
+            && 1 === preg_match('/\A[0-9a-f]{64}\z/', (string)$this->get('tokenHash'))
+            && !ArchiveUnicast::selected($this);
+    }
+    /**
+     * Refuses another image for the stored WIM deploy of a computer with no
+     * host record (#3576).
+     *
+     * The creation rule has no refusal for a Partclone image, and the read
+     * token that service/winpe/taskinfo.php gave would open the new image.
+     * The stored row decides, so an edit that also sets a host is refused. It
+     * has a boot token, which no task of a registered host has. An image that
+     * cannot be read is refused too.
+     *
+     * @throws \InvalidArgumentException code 400
+     *
+     * @return void
+     */
+    private function _assertHostlessImageKept(): void
+    {
+        $storedID = (int)($this->original['imageID'] ?? 0);
+        if ($storedID < 1 || '' === trim((string)($this->original['tokenHash'] ?? ''))) {
+            return;
+        }
+        $Stored = new Image($storedID);
+        if (!$Stored->wasFound() || ImagingEngine::WIM === $Stored->get('engine')) {
+            throw new \InvalidArgumentException(
+                _('The image of a WIM deploy to an unregistered computer cannot be changed. Cancel the task and start the deploy again.'),
+                400
+            );
+        }
+    }
     /**
      * Stores the task, refusing one with neither a host nor a boot token.
+     *
+     * A stored task of an edition stays a unicast deploy, or gets another
+     * image (#3571).
      *
      * @return bool|object
      */
@@ -881,6 +1045,78 @@ class Task extends TaskType
                 )
             );
             return false;
+        }
+        if ((int)$this->get('id') > 0) {
+            if ((int)($this->original['capturePathID'] ?? 0) > 0) {
+                foreach (['storagenodeID', 'storagegroupID', 'imageID'] as $field) {
+                    if (isset($this->dirty[$field])
+                        && (int)$this->get($field) !== (int)($this->original[$field] ?? 0)
+                    ) {
+                        throw new \RuntimeException(_('The node, group and image of a pinned capture cannot be changed'));
+                    }
+                }
+            }
+            // Another image is another task: it uses the index of that image.
+            if (isset($this->dirty['imageID'])
+                && (int)$this->get('imageID') !== (int)($this->original['imageID'] ?? 0)
+            ) {
+                $this->_assertHostlessImageKept();
+                $this->clearEdition();
+            }
+            if (isset($this->dirty['typeID'])) {
+                WimEdition::assertTaskType($this, new TaskType($this->get('typeID')));
+            }
+        }
+        if ((int)$this->get('id') < 1
+            || isset($this->dirty['typeID'])
+            || isset($this->dirty['imageID'])
+            || isset($this->dirty['hostID'])
+            // The WIM creation rule reads these too (#3029 U5), so an edit
+            // of a stored task cannot add what creation refuses.
+            || isset($this->dirty['firmwareFirst'])
+            || isset($this->dirty['tokenHash'])
+        ) {
+            $type = new TaskType($this->get('typeID'));
+            if (ArchiveUnicast::selected($this)) {
+                ArchiveUnicast::assertTaskType((int)$this->get('typeID'));
+            } elseif ($type->isImagingTask() || $type->isMulticast()) {
+                $hostID = (int)$this->get('hostID');
+                $Host = $hostID > 0 ? new Host($hostID) : null;
+                $imageID = (int)$this->get('imageID');
+                if ($imageID < 1 && $Host) {
+                    $imageID = (int)$Host->get('imageID');
+                }
+                // A task of an archived session is judged by the engine
+                // recorded with that generation, not the Current one. Only
+                // when the task deploys the session's own image.
+                $sessionID = $type->isMulticast() ? (int)$this->get('multicastSessionID') : 0;
+                $session = $sessionID > 0 ? new MulticastSession($sessionID) : null;
+                if ($session && null !== $session->archiveGeneration()
+                    && $imageID === (int)$session->get('image')
+                ) {
+                    $session->assertEngineAllowed();
+                } else {
+                    // A WIM task needs a registered host, or the boot token
+                    // of a new deploy with no host (#3029 U5, #3576), and the
+                    // WinPE script has no firmware-first step.
+                    ImagingEngine::assertTaskAllowed(
+                        new Image($imageID),
+                        (int)$type->get('id'),
+                        (bool)$type->isMulticast(),
+                        $Host && $Host->isValid() && !$Host->get('pending')
+                            && '' === trim((string)$this->get('tokenHash')),
+                        (bool)$this->get('firmwareFirst'),
+                        (bool)$type->isCapture(),
+                        $this->_isNewBootTokenTask(),
+                        $Host ? (int)$Host->get('hardwareModelID') : 0
+                    );
+                    // Only a new task: a stored one is still saved, so it can
+                    // be canceled after its media is gone (#3973).
+                    if ((int)$this->get('id') < 1) {
+                        ImagingEngine::assertWimMedia(new Image($imageID));
+                    }
+                }
+            }
         }
         return parent::save();
     }
@@ -911,6 +1147,29 @@ class Task extends TaskType
     {
         return $this->get('storagenode');
     }
+    /**
+     * Read the admitted capture node and set its transient transport roots.
+     * The node registration itself still describes the legacy store.
+     */
+    public function pinnedCaptureNode(): StorageNode
+    {
+        $node = new StorageNode((int)$this->get('storagenodeID'));
+        if (!$this->isCapture() || !$node->isValid()
+            || 1 !== (int)$node->get('isEnabled')
+            || (int)$node->get('storagegroupID') !== (int)$this->get('storagegroupID')
+        ) {
+            throw new \RuntimeException(_('The node of the pinned capture is unavailable.'));
+        }
+        $pool = StoragePaths::capturePool(
+            (int)$node->get('id'),
+            (int)$this->get('capturePathID'),
+            FosTlsPin::ownsHost((string)$node->get('ip'))
+        );
+        $node->set('path', $pool['path']);
+        $node->set('ftppath', $pool['ftppath']);
+        return $node;
+    }
+
     /**
      * Returns the image object.
      *

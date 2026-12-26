@@ -16,7 +16,10 @@
     // disappear) without a full page reload. Only the inner HTML of
     // .plugin-options is replaced; the parent <ul data-lte-toggle="treeview">
     // is left intact so AdminLTE's delegated treeview handler keeps working.
-    function refreshSidebar() {
+    // The parts of the page shell that depend on the plugins: the sidebar, and
+    // the notice of a plugin that needs a database update.
+    function refreshShell() {
+        $.fogLoadNotices(true);
         $.get('../management/index.php?node=plugin&sub=sidebar')
             .done(function(html) {
                 $('.plugin-options').html(html);
@@ -65,9 +68,12 @@
         },
         columnDefs: [
             {
-                // Surface the "Update available" action on the plugin name,
+                // Surface "Update available" as a badge on the plugin name,
                 // the leftmost and most visible column, so it's obvious which
                 // plugin needs the update without scanning across to Installed.
+                // A badge, not a button (rule R2: no button sits in a row):
+                // "Apply pending updates" below the rows applies it to the
+                // selected plugins.
                 render: function(data, type, row) {
                     // Keep sorting/searching keyed on the plain name only.
                     if (type !== 'display') {
@@ -79,9 +85,8 @@
                     var note = row.unapproved
                         ? '<div class="small text-wrap"><i class="fas fa-user-shield text-warning"></i> ' + esc(row.unapproved) + '</div>'
                         : '';
-                    // Drawn only beside Update selected, whose post it shares.
-                    if (row.needsupdate > 0 && updateBtn.length) {
-                        return data + ' <button type="button" class="btn btn-warning btn-sm plugin-update-btn" data-id="'+row.id+'" title="Apply pending database update"><i class="fas fa-triangle-exclamation"></i> Update available</button>' + note;
+                    if (row.needsupdate > 0) {
+                        return data + ' <span class="badge text-bg-warning"><i class="fas fa-triangle-exclamation"></i> Update available</span>' + note;
                     }
                     // Not a button: there is nothing the admin can do to this
                     // plugin from here. It states why activating it will be
@@ -89,11 +94,17 @@
                     // Ahead of the incompatible badge: with no code there is
                     // no manifest, so compatError() finds nothing wrong and
                     // the row would otherwise look completely ordinary.
+                    if (row.missing > 0 && row.retired) {
+                        return data + ' <span class="badge text-bg-danger" title="'+$.escapeHtml(row.name + ' ' + row.retired)+' Use Forget to remove the row."><i class="fas fa-ban"></i> Retired</span>';
+                    }
                     if (row.missing > 0) {
                         return data + ' <span class="badge text-bg-danger" title="The plugin directory is gone. It cannot be activated. Use Forget to remove the row."><i class="fas fa-link-slash"></i> Missing</span>';
                     }
+                    if (row.retired) {
+                        return data + ' <span class="badge text-bg-danger" title="'+$.escapeHtml(row.name + ' ' + row.retired)+'"><i class="fas fa-ban"></i> Retired</span>' + note;
+                    }
                     if (row.incompatible) {
-                        return data + ' <span class="badge text-bg-danger" title="'+$('<div/>').text(row.incompatible).html()+'"><i class="fas fa-ban"></i> Incompatible</span>' + note;
+                        return data + ' <span class="badge text-bg-danger" title="'+$.escapeHtml(row.incompatible)+'"><i class="fas fa-ban"></i> Incompatible</span>' + note;
                     }
                     return data + note;
                 },
@@ -173,7 +184,7 @@
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-            refreshSidebar();
+            refreshShell();
         });
     });
     deactivateBtn.on('click', function(e) {
@@ -194,7 +205,7 @@
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-            refreshSidebar();
+            refreshShell();
         });
     });
     installBtn.on('click', function(e) {
@@ -215,10 +226,10 @@
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-            refreshSidebar();
+            refreshShell();
         });
     });
-    // Bulk update: apply pending schema migrations to all selected plugins.
+    // Apply pending schema migrations to all selected plugins.
     updateBtn.on('click', function(e) {
         e.preventDefault();
         disableButtons(true);
@@ -237,29 +248,7 @@
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-        });
-    });
-    // Per-row one-click upgrade: the "Update available" badge applies that
-    // plugin's pending schema migrations via the same (non-destructive)
-    // upgrade endpoint the bulk Update button uses.
-    $('#dataTable').on('click', '.plugin-update-btn', function(e) {
-        e.preventDefault();
-        e.stopPropagation();
-        var btn = $(this),
-            id = btn.data('id'),
-            method = updateBtn.attr('method'),
-            action = updateBtn.attr('action'),
-            opts = {
-                plugins: [id],
-                btnpressed: 1
-            };
-        btn.prop('disabled', true);
-        $.apiCall(method, action, opts, function(err) {
-            if (err) {
-                btn.prop('disabled', false);
-                return;
-            }
-            table.draw(false);
+            refreshShell();
         });
     });
     // ---- Upload a plugin archive -------------------------------------
@@ -317,6 +306,7 @@
                     }
                     $.hideModal(uploadModalEl);
                     table.draw(false);
+                    refreshShell();
                 }
             );
             return;
@@ -387,7 +377,7 @@
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-            refreshSidebar();
+            refreshShell();
         });
     });
 
@@ -409,7 +399,7 @@
             // server rather than repainting the current page in place.
             table.rows({selected: true}).deselect();
             table.draw(false);
-            refreshSidebar();
+            refreshShell();
         });
     });
 })(jQuery);

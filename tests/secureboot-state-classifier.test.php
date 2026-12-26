@@ -438,9 +438,9 @@ foreach ([
     );
 }
 $queue = (string)file_get_contents($webroot . '/src/TaskHandling/TaskQueue.php');
-$save = strpos($queue, "throw new \\Exception(_('Failed to update Task'));");
+$save = strpos($queue, "Audit::markOutcome(Audit::FAILED, 'task save failed');");
 $read = strpos($queue, 'SecureBootState::recordFosObservation(');
-$go = strpos($queue, "echo '##@GO';");
+$go = strrpos($queue, "echo '##@GO';");
 $sbCheck(
     'the check-in write sits between the task save and ##@GO',
     true,

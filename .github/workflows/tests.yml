@@ -364,7 +364,7 @@ jobs:
     # its merge commit landed, and commit that here. It worked -- for exactly
     # one pull request at a time.
     #
-    # FOG_VERSION is `git rev-list master..HEAD --count`, so the value is a
+    # FOG_VERSION ends in a commit count, so the value is a
     # property of the commit graph while the storage is a single tracked line
     # of packages/web/src/Base/System.php. Predicting it on a branch means
     # predicting "the count after MY merge", and only one open pull request can
@@ -515,8 +515,14 @@ jobs:
   # fails only on errors a pull request ADDS, because everything the tree
   # reported at introduction is in phpstan-baseline.neon. Requiring it is what
   # stops that baseline quietly growing again.
-  phpstan:
-    name: phpstan
+  #
+  # TWO PASSES, TWO MACHINES, ONE CONTEXT. The `phpstan_pass` legs do the work
+  # at the same time: `src` is the application, `tests` is tests/ with its own
+  # config and its own baseline. One after the other in one job they took five
+  # minutes. This job, which holds the required name, only reports: it fails
+  # unless every leg passed, so neither pass can be required without the other.
+  phpstan_pass:
+    name: phpstan pass (${{ matrix.pass }})
     needs: [regen, changes]
     # Same pair as `suite:` above, including the pushed guard, and for the same
     # reason -- see the note there. This job runs php-cs-fixer's output through
@@ -524,10 +530,19 @@ jobs:
     # waste here as it is there.
     #
     # The third term is the path filter: a docs-only change skips this job.
-    # It has no matrix, so the skipped job keeps the name `phpstan` and the
-    # ruleset counts `skipped` as success.
+    # A new term here needs a line in the `phpstan` job below, which tells a
+    # pass that was skipped on purpose from one that never ran.
     if: ${{ !cancelled() && needs.regen.outputs.pushed != 'true' && needs.changes.outputs.phpstan != 'false' }}
     runs-on: ubuntu-latest
+    strategy:
+      # The other pass still reports its errors when one fails.
+      fail-fast: false
+      matrix:
+        include:
+          - pass: src
+            config: phpstan.neon
+          - pass: tests
+            config: phpstan-tests.neon
 
     # Read-only. This job never writes to the repository -- unlike regen, which
     # is the only thing on this path that pushes.
@@ -540,10 +555,14 @@ jobs:
       # 8.3 is what RUNS the analyser; it is unrelated to the 7.4-8.3 range
       # phpstan.neon analyses AGAINST. PHPStan reasons about the target version
       # from configuration, not from the interpreter it happens to be under.
+      #
+      # opcache on the command line makes a pass about a fifth shorter. It
+      # holds the compiled analyser in memory, no result.
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
           coverage: none
+          ini-values: opcache.enable_cli=1, opcache.memory_consumption=512, opcache.max_accelerated_files=20000
 
       # The ROOT composer.json, not packages/web's. It holds phpstan as the only
       # dev dependency, pinned exactly, and installs to a root vendor/ that is
@@ -563,10 +582,33 @@ jobs:
       # "Child process error: PHPStan process crashed", which reads like a tool
       # fault rather than a configuration one.
       - name: Analyse
-        run: vendor/bin/phpstan analyse --memory-limit=2G --no-progress --error-format=github
+        run: vendor/bin/phpstan analyse -c ${{ matrix.config }} --memory-limit=2G --no-progress --error-format=github
 
-      # A second pass with its own config and its own baseline. Same job
-      # rather than its own, so the ruleset context stays the single name
-      # `phpstan` and neither pass can be required without the other.
-      - name: Analyse tests
-        run: vendor/bin/phpstan analyse -c phpstan-tests.neon --memory-limit=2G --no-progress --error-format=github
+  phpstan:
+    name: phpstan
+    needs: [regen, changes, phpstan_pass]
+    # always(), not the expression of phpstan_pass: a required job that is
+    # skipped counts as success, so a canceled run would pass this gate with
+    # nothing analyzed.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Both passes are clean
+        # Two skips are on purpose: regen pushed a commit, so a new run tests
+        # that tree, or the path filter found nothing to analyze. Any other
+        # skip, and a cancel, analyzed nothing and must not read as a pass.
+        env:
+          RESULT: ${{ needs.phpstan_pass.result }}
+          PUSHED: ${{ needs.regen.outputs.pushed }}
+          WANTED: ${{ needs.changes.outputs.phpstan }}
+        run: |
+          case "$RESULT/$PUSHED/$WANTED" in
+            success/*) echo "Both phpstan passes succeeded." ;;
+            skipped/true/*) echo "regenerate pushed a commit. The run of that commit analyzes it." ;;
+            skipped/*/false) echo "This change has nothing for phpstan to analyze." ;;
+            *)
+              echo "::error::A phpstan pass did not succeed ($RESULT). Read the 'phpstan pass (...)' jobs."
+              exit 1
+              ;;
+          esac
