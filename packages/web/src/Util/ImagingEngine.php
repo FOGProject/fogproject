@@ -536,6 +536,11 @@ final class ImagingEngine
             // The offer below makes this test. The pin of this machine is a
             // TLS connection to itself, so it is read once.
             unset($tests['pin']);
+            // A pinned capture verifies the root and its SFTP alias on
+            // the node before upload staging is prepared.
+            if ((int)$Task->get('capturePathID') > 0) {
+                unset($tests['ftppath']);
+            }
         }
         foreach ($tests as $test) {
             $reason = $test();

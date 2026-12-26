@@ -33,6 +33,7 @@ use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimEdition;
 
 /**
@@ -481,6 +482,14 @@ abstract class BootMenuBase extends FOGBase
         bool $save,
         array &$refusedNodeIDs = []
     ): array {
+        if ((int)$Task->get('capturePathID') > 0) {
+            try {
+                $node = $Task->pinnedCaptureNode();
+            } catch (\RuntimeException $e) {
+                throw new DeployRefused($e->getMessage(), 0, $e);
+            }
+            return [new StorageGroup($node->get('storagegroupID')), $node, $MulticastSession];
+        }
         // Read before the hooks, which may replace the task type.
         $imagingTasks = $TaskType->isImagingTask();
         $archived = ArchiveUnicast::selected($Task);
@@ -689,6 +698,13 @@ abstract class BootMenuBase extends FOGBase
             if ($Overflow) {
                 $StorageNode = $Overflow;
             }
+        }
+        // The node is final. A capture with a pin came back at the start, so
+        // this one goes to the node's own store. Refused here when its image
+        // is on a pool of this node, such as one assigned after the task was
+        // made, or the checkout would refuse the whole upload (#3128).
+        if ('getMasterStorageNode' === $getter && !$TaskType->isMulticast()) {
+            StoragePaths::assertCaptureStore($Image, $StorageNode, 0);
         }
         // The task records the node the client will actually use,
         // so slot counts and the task list match the real load.
@@ -1000,14 +1016,18 @@ abstract class BootMenuBase extends FOGBase
      * has a set of site nodes. The first of them, lowest id first, that is
      * enabled, a master and online, and whose group is one of the image's
      * groups, takes the capture. A site node that is not a master, a master
-     * that is down, or a master of a group the image lacks is skipped. The
-     * caller falls back to the master of the image's primary group when none
-     * qualifies.
+     * that is down, or a master of a group the image lacks is skipped. So is
+     * a master where the image is on a storage pool, or has no store that can
+     * be used: only the node that was checked when the task was made can have
+     * the pool pinned (#3128). The caller falls back to the master of the
+     * image's primary group when none qualifies.
      *
      * @param Image     $Image the image to capture
      * @param string    $ip    the booting client's address
      * @param Host|null $Host  the booting host when known: the scope it is
      *                         pinned to wins (#2959)
+     *
+     * @throws DeployRefused when the store of the image cannot be read
      *
      * @return array|null [StorageGroup, StorageNode], null when there is no
      *                    site master to use
@@ -1033,6 +1053,17 @@ abstract class BootMenuBase extends FOGBase
             }
             $groupID = (int)$node->get('storagegroupID');
             if (!in_array($groupID, $imageGroups, true)) {
+                continue;
+            }
+            try {
+                if (null !== StoragePaths::capturePlacement($Image, $node)) {
+                    continue;
+                }
+            } catch (\PDOException $e) {
+                self::logFault($e->getMessage());
+                throw new DeployRefused(_('The server could not resolve the image storage.'), 0, $e);
+            } catch (\RuntimeException $e) {
+                // The image moves there, or its store is off.
                 continue;
             }
             return [new StorageGroup($groupID), $node];

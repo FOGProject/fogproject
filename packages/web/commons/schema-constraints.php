@@ -719,6 +719,8 @@ return [
     // Require explicit removal before deleting a model with minimums so the
     // policy removal can be authorized and audited.
     ['child' => 'hardwareModelFirmwareMinimums', 'column' => 'hfmModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 32],
+    // Keep an active capture's store until the capture has finished.
+    ['child' => 'tasks', 'column' => 'taskCapturePathID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 36],
     // The marked shares of a node, and the wish for each one
     // (gh3818-node-shares, #3818). CASCADE: the rows mean nothing without the
     // node. `work`, so Recently Deleted does not keep them: a restored node

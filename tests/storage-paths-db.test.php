@@ -306,4 +306,71 @@ $t->check('the same image has independently resolved sender and receiver paths a
     ['path' => '/separate-pool', 'ftppath' => '/separate-ftp', 'managed' => true] === StoragePaths::placement($copy, $node)
     && ['path' => '/receiver-pool', 'ftppath' => '/receiver-alias', 'managed' => true] === StoragePaths::placement($copy, $target));
 
+$capturePool = StoragePaths::addPool(1, '/capture-pool', 'abcd-7551');
+$pdo->exec('ALTER TABLE tasks ADD CONSTRAINT fk_tasks_taskCapturePathID '
+    . 'FOREIGN KEY (taskCapturePathID) REFERENCES storageNodePaths (snpID) ON DELETE RESTRICT');
+$pdo->exec('INSERT INTO tasks (taskID, taskStateID, taskTypeID, taskNFSMemberID, taskCapturePathID) VALUES '
+    . "(901, 3, 2, 1, $capturePool), (902, 4, 2, 1, $capturePool), (903, 3, 2, 1, NULL)");
+$t->check('capture pool is resolved by its pin and owner', [
+    'path' => '/capture-pool', 'ftppath' => '/capture-pool', 'uuid' => 'abcd-7551',
+] === StoragePaths::capturePool(1, $capturePool));
+foreach ([3, 2] as $foreignNode) {
+    try {
+        StoragePaths::capturePool($foreignNode, $capturePool);
+        $t->check('a capture pin is refused on a different node', false);
+    } catch (\RuntimeException $e) {
+        $t->check('a capture pin is refused on a different node', true);
+    }
+}
+try {
+    StoragePaths::removePool(1, $capturePool);
+    $t->check('an active capture protects its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('an active capture protects its pool and finished pins stay intact',
+        2 === (int)$pdo->query("SELECT COUNT(*) FROM tasks WHERE taskCapturePathID = $capturePool")->fetchColumn());
+}
+try {
+    $pdo->exec("DELETE FROM storageNodePaths WHERE snpID = $capturePool");
+    $t->check('the foreign key never turns a pinned capture into legacy', false);
+} catch (\PDOException $e) {
+    $t->check('the foreign key never turns a pinned capture into legacy', 1451 === (int)$e->errorInfo[1]);
+}
+$pdo->exec('UPDATE tasks SET taskStateID = 4 WHERE taskID = 901');
+StoragePaths::removePool(1, $capturePool);
+$t->check('removal clears finished pins and preserves all task records',
+    3 === (int)$pdo->query('SELECT COUNT(*) FROM tasks WHERE taskCapturePathID IS NULL AND taskID IN (901,902,903)')->fetchColumn()
+    && 0 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $capturePool")->fetchColumn());
+
+$deletedPool = StoragePaths::addPool(1, '/deleted-image-pool', 'abcd-7552');
+$pdo->exec(
+    "INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID) "
+    . "VALUES (904, 'protected capture', 'protected-capture', 1, 1)"
+);
+$pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (904, 1, $deletedPool)");
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['image.delete']]);
+(new Image(904))->destroy();
+$t->check('image deletion retains its old pool in Recently Deleted',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM imageOnNode WHERE ionImageID = 904')->fetchColumn()
+    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM deletedObjects WHERE doType = 'image' AND doObjectID = 904")->fetchColumn());
+try {
+    StoragePaths::removePool(1, $deletedPool);
+    $t->check('a removed image still protects its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('a removed image still protects its pool',
+        false !== strpos($e->getMessage(), 'Recently Deleted')
+        && 1 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $deletedPool")->fetchColumn());
+}
+
+$pdo->exec("UPDATE deletedObjects SET doSnapshot = '{broken' WHERE doType = 'image' AND doObjectID = 904");
+try {
+    StoragePaths::removePool(1, $deletedPool);
+    $t->check('an unreadable image in Recently Deleted keeps its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('an unreadable image in Recently Deleted is named and keeps its pool',
+        false !== strpos($e->getMessage(), 'protected capture')
+        && false !== strpos($e->getMessage(), 'Recently Deleted')
+        && 1 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $deletedPool")->fetchColumn());
+}
+
 $t->finish();

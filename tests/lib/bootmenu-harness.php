@@ -2639,6 +2639,28 @@ class StoragePaths
         }
         return ['path' => $path, 'ftppath' => $path];
     }
+
+    /** @var array<int, int|string|false> The pool of the image, 'off', or false for a database fault, by node ID. */
+    public static $pools = [];
+
+    public static function capturePlacement(BootMenuImageStub $image, StorageNode $node): ?int
+    {
+        $pool = self::$pools[(int)$node->get('id')] ?? null;
+        if (false === $pool) {
+            throw new \PDOException('private database fault');
+        }
+        if ('off' === $pool) {
+            throw new \RuntimeException('Assigned storage path is unavailable');
+        }
+        return null === $pool ? null : (int)$pool;
+    }
+
+    public static function assertCaptureStore(BootMenuImageStub $image, StorageNode $node, int $pin): void
+    {
+        if ((self::$pools[(int)$node->get('id')] ?? 0) !== $pin) {
+            throw new \FOG\Exception\DeployRefused('This capture does not go to the storage pool');
+        }
+    }
 }
 
 /**

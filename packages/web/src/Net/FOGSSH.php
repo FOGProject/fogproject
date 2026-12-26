@@ -26,6 +26,7 @@ use FOG\Util\SyncPathRules;
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  *
+ * @method resource|false exec(string $command) ssh2_exec(), via __call
  * @method array|false sftp_stat(string $path) ssh2_sftp_stat(), via __call
  * @method array|false sftp_lstat(string $path) ssh2_sftp_lstat(), via __call
  * @method string|false sftp_realpath(string $path) ssh2_sftp_realpath(), via __call
@@ -665,6 +666,50 @@ class FOGSSH
         }
         return $hasRoot ? $mounts : null;
     }
+    /** Check the pool mount and that its SFTP alias names the same directory. */
+    public function matchesCapturePool(string $root, string $alias, string $uuid): bool
+    {
+        $path = escapeshellarg($root);
+        $ftpPath = escapeshellarg($alias);
+        $command = "test \"$(realpath -- $path)\" = $path && "
+            . "test \"$(stat -Lc '%d:%i' -- $path)\" = \"$(stat -Lc '%d:%i' -- $ftpPath)\" && "
+            . "findmnt -rn -o UUID --target $path";
+        return strtolower($this->_captureProbe($command)) === strtolower($uuid);
+    }
+
+    /** Read the installed node's live capability over the existing SSH session. */
+    public function supportsPinnedCapture(string $webroot): bool
+    {
+        foreach (['http', 'https'] as $scheme) {
+            $url = escapeshellarg(ContentToken::serviceUrl($scheme, '127.0.0.1', $webroot, 'service/content.php'));
+            // TLS is inside this authenticated connection, to loopback only.
+            // Do not follow redirects into another web site.
+            $headers = $this->_captureProbe(
+                "curl -ksS --noproxy '*' --max-time 4 -o /dev/null -D - $url"
+                . " | tr -d '\\r' | grep -ix 'X-FOG-Capture-Pool: 1'"
+            );
+            if (0 === strcasecmp($headers, 'X-FOG-Capture-Pool: 1')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function _captureProbe(string $command): string
+    {
+        $stream = @$this->exec($command);
+        if (!is_resource($stream)) {
+            return '';
+        }
+        try {
+            stream_set_blocking($stream, true);
+            stream_set_timeout($stream, 10);
+            return trim((string)stream_get_contents($stream, 256));
+        } finally {
+            fclose($stream);
+        }
+    }
+
     /**
      * The stream URL of a remote path over the open sftp session, the same
      * ssh2.sftp:// form exists() and put() use. A caller that streams a
