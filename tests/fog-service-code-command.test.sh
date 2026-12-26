@@ -105,6 +105,7 @@ case $1 in
         ;;
     stop) rm -f "/opt/running/$service"; echo "stop $service" >> /opt/calls ;;
     start)
+        [[ ! -e /opt/signal ]] || kill -TERM "$PPID"
         echo "start $service" >> /opt/calls
         [[ ! -e /opt/broken/$service ]] && echo active > "/opt/running/$service"
         ;;
@@ -139,6 +140,12 @@ run /opt/two
 is "$rc|$(tag)" "0|second" "it takes a checkout"
 run one/packages/web
 is "$rc|$(tag)" "0|first" "it takes a packages/web folder, also one named from where root is"
+# A signal while a service starts. The shim sends it to the command. TERM, since
+# bash goes on after an INT that did not end its child.
+touch /opt/signal
+run
+rm /opt/signal
+is "$(ls /opt/running | tr '\n' ' ')" "$all " "a signal does not leave the services stopped"
 mkdir /opt/broken
 touch /opt/broken/FOGScheduler /opt/broken/FOGImageSize
 run

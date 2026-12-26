@@ -57,6 +57,8 @@ if [[ ${1:-} != --as-root ]]; then
         "a storage node builds the copy before the web folder changes, and swaps it before the services start"
     is "$(steps full)" "downloadplugins buildRootCode configureHttpd installRootCode installFOGServices updateDB configureFOGService installUtilities " \
         "a full server does the same, before updateDB"
+    is "$(awk 'NF == 1 && $1 ~ /^(checkRootCodeParent|configureUsers|configureMySql|downloadplugins)$/ { print $1; exit }' "$REPO/bin/installfog.sh")" \
+        "checkRootCodeParent" "the folders above are checked before anything changes or stops"
 
     WORK="$(mktemp -d)"
     chmod 0755 "$WORK"
@@ -314,13 +316,32 @@ out=$(buildRootCode 2>&1); failed $? "a pipe in the source" "/opt/src/src/pipe i
 rm /opt/src/src/pipe
 chmod 0775 /opt
 out=$(buildRootCode 2>&1); failed $? "a folder above that a group can change" "/opt can be changed by an account other than root"
+early() { out=$(fogprogramdir=$1; checkRootCodeParent 2>&1); echo "$?|$(grep -c 'No database or FOG file changes' <<< "$out")"; }
+is "$(early /opt/fog)" "1|1" "...and the check before the install finds it too"
+is "$(early /opt/new/fog)" "1|1" "...also for a program folder that is not there yet"
+is "$([[ -e /opt/new ]] && echo made)" "" "...and makes nothing"
 chmod 0755 /opt
 mkdir -m 0777 /opt/pub
 mkdir /opt/theirs
 chown "$webuid" /opt/theirs
 ln -s /opt/theirs /opt/pub/fog
 out=$(fogprogramdir=/opt/pub/fog; buildRootCode 2>&1); failed $? "a program folder behind a link that another user can change" "reached through a link"
+is "$(early /opt/pub/fog)" "1|1" "...which the check before the install finds too"
 is "$(stat -c %u /opt/theirs)" "$webuid" "...and root changes nothing behind the link"
+is "$(early /opt/fog)|$(early /opt/new/fog)" "0|0|0|0" "that check accepts folders that only root can change"
+ln -s /opt/fog /opt/link
+is "$(early /opt/link)" "0|0" "...also through a link that only root can change"
+rm /opt/link
+chown "$webuid" /opt/fog
+is "$(early /opt/fog)" "0|0" "...and leaves the owner of the program folder to the install, which repairs it"
+chown 0 /opt/fog
+out=$(
+    eval "real_$(declare -f writeFogConfig)"
+    writeFogConfig() { stat -c '%a %s' "$1" > /opt/when; real_writeFogConfig "$@"; }
+    buildRootCode 2>&1
+    rm -rf "$rootCodeStage"
+)
+is "$(cat /opt/when)" "600 0" "the password file is closed before the password goes in"
 out=$(writeFogConfig() { return 1; }; buildRootCode 2>&1); failed $? "a configuration that cannot be written" "configuration could not be written"
 
 buildRootCode >/dev/null

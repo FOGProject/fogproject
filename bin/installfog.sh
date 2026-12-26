@@ -1843,6 +1843,8 @@ while [[ -z $blGo ]]; do
             # changed. Both the normal and the storage-node branch below run
             # configureTFTPandPXE, so this one call covers both.
             checkIpxeBuildTools
+            # #3929: the same, for the folder of the code that root runs.
+            checkRootCodeParent
             echo
             echo " * Configuring services"
             echo

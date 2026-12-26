@@ -78,6 +78,9 @@ and wait until a service starts.
   installation of the server.
 - The source folder of the installer is trusted. Whoever can change the checkout
   that root installs from can change what root runs.
+- PHP's own configuration is trusted: `php.ini`, `auto_prepend_file` and
+  `opcache.file_cache`. FOG sets none of them for a service. An admin who turns on
+  a file cache for the command line must keep that folder closed for others.
 
 ## Rejected
 

@@ -4146,7 +4146,13 @@ _prepareRootCodeParent() {
         return
     fi
     path=$(readlink -f "$lib")
-    while [[ $path == /* ]]; do
+    [[ $path == /* ]] || { echo "$lib cannot be resolved"; return; }
+    _notRootOnlyUpward "$path"
+}
+# Prints why root cannot trust folder $1 or a folder above it, or nothing.
+_notRootOnlyUpward() {
+    local path="$1"
+    while :; do
         if ! _rootOnlyDir "$path"; then
             echo "$path can be changed by an account other than root. Give it to root (chown root) and close it for others (chmod go-w)"
             return
@@ -4154,7 +4160,33 @@ _prepareRootCodeParent() {
         [[ $path == / ]] && return
         path=$(dirname "$path")
     done
-    echo "$lib cannot be resolved"
+}
+# Stops the install before anything changes, when a folder above $fogprogramdir
+# can be changed by an account other than root. buildRootCode refuses it too, but
+# a full server has its services stopped by then. This changes nothing, so it
+# does not judge $fogprogramdir itself: _prepareRootCodeParent repairs that one.
+checkRootCodeParent() {
+    local path="${fogprogramdir%/}" fault=""
+    dots "Checking the folders above $path"
+    while [[ ! -e $path && ! -L $path ]]; do
+        path=$(dirname "$path")
+    done
+    if ! _rootSafePath "$path"; then
+        fault="$path is reached through a link that an account other than root can change"
+    else
+        [[ $path == "${fogprogramdir%/}" ]] && path=$(dirname "$(readlink -f "$path")") || path=$(readlink -f "$path")
+        fault=$(_notRootOnlyUpward "$path")
+    fi
+    if [[ -z $fault ]]; then
+        echo "OK"
+        return 0
+    fi
+    echo "Failed!"
+    echo " * $fault." | tee -a "$error_log"
+    echo " * The FOG services that run as root load their code from $(_rootCodeDir)."
+    echo " * No database or FOG file changes have been made yet."
+    [[ -z $exitFail ]] && exit 1
+    return 1
 }
 # Builds the code folder of the root services beside the one in use (#3929).
 # installRootCode puts it in place.

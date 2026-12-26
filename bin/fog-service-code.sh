@@ -121,6 +121,10 @@ running=""
 for service in $serviceList; do
     _serviceRuns "$service" && running="$running $service"
 done
+# No signal ends the run between the stop and the start: the services would stay
+# stopped. A handler and not '': an init script would pass an ignored signal on to
+# the service, which nobody could then stop.
+trap : HUP INT TERM
 installRootCode
 status=$?
 # Also after a failure: the old folder is then still in place. One at a time,
@@ -129,6 +133,7 @@ failed=""
 for serviceList in $running; do
     startInitScript || failed="$failed $serviceList"
 done
+trap - HUP INT TERM
 [[ -z $failed ]] || echo " * These services did not start:$failed. See $error_log" >&2
 [[ $status -eq 0 ]] || die "The code folder is not changed. See $error_log"
 echo " * $(_rootCodeDir) is built from $source"
