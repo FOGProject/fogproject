@@ -208,7 +208,7 @@ class ImageRestoreManager extends FOGManagerController
         // With no record the image would be looked for in the default pool.
         if ($bind && null === $poolID) {
             throw new \RuntimeException(
-                _('No storage pool has the path and the FTP path of this storage node, so deploys would look for the image in the default pool. Add the folder of the node as a storage pool, then start the restore again.')
+                _('No storage pool has the path and the FTP path of this storage node, so deploys would look for the image in the default pool.')
             );
         }
     }
