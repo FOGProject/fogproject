@@ -350,6 +350,7 @@ $second = static function (string $path, string $store, array $images = [], stri
     $seed(('' === $path ? [] : [5 => $path]) + $images);
     $pdo->exec('DELETE FROM `imageOnNode`');
     $pdo->exec('DELETE FROM `storageNodePaths`');
+    $pdo->exec('DELETE FROM `nodeAddresses`');
     $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` <> 1');
     foreach (array_keys($images) as $id) {
         $pdo->exec("UPDATE `imageGroupAssoc` SET `igaStorageGroupID` = 2 WHERE `igaImageID` = $id");
@@ -458,6 +459,13 @@ foreach ([
         ['branch/win', '/branch', [9 => 'win']], 'branch/win', static function () use ($pdo) {
             $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/data/images' WHERE `ngmID` = 1");
             $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/images/branch' WHERE `ngmID` = 2");
+        }, FileDeleter::USED, $live9
+    ],
+    // A capture may replace a folder that two images share this way (#3890).
+    // The ID of an image does not make a delete one.
+    'another image in a store with the same path, at another address of the machine' => [
+        ['img5', '/images', [9 => 'img5'], '10.9.0.3'], 'img5', static function () use ($pdo) {
+            $pdo->exec("INSERT INTO `nodeAddresses` (`naStorageNodeID`, `naAddress`, `naFamily`) VALUES (2, '10.9.0.1', 4)");
         }, FileDeleter::USED, $live9
     ],
     'only the image itself, on two records' => [['img5', '/images'], 'img5', static function () use ($pdo) {

@@ -151,6 +151,12 @@ class Audit extends FOGBase
     // Recorded as the PIN's id, never the PIN.
     const BOOTPIN_REVEALED = 'bootpin.revealed';
     /*
+     * An administrator asked a storage node to turn a marked share on or off
+     * (#3818). The subject is the node. The text names the share and on or
+     * off.
+     */
+    const NODESHARE_SWITCH = 'nodeshare.switch';
+    /*
      * Deploy by hardware model (#3584). A machine with no login started the
      * image of its model, or was refused one. The strings the machine
      * reported are in the text.

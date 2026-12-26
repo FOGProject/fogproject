@@ -713,4 +713,10 @@ return [
     // Require explicit removal before deleting a model with minimums so the
     // policy removal can be authorized and audited.
     ['child' => 'hardwareModelFirmwareMinimums', 'column' => 'hfmModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 32],
+    // The marked shares of a node, and the wish for each one
+    // (gh3818-node-shares, #3818). CASCADE: the rows mean nothing without the
+    // node. `work`, so Recently Deleted does not keep them: a restored node
+    // must not bring back an old wish. The table is new, so there is nothing
+    // to sweep.
+    ['child' => 'nodeShares', 'column' => 'nshNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 37],
 ];

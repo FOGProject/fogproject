@@ -427,6 +427,10 @@ foreach (['image', 'snapin', 'syncpath', 'host', 'task', 'tasktype', 'scheduledt
 }
 $pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`, `msImage`, `msState`) VALUES (1, 'mc', 10, 0)");
 $pdo->exec("INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskImageID`, `taskNFSMemberID`, `taskStateID`) VALUES (1, 't', 1, 10, 1, 1)");
+$pdo->exec("UPDATE `tasks` SET `taskFirmwareVerification` = 'main server evidence' WHERE `taskID` = 1");
+$t->check('the node task view masks the private firmware observation', '' === $node->query(
+    'SELECT `taskFirmwareVerification` FROM `tasks` WHERE `taskID` = 1'
+)->fetchColumn());
 $pdo->exec("INSERT INTO `multicastSessionsAssoc` (`msaID`, `msID`, `tID`) VALUES (1, 1, 1)");
 $pdo->exec("INSERT INTO `taskStates` (`tsID`, `tsName`) VALUES (1, 'Queued')");
 $pdo->exec("INSERT INTO `taskTypes` (`ttID`, `ttName`) VALUES (1, 'Deploy')");
