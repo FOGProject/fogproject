@@ -931,6 +931,55 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * The pool record of the node's own folder, and whether an image without
+     * an assignment goes to another folder of the node.
+     *
+     * @return array{0: ?int, 1: bool}
+     */
+    public static function ownFolderPool(int $nodeID): array
+    {
+        $own = null;
+        $elsewhere = false;
+        $pools = self::statement(
+            'SELECT p.snpID, p.snpPath, p.snpFtpPath, p.snpDefault, n.ngmRootPath, n.ngmFTPPath, n.ngmIsExternal '
+            . 'FROM storageNodePaths p JOIN nfsGroupMembers n ON n.ngmID = p.snpNodeID '
+            . 'WHERE p.snpNodeID = ? ORDER BY p.snpID',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        foreach ($pools as $pool) {
+            if (rtrim((string)$pool['snpPath'], '/') === rtrim((string)$pool['ngmRootPath'], '/')
+                && rtrim((string)$pool['snpFtpPath'], '/') === rtrim((string)$pool['ngmFTPPath'], '/')
+            ) {
+                $own = $own ?? (int)$pool['snpID'];
+            } elseif ((int)$pool['snpDefault'] && !(int)$pool['ngmIsExternal']) {
+                $elsewhere = true;
+            }
+        }
+        return [$own, $elsewhere];
+    }
+
+    /**
+     * Pool bindings to validate on the nodes of the local archive worker.
+     *
+     * @param int[] $nodeIDs
+     * @return array<int, array{snpID: int|string, snpNodeID: int|string}>
+     */
+    public static function archivePoolCandidates(array $nodeIDs): array
+    {
+        if (!$nodeIDs) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($nodeIDs), '?'));
+        return self::statement(
+            'SELECT p.snpID, p.snpNodeID FROM storageNodePaths p '
+            . 'JOIN nfsGroupMembers n ON n.ngmID = p.snpNodeID '
+            . 'WHERE p.snpNodeID IN (' . $marks . ') AND n.ngmIsExternal = 0 '
+            . 'ORDER BY p.snpNodeID, p.snpID',
+            $nodeIDs
+        )->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /**
      * Resolve an archive's recorded store without consulting Current placement.
      * Only work that already started may use a disabled pool: a deletion, or
      * a pending archive that settles.
@@ -978,6 +1027,11 @@ class StoragePaths extends FOGBase
         }
         if ($checkLocalMount) {
             self::assertFilesystem($path, $uuid);
+            $root = @stat($path);
+            $alias = @stat($ftp);
+            if (!$root || !$alias || $root['dev'] !== $alias['dev'] || $root['ino'] !== $alias['ino']) {
+                throw new \RuntimeException(sprintf(_('Archive storage pool %s is unavailable.'), $name));
+            }
         }
         return ['path' => $path, 'ftppath' => $ftp, 'poolID' => $poolID];
     }

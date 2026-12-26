@@ -87,6 +87,11 @@ $allowed = [
     // the string cannot be rewritten without the assertion ceasing to mean
     // anything.
     'cancelled()',
+
+    // The result of a canceled job, as GitHub Actions spells it in
+    // needs.<job>.result. tests/regen-push-skips-the-suite.test.php feeds it to
+    // the step that reads it.
+    "['cancelled', '",
     // DataTables' own flag on a table's settings object. fog.common.js reads
     // it to know that the saved layout has arrived (#3506).
     'bInitialised',

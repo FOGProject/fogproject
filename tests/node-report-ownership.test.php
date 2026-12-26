@@ -541,6 +541,86 @@ $t->check('an unknown operation, a non-object and missing fields are each refuse
     && false === $res[0]['ok'] && false === $res[1]['ok'] && false === $res[2]['ok']);
 
 $pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)"
+    . " VALUES (201, 1, '/worker-a', '/worker-a', 1, 'aaaa-2001'), (202, 1, '/worker-b', '/worker-b', 1, 'bbbb-2002')");
+$stats = ['op' => 'stats', 'nodeIDs' => [1], 'poolID' => 201, 'chunks' => 1, 'bytes' => 8, 'logical' => 16, 'at' => 1];
+$t->check(
+    'a pool statistics report is scoped to its owning node record',
+    false === ownOne('B', array_replace($stats, ['nodeIDs' => [2]]))['ok']
+    && true === ownOne('A', $stats)['ok']
+    && 8 === (int)ownVal($pdo, 'SELECT iasBytes FROM imageArchiveStats WHERE iasNodeID = 1 AND iasStoreID = 201')
+);
+$ar->execute([292, 10, 292, 1, 'pending']);
+$pdo->exec('UPDATE imageArchive SET iaPathID = 201 WHERE iaID = 292');
+$report = ['op' => 'broken', 'id' => 292];
+$t->check('an old worker and a worker from another pool cannot mark a managed archive broken',
+    false === ownOne('A', $report)['ok']
+    && false === ownOne('A', $report + ['poolID' => 202])['ok']
+    && 'pending' === ownVal($pdo, 'SELECT iaState FROM imageArchive WHERE iaID = 292'));
+$t->check('a current report with the recorded pool can mark a managed archive broken',
+    true === ownOne('A', $report + ['poolID' => 201])['changed']
+    && 'broken' === ownVal($pdo, 'SELECT iaState FROM imageArchive WHERE iaID = 292'));
+
+$ar->execute([293, 10, 293, 1, 'archived']);
+$pdo->exec('UPDATE imageArchive SET iaPathID = 201 WHERE iaID = 293');
+$rs->execute([12, 10, 293, 30, 'placing']);
+$t->check(
+    'legacy and wrong-pool reports cannot publish a managed restore',
+    false === $fin('A', 12, $ing, 'ingest')['ok']
+    && false === $fin('A', 12, $ing, 'ingest', ['poolID' => 202])['ok']
+    && 'placing' === $state(12) && 0 === $enabled(30)
+);
+$pdo->exec('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = 201');
+$t->check(
+    'a disabled archive pool cannot publish a restore, and the node is told to wait',
+    true === ($fin('A', 12, $ing, 'ingest', ['poolID' => 201])['wait'] ?? null)
+    && 'placing' === $state(12) && 0 === $enabled(30)
+);
+$pdo->exec('UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = 201');
+$pdo->exec('UPDATE images SET imageDataState = 2 WHERE imageID = 10');
+$t->check(
+    'a source imaging-engine change prevents managed restore publication',
+    false === $fin('A', 12, $ing, 'ingest', ['poolID' => 201])['ok']
+    && 'placing' === $state(12) && 0 === $enabled(30)
+);
+$pdo->exec('UPDATE images SET imageDataState = 0 WHERE imageID = 10');
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (30, 1, 202)');
+$t->check(
+    'restore publication preserves a conflicting explicit placement',
+    ['ok' => false, 'changed' => false, 'error' => 'The restored image has a different storage placement', 'wait' => false]
+        === $fin('A', 12, $ing, 'ingest', ['poolID' => 201])
+    && 202 === (int)ownVal($pdo, 'SELECT ionPathID FROM imageOnNode WHERE ionImageID = 30 AND ionNodeID = 1')
+    && 'placing' === $state(12) && 0 === $enabled(30)
+);
+$pdo->exec('DELETE FROM imageOnNode WHERE ionImageID = 30 AND ionNodeID = 1');
+$t->check(
+    'restore publication commits the historical pool with the enabled image',
+    true === $fin('A', 12, $ing, 'ingest', ['poolID' => 201])['changed']
+    && 201 === (int)ownVal($pdo, 'SELECT ionPathID FROM imageOnNode WHERE ionImageID = 30 AND ionNodeID = 1')
+    && 'done' === $state(12) && 1 === $enabled(30)
+);
+// The move to `placing` records the pool. The answer to a refusal has the reason.
+$ar->execute([294, 10, 294, 1, 'archived']);
+$pdo->exec('UPDATE imageArchive SET iaPathID = 201 WHERE iaID = 294');
+$rs->execute([13, 10, 294, 21, 'running']);
+$toPlacing = ['op' => 'restoreMove', 'id' => 13, 'poolID' => 201, 'from' => 'running', 'to' => 'placing', 'message' => ''];
+$place = static function () use ($pdo) {
+    return ownVal($pdo, 'SELECT ionPathID FROM imageOnNode WHERE ionImageID = 21 AND ionNodeID = 1');
+};
+$t->check('another node or another pool cannot record a placement with a move',
+    false === ownOne('B', $toPlacing)['ok'] && false === ownOne('A', array_replace($toPlacing, ['poolID' => 202]))['ok']
+    && 'running' === $state(13) && false === $place());
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (21, 1, 202)');
+$t->check('a move to placing is refused with the reason when the new image is in another pool',
+    ['ok' => false, 'changed' => false, 'error' => 'The restored image has a different storage placement', 'wait' => false]
+        === ownOne('A', $toPlacing)
+    && 'running' === $state(13) && 202 === (int)$place());
+$pdo->exec('DELETE FROM imageOnNode WHERE ionImageID = 21 AND ionNodeID = 1');
+$t->check('a move to placing records the pool of the archive',
+    true === ownOne('A', $toPlacing)['changed'] && 'placing' === $state(13) && 201 === (int)$place());
+$t->check('the same report again answers ok with no change',
+    ['ok' => true, 'changed' => false] === ownOne('A', $toPlacing) && 201 === (int)$place());
+
+$pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)"
     . " VALUES (101, 1, '/archive-a', '/archive-a', 1, 'aaaa-1001')");
 $ar->execute([92, 10, 92, 1, 'archived']);
 $pdo->exec('UPDATE imageArchive SET iaPathID = 101 WHERE iaID = 92');

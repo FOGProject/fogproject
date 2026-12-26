@@ -1784,6 +1784,20 @@ class TaskQueue extends TaskingElement
      */
     private function _archiveCopy($from, $generation)
     {
+        $ftppath = (string)$this->StorageNode->get('ftppath');
+        $archivePoolID = null;
+        $capturePoolID = (int)$this->Task->get('capturePathID');
+        if ($capturePoolID > 0) {
+            try {
+                $store = StoragePaths::archiveStore((int)$this->StorageNode->get('id'), $capturePoolID);
+            } catch (\RuntimeException $error) {
+                return [$from, $error->getMessage()];
+            }
+            if ($store['ftppath'] !== rtrim($ftppath, '/')) {
+                return [$from, 'the capture store changed before archiving'];
+            }
+            $archivePoolID = $store['poolID'];
+        }
         // An empty folder is no copy. This works on an empty folder only.
         if (@self::$FOGSSH->sftp_rmdir($from)) {
             return ['', ''];
@@ -1802,7 +1816,6 @@ class TaskQueue extends TaskingElement
         // servers cloned from one database share a FOG_UUID, so a
         // folder one node machine's service sweeps is the only one that
         // stays safe: the other server keeps its copy out of it.
-        $ftppath = (string)$this->StorageNode->get('ftppath');
         $serverDir = \FOG\Util\ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
         $machineId = '' === $serverDir ? '' : \FOG\Util\ImageArchiveStore::remoteMachineId(self::$FOGSSH);
         // A folder no machine has claimed yet is free (#3494): the copy
@@ -1883,6 +1896,9 @@ class TaskQueue extends TaskingElement
                     ->set('state', 'pending')
                     ->set('pendingPath', $pendingRel)
                     ->set('created', self::niceDate()->format('Y-m-d H:i:s'));
+                if (null !== $archivePoolID) {
+                    $archive->pinArchiveStore($archivePoolID);
+                }
                 // The snapshot is optional: NULL is a legacy archive. A failed
                 // read must not cost the archive, so it falls back to NULL.
                 try {

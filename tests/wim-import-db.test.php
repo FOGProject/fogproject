@@ -94,8 +94,9 @@ if (!getenv('FOG_TEST_DSN')) {
     exit(0);
 }
 
-// An edit of the path from another process: --move <database> <lock name>. It
-// has the lock, and changes the path when the import waits for it.
+// An edit from another process: --move <database> <lock name> [statement ...].
+// It has the lock, and changes the path when the import waits for it, or runs
+// the statements.
 if ('--move' === ($argv[1] ?? '')) {
     $link = wsafePdo($argv[2]);
     $link->query('SELECT GET_LOCK(' . $link->quote($argv[3]) . ', 0)')->fetchAll();
@@ -110,7 +111,9 @@ if ('--move' === ($argv[1] ?? '')) {
         }
         usleep(50000);
     }
-    $link->exec("UPDATE `images` SET `imagePath` = 'other' WHERE `imageID` = 1");
+    foreach (array_slice($argv, 4) ?: ["UPDATE `images` SET `imagePath` = 'other' WHERE `imageID` = 1"] as $change) {
+        $link->exec($change);
+    }
     exit(0);
 }
 // A new task of image 1 from another process: --task <database> <order>.
@@ -265,7 +268,7 @@ $seed = static function () use ($pdo, $root, $folder, $file, $editions) {
     chmod($file, 0644);
     foreach ([
         'nfsGroupMembers', 'images', 'imageGroupAssoc', 'tasks', 'imageManifestFiles',
-        'imageVerifications', 'imageArchive', 'auditLog',
+        'imageVerifications', 'imageArchive', 'auditLog', 'storageNodePaths', 'imageOnNode',
     ] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
@@ -757,6 +760,44 @@ $t->check(
     'a path that changes during the wait refuses, and nothing is imported: ' . json_encode([$got, $row()]),
     $changed === $got && [1, 0, 4, 'other'] === $row() && 0 === WidSsh::$connects
 );
+// The storage pool changes during that wait (#3996). A change of the default
+// keeps the image where it is, as StoragePaths::changeDefault() writes it. An
+// image that is on another pool after the wait is not imported.
+$newDefault = [
+    'UPDATE `storageNodePaths` SET `snpDefault` = NULL WHERE `snpID` = 1',
+    'UPDATE `storageNodePaths` SET `snpDefault` = 1 WHERE `snpID` = 2',
+];
+foreach ([
+    'a new default with the image kept' => [
+        array_merge(['INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (1, 1, 1)'], $newDefault), null
+    ],
+    'a new default that takes the image' => [$newDefault, $changed],
+    'a move that starts' => [
+        ['INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`, `ionMoving`) VALUES (1, 1, 1, 1)'],
+        '409 The image is being moved on this storage node.'
+    ],
+] as $what => list($changes, $want)) {
+    $seed();
+    $pdo->prepare(
+        'INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`, `snpDefault`, `snpFilesystemUUID`) VALUES'
+        . " (1, 1, ?, ?, 1, NULL), (2, 1, '/pool', '/pool', NULL, 'aaaa-0002')"
+    )->execute([$root, $root]);
+    $proc = proc_open(
+        array_merge([PHP_BINARY, __FILE__, '--move', $database, $lockName], $changes),
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w']],
+        $pipes
+    );
+    $held = "locked\n" === fgets($pipes[1]);
+    $got = $import();
+    array_map('fclose', $pipes);
+    proc_close($proc);
+    $t->check(
+        "$what during the wait: " . json_encode($got),
+        $held && (null === $want
+            ? is_array($got) && $isRow([1, 1000, 5, 'win11'])
+            : $want === $got && $isRow([1, 0, 4, 'win11']) && 0 === WidSsh::$connects)
+    );
+}
 // And while the file is read: an edit of the image takes no folder lock.
 $seed();
 WidSsh::$onRead = $sql("UPDATE `images` SET `imagePath` = 'other' WHERE `imageID` = 1");
