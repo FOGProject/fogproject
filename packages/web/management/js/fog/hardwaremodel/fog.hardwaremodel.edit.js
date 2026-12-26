@@ -35,7 +35,7 @@ $(function() {
     form.processForm(function(err) {
       button.prop('disabled', false);
       if (!err) {
-        window.location.reload();
+        $.reloadKeepingToasts();
       }
     });
   });

@@ -211,8 +211,7 @@ final class ImagingEngine
             return _('WIM images do not support multicast.');
         }
         if (WimEdition::isEdition($image)) {
-            $reason = WimEdition::filesRefusal($image);
-            return '' !== $reason || $capture ? $reason : self::wimFirmwareRefusal($modelID);
+            return WimEdition::filesRefusal($image);
         }
         // A WIM task boots WinPE (#3029 U5). A FOS that asks for one, such
         // as an older FOS or a USB boot, is refused.
@@ -324,7 +323,8 @@ final class ImagingEngine
             return _('WIM images do not support multicast.');
         }
         if (WimEdition::isEdition($image)) {
-            return WimEdition::filesRefusal($image);
+            $reason = WimEdition::filesRefusal($image);
+            return '' !== $reason || $capture ? $reason : self::wimFirmwareRefusal($modelID);
         }
         if (!in_array($typeID, self::WIM_TASKS, true)) {
             return _('WIM images support only deploy and capture tasks.');

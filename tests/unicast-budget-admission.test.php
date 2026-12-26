@@ -113,6 +113,7 @@ namespace {
 }
 
 namespace {
+    use FOG\Items\Host;
     use FOG\Items\Image;
     use FOG\Items\Task;
     use FOG\TaskHandling\TaskQueue;
@@ -186,6 +187,10 @@ namespace {
         public function getImage()
         {
             return new BudgetImage();
+        }
+        public function getHost()
+        {
+            return new Host();
         }
         public function getInFrontOfHostCount()
         {
