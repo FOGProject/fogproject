@@ -168,6 +168,35 @@ $ran = $service->startTasking(
     ['uid' => posix_geteuid(), 'gid' => posix_getegid()]
 );
 $t->check('a transfer as the account does not start with a link for its log', false === $ran && $kept($victim));
+if ($foreign) {
+    // A log folder that root does not own, such as one on NFS with root
+    // squash: the transfer goes on, and root changes no owner there.
+    file_put_contents("$log/web/transfer.log", '');
+    $ran = $service->startTasking(
+        ['/bin/sh', '-c', 'touch ' . escapeshellarg("$tmp/ran-foreign")],
+        "$log/web/transfer.log",
+        2,
+        false,
+        false,
+        ['uid' => fileowner("$log/web"), 'gid' => filegroup("$log/web")]
+    );
+    if ($ran) {
+        proc_close($service->procRef[2]);
+    }
+    $t->check(
+        'a transfer starts when the log folder belongs to another account',
+        true === $ran && file_exists("$tmp/ran-foreign")
+    );
+    clearstatcache();
+    $t->check('and root gives no file away there', 0 === fileowner("$log/web/transfer.log"));
+}
+mkdir("$log/afolder");
+file_put_contents("$log/afolder/big", str_repeat('x', 500));
+SllService::write("one\n", "$log/afolder");
+$t->check(
+    'a log name that is a folder does not rotate the folder',
+    is_file("$log/afolder/big") && !file_exists("$log/afolder.1")
+);
 
 // ---- 4. The service master log ------------------------------------------------
 $master = $tmp . '/master';

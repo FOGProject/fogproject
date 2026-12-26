@@ -78,7 +78,10 @@ $service_logpath = sprintf(
     trim(FOGCore::getSetting('SERVICE_LOG_PATH'), '/'),
     ServiceLog::fileName('SERVICEMASTERLOGFILENAME', $service_logname)
 );
-if (!is_file($service_logpath) || !ServiceLog::isSafe($service_logpath)) {
+$service_log_refused = is_file($service_logpath) && !ServiceLog::isSafe($service_logpath) ?
+    $service_logpath :
+    '';
+if (!is_file($service_logpath) || '' !== $service_log_refused) {
     $service_logpath = FOG_LOG_DIR . DS . 'servicemaster.log';
 }
 $service_sleep_time = (int)FOGCore::getSetting('SERVICESLEEPTIME');
@@ -106,6 +109,12 @@ if (!ServiceLog::isFileName($service_logname)) {
     error_log(
         $service_name_tag . ': SERVICEMASTERLOGFILENAME is not a plain file name. The log is '
         . basename($service_logpath) . '.'
+    );
+}
+if ('' !== $service_log_refused) {
+    error_log(
+        $service_name_tag . ': ' . $service_log_refused . ' is not used. It is a link, or its folder'
+        . ' does not belong to root. The log is ' . $service_logpath . '.'
     );
 }
 // PHP's own log line carries no pid and no service name, and all eight

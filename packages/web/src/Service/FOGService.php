@@ -559,8 +559,9 @@ abstract class FOGService extends FOGBase
         if ('' === (string)$path) {
             return;
         }
-        // A log that append() will refuse is not rotated either.
-        if (ServiceLog::isSafe($path) && file_exists($path)) {
+        // A log that append() will refuse is not rotated either. That
+        // includes a folder, such as web, whose name is a plain file name.
+        if (ServiceLog::isSafe($path) && is_file($path)) {
             $filesize = (float)self::getFilesize($path);
             $max_size = (float)self::getSetting('SERVICE_LOG_SIZE');
             if (!$max_size) {
@@ -3779,10 +3780,18 @@ abstract class FOGService extends FOGBase
         if (is_array($runAs)) {
             // Root made the log, so the account cannot write it. Only this
             // file changes owner: the log directory stays root's, so the
-            // account cannot plant a link there.
-            if (!ServiceLog::isSafe($logname)
-                || !@chown($logname, (int)$runAs['uid'])
-                || !@chgrp($logname, (int)$runAs['gid'])
+            // account cannot plant a link there. In a folder of another
+            // account root changes no owner, and the command still runs:
+            // lftp goes on when it cannot open its log, and a lost log must
+            // not stop replication.
+            if (is_link($logname)
+                || (
+                    ServiceLog::isSafe($logname)
+                    && (
+                        !@chown($logname, (int)$runAs['uid'])
+                        || !@chgrp($logname, (int)$runAs['gid'])
+                    )
+                )
             ) {
                 $this->startFailure = self::START_FAILED_LOG;
                 return false;

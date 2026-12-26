@@ -79,5 +79,18 @@ chmod 0750 /L/root-web'
     && ok "root's log folders belong to root, and the web group reads root-faults only" \
     || bad "root's log folders are not made as expected: $calls"
 
+# A faults-service.log that an earlier release made as root. This test owns the
+# file it makes, as root does in an install, so -O is true for it.
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/faults" "$tmp/other"
+echo old > "$tmp/faults/faults-service.log"
+ln -s "$tmp/other" "$tmp/faults/faults-service.log.1"
+block="$(sed -n '/if \[\[ -f \$servicelogs\/faults\/faults-service.log/,/^    fi/p' "$FUNCS")"
+( servicelogs=$tmp error_log=/dev/null; eval "$block" )
+[[ -n $block && ! -e $tmp/faults/faults-service.log && ! -L $tmp/faults/faults-service.log.1 \
+    && $(cat "$tmp/faults/faults-service.log.1") == old && -z $(ls -A "$tmp/other") ]] \
+    && ok "root's old faults-service.log is renamed, so the web user's daemons can make their own" \
+    || bad "root's old faults-service.log stays in the way of the web user's daemons"
+
 printf '%s: %d passed, %d failed\n' "$(basename "$0")" "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]]

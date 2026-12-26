@@ -4149,8 +4149,12 @@ installFOGServices() {
     # Only root may add or rename a file in $servicelogs itself. Who can do
     # that can put a symlink there, so a root daemon writes no log in a
     # directory that another account owns (#3924, ServiceLog::isSafe()).
+    # The mode changes only below $fogprogramdir: servicelogs=/var/log is the
+    # host's, and on Debian its group write is how syslog makes its files.
     chown root "$servicelogs" >>$error_log 2>&1 || permrc=1
-    chmod go-w "$servicelogs" >>$error_log 2>&1 || permrc=1
+    if [[ $servicelogs == "$fogprogramdir"/* ]]; then
+        chmod go-w "$servicelogs" >>$error_log 2>&1 || permrc=1
+    fi
     # Warn, never exit: this runs before updateDB, and stopping the install
     # here costs more than the three web-user daemons failing to start, or
     # the root daemons writing no log.
@@ -4243,6 +4247,13 @@ installFOGServices() {
     # values out of it, and this stops the rest being world-readable.
     chmod 0750 $servicelogs/faults >>$error_log 2>&1
     errorStat $?
+    # An earlier release let root daemons create this file, so the daemons of
+    # the web user cannot append to it. Rename it, and they make their own.
+    # Never chown it: the web user could put a link there. -T, so a name that
+    # leads to a directory is replaced and not entered.
+    if [[ -f $servicelogs/faults/faults-service.log && -O $servicelogs/faults/faults-service.log ]]; then
+        mv -fT "$servicelogs/faults/faults-service.log" "$servicelogs/faults/faults-service.log.1" >>$error_log 2>&1
+    fi
     # Outside the dots/errorStat pair, like every other caller, and the _rw_
     # label is as load-bearing here as it is for fos above (GH-964).
     setSELinuxContext "$servicelogs/faults" httpd_sys_rw_content_t

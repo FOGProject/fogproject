@@ -16,7 +16,7 @@
 # "other" bits, which is what a non-owner, non-group account gets.
 #
 # It also pins that the log directory goes to root and that only its owner can
-# write it, or another account could put a symlink there (#3924).
+# write FOG's own one, or another account could put a symlink there (#3924).
 #
 # Exit status 0 = pass, 1 = fail.
 
@@ -72,9 +72,19 @@ configureFOGService >/dev/null 2>&1
 
 grep -qxF "root $servicelogs" "$WORK/chown" && ok "the log directory belongs to root" \
     || bad "the log directory is not given to root, so root daemons write no log in it"
-mode=$(stat -c %A "$servicelogs")
-[[ ${mode:5:1}${mode:8:1} == -- ]] && ok "only its owner writes the log directory ($mode)" \
-    || bad "another account can plant a symlink in the log directory ($mode)"
+# $servicelogs is outside $fogprogramdir here, as with servicelogs=/var/log.
+# Syslog needs the group write there, so the mode is the host's.
+[[ $(stat -c %a "$servicelogs") == 777 ]] && ok "a log directory outside FOG's own keeps its mode" \
+    || bad "the mode of a log directory outside FOG's own changed ($(stat -c %a "$servicelogs"))"
+(
+    servicelogs="$fogprogramdir/log"
+    mkdir -p "$servicelogs"
+    chmod 0777 "$servicelogs"
+    installFOGServices >/dev/null 2>&1
+)
+mode=$(stat -c %A "$fogprogramdir/log")
+[[ ${mode:5:1}${mode:8:1} == -- ]] && ok "only its owner writes FOG's own log directory ($mode)" \
+    || bad "another account can plant a symlink in FOG's own log directory ($mode)"
 
 # "Other" may do $2 (r, x, or rx) on $1.
 other_can() {
