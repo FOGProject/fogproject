@@ -6574,6 +6574,9 @@ msgstr "FOG は、Web サーバー、暗号化された FOG クライアント�
 msgid "FOG will refuse these deploy tasks. Assign an image built for the same architecture, or capture one."
 msgstr "FOG はこれらの展開タスクを拒否します。同じアーキテクチャ用に作成されたイメージを割り当てるか、新たにキャプチャしてください。"
 
+msgid "FOG_API_TOKEN_MAX_DAYS could not be read from the database, so no token was issued. Try again."
+msgstr ""
+
 msgid "FOG_USER_VALIDPASSCHARS is not a valid regular expression."
 msgstr ""
 
@@ -18583,6 +18586,10 @@ msgstr ""
 #, fuzzy
 msgid "The list of LDAP server addresses must be 255 characters or fewer"
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy
+msgid "The list of plugins could not be read from the database. Try again."
+msgstr "ID プロバイダーに接続できませんでした"
 
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr ""

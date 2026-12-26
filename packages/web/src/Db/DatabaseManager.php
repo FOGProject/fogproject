@@ -298,8 +298,20 @@ class DatabaseManager extends FOGCore
      */
     public static function isPluginRoute(array $files, string $path): bool
     {
-        return count(preg_grep('#/api/index\.php$#D', $files)) > 0
+        return self::isApiRequest($files)
             && false !== strpos($path, \FOG\Router\Route::PLUGIN_ROUTE_PREFIX);
+    }
+    /**
+     * Is this a request to the API router? See isPluginRoute() for why the
+     * list of files says so, and not SCRIPT_NAME.
+     *
+     * @param string[] $files the files that PHP runs, get_included_files()
+     *
+     * @return bool
+     */
+    public static function isApiRequest(array $files): bool
+    {
+        return count(preg_grep('#/api/index\.php$#D', $files)) > 0;
     }
     /**
      * Returns the DB Link object

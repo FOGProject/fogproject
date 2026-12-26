@@ -210,7 +210,9 @@ class FOGCore extends FOGBase
      */
     public static function setEnv()
     {
-        self::$pluginsinstalled = (array)self::getActivePlugins();
+        $plugins = self::getActivePlugins();
+        self::$pluginsUnread = null === $plugins;
+        self::$pluginsinstalled = (array)$plugins;
         $getSettings = [
             'FOG_HOST_LOOKUP',
             'FOG_MEMORY_LIMIT',

@@ -43,6 +43,7 @@ touch($tmp . '/servicemaster.log');
 file_put_contents($tmp . '/commons/base.inc.php', '<?php
 namespace FOG\Base {
     class FOGCore {
+        public static $pluginsUnread = false;
         public static function getSetting($key) {
             return [
                 "SERVICE_LOG_PATH" => ' . var_export($tmp, true) . ',

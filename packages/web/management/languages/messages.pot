@@ -6190,6 +6190,9 @@ msgstr ""
 msgid "FOG will refuse these deploy tasks. Assign an image built for the same architecture, or capture one."
 msgstr ""
 
+msgid "FOG_API_TOKEN_MAX_DAYS could not be read from the database, so no token was issued. Try again."
+msgstr ""
+
 msgid "FOG_USER_VALIDPASSCHARS is not a valid regular expression."
 msgstr ""
 
@@ -17321,6 +17324,9 @@ msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
 msgid "The list of LDAP server addresses must be 255 characters or fewer"
+msgstr ""
+
+msgid "The list of plugins could not be read from the database. Try again."
 msgstr ""
 
 msgid "The live SMBIOS and MAC identity reported by fog-agent."

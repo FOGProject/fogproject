@@ -1973,6 +1973,17 @@ class Route extends FOGBase
             // below are for humans and API tokens and would only 401 it.
             $isunauth = true;
         }
+        // The limits that a plugin adds are not there (#3909). Before
+        // RateLimit and every credential test, so the fault counts no failed
+        // sign-in. A 500, which every route documents for a database fault.
+        // LoadGlobals signed nobody in, so a session is refused here too.
+        if (self::$pluginsUnread && (!$isunauth || self::$_oauthTokenPath)) {
+            Problem::logInternal('The list of plugins could not be read.', 'plugins');
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                Problem::internalBody('server.database')
+            );
+        }
         /**
          * The API switch gate near the top lets an AJAX request through, for
          * the web interface, which reads the API with its browser session.

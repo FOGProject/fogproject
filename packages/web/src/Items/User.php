@@ -503,6 +503,13 @@ class User extends FOGController
         $password,
         $remember = false
     ) {
+        // The web form and the API answered before this. The logins from
+        // iPXE and FOS come here, and theirs is refused, not ended: a quick
+        // registration goes on without one.
+        if (self::$pluginsUnread) {
+            self::_auditLoginFailure($username);
+            return false;
+        }
         /**
          * Test the username for funky characters and return
          * immediately if found.

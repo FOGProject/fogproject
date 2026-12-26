@@ -6590,6 +6590,9 @@ msgstr "FOG utilise des certificats pour trois fonctions distinctes : le serveu
 msgid "FOG will refuse these deploy tasks. Assign an image built for the same architecture, or capture one."
 msgstr "FOG refusera ces tâches de déploiement. Attribuez une image conçue pour la même architecture ou capturez-en une."
 
+msgid "FOG_API_TOKEN_MAX_DAYS could not be read from the database, so no token was issued. Try again."
+msgstr ""
+
 msgid "FOG_USER_VALIDPASSCHARS is not a valid regular expression."
 msgstr ""
 
@@ -18572,6 +18575,10 @@ msgstr ""
 #, fuzzy
 msgid "The list of LDAP server addresses must be 255 characters or fewer"
 msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
+
+#, fuzzy
+msgid "The list of plugins could not be read from the database. Try again."
+msgstr "Impossible de joindre le fournisseur d'identité"
 
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr "Identité SMBIOS et MAC courante, signalée par fog-agent."
