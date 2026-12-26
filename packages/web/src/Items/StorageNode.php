@@ -862,6 +862,48 @@ class StorageNode extends FOGController
                 self::$FOGSSH->disconnect();
             }
         }
+        $nodeID = (int)$this->get('id');
+        if ('images' === $item && $nodeID > 0 && StoragePaths::imageListingRoots($nodeID)) {
+            // An older node cannot verify additional pools. In that case the
+            // probe returns no listing instead of using an unchecked root.
+            $response = self::$FOGURLRequests->process(
+                sprintf(
+                    '%s://%s/fog/status/getfiles.php?imageNode=%d',
+                    self::$httpproto,
+                    self::urlHost($this->get('ip')),
+                    $nodeID
+                ),
+                'GET',
+                null,
+                false,
+                false,
+                false,
+                false,
+                false
+            );
+            $listing = json_decode((string)($response[0] ?? ''), true);
+            if (!is_array($listing) || !is_array($listing['files'] ?? null) || !is_array($listing['pools'] ?? null)) {
+                // Not "no images": say it, for the answer looks the same.
+                self::logFault(sprintf(
+                    'Storage node %s did not list its images by storage pool. It can run an older FOG, or its address %s is not on one of its network interfaces.',
+                    $this->get('name'),
+                    $this->get('ip')
+                ));
+                return [];
+            }
+            // Not for a pool that somebody disabled: that is no fault.
+            $off = array_filter(StoragePaths::enabledPools($nodeID), static function (int $poolID) use ($listing): bool {
+                return true !== ($listing['pools'][$poolID] ?? null);
+            });
+            if ($off) {
+                self::logFault(sprintf(
+                    'Storage node %s lists no images of its storage pools %s: not readable, or on another filesystem.',
+                    $this->get('name'),
+                    implode(', ', $off)
+                ));
+            }
+            return self::filterListing(array_filter($listing['files'], 'is_string'));
+        }
         $imagePaths = [$this->get('path')];
         $snapinPaths = [$this->get('snapinpath')];
         $validPaths = array_merge(
@@ -896,6 +938,66 @@ class StorageNode extends FOGController
             false
         );
         return self::filterListing(json_decode($response[0], true) ?? []);
+    }
+
+    /**
+     * The answer of status/getfiles.php to ?imageNode=. Only a request that a
+     * server of this installation signed gets a listing.
+     *
+     * @param bool      $signed whether the request has a valid node signature
+     * @param int|false $nodeID the node of the request, false for no valid ID
+     *
+     * @return array the HTTP status, and the listing or null
+     */
+    public static function imageNodeAnswer(bool $signed, $nodeID): array
+    {
+        if (!$signed) {
+            return [403, null];
+        }
+        if (!is_int($nodeID) || $nodeID < 1) {
+            return [400, null];
+        }
+        $listing = self::verifiedImageListing($nodeID);
+        return [null === $listing ? 404 : 200, $listing];
+    }
+    /**
+     * List verified image roots belonging to a native record on this machine.
+     * The status endpoint authenticates the internal request before calling.
+     *
+     * @return array{pools: array<int, bool>, files: string[]}|null
+     */
+    public static function verifiedImageListing(int $nodeID): ?array
+    {
+        $node = new self($nodeID);
+        if ((int)$node->get('id') !== $nodeID || $node->get('isExternal')) {
+            return null;
+        }
+        if (!FosTlsPin::ownsHost((string)$node->get('ip'))) {
+            return null;
+        }
+        $roots = StoragePaths::imageListingRoots($nodeID, true);
+        $byRoot = [];
+        $available = [];
+        foreach ($roots as $poolID => $root) {
+            $available[$poolID] = false;
+            if (null === $root) {
+                continue;
+            }
+            if (!array_key_exists($root, $byRoot)) {
+                $byRoot[$root] = @scandir($root);
+            }
+            $available[$poolID] = false !== $byRoot[$root];
+        }
+        $files = [];
+        foreach ($byRoot as $root => $names) {
+            foreach ($names ?: [] as $name) {
+                $path = $root . '/' . $name;
+                if ('.' !== substr($name, 0, 1) && 1 === preg_match('//u', $path)) {
+                    $files[] = $path;
+                }
+            }
+        }
+        return ['pools' => $available, 'files' => self::filterListing($files)];
     }
     /**
      * Drops the entries of a node listing FOG never offers, for the HTTP

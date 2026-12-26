@@ -12,6 +12,7 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Items\StorageNode;
 use FOG\Router\Route;
 use FOG\Util\FOGLogPaths;
 use FOG\Util\SyncPathRules;
@@ -48,8 +49,22 @@ require '../commons/base.inc.php';
  * act with its ambient cookie, and there is no cookie here. The signature
  * has to be computed, which is the thing a cross-site request cannot do.
  */
+$signed = false;
 if (!FOGCore::validNodeSignature()) {
     FOGCore::checkAuthAndCSRF();
+} else {
+    $signed = true;
+}
+$imageNode = filter_input(INPUT_GET, 'imageNode', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+if (null !== $imageNode) {
+    list($code, $listing) = StorageNode::imageNodeAnswer($signed, $imageNode);
+    if (null === $listing) {
+        http_response_code($code);
+        exit;
+    }
+    $listing['files'] = Initiator::sanitizeItems($listing['files']);
+    echo json_encode($listing);
+    exit;
 }
 $path = filter_input(INPUT_GET, 'path');
 if (!is_string($path)) {

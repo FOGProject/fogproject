@@ -842,6 +842,56 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * The image roots registered to one native node. A null value describes
+     * a pool that the serving node could not verify.
+     *
+     * An empty result means the node still uses its legacy-only listing: its
+     * only pool is its own folder. That row normally has a filesystem UUID.
+     * Without a local check, only the keys are used to choose the protocol.
+     *
+     * The node's own folder can be a symbolic link, as a deploy allows it. An
+     * additional pool cannot (addPool()).
+     *
+     * @return array<int, string|null>
+     */
+    public static function imageListingRoots(int $nodeID, bool $checkLocalMount = false): array
+    {
+        $rows = self::statement(
+            'SELECT p.snpID, p.snpPath, p.snpFilesystemUUID, p.snpEnabled, n.ngmRootPath '
+            . 'FROM nfsGroupMembers n JOIN storageNodePaths p ON p.snpNodeID = n.ngmID '
+            . 'WHERE n.ngmID = ? AND n.ngmIsExternal = 0 ORDER BY p.snpID',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        $roots = [];
+        $requiresProbe = false;
+        foreach ($rows as $row) {
+            $path = rtrim((string)$row['snpPath'], '/');
+            $uuid = (string)$row['snpFilesystemUUID'];
+            $legacy = $path === rtrim((string)$row['ngmRootPath'], '/');
+            $enabled = 1 === (int)$row['snpEnabled'];
+            $requiresProbe = $requiresProbe || !$legacy || !$enabled;
+            $available = $checkLocalMount && $enabled && '' !== $path
+                && ($legacy || realpath($path) === $path) && is_dir($path) && is_readable($path)
+                && ('' === $uuid ? $legacy : self::filesystemUuid($path) === $uuid);
+            $roots[(int)$row['snpID']] = $available ? $path : null;
+        }
+        return $requiresProbe ? $roots : [];
+    }
+
+    /**
+     * The pools of a node that are not disabled.
+     *
+     * @return int[]
+     */
+    public static function enabledPools(int $nodeID): array
+    {
+        return array_map('intval', self::statement(
+            'SELECT snpID FROM storageNodePaths WHERE snpNodeID = ? AND snpEnabled = 1 ORDER BY snpID',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /**
      * Resolve a task's already selected capture pool on its native node.
      *
      * @return array{path: string, ftppath: string, uuid: string}
