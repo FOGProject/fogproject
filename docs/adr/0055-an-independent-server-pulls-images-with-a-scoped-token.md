@@ -190,7 +190,7 @@ token on every request (D4).
 
 | Field | Meaning |
 |---|---|
-| `image` | The image's definition, in the shape that `GET /image/export` emits for one row. References go by name. The puller ignores its `path` (D7). It also has `wimIndex` and `wimAppliedBytes`, which the export leaves out (#3577). The pick copies `wimRecovery` (#3578) and `wimFastStartupOff` (#3790) of a WIM image. A later pull does not change them, because what a deploy does is a choice of the server that deploys. |
+| `image` | The image's definition, in the shape that `GET /image/export` emits for one row. References go by name. The puller ignores its `path` (D7). It also has `wimIndex` and `wimAppliedBytes`, which the export leaves out (#3577). The pick copies `wimFastStartupOff` (#3790) of an image of either engine (#4014), and `wimRecovery` (#3578) of a WIM image only. A later pull does not change them, because what a deploy does is a choice of the server that deploys. |
 | `generation` | The generation that the grant reads. |
 | `manifest` | The SHA-256 of the manifest body that the node serves for that generation. |
 | `url`, `pin` | The chosen node's content URL and TLS pin. |

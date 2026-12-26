@@ -76,6 +76,7 @@ abstract class BootMenuBase extends FOGBase
         'diskselect', 'fwfirst', 'fwafter', 'captureautorepair', 'wimcompress',
         'cleanbootentries', 'cleanorphanedbootentries', 'confirmreboot',
         'wimindex', 'wimappliedbytes', 'wimrecovery', 'wimfaststartupoff',
+        'faststartupoff',
     ];
     /**
      * True while a file is rendered for TFTP, with no client behind it (#2991).
@@ -1263,6 +1264,27 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
+     * The kernel argument that tells FOS to turn Fast Startup off in the
+     * deployed Windows (#4014).
+     *
+     * Off sends nothing. A WIM image sends wimfaststartupoff to the WinPE
+     * script instead, see wimApplyValues(). The caller makes sure that the
+     * task is a deploy.
+     *
+     * @param Image $Image the image
+     *
+     * @return array one element for flattenKernelArgs()
+     */
+    protected static function fastStartupOffArg($Image): array
+    {
+        return [
+            'value' => 'faststartupoff=1',
+            'active' => in_array($Image->get('wimFastStartupOff'), [1, '1'], true)
+                && ImagingEngine::WIM !== $Image->get('engine'),
+        ];
+    }
+
+    /**
      * What the WinPE script needs to apply the WIM file of a task, by the
      * name it reads. '' is a value that does not apply: the kernel line and
      * service/hostinfo.php leave it out.
@@ -1733,6 +1755,7 @@ abstract class BootMenuBase extends FOGBase
             // isDeploy() first: a task that is not imaging can have no image.
             $TaskType->isDeploy() ? self::cleanBootEntriesArg($Image) : '',
             $TaskType->isDeploy() ? self::cleanOrphanedBootEntriesArg($Image) : '',
+            $TaskType->isDeploy() ? self::fastStartupOffArg($Image) : '',
             // #2457, phase 4: FOS installs the approved firmware updates
             // before it deploys. A Firmware Update task never carries it. A
             // multicast host does it before it joins its session (#3147), and

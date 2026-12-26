@@ -3547,10 +3547,14 @@ class OpenAPI extends FOGBase
                         . 'image ignores it.'
                 ],
                 'wimfaststartupoff' => [
-                    'description' => 'Whether a WIM deploy turns Fast Startup '
-                        . 'off in the deployed Windows. Off by default: the '
-                        . 'deploy then does not change that setting. A '
-                        . 'partclone image ignores it.'
+                    'description' => 'Whether a deploy turns Fast Startup off '
+                        . 'in the deployed Windows. Off by default: the '
+                        . 'deploy then does not change that setting. It '
+                        . 'applies to both engines; the name keeps `wim` for '
+                        . 'compatibility. The deploy of a partclone image '
+                        . 'sends FOS the kernel argument `faststartupoff=1`, '
+                        . 'and a FOS that does not know it ignores it. A wim '
+                        . 'image sends `wimfaststartupoff` to WinPE.'
                 ],
                 'cleanbootentries' => [
                     'enum' => ImagingEngine::CLEAN_BOOT_ENTRIES,
