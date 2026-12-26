@@ -1258,25 +1258,26 @@ class Image extends FOGController
         return RecycleBin::OLD_VIEWS === $error->getCode() ? 'views' : 'unread';
     }
     /**
-     * May the user read the name of an image in a refusal?
+     * May the user read the name of an image or a storage node in a refusal?
      *
-     * A client or a service has no user, and its texts name the images.
+     * A client or a service has no user, and its texts have the names.
      *
-     * @param int  $id      the image ID
-     * @param bool $deleted whether it is in Recently Deleted. Then the rule is
-     *                      that of RecycleBin::listObjects()
+     * @param int    $id      the ID
+     * @param bool   $deleted whether it is in Recently Deleted. Then the rule
+     *                        is that of RecycleBin::listObjects()
+     * @param string $type    image or storagenode
      *
      * @return bool
      */
-    private static function _mayName(int $id, bool $deleted): bool
+    private static function _mayName(int $id, bool $deleted, string $type = 'image'): bool
     {
         if (!self::$FOGUser->isValid()) {
             return defined('FOG_MACHINE_REQUEST');
         }
-        return Authorization::can('image.view')
+        return Authorization::can($type . '.view')
             && ($deleted
-                ? Authorization::archivedObjectInScope('image', $id, [])
-                : Authorization::objectInScope('image', $id));
+                ? Authorization::archivedObjectInScope($type, $id, [])
+                : Authorization::objectInScope($type, $id));
     }
     /**
      * Refuses a path in a folder that FOG keeps for itself. save() asks it of
@@ -1346,8 +1347,16 @@ class Image extends FOGController
      * one store can be in another. So StoragePaths::folderNeededBy() compares
      * full folders.
      *
-     * @param object $node the node record that the capture lands on: id, name,
-     *                     ip, storagegroupID, ftppath
+     * A record with the same store path can have an image in Recently Deleted
+     * in this folder. That one refuses, and its restore does not end that:
+     * the rule for $since is that of deletedImageRefusal().
+     *
+     * A text names an image or a storage node only to a user who may see it.
+     * Without the name of the storage node, the FOG error log has it.
+     *
+     * @param object $node  the node record that the capture lands on: id, name,
+     *                      ip, storagegroupID, ftppath
+     * @param string $since a stored time, '' for none
      *
      * @throws ImageProtected code 400, also when FOG cannot tell whether two
      *                        records are one machine
@@ -1355,11 +1364,21 @@ class Image extends FOGController
      *
      * @return void
      */
-    public function assertNoOtherStore(object $node): void
+    public function assertNoOtherStore(object $node, string $since = ''): void
     {
         $path = (string)$this->get('path');
         $binNeeds = [];
-        $look = function () use ($node, $path, &$binNeeds): ?array {
+        // The live images with this path that do not count. One that only the
+        // second look finds came in between, such as by a restore.
+        /** @var \ArrayObject<int, true> $shared */
+        $shared = new \ArrayObject();
+        $look = function (bool $isFirst) use ($node, $path, $since, &$binNeeds, $shared): ?array {
+            $isBack = static function (int $id) use ($since, $shared, $isFirst): bool {
+                if ($isFirst) {
+                    $shared[$id] = true;
+                }
+                return !isset($shared[$id]) || ('' !== $since && isset(RecycleBin::restoredSince('image', $since)[$id]));
+            };
             return StoragePaths::folderNeededBy(
                 $node,
                 (string)$node->ftppath,
@@ -1367,31 +1386,78 @@ class Image extends FOGController
                 (int)$this->get('id'),
                 $binNeeds,
                 false,
-                true
+                true,
+                $isBack
             );
         };
         try {
             // Again: a restore between the reads is in none of them.
-            $other = $look() ?? $look();
+            $other = $look(true) ?? $look(false);
         } catch (\DomainException $e) {
-            throw new ImageProtected($e->getMessage(), HTTPResponseCodes::HTTP_BAD_REQUEST, $e);
+            // The text has the address of each of the two records.
+            $isNamed = self::_mayName((int)$node->id, false, 'storagenode') && self::_mayName($e->getCode(), false, 'storagenode');
+            if (!$isNamed) {
+                $this->_logStore($e->getMessage());
+            }
+            $text = $isNamed
+                /* translators: %s is the sentence that gives the reason */
+                ? sprintf(_('%s Nothing was moved or deleted.'), $e->getMessage())
+                : _('FOG cannot tell whether another storage node is the same machine as the one that gets this capture, and still needs the folder of this image. The FOG error log names that storage node. Correct its address first, or ask an administrator. Nothing was moved or deleted.');
+            throw new ImageProtected($text, HTTPResponseCodes::HTTP_BAD_REQUEST, $e);
+        } catch (\RuntimeException $e) {
+            if (RecycleBin::OLD_VIEWS !== $e->getCode()) {
+                throw $e;
+            }
+            throw new ImageProtected(
+                (string)self::refusalText(self::_deletedUnread($path, $e), $path),
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                $e
+            );
         }
         if (null === $other) {
             return;
         }
         if ($other['deleted']) {
-            throw new ImageProtected((string)self::_deletedText($other, $path, true), HTTPResponseCodes::HTTP_BAD_REQUEST);
+            $text = (string)self::_deletedText($other, $path, true);
+        } elseif (isset($other['store'])) {
+            $isNamed = self::_mayName($other['id'], false, 'storagenode');
+            if (!$isNamed) {
+                $this->_logStore(sprintf('storage node %s (id %d) needs it', $other['name'], $other['id']));
+            }
+            $text = $isNamed
+                ? sprintf(
+                    _('The folder of image %1$s is, holds or is part of the image store of storage node %2$s, so a capture of %1$s would remove files that this store needs. Change the image path of %1$s to a folder of its own. Nothing was moved or deleted.'),
+                    $this->get('name'),
+                    $other['name']
+                )
+                : sprintf(
+                    _('The folder of image %1$s is, holds or is part of the image store of another storage node record, so a capture of %1$s would remove files that this store needs. The FOG error log names that storage node. Change the image path of %1$s to a folder of its own. Nothing was moved or deleted.'),
+                    $this->get('name')
+                );
+        } else {
+            $text = self::_mayName($other['id'], false)
+                ? sprintf(
+                    _('The folder of image %1$s is, or contains, the folder of image %2$s in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own. Nothing was moved or deleted.'),
+                    $this->get('name'),
+                    $other['name']
+                )
+                : sprintf(
+                    _('The folder of image %1$s is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of that image. Change the image path of %1$s to a folder of its own. Nothing was moved or deleted.'),
+                    $this->get('name')
+                );
         }
-        throw new ImageProtected(
-            sprintf(
-                isset($other['store'])
-                    ? _('The folder of image %1$s is, holds or is part of the image store of storage node %2$s, so a capture of %1$s would remove files that this store needs. Change the image path of %1$s to a folder of its own.')
-                    : _('The folder of image %1$s is, or contains, the folder of image %2$s in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own.'),
-                $this->get('name'),
-                $other['name']
-            ),
-            HTTPResponseCodes::HTTP_BAD_REQUEST
-        );
+        throw new ImageProtected($text, HTTPResponseCodes::HTTP_BAD_REQUEST);
+    }
+    /**
+     * Logs which storage node stops a capture of this image.
+     *
+     * @param string $why the reason, with the name of the storage node
+     *
+     * @return void
+     */
+    private function _logStore(string $why): void
+    {
+        self::logFault(sprintf('Capture of image %s into the folder %s: %s', $this->get('name'), $this->get('path'), $why));
     }
     /**
      * The images whose folder is inside a folder, on any storage group.

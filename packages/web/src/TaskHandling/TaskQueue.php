@@ -1916,13 +1916,14 @@ class TaskQueue extends TaskingElement
                     'ip' => (string)$this->StorageNode->get('ip'),
                     'storagegroupID' => (int)$this->StorageNode->get('storagegroupID'),
                     'ftppath' => $root
-                ]
+                ],
+                (string)$this->Task->get('createdTime')
             );
         } catch (ImageProtected $e) {
             throw new \Exception(
                 sprintf(
                     /* translators: %s is the sentence that gives the reason */
-                    _('%s This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    _('%s This upload is kept in the capture folder.'),
                     $e->getMessage()
                 ),
                 0,

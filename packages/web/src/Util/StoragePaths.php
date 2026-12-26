@@ -345,10 +345,12 @@ class StoragePaths extends FOGBase
      * With $capture the question is whether a capture may replace the folder
      * (#3890), and the rules differ. $exceptImageID does not turn them on: a
      * delete has one too, and must keep every rule of a delete.
-     * - An image or a deleted image in a store with the same path as $root does
-     *   not count: two images may share one folder there. The capture asks
-     *   Image::deletedImageRefusal(), and looks on the disk for one inside.
-     * - In another store, what storeUses() finds counts too.
+     * - A live image in a store with the same path as $root does not count,
+     *   unless $isBack says so: two images may share one folder there. The
+     *   capture looks on the disk for one inside. An image in Recently Deleted
+     *   counts there as in any store: a restore of it needs its files. For the
+     *   group of $node the capture asks Image::deletedImageRefusal().
+     * - In a store with another path, what storeUses() finds counts too.
      * - An entry in Recently Deleted whose folder nobody knows refuses nothing.
      *
      * Limits: it compares text, so a store behind a symbolic link is not found.
@@ -363,9 +365,16 @@ class StoragePaths extends FOGBase
      *                              for Image::folderUsedAt()
      * @param bool   $capture       true for a capture of $exceptImageID into the
      *                              folder. Never for a delete
+     * @param callable|null $isBack with $capture: gets the ID of a live image
+     *                              with this path that does not count, for its
+     *                              store has the same path or its files are in
+     *                              another pool. It answers true for one that
+     *                              counts, such as after a restore: its pool
+     *                              assignment is lost then
      *
      * @throws \DomainException When nobody can tell whether a record that needs
-     *                          the folder is this machine.
+     *                          the folder is this machine. Its code is the ID
+     *                          of that record.
      * @throws \Exception       When a read fails. Each time the caller keeps
      *                          the folder.
      *
@@ -383,7 +392,8 @@ class StoragePaths extends FOGBase
         int $exceptImageID,
         array &$binNeeds,
         bool $kept = true,
-        bool $capture = false
+        bool $capture = false,
+        ?callable $isBack = null
     ): ?array {
         $plain = [StorageNode::class, 'plainPath'];
         $nodes = self::records($node);
@@ -442,24 +452,28 @@ class StoragePaths extends FOGBase
                             'store' => rtrim($name, '/'), 'retry' => true
                         ];
                     }
-                    if ($capture && isset($folders[$store])) {
-                        continue;
-                    }
                     if ('' === $store || 0 === strpos($folder, $store . '/')) {
                         $inner = ltrim(substr($folder, strlen($store)), '/');
+                        $isShared = $capture && isset($folders[$store]);
+                        // Image::deletedImageRefusal() answers for this group.
+                        // It needs no address, so it has the better text when
+                        // the one of this record does not resolve.
+                        if ($isShared && $inner === $plain($path) && (int)$nodes[$nodeID]['group'] === (int)$node->storagegroupID) {
+                            continue;
+                        }
                         // PHP makes an integer of a key such as '2024'.
                         $own = (string)$own;
                         $isInside = '' === $store || 0 === strpos($own, $store . '/');
                         $ownInner = $isInside ? ltrim(substr($own, strlen($store)), '/') : '';
                         // A default pool often has the paths of its node.
-                        $around[implode('|', array_merge([$nodeID, $inner], array_map($plain, $names)))]
-                            = [(int)$nodeID, (string)$ftpPath, $names, $inner, $ownInner, rtrim($name, '/')];
+                        $around[implode('|', array_merge([$nodeID, (int)$isShared, $inner], array_map($plain, $names)))]
+                            = [(int)$nodeID, (string)$ftpPath, $names, $inner, $ownInner, rtrim($name, '/'), $isShared];
                     }
                 }
             }
         }
         $placed = [];
-        foreach ($around as list($nodeID, $ftpPath, $names, $inner, $ownInner, $storeName)) {
+        foreach ($around as list($nodeID, $ftpPath, $names, $inner, $ownInner, $storeName, $isShared)) {
             $record = $nodes[$nodeID];
             // Two addresses need no slow name lookup, so ask that first.
             if ($isAddress((string)$node->ip) && $isAddress((string)$record['host']) && false === $isSame($nodeID)) {
@@ -482,7 +496,8 @@ class StoragePaths extends FOGBase
                 }
                 $configured = self::configuredRoots($image['id'], $nodeID);
                 // Old or incomplete data cannot establish that the image is elsewhere.
-                if ((!$configured || self::shareRoot($configured, $names)) && $isHere($nodeID)) {
+                $counts = !$isShared && (!$configured || self::shareRoot($configured, $names));
+                if (($counts || ($isBack && $isBack($image['id']))) && $isHere($nodeID)) {
                     return ['id' => $image['id'], 'name' => $image['name'], 'deleted' => false, 'retry' => !$configured];
                 }
             }
@@ -498,7 +513,7 @@ class StoragePaths extends FOGBase
             if (null !== $binned && $isHere($nodeID)) {
                 return $binned + ['deleted' => true];
             }
-            if ($capture && self::storeUses($inner, (int)$record['group'], $ownInner) && $isHere($nodeID)) {
+            if ($capture && !$isShared && self::storeUses($inner, (int)$record['group'], $ownInner) && $isHere($nodeID)) {
                 return [
                     'id' => $nodeID, 'name' => (string)$record['name'], 'deleted' => false,
                     'store' => $storeName, 'retry' => true
@@ -512,7 +527,8 @@ class StoragePaths extends FOGBase
                     $node->ip,
                     $nodes[$unsure]['host'],
                     $nodes[$unsure]['name']
-                )
+                ),
+                $unsure
             );
         }
         return null;
