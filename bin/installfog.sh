@@ -137,6 +137,9 @@ if [[ -e ../.git && ! -f ../packages/web/commons/version.php ]]; then
 fi
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log=${workingdir}/error_logs/fog_error_${version}.log
+# The version file step above wrote as root under sudo (#3971). Here and not
+# beside it, because a failure goes to $error_log.
+giveBackCheckout "$fogRepoDir"
 timestamp=$(date +%s)
 backupconfig=""
 # Set only by _authorizeFogSshKey in this run; an exported value from the

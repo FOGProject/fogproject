@@ -62,3 +62,35 @@ repoGit() {
     shift
     asRepoOwner "$dir" git -C "$dir" "$@"
 }
+# Gives what root owns in the checkout at $1 back to the checkout's owner. Call
+# it after git wrote there. Under sudo git runs as root (see repoOwner), so the
+# new objects and files belong to root, and the owner's next `git pull` stopped
+# with "insufficient permission for adding an object to repository database"
+# (#3971). It acts only for a sudo user who owns the checkout, and not root.
+#
+# Never touched:
+#  - tmp: the installer writes database passwords there (_installerTmpDir);
+#  - bin/error_logs;
+#  - a file with a second hard link: the other name can be outside the checkout;
+#  - another file system. -xdev does not enter one, but it still lists the
+#    mount point, so the device of each entry is compared too.
+#
+# find runs on "." because -path takes a pattern: a "[" in the path of the
+# checkout would stop the two prunes from matching. No -execdir and no -printf:
+# BusyBox find (Alpine) does not have them. A failure goes to $error_log and
+# never stops the caller.
+giveBackCheckout() {
+    local owner dev entry
+    [[ $(id -u) -eq 0 && -n ${SUDO_UID:-} ]] || return 0
+    owner=$(stat -c %u "$1/.git" 2>/dev/null) || return 0
+    [[ $owner != 0 && $owner == "$SUDO_UID" ]] || return 0
+    (
+        cd "$1" && dev=$(stat -c %d .) || exit
+        find . -xdev \( -path ./tmp -o -path ./bin/error_logs \) -prune -o \
+            -user 0 \( ! -type f -o -links 1 \) -print0 \
+            | while IFS= read -r -d '' entry; do
+                [[ $(stat -c %d "$entry") == "$dev" ]] && printf '%s\0' "$entry"
+            done | xargs -0 -r chown -h "$owner"
+    ) >>"$error_log" 2>&1
+    return 0
+}
