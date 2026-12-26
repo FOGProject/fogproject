@@ -973,13 +973,11 @@ msgstr ""
 msgid "A broadcast already exists with this name!"
 msgstr "この名前のブロードキャストは既に存在します！"
 
-#, fuzzy
 msgid "A built-in sync item cannot be deleted."
-msgstr "ファイルまたはパスにアクセスできません"
+msgstr "組み込みの同期項目は削除できません。"
 
-#, fuzzy
 msgid "A bundle already exists with this name!"
-msgstr "この名前のルールは既に存在します"
+msgstr "この名前のバンドルは既に存在します！"
 
 msgid "A bundle granted here gives this host its software, snapins and printers. The host's own links apply first, then its bundles in this order, then its groups' bundles."
 msgstr ""
@@ -988,9 +986,8 @@ msgstr ""
 msgid "A bundle granted here reaches every host in this group, including hosts added later. Its software, snapins and printers apply to each host after the host's own."
 msgstr "ここで割り当てたスナップインは、後から追加されたホストも含め、このグループ内のすべてのホストに適用されます。割り当てただけでは実行されません。実行する場合は「タスク」タブから展開してください。"
 
-#, fuzzy
 msgid "A bundle name cannot be longer than 250 characters."
-msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+msgstr "バンドル名は250文字以内で指定してください。"
 
 msgid "A capture is queued or running"
 msgstr ""
@@ -1727,7 +1724,7 @@ msgid "Accept captures over HTTPS"
 msgstr "HTTPS 経由のネットワークブートを強制"
 
 msgid "Accept source copy"
-msgstr ""
+msgstr "取得元のコピーを採用"
 
 #, fuzzy
 msgid "Accepted for v6."
@@ -1841,7 +1838,6 @@ msgstr "実行中のタスク"
 msgid "Active at 5 minutes or more"
 msgstr "5 分以上アクティブ"
 
-#, fuzzy
 msgid "Active tasks"
 msgstr "実行中のタスク"
 
@@ -1888,9 +1884,8 @@ msgstr "サイトの追加に失敗しました！"
 msgid "Add a Server Name"
 msgstr "LDAP サーバー名"
 
-#, fuzzy
 msgid "Add a manufacturer"
-msgstr "ケース製造元"
+msgstr "製造元を追加"
 
 #, fuzzy
 msgid "Add a remote FOG server"
@@ -1900,27 +1895,23 @@ msgstr "このイメージがサーバー上で使用しているディスク容
 msgid "Add a rule"
 msgstr "新しいルールを追加"
 
-#, fuzzy
 msgid "Add alias"
-msgstr "スナップインを追加"
+msgstr "別名を追加"
 
-#, fuzzy
 msgid "Add alias failed!"
-msgstr "イメージの追加に失敗しました！"
+msgstr "別名の追加に失敗しました！"
 
 msgid "Add an address range before you enable this scope."
 msgstr ""
 
-#, fuzzy
 msgid "Add an alias"
-msgstr "スナップインを追加"
+msgstr "別名を追加"
 
 msgid "Add broadcast failed!"
 msgstr "ブロードキャストの追加に失敗しました！"
 
-#, fuzzy
 msgid "Add bundle failed!"
-msgstr "モジュールの追加に失敗しました！"
+msgstr "バンドルの追加に失敗しました！"
 
 msgid "Add capone failed!"
 msgstr "Capone の追加に失敗しました！"
@@ -1934,9 +1925,8 @@ msgstr "追加に失敗しました"
 msgid "Add group failed!"
 msgstr "グループの追加に失敗しました！"
 
-#, fuzzy
 msgid "Add hardware model failed!"
-msgstr "ストレージノードの追加に失敗しました！"
+msgstr "ハードウェアモデルの追加に失敗しました！"
 
 msgid "Add host failed!"
 msgstr "ホストの追加に失敗しました！"
@@ -1947,13 +1937,11 @@ msgstr "イメージの追加に失敗しました！"
 msgid "Add location failed!"
 msgstr "ロケーションの追加に失敗しました！"
 
-#, fuzzy
 msgid "Add manufacturer"
-msgstr "製造元"
+msgstr "製造元を追加"
 
-#, fuzzy
 msgid "Add manufacturer failed!"
-msgstr "ユーザーの追加に失敗しました！"
+msgstr "製造元の追加に失敗しました！"
 
 msgid "Add menu failed!"
 msgstr "メニューの追加に失敗しました！"
@@ -1982,24 +1970,20 @@ msgstr "プロバイダーグループの追加に失敗しました！"
 msgid "Add pushbullet account failed!"
 msgstr "Pushbullet アカウントの追加に失敗しました！"
 
-#, fuzzy
 msgid "Add registration profile failed!"
-msgstr "ストレージノードの追加に失敗しました！"
+msgstr "登録プロファイルの追加に失敗しました！"
 
-#, fuzzy
 msgid "Add reservation"
-msgstr "ユーザーを追加"
+msgstr "予約を追加"
 
 msgid "Add role failed!"
 msgstr "ロールの追加に失敗しました！"
 
-#, fuzzy
 msgid "Add rule"
 msgstr "ルールを追加"
 
-#, fuzzy
 msgid "Add rule failed!"
-msgstr "ロールの追加に失敗しました！"
+msgstr "ルールの追加に失敗しました！"
 
 #, fuzzy
 msgid "Add scope"
@@ -2097,9 +2081,8 @@ msgstr "アドレス"
 msgid "Addresses or CIDR ranges, separated by commas, spaces or new lines. Leave empty for no restriction. Members can sign in to the web UI and use the API only from these networks. iPXE menu logins are not affected. Uses the connecting address. Behind a reverse proxy every request carries the proxy's address, so this cannot tell users apart there."
 msgstr ""
 
-#, fuzzy
 msgid "Administration"
-msgstr "管理者"
+msgstr "管理"
 
 msgid "Administrative actions"
 msgstr "管理操作"
@@ -2215,29 +2198,23 @@ msgstr "Ago はブール値である必要があります"
 msgid "Alias"
 msgstr ""
 
-#, fuzzy
 msgid "Alias Create Fail"
-msgstr "ホストの作成に失敗しました"
+msgstr "別名の作成に失敗しました"
 
-#, fuzzy
 msgid "Alias Create Success"
-msgstr "ホストを作成しました"
+msgstr "別名を作成しました"
 
-#, fuzzy
 msgid "Alias Delete Fail"
-msgstr "削除に失敗しました"
+msgstr "別名の削除に失敗しました"
 
-#, fuzzy
 msgid "Alias Delete Success"
-msgstr "削除しました"
+msgstr "別名を削除しました"
 
-#, fuzzy
 msgid "Alias added!"
-msgstr "ホストを追加しました！"
+msgstr "別名を追加しました！"
 
-#, fuzzy
 msgid "Alias removed!"
-msgstr "削除済み"
+msgstr "別名を削除しました！"
 
 msgid "Aliases"
 msgstr ""
@@ -2248,9 +2225,8 @@ msgstr "すべて"
 msgid "All Boot Menu Items"
 msgstr "すべてのブートメニュー項目"
 
-#, fuzzy
 msgid "All Hardware Models"
-msgstr "ハードディスクモデル"
+msgstr "すべてのハードウェアモデル"
 
 msgid "All Hosts"
 msgstr "すべてのホスト"
@@ -2271,7 +2247,7 @@ msgid "All Types"
 msgstr "すべてのタイプ"
 
 msgid "All WinPE Boot Media"
-msgstr ""
+msgstr "すべての WinPE ブートメディア"
 
 msgid "All are structural (column type or nullability), not orphan rows -- bin/fk-orphan-scan.php will report none."
 msgstr "いずれも列の型や NULL 許容設定に関する構造上の問題であり、孤立した行ではありません。bin/fk-orphan-scan.php では孤立した行は検出されません。"
@@ -2519,29 +2495,24 @@ msgstr "この名前のイメージは既に存在します！"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr "論理セクターサイズが異なるディスクにイメージを展開することはできません。パーティションやファイルシステムの配置情報を異なるセクターサイズ間で変換できないためです。"
 
-#, fuzzy
 msgid "An image name is required"
-msgstr "ファイル名は必須です！"
+msgstr "イメージ名は必須です"
 
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "この名前のイメージは既に存在します！"
 
-#, fuzzy
 msgid "An image operating system is required"
-msgstr "イメージのオペレーティングシステム"
+msgstr "イメージのオペレーティングシステムは必須です"
 
-#, fuzzy
 msgid "An image partition type is required"
-msgstr "権限名は必須です。"
+msgstr "イメージのパーティション形式は必須です"
 
-#, fuzzy
 msgid "An image path is required"
-msgstr "MAC アドレスは必須です！"
+msgstr "イメージのパスは必須です"
 
-#, fuzzy
 msgid "An image type is required"
-msgstr "ストレージグループは必須です！"
+msgstr "イメージの種類は必須です"
 
 msgid "An image with every field null: the session has no image."
 msgstr ""
@@ -2712,27 +2683,23 @@ msgstr "グループ照合を無効にしている LDAP サーバーに適用さ
 msgid "Applies to LDAP servers using the \"expand\" strategy, which walks one query per level of nesting on every sign-in. A server can override this on its own settings. Directories rarely nest more than three or four deep."
 msgstr "「expand」方式を使用する LDAP サーバーに適用されます。この方式ではログインのたびに、ネストの階層ごとにクエリを実行します。各サーバーの設定で上書きできます。ディレクトリのネストが 3～4 階層を超えることはまれです。"
 
-#, fuzzy
 msgid "Apply"
-msgstr "アプリケーション"
+msgstr "適用"
 
-#, fuzzy
 msgid "Apply Rules Fail"
-msgstr "削除に失敗しました"
+msgstr "ルールの適用に失敗しました"
 
-#, fuzzy
 msgid "Apply Rules Success"
-msgstr "アクセス"
+msgstr "ルールを適用しました"
 
 msgid "Apply rules now"
-msgstr ""
+msgstr "ルールを今すぐ適用"
 
 msgid "Apply rules now needs the permission to edit hardware models and the permission to edit hosts."
 msgstr ""
 
-#, fuzzy
 msgid "Applying"
-msgstr "アプリケーション"
+msgstr "適用中"
 
 msgid "Applying a database schema update requires an administrator account."
 msgstr "データベーススキーマの更新を適用するには、管理者アカウントが必要です。"
@@ -2764,9 +2731,8 @@ msgstr "保留中のエージェントを承認"
 msgid "Approve Pending Hosts"
 msgstr "保留中のホストを承認"
 
-#, fuzzy
 msgid "Approve Pending MACs"
-msgstr "保留中のエージェントを承認"
+msgstr "保留中の MAC アドレスを承認"
 
 msgid "Approve all matching"
 msgstr "一致する項目をすべて承認"
@@ -2803,9 +2769,8 @@ msgstr ""
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
 msgstr ""
 
-#, fuzzy
 msgid "Approving the selected pending MACs."
-msgstr "選択した保留中のホストを承認しています。"
+msgstr "選択した保留中の MAC アドレスを承認しています。"
 
 msgid "Approving the selected pending hosts."
 msgstr "選択した保留中のホストを承認しています。"
@@ -3233,9 +3198,8 @@ msgstr "リクエスト本文には taskTypeID、taskName、shutdown、debug、d
 msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 201 with `tasks`, one `{id, url}` entry for each task made. A group deploy lists every task, and a multicast lists the task of every host in every session. `Location` names the task only when exactly one was made. A snapin task on a host that already holds a task converts it: that answers 200 with the held task, and no `Location`, because nothing was created. A request that makes no task, such as a group wake-up, answers 200 with an empty `tasks`. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr "リクエスト本文には taskTypeID、taskName、shutdown、debug、deploySnapins、passreset、sessionjoin、wol を指定できます。Wake-on-LAN は独立したルートではなく、このルートで wol を指定して実行します。呼び出し元には tasktype.{taskTypeID}（または tasktype.*）の権限も必要です。この権限がない場合は 403 が返されます。task および scheduledtask の汎用作成・更新ルートでも、対象レコードのタスクタイプに対して同じ権限を確認します。"
 
-#, fuzzy
 msgid "Boot"
-msgstr "ブートペイロード"
+msgstr "ブート"
 
 msgid "Boot File Deleted"
 msgstr "ブートファイルを削除しました"
@@ -3249,9 +3213,8 @@ msgstr "ブートファイルを更新しました"
 msgid "Boot Files"
 msgstr "ブートファイル"
 
-#, fuzzy
 msgid "Boot Menu Order"
-msgstr "すべてのブートメニュー項目"
+msgstr "ブートメニューの順序"
 
 #, fuzzy
 msgid "Boot Menu Order Fail"
@@ -3264,9 +3227,8 @@ msgstr "メニューを更新しました"
 msgid "Boot Options"
 msgstr "ブートオプション"
 
-#, fuzzy
 msgid "Boot PIN"
-msgstr "ブートペイロード"
+msgstr "ブート PIN"
 
 #, fuzzy
 msgid "Boot PIN Failed"
@@ -3279,9 +3241,8 @@ msgstr ""
 msgid "Boot PIN shown."
 msgstr "ブートファイル"
 
-#, fuzzy
 msgid "Boot PINs"
-msgstr "ブートファイル"
+msgstr "ブート PIN"
 
 #, fuzzy
 msgid "Boot PINs Revoked"
@@ -3382,56 +3343,44 @@ msgstr "%s を一括編集"
 msgid "Bulk load failed"
 msgstr "一括読み込みに失敗しました"
 
-#, fuzzy
 msgid "Bundle Create Fail"
-msgstr "モジュールの作成に失敗しました"
+msgstr "バンドルの作成に失敗しました"
 
-#, fuzzy
 msgid "Bundle Create Success"
-msgstr "モジュールを作成しました"
+msgstr "バンドルを作成しました"
 
-#, fuzzy
 msgid "Bundle Management"
-msgstr "モジュール管理"
+msgstr "バンドル管理"
 
-#, fuzzy
 msgid "Bundle Name"
-msgstr "ルール名"
+msgstr "バンドル名"
 
-#, fuzzy
 msgid "Bundle Order"
-msgstr "グループの順序"
+msgstr "バンドルの順序"
 
-#, fuzzy
 msgid "Bundle Printer Assignment"
-msgstr "グループへのプリンター割り当て"
+msgstr "バンドルへのプリンター割り当て"
 
-#, fuzzy
 msgid "Bundle Snapin Assignment"
-msgstr "グループへのスナップイン割り当て"
+msgstr "バンドルへのスナップイン割り当て"
 
-#, fuzzy
 msgid "Bundle Update Fail"
-msgstr "ルールの更新に失敗しました"
+msgstr "バンドルの更新に失敗しました"
 
-#, fuzzy
 msgid "Bundle Update Success"
-msgstr "ルールを更新しました"
+msgstr "バンドルを更新しました"
 
-#, fuzzy
 msgid "Bundle added!"
-msgstr "モジュールを追加しました！"
+msgstr "バンドルを追加しました！"
 
-#, fuzzy
 msgid "Bundle update failed!"
-msgstr "モジュールの更新に失敗しました！"
+msgstr "バンドルの更新に失敗しました！"
 
-#, fuzzy
 msgid "Bundle updated!"
-msgstr "ルールを更新しました！"
+msgstr "バンドルを更新しました！"
 
 msgid "Bundles"
-msgstr ""
+msgstr "バンドル"
 
 #, fuzzy
 msgid "Bundles (named lists of software, snapins and printers)"
@@ -3542,9 +3491,8 @@ msgstr "%s タスクをキャンセル"
 msgid "Cancel queued snapins first"
 msgstr ""
 
-#, fuzzy
 msgid "Cancel session"
-msgstr "ケースバージョン"
+msgstr "セッションをキャンセル"
 
 msgid "Cancel the selected tasks."
 msgstr "選択したタスクをキャンセルします。"
@@ -3775,9 +3723,8 @@ msgstr "証明書"
 msgid "Chain - LDAP_MATCHING_RULE_IN_CHAIN (AD only)"
 msgstr "チェーン - LDAP_MATCHING_RULE_IN_CHAIN（AD のみ）"
 
-#, fuzzy
 msgid "Change"
-msgstr "チャンネル"
+msgstr "変更"
 
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
@@ -3797,9 +3744,8 @@ msgstr "呼び出し元から参照可能なフィルター。"
 msgid "Change what the request asks for (optional)"
 msgstr "リクエストの要求内容を変更（任意）"
 
-#, fuzzy
 msgid "Changed"
-msgstr "チャンネル"
+msgstr "変更済み"
 
 #, fuzzy
 msgid "Changed by"
@@ -3903,9 +3849,8 @@ msgstr "実行できないタスクがないか確認しています..."
 msgid "Checking if I am the group manager"
 msgstr "自身がグループマネージャーかどうかを確認しています"
 
-#, fuzzy
 msgid "Checksum differs"
-msgstr "チェックサム"
+msgstr "チェックサムが一致しません"
 
 msgid "Chocolatey (offline source)"
 msgstr "Chocolatey（オフラインソース）"
@@ -3928,13 +3873,11 @@ msgstr "イメージをストレージグループへ"
 msgid "Choose a group."
 msgstr "イメージをストレージグループへ"
 
-#, fuzzy
 msgid "Choose a hardware model first."
-msgstr "ユーザーを選択してください"
+msgstr "先にハードウェアモデルを選択してください。"
 
-#, fuzzy
 msgid "Choose a manufacturer first."
-msgstr "ケース製造元"
+msgstr "先に製造元を選択してください。"
 
 #, fuzzy
 msgid "Choose a profile file"
@@ -3967,7 +3910,7 @@ msgid "Choose a version."
 msgstr "ユーザーを選択してください"
 
 msgid "Choose all three files: the BCD store, boot.sdi and boot.wim."
-msgstr ""
+msgstr "BCD ストア、boot.sdi、boot.wim の3つのファイルをすべて選択してください。"
 
 #, fuzzy
 msgid "Choose an interface"
@@ -4124,9 +4067,8 @@ msgstr "個人設定の項目を 1 つクリア"
 msgid "Clear schedules from member hosts"
 msgstr "所属ホストのスケジュールを削除"
 
-#, fuzzy
 msgid "Clear selected"
-msgstr "選択項目を削除"
+msgstr "選択した判定を解除"
 
 #, fuzzy
 msgid "Cleared the catch-all site"
@@ -4328,9 +4270,8 @@ msgstr "削除の確認"
 msgid "Confirm each new VLAN on the VLANs page after the service applies it."
 msgstr ""
 
-#, fuzzy
 msgid "Confirm new pin"
-msgstr "不明な電源操作"
+msgstr "新しい TLS ピンを確認"
 
 #, fuzzy
 msgid "Confirm pin"
@@ -4697,9 +4638,8 @@ msgstr "新しい %s を作成"
 msgid "Create New Broadcast"
 msgstr "新しいブロードキャストを作成"
 
-#, fuzzy
 msgid "Create New Bundle"
-msgstr "新しいモジュールを作成"
+msgstr "新しいバンドルを作成"
 
 msgid "Create New Capone"
 msgstr "新しい Capone を作成"
@@ -4710,9 +4650,8 @@ msgstr "新しいドメインを作成"
 msgid "Create New Group"
 msgstr "新しいグループを作成"
 
-#, fuzzy
 msgid "Create New Hardware Model"
-msgstr "新しいストレージノードを作成"
+msgstr "新しいハードウェアモデルを作成"
 
 msgid "Create New Hello World"
 msgstr "新しい Hello World を作成"
@@ -4757,9 +4696,8 @@ msgstr "新しいプロバイダーグループを作成"
 msgid "Create New Pushbullet Account"
 msgstr "Pushbullet アカウント"
 
-#, fuzzy
 msgid "Create New Registration Profile"
-msgstr "新しいアクセス制御ロールを作成"
+msgstr "新しい登録プロファイルを作成"
 
 msgid "Create New Role"
 msgstr "新しいロールを作成"
@@ -4786,9 +4724,8 @@ msgstr "新しいストレージグループを作成"
 msgid "Create New Storage Node"
 msgstr "新しいストレージノードを作成"
 
-#, fuzzy
 msgid "Create New Storage Sync Item"
-msgstr "新しいストレージノードを作成"
+msgstr "新しいストレージ同期項目を作成"
 
 msgid "Create New Subnet Group"
 msgstr "新しいサブネットグループを作成"
@@ -4805,9 +4742,8 @@ msgstr "新しいユーザーを作成"
 msgid "Create New User Group"
 msgstr "新しいユーザーグループを作成"
 
-#, fuzzy
 msgid "Create New WinPE Boot Media"
-msgstr "新しい Windows キーを作成"
+msgstr "新しい WinPE ブートメディアを作成"
 
 msgid "Create New Windows Key"
 msgstr "新しい Windows キーを作成"
@@ -4951,9 +4887,8 @@ msgstr "更新状況"
 msgid "Current Records"
 msgstr "現在のレコード"
 
-#, fuzzy
 msgid "Current Task"
-msgstr "現在のレコード"
+msgstr "現在のタスク"
 
 msgid "Current directory observation does not match this host"
 msgstr ""
@@ -4962,7 +4897,7 @@ msgid "Custom"
 msgstr ""
 
 msgid "DHCP Leases"
-msgstr ""
+msgstr "DHCP リース"
 
 #, fuzzy
 msgid "DHCP Reservation"
@@ -4972,9 +4907,8 @@ msgstr "ホスト登録"
 msgid "DHCP Scope"
 msgstr "スコープ"
 
-#, fuzzy
 msgid "DHCP Scopes"
-msgstr "スコープ"
+msgstr "DHCP スコープ"
 
 #, fuzzy
 msgid "DHCP enabled"
@@ -5048,17 +4982,15 @@ msgstr "DNF ログ"
 msgid "DNS"
 msgstr ""
 
-#, fuzzy
 msgid "DNS Names"
-msgstr "サイト名"
+msgstr "DNS 名"
 
 #, fuzzy
 msgid "DNS Record"
 msgstr "レコード"
 
-#, fuzzy
 msgid "DNS Records"
-msgstr "レコード"
+msgstr "DNS レコード"
 
 #, fuzzy
 msgid "DNS names"
@@ -5091,9 +5023,8 @@ msgstr "ダッシュボード"
 msgid "Data"
 msgstr "データなし"
 
-#, fuzzy
 msgid "Database Backup & Restore"
-msgstr "データベース障害"
+msgstr "データベースのバックアップと復元"
 
 msgid "Database Error"
 msgstr "データベースエラー"
@@ -5246,9 +5177,8 @@ msgstr "ホスト登録"
 msgid "Delete Generation Failed"
 msgstr "ホスト登録"
 
-#, fuzzy
 msgid "Delete Host Fail"
-msgstr "削除に失敗しました"
+msgstr "ホストの削除に失敗しました"
 
 msgid "Delete MAC Fail"
 msgstr "MAC アドレスの削除に失敗しました"
@@ -5348,9 +5278,8 @@ msgstr "削除済み"
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr "ストレージグループが設定されていないマルチキャストセッションを %1$d 件削除しました"
 
-#, fuzzy
 msgid "Deleted Menu Items"
-msgstr "選択した項目を削除"
+msgstr "削除済みメニュー項目"
 
 #, fuzzy
 msgid "Deleted Menu Items Failed"
@@ -5449,13 +5378,11 @@ msgstr "詳細"
 msgid "Details"
 msgstr "詳細"
 
-#, fuzzy
 msgid "Detection type"
-msgstr "cron の種類を選択してください"
+msgstr "検出方法"
 
-#, fuzzy
 msgid "Detection value"
-msgstr "ルール値"
+msgstr "検出値"
 
 #, fuzzy
 msgid "Device"
@@ -5542,9 +5469,8 @@ msgstr ""
 msgid "Directory-task-operations-v1 plan; absent or null when no operation is planned."
 msgstr ""
 
-#, fuzzy
 msgid "Disable"
-msgstr "無効"
+msgstr "無効化"
 
 msgid "Disable on all hosts"
 msgstr "すべてのホストで無効化"
@@ -5552,7 +5478,6 @@ msgstr "すべてのホストで無効化"
 msgid "Disable selected"
 msgstr "選択した項目を無効化"
 
-#, fuzzy
 msgid "Disabled"
 msgstr "無効"
 
@@ -5563,22 +5488,20 @@ msgid "Disk"
 msgstr ""
 
 msgid "Disk Health"
-msgstr ""
+msgstr "ディスクの状態"
 
 msgid "Disk MB/s"
 msgstr ""
 
-#, fuzzy
 msgid "Disk Use"
-msgstr "ホスト一覧"
+msgstr "ディスク使用量"
 
 #, fuzzy
 msgid "Disk and Version"
 msgstr "クライアントバージョン"
 
-#, fuzzy
 msgid "Disk health"
-msgstr "ホスト一覧"
+msgstr "ディスクの状態"
 
 msgid "Disk issues"
 msgstr ""
@@ -5875,9 +5798,8 @@ msgstr ""
 msgid "Empty when never."
 msgstr ""
 
-#, fuzzy
 msgid "Enable"
-msgstr "有効"
+msgstr "有効化"
 
 msgid "Enable Domain Joining"
 msgstr "ドメイン参加を有効化"
@@ -6111,9 +6033,8 @@ msgstr ""
 msgid "Exchange client credentials for an access token"
 msgstr "アクセストークンを入力してください"
 
-#, fuzzy
 msgid "Exclude selected"
-msgstr "選択した項目を有効化"
+msgstr "選択したリリースを除外"
 
 #, fuzzy
 msgid "Exclusive"
@@ -6148,9 +6069,8 @@ msgstr "展開（すべてのディレクトリで階層をたどる）"
 msgid "Expected"
 msgstr "選択した項目を追加"
 
-#, fuzzy
 msgid "Expected Hosts"
-msgstr "ホストをエクスポート"
+msgstr "予定ホスト数"
 
 msgid "Expired"
 msgstr "期限切れ"
@@ -6525,9 +6445,8 @@ msgstr "FOS カーネル"
 msgid "FOS Release"
 msgstr "FOS リリース"
 
-#, fuzzy
 msgid "FOS Secrets"
-msgstr "FOS カーネル"
+msgstr "FOS シークレット"
 
 msgid "FOS Secrets (values reach FOS for the root-run scripts)"
 msgstr ""
@@ -6577,9 +6496,8 @@ msgstr ""
 msgid "FTP Connection Failed"
 msgstr "FTP 接続に失敗しました"
 
-#, fuzzy
 msgid "FTP Port"
-msgstr "FTP パス"
+msgstr "FTP ポート"
 
 #, fuzzy, php-format
 msgid "FTP login rejected by %1$s for user %2$s"
@@ -6924,16 +6842,14 @@ msgstr "関連付けられたスナップインを検索しています"
 msgid "Finished"
 msgstr "終了"
 
-#, fuzzy
 msgid "Firmware"
-msgstr "ハードディスクファームウェア"
+msgstr "ファームウェア"
 
 msgid "Firmware (one approval flashes the whole fleet)"
 msgstr ""
 
-#, fuzzy
 msgid "Firmware Releases"
-msgstr "FOS リリース"
+msgstr "ファームウェアリリース"
 
 msgid "Firmware decisions saved."
 msgstr ""
@@ -7028,13 +6944,11 @@ msgstr "アクセスが拒否されました（無効な CSRF トークン）"
 msgid "Forbidden."
 msgstr ""
 
-#, fuzzy
 msgid "Force Start"
-msgstr "サービス開始"
+msgstr "強制開始"
 
-#, fuzzy
 msgid "Force Start Failed"
-msgstr "ダウンロードの開始に失敗しました"
+msgstr "強制開始に失敗しました"
 
 msgid "Force netboot over HTTPS"
 msgstr "HTTPS 経由のネットワークブートを強制"
@@ -7202,9 +7116,8 @@ msgstr ""
 msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
 msgstr ""
 
-#, fuzzy
 msgid "Generations"
-msgstr "生成"
+msgstr "世代"
 
 #, fuzzy
 msgid "Generations Failed"
@@ -7328,9 +7241,8 @@ msgstr "グループの関連付け"
 msgid "Group Associations"
 msgstr "グループの関連付け"
 
-#, fuzzy
 msgid "Group Bundle Assignment"
-msgstr "グループへのプリンター割り当て"
+msgstr "グループへのバンドル割り当て"
 
 msgid "Group Claim"
 msgstr "グループクレーム"
@@ -7353,9 +7265,8 @@ msgstr "グループの既定のプリンター"
 msgid "Group Description"
 msgstr "グループの説明"
 
-#, fuzzy
 msgid "Group Details"
-msgstr "グループの作成に失敗しました"
+msgstr "グループの詳細"
 
 msgid "Group Host Associations"
 msgstr "グループとホストの関連付け"
@@ -7444,16 +7355,14 @@ msgstr "グループ別の一致結果。"
 msgid "Groups"
 msgstr "グループ"
 
-#, fuzzy
 msgid "Groups Overview"
-msgstr "グループの順序"
+msgstr "グループの概要"
 
 msgid "Groups cannot create capture tasks"
 msgstr "グループからキャプチャタスクを作成することはできません"
 
-#, fuzzy
 msgid "Groups that grant this bundle"
-msgstr "信頼の起点となる証明書バンドル"
+msgstr "このバンドルを割り当てるグループ"
 
 msgid "Growth"
 msgstr "増加"
@@ -7507,45 +7416,35 @@ msgstr "ハードディスクシリアル番号"
 msgid "Hardware Information"
 msgstr "ハードウェア情報"
 
-#, fuzzy
 msgid "Hardware Model Create Fail"
-msgstr "ストレージノードの作成に失敗しました"
+msgstr "ハードウェアモデルの作成に失敗しました"
 
-#, fuzzy
 msgid "Hardware Model Create Success"
-msgstr "ストレージノードを作成しました"
+msgstr "ハードウェアモデルを作成しました"
 
-#, fuzzy
 msgid "Hardware Model Management"
-msgstr "ストレージノード管理"
+msgstr "ハードウェアモデル管理"
 
-#, fuzzy
 msgid "Hardware Model Rule Create Fail"
-msgstr "モジュールの作成に失敗しました"
+msgstr "ハードウェアモデルのルールの作成に失敗しました"
 
-#, fuzzy
 msgid "Hardware Model Rule Create Success"
-msgstr "モジュールを作成しました"
+msgstr "ハードウェアモデルのルールを作成しました"
 
-#, fuzzy
 msgid "Hardware Model Rule Delete Fail"
-msgstr "モジュールの作成に失敗しました"
+msgstr "ハードウェアモデルのルールの削除に失敗しました"
 
-#, fuzzy
 msgid "Hardware Model Rule Delete Success"
-msgstr "モジュールを作成しました"
+msgstr "ハードウェアモデルのルールを削除しました"
 
-#, fuzzy
 msgid "Hardware Model Update Fail"
-msgstr "ストレージノードの更新に失敗しました"
+msgstr "ハードウェアモデルの更新に失敗しました"
 
-#, fuzzy
 msgid "Hardware Model Update Success"
-msgstr "ストレージノードを更新しました"
+msgstr "ハードウェアモデルを更新しました"
 
-#, fuzzy
 msgid "Hardware Models"
-msgstr "ハードディスクモデル"
+msgstr "ハードウェアモデル"
 
 msgid "Hardware Models (name the kinds of machine, and the rules that give a host its model from its inventory)"
 msgstr ""
@@ -7556,21 +7455,17 @@ msgstr "ハードウェアレポート"
 msgid "Hardware facts, sent only when the agent's own content hash for them moved or the server asked. Absent means nothing new, never nothing there."
 msgstr "ハードウェア情報は、エージェントが保持する内容のハッシュ値が変化した場合、またはサーバーから要求された場合にのみ送信されます。情報が含まれていない場合は更新がないことを意味し、ハードウェア情報自体が存在しないという意味ではありません。"
 
-#, fuzzy
 msgid "Hardware model"
-msgstr "ハードディスクモデル"
+msgstr "ハードウェアモデル"
 
-#, fuzzy
 msgid "Hardware model added!"
-msgstr "ストレージノードを追加しました！"
+msgstr "ハードウェアモデルを追加しました！"
 
-#, fuzzy
 msgid "Hardware model update failed!"
-msgstr "ソフトウェアの更新に失敗しました！"
+msgstr "ハードウェアモデルの更新に失敗しました！"
 
-#, fuzzy
 msgid "Hardware model updated!"
-msgstr "ストレージノードを更新しました！"
+msgstr "ハードウェアモデルを更新しました！"
 
 msgid "Hash"
 msgstr "ハッシュ"
@@ -7846,9 +7741,8 @@ msgstr "ホストを追加しました！"
 msgid "Host devices"
 msgstr "システム概要"
 
-#, fuzzy
 msgid "Host group"
-msgstr "ホスト数"
+msgstr "ホストグループ"
 
 msgid "Host has no active task to cancel"
 msgstr "このホストにはキャンセルできる実行中のタスクがありません"
@@ -7910,16 +7804,15 @@ msgstr "割り当て済みホスト"
 msgid "Hosts Fail"
 msgstr "ホストのみ"
 
-#, fuzzy
 msgid "Hosts Overview"
-msgstr "システム概要"
+msgstr "ホストの概要"
 
 #, fuzzy
 msgid "Hosts Targeted"
 msgstr "割り当て済みホスト"
 
 msgid "Hosts With No Model"
-msgstr ""
+msgstr "モデル未割り当てのホスト"
 
 msgid "Hosts and images"
 msgstr "ホストとイメージ"
@@ -7969,9 +7862,8 @@ msgstr ""
 msgid "Hosts with printer management switched on, with what each one last reported about itself. A printer in Missing was assigned and is not on the machine."
 msgstr "プリンター管理が有効なホストと、各ホストが最後に報告した状態を表示します。「不足」と表示されたプリンターは割り当て済みですが、そのホストには存在しません。"
 
-#, fuzzy
 msgid "Hosts with this model"
-msgstr "このグループと"
+msgstr "このモデルのホスト"
 
 msgid "Hosts:"
 msgstr "ホスト:"
@@ -8324,9 +8216,8 @@ msgstr "イメージの有効化"
 msgid "Image Host Associations"
 msgstr "イメージとホストの関連付け"
 
-#, fuzzy
 msgid "Image Integrity"
-msgstr "イメージの保存形式"
+msgstr "イメージの整合性"
 
 msgid "Image Management"
 msgstr "イメージ管理"
@@ -8466,9 +8357,8 @@ msgstr ""
 msgid "Image replication is turned off."
 msgstr "スナップインレプリケーション"
 
-#, fuzzy
 msgid "Image to deploy"
-msgstr "イメージのみ"
+msgstr "展開するイメージ"
 
 #, fuzzy
 msgid "Image unlinked."
@@ -8495,9 +8385,8 @@ msgstr "指定期間内にイメージ処理済み"
 msgid "Images"
 msgstr "イメージ"
 
-#, fuzzy
 msgid "Images Overview"
-msgstr "システム概要"
+msgstr "イメージの概要"
 
 msgid "Images added per day"
 msgstr "日別のイメージ追加数"
@@ -8688,9 +8577,8 @@ msgstr "Windows キーをインポート"
 msgid "Import failed!"
 msgstr "インポートに失敗しました！"
 
-#, fuzzy
 msgid "Import from the master node"
-msgstr " | これはマスターノードではありません"
+msgstr "マスターノードからインポート"
 
 #, fuzzy
 msgid "Import iPXE Menu Items"
@@ -8725,9 +8613,8 @@ msgstr "内"
 msgid "In FOG"
 msgstr "FOG 内"
 
-#, fuzzy
 msgid "In progress"
-msgstr "進行状況"
+msgstr "処理中"
 
 #, fuzzy, php-format
 msgid "In progress: %d"
@@ -8750,7 +8637,7 @@ msgid "Incomplete"
 msgstr "完了"
 
 msgid "Incomplete: upload all three files"
-msgstr ""
+msgstr "未完了: 3つのファイルをすべてアップロードしてください"
 
 #, php-format
 msgid "Index page of: %s%s"
@@ -8762,16 +8649,15 @@ msgstr "無限スクロール"
 msgid "Information"
 msgstr "情報"
 
-#, fuzzy
 msgid "Infrastructure"
-msgstr "製造元"
+msgstr "インフラストラクチャ"
 
 msgid "Inherit"
-msgstr ""
+msgstr "継承"
 
-#, fuzzy, php-format
+#, php-format
 msgid "Inherit (global %d)"
-msgstr "全体設定を継承（%s）"
+msgstr "全体設定を継承（%d）"
 
 msgid "Inherit - use the system ldap.conf setting"
 msgstr "継承（システムの ldap.conf 設定を使用）"
@@ -8823,9 +8709,8 @@ msgstr "インストール設定"
 msgid "Install selected"
 msgstr "選択した項目をインストール"
 
-#, fuzzy
 msgid "Install snapin"
-msgstr "プラグインをインストール"
+msgstr "インストール用スナップイン"
 
 #, fuzzy
 msgid "Install the FOG Agent"
@@ -8861,7 +8746,7 @@ msgid "Installed Versions"
 msgstr "インストール済みプラグイン"
 
 msgid "Integrity"
-msgstr ""
+msgstr "整合性"
 
 msgid "Intel 32 Bit"
 msgstr "Intel 32 ビット"
@@ -9253,9 +9138,8 @@ msgstr "カーネル更新"
 msgid "Kernel Update Fail"
 msgstr "カーネルの更新に失敗しました"
 
-#, fuzzy
 msgid "Kernels & Inits"
-msgstr "カーネル引数"
+msgstr "カーネルと init"
 
 msgid "Kernels."
 msgstr "カーネル。"
@@ -9746,9 +9630,8 @@ msgstr "すべての %s を一覧表示"
 msgid "List All Broadcasts"
 msgstr "すべてのホストを一覧表示"
 
-#, fuzzy
 msgid "List All Bundles"
-msgstr "すべてのモジュールを一覧表示"
+msgstr "すべてのバンドルを一覧表示"
 
 #, fuzzy
 msgid "List All Capones"
@@ -9761,9 +9644,8 @@ msgstr "すべてのスナップインを一覧表示"
 msgid "List All Groups"
 msgstr "すべてのグループを一覧表示"
 
-#, fuzzy
 msgid "List All Hardware Models"
-msgstr "すべてのストレージノードを一覧表示"
+msgstr "すべてのハードウェアモデルを一覧表示"
 
 #, fuzzy
 msgid "List All Hello World Entries"
@@ -9815,9 +9697,8 @@ msgstr "すべてのユーザーグループを一覧表示"
 msgid "List All Pushbullet Accounts"
 msgstr "Pushbullet アカウントをリンク"
 
-#, fuzzy
 msgid "List All Registration Profiles"
-msgstr "ホスト登録"
+msgstr "すべての登録プロファイルを一覧表示"
 
 msgid "List All Roles"
 msgstr "すべてのロールを一覧表示"
@@ -9841,9 +9722,8 @@ msgstr "すべてのストレージグループを一覧表示"
 msgid "List All Storage Nodes"
 msgstr "すべてのストレージノードを一覧表示"
 
-#, fuzzy
 msgid "List All Storage Sync Items"
-msgstr "すべてのストレージノードを一覧表示"
+msgstr "すべてのストレージ同期項目を一覧表示"
 
 #, fuzzy
 msgid "List All Subnet Groups"
@@ -9861,9 +9741,8 @@ msgstr "すべてのユーザーグループを一覧表示"
 msgid "List All Users"
 msgstr "すべてのユーザーを一覧表示"
 
-#, fuzzy
 msgid "List All WinPE Boot Media"
-msgstr "すべてのプリンターを一覧表示"
+msgstr "すべての WinPE ブートメディアを一覧表示"
 
 #, fuzzy
 msgid "List All Windows Keys"
@@ -9876,13 +9755,11 @@ msgstr "ntfy アカウント"
 msgid "List Available Plugins"
 msgstr "利用可能なプラグインを一覧表示"
 
-#, fuzzy
 msgid "List FOS Secrets"
-msgstr "クライアントシークレット"
+msgstr "FOS シークレットを一覧表示"
 
-#, fuzzy
 msgid "List Remote FOG Servers"
-msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+msgstr "リモート FOG サーバーを一覧表示"
 
 msgid "List each proxy address as the server sees it."
 msgstr ""
@@ -10149,7 +10026,6 @@ msgstr "PXE ブートするマシンは、この問題を自身で修正でき�
 msgid "Mail command"
 msgstr "スナップインコマンド"
 
-#, fuzzy
 msgid "Main Navigation"
 msgstr "メインナビゲーション"
 
@@ -10255,9 +10131,8 @@ msgstr "製造元"
 msgid "Manufacturers"
 msgstr "製造元"
 
-#, fuzzy
 msgid "Manufacturers and Aliases"
-msgstr "製造元"
+msgstr "製造元と別名"
 
 msgid "Mark selected client ignore"
 msgstr "選択した項目をクライアント処理の対象外に設定"
@@ -10735,17 +10610,15 @@ msgstr "ネストされたグループの階層数は 1～100 の範囲で指定
 msgid "Nested group search failed"
 msgstr "ネストされたグループの検索に失敗しました"
 
-#, fuzzy
 msgid "Network"
-msgstr "ネットワークプリンター"
+msgstr "ネットワーク"
 
 #, fuzzy
 msgid "Network (VLAN interfaces, DNS and lease import on this server)"
 msgstr "このサーバーには外部ルート CA 証明書がインポートされていません。"
 
-#, fuzzy
 msgid "Network Discovery"
-msgstr "ネットワークプリンター"
+msgstr "ネットワーク検出"
 
 msgid "Network Information"
 msgstr "ネットワーク情報"
@@ -10760,9 +10633,8 @@ msgstr "ネットワークインターフェイス"
 msgid "Network MB/s"
 msgstr ""
 
-#, fuzzy
 msgid "Network Overview"
-msgstr "ネットワークインターフェイス"
+msgstr "ネットワークの概要"
 
 msgid "Network Printer"
 msgstr "ネットワークプリンター"
@@ -10771,21 +10643,17 @@ msgstr "ネットワークプリンター"
 msgid "Network Profile"
 msgstr "ネットワークプリンター"
 
-#, fuzzy
 msgid "Network Profiles"
-msgstr "ネットワークプリンター"
+msgstr "ネットワークプロファイル"
 
-#, fuzzy
 msgid "Network Services"
-msgstr "ネットワークインターフェイス"
+msgstr "ネットワークサービス"
 
-#, fuzzy
 msgid "Network Settings"
-msgstr "ネットワークインターフェイス"
+msgstr "ネットワーク設定"
 
-#, fuzzy
 msgid "Network Topology"
-msgstr "ネットワークプリンター"
+msgstr "ネットワークトポロジー"
 
 msgid "Network interface name."
 msgstr "ネットワークインターフェイス名。"
@@ -12528,9 +12396,8 @@ msgstr "更新対象の証明書に対して、ポーリングと同じ認証処
 msgid "Overall progress"
 msgstr "進行状況"
 
-#, fuzzy
 msgid "Overview"
-msgstr "システム概要"
+msgstr "概要"
 
 #, fuzzy
 msgid "PHP extension pdo_sqlite is not installed; re-run the FOG installer"
@@ -12558,7 +12425,7 @@ msgid "POST on this collection answers 405 `request.method_not_allowed` with `Al
 msgstr ""
 
 msgid "PXE Health"
-msgstr ""
+msgstr "PXE の状態"
 
 msgid "PXE proxy (boot server)"
 msgstr ""
@@ -12766,9 +12633,8 @@ msgstr "保留中..."
 msgid "People"
 msgstr "利用者"
 
-#, fuzzy
 msgid "Performance"
-msgstr "検索を実行"
+msgstr "パフォーマンス"
 
 msgid "Permission"
 msgstr "権限"
@@ -13004,9 +12870,8 @@ msgstr "プラグイン管理"
 msgid "Plugin Name"
 msgstr "プラグイン名"
 
-#, fuzzy
 msgid "Plugin Options"
-msgstr "デバッグオプション"
+msgstr "プラグインオプション"
 
 msgid "Plugin Runner"
 msgstr "プラグイン実行サービス"
@@ -13101,18 +12966,17 @@ msgstr "説明"
 msgid "Post-Logout Redirect URI"
 msgstr "ログアウト後のリダイレクト URI"
 
-#, fuzzy
 msgid "Post-download"
-msgstr "ダウンロード済み"
+msgstr "ダウンロード後"
 
 msgid "Post-download Scripts"
-msgstr ""
+msgstr "ダウンロード後スクリプト"
 
 msgid "Post-download Scripts (runs as root on every deploy)"
 msgstr ""
 
 msgid "Post-init"
-msgstr ""
+msgstr "初期化後"
 
 msgid "Postfix requires an action of login"
 msgstr "Postfix では login アクションが必要です"
@@ -13465,9 +13329,8 @@ msgstr "グループ"
 msgid "Pull images over HTTPS"
 msgstr "HTTPS 経由のネットワークブートを強制"
 
-#, fuzzy
 msgid "Pull into storage group"
-msgstr "スナップインをストレージグループへ"
+msgstr "ストレージグループに取得"
 
 msgid "Pull now"
 msgstr ""
@@ -13657,9 +13520,8 @@ msgstr "最近"
 msgid "Recent Runs"
 msgstr "最近"
 
-#, fuzzy
 msgid "Recent Tasks"
-msgstr "実行中のタスク"
+msgstr "最近のタスク"
 
 #, fuzzy
 msgid "Recent name requests"
@@ -13703,9 +13565,8 @@ msgstr "ログイン時にこのプロバイダーへリダイレクト"
 msgid "Redirect URI"
 msgstr "リダイレクト URI"
 
-#, fuzzy
 msgid "Refresh"
-msgstr "キャッシュを更新しました"
+msgstr "更新"
 
 msgid "Refresh Settings Cache"
 msgstr "設定キャッシュを更新"
@@ -13717,10 +13578,10 @@ msgid "Refreshed. `count` is the number of settings read."
 msgstr ""
 
 msgid "Refreshes every 10 minutes."
-msgstr ""
+msgstr "10分ごとに更新します。"
 
 msgid "Refreshes every 10 seconds."
-msgstr ""
+msgstr "10秒ごとに更新します。"
 
 msgid "Refused"
 msgstr "拒否されました"
@@ -13779,56 +13640,46 @@ msgstr "登録済み"
 msgid "Registered Hosts"
 msgstr "登録済みホスト"
 
-#, fuzzy
 msgid "Registration Profile Create Fail"
-msgstr "ロールの作成に失敗しました"
+msgstr "登録プロファイルの作成に失敗しました"
 
-#, fuzzy
 msgid "Registration Profile Create Success"
-msgstr "ロールを作成しました"
+msgstr "登録プロファイルを作成しました"
 
-#, fuzzy
 msgid "Registration Profile Group Associations"
-msgstr "プロバイダーグループの関連付けを解除"
+msgstr "登録プロファイルとグループの関連付け"
 
-#, fuzzy
 msgid "Registration Profile Management"
-msgstr "サイト制御管理"
+msgstr "登録プロファイル管理"
 
-#, fuzzy
 msgid "Registration Profile Update Fail"
-msgstr "ロールの更新に失敗しました"
+msgstr "登録プロファイルの更新に失敗しました"
 
-#, fuzzy
 msgid "Registration Profile Update Success"
-msgstr "ロールを更新しました"
+msgstr "登録プロファイルを更新しました"
 
-#, fuzzy
 msgid "Registration Profiles"
-msgstr "ホスト登録"
+msgstr "登録プロファイル"
 
-#, fuzzy
 msgid "Registration profile"
-msgstr "ホスト登録"
+msgstr "登録プロファイル"
 
 #, php-format
 msgid "Registration profile \"%s\" does not exist or is disabled."
-msgstr ""
+msgstr "登録プロファイル \"%s\" は存在しないか、無効です。"
 
-#, fuzzy, php-format
+#, php-format
 msgid "Registration profile \"%s\" is not available on this network."
-msgstr "その証明書はこのサーバーで利用できません。"
+msgstr "登録プロファイル \"%s\" はこのネットワークでは利用できません。"
 
 msgid "Registration profile added!"
-msgstr ""
+msgstr "登録プロファイルを追加しました！"
 
-#, fuzzy
 msgid "Registration profile update failed!"
-msgstr "ロールの更新に失敗しました！"
+msgstr "登録プロファイルの更新に失敗しました！"
 
-#, fuzzy
 msgid "Registration profile updated!"
-msgstr "ロールを更新しました！"
+msgstr "登録プロファイルを更新しました！"
 
 #, fuzzy
 msgid "Registry value"
@@ -13838,9 +13689,8 @@ msgstr "ルール値"
 msgid "Relay"
 msgstr "遅延"
 
-#, fuzzy
 msgid "Relay scopes"
-msgstr "選択項目を削除"
+msgstr "リレー経由のスコープ"
 
 msgid "Relay scopes and the route to each relay."
 msgstr ""
@@ -13856,9 +13706,8 @@ msgstr "%d 件の設定をキャッシュに再読み込みしました"
 msgid "Remember Me"
 msgstr "ログイン状態を保持する"
 
-#, fuzzy
 msgid "Remote FOG Servers"
-msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+msgstr "リモート FOG サーバー"
 
 msgid "Remote FOG Servers (pull image bytes from another FOG server)"
 msgstr ""
@@ -13911,9 +13760,8 @@ msgstr ""
 msgid "Remove agent seat"
 msgstr "イメージを削除"
 
-#, fuzzy
 msgid "Remove alias failed!"
-msgstr "削除に失敗しました"
+msgstr "別名の削除に失敗しました！"
 
 msgid "Remove an agent seat of a host"
 msgstr ""
@@ -13942,9 +13790,8 @@ msgstr "削除 "
 msgid "Remove password"
 msgstr "パスワードを表示"
 
-#, fuzzy
 msgid "Remove rule failed!"
-msgstr "削除に失敗しました"
+msgstr "ルールの削除に失敗しました！"
 
 msgid "Remove selected"
 msgstr "選択した項目を削除"
@@ -13961,9 +13808,8 @@ msgstr ""
 msgid "Remove the node key"
 msgstr "削除 "
 
-#, fuzzy
 msgid "Remove this alias?"
-msgstr "スナップインを削除"
+msgstr "この別名を削除しますか？"
 
 msgid "Remove this rule? Hosts keep their model until the rules run again."
 msgstr ""
@@ -14023,9 +13869,8 @@ msgstr "このグループを削除すると、管理者権限を持つユーザ
 msgid "Removing this role would leave no user with administrator access."
 msgstr "このロールを削除すると、管理者権限を持つユーザーがいなくなります。"
 
-#, fuzzy
 msgid "Rename"
-msgstr "ユーザー名"
+msgstr "名前を変更"
 
 msgid "Rename a filter, or change who it is shared with"
 msgstr "フィルターの名前または共有先を変更"
@@ -14033,9 +13878,8 @@ msgstr "フィルターの名前または共有先を変更"
 msgid "Rename or remove one of them."
 msgstr "いずれかの名前を変更するか、削除してください。"
 
-#, fuzzy
 msgid "Rename the manufacturer"
-msgstr "ケース製造元"
+msgstr "製造元の名前を変更"
 
 #. translators: %d is a count of roles
 #, php-format
@@ -14049,9 +13893,8 @@ msgstr ""
 msgid "Repaired %1$d orphaned work row(s) across %2$d column(s)"
 msgstr "%2$d 列にわたる、親レコードのない作業レコード %1$d 件を修復しました"
 
-#, fuzzy
 msgid "Replace value"
-msgstr "ルール値"
+msgstr "値を置き換え"
 
 #, php-format
 msgid "Replaced copy kept, it can belong to another FOG server: %s"
@@ -14165,9 +14008,8 @@ msgstr ""
 msgid "Require Verified"
 msgstr "更新日時"
 
-#, fuzzy
 msgid "Required"
-msgstr "要求済み"
+msgstr "必須"
 
 msgid "Required column lookup failed"
 msgstr "必須列の参照に失敗しました"
@@ -14192,9 +14034,8 @@ msgstr ""
 msgid "Reservation"
 msgstr "ホスト登録"
 
-#, fuzzy
 msgid "Reservations"
-msgstr "ロールとユーザーの関連付け"
+msgstr "予約"
 
 #, fuzzy
 msgid "Reserve"
@@ -14226,9 +14067,8 @@ msgstr "トークンをリセット"
 msgid "Resetting encryption data should only be done if you re-installed the FOG Client or are using Debugger"
 msgstr "暗号化データのリセットは、FOG クライアントを再インストールした場合、またはデバッガーを使用している場合にのみ行ってください"
 
-#, fuzzy
 msgid "Resources"
-msgstr "ソース"
+msgstr "リソース"
 
 msgid "Response"
 msgstr ""
@@ -14241,13 +14081,12 @@ msgstr "応答には、データベースの列ではなく、汎用の作成・
 msgid "Restart"
 msgstr "再起動"
 
-#, fuzzy
 msgid "Restart all"
-msgstr "再起動"
+msgstr "すべて再起動"
 
-#, fuzzy, php-format
+#, php-format
 msgid "Restart all %d hosts in this group?"
-msgstr "グループ内のすべてのノードへ"
+msgstr "このグループのホスト %d 台をすべて再起動しますか？"
 
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr "選択したマシンを再起動します。シャットダウンと同様に、FOG クライアントが次回のチェックイン時に実行します。"
@@ -14313,9 +14152,8 @@ msgstr "選択した項目を削除"
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
-#, fuzzy
 msgid "Restore this version"
-msgstr "目標エージェントバージョン"
+msgstr "このバージョンを復元"
 
 #, php-format
 msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
@@ -14545,7 +14383,7 @@ msgid "Router settings"
 msgstr "設定を検索"
 
 msgid "Routing and Relay"
-msgstr ""
+msgstr "ルーティングとリレー"
 
 msgid "Row"
 msgstr "行"
@@ -14588,17 +14426,14 @@ msgstr ""
 msgid "Rows whose id is in a range"
 msgstr ""
 
-#, fuzzy
 msgid "Rule added!"
-msgstr "ロールを追加しました！"
+msgstr "ルールを追加しました！"
 
-#, fuzzy
 msgid "Rule removed!"
-msgstr "ルート CA 証明書を削除しました"
+msgstr "ルールを削除しました！"
 
-#, fuzzy
 msgid "Rules"
-msgstr "ルールを追加"
+msgstr "ルール"
 
 msgid "Run History"
 msgstr "実行履歴"
@@ -14627,16 +14462,14 @@ msgstr ""
 msgid "Run the rules now over every host that is set to Automatic?"
 msgstr ""
 
-#, fuzzy
 msgid "Running"
-msgstr "Windows 実行中"
+msgstr "実行中"
 
 msgid "Running Windows"
 msgstr "Windows 実行中"
 
-#, fuzzy
 msgid "Running: this task will not be canceled"
-msgstr "キャンセルできませんでした"
+msgstr "実行中: このタスクはキャンセルされません"
 
 msgid "Runs"
 msgstr "実行回数"
@@ -14689,9 +14522,8 @@ msgstr "SSH 接続に失敗しました"
 msgid "SSH Connection has failed"
 msgstr "SSH 接続に失敗しました"
 
-#, fuzzy
 msgid "SSH Port"
-msgstr "ポート"
+msgstr "SSH ポート"
 
 msgid "Same"
 msgstr ""
@@ -14733,9 +14565,8 @@ msgstr "キャッチオールを設定する前にサイトを保存してくだ
 msgid "Save token and test"
 msgstr "順序を保存"
 
-#, fuzzy
 msgid "Saved"
-msgstr "保存"
+msgstr "保存済み"
 
 msgid "Saved diagnostic reason (may be historical)"
 msgstr ""
@@ -14951,13 +14782,11 @@ msgstr "すべてのクラスを一括検索（パス形式）"
 msgid "Search every class at once (path form, POST)"
 msgstr "すべてのクラスを一括検索（パス形式）"
 
-#, fuzzy
 msgid "Search groups"
-msgstr "%s を検索"
+msgstr "グループを検索"
 
-#, fuzzy
 msgid "Search images"
-msgstr "%s を検索"
+msgstr "イメージを検索"
 
 msgid "Search results returned false"
 msgstr "検索結果が false を返しました"
@@ -14965,25 +14794,20 @@ msgstr "検索結果が false を返しました"
 msgid "Search settings"
 msgstr "設定を検索"
 
-#, fuzzy
 msgid "Search snapins"
-msgstr "設定を検索"
+msgstr "スナップインを検索"
 
-#, fuzzy
 msgid "Search software"
-msgstr "ソフトウェア"
+msgstr "ソフトウェアを検索"
 
-#, fuzzy
 msgid "Search storage groups"
-msgstr "ストレージグループ"
+msgstr "ストレージグループを検索"
 
-#, fuzzy
 msgid "Search storage nodes"
-msgstr "ストレージノード"
+msgstr "ストレージノードを検索"
 
-#, fuzzy
 msgid "Search sync items and snapins"
-msgstr "設定を検索"
+msgstr "同期項目とスナップインを検索"
 
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "クライアントが処理を断念するまでの秒数です。0 の場合はタイムアウトしません。"
@@ -15110,27 +14934,22 @@ msgid "Select a cron type"
 msgstr "cron の種類を選択してください"
 
 msgid "Select a group to see its summary."
-msgstr ""
+msgstr "概要を表示するグループを選択してください。"
 
-#, fuzzy
 msgid "Select a snapin to see its summary."
-msgstr "有効なイメージを選択してください"
+msgstr "概要を表示するスナップインを選択してください。"
 
-#, fuzzy
 msgid "Select a software entry to see its summary."
-msgstr "有効なイメージを選択してください"
+msgstr "概要を表示するソフトウェアを選択してください。"
 
-#, fuzzy
 msgid "Select a storage group to see its summary."
-msgstr "有効なイメージを選択してください"
+msgstr "概要を表示するストレージグループを選択してください。"
 
-#, fuzzy
 msgid "Select a storage node to see its summary."
-msgstr "有効なイメージを選択してください"
+msgstr "概要を表示するストレージノードを選択してください。"
 
-#, fuzzy
 msgid "Select a sync item or snapin to see where it is copied."
-msgstr "有効なイメージを選択してください"
+msgstr "コピー先を表示する同期項目またはスナップインを選択してください。"
 
 msgid "Select a valid image"
 msgstr "有効なイメージを選択してください"
@@ -15138,13 +14957,11 @@ msgstr "有効なイメージを選択してください"
 msgid "Select a version to compare it with the editor."
 msgstr ""
 
-#, fuzzy
 msgid "Select an image to deploy"
-msgstr "有効なイメージを選択してください"
+msgstr "展開するイメージを選択してください"
 
-#, fuzzy
 msgid "Select an image to see its summary."
-msgstr "有効なイメージを選択してください"
+msgstr "概要を表示するイメージを選択してください。"
 
 msgid "Select at least one item to restore."
 msgstr ""
@@ -15343,9 +15160,9 @@ msgstr ""
 msgid "Session"
 msgstr "セッション ID"
 
-#, fuzzy, php-format
+#, php-format
 msgid "Session %d"
-msgstr "セッション ID"
+msgstr "セッション %d"
 
 #, php-format
 msgid "Session %d (%s): unable to find the image path %s; skipping"
@@ -15963,9 +15780,8 @@ msgstr "スナップイン"
 msgid "Snapins"
 msgstr "スナップイン"
 
-#, fuzzy
 msgid "Snapins Overview"
-msgstr "グループの順序"
+msgstr "スナップインの概要"
 
 msgid "Snapins are set up on each snapin's own page. The Storage Sync service copies them."
 msgstr ""
@@ -15995,16 +15811,14 @@ msgstr "ソフトウェアとホストの関連付け"
 msgid "Software Management"
 msgstr "ソフトウェア管理"
 
-#, fuzzy
 msgid "Software Management Level"
-msgstr "ソフトウェア管理"
+msgstr "ソフトウェア管理レベル"
 
 msgid "Software Name"
 msgstr "ソフトウェア名"
 
-#, fuzzy
 msgid "Software Overview"
-msgstr "システム概要"
+msgstr "ソフトウェアの概要"
 
 msgid "Software Report"
 msgstr "ソフトウェアレポート"
@@ -16054,9 +15868,8 @@ msgstr "ソフトウェアの更新に失敗しました！"
 msgid "Software updated!"
 msgstr "ソフトウェアを更新しました！"
 
-#, fuzzy
 msgid "Some hosts already have a task"
-msgstr "タスクを実行できるホストがありません"
+msgstr "既にタスクがあるホストが含まれています"
 
 msgid "Some hosts would slow the multicast down"
 msgstr ""
@@ -16117,13 +15930,11 @@ msgstr[0] "マルチキャストセッション"
 msgid "Start Download Fail"
 msgstr "ダウンロードの開始に失敗しました"
 
-#, fuzzy
 msgid "Start Now"
-msgstr "開始時刻"
+msgstr "今すぐ開始"
 
-#, fuzzy
 msgid "Start Now Failed"
-msgstr "ダウンロードの開始に失敗しました"
+msgstr "即時開始に失敗しました"
 
 msgid "Start Time"
 msgstr "開始時刻"
@@ -16288,9 +16099,8 @@ msgstr "ストレージグループを更新しました！"
 msgid "Storage Groups"
 msgstr "ストレージグループ"
 
-#, fuzzy
 msgid "Storage Groups Overview"
-msgstr "グループの順序"
+msgstr "ストレージグループの概要"
 
 #, fuzzy
 msgid "Storage Groups That Take Part"
@@ -16338,9 +16148,8 @@ msgstr "ストレージノードの最大クライアント数"
 msgid "Storage Node Name"
 msgstr "ストレージノード名"
 
-#, fuzzy
 msgid "Storage Node Name is required"
-msgstr "ストレージグループは必須です！"
+msgstr "ストレージノード名は必須です"
 
 msgid "Storage Node Protocol"
 msgstr "ストレージノードのプロトコル"
@@ -16384,54 +16193,44 @@ msgstr "ストレージノードを更新しました！"
 msgid "Storage Nodes"
 msgstr "ストレージノード"
 
-#, fuzzy
 msgid "Storage Nodes Overview"
-msgstr "グループの順序"
+msgstr "ストレージノードの概要"
 
 msgid "Storage Report"
 msgstr "ストレージレポート"
 
-#, fuzzy
 msgid "Storage Sync"
-msgstr "ストレージ"
+msgstr "ストレージ同期"
 
 msgid "Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)"
 msgstr ""
 
-#, fuzzy
 msgid "Storage Sync Item Create Fail"
-msgstr "ストレージノードの更新に失敗しました"
+msgstr "ストレージ同期項目の作成に失敗しました"
 
-#, fuzzy
 msgid "Storage Sync Item Create Success"
-msgstr "ストレージノードを更新しました"
+msgstr "ストレージ同期項目を作成しました"
 
-#, fuzzy
 msgid "Storage Sync Item Created"
-msgstr "ストレージノードを作成しました"
+msgstr "ストレージ同期項目を作成しました"
 
-#, fuzzy
 msgid "Storage Sync Overview"
-msgstr "グループの順序"
+msgstr "ストレージ同期の概要"
 
-#, fuzzy
 msgid "Storage Sync Update Fail"
-msgstr "ストレージノードの更新に失敗しました"
+msgstr "ストレージ同期の更新に失敗しました"
 
-#, fuzzy
 msgid "Storage Sync Update Success"
-msgstr "ストレージノードを更新しました"
+msgstr "ストレージ同期を更新しました"
 
 msgid "Storage Sync does not copy this item: it is disabled or not set to replicate."
-msgstr ""
+msgstr "この項目は無効かレプリケーションが設定されていないため、ストレージ同期ではコピーされません。"
 
-#, fuzzy
 msgid "Storage Sync update failed!"
-msgstr "ストレージグループの更新に失敗しました！"
+msgstr "ストレージ同期の更新に失敗しました！"
 
-#, fuzzy
 msgid "Storage Sync updated!"
-msgstr "ストレージノードを更新しました！"
+msgstr "ストレージ同期を更新しました！"
 
 #, fuzzy
 msgid "Storage group"
@@ -16580,9 +16379,8 @@ msgstr "ここでサポートされている項目: %s。"
 msgid "Switch"
 msgstr ""
 
-#, fuzzy
 msgid "Sync Enabled"
-msgstr "スナップイン有効"
+msgstr "同期を有効化"
 
 msgid "Sync Items and Snapins"
 msgstr ""
@@ -16591,9 +16389,8 @@ msgstr ""
 msgid "Sync Path Replicator"
 msgstr "スナップインレプリケーター"
 
-#, fuzzy
 msgid "Sync Replicate"
-msgstr "スナップインをレプリケーション"
+msgstr "同期項目をレプリケーション"
 
 msgid "Sync files with a hash"
 msgstr ""
@@ -16713,9 +16510,8 @@ msgstr ""
 msgid "Target computer account"
 msgstr ""
 
-#, fuzzy
 msgid "Target host not found"
-msgstr "ストレージグループが見つかりません"
+msgstr "対象のホストが見つかりません"
 
 #, fuzzy
 msgid "Target lookup is unavailable."
@@ -18027,9 +17823,8 @@ msgstr "グリッドキー。"
 msgid "The groups on the source could not be counted: %s"
 msgstr "ID プロバイダーに接続できませんでした"
 
-#, fuzzy
 msgid "The hardware model does not exist."
-msgstr "ファイルが存在しません"
+msgstr "ハードウェアモデルが存在しません。"
 
 #, fuzzy
 msgid "The history could not be deleted."
@@ -18494,9 +18289,8 @@ msgstr "インポートに失敗しました！"
 msgid "The manual enrollment steps below are unaffected."
 msgstr "以下の手動登録手順には影響しません。"
 
-#, fuzzy
 msgid "The manufacturer does not exist."
-msgstr "ファイルが存在しません"
+msgstr "製造元が存在しません。"
 
 #, php-format
 msgid "The master node is on this machine, with %1$s free in %2$s. A pull needs about the size of the largest image."
@@ -19093,9 +18887,8 @@ msgstr "ホストは既に存在しません"
 msgid "The row the report is about; for a directory rejoin result, the host's own id."
 msgstr ""
 
-#, fuzzy
 msgid "The rule does not exist."
-msgstr "ファイルが存在しません"
+msgstr "ルールが存在しません。"
 
 msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers, and display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
 msgstr ""
@@ -19623,9 +19416,8 @@ msgstr "アップロードしたファイルは一部しかアップロードさ
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
 
-#, fuzzy
 msgid "The value is never shown again"
-msgstr "月の値が無効です"
+msgstr "この値は今後表示されません"
 
 #, fuzzy, php-format
 msgid "The value must be 1 to %d bytes."
@@ -20469,9 +20261,8 @@ msgstr "このイメージがサーバー上で使用しているディスク容
 msgid "This task is already forced to start."
 msgstr "タスクを強制開始しました"
 
-#, fuzzy
 msgid "This task is not waiting to start."
-msgstr "このタスクはイメージ処理タスクではありません"
+msgstr "このタスクは開始待ちではありません。"
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "この設定により、ホスト名の変更や AD への参加時に、クライアントへ強制再起動を指示します。"
@@ -20830,41 +20621,33 @@ msgstr "実際のホストと推定される対象を特定できません"
 msgid "Unable to list the active tasks"
 msgstr "タスクを更新できません"
 
-#, fuzzy
 msgid "Unable to load the generations of this image."
-msgstr "ネストされたグループの階層数を設定できません。"
+msgstr "このイメージの世代を読み込めませんでした。"
 
 #, fuzzy
 msgid "Unable to load the list."
 msgstr "ネストされたグループの階層数を設定できません。"
 
-#, fuzzy
 msgid "Unable to load this group."
-msgstr "ネストされたグループの階層数を設定できません。"
+msgstr "このグループを読み込めませんでした。"
 
-#, fuzzy
 msgid "Unable to load this image."
-msgstr "ネストされたグループの階層数を設定できません。"
+msgstr "このイメージを読み込めませんでした。"
 
-#, fuzzy
 msgid "Unable to load this item."
-msgstr "ネストされたグループの階層数を設定できません。"
+msgstr "この項目を読み込めませんでした。"
 
-#, fuzzy
 msgid "Unable to load this snapin."
-msgstr "ネストされたグループの階層数を設定できません。"
+msgstr "このスナップインを読み込めませんでした。"
 
-#, fuzzy
 msgid "Unable to load this software entry."
-msgstr "ネストされたグループの階層数を設定できません。"
+msgstr "このソフトウェアを読み込めませんでした。"
 
-#, fuzzy
 msgid "Unable to load this storage group."
-msgstr "ネストされたグループの階層数を設定できません。"
+msgstr "このストレージグループを読み込めませんでした。"
 
-#, fuzzy
 msgid "Unable to load this storage node."
-msgstr "ネストされたグループの階層数を設定できません。"
+msgstr "このストレージノードを読み込めませんでした。"
 
 msgid "Unable to move the captured image into place"
 msgstr "キャプチャしたイメージを所定の場所へ移動できません"
@@ -20973,20 +20756,17 @@ msgstr ""
 msgid "Unicast"
 msgstr "ユニキャスト"
 
-#, fuzzy
 msgid "Uninstall"
-msgstr "インストール"
+msgstr "アンインストール"
 
-#, fuzzy
 msgid "Uninstall from the hosts this bundle reaches"
-msgstr "このノードの Init とカーネルを使用"
+msgstr "このバンドルが適用されるホストからアンインストール"
 
 msgid "Uninstall from this group's hosts"
-msgstr ""
+msgstr "このグループのホストからアンインストール"
 
-#, fuzzy
 msgid "Uninstall from this host"
-msgstr "このノードの Init とカーネルを使用"
+msgstr "このホストからアンインストール"
 
 msgid "Uninstall plugins failed!"
 msgstr "プラグインのアンインストールに失敗しました！"
@@ -20994,9 +20774,8 @@ msgstr "プラグインのアンインストールに失敗しました！"
 msgid "Uninstall selected"
 msgstr "選択した項目をアンインストール"
 
-#, fuzzy
 msgid "Uninstall snapin"
-msgstr "インストール"
+msgstr "アンインストール用スナップイン"
 
 msgid "Unit"
 msgstr ""
@@ -21246,9 +21025,8 @@ msgstr "タスク状態の更新に失敗しました！"
 msgid "Update not required"
 msgstr "更新は不要です"
 
-#, fuzzy
 msgid "Update offered only"
-msgstr "更新は不要です"
+msgstr "更新候補があるもののみ"
 
 msgid "Update selected"
 msgstr "選択した項目を更新"
@@ -21544,7 +21322,7 @@ msgid "VLAN interfaces that FOG made."
 msgstr "ネットワークインターフェイス名。"
 
 msgid "VLANs"
-msgstr ""
+msgstr "VLAN"
 
 msgid "VLANs are not supported on this system: FOG manages VLANs with netplan or NetworkManager."
 msgstr ""
@@ -21562,9 +21340,8 @@ msgstr "値"
 msgid "Variable contains"
 msgstr "変数に含まれる内容"
 
-#, fuzzy
 msgid "Variable in a script"
-msgstr "変数に含まれる内容"
+msgstr "スクリプト内の変数"
 
 #, fuzzy
 msgid "Vendor"
@@ -21582,13 +21359,11 @@ msgstr "使用中の証明書"
 msgid "Verified"
 msgstr "更新日時"
 
-#, fuzzy
 msgid "Verify Image"
-msgstr "セッションのイメージ"
+msgstr "イメージを検証"
 
-#, fuzzy
 msgid "Verify Image Failed"
-msgstr "イメージ処理に失敗しました"
+msgstr "イメージの検証に失敗しました"
 
 msgid "Verify an image on every storage node"
 msgstr ""
@@ -21615,9 +21390,8 @@ msgstr "バージョン"
 msgid "View"
 msgstr "表示"
 
-#, fuzzy
 msgid "View all tasks"
-msgstr "すべての電源管理タスクを削除しますか？"
+msgstr "すべてのタスクを表示"
 
 msgid "WOL Broadcast Management"
 msgstr "WOL ブロードキャスト管理"
@@ -21792,7 +21566,7 @@ msgid "Webhook updated."
 msgstr "ホストを更新しました！"
 
 msgid "Webhooks"
-msgstr ""
+msgstr "Webhook"
 
 #, fuzzy
 msgid "Webhooks Deleted"
@@ -21935,9 +21709,8 @@ msgstr ""
 msgid "WinGet only. The FOG server downloads the installer once and hosts download it from this server. Only for public winget-pkgs packages: anyone on the network can download a cached file."
 msgstr ""
 
-#, fuzzy
 msgid "WinPE Boot Media"
-msgstr "iPXE メニュー"
+msgstr "WinPE ブートメディア"
 
 msgid "WinPE Boot Media (upload the files a WinPE boot menu entry loads, and delete them)"
 msgstr ""
@@ -21950,9 +21723,8 @@ msgstr "iPXE メニューの作成に失敗しました"
 msgid "WinPE Boot Media Create Success"
 msgstr "iPXE メニューを作成しました"
 
-#, fuzzy
 msgid "WinPE Boot Media Management"
-msgstr "Windows キー管理"
+msgstr "WinPE ブートメディア管理"
 
 #, fuzzy
 msgid "WinPE Boot Media Update Fail"
