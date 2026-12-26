@@ -93,7 +93,7 @@
         });
     }
 
-    // The last Sync now of a node. d.plan is there when this user can start one.
+    // The last Sync now of a node. mayStart: this user can start one now.
     function syncNowCell(row, i18n, mayStart) {
         var last = row.syncNow;
         if (!last) {
@@ -629,12 +629,16 @@
                     // Its answer can have the old plan.
                     dropPaneRequest();
                     overview.reload();
-                } else if (!err) {
-                    if (current) {
-                        $.hideModal(syncModal);
+                } else {
+                    if (!err) {
+                        if (current) {
+                            $.hideModal(syncModal);
+                        }
+                        // Not only from the reload, which can fail.
+                        syncNowRuns = true;
                     }
-                    // Not only from the answer: the reload can fail.
-                    syncNowRuns = true;
+                    // After an error too: the server can have taken the
+                    // request before its answer was lost.
                     reloadSyncOverview();
                 }
             }

@@ -2582,7 +2582,7 @@ class SyncPathManagement extends FOGPage
      *
      * @param array $row One of SyncNow::states().
      *
-     * @return array 'time' is the end, or the request while the row is active.
+     * @return array 'time' is the end, or the request when the row has no end.
      *               'lastSign' is '' unless an active row had no sign of its
      *               service for 10 minutes.
      */
@@ -2698,9 +2698,9 @@ class SyncPathManagement extends FOGPage
         $plan = $syncNow ? SyncNow::plan($itemID, $visible) : [];
         $results = $syncNow ? SyncNow::states($itemID, $visible) : [];
         // Two records of one place have one result, on the first of them.
-        $first = [];
+        $firstOfPlace = [];
         foreach ($plan as $entry) {
-            $first += array_fill_keys($entry['ids'], $entry['id']);
+            $firstOfPlace += array_fill_keys($entry['ids'], $entry['id']);
         }
         $active = false;
         $out = [];
@@ -2722,7 +2722,7 @@ class SyncPathManagement extends FOGPage
                     'color' => ImageIntegrity::STATES[$state]
                 ];
             }
-            $result = $results[$first[$r['id']] ?? 0] ?? $results[$r['id']] ?? null;
+            $result = $results[$firstOfPlace[$r['id']] ?? 0] ?? $results[$r['id']] ?? null;
             if (null !== $result) {
                 $row['syncNow'] = self::_syncNowRow($result);
                 $active = $active || $result['active'];

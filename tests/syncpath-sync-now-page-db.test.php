@@ -433,6 +433,8 @@ $pdo->exec(
 $pages = [
     'overview' => 'itemtype=0', 'overviewPane' => 'item=2&kind=syncpath', 'getOverview' => 'item=2&kind=syncpath', 'getOverviewSyncItems' => 'search='
 ];
+// overviewPane and getOverviewSyncItems have no node name for anyone. They are
+// here so that a name that comes in later must obey the scope too.
 foreach ($pages as $sub => $query) {
     $all = $get($sub, [], $query);
     $cut = $get($sub, $limited, $query);

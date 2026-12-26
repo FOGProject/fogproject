@@ -198,7 +198,7 @@ function opened(what, dialog) {
 // ----- the poll
 
 let p = opened(idle());
-check('the times of the polls of the pane', p.intervals.map(i => i.ms).filter(ms => ms === 5000 || ms === 600000), [600000, 5000]);
+check('the times of the polls of the pane', p.intervals.map(i => i.ms).filter(ms => ms === 5000 || ms === 600000).sort(), [5000, 600000]);
 p.tick(5000);
 check('no request: no fast poll', p.polls(), 0);
 p.tick(600000);
@@ -426,6 +426,9 @@ p.click('#syncpath-syncnow-start');
 check('the next Start sends the new plan, and clears the reason', [p.posts[1].data, p.error()], [{item: 2, path: 'new', nodes: {2: 1}}, '']);
 p.posts[1].cb({status: 500}, {error: 'No database.'});
 check('another error keeps the selection, and Start is on again', [p.boxes(), p.off(), p.error()], [['2:true', '3:false'], false, 'No database.']);
+p.answer('getOverview', busy());
+p.tick(5000);
+check('... and the pane loads again, for a request that was taken before its answer was lost', [p.cells(), p.polls(), p.boxes()], [['Copying 10:00 · ann'], 1, ['2:true', '3:false']]);
 
 p = opened(idle());
 p.click('#syncpath-overview-syncnow');
