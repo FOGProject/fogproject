@@ -466,6 +466,18 @@ class FOGSSH
         return @is_dir($sftp_wrap) || @file_exists($sftp_wrap);
     }
     /**
+     * Whether a path is a folder. exists() is true for a file too.
+     *
+     * @param string $path The absolute path on the node.
+     *
+     * @return bool
+     */
+    public function isFolder(string $path): bool
+    {
+        $this->sftp();
+        return @is_dir("ssh2.sftp://{$this->_sftp}{$path}");
+    }
+    /**
      * Whether a path is really not there (#3494).
      *
      * lstat answers false for a missing name and for a failed lookup, such

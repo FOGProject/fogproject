@@ -86,6 +86,11 @@ class SupSsh
         return in_array($path, $this->files, true);
     }
 
+    public function isFolder($path)
+    {
+        return false;
+    }
+
     public function sftp_mkdir($dir)
     {
         $this->calls[] = ['sftp_mkdir', $dir];

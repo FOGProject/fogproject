@@ -23,6 +23,8 @@
  *  5. The place: another storage group whose node is the same machine, and one
  *     whose node has another snapin folder. A name in other letter case.
  *  6. A delete while the file is on its way, and a restore between two reads.
+ *  7. A folder with the name of the upload, which can hold the snapin files of
+ *     another storage group: 400, and the folder stays.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -315,6 +317,21 @@ foreach ($cases as $what => list($page, $file, $done)) {
         $t->check("$what, a restore $when: it ran between the reads", BinReadStatement::disarm());
         $refused("a restore $when", $got, $duplicate[1], $connects, $duplicate[0]);
     }
+
+    // 7. The snapin folder of another storage group inside this one.
+    $seed();
+    unlink("$root/$file");
+    mkdir("$root/$file");
+    file_put_contents("$root/$file/other.exe", SKD_OLD);
+    $before = $rows();
+    $got = $upload($page, $file);
+    $t->check(
+        "$what, a folder with this name: 400, and the folder stays [{$got['status']} {$got['error']}] " . json_encode(scandir($root)),
+        400 === $got['status'] && false !== strpos($got['error'], "a folder with the name $file")
+            && $before === $rows() && SKD_OLD === file_get_contents("$root/$file/other.exe")
+            && [] === preg_grep('/\.fog(upload|old)-/', scandir($root))
+    );
+    LocalDiskSsh::remove("$root/$file");
 }
 
 $t->finish();

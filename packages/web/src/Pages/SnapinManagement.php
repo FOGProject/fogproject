@@ -1666,6 +1666,7 @@ class SnapinManagement extends FOGPage
             $tmp = $dest . '.fogupload-' . $rand;
             $aside = null;
             try {
+                Snapin::assertNotFolder($dest);
                 self::$FOGSSH->put($src, $tmp);
                 // The transfer can take minutes, so ask again.
                 $assertFileFree();

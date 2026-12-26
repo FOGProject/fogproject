@@ -563,6 +563,7 @@ class Snapin extends FOGController
             // its place only after the insert succeeds.
             $tmp = $dest . '.fogupload-' . bin2hex(random_bytes(6));
             try {
+                self::assertNotFolder($dest);
                 self::$FOGSSH->put($src, $tmp);
                 // The transfer can take minutes, so ask again.
                 self::assertFileFree($snapinfile, $storagegroup, $StorageNode, 'file');
@@ -727,6 +728,28 @@ class Snapin extends FOGController
         }
         // A restore between the two reads is in neither, so read again.
         $assertNotNamed();
+    }
+    /**
+     * Refuses an upload with the name of a folder on the node (#3910). An
+     * upload moves what has its name aside, and a folder can hold the snapin
+     * files of another storage group. The connection to the node is open.
+     *
+     * @param string $dest the remote final path
+     *
+     * @throws \InvalidArgumentException when a folder has this name
+     *
+     * @return void
+     */
+    public static function assertNotFolder(string $dest): void
+    {
+        if (self::$FOGSSH->isFolder($dest)) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('The snapin folder on the storage node has a folder with the name %s. Use another file name. Nothing is replaced.'),
+                    basename($dest)
+                )
+            );
+        }
     }
     /**
      * Says why an upload may not write a file: a snapin in Recently Deleted
@@ -1160,7 +1183,8 @@ class Snapin extends FOGController
      * @return void
      *
      * @throws \InvalidArgumentException Bad/missing filename, reserved
-     *                                   filename, upload error
+     *                                   filename, name of a folder there,
+     *                                   upload error
      * @throws DuplicateKey              a snapin row names one of the
      *                                   files at this place
      * @throws SnapinFileProtected       a snapin in Recently Deleted needs
@@ -1249,6 +1273,7 @@ class Snapin extends FOGController
                     trim($rdir, '/'),
                     $t['basename']
                 );
+                self::assertNotFolder($dest);
                 $tmp = $dest . '.fogupload-' . bin2hex(random_bytes(6));
                 $staged[$tmp] = $dest;
                 self::$FOGSSH->put($t['src'], $tmp);

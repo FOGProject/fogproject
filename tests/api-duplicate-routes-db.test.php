@@ -97,20 +97,37 @@ class DupFakeSsh
 
     public function exists($path)
     {
-        return array_key_exists($path, $this->files());
+        return $this->isFolder($path) || array_key_exists($path, $this->files());
+    }
+
+    /** A folder is there when a file has it in its path. */
+    public function isFolder($path)
+    {
+        return [] !== preg_grep('~^' . preg_quote($path, '~') . '/~', array_keys($this->files()));
     }
 
     public function sftp_rename($from, $to)
     {
         $this->note('rename ' . $from . ' ' . $to);
-        // SNAP_SSH_FAIL_RENAME: the move of the upload into place fails.
-        if ('1' === (string)getenv('SNAP_SSH_FAIL_RENAME') && false !== strpos($from, '.fogupload-')) {
+        // SNAP_SSH_FAIL_RENAME: the move of the upload into place fails, for
+        // each file (1) or for the file with this name.
+        $fail = (string)getenv('SNAP_SSH_FAIL_RENAME');
+        if ('' !== $fail && false !== strpos($from, ('1' === $fail ? '' : $fail) . '.fogupload-')) {
             return false;
         }
         $files = $this->files();
         // SFTP rename does not overwrite.
-        if (!array_key_exists($from, $files) || array_key_exists($to, $files)) {
+        if (!$this->exists($from) || $this->exists($to)) {
             return false;
+        }
+        if ($this->isFolder($from)) {
+            $moved = [];
+            foreach ($files as $path => $bytes) {
+                $moved[0 === strpos($path, $from . '/') ? $to . substr($path, strlen($from)) : $path] = $bytes;
+            }
+            $this->saveFiles($moved);
+
+            return true;
         }
         $files[$to] = $files[$from];
         unset($files[$from]);
@@ -129,6 +146,9 @@ class DupFakeSsh
     public function unlinkFile($path)
     {
         $this->note('unlink ' . $path);
+        if ($this->isFolder($path)) {
+            return false;
+        }
         $files = $this->files();
         unset($files[$path]);
         $this->saveFiles($files);
@@ -789,7 +809,26 @@ foreach ([
         409 === $r['status'] && 'request.conflict' === (json_decode($r['body'], true)['code'] ?? '')
             && 0 === $count('snapins') && $start == $getFiles()
     );
+
+    // The snapin folder of another storage group can be inside this one, and
+    // the check knows only the name of the upload (#3910).
+    $reset(false);
+    $setFiles($start + ['/opt/fog/snapin/site2/other.bin' => 'OTHER']);
+    $r = $send(($isBatch ? ['first.bin' => 'NEW-FIRST'] : []) + ['site2' => 'NEW']);
+    $t->check(
+        "$route: an upload with the name of a folder is refused and moves no folder [" . $r['status'] . ' ' . json_encode($getFiles()) . ']',
+        ('v2 snapin-files' === $route ? 422 : 400) === $r['status'] && false !== strpos($r['body'], 'a folder with the name site2') && 0 === $count('snapins')
+            && $start + ['/opt/fog/snapin/site2/other.bin' => 'OTHER'] == $getFiles()
+    );
+
     if ($isBatch) {
+        // The second move fails: that file keeps its old bytes.
+        $reset(false);
+        $r = $send(['first.bin' => 'NEW-FIRST', $file => 'NEW'], ['SNAP_SSH_FAIL_RENAME' => $file]);
+        $t->check(
+            "$route: a failed second move answers 500 and that file stays [" . $r['status'] . ' ' . json_encode($getFiles()) . ']',
+            500 === $r['status'] && ['/opt/fog/snapin/first.bin' => 'NEW-FIRST'] + $start == $getFiles()
+        );
         // The files wait under temporary names, so a failed move loses none.
         $reset(false);
         $r = $send(['first.bin' => 'NEW-FIRST', $file => 'NEW'], ['SNAP_SSH_FAIL_RENAME' => '1']);
