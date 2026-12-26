@@ -3783,10 +3783,15 @@ abstract class FOGPage extends FOGBase
     /**
      * Fetches the kernels
      *
+     * The dispatcher checks CSRF only for *Post, *Ajax and delete subs, so
+     * this method checks it itself (#3904).
+     *
      * @return mixed
      */
     public function kernelfetch()
     {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
             $msg = filter_input(INPUT_POST, 'msg');
@@ -4178,10 +4183,14 @@ abstract class FOGPage extends FOGBase
     /**
      * Fetches the initrds
      *
+     * Checks the method and CSRF itself, as kernelfetch() does (#3904).
+     *
      * @return mixed
      */
     public function initrdfetch()
     {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
             $msg = filter_input(INPUT_POST, 'msg');
