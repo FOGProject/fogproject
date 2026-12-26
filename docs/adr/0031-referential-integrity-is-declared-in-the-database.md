@@ -18,8 +18,8 @@ core's map and applied by a step in each plugin's own `schema()` in
 
 **222 of the map's 262 relationships are declared.** The other 40 are not
 pending work: they carry action `none`, which the map's docblock defines as a
-decision rather than an omission. Twenty-four are audit rows, which MUST NOT
-constrain the thing they record (ADR 0021, `schema.php` step 341); thirteen are
+decision rather than an omission. Twenty-six are audit rows, which MUST NOT
+constrain the thing they record (ADR 0021, `schema.php` step 341). Fourteen are
 polymorphic columns whose target table is chosen by a sibling column, where
 no constraint is expressible at all. Nothing in the map is waiting on a
 future step. (There were seven polymorphic rows until GH-328 removed the
