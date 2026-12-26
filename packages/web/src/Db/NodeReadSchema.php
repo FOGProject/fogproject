@@ -157,6 +157,8 @@ class NodeReadSchema
             'hostADPass', 'hostADPassLegacy', 'hostProductKey', 'hostPubKey',
             'hostSecToken', 'hostSecTokenPrev', 'hostInfoKey'
         ],
+        // The main server evaluates the report and its bound credential.
+        'tasks' => ['taskFirmwareVerification'],
         // Not doFilePath and doFileGroups: a copy to a node asks where the
         // files of an entry are (#3834). Without the groups, an entry reads
         // as one of the lowest storage group, and its files are replaced.
