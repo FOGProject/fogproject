@@ -102,9 +102,10 @@ if ($sqlite) {
         . " `irMessage` varchar(255) NOT NULL DEFAULT '', `irCreated` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     );
     $pdo->exec(
-        'CREATE TABLE `imageArchiveStats` (`iasNodeID` int NOT NULL PRIMARY KEY,'
+        'CREATE TABLE `imageArchiveStats` (`iasNodeID` int NOT NULL, `iasStoreID` int NOT NULL DEFAULT 0,'
         . ' `iasChunks` bigint NOT NULL DEFAULT 0, `iasBytes` bigint NOT NULL DEFAULT 0,'
-        . ' `iasLogical` bigint NOT NULL DEFAULT 0, `iasAt` bigint NOT NULL DEFAULT 0)'
+        . ' `iasLogical` bigint NOT NULL DEFAULT 0, `iasAt` bigint NOT NULL DEFAULT 0,'
+        . ' PRIMARY KEY (`iasNodeID`, `iasStoreID`))'
     );
     $pdo->exec(
         'CREATE TABLE `imageDeploySources` (`idsArchiveID` int NOT NULL, `idsState` varchar(16) NOT NULL)'
@@ -142,6 +143,9 @@ if ($sqlite) {
             }
         }
     }
+    // As the step gh3128-historical-archive-path leaves the statistics table.
+    $pdo->exec('ALTER TABLE `imageArchiveStats` ADD COLUMN `iasStoreID` int(11) NOT NULL DEFAULT 0, '
+        . 'DROP PRIMARY KEY, ADD PRIMARY KEY (`iasNodeID`, `iasStoreID`)');
     // Step 565 adds the policy columns of imageArchive (S5). Its statements
     // are read out of the step text, so a change to the step shows here.
     require_once __DIR__ . '/lib/schema-step-text.php';

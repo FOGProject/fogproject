@@ -1445,7 +1445,8 @@ class ImageArchiveManager extends FOGManagerController
         return $rows;
     }
     /**
-     * The sweep time of the store statistics row of some nodes (S6).
+     * The sweep time of the store statistics row of some nodes (S6). Only the
+     * store of the FTP path, 0: writeStats() writes that row.
      *
      * @param int[] $nodeIDs The nodes.
      *
@@ -1458,7 +1459,7 @@ class ImageArchiveManager extends FOGManagerController
             return [];
         }
         $st = self::$DB->link()->prepare(
-            'SELECT `iasNodeID`, `iasAt` FROM `imageArchiveStats` WHERE `iasNodeID` IN ('
+            'SELECT `iasNodeID`, `iasAt` FROM `imageArchiveStats` WHERE `iasStoreID` = 0 AND `iasNodeID` IN ('
             . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
         );
         $st->execute($nodeIDs);
