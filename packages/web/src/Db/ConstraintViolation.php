@@ -65,6 +65,7 @@ class ConstraintViolation extends FOGBase
         // Tables that block a delete.
         'nfsGroupMembers' => 'storage node',
         'fileDeleteQueue' => 'queued file deletion',
+        'fileDeleteTargets' => 'queued file deletion target',
         'images' => 'image',
         'imageOnNode' => 'pool image assignment',
         'imageArchive' => 'archived image generation',

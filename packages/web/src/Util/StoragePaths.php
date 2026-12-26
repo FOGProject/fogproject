@@ -128,6 +128,108 @@ class StoragePaths extends FOGBase
         return $row ? (string)$row[self::selectedPool($row) . 'FtpPath'] : '';
     }
 
+    /** Save the original group members and their selected stores before the image is removed. */
+    public static function bindDeleteTargets(int $queueID, int $imageID, int $groupID): void
+    {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('File delete targets must be recorded on the main server'));
+        }
+        $nodes = self::statement(
+            'SELECT ngmID FROM nfsGroupMembers WHERE ngmGroupID = ? ORDER BY ngmID FOR UPDATE',
+            [$groupID]
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        foreach ($nodes as $nodeID) {
+            $row = self::selection($imageID, (int)$nodeID);
+            if (!$row) {
+                throw new \RuntimeException(_('Storage node does not exist.'));
+            }
+            $pool = self::selectedPool($row);
+            $root = (string)$row[$pool . 'FtpPath'];
+            $legacy = rtrim($root, '/') === rtrim((string)$row['legacyFtpPath'], '/');
+            if (!$legacy && ('' === $root || '' === (string)$row[$pool . 'Uuid'])) {
+                throw new \RuntimeException(_('The image storage pool has no recorded filesystem identity.'));
+            }
+            self::statement(
+                'INSERT INTO fileDeleteTargets (fdtQueueID, fdtNodeID, fdtPoolID, fdtUUID, fdtRoot) VALUES (?, ?, ?, ?, ?)',
+                [$queueID, $nodeID, $legacy ? null : $row[$pool . 'ID'], $legacy ? null : $row[$pool . 'Uuid'], $root]
+            );
+        }
+    }
+
+    /**
+     * Check whether the recorded target still has the same configured identity.
+     *
+     * @param object $node  The storage node: id and name.
+     * @param string $image The image path, for the text of a refusal.
+     */
+    public static function deleteTargetPath(object $node, string $image, ?int $poolID, string $ftp, ?string $uuid): string
+    {
+        $row = self::statement(
+            'SELECT n.ngmFTPPath AS legacy, n.ngmIsExternal AS external,'
+            . ' p.snpPath AS path, p.snpFtpPath AS ftp, p.snpFilesystemUUID AS uuid'
+            . ' FROM nfsGroupMembers n LEFT JOIN storageNodePaths p ON p.snpNodeID = n.ngmID AND p.snpID = ?'
+            . ' WHERE n.ngmID = ?',
+            [$poolID, (int)$node->id]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if ($row && null === $poolID && rtrim((string)$row['legacy'], '/') === rtrim($ftp, '/')) {
+            return '';
+        }
+        if ($row && null !== $poolID && !(int)$row['external'] && '' !== (string)$row['path']
+            && rtrim((string)$row['ftp'], '/') === rtrim($ftp, '/') && null !== $uuid && (string)$row['uuid'] === $uuid
+        ) {
+            return rtrim((string)$row['path'], '/');
+        }
+        throw new \RuntimeException(sprintf(
+            _('Not deleting image folder %1$s on %2$s: the storage folder %3$s of the queued delete now has another path or filesystem UUID in the settings of the node. Will retry on the next cycle. You can cancel the queued delete in Task Management.'),
+            $image,
+            $node->name,
+            $ftp
+        ));
+    }
+
+    /**
+     * The image that keeps a folder in a pool from a queued delete: one with
+     * the path, in the group of the queued row, or in the group of or placed on
+     * any storage node record of the machine. It counts wherever its pool is, for a
+     * deleted folder cannot come back and the settings cannot prove that its
+     * files are elsewhere: a default can change after a capture, and two names
+     * can be one folder.
+     *
+     * @param object   $node          The node record: id, ip, storagegroupID, ftppath.
+     * @param string   $path          The image path of the folder.
+     * @param string[] $names         The names of the pool: its path and FTP path.
+     * @param int      $exceptImageID An image that does not count, 0 for none.
+     *
+     * @return array{id: int, name: string, retry: bool}|null retry is true when
+     *         the image is not known to be in this pool, so its use can end
+     */
+    public static function poolFolderUser(object $node, string $path, array $names, int $exceptImageID): ?array
+    {
+        $folder = StorageNode::plainPath($path);
+        $unsure = null;
+        foreach (self::nodesAt($node) as $nodeID => $record) {
+            $images = self::placedImages((int)$nodeID);
+            $groups = [(int)$record['group']];
+            if ($nodeID === (int)$node->id) {
+                $groups[] = (int)$node->storagegroupID;
+            }
+            foreach (array_unique($groups) as $groupID) {
+                $images = array_merge($images, StorageNode::itemsAt('image', $groupID, (string)$node->ip, (string)$node->ftppath, false));
+            }
+            foreach ($images as $image) {
+                if ($image['id'] === $exceptImageID || 0 !== strpos($image['path'] . '/', $folder . '/')) {
+                    continue;
+                }
+                $user = ['id' => $image['id'], 'name' => $image['name'], 'retry' => false];
+                if (self::shareRoot(self::configuredRoots($image['id'], (int)$nodeID), $names)) {
+                    return $user;
+                }
+                $unsure = $unsure ?? ['retry' => true] + $user;
+            }
+        }
+        return $unsure;
+    }
+
     /** Does this node have a pool chosen for this image, usable or not? */
     public static function isAssigned(int $imageID, int $nodeID): bool
     {
@@ -525,8 +627,9 @@ class StoragePaths extends FOGBase
                 continue;
             }
             // The other two questions read these. With one store on the
-            // machine nothing is read twice.
-            $isKnown = $isOwn($nodeID, $ftpPath);
+            // machine nothing is read twice. They ask for the group of $node:
+            // that of a queued delete, which the node can have left (#3128).
+            $isKnown = $isOwn($nodeID, $ftpPath) && (int)$record['group'] === (int)$node->storagegroupID;
             $images = $isKnown ? [] : StorageNode::itemsAt('image', (int)$record['group'], (string)$record['host'], $ftpPath, false);
             $placed[$nodeID] = $placed[$nodeID] ?? self::placedImages($nodeID);
             // A copy with no ID in its name goes by the path, as in
@@ -1193,6 +1296,20 @@ class StoragePaths extends FOGBase
             if (!$pool || null !== $pool['snpDefault']) {
                 throw new \RuntimeException(_('Only an additional pool on this storage node can be removed'));
             }
+            $queued = self::statement(
+                'SELECT q.fdqPathName, q.fdqHoldDoID FROM fileDeleteTargets t JOIN fileDeleteQueue q ON q.fdqID = t.fdtQueueID'
+                . ' WHERE t.fdtPoolID = ? LIMIT 1 FOR UPDATE',
+                [$pathID]
+            )->fetch(\PDO::FETCH_ASSOC);
+            if ($queued) {
+                throw new \RuntimeException(sprintf(
+                    // A held row waits for its entry, so it cannot finish.
+                    null !== $queued['fdqHoldDoID']
+                        ? _('The files of the image %s in Recently Deleted are in this storage pool. Restore the image or delete it permanently in Recently Deleted before removing this storage pool.')
+                        : _('Finish or cancel the queued image delete for %s before removing this storage pool.'),
+                    $queued['fdqPathName']
+                ));
+            }
             self::unpinFinished([$pathID], _('An active capture is using this storage pool'));
             // Image deletion removes a live placement and stores it in
             // Recently Deleted in one transaction. Read the live placement
@@ -1251,6 +1368,9 @@ class StoragePaths extends FOGBase
         if (!$nodeIDs) {
             return;
         }
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Storage node pools must be released on the main server'));
+        }
         if (!self::$DB->hasActiveTransaction()) {
             throw new \LogicException('The release of storage pools requires a transaction');
         }
@@ -1261,6 +1381,10 @@ class StoragePaths extends FOGBase
         self::unpinFinished(
             $pools,
             _('An active capture writes to a storage pool of this storage node. Wait until it ends or cancel the task, then delete the storage node. If you do not see the task, ask an administrator.')
+        );
+        self::statement(
+            'DELETE FROM fileDeleteTargets WHERE fdtNodeID IN (' . implode(',', array_fill(0, count($nodeIDs), '?')) . ')',
+            array_values($nodeIDs)
         );
     }
 
