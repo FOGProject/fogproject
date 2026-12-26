@@ -746,7 +746,7 @@ $t->check('each bound target records its original pool and root', [
     '1:1001:test-a:/sftp/a',
     '2:1002:test-b:/sftp/b',
 ] === $pdo->query("SELECT CONCAT_WS(':', fdtNodeID, fdtPoolID, fdtUUID, fdtRoot)
-    FROM fileDeleteTargets ORDER BY fdtNodeID")->fetchAll(PDO::FETCH_COLUMN));
+    FROM fileDeleteTargets ORDER BY fdtNodeID")->fetchAll(\PDO::FETCH_COLUMN));
 $ssh->verifiedPools = ['/pool/a' => ['/sftp/a', 'test-a'], '/pool/b' => ['/sftp/b', 'wrong-uuid']];
 $text = fdrRun($ssh, $log);
 $t->check('a mounted disabled pool finishes while the wrong UUID keeps its target queued',

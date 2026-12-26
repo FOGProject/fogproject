@@ -428,6 +428,9 @@ $t->check(
     $doID > 0 && 1 === count($held) && 801 === (int)$held[0]['fdqStorageGroupID']
     && 1 === (int)$held[0]['fdqState'] && $doID === (int)$held[0]['fdqHoldDoID'] && 'Image' === $held[0]['fdqPathType']
 );
+$t->check('image 901: the held delete records the group node before deleting the image',
+    1 === $count("SELECT COUNT(*) FROM fileDeleteQueue q JOIN fileDeleteTargets t ON q.fdqID=t.fdtQueueID"
+        . " WHERE q.fdqHoldDoID=$doID AND q.fdqTargetsBound=1 AND t.fdtNodeID=8201 AND t.fdtPoolID IS NULL"));
 $t->check(
     'image 901: the image, its group link and its archive rows are gone; its hosts are cleared and its task canceled',
     0 === $count('SELECT COUNT(*) FROM images WHERE imageID=901')
@@ -451,6 +454,9 @@ $t->check(
 );
 $r = $page('restore', 'remitems[]=' . $doID);
 $status('image 901: restore', 200, $r);
+$t->check('image 901: restoring the image releases its queued deletion targets',
+    0 === $count("SELECT COUNT(*) FROM fileDeleteTargets t JOIN fileDeleteQueue q ON q.fdqID=t.fdtQueueID"
+        . " WHERE q.fdqPathName='u4img'"));
 $diff = [];
 foreach ($saved as $table => $where) {
     if ($rows($table, $where) !== $before[$table]) {

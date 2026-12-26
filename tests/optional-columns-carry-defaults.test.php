@@ -290,6 +290,9 @@ $storageRequired = [
     'syncnow' => [
         'snpath' => true, 'snstate' => true, 'sntime' => true, 'snseen' => true
     ],
+    // The target insert always names the captured SFTP root. There is no
+    // default path that a delayed image delete can safely use.
+    'filedeletetargets' => ['fdtroot' => true],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [
