@@ -819,6 +819,7 @@ foreach ([
         "$route: an upload with the name of a folder is refused and moves no folder [" . $r['status'] . ' ' . json_encode($getFiles()) . ']',
         ('v2 snapin-files' === $route ? 422 : 400) === $r['status'] && false !== strpos($r['body'], 'a folder with the name site2') && 0 === $count('snapins')
             && $start + ['/opt/fog/snapin/site2/other.bin' => 'OTHER'] == $getFiles()
+            && false === strpos((string)file_get_contents($sshLog), 'put ')
     );
 
     if ($isBatch) {

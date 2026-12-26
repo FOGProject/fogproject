@@ -1267,13 +1267,12 @@ class Snapin extends FOGController
                     );
                 }
             }
+            $dir = '/' . trim($rdir, '/') . '/';
             foreach ($transfers as $t) {
-                $dest = sprintf(
-                    '/%s/%s',
-                    trim($rdir, '/'),
-                    $t['basename']
-                );
-                self::assertNotFolder($dest);
+                self::assertNotFolder($dir . $t['basename']);
+            }
+            foreach ($transfers as $t) {
+                $dest = $dir . $t['basename'];
                 $tmp = $dest . '.fogupload-' . bin2hex(random_bytes(6));
                 $staged[$tmp] = $dest;
                 self::$FOGSSH->put($t['src'], $tmp);
