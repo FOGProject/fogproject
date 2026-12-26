@@ -3,7 +3,7 @@
  * A deploy carries cleanbootentries=1 when its image has the option on, and
  * nothing else carries it (#3567).
  *
- *  - a deploy and a multicast deploy: 1 sends it, any other stored value and
+ *  - a deploy and a multicast deploy: 1 sends it, 2 adds the orphan flag, and
  *    an image without the field send nothing, and the hostinfo reply agrees
  *    with the kernel line;
  *  - a multicast deploy uses the image of its session, not the task's;
@@ -81,7 +81,9 @@ $values = [
     'on as text' => [['cleanBootEntries' => '1'], '1'],
     'off' => [['cleanBootEntries' => 0], null],
     'an empty value' => [['cleanBootEntries' => ''], null],
-    'the value 2' => [['cleanBootEntries' => 2], null],
+    'extended' => [['cleanBootEntries' => 2], '1'],
+    'extended as text' => [['cleanBootEntries' => '2'], '1'],
+    'invalid extended value' => [['cleanBootEntries' => '2abc'], null],
     'the value -1' => [['cleanBootEntries' => -1], null],
     'no field' => [[], null],
 ];
@@ -106,6 +108,12 @@ foreach (['deploy' => PARITY_DEPLOY, 'multicast deploy' => PARITY_MULTICAST] as 
             is_array($fields) && $want === ($fields['cleanbootentries'] ?? null)
             && (null !== $want || !array_key_exists('cleanbootentries', $fields))
         );
+        $extended = in_array($label, ['extended', 'extended as text'], true) ? '1' : null;
+        $t->check(
+            "$name, $label: only the extended mode sends the additional flag",
+            $extended === (kernelVars($kernel)['cleanorphanedbootentries'] ?? null)
+            && is_array($fields) && $extended === ($fields['cleanorphanedbootentries'] ?? null)
+        );
     }
     $t->check(
         "$name: the line with the option off is the line of an image without the field",
@@ -117,10 +125,33 @@ foreach (['deploy' => PARITY_DEPLOY, 'multicast deploy' => PARITY_MULTICAST] as 
     );
 }
 
+$t->check(
+    'unregistered deploy: extended mode sends both flags',
+    '1' === (kernelVars(falseKernel(['cleanBootEntries' => 2]))['cleanorphanedbootentries'] ?? null)
+    && '1' === (kernelVars(falseKernel(['cleanBootEntries' => 2]))['cleanbootentries'] ?? null)
+);
+
+$form = new \ReflectionClass(\FOG\Pages\ImageManagement::class);
+$select = $form->getMethod('_cleanBootEntriesSelect');
+$select->setAccessible(true);
+$html = (string)$select->invoke(null, 0);
+$t->check(
+    'the image form defaults to off and offers the extended choice',
+    false !== strpos($html, '<option value="0" selected>')
+    && false !== strpos($html, '<option value="2">')
+);
+$posted = $form->getMethod('_postedCleanBootEntries');
+$posted->setAccessible(true);
+foreach (['0' => 0, '1' => 1, '2' => 2, '' => 1, '2abc' => 0] as $input => $mode) {
+    $_POST['cleanBootEntries'] = (string)$input;
+    $t->check("the image form stores '$input' as $mode", $mode === $posted->invoke(null));
+}
+unset($_POST['cleanBootEntries']);
+
 // The task names image 1 and the session streams image 2: the stream decides.
 foreach ([
-    'the stream on, the task image off' => [0, 1, '1'],
-    'the stream off, the task image on' => [1, 0, null],
+    'the stream extended, the task image off' => [0, 2, '1'],
+    'the stream off, the task image extended' => [2, 0, null],
 ] as $name => list($own, $stream, $want)) {
     list($kernel, $fields) = renderParity(cleanScenario(
         PARITY_MULTICAST,
@@ -139,6 +170,8 @@ foreach ([
         "multicast, $name: both sides follow the stream",
         'streamimage' === ($vars['img'] ?? null) && $want === ($vars['cleanbootentries'] ?? null)
         && is_array($fields) && $want === ($fields['cleanbootentries'] ?? null)
+        && $want === ($vars['cleanorphanedbootentries'] ?? null)
+        && $want === ($fields['cleanorphanedbootentries'] ?? null)
     );
 }
 
@@ -149,12 +182,14 @@ foreach ([
     'wipe' => PARITY_WIPE,
     'non-imaging task' => PARITY_NON_IMAGING,
 ] as $name => $type) {
-    list($kernel, $fields) = renderParity(cleanScenario($type, $on));
+    list($kernel, $fields) = renderParity(cleanScenario($type, ['cleanBootEntries' => 2]));
     $t->check("$name: the kernel line rendered", false !== strpos($kernel, ' mac='));
     $t->check(
         "$name with the option on: neither side carries it",
         false === stripos($kernel, 'cleanbootentries')
+        && false === stripos($kernel, 'cleanorphanedbootentries')
         && is_array($fields) && !array_key_exists('cleanbootentries', $fields)
+        && !array_key_exists('cleanorphanedbootentries', $fields)
     );
 }
 
@@ -205,12 +240,14 @@ $winpe = [
     ],
     'verifiedNodes' => [1],
 ];
-list($kernel, $fields) = renderParity(cleanScenario(PARITY_DEPLOY, $on + $wim, $winpe));
+list($kernel, $fields) = renderParity(cleanScenario(PARITY_DEPLOY, ['cleanBootEntries' => 2] + $wim, $winpe));
 $t->check(
     'a WIM deploy with the option on: the WinPE reply has the image and no cleanbootentries',
     is_array($fields) && 'testimage' === ($fields['img'] ?? null)
     && !array_key_exists('cleanbootentries', $fields)
     && false === stripos($kernel, 'cleanbootentries')
+    && !array_key_exists('cleanorphanedbootentries', $fields)
+    && false === stripos($kernel, 'cleanorphanedbootentries')
 );
 // No WIM deploy reaches falseTasking()'s argument list, so ask the helper.
 $menu = new \ReflectionClass(\FOG\Boot\BootMenuBase::class);
@@ -231,17 +268,23 @@ foreach (['wim' => false, 'partclone' => true, '' => true] as $engine => $active
 
 // ----- a plugin cannot send it
 
-foreach (['off' => 0, 'on' => 1] as $state => $value) {
+foreach (['off' => 0, 'on' => 1, 'extended' => 2] as $state => $value) {
     list($kernel, $fields) = renderParity(cleanScenario(
         PARITY_DEPLOY,
         ['cleanBootEntries' => $value],
-        ['hookMutations' => ['HOST_INFO_EXPOSE' => ['repFields' => ['cleanbootentries' => '9', 'other' => 'kept']]]]
+        ['hookMutations' => ['HOST_INFO_EXPOSE' => ['repFields' => [
+            'cleanbootentries' => '9',
+            'cleanorphanedbootentries' => '9',
+            'other' => 'kept',
+        ]]]]
     ));
     $t->check(
         "a HOST_INFO_EXPOSE listener with the option $state: the reply says what the kernel line says",
         is_array($fields) && 'kept' === ($fields['other'] ?? null)
         && (kernelVars($kernel)['cleanbootentries'] ?? null) === ($fields['cleanbootentries'] ?? null)
         && ($value ? '1' : null) === ($fields['cleanbootentries'] ?? null)
+        && (kernelVars($kernel)['cleanorphanedbootentries'] ?? null) === ($fields['cleanorphanedbootentries'] ?? null)
+        && (2 === $value ? '1' : null) === ($fields['cleanorphanedbootentries'] ?? null)
     );
 }
 
