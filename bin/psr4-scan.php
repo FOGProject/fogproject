@@ -171,6 +171,7 @@ const TABLE = [
     'BackgroundOperationProvider' => 'Util',
     'ChunkIndexOverview' => 'Util',
     'ImageArchiveOverview' => 'Util',
+    'ImageReplicationOverview' => 'Util',
     'ImageRestoreOverview' => 'Util',
     'ImageVerificationOverview' => 'Util',
     'RemoteSyncOverview' => 'Util',

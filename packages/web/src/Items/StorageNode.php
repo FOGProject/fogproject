@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\FosTlsPin;
 use FOG\Db\DatabaseManager;
+use FOG\Db\NodeReadSchema;
 use FOG\Db\PDODB;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
@@ -1618,7 +1619,7 @@ class StorageNode extends FOGController
         $name = '';
         try {
             if ($own) {
-                $key = $link->query('SELECT DATABASE()')->fetchColumn() . '|' . $key;
+                $key = self::_mainDb($link) . '|' . $key;
             }
             // A lock name has 64 characters at the most.
             $name = 'fog_landing_' . md5($key);
@@ -1643,6 +1644,29 @@ class StorageNode extends FOGController
                 unset($e);
             }
         };
+    }
+    /**
+     * The name of the main database, on the main server and on a storage node,
+     * which reads the views of its own database (ADR 0063).
+     *
+     * @param \PDO $link The connection.
+     *
+     * @return string
+     */
+    private static function _mainDb(\PDO $link): string
+    {
+        $db = (string)$link->query('SELECT DATABASE()')->fetchColumn();
+        $main = NodeReadSchema::mainDb($db);
+        if ($main === $db) {
+            return $db;
+        }
+        // The name of a main database can end like one of a node, so ask what
+        // is in it: a node database has views only.
+        $type = $link->query(
+            'SELECT `TABLE_TYPE` FROM `information_schema`.`TABLES`'
+            . " WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'images'"
+        )->fetchColumn();
+        return 'VIEW' === $type ? $main : $db;
     }
     /**
      * A stored or queued path in one spelling, to ask whether two paths can
