@@ -1662,20 +1662,24 @@ updateStorageNodeCredentials() {
 # The main server's own node key (#3128, ADR 0063 D15). The replicator signs
 # the file check of a copied image with it. A storage node gets its key from
 # _enrollNodeIdentity instead. The script runs as root, because the key is
-# root-only, and it reads the same PKI root (fogpaths.php). It decides by the
-# install type, so a remote database changes nothing.
+# root-only, and it reads the same PKI root (fogpaths.php). So it runs the copy
+# that only root can change, never the one in the web folder (#3930). It decides
+# by the install type, so a remote database changes nothing.
 #
 # Not fatal: without the key, copies stay "not confirmed" until a run that
 # makes it.
 _enrollMainNodeKey() {
-    local line phpbin="php"
+    local line script phpbin="php"
+    script="$(_rootCodeDir)/maintenance/main_node_key.php"
     [[ -n $php_apk ]] && command -v "php${php_apk}" >/dev/null 2>&1 && phpbin="php${php_apk}"
-    if line=$(cd / && "$phpbin" -d display_errors=stderr "${webdirdest%/}/maintenance/main_node_key.php" --ip="${NET_fog_server_ip}" 2>>$error_log); then
+    if [[ ! -f $script ]]; then
+        line="$script is missing. Run the installer again to build it"
+    elif line=$(cd / && "$phpbin" -d display_errors=stderr "$script" --ip="${NET_fog_server_ip}" 2>>$error_log); then
         [[ -n $line ]] && echo " * ${line}"
-    else
-        echo "main_node_key.php: ${line}" >>$error_log
-        echo " * The main server's node key is not ready, so the signed file check of copied images does not work yet (${line:-see the error log})."
+        return 0
     fi
+    echo "main_node_key.php: ${line}" >>$error_log
+    echo " * The main server's node key is not ready, so the signed file check of copied images does not work yet (${line:-see the error log})."
     return 0
 }
 # The interface that carries IPv4 address $1, or nothing. `ip -o` prints one
@@ -4469,7 +4473,8 @@ _stageRootCode() {
     # The services read no page and no asset. bindtextdomain() needs the folder
     # of the catalogs, and a service always speaks English, so it stays empty.
     mkdir -p "$rootCodeStage/maintenance" "$rootCodeStage/management/languages" >>$error_log 2>&1 || return 1
-    for item in commons src vendor lib maintenance/node_creds.php; do
+    # Of maintenance/, only the scripts that the installer runs as root.
+    for item in commons src vendor lib maintenance/node_creds.php maintenance/main_node_key.php; do
         rootCodeFault="$src/$item could not be copied to $rootCodeStage"
         cp -RP "$src/$item" "$rootCodeStage/$item" >>$error_log 2>&1 || return 1
     done
@@ -4498,7 +4503,7 @@ _stageRootCode() {
         && chmod 0644 "$rootCodeStage/commons/fogpaths.php" >>$error_log 2>&1 \
         || return 1
     for item in commons/base.inc.php commons/init.php commons/config.class.php commons/fogpaths.php \
-        src/Base/System.php vendor/autoload.php maintenance/node_creds.php; do
+        src/Base/System.php vendor/autoload.php maintenance/node_creds.php maintenance/main_node_key.php; do
         rootCodeFault="The copy of $src has no $item"
         [[ -s $rootCodeStage/$item ]] || return 1
     done

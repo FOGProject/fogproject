@@ -10,7 +10,8 @@
  *    succeeded, and before the CA trust anchor step that follows it;
  *  - _fetchNodeCreds runs maintenance/node_creds.php of the copy that only root
  *    can change (#3929) with php (a fake php records the call);
- *  - it fails, without running php, when the script is missing there;
+ *  - it fails with a message (#3930), without running php, when the script is
+ *    missing there;
  *  - node_creds.php is a CLI script that does nothing on the main server and
  *    calls NodeCredsCache::refresh() on a node.
  *
@@ -77,6 +78,9 @@ file_put_contents($dir . '/web/maintenance/node_creds.php', "<?php\n");
 list($out, $calls) = $run();
 if (false === strpos($out, 'rc=1') || '' !== $calls) {
     $fails[] = "with no script in the copy of root the function must fail and run nothing: $out / $calls";
+}
+if (false === strpos($out, $dir . '/fog/lib/web/maintenance/node_creds.php is missing')) {
+    $fails[] = "with no script in the copy of root the function must say what is missing: $out";
 }
 file_put_contents($dir . '/fog/lib/web/maintenance/node_creds.php', "<?php\n");
 list($out, $calls) = $run();

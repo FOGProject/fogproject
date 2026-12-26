@@ -110,7 +110,7 @@ file_put_contents(getenv('RAN'), 'uid ' . posix_getuid() . ' ran ' . __DIR__ . "
 exit(0);
 PHP
     local f
-    for f in commons/init.php src/Base/System.php vendor/autoload.php lib/plugins/shipped/x.php maintenance/node_creds.php maintenance/other.php; do
+    for f in commons/init.php src/Base/System.php vendor/autoload.php lib/plugins/shipped/x.php maintenance/{node_creds,main_node_key,other}.php; do
         echo '<?php' > "$1/$f"
     done
     echo "$2" > "$1/commons/tag"
@@ -183,7 +183,7 @@ is "$(php -r 'require $argv[1]; echo FOG_WEB_DIR, "|", FOG_BASE_DIR;' "$copy/com
     "/opt/www/fog|/opt/fog" "fogpaths.php in the copy names the web folder"
 [[ -f $copy/lib/plugins/shipped/x.php ]] && ok "the plugins that come with FOG are in it" || bad "a plugin that comes with FOG is missing"
 is "$(ls -A "$copy/maintenance" "$copy/management/languages" | tr '\n' ' ')" \
-    "$copy/maintenance: node_creds.php  $copy/management/languages: " "of the other folders it has only what the services need"
+    "$copy/maintenance: main_node_key.php node_creds.php  $copy/management/languages: " "of the other folders it has only what root needs"
 
 # A checkout can hold the generated files of another server, and links.
 echo "<?php class Config { } // server-x" > /opt/src/commons/config.class.php
@@ -214,6 +214,16 @@ timeout 50 php -d auto_prepend_file=/opt/prepend.php "$servicedst/FOGTaskSchedul
 grep -qxF "$copy/src/Base/LoadGlobals.php" /opt/included && ok "the real boot runs from the copy" \
     || bad "the real boot did not load LoadGlobals from the copy: $(tail -3 /opt/boot)"
 is "$(grep -vE '^(/opt/fog/(lib/web|service)/|/opt/prepend\.php$)' /opt/included)" "" "...and loads no file from anywhere else"
+# The same for the step of the installer that runs a script of the copy (#3930).
+(
+    php() { timeout 50 php -d auto_prepend_file=/opt/prepend.php "$@"; }
+    php_apk=""
+    _enrollMainNodeKey
+) >/opt/boot 2>&1
+grep -qxF "$copy/maintenance/main_node_key.php" /opt/included && grep -qxF "$copy/src/Base/LoadGlobals.php" /opt/included \
+    && ok "the real main_node_key.php runs from the copy" \
+    || bad "the real main_node_key.php did not load LoadGlobals from the copy: $(tail -3 /opt/boot)"
+is "$(grep -vE '^(/opt/fog/lib/web/|/opt/prepend\.php$)' /opt/included)" "" "...and loads no file from anywhere else"
 rebuild
 
 # --- 4. what root refuses ----------------------------------------------------

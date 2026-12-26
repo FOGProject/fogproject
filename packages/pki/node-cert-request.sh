@@ -219,7 +219,10 @@ _fetchNodeCreds() {
     local errlog="${error_log:-/dev/null}"
     local script="${fogprogramdir%/}/lib/web/maintenance/node_creds.php"
     command -v php >/dev/null 2>&1 || return 1
-    [[ -f $script ]] || return 1
+    if [[ ! -f $script ]]; then
+        echo " * $script is missing. Run the installer again to build it."
+        return 1
+    fi
     php "$script" >>"$errlog" 2>&1
 }
 
