@@ -274,11 +274,14 @@ final class ImagingEngine
      * the FOG WinPE script, which finds its task by the MAC of a registered
      * host, as FOS does (#3029 U5). So a WIM task is created only when the
      * boot menu can boot it: a unicast deploy or capture of a registered
-     * host, with no firmware-first step. The WinPE script asks for the target
-     * disk itself (#3575), so a disk menu is no reason to refuse. The boot
-     * menu asks this too (BootMenuBase::_winpeTaskRefusal()), so a task
-     * stored by any path is refused at boot with the same text. A unicast
-     * deploy of an edition (#3571) asks about the image that holds its file
+     * host, with no firmware-first step. The one other WIM task is the plain
+     * Deploy of a computer with no host record: its boot token is in fog.ini,
+     * and the script trades it for the task (#3576, ADR 0044). The WinPE
+     * script asks for the target disk itself (#3575), so a disk menu is no
+     * reason to refuse. The boot menu asks this too
+     * (BootMenuBase::_winpeTaskRefusal()), so a task stored by any path is
+     * refused at boot with the same text. A unicast deploy of an edition
+     * (#3571) asks about the image that holds its file
      * (WimEdition::forTask()). An edition that reaches this rule is refused
      * with the text of WimEdition, after the text for a multicast. An image of
      * either engine that waits for data takes only a capture (#3690).
@@ -295,6 +298,9 @@ final class ImagingEngine
      *                                  that has the type passes its
      *                                  isCapture(), which knows a custom
      *                                  type too. null reads the type id.
+     * @param bool      $bootToken      A new task with no host that its boot
+     *                                  token authorizes (#3576). It counts
+     *                                  only for TaskType::DEPLOY.
      *
      * @return string An empty string when the task can be created
      */
@@ -304,7 +310,8 @@ final class ImagingEngine
         bool $multicast,
         bool $registeredHost,
         bool $firmwareFirst = false,
-        ?bool $capture = null
+        ?bool $capture = null,
+        bool $bootToken = false
     ): string {
         $capture = $capture ?? in_array($typeID, TaskType::CAPTURETASKS, true);
         if (!is_object($image) || self::WIM !== $image->get('engine')) {
@@ -319,7 +326,7 @@ final class ImagingEngine
         if (!in_array($typeID, self::WIM_TASKS, true)) {
             return _('WIM images support only deploy and capture tasks.');
         }
-        if (!$registeredHost) {
+        if (!$registeredHost && !($bootToken && TaskType::DEPLOY === $typeID)) {
             return _('A WIM task needs a registered host.');
         }
         if ($firmwareFirst) {
@@ -381,6 +388,7 @@ final class ImagingEngine
      *                                  first
      * @param bool|null $capture        Whether the task captures, null reads
      *                                  the type id
+     * @param bool      $bootToken      As taskRefusal()
      *
      * @return void
      */
@@ -390,7 +398,8 @@ final class ImagingEngine
         bool $multicast,
         bool $registeredHost,
         bool $firmwareFirst = false,
-        ?bool $capture = null
+        ?bool $capture = null,
+        bool $bootToken = false
     ): void {
         $reason = self::taskRefusal(
             $image,
@@ -398,7 +407,8 @@ final class ImagingEngine
             $multicast,
             $registeredHost,
             $firmwareFirst,
-            $capture
+            $capture,
+            $bootToken
         );
         if ('' !== $reason) {
             throw new \InvalidArgumentException($reason, 400);

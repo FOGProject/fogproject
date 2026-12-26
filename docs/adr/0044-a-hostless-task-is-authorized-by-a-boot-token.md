@@ -4,6 +4,48 @@
 
 accepted
 
+## Amended 2026-12-26 — a WIM deploy can be hostless too
+
+Until now a hostless Task was always a FOS task, and a WIM image needed a
+registered host. The FOG WinPE script got a host key before it got its Task,
+and a computer with no host record has no key. #3880 gave the script a way to
+use the boot token, and #3576 starts the deploy. A login or a boot PIN at the
+boot menu now makes a hostless Task for a WIM image, with the properties below.
+
+**Only the plain unicast deploy is allowed, and only when the Task is made.**
+`ImagingEngine::taskRefusal()` accepts the boot token in place of a registered
+host for a new Task of type Deploy. A computer with no host record still cannot
+capture a WIM image, join a multicast of one, run a debug deploy of one, or
+deploy one by its hardware model. An edit of a stored hostless Task cannot make
+it a WIM Task, and it cannot change the image of a WIM Task. The read token that
+the Task gave out would open the new image.
+
+**The token goes to WinPE in `fog.ini`, not on a kernel line.** WinPE has no
+kernel line that the script can read. iPXE posts the token to
+`service/winpe/config.php` with a `##params` list, and that file returns it as
+the last line of `fog.ini`. The token is in no URL, so it is in no access log.
+
+**Without a saved token the deploy is refused.** This is the opposite of the
+rule for FOS in the last paragraph of the decision. FOS has its image, storage
+and disk on the kernel line, so it images with no token. The script gets all of
+that from the Task, and the token is the only way to the Task. A boot with no
+token could only fail in WinPE, after a long start.
+
+**`service/winpe/taskinfo.php` trades the token for the Task while it is
+Queued.** The token and a MAC of the request must match, as on every FOS
+endpoint. The reply has the values of that one deploy and one read token for its
+image on its node. After the check-in the endpoint answers no more, so a boot
+token that leaks from a running deploy gets no read token.
+
+**The deploy starts on the main server.** A storage node writes nothing, and its
+operation `bootToken` refuses a WIM image. A node key can therefore not make
+such a Task.
+
+**The Task has the MAC of the card that booted.** A hostless FOS Task has the
+first MAC that the iPXE menu sent, or the MAC in the record of a pending host.
+WinPE does not send a card with no cable, so that MAC would not match when its
+card has none.
+
 ## Context
 
 Forum 18086 reported that a deploy to an unregistered host leaves no useful

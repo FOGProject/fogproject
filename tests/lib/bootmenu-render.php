@@ -68,6 +68,7 @@ if (!is_file($classFile)) {
     exit(2);
 }
 StubTask::$saveResult = empty($scenario['taskSaveFails']);
+\FOG\BootToken::$fails = !empty($scenario['bootTokenFails']);
 \FOG\StoragePaths::$roots = $scenario['storagePoolRoots'] ?? [];
 \FOG\StoragePaths::$pools = $scenario['capturePools'] ?? [];
 // #2959: the stub host is a FOG\Items\Host, so the `?Host` type hints of the
@@ -1045,6 +1046,10 @@ if ($falseTasking) {
     // FOG\BootToken; stub-buckets.php publishes it as
     // FOG\TaskHandling\BootToken.
     echo "\n#boottoken ", json_encode(\FOG\BootToken::$recorded), "\n";
+    // Only on request, so no golden changes (#3576).
+    if (!empty($scenario['printBootTokenTask'])) {
+        echo '#boottoken-task ', json_encode(\FOG\BootToken::$tasks), "\n";
+    }
 }
 
 /*
