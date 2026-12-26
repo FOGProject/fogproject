@@ -144,8 +144,10 @@ function wpgChild($case)
             'writes' => $writes,
             'session' => PHP_SESSION_ACTIVE === session_status(),
         ]) . "\n";
-        if (PHP_SESSION_ACTIVE === session_status()) {
-            session_destroy();
+        // The box closes its session, and session_destroy() needs an open one.
+        $sessionFile = session_save_path() . '/sess_' . session_id();
+        if (is_file($sessionFile)) {
+            unlink($sessionFile);
         }
     });
     if (PHP_SESSION_ACTIVE !== session_status()) {
@@ -433,6 +435,12 @@ $r = wpgRun('wimturnon', WPG_EDIT, 'POST', '_csrf=wpg-token&plan=' . rawurlencod
 $t->check(
     'winpe.edit without storagenode.edit: the button with no ID is 403 (' . json_encode($r) . ')',
     403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+
+$r = wpgRun('wimturnon', WPG_TURN_ON, 'POST', '_csrf=wpg-token&plan=' . rawurlencode('1:serveHttps'), 0, [], [], '');
+$t->check(
+    'both permissions: the button with no ID passes the gates (' . json_encode($r) . ')',
+    409 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
 );
 
 // --- the button "Turn on for WIM imaging" (#3670) ---------------------------------

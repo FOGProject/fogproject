@@ -367,8 +367,6 @@ class WinpeManagement extends FOGPage
                     . array_shift($entryIDs[$name]) . '">' . $text . '</a>';
             }
             if (WinpeMedia::menuEntryName($id) === $name) {
-                // ms-1 and not a space: the page output drops a space
-                // between two tags.
                 $text .= '<span class="badge text-bg-secondary ms-1">'
                     . _('Automatic') . '</span>';
             }

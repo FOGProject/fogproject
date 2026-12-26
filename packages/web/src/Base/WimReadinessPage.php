@@ -49,16 +49,15 @@ trait WimReadinessPage
      *
      * @param bool $forServer Whether the page shows the server and not one
      *                        object. The requests of the box then name no
-     *                        object, so they still work after the object that
-     *                        the page has selected is deleted.
+     *                        object: FOGPage answers 404 for id=0, and for a
+     *                        selected object that was deleted.
      *
      * @return void
      */
     protected function wimReadinessBox(bool $forServer = false): void
     {
-        $id = $forServer ? 0 : (int)$this->obj->get('id');
-        // No ID when there is no object: FOGPage answers id=0 with 404.
-        $url = '?node=' . $this->node . ($id > 0 ? '&id=' . $id : '') . '&sub=';
+        $url = '?node=' . $this->node
+            . ($forServer ? '' : '&id=' . (int)$this->obj->get('id')) . '&sub=';
         echo '<div class="card card-primary card-outline" id="wim-readiness" data-url="'
             . \Initiator::e($url . 'getWimReadiness') . '" data-send="'
             . \Initiator::e($url . 'wimturnon') . '" data-error="'
