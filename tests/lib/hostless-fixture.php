@@ -23,7 +23,7 @@ final class HostlessImageLockStatement extends \PDOStatement
         $this->fixture = $fixture;
     }
 
-    public function execute(?array $params = null): bool
+    public function execute($params = null): bool
     {
         return $this->fixture->execute();
     }
@@ -33,7 +33,7 @@ final class HostlessImageLockStatement extends \PDOStatement
         return $this->fixture->bindValue($param, $value, $type);
     }
 
-    public function fetchAll($mode = \PDO::FETCH_DEFAULT, ...$args): array
+    public function fetchAll($mode = \PDO::FETCH_BOTH, ...$args): array
     {
         return $this->fixture->fetchAll($mode);
     }
