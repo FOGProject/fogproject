@@ -9368,7 +9368,7 @@ renderStoragePoolExports() {
     done
     local uid gid
     uid=$(id -u "$SVC_user") && gid=$(id -g "$SVC_user") || return 1
-    printf '# Written by the FOG installer for additional storage pools.\n'
+    printf '# Written by the FOG installer for additional storage pools.\n' || return 1
     while IFS=$'\t' read -r id path; do
         [[ -n $id ]] || continue
         if ! _storagePoolPlanLineValid "$id" "$path"; then
@@ -9395,7 +9395,7 @@ renderStoragePoolExports() {
                 while [[ ${used[$fsid]+set} ]]; do ((fsid+=1)); done
                 used[$fsid]=1
             fi
-            printf '%s *(%s,anonuid=%s,anongid=%s,fsid=%s)\n' "$exportpath" "$opts" "$uid" "$gid" "$fsid"
+            printf '%s *(%s,anonuid=%s,anongid=%s,fsid=%s)\n' "$exportpath" "$opts" "$uid" "$gid" "$fsid" || return 1
             written[$exportpath]=1
         done
     done <<< "$plan"
@@ -9405,9 +9405,10 @@ renderStoragePoolExports() {
     # file of the installer, never from the plan.
     if [[ ${#storagePoolSkips[@]} -gt 0 ]]; then
         for path in "${!kept[@]}"; do
-            [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${kept[$path]}"
+            [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${kept[$path]}" || return 1
         done
     fi
+    return 0
 }
 
 # These fragments are included by the regular installer-generated vhost.

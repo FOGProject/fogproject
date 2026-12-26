@@ -264,6 +264,11 @@ is "$(grep -cF '/second\040pool/dev *(rw,' "$WORK/pools.exports")" 1 'dev is a w
 is "$(grep -cF 'fsid=3)' "$WORK/pools.exports")" 1 'new ID leaves the admin export ID alone'
 renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" > "$WORK/pools.exports.new"
 cmp -s "$WORK/pools.exports" "$WORK/pools.exports.new" && ok 'repeat provisioning preserves IDs' || bad 'repeat provisioning changed IDs'
+# A file that is cut short must not replace the old one, which has the IDs.
+for full in "$plan" ''; do
+    renderStoragePoolExports "$full" "$WORK/pools.exports" 2>/dev/null > /dev/full &&
+        bad "a failed write is not an error, plan '${full:0:3}'" || ok "a failed write is an error, plan '${full:0:3}'"
+done
 printf '"/second pool/dev" *(rw,fsid=12)\n' >> "$WORK/admin.exports"
 printf '%s\n' '/second\040pool/dev *(rw,fsid=12)' > "$WORK/escaped-admin.exports"
 for admin in admin escaped-admin; do

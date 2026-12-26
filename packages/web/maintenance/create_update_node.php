@@ -471,7 +471,9 @@ if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
                     $uuid = (string)$pool['snpFilesystemUUID'];
                     // The disk comes before the folder: a dead disk takes its
                     // folder with it, and the disk is what needs the repair.
-                    // So ask the nearest folder that is still there.
+                    // So ask the nearest folder that is still there. Through a
+                    // symbolic link that is another disk, and then the link is
+                    // what needs the repair.
                     $there = $path;
                     while ('/' !== $there && !is_dir($there)) {
                         $there = dirname($there);
@@ -480,8 +482,6 @@ if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
                     if ('' === $uuid) {
                         $code = 'uuid';
                     } elseif (realpath($there) === $there && StoragePaths::filesystemUuid($there) !== $uuid) {
-                        // Through a symbolic link this is another disk, and
-                        // the link is what needs the repair.
                         $code = 'mount';
                     } elseif (realpath($path) !== $path || realpath($path . '/dev') !== $path . '/dev'
                         || !is_dir($path . '/dev') || StoragePaths::filesystemUuid($path . '/dev') !== $uuid
