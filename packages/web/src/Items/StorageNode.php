@@ -932,9 +932,7 @@ class StorageNode extends FOGController
         if ((int)$node->get('id') !== $nodeID || $node->get('isExternal')) {
             return null;
         }
-        $host = (string)$node->get('ip');
-        $address = filter_var($host, FILTER_VALIDATE_IP) ? $host : gethostbyname($host);
-        if (!FosTlsPin::ownsAddress($address)) {
+        if (!FosTlsPin::ownsHost((string)$node->get('ip'))) {
             return null;
         }
         $roots = StoragePaths::imageListingRoots($nodeID, true);
