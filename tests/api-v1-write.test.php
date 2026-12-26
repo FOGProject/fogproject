@@ -158,6 +158,34 @@ foreach (['/fog/api/v1/image', '/fog/image'] as $uri) {
 $r = $run('PUT', '/fog/api/v1/image/1', ['engine' => 'wim', 'isEnabled' => true]);
 $t->check('an existing Partclone image cannot be relabeled through v1 PUT', 400 === $r['status'] && null === $imageWrite($r));
 
+// The boot entry cleanup of an image is 0, 1 or 2 (#3989).
+$clean = function ($r) {
+    return json_encode(json_decode($r['body'], true)['cleanBootEntries'] ?? null);
+};
+foreach (['0', '1', '2'] as $stored) {
+    $more = ['SNAP_V1_CLEANBOOT' => $stored];
+    $r = $run('GET', '/fog/api/v1/image/1', '', $more);
+    $t->check("v1 GET answers the number $stored (got " . $clean($r) . ')', $stored === $clean($r));
+    $r = $run('GET', '/fog/image/1', '', $more);
+    $t->check("unversioned GET answers the text $stored (got " . $clean($r) . ')', "\"$stored\"" === $clean($r));
+    foreach (['/fog/api/v1/image', '/fog/image'] as $uri) {
+        foreach ([(int)$stored, $stored] as $value) {
+            $r = $run('POST', $uri, $create + ['cleanBootEntries' => $value, 'isEnabled' => true]);
+            $got = $imageWrite($r)[':imageCleanBootEntries_insert'] ?? null;
+            $t->check("POST $uri stores " . json_encode($value) . ' (got ' . json_encode($got) . ')', $stored === (string)$got);
+        }
+    }
+}
+foreach (['/fog/api/v1/image', '/fog/image'] as $uri) {
+    foreach ([3, -1, 1.5, '2abc', '', null, true, false] as $bad) {
+        $label = json_encode($bad);
+        $r = $run('POST', $uri, $create + ['cleanBootEntries' => $bad, 'isEnabled' => true]);
+        $t->check("POST $uri refuses $label (got {$r['status']})", 400 === $r['status'] && null === $imageWrite($r));
+        $r = $run('PUT', "$uri/1", ['cleanBootEntries' => $bad, 'isEnabled' => false]);
+        $t->check("PUT $uri/1 refuses $label (got {$r['status']})", 400 === $r['status'] && null === $imageWrite($r));
+    }
+}
+
 $r = $run('POST', '/fog/api/v1/image', $create + ['deployed' => '2026-12-12 14:03:00']);
 $t->check("v1 POST with a naive datetime is 422 (got {$r['status']})", 422 === $r['status']);
 $t->check('... validation.invalid naming deployed', 'validation.invalid' === $code($r) && 'deployed' === $field($r));

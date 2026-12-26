@@ -56,6 +56,15 @@ $t->check('v1: a tinyint(1) column is boolean', 'boolean' === ($vp['type'] ?? ''
 $t->check('v1: a boolean default is false, not "0"', false === ($vp['default'] ?? null));
 $t->check('unversioned: a tinyint(1) column stays integer', 'integer' === ($op['type'] ?? ''));
 
+// The boot entry cleanup has three values, so it is no boolean (#3989).
+foreach (['v1' => $v1, 'unversioned' => $old] as $version => $doc) {
+    $cleanup = $doc['components']['schemas']['Image']['properties']['cleanBootEntries'];
+    $t->check(
+        "$version: cleanBootEntries is the integer 0, 1 or 2 (got " . json_encode($cleanup) . ')',
+        'integer' === ($cleanup['type'] ?? '') && [0, 1, 2] === ($cleanup['enum'] ?? null)
+    );
+}
+
 // A schema accepts null in either spelling: 3.0 `nullable: true`, or the
 // 3.1 type array that holds 'null'. The v1 document is 3.1, the unversioned
 // one 3.0, and a check that reads either asks through this.

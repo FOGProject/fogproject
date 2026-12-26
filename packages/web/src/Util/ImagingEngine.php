@@ -45,6 +45,11 @@ final class ImagingEngine
     const WIM_COMPRESS_LEVELS = ['none', 'fast', 'max'];
     const WIM_COMPRESS_DEFAULT = 'max';
     /**
+     * Image::$cleanBootEntries (#3989): 0 is off, 1 removes dead UEFI boot
+     * entries, 2 also those of known systems on no connected disk.
+     */
+    const CLEAN_BOOT_ENTRIES = [0, 1, 2];
+    /**
      * The task types that a WIM image can run (taskRefusal()).
      */
     const WIM_TASKS = [TaskType::DEPLOY, TaskType::DEPLOY_NO_SNAPINS, TaskType::CAPTURE];
@@ -120,6 +125,25 @@ final class ImagingEngine
         if (!in_array($level, self::WIM_COMPRESS_LEVELS, true)) {
             throw new \InvalidArgumentException(
                 _('WIM compression must be none, fast or max.'),
+                400
+            );
+        }
+    }
+
+    /**
+     * Validate an explicitly supplied boot entry cleanup (#3989). The API
+     * sends a number, a CSV file sends text.
+     *
+     * @param mixed $value The supplied value
+     *
+     * @return void
+     */
+    public static function assertCleanBootEntries($value): void
+    {
+        $texts = array_map('strval', self::CLEAN_BOOT_ENTRIES);
+        if (!in_array($value, array_merge(self::CLEAN_BOOT_ENTRIES, $texts), true)) {
+            throw new \InvalidArgumentException(
+                _('The boot entry cleanup must be 0, 1 or 2.'),
                 400
             );
         }

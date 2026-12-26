@@ -3553,6 +3553,7 @@ class OpenAPI extends FOGBase
                         . 'partclone image ignores it.'
                 ],
                 'cleanbootentries' => [
+                    'enum' => ImagingEngine::CLEAN_BOOT_ENTRIES,
                     'description' => 'UEFI boot entry cleanup after a full '
                         . 'deploy. 0 is off (the default). 1 removes entries '
                         . 'whose partition this deploy removed or whose boot '
