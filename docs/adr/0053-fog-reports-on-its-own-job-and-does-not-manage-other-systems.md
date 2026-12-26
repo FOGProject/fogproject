@@ -4,6 +4,31 @@
 
 accepted, 2026-12-10
 
+## Amended 2026-12-25 — a root command on the server is inside the line
+
+#3808 asks for a way to share a folder of a storage node, for example one that
+Storage Sync copies, with Windows and Linux clients. `bin/fog-share.sh` does
+that. It adds and removes SMB and NFS shares. They are read-only, except an SMB
+share that root makes writable for named users with `--writable` (#3831).
+
+- **A root helper that the administrator runs on the server is inside the
+  line.** The installer already writes FOG's own NFS exports. The helper keeps
+  the same limits: it writes only files of its own and one marked include line
+  in `smb.conf`. It installs no package, makes no Samba account, and does not
+  change the firewall or SELinux.
+- **A web page that changes a system service is still outside the line.** It
+  needs a root helper that the web server can start, which is the attack
+  surface that this record names. A contributed page is judged by
+  [ADR 0036](0036-the-web-tier-changes-pki-through-a-fixed-verb-set.md): the
+  web tier names a fixed verb and an allowlisted token, never a path. This
+  helper takes a path, so the web server must never get to run it as it is.
+- **A web page may record a wish for a share that root marked** (#3818,
+  [ADR 0068](0068-the-main-server-asks-a-node-to-switch-a-share-that-root-marked.md)).
+  Root marks a share on the node with `--web`. The storage node page then
+  records "on" or "off" for it, and nothing else. The node's own root service
+  reads the wish and acts on it. The web server still runs nothing, so the
+  point above holds.
+
 ## Context
 
 FOG is a network imaging system. A host boots over PXE, FOS captures or

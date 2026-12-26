@@ -22,7 +22,10 @@
  *    with winpe.view alone the reads answer and every write is 403; the
  *    create form needs winpe.create; a delete needs winpe.delete; mass
  *    delete is refused for a holder of winpe.delete (it would skip the
- *    folder removal).
+ *    folder removal);
+ *  - the button "Turn on for WIM imaging" (#3670) needs winpe.edit AND
+ *    storagenode.edit AND the CSRF token, and a GET of it is 405. The box
+ *    needs winpe.view. tests/wim-readiness-button-db.test.php holds the rest.
  *
  * DB-free. Needs php-cgi.
  *
@@ -39,6 +42,7 @@ const WPG_VIEW = 53;
 const WPG_CREATE = 54;
 const WPG_EDIT = 55;
 const WPG_DELETE = 56;
+const WPG_TURN_ON = 57;
 
 /**
  * Child: one case, `<sub>:<user>:<method>`.
@@ -73,6 +77,7 @@ function wpgChild($case)
         WPG_CREATE => ['winpe.view', 'winpe.create'],
         WPG_EDIT => ['winpe.view', 'winpe.edit'],
         WPG_DELETE => ['winpe.view', 'winpe.delete'],
+        WPG_TURN_ON => ['winpe.view', 'winpe.edit', 'storagenode.view', 'storagenode.edit'],
     ]);
     if ('edit' === $sub && $isPost) {
         $GLOBALS['tab'] = 'winpe-general';
@@ -100,7 +105,7 @@ function wpgChild($case)
         $writes = [];
         foreach (array_merge($db->log, $db->pdo->log) as $sql) {
             if (preg_match(
-                '/^\s*(INSERT INTO|UPDATE|DELETE(?: \w+)? FROM|DELETE|REPLACE INTO)\s+`winpeMedia`/i',
+                '/^\s*(INSERT INTO|UPDATE|DELETE(?: \w+)? FROM|DELETE|REPLACE INTO)\s+`(winpeMedia|nfsGroupMembers)`/i',
                 $sql
             )) {
                 $writes[] = preg_replace('/\s+/', ' ', substr($sql, 0, 100));
@@ -127,14 +132,15 @@ if (isset($_GET['case'])) {
  * @param string $sub    the sub
  * @param int    $user   the user id
  * @param string $method GET or POST
+ * @param string $body   the body of a POST
  *
  * @return array code, body, writes
  */
-function wpgRun($sub, $user, $method = 'POST')
+function wpgRun($sub, $user, $method = 'POST', $body = '_csrf=wpg-token')
 {
     $case = "$sub:$user:$method";
     $get = 'GET' === $method;
-    $raw = $get ? '' : '_csrf=wpg-token';
+    $raw = $get ? '' : $body;
     $env = [
         'REDIRECT_STATUS' => '200',
         'SCRIPT_FILENAME' => __FILE__,
@@ -238,8 +244,8 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     exit(0);
 }
 
-$reads = ['', 'list', 'getWinpeList', 'edit', 'add'];
-$writes = ['add', 'edit', 'delete', 'deletemulti'];
+$reads = ['', 'list', 'getWinpeList', 'edit', 'add', 'getWimReadiness'];
+$writes = ['add', 'edit', 'delete', 'deletemulti', 'wimturnon'];
 
 foreach ([WPG_NONE => 'no permission', WPG_NEIGHBORS => 'host, ipxe, hardwaremodel and snapin rights'] as $user => $who) {
     foreach ($reads as $sub) {
@@ -300,6 +306,35 @@ foreach (['add', 'edit'] as $sub) {
 $r = wpgRun('deletemulti', WPG_DELETE, 'POST');
 $t->check(
     "delete: POST 'deletemulti' is refused and writes nothing (" . json_encode($r) . ')',
+    405 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+
+// --- the button "Turn on for WIM imaging" (#3670) ---------------------------------
+$plan = '&plan=' . rawurlencode('1:serveHttps');
+$r = wpgRun('getWimReadiness', WPG_VIEW, 'GET');
+$t->check('view alone: the box answers (' . json_encode($r) . ')', 200 === ($r['code'] ?? 0));
+$r = wpgRun('wimturnon', WPG_EDIT, 'POST', '_csrf=wpg-token' . $plan);
+$t->check(
+    'winpe.edit without storagenode.edit: the button is 403 and writes nothing (' . json_encode($r) . ')',
+    403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+// The control: with both permissions and the token the request passes every
+// gate. The stand-in database has no storage node, so the plan is out of date.
+$r = wpgRun('wimturnon', WPG_TURN_ON, 'POST', '_csrf=wpg-token' . $plan);
+$t->check(
+    'both permissions and the token: the button passes the gates (' . json_encode($r) . ')',
+    409 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+foreach (['no token' => '', 'a wrong token' => '_csrf=other'] as $what => $token) {
+    $r = wpgRun('wimturnon', WPG_TURN_ON, 'POST', $token . $plan);
+    $t->check(
+        "both permissions and $what: the button is 403 and writes nothing (" . json_encode($r) . ')',
+        403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+    );
+}
+$r = wpgRun('wimturnon', WPG_TURN_ON, 'GET');
+$t->check(
+    'a GET of the button is 405 and writes nothing (' . json_encode($r) . ')',
     405 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
 );
 

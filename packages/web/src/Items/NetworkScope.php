@@ -55,6 +55,8 @@ class NetworkScope extends FOGController
         'vlan' => 'nsVLAN',
         'kind' => 'nsKind',
         'interface' => 'nsInterface',
+        // NULL in network and prefix: a site with no network, which hosts are
+        // pinned to by hand (#3688).
         'network' => 'nsNetwork',
         'prefix' => 'nsPrefix',
         'rangeStart' => 'nsRangeStart',
@@ -92,8 +94,6 @@ class NetworkScope extends FOGController
     protected $databaseFieldsRequired = [
         'name',
         'kind',
-        'network',
-        'prefix',
         'rangeStart',
         'rangeEnd',
         'createdAt'

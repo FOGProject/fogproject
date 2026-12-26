@@ -199,6 +199,19 @@ class FogFakePdo
     }
 
     /**
+     * Writes a column that a SELECT computes as the plain column that it
+     * answers: IF(...) AS `a` becomes `a` (the image of a task, #3571).
+     *
+     * @param string $sql the statement
+     *
+     * @return string
+     */
+    public static function plainColumns($sql)
+    {
+        return (string)preg_replace('/\bIF\([^()]*\) AS (`\w+`)/', '$1', (string)$sql);
+    }
+
+    /**
      * The backticked column names a SELECT asks for.
      *
      * @param string $sql the statement
@@ -207,6 +220,7 @@ class FogFakePdo
      */
     public static function selectedColumns($sql)
     {
+        $sql = self::plainColumns($sql);
         if (!preg_match('/SELECT (.+?) FROM/is', $sql, $m)) {
             return [];
         }
@@ -242,12 +256,17 @@ class FogFakePdo
                 ? $n
                 : $col . '-' . $n;
         }
+        // A marker is a state that FOG does not know, so every image would
+        // refuse a new path (#3643). 0 is what a stored row has.
+        if (isset($row['imageDataState'])) {
+            $row['imageDataState'] = 0;
+        }
         return $row;
     }
 }
 
 /**
- * The ids a bulk update asks its rows for (Route::_joinRows()), or null when
+ * The ids a bulk update asks its rows for (RouteJoining::_joinRows()), or null when
  * the statement is not that query. A responder answers one [column => id] row
  * for each id its fixture holds. It must test this before any other branch:
  * the query's site clause names the site tables too.
@@ -332,6 +351,9 @@ class FogFakeDb
     /** @var FogFakePdo */
     public $pdo;
 
+    /** @var \PDO|null Raw connection for code whose contract requires PDO. */
+    public $rawConnection = null;
+
     /**
      * @var callable|null fn(string $sql, array $params): array|null
      *                    Return null to fall through to the defaults.
@@ -347,7 +369,7 @@ class FogFakeDb
 
     public function link()
     {
-        return $this->pdo;
+        return $this->rawConnection ?? $this->pdo;
     }
 
     public function query($sql, $a = [], $params = [])

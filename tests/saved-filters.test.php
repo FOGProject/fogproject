@@ -24,11 +24,13 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $web = $root . '/packages/web';
 
 $manager = file_get_contents($web . '/src/Managers/SavedFilterManager.php');
-$route = file_get_contents($web . '/src/Router/Route.php');
+$route = fogRouteSource();
 $authz = file_get_contents($web . '/src/Auth/Authorization.php');
 $js = file_get_contents($web . '/management/js/fog/fog.filters.js');
 $common = file_get_contents($web . '/management/js/fog/fog.common.js');
@@ -170,7 +172,7 @@ if ('' === $store) {
 
 $gate = sf_body($route, '_mayManageGlobalFilters');
 if ('' === $gate) {
-    $fails[] = 'Route::_mayManageGlobalFilters() not found';
+    $fails[] = 'RoutePreferences::_mayManageGlobalFilters() not found';
 } elseif (false === strpos($gate, "Authorization::can('savedfilter.'")) {
     $fails[] = '_mayManageGlobalFilters() no longer consults Authorization';
 }

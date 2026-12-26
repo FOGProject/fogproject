@@ -45,7 +45,7 @@ with no host.** The Task has these properties:
   start also means `maxClients` now applies to unregistered deploys. That is a
   visible change.
 - A pending host is treated as an unregistered host. It gets the same hostless
-  Task and `capone=1`.
+  Task and `hostless=1` (named `capone=1` until 1.9, #3584).
 
 **The raw token is `bin2hex(random_bytes(32))`: 64 hex characters.** The
 server stores only the hash. It puts the raw token on the kernel line as
@@ -61,6 +61,8 @@ check-in, progress, completion, error, and blame. When a request carries a
   request.
 - It uses that Task if it finds one. The host in the request is a new, invalid
   `Host`.
+- Else it looks for the firmware Task of a temporary host, with the same token
+  and MAC, and that host stays the host of the request.
 - It refuses the request, with the answer for "no active task", if the
   `fogtoken` is a token (64 hex characters) and that lookup finds no Task or
   fails. The deploy of the token can have ended (#3877). Its Task can also be
@@ -69,9 +71,9 @@ check-in, progress, completion, error, and blame. When a request carries a
   act on the Task of its host.
 - It runs the normal host flow, unchanged, if the `fogtoken` is not a token.
 
-A registered host sends no token in a normal deploy. `falseTasking()` is the one
-place that writes `fogtoken=` on a kernel line, and it runs only for an
-unregistered or a pending host. A computer that is registered or approved while
+A registered host sends no token. Only a deploy of an unregistered or a pending
+host (`falseTasking()`) and the firmware Task of a temporary host write
+`fogtoken=` on a kernel line. A computer that is registered or approved while
 its hostless deploy runs still reports to that deploy: the lookup of an active
 Task comes first.
 

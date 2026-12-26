@@ -308,7 +308,7 @@ $t->check(
 
 // Invariant 6, as a position: the union has to run before the diff it
 // protects against, not merely exist somewhere in save().
-$save = codeOnly(bodyOf('FOG\\Items\\Host', 'save'));
+$save = codeOnly(bodyOf('FOG\\Items\\Host', '_saveRegistered'));
 $unionAt = strpos($save, "statedModuleIDs(\$this->get('id'), 0)");
 $assocAt = strpos($save, "assocSetter('Module', 'module')");
 $t->check('save() reads the OFF rows', false !== $unionAt);

@@ -56,6 +56,10 @@ use FOG\Util\ImageIntegrity;
  *
  *  - verify{due,repairing}: the mark of an image on a node T whose files the
  *    replicator changes (target rule, the item is the image).
+ *  - verify{refused,unrefused}: why the replicator does not copy an image to a
+ *    node T, and that nothing stops it any more (the same rule, #3834). The
+ *    node sends a code of Image::refusalText(), and the text is made here. A
+ *    confirmed copy keeps its row, and so does one that a check found bad.
  *  - verify{record,scheduled,demote,clearRequested}: what a node read from its
  *    own files, so nodes of N only.
  *  - hashStore(rows): fileHashes rows of a node T (target rule with no item).
@@ -106,6 +110,11 @@ use FOG\Util\ImageIntegrity;
  *    value the menu puts on the kernel line; the main server keeps sha256.
  *    The product key change of the menu is not an operation: it needs an
  *    account that only the main server can check.
+ *  - shares(shares): the full list of the shares that root marked on the
+ *    machine of the key (#3818, ADR 0068). It names no node: the rows are
+ *    those of the records that the key is bound to. NodeShares::parse()
+ *    checks the list, of at most 100 shares. The answer carries `wishes`,
+ *    what an administrator asked for: name, on or off, and the rev.
  *
  * Each operation checks its fields. A field it does not know is refused.
  *
@@ -169,6 +178,12 @@ class NodeReportOps extends FOGBase
                 return self::_mcEnd($op, $nodes, false);
             case 'mcComplete':
                 return self::_mcEnd($op, $nodes, true);
+            case 'snapinTransferCheck':
+                $token = $op['token'] ?? null;
+                if (!self::_only($op, ['op', 'token']) || !is_string($token)) {
+                    return self::no();
+                }
+                return self::yes(false, ['grant' => SnapinTransfer::check($token, array_map('intval', $nodes))]);
             case 'transferCheck':
                 return self::_transferCheck($op, $nodes);
             case 'nodeCreds':
@@ -190,8 +205,28 @@ class NodeReportOps extends FOGBase
                 return self::_hostIdentity($op);
             case 'bootToken':
                 return self::_bootToken($op, $nodes);
+            case 'shares':
+                return self::_shares($op, $nodes);
         }
         return null;
+    }
+
+    /**
+     * Operation shares: NodeShares::store() for the machine of the key. A
+     * request can name fewer records than the key is bound to, but the home
+     * record is the lowest of them all.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _shares(array $op, array $nodes): array
+    {
+        $wishes = self::_only($op, ['op', 'shares'])
+            ? NodeShares::store(NodeIdentity::sameKey($nodes), $op['shares'] ?? null)
+            : null;
+        return null === $wishes ? self::no() : self::yes(true, ['wishes' => $wishes]);
     }
 
     /**
@@ -901,10 +936,11 @@ class NodeReportOps extends FOGBase
         }
         $image = self::int($op['image'] ?? null, 1);
         $node = self::int($op['node'] ?? null, 1);
-        // The replicator marks a copy it changes on another node. Every other
-        // kind is what a node read from its own files.
+        // The replicator marks a copy it changes, or may not change, on
+        // another node. Every other kind is what a node read from its own
+        // files.
         if (null === $image || null === $node
-            || !(in_array($kind, ['due', 'repairing'], true)
+            || !(in_array($kind, ['due', 'repairing', 'refused', 'unrefused'], true)
                 ? self::_mayTarget($nodes, $node, 'image', $image)
                 : in_array($node, $nodes, true))
         ) {
@@ -949,6 +985,21 @@ class NodeReportOps extends FOGBase
                     return self::no();
                 }
                 return self::_wrote($manager->markDue($image, $node));
+            case 'refused':
+                // A code, never a text: every viewer of the image reads it.
+                // markRefused() leaves a confirmed copy alone.
+                $reason = $op['reason'] ?? null;
+                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'reason'])
+                    || !is_string($reason) || null === Image::refusalText($reason, '')
+                ) {
+                    return self::no();
+                }
+                return self::_wrote($manager->markRefused($image, $node, $reason));
+            case 'unrefused':
+                if (!self::_only($op, ['op', 'kind', 'image', 'node'])) {
+                    return self::no();
+                }
+                return self::_wrote($manager->clearRefused($image, $node));
             case 'repairing':
                 $generation = $op['generation'] ?? null;
                 $generation = null === $generation ? null : self::int($generation);

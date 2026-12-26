@@ -105,6 +105,8 @@ class MenuPinSession extends MulticastSession
     public $open = true;
     /** @var int */
     public $shut = 0;
+    /** @var int|string the archived generation, '' for Current */
+    public $generation = '';
 
     public function isValid()
     {
@@ -122,6 +124,7 @@ class MenuPinSession extends MulticastSession
             'name' => $this->sessName,
             'stateID' => 1,
             'shutdown' => $this->shut,
+            'archiveGeneration' => $this->generation,
             'id' => 12
         ];
         return $map[$key] ?? '';
@@ -276,7 +279,8 @@ class MenuPinDeployHost extends Host
         $imageID = 0,
         $taskImageID = 0,
         $diskSelect = false,
-        $firmwareFirst = false
+        $firmwareFirst = false,
+        ?int $archiveGeneration = null
     ) {
         $this->calls[] = func_get_args();
         if ('' !== $this->throws) {
@@ -302,6 +306,8 @@ class MenuPinMenu extends IpxeBootMenu
 {
     /** @var array */
     public $joins = [];
+    /** @var bool whether multijoin() answers that the machine joined */
+    public $joined = true;
     /** @var MenuPinUser */
     public $requester;
     /** @var MenuPinSession */
@@ -314,6 +320,7 @@ class MenuPinMenu extends IpxeBootMenu
     public function multijoin($msid, $username = null, $userID = null)
     {
         $this->joins[] = [$msid, $username, $userID];
+        return $this->joined;
     }
 
     public function falseTasking(
@@ -323,6 +330,7 @@ class MenuPinMenu extends IpxeBootMenu
         $askDisk = true
     ) {
         $this->falseCalls[] = [$mc, $Image, $username, $askDisk];
+        return true;
     }
 
     protected function _pinParties(array $row)
@@ -425,6 +433,10 @@ $world = new MenuPinWorld();
 $db->responder = function ($sql, $p) use ($world) {
     $p = (array)$p;
     if (false !== strpos($sql, 'INSERT INTO `auditLog`')) {
+        // With an id it is an update of the row just written.
+        if (isset($p[':alID_insert'])) {
+            array_pop($world->audit);
+        }
         $world->audit[] = $p;
         return [];
     }
@@ -721,6 +733,30 @@ $t->check(
     && in_array('boot-pin', $used[0], true)
     && rowHas($used[0], 'aa:bb:cc:dd:ee:02')
 );
+// The join itself can still refuse, for example an archived session of
+// another image than the host's.
+$world->setField('audit', []);
+$menu = newMenu();
+$menu->joined = false;
+postPin(['bootpin' => '424242', 'sessionPinConfirm' => 1], $menu, '10.0.0.7');
+$t->check(
+    'a refused join writes no second row (its outcome: archived-multicast-form-post-db)',
+    1 === count($menu->joins) && 0 === count(auditRows('bootpin.rejected'))
+    && 1 === count(auditRows('bootpin.used'))
+);
+$world->setField('audit', []);
+$menu = newMenu();
+postPin(['bootpin' => '424242', 'sessionPinConfirm' => 1], $menu, '10.0.0.7');
+$t->check('and the PIN still works for the next host', 1 === count($menu->joins) && 1 === count(auditRows('bootpin.used')));
+
+// An archived session: the technician reads which generation the PIN opens.
+$menu = newMenu();
+$menu->session->generation = 0;
+$out = postPin(['bootpin' => '424242', 'sessionPinJoin' => 1], $menu, '10.0.0.7');
+$t->check(
+    'the confirm names the generation of an archived session',
+    in_array('item --gap Image: win11 base (v2), archived generation 0', explode("\n", $out), true)
+);
 
 // ---------------------------------------------------------------------------
 // Use-time refusals after the hash matched: plain, and not counted.
@@ -967,6 +1003,14 @@ $t->check(
     && false === strpos($out, "bad\necho pwned")
     && false === strpos($out, '${x}')
     && false === strpos($out, '&& boot')
+);
+$deployHost->forget();
+$deployHost->throws = "SQLSTATE[42S22]: Unknown column 'fixture'";
+$out = postImagePin(['imagePinConfirm' => 1], newMenu(), '10.0.1.8');
+$deployHost->throws = '';
+$t->check(
+    'a database error does not reach the screen',
+    false === strpos($out, 'SQLSTATE') && false !== strpos($out, "\necho The server could not create the task.")
 );
 // ...and the technician still reads the whole message: a real refusal is
 // longer than a name and carries colons and translated letters.
@@ -1370,6 +1414,175 @@ $deployHost->pending = false;
 $t->check(
     'registered host out of scope: refused',
     true === $hostCheck->invoke(newMenu(), 5)
+);
+
+/**
+ * The archive rows visible to the authenticated image-PIN flow.
+ */
+class MenuPinArchivePdo extends FogFakePdo
+{
+    /** @var bool */
+    public $archiveAvailable = true;
+    /** @var bool */
+    public $manifestAvailable = true;
+
+    public function prepare($sql)
+    {
+        if (0 === strpos($sql, 'SELECT `iaGeneration`,')) {
+            // Generation 0, no recorded settings, the engine of the image.
+            return new FogFakeStatement([[0, null, 'partclone']]);
+        }
+        if (0 === strpos($sql, 'SELECT `iaID`, `iaGeneration`,')) {
+            return new FogFakeStatement([[
+                'iaID' => 6, 'iaGeneration' => 0, 'iaNodeID' => 2,
+                'iaState' => 'archived', 'iaBytes' => 1024, 'iaCreated' => '2026-12-01',
+                'iaProtected' => 0, 'iaLabel' => "Pinned\ngoto injected",
+            ]]);
+        }
+        if (0 === strpos($sql, 'SELECT COUNT(*) AS `n`')) {
+            return new class extends FogFakeStatement {
+                public function __construct()
+                {
+                    parent::__construct([]);
+                }
+
+                public function fetch($mode = null): array
+                {
+                    return ['n' => 1, 'bytes' => 1024];
+                }
+            };
+        }
+        if (0 === strpos($sql, 'SELECT `iaNodeID` FROM `imageArchive`')) {
+            return new FogFakeStatement($this->archiveAvailable ? [2] : []);
+        }
+        if (0 === strpos($sql, 'SELECT 1 FROM `imageManifestFiles`')) {
+            return new FogFakeStatement($this->manifestAvailable ? [[1]] : []);
+        }
+        return parent::prepare($sql);
+    }
+}
+
+$t->check(
+    'the settings page draws the archive setting as a checkbox',
+    false !== strpos(
+        (string)file_get_contents(__DIR__ . '/../packages/web/src/Pages/FOGConfigurationPage.php'),
+        "'FOG_PXE_ARCHIVE_DEPLOY' => true"
+    )
+);
+$hooks->hiddenHosts = [];
+$archivePdo = new MenuPinArchivePdo();
+$db->pdo = $archivePdo;
+$archivedPin = ['bootpin' => '818181', 'imagePinDeploy' => 1];
+$archivedPost = $archivedPin + ['imagePinConfirm' => 1, 'archiveGeneration' => '0'];
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_settingsCache',
+    ['FOG_PXE_ARCHIVE_DEPLOY' => ['value' => '0', 'ts' => time()]]
+);
+$deployHost->forget();
+$out = postPin($archivedPost, newMenu(), '10.0.5.1');
+$t->check(
+    'the disabled setting refuses a direct submit instead of deploying Current',
+    0 === count($deployHost->calls) && false !== strpos($out, 'deployment from PXE is disabled')
+);
+
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_settingsCache',
+    ['FOG_PXE_ARCHIVE_DEPLOY' => ['value' => '1', 'ts' => time()]]
+);
+$deployHost->forget();
+$out = postPin($archivedPin, newMenu(), '10.0.5.2');
+$t->check(
+    'an authorized interactive PIN offers generation zero with Current selected',
+    0 === count($deployHost->calls)
+    && false !== strpos($out, 'choose --default current archiveGeneration')
+    && false !== strpos($out, 'item 0 Generation 0 - 2026-12-01 - 1,024 bytes')
+    && false !== strpos($out, 'settings not recorded')
+    && false === strpos($out, "\ngoto injected")
+);
+$out = postPin($archivedPin + ['extraargs' => 'shutdown=1'], newMenu(), '10.0.5.10');
+$t->check(
+    'the generation menu passes the shutdown of the menu item on',
+    false !== strpos($out, 'param extraargs "shutdown=1"') && false !== strpos($out, 'After the deploy: Shutdown')
+);
+$moved = newMenu();
+$location = new \ReflectionProperty(IpxeBootMenu::class, '_hookMovedWeb');
+$location->setAccessible(true);
+$location->setValue($moved, true);
+$out = postPin($archivedPin, $moved, '10.0.5.9');
+$t->check(
+    'the archive PIN form posts the generation and PIN to the main server despite a location hook',
+    false !== strpos($out, 'param bootpin ${bootpin}')
+    && false !== strpos($out, 'param archiveGeneration ${archiveGeneration}')
+    && false !== strpos($out, ":bootlogin\n" . 'chain -ar ${boot-url}/service/ipxe/boot.php##params')
+    && false === strpos($out, 'chain -ar http://fog.test/fog/ipxe/boot.php##params')
+);
+$out = postPin($archivedPost, newMenu(), '10.0.5.3');
+$t->check(
+    'an authenticated selection queues the exact generation and the PIN image',
+    1 === count($deployHost->calls) && 0 === ($deployHost->calls[0][20] ?? null)
+    && 21 === ($deployHost->calls[0][17] ?? null)
+    && [] === $deployHost->writes
+);
+
+foreach (['', '-1', '00', '1e3', '9999999999999999999999999999', ['0']] as $invalid) {
+    $deployHost->forget();
+    $out = postPin(
+        array_replace($archivedPost, ['archiveGeneration' => $invalid]),
+        newMenu(),
+        '10.0.5.4'
+    );
+    $t->check(
+        'a malformed choice refuses the deploy',
+        0 === count($deployHost->calls) && false !== strpos($out, 'selected archive generation is unavailable')
+    );
+}
+
+$deployHost->forget();
+$out = postPin(array_replace($archivedPost, ['bootpin' => '747474']), newMenu(), '10.0.5.5');
+$t->check(
+    'an unattended PIN cannot submit an archived generation',
+    0 === count($deployHost->calls) && false !== strpos($out, 'unattended PIN deploys the current image')
+);
+
+$archivePdo->archiveAvailable = false;
+$deployHost->forget();
+$out = postPin($archivedPost, newMenu(), '10.0.5.6');
+$t->check(
+    'an archive that is no longer available refuses the deploy',
+    0 === count($deployHost->calls) && false !== strpos($out, 'selected archive generation is unavailable')
+);
+
+$archivePdo->archiveAvailable = true;
+$archivePdo->manifestAvailable = false;
+$deployHost->forget();
+$out = postPin($archivedPost, newMenu(), '10.0.5.7');
+$t->check(
+    'a missing capture manifest refuses the deploy',
+    0 === count($deployHost->calls) && false !== strpos($out, 'selected archive generation is unavailable')
+);
+
+$deployHost->forget();
+$out = postPin(array_replace($archivedPost, ['archiveGeneration' => 'current']), newMenu(), '10.0.5.8');
+$t->check(
+    'explicit Current survives a missing archive manifest',
+    1 === count($deployHost->calls) && null === ($deployHost->calls[0][20] ?? null)
+    && 21 === ($deployHost->calls[0][17] ?? null)
+);
+
+$hooks->hidden = [21];
+$deployHost->forget();
+$_POST = ['archiveGeneration' => '0'];
+$_GET = [];
+$select = new \ReflectionMethod(IpxeBootMenu::class, '_selectPxeDeploy');
+$select->setAccessible(true);
+ob_start();
+$select->invoke(newMenu(), 21, 5);
+$out = (string)ob_get_clean();
+$t->check(
+    'the logged-in Deploy Image entry rechecks image scope on archive submission',
+    0 === count($deployHost->calls) && false !== strpos($out, 'not in a site this account manages')
 );
 
 $t->finish();
