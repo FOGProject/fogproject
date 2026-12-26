@@ -13527,6 +13527,10 @@ msgid "No file was uploaded over HTTPS; the previous image is kept"
 msgstr "Es wurde keine Datei per HTTPS hochgeladen. Das bisherige Image bleibt erhalten"
 
 #, fuzzy
+msgid "No file was uploaded."
+msgstr "Keine Datei wurde hochgeladen"
+
+#, fuzzy
 msgid "No files in the boot directory."
 msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 
@@ -21176,6 +21180,10 @@ msgstr "der ja leer ist,"
 #, fuzzy
 msgid "The alias is longer than 250 characters."
 msgstr "konnte nicht gespeichert werden"
+
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, php-format
 msgid "The allowed networks list is longer than %d characters."

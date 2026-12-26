@@ -13850,6 +13850,10 @@ msgid "No file was uploaded over HTTPS; the previous image is kept"
 msgstr ""
 
 #, fuzzy
+msgid "No file was uploaded."
+msgstr "没有文件被上传"
+
+#, fuzzy
 msgid "No files in the boot directory."
 msgstr "无法创建管理单元工作"
 
@@ -21699,6 +21703,10 @@ msgstr "任务类型无效"
 #, fuzzy
 msgid "The alias is longer than 250 characters."
 msgstr "未能保存"
+
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "无法读取临时文件"
 
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
