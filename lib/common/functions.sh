@@ -4385,9 +4385,19 @@ installFOGServices() {
     # A parent outside it (servicelogs=/var/log/fog) belongs to the host, and
     # its mode is the admin's choice, so it is left alone.
     chmod a+x "$fogprogramdir" "$servicelogs" >>$error_log 2>&1 || permrc=1
+    # Only root may add or rename a file in $servicelogs itself. Who can do
+    # that can put a symlink there, so a root daemon writes no log in a
+    # directory that another account owns (#3924, ServiceLog::isSafe()).
+    # The mode changes only below $fogprogramdir: servicelogs=/var/log is the
+    # host's, and on Debian its group write is how syslog makes its files.
+    chown root "$servicelogs" >>$error_log 2>&1 || permrc=1
+    if [[ $servicelogs == "$fogprogramdir"/* ]]; then
+        chmod go-w "$servicelogs" >>$error_log 2>&1 || permrc=1
+    fi
     # Warn, never exit: this runs before updateDB, and stopping the install
-    # here costs more than the three web-user daemons failing to start.
-    [[ $permrc -ne 0 ]] && echo -n "(some modes or line endings could not be set, see $error_log) "
+    # here costs more than the three web-user daemons failing to start, or
+    # the root daemons writing no log.
+    [[ $permrc -ne 0 ]] && echo -n "(some modes, owners or line endings could not be set, see $error_log) "
     errorStat 0
     # ADR 0010: FOGPluginRunner runs as the web user, so it cannot write into
     # $servicelogs, which is root's. It gets its own subdirectory instead of
@@ -4464,22 +4474,25 @@ installFOGServices() {
     # Where FOGBase::logFault() records database writes that did not land.
     # Its own subdirectory for the same reason the two above have theirs.
     #
-    # Unlike those two, BOTH tiers write here -- the web user, and root for
-    # the eight daemons -- so logFault() writes faults-web.log and
-    # faults-service.log rather than one shared file, whose owner would be
-    # whichever tier hit a failed write first. The directory is the web
-    # user's; root writes into it regardless of mode.
+    # The web user and the daemons that run as the web user write here. The
+    # daemons that run as root write to root-faults/ below (#3924): the owner
+    # of a directory can put a symlink in it, and root must not follow one.
     dots "Creating FOG fault log directory"
     mkdir -p $servicelogs/faults >>$error_log 2>&1
     chown ${apacheuser}:${apacheuser} $servicelogs/faults >>$error_log 2>&1
     # 0750, not the 0755 the other log directories carry. A fault line names
     # the class, the table and the shape of the statement that failed, which
     # is more than any local account needs; #1261 already cut the bound
-    # values out of it, and this stops the rest being world-readable. The web
-    # user owns the directory and root ignores the mode, so both writers are
-    # unaffected.
+    # values out of it, and this stops the rest being world-readable.
     chmod 0750 $servicelogs/faults >>$error_log 2>&1
     errorStat $?
+    # An earlier release let root daemons create this file, so the daemons of
+    # the web user cannot append to it. Rename it, and they make their own.
+    # Never chown it: the web user could put a link there. -T, so a name that
+    # leads to a directory is replaced and not entered.
+    if [[ -f $servicelogs/faults/faults-service.log && -O $servicelogs/faults/faults-service.log ]]; then
+        mv -fT "$servicelogs/faults/faults-service.log" "$servicelogs/faults/faults-service.log.1" >>$error_log 2>&1
+    fi
     # Outside the dots/errorStat pair, like every other caller, and the _rw_
     # label is as load-bearing here as it is for fos above (GH-964).
     setSELinuxContext "$servicelogs/faults" httpd_sys_rw_content_t
@@ -4490,9 +4503,8 @@ installFOGServices() {
     # values. Not in FOGLogPaths::FOG_SUBDIRS, so the Log Viewer never lists
     # it.
     #
-    # Both tiers write here, like faults/. 2750: setgid, so a file a root
-    # daemon creates first carries the web group, and the writers widen it
-    # to 0664; no access for other accounts.
+    # The web tier writes here, like faults/, and root daemons write to
+    # root-web/ below. 2750: no access for other accounts.
     dots "Creating FOG web log directory"
     mkdir -p $servicelogs/web >>$error_log 2>&1
     chown ${apacheuser}:${apacheuser} $servicelogs/web >>$error_log 2>&1
@@ -4501,6 +4513,21 @@ installFOGServices() {
     # Outside the dots/errorStat pair, like every other caller, and the _rw_
     # label matters here as it does for faults/ above.
     setSELinuxContext "$servicelogs/web" httpd_sys_rw_content_t
+    # FOGBase::ROOT_LOG_PREFIX: where a daemon that runs as root writes what
+    # the web tier writes to faults/ and web/ (#3924). Both are root's, so no
+    # other account can put a symlink in them. The web group may read
+    # root-faults/, because the Log Viewer lists it; 2750 gives each file that
+    # group. root-web/ is for root only, as the Log Viewer never lists web/.
+    dots "Creating FOG root log directories"
+    mkdir -p $servicelogs/root-faults $servicelogs/root-web >>$error_log 2>&1 &&
+        chown root:${apacheuser} $servicelogs/root-faults >>$error_log 2>&1 &&
+        chown root:root $servicelogs/root-web >>$error_log 2>&1 &&
+        chmod 2750 $servicelogs/root-faults >>$error_log 2>&1 &&
+        chmod 0750 $servicelogs/root-web >>$error_log 2>&1
+    errorStat $?
+    # Read only for the web server: usr_t would do, and this keeps the label
+    # the same when the logs are not under /opt.
+    setSELinuxContext "$servicelogs/root-faults" httpd_sys_content_t
     # servicemaster.log is where service_lib.php writes every daemon's start,
     # stop and fatal lines, and where PHP's own error_log is pointed. The
     # runner has to be able to append to it or its supervisor lines silently

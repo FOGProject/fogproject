@@ -693,6 +693,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\RemoteSecret' => __DIR__ . '/../..' . '/src/Util/RemoteSecret.php',
         'FOG\\Util\\RemoteSyncOverview' => __DIR__ . '/../..' . '/src/Util/RemoteSyncOverview.php',
         'FOG\\Util\\ScriptTree' => __DIR__ . '/../..' . '/src/Util/ScriptTree.php',
+        'FOG\\Util\\ServiceLog' => __DIR__ . '/../..' . '/src/Util/ServiceLog.php',
         'FOG\\Util\\SharedHostValues' => __DIR__ . '/../..' . '/src/Util/SharedHostValues.php',
         'FOG\\Util\\SharedSettings' => __DIR__ . '/../..' . '/src/Util/SharedSettings.php',
         'FOG\\Util\\ShellScriptCheck' => __DIR__ . '/../..' . '/src/Util/ShellScriptCheck.php',

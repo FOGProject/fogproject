@@ -268,6 +268,10 @@ msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
 msgid "%1$s is longer than %2$d characters"
 msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
 
+#, php-format
+msgid "%1$s is not a plain file name, so this service logs to %2$s."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s is not a valid %2$s"
 msgstr "L'hôte n'est pas valide."
@@ -961,6 +965,10 @@ msgstr ""
 
 #, php-format
 msgid "%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z"
+msgstr ""
+
+#, php-format
+msgid "%s must be a plain file name: not empty, not . or .., and with no slash, backslash or control character"
 msgstr ""
 
 #, fuzzy, php-format
@@ -2159,6 +2167,9 @@ msgid "A valid database connection could not be made"
 msgstr "Impossible d'établir une connexion valide à la base de données."
 
 msgid "A value in the lftp command has a control character, so it is not sent."
+msgstr ""
+
+msgid "A value of a setting whose name ends in LOGFILENAME must be a plain file name, with no slash, backslash or control character. Any other value is refused."
 msgstr ""
 
 msgid "A wildcard name is not allowed. Add each name."

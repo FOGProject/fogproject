@@ -185,7 +185,6 @@ class SyncReplicator extends FOGReplicator
     {
         return [
             'prefix' => 'SYNCREPLICATOR',
-            'log' => 'fogsyncreplicator.log',
             'dev' => '/dev/tty5',
             'route' => 'syncpath',
             'assocRoute' => 'syncpathassociation',
