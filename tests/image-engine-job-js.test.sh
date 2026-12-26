@@ -88,6 +88,9 @@ $.noop = () => {};
 // As fog.common.js does it.
 $.escapeHtml = str => (str ? String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') : '');
 $.notifyFromAPI = res => { toasts.push(res); };
+// The reloads that keep the message (#3922), also counted in reloads.
+let kept = 0;
+$.reloadKeepingToasts = () => { reloads++; kept++; };
 // $.apiCall shows a toast for each answer, $.ajax shows none.
 $.apiCall = (method, url, data, done) => {
     calls.push({ method, url, data, done: (err, answer) => { $.notifyFromAPI(answer); done(err, answer); } });
@@ -423,6 +426,8 @@ click('#image-engine-job-cancel');
 ok(2, { state: 0, deleted: false });
 tick();
 same('a cancel loads the page again, once', [1, 3], [reloads, calls.length]);
+// The start and the cancel keep their message. A poll that finds no job does not.
+same('the reloads after a message keep it', 2, kept);
 
 if (fails.length) {
     console.error('FAIL:\n  - ' + fails.join('\n  - '));

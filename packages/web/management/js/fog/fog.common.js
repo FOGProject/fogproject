@@ -5391,6 +5391,16 @@ $.notify = function(title, body, type, stay, link) {
   el.appendChild(bodyEl);
   fogToastContainer().appendChild(el);
 
+  // What $.reloadKeepingToasts() carries over a reload. A closing toast drops
+  // it, so only the toasts still on the screen are carried.
+  el.fogNote = {
+    type: type,
+    title: title || '',
+    text: body || '',
+    stay: !!stay,
+    link: link ? {url: link.url, text: link.text} : null
+  };
+
   // Disposed and removed once it has gone, so neither the DOM nor the de-dupe
   // map grows without bound on a long-lived AJAX-navigated page. This replaces
   // PNotify's leftover-reference sweep: the element tells us when it is done
@@ -5402,6 +5412,7 @@ $.notify = function(title, body, type, stay, link) {
     if (active[key] && active[key].el === el) {
       delete active[key];
     }
+    el.fogNote = null;
   });
   el.addEventListener('hidden.bs.toast', function() {
     if (active[key] && active[key].el === el) {
@@ -5416,6 +5427,57 @@ $.notify = function(title, body, type, stay, link) {
   toast.show();
   return toast;
 };
+
+// A toast lives in the page, so a reload right after a save took its message
+// with it (#3922). The toasts on the screen go to this tab's sessionStorage and
+// the next page shows them again. An entry older than TOAST_CARRY_MAX_AGE, or
+// one found on the sign-in page, is thrown away: it may belong to the user who
+// has since signed out.
+var TOAST_CARRY_KEY = 'fog.toastsOverReload';
+var TOAST_CARRY_MAX_AGE = 10000;
+
+$.reloadKeepingToasts = function() {
+  try {
+    var notes = [];
+    $('#fog-toast-container > .fog-toast').each(function() {
+      if (this.fogNote) {
+        notes.push(this.fogNote);
+      }
+    });
+    window.sessionStorage.setItem(
+      TOAST_CARRY_KEY,
+      JSON.stringify({at: Date.now(), notes: notes})
+    );
+  } catch (e) {
+    // Storage is blocked or full: the message is lost, the reload is not.
+  }
+  window.location.reload();
+};
+
+$(function() {
+  try {
+    var raw = window.sessionStorage.getItem(TOAST_CARRY_KEY);
+    if (raw === null) {
+      return;
+    }
+    // Removed first, so no failure below can show it on a later page.
+    window.sessionStorage.removeItem(TOAST_CARRY_KEY);
+    if (document.body.classList.contains('login-page')) {
+      return;
+    }
+    var entry = JSON.parse(raw),
+      age = Date.now() - entry.at;
+    if (!(age >= 0 && age <= TOAST_CARRY_MAX_AGE)) {
+      return;
+    }
+    entry.notes.forEach(function(note) {
+      $.notify(note.title, note.text, note.type, note.stay, note.link);
+    });
+  } catch (e) {
+    // Blocked storage or an entry that is not ours: show nothing.
+  }
+});
+
 $.notifyFromAPI = function(res, isError) {
   // A body that is not an object cannot carry a message, and the guard used
   // to be `res === undefined` -- which a STRING body walks straight past. A
@@ -8340,7 +8402,7 @@ function reinitialize() {
               // still offer a Delete button. Guessing that here would be a
               // second copy of those rules.
               //
-              // location.reload(), the same way the certificates pane on
+              // A full reload, the same way the certificates pane on
               // this page refreshes after a write. The API token pane calls
               // table.ajax.reload() instead, but that is a DataTable and
               // this pane deliberately is not.
@@ -8350,7 +8412,7 @@ function reinitialize() {
               if (pane) {
                 history.replaceState(history.state, '', '#' + pane);
               }
-              location.reload();
+              $.reloadKeepingToasts();
             }
           }
       );

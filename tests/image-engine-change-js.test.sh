@@ -69,6 +69,7 @@ $.extend = Object.assign;
 // As fog.common.js does it.
 $.escapeHtml = str => (str ? String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') : '');
 $.notifyFromAPI = res => { toasts.push(res); };
+$.reloadKeepingToasts = () => { reloads++; };
 // $.apiCall shows a toast for each answer, $.ajax shows none.
 $.apiCall = (method, url, data, done) => {
     calls.push({ method, url, data, done: (err, answer) => { $.notifyFromAPI(answer); done(err, answer); } });
