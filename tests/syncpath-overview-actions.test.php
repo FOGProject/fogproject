@@ -347,6 +347,13 @@ $t->check(
 soaRun('getOverview', SOA_VIEW, ['item' => '2', 'kind' => 'snapin']);
 $t->check('a row of a snapin has no integrity', !array_key_exists('integrity', json_decode(SoaPage::$sent[1], true)['rows'][0]));
 
+$world->sql = [];
+SyncPathManagement::overviewItems('', ['image'], 0, 0);
+$t->check('an image list with no filter reads no storage group of an image', [] === preg_grep('/FROM `imageGroupAssoc` `a`/', $world->sql));
+$world->sql = [];
+SyncPathManagement::overviewItems('', ['image'], 0, 1);
+$t->check('a node filter reads them', [] !== preg_grep('/FROM `imageGroupAssoc` `a`/', $world->sql));
+
 // ----------------------------------------------------- the buttons of the pane
 
 $add = 'syncpath-overview-addgroup';
@@ -492,6 +499,21 @@ soaRun('overviewPane', SOA_VIEW, ['item' => '3', 'kind' => 'image']);
 $t->check(
     'the list and the pane of the images are bounded as the image list is',
     2 === count(preg_grep('/AS `src` FROM `images` WHERE 1=1 AND \(.*`images`\.`imageID` IN \(2\)/', $world->sql))
+);
+// The Item box of the add dialog reads this request.
+$world->sql = [];
+$images = new class () extends ImageManagement {
+    public function __construct()
+    {
+    }
+    protected static function jsonSend($code, $body)
+    {
+    }
+};
+$images->getOverviewImages();
+$t->check(
+    'the image search of the add dialog is bounded as the image list is',
+    1 === count(preg_grep('/FROM `images` WHERE 1=1 AND \(.*`images`\.`imageID` IN \(2\)/', $world->sql))
 );
 
 // ------------------------------------------------------- through the dispatch

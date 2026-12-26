@@ -2167,7 +2167,11 @@ class SyncPathManagement extends FOGPage
             if (!$items) {
                 continue;
             }
-            $assoc = self::_overviewAssoc($kind);
+            // An image has no problem count, so only a filter needs its groups.
+            // The page asks for this list every 10 seconds.
+            $assoc = 'image' === $kind && !$filtered
+                ? []
+                : self::_overviewAssoc($kind);
             $states = self::overviewStates($kind);
             foreach ($items as $item) {
                 $rows = self::_overviewItemTargetRows(

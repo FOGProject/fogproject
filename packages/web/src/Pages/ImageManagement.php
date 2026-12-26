@@ -5636,7 +5636,8 @@ class ImageManagement extends FOGPage
             json_encode(
                 self::overviewImages(
                     trim((string)self::requestParam('search', '')),
-                    Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
+                    Authorization::scopedObjectWhere('image', '`images`.`imageID`')
                 )
             )
         );
@@ -5644,16 +5645,18 @@ class ImageManagement extends FOGPage
     /**
      * The images, filtered by name.
      *
-     * Images are not site-scoped, so the list has no image scope. One query:
-     * the host count is a correlated COUNT, not an Image object per row, and
+     * One query: the host count is a correlated COUNT, not an Image object per row, and
      * it counts only the hosts the user's sites reach.
      *
-     * @param string      $search    Text the name must contain; '' for all.
-     * @param string|null $hostWhere The host scope fragment, or null for none.
+     * @param string      $search     Text the name must contain; '' for all.
+     * @param string|null $hostWhere  The host scope fragment, or null for none.
+     * @param string|null $imageWhere The image scope fragment, or null for
+     *                                none. Core does not scope images; a
+     *                                plugin may, as it does for the list.
      *
      * @return array ['images' => [id, name, hosts], 'more' => bool]
      */
-    public static function overviewImages($search, $hostWhere = null)
+    public static function overviewImages($search, $hostWhere = null, $imageWhere = null)
     {
         $sql = 'SELECT `images`.`imageID` AS `id`, `images`.`imageName` AS `name`, '
             . '(SELECT COUNT(*) FROM `hosts` '
@@ -5661,6 +5664,9 @@ class ImageManagement extends FOGPage
             . (null === $hostWhere ? '' : ' AND (' . $hostWhere . ')')
             . ') AS `hosts` '
             . 'FROM `images` WHERE 1=1';
+        if (null !== $imageWhere) {
+            $sql .= ' AND (' . $imageWhere . ')';
+        }
         $binds = [];
         if ('' !== $search) {
             // A literal match: % and _ in the search are not wildcards.
