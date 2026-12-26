@@ -34,6 +34,12 @@ $pdo->exec(
 );
 $pdo->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID) VALUES (1, 1), (2, 1), (3, 2)');
 $pdo->exec('INSERT INTO imageVerifications (ivImageID, ivNodeID) VALUES (5, 1)');
+$pdo->exec('ALTER TABLE imageArchive DROP COLUMN iaPathID');
+$pdo->exec('ALTER TABLE imageArchiveStats DROP PRIMARY KEY, DROP COLUMN iasStoreID, ADD PRIMARY KEY (iasNodeID)');
+$pdo->exec('ALTER TABLE imageArchiveStats ADD CONSTRAINT fk_imageArchiveStats_iasNodeID '
+    . 'FOREIGN KEY (iasNodeID) REFERENCES nfsGroupMembers (ngmID) ON DELETE CASCADE');
+$pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState) VALUES (5, 10, 1, 'archived')");
+$pdo->exec('INSERT INTO imageArchiveStats (iasNodeID, iasChunks) VALUES (1, 23)');
 $step = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh3128-storage-paths.php';
 $run = static function () use ($pdo, $step) {
     foreach ($step['run']() as $statement) {
@@ -46,6 +52,30 @@ $run = static function () use ($pdo, $step) {
 };
 $run();
 $run();
+$archiveStep = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh3128-historical-archive-path.php';
+$statsKey = static function () use ($pdo): string {
+    return (string)$pdo->query(
+        "SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS "
+        . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'imageArchiveStats' AND INDEX_NAME = 'PRIMARY'"
+    )->fetchColumn();
+};
+// The reconciler added the column and no key, as after a failed earlier step.
+$pdo->exec('ALTER TABLE imageArchiveStats ADD COLUMN iasStoreID int(11) NOT NULL DEFAULT 0');
+$t->check('the statistics key is the node alone before the step', 'iasNodeID' === $statsKey());
+for ($pass = 0; $pass < 2; ++$pass) {
+    foreach ($archiveStep['run']() as $statement) {
+        if (is_callable($statement)) {
+            // The updater gives a step the scope of FOGBase.
+            \Closure::bind($statement, null, \FOG\Base\FOGBase::class)();
+        } else {
+            $pdo->exec($statement);
+        }
+    }
+}
+$t->check('the store joins the statistics key, also when the column was there first', 'iasNodeID,iasStoreID' === $statsKey());
+$t->check('the archive schema rerun preserves legacy rows and statistics',
+    1 === (int)$pdo->query('SELECT COUNT(*) FROM imageArchive WHERE iaImageID = 5 AND iaGeneration = 10 AND iaPathID IS NULL')->fetchColumn()
+    && 23 === (int)$pdo->query('SELECT iasChunks FROM imageArchiveStats WHERE iasNodeID = 1 AND iasStoreID = 0')->fetchColumn());
 $t->check('migration is repeatable and backfills exactly one default per node', 3 === (int)$pdo->query(
     'SELECT COUNT(*) FROM storageNodePaths WHERE snpDefault = 1'
 )->fetchColumn());
@@ -69,6 +99,8 @@ $t->check('native UUID stored once', 'abcd-1234' === $pdo->query(
 $t->check('only pools at the requested native installer address are listed',
     1 === count(StoragePaths::installerPools('192.0.2.10')) && [] === StoragePaths::installerPools('192.0.2.20'));
 $legacyPool = (int)$pdo->query('SELECT snpID FROM storageNodePaths WHERE snpNodeID = 1')->fetchColumn();
+$t->check('a pool with the legacy FTP root canonicalizes to a NULL archive pin',
+    ['ftppath' => '/ftp/images', 'poolID' => null] === StoragePaths::archiveStore(1, $legacyPool));
 StoragePaths::replaceFilesystemUuid(1, $legacyPool, 'ABCD-1234', 'ABCD-5678');
 $t->check('intentional replacement records the new UUID for that pool', 'abcd-5678' === $pdo->query(
     'SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = 1'
@@ -361,6 +393,71 @@ try {
         false !== strpos($e->getMessage(), 'Recently Deleted')
         && 1 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $deletedPool")->fetchColumn());
 }
+
+$archivePool = StoragePaths::addPool(1, '/archive-history', 'abcd-7553');
+$pdo->exec(
+    "INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID) "
+    . "VALUES (905, 'historical capture', 'historical-capture', 1, 1)"
+);
+$pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaPathID) VALUES (905, 1, 1, 'archived', $archivePool)");
+\FOG\Db\SchemaReconciler::applyConstraints(17);
+$t->check('a historical archive resolves its recorded pool independently of Current',
+    ['ftppath' => '/archive-history', 'poolID' => $archivePool] === StoragePaths::archiveStore(1, $archivePool));
+$pdo->exec("UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = $archivePool");
+foreach ([[1, false], [1, true], [3, false]] as [$owner, $local]) {
+    try {
+        StoragePaths::archiveStore($owner, $archivePool, $local);
+        $t->check('a disabled or foreign archive pool cannot fall back to legacy', false);
+    } catch (\RuntimeException $e) {
+        $t->check('a disabled or foreign archive pool cannot fall back to legacy',
+            false !== strpos($e->getMessage(), $owner === 1 ? '/archive-history' : (string)$archivePool));
+    }
+}
+$pdo->exec("UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = $archivePool");
+$pdo->exec("INSERT INTO imageArchiveStats (iasNodeID, iasStoreID, iasChunks) VALUES (1, $archivePool, 7)");
+$pdo->exec('UPDATE imageArchiveStats SET iasAt = 500 WHERE iasNodeID = 1 AND iasStoreID = 0');
+$pdo->exec("UPDATE imageArchiveStats SET iasAt = 900 WHERE iasNodeID = 1 AND iasStoreID = $archivePool");
+$t->check('the sweep time is the one of the FTP store', [1 => 500] === (new \FOG\Managers\ImageArchiveManager())->statsAt([1]));
+$summary = (new \FOG\Managers\ImageArchiveManager())->nodeSummaries([1]);
+$t->check('the node total sums legacy and managed store statistics', 30 === $summary[1]['store']['chunks']);
+try {
+    $pdo->exec("DELETE FROM storageNodePaths WHERE snpID = $archivePool");
+    $t->check('the database restricts removal of a referenced archive pool', false);
+} catch (\PDOException $e) {
+    $t->check('the database restricts removal of a referenced archive pool', 1451 === (int)$e->errorInfo[1]);
+}
+try {
+    StoragePaths::removePool(1, $archivePool);
+    $t->check('a live historical archive keeps its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('a live historical archive keeps its pool', false !== strpos($e->getMessage(), 'archived generation'));
+}
+(new Image(905))->destroy();
+try {
+    StoragePaths::removePool(1, $archivePool);
+    $t->check('a historical archive in Recently Deleted keeps its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('a historical archive in Recently Deleted keeps its pool',
+        false !== strpos($e->getMessage(), 'archived generation in Recently Deleted')
+        && 0 === (int)$pdo->query('SELECT COUNT(*) FROM imageArchive WHERE iaImageID = 905')->fetchColumn());
+}
+
+$pdo->exec(
+    "INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmRootPath, ngmFTPPath, ngmHostname, ngmUser) "
+    . "VALUES (6, 'archive node', 2, '/archive-legacy', '/archive-legacy', '192.0.2.60', 'test')"
+);
+$pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpDefault) VALUES (6, '/archive-legacy', '/archive-legacy', 1)");
+$nodePool = StoragePaths::addPool(6, '/node-archive', 'abcd-7554');
+$pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaPathID) VALUES (5, 11, 6, 'archived', $nodePool)");
+$pdo->exec("INSERT INTO imageArchiveStats (iasNodeID, iasStoreID, iasChunks) VALUES (6, $nodePool, 3)");
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['storagenode.delete']]);
+\FOG\Router\Route::deletemass('storagenode', ['id' => [6]]);
+$t->check('the normal node delete removes its archive references, pools and store statistics',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID = 6')->fetchColumn()
+    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM storageNodePaths WHERE snpNodeID = 6')->fetchColumn()
+    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM imageArchive WHERE iaNodeID = 6')->fetchColumn()
+    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM imageArchiveStats WHERE iasNodeID = 6')->fetchColumn()
+    && 1 === (int)$pdo->query('SELECT COUNT(*) FROM imageArchive WHERE iaNodeID = 1 AND iaGeneration = 10')->fetchColumn());
 
 $pdo->exec("UPDATE deletedObjects SET doSnapshot = '{broken' WHERE doType = 'image' AND doObjectID = 904");
 try {

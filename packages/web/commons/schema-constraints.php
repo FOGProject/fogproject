@@ -735,4 +735,8 @@ return [
     ['child' => 'syncNow', 'column' => 'snItemID', 'parent' => 'syncPaths', 'pcolumn' => 'spID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 38],
     ['child' => 'syncNow', 'column' => 'snNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 38],
     ['child' => 'syncNow', 'column' => 'snSourceID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 38],
+    // Keep an archive's historical store until the archive is removed.
+    ['child' => 'imageArchive', 'column' => 'iaPathID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'satellite', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 39],
+    // Derived statistics use 0 for the legacy store and never keep a pool alive.
+    ['child' => 'imageArchiveStats', 'column' => 'iasStoreID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'audit', 'action' => 'none'],
 ];

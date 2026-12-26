@@ -67,6 +67,7 @@ class ConstraintViolation extends FOGBase
         'fileDeleteQueue' => 'queued file deletion',
         'images' => 'image',
         'imageOnNode' => 'pool image assignment',
+        'imageArchive' => 'archived image generation',
         'tasks' => 'task',
         'scheduledTasks' => 'scheduled task',
         'snapinJobs' => 'snapin job',

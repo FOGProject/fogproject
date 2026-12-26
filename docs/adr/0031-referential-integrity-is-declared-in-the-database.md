@@ -16,9 +16,9 @@ plugin, and location 4 and ou 2 until #3688 did) -- are declared in
 core's map and applied by a step in each plugin's own `schema()` in
 `FOGProject/fog-plugins`.
 
-**225 of the map's 265 relationships are declared.** The other 40 are not
+**226 of the map's 267 relationships are declared.** The other 41 are not
 pending work: they carry action `none`, which the map's docblock defines as a
-decision rather than an omission. Twenty-six are audit rows, which MUST NOT
+decision rather than an omission. Twenty-seven are audit rows, which MUST NOT
 constrain the thing they record (ADR 0021, `schema.php` step 341). Fourteen are
 polymorphic columns whose target table is chosen by a sibling column, where
 no constraint is expressible at all. Nothing in the map is waiting on a

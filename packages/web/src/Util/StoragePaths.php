@@ -774,6 +774,58 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * Resolve an archive's recorded store without consulting Current placement.
+     * Only work that already started may use a disabled pool: a deletion, or
+     * a pending archive that settles.
+     *
+     * @return array{ftppath: string, poolID: ?int}
+     */
+    public static function archiveStore(
+        int $nodeID,
+        ?int $poolID,
+        bool $checkLocalMount = false,
+        bool $started = false
+    ): array {
+        $row = self::statement(
+            'SELECT n.ngmFTPPath AS legacy, n.ngmIsExternal AS external, '
+            . 'p.snpPath AS path, p.snpFtpPath AS ftp, p.snpFilesystemUUID AS uuid, p.snpEnabled AS enabled '
+            . 'FROM nfsGroupMembers n LEFT JOIN storageNodePaths p ON p.snpNodeID = n.ngmID AND p.snpID = ? '
+            . 'WHERE n.ngmID = ?',
+            [$poolID, $nodeID]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if (false === $row) {
+            throw new \RuntimeException(_('Storage node does not exist.'));
+        }
+        $legacy = rtrim((string)$row['legacy'], '/');
+        if (null === $poolID) {
+            if ('' === $legacy) {
+                throw new \RuntimeException(_('The archive storage path is unavailable.'));
+            }
+            return ['ftppath' => $legacy, 'poolID' => null];
+        }
+
+        $path = rtrim((string)$row['path'], '/');
+        $ftp = rtrim((string)$row['ftp'], '/');
+        $uuid = (string)$row['uuid'];
+        // The pool of the FTP path itself is the legacy route, so it needs no
+        // UUID: a remote node reports one only after its installer ran.
+        if ('' !== $ftp && $ftp === $legacy) {
+            return ['ftppath' => $legacy, 'poolID' => null];
+        }
+        $name = '' === $path ? (string)$poolID : $path;
+        if ((int)$row['external'] || '' === $path || '' === $ftp || '' === $uuid
+            || (!(int)$row['enabled'] && !($started && $checkLocalMount))
+            || ($checkLocalMount && realpath($path) !== $path)
+        ) {
+            throw new \RuntimeException(sprintf(_('Archive storage pool %s is unavailable.'), $name));
+        }
+        if ($checkLocalMount) {
+            self::assertFilesystem($path, $uuid);
+        }
+        return ['ftppath' => $ftp, 'poolID' => $poolID];
+    }
+
+    /**
      * Admit a capture before its task is made. Each writer of a new capture
      * task asks this, and pins the pool on the task.
      *
@@ -1152,6 +1204,13 @@ class StoragePaths extends FOGBase
             if (false !== $placement) {
                 throw new \RuntimeException(_('An image is using this storage pool'));
             }
+            $archive = self::statement(
+                'SELECT iaID FROM imageArchive WHERE iaPathID = ? LIMIT 1 FOR UPDATE',
+                [$pathID]
+            )->fetchColumn();
+            if (false !== $archive) {
+                throw new \RuntimeException(_('An archived generation is using this storage pool'));
+            }
             $entries = self::statement(
                 "SELECT doName, doSnapshot FROM deletedObjects WHERE doType = 'image' FOR UPDATE"
             );
@@ -1169,7 +1228,12 @@ class StoragePaths extends FOGBase
                 if (in_array($pathID, array_map('intval', $paths), true)) {
                     throw new \RuntimeException(_('An image in Recently Deleted is using this storage pool'));
                 }
+                $archives = array_column((array)($snapshot['tables']['imageArchive'] ?? []), 'iaPathID');
+                if (in_array($pathID, array_map('intval', $archives), true)) {
+                    throw new \RuntimeException(_('An archived generation in Recently Deleted is using this storage pool'));
+                }
             }
+            self::statement('DELETE FROM imageArchiveStats WHERE iasNodeID = ? AND iasStoreID = ?', [$nodeID, $pathID]);
             self::statement('DELETE FROM storageNodePaths WHERE snpID = ? AND snpNodeID = ?', [$pathID, $nodeID]);
         });
     }
