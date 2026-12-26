@@ -12,6 +12,8 @@
 # the call.
 #
 #  - the page asks for the box when its tab is shown, and never before;
+#  - a box in no tab (the WinPE Boot Media Overview, #3842) is asked for at
+#    once, and its button works as in a tab;
 #  - the button shows only with a plan, and it opens the dialog only;
 #  - the second click posts the plan of the dialog, once;
 #  - after an answer, good or refused, the box loads again;
@@ -136,6 +138,21 @@ check('the link of a new task opens the tab', p.tabs, ['#image-wimreadiness show
 p = page(true);
 p.start();
 check('an open tab asks at once', p.gets.length, 1);
+p = page(false);
+const boxOfPage = p.win.document.getElementById('wim-readiness');
+p.win.document.body.appendChild(boxOfPage);
+p.win.document.getElementById('image-wimreadiness').remove();
+p.start();
+check('a box in no tab asks at once, and shows no tab', [p.gets.length, p.tabs], [1, []]);
+p.gets[0].success(answer);
+p.click('wim-readiness-open');
+p.click('wim-readiness-send');
+check('its button opens the dialog and posts the plan', [p.body(), p.modal, p.posts.map(o => o.data)],
+    [answer.content, ['wim-readiness-modal show'], [{plan: '1:serveHttps'}]]);
+p.posts[0].cb(null, {msg: 'ok'});
+check('and then the box loads again', p.gets.length, 2);
+p = page(true);
+p.start();
 
 // ----- the button and the dialog
 

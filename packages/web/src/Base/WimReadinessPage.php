@@ -24,9 +24,10 @@ use FOG\Util\WimReadiness;
 /**
  * The box "WIM imaging readiness" and its button (#3670).
  *
- * The WinPE Boot Media and Image edit pages use it. The page draws an empty
- * box. setupWimReadiness() in fog.common.js then asks getWimReadiness for the
- * lines, so the edit page itself makes no check.
+ * The WinPE Boot Media and Image edit pages use it, and the WinPE Boot Media
+ * Overview (#3842). The page draws an empty box. setupWimReadiness() in
+ * fog.common.js then asks getWimReadiness for the lines, so the page itself
+ * makes no check.
  *
  * The button posts the plan that the dialog showed: each storage node ID with
  * the switches to turn on. The server computes the plan again and refuses a
@@ -46,11 +47,18 @@ trait WimReadinessPage
      * Draws the empty box. It must not be inside a form: the dialog posts on
      * its own.
      *
+     * @param bool $forServer Whether the page shows the server and not one
+     *                        object. The requests of the box then name no
+     *                        object, so they still work after the object that
+     *                        the page has selected is deleted.
+     *
      * @return void
      */
-    protected function wimReadinessBox(): void
+    protected function wimReadinessBox(bool $forServer = false): void
     {
-        $url = '?node=' . $this->node . '&id=' . (int)$this->obj->get('id') . '&sub=';
+        $id = $forServer ? 0 : (int)$this->obj->get('id');
+        // No ID when there is no object: FOGPage answers id=0 with 404.
+        $url = '?node=' . $this->node . ($id > 0 ? '&id=' . $id : '') . '&sub=';
         echo '<div class="card card-primary card-outline" id="wim-readiness" data-url="'
             . \Initiator::e($url . 'getWimReadiness') . '" data-send="'
             . \Initiator::e($url . 'wimturnon') . '" data-error="'
@@ -109,6 +117,11 @@ trait WimReadinessPage
      */
     public function getWimReadiness()
     {
+        // Nothing below writes the session. A check can wait on the network,
+        // and an open session would hold every other request of the page.
+        if (PHP_SESSION_ACTIVE === session_status()) {
+            session_write_close();
+        }
         header('Content-type: application/json');
         try {
             $image = $this->wimReadinessImage();

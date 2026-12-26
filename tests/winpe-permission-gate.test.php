@@ -27,7 +27,10 @@
  *    is in tests/winpe-list-actions-db.test.php;
  *  - the button "Turn on for WIM imaging" (#3670) needs winpe.edit AND
  *    storagenode.edit AND the CSRF token, and a GET of it is 405. The box
- *    needs winpe.view. tests/wim-readiness-button-db.test.php holds the rest.
+ *    needs winpe.view. tests/wim-readiness-button-db.test.php holds the rest;
+ *  - the Overview (#3842): its four subs need winpe.view. The ID 0 and an
+ *    unknown ID are 404, and the box answers a request with no ID. The box
+ *    closes the session, so a slow check does not hold the list of the page.
  *
  * DB-free. Needs php-cgi.
  *
@@ -47,8 +50,9 @@ const WPG_DELETE = 56;
 const WPG_TURN_ON = 57;
 
 /**
- * Child: one case, `<sub>:<user>:<method>:<id>`. The ID is out of scope for
- * the user; 0 is none.
+ * Child: one case, `<sub>:<user>:<method>:<hidden>:<id>`. The hidden ID is out
+ * of scope for the user; 0 is none. The last one is the ID of the request, ''
+ * for a request with none. Media 7 exists, and no other.
  *
  * @param string $case the case
  *
@@ -56,7 +60,7 @@ const WPG_TURN_ON = 57;
  */
 function wpgChild($case)
 {
-    list($sub, $userID, $method, $hidden) = explode(':', $case);
+    list($sub, $userID, $method, $hidden, $id) = explode(':', $case);
     $isPost = 'POST' === $method;
     FogTestHarness::boot('winpe-permission-gate-child');
     $db = FogTestHarness::fakeDb();
@@ -85,12 +89,19 @@ function wpgChild($case)
     if ('edit' === $sub && $isPost) {
         $GLOBALS['tab'] = 'winpe-general';
     }
-    $db->responder = function ($sql, $params = []) {
-        if (false !== strpos($sql, 'FROM `winpeMedia`')) {
-            return [
+    $db->responder = function ($sql, $params = []) use ($id) {
+        if (false !== strpos($sql, 'FROM `winpeMedia`') && in_array($id, ['', '7'], true)) {
+            $row = [
                 'wpmID' => 7,
                 'wpmName' => 'probe-media',
                 'wpmDescription' => '',
+            ];
+            // The list of the Overview reads rows, a load reads one.
+            return false === strpos($sql, 'LIMIT') ? $row : [
+                $row + array_fill_keys(
+                    ['wpmBcdSHA256', 'wpmBcdSize', 'wpmSdiSHA256', 'wpmSdiSize', 'wpmWimSHA256', 'wpmWimSize'],
+                    ''
+                )
             ];
         }
         return null;
@@ -100,7 +111,10 @@ function wpgChild($case)
     $_SESSION[\FOG\Auth\CSRF::SESSION_KEY] = 'wpg-token';
     $GLOBALS['node'] = 'winpe';
     $GLOBALS['sub'] = $sub;
-    $GLOBALS['id'] = 7;
+    $GLOBALS['id'] = $id;
+    if ('' === $id) {
+        unset($GLOBALS['id']);
+    }
     if ((int)$hidden > 0) {
         FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
             'OBJECT_SCOPE_CHECK',
@@ -128,8 +142,17 @@ function wpgChild($case)
             'code' => http_response_code(),
             'body' => substr($out, 0, 300),
             'writes' => $writes,
+            'session' => PHP_SESSION_ACTIVE === session_status(),
         ]) . "\n";
+        if (PHP_SESSION_ACTIVE === session_status()) {
+            session_destroy();
+        }
     });
+    if (PHP_SESSION_ACTIVE !== session_status()) {
+        session_save_path(sys_get_temp_dir());
+        @session_start();
+        $_SESSION[\FOG\Auth\CSRF::SESSION_KEY] = 'wpg-token';
+    }
     $manager = new \FOG\Base\FOGPageManager();
     $manager->render();
 }
@@ -149,12 +172,13 @@ if (isset($_GET['case'])) {
  * @param int    $hidden an ID that is out of scope for the user, or 0
  * @param array  $server more of the CGI environment
  * @param array  $ini    more options of php-cgi
+ * @param string $id     the ID of the request, '' for none
  *
- * @return array code, body, writes
+ * @return array code, body, writes, session
  */
-function wpgRun($sub, $user, $method = 'POST', $body = '_csrf=wpg-token', $hidden = 0, array $server = [], array $ini = [])
+function wpgRun($sub, $user, $method = 'POST', $body = '_csrf=wpg-token', $hidden = 0, array $server = [], array $ini = [], $id = '7')
 {
-    $case = "$sub:$user:$method:$hidden";
+    $case = "$sub:$user:$method:$hidden:$id";
     $get = 'GET' === $method;
     $raw = $get ? '' : $body;
     $env = [
@@ -259,7 +283,8 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     exit(0);
 }
 
-$reads = ['', 'list', 'getWinpeList', 'edit', 'add', 'addModal', 'getWimReadiness'];
+$overview = ['overview', 'overviewPane', 'getOverview', 'getOverviewMedia'];
+$reads = array_merge(['', 'list', 'getWinpeList', 'edit', 'add', 'addModal', 'getWimReadiness'], $overview);
 $writes = ['add', 'edit', 'delete', 'deletemulti', 'wimturnon'];
 
 foreach ([WPG_NONE => 'no permission', WPG_NEIGHBORS => 'host, ipxe, hardwaremodel and snapin rights'] as $user => $who) {
@@ -364,6 +389,50 @@ $r = wpgRun(
 $t->check(
     'delete: a body over post_max_size is 400 and writes nothing (' . json_encode($r) . ')',
     400 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+
+// --- the Overview (#3842) -----------------------------------------------------
+$asked = static function (string $sub, string $id): array {
+    return wpgRun($sub, WPG_VIEW, 'GET', '', 0, [], [], $id);
+};
+foreach ($overview as $sub) {
+    foreach (['0', '99'] as $id) {
+        $r = $asked($sub, $id);
+        $t->check("view: GET '$sub' with the ID $id is 404 (" . json_encode($r) . ')', 404 === ($r['code'] ?? 0));
+    }
+}
+foreach (['overview' => 200, 'getOverviewMedia' => 200, 'overviewPane' => 404, 'getOverview' => 404] as $sub => $code) {
+    $r = $asked($sub, '');
+    $t->check("view: GET '$sub' with no ID is $code (" . json_encode($r) . ')', $code === ($r['code'] ?? 0));
+}
+$r = $asked('getOverview', '7');
+$t->check(
+    'view: the summary of a media (' . json_encode($r) . ')',
+    200 === ($r['code'] ?? 0) && false !== strpos((string)($r['body'] ?? ''), 'probe-media')
+);
+$r = wpgRun('getOverview', WPG_VIEW, 'GET', '', 7);
+$t->check(
+    'view: the summary of a media out of scope is 403 (' . json_encode($r) . ')',
+    403 === ($r['code'] ?? 0) && false === strpos((string)($r['body'] ?? ''), 'probe-media')
+);
+$r = $asked('getOverviewMedia', '');
+$t->check('the control: a request holds its session', true === ($r['session'] ?? null));
+foreach (['' => 200, '7' => 200, '0' => 404, '99' => 404] as $id => $code) {
+    $r = $asked('getWimReadiness', (string)$id);
+    $t->check("view: the box with the ID '$id' is $code (" . json_encode($r) . ')', $code === ($r['code'] ?? 0));
+    if (200 === $code) {
+        $t->check("the box with the ID '$id' closes its session first", false === ($r['session'] ?? null));
+    }
+}
+$r = wpgRun('wimturnon', WPG_VIEW, 'POST', '_csrf=wpg-token&plan=' . rawurlencode('1:serveHttps'), 0, [], [], '');
+$t->check(
+    'view: the button with no ID is 403 and writes nothing (' . json_encode($r) . ')',
+    403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+$r = wpgRun('wimturnon', WPG_EDIT, 'POST', '_csrf=wpg-token&plan=' . rawurlencode('1:serveHttps'), 0, [], [], '');
+$t->check(
+    'winpe.edit without storagenode.edit: the button with no ID is 403 (' . json_encode($r) . ')',
+    403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
 );
 
 // --- the button "Turn on for WIM imaging" (#3670) ---------------------------------
