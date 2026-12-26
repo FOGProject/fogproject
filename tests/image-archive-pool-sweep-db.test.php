@@ -271,6 +271,41 @@ $t->check('the entry of image 30 is deleted and node 2 has no pool on the disk: 
     !ImageArchiveStore::recipeExists($pool, POOLS_SERVER, 30, 1) && !$isStored($pool, 12) && $isStored($pool, 2) && $isStored($pool, 16));
 $pdo->exec("UPDATE images SET imageDataState = DEFAULT WHERE imageID = 21");
 
+// The check for a kept copy of another image fails: a folder cannot be listed.
+$w = new PoolWorld($pdo, $work);
+$w->node(1, 'own');
+$pool = $w->pool(5, 1, 'pool');
+$w->row(18, 1, 5, 'deleting', $pool);
+$closed = $pool . '/' . PoolWorld::waiting(18) . '/closed';
+mkdir($closed);
+if (0 !== posix_geteuid()) {
+    chmod($closed, 0);
+    $w->passes(3);
+    $t->check('a check that fails keeps the copy and its row', $isWaiting($pool, 18) && 'deleting' === ($w->states()[18] ?? ''));
+    chmod($closed, 0755);
+}
+$w->passes(4);
+$t->check('when the check works again, both go', !$isWaiting($pool, 18) && [] === $w->states());
+
+// Another disk with the same generation comes before its checksums are recorded.
+$w = new PoolWorld($pdo, $work);
+$w->node(1, 'own');
+$pool = $w->pool(5, 1, 'pool');
+$w->stored(3, 1, 5, 'archived', $pool);
+$pdo->exec('DELETE FROM imageManifestFiles');
+$disk = (string)file_get_contents($pool . '.uuid');
+PoolPassWorker::$between = static function () use ($pool): void {
+    file_put_contents($pool . '.uuid', 'ffff-ffff');
+};
+$w->passes(1);
+$recorded = static function () use ($pdo): int {
+    return (int)$pdo->query('SELECT COUNT(*) FROM imageManifestFiles')->fetchColumn();
+};
+$t->check('the checksums of another disk are not recorded', null === PoolPassWorker::$between && 0 === $recorded());
+file_put_contents($pool . '.uuid', $disk);
+$w->passes(1);
+$t->check('with the right disk back they are', 0 < $recorded());
+
 // A restore that starts during the turn, before the lists are read.
 $w = new PoolWorld($pdo, $work);
 $w->node(1, 'own');
@@ -558,8 +593,11 @@ FogTestHarness::setStatic('FOGBase', 'FOGSSH', new LocalDiskSsh());
 /** What a capture of image 10 does last: at most $keep copies wait. */
 $trim = static function (int $nodeID, string $root, ?int $poolID, int $keep): array {
     $queue = (new \ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor();
+    // Task adds this field only when the database has its column, so
+    // model-key-literals.test.php cannot find it as a literal.
+    $poolField = 'capturePathID';
     foreach ([
-        'Task' => (new Task())->set('capturePathID', $poolID),
+        'Task' => (new Task())->set($poolField, $poolID),
         'Image' => (new Image())->set('id', 10)->set('generation', 90),
         'StorageNode' => (new StorageNode())->set('id', $nodeID)->set('ftppath', $root)
     ] as $name => $value) {

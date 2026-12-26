@@ -1974,7 +1974,16 @@ class ImageVerify extends FOGService
                 // its files has no manifest yet (#3525). A storage node cannot
                 // record it: see _archivePass().
                 if (!static::isStorageNodeInstall()) {
-                    $this->_archiveManifest($path, $serverDir, [$nodeID], $imageID, $generation);
+                    $this->_archiveManifest(
+                        $path,
+                        $serverDir,
+                        [$nodeID],
+                        $imageID,
+                        $generation,
+                        function () use ($row, $store): bool {
+                            return $store === $this->_deploymentRoot($row);
+                        }
+                    );
                 }
                 $manifest = (new ImageManifestFileManager())->forGeneration($imageID, $generation);
                 if (!$manifest) {
@@ -2213,7 +2222,7 @@ class ImageVerify extends FOGService
      * - A deleting row whose recipe folder the sweep removed loses its
      *   manifest rows and its archive row. Its waiting copy must go first,
      *   and the storage must be mounted (.mntcheck). A copy that
-     *   _archiveHeld() keeps does not hold the row.
+     *   _archiveHeld() keeps does not hold the row, unless its check failed.
      *
      * In a pool, a row changes to archived, broken or gone only while the disk
      * of the start of the turn is still there (_isArchiveStoreHere()).
@@ -2351,10 +2360,17 @@ class ImageVerify extends FOGService
             // ever, so the sweep takes the copy first.
             if ('' !== $row['pendingPath']
                 && ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath'])
-                && !$this->_archiveHeld($ftppath, $row['pendingPath'], $row['imageID'])
             ) {
-                $this->archiveDeletePending[$ftppath][$row['pendingPath']] = true;
-                continue;
+                $isKnown = true;
+                if (!$this->_archiveHeld($ftppath, $row['pendingPath'], $row['imageID'], $isKnown)) {
+                    $this->archiveDeletePending[$ftppath][$row['pendingPath']] = true;
+                    continue;
+                }
+                // Only a copy that is really held lets the row go (#4000).
+                // After a failed check the next pass asks again.
+                if (!$isKnown) {
+                    continue;
+                }
             }
             if (!$this->_archiveMounted($ftppath)) {
                 break;
@@ -2413,7 +2429,16 @@ class ImageVerify extends FOGService
                 return;
             }
             try {
-                $this->_archiveManifest($ftppath, $serverDir, $nodeIDs, $row['imageID'], $row['generation']);
+                $this->_archiveManifest(
+                    $ftppath,
+                    $serverDir,
+                    $nodeIDs,
+                    $row['imageID'],
+                    $row['generation'],
+                    function () use ($store, $row): bool {
+                        return $this->_isArchiveStoreHere($store, $row);
+                    }
+                );
             } catch (\Throwable $e) {
                 // The disk of a pool went away: the next pass tries again.
                 if (!$this->_isArchiveStoreHere($store, $row)) {
@@ -2454,12 +2479,13 @@ class ImageVerify extends FOGService
      * @param int[]  $nodeIDs    Its nodes on this machine.
      * @param int    $imageID    The image.
      * @param int    $generation The generation, in the state `archived`.
+     * @param callable $isHere   Whether the disk is still the one of the row.
      *
      * @return void
      *
      * @throws \RuntimeException when it has no manifest and none was recorded
      */
-    private function _archiveManifest($ftppath, $serverDir, array $nodeIDs, $imageID, $generation)
+    private function _archiveManifest($ftppath, $serverDir, array $nodeIDs, $imageID, $generation, callable $isHere)
     {
         $nodeID = (int)min($nodeIDs);
         $manifests = static::archiveWrites($nodeIDs)->manifests($nodeID);
@@ -2489,6 +2515,11 @@ class ImageVerify extends FOGService
         }
         if ($done !== ImageArchiveStore::readDone($ftppath, $serverDir, $imageID, $generation)) {
             throw new \RuntimeException(_('The archived generation changed while its checksums were read'));
+        }
+        // Another disk here can have the same generation, with other checksums.
+        // They would stay, because rows that exist are never replaced (#4000).
+        if (!$isHere()) {
+            throw new \RuntimeException(_('The archived deployment storage is unavailable'));
         }
         $manifests->replace($imageID, $generation, $files);
         self::auditBaseline(
@@ -2931,10 +2962,11 @@ class ImageVerify extends FOGService
      * @param string $rel     The folder, relative to it.
      * @param int    $imageID The image that the copy is of. Its own kept copies
      *                        do not count.
+     * @param bool   $isKnown Becomes false when the check failed.
      *
      * @return bool
      */
-    private function _archiveHeld($ftppath, $rel, $imageID)
+    private function _archiveHeld($ftppath, $rel, $imageID, &$isKnown = true)
     {
         $folder = $ftppath . '/' . $rel;
         try {
@@ -2945,6 +2977,7 @@ class ImageVerify extends FOGService
             }
             $why = _('Waiting copy kept, a kept copy of another image is inside it: %s');
         } catch (\Throwable $e) {
+            $isKnown = false;
             if (!isset($this->archiveKept[$folder])) {
                 // Not in the log line: the cause can name an image.
                 self::logFault(sprintf('Check of the waiting copy %s for a kept copy of another image: %s', $folder, $e->getMessage()));
