@@ -400,6 +400,9 @@ class StorageNode extends FOGController
     /**
      * Is this path in, or above, the web root or a folder FOG uses itself?
      *
+     * BASEPATH is listed beside the web root: a service may run its code from
+     * another folder, and that folder is no place for an upload either.
+     *
      * A snapin upload writes files to the snapin path, and those folders hold
      * code that the web server or root runs. A folder above the web root can
      * be the document root. The sessions, cache and PKI folders hold
@@ -418,7 +421,7 @@ class StorageNode extends FOGController
             return false;
         }
         $path = self::_resolvePath($path) . '/';
-        $roots = [BASEPATH, FOG_PLUGIN_DIR, FOG_SESSION_DIR, FOG_CACHE_DIR, FOG_PKI_DIR];
+        $roots = [FOG_WEB_DIR, BASEPATH, FOG_PLUGIN_DIR, FOG_SESSION_DIR, FOG_CACHE_DIR, FOG_PKI_DIR];
         // The folders that FOG itself makes under its program folder. Not
         // every folder there: an install may keep its snapins in its own.
         foreach ([

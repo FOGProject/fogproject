@@ -924,7 +924,7 @@ class IpxeBootMenu extends BootMenuBase
          */
         $refindfile = $arch['refindBinary'];
         if ('refind_x64.efi' === $refindfile
-            && file_exists(BASEPATH . '/service/ipxe/refind.efi')
+            && file_exists(FOG_WEB_DIR . '/service/ipxe/refind.efi')
         ) {
             $refindfile = 'refind.efi';
         }
@@ -5763,7 +5763,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _enrollSecureBootRefusal()
     {
-        if (!file_exists(BASEPATH . 'service/secureboot' . DS . 'MOK.der')) {
+        if (!file_exists(FOG_WEB_DIR . DS . 'service/secureboot' . DS . 'MOK.der')) {
             return [
                 'echo Secure Boot signing is not configured on this FOG '
                 . 'server.',
@@ -5968,7 +5968,7 @@ class IpxeBootMenu extends BootMenuBase
          * The attended item is unaffected: it only ever needed MOK.der,
          * checked separately inside _enrollSecureBootChoice().
          */
-        $authDir = BASEPATH . 'service/secureboot' . DS;
+        $authDir = FOG_WEB_DIR . DS . 'service/secureboot' . DS;
         if (!file_exists($authDir . 'PK.auth')
             || !file_exists($authDir . 'KEK.auth')
             || !file_exists($authDir . 'db.auth')

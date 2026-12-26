@@ -1409,7 +1409,7 @@ abstract class FOGBase
      *
      * The daily error/debug/info logs, the hook and event logs, and the
      * schema updater's error log. Outside the web tree on purpose: the web
-     * server serves any file under BASEPATH, with no session, and these logs
+     * server serves any file under FOG_WEB_DIR, with no session, and these logs
      * can carry bound values.
      *
      * Deliberately NOT in FOGLogPaths::FOG_SUBDIRS. Those directories are

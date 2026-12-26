@@ -4104,7 +4104,7 @@ class FOGConfigurationPage extends FOGPage
                         }
                         $dest = sprintf(
                             '%s%smanagement%sother%s%s',
-                            BASEPATH,
+                            FOG_WEB_DIR,
                             DS,
                             DS,
                             DS,

@@ -48,6 +48,7 @@ define('FOG_REPORT_DIR', '');
 define('FOG_SCHEMA', 0);
 define('FOG_SESSION_DIR', '');
 define('FOG_VERSION', '');
+define('FOG_WEB_DIR', '');
 define('MEMTEST_KERNEL', '');
 define('NFS_ETH_MONITOR', '');
 define('PXE_IMAGE', '');

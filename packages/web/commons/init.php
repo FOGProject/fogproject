@@ -124,6 +124,15 @@ class Initiator
         if (!defined('FOG_BASE_DIR')) {
             define('FOG_BASE_DIR', '/opt/fog');
         }
+        // The folder the web server serves (#3925). BASEPATH is the folder this
+        // code runs from, which a root service may take from a copy (#3819).
+        // Use FOG_WEB_DIR for the published files and for the owner and group
+        // of the web server. Use BASEPATH for the code and what ships with it.
+        // They are the same folder on an install whose fogpaths.php predates
+        // the constant. No trailing separator.
+        if (!defined('FOG_WEB_DIR')) {
+            define('FOG_WEB_DIR', rtrim(BASEPATH, DS));
+        }
         if (!defined('FOG_CACHE_DIR')) {
             define('FOG_CACHE_DIR', FOG_BASE_DIR . DS . 'cache');
         }
