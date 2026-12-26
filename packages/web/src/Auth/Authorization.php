@@ -840,6 +840,10 @@ class Authorization extends FOGBase
         // it opens an SSH session to each storage node.
         'imageengine' => 'image.edit',
         'imageenginechange' => 'image.edit',
+        // An image with data (#3643). RouteImages also asks for the other of
+        // the two permissions, for a change with deleteData and for a retry.
+        'imageengineretry' => 'image.delete',
+        'imageenginecancel' => 'image.edit',
         // The archive tier (#2331, S3): list, restore as a new image, delete.
         'imagegenerations' => 'image.view',
         'imagerestore' => 'image.create',
@@ -2168,6 +2172,10 @@ class Authorization extends FOGBase
         $rawSub = (string)$sub;
         $node = strtolower(trim((string)$node));
         $sub = strtolower(trim((string)$sub));
+        // A request can name the handler itself (sub=approvePost). It needs
+        // the permission of the sub it handles (approve), not the default
+        // answer for a name that the maps below do not hold.
+        $sub = (string)preg_replace('/(?<=.)(?:ajax|post)+$/', '', $sub);
         // The shared grid can be opened with a supported view grant.
         if ('recyclebin' === $node && in_array($sub, ['', 'index', 'list', 'recyclebinlist'], true)) {
             foreach (\FOG\Items\RecycleBin::types() as $type) {

@@ -219,6 +219,12 @@ class FOGCore
      */
     public static $saves = 0;
     /**
+     * Whether the caller's address may have a token.
+     *
+     * @var bool
+     */
+    public static $sourceAllowed = true;
+    /**
      * Loads nothing: the host is already set.
      *
      * @return void
@@ -227,13 +233,13 @@ class FOGCore
     {
     }
     /**
-     * Allows every caller.
+     * Allows every caller, unless a case refuses it.
      *
      * @return bool
      */
     public static function hostKeySourceAllowed()
     {
-        return true;
+        return self::$sourceAllowed;
     }
     /**
      * Mints a different token each call.
@@ -369,6 +375,20 @@ $t->check(
 $t->check(
     'nothing saved the loaded host after the claim',
     0 === FOGCore::$saves
+);
+
+// A refused address gets the message FOS knows, and nothing is minted or
+// stored (#3878).
+$minted = FOGCore::$minted;
+$row = FOGCore::$DB->row;
+FOGCore::$sourceAllowed = false;
+$reply = run($block);
+FOGCore::$sourceAllowed = true;
+$t->check(
+    'a refused address is told "Invalid Tasking" and gets no token',
+    'Invalid Tasking' === $reply
+        && $minted === FOGCore::$minted
+        && $row === FOGCore::$DB->row
 );
 
 $sql = implode(' ', FOGCore::$DB->sql);
