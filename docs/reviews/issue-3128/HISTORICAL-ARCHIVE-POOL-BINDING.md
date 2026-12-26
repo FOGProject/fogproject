@@ -26,7 +26,7 @@ Use separate draft PRs with English checklists and full applicable CI. LAB runs 
 - [x] Qualify application Node deletion and standalone pool restriction on MariaDB and MySQL.
 - [x] Migrate statistics to a node and store key and aggregate node totals.
 - [x] Publish [schema and resolver draft #3969](https://github.com/FOGProject/fogproject/pull/3969).
-- [ ] Record the outcome of the [full schema PR CI](https://github.com/FOGProject/fogproject/actions/runs/51945270055).
+- [x] Record the [passing full schema PR CI on `c25e66e90`](https://github.com/FOGProject/fogproject/actions/runs/51946593415).
 
 On `085867f7d`, the storage-path regression suite passed 76 checks on each of MariaDB 11.8.10 and MySQL 8.0.13. It exercised the application Node deletion route and confirmed that another node's archive survived.
 

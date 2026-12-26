@@ -132,7 +132,7 @@ The deletion inventory starts at `FileDeleter::deleteOnNode()` and the queue's `
 - [ ] Bind scheduled image deletion to the original store and preserve active task, archive hold and Recently Deleted checks.
 - [ ] Test same-named folders in different pools, reassignment after enqueue, and a disabled, unmounted or wrong-UUID pool. Preserve the queued operation until safe.
 - [ ] Align node status and pool listing with native pool availability, legacy external nodes and existing access checks.
-- [ ] Keep replication status on the existing source used by #3912 and reuse its waiting reason for a disabled pool. [#3912](https://github.com/FOGProject/fogproject/issues/3912)
+- [ ] Keep replication status on the existing source shipped in #3921 for #3912 and reuse its waiting reason for a disabled pool. [#3921](https://github.com/FOGProject/fogproject/pull/3921)
 - [ ] Keep NFSv4 pseudo-root exports and installer changes in #3322. Use native NFSv3 for the physical capture qualification. [#3322](https://github.com/FOGProject/fogproject/issues/3322)
 - [ ] Complete the source gate for new direct node-root reads and document allowed signed task, historical archive and non-image consumers.
 - [ ] Qualify the integrated phase against the final merged heads using existing LAB and #3129 evidence where paths are unchanged.
