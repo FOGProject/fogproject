@@ -17,7 +17,8 @@
  * INSERT and UPDATE) and SNAP_V1_BINDS=1 (the error log names every value a
  * list query bound). SNAP_V1_TEXTIDS=1 makes an integer column arrive as
  * text. SNAP_V1_SAVEDFILTERS=1 gives the user two saved filters, the first
- * modified at SNAP_V1_SFMODIFIED.
+ * modified at SNAP_V1_SFMODIFIED. SNAP_V1_CLEANBOOT is an image's stored
+ * cleanBootEntries.
  *
  * DB-free. Not a test: tests/run-all.sh runs only tests/*.test.*.
  */
@@ -111,6 +112,11 @@ function v1GoldenOverrides()
     // SNAP_V1_CREATED=<value>: a host's TIMESTAMP the case chooses.
     if ('' !== (string)getenv('SNAP_V1_CREATED')) {
         $all['host']['hostCreateDate'] = (string)getenv('SNAP_V1_CREATED');
+    }
+
+    // SNAP_V1_CLEANBOOT=<value>: an image's boot entry cleanup.
+    if ('' !== (string)getenv('SNAP_V1_CLEANBOOT')) {
+        $all['image']['imageCleanBootEntries'] = (string)getenv('SNAP_V1_CLEANBOOT');
     }
 
     return $all;

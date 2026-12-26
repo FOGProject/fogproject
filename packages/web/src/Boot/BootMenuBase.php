@@ -74,7 +74,7 @@ abstract class BootMenuBase extends FOGBase
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
         'diskselect', 'fwfirst', 'fwafter', 'captureautorepair', 'wimcompress',
-        'cleanbootentries', 'confirmreboot',
+        'cleanbootentries', 'cleanorphanedbootentries', 'confirmreboot',
         'wimindex', 'wimappliedbytes', 'wimrecovery', 'wimfaststartupoff',
     ];
     /**
@@ -1240,7 +1240,24 @@ abstract class BootMenuBase extends FOGBase
     {
         return [
             'value' => 'cleanbootentries=1',
-            'active' => 1 === (int)$Image->get('cleanBootEntries')
+            'active' => (1 === (int)$Image->get('cleanBootEntries')
+                || in_array($Image->get('cleanBootEntries'), [2, '2'], true))
+                && ImagingEngine::WIM !== $Image->get('engine'),
+        ];
+    }
+
+    /**
+     * The additional opt-in flag. Older FOS still gets the conservative flag.
+     *
+     * @param Image $Image the image
+     *
+     * @return array one element for flattenKernelArgs()
+     */
+    protected static function cleanOrphanedBootEntriesArg($Image): array
+    {
+        return [
+            'value' => 'cleanorphanedbootentries=1',
+            'active' => in_array($Image->get('cleanBootEntries'), [2, '2'], true)
                 && ImagingEngine::WIM !== $Image->get('engine'),
         ];
     }
@@ -1715,6 +1732,7 @@ abstract class BootMenuBase extends FOGBase
             ],
             // isDeploy() first: a task that is not imaging can have no image.
             $TaskType->isDeploy() ? self::cleanBootEntriesArg($Image) : '',
+            $TaskType->isDeploy() ? self::cleanOrphanedBootEntriesArg($Image) : '',
             // #2457, phase 4: FOS installs the approved firmware updates
             // before it deploys. A Firmware Update task never carries it. A
             // multicast host does it before it joins its session (#3147), and

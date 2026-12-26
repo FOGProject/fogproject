@@ -806,7 +806,7 @@ function ratchetScanPlans()
                     '/^_wimEditions$/' => 'the WIM File tab: its input posts to'
                         . ' sub=createwimedition, and the tab holds no form'
                 ],
-                ['_wimCompressSelect' => ['$extra']],
+                ['_wimCompressSelect' => ['$extra'], '_cleanBootEntriesSelect' => ['$extra']],
                 'FOG\\Pages\\ImageManagement'
             ],
             ['edit', 'imageGeneral', 'imageHosts', 'imageStoragegroups', 'imageIntegrity',
