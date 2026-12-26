@@ -774,6 +774,34 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * The pool record of the node's own folder, and whether an image without
+     * an assignment goes to another folder of the node.
+     *
+     * @return array{0: ?int, 1: bool}
+     */
+    public static function ownFolderPool(int $nodeID): array
+    {
+        $own = null;
+        $elsewhere = false;
+        $pools = self::statement(
+            'SELECT p.snpID, p.snpPath, p.snpFtpPath, p.snpDefault, n.ngmRootPath, n.ngmFTPPath, n.ngmIsExternal '
+            . 'FROM storageNodePaths p JOIN nfsGroupMembers n ON n.ngmID = p.snpNodeID '
+            . 'WHERE p.snpNodeID = ? ORDER BY p.snpID',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        foreach ($pools as $pool) {
+            if (rtrim((string)$pool['snpPath'], '/') === rtrim((string)$pool['ngmRootPath'], '/')
+                && rtrim((string)$pool['snpFtpPath'], '/') === rtrim((string)$pool['ngmFTPPath'], '/')
+            ) {
+                $own = $own ?? (int)$pool['snpID'];
+            } elseif ((int)$pool['snpDefault'] && !(int)$pool['ngmIsExternal']) {
+                $elsewhere = true;
+            }
+        }
+        return [$own, $elsewhere];
+    }
+
+    /**
      * Pool bindings to validate on the nodes of the local archive worker.
      *
      * @param int[] $nodeIDs

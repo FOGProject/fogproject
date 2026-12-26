@@ -92,6 +92,8 @@ interface ArchiveWrites
      * @param string $message The message.
      *
      * @return bool true when the row moved
+     *
+     * @throws \RuntimeException when the new image has another placement
      */
     public function restoreMove($id, $from, $to, $message = '', ?int $nodeID = null, ?int $poolID = null);
 

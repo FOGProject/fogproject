@@ -20,6 +20,7 @@ use FOG\Items\ImageRestore;
 use FOG\Items\StorageNode;
 use FOG\Managers\FileHashManager;
 use FOG\Managers\ImageManifestFileManager;
+use FOG\Managers\ImageRestoreManager;
 use FOG\Service\ArchiveWrites;
 use FOG\Service\DbArchiveWrites;
 use FOG\Service\ImageVerify;
@@ -492,16 +493,37 @@ class NodeReportEndpoint extends FOGBase
         if (!in_array($from . '>' . $to, self::MOVES, true)) {
             return NodeReportOps::no('that move is not allowed');
         }
-        $moved = $writes->restoreMove(
-            $id,
-            $from,
-            $to,
-            (string)($op['message'] ?? ''),
-            (int)$row['iaNodeID'],
-            null === $row['iaPathID'] ? null : (int)$row['iaPathID']
-        );
+        try {
+            $moved = $writes->restoreMove(
+                $id,
+                $from,
+                $to,
+                (string)($op['message'] ?? ''),
+                (int)$row['iaNodeID'],
+                null === $row['iaPathID'] ? null : (int)$row['iaPathID']
+            );
+        } catch (\RuntimeException $e) {
+            return self::_restoreRefusal($e);
+        }
         // A repeat finds the row in the new state already.
         return NodeReportOps::yes($moved);
+    }
+
+    /**
+     * The answer for a restore step that the main server refused: the reason,
+     * and whether the restore waits for its pool. A database fault is not told
+     * to the node.
+     *
+     * @param \RuntimeException $e The refusal.
+     *
+     * @return array
+     */
+    private static function _restoreRefusal(\RuntimeException $e): array
+    {
+        if ($e instanceof \PDOException) {
+            return NodeReportOps::no('refused');
+        }
+        return NodeReportOps::no($e->getMessage()) + ['wait' => ImageRestoreManager::E_POOL_WAITS === $e->getCode()];
     }
 
     /**
@@ -639,15 +661,19 @@ class NodeReportEndpoint extends FOGBase
         if (false === $gen) {
             return NodeReportOps::no('the new image is gone');
         }
-        $writes->finishPlace(
-            $id,
-            (int)$row['irNewImageID'],
-            (int)$gen,
-            $files,
-            $checked,
-            (int)$row['iaNodeID'],
-            null === $row['iaPathID'] ? null : (int)$row['iaPathID']
-        );
+        try {
+            $writes->finishPlace(
+                $id,
+                (int)$row['irNewImageID'],
+                (int)$gen,
+                $files,
+                $checked,
+                (int)$row['iaNodeID'],
+                null === $row['iaPathID'] ? null : (int)$row['iaPathID']
+            );
+        } catch (\RuntimeException $e) {
+            return self::_restoreRefusal($e);
+        }
         return NodeReportOps::yes(true);
     }
 

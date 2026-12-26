@@ -14,6 +14,7 @@
 namespace FOG\Service;
 
 use FOG\Managers\ImageManifestFileManager;
+use FOG\Managers\ImageRestoreManager;
 
 /**
  * A storage node cannot write the archive and restore rows (#2974, ADR 0059).
@@ -186,7 +187,25 @@ class ApiArchiveWrites implements ArchiveWrites
             // Nothing moved. The caller waits and the next pass tries again.
             return false;
         }
+        if (isset($result['wait'])) {
+            throw self::_refusal($result);
+        }
         return !empty($result['ok']) && !empty($result['changed']);
+    }
+
+    /**
+     * The refusal of a restore step, as the main server gave it.
+     *
+     * @param array $result The result of the operation.
+     *
+     * @return \RuntimeException
+     */
+    private static function _refusal(array $result): \RuntimeException
+    {
+        return new \RuntimeException(
+            (string)($result['error'] ?? 'refused'),
+            empty($result['wait']) ? 0 : ImageRestoreManager::E_POOL_WAITS
+        );
     }
 
     /**
@@ -236,7 +255,7 @@ class ApiArchiveWrites implements ArchiveWrites
             ]
         );
         if (empty($result['ok'])) {
-            throw new \RuntimeException((string)($result['error'] ?? 'refused'));
+            throw self::_refusal($result);
         }
     }
 

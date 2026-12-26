@@ -75,6 +75,8 @@ $pdo = new \PDO(
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $pdo->exec(portableCreate($pdo, $manifest['tables']['imageArchive']['create']));
 $pdo->exec(portableCreate($pdo, $manifest['tables']['imageArchiveStats']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['nfsGroupMembers']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['storageNodePaths']['create']));
 
 // Node 5 holds two archived generations (1 KiB and 2 KiB), one pending, one
 // broken and one deleting; only the archived bytes count. Node 6 has only a

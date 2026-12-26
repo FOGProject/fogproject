@@ -1610,6 +1610,11 @@ class ImageArchiveManager extends FOGManagerController
             . 'LEFT JOIN (SELECT `iasNodeID`, SUM(`iasChunks`) AS `iasChunks`, '
             . 'SUM(`iasBytes`) AS `iasBytes`, SUM(`iasLogical`) AS `iasLogical` '
             . 'FROM `imageArchiveStats` WHERE `iasNodeID` IN (' . implode(',', $nodeIDs)
+            // A pool on the node's own folder is the store of the row 0.
+            . ') AND NOT EXISTS (SELECT 1 FROM `storageNodePaths` '
+            . 'JOIN `nfsGroupMembers` ON `ngmID` = `snpNodeID` '
+            . 'WHERE `snpID` = `iasStoreID` AND `snpNodeID` = `iasNodeID` '
+            . "AND BINARY TRIM(TRAILING '/' FROM `snpFtpPath`) = BINARY TRIM(TRAILING '/' FROM `ngmFTPPath`)"
             . ') GROUP BY `iasNodeID`) AS `s` ON `s`.`iasNodeID` = `a`.`node`'
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         // PDODB answers no rows with false.

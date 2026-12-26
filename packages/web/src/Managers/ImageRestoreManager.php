@@ -45,6 +45,12 @@ class ImageRestoreManager extends FOGManagerController
      */
     const OPEN_STATES = ['queued', 'running', 'placing'];
     /**
+     * The exception code for "the pool is unavailable": the restore waits.
+     *
+     * @var int
+     */
+    const E_POOL_WAITS = 5002;
+    /**
      * OPEN_STATES as the inside of a SQL IN (...) list: 'queued', ...
      * The values are constants of this class, never input.
      *
@@ -63,7 +69,8 @@ class ImageRestoreManager extends FOGManagerController
      * @param int[]    $storeIDs The store keys for this pass (0 is legacy).
      *
      * @return array each ['id', 'sourceImageID', 'generation', 'newImageID',
-     *               'state'], ints but the state
+     *               'state', 'nodeID', 'poolID' (null is legacy), 'poolPath',
+     *               'poolEnabled'], ints but the state, the path and the flag
      */
     public function rowsForNodes(array $nodeIDs, array $states, array $storeIDs = [])
     {
@@ -74,9 +81,11 @@ class ImageRestoreManager extends FOGManagerController
         }
         $st = self::$DB->link()->prepare(
             'SELECT r.`irID`, r.`irSourceImageID`, r.`irGeneration`,'
-            . ' r.`irNewImageID`, r.`irState`, a.`iaNodeID`, a.`iaPathID` FROM `imageRestore` r'
+            . ' r.`irNewImageID`, r.`irState`, a.`iaNodeID`, a.`iaPathID`, p.`snpPath`, p.`snpEnabled`'
+            . ' FROM `imageRestore` r'
             . ' JOIN `imageArchive` a ON a.`iaImageID` = r.`irSourceImageID`'
             . ' AND a.`iaGeneration` = r.`irGeneration`'
+            . ' LEFT JOIN `storageNodePaths` p ON p.`snpID` = a.`iaPathID`'
             . ' WHERE a.`iaNodeID` IN (' . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
             . ' AND r.`irState` IN (' . implode(',', array_fill(0, count($states), '?')) . ')'
             . ($storeIDs ? ' AND COALESCE(a.`iaPathID`, 0) IN ('
@@ -94,13 +103,17 @@ class ImageRestoreManager extends FOGManagerController
                 'state' => (string)$row['irState'],
                 'nodeID' => (int)$row['iaNodeID'],
                 'poolID' => null === $row['iaPathID'] ? null : (int)$row['iaPathID'],
+                'poolPath' => (string)$row['snpPath'],
+                'poolEnabled' => (bool)$row['snpEnabled'],
             ];
         }
         return $rows;
     }
     /**
      * Moves a restore from one state to another, with a message, only while
-     * it is in the first.
+     * it is in the first. The move from `running` to `placing` also records
+     * where the new image is, in the same transaction and before any file is
+     * placed: a delete of that image then finds the right folder.
      *
      * @param int    $id      The restore.
      * @param string $from    The state it must be in.
@@ -108,18 +121,89 @@ class ImageRestoreManager extends FOGManagerController
      * @param string $message The message; cut to 255 characters.
      *
      * @return bool true when the row moved
+     *
+     * @throws \RuntimeException when the new image has another placement
      */
     public function move($id, $from, $to, $message = '', ?int $nodeID = null, ?int $poolID = null)
     {
-        $st = self::$DB->link()->prepare(
+        $db = self::$DB->link();
+        $st = $db->prepare(
             'UPDATE `imageRestore` SET `irState` = ?, `irMessage` = ?'
             . ' WHERE `irID` = ? AND `irState` = ?'
             . self::restoreStoreWhere()
         );
-        $st->execute([
+        $values = [
             (string)$to, mb_substr((string)$message, 0, 255), (int)$id, (string)$from, $nodeID, $nodeID, $poolID, $poolID
-        ]);
-        return $st->rowCount() > 0;
+        ];
+        if ('running' !== $from || 'placing' !== $to) {
+            $st->execute($values);
+            return $st->rowCount() > 0;
+        }
+        $find = $db->prepare(
+            'SELECT r.`irNewImageID`, a.`iaNodeID` FROM `imageRestore` r'
+            . ' JOIN `imageArchive` a ON a.`iaImageID` = r.`irSourceImageID`'
+            . ' AND a.`iaGeneration` = r.`irGeneration` WHERE r.`irID` = ?'
+        );
+        $find->execute([(int)$id]);
+        $row = $find->fetch(\PDO::FETCH_NUM);
+        $find->closeCursor();
+        if (false === $row) {
+            return false;
+        }
+        $db->beginTransaction();
+        try {
+            // The image is locked first, as in finishPlace().
+            $moved = '' === Image::changingRefusal((int)$row[0], ' FOR UPDATE')
+                && $st->execute($values) && $st->rowCount() > 0;
+            if ($moved) {
+                self::_bindPlacement((int)$row[0], (int)$row[1], $poolID);
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
+        }
+        return $moved;
+    }
+    /**
+     * Records the pool of a restored image on the node that places it. A
+     * placement that is there is never changed.
+     *
+     * With no pool the files go to the node's own folder. That needs a record
+     * only when an image without one belongs to another folder of the node.
+     *
+     * @param int      $imageID The new image.
+     * @param int      $nodeID  The node.
+     * @param int|null $poolID  The pool of the archive, or legacy.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException when the image has another placement
+     */
+    private static function _bindPlacement(int $imageID, int $nodeID, ?int $poolID): void
+    {
+        $db = self::$DB->link();
+        $bind = true;
+        if (null === $poolID) {
+            [$poolID, $bind] = StoragePaths::ownFolderPool($nodeID);
+        }
+        if ($bind && null !== $poolID) {
+            $db->prepare(
+                'INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (?, ?, ?)'
+                . ' ON DUPLICATE KEY UPDATE `ionPathID` = `ionPathID`'
+            )->execute([$imageID, $nodeID, $poolID]);
+        }
+        $placement = $db->prepare(
+            'SELECT `ionPathID`, `ionMoving` FROM `imageOnNode` WHERE `ionImageID` = ? AND `ionNodeID` = ? FOR UPDATE'
+        );
+        $placement->execute([$imageID, $nodeID]);
+        $placed = $placement->fetch(\PDO::FETCH_NUM);
+        $placement->closeCursor();
+        if (false !== $placed && ($poolID !== (int)$placed[0] || (int)$placed[1])) {
+            throw new \RuntimeException('The restored image has a different storage placement');
+        }
     }
     /**
      * Fails a restore from any state but `done` and `failed`.
@@ -254,25 +338,17 @@ class ImageRestoreManager extends FOGManagerController
                 $pool->execute([$nodeID, $poolID]);
                 $available = false !== $pool->fetchColumn();
                 $pool->closeCursor();
-                if (!$available || null === $nodeID
-                    || StoragePaths::archiveStore($nodeID, $poolID)['poolID'] !== $poolID
-                ) {
-                    throw new \RuntimeException('The restore storage pool is unavailable');
+                if (!$available || null === $nodeID) {
+                    throw new \RuntimeException('The restore storage pool is unavailable', self::E_POOL_WAITS);
                 }
-                $copy = $db->prepare(
-                    'INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (?, ?, ?)'
-                    . ' ON DUPLICATE KEY UPDATE `ionPathID` = COALESCE(`ionPathID`, VALUES(`ionPathID`))'
-                );
-                $copy->execute([(int)$newImageID, $nodeID, $poolID]);
-                $placement = $db->prepare(
-                    'SELECT `ionPathID`, `ionMoving` FROM `imageOnNode` WHERE `ionImageID` = ? AND `ionNodeID` = ?'
-                );
-                $placement->execute([(int)$newImageID, $nodeID]);
-                [$assigned, $moving] = $placement->fetch(\PDO::FETCH_NUM);
-                $placement->closeCursor();
-                if ($poolID !== (int)$assigned || (int)$moving) {
-                    throw new \RuntimeException('The restored image has a different storage placement');
+                try {
+                    StoragePaths::archiveStore($nodeID, $poolID);
+                } catch (\PDOException $e) {
+                    throw $e;
+                } catch (\RuntimeException $e) {
+                    throw new \RuntimeException($e->getMessage(), self::E_POOL_WAITS, $e);
                 }
+                self::_bindPlacement((int)$newImageID, $nodeID, $poolID);
             }
             $why = (new ImageArchiveManager())->whyNotDeployable(
                 (int)$from['irSourceImageID'],

@@ -239,6 +239,13 @@ class ImageVerify extends FOGService
      */
     protected $archiveKept = [];
     /**
+     * The reasons _poolWaits() logged: "<pool ID> <reason>" => true. In
+     * memory only, so each is logged once per service run.
+     *
+     * @var bool[]
+     */
+    protected $poolWaits = [];
+    /**
      * The archived generations whose manifest _archiveManifests() could not
      * record (#3525): "<image>/<generation>" => true. In memory only, so each
      * is tried and logged once per service run, and cannot keep the others
@@ -1512,17 +1519,26 @@ class ImageVerify extends FOGService
         }
         if ($paths) {
             $localNodeIDs = array_merge(...array_values($paths));
+            // An error here must not stop the work of the node's own folders.
             try {
                 $this->_takeOverManagedArchives($archives, $localNodeIDs, $serverDir, $machineId);
-            } catch (\RuntimeException $error) {
+            } catch (\Throwable $error) {
                 self::outall(sprintf(
                     ' * %s: %s',
                     _('Managed archive takeover skipped'),
                     addcslashes($error->getMessage(), "\0..\37\177")
                 ));
             }
-            if (null === $this->chunkIndexProc) {
-                $this->_managedRestores($archives, $localNodeIDs, $serverDir, $uuid);
+            try {
+                if (null === $this->chunkIndexProc) {
+                    $this->_managedRestores($archives, $localNodeIDs, $serverDir, $uuid);
+                }
+            } catch (\Throwable $error) {
+                self::outall(sprintf(
+                    ' * %s: %s',
+                    _('Restores from storage pools skipped'),
+                    addcslashes($error->getMessage(), "\0..\37\177")
+                ));
             }
         }
         // The archive is on when the global keep number is above 0 or any
@@ -2797,7 +2813,20 @@ class ImageVerify extends FOGService
             }
             if (null !== $destinations[$key]) {
                 [$owner, $poolID, $root] = $destinations[$key];
-                $this->_takeOverWaitingCopy($archives, $root, $serverDir, $row, $owner, $poolID);
+                try {
+                    $this->_takeOverWaitingCopy($archives, $root, $serverDir, $row, $owner, $poolID);
+                } catch (\Throwable $error) {
+                    self::outall(sprintf(
+                        ' * %s',
+                        sprintf(
+                            _('Takeover of the waiting copy %1$s of node ID %2$d, pool ID %3$d failed: %4$s'),
+                            addcslashes($root . '/' . $row['pendingPath'], "\0..\37\177"),
+                            $row['nodeID'],
+                            $row['poolID'],
+                            addcslashes($error->getMessage(), "\0..\37\177")
+                        )
+                    ));
+                }
             }
         }
     }
@@ -2935,18 +2964,64 @@ class ImageVerify extends FOGService
                     )
                 );
             } catch (\Throwable $e) {
-                // The main server did not answer: nothing changed, the
-                // restore stays `placing`, and the next pass reports again.
-                if (ApiArchiveWrites::E_UNAVAILABLE === $e->getCode() || null !== $poolID) {
-                    // A managed placement must stay resumable when its store
-                    // changes between the local check and publication.
-                    continue;
-                }
-                // The image stays disabled; the folder stays as its files.
-                $this->_restoreFail($writes, $row, _('The database refused the result'));
+                $this->_restoreRefused($writes, $row, $e);
             }
         }
         $writes->flush();
+    }
+    /**
+     * Ends a restore whose step was refused, or lets it wait.
+     *
+     * It waits, unchanged, while the main server does not answer or the pool
+     * is unavailable: the next pass tries the step again. Every other reason
+     * is final. The image stays disabled; the folder stays as its files.
+     *
+     * @param ArchiveWrites $writes The writer.
+     * @param array         $row    The restore, in the state it was read in.
+     * @param \Throwable    $e      The refusal.
+     *
+     * @return void
+     */
+    private function _restoreRefused($writes, array $row, \Throwable $e): void
+    {
+        if (in_array($e->getCode(), [ApiArchiveWrites::E_UNAVAILABLE, ImageRestoreManager::E_POOL_WAITS], true)) {
+            if (null !== $row['poolID']) {
+                $this->_poolWaits($row, $e->getMessage());
+            }
+            return;
+        }
+        $told = $e instanceof \RuntimeException && !$e instanceof \PDOException
+            && (null !== $row['poolID'] || 'placing' !== $row['state']);
+        $this->_restoreFail($writes, $row, $told ? $e->getMessage() : _('The database refused the result'));
+    }
+    /**
+     * Logs why the restores of a pool wait, once per reason while the
+     * service runs.
+     *
+     * @param array  $row    A restore of the pool.
+     * @param string $reason Why.
+     *
+     * @return void
+     */
+    private function _poolWaits(array $row, string $reason): void
+    {
+        $key = $row['poolID'] . ' ' . $reason;
+        if (isset($this->poolWaits[$key])) {
+            return;
+        }
+        $this->poolWaits[$key] = true;
+        self::outall(
+            sprintf(
+                ' * %s',
+                sprintf(
+                    _('Restores from the pool %1$s (ID %2$d) of node ID %3$d wait: %4$s'),
+                    addcslashes($row['poolPath'], "\0..\37\177"),
+                    $row['poolID'],
+                    $row['nodeID'],
+                    addcslashes($reason, "\0..\37\177")
+                )
+            )
+        );
     }
     /**
      * Fails a restore and logs it.
@@ -3088,7 +3163,15 @@ class ImageVerify extends FOGService
                 $this->_restoreFail($writes, $row, _('The new image or the source image is gone'));
                 continue;
             }
-            if (!$writes->restoreMove($row['id'], 'running', 'placing', '', $row['nodeID'], $poolID)) {
+            try {
+                $moved = $writes->restoreMove($row['id'], 'running', 'placing', '', $row['nodeID'], $poolID);
+            } catch (\PDOException $e) {
+                throw $e;
+            } catch (\RuntimeException $e) {
+                $this->_restoreRefused($writes, $row, $e);
+                continue;
+            }
+            if (!$moved) {
                 continue;
             }
             $started = $this->startChunkIndex(
@@ -3242,22 +3325,36 @@ class ImageVerify extends FOGService
                 continue;
             }
             $seen[$poolID] = true;
+            // An error of one pool must not stop the others.
             try {
                 $store = StoragePaths::archiveStore($nodeID, $poolID, true);
-            } catch (\RuntimeException $error) {
-                continue;
-            }
-            $root = $store['ftppath'];
-            if ($poolID !== $store['poolID'] || (null !== $onlyRoot && $root !== $onlyRoot)
-                || !$this->_archiveMounted($root) || !ImageArchiveStore::ownerExists($root, $serverDir)
-                || null !== ImageArchiveStore::claimedBy($root, $serverDir, static::_archiveMachineId())
-            ) {
-                continue;
-            }
-            $this->_restoreSettle($root, $serverDir, [$nodeID], $poolID);
-            $this->_archiveStats($archives, $root, $serverDir, [$nodeID], $poolID);
-            if ($this->_restoreStart($archives, $root, $serverDir, $uuid, [$nodeID], $poolID)) {
-                return;
+                $root = $store['ftppath'];
+                if (null !== $onlyRoot && $root !== $onlyRoot) {
+                    continue;
+                }
+                if (!$row['poolEnabled']) {
+                    throw new \RuntimeException(_('The storage pool is disabled'));
+                }
+                // This logs a missing mount marker itself.
+                if (!$this->_archiveMounted($root)) {
+                    continue;
+                }
+                if (!ImageArchiveStore::ownerExists($root, $serverDir)
+                    || null !== ImageArchiveStore::claimedBy($root, $serverDir, static::_archiveMachineId())
+                ) {
+                    throw new \RuntimeException(_('This machine does not own the archive folder'));
+                }
+                $this->_restoreSettle($root, $serverDir, [$nodeID], $poolID);
+                // The pool of the node's own folder has no store of its own:
+                // the pass of that folder records its statistics.
+                if (null !== $store['poolID']) {
+                    $this->_archiveStats($archives, $root, $serverDir, [$nodeID], $poolID);
+                }
+                if ($this->_restoreStart($archives, $root, $serverDir, $uuid, [$nodeID], $poolID)) {
+                    return;
+                }
+            } catch (\Throwable $error) {
+                $this->_poolWaits($row, $error->getMessage());
             }
         }
     }
