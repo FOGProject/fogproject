@@ -843,6 +843,9 @@ final class RouteEntityWrite extends FOGBase
         if ('image' === $classname && property_exists($vars, 'wimCompress')) {
             ImagingEngine::assertWimCompress($vars->wimCompress);
         }
+        if ('image' === $classname && property_exists($vars, 'cleanBootEntries')) {
+            ImagingEngine::assertCleanBootEntries($vars->cleanBootEntries);
+        }
         if ('image' === $classname && property_exists($vars, 'wimRecovery')) {
             ImagingEngine::assertWimRecovery($vars->wimRecovery);
         }
@@ -3404,6 +3407,9 @@ final class RouteEntityWrite extends FOGBase
         }
         if ('image' === $classname && property_exists($vars, 'wimCompress')) {
             ImagingEngine::assertWimCompress($vars->wimCompress);
+        }
+        if ('image' === $classname && property_exists($vars, 'cleanBootEntries')) {
+            ImagingEngine::assertCleanBootEntries($vars->cleanBootEntries);
         }
         if ('image' === $classname && property_exists($vars, 'wimRecovery')) {
             ImagingEngine::assertWimRecovery($vars->wimRecovery);

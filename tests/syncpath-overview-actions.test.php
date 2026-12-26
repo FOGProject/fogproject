@@ -253,6 +253,8 @@ $listed = static function (array $perms, array $get = []) {
 };
 /** The IDs of the buttons that the user can see, sorted. */
 $buttons = static function ($html) {
+    // makeSplitButton() writes the class first, and its menu items are links.
+    $html = preg_replace('/<(?:button type="button"|a) class="([^"]*)"(?: href="#")? id="([^"]+)"/', '<button id="$2" class="$1"', $html);
     preg_match_all('/<button id="([^"]+)" class="([^"]*)"/', $html, $m, PREG_SET_ORDER);
     $ids = [];
     foreach ($m as $button) {
@@ -400,7 +402,7 @@ $t->check(
     0 < strpos($html, 'item-switch') && strrpos($html, 'item-switch') < $line
 );
 $question = static function ($html, $id) {
-    return preg_match('/<button id="' . $id . '"[^>]* data-confirm="([^"]*)"/', $html, $m) ? $m[1] : '';
+    return preg_match('/<(?:button|a) [^>]*id="' . $id . '"[^>]* data-confirm="([^"]*)"/', $html, $m) ? $m[1] : '';
 };
 $text = $question($html, 'image-itemswitch-toReplicate-0');
 $t->check('Replicate off asks first', '' !== $text && $text === $question(ImageManagement::itemSwitchActions()['button'], 'itemswitch-toReplicate-0'));
@@ -481,7 +483,8 @@ $t->check('list page: the title of the create dialog', false !== strpos($html, '
 $cards = [];
 foreach (['syncpath-snapins' => 'snapin', 'syncpath-images' => 'image'] as $table => $kind) {
     $card = (string)strstr($html, 'id="' . $table . '"');
-    preg_match('/<div class="btn-actionbox">(.*?)<\/div>/s', $card, $m);
+    // To the end of the last split button and of the box.
+    preg_match('/<div class="btn-actionbox">(.*?)<\/div>\s*<\/div>/s', $card, $m);
     $cards[$kind] = $buttons($m[1] ?? '');
 }
 $t->check('list page: each card has the buttons of its own kind', ['snapin' => $four('snapin'), 'image' => $four('image')] === $cards);

@@ -477,6 +477,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Net\\NodeReportEndpoint' => __DIR__ . '/../..' . '/src/Net/NodeReportEndpoint.php',
         'FOG\\Net\\NodeReportOps' => __DIR__ . '/../..' . '/src/Net/NodeReportOps.php',
         'FOG\\Net\\NodeShares' => __DIR__ . '/../..' . '/src/Net/NodeShares.php',
+        'FOG\\Net\\NodeSshHostKeys' => __DIR__ . '/../..' . '/src/Net/NodeSshHostKeys.php',
         'FOG\\Net\\Ping' => __DIR__ . '/../..' . '/src/Net/Ping.php',
         'FOG\\Net\\PxeHealth' => __DIR__ . '/../..' . '/src/Net/PxeHealth.php',
         'FOG\\Net\\RelayDiagnostics' => __DIR__ . '/../..' . '/src/Net/RelayDiagnostics.php',

@@ -332,6 +332,26 @@ _removeFogShares() {
     return $st
 }
 
+# The authorized_keys file with the line of the pool read key (#3995).
+_poolReadKeysFile() {
+    local file
+    file="$(getent passwd "${SVC_user}" | cut -d: -f6)/.ssh/authorized_keys"
+    grep -q '/bin/fog-pool-read"' "$file" 2>/dev/null && echo "$file"
+    return 0
+}
+# The line first: without it the key cannot sign in. A line that stays does not
+# stop the uninstall, because the script that it starts is gone. $poolReadLeft
+# then names its file.
+_removePoolRead() {
+    local file
+    poolReadLeft=""
+    file=$(_poolReadKeysFile)
+    if [[ -n $file ]]; then
+        _writePoolReadLine "${file%/.ssh/authorized_keys}" "" || poolReadLeft="$file"
+    fi
+    rm -f "$fogprogramdir/bin/fog-pool-read" >>$error_log 2>&1
+}
+
 # Print the exports files of the additional image storage pools, one per line:
 # the active file, and the copy that suspendManagedStoragePoolExports sets
 # aside. Only a file that the installer wrote: an administrator can manage the
@@ -422,6 +442,8 @@ uninstallFOG() {
     _fogPoolExports | sed 's/^/     /'
     _fogShareFiles
     _ifPresent "$fogprogramdir/bin/fog-share"
+    _ifPresent "$fogprogramdir/bin/fog-pool-read"
+    _poolReadKeysFile | sed 's/^/     the fog-pool-read line in /'
     # $etcconf is FOG's own vhost on most distros (fog.conf / 001-fog.conf) but
     # on Alpine it is /etc/nginx/http.d/default.conf -- the distro's default
     # config. Deleting that would leave nginx with no server block at all, so
@@ -609,6 +631,8 @@ uninstallFOG() {
     while IFS= read -r poolExports; do
         rm -f "$poolExports" >>$error_log 2>&1 || st=1
     done < <(_fogPoolExports)
+    # Before the shares, which remove the bin folder when it is empty.
+    _removePoolRead || st=1
     _removeFogShares || st=1
     # After the shares: /etc/fog has the definitions of the ones that are off.
     _removeEtcFog /etc/fog || st=1
@@ -625,6 +649,9 @@ uninstallFOG() {
         rm -rf "${tftpdirdst:?}"/* >>$error_log 2>&1
     fi
     errorStat $st
+    if [[ -n $poolReadLeft ]]; then
+        echo " * The line with fog-pool-read in $poolReadLeft was not removed. Remove it by hand."
+    fi
     if [[ -n $fogShareText ]]; then echo "$fogShareText" | sed 's/^/     /'; fi
 
     echo " * Restoring pre-FOG configuration files"

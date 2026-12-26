@@ -51,6 +51,8 @@ function page(body) {
         return this;
     };
     $.notify = () => {};
+    // fog.notices.js of the page shell. notices-bar.test.sh tests the call.
+    $.fogLoadNotices = () => {};
     $.apiCall = (method, url, data, done) => {
         if (state.reload !== null && done) {
             done();

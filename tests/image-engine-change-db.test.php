@@ -296,7 +296,7 @@ $seed = static function () use ($pdo, $root) {
         . ' `imageServerSize`, `imageSectorSize`, `imageArchID`, `imageGeneration`, `imageAllowRemotePull`, `imageArchiveKeep`,'
         . ' `imageEngine`, `imageCaptureSettings`, `imageWimCompress`, `imageCleanBootEntries`, `imageWimIndex`,'
         . ' `imageWimAppliedBytes`, `imageWimRecovery`, `imageWimFastStartupOff`) VALUES'
-        . " (1, 'Win11', 'kept', 'win11', '100:200', 1, 1, 1, '2', 9, 0, 0, 77, 4096, 1, 4, 1, 3, 'partclone', '{\"a\":1}', 'fast', 1, 3, 9, 1, 1),"
+        . " (1, 'Win11', 'kept', 'win11', '100:200', 1, 1, 1, '2', 9, 0, 0, 77, 4096, 1, 4, 1, 3, 'partclone', '{\"a\":1}', 'fast', 2, 3, 9, 1, 1),"
         . " (2, 'secret-image', 'x', 'office', '5:6', 1, 1, 1, '2', 9, 1, 1, 7, 512, 1, 4, 1, 3, 'partclone', '{\"b\":1}', 'fast', 0, 1, 0, 0, 0)"
     );
     $pdo->exec(

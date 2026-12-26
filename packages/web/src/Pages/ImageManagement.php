@@ -163,7 +163,7 @@ class ImageManagement extends FOGPage
         return self::fieldWhen(['engine' => [$engine]]);
     }
     /**
-     * The label and tooltip of the cleanBootEntries checkbox, the same on the
+     * The label and tooltip of the cleanBootEntries setting, the same on the
      * add and edit forms (#3567).
      *
      * @param string $labelClass the label class of the form
@@ -183,13 +183,53 @@ class ImageManagement extends FOGPage
                 _(
                     'After a deploy of the whole image, FOS removes a UEFI'
                     . ' boot entry when this deploy removed its partition, or'
-                    . ' when its boot file is missing from the disk. It keeps'
-                    . ' every other entry, such as one that an earlier deploy'
-                    . ' left. It does nothing on a computer that starts in'
-                    . ' BIOS mode.'
+                    . ' when its boot file is missing from the disk. The'
+                    . ' additional choice also removes known system loader'
+                    . ' entries for partitions on no connected disk. This'
+                    . ' includes a system on a disk unplugged during the'
+                    . ' deploy. The setting does nothing in BIOS mode.'
                 )
             )
         );
+    }
+
+    /**
+     * The boot entry cleanup select shared by the image forms.
+     *
+     * @param int    $selected the cleanup setting
+     * @param string $extra    additional field attributes
+     *
+     * @return string
+     */
+    private static function _cleanBootEntriesSelect($selected, $extra = '')
+    {
+        $labels = [
+            _('Off'),
+            _('Remove dead UEFI boot entries'),
+            _('Also remove known OS entries on disconnected disks'),
+        ];
+        $select = '<select id="cleanBootEntries" name="cleanBootEntries" class="form-control"'
+            . $extra . self::_forEngine(ImagingEngine::PARTCLONE) . '>';
+        foreach ($labels as $value => $label) {
+            $select .= '<option value="' . $value . '"'
+                . ($value === $selected ? ' selected' : '')
+                . '>' . $label . '</option>';
+        }
+        return $select . '</select>';
+    }
+
+    /**
+     * Read the form mode, including the empty value of the old checkbox.
+     *
+     * @return int
+     */
+    private static function _postedCleanBootEntries(): int
+    {
+        $value = $_POST['cleanBootEntries'] ?? null;
+        if ('2' === $value) {
+            return 2;
+        }
+        return (int)in_array($value, ['', '1', 'on'], true);
     }
     /**
      * The WIM Compression select of the add and edit forms (#3384).
@@ -620,19 +660,7 @@ class ImageManagement extends FOGPage
                 ''
             ),
             // Off by default: a deploy leaves the firmware entries alone.
-            self::_cleanBootEntriesLabel($labelClass) => self::makeInput(
-                'imagecleanbootentries-input',
-                'cleanBootEntries',
-                '',
-                'checkbox',
-                'cleanBootEntries',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                self::_forEngine(ImagingEngine::PARTCLONE)
-            )
+            self::_cleanBootEntriesLabel($labelClass) => self::_cleanBootEntriesSelect(0)
         ];
     }
     /**
@@ -735,7 +763,7 @@ class ImageManagement extends FOGPage
                 $isEnabled = (int)isset($_POST['isEnabled']);
                 $toReplicate = (int)isset($_POST['toReplicate']);
                 $allowRemotePull = (int)isset($_POST['allowRemotePull']);
-                $cleanBootEntries = (int)isset($_POST['cleanBootEntries']);
+                $cleanBootEntries = self::_postedCleanBootEntries();
                 $wimRecovery = (int)isset($_POST['wimRecovery']);
                 $wimFastStartupOff = (int)isset($_POST['wimFastStartupOff']);
                 $compress = (int)trim(
@@ -894,11 +922,9 @@ class ImageManagement extends FOGPage
             isset($_POST['allowRemotePull']) ? 'checked' :
             ($this->obj->get('allowRemotePull') ? 'checked' : '')
         );
-        // Only 1 is on, as BootMenuBase::cleanBootEntriesArg() reads it.
-        $cleanboot = (
-            isset($_POST['cleanBootEntries']) ? 'checked' :
-            (1 === (int)$this->obj->get('cleanBootEntries') ? 'checked' : '')
-        );
+        $cleanboot = isset($_POST['cleanBootEntries'])
+            ? self::_postedCleanBootEntries()
+            : (int)$this->obj->get('cleanBootEntries');
         $compression = (int)(
             filter_input(INPUT_POST, 'compress') ?:
             ($this->obj->get('compress') ?: '')
@@ -1288,20 +1314,9 @@ class ImageManagement extends FOGPage
                 -1,
                 $allowpull . self::fogField('allowRemotePull')
             ),
-            self::_cleanBootEntriesLabel($labelClass) => self::makeInput(
-                'imagecleanbootentries-input',
-                'cleanBootEntries',
-                '',
-                'checkbox',
-                'cleanBootEntries',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                $cleanboot
-                . self::fogField('cleanBootEntries')
-                . self::_forEngine(ImagingEngine::PARTCLONE)
+            self::_cleanBootEntriesLabel($labelClass) => self::_cleanBootEntriesSelect(
+                $cleanboot,
+                self::fogField('cleanBootEntries')
             )
         ];
 
@@ -1744,7 +1759,7 @@ class ImageManagement extends FOGPage
         $isEnabled = (int)isset($_POST['isEnabled']);
         $toReplicate = (int)isset($_POST['toReplicate']);
         $allowRemotePull = (int)isset($_POST['allowRemotePull']);
-        $cleanBootEntries = (int)isset($_POST['cleanBootEntries']);
+        $cleanBootEntries = self::_postedCleanBootEntries();
         self::_assertRequiredFields($image, $path, $osID, $itID, $iptID);
         $exists = (new ImageManager())->exists($image);
         $compress = (int)trim(

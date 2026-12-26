@@ -2689,7 +2689,8 @@ abstract class FOGPage extends FOGBase
      *                              [
      *                              'id' => 'someID',
      *                              'text' => 'SomeButtonText',
-     *                              'props' => 'action="SomeAction" method="post"'
+     *                              'props' => 'action="SomeAction" method="post"',
+     *                              'class' => 'moreClassesForTheItem'
      *                              ],
      *                              [
      *                              'divider' => true,
@@ -2700,6 +2701,10 @@ abstract class FOGPage extends FOGBase
      * @param string $pull          Pull the button group.
      * @param string $class         The class to give.
      * @param string $props         Properties for the base button.
+     * @param string $toggleProps   Properties for the button that opens the
+     *                              menu. A menu item is a link, so the way to
+     *                              turn the items off is to disable this one.
+     * @param string $mainClass     More classes for the base button alone.
      *
      * @return string
      */
@@ -2709,7 +2714,9 @@ abstract class FOGPage extends FOGBase
         $dropdownArray,
         $pull = 'right',
         $class = 'secondary',
-        $props = ''
+        $props = '',
+        $toggleProps = '',
+        $mainClass = ''
     ) {
         ob_start();
         $float = ('left' === $pull) ? 'float-start' : 'float-end';
@@ -2720,15 +2727,20 @@ abstract class FOGPage extends FOGBase
             . '">';
         echo '<button type="button" class="btn btn-'
             . $class
+            . ($mainClass ? ' ' . $mainClass : '')
             . '"'
             . ($id ? ' id="' . $id . '"' : '')
             . ($props ? ' ' . $props : '')
             . '>';
         echo $text;
         echo '</button>';
+        // The menu belongs to the whole button, so it starts at the left edge
+        // of the group and not at the arrow.
         echo '<button type="button" class="btn btn-'
             . $class
-            . ' dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown">';
+            . ' dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" data-bs-reference="parent"'
+            . ($toggleProps ? ' ' . $toggleProps : '')
+            . '>';
         echo '<span class="visually-hidden">'
             . _('Toggle Dropdown')
             . '</span>';
@@ -2743,8 +2755,9 @@ abstract class FOGPage extends FOGBase
             $did = isset($dropdown['id']) ? ' id="' . $dropdown['id'] . '"' : '';
             $dprops = isset($dropdown['props']) ? ' ' . $dropdown['props'] . ' ' : '';
             $dtext = isset($dropdown['text']) ? $dropdown['text'] : '';
+            $dclass = isset($dropdown['class']) ? ' ' . $dropdown['class'] : '';
             echo '<li>';
-            echo '<a class="dropdown-item" href="'
+            echo '<a class="dropdown-item' . $dclass . '" href="'
                 . $href
                 . '"'
                 . $did

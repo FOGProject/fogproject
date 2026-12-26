@@ -11,6 +11,7 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Net\NodeSshHostKeys;
 use FOG\Service\FOGService;
 use FOG\Service\NodeCredsCache;
 use FOG\Service\NodeReportClient;
@@ -25,11 +26,18 @@ use FOG\Service\NodeReportClient;
  * then. The key is root-only, so this runs as root, as a daemon does. The file
  * it writes is readable by the web server (NodeCredsCache::write()).
  *
+ * It also reports the SSH host keys of this node, signed with the report key
+ * (#3995, NodeSshHostKeys). The main server signs in to no other machine to
+ * read the state of the storage folders.
+ *
  *   php node_creds.php
  *
  * Exit status: 0 done, or nothing to do (the main server), 1 the main server
  * did not answer with the credentials (the reason is one line on stdout; the
- * first daemon pass tries again), 2 bad usage. Over a web SAPI it answers 404.
+ * first daemon pass tries again), 2 bad usage. With the credentials here, but
+ * no host keys on the main server: 3 the report failed, 4 this node has no
+ * readable host key, 5 the main server does not know this report yet. Over a
+ * web SAPI it answers 404.
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -59,5 +67,15 @@ $state = NodeCredsCache::refresh(new NodeReportClient([]), time());
 if ('ok' !== $state) {
     echo 'the main server did not answer with the node credentials (' . $state . ')';
     exit(1);
+}
+$hostKeys = NodeSshHostKeys::ofThisMachine();
+if (count($hostKeys) < 1) {
+    echo 'this node has no readable SSH host keys';
+    exit(4);
+}
+$answer = (new NodeReportClient([]))->send([['op' => 'sshHostKeys', 'keys' => $hostKeys]]);
+if (empty($answer[0]['ok'])) {
+    echo 'the SSH host keys of this node were not stored on the main server';
+    exit('unknown operation' === ($answer[0]['error'] ?? '') ? 5 : 3);
 }
 exit(0);

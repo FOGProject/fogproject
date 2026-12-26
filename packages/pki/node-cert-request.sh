@@ -226,16 +226,27 @@ _enrollNodeIdentity() {
 #
 # Returns non-zero on any failure, and the caller carries on: the first daemon
 # pass or the next installer run asks again.
+#
+# The script also reports the SSH host keys of this node (#3995). Status 3 to 5
+# are a failure of that part only: one warning, and the credentials are here.
 _fetchNodeCreds() {
     local errlog="${error_log:-/dev/null}"
-    local script
+    local script st=0
     _nodeCertPhp >/dev/null || return 1
     # In lib/common/functions.sh. Only the installer calls this function.
     if ! script=$(_rootCodeScript node_creds.php); then
         echo " * $script." | tee -a "$errlog"
         return 1
     fi
-    "$(_nodeCertPhp)" "$script" >>"$errlog" 2>&1
+    "$(_nodeCertPhp)" "$script" >>"$errlog" 2>&1 || st=$?
+    # The warnings are in lib/common/functions.sh, too.
+    case $st in
+        3) _warnPoolRead "the SSH host keys of this node were not stored there, see ${errlog}" ;;
+        4) _warnPoolRead "this node has no readable SSH host keys" ;;
+        5) _warnPoolReadMainNotReady ;;
+        *) return $st ;;
+    esac
+    return 0
 }
 
 # Ask the master for a certificate, as a storage node.

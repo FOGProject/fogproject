@@ -2223,6 +2223,9 @@ while [[ -z $blGo ]]; do
                     # with (GH-2058). Not part of the PKI zones, so it needs
                     # nothing from the permissions pass above.
                     _setupFogSshKey
+                    # Master only: the key that can only read the state of
+                    # storage folders (#3995). A node gets it with the key above.
+                    _setupPoolReadKey
                     # GH-1945: after the key step; see the storage branch.
                     _warnSshPasswordAuth
                     configureUDPCast

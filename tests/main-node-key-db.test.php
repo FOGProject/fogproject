@@ -13,6 +13,8 @@
  *  - an address of another machine, a value that is not an address, an
  *    address with no node record and a storage node install trust nothing;
  *  - a node record that moves to another address keeps its trusted key;
+ *  - the SSH host keys of this machine are stored for a trusted key only, and a
+ *    failure of that does not fail the node key (#3995);
  *  - the signed file check of a copied image accepts the enrolled key, and
  *    refuses it before it is enrolled.
  *
@@ -40,6 +42,7 @@ require __DIR__ . '/lib/node-report-rig.php';
 
 use FOG\Net\ContentEndpoint;
 use FOG\Net\NodeIdentity;
+use FOG\Net\NodeSshHostKeys;
 
 $pdo = nodeReportRigOpen('mainkey');
 $t = new FogChecks();
@@ -217,6 +220,30 @@ $t->check(
         && '' !== $newFp && $newFp === $state['pending'] && false !== strpos($out, 'approve')
 );
 $t->check('the key that waits is not trusted', null === NodeIdentity::lookup($newFp));
+
+// --- The SSH host keys of this machine (#3995) -----------------------------
+$hostKeys = static function () use ($pdo): array {
+    return $pdo->query('SELECT `niNodeID`, `niSshHostKeys` FROM `nodeIdentities` ORDER BY `niNodeID`')
+        ->fetchAll(\PDO::FETCH_KEY_PAIR);
+};
+$pdo->exec('UPDATE `nodeIdentities` SET `niSshHostKeys` = NULL');
+$run($lost, ['--ip=' . $here]);
+$t->check('a key that waits stores no SSH host keys', [1 => null, 3 => null] === $hostKeys());
+$own = NodeSshHostKeys::parse(NodeSshHostKeys::ofThisMachine());
+list($status, $out) = $run($pki, ['--ip=' . $here]);
+$t->check(
+    (null === $own ? 'no SSH host keys on this machine: the line says so' : 'the trusted key stores those of this machine')
+        . " (exit $status, got: $out)",
+    0 === $status && [1 => $own, 3 => $own] === $hostKeys() && (null === $own) === (false !== strpos($out, 'were not found'))
+);
+$pdo->exec('ALTER TABLE `nodeIdentities` RENAME COLUMN `niSshHostKeys` TO `niAway`');
+list($status, $out) = $run($pki, ['--ip=' . $here]);
+$pdo->exec('ALTER TABLE `nodeIdentities` RENAME COLUMN `niAway` TO `niSshHostKeys`');
+$t->check(
+    "SSH host keys that cannot be stored do not fail the node key (exit $status, got: $out)",
+    0 === $status && 0 === strpos($out, 'The node key of this server is trusted.')
+        && false === strpos($out, 'node key was not stored') && (null === $own || false !== strpos($out, 'were not stored'))
+);
 
 // --- 7. The signed file check of a copied image ----------------------------
 nodeReportRigImage($pdo, 7, 3);

@@ -1124,7 +1124,7 @@ return [
             ],
         ],
         'images' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `images` ( `imageID` int(11) NOT NULL AUTO_INCREMENT, `imageName` varchar(40) NOT NULL, `imageDesc` longtext NOT NULL DEFAULT \'\', `imagePath` longtext NOT NULL, `imageProtect` mediumint(9) NOT NULL DEFAULT 0, `imageMagnetUri` longtext NOT NULL DEFAULT \'\', `imageDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `imageCreateBy` varchar(50) NOT NULL DEFAULT \'\', `imageBuilding` int(11) NOT NULL DEFAULT 0, `imageSize` varchar(255) NOT NULL DEFAULT \'\', `imageTypeID` mediumint(9) NOT NULL, `imagePartitionTypeID` mediumint(9) NOT NULL, `imageOSID` mediumint(9) DEFAULT NULL, `imageFormat` char(1) DEFAULT NULL, `imageLastDeploy` datetime DEFAULT NULL, `imageCompress` int(11) DEFAULT NULL, `imageEnabled` tinyint(1) NOT NULL DEFAULT 1, `imageReplicate` tinyint(1) NOT NULL DEFAULT 1, `imageServerSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imageSectorSize` int(11) DEFAULT NULL, `imageArchID` mediumint(9) DEFAULT NULL, `imageGeneration` int(10) unsigned NOT NULL DEFAULT 0, `imageAllowRemotePull` tinyint(1) NOT NULL DEFAULT 0, `imageArchiveKeep` int(11) DEFAULT NULL, `imageEngine` varchar(16) NOT NULL DEFAULT \'partclone\', `imageCaptureSettings` text DEFAULT NULL, `imageWimCompress` varchar(8) NOT NULL DEFAULT \'max\', `imageCleanBootEntries` tinyint(1) NOT NULL DEFAULT 0, `imageWimIndex` int(10) unsigned NOT NULL DEFAULT 1, `imageWimAppliedBytes` bigint(20) unsigned NOT NULL DEFAULT 0, `imageWimSourceID` int(11) DEFAULT NULL, `imageWimRecovery` tinyint(1) NOT NULL DEFAULT 0, `imageDataState` tinyint(1) NOT NULL DEFAULT 0, `imageWimFastStartupOff` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`imageID`), UNIQUE KEY `imageName` (`imageName`), KEY `new_index` (`imageName`), KEY `new_index1` (`imageBuilding`), KEY `new_index2` (`imageTypeID`), KEY `fk_images_imageOSID` (`imageOSID`), KEY `fk_images_imagePartitionTypeID` (`imagePartitionTypeID`), KEY `fk_images_imageArchID` (`imageArchID`), KEY `fk_images_imageWimSourceID` (`imageWimSourceID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `images` ( `imageID` int(11) NOT NULL AUTO_INCREMENT, `imageName` varchar(40) NOT NULL, `imageDesc` longtext NOT NULL DEFAULT \'\', `imagePath` longtext NOT NULL, `imageProtect` mediumint(9) NOT NULL DEFAULT 0, `imageMagnetUri` longtext NOT NULL DEFAULT \'\', `imageDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `imageCreateBy` varchar(50) NOT NULL DEFAULT \'\', `imageBuilding` int(11) NOT NULL DEFAULT 0, `imageSize` varchar(255) NOT NULL DEFAULT \'\', `imageTypeID` mediumint(9) NOT NULL, `imagePartitionTypeID` mediumint(9) NOT NULL, `imageOSID` mediumint(9) DEFAULT NULL, `imageFormat` char(1) DEFAULT NULL, `imageLastDeploy` datetime DEFAULT NULL, `imageCompress` int(11) DEFAULT NULL, `imageEnabled` tinyint(1) NOT NULL DEFAULT 1, `imageReplicate` tinyint(1) NOT NULL DEFAULT 1, `imageServerSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imageSectorSize` int(11) DEFAULT NULL, `imageArchID` mediumint(9) DEFAULT NULL, `imageGeneration` int(10) unsigned NOT NULL DEFAULT 0, `imageAllowRemotePull` tinyint(1) NOT NULL DEFAULT 0, `imageArchiveKeep` int(11) DEFAULT NULL, `imageEngine` varchar(16) NOT NULL DEFAULT \'partclone\', `imageCaptureSettings` text DEFAULT NULL, `imageWimCompress` varchar(8) NOT NULL DEFAULT \'max\', `imageCleanBootEntries` tinyint(3) unsigned NOT NULL DEFAULT 0, `imageWimIndex` int(10) unsigned NOT NULL DEFAULT 1, `imageWimAppliedBytes` bigint(20) unsigned NOT NULL DEFAULT 0, `imageWimSourceID` int(11) DEFAULT NULL, `imageWimRecovery` tinyint(1) NOT NULL DEFAULT 0, `imageDataState` tinyint(1) NOT NULL DEFAULT 0, `imageWimFastStartupOff` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`imageID`), UNIQUE KEY `imageName` (`imageName`), KEY `new_index` (`imageName`), KEY `new_index1` (`imageBuilding`), KEY `new_index2` (`imageTypeID`), KEY `fk_images_imageOSID` (`imageOSID`), KEY `fk_images_imagePartitionTypeID` (`imagePartitionTypeID`), KEY `fk_images_imageArchID` (`imageArchID`), KEY `fk_images_imageWimSourceID` (`imageWimSourceID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'imageID' => 'int(11) NOT NULL',
                 'imageName' => 'varchar(40) NOT NULL',
@@ -1153,7 +1153,7 @@ return [
                 'imageEngine' => 'varchar(16) NOT NULL DEFAULT \'partclone\'',
                 'imageCaptureSettings' => 'text DEFAULT NULL',
                 'imageWimCompress' => 'varchar(8) NOT NULL DEFAULT \'max\'',
-                'imageCleanBootEntries' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'imageCleanBootEntries' => 'tinyint(3) unsigned NOT NULL DEFAULT 0',
                 'imageWimIndex' => 'int(10) unsigned NOT NULL DEFAULT 1',
                 'imageWimAppliedBytes' => 'bigint(20) unsigned NOT NULL DEFAULT 0',
                 'imageWimSourceID' => 'int(11) DEFAULT NULL',
@@ -1517,7 +1517,7 @@ return [
             ],
         ],
         'nodeIdentities' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `nodeIdentities` ( `niID` int(10) unsigned NOT NULL AUTO_INCREMENT, `niNodeID` int(11) NOT NULL, `niPublicKey` text NOT NULL, `niFingerprint` char(64) NOT NULL, `niPendingKey` text DEFAULT NULL, `niPendingFingerprint` char(64) DEFAULT NULL, `niEnrolledAt` datetime NOT NULL DEFAULT current_timestamp(), `niApprovedAt` datetime DEFAULT NULL, PRIMARY KEY (`niID`), UNIQUE KEY `niNodeID` (`niNodeID`), KEY `niFingerprint` (`niFingerprint`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `nodeIdentities` ( `niID` int(10) unsigned NOT NULL AUTO_INCREMENT, `niNodeID` int(11) NOT NULL, `niPublicKey` text NOT NULL, `niFingerprint` char(64) NOT NULL, `niPendingKey` text DEFAULT NULL, `niPendingFingerprint` char(64) DEFAULT NULL, `niEnrolledAt` datetime NOT NULL DEFAULT current_timestamp(), `niApprovedAt` datetime DEFAULT NULL, `niSshHostKeys` text DEFAULT NULL, PRIMARY KEY (`niID`), UNIQUE KEY `niNodeID` (`niNodeID`), KEY `niFingerprint` (`niFingerprint`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'niID' => 'int(10) unsigned NOT NULL',
                 'niNodeID' => 'int(11) NOT NULL',
@@ -1527,6 +1527,7 @@ return [
                 'niPendingFingerprint' => 'char(64) DEFAULT NULL',
                 'niEnrolledAt' => 'datetime NOT NULL DEFAULT current_timestamp()',
                 'niApprovedAt' => 'datetime DEFAULT NULL',
+                'niSshHostKeys' => 'text DEFAULT NULL',
             ],
         ],
         'nodeReportNonces' => [

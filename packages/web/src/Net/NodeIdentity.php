@@ -354,6 +354,7 @@ class NodeIdentity extends FOGBase
     /**
      * Approves the pending key of a node record: it becomes the key. Only the
      * key the admin saw is approved: a different key that arrived since waits.
+     * The SSH host keys go: the old node key signed them (NodeSshHostKeys).
      *
      * @param int    $nodeID      The node record.
      * @param string $fingerprint The fingerprint of the pending key.
@@ -365,7 +366,7 @@ class NodeIdentity extends FOGBase
         $st = self::$DB->link()->prepare(
             'UPDATE `nodeIdentities` SET `niPublicKey` = `niPendingKey`,'
             . ' `niFingerprint` = `niPendingFingerprint`, `niPendingKey` = NULL,'
-            . ' `niPendingFingerprint` = NULL, `niApprovedAt` = NOW()'
+            . ' `niPendingFingerprint` = NULL, `niApprovedAt` = NOW(), `niSshHostKeys` = NULL'
             . ' WHERE `niNodeID` = ? AND `niPendingKey` IS NOT NULL'
             . ' AND `niPendingFingerprint` = ?'
         );
