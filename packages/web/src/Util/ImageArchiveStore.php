@@ -297,6 +297,7 @@ class ImageArchiveStore
         $real = realpath($root);
         $this->_serverDir = $serverDir;
         $this->_realRoot = false === $real || !is_dir($real) || !self::validServerDir($serverDir)
+            || ImageChunker::isPoolAliasPath($root) || ImageChunker::isPoolAliasPath($real)
             ? null
             : $real;
     }
@@ -1304,7 +1305,8 @@ class ImageArchiveStore
      */
     public static function validNewPath(string $rel): bool
     {
-        return self::validRelPath($rel) && 0 !== strpos($rel, ImageChunker::CHUNK_DIR);
+        return self::validRelPath($rel) && 0 !== strpos($rel, ImageChunker::CHUNK_DIR)
+            && !ImageChunker::isPoolAliasPath($rel);
     }
     /**
      * Whether a path is relative and plain: not empty, no leading "/", no

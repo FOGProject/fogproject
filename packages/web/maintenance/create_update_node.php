@@ -454,10 +454,14 @@ if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
                     StoragePaths::assertFilesystem($path, $pool['snpFilesystemUUID']);
                     StoragePaths::assertFilesystem($path . '/dev', $pool['snpFilesystemUUID']);
                 }
-                $paths[$path] = $paths[$path] ?? (int)$pool['snpID'];
+                $paths[$path] = $paths[$path] ?? [(int)$pool['snpID'], $pool['snpFilesystemUUID']];
             }
-            foreach ($paths as $path => $id) {
-                printf("%d\t%s\n", $id, $path);
+            foreach ($paths as $path => [$id, $uuid]) {
+                if (!$manual && ($stripped['mode'] ?? '') === 'aliases') {
+                    printf("%d\t%s\t%s\n", $id, $path, $uuid);
+                } else {
+                    printf("%d\t%s\n", $id, $path);
+                }
             }
         } else {
             if (!function_exists('posix_geteuid') || 0 !== posix_geteuid() || FOGService::onStorageNodeInstall()) {

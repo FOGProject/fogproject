@@ -332,6 +332,7 @@ $harness .= "\n" . $method . "\n}\n";
 
 // A snapin now runs the path rules, so load the real class they live in.
 require_once __DIR__ . '/../packages/web/src/Util/SyncPathRules.php';
+require_once __DIR__ . '/../packages/web/src/Util/ImageChunker.php';
 // Each file's hash key comes from FileHashCache::remoteKey() (#2429).
 require_once __DIR__ . '/lib/file-hash-fakes.php';
 FileHashFakes::install();

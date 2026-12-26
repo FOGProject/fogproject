@@ -93,6 +93,8 @@ function rmtree($dir)
 }
 
 try {
+    mkdir($base . '/.fog-pools-42', 0700, true);
+    file_put_contents($base . '/.fog-pools-42/image', 'never count this twice');
     $total = \FOG\Base\FOGBase::getFilesize($base);
     check(
         "a directory totals only its files, recursively (expected $expectedTotal)",
@@ -101,6 +103,7 @@ try {
     );
 
     $one = \FOG\Base\FOGBase::getFilesize($base . '/a.txt');
+    check('an alias root is excluded when named directly', 0 === \FOG\Base\FOGBase::getFilesize($base . '/.fog-pools-42'));
     check(
         'a plain file still reports its own size',
         $one === 3,

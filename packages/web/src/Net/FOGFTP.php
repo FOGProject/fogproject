@@ -15,6 +15,7 @@ namespace FOG\Net;
 
 use FOG\Base\FOGCore;
 use FOG\Items\SyncPath;
+use FOG\Util\SyncPathRules;
 
 /**
  * Handles FTP connections and operations for FOG
@@ -299,6 +300,9 @@ class FOGFTP
      */
     private function _listFrom($path, $syncItem, $root)
     {
+        if (SyncPathRules::isPoolAliasPath($path)) {
+            return [];
+        }
         $lines = $this->rawlist($syncItem ? "-a $path" : $path);
         if (!is_array($lines)) {
             throw new \RuntimeException(
@@ -318,6 +322,9 @@ class FOGFTP
                 continue;
             }
             $name = $parts['name'];
+            if (SyncPathRules::isPoolAliasPath($name)) {
+                continue;
+            }
             $type = $parts['type'];
             $filepath = $path.'/'.$name;
             if ($syncItem) {

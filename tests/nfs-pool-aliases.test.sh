@@ -1,0 +1,126 @@
+#!/bin/bash
+# Run the alias lifecycle against an isolated mount table.
+
+set -u
+root="$(cd "$(dirname "$0")/.." && pwd)"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+if [[ ! -r $root/lib/common/storage-pool-aliases.sh ]]; then
+    printf 'FAIL: missing NFSv4 pool alias lifecycle\n'
+    exit 1
+fi
+. "$root/lib/common/storage-pool-aliases.sh"
+
+state="$work/state"
+namespace="$work/images/.fog-pools-"
+pool="$work/pool"
+mkdir -p "$state" "$work/images" "$pool/dev"
+printf '42\t%s\t%s\n' "$pool" 'pool-uuid' > "$state/plan"
+touch "$work/mounts" "$work/binds"
+observedUuid=pool-uuid
+busy=0
+
+findmnt() {
+    case "$*" in
+        '-rn -o TARGET') cut -f 2 "$work/mounts" ;;
+        '-rn -o UUID --target '*) printf '%s\n' "$observedUuid" ;;
+        '-rn -o ID --mountpoint '*) awk -F '\t' -v target="$5" '$2 == target {print $1; seen=1} END {exit !seen}' "$work/mounts" ;;
+        *) return 1 ;;
+    esac
+}
+
+stat() {
+    if [[ $* == '-c %u:%a -- '* ]]; then
+        printf '0:755\n'
+    else
+        command stat "$@"
+    fi
+}
+
+_poolAliasSameDirectory() {
+    case "$1:$2" in
+        "$pool:${namespace}42"|"$pool/dev:${namespace}42/dev") return 0 ;;
+    esac
+    return 1
+}
+
+_poolAliasBind() {
+    printf '%s\n' "$1" >> "$work/binds"
+    local id=11
+    [[ $2 == */dev ]] && id=12
+    printf '%s\t%s\n' "$id" "$2" >> "$work/mounts"
+}
+
+umount() {
+    if [[ $busy == 1 && $2 == "${namespace}42" ]]; then
+        return 1
+    fi
+    awk -F '\t' -v target="$2" '$2 != target' "$work/mounts" > "$work/remaining"
+    mv "$work/remaining" "$work/mounts"
+}
+
+fail=0
+check() {
+    if "$@"; then
+        printf 'PASS: %s\n' "$*"
+    else
+        printf 'FAIL: %s\n' "$*"
+        fail=1
+    fi
+}
+
+check _restorePoolAliases "$state" "$namespace"
+check _restorePoolAliases "$state" "$namespace"
+check test "$(wc -l < "$work/binds")" -eq 2
+cat > "$state/exports" <<EOF
+# Written by the FOG installer for additional storage pools.
+${namespace}42 *(ro,fsid=41)
+${namespace}42/dev *(rw,fsid=42)
+$pool *(ro,fsid=3)
+EOF
+check _publishPoolAliasExports "$state" "$namespace" "$work/runtime"
+check test "$(grep -vc '^#' "$work/runtime/exports")" -eq 2
+check grep -Fx "${namespace}42 *(ro,fsid=41)" "$work/runtime/exports"
+check grep -Fx "${namespace}42/dev *(rw,fsid=42)" "$work/runtime/exports"
+check _printPoolAliasManualInstructions "$work/fog-pools-v4.exports" "$work/runtime/exports" 2
+manual=$(_printPoolAliasManualInstructions "$work/fog-pools-v4.exports" "$work/runtime/exports" 3)
+check grep -Fx '  rc-update del fog-pool-aliases default' <<< "$manual"
+check test "$(grep -F '  umount -- ' <<< "$manual")" = "$(printf '  umount -- %s42/dev\n  umount -- %s42' "$namespace" "$namespace")"
+
+busy=1
+if _unmountPoolAliases "$state" "$namespace" 2> "$work/error"; then
+    echo 'FAIL: teardown accepted a busy mount'
+    fail=1
+fi
+check grep -Fx "${namespace}42" "$work/error"
+busy=0
+check _unmountPoolAliases "$state" "$namespace"
+check test ! -s "$work/mounts"
+
+observedUuid=wrong-uuid
+check _restorePoolAliases "$state" "$namespace"
+check test ! -s "$work/mounts"
+check _publishPoolAliasExports "$state" "$namespace" "$work/runtime"
+check test "$(grep -vc '^#' "$work/runtime/exports")" -eq 0
+observedUuid=pool-uuid
+mv "$pool" "$pool.renamed"
+check _restorePoolAliases "$state" "$namespace"
+check test ! -s "$work/mounts"
+check test "$(wc -l < "$work/binds")" -eq 2
+
+# The purge asks the kernel table: a listed bind counts also when its folder
+# cannot be opened, and an unreadable table is an error.
+printf '/dev/x %s42 ext4 rw 0 0\n/dev/y /images ext4 rw 0 0\n' "$namespace" > "$work/proc"
+check test "$(_poolAliasMountTable "$namespace" "$work/proc")" = "${namespace}42"
+printf '/dev/y /images ext4 rw 0 0\n' > "$work/proc"
+check test -z "$(_poolAliasMountTable "$namespace" "$work/proc")"
+if _poolAliasMountTable "$namespace" "$work/none" 2>/dev/null; then
+    echo 'FAIL: an unreadable mount table was accepted'
+    fail=1
+fi
+
+if [[ $fail == 0 ]]; then
+    echo 'NFSv4 pool alias lifecycle regression checks passed'
+fi
+exit "$fail"

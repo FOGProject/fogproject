@@ -89,6 +89,11 @@ class FakeSshFs extends \FOG\Net\FOGSSH
         return isset($this->tree[$path]);
     }
 
+    public function sftp_realpath($path)
+    {
+        return $path;
+    }
+
     public function sftp_lstat($path)
     {
         // delete() calls this first on every pass (lstat, not exists(): #2613),

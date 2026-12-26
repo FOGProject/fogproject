@@ -5464,6 +5464,10 @@ abstract class FOGBase
      */
     public static function getFilesize($path)
     {
+        $real = realpath($path);
+        if (false !== $real && \FOG\Util\ImageChunker::isPoolAliasPath($real)) {
+            return 0;
+        }
         $size = filesize($path);
         if (is_dir($path)) {
             $size = 0;
@@ -5478,7 +5482,13 @@ abstract class FOGBase
                 $path,
                 \FilesystemIterator::SKIP_DOTS
             );
-            $rii = new \RecursiveIteratorIterator($di);
+            $visible = new \RecursiveCallbackFilterIterator(
+                $di,
+                static function (\SplFileInfo $entry): bool {
+                    return !\FOG\Util\ImageChunker::isPoolAliasPath($entry->getFilename());
+                }
+            );
+            $rii = new \RecursiveIteratorIterator($visible);
             foreach ($rii as $file) {
                 $size += filesize($file);
             }

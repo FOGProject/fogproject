@@ -7827,6 +7827,13 @@ installSELinuxModule() {
     rm -rf "$workdir"
     errorStat 0
 }
+_storagePoolAliasName() {
+    local name class="${BASH_SOURCE[0]%/*}/../../packages/web/src/Util/ImageChunker.php"
+    name=$(sed -nE "s/^[[:space:]]*public const POOL_ALIAS_PREFIX = '([.a-z-]+)';$/\1/p" "$class") || return 1
+    [[ $name =~ ^\.[a-z][a-z-]*-$ ]] || return 1
+    printf '%s\n' "$name"
+}
+
 setSELinuxContext() {
     # setSELinuxContext <directory> <type-to-register> <acceptable-type>...
     #
@@ -7852,6 +7859,14 @@ setSELinuxContext() {
     command -v selinuxenabled >>$error_log 2>&1 || return 0
     selinuxenabled || return 0
     [[ -d $dir ]] || return 0
+    local -a excluded=()
+    local alias aliasName
+    if [[ $register == fog_share_t ]]; then
+        aliasName=$(_storagePoolAliasName) || return 1
+        for alias in "${dir%/}/$aliasName"*; do
+            [[ $alias != "${dir%/}/$aliasName*" ]] && excluded+=(-e "$alias")
+        done
+    fi
     # No path in the label: dots() pads to a fixed 60 columns, and a relocated
     # $tftpdirdst -- the very case this branch exists for -- can overflow it and
     # collide with the OK/Failed. The failure output below names the path.
@@ -7882,7 +7897,12 @@ setSELinuxContext() {
             # always a stock type; now that FOG registers fog_share_t, a
             # module that failed to load makes chcon fail outright and
             # reporting OK would hide it.
-            chcon -R -t "$register" "$dir" >>$error_log 2>&1
+            if [[ ${#excluded[@]} -gt 0 ]]; then
+                find "$dir" -name "$aliasName*" -prune -o ! -type l \
+                    -exec chcon -h -t "$register" {} + >>$error_log 2>&1
+            else
+                chcon -R -t "$register" "$dir" >>$error_log 2>&1
+            fi
             local chconis=$(ls -Zd "$dir" 2>>$error_log | awk '{print $1}' | cut -d: -f3)
             if [[ $acceptable == *" $chconis "* ]]; then
                 echo "OK"
@@ -7897,7 +7917,7 @@ setSELinuxContext() {
             return 0
         fi
     fi
-    restorecon -RF "$dir" >>$error_log 2>&1
+    restorecon -RF "${excluded[@]}" "$dir" >>$error_log 2>&1
     # Check the post-condition rather than the exit code. restorecon returns 0
     # when it has no rule to apply, which is indistinguishable from success and
     # would report a still-unreadable directory as done -- the exact silence

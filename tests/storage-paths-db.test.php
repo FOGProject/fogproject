@@ -87,6 +87,17 @@ $image = new Image(1);
 $explicit = new Image(2);
 $t->check('legacy image root and distinct alias are preserved before UUID registration',
     ['path' => '/legacy/images/', 'ftppath' => '/ftp/images'] === StoragePaths::resolve($image, $node));
+$t->check('capture on the legacy root still needs no pool pin', null === StoragePaths::capturePlacement($image, $node));
+$reserved = (clone $image)->set('path', 'nested/.fog-pools-42/image');
+foreach (['resolve', 'placement', 'capturePlacement'] as $method) {
+    try {
+        StoragePaths::$method($reserved, $node);
+        $t->check("$method rejects a reserved NFS alias", false);
+    } catch (\RuntimeException $e) {
+        $t->check("$method rejects a reserved NFS alias",
+            _('The image path uses the reserved NFS pool alias folder.') === $e->getMessage());
+    }
+}
 $t->check('external uses its single legacy pool with a distinct alias',
     ['path' => '/nas', 'ftppath' => '/nas-ftp'] === StoragePaths::resolve($image, $external));
 $t->check('do not record UUID for a different path', !StoragePaths::recordInstallerUuid('192.0.2.10', '/wrong', 'abcd-1234'));

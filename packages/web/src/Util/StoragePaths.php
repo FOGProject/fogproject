@@ -71,6 +71,9 @@ class StoragePaths extends FOGBase
     /** @return array{path: string, ftppath: string, managed: bool, capturePool: ?int} */
     private static function resolvedPlacement(Image $image, StorageNode $node, bool $checkLocalMount): array
     {
+        if (SyncPathRules::isPoolAliasPath((string)$image->get('path'))) {
+            throw new \RuntimeException(_('The image path uses the reserved NFS pool alias folder.'));
+        }
         $row = self::selection((int)$image->get('id'), (int)$node->get('id'));
         if (!$row) {
             throw new \RuntimeException(_('Storage node does not exist.'));
@@ -1302,7 +1305,7 @@ class StoragePaths extends FOGBase
         $uuid = self::normalizeUuid($uuid);
         $path = rtrim($path, '/');
         if (null === $uuid || $minFree < 0 || !preg_match('~^/(?:[^/\x00-\x1f]+/)*[^/\x00-\x1f]+$~D', $path)
-            || array_intersect(['.', '..'], explode('/', $path))
+            || array_intersect(['.', '..'], explode('/', $path)) || SyncPathRules::isPoolAliasPath($path)
         ) {
             throw new \InvalidArgumentException(_('A storage pool needs an absolute path, filesystem UUID and valid minimum free space'));
         }

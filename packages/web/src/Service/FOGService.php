@@ -939,6 +939,9 @@ abstract class FOGService extends FOGBase
     ) {
         $dir = $rel === '' ? $path : "$path/$rel";
         $files = [];
+        if (SyncPathRules::isPoolAliasPath($dir) || SyncPathRules::isPoolAliasPath(realpath($dir) ?: $dir)) {
+            return $files;
+        }
         $names = @scandir($dir);
         if (false === $names) {
             // An unreadable folder has no files to list. Casting false to an
@@ -954,7 +957,7 @@ abstract class FOGService extends FOGBase
             return $files;
         }
         foreach ($names as $name) {
-            if (in_array($name, ['.', '..'], true)) {
+            if ($name === '.' || $name === '..' || SyncPathRules::isPoolAliasPath($name)) {
                 continue;
             }
             $full = "$dir/$name";
@@ -2400,10 +2403,14 @@ abstract class FOGService extends FOGBase
                 $syncTargetDir = rtrim((string)$realBase, '/') . '/';
             }
             $removeDir = '/' . trim($destination['ftppath'] ?? $StorageNode->{$pathField}, '/') . '/';
+            $effective = self::$FOGFTP->realDir($removeDir);
+            if (SyncPathRules::isPoolAliasPath($removeDir) || SyncPathRules::isPoolAliasPath($effective ?: '')) {
+                $refuseValue((int)$StorageNode->id, $nodename, _('The storage folder uses the reserved NFS pool alias path.'));
+                continue;
+            }
             if ($destination['managed'] ?? false) {
                 // The alias is "/" for an FTP account whose root is the pool.
                 $alias = rtrim($removeDir, '/') ?: '/';
-                $effective = self::$FOGFTP->realDir($removeDir);
                 $reason = null;
                 if (false !== $effective
                     && !in_array($effective, [$alias, rtrim($destination['path'], '/') ?: '/'], true)
@@ -3498,6 +3505,8 @@ abstract class FOGService extends FOGBase
                 // The --exclude is SyncPath::EXCLUDED_REGEX, which the
                 // listings of a sync item skip too.
                 $script .= "--ignore-time -vvv --exclude \".srvprivate\" ";
+                $aliasRegex = str_replace('.', '[.]', \FOG\Util\ImageChunker::POOL_ALIAS_PREFIX);
+                $script .= '--exclude ' . self::_lftpQuote('(^|/)' . $aliasRegex . '[^/]*(/|$)') . ' ';
                 // lftp removes a target file that is larger than the source
                 // file before it opens the source (#3475). So it gets the
                 // regex of each file the source cannot read, or FTP cannot
@@ -3926,8 +3935,8 @@ abstract class FOGService extends FOGBase
         // The last line is '/', which is no name: without it the walk did not
         // end. The daemon can reap the child first, so the exit status that
         // proc_close() gives is not the proof.
-        $walk = '$w = function ($p, $r) use (&$w) {'
-            . ' if (is_link($p)) { return; }'
+        $walk = '$alias = $argv[2]; $w = function ($p, $r) use (&$w, $alias) {'
+            . ' if (is_link($p) || 0 === strpos(basename($p), $alias)) { return; }'
             . ' $d = is_dir($p);'
             . ' $n = is_readable($p) && (!$d || is_executable($p)) ? ($d ? @scandir($p) : []) : false;'
             . ' if (false === $n) { echo $r, "\0"; return; }'
@@ -3946,7 +3955,8 @@ abstract class FOGService extends FOGBase
                 '-r',
                 $walk,
                 '--',
-                (string)$path
+                (string)$path,
+                \FOG\Util\ImageChunker::POOL_ALIAS_PREFIX
             ],
             [
                 0 => ['file', '/dev/null', 'r'],
