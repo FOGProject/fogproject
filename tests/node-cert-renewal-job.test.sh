@@ -456,6 +456,13 @@ ln -s "$REALPHP" "$WORK/alpine/php82"
     unset php_apk; PATH="$WORK/none"; hash -r
     ! _nodeCertPhp
 ) && ok "(i) no php at all is a failure" || bad "(i) no php at all gave a name"
+(
+    . "$FUNCS" >/dev/null 2>&1
+    unset php_apk; error_log=/dev/null
+    want="$(_fogHmacHex "$TESTPW" data)"
+    PATH="$WORK/alpine"; hash -r
+    [[ ${#want} -eq 64 && $(_fogHmacHex "$TESTPW" data) == "$want" ]]
+) && ok "(i) the installer signs the SSH key request with php84" || bad "(i) no SSH key signature with php84"
 grep -nE '(^|[^_"[:alnum:]])php +(-r|"\$script")|command -v php ' "$LIB" >/dev/null \
     && bad "(i) the library still calls plain php" || ok "(i) the library never calls plain php"
 
