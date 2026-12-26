@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Service\RemoteHostSnapinApply;
 
 /**
  * The snapin association class.
@@ -52,6 +53,29 @@ class SnapinAssociation extends FOGController
         'hostID',
         'snapinID'
     ];
+    /**
+     * Stores the assignment. One that a person makes, or moves to another host
+     * or snapin, belongs to this server from then on: an Apply from a remote
+     * server must not offer to remove it (#3089). A new sequence alone keeps
+     * the mark of the remote server.
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        $made = (int)$this->get('id') < 1
+            || (int)$this->get('hostID') !== (int)($this->original['hostID'] ?? 0)
+            || (int)$this->get('snapinID') !== (int)($this->original['snapinID'] ?? 0);
+        $saved = parent::save();
+        if ($saved && $made && RemoteHostSnapinApply::supported()) {
+            $clear = self::$DB->link()->prepare(
+                "UPDATE `snapinAssoc` SET `saRemoteOrigin` = '', `saRemoteSnapin` = 0
+                WHERE `saHostID` = ? AND `saSnapinID` = ? AND `saRemoteOrigin` <> ''"
+            );
+            $clear->execute([(int)$this->get('hostID'), (int)$this->get('snapinID')]);
+        }
+        return $saved;
+    }
     /**
      * Get's the host object.
      *

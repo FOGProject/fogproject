@@ -6,6 +6,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Items\Host;
 use FOG\Router\ETag;
 use FOG\Router\V2PeerExport;
@@ -91,7 +92,8 @@ final class RemoteHostSnapinApply extends FOGBase
                     }
                 }
                 $origin = $row['snapinHost'] ?? null;
-                if ($assignments !== null && (!is_array($origin) || ($origin['type'] ?? null) !== 'host'
+                if ($assignments !== null && (
+                    !is_array($origin) || ($origin['type'] ?? null) !== 'host'
                     || !is_string($origin['serverId'] ?? null) || !preg_match('/^[0-9a-f]{32}$/D', $origin['serverId'])
                     || !is_int($origin['id'] ?? null) || $origin['id'] < 1 || $origin['id'] > 2147483647
                 )) {
@@ -137,9 +139,16 @@ final class RemoteHostSnapinApply extends FOGBase
             WHERE (hostExportOrigin='local' OR raoServerID IS NOT NULL) AND hostPending=0
             AND ($regular) AND ($scope) ORDER BY hostName,hostID"
         );
+        // A scope check of one host can ask a plugin, so only the hosts of the
+        // export are checked.
+        $exported = [];
+        foreach (array_filter($records) as $record) {
+            $exported[$record['origin']['serverId']][$record['origin']['id']] = true;
+        }
         $visible = [];
         foreach ($rows as $row) {
-            if (Authorization::objectInScope('host', (int)$row['hostID'])) {
+            if (isset($exported[$row['originServer']][(int)$row['originID']])
+                && Authorization::objectInScope('host', (int)$row['hostID'])) {
                 $visible[$row['originServer']][(int)$row['originID']] = (string)$row['hostName'];
             }
         }
@@ -198,7 +207,16 @@ final class RemoteHostSnapinApply extends FOGBase
         self::authorize();
         $key = ETag::lastingKey();
         return self::$DB->retryTransaction(static function () use (
-            $peer, $server, $sourceHost, $origin, $assignments, $catalog, $pairLock, $review, $confirmed, $key
+            $peer,
+            $server,
+            $sourceHost,
+            $origin,
+            $assignments,
+            $catalog,
+            $pairLock,
+            $review,
+            $confirmed,
+            $key
         ): array {
             $pin = $pairLock();
             $binding = RemotePull::rows(
@@ -209,14 +227,16 @@ final class RemoteHostSnapinApply extends FOGBase
                 throw new \RuntimeException(_('Apply a verified export from this pairing first.'), 409);
             }
             $regular = Host::regularHostWhere('hostID') ?? '1=1';
-            $row = RemotePull::rows(
-                "SELECT hostID,hostName FROM hosts JOIN peerExportIdentity ON peiSlot=1
+            $find = "SELECT hostID,hostName FROM hosts JOIN peerExportIdentity ON peiSlot=1
                 LEFT JOIN remoteApplyObjects ON raoType='host' AND raoLocalID=hostID AND hostExportOrigin='imported'
                 WHERE hostPending=0 AND ($regular)
                 AND ((hostExportOrigin='local' AND peiServerID=? AND hostID=?)
-                OR (raoServerID=? AND raoSourceID=?)) FOR UPDATE",
-                [$origin['serverId'], $origin['id'], $origin['serverId'], $origin['id']]
-            )[0] ?? [];
+                OR (raoServerID=? AND raoSourceID=?))";
+            $owner = [$origin['serverId'], $origin['id'], $origin['serverId'], $origin['id']];
+            // The search reads every host. So it takes no lock, and only the
+            // host that it finds is locked and checked again.
+            $host = (int)(RemotePull::rows($find, $owner)[0]['hostID'] ?? 0);
+            $row = $host < 1 ? [] : (RemotePull::rows("$find AND hostID=? FOR UPDATE", array_merge($owner, [$host]))[0] ?? []);
             $host = (int)($row['hostID'] ?? 0);
             if ($host < 1 || !Authorization::objectInScope('host', $host)) {
                 throw new \RuntimeException(_('The bound host is not available in your sites.'), 404);
@@ -224,12 +244,14 @@ final class RemoteHostSnapinApply extends FOGBase
 
             $current = RemotePull::rows(
                 'SELECT saID,saSnapinID,saSequence,saRemoteOrigin,saRemoteSnapin FROM snapinAssoc
-                WHERE saHostID=? ORDER BY saSequence,saID FOR UPDATE', [$host]
+                WHERE saHostID=? ORDER BY saSequence,saID FOR UPDATE',
+                [$host]
             );
             $links = RemotePull::rows(
                 "SELECT rspSourceID,rspSourceName,rspHash,sID,sName,sEnabled,sHash
                 FROM remoteSnapins JOIN snapins ON sID=rspLocalID WHERE rspServerID=?
-                AND rspState='complete' FOR UPDATE", [$peer]
+                AND rspState='complete' FOR UPDATE",
+                [$peer]
             );
             $local = array_column($current, null, 'saSnapinID');
             $linked = array_column($links, null, 'rspSourceID');
@@ -284,9 +306,17 @@ final class RemoteHostSnapinApply extends FOGBase
             }
             $expectedOrder = array_keys($managed);
             $lastLocal = $keep ? max($keep) : 0;
+            // Only the assignments made here come first. The order between two
+            // source servers is free, or each Apply would move the other one.
+            $lastOwn = 0;
+            foreach ($current as $association) {
+                if ($association['saRemoteOrigin'] === '') {
+                    $lastOwn = max($lastOwn, (int)$association['saSequence']);
+                }
+            }
             $reorder = array_values(array_intersect($existingOrder, $expectedOrder)) !== array_values(array_intersect($expectedOrder, $existingOrder));
             foreach ($expectedOrder as $target) {
-                $reorder = $reorder || (isset($local[$target]) && (int)$local[$target]['saSequence'] <= $lastLocal);
+                $reorder = $reorder || (isset($local[$target]) && (int)$local[$target]['saSequence'] <= $lastOwn);
             }
             if ($reorder) {
                 $plan['changes']['order'] = ['type' => 'order', 'name' => _('Update the remote Snapin order'), 'confirm' => false];
@@ -307,11 +337,13 @@ final class RemoteHostSnapinApply extends FOGBase
                 }
             }
             if ($plan['changes']) {
-                $limit = (int)self::getSetting('FOG_SNAPIN_LIMIT');
+                // As on the host page: the limit refuses more, never fewer.
+                $adds = in_array('add', array_column($plan['changes'], 'type'), true);
+                $limit = $adds ? (int)self::getSetting('FOG_SNAPIN_LIMIT') : 0;
                 if (($limit > 0 && count($keep) + count($managed) > $limit) || $lastLocal + count($managed) > 2147483647) {
                     throw new \RuntimeException(_('The host would exceed its Snapin assignment limit.'), 409);
                 }
-                self::write($host, $server, $plan['changes'], $managed, $lastLocal, $local);
+                self::write($host, (string)$row['hostName'], $server, $plan['changes'], $managed, $lastLocal, $local);
             }
             return ['applied' => count($plan['changes'])];
         });
@@ -322,8 +354,16 @@ final class RemoteHostSnapinApply extends FOGBase
         return ['type' => $type, 'name' => (string)$link['sName'], 'confirm' => $confirm];
     }
 
-    private static function write(int $host, string $server, array $changes, array $managed, int $sequence, array $local): void
-    {
+    private static function write(
+        int $host,
+        string $name,
+        string $server,
+        array $changes,
+        array $managed,
+        int $sequence,
+        array $local
+    ): void {
+        $before = array_keys($local);
         foreach ($changes as $action => $change) {
             if ($change['type'] === 'remove') {
                 $target = (int)substr($action, 7);
@@ -334,20 +374,47 @@ final class RemoteHostSnapinApply extends FOGBase
             ++$sequence;
             if (isset($local[$target])) {
                 if ((int)$local[$target]['saSequence'] !== $sequence) {
-                    RemotePull::write('UPDATE snapinAssoc SET saSequence=? WHERE saID=? AND saHostID=? AND saRemoteOrigin=?',
-                        [$sequence, $local[$target]['saID'], $host, $server]);
+                    RemotePull::write(
+                        'UPDATE snapinAssoc SET saSequence=? WHERE saID=? AND saHostID=? AND saRemoteOrigin=?',
+                        [$sequence, $local[$target]['saID'], $host, $server]
+                    );
                 }
             } else {
-                RemotePull::write('INSERT INTO snapinAssoc (saHostID,saSnapinID,saSequence,saRemoteOrigin,saRemoteSnapin) VALUES (?,?,?,?,?)',
-                    [$host, $target, $sequence, $server, $source]);
+                RemotePull::write(
+                    'INSERT INTO snapinAssoc (saHostID,saSnapinID,saSequence,saRemoteOrigin,saRemoteSnapin) VALUES (?,?,?,?,?)',
+                    [$host, $target, $sequence, $server, $source]
+                );
             }
         }
-        if (!Audit::recordAside([
+        $after = array_map('intval', array_column(RemotePull::rows(
+            'SELECT saSnapinID FROM snapinAssoc WHERE saHostID=? ORDER BY saSequence,saID',
+            [$host]
+        ), 'saSnapinID'));
+        $audit = Audit::recordAside([
             'type' => 'remote.snapin.assignment', 'subjectType' => 'host', 'subjectID' => $host,
-            'permission' => 'host.edit', 'outcome' => Audit::ALLOWED,
+            'subjectLabel' => $name, 'permission' => 'host.edit', 'outcome' => Audit::ALLOWED, 'renderable' => 1,
             'text' => sprintf('Applied Snapin assignments from server %s', $server),
-        ])) {
+        ]);
+        // The Snapins of the host in run order, before and after.
+        if (1 !== Audit::changes($audit, 'host', $host, ['snapins' => [implode(',', $before), implode(',', $after)]], $name)) {
             throw new \RuntimeException(_('The Snapin assignment apply could not be audited.'), 500);
+        }
+        // A plugin hears of the change as after a save of the host, and only
+        // when the transaction is committed.
+        $added = array_values(array_diff($after, $before));
+        $removed = array_values(array_diff($before, $after));
+        if ($added || $removed) {
+            PDODB::afterTransaction(static function ($committed) use ($host, $added, $removed) {
+                if ($committed) {
+                    self::$HookManager->processEvent('ASSOCIATION_UPDATED', [
+                        'association' => 'SnapinAssociation',
+                        'owner' => new Host($host),
+                        'item' => 'snapin',
+                        'added' => $added,
+                        'removed' => $removed,
+                    ]);
+                }
+            });
         }
     }
 }

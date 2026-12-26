@@ -561,7 +561,10 @@
         $('<option>').val(host.id).text(host.name).appendTo(hosts);
       });
       if (!data.hosts.length) {
-        report.append($('<p>').text(t('host-snapins-empty')));
+        report.append($('<p>').text(t('host-snapins-none')));
+      }
+      if (data.withheld) {
+        report.append($('<p>').text(data.withheld));
       }
     });
   }

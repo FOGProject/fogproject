@@ -393,7 +393,8 @@ final class V2OpenAPI extends FOGBase
                     'name' => 'snapinAssignments', 'in' => 'query',
                     'schema' => ['$ref' => '#/components/schemas/PeerSnapinAssignmentVersion'],
                     'description' => 'Request ordered Snapin references after the host export advertises snapinAssignments. '
-                        . 'The same token must be allowed to pull every assigned Snapin.',
+                        . 'The same token must be allowed to pull every assigned Snapin: one that it may not pull omits the '
+                        . 'list of that host. The page then also holds the hosts that this server bound to another server.',
                 ];
             }
             if ('inventory' === $class) {

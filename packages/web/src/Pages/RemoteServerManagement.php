@@ -231,6 +231,7 @@ class RemoteServerManagement extends FOGPage
                     'host-snapins-enabled' => _('This enabled Snapin can run on this host with the next deployment. Confirm this assignment.'),
                     'host-snapins-pending' => _('Some Snapins need a confirmed, unchanged local Pick before they can be assigned.'),
                     'host-snapins-empty' => _('There are no changes to apply.'),
+                    'host-snapins-none' => _('The source shared no Snapin list of a host that is bound here.'),
                     'schedule-groups' => _('Groups'),
                     'schedule-group-ids' => _('Source group IDs'),
                     'schedule-group-help' => _('Leave empty for all visible records. When hosts are selected, the chosen groups include their visible hosts.'),
@@ -2832,7 +2833,18 @@ class RemoteServerManagement extends FOGPage
                 $token = self::_readyToken($row);
                 $records = RemoteHostSnapinApply::fetch(self::_applyReader($row, $token), $server);
                 if ($host === 0) {
-                    return ['hosts' => RemoteHostSnapinApply::hosts($records)];
+                    $withheld = count($records) - count(array_filter($records));
+                    return [
+                        'hosts' => RemoteHostSnapinApply::hosts($records),
+                        'withheld' => $withheld < 1 ? '' : sprintf(
+                            ngettext(
+                                'The source did not share the Snapin list of %d host. Check there that each Snapin of the host allows remote pull and has a hash, and check the token permissions.',
+                                'The source did not share the Snapin lists of %d hosts. Check there that each Snapin of these hosts allows remote pull and has a hash, and check the token permissions.',
+                                $withheld
+                            ),
+                            $withheld
+                        ),
+                    ];
                 }
                 if (!array_key_exists($host, $records) || $records[$host] === null) {
                     throw new \RuntimeException(_('The source did not share the complete Snapin assignment list for this host.'), 409);
@@ -2841,7 +2853,12 @@ class RemoteServerManagement extends FOGPage
                 $catalog = RemoteHostSnapinApply::catalog(new RemoteSnapinSource($row), $record['assignments']);
                 $pair = self::_applyPairLock($peer, $row);
                 return RemoteHostSnapinApply::take(
-                    $peer, $server, $host, $record['origin'], $record['assignments'], $catalog,
+                    $peer,
+                    $server,
+                    $host,
+                    $record['origin'],
+                    $record['assignments'],
+                    $catalog,
                     static function () use ($held, $pair): string {
                         $held();
                         return $pair();
@@ -2855,7 +2872,7 @@ class RemoteServerManagement extends FOGPage
             }
             static::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
         } catch (\Exception $error) {
-            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('Snapin assignments could not be applied.'), 500) : $error, $title);
+            self::sendFail($error, $title);
         }
     }
 
