@@ -30,6 +30,7 @@ use FOG\Auth\SiteScope;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
 use FOG\Exception\ServerFault;
+use FOG\Exception\SnapinFileProtected;
 use FOG\Items\Role;
 use FOG\Items\Site;
 use FOG\Items\TaskType;
@@ -68,6 +69,10 @@ trait FOGPagePost
         // Only the edit path passes $withConflict, so create, delete and
         // import keep their status.
         if ($withConflict && $e instanceof DuplicateKey) {
+            return HTTPResponseCodes::HTTP_CONFLICT;
+        }
+        // An uploaded file that a snapin in Recently Deleted needs (#3910).
+        if ($withConflict && $e instanceof SnapinFileProtected) {
             return HTTPResponseCodes::HTTP_CONFLICT;
         }
         if (HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode()) {

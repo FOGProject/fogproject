@@ -24,6 +24,7 @@ use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\ImageProtected;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Exception\SnapinFileProtected;
 use FOG\Items\Bundle;
 use FOG\Items\Group;
 use FOG\Items\HardwareModelBundleAssociation;
@@ -4258,6 +4259,9 @@ final class RouteEntityWrite extends FOGBase
             // #2756: the create lost a race on a unique key. Nothing was
             // written and the uploaded file was taken back off the node.
             throw self::_duplicate($e);
+        } catch (SnapinFileProtected $e) {
+            // #3910: a snapin in Recently Deleted needs the file.
+            throw RouteProblem::coded(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', $e->getMessage());
         } catch (\InvalidArgumentException $e) {
             // JSON, not bare text: ADR 0049 rule 5. The 400 text is a
             // deliberate refusal and stays in the body.
@@ -4289,9 +4293,10 @@ final class RouteEntityWrite extends FOGBase
      * Collision: a file that a snapin row names at the same place is
      * refused with 409 resource.duplicate, field snapinfiles, and nothing is
      * written (scorecard row 62), by the rule createwithfile uses (row 22).
-     * A name that a snapin takes during the upload gets the same 409, and the
-     * files before it stay.
-     * A file at that name that no snapin row names is overwritten.
+     * A name that a snapin takes during the upload gets the same 409.
+     * A file that a snapin in Recently Deleted needs is refused with 409
+     * request.conflict (#3910). A file at that name that no snapin needs is
+     * overwritten.
      *
      * @param int $id Storage Group ID
      *
@@ -4344,6 +4349,9 @@ final class RouteEntityWrite extends FOGBase
         } catch (DuplicateKey $e) {
             // Scorecard row 62: a snapin names one of the files here.
             throw self::_duplicate($e);
+        } catch (SnapinFileProtected $e) {
+            // #3910: a snapin in Recently Deleted needs one of the files.
+            throw RouteProblem::coded(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', $e->getMessage());
         } catch (\InvalidArgumentException $e) {
             throw new RouteProblem(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,

@@ -10624,8 +10624,10 @@ class OpenAPI extends FOGBase
                 . 'propagates it to the rest of the group on its normal '
                 . 'cycle. The file name must not be named by another snapin '
                 . 'stored in the same place (409 `resource.duplicate`, field '
-                . '`file`); a file that no snapin names is replaced. Names '
-                . 'matching /ssl/i are refused -- that path is reserved.'),
+                . '`file`), nor needed by a snapin in Recently Deleted (409 '
+                . '`request.conflict`); a file that no snapin needs is '
+                . 'replaced. Names matching /ssl/i are refused -- that path '
+                . 'is reserved.'),
             [
                 '201' => [
                     'description' => _('Created. The body is the new snapin, '
@@ -10640,7 +10642,11 @@ class OpenAPI extends FOGBase
                 ] : []),
                 '409' => [
                     'description' => ltrim(self::_duplicateResource())
-                        . ' ' . _('The fields are `name` and `file`.'),
+                        . ' ' . _('The fields are `name` and `file`.')
+                        . ' ' . _('`request.conflict`: a snapin in Recently '
+                            . 'Deleted needs the file, or FOG could not check '
+                            . 'that. `detail` says what to do. Nothing is '
+                            . 'written.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [
@@ -10779,13 +10785,15 @@ class OpenAPI extends FOGBase
                 . 'is created or touched, so this is how a caller pre-stages '
                 . 'files to attach later. The field name must be snapinfiles[] '
                 . 'even for a single file. Every file is validated before any '
-                . 'transfer begins, but a failure part way through a batch '
-                . 'leaves the earlier files in place. A file that a snapin '
+                . 'transfer begins, and a transfer that fails replaces no '
+                . 'file. If a file cannot be moved into place at the end, the '
+                . 'files moved before it stay. A file that a snapin '
                 . 'names in the same place is refused before any transfer '
-                . '(409 `resource.duplicate`, field `snapinfiles`), and then '
-                . 'no file is written; a file that no snapin names is replaced. '
-                . 'A name that a snapin takes during the upload gets the same '
-                . '409, and the earlier files stay in place.'),
+                . '(409 `resource.duplicate`, field `snapinfiles`), and so is '
+                . 'one that a snapin in Recently Deleted needs (409 '
+                . '`request.conflict`). A name that a snapin takes during the '
+                . 'upload gets the same 409. Then no file is written. A file '
+                . 'that no snapin needs is replaced.'),
             [
                 '204' => ['description' => _('Every file was uploaded.')],
                 '409' => [
@@ -10793,8 +10801,11 @@ class OpenAPI extends FOGBase
                         . 'one of the files in the same place (the same '
                         . 'storage group, or a group with a node at the same '
                         . 'address and snapin path). The field in `errors` is '
-                        . '`snapinfiles`. That file was not written. Upload under '
-                        . 'another name, or change that snapin first.'),
+                        . '`snapinfiles`. Upload under another name, or change '
+                        . 'that snapin first. `request.conflict`: a snapin in '
+                        . 'Recently Deleted needs one of the files, or FOG '
+                        . 'could not check that. `detail` names the file and '
+                        . 'says what to do. No file was written.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [
