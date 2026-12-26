@@ -671,6 +671,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\ImageEngineJob' => __DIR__ . '/../..' . '/src/Util/ImageEngineJob.php',
         'FOG\\Util\\ImageGenerations' => __DIR__ . '/../..' . '/src/Util/ImageGenerations.php',
         'FOG\\Util\\ImageIntegrity' => __DIR__ . '/../..' . '/src/Util/ImageIntegrity.php',
+        'FOG\\Util\\ImageReplicationOverview' => __DIR__ . '/../..' . '/src/Util/ImageReplicationOverview.php',
         'FOG\\Util\\ImageRestoreOverview' => __DIR__ . '/../..' . '/src/Util/ImageRestoreOverview.php',
         'FOG\\Util\\ImageSource' => __DIR__ . '/../..' . '/src/Util/ImageSource.php',
         'FOG\\Util\\ImageVerificationOverview' => __DIR__ . '/../..' . '/src/Util/ImageVerificationOverview.php',
