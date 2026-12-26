@@ -140,6 +140,28 @@ class Notices extends FOGBase
         );
     }
     /**
+     * The names of notices, for the list of the hidden ones (#3975).
+     *
+     * A core notice has a fixed name: its title can hold a number that is
+     * known only while the notice is raised.
+     *
+     * @param bool $plugins also ask the plugins, for the notices they raise now
+     *
+     * @return array notice key => name
+     */
+    public static function names(bool $plugins): array
+    {
+        $names = [
+            'plugin-update' => _('Plugins need a database update'),
+            'login-retention' => _('Host login records are kept forever'),
+            'stored-key' => _('Stored secret key missing or wrong'),
+            'https-certificate' => _('HTTPS certificate')
+        ];
+        return $plugins
+            ? $names + array_column(self::_fromPlugins(), 'title', 'key')
+            : $names;
+    }
+    /**
      * Whether the user may see a notice.
      *
      * The stored key and the certificate show to every signed-in user, as

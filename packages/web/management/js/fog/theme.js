@@ -82,6 +82,9 @@
         });
     }
 
+    // "Reset all preferences" deletes the choice, and the page follows (#3975).
+    window.fogApplyTheme = apply;
+
     function readCookie(name) {
         var m = document.cookie.match('(?:^|; )' + name + '=([^;]*)');
         return m ? decodeURIComponent(m[1]) : null;
