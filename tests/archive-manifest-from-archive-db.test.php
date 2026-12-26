@@ -69,7 +69,7 @@ final class ArchiveManifestWorker extends ImageVerify
         return null === self::$writes ? new DbArchiveWrites() : (self::$writes)($nodeIDs);
     }
 
-    protected function startChunkIndex($ftppath, array $args, array $log, $nodeID = 0, $imageID = 0, $job = null, $stdin = null)
+    protected function startChunkIndex($ftppath, array $args, array $log, $nodeID = 0, $imageID = 0, $job = null, $stdin = null, ?string $poolUuid = null)
     {
         if ('archive-deploy-prepare' === $args[0]) {
             $this->starts[] = (string)$stdin;

@@ -302,7 +302,7 @@ $workerRoot->setAccessible(true);
 $prepare = static function (?int $poolID) use ($worker, $workerRoot, $testRoot): string {
     try {
         return $workerRoot->invoke($worker, ['iaImageID' => 10, 'iaState' => 'archived', 'iaNodeID' => 2,
-            'iaPathID' => $poolID, 'idsRoot' => $testRoot]);
+            'iaPathID' => $poolID, 'idsRoot' => $testRoot])['ftppath'];
     } catch (\RuntimeException $error) {
         return 'refused: ' . $error->getMessage();
     }

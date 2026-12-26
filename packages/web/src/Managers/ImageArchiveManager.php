@@ -770,7 +770,7 @@ class ImageArchiveManager extends FOGManagerController
      * Resolve the historical store for a deployment. The archive owns the
      * binding even when Current has moved to another store.
      *
-     * @return array{path: string, ftppath: string, poolID: ?int}
+     * @return array{path: string, ftppath: string, poolID: ?int, uuid: ?string}
      */
     public static function deploymentStore(int $nodeID, array $archive, bool $checkLocalMount = false): array
     {
@@ -860,8 +860,9 @@ class ImageArchiveManager extends FOGManagerController
      * @param int[]  $storeIDs The store keys for a work pass (0 is legacy).
      *                         An empty list keeps all stores for sweep protection.
      *
-     * @return array each ['id', 'imageID', 'generation', 'pendingPath'], ints
-     *               but the path; by generation, then id
+     * @return array each ['id', 'imageID', 'generation', 'pendingPath',
+     *               'poolID'], ints but the path; the pool ID is null in the
+     *               legacy store; by generation, then id
      */
     public function rowsInState(array $nodeIDs, $state, array $storeIDs = [])
     {
@@ -870,7 +871,7 @@ class ImageArchiveManager extends FOGManagerController
             return [];
         }
         $st = self::$DB->link()->prepare(
-            'SELECT `iaID`, `iaImageID`, `iaGeneration`, `iaPendingPath`'
+            'SELECT `iaID`, `iaImageID`, `iaGeneration`, `iaPendingPath`, `iaPathID`'
             . ' FROM `imageArchive` WHERE `iaState` = ? AND `iaNodeID` IN ('
             . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
             . ($storeIDs ? ' AND COALESCE(`iaPathID`, 0) IN ('
@@ -884,7 +885,8 @@ class ImageArchiveManager extends FOGManagerController
                 'id' => (int)$row['iaID'],
                 'imageID' => (int)$row['iaImageID'],
                 'generation' => (int)$row['iaGeneration'],
-                'pendingPath' => (string)$row['iaPendingPath']
+                'pendingPath' => (string)$row['iaPendingPath'],
+                'poolID' => null === $row['iaPathID'] ? null : (int)$row['iaPathID']
             ];
         }
         return $rows;

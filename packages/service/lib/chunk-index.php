@@ -28,6 +28,9 @@
  * reads no FOG config (commons/config.class.php is the web account's, 0640,
  * and the storage account must never read it).
  *
+ * With FOG_POOL_UUID in the environment, <ftppath> is in a storage pool. Every
+ * mode is refused when the filesystem there has another UUID (#3999).
+ *
  * Every refusal and error is one line on stderr; FOGImageVerify logs each.
  * The exit status is 0 when there was none, non-zero otherwise.
  *
@@ -85,6 +88,29 @@ if (false !== $named && '' !== $named && (int)$named !== $startPpid) {
     exit(1);
 }
 $chunker->stopWithParent($startPpid);
+// The disk of a pool can go away after the service looked at it. Its empty
+// mount point is a folder too, on another filesystem. The rule is that of
+// StoragePaths::filesystemUuid(), which needs a FOG that this script does not
+// load. No shell: the locale here is C, and escapeshellarg() can drop the
+// letters of a path that are not ASCII.
+$poolUuid = getenv('FOG_POOL_UUID');
+if (false !== $poolUuid) {
+    $find = @proc_open(
+        ['findmnt', '-rn', '-o', 'UUID', '--target', $root],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes
+    );
+    $mounted = '';
+    if (is_resource($find)) {
+        $mounted = trim((string)stream_get_contents($pipes[1]));
+        fclose($pipes[1]);
+        proc_close($find);
+    }
+    if ('' === $mounted || strtolower($mounted) !== strtolower($poolUuid)) {
+        fwrite(STDERR, 'The filesystem of the storage pool is not the recorded one: ' . $root . "\n");
+        exit(1);
+    }
+}
 // The archive modes (#2331, S2) take the archive class from beside the
 // class file, by its installed name, and not a link to one.
 $archive = null;

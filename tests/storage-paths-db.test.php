@@ -137,7 +137,8 @@ $pdo->exec('DELETE FROM storageNodePaths WHERE snpNodeID BETWEEN 90 AND 94');
 $pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID BETWEEN 90 AND 94');
 $legacyPool = (int)$pdo->query('SELECT snpID FROM storageNodePaths WHERE snpNodeID = 1')->fetchColumn();
 $t->check('a pool with the legacy FTP root canonicalizes to a NULL archive pin',
-    ['path' => '/legacy/images/', 'ftppath' => '/ftp/images', 'poolID' => null] === StoragePaths::archiveStore(1, $legacyPool));
+    ['path' => '/legacy/images/', 'ftppath' => '/ftp/images', 'poolID' => null, 'uuid' => null]
+        === StoragePaths::archiveStore(1, $legacyPool));
 StoragePaths::replaceFilesystemUuid(1, $legacyPool, 'ABCD-1234', 'ABCD-5678');
 $t->check('intentional replacement records the new UUID for that pool', 'abcd-5678' === $pdo->query(
     'SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = 1'
@@ -372,8 +373,10 @@ $pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (6
 $copy = new Image(6);
 $target = new StorageNode(3);
 $t->check('the same image has independently resolved sender and receiver paths and transport aliases',
-    ['path' => '/separate-pool', 'ftppath' => '/separate-ftp', 'managed' => true] === StoragePaths::placement($copy, $node)
-    && ['path' => '/receiver-pool', 'ftppath' => '/receiver-alias', 'managed' => true] === StoragePaths::placement($copy, $target));
+    ['path' => '/separate-pool', 'ftppath' => '/separate-ftp', 'managed' => true, 'uuid' => 'abcd-9012']
+        === StoragePaths::placement($copy, $node)
+    && ['path' => '/receiver-pool', 'ftppath' => '/receiver-alias', 'managed' => true, 'uuid' => '0123-abcd']
+        === StoragePaths::placement($copy, $target));
 
 $capturePool = StoragePaths::addPool(1, '/capture-pool', 'abcd-7551');
 $pdo->exec('ALTER TABLE tasks ADD CONSTRAINT fk_tasks_taskCapturePathID '
@@ -439,7 +442,8 @@ $pdo->exec(
 $pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaPathID) VALUES (905, 1, 1, 'archived', $archivePool)");
 \FOG\Db\SchemaReconciler::applyConstraints(17);
 $t->check('a historical archive resolves its recorded pool independently of Current',
-    ['path' => '/archive-history', 'ftppath' => '/archive-history', 'poolID' => $archivePool] === StoragePaths::archiveStore(1, $archivePool));
+    ['path' => '/archive-history', 'ftppath' => '/archive-history', 'poolID' => $archivePool, 'uuid' => 'abcd-7553']
+        === StoragePaths::archiveStore(1, $archivePool));
 $pdo->exec("UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = $archivePool");
 foreach ([[1, false], [1, true], [3, false]] as [$owner, $local]) {
     try {

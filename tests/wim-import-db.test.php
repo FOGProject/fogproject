@@ -1068,7 +1068,8 @@ $recordArchived = static function () use ($root, $server) {
     if (PHP_VERSION_ID < 80100) {
         $method->setAccessible(true);
     }
-    $method->invoke($service, new ImageArchiveManager(), $root, $server, [1]);
+    $store = ['root' => $root, 'nodeIDs' => [1], 'poolIDs' => [0], 'pools' => [], 'uuid' => null];
+    $method->invoke($service, new ImageArchiveManager(), $store, $server);
 };
 // The manifest rows of one generation.
 $recorded = static function ($imageID, $generation) use ($pdo) {
