@@ -571,6 +571,7 @@ $expected = [
     // image must not delete the task.
     'tasks.taskWimEditionID',
     'hardwareModelFirmwareMinimums.hfmModelID',
+    'tasks.taskCapturePathID',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',

@@ -49,6 +49,7 @@ use FOG\Managers\TaskManager;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\StoragePaths;
 use FOG\Util\StoredSecret;
 use FOG\Util\UploadLimit;
 use FOG\Util\WimEdition;
@@ -1987,8 +1988,8 @@ final class RouteEntityWrite extends FOGBase
     }
     /**
      * What a task or a scheduled task would capture: its type, and its image
-     * or host. For a task also whether it is active. Read before the body is
-     * applied, for _assertCaptureAllowed().
+     * or host. For a task also whether it is active, and its storage node.
+     * Read before the body is applied, for _assertCaptureAllowed().
      *
      * @param object $class     the entity
      * @param string $classname the lowercased class name
@@ -2010,6 +2011,7 @@ final class RouteEntityWrite extends FOGBase
                 (int)$class->get('stateID'),
                 array_merge(self::getQueuedStates(), [self::getProgressState()])
             );
+            $key['storagenodeID'] = (int)$class->get('storagenodeID');
         }
         return $key;
     }
@@ -2025,26 +2027,35 @@ final class RouteEntityWrite extends FOGBase
      * no such host or image there is nothing to check: the other checks of
      * the write answer that.
      *
+     * An edit pins no storage pool on a task, so it cannot make a capture of
+     * an image that is on a pool of the task's node either, or move one to
+     * such a node (#3128). A task with no node gets that check when it boots.
+     *
      * @param object $class     the entity, after the body is applied
      * @param string $classname the lowercased class name
      * @param array  $before    _captureKey() before that; [] on a create
      *
      * @throws ImageProtected code 400
      * @throws \FOG\Exception\DeployRefused code 400, for the task of an edition
+     *                                      and for a storage pool
      *
      * @return void
      */
     public static function _assertCaptureAllowed($class, $classname, $before)
     {
         $after = self::_captureKey($class, $classname);
+        $nodeID = $after['storagenodeID'] ?? 0;
+        $moved = ($after['active'] ?? false) && $nodeID !== ($before['storagenodeID'] ?? 0);
+        unset($after['storagenodeID'], $before['storagenodeID']);
         // Free: nothing changed, or an active task was finished or canceled
         // and nothing else changed ($before is $after, but active).
-        if ($before == $after || $before == ['active' => true] + $after) {
+        $same = $before == $after || $before == ['active' => true] + $after;
+        if ($same && !$moved) {
             return;
         }
         $scheduled = 'scheduledtask' === $classname;
         $type = new TaskType((int)$class->get($scheduled ? 'taskTypeID' : 'typeID'));
-        if (!$scheduled) {
+        if (!$scheduled && !$same) {
             // Before the check of the image: the task of an edition stores
             // another image, and the caller may not see that one (#3571).
             WimEdition::assertTaskType($class, $type);
@@ -2056,7 +2067,14 @@ final class RouteEntityWrite extends FOGBase
         $imageID = $scheduled
             ? (new Host((int)$class->get('hostID')))->get('imageID')
             : $class->get('imageID');
-        (new Image((int)$imageID))->assertCapturable();
+        $Image = new Image((int)$imageID);
+        if (!$same) {
+            $Image->assertCapturable();
+        }
+        // Task::save() keeps the node and the image of a task with a pin.
+        if ($nodeID > 0 && !(int)$class->get('capturePathID')) {
+            StoragePaths::assertCaptureStore($Image, new StorageNode($nodeID), 0);
+        }
     }
     /**
      * The stored firmware policy of a hardware model, read before the body is

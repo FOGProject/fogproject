@@ -85,6 +85,7 @@ class CkoSsh extends LocalDiskSsh
 {
     /** @var bool the connect fails, so the landing throws */
     public static $refuse = false;
+    public static $pinnedCapture = true;
     /** @var bool stop after the old image is moved aside, until a line comes in */
     public static $stop = false;
     /** @var string a folder whose list cannot be read, '' for none */
@@ -93,6 +94,14 @@ class CkoSsh extends LocalDiskSsh
     public function connect($a = '', $port = 22)
     {
         return !self::$refuse;
+    }
+    public function supportsPinnedCapture(string $webroot): bool
+    {
+        return self::$pinnedCapture;
+    }
+    public function matchesCapturePool(string $root, string $alias, string $uuid): bool
+    {
+        return realpath($root) === realpath($alias) && 'pool-uuid' === $uuid;
     }
     public function listDir($path)
     {
@@ -110,24 +119,34 @@ class CkoSsh extends LocalDiskSsh
     }
 }
 
+/** The MAC of a host, by the number of its task: 12 digits, as in dev/<MAC>. */
+function ckoMac(int $id): string
+{
+    return sprintf('aabbcc%06d', $id);
+}
+
 /**
- * Runs the checkout of one capture task. Task, host and MAC have one number.
+ * Runs the checkout of one capture task.Task, host and MAC have one number.
  *
  * @param int $id   the task
  * @param int $wait the seconds to wait for another landing
+ * @param bool $winpe run the WinPE protocol guard
  *
  * @return string what the client gets
  */
-function ckoCheckout($id, $wait)
+function ckoCheckout($id, $wait, bool $winpe = false)
 {
     FogTestHarness::setStatic(TaskQueue::class, '_landingWait', $wait);
     FogTestHarness::setStatic('FOGBase', 'FOGSSH', new CkoSsh());
     FogTestHarness::setStatic('FOGBase', 'Host', new Host($id));
-    $_POST['mac'] = sprintf('aa:bb:cc:dd:ee:%02d', $id);
+    $_POST = ['mac' => implode(':', str_split(ckoMac($id), 2))];
+    if ($winpe) {
+        $_POST += ['engine' => 'wim', 'winpever' => \FOG\Util\ImagingEngine::WINPE_PROTOCOLS[0]];
+    }
     $task = new Task($id);
     $queue = (new \ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor();
     $node = new StorageNode((int)$task->get('storagenodeID'));
-    foreach (['Task' => $task, 'Image' => $task->getImage(), 'StorageNode' => $node] as $name => $value) {
+    foreach (['Task' => $task, 'Image' => $task->getImage(), 'StorageNode' => $node, 'imagingTask' => $winpe] as $name => $value) {
         $property = new \ReflectionProperty(TaskingElement::class, $name);
         if (PHP_VERSION_ID < 80100) {
             $property->setAccessible(true);
@@ -191,7 +210,7 @@ $addCapture = static function ($image, $node = 1, $store = '') use ($pdo, $root,
         'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`, `taskNFSGroupID`,'
         . " `taskNFSMemberID`, `taskCreateTime`) VALUES ($id, 't$id', $id, 3, 2, $image, $node, $node, '" . FOGBase::storageNow() . "')"
     );
-    mkdir($dir = sprintf('%s/dev/aabbccddee%02d', $root . $store, $id), 0777, true);
+    mkdir($dir = $root . $store . '/dev/' . ckoMac($id), 0777, true);
     file_put_contents($dir . '/d1p1.img', "upload $id");
     return $id;
 };
@@ -476,7 +495,7 @@ $t->check('and writes no old value back: ' . $image(), 'wait 1 new 3' === $image
 
 list($b, $waited, $got) = $race(12, "UPDATE `images` SET `imagePath` = 'wait2' WHERE `imageID` = 12");
 $now = $tree();
-$upload = sprintf('dev/aabbccddee%02d/d1p1.img', $b);
+$upload = 'dev/' . ckoMac($b) . '/d1p1.img';
 $t->check(
     "with another path the capture that waited is refused ($got)",
     $waited && 0 === strpos($got, 'The path of image Wait changed while its capture waited. ')
@@ -497,7 +516,7 @@ $t->check(
 );
 $t->check(
     'and its upload stays, and no image row came back',
-    "upload $b" === ($tree()[sprintf('dev/aabbccddee%02d/d1p1.img', $b)] ?? '')
+    "upload $b" === ($tree()['dev/' . ckoMac($b) . '/d1p1.img'] ?? '')
         && '0' === (string)$pdo->query('SELECT COUNT(*) FROM `images` WHERE `imageID` = 13')->fetchColumn()
 );
 
@@ -592,7 +611,7 @@ $capture = static function (array $case) use ($pdo, $root, $put, $tree, $addCapt
     }
     return [
         $early, $got, $before, $tree(), $id,
-        sprintf('%s/dev/aabbccddee%02d/d1p1.img', ltrim($case['on'], '/'), $id)
+        ltrim($case['on'], '/') . '/dev/' . ckoMac($id) . '/d1p1.img'
     ];
 };
 $ofStore = 'The folder of image Mine is, holds or is part of the image store of storage node node4, ';
@@ -831,19 +850,47 @@ try {
 $ran = BinReadStatement::disarm();
 $t->check("an image that comes back in the other store between the two reads stops the capture ($early)", $ran && 0 === strpos($early, $ofImage));
 
-// Mine is on a storage pool of node3. A capture lands in the store of the node
-// only, so its upload in the pool is not found and nothing moves.
+// Mine is on a storage pool of node3, and the capture has no pin (#3128). In
+// the own store of the node, the pool would keep the old files.
 $capture(['store' => '/n']);
 $pdo->prepare('INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`) VALUES (1, 3, ?, ?)')->execute([$root . '/p', $root . '/p']);
 $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (60, 3, 1)');
-$id = $addCapture(60, 3, '/p');
+$id = $addCapture(60, 3, '/m');
 $put('p/branch', 'the files of Mine in the pool');
 $before = $tree();
 $got = ckoCheckout($id, 1);
 $t->check(
     "an image on a storage pool of the node: the capture does not land, and nothing moves ($got)",
-    0 === strpos($got, 'Unable to move the captured image into place: ') && $before === $tree()
+    0 === strpos($got, 'This capture does not go to the storage pool that its image uses')
+        && false !== strpos($got, "The upload is kept in $root/m/dev. Nothing was moved or deleted.")
+        && $before === $tree() && [3, 0] === $stored($id)
 );
+$pdo->exec('RENAME TABLE `imageOnNode` TO `gone_imageOnNode`');
+$got = ckoCheckout($id, 1);
+$pdo->exec('RENAME TABLE `gone_imageOnNode` TO `imageOnNode`');
+$t->check(
+    "the same when the pool cannot be read, with no text of the database ($got)",
+    "The server could not resolve the image storage. The upload is kept in $root/m/dev. Nothing was moved or deleted." === $got
+        && $before === $tree() && [3, 0] === $stored($id)
+);
+$pdo->exec("UPDATE `tasks` SET `taskCapturePathID` = 1 WHERE `taskID` = $id");
+$pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0');
+$got = ckoCheckout($id, 1);
+$t->check(
+    "a pool that is off: the refusal says where the upload is ($got)",
+    "The capture storage pool is unavailable. The upload is kept in $root/p/dev. Nothing was moved or deleted." === $got
+        && $before === $tree() && [3, 0] === $stored($id)
+);
+// The place of the upload is in the table that cannot be read.
+$pdo->exec('RENAME TABLE `storageNodePaths` TO `gone_storageNodePaths`');
+$got = ckoCheckout($id, 1);
+$pdo->exec('RENAME TABLE `gone_storageNodePaths` TO `storageNodePaths`');
+$t->check(
+    "a pool that cannot be read: no text of the database, and no wrong place ($got)",
+    'The server could not resolve the image storage. The upload is kept in the capture folder. Nothing was moved or deleted.' === $got
+        && $before === $tree() && [3, 0] === $stored($id)
+);
+$pdo->exec("DELETE FROM `tasks` WHERE `taskID` = $id");
 LocalDiskSsh::remove($root . '/p');
 
 // A plugin sends the capture to a group that is not the one of the image.
@@ -1219,6 +1266,74 @@ foreach (['10.9.0.1' => true, '10.9.0.3' => false] as $host => $stays) {
         '##' === $got && ($stays ? "clean$id.movetmp.img$id.gen1/inner/d1p1.img" === $at : '' === $at)
     );
     $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 3');
+}
+
+$poolRoot = $root . '/capture-pool';
+mkdir($poolRoot);
+$pdo->prepare(
+    'INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpFilesystemUUID) VALUES (10, 1, ?, ?, ?)'
+)->execute([$poolRoot, $poolRoot, 'pool-uuid']);
+foreach (['valid', 'winpe', 'moved', 'wrong-uuid', 'keeps-archives'] as $scenario) {
+    $id = ++$next;
+    $name = 'pinned-' . $id;
+    $addImage($id, $name, $name);
+    $task = $addCapture($id);
+    $pdo->exec("UPDATE images SET imageArchiveKeep = 0 WHERE imageID = $id");
+    $pdo->exec("UPDATE tasks SET taskCapturePathID = 10 WHERE taskID = $task");
+    if ('moved' !== $scenario) {
+        $pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES ($id, 1, 10)");
+    }
+    if ('keeps-archives' === $scenario) {
+        $pdo->exec("UPDATE images SET imageArchiveKeep = 5 WHERE imageID = $id");
+    }
+    $uuid = 'wrong-uuid' === $scenario ? 'different-uuid' : 'pool-uuid';
+    $pdo->prepare('UPDATE storageNodePaths SET snpFilesystemUUID = ? WHERE snpID = 10')->execute([$uuid]);
+    $winpe = 'winpe' === $scenario;
+    $staging = ($winpe ? 'dev-https/' : 'dev/') . ckoMac($task);
+    if ($winpe) {
+        $pdo->prepare('INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (?, ?, 1)')
+            ->execute([$task, implode(':', str_split(ckoMac($task), 2))]);
+        $pdo->exec("UPDATE images SET imageEngine = 'wim' WHERE imageID = $id");
+        $pdo->exec("UPDATE tasks SET taskUploadTokenHash = REPEAT('a',64) WHERE taskID = $task");
+    }
+    $put('capture-pool/' . $staging, 'pool upload');
+    $artifact = $winpe ? 'd1.wim' : 'd1p1.img';
+    if ($winpe) {
+        rename($poolRoot . '/' . $staging . '/d1p1.img', $poolRoot . '/' . $staging . '/' . $artifact);
+    }
+    $put('capture-pool/' . $name, 'pool current');
+    $put($name, 'legacy current');
+    $answer = ckoCheckout($task, 1, $winpe);
+    $files = $tree();
+    $t->check("$scenario keeps the legacy decoy", 'legacy current' === $files[$name . '/d1p1.img']);
+    if ('valid' === $scenario || $winpe) {
+        $t->check("the pinned capture lands on its pool ($answer)", '##' === $answer
+            && 'pool upload' === $files['capture-pool/' . $name . '/' . $artifact]);
+    } else {
+        $t->check("$scenario preserves the staged upload and Current ($answer)", '##' !== $answer
+            && 'pool current' === $files['capture-pool/' . $name . '/d1p1.img']
+            && 'pool upload' === $files['capture-pool/' . $staging . '/d1p1.img']
+            && 3 === $stored($task)[0]);
+    }
+}
+
+$pdo->exec("UPDATE images SET imageArchiveKeep = 0 WHERE imageID = $id");
+$nodeForAdmission = new StorageNode(1);
+try {
+    CkoSsh::$pinnedCapture = false;
+    \FOG\Util\StoragePaths::assertCaptureAdmission(new Image($id), $nodeForAdmission, 10);
+    $t->check('an older node refuses admission', false);
+} catch (\RuntimeException $e) {
+    $t->check('an older node refuses admission', false !== strpos($e->getMessage(), 'does not confirm support'));
+} finally {
+    CkoSsh::$pinnedCapture = true;
+}
+$pdo->exec("UPDATE images SET imageArchiveKeep = 3 WHERE imageID = $id");
+try {
+    \FOG\Util\StoragePaths::assertCaptureAdmission(new Image($id), $nodeForAdmission, 10);
+    $t->check('archive retention blocks admission', false);
+} catch (\RuntimeException $e) {
+    $t->check('archive retention blocks admission', false !== strpos($e->getMessage(), 'keeps archived generations'));
 }
 
 $t->finish();

@@ -11,11 +11,15 @@ namespace FOG\Util;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
 use FOG\Items\RecycleBin;
 use FOG\Items\StorageNode;
+use FOG\Items\TaskState;
 use FOG\Net\UploadToken;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Service\ImagePull;
+use FOG\Service\NodeWrites;
 
 class StoragePaths extends FOGBase
 {
@@ -54,23 +58,36 @@ class StoragePaths extends FOGBase
      */
     public static function placement(Image $image, StorageNode $node, bool $checkLocalMount = false): array
     {
+        $placement = self::resolvedPlacement($image, $node, $checkLocalMount);
+        return ['path' => $placement['path'], 'ftppath' => $placement['ftppath'], 'managed' => $placement['managed']];
+    }
+
+    /** The task stores a pool ID only when capture uses roots besides the legacy ones. */
+    public static function capturePlacement(Image $image, StorageNode $node): ?int
+    {
+        return self::resolvedPlacement($image, $node, false)['capturePool'];
+    }
+
+    /** @return array{path: string, ftppath: string, managed: bool, capturePool: ?int} */
+    private static function resolvedPlacement(Image $image, StorageNode $node, bool $checkLocalMount): array
+    {
         $row = self::selection((int)$image->get('id'), (int)$node->get('id'));
         if (!$row) {
-            throw new \RuntimeException(_('Storage node does not exist'));
+            throw new \RuntimeException(_('Storage node does not exist.'));
         }
         $pool = self::selectedPool($row);
         if ('pool' === $pool) {
             if ((int)$row['moving']) {
-                throw new \RuntimeException(_('The image is being moved on this storage node'));
+                throw new \RuntimeException(_('The image is being moved on this storage node.'));
             }
             if ((int)$row['isExternal'] || !(int)$row['poolEnabled'] || '' === (string)$row['poolPath']) {
                 throw new \RuntimeException(sprintf(
-                    _('Assigned storage path %s is unavailable on this node'),
+                    _('Assigned storage path %s is unavailable on this node.'),
                     (string)($row['poolPath'] ?? $row['poolID'])
                 ));
             }
         } elseif ('' === (string)$row[$pool . 'Path'] || ('default' === $pool && !(int)$row['defaultEnabled'])) {
-            throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable'), (string)$row[$pool . 'Path']));
+            throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable.'), (string)$row[$pool . 'Path']));
         }
 
         $path = (string)$row[$pool . 'Path'];
@@ -87,7 +104,28 @@ class StoragePaths extends FOGBase
             }
             self::assertFilesystem($path, $uuid);
         }
-        return ['path' => $path, 'ftppath' => $ftpPath, 'managed' => $managed];
+        $legacy = rtrim($path, '/') === rtrim((string)$row['legacyPath'], '/')
+            && rtrim($ftpPath, '/') === rtrim((string)$row['legacyFtpPath'], '/');
+        return [
+            'path' => $path,
+            'ftppath' => $ftpPath,
+            'managed' => $managed,
+            'capturePool' => $legacy ? null : (int)$row[$pool . 'ID'],
+        ];
+    }
+
+    /**
+     * The SFTP root that is set for an image on a node, also when the image
+     * moves or its pool is off. A caller that writes there asks resolve().
+     *
+     * @return string empty when the data gives none
+     *
+     * @throws \PDOException when the read fails
+     */
+    public static function configuredFtpRoot(int $imageID, int $nodeID): string
+    {
+        $row = self::selection($imageID, $nodeID);
+        return $row ? (string)$row[self::selectedPool($row) . 'FtpPath'] : '';
     }
 
     /** Does this node have a pool chosen for this image, usable or not? */
@@ -624,7 +662,7 @@ class StoragePaths extends FOGBase
             'SELECT n.ngmRootPath AS legacyPath, n.ngmFTPPath AS legacyFtpPath, n.ngmIsExternal AS isExternal, '
             . 'i.ionImageID AS imageID, i.ionMoving AS moving, i.ionPathID AS poolID, '
             . 'p.snpPath AS poolPath, p.snpFtpPath AS poolFtpPath, p.snpEnabled AS poolEnabled, p.snpFilesystemUUID AS poolUuid, '
-            . 'd.snpPath AS defaultPath, d.snpFtpPath AS defaultFtpPath, d.snpEnabled AS defaultEnabled, '
+            . 'd.snpID AS defaultID, d.snpPath AS defaultPath, d.snpFtpPath AS defaultFtpPath, d.snpEnabled AS defaultEnabled, '
             . 'd.snpFilesystemUUID AS defaultUuid '
             . 'FROM nfsGroupMembers n '
             . 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ? '
@@ -632,7 +670,7 @@ class StoragePaths extends FOGBase
             . 'LEFT JOIN storageNodePaths d ON d.snpNodeID = n.ngmID AND d.snpDefault = 1 '
             . 'WHERE n.ngmID = ?',
             [$imageID, $nodeID]
-        )->fetch(\PDO::FETCH_ASSOC);
+        )->fetchAll(\PDO::FETCH_ASSOC)[0] ?? false;
     }
 
     /**
@@ -680,7 +718,7 @@ class StoragePaths extends FOGBase
     public static function assertFilesystem(string $path, ?string $expectedUuid): void
     {
         if (null !== $expectedUuid && self::filesystemUuid($path) !== $expectedUuid) {
-            throw new \RuntimeException(sprintf(_('Filesystem UUID does not match storage path %s'), $path));
+            throw new \RuntimeException(sprintf(_('Filesystem UUID does not match storage path %s.'), $path));
         }
     }
 
@@ -698,6 +736,131 @@ class StoragePaths extends FOGBase
             . 'WHERE n.ngmHostname = ? AND n.ngmIsExternal = 0 AND p.snpEnabled = 1 ORDER BY p.snpID',
             [$address]
         )->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Resolve a task's already selected capture pool on its native node.
+     *
+     * @return array{path: string, ftppath: string, uuid: string}
+     */
+    public static function capturePool(int $nodeID, int $poolID, bool $checkLocalMount = false): array
+    {
+        $row = self::statement(
+            'SELECT p.snpPath, p.snpFtpPath, p.snpFilesystemUUID '
+            . 'FROM storageNodePaths p JOIN nfsGroupMembers n ON n.ngmID = p.snpNodeID '
+            . 'WHERE p.snpID = ? AND p.snpNodeID = ? AND p.snpEnabled = 1 AND n.ngmIsExternal = 0',
+            [$poolID, $nodeID]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if (!$row || '' === (string)$row['snpFilesystemUUID']
+            || '' === (string)$row['snpPath'] || '' === (string)$row['snpFtpPath']
+        ) {
+            throw new \RuntimeException(_('The capture storage pool is unavailable.'));
+        }
+        $path = rtrim((string)$row['snpPath'], '/');
+        $uuid = (string)$row['snpFilesystemUUID'];
+        if ($checkLocalMount) {
+            if (realpath($path) !== $path) {
+                throw new \RuntimeException(_('The capture storage pool is unavailable.'));
+            }
+            self::assertFilesystem($path, $uuid);
+        }
+        return ['path' => $path, 'ftppath' => rtrim((string)$row['snpFtpPath'], '/'), 'uuid' => $uuid];
+    }
+
+    /** The SFTP root of a pool, also of one that is disabled. Empty when it is gone. */
+    public static function poolFtpPath(int $poolID): string
+    {
+        return rtrim((string)self::statement('SELECT snpFtpPath FROM storageNodePaths WHERE snpID = ?', [$poolID])->fetchColumn(), '/');
+    }
+
+    /**
+     * Admit a capture before its task is made. Each writer of a new capture
+     * task asks this, and pins the pool on the task.
+     *
+     * @return int|null the pool to pin, null for the store of the node itself
+     *
+     * @throws DeployRefused when the capture cannot go to its store
+     * @throws \PDOException when a read fails, so nothing starts
+     */
+    public static function admitCapture(Image $image, StorageNode $node): ?int
+    {
+        try {
+            $poolID = self::capturePlacement($image, $node);
+            if (null !== $poolID) {
+                self::assertCaptureAdmission($image, $node, $poolID);
+            }
+            return $poolID;
+        } catch (\PDOException $e) {
+            throw $e;
+        } catch (\RuntimeException $e) {
+            throw new DeployRefused($e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * Refuse a stored capture task that would not write to the store of its
+     * image on this node: it has no pin and the image is on a pool, or it has
+     * the pin of another pool. The pool would keep the old files, and a deploy
+     * would serve them.
+     *
+     * @param int $pin the pool on the task, 0 for none
+     *
+     * @throws DeployRefused code 400, or 500 when a read fails: a client at its
+     *                       boot gets this text, so the fault goes to the log
+     */
+    public static function assertCaptureStore(Image $image, StorageNode $node, int $pin): void
+    {
+        try {
+            $poolID = (int)self::capturePlacement($image, $node);
+        } catch (\PDOException $e) {
+            self::logFault($e->getMessage());
+            throw new DeployRefused(_('The server could not resolve the image storage.'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $e);
+        } catch (\RuntimeException $e) {
+            throw new DeployRefused($e->getMessage(), HTTPResponseCodes::HTTP_BAD_REQUEST, $e);
+        }
+        if ($poolID !== $pin) {
+            throw new DeployRefused(
+                _('This capture does not go to the storage pool that its image uses on this storage node, so deploys would still get the old image. Cancel this task and start the capture again. If the new task is refused too, the site of the host sends its captures to another storage node: capture from a host that uses the primary storage group of the image.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+
+    /** Check the native capture transport before creating a task on its extra pool. */
+    public static function assertCaptureAdmission(Image $image, StorageNode $node, int $poolID): void
+    {
+        if (ImageGenerations::keepFor($image) > 0) {
+            throw new \RuntimeException(_('Capturing to an additional pool is unavailable while this image keeps archived generations'));
+        }
+        $nodeID = (int)$node->get('id');
+        $local = FosTlsPin::isLocalHost((string)$node->get('ip'));
+        $pool = self::capturePool($nodeID, $poolID, $local);
+        if ($local) {
+            $root = @stat($pool['path']);
+            $alias = @stat($pool['ftppath']);
+            if (!$root || !$alias || $root['dev'] !== $alias['dev'] || $root['ino'] !== $alias['ino']) {
+                throw new \RuntimeException(_('The capture pool and its SFTP alias do not name the same folder'));
+            }
+            self::assertPoolWrite($nodeID, $pool['path']);
+        }
+        // The checkout asks this node over SSH too, also when it is local.
+        $ssh = clone self::$FOGSSH;
+        try {
+            $ssh->username = $node->get('user');
+            $ssh->password = $node->get('pass');
+            $ssh->host = $node->get('ip');
+            if (!$ssh->connect('', $node->sshPort())) {
+                throw new \RuntimeException(_('FOG cannot sign in to the storage node over SSH, so the capture could not be moved to its storage pool. Check the storage account of the node.'));
+            }
+            if (!$local && !$ssh->supportsPinnedCapture((string)$node->get('webroot'))) {
+                throw new \RuntimeException(_('The storage node does not confirm support for captures on additional pools. Update the node and try again.'));
+            }
+            if (!$ssh->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
+                throw new \RuntimeException(_('FOG cannot confirm the capture pool over SSH. Check that the pool is mounted, that its SFTP alias names the same folder, and that the storage account of the node can run commands.'));
+            }
+        } finally {
+            $ssh->disconnect();
+        }
     }
 
     /** Check the selected pool on the node that performs the write. */
@@ -722,7 +885,7 @@ class StoragePaths extends FOGBase
         foreach ($pools as $pool) {
             if (null !== $pool['snpPath'] && $path === rtrim($pool['snpPath'], '/')) {
                 if (!(int)$pool['snpEnabled']) {
-                    throw new \RuntimeException(_('The capture storage pool is unavailable'));
+                    throw new \RuntimeException(_('The capture storage pool is unavailable.'));
                 }
                 self::assertFilesystem($path, $pool['snpFilesystemUUID']);
                 if (!$legacy) {
@@ -740,7 +903,7 @@ class StoragePaths extends FOGBase
     private static function assertManagedExport(string $path, ?string $uuid): void
     {
         if (null === $uuid || realpath($path) !== $path || realpath($path . '/dev') !== $path . '/dev') {
-            throw new \RuntimeException(_('The capture storage pool is unavailable'));
+            throw new \RuntimeException(_('The capture storage pool is unavailable.'));
         }
         self::assertFilesystem($path . '/dev', $uuid);
         $table = @file_get_contents('/var/lib/nfs/etab');
@@ -961,6 +1124,103 @@ class StoragePaths extends FOGBase
             self::statement('UPDATE storageNodePaths SET snpDefault = NULL WHERE snpID = ?', [(int)$old]);
             self::statement('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = ?', [$pathID]);
         });
+    }
+
+    /** Remove an unused additional pool without changing a live capture's route. */
+    public static function removePool(int $nodeID, int $pathID): void
+    {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Storage pools must be removed on the main server'));
+        }
+        self::$DB->transaction(static function () use ($nodeID, $pathID): void {
+            self::lockNativeNode($nodeID);
+            $pool = self::statement(
+                'SELECT snpDefault FROM storageNodePaths WHERE snpID = ? AND snpNodeID = ? FOR UPDATE',
+                [$pathID, $nodeID]
+            )->fetch(\PDO::FETCH_ASSOC);
+            if (!$pool || null !== $pool['snpDefault']) {
+                throw new \RuntimeException(_('Only an additional pool on this storage node can be removed'));
+            }
+            self::unpinFinished([$pathID], _('An active capture is using this storage pool'));
+            // Image deletion removes a live placement and stores it in
+            // Recently Deleted in one transaction. Read the live placement
+            // with a lock first, so a concurrent delete cannot hide both.
+            $placement = self::statement(
+                'SELECT ionImageID FROM imageOnNode WHERE ionPathID = ? LIMIT 1 FOR UPDATE',
+                [$pathID]
+            )->fetchColumn();
+            if (false !== $placement) {
+                throw new \RuntimeException(_('An image is using this storage pool'));
+            }
+            $entries = self::statement(
+                "SELECT doName, doSnapshot FROM deletedObjects WHERE doType = 'image' FOR UPDATE"
+            );
+            while ($entry = $entries->fetch(\PDO::FETCH_ASSOC)) {
+                $failure = sprintf(_('The copy of %s in Recently Deleted cannot be read'), $entry['doName']);
+                try {
+                    $snapshot = json_decode((string)$entry['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
+                } catch (\JsonException $e) {
+                    throw new \RuntimeException($failure, 0, $e);
+                }
+                if (!is_array($snapshot)) {
+                    throw new \RuntimeException($failure);
+                }
+                $paths = array_column((array)($snapshot['tables']['imageOnNode'] ?? []), 'ionPathID');
+                if (in_array($pathID, array_map('intval', $paths), true)) {
+                    throw new \RuntimeException(_('An image in Recently Deleted is using this storage pool'));
+                }
+            }
+            self::statement('DELETE FROM storageNodePaths WHERE snpID = ? AND snpNodeID = ?', [$pathID, $nodeID]);
+        });
+    }
+
+    /**
+     * Free the pools of storage nodes that the caller deletes in this
+     * transaction. The lock on the pools also stops a new pin.
+     *
+     * @param int[] $nodeIDs
+     *
+     * @throws \RuntimeException code 409, when a live capture writes to one
+     */
+    public static function releaseNodePools(array $nodeIDs): void
+    {
+        if (!$nodeIDs) {
+            return;
+        }
+        if (!self::$DB->hasActiveTransaction()) {
+            throw new \LogicException('The release of storage pools requires a transaction');
+        }
+        $pools = self::statement(
+            'SELECT snpID FROM storageNodePaths WHERE snpNodeID IN (' . implode(',', array_fill(0, count($nodeIDs), '?')) . ') ORDER BY snpID FOR UPDATE',
+            array_values($nodeIDs)
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        self::unpinFinished(
+            $pools,
+            _('An active capture writes to a storage pool of this storage node. Wait until it ends or cancel the task, then delete the storage node. If you do not see the task, ask an administrator.')
+        );
+    }
+
+    /**
+     * Clear the pins of the finished captures of these pools. A live one refuses.
+     *
+     * @param list<int|string> $poolIDs the pools, locked by the caller
+     */
+    private static function unpinFinished(array $poolIDs, string $refusal): void
+    {
+        if (!$poolIDs) {
+            return;
+        }
+        $pools = implode(',', array_fill(0, count($poolIDs), '?'));
+        $states = TaskState::getLiveStates();
+        $marks = implode(',', array_fill(0, count($states), '?'));
+        $active = self::statement(
+            'SELECT taskID FROM tasks WHERE taskCapturePathID IN (' . $pools . ') AND taskStateID IN (' . $marks . ') LIMIT 1 FOR UPDATE',
+            [...$poolIDs, ...$states]
+        )->fetchColumn();
+        if (false !== $active) {
+            throw new \RuntimeException($refusal, HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        self::statement('UPDATE tasks SET taskCapturePathID = NULL WHERE taskCapturePathID IN (' . $pools . ')', $poolIDs);
     }
 
     /** @return array<string, mixed> */
