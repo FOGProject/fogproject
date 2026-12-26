@@ -3498,11 +3498,12 @@ class IpxeBootMenu extends BootMenuBase
         // The kernel line gets the host's kernel arguments whenever the host
         // is valid (see the _kernel build), for example a pending host that
         // takes Quick Image or joins a session. They are fixed at boot too.
+        $hostArgs = self::$Host->isValid() ? (string)self::$Host->get('kernelArgs') : '';
         $shutdownForced = self::_shutdownForced(
             $TaskType->get('kernelArgs'),
             self::_extraArgs(),
             $kargs,
-            self::$Host->isValid() ? (string)self::$Host->get('kernelArgs') : ''
+            $hostArgs
         );
         $StorageGroup = $Image->getStorageGroup();
         $StorageNode = null;
@@ -3595,8 +3596,9 @@ class IpxeBootMenu extends BootMenuBase
                 $Image,
                 $StorageNode,
                 $createdBy,
-                $shutdown,
-                ['diskselect' => $askForDisk ? 2 : 0] + $edition
+                $shutdown || $shutdownForced,
+                ['diskselect' => $askForDisk ? 2 : 0] + $edition,
+                implode(' ', [$TaskType->get('kernelArgs'), self::_extraArgs(), $kargs, $hostArgs])
             );
         }
         $osid = $Image->get('osID');
@@ -3789,6 +3791,28 @@ class IpxeBootMenu extends BootMenuBase
         return true;
     }
     /**
+     * The first kernel argument that names the target disk, asks for it, or
+     * stops for a person, '' when there is none.
+     *
+     * WinPE has no kernel line. A registered host gets these arguments in the
+     * answer of service/hostinfo.php, but service/winpe/taskinfo.php does not
+     * send them. The deploy would then erase a disk that the admin did not
+     * choose, or not wait, so it is refused (#3576).
+     *
+     * @param string $args the kernel arguments of every source
+     *
+     * @return string
+     */
+    private static function _wimLostArgument(string $args): string
+    {
+        $found = preg_match(
+            '#(?:^|\s)(fdrive|diskselect|isdebug(?==yes)|mode(?==(?:only)?debug))=\S#i',
+            $args,
+            $match
+        );
+        return 1 === $found ? strtolower($match[1]) : '';
+    }
+    /**
      * Boots WinPE for the WIM deploy of a computer with no host record
      * (#3576).
      *
@@ -3806,6 +3830,7 @@ class IpxeBootMenu extends BootMenuBase
      * @param bool        $shutdown    shut down after the deploy. All of its
      *                                 sources: WinPE has no kernel line
      * @param array       $wim         the WIM fields of BootToken::issue()
+     * @param string      $args        the kernel arguments of every source
      *
      * @return bool false when it was refused
      */
@@ -3815,9 +3840,11 @@ class IpxeBootMenu extends BootMenuBase
         StorageNode $StorageNode,
         string $createdBy,
         bool $shutdown,
-        array $wim
+        array $wim,
+        string $args
     ): bool {
         $mac = self::_postedMac();
+        $argument = self::_wimLostArgument($args);
         if ($this->_loginToMain()) {
             $reason = _('A WIM deploy to an unregistered computer must start from the main FOG server.');
         } elseif (1 !== preg_match('/\A[0-9a-f]{2}(:[0-9a-f]{2}){5}\z/', $mac)) {
@@ -3826,6 +3853,12 @@ class IpxeBootMenu extends BootMenuBase
             // The task has no debug flag, so the deploy would not stop for
             // the person before it erases the disk.
             $reason = _('WIM images support only deploy and capture tasks.');
+        } elseif ('' !== $argument) {
+            $reason = sprintf(
+                // TRANSLATORS: %s is a kernel argument, for example fdrive.
+                _('A WIM deploy to an unregistered computer cannot use the kernel argument %s. Register the computer, or remove the argument.'),
+                $argument
+            );
         } elseif (!$Image->get('isEnabled')) {
             // taskinfo.php would refuse it too, after WinPE has started.
             $reason = _('Image is not enabled');

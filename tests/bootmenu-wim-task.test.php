@@ -492,6 +492,23 @@ foreach (['shutdown=1' => 'true', 'shutdown=0' => 'false'] as $args => $want) {
     $check("no host: extraargs $args give the task shutdown $want", false !== strpos($out, "\"shutdown\":$want,"));
 }
 
+$pending = ['id' => 1, 'name' => 'testhost', 'pending' => 1];
+$sources = [
+    'FOG_KERNEL_ARGS' => function (string $args) use ($hostless): array {
+        return ['settings' => ['FOG_KERNEL_ARGS' => $args] + $hostless['settings']];
+    },
+    'a pending host' => function (string $args) use ($pending): array {
+        return ['host' => $pending + ['kernelArgs' => $args]];
+    },
+    'extraargs' => function (string $args) use ($hostless): array {
+        return ['request' => ['extraargs' => $args] + $hostless['request']];
+    },
+];
+foreach ($sources as $source => $with) {
+    $out = $render($with('quiet shutdown=1') + $hostless, $ipxe);
+    $check("no host: shutdown=1 of $source goes to the task", false !== strpos($out, '"shutdown":true,'));
+}
+
 // Every refusal, with no task made.
 $main = 'A WIM deploy to an unregistered computer must start from the main FOG server.';
 $noMac = 'This computer sent no valid network address.';
@@ -558,6 +575,30 @@ $refusals = [
 ];
 foreach ($refusals as $what => list($extra, $reason)) {
     $check("no host: $what is refused before a task is made", $refusedHostless($render($extra + $hostless, $ipxe), $reason));
+}
+
+// An argument that names the disk, asks for it, or stops for a person. WinPE
+// does not get it, so the deploy would erase a disk that nobody chose.
+$lost = [
+    'fdrive=/dev/nvme0n1' => 'fdrive',
+    'quiet FDRIVE=SERIAL2' => 'fdrive',
+    'diskselect=1' => 'diskselect',
+    'isdebug=yes' => 'isdebug',
+    'mode=onlydebug' => 'mode',
+];
+foreach ($sources as $source => $with) {
+    foreach ($lost as $args => $name) {
+        if ('extraargs' === $source && in_array($name, ['isdebug', 'mode'], true)) {
+            continue;
+        }
+        $check("no host: $args in $source is refused before a task is made", $refusedHostless(
+            $render($with($args) + $hostless, $ipxe),
+            "A WIM deploy to an unregistered computer cannot use the kernel argument $name."
+        ));
+    }
+    foreach (['fdrive= quiet', 'xfdrive=1', 'isdebug=no', 'mode=quick'] as $args) {
+        $check("no host: $args in $source deploys", false !== strpos($render($with($args) + $hostless, $ipxe), $block(5, $fixed)));
+    }
 }
 
 // The task cannot be saved. FOS boots without one, WinPE does not.
