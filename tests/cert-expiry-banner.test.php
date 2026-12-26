@@ -1,10 +1,10 @@
 <?php
 /**
- * The Dashboard banner for the served HTTPS certificate (#2590).
+ * The notice for the served HTTPS certificate (#2590).
  *
  * CertExpiry::banner(), daysLeft() and cached() hold the rules, so they run
  * here with plain values and a temporary cache file. The wiring half checks
- * that the Network page and the Dashboard read the one reader.
+ * that the Network page and the notice (#3974) read the one reader.
  *
  * Usage: php tests/cert-expiry-banner.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -117,15 +117,17 @@ rmdir($dir);
 
 $nm = file_get_contents($web . 'Pages/NetworkManagement.php');
 $dash = file_get_contents($web . 'Pages/DashboardPage.php');
+$notices = file_get_contents($web . 'Util/Notices.php');
 $t->check(
     'the Network page reads the served expiry through CertExpiry',
     false !== strpos($nm, 'CertExpiry::servedExpiry(')
     && 2 === preg_match_all('/NetworkServices::servedCertificates?\(/', $nm)
 );
 $t->check(
-    'the Dashboard shows the banner through the cache',
-    false !== strpos($dash, 'self::_certExpiryNotice();')
-    && false !== strpos($dash, 'CertExpiry::cached(')
+    'the notices show the banner through the cache',
+    false !== strpos($dash, 'Notices::visible(')
+    && false !== strpos($notices, 'return self::_checkHttpsCertificate($session);')
+    && false !== strpos($notices, 'CertExpiry::cached(')
 );
 
 $t->finish();

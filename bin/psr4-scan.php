@@ -279,6 +279,10 @@ const TABLE = [
     // cache in Base and the certificate cache in Net both call it, and
     // neither may depend on the other.
     'OwnedFile' => 'Util',
+    // The notices above every page (#3974). It extends FOGBase only for the
+    // settings, the hooks and the user, so no RULES ancestry rule places it.
+    // Util: it holds no entity and no page.
+    'Notices' => 'Util',
     // An entity in everything but its parent -- it has a table, an id and a
     // manager, it just does not extend FOGController.
     'MACAddress' => 'Items',
@@ -491,7 +495,7 @@ const TABLE = [
     // (#2900): pure and static, no parent. Net, beside PxeHealth, whose
     // boot file names it shows.
     'DhcpBootOptions' => 'Net',
-    // The served HTTPS certificate's end time and the dashboard banner rules
+    // The served HTTPS certificate's end time and the rules of its notice
     // (#2590): static, no parent, so no RULES ancestry rule can place it.
     // Net, beside PxeHealth, whose threshold it shares.
     'CertExpiry' => 'Net',

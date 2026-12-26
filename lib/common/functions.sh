@@ -2193,7 +2193,8 @@ _dhcpFollowSubnet() {
 # 365 days is a judgment, not a derived figure: long enough to answer "who was
 # on this machine last year", short enough that the table does not grow without
 # bound, and a round number to reason about. Upgrades stay at 0 and get a
-# dashboard notice instead -- see DashboardPage::_userTrackingRetentionNotice().
+# notice above every page instead -- see _checkLoginRetention() in
+# packages/web/src/Util/Notices.php.
 applyNewInstallDefaults() {
     [[ $priorInstall -eq 1 ]] && return 0
     local trackedRows
@@ -2594,7 +2595,7 @@ checkWebTier() {
         echo "   fatal in the FOG boot chain rather than a database problem. In a"
         echo "   browser this looks like a blank white page. Check your web"
         echo "   server's error log."
-        echo "   PHP in use: $(php -v 2>/dev/null | head -1)"
+        echo "   PHP in use: $("$(_nodeCertPhp)" -v 2>/dev/null | head -1)"
     elif [[ $advice == tls ]]; then
         echo "   The certificate was rejected AND the page did not render with"
         echo "   verification skipped, so nothing usable is served on"
@@ -10255,7 +10256,7 @@ _authorizeFogSshKey() {
 _fogHmacHex() {
     local secret="$1" data="$2"
     printf '%s' "$data" \
-        | FOG_HMAC_KEY="$secret" php -n -d display_errors=stderr -r \
+        | FOG_HMAC_KEY="$secret" "$(_nodeCertPhp)" -n -d display_errors=stderr -r \
             'echo hash_hmac("sha256", stream_get_contents(STDIN), getenv("FOG_HMAC_KEY"));' \
             2>>$error_log
 }
@@ -10342,7 +10343,7 @@ _fetchFogSshKey() {
         || ! command -v curl >/dev/null 2>&1 \
         || ! command -v jq >/dev/null 2>&1 \
         || ! command -v openssl >/dev/null 2>&1 \
-        || ! command -v php >/dev/null 2>&1; then
+        || ! _nodeCertPhp >/dev/null; then
         echo "Skipped"
         return 0
     fi
@@ -10652,7 +10653,7 @@ _servedCertName() {
 # name the certificate was issued for, as _resolveNetbootHost does.
 _reportWebCertificateSpki() {
     local host="${1:-$(_servedCertName)}" spki
-    if spki=$(php -r '
+    if spki=$("$(_nodeCertPhp)" -r '
         require $argv[1];
         $host = $argv[2];
         if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {

@@ -40,6 +40,10 @@ FogTestHarness::setStatic('Authorization', '_taskTypes', [1 => 'Deploy', 8 => 'M
 
 $db->responder = static function ($sql, $params) use ($db) {
     $db->error = false;
+    if (false !== strpos($sql, 'SELECT `ttID`, `ttKernelArgs`')) {
+        // TaskType::_withCustom() reads every row, so this is a list of rows.
+        return [['ttID' => 8, 'ttKernelArgs' => '']];
+    }
     if (false !== strpos($sql, 'taskTypes')) {
         return [
             'ttID' => 8, 'ttName' => 'Multi-Cast', 'ttDescription' => '', 'ttIcon' => 'share-alt',

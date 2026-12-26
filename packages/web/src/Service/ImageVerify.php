@@ -1689,7 +1689,7 @@ class ImageVerify extends FOGService
                         $state = 'failed';
                     }
                 }
-                static::archiveWrites($nodeIDs)->deploymentPrepared($result['id'], $result['nodeID'], $state);
+                static::archiveWrites($nodeIDs)->deploymentPrepared($result['id'], $result['nodeID'], $state, $result['poolID'] ?? null);
             }
             $this->deploymentResult = null;
             $sources = $archives->deploymentSources($nodeIDs);
@@ -1708,6 +1708,7 @@ class ImageVerify extends FOGService
                 continue;
             }
             $nodeID = (int)$row['iaNodeID'];
+            $poolID = isset($row['iaPathID']) ? (int)$row['iaPathID'] : null;
             $imageID = (int)$row['iaImageID'];
             $generation = (int)$row['iaGeneration'];
             try {
@@ -1738,7 +1739,7 @@ class ImageVerify extends FOGService
                 }
             } catch (\RuntimeException | \JsonException $error) {
                 self::outall(sprintf(' * %s', addcslashes($error->getMessage(), "\0..\37\177")));
-                static::archiveWrites($nodeIDs)->deploymentPrepared($id, $nodeID, 'failed');
+                static::archiveWrites($nodeIDs)->deploymentPrepared($id, $nodeID, 'failed', $poolID);
                 continue;
             }
             $this->startChunkIndex(
@@ -1747,7 +1748,7 @@ class ImageVerify extends FOGService
                 self::_deploymentLog($id),
                 $nodeID,
                 0,
-                ['kind' => 'deploy-prepare', 'id' => $id, 'nodeID' => $nodeID],
+                ['kind' => 'deploy-prepare', 'id' => $id, 'nodeID' => $nodeID, 'poolID' => $poolID],
                 $payload
             );
             return;
@@ -1786,7 +1787,11 @@ class ImageVerify extends FOGService
         if ((int)$image->get('id') < 1 || 'archived' !== $source['iaState']) {
             throw new \RuntimeException(_('The archived deployment storage is unavailable'));
         }
-        $root = StoragePaths::resolve($image, new StorageNode((int)$source['iaNodeID']));
+        $root = StoragePaths::archiveStore(
+            (int)$source['iaNodeID'],
+            isset($source['iaPathID']) ? (int)$source['iaPathID'] : null,
+            true
+        );
         $local = realpath($root['path']);
         if ($root['path'] !== $source['idsRoot'] || false === $local || $local !== realpath($root['ftppath'])) {
             throw new \RuntimeException(_('The archived deployment storage is unavailable'));
@@ -3688,6 +3693,7 @@ class ImageVerify extends FOGService
             $this->deploymentResult = [
                 'id' => $job['id'],
                 'nodeID' => $job['nodeID'],
+                'poolID' => $job['poolID'] ?? null,
                 'state' => 0 === (int)$status['exitcode'] ? 'ready' : 'failed',
             ];
         }

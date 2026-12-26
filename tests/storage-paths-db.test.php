@@ -100,7 +100,7 @@ $t->check('only pools at the requested native installer address are listed',
     1 === count(StoragePaths::installerPools('192.0.2.10')) && [] === StoragePaths::installerPools('192.0.2.20'));
 $legacyPool = (int)$pdo->query('SELECT snpID FROM storageNodePaths WHERE snpNodeID = 1')->fetchColumn();
 $t->check('a pool with the legacy FTP root canonicalizes to a NULL archive pin',
-    ['ftppath' => '/ftp/images', 'poolID' => null] === StoragePaths::archiveStore(1, $legacyPool));
+    ['path' => '/legacy/images/', 'ftppath' => '/ftp/images', 'poolID' => null] === StoragePaths::archiveStore(1, $legacyPool));
 StoragePaths::replaceFilesystemUuid(1, $legacyPool, 'ABCD-1234', 'ABCD-5678');
 $t->check('intentional replacement records the new UUID for that pool', 'abcd-5678' === $pdo->query(
     'SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = 1'
@@ -402,7 +402,7 @@ $pdo->exec(
 $pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaPathID) VALUES (905, 1, 1, 'archived', $archivePool)");
 \FOG\Db\SchemaReconciler::applyConstraints(17);
 $t->check('a historical archive resolves its recorded pool independently of Current',
-    ['ftppath' => '/archive-history', 'poolID' => $archivePool] === StoragePaths::archiveStore(1, $archivePool));
+    ['path' => '/archive-history', 'ftppath' => '/archive-history', 'poolID' => $archivePool] === StoragePaths::archiveStore(1, $archivePool));
 $pdo->exec("UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = $archivePool");
 foreach ([[1, false], [1, true], [3, false]] as [$owner, $local]) {
     try {

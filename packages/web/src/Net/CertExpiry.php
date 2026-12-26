@@ -16,12 +16,12 @@ namespace FOG\Net;
 use FOG\Util\OwnedFile;
 
 /**
- * Reads when the served certificate ends, and decides the Dashboard banner.
+ * Reads when the served certificate ends, and decides the notice for it.
  *
- * The Network page and the Dashboard both ask here, so the two never
+ * The Network page and the notices (#3974) both ask here, so the two never
  * disagree on the days left. banner() and daysLeft() are pure. The one
  * connection is the served-certificate read of NetworkServices, which gives
- * up after three seconds. The Dashboard reads through cached(), so a page
+ * up after three seconds. The notices read through cached(), so a page
  * load does not open a TLS connection to this server every time.
  *
  * The cache holds the end time of the certificate, not the days left, so a
@@ -38,7 +38,7 @@ use FOG\Util\OwnedFile;
 final class CertExpiry
 {
     /**
-     * How long the Dashboard keeps a read of the certificate, in seconds.
+     * How long the notices keep a read of the certificate, in seconds.
      *
      * @var int
      */
@@ -92,7 +92,7 @@ final class CertExpiry
         return null === $validTo ? null : (int)ceil(($validTo - $now) / 86400);
     }
     /**
-     * Whether the Dashboard shows a banner, and which one.
+     * Whether a notice shows, and which one.
      *
      * @param int|null $days the days left; null when unknown
      *
@@ -149,6 +149,8 @@ final class CertExpiry
      * @param string     $file    the cache file
      * @param int        $now     the time now, Unix seconds
      * @param array|null $session the session array, or null with no session
+     *
+     * @param-out ($session is null ? null : array) $session
      *
      * @return int|null the end time
      */

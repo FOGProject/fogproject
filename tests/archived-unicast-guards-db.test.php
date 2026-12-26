@@ -204,9 +204,8 @@ $checks->check('content: a running task still gets a file after the pinned node 
     && in_array('X-Accel-Redirect: /fog-internal-images/.chunks/fog-archived-guards/deploy/21/a.img', $lines, true));
 $db->exec("UPDATE nfsGroupMembers SET ngmMaxClients = 10 WHERE ngmID = 1");
 
-// The default resolver checks the filesystem of the pool on this node, for the
-// Current copy and for an archive alike. Image 10 gets a pool on the real store
-// whose recorded UUID is not the mounted one.
+// Current and the historical generation check their own store. A wrong UUID
+// on Current must not block an archive still using the legacy FTP store.
 mkdir($store . '/path10');
 file_put_contents($store . '/path10/a.img', 'BBBB');
 $db->exec(
@@ -229,6 +228,12 @@ $db->prepare(
     . ' VALUES (31, 1, ?, ?, 1, ?)'
 )->execute([$store, $store, 'ffff-0000']);
 $db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (10, 1, 31)');
+foreach ([['op' => 'manifest'], ['op' => 'file', 'path' => 'a.img']] as $query) {
+    $r = $ask($query);
+    $checks->check("content: the legacy archive still serves {$query['op']} after Current changes pool",
+        200 === $r['status']);
+}
+$db->exec('UPDATE imageArchive SET iaPathID = 31 WHERE iaImageID = 10 AND iaGeneration = 0');
 foreach (['Current' => $currentTask, 'archived' => []] as $copy => $readIo) {
     foreach ([['op' => 'manifest'], ['op' => 'file', 'path' => 'a.img']] as $query) {
         $r = $ask($query, $readIo);
@@ -238,6 +243,7 @@ foreach (['Current' => $currentTask, 'archived' => []] as $copy => $readIo) {
 }
 $checks->check('content: each refused read logs why the pool was refused',
     4 === substr_count((string)@file_get_contents($faultLog), 'FOG content: task 20: Filesystem UUID does not match'));
+$db->exec('UPDATE imageArchive SET iaPathID = NULL WHERE iaImageID = 10 AND iaGeneration = 0');
 $db->exec('DELETE FROM imageOnNode WHERE ionImageID = 10');
 $db->exec('DELETE FROM storageNodePaths WHERE snpID = 31');
 $db->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneration = 4');

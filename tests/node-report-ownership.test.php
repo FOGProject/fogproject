@@ -597,4 +597,17 @@ $t->check(
     && 201 === (int)ownVal($pdo, 'SELECT ionPathID FROM imageOnNode WHERE ionImageID = 30 AND ionNodeID = 1')
     && 'done' === $state(12) && 1 === $enabled(30)
 );
+$pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)"
+    . " VALUES (101, 1, '/archive-a', '/archive-a', 1, 'aaaa-1001')");
+$ar->execute([92, 10, 92, 1, 'archived']);
+$pdo->exec('UPDATE imageArchive SET iaPathID = 101 WHERE iaID = 92');
+$pdo->exec("INSERT INTO imageDeploySources (idsID, idsArchiveID, idsOwnerType, idsOwnerID, idsRoot, idsSettings, idsState)"
+    . " VALUES (192, 92, 'task', 192, '/archive-a', '{}', 'preparing')");
+$poolOutcome = ['op' => 'deployPrepared', 'id' => 192, 'nodeID' => 1, 'state' => 'ready'];
+$t->check('an old or differently placed worker cannot mark a managed archive deployment ready',
+    false === ownOne('A', $poolOutcome)['ok']
+    && false === ownOne('A', $poolOutcome + ['poolID' => 102])['ok']
+    && 'preparing' === ownVal($pdo, 'SELECT idsState FROM imageDeploySources WHERE idsID = 192'));
+$t->check('the archived deployment accepts a report only for the recorded store',
+    true === ownOne('A', $poolOutcome + ['poolID' => 101])['changed']);
 $t->finish();

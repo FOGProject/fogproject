@@ -8,6 +8,7 @@
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
@@ -54,19 +55,17 @@ final class ArchiveUnicast extends FOGBase
             ) {
                 throw new DeployRefused(_('Archived deployment source is unavailable'));
             }
-            $root = StoragePaths::resolve($image, $node, $checkLocalMount)['path'];
             $archives = new ImageArchiveManager();
-            $source = $archives->readyDeployment('task', $taskID, $nodeID, $root, $imageID);
+            $source = $archives->readyDeployment('task', $taskID, $nodeID, null, $imageID, $checkLocalMount);
             $server = ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
             if (null !== $source && $source['generation'] === $generation && '' !== $server
                 && ImagingEngine::PARTCLONE === ($source['settings']['engine'] ?? $image->get('engine'))
             ) {
                 return $source + [
-                    'root' => $root,
                     'path' => ImageChunker::CHUNK_DIR . '/' . $server . '/' . ImageArchiveStore::DEPLOY_DIR . '/' . $source['id'],
                 ];
             }
-            if ($archives->deploymentPreparing($taskID, $imageID, $nodeID, $generation, $root)) {
+            if ($archives->deploymentPreparing($taskID, $imageID, $nodeID, $generation, null, 'task', $checkLocalMount)) {
                 throw new ArchivePreparing(sprintf(_('Preparing archived generation %d'), $generation));
             }
         } catch (DeployRefused $error) {
@@ -96,7 +95,13 @@ final class ArchiveUnicast extends FOGBase
         if ($admitting && (int)$node->get('maxClients') < 1) {
             throw new DeployRefused(_('Archived deployment source has no client slots'));
         }
-        return self::ready((int)$task->get('id'), (int)$task->get('imageID'), $nodeID, (int)$task->get('archiveGeneration'));
+        return self::ready(
+            (int)$task->get('id'),
+            (int)$task->get('imageID'),
+            $nodeID,
+            (int)$task->get('archiveGeneration'),
+            FosTlsPin::ownsHost((string)$node->get('ip'))
+        );
     }
 
     /**

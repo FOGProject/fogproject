@@ -13081,6 +13081,10 @@ msgstr "Aucun fichier n’a été téléversé"
 msgid "No file was uploaded over HTTPS; the previous image is kept"
 msgstr ""
 
+#, fuzzy
+msgid "No file was uploaded."
+msgstr "Aucun fichier n’a été téléversé"
+
 msgid "No files in the boot directory."
 msgstr "Aucun fichier dans le répertoire de démarrage."
 
@@ -20448,6 +20452,10 @@ msgstr "qui est vide"
 #, fuzzy
 msgid "The alias is longer than 250 characters."
 msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
+
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "Impossible de joindre le fournisseur d'identité"
 
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
@@ -28020,11 +28028,11 @@ msgstr "par hôte"
 msgid "please see the hosts service settings section."
 msgstr "Veuillez consulter la section relative aux paramètres du service hôte."
 
-msgid "plugin needs a database update"
-msgstr "Le plugin nécessite une mise à jour de la base de données"
-
-msgid "plugins need a database update"
-msgstr "Les plugins nécessitent une mise à jour de la base de données."
+#, php-format
+msgid "%d plugin needs a database update"
+msgid_plural "%d plugins need a database update"
+msgstr[0] "%d plugin nécessite une mise à jour de la base de données"
+msgstr[1] "%d plugins nécessitent une mise à jour de la base de données"
 
 msgid "present"
 msgstr "présent"

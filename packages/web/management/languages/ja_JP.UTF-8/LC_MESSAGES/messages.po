@@ -13054,6 +13054,10 @@ msgstr "ファイルはアップロードされませんでした"
 msgid "No file was uploaded over HTTPS; the previous image is kept"
 msgstr ""
 
+#, fuzzy
+msgid "No file was uploaded."
+msgstr "ファイルはアップロードされませんでした"
+
 msgid "No files in the boot directory."
 msgstr "ブートディレクトリにファイルがありません。"
 
@@ -20437,6 +20441,10 @@ msgstr "空です"
 #, fuzzy
 msgid "The alias is longer than 250 characters."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "ID プロバイダーに接続できませんでした"
 
 #, fuzzy, php-format
 msgid "The allowed networks list is longer than %d characters."
@@ -28005,11 +28013,10 @@ msgstr "ホストごと"
 msgid "please see the hosts service settings section."
 msgstr "ホストのサービス設定セクションを参照してください。"
 
-msgid "plugin needs a database update"
-msgstr "プラグインのデータベース更新が必要です"
-
-msgid "plugins need a database update"
-msgstr "プラグインのデータベース更新が必要です"
+#, php-format
+msgid "%d plugin needs a database update"
+msgid_plural "%d plugins need a database update"
+msgstr[0] "%d プラグインのデータベース更新が必要です"
 
 msgid "present"
 msgstr "あり"

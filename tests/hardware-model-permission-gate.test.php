@@ -44,6 +44,8 @@ if (!getenv('FOG_TEST_DSN')) {
 $t = new FogChecks();
 $db = wsafeSetup();
 $pdo = wsafePdo($db);
+$pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`) VALUES (1, ?, ?, 1)')
+    ->execute(['minimums', hash('sha256', 'fog_minimums_v2')]);
 $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (1, 'lab-1')");
 $pdo->exec("INSERT INTO `hardwareManufacturers` (`hwfID`, `hwfName`) VALUES (1, 'Lenovo')");
 $pdo->exec("INSERT INTO `hardwareManufacturerAliases` (`hwaID`, `hwaManufacturerID`, `hwaAlias`) VALUES (1, 1, 'LENOVO GROUP')");
@@ -64,13 +66,16 @@ $pdo->exec(
  * @return int the HTTP status
  */
 $status = static function ($perms, $method, $path, $body = null) use ($db) {
+    $v2 = 0 === strpos($path, 'api/v2/');
+    $headers = $v2 ? ['HTTP_AUTHORIZATION' => 'Bearer fog_minimums_v2', 'HTTPS' => 'on'] : [];
     $r = wsafeRequest(
         __FILE__,
         $db,
         $method,
         '/fog/' . $path,
         null === $body ? '' : json_encode($body),
-        ['SNAP_PERMS' => $perms]
+        ['SNAP_PERMS' => $perms] + $headers,
+        !$v2
     );
 
     return $r['status'];
@@ -225,4 +230,16 @@ foreach (array_keys($classes) as $class) {
     );
 }
 
+$minimumPath = 'api/v2/hardware-models/50/firmware-minimums';
+$minimum = ['guid' => '12345678-1111-2222-aaaa-123456789abc', 'version' => '2.1', 'versionFormat' => 'pair'];
+$readDenied = $status('firmware.approve', 'GET', $minimumPath);
+$readAllowed = $status('hardwaremodel.view', 'GET', $minimumPath);
+$t->check("firmware minimums need model view to read ($readDenied, $readAllowed)", 403 === $readDenied && 200 === $readAllowed);
+foreach (['hardwaremodel.view', 'hardwaremodel.edit', 'hardwaremodel.view,firmware.approve'] as $limited) {
+    $t->check('a restricted user cannot write a firmware minimum with ' . $limited,
+        403 === $status($limited, 'POST', $minimumPath, $minimum) && 0 === $count('hardwareModelFirmwareMinimums'));
+}
+$minimumStatus = $status('hardwaremodel.view,hardwaremodel.edit,firmware.approve', 'POST', $minimumPath, $minimum);
+$t->check("both permissions allow a firmware minimum change ($minimumStatus)", 204 === $minimumStatus
+    && 1 === $count('hardwareModelFirmwareMinimums'));
 $t->finish();

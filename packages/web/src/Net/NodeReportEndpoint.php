@@ -518,12 +518,14 @@ class NodeReportEndpoint extends FOGBase
         $sourceID = NodeReportOps::int($op['id'] ?? null, 1);
         $nodeID = NodeReportOps::int($op['nodeID'] ?? null, 1);
         $state = $op['state'] ?? null;
+        $poolID = NodeReportOps::int($op['poolID'] ?? null, 1);
         if (null === $sourceID || null === $nodeID || !self::_owns($nodeID, $nodes)
             || !in_array($state, ['ready', 'failed'], true)
+            || (isset($op['poolID']) && null === $poolID)
         ) {
             return NodeReportOps::no('refused');
         }
-        return $writes->deploymentPrepared($sourceID, $nodeID, $state)
+        return $writes->deploymentPrepared($sourceID, $nodeID, $state, $poolID)
             ? NodeReportOps::yes(true)
             : NodeReportOps::no('refused');
     }

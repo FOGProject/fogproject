@@ -649,7 +649,24 @@ $bodyless = static function ($method, $template) use ($send, $note) {
 };
 $bodylessCount = 0;
 $readJobs = [];
-$keepJobs = [$tasks(), $actions(), $secrets()];
+$firmwareMinimums = (static function () use ($send, $note) {
+    $path = '/hardware-models/{id}/firmware-minimums';
+    $minimum = [
+        'guid' => '01234567-89ab-cdef-0123-456789abcdef',
+        'version' => '1.2.3',
+        'versionFormat' => 'triplet',
+    ];
+    $save = yield from $send('POST', $path, 1, '', $minimum);
+    $read = yield from $send('GET', $path, 1);
+    $remove = yield from $send('POST', $path, 1, '', ['guid' => $minimum['guid'], 'version' => null]);
+    $empty = yield from $send('GET', $path, 1);
+    if (204 !== $save['status'] || 200 !== $read['status'] || !in_array($minimum, $read['array']['minimums'] ?? [])
+        || 204 !== $remove['status'] || 200 !== $empty['status'] || [] !== ($empty['array']['minimums'] ?? null)
+    ) {
+        $note('firmware minimums did not round-trip through the documented write and read operations');
+    }
+})();
+$keepJobs = [$tasks(), $actions(), $secrets(), $firmwareMinimums];
 $writeJobs = [];
 foreach ($doc['paths'] as $template => $item) {
     // Before the writes, and beside the reads: none of these changes a row.
