@@ -236,6 +236,16 @@ class PDODB extends DatabaseManager
     }
 
     /**
+     * Whether the shared connection is open. Unlike link(), it opens none.
+     *
+     * @return bool
+     */
+    public static function isConnected(): bool
+    {
+        return (bool)self::$_link;
+    }
+
+    /**
      * Closes the shared connection; the next link() opens a new one.
      *
      * The statement is released too, because a PDOStatement holds a

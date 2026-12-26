@@ -52,6 +52,7 @@ require __DIR__ . '/lib/no-rand-wait.php';
 
 FogTestHarness::boot('capture-newest-copy-checkout');
 $db = FogTestHarness::fakeDb();
+hostlessUsePdoImageLock($db);
 $db->pdo->countValue = 0;
 $db->pdo->rowCount = 0;
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_WARNING);
