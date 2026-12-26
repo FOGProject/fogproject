@@ -275,6 +275,21 @@ $checks->check("a session whose pool is not mounted waits; got '$said'",
     1 === substr_count($said, "Session $pooledID (pooled session) cannot start: ")
     && 1 === (int)$db->query("SELECT msState FROM multicastSessions WHERE msID = $pooledID")->fetchColumn());
 $pooledStart->execute([FOGBase::niceDate('-1 hour')->format('Y-m-d H:i:s')]);
+$pooledState = static function () use ($db, $pooledID): int {
+    return (int)$db->query("SELECT msState FROM multicastSessions WHERE msID = $pooledID")->fetchColumn();
+};
+$db->exec("UPDATE multicastSessions SET msSenderPID = 4242 WHERE msID = $pooledID");
+$said = $listed();
+$checks->check("a session that is sending is not canceled; got '$said'",
+    1 === $pooledState() && false === strpos($said, 'canceling'));
+$db->exec("UPDATE multicastSessions SET msSenderPID = 0 WHERE msID = $pooledID");
+$db->exec('RENAME TABLE storageNodePaths TO storageNodePathsAway');
+try {
+    $said = $listed();
+} finally {
+    $db->exec('RENAME TABLE storageNodePathsAway TO storageNodePaths');
+}
+$checks->check("a database fault cancels nothing; got '$said'", 1 === $pooledState() && false === strpos($said, 'canceling'));
 $said = $listed();
 $checks->check("...and is canceled after its max wait; got '$said'",
     1 === substr_count($said, 'still unavailable after the maximum wait')

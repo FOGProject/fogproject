@@ -100,7 +100,7 @@ final class ArchiveUnicast extends FOGBase
             (int)$task->get('imageID'),
             $nodeID,
             (int)$task->get('archiveGeneration'),
-            FosTlsPin::isLocalHost((string)$node->get('ip'))
+            FosTlsPin::ownsHost((string)$node->get('ip'))
         );
     }
 

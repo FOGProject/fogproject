@@ -885,7 +885,7 @@ class StoragePaths extends FOGBase
             throw new \RuntimeException(_('Capturing to an additional pool is unavailable while this image keeps archived generations'));
         }
         $nodeID = (int)$node->get('id');
-        $local = FosTlsPin::isLocalHost((string)$node->get('ip'));
+        $local = FosTlsPin::ownsHost((string)$node->get('ip'));
         $pool = self::capturePool($nodeID, $poolID, $local);
         if ($local) {
             $root = @stat($pool['path']);

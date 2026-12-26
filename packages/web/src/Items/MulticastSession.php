@@ -1752,7 +1752,7 @@ class MulticastSession extends FOGController
             }
             $nodeID = (int)$node->get('id');
             $sessionID = (int)$this->get('id');
-            $checkLocalMount = $checkLocalMount || FosTlsPin::isLocalHost((string)$node->get('ip'));
+            $checkLocalMount = $checkLocalMount || FosTlsPin::ownsHost((string)$node->get('ip'));
             $archives = new ImageArchiveManager();
             $source = $archives->readyDeployment('session', $sessionID, $nodeID, null, $imageID, $checkLocalMount);
             $server = ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));

@@ -270,7 +270,13 @@ class MulticastTask extends FOGService
                     $failed = (new ImageArchiveManager())->deploymentFailed('session', (int)$Task->id);
                     // A store that is not mounted can come back, so the
                     // session waits as long as it does for a missing image.
-                    if (!$failed && !$session->mayEndWithoutImage((int)$myStorageNodeID)) {
+                    // A database fault says nothing about the store, and a
+                    // running sender has its files open.
+                    if (!$failed
+                        && ((int)$session->get('senderpid') > 0
+                        || $error->getPrevious() instanceof \PDOException
+                        || !$session->mayEndWithoutImage((int)$myStorageNodeID))
+                    ) {
                         self::_noteSession(_('Session %1$d (%2$s) cannot start: %3$s'), $Task, $error->getMessage());
                         continue;
                     }
