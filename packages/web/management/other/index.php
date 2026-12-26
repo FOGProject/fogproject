@@ -633,7 +633,7 @@ $tzList = \DateTimeZone::listIdentifiers();
                 // the list each time the dialog opens, from
                 // ?node=home&sub=savedprefs.
 ?>
-                                <div id="savedPrefs"
+                                <div id="savedPrefs" class="clearfix"
                                      data-loading="<?= Initiator::e(_('Loading...')); ?>"
                                      data-empty="<?= Initiator::e(_('Nothing is saved.')); ?>"
                                      data-failed="<?= Initiator::e(_('The saved preferences cannot be read.')); ?>"
@@ -643,13 +643,13 @@ $tzList = \DateTimeZone::listIdentifiers();
                                         <?= _('What FOG remembers for you. After a reset, the page loads again when you close this dialog.'); ?>
                                     </p>
                                     <div id="savedPrefsList"></div>
-                                    <button type="button" class="btn btn-sm btn-danger d-none" id="savedPrefsReset"><?= _('Reset all preferences'); ?></button>
+                                    <button type="button" class="btn btn-sm btn-danger float-start d-none" id="savedPrefsReset"><?= _('Reset all preferences'); ?></button>
                                     <div class="d-none" id="savedPrefsConfirm" role="group" aria-labelledby="savedPrefsQuestion">
                                         <p id="savedPrefsQuestion">
                                             <?= _('Reset all preferences? This removes every hidden notice, every table layout, the log viewer options and everything else in this list. Theme, language, time zone and time format also go back to the server default.'); ?>
                                         </p>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="savedPrefsCancel"><?= _('Cancel'); ?></button>
-                                        <button type="button" class="btn btn-sm btn-danger" id="savedPrefsConfirmed"><?= _('Reset all preferences'); ?></button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary float-start" id="savedPrefsCancel"><?= _('Cancel'); ?></button>
+                                        <button type="button" class="btn btn-sm btn-danger float-start" id="savedPrefsConfirmed"><?= _('Reset all preferences'); ?></button>
                                     </div>
                                 </div>
                             </div>

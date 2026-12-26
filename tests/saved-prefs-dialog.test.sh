@@ -118,7 +118,7 @@ async function open(opts) {
     const groups = (opts.groups || []).map(function(group) {
       const rows = group.rows.map(function(row) {
         const left = row.keys.filter(function(key) { return keys.includes(key); });
-        return {name: row.name, note: row.note || '', keys: left};
+        return {id: row.name, name: row.name, note: row.note || '', keys: left};
       }).filter(function(row) { return row.keys.length; });
       return Object.assign({}, group, {rows: rows});
     }).filter(function(group) { return group.rows.length; });
@@ -304,6 +304,43 @@ const isList = function(r) { return /sub=savedprefs/.test(r.url); };
     'dt.image.list.dataTable' === page.writes('DELETE').join('|') && 1 === page.writes('POST').length);
   check('the row is gone from the server', !('dt.image.list.dataTable' in page.server.prefs));
 
+  // Show again deletes at once, so only the queue of the key holds it back.
+  page = await open({prefs: full(), groups: GROUPS});
+  page.server.hold = isPost;
+  page.win.fogPrefStore('notice.stored-key', '{"one":1}');
+  page.win.fogPrefStore('notice.stored-key', '{"two":2}');
+  page.button(hiddenKey.name).trigger('click');
+  await pause(40);
+  check('Show again waits for a write of its key too', 0 === page.writes('DELETE').length);
+  page.respond(page.sent.filter(isPost)[0]);
+  await page.settle();
+  check('and drops the one that waited', 'notice.stored-key' === page.writes('DELETE').join('|')
+    && 1 === page.writes('POST').length && !('notice.stored-key' in page.server.prefs));
+
+  // --------------------------- a layout stored after the list was drawn
+  const early = full();
+  delete early['dt.host..dataTable'];
+  delete early['dt.host.list.dataTable'];
+  delete early['dt.image.list.dataTable'];
+  page = await open({prefs: early, groups: GROUPS});
+  page.server.hold = isPost;
+  page.win.fogPrefStore('dt.host.list.dataTable', '{"late":1}');
+  page.button('Hosts').trigger('click');
+  await pause(40);
+  page.respond(page.sent.filter(isPost)[0]);
+  await page.settle();
+  check('Reset also deletes a layout that was still on its way',
+    !Object.keys(page.server.prefs).some(function(key) { return /^dt\./.test(key); }), Object.keys(page.server.prefs).join('|'));
+  page = await open({prefs: early, groups: GROUPS});
+  page.server.prefs['dt.image.list.dataTable'] = '{"late":1}';
+  page.$('#savedPrefsList button').filter(function() {
+    return 'Reset all table layouts' === page.$(this).text();
+  }).trigger('click');
+  await page.settle();
+  check('so does Reset all table layouts',
+    !Object.keys(page.server.prefs).some(function(key) { return /^dt\./.test(key); }), Object.keys(page.server.prefs).join('|'));
+  check('and nothing but layouts goes', 'a b' in page.server.prefs && 'display.theme' in page.server.prefs);
+
   // ------------------------------------------------------------- odd keys
   page = await open({prefs: full(), groups: GROUPS});
   for (const key of odd) {
@@ -352,8 +389,8 @@ const isList = function(r) { return /sub=savedprefs/.test(r.url); };
   page.$('#savedPrefsConfirmed').trigger('click');
   check('Save waits: it would load the page again', page.$('#tzSave').prop('disabled'));
   await page.close();
-  await until(function() { return page.writes('DELETE').length >= 20; });
-  check('the page does not load again while a delete waits', 0 === page.reloads());
+  await pause(40);
+  check('the page does not load again while a delete waits', 0 === page.reloads() && 0 === page.writes('DELETE').length);
   page.respond(page.sent.filter(isPost)[0]);
   await page.settle();
   const left = Object.keys(page.server.prefs);

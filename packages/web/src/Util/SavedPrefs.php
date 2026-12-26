@@ -11,6 +11,8 @@
  * @link     https://fogproject.org
  */
 
+declare(strict_types=1);
+
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
@@ -110,7 +112,7 @@ class SavedPrefs extends FOGBase
      * @param int   $now   the time now, Unix seconds
      *
      * @return array one array per group: id, title, button and rows. A row
-     *               has name, note and keys.
+     *               has id (unique in its group), name, note and keys.
      */
     private static function _groups(array $prefs, array $pages, int $now): array
     {
@@ -125,14 +127,17 @@ class SavedPrefs extends FOGBase
                 $log[] = $key;
                 continue;
             }
-            $hidden = self::_hiddenNotice($key, (string)$value);
+            $hidden = 0 === strpos($key, Notices::PREF_PREFIX)
+                ? Notices::choice((string)$value)
+                : null;
             if (null !== $hidden) {
                 if (null !== $hidden['until'] && $hidden['until'] <= $now) {
                     continue;
                 }
-                $names = $names ?? Notices::names(self::_hidesPluginNotice($prefs));
+                $names = $names ?? Notices::names();
                 $notices[] = [
-                    'name' => $names[$hidden['key']] ?? $key,
+                    'id' => $key,
+                    'name' => $names[substr($key, strlen(Notices::PREF_PREFIX))] ?? $key,
                     'note' => self::_until($hidden['until']),
                     'keys' => [$key]
                 ];
@@ -141,12 +146,11 @@ class SavedPrefs extends FOGBase
             $table = self::_table($key, $pages);
             if (null !== $table) {
                 $id = $table['id'];
-                unset($table['id']);
                 $tables[$id] = $tables[$id] ?? $table + ['keys' => []];
                 $tables[$id]['keys'][] = $key;
                 continue;
             }
-            $other[] = ['name' => $key, 'note' => '', 'keys' => [$key]];
+            $other[] = ['id' => $key, 'name' => $key, 'note' => '', 'keys' => [$key]];
         }
         usort(
             $tables,
@@ -165,7 +169,9 @@ class SavedPrefs extends FOGBase
                 'log',
                 _('Log viewer'),
                 $reset,
-                $log ? [['name' => _('Lines and order'), 'note' => '', 'keys' => $log]] : []
+                $log
+                    ? [['id' => 'log', 'name' => _('Lines and order'), 'note' => '', 'keys' => $log]]
+                    : []
             ],
             ['other', _('Other'), $reset, $other]
         ];
@@ -181,49 +187,6 @@ class SavedPrefs extends FOGBase
             }
         }
         return $shown;
-    }
-    /**
-     * The notice that a preference hides.
-     *
-     * @param string $key   the preference key
-     * @param string $value the preference value
-     *
-     * @return array|null key and until (Unix seconds, null for permanently);
-     *                    null when the preference hides no notice
-     */
-    private static function _hiddenNotice(string $key, string $value): ?array
-    {
-        if (0 !== strpos($key, Notices::PREF_PREFIX)) {
-            return null;
-        }
-        $choice = json_decode($value, true);
-        if (!is_array($choice) || !array_key_exists('until', $choice)) {
-            return null;
-        }
-        $until = $choice['until'];
-        if (null !== $until && !is_int($until)) {
-            return null;
-        }
-        return [
-            'key' => (string)substr($key, strlen(Notices::PREF_PREFIX)),
-            'until' => $until
-        ];
-    }
-    /**
-     * Whether one of the preferences hides the notice of a plugin.
-     *
-     * @param array $prefs key => value
-     *
-     * @return bool
-     */
-    private static function _hidesPluginNotice(array $prefs): bool
-    {
-        foreach (array_keys($prefs) as $key) {
-            if (0 === strpos((string)$key, Notices::PREF_PREFIX . 'plugin.')) {
-                return true;
-            }
-        }
-        return false;
     }
     /**
      * How long a notice stays hidden, in words.
@@ -268,7 +231,7 @@ class SavedPrefs extends FOGBase
         $isList = 'dataTable' === $table && in_array($sub, ['', 'list'], true);
         $id = $isList ? 'dt.' . $node . '.list.dataTable' : $base;
         if (!isset($pages[$node])) {
-            return ['id' => $id, 'name' => $id, 'note' => ''];
+            return ['id' => $id, 'name' => $key, 'note' => ''];
         }
         return [
             'id' => $id,

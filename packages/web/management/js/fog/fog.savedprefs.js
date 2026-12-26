@@ -39,7 +39,7 @@
 
   function askAll(open) {
     $('#savedPrefsConfirm').toggleClass('d-none', !open);
-    $('#savedPrefsReset').prop('disabled', open);
+    $('#savedPrefsReset').toggle(!open);
   }
 
   // Its own beforeSend keeps this request out of $.xhrPool: the dialog
@@ -75,17 +75,19 @@
   }
 
   // Every text goes in with .text(): a key can hold anything.
-  function row(group, saved, id) {
+  function row(group, entry, id) {
     var notice = group.id === 'notices';
     return $('<li class="list-group-item d-flex align-items-center gap-2"></li>')
       .append($('<div class="flex-grow-1 text-break"></div>')
-        .append($('<div></div>').attr('id', id).text(saved.name))
-        .append(saved.note ? $('<div class="small text-body-secondary"></div>').text(saved.note) : ''))
+        .append($('<div></div>').attr('id', id).text(entry.name))
+        .append(entry.note ? $('<div class="small text-body-secondary"></div>').text(entry.note) : ''))
       .append(button(group.button, function() {
         if (notice) {
-          remove(saved.keys, $.fogLoadNotices);
+          remove(entry.keys, $.fogLoadNotices);
         } else {
-          reset(saved.keys);
+          reset(function(other, at) {
+            return other.id === group.id && at.id === entry.id;
+          });
         }
       })
         .addClass(notice ? 'btn-success' : 'btn-warning')
@@ -104,13 +106,13 @@
           .append($('<div class="flex-grow-1 fw-semibold"></div>').text(group.title));
       if (group.id === 'tables') {
         title.append(button(text('all'), function() {
-          reset([].concat.apply([], group.rows.map(function(table) {
-            return table.keys;
-          })), true);
+          reset(function(other) {
+            return other.id === group.id;
+          }, true);
         }).addClass('btn-warning'));
       }
-      group.rows.forEach(function(saved, at) {
-        rows.append(row(group, saved, 'savedpref-' + group.id + '-' + at));
+      group.rows.forEach(function(entry, at) {
+        rows.append(row(group, entry, 'savedpref-' + group.id + '-' + at));
       });
       list.append(title, rows);
     });
@@ -170,47 +172,51 @@
     })(0);
   }
 
+  function forgetLayouts() {
+    try {
+      Object.keys(window.localStorage).forEach(function(key) {
+        if (key.indexOf('dt.') === 0) {
+          window.localStorage.removeItem(key);
+        }
+      });
+    } catch (e) {}
+  }
+
   /**
    * Resets preferences. From here on, no table stores its layout.
    *
-   * @param {Array}   keys    the preference keys
-   * @param {boolean} layouts also remove every layout kept in this browser
+   * A table can store its layout after the list was drawn. So the last write
+   * lands first, and the keys come from a list that is read after it.
+   *
+   * @param {function} picks   receives a group and one of its rows, and says
+   *                           whether to reset that row; null resets every
+   *                           preference, also one that no row shows
+   * @param {boolean}  layouts also remove every layout kept in this browser
    *
    * @return {void}
    */
-  function reset(keys, layouts) {
-    fogLayoutsReset = true;
-    remove(keys, function() {
-      if (!layouts) {
-        return;
-      }
-      try {
-        Object.keys(window.localStorage).forEach(function(key) {
-          if (key.indexOf('dt.') === 0) {
-            window.localStorage.removeItem(key);
-          }
-        });
-      } catch (e) {}
-    });
-  }
-
-  // The list can be older than what is stored now, so it is read again. A
-  // write that is still in flight is not in it yet.
-  function resetAll() {
-    var writes = Object.keys(fogPrefInFlight);
+  function reset(picks, layouts) {
     fogLayoutsReset = true;
     setBusy(true);
-    read(function(saved) {
-      reset(saved.keys.concat(writes.filter(function(key) {
-        return saved.keys.indexOf(key) < 0;
-      })), true);
-    }, function(xhr) {
-      setBusy(false);
-      askAll(false);
-      $.notifyFromAPI(xhr.responseJSON, xhr);
-      if (!$(MODAL).hasClass('show')) {
-        closed();
-      }
+    fogPrefSettled(function() {
+      read(function(saved) {
+        var keys = picks ? [] : saved.keys;
+        saved.groups.forEach(function(group) {
+          group.rows.forEach(function(entry) {
+            if (picks && picks(group, entry)) {
+              keys = keys.concat(entry.keys);
+            }
+          });
+        });
+        remove(keys, layouts ? forgetLayouts : function() {});
+      }, function(xhr) {
+        setBusy(false);
+        askAll(false);
+        $.notifyFromAPI(xhr.responseJSON, xhr);
+        if (!$(MODAL).hasClass('show')) {
+          closed();
+        }
+      });
     });
   }
 
@@ -233,6 +239,8 @@
       askAll(false);
       $('#savedPrefsReset').trigger('focus');
     });
-    $('#savedPrefsConfirmed').on('click', resetAll);
+    $('#savedPrefsConfirmed').on('click', function() {
+      reset(null, true);
+    });
   });
 })(jQuery);

@@ -141,6 +141,7 @@ $saved = [
     'dt.host.edit.host-snapins' => '{}',
     'dt.image.list.dataTable.searchrow' => '1',
     'dt.noplugin.list.dataTable' => '{}',
+    'dt.gone..dataTable.searchrow' => '1',
     'dt.odd' => '{}',
     'logviewer.linesToShow' => '50',
     'logviewer.reverseOrder' => '0',
@@ -162,6 +163,7 @@ $want = [
     'Hidden notices/Show again: A demo notice (permanently) [1]',
     'Hidden notices/Show again: notice.plugin.demo.gone (permanently) [1]',
     'Table layouts/Reset: dt.noplugin.list.dataTable [1]',
+    'Table layouts/Reset: dt.gone..dataTable.searchrow [1]',
     'Table layouts/Reset: Hosts [3]',
     'Table layouts/Reset: Hosts (edit / host-snapins) [1]',
     'Table layouts/Reset: Images [1]',
@@ -185,6 +187,10 @@ $same(
     ['notices', 'tables', 'log', 'other'],
     array_column($body['groups'], 'id')
 );
+foreach ($body['groups'] as $group) {
+    $ids = array_column($group['rows'], 'id');
+    $t->check("each row of {$group['id']} has its own id", count($group['rows']) === count(array_unique($ids)));
+}
 $keys = $body['keys'];
 $t->check('"keys" holds every row, as text', $keysOf(1) === $keys && in_array('12345', $keys, true));
 $t->check('and the keys of the expired notice and the settings', !array_diff(

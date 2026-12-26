@@ -547,6 +547,8 @@ function fogShowKeptDescriptionState(indexes, state) {
 
 var fogPrefInFlight = {},
   fogPrefPending = {},
+  // What runs once no write is in flight. See fogPrefSettled().
+  fogPrefWaiting = [],
   // True from the first reset in the Preferences dialog until the page loads
   // again: the tables that are open must not store their old layout (#3975).
   fogLayoutsReset = false;
@@ -636,17 +638,34 @@ function fogPrefSend(type, key, value, cb) {
     complete: function() {
       delete fogPrefInFlight[key];
       var next = fogPrefPending[key];
-      if (!next) {
-        return;
+      if (next) {
+        delete fogPrefPending[key];
+        fogPrefSend(next.type, key, next.value, function(err) {
+          for (var i = 0; i < next.cbs.length; i++) {
+            next.cbs[i](err);
+          }
+        });
       }
-      delete fogPrefPending[key];
-      fogPrefSend(next.type, key, next.value, function(err) {
-        for (var i = 0; i < next.cbs.length; i++) {
-          next.cbs[i](err);
-        }
-      });
+      if (!Object.keys(fogPrefInFlight).length) {
+        fogPrefWaiting.splice(0).forEach(function(run) { run(); });
+      }
     }
   });
+}
+
+/**
+ * Runs a function when no write of a preference is in flight.
+ *
+ * @param {function} cb the function
+ *
+ * @return {void}
+ */
+function fogPrefSettled(cb) {
+  if (Object.keys(fogPrefInFlight).length) {
+    fogPrefWaiting.push(cb);
+    return;
+  }
+  cb();
 }
 
 /**
