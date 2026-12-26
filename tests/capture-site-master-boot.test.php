@@ -270,6 +270,19 @@ $t->check(
         && !$has($out, '#harness-task-group 1')
 );
 
+// --- the image is on a storage pool of the node (#3128) --------------------
+// The task has no pin, so the capture would go to the node's own store. It is
+// refused before the upload, and the task keeps its node.
+$out = capRender(['capturePools' => [5 => 7]] + $base + ['host' => capHost($capture)]);
+$t->check(
+    '14: its pool on the site master: the capture is refused at boot',
+    !$has($out, 'storage=') && $has($out, 'does not go to the storage pool') && !$has($out, 'Fatal')
+);
+$out = capRender(['capturePools' => [1 => 7]] + $base + ['host' => capHost($capture)]);
+$t->check('14b: a pool of another node stops nothing', $has($out, 'storage=10.0.0.5:/images/dev/'));
+$out = capRender(['capturePools' => [5 => 7]] + $base + ['host' => capHost($deploy)]);
+$t->check('14c: a deploy is not asked', $has($out, 'storage=10.0.0.5:/images/'));
+
 // --- service/hostinfo.php -------------------------------------------------
 $hostinfo = [
     'extraStorageNodes' => $base['extraStorageNodes'],

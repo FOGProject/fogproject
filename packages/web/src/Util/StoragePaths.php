@@ -11,11 +11,13 @@ namespace FOG\Util;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
 use FOG\Items\RecycleBin;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Net\UploadToken;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Service\ImagePull;
 use FOG\Service\NodeWrites;
 
@@ -751,6 +753,65 @@ class StoragePaths extends FOGBase
         return ['path' => $path, 'ftppath' => rtrim((string)$row['snpFtpPath'], '/'), 'uuid' => $uuid];
     }
 
+    /** The SFTP root of a pool, also of one that is disabled. Empty when it is gone. */
+    public static function poolFtpPath(int $poolID): string
+    {
+        return rtrim((string)self::statement('SELECT snpFtpPath FROM storageNodePaths WHERE snpID = ?', [$poolID])->fetchColumn(), '/');
+    }
+
+    /**
+     * Admit a capture before its task is made. Each writer of a new capture
+     * task asks this, and pins the pool on the task.
+     *
+     * @return int|null the pool to pin, null for the store of the node itself
+     *
+     * @throws DeployRefused when the capture cannot go to its store
+     * @throws \PDOException when a read fails, so nothing starts
+     */
+    public static function admitCapture(Image $image, StorageNode $node): ?int
+    {
+        try {
+            $poolID = self::capturePlacement($image, $node);
+            if (null !== $poolID) {
+                self::assertCaptureAdmission($image, $node, $poolID);
+            }
+            return $poolID;
+        } catch (\PDOException $e) {
+            throw $e;
+        } catch (\RuntimeException $e) {
+            throw new DeployRefused($e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * Refuse a stored capture task that would not write to the store of its
+     * image on this node: it has no pin and the image is on a pool, or it has
+     * the pin of another pool. The pool would keep the old files, and a deploy
+     * would serve them.
+     *
+     * @param int $pin the pool on the task, 0 for none
+     *
+     * @throws DeployRefused code 400, or 500 when a read fails: a client at its
+     *                       boot gets this text, so the fault goes to the log
+     */
+    public static function assertCaptureStore(Image $image, StorageNode $node, int $pin): void
+    {
+        try {
+            $poolID = (int)self::capturePlacement($image, $node);
+        } catch (\PDOException $e) {
+            self::logFault($e->getMessage());
+            throw new DeployRefused(_('The server could not resolve the image storage.'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $e);
+        } catch (\RuntimeException $e) {
+            throw new DeployRefused($e->getMessage(), HTTPResponseCodes::HTTP_BAD_REQUEST, $e);
+        }
+        if ($poolID !== $pin) {
+            throw new DeployRefused(
+                _('This capture does not go to the storage pool that its image uses on this storage node, so deploys would still get the old image. Cancel this task and start the capture again. If the new task is refused too, the site of the host sends its captures to another storage node: capture from a host that uses the primary storage group of the image.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+
     /** Check the native capture transport before creating a task on its extra pool. */
     public static function assertCaptureAdmission(Image $image, StorageNode $node, int $poolID): void
     {
@@ -767,20 +828,21 @@ class StoragePaths extends FOGBase
                 throw new \RuntimeException(_('The capture pool and its SFTP alias do not name the same folder'));
             }
             self::assertPoolWrite($nodeID, $pool['path']);
-            return;
         }
+        // The checkout asks this node over SSH too, also when it is local.
         $ssh = clone self::$FOGSSH;
         try {
             $ssh->username = $node->get('user');
             $ssh->password = $node->get('pass');
             $ssh->host = $node->get('ip');
-            if (!$ssh->connect('', $node->sshPort())
-                || !$ssh->supportsPinnedCapture((string)$node->get('webroot'))
-            ) {
+            if (!$ssh->connect('', $node->sshPort())) {
+                throw new \RuntimeException(_('FOG cannot sign in to the storage node over SSH, so the capture could not be moved to its storage pool. Check the storage account of the node.'));
+            }
+            if (!$local && !$ssh->supportsPinnedCapture((string)$node->get('webroot'))) {
                 throw new \RuntimeException(_('The storage node does not confirm support for captures on additional pools. Update the node and try again.'));
             }
             if (!$ssh->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
-                throw new \RuntimeException(_('The capture pool mount or its SFTP alias is unavailable'));
+                throw new \RuntimeException(_('FOG cannot confirm the capture pool over SSH. Check that the pool is mounted, that its SFTP alias names the same folder, and that the storage account of the node can run commands.'));
             }
         } finally {
             $ssh->disconnect();
@@ -1065,15 +1127,7 @@ class StoragePaths extends FOGBase
             if (!$pool || null !== $pool['snpDefault']) {
                 throw new \RuntimeException(_('Only an additional pool on this storage node can be removed'));
             }
-            $states = TaskState::getLiveStates();
-            $marks = implode(',', array_fill(0, count($states), '?'));
-            $active = self::statement(
-                'SELECT taskID FROM tasks WHERE taskCapturePathID = ? AND taskStateID IN (' . $marks . ') LIMIT 1 FOR UPDATE',
-                [$pathID, ...$states]
-            )->fetchColumn();
-            if (false !== $active) {
-                throw new \RuntimeException(_('An active capture is using this storage pool'));
-            }
+            self::unpinFinished([$pathID], _('An active capture is using this storage pool'));
             // Image deletion removes a live placement and stores it in
             // Recently Deleted in one transaction. Read the live placement
             // with a lock first, so a concurrent delete cannot hide both.
@@ -1102,9 +1156,57 @@ class StoragePaths extends FOGBase
                     throw new \RuntimeException(_('An image in Recently Deleted is using this storage pool'));
                 }
             }
-            self::statement('UPDATE tasks SET taskCapturePathID = NULL WHERE taskCapturePathID = ?', [$pathID]);
             self::statement('DELETE FROM storageNodePaths WHERE snpID = ? AND snpNodeID = ?', [$pathID, $nodeID]);
         });
+    }
+
+    /**
+     * Free the pools of storage nodes that the caller deletes in this
+     * transaction. The lock on the pools also stops a new pin.
+     *
+     * @param int[] $nodeIDs
+     *
+     * @throws \RuntimeException code 409, when a live capture writes to one
+     */
+    public static function releaseNodePools(array $nodeIDs): void
+    {
+        if (!$nodeIDs) {
+            return;
+        }
+        if (!self::$DB->hasActiveTransaction()) {
+            throw new \LogicException('The release of storage pools requires a transaction');
+        }
+        $pools = self::statement(
+            'SELECT snpID FROM storageNodePaths WHERE snpNodeID IN (' . implode(',', array_fill(0, count($nodeIDs), '?')) . ') ORDER BY snpID FOR UPDATE',
+            array_values($nodeIDs)
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        self::unpinFinished(
+            $pools,
+            _('An active capture writes to a storage pool of this storage node. Wait until it ends or cancel the task, then delete the storage node. If you do not see the task, ask an administrator.')
+        );
+    }
+
+    /**
+     * Clear the pins of the finished captures of these pools. A live one refuses.
+     *
+     * @param list<int|string> $poolIDs the pools, locked by the caller
+     */
+    private static function unpinFinished(array $poolIDs, string $refusal): void
+    {
+        if (!$poolIDs) {
+            return;
+        }
+        $pools = implode(',', array_fill(0, count($poolIDs), '?'));
+        $states = TaskState::getLiveStates();
+        $marks = implode(',', array_fill(0, count($states), '?'));
+        $active = self::statement(
+            'SELECT taskID FROM tasks WHERE taskCapturePathID IN (' . $pools . ') AND taskStateID IN (' . $marks . ') LIMIT 1 FOR UPDATE',
+            [...$poolIDs, ...$states]
+        )->fetchColumn();
+        if (false !== $active) {
+            throw new \RuntimeException($refusal, HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        self::statement('UPDATE tasks SET taskCapturePathID = NULL WHERE taskCapturePathID IN (' . $pools . ')', $poolIDs);
     }
 
     /** @return array<string, mixed> */

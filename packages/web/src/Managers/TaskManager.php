@@ -39,6 +39,21 @@ use FOG\Webhook\Outbox;
 class TaskManager extends FOGManagerController
 {
     /**
+     * Inserts task rows. The pool of a capture is no field of the model that
+     * a caller can read (Task::__construct()), so its column is named here.
+     *
+     * @param array       $fields the field names
+     * @param array       $values the rows
+     * @param string|null $table  another table, null for tasks
+     *
+     * @return array as FOGManagerController::insertBatch()
+     */
+    public function insertBatch($fields, $values, $table = null)
+    {
+        $this->databaseFields['capturePathID'] = 'taskCapturePathID';
+        return parent::insertBatch($fields, $values, $table);
+    }
+    /**
      * Sets Shutdown after deploy for the selected tasks (#2286).
      *
      * Only live tasks of the imaging types change: Queued, Checked In and

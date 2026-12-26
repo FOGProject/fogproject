@@ -850,19 +850,33 @@ try {
 $ran = BinReadStatement::disarm();
 $t->check("an image that comes back in the other store between the two reads stops the capture ($early)", $ran && 0 === strpos($early, $ofImage));
 
-// Mine is on a storage pool of node3. A capture lands in the store of the node
-// only, so its upload in the pool is not found and nothing moves.
+// Mine is on a storage pool of node3, and the capture has no pin (#3128). In
+// the own store of the node, the pool would keep the old files.
 $capture(['store' => '/n']);
 $pdo->prepare('INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`) VALUES (1, 3, ?, ?)')->execute([$root . '/p', $root . '/p']);
 $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (60, 3, 1)');
-$id = $addCapture(60, 3, '/p');
+$id = $addCapture(60, 3, '/m');
 $put('p/branch', 'the files of Mine in the pool');
 $before = $tree();
 $got = ckoCheckout($id, 1);
 $t->check(
     "an image on a storage pool of the node: the capture does not land, and nothing moves ($got)",
-    0 === strpos($got, 'Unable to move the captured image into place: ') && $before === $tree()
+    0 === strpos($got, 'This capture does not go to the storage pool that its image uses')
+        && false !== strpos($got, "The upload is kept in $root/m/dev. Nothing was moved or deleted.")
+        && $before === $tree() && [3, 0] === $stored($id)
 );
+$pdo->exec('RENAME TABLE `imageOnNode` TO `gone_imageOnNode`');
+$got = ckoCheckout($id, 1);
+$pdo->exec('RENAME TABLE `gone_imageOnNode` TO `imageOnNode`');
+$t->check("the same when the pool cannot be read ($got)", '##' !== $got && $before === $tree() && [3, 0] === $stored($id));
+$pdo->exec("UPDATE `tasks` SET `taskCapturePathID` = 1 WHERE `taskID` = $id");
+$pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0');
+$got = ckoCheckout($id, 1);
+$t->check(
+    "a pool that is off: the refusal says where the upload is ($got)",
+    false !== strpos($got, "The upload is kept in $root/p/dev.") && $before === $tree() && [3, 0] === $stored($id)
+);
+$pdo->exec("DELETE FROM `tasks` WHERE `taskID` = $id");
 LocalDiskSsh::remove($root . '/p');
 
 // A plugin sends the capture to a group that is not the one of the image.

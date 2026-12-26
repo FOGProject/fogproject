@@ -1,0 +1,410 @@
+<?php
+/**
+ * Every writer of a capture task pins the storage pool of its image, or
+ * refuses (#3128).
+ *
+ * A capture with no pin goes to the own store of the node. When its image is on
+ * a storage pool there, the pool keeps the old files, and deploys serve them.
+ *
+ *  1. REST and the model, a host and a group: the pool is checked before the
+ *     task is made, and the task has the pin.
+ *  2. A REST edit makes no such capture, and moves none to such a node.
+ *  3. A boot that sends a capture to such a node is refused.
+ *  4. The check before a task: the storage account of a local node must run
+ *     commands over SSH too.
+ *  5. The check for another image store (#3890) looks at the store where the
+ *     capture goes.
+ *  6. The pin of a finished capture does not keep a storage node. That of a
+ *     live one does, and says what to do.
+ *
+ * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/capture-pool-writers-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+use FOG\Boot\BootMenuBase;
+use FOG\Exception\DeployRefused;
+use FOG\Exception\ImageProtected;
+use FOG\Items\Group;
+use FOG\Items\Host;
+use FOG\Items\Image;
+use FOG\Items\StorageNode;
+use FOG\Items\Task;
+use FOG\Items\TaskType;
+use FOG\Router\Route;
+use FOG\Util\StoragePaths;
+
+require_once __DIR__ . '/lib/api-write-safety-db.php';
+
+if ('1' === (string)getenv('SNAP_CHILD')) {
+    apiRouteChild();
+    exit(0);
+}
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP capture pool writers: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/local-disk-ssh.php';
+
+/** The SSH session to a storage node, and what its account can do. */
+class CpwSsh extends LocalDiskSsh
+{
+    /** @var bool the account signs in */
+    public static $login = true;
+    /** @var bool the account runs the pool check */
+    public static $shell = true;
+
+    public function put(...$args)
+    {
+        return true;
+    }
+    public function connect($a = '', $port = 22)
+    {
+        return self::$login;
+    }
+    public function supportsPinnedCapture(string $webroot): bool
+    {
+        return true;
+    }
+    public function matchesCapturePool(string $root, string $alias, string $uuid): bool
+    {
+        return self::$shell;
+    }
+}
+
+$t = new FogChecks();
+$db = wsafeSetup();
+$pdo = wsafePdo($db);
+$pdo->exec("SET SESSION sql_mode = ''");
+// The two keys that stop a delete: the manifest tables carry none.
+$pdo->exec(
+    'ALTER TABLE `storageNodePaths` ADD CONSTRAINT `cpw_node` FOREIGN KEY (`snpNodeID`)'
+    . ' REFERENCES `nfsGroupMembers` (`ngmID`) ON DELETE CASCADE'
+);
+$pdo->exec(
+    'ALTER TABLE `tasks` ADD CONSTRAINT `cpw_pin` FOREIGN KEY (`taskCapturePathID`)'
+    . ' REFERENCES `storageNodePaths` (`snpID`) ON DELETE RESTRICT'
+);
+
+// Node 1 is the master of group 1, node 2 that of group 2. Host 1 has image 1,
+// which is on pool 10 of node 1. Host 2 has image 2, which is on no pool.
+$seed = static function () use ($pdo) {
+    foreach ([
+        'tasks', 'imageOnNode', 'storageNodePaths', 'images', 'imageGroupAssoc', 'hosts', 'hostMAC', 'groups',
+        'groupMembers', 'nfsGroupMembers', 'nfsGroups', 'deletedObjects',
+    ] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    foreach ([
+        "INSERT IGNORE INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`) VALUES (1, 'type', 'n')",
+        'INSERT IGNORE INTO `imagePartitionTypes` (`imagePartitionTypeID`, `imagePartitionTypeName`, `imagePartitionTypeValue`)'
+        . " VALUES (1, 'part', 'all')",
+        "INSERT IGNORE INTO `os` (`osID`, `osName`) VALUES (1, 'os')",
+        "REPLACE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttType`, `ttIsAccess`, `ttKernelArgs`)"
+        . " VALUES (1, 'Deploy', 'd', 'down', 'both', 'type=down'), (2, 'Capture', 'c', 'up', 'host', 'type=up')",
+        "INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1'), (2, 'g2')",
+        'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmIsEnabled`, `ngmHostname`,'
+        . ' `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`, `ngmMaxClients`) VALUES'
+        . " (1, 'n1', 1, '1', '1', '192.0.2.51', '/images', '/images', 'u', 'p', 10),"
+        . " (2, 'n2', 2, '1', '1', '192.0.2.52', '/images', '/images', 'u', 'p', 10)",
+        'INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`, `snpFilesystemUUID`)'
+        . " VALUES (10, 1, '/pool', '/pool', 'abcd-0010'), (20, 2, '/pool2', '/pool2', 'abcd-0020')",
+        "INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'g1')",
+        'INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (1, 1)',
+    ] as $sql) {
+        $pdo->exec($sql);
+    }
+    foreach ([1, 2] as $id) {
+        $pdo->exec(
+            'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`,'
+            . " `imageEnabled`, `imageArchiveKeep`) VALUES ($id, 'img$id', 'img$id', 1, 1, 1, '1', 0)"
+        );
+        $pdo->exec("INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES ($id, 1, 1)");
+        $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`) VALUES ($id, 'h$id', $id)");
+        $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES ($id, '00:11:22:33:44:0$id', '1')");
+    }
+    $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (1, 1, 10)');
+};
+// host:type:image:node:pin of every task.
+$tasks = static function () use ($pdo) {
+    return implode(',', $pdo->query(
+        "SELECT CONCAT_WS(':', `taskHostID`, `taskTypeID`, `taskImageID`, `taskNFSMemberID`, IFNULL(`taskCapturePathID`, '-'))"
+        . ' FROM `tasks` ORDER BY `taskID`'
+    )->fetchAll(\PDO::FETCH_COLUMN));
+};
+$addTask = static function ($id, $type, $image, $node, $state = 1, $pin = 'NULL') use ($pdo) {
+    $pdo->exec(
+        'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`, `taskNFSGroupID`,'
+        . " `taskNFSMemberID`, `taskCapturePathID`) VALUES ($id, 't$id', $id, $state, $type, $image, $node, $node, $pin)"
+    );
+};
+$notThere = 'This capture does not go to the storage pool that its image uses on this storage node';
+
+// ------------------------------------------- 2. An edit of a task over REST
+
+foreach (['/fog', '/fog/api/v1'] as $base) {
+    $edit = static function ($path, array $body, $refused, $after, $label) use ($t, $db, $base, $tasks, $notThere) {
+        $r = wsafeRequest(__FILE__, $db, 'PUT', "$base/task/$path", json_encode($body));
+        $t->check(
+            "PUT $base/task/$path: $label, got " . $r['status'] . ' ' . $tasks() . ' ' . substr($r['body'], 0, 200),
+            $refused === (400 === $r['status'] && false !== strpos($r['body'], $notThere))
+                && ($refused || in_array($r['status'], [200, 202], true)) && $after === $tasks()
+        );
+    };
+    $seed();
+    $addTask(1, 1, 1, 1);
+    $addTask(2, 2, 1, 2);
+    $start = '1:1:1:1:-,2:2:1:2:-';
+    $edit('1', ['typeID' => 2], true, $start, 'a deploy cannot become a capture of an image on a pool');
+    $edit('join', ['ids' => [1], 'typeID' => 2], true, $start, 'nor by the bulk edit');
+    $edit('2', ['storagenodeID' => 1], true, $start, 'a capture cannot move to the node with the pool');
+    $edit('2', ['name' => 'x'], false, $start, 'a capture stays editable');
+    $edit('1', ['typeID' => 2, 'imageID' => 2], false, '1:2:2:1:-,2:2:1:2:-', 'a capture of an image on no pool');
+    // From before this check: it can still be canceled.
+    $seed();
+    $addTask(1, 2, 1, 1);
+    $edit('1', ['stateID' => 5], false, '1:2:1:1:-', 'such a capture can be canceled');
+    $edit('1', ['stateID' => 5, 'storagenodeID' => 1], false, '1:2:1:1:-', 'and stays canceled');
+    // A pin holds for its own node only.
+    $seed();
+    $addTask(1, 2, 1, 1, 1, 10);
+    $r = wsafeRequest(__FILE__, $db, 'PUT', "$base/task/1", json_encode(['storagenodeID' => 2]));
+    $t->check(
+        "PUT $base/task/1: a capture with a pin cannot leave its node, got " . $r['status'] . ' ' . $tasks(),
+        in_array($r['status'], [406, 422], true) && '1:2:1:1:10' === $tasks()
+    );
+    $edit('1', ['name' => 'x'], false, '1:2:1:1:10', 'a capture with a pin stays editable');
+}
+
+// ------------------------------ 6. A delete of a storage node over REST
+
+$left = static function () use ($pdo) {
+    return implode(',', $pdo->query('SELECT `ngmID` FROM `nfsGroupMembers` ORDER BY `ngmID`')->fetchAll(\PDO::FETCH_COLUMN));
+};
+$live = 'An active capture writes to a storage pool of this storage node. Wait until it ends or cancel the task';
+foreach (['/fog', '/fog/api/v1'] as $base) {
+    foreach ([1 => true, 2 => true, 3 => true, 4 => false, 5 => false, 6 => false] as $state => $refused) {
+        $seed();
+        $addTask(1, 2, 2, 2, $state, 20);
+        $r = wsafeRequest(__FILE__, $db, 'DELETE', "$base/storagenode/2");
+        $t->check(
+            "DELETE $base/storagenode/2, its capture in state $state: got " . $r['status'] . ' ' . $left() . ' ' . $tasks() . ' '
+            . substr($r['body'], 0, 200),
+            $refused
+                ? 409 === $r['status'] && false !== strpos($r['body'], $live) && '1,2' === $left() && '1:2:2:2:20' === $tasks()
+                : $r['status'] < 300 && '1' === $left() && ':-' === substr($tasks(), -2)
+        );
+    }
+}
+
+// ---------------------------------------- 1. A new task, host and group
+
+// Nothing answers at the address of the node, so the check refuses.
+foreach (['/fog', '/fog/api/v1'] as $base) {
+    foreach (['host', 'group'] as $kind) {
+        $seed();
+        $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '127.0.0.1' WHERE `ngmID` = 1");
+        $r = wsafeRequest(__FILE__, $db, 'POST', "$base/$kind/1/task", json_encode(['taskTypeID' => 2]));
+        $t->check(
+            "POST $base/$kind/1/task: a pool that fails its check is 400 and makes no task, got " . $r['status'] . ' ' . $tasks() . ' '
+            . substr($r['body'], 0, 200),
+            400 === $r['status'] && '' === $tasks()
+        );
+    }
+}
+
+FogTestHarness::boot('capture-pool-writers-db');
+$bound = efdConnect($db);
+$bound->exec("SET SESSION sql_mode = ''");
+efdBind($bound, $db);
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', new CpwSsh());
+// The storage node always answers.
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class extends \FOG\Net\FOGURLRequests {
+    public function isAvailable($urls, $timeout = 30, $port = -1, $machineurl = '')
+    {
+        return [true];
+    }
+});
+// What a call throws: [class, text].
+$thrown = static function (callable $run) {
+    try {
+        $run();
+    } catch (\Throwable $e) {
+        return [get_class($e), $e->getMessage()];
+    }
+    return ['', ''];
+};
+$capture = Route::getItem('tasktype', 2);
+foreach ([
+    'host' => static function ($id) {
+        return new Host($id);
+    },
+    'group' => static function ($id) {
+        return (new Group())->set('name', 'x')->set('hosts', [$id]);
+    }
+] as $label => $make) {
+    $seed();
+    list(, $text) = $thrown(static function () use ($make, $capture) {
+        $make(1)->createImagePackage($capture, 'Task');
+    });
+    $t->check("$label: a capture of an image on a pool has its pin ($text) " . $tasks(), '1:2:1:1:10' === $tasks());
+    list(, $text) = $thrown(static function () use ($make, $capture) {
+        $make(2)->createImagePackage($capture, 'Task');
+    });
+    $t->check("$label: a capture of an image on no pool has none ($text) " . $tasks(), '1:2:1:1:10,2:2:2:1:-' === $tasks());
+    foreach ([
+        'an account with no shell' => ['shell', false, 'storage account of the node can run commands'],
+        'an account that cannot sign in' => ['login', false, 'cannot sign in to the storage node over SSH'],
+    ] as $what => list($name, $value, $why)) {
+        $seed();
+        CpwSsh::${$name} = $value;
+        list($class, $text) = $thrown(static function () use ($make, $capture) {
+            $make(1)->createImagePackage($capture, 'Task');
+        });
+        CpwSsh::${$name} = true;
+        $t->check("$label: $what makes no task ($class $text)", '' === $tasks() && false !== strpos($text, $why));
+    }
+}
+
+// ------------------------------------------------------------- 3. A boot
+
+$boot = static function ($id) use ($thrown) {
+    return $thrown(static function () use ($id) {
+        $host = new Host($id);
+        $task = new Task($id);
+        $type = new TaskType($task->get('typeID'));
+        BootMenuBase::chooseTaskNode($host, $task, $type, $task->getImage(), null, '192.0.2.9', false, true);
+    });
+};
+$seed();
+$addTask(1, 2, 1, 2);
+$addTask(2, 2, 2, 2);
+list($class, $text) = $boot(1);
+$t->check("a boot sends no capture past the pool of its image ($class $text)", DeployRefused::class === $class && 0 === strpos($text, $notThere));
+$t->check('a boot of a capture with no pool goes on: ' . json_encode($boot(2)), '2:2:2:1:-' === explode(',', $tasks())[1]);
+$seed();
+$addTask(1, 2, 1, 1, 1, 10);
+$t->check('a boot of a capture with its pin goes on: ' . json_encode($boot(1)), '1:2:1:1:10' === $tasks() && ['', ''] === $boot(1));
+
+// ------------------------------------------------ the shared question
+
+$ask = static function ($image, $node, $pin) use ($thrown) {
+    return $thrown(static function () use ($image, $node, $pin) {
+        StoragePaths::assertCaptureStore(new Image($image), new StorageNode($node), $pin);
+    });
+};
+$seed();
+$t->check('the right pin, and no pin with no pool, pass', ['', ''] === $ask(1, 1, 10) && ['', ''] === $ask(2, 1, 0));
+foreach (['no pin' => [1, 1, 0], 'another pin' => [1, 1, 20], 'a pin with no pool' => [2, 1, 10]] as $what => $case) {
+    list($class, $text) = $ask(...$case);
+    $t->check("$what refuses ($class)", DeployRefused::class === $class && 0 === strpos($text, $notThere));
+}
+$pdo->exec('UPDATE `imageOnNode` SET `ionMoving` = 1');
+$t->check('an image that moves refuses', [DeployRefused::class, 'The image is being moved on this storage node'] === $ask(1, 1, 0));
+$pdo->exec('RENAME TABLE `imageOnNode` TO `gone_imageOnNode`');
+$fault = [DeployRefused::class, 'The server could not resolve the image storage.'];
+$t->check('a failed query refuses, and keeps its text out of the answer', $fault === $ask(1, 1, 0) && $fault === $ask(2, 1, 0));
+$addTask(2, 2, 2, 1);
+$t->check('and at a boot: ' . json_encode($boot(2)), $fault === $boot(2));
+$t->check('and the check before a task too', '' !== $thrown(static function () {
+    StoragePaths::admitCapture(new Image(2), new StorageNode(1));
+})[0]);
+$pdo->exec('RENAME TABLE `gone_imageOnNode` TO `imageOnNode`');
+
+// ----------------------------------------- 4. A pool of this machine
+
+// The pool has the path of the node and another SFTP path, so this needs no
+// NFS export of its own.
+$uuid = (new \ReflectionClass(StoragePaths::class))->getMethod('filesystemUuid');
+$uuid->setAccessible(true);
+$uuid = $uuid->invoke(null, __DIR__);
+if (null === $uuid) {
+    echo "NOTE the disk of this checkout has no UUID: a local pool is not tested\n";
+} else {
+    $seed();
+    $pdo->prepare("UPDATE `nfsGroupMembers` SET `ngmHostname` = '127.0.0.1', `ngmRootPath` = ? WHERE `ngmID` = 1")->execute([__DIR__]);
+    $pdo->prepare('UPDATE `storageNodePaths` SET `snpPath` = ?, `snpFtpPath` = ?, `snpFilesystemUUID` = ? WHERE `snpID` = 10')
+        ->execute([__DIR__, __DIR__, $uuid]);
+    $admit = static function () use ($thrown) {
+        return $thrown(static function () {
+            StoragePaths::admitCapture(new Image(1), new StorageNode(1));
+        });
+    };
+    $t->check('a local node: a capture to its pool can start: ' . json_encode($admit()), ['', ''] === $admit());
+    foreach (['shell' => 'can run commands', 'login' => 'cannot sign in'] as $name => $why) {
+        CpwSsh::${$name} = false;
+        list($class, $text) = $admit();
+        CpwSsh::${$name} = true;
+        $t->check("a local node, no $name: refused before the capture ($class $text)", DeployRefused::class === $class && false !== strpos($text, $why));
+    }
+}
+
+// --------------------------- 5. Another image store in the image folder
+
+$other = static function ($root) use ($pdo, $seed, $thrown) {
+    $seed();
+    $pdo->prepare("UPDATE `nfsGroupMembers` SET `ngmHostname` = '192.0.2.51', `ngmRootPath` = ?, `ngmFTPPath` = ? WHERE `ngmID` = 2")
+        ->execute([$root, $root]);
+    return array_map(static function ($id) use ($thrown) {
+        return $thrown(static function () use ($id) {
+            (new Image($id))->assertCapturable();
+        });
+    }, [1, 2]);
+};
+list(list($class, $text)) = $other('/pool/img1');
+$t->check("a store in the folder on the pool: refused ($class $text)", ImageProtected::class === $class && false !== strpos($text, 'image store of storage node n2'));
+list(list($class, $text)) = $other('/images/img1');
+$t->check("a store at that place in the default store: the pool is clear, so it can start ($class $text)", '' === $class);
+list(, list($class, $text)) = $other('/images/img2');
+$t->check("the image on no pool is refused as before ($class $text)", ImageProtected::class === $class);
+$seed();
+$pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0 WHERE `snpID` = 10');
+list($class, $text) = $thrown(static function () {
+    (new Image(1))->assertCapturable();
+});
+$t->check("a pool that is off: refused, with its node ($class $text)", ImageProtected::class === $class && 0 === strpos($text, 'n1: '));
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['host.*']]);
+list($class, $text) = $thrown(static function () {
+    (new Image(1))->assertCapturable();
+});
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+$t->check("and with no node name for a user who may not see it ($class $text)", ImageProtected::class === $class && false === strpos($text, 'n1'));
+
+// ------------------------------------------ 6. The other ways to delete
+
+foreach ([
+    'the list' => static function () {
+        Route::deletemass('storagenode', ['id' => [1, 2]]);
+    },
+    'the model' => static function () {
+        // By its base class: PHPStan sees the StorageNode stub of another test.
+        /** @var \FOG\Base\FOGController $node */
+        $node = (new \ReflectionClass(StorageNode::class))->newInstance(2);
+        $node->destroy();
+    }
+] as $what => $delete) {
+    $seed();
+    $pdo->exec('DELETE FROM `imageOnNode`');
+    $addTask(1, 2, 2, 2, 4, 20);
+    $addTask(2, 2, 2, 2, 3, 20);
+    list($class, $text) = $thrown($delete);
+    $t->check(
+        "$what: a live capture keeps every node, and the pins stay ($class $text) " . $tasks(),
+        '1,2' === $left() && false !== strpos($text, $live) && '1:2:2:2:20,2:2:2:2:20' === $tasks()
+    );
+    $pdo->exec('UPDATE `tasks` SET `taskStateID` = 5 WHERE `taskID` = 2');
+    list($class, $text) = $thrown($delete);
+    $t->check(
+        "$what: finished captures keep no node, and stay in the history ($class $text) " . $tasks(),
+        false === strpos($left(), '2') && 2 === substr_count($tasks(), ':-')
+    );
+}
+$t->check('a release outside a transaction is a fault', \LogicException::class === $thrown(static function () {
+    StoragePaths::releaseNodePools([1]);
+})[0]);
+
+$t->finish();

@@ -2639,6 +2639,16 @@ class StoragePaths
         }
         return ['path' => $path, 'ftppath' => $path];
     }
+
+    /** @var array<int, int> The pool of the image, by node ID. */
+    public static $pools = [];
+
+    public static function assertCaptureStore(BootMenuImageStub $image, StorageNode $node, int $pin): void
+    {
+        if ((self::$pools[(int)$node->get('id')] ?? 0) !== $pin) {
+            throw new \FOG\Exception\DeployRefused('This capture does not go to the storage pool');
+        }
+    }
 }
 
 /**

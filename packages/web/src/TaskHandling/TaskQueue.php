@@ -692,6 +692,10 @@ class TaskQueue extends TaskingElement
                     // hold the deploy (#2506).
                     $this->_holdForBudget($MyLineTime);
                 }
+                // Before FOS uploads: the checkout would refuse it at the end.
+                if ($this->Task->isCapture()) {
+                    StoragePaths::assertCaptureStore($this->Image, $this->StorageNode, (int)$this->Task->get('capturePathID'));
+                }
                 $fields['storagenodeID'] = $this->StorageNode->get('id');
                 $this->Task->set('storagenodeID', $fields['storagenodeID']);
                 // The Warn line (#2429). Here, where the task starts, so a
@@ -2058,29 +2062,75 @@ class TaskQueue extends TaskingElement
         $this->Image = $image;
     }
 
-    /** Recheck a capture's admitted store while the landing lock is held. */
+    /** The staging folder of this capture's upload, under the root of a store. */
+    private function _uploadFolder(string $root): string
+    {
+        return $root . '/' . ('' === (string)$this->Task->get('uploadTokenHash') ? 'dev' : UploadToken::STAGING);
+    }
+
+    /**
+     * Ask a question about the store of this capture. A refusal, also of a
+     * failed query, says where the upload is.
+     *
+     * @param callable $ask
+     *
+     * @throws \Exception
+     *
+     * @return mixed
+     */
+    private function _askStore(callable $ask)
+    {
+        try {
+            return $ask();
+        } catch (\Exception $e) {
+            $pin = (int)$this->Task->get('capturePathID');
+            $root = $pin ? StoragePaths::poolFtpPath($pin) : rtrim((string)$this->StorageNode->get('ftppath'), '/');
+            throw new \Exception(
+                sprintf(
+                    /* translators: %1$s is the sentence that gives the reason, %2$s is a folder */
+                    _('%1$s. The upload is kept in %2$s. Nothing was moved or deleted.'),
+                    rtrim($e->getMessage(), '.'),
+                    $this->_uploadFolder($root)
+                ),
+                0,
+                $e
+            );
+        }
+    }
+
+    /**
+     * Recheck the store of a capture while the landing lock is held. The
+     * caller read the image after it got the lock, for a capture with no pin.
+     */
     private function _checkCapturePool(): ?array
     {
         $pin = (int)$this->Task->get('capturePathID');
         if (!$pin) {
+            $this->_askStore(function (): void {
+                StoragePaths::assertCaptureStore($this->Image, $this->StorageNode, 0);
+            });
             return null;
         }
         $nodeID = (int)$this->StorageNode->get('id');
         $task = new Task((int)$this->Task->get('id'));
-        $pool = StoragePaths::capturePool($nodeID, $pin);
+        $pool = $this->_askStore(static function () use ($nodeID, $pin): array {
+            return StoragePaths::capturePool($nodeID, $pin);
+        });
         $this->_reloadImage();
+        $placed = $this->_askStore(function (): ?int {
+            return StoragePaths::capturePlacement($this->Image, $this->StorageNode);
+        });
         if ((int)$task->get('capturePathID') !== $pin
             || (int)$task->get('storagenodeID') !== $nodeID
             || (int)$task->get('imageID') !== (int)$this->Image->get('id')
             || $pool['path'] !== $this->StorageNode->get('path')
             || $pool['ftppath'] !== $this->StorageNode->get('ftppath')
-            || $pin !== StoragePaths::capturePlacement($this->Image, $this->StorageNode)
+            || $pin !== $placed
             || ImageGenerations::keepFor($this->Image) > 0
         ) {
-            $staging = (string)$this->Task->get('uploadTokenHash') === '' ? 'dev' : UploadToken::STAGING;
             throw new \RuntimeException(sprintf(
                 _('The capture placement or archive policy changed. The upload remains in %s and Current was not moved.'),
-                $pool['ftppath'] . '/' . $staging
+                $this->_uploadFolder($pool['ftppath'])
             ));
         }
         return $pool;
@@ -2653,7 +2703,7 @@ class TaskQueue extends TaskingElement
             $deploymentRecorded = false;
             if ($isCapture) {
                 if ((int)$this->Task->get('capturePathID') > 0) {
-                    $this->StorageNode = $this->Task->pinnedCaptureNode();
+                    $this->StorageNode = $this->_askStore([$this->Task, 'pinnedCaptureNode']);
                 }
                 ImageSource::assertLandable($this->StorageNode);
                 // Held until the end of this method (#3532).

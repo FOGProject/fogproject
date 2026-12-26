@@ -3059,16 +3059,7 @@ class Host extends FOGController
                 $StorageGroup = $target['group'];
                 $StorageNode = $target['node'];
                 if ($isCapture) {
-                    try {
-                        $capturePoolID = StoragePaths::capturePlacement($Image, $StorageNode);
-                        if (null !== $capturePoolID) {
-                            StoragePaths::assertCaptureAdmission($Image, $StorageNode, $capturePoolID);
-                        }
-                    } catch (\PDOException $e) {
-                        throw $e;
-                    } catch (\RuntimeException $e) {
-                        throw new DeployRefused($e->getMessage(), 0, $e);
-                    }
+                    $capturePoolID = StoragePaths::admitCapture($Image, $StorageNode);
                 }
                 // A picked image leaves the host alone: its assigned image
                 // is not changed in memory, so there is nothing to restore

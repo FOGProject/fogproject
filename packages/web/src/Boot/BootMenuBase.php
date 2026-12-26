@@ -33,6 +33,7 @@ use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimEdition;
 
 /**
@@ -697,6 +698,13 @@ abstract class BootMenuBase extends FOGBase
             if ($Overflow) {
                 $StorageNode = $Overflow;
             }
+        }
+        // The node is final. A capture with a pin came back at the start, so
+        // this one goes to the node's own store. Refused here when its image
+        // is on a pool of this node, such as the master of the host's site,
+        // or the checkout would refuse the whole upload (#3128).
+        if ('getMasterStorageNode' === $getter && !$TaskType->isMulticast()) {
+            StoragePaths::assertCaptureStore($Image, $StorageNode, 0);
         }
         // The task records the node the client will actually use,
         // so slot counts and the task list match the real load.
