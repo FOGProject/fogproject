@@ -622,6 +622,7 @@ return array(
     'FOG\\Util\\FirmwareApproval' => $baseDir . '/src/Util/FirmwareApproval.php',
     'FOG\\Util\\FirmwareCompliance' => $baseDir . '/src/Util/FirmwareCompliance.php',
     'FOG\\Util\\FirmwareHold' => $baseDir . '/src/Util/FirmwareHold.php',
+    'FOG\\Util\\FirmwareObservation' => $baseDir . '/src/Util/FirmwareObservation.php',
     'FOG\\Util\\FosScriptImport' => $baseDir . '/src/Util/FosScriptImport.php',
     'FOG\\Util\\FosScriptStore' => $baseDir . '/src/Util/FosScriptStore.php',
     'FOG\\Util\\HardwareCatalogJson' => $baseDir . '/src/Util/HardwareCatalogJson.php',
