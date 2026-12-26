@@ -581,6 +581,9 @@ const TABLE = [
     // fog.ini that iPXE injects into WinPE for a WIM task (#3029), built from
     // FosTlsPin::kernelWeb(), the kernel line's web= and fogpin=.
     'WinpeConfig' => 'Boot',
+    // Extends FOGBase directly, for its settings and source check. Boot, beside
+    // WinpeConfig: the same WinPE script reads both (#3576).
+    'WinpeTaskInfo' => 'Boot',
     // Extends FOGBase directly, like MACAddress: a static store with no ORM
     // row of its own. Items, not Boot: it is the iPXE menu item's password
     // record, and the boot menu and the item page both read it.
