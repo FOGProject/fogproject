@@ -518,4 +518,19 @@ $h = $host();
 $t->check('the same delete without the trigger lands and releases the host', $ok($r) && null === $h['m'] && 0 === (int)$h['f']);
 $t->check('the model\'s rules went with it (foreign key cascade)', 0 === $modelRules());
 
+$call('POST', 'hardwaremodel', ['name' => 'Minimums test model']);
+$minimumModel = (int)$one('SELECT hwmID FROM hardwareModels WHERE hwmName = ?', ['Minimums test model']);
+$minimumsPath = 'api/v2/hardware-models/' . $minimumModel . '/firmware-minimums';
+$minimumGuid = '12345678-1111-2222-aaaa-123456789abc';
+$minimum = ['guid' => $minimumGuid, 'version' => '1.2.3', 'versionFormat' => 'triplet'];
+$t->check('v2 firmware minimums are initially empty', ['minimums' => []] === $call('GET', $minimumsPath)['json']);
+$t->check('v2 can set a minimum on a model', 204 === $call('POST', $minimumsPath, $minimum)['status']);
+$t->check('v2 lists the configured GUID, version and format', ['minimums' => [$minimum]] == $call('GET', $minimumsPath)['json']);
+$t->check('v2 rejects a noncomparable minimum', 400 === $call('POST', $minimumsPath, array_replace($minimum, ['version' => 'text']))['status']);
+$t->check('v2 can remove a minimum', 204 === $call('POST', $minimumsPath, ['guid' => $minimumGuid, 'version' => null])['status']
+    && ['minimums' => []] === $call('GET', $minimumsPath)['json']);
+$t->check('both REST changes are audited', 2 === (int)$one(
+    "SELECT COUNT(*) FROM auditLog WHERE alType = 'hardwaremodel.firmwareminimum' AND alSubjectID = ?",
+    [$minimumModel]
+));
 $t->finish();

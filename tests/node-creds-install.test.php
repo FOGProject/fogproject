@@ -47,6 +47,11 @@ if (!preg_match('#^_fetchNodeCreds\(\) \{.*?\n\}#ms', $lib, $m)) {
     $fails[] = 'cannot find _fetchNodeCreds in node-cert-request.sh';
     $m = [''];
 }
+if (!preg_match('#^_nodeCertPhp\(\) \{.*?\n\}#ms', $lib, $php)) {
+    $fails[] = 'cannot find _nodeCertPhp in node-cert-request.sh';
+    $php = [''];
+}
+$m[0] = $php[0] . "\n" . $m[0];
 $installerLib = (string)file_get_contents($root . '/lib/common/functions.sh');
 foreach (['_rootCodeDir', '_rootCodeScript'] as $helper) {
     if (!preg_match('#^' . $helper . '\(\) \{.*?\n\}#ms', $installerLib, $found)) {

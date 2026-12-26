@@ -257,13 +257,19 @@ if (PHP_VERSION_ID < 80100) {
     $chainParams->setAccessible(true);
 }
 $fields = preg_grep('/^param /', $chainParams->invoke($menuClass->newInstanceWithoutConstructor(), [], false));
+$inventoryFields = array_diff($fields, [
+    // Model deployment uses these fields before registration. The installed
+    // maintenance entries hand the request to FOS for the inventory instead.
+    'param sysversion ${smbios/1.6.0}',
+    'param mbproductname ${smbios/2.5.0}',
+]);
 $t->check('the menu chain names the platform and the serial number', in_array('param platform ${platform}', $fields, true)
     && in_array('param sysserial ${serial}', $fields, true));
 foreach (['inventory', 'availability'] as $mode) {
     $script = (string)$pdo->query("SELECT pxeParams FROM pxeMenu WHERE pxeName = 'fog.fwmaintenance.$mode'")->fetchColumn();
     $sent = explode("\n", (string)strstr($script, 'isset ${net1/mac}', true));
     $t->check("the $mode entry sends every field before the first NIC line, missing: "
-        . implode(', ', array_diff($fields, $sent)), !array_diff($fields, $sent)
+        . implode(', ', array_diff($inventoryFields, $sent)), !array_diff($inventoryFields, $sent)
         && in_array('param fwtype maintenance-' . $mode, $sent, true));
 }
 FOGBase::refreshSettingsCache();

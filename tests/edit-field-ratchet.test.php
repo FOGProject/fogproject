@@ -105,6 +105,7 @@ const RECORD = [
     // The Hardware Models page declares every General input from the start
     // (#2651).
     'HardwareModel' => [0, 'edit', []],
+    'HardwareManufacturer' => [0, 'edit', []],
     // Image 13 -> 0, Printer 10 -> 0 and Snapin 20 -> 0 (#2748 slice 3a).
     'Image' => [0, 'edit', []],
     // Ipxe 13 -> 0 and StorageNode 30 -> 0 (#2748 slice 3b). StorageNode keeps

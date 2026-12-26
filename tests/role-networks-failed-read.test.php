@@ -137,6 +137,10 @@ FogTestHarness::setStatic(User::class, '_networkCache', []);
 $user = new User();
 $user->set('id', 7);
 $t->check('the failed read refuses', !$user->networkAllows('10.1.2.3'));
+$t->check(
+    'the refusal names the database, not the network',
+    false !== strpos($user->networkRefusalText('off the list'), 'could not be read')
+);
 $db->fail = 0;
 $t->check('it is not kept: the next read decides', $user->networkAllows('10.1.2.3'));
 

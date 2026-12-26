@@ -359,6 +359,11 @@ if [[ $doCheckout -eq 1 ]]; then
     # checkout may be on a different branch than the recorded commit belongs
     # to, and moving a branch ref at a foreign commit leaves a diverged branch
     # behind. Detaching moves only HEAD.
+    #
+    # Under sudo git writes as root here (#3971). A trap, so that the give-back
+    # runs at the end of the script on every exit from here on. It is not set
+    # any earlier: a run that only reports changes nothing.
+    trap 'giveBackCheckout "$gitpath"' EXIT
     dots "Checking out $(short "$recorded")"
     if repoGit "$gitpath" checkout --detach "$recorded" >>"$error_log" 2>&1; then
         errorStat 0

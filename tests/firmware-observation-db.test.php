@@ -28,7 +28,8 @@ if ('cli' !== PHP_SAPI) {
     FogTestHarness::boot('firmware-observation-endpoint');
     $database = (string)getenv('FOG_OBSERVATION_TEST_DB');
     efdBind(efdConnect($database), $database);
-    $source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/firmware.php');
+    $endpoint = getenv('FOG_OBSERVATION_TEST_ENDPOINT') ?: 'firmware.php';
+    $source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/' . $endpoint);
     eval('?>' . str_replace("require '../commons/base.inc.php';", '', $source));
     exit;
 }
@@ -129,19 +130,68 @@ $stored = (string)$pdo->query('SELECT `taskFirmwareVerification` FROM `tasks` WH
 $observation = json_decode($stored, true);
 $t->check('the internal record includes a server timestamp and no clear credential',
     !empty($observation['observedAt']) && false === strpos($stored, $token));
+
+// Model the next PXE boot after a firmware update without replacing the task.
+$postUpdate = array_replace($reported, ['Version' => '1.2.4']);
+$statusFor = static function (string $credential) use ($requirements): string {
+    $evidence = FirmwareObservation::forAttempt(11, 1, $credential);
+    return FirmwareCompliance::evaluate($requirements, $evidence['devices'], $evidence['pending'])['status'];
+};
 $renewed = ReportToken::forTask(new Task(11), true);
-$t->check('a new token cannot use evidence from the earlier boot', $unknown === FirmwareObservation::forAttempt(11, 1, $renewed)
-    && $unknown === FirmwareObservation::forAttempt(11, 1, $token));
+$t->check('the same task gets a new report token on the next boot', '' !== $renewed && $renewed !== $token);
+$t->check('the previous compliant scan does not give a compliant verdict on the next boot',
+    FirmwareCompliance::UNKNOWN === $statusFor($renewed) && FirmwareCompliance::UNKNOWN === $statusFor($token));
 if (isset($postScan)) {
-    $unprepared = $postScan(['firmware_verification' => 'final', 'fogreporttoken' => $renewed]);
+    $newReport = ['firmware_verification' => 'final', 'fogreporttoken' => $renewed,
+        'firmware' => base64_encode($scan($postUpdate))];
+    $unprepared = $postScan($newReport);
     $t->check('the real endpoint refuses a valid credential before preparation',
         409 === $unprepared['status'] && '##' === $unprepared['body']);
 }
 $t->check('a delayed final scan cannot overwrite evidence after rotation', !FirmwareObservation::record(11, 1, $token, $scan($reported))
-    && !FirmwareObservation::record(11, 1, $renewed, $scan($reported)));
-$t->check('the renewed boot must prepare and record independently', FirmwareObservation::prepare(11, 1, $renewed)
-    && $pending === FirmwareObservation::forAttempt(11, 1, $renewed)
-    && FirmwareObservation::record(11, 1, $renewed, $scan($reported)));
+    && !FirmwareObservation::record(11, 1, $renewed, $scan($postUpdate)));
+$t->check('running preparation again leaves the new boot awaiting its own scan', FirmwareObservation::prepare(11, 1, $renewed)
+    && FirmwareCompliance::PENDING === $statusFor($renewed));
+if (isset($postScan, $newReport)) {
+    $outdated = $postScan(array_replace($newReport, ['fogreporttoken' => $token]));
+    $t->check('even after new preparation the endpoint rejects the earlier credential',
+        403 === $outdated['status'] && '##' === $outdated['body'] && FirmwareCompliance::PENDING === $statusFor($renewed));
+    $updated = $postScan($newReport);
+    $t->check('the real endpoint acknowledges the post-update scan on the current boot',
+        200 === $updated['status'] && '##@OBSERVED' === $updated['body']);
+}
+$t->check('only the new final scan provides a compliant verdict for the renewed boot',
+    FirmwareObservation::record(11, 1, $renewed, $scan($postUpdate))
+    && '1.2.4' === (FirmwareObservation::forAttempt(11, 1, $renewed)['devices'][0]['version'] ?? null)
+    && FirmwareCompliance::COMPLIANT === $statusFor($renewed) && FirmwareCompliance::UNKNOWN === $statusFor($token));
+// A second deploy in the same boot keeps the token.
+$logged = 0;
+$again = static function () use ($renewed, &$logged): bool {
+    return FirmwareObservation::prepare(11, 1, $renewed, static function () use (&$logged): void {
+        $logged++;
+    });
+};
+$admitted = static function () use ($renewed): bool {
+    return true === FirmwareObservation::withAdmission(11, 1, $renewed, static function (): bool {
+        return true;
+    });
+};
+$t->check('a repeated prepare keeps the stored scan and is not logged again',
+    $again() && 0 === $logged && FirmwareCompliance::COMPLIANT === $statusFor($renewed));
+$t->check('the attempt is admitted', FirmwareCompliance::COMPLIANT === FirmwareObservation::admit(11, 1, $renewed, $requirements)['status'] && $admitted());
+$offer = static function () use ($pdo): string {
+    return (string)$pdo->query('SELECT `taskReadTokenHash` FROM `tasks` WHERE `taskID` = 11')->fetchColumn();
+};
+$pdo->exec("UPDATE `tasks` SET `taskReadTokenHash` = 'offered' WHERE `taskID` = 11");
+$t->check('a prepare after the admission starts a new attempt without it',
+    $again() && 1 === $logged && !$admitted() && FirmwareCompliance::PENDING === $statusFor($renewed));
+$t->check('and ends the image offer of the first deploy', '' === $offer());
+$t->check('a repeat of that prepare after a lost answer changes nothing',
+    $again() && 1 === $logged && !$admitted() && FirmwareCompliance::PENDING === $statusFor($renewed));
+$t->check('its scan alone admits nothing',
+    FirmwareObservation::record(11, 1, $renewed, $scan($postUpdate)) && $again() && 1 === $logged && !$admitted());
+$t->check('and the new attempt is admitted on its own scan',
+    FirmwareCompliance::COMPLIANT === FirmwareObservation::admit(11, 1, $renewed, $requirements)['status'] && $admitted());
 $fileHosts = [];
 $t->check('the native task manager cancels the deployment', (new TaskManager())->cancelTaskRows([11], $fileHosts));
 $t->check('a canceled task cannot be prepared, recorded or read as evidence',
@@ -162,4 +212,28 @@ $t->check('the same devices in another order are the same final scan', FirmwareO
 ReportToken::forTask(new Task(12), false);
 $t->check('a tokenless boot invalidates the earlier preparation', $unknown === FirmwareObservation::forAttempt(12, 2, $debug)
     && !FirmwareObservation::record(12, 2, $debug, $scan($reported)));
+
+// A lost answer to a refusal: the task has ended when FOS asks again.
+$pdo->exec('UPDATE `tasks` SET `taskStateID` = ' . (int)TaskState::getFailedState());
+$post->execute([20, 2, $progress, TaskType::DEPLOY]);
+$refusedToken = ReportToken::forTask(new Task(20), true);
+FirmwareObservation::prepare(20, 2, $refusedToken);
+FirmwareObservation::refuse(20, hash('sha256', $refusedToken), 'Firmware for BIOS is 1.');
+$t->check('a task that has not failed has no refusal to repeat', '' === FirmwareObservation::refusedReason(2, $refusedToken));
+$pdo->exec('UPDATE `tasks` SET `taskStateID` = ' . (int)TaskState::getFailedState() . ' WHERE `taskID` = 20');
+if (isset($env)) {
+    foreach (['Pre_Stage1.php', 'mc_checkin.php'] as $endpoint) {
+        $ask = static function (array $fields) use ($env, $endpoint): string {
+            return problemCgi(__FILE__, 'refusal', ['FOG_OBSERVATION_TEST_ENDPOINT' => $endpoint] + $env, http_build_query(
+                $fields + ['mac' => 'aa:bb:cc:dd:ee:12', 'type' => 'down', 'firmware_verification' => 'admit']
+            ))['body'];
+        };
+        $none = $ask([]);
+        $t->check("$endpoint: the token of the refused boot gets the reason again",
+            '##@FAIL Firmware for BIOS is 1.' === $ask(['fogreporttoken' => $refusedToken]));
+        $t->check("$endpoint: a missing or wrong token, or another phase, gets the answer it always got",
+            false !== stripos($none, 'No active task') && $none === $ask(['fogreporttoken' => str_repeat('a', 64)])
+            && $none === $ask(['fogreporttoken' => $refusedToken, 'firmware_verification' => 'prepare']));
+    }
+}
 $t->finish();
