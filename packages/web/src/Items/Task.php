@@ -38,11 +38,21 @@ use FOG\Webhook\Outbox;
  */
 class Task extends TaskType
 {
+    private const CAPTURE_POOL_FIELD = 'capturePathID';
     /** Keep the capture binding in persistence without adding an API field. */
     public function __construct($data = '')
     {
-        $this->databaseFields['capturePathID'] = 'taskCapturePathID';
+        $this->databaseFields[self::CAPTURE_POOL_FIELD] = 'taskCapturePathID';
         parent::__construct($data);
+    }
+
+    /** Set the pool only while admitting the task. */
+    public function pinCapturePool(int $poolID): void
+    {
+        if ((int)$this->get('id') > 0) {
+            throw new \LogicException('The capture store is insert-only');
+        }
+        $this->set(self::CAPTURE_POOL_FIELD, $poolID);
     }
 
     /** @return mixed */

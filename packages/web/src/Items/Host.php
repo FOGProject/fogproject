@@ -3391,7 +3391,7 @@ class Host extends FOGController
                     $bypassbitlocker
                 );
                 if (null !== $capturePoolID) {
-                    $Task->set('capturePathID', $capturePoolID);
+                    $Task->pinCapturePool($capturePoolID);
                 }
                 // The task names the image it deploys: the picked one, else
                 // the host's own (#2213).
