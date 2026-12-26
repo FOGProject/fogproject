@@ -228,14 +228,16 @@ class ImageVerify extends FOGService
     protected $archiveNoManifest = [];
     /**
      * The inputs of the last archive sweep started per ftppath: ftppath =>
-     * [hash of its keep list, hash of its pending folders to delete]. A
+     * [hash of its keep list, hash of its pending folders to delete, hash of
+     * its restores to delete, and the unix time when that sweep failed]. A
      * sweep with the same keep list, and no folder to delete or the same
      * ones as last time, has nothing to do, and running it on every pass
      * would keep the chunk index sweep, which comes after it, from ever
      * starting. An ingest that wrote .done or a generation archived forgets
-     * it, so the next pass sweeps; a failed sweep, or an ingest that failed
-     * before .done, does not, so a failure that repeats cannot hold the
-     * place. In memory only: a restart sweeps once.
+     * it, so the next pass sweeps; an ingest that failed before .done does
+     * not. A failed sweep runs again with the same inputs only after
+     * ImageArchiveStore::CLAIM_RETRY, so a failure that repeats cannot hold
+     * the place. In memory only: a restart sweeps once.
      *
      * @var array
      */
@@ -1892,8 +1894,8 @@ class ImageVerify extends FOGService
      *   IMAGEARCHIVEGENERATIONS become `deleting` (0 or none trims nothing).
      * - A pending row with no .done and no pending folder is broken.
      * - A deleting row whose recipe folder the sweep removed loses its
-     *   manifest rows and its archive row. While the engine of its image
-     *   changes, its waiting copy must go first.
+     *   manifest rows and its archive row. Its waiting copy must go first,
+     *   and the storage must be mounted (.mntcheck).
      *
      * @param ImageArchiveManager $archives The rows.
      * @param string              $ftppath   The ftppath.
@@ -2007,16 +2009,23 @@ class ImageVerify extends FOGService
             if (ImageArchiveStore::recipeExists($ftppath, $serverDir, $row['imageID'], $row['generation'])) {
                 continue;
             }
-            // The engine job deletes a broken generation, whose copy still
-            // waits. With the row gone nothing would know the copy, and it
-            // would stay for ever, so the sweep takes the copy first.
+            // The copy of a deleted broken generation still waits. With the
+            // row gone nothing would know the copy, and it would stay for
+            // ever, so the sweep takes the copy first.
             if ('' !== $row['pendingPath']
-                && isset($archives->changingImagesForSweep()[$row['imageID']])
                 && ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath'])
                 && !$this->_archiveHeld($ftppath, $row['pendingPath'], $row['imageID'])
             ) {
                 $this->archiveDeletePending[$ftppath][$row['pendingPath']] = true;
                 continue;
+            }
+            // With the storage not mounted nothing is there, which says
+            // nothing: the rows wait. Asked last, so a mount that goes away
+            // during the looks above is seen too.
+            $marker = rtrim($ftppath, '/') . '/.mntcheck';
+            clearstatcache(true, $marker);
+            if (!is_file($marker)) {
+                break;
             }
             $gen = $row['generation'];
             $imageID = $row['imageID'];
@@ -2319,8 +2328,10 @@ class ImageVerify extends FOGService
         // Nothing to do: the keep list is the last sweep's, and there is no
         // folder to delete or the same ones failed last time. A delete list
         // that emptied because the last sweep did its work is not a change.
+        // A sweep that failed is tried again after the retry time.
         $last = $this->archiveSwept[$ftppath] ?? null;
         if (is_array($last) && $last[0] === $inputs[0]
+            && (!isset($last[3]) || time() - $last[3] < ImageArchiveStore::CLAIM_RETRY)
             && (!$delete || $last[1] === $inputs[1])
             && (!$deleteRestore || ($last[2] ?? null) === $inputs[2])
         ) {
@@ -3443,13 +3454,17 @@ class ImageVerify extends FOGService
             }
             // A failed ingest (#2331): the row stays pending and waits its
             // turn ($archiveFailed). The store files it left go with the
-            // next sweep that runs. A failed sweep is not run again until
-            // its inputs change, so a failure that repeats cannot take the
-            // one child place on every pass. No database here: the look
-            // reaps with the connection released, so the next pass
-            // completes rows from .done.
+            // next sweep that runs. No database here: the look reaps with
+            // the connection released, so the next pass completes rows from
+            // .done.
             if ($ingest) {
                 $this->archiveFailed[$job['id']] = true;
+            }
+            // A failed sweep waits for the retry time or for new inputs, so a
+            // failure that repeats cannot take the one child place on every
+            // pass. Without a retry a `deleting` row could stay for ever.
+            if (is_array($job) && 'sweep' === $job['kind'] && isset($this->archiveSwept[$job['ftppath']])) {
+                $this->archiveSwept[$job['ftppath']][3] = time();
             }
             // A failed claim (#2857) is not started again for an hour.
             if (is_array($job) && 'claim' === $job['kind']) {
