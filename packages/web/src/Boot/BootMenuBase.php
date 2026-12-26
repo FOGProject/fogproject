@@ -1492,8 +1492,8 @@ abstract class BootMenuBase extends FOGBase
                 }
                 // The DISM /Compress level, for the WinPE script only
                 // (#3384), the index to apply (#3574), the recovery partition
-                // option (#3578) and the Fast Startup option (#3790). FOS
-                // never gets them: its kernel line is unchanged.
+                // option (#3578) and the Fast Startup option (#3790) of a WIM
+                // image. FOS never gets these; fastStartupOffArg() is for it.
                 if (!$archiveMulticast && ImagingEngine::WIM === $Image->get('engine')) {
                     $wimcompress = (string)$Image->get('wimCompress');
                     $wim = self::wimApplyValues($Task, $Image);

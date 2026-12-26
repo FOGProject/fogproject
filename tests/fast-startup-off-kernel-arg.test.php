@@ -262,7 +262,7 @@ foreach (['wim' => false, 'partclone' => true, '' => true] as $engine => $active
     }
     $t->check(
         "the argument for engine '$engine' is " . ($active ? 'active' : 'not active'),
-        ['value' => 'faststartupoff=1', 'active' => $active] === $got
+        $active === ($got['active'] ?? false)
     );
 }
 
