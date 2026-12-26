@@ -3435,7 +3435,7 @@ class GroupManagement extends FOGPage
      * starts disabled; fog.group.list.js enables them when a group is ticked,
      * and opens the group task form. No Capture: deployPost() refuses it.
      *
-     * @return array ['button' => string, 'modal' => string, 'quick' => string]
+     * @return array ['items' => array, 'modal' => string]
      */
     public function queueTaskActions()
     {
@@ -3456,25 +3456,17 @@ class GroupManagement extends FOGPage
             'GROUP_ADVANCEDTASKS_DATA'
         );
 
-        $button = self::makeButton(
-            'queueTask',
-            _('Queue Task'),
-            'btn btn-success',
-            'disabled'
-        );
-
         $modal = self::queueTaskModal(
             _('Queue task on selected groups'),
             $accordion
         );
 
         return [
-            'button' => $button,
-            'modal' => $modal . $this->_groupTaskModal(),
-            'quick' => self::quickTaskButtons(
-                'group.task',
-                [TaskType::DEPLOY, TaskType::MULTICAST]
-            )
+            'items' => array_merge(
+                self::quickTaskItems('group.task', [TaskType::DEPLOY, TaskType::MULTICAST]),
+                [self::queueTaskItem()]
+            ),
+            'modal' => $modal . $this->_groupTaskModal()
         ];
     }
     /**

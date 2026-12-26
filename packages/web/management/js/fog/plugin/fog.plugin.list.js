@@ -178,7 +178,7 @@
                 btnpressed: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             if (err) {
                 return;
             }
@@ -199,7 +199,7 @@
                 btnpressed: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             if (err) {
                 return;
             }
@@ -220,7 +220,7 @@
                 btnpressed: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             if (err) {
                 return;
             }
@@ -242,7 +242,7 @@
                 btnpressed: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             if (err) {
                 return;
             }
@@ -371,7 +371,7 @@
                 btnpressed: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             if (err) {
                 return;
             }
@@ -391,7 +391,7 @@
                 btnpressed: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             if (err) {
                 return;
             }

@@ -2223,14 +2223,14 @@ class ImageManagement extends FOGPage
      */
     public function queueTaskActions()
     {
-        $quick = self::quickTaskButtons(
+        $items = self::quickTaskItems(
             Authorization::resolvePagePermission('image', 'multicast', true),
-            [TaskType::MULTICAST]
+            [TaskType::MULTICAST],
+            [TaskType::MULTICAST => _('Select one image that is not a WIM image')]
         );
         return [
-            'quick' => $quick,
-            'button' => '',
-            'modal' => '' === $quick ? '' : self::sessionCreateDialog()
+            'items' => $items,
+            'modal' => [] === $items ? '' : self::sessionCreateDialog()
         ];
     }
     /**
