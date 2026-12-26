@@ -2638,10 +2638,9 @@ $.registerGeneralTab = function(opts) {
       if (err) {
         return;
       }
-      setTimeout(function() {
-        window.location = '../management/index.php?node='
-          + Common.node + '&sub=list';
-      }, 2000);
+      $.carryToasts();
+      window.location = '../management/index.php?node='
+        + Common.node + '&sub=list';
     });
   });
 };
@@ -5468,8 +5467,8 @@ $.notify = function(title, body, type, stay, link) {
   el.appendChild(bodyEl);
   fogToastContainer().appendChild(el);
 
-  // What $.reloadKeepingToasts() carries over a reload. A closing toast drops
-  // it, so only the toasts still on the screen are carried.
+  // What $.carryToasts() carries to the next page. A closing toast drops it,
+  // so only the toasts still on the screen are carried.
   el.fogNote = {
     type: type,
     title: title || '',
@@ -5507,13 +5506,14 @@ $.notify = function(title, body, type, stay, link) {
 
 // A toast lives in the page, so a reload right after a save took its message
 // with it (#3922). The toasts on the screen go to this tab's sessionStorage and
-// the next page shows them again. An entry older than TOAST_CARRY_MAX_AGE, or
-// one found on the sign-in page, is thrown away: it may belong to the user who
-// has since signed out.
+// the next page shows them again. Call $.carryToasts() before any
+// window.location that follows a message (#3973). An entry older than
+// TOAST_CARRY_MAX_AGE, or one found on the sign-in page, is thrown away: it may
+// belong to the user who has since signed out.
 var TOAST_CARRY_KEY = 'fog.toastsOverReload';
 var TOAST_CARRY_MAX_AGE = 10000;
 
-$.reloadKeepingToasts = function() {
+$.carryToasts = function() {
   try {
     var notes = [];
     $('#fog-toast-container > .fog-toast').each(function() {
@@ -5526,8 +5526,12 @@ $.reloadKeepingToasts = function() {
       JSON.stringify({at: Date.now(), notes: notes})
     );
   } catch (e) {
-    // Storage is blocked or full: the message is lost, the reload is not.
+    // Storage is blocked or full: the message is lost, the next page is not.
   }
+};
+
+$.reloadKeepingToasts = function() {
+  $.carryToasts();
   window.location.reload();
 };
 

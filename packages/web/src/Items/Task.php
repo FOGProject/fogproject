@@ -1110,6 +1110,11 @@ class Task extends TaskType
                         $this->_isNewBootTokenTask(),
                         $Host ? (int)$Host->get('hardwareModelID') : 0
                     );
+                    // Only a new task: a stored one is still saved, so it can
+                    // be canceled after its media is gone (#3973).
+                    if ((int)$this->get('id') < 1) {
+                        ImagingEngine::assertWimMedia(new Image($imageID));
+                    }
                 }
             }
         }

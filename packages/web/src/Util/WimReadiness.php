@@ -116,12 +116,24 @@ class WimReadiness extends FOGBase
             'media',
             _('WinPE boot media'),
             '?node=winpe',
-            static function (): string {
-                return null === WinpeMedia::forWimTask(false, false)
-                    ? _('No complete WinPE media is set to "Use for WIM imaging".')
-                    : '';
-            }
+            [self::class, 'mediaRefusal']
         );
+    }
+    /**
+     * Why no WIM task can boot WinPE, '' when a media can be used.
+     *
+     * A read that fails throws. media() turns that into UNKNOWN, and
+     * ImagingEngine::assertWimMedia() makes no task (#3973).
+     *
+     * @throws \PDOException when the media cannot be read
+     *
+     * @return string
+     */
+    public static function mediaRefusal(): string
+    {
+        return null === WinpeMedia::forWimTask(false, false)
+            ? _('No complete WinPE media is set to "Use for WIM imaging".')
+            : '';
     }
     /**
      * The checks of one enabled storage node.

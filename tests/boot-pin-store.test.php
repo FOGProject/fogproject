@@ -31,6 +31,7 @@
 use FOG\Items\BootPin;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/winpe-media-row.php';
 
 FogTestHarness::boot('boot-pin-store');
 $db = FogTestHarness::fakeDb();
@@ -641,7 +642,7 @@ $db->pdo = new class($pinImages) extends FogFakePdo {
                 }
             };
         }
-        return parent::prepare($sql);
+        return winpeMediaList($sql) ?? parent::prepare($sql);
     }
 };
 $db->responder = function ($sql, $params) use ($respond, $pinImages) {
@@ -649,6 +650,9 @@ $db->responder = function ($sql, $params) use ($respond, $pinImages) {
     if (preg_match('/^SELECT .* FROM `images`.* WHERE .*`imageID` ?= ?:(id|where_0)\b/s', $sql, $m)) {
         $row = $pinImages[(int)($params[":$m[1]"] ?? $params[$m[1]] ?? 0)] ?? [];
         return 'id' === $m[1] ? $row : [$row];
+    }
+    if (false !== strpos($sql, 'FROM `winpeMedia`')) {
+        return winpeMediaRow();
     }
     return $respond($sql, $params);
 };

@@ -31,6 +31,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/winpe-media-row.php';
 
 FogTestHarness::boot('task-data-state');
 $db = FogTestHarness::fakeDb();
@@ -183,6 +184,7 @@ $fixture = [
     'hostMAC' => [],
     'images' => [],
     'imageGroupAssoc' => [],
+    'winpeMedia' => [winpeMediaRow()],
     'nfsGroups' => [dsRow('StorageGroup', ['ngID' => 3, 'ngName' => 'default'])],
     'nfsGroupMembers' => [dsRow('StorageNode', ['ngmID' => 5, 'ngmMemberName' => 'master',
         'ngmGroupID' => 3, 'ngmIsMasterNode' => 1, 'ngmIsEnabled' => 1,
@@ -228,7 +230,7 @@ $db->pdo = new class($fixture) extends FogFakePdo {
     }
     public function prepare($sql)
     {
-        $placement = $this->legacyPlacementStatement($sql);
+        $placement = $this->legacyPlacementStatement($sql) ?? winpeMediaList($sql);
         if (null !== $placement) {
             return $placement;
         }

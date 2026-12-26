@@ -3065,6 +3065,11 @@ class Host extends FOGController
                 if ($isCapture) {
                     $capturePoolID = StoragePaths::admitCapture($Image, $StorageNode);
                 }
+                // The last refusal before the first write (#3973). An
+                // archived generation is Partclone, whatever the image is now.
+                if (null === $archiveGeneration && null === $multicastGeneration && !$archivedJoin) {
+                    ImagingEngine::assertWimMedia($Image);
+                }
                 // A picked image leaves the host alone: its assigned image
                 // is not changed in memory, so there is nothing to restore
                 // or to save.

@@ -1,16 +1,18 @@
 #!/bin/bash
 #
-# A toast is still on the screen after the page reloads for a save (#3922).
+# A toast is still on the screen after the page reloads for a save (#3922), or
+# after a delete, a create or a clone opens another page (#3973).
 #
-# $.reloadKeepingToasts() writes the toasts to sessionStorage and reloads; the
-# next page shows them again.
+# $.carryToasts() writes the toasts to sessionStorage and the next page shows
+# them again. $.reloadKeepingToasts() calls it and reloads.
 #
 # This EXECUTES the whole of fog.common.js on a real DOM (jsdom), with the real
 # jQuery and Bootstrap. Each "page" is a new window, and the sessionStorage
 # entry is carried from one to the next, as one browser tab does. jsdom does
-# not navigate: a reload shows as its "Not implemented: navigation" report. One
-# page also runs fog.network.netdnsrecords.js, so a real save is followed from
-# the click to the next page. A last source check counts the reloads left.
+# not navigate: a reload or a new location shows as its "Not implemented:
+# navigation" report. Real saves, deletes, creates and clones are followed from
+# the click to the next page. The last source checks list the reloads and the
+# new locations left without the helper.
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
 # global npm root. With node or jsdom missing the test FAILS if CI is set, and
@@ -240,10 +242,78 @@ const one = {type: 'success', title: 'Saved', text: 'It is saved.', stay: false,
   check('and its message is on the next page',
     1 === seen.length && 'DNS' === seen[0].title && 'Record disabled.' === seen[0].text, JSON.stringify(seen));
 
+  // ------------------------------- a message, then another page (#3973)
+  // Every request is answered with opts.reply and opts.status.
+  const follow = async function(opts) {
+    const p = await load({body: opts.body, before: opts.before});
+    await p.run('jQuery.fx.off = true; jQuery.ajaxTransport("+*", function() { return {send: function(h, done) {'
+      + ' setTimeout(function() { done(' + (opts.status || 200) + ', "x", {text: '
+      + JSON.stringify(JSON.stringify(opts.reply)) + '}, "Content-Type: application/json"); }, 1); },'
+      + ' abort: function() {}}; });');
+    await p.run(opts.wire);
+    await p.run(opts.click);
+    // Far less than the two seconds that the delete once waited.
+    await pause(300);
+    return p;
+  };
+  const deleteForm = '<form id="general-form"><button type="button" id="general-send"></button>'
+    + '<button type="button" id="general-delete"></button></form>'
+    + '<div class="modal" id="deleteModal"><div class="modal-dialog">'
+    + '<button type="button" id="confirmDeleteModal"></button></div></div>';
+  const flows = [
+    ['a delete on an edit page', {
+      body: deleteForm,
+      wire: 'jQuery.registerGeneralTab({formSel: "#general-form"});',
+      click: 'jQuery("#general-delete").trigger("click"); jQuery("#confirmDeleteModal").trigger("click");',
+      reply: {title: 'Delete Success', msg: 'Image <b>one</b> deleted!'}
+    }],
+    ['a new storage sync item', {
+      body: '<form id="syncpath-create-form" method="post" action="x"></form><button id="send"></button>',
+      wire: src('fog/syncpath/fog.syncpath.add.js'),
+      click: 'jQuery("#send").trigger("click");',
+      reply: {title: 'Create Success', msg: 'Sync <b>one</b> added!', id: 4}
+    }],
+    ['a clone of an iPXE menu entry', {
+      body: '<form id="ipxe-general-form"><input name="params"></form><button id="general-clone"></button>',
+      wire: 'jQuery.fn.ipxeScriptEditor = function() { return null; };' + src('fog/ipxe/fog.ipxe.edit.js'),
+      click: 'jQuery("#general-clone").trigger("click");',
+      reply: {title: 'Clone Success', msg: 'Entry <b>one</b> cloned!', object: {id: 5}}
+    }],
+    ['the start of an impersonation', {
+      body: '<input id="impersonate-target" value="3"><button id="impersonate-send"></button>',
+      wire: src('fog/fog.impersonate.js'),
+      click: 'jQuery("#impersonate-send").trigger("click");',
+      reply: {title: 'Impersonation', msg: 'You act as <b>one</b>.', reload: true}
+    }]
+  ];
+  for (const [name, flow] of flows) {
+    page = await follow(flow);
+    check(name + ' opens the next page at once', 1 === page.reloads && 0 === page.errors.length,
+      page.reloads + ' ' + page.errors.join(';'));
+    next = await load({entry: await page.entry()});
+    seen = await next.toasts();
+    check(name + ': its message is on that page once, for the full time, as plain text',
+      1 === seen.length && flow.reply.title === seen[0].title && flow.reply.msg === seen[0].text
+      && 0 === seen[0].tags && 8000 === seen[0].delay && !seen[0].stays, JSON.stringify(seen));
+    check(name + ': the page after that one shows nothing', null === await next.entry(), await next.entry());
+
+    page = await follow(Object.assign({}, flow, {status: 500, reply: {title: 'Refused', error: 'No.'}}));
+    seen = await page.toasts();
+    check(name + ': a refusal stays on the page and carries nothing',
+      0 === page.reloads && null === await page.entry() && 1 === seen.length && 'No.' === seen[0].text,
+      page.reloads + ' ' + JSON.stringify(seen));
+
+    page = await follow(Object.assign({}, flow, {before: blocked}));
+    check(name + ': with sessionStorage blocked the next page still opens',
+      1 === page.reloads && 0 === page.errors.length, page.reloads + ' ' + page.errors.join(';'));
+  }
+
   // ------------------------------------------------ the reloads that are left
   // A new location.reload() belongs in $.reloadKeepingToasts() when a message
   // comes before it.
   const left = {};
+  // A new location with no $.carryToasts() on the line before it.
+  const opened = {};
   (function walk(dir) {
     fs.readdirSync(dir, {withFileTypes: true}).forEach(function(d) {
       const file = path.join(dir, d.name);
@@ -251,9 +321,16 @@ const one = {type: 'success', title: 'Saved', text: 'It is saved.', stay: false,
         walk(file);
         return;
       }
-      const n = (fs.readFileSync(file, 'utf8').match(/\blocation\.reload\([^)]*\);/g) || []).length;
+      const rel = path.relative(path.join(JSDIR, 'fog'), file);
+      const text = fs.readFileSync(file, 'utf8');
+      const n = (text.match(/\blocation\.reload\([^)]*\);/g) || []).length;
       if (n) {
-        left[path.relative(path.join(JSDIR, 'fog'), file)] = n;
+        left[rel] = n;
+      }
+      const m = (text.replace(/\$\.carryToasts\(\);\s*window\.location\b/g, '')
+        .match(/\blocation(\.href)?\s*=(?!=)|\blocation\.(assign|replace)\(/g) || []).length;
+      if (m) {
+        opened[rel] = m;
       }
     });
   }(path.join(JSDIR, 'fog')));
@@ -268,6 +345,18 @@ const one = {type: 'success', title: 'Saved', text: 'It is saved.', stay: false,
   check('no other file reloads without the helper',
     JSON.stringify(Object.entries(left).sort()) === JSON.stringify(Object.entries(want).sort()),
     JSON.stringify(left));
+  const wantOpened = {
+    // The search box, and the page to open when a page load by ajax fails.
+    'fog.common.js': 2,
+    // Two filters, a download and a bare redirect. No message before them.
+    'network/fog.network.netleases.js': 1,
+    'network/fog.network.nettopology.js': 1,
+    'redirect.js': 1,
+    'report/fog.report.panels.js': 1
+  };
+  check('no other file opens a page without $.carryToasts()',
+    JSON.stringify(Object.entries(opened).sort()) === JSON.stringify(Object.entries(wantOpened).sort()),
+    JSON.stringify(opened));
 
   if (failures) {
     console.log('FAIL (' + failures + ')');

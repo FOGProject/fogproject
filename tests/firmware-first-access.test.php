@@ -37,6 +37,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/winpe-media-row.php';
 require_once __DIR__ . '/lib/problem-cgi.php';
 
 // A role that may start a deploy and nothing else, and one that may also
@@ -198,7 +199,7 @@ class FfaFixturePdo extends FogFakePdo
 
     public function prepare($sql)
     {
-        $placement = $this->legacyPlacementStatement($sql);
+        $placement = $this->legacyPlacementStatement($sql) ?? winpeMediaList($sql);
         if (null !== $placement) {
             return $placement;
         }
@@ -270,6 +271,7 @@ function ffaTaskFixture($type)
         'images' => [$image],
         'imageGroupAssoc' => [['igaID' => 1, 'igaImageID' => 7,
             'igaStorageGroupID' => 3, 'igaPrimary' => 1]],
+        'winpeMedia' => [winpeMediaRow()],
         'nfsGroups' => [ffaRow('StorageGroup', ['ngID' => 3, 'ngName' => 'default'])],
         'nfsGroupMembers' => [ffaRow('StorageNode', ['ngmID' => 5,
             'ngmMemberName' => 'master', 'ngmGroupID' => 3,

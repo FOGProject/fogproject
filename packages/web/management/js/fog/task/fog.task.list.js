@@ -243,6 +243,8 @@
         {
           // Progress is what an admin watches on this page (forum 18357).
           responsivePriority: 0,
+          // Its minimum width is in fog-default-ui.scss (#3973).
+          className: 'fog-task-progress-col',
           render: function(data, type, row) {
             // A task with no transfer data (queued, a snapin task, any
             // non-imaging task) has nothing to show here -- rendering the
