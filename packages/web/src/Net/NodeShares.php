@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace FOG\Net;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 
@@ -497,6 +498,69 @@ final class NodeShares extends FOGBase
             }
         }
         return 0;
+    }
+
+    /**
+     * Is every node record of the machine of this one in the scope of the
+     * user?
+     *
+     * The home record follows the address of a record. So a user who can edit
+     * one record could give it the address of another machine, and get the
+     * shares of that machine under it.
+     *
+     * A failed query answers no.
+     *
+     * @param int $node The node record.
+     *
+     * @return bool
+     */
+    public static function machineInScope(int $node): bool
+    {
+        try {
+            $addresses = [];
+            foreach (self::_rows('SELECT `ngmID`, `ngmHostname` FROM `nfsGroupMembers`', []) as $row) {
+                $addresses[(int)$row['ngmID']] = (string)$row['ngmHostname'];
+            }
+            $outside = array_filter(
+                array_keys($addresses),
+                static function (int $id): bool {
+                    return !Authorization::objectInScope('storagenode', $id);
+                }
+            );
+            // Most users have no limit, and then no name is looked up.
+            return count($outside) < 1
+                || (isset($addresses[$node]) && count(array_intersect(self::_machineOf($node, $addresses), $outside)) < 1);
+        } catch (\Throwable $error) {
+            return false;
+        }
+    }
+
+    /**
+     * All node records of one machine, the disabled ones too: those with the
+     * same key or the same address as one that is found already.
+     *
+     * @param int      $node      The node record.
+     * @param string[] $addresses The address of every record, by its ID.
+     *
+     * @return int[]
+     */
+    private static function _machineOf(int $node, array $addresses): array
+    {
+        // Every address of this server is one place, as in homeOf().
+        $places = array_map(
+            static function (string $address): string {
+                return self::_isHere($address) ? 'here' : strtolower((string)self::resolveHostname($address, 60));
+            },
+            $addresses
+        );
+        $machine = [$node];
+        do {
+            $known = count($machine);
+            $machine = array_unique(array_merge($machine, NodeIdentity::sameKey($machine)));
+            $here = array_intersect_key($places, array_flip($machine));
+            $machine = array_unique(array_merge($machine, array_keys(array_intersect($places, $here))));
+        } while (count($machine) > $known);
+        return $machine;
     }
 
     /**

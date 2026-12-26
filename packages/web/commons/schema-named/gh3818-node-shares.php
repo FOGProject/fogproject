@@ -13,7 +13,7 @@ return [
         return [
             $tables['nodeShares']['create'],
             static function () {
-                return \FOG\Db\SchemaReconciler::applyConstraints(35);
+                return \FOG\Db\SchemaReconciler::applyConstraints(37);
             },
         ];
     },

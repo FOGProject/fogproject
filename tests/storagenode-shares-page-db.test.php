@@ -8,6 +8,8 @@
  *    record of the machine links to the one that holds them;
  *  - a user without nodeshare.switch, with storagenode.* only, or whose scope
  *    lacks the node, gets no button and is refused by the handler;
+ *  - the same for a user whose scope lacks another record of the machine, by
+ *    key or by address;
  *  - an API token does not reach the page, and no API route has the shares;
  *  - a button for a rev that is not current answers 409 and records nothing;
  *  - a wish is recorded, and written to the audit log with the user, the node,
@@ -255,6 +257,56 @@ FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
 $denied->exchangeArray([1]);
 $t->check('a user whose scope lacks the node gets 403', 403 === sspPost($on) && null === $wanted());
 $t->check('and sees no link from another record of the machine', false === strpos(sspRender(2), 'storagenode-shares'));
+$denied->exchangeArray([]);
+
+// The home record follows the address of a record. So every record of the
+// machine must be in the scope: by key, by address, or both in a row.
+$address = static function (int $id, string $to) use ($pdo): void {
+    $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmHostname` = ? WHERE `ngmID` = ?')->execute([$to, $id]);
+};
+$reason = 'you do not have access to every storage node of this machine';
+$forget = static function () use ($pdo): void {
+    $pdo->exec('UPDATE `nodeShares` SET `nshWanted` = NULL');
+    $pdo->exec("DELETE FROM `auditLog` WHERE `alType` = 'nodeshare.switch'");
+};
+$refused = static function () use ($on, $wanted, $button, $reason, $forget): bool {
+    $html = sspRender(1);
+    $done = 403 === sspPost($on) && null === $wanted()
+        && false !== strpos($html, '/srv/docs') && !$button($html, 'on') && false !== strpos($html, $reason);
+    $forget();
+    return $done;
+};
+$works = static function () use ($on, $wanted, $button, $reason, $forget): bool {
+    $html = sspRender(1);
+    $done = 202 === sspPost($on) && 'on' === $wanted() && $button($html, 'on') && false === strpos($html, $reason);
+    $forget();
+    return $done;
+};
+$t->check('a user with every record of the machine in scope can switch', $works());
+$denied->exchangeArray([2]);
+$t->check('a record with the same key outside the scope: refused, no button, and the reason', $refused());
+$denied->exchangeArray([3]);
+$t->check('a record of another machine outside the scope changes nothing', $works());
+$address(3, '10.254.254.1');
+$t->check('a record with the same address outside the scope: refused', $refused());
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 3");
+$t->check('also when it is disabled', $refused());
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = 3");
+$address(3, '10.254.254.2');
+$t->check('also when it has the address of the other record of the key', $refused());
+$address(1, '127.0.0.1');
+$address(3, '127.0.0.2');
+$t->check('also when both have an address of this server', $refused());
+$denied->exchangeArray([]);
+$t->check('with all of them in scope it works again', $works());
+$address(1, '10.254.254.1');
+$address(3, '10.254.254.3');
+$denied->exchangeArray([3]);
+$pdo->exec('RENAME TABLE `nodeIdentities` TO `nodeIdentitiesGone`');
+$status = sspPost($on);
+$pdo->exec('RENAME TABLE `nodeIdentitiesGone` TO `nodeIdentities`');
+$t->check("a query that fails refuses: $status", 403 === $status && null === $wanted());
+$forget();
 $denied->exchangeArray([]);
 
 sspSignIn(null);

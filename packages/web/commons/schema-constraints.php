@@ -718,5 +718,5 @@ return [
     // node. `work`, so Recently Deleted does not keep them: a restored node
     // must not bring back an old wish. The table is new, so there is nothing
     // to sweep.
-    ['child' => 'nodeShares', 'column' => 'nshNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 35],
+    ['child' => 'nodeShares', 'column' => 'nshNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 37],
 ];

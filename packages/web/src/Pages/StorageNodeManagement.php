@@ -2284,7 +2284,13 @@ class StorageNodeManagement extends FOGPage
             return;
         }
         $rows = NodeShares::rows($home);
-        $maySwitch = Authorization::can('nodeshare.switch');
+        $refusal = '';
+        if (!Authorization::can('nodeshare.switch')) {
+            $refusal = _('You do not have permission to turn these shares on or off.');
+        } elseif (!NodeShares::machineInScope($home)) {
+            $refusal = _('You cannot turn these shares on or off, because you do not have access to every storage node of this machine.');
+        }
+        $maySwitch = '' === $refusal;
         echo '<p class="form-text">'
             . _('The shares that were marked for this page on the node, with fog-share and --web. The node does what you ask here at its next report, in about a minute.')
             . '</p>';
@@ -2319,9 +2325,7 @@ class StorageNodeManagement extends FOGPage
         }
         echo '</tbody></table></div>';
         if (!$maySwitch) {
-            echo '<p class="text-muted">'
-                . _('You do not have permission to turn these shares on or off.')
-                . '</p>';
+            echo '<p class="text-muted">' . $refusal . '</p>';
         }
         echo '</div></div>';
     }
@@ -2423,7 +2427,9 @@ class StorageNodeManagement extends FOGPage
      * The posted rev is the one that the page showed: a share that was changed
      * on the node since then answers 409.
      *
-     * The sub takes nodeshare.switch (Authorization::SUB_OVERRIDES).
+     * The sub takes nodeshare.switch (Authorization::SUB_OVERRIDES). Every
+     * node record of the machine must be in the scope of the user, see
+     * NodeShares::machineInScope().
      *
      * @return void
      */
@@ -2438,7 +2444,7 @@ class StorageNodeManagement extends FOGPage
             $id = (int)$this->obj->get('id');
             Authorization::assertPermission('nodeshare.switch');
             Authorization::assertPermission('storagenode.view');
-            if (!Authorization::objectInScope('storagenode', $id)) {
+            if (!Authorization::objectInScope('storagenode', $id) || !NodeShares::machineInScope($id)) {
                 Authorization::recordInlineDenied('nodeshare.switch', 'storagenode', $id);
                 throw new \Exception(
                     _('You do not have permission to perform this action.'),

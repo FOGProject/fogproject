@@ -32,7 +32,8 @@ use FOG\Net\NodeShares;
  * read: the web user can change it.
  *
  * Any doubt ends the pass with no command: no list, a list with a wrong form,
- * no answer from the main server, or a script that others can write.
+ * no answer from the main server, a script that others can write, or a
+ * fog-share that still runs. An answer with more wishes than shares is ignored.
  *
  * @category NodeShareWorker
  * @package  FOGProject
@@ -48,6 +49,13 @@ final class NodeShareWorker
      * @var string
      */
     const LOCK_FILE = '/run/fog-nodeshares.lock';
+    /**
+     * The lock that bin/fog-share holds while it changes a share. The worker
+     * gives the script no FOG_SHARE_LOCK, so it is always this file.
+     *
+     * @var string
+     */
+    const SHARE_LOCK_FILE = '/run/fog-share.lock';
     /**
      * The seconds that "list" can take.
      *
@@ -139,8 +147,8 @@ final class NodeShareWorker
     /**
      * Makes the worker of one pass.
      *
-     * @param array $io Seams for a test: script, owner, lock, now, log,
-     *                  client, report, listSeconds, switchSeconds,
+     * @param array $io Seams for a test: script, owner, lock, shareLock, now,
+     *                  log, client, report, listSeconds, switchSeconds,
      *                  graceSeconds.
      */
     public function __construct(array $io = [])
@@ -160,6 +168,7 @@ final class NodeShareWorker
             // The user ID that must own the script.
             'owner' => 0,
             'lock' => self::LOCK_FILE,
+            'shareLock' => self::SHARE_LOCK_FILE,
             'listSeconds' => self::LIST_SECONDS,
             'switchSeconds' => self::SWITCH_SECONDS,
             'graceSeconds' => self::GRACE_SECONDS,
@@ -220,6 +229,12 @@ final class NodeShareWorker
     {
         $tried = [];
         do {
+            // A worker that was killed can leave its "on" running. "list" says
+            // off until that ends, and the main server would take this for the
+            // end of an "off" that was asked for since.
+            if ($this->_isShareLocked()) {
+                return;
+            }
             $shares = $this->_list();
             if (null === $shares) {
                 return;
@@ -319,6 +334,40 @@ final class NodeShareWorker
     }
 
     /**
+     * Does a fog-share change a share now, or can that not be told?
+     *
+     * It asks without a wait and lets go at once. fog-share tries again each
+     * second, so this does not stop one that starts now. The file is opened to
+     * read, so none is made: without the file no fog-share holds it. Only a
+     * plain file is opened, and never through a link.
+     *
+     * @return bool true when the pass must not go on
+     */
+    private function _isShareLocked(): bool
+    {
+        $path = (string)$this->_io['shareLock'];
+        clearstatcache(true, $path);
+        $stat = @lstat($path);
+        if (false === $stat) {
+            return false;
+        }
+        // n: no wait for the other end, if a pipe took the place of the file.
+        $file = 0100000 === ($stat['mode'] & 0170000) ? @fopen($path, 'ren') : false;
+        $opened = false === $file ? false : fstat($file);
+        $held = 0;
+        $free = false !== $opened
+            && [$opened['dev'], $opened['ino']] === [$stat['dev'], $stat['ino']]
+            && flock($file, LOCK_SH | LOCK_NB, $held);
+        if (false !== $file) {
+            fclose($file);
+        }
+        if (!$free && 1 !== $held) {
+            $this->_note(_('The shares of this machine are not reported: the lock file of fog-share cannot be checked.'));
+        }
+        return !$free;
+    }
+
+    /**
      * Writes the memory into the lock file.
      *
      * @return void
@@ -384,7 +433,8 @@ final class NodeShareWorker
         }
         $client = $this->_io['client'](
             function (string $line): void {
-                $this->_note($line);
+                // The line can hold text of the main server.
+                $this->_note(self::_oneLine($line));
             }
         );
         $results = $client->send([['op' => 'shares', 'shares' => $list]]);
@@ -395,6 +445,10 @@ final class NodeShareWorker
     /**
      * Sends the list, and turns every failure into "not taken".
      *
+     * There is one wish at most for each share. An answer with more is not
+     * from a sound main server, and a log line for each wish would fill the
+     * log. So all of it is ignored, with one line.
+     *
      * @param array[] $shares The shares, by the lower case name.
      *
      * @return array|null The wishes, or null
@@ -402,7 +456,12 @@ final class NodeShareWorker
     private function _report(array $shares): ?array
     {
         try {
-            return $this->_io['report'](array_values($shares));
+            $wishes = $this->_io['report'](array_values($shares));
+            if (null !== $wishes && count($wishes) > count($shares)) {
+                $this->_note(_('The answer of the main server is ignored: it asks for more than the shares of this machine.'));
+                return [];
+            }
+            return $wishes;
         } catch (\Throwable $error) {
             $this->_note(
                 sprintf(_('The shares of this machine could not be stored: %s'), self::_oneLine($error->getMessage()))

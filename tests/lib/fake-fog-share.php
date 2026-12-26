@@ -44,16 +44,26 @@ final class FakeFogShare
 #!/bin/bash
 # The modes are files beside this script: <command>-hang, <command>-deaf (hangs
 # and ignores TERM), <command>-flood (prints on both outputs without end), <command>-fail,
-# <command>-noop, list-orphan.
+# <command>-noop, list-orphan, on-slow (works until the file goes, and then
+# turns the share on). "on" and "off" hold share.lock, as the real script holds
+# /run/fog-share.lock. No child gets the lock, so a killed script frees it.
 d=${0%/*}
 printf '%s\n' "$*" >> "$d/calls"
 env | sort > "$d/env"
+if [[ $1 != list ]]; then
+    exec 9>"$d/share.lock"
+    flock -w 30 9 || { echo "Another fog-share.sh is running." >&2; exit 1; }
+fi
 [[ ! -e $d/$1-deaf ]] || trap '' TERM
 if [[ -e $d/$1-hang || -e $d/$1-deaf || -e $d/$1-flood ]]; then
     [[ $1 != on ]] || sed -i "/\"name\":\"$2\"/s/\"state\":\"[^\"]*\"/\"state\":\"on\"/" "$d/list.json"
-    [[ ! -e $d/$1-flood ]] || { yes no >&2 & exec yes no; }
-    for ((i = 0; i < 300; i++)); do sleep 0.1; done
+    [[ ! -e $d/$1-flood ]] || { yes no >&2 9>&- & exec yes no; }
+    for ((i = 0; i < 300; i++)); do sleep 0.1 9>&-; done
 fi
+for ((i = 0; i < 600; i++)); do
+    [[ -e $d/$1-slow ]] || break
+    sleep 0.05 9>&-
+done
 if [[ $1 == list ]]; then
     [[ ! -e $d/list-orphan ]] || { sleep 5 >/dev/null 2>&1 & }
     cat "$d/list.json"

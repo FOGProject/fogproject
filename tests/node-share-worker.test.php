@@ -20,6 +20,10 @@
  *    that has not started;
  *  - the reason that it sends names no file, and its log has the full text;
  *  - only one worker runs at a time;
+ *  - a pass does nothing while a fog-share holds its lock, so an "on" that a
+ *    killed worker left running does not win over a newer "off";
+ *  - an answer with more wishes than shares is ignored whole, and text of the
+ *    main server is one short line in the log;
  *  - FOGScheduler starts it outside _commonOutput(), one at a time.
  *
  * Usage: php tests/node-share-worker.test.php
@@ -46,6 +50,25 @@ use FOG\Service\TaskScheduler;
 
 FogTestHarness::boot('node-share-worker');
 FogTestHarness::fakeDb();
+// The worker that the test kills: one pass in a process of its own, and the
+// main server asks to turn "docs" on.
+$nswChild = (string)getenv('NSW_CHILD');
+if ('' !== $nswChild) {
+    (new NodeShareWorker(
+        [
+            'script' => $nswChild . '/fog-share',
+            'owner' => posix_geteuid(),
+            'lock' => $nswChild . '/lock',
+            'shareLock' => $nswChild . '/share.lock',
+            'log' => static function (string $line): void {
+            },
+            'report' => static function (): array {
+                return [['name' => 'docs', 'want' => 'on', 'rev' => FakeFogShare::rev('a')]];
+            },
+        ]
+    ))->run('one');
+    FogTestHarness::verdict(0);
+}
 $t = new FogChecks();
 $fake = new FakeFogShare();
 $root = dirname(__DIR__);
@@ -82,6 +105,7 @@ function nswRun(FakeFogShare $fake, $answer = [], array $io = [], string $start 
             'script' => $fake->script,
             'owner' => posix_geteuid(),
             'lock' => $fake->dir . '/lock',
+            'shareLock' => $fake->dir . '/share.lock',
             'now' => static function (): int {
                 return NswSeen::$now;
             },
@@ -263,7 +287,8 @@ $t->check(
 );
 
 foreach (['last' => ['on', 'off'], 'first' => ['off', 'on']] as $place => $wants) {
-    nswFresh($fake, [$docs]);
+    // Two shares: more wishes than shares are ignored.
+    nswFresh($fake, [$docs, FakeFogShare::share('music', 'c')]);
     nswRun($fake, [$wish('docs', $wants[0]), $wish('docs', $wants[1])]);
     $t->check(
         "\"off\" wins when the answer has both, \"off\" $place",
@@ -305,6 +330,22 @@ foreach ([
         ['list --json'] === $fake->calls() && 1 === count(NswSeen::$log) && 1 === count(NswSeen::$sent)
     );
 }
+
+foreach ([
+    'one of them fits' => [$wish('docs'), $wish('x1'), $wish('x2')],
+    'one share twice' => [$wish('docs', 'off'), $wish('docs')],
+] as $label => $flood) {
+    nswFresh($fake, [$docs, $hidden]);
+    nswRun($fake, $flood);
+    $t->check(
+        "an answer with more wishes than marked shares is ignored whole, with one log line: $label",
+        ['list --json'] === $fake->calls() && 1 === count(NswSeen::$log)
+        && false !== strpos(NswSeen::$log[0], 'more than the shares of this machine')
+    );
+}
+nswFresh($fake, []);
+nswRun($fake, [$wish('docs')]);
+$t->check('also when the list is empty', ['list --json'] === $fake->calls() && 1 === count(NswSeen::$log));
 
 // ---- a failure --------------------------------------------------------------
 foreach (['on' => 'off', 'off' => 'on'] as $want => $state) {
@@ -449,6 +490,122 @@ $fake->reset();
 nswRun($fake);
 $t->check('a process that the script leaves behind does not hold the lock', ['list --json'] === $fake->calls());
 
+// ---- the lock of fog-share ---------------------------------------------------
+$shareLock = $fake->dir . '/share.lock';
+nswFresh($fake, [$docs]);
+@unlink($shareLock);
+nswRun($fake);
+$t->check(
+    'without the lock file nobody holds it, and the worker makes none',
+    ['list --json'] === $fake->calls() && 1 === count(NswSeen::$sent) && !file_exists($shareLock)
+);
+touch($shareLock);
+chmod($shareLock, 0600);
+$holder = fopen($shareLock, 'r+');
+$fake->reset();
+nswRun($fake);
+$t->check(
+    'a free lock is free after the pass, with the same mode',
+    ['list --json'] === $fake->calls() && flock($holder, LOCK_EX | LOCK_NB) && 0600 === (fileperms($shareLock) & 0777)
+);
+$fake->reset();
+$begin = microtime(true);
+nswRun($fake, [$wish('docs')], $quick);
+$t->check(
+    'while another process holds it, nothing runs, nothing is sent, and there is no wait',
+    [] === $fake->calls() && [] === NswSeen::$sent && [] === NswSeen::$log && microtime(true) - $begin < 1
+);
+fclose($holder);
+nswRun($fake);
+$t->check('the next pass tries again', ['list --json'] === $fake->calls() && 1 === count(NswSeen::$sent));
+$target = $fake->dir . '/target';
+foreach ([
+    'a link' => static function () use ($shareLock, $target): void {
+        symlink($target, $shareLock);
+    },
+    'a folder' => static function () use ($shareLock): void {
+        mkdir($shareLock);
+    },
+    'a pipe' => static function () use ($shareLock): void {
+        posix_mkfifo($shareLock, 0600);
+    },
+] as $label => $plant) {
+    unlink($shareLock);
+    $plant();
+    nswFresh($fake, [$docs]);
+    nswRun($fake, [$wish('docs')], $quick);
+    $first = NswSeen::$log;
+    $quiet = [] === $fake->calls() && [] === NswSeen::$sent && !file_exists($target);
+    nswRun($fake, [$wish('docs')], $quick);
+    $second = NswSeen::$log;
+    NswSeen::$now += 3600;
+    nswRun($fake, [$wish('docs')], $quick);
+    $t->check(
+        "a lock that is $label: nothing runs or is sent, and one log line an hour",
+        $quiet && 1 === count($first) && [] === $second && $first === NswSeen::$log && [] === $fake->calls()
+    );
+    if (is_dir($shareLock)) {
+        rmdir($shareLock);
+        touch($shareLock);
+    }
+}
+unlink($shareLock);
+$t->check(
+    'it is the lock file of bin/fog-share.sh',
+    false !== strpos(
+        (string)file_get_contents($root . '/bin/fog-share.sh'),
+        "\nLOCK_FILE=\"\${FOG_SHARE_LOCK:-" . NodeShareWorker::SHARE_LOCK_FILE . "}\"\n"
+    )
+);
+
+// The worker alone is killed while its "on" runs. An administrator then asks
+// for "off", and the share is still off.
+nswFresh($fake, [$docs], ['on-slow']);
+$child = proc_open(
+    [PHP_BINARY, __FILE__],
+    [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']],
+    $pipes,
+    null,
+    array_merge(getenv(), ['NSW_CHILD' => $fake->dir])
+);
+$onRuns = static function () use ($shareLock): bool {
+    $file = @fopen($shareLock, 'r');
+    $free = false === $file || flock($file, LOCK_SH | LOCK_NB);
+    if (false !== $file) {
+        fclose($file);
+    }
+    return !$free;
+};
+for ($i = 0; $i < 400 && !$onRuns(); $i++) {
+    usleep(50000);
+}
+$t->check('an "on" runs in another worker', $onRuns() && ['list --json', "on docs --if-rev $rev"] === $fake->calls());
+proc_terminate($child, 9);
+proc_close($child);
+// The main server ends the wish when the reported state is the wanted one.
+$waiting = 'off';
+$main = static function (array $list) use (&$waiting, $wish): array {
+    $waiting = $list[0]['state'] === $waiting ? null : $waiting;
+    return null === $waiting ? [] : [$wish('docs', $waiting)];
+};
+nswRun($fake, $main);
+$t->check(
+    'the next worker reports nothing while the "on" of the killed one runs, so the "off" stays',
+    $onRuns() && [] === NswSeen::$sent && 'off' === $waiting
+    && ['list --json', "on docs --if-rev $rev"] === $fake->calls()
+);
+$fake->reset();
+for ($i = 0; $i < 400 && $onRuns(); $i++) {
+    usleep(50000);
+}
+$ended = false !== strpos((string)file_get_contents($fake->dir . '/list.json'), '"state":"on"');
+nswRun($fake, $main);
+$t->check(
+    'when the "on" has ended, the "off" is carried out: ' . json_encode($fake->calls()),
+    $ended && ['list --json', "off docs --if-rev $rev", 'list --json'] === $fake->calls()
+    && null === $waiting && 'off' === (NswSeen::$sent[1][0]['state'] ?? null)
+);
+
 // ---- the way to the main server ---------------------------------------------
 NodeWrites::useForTest(null, true);
 $dir = $fake->dir;
@@ -460,6 +617,7 @@ $viaClient = static function (string $keyFile, int $code, array $results) use ($
             'script' => $fake->script,
             'owner' => posix_geteuid(),
             'lock' => $fake->dir . '/lock',
+            'shareLock' => $fake->dir . '/share.lock',
             'log' => static function (string $line): void {
                 NswSeen::$log[] = $line;
             },
@@ -508,6 +666,72 @@ foreach ([
 ] as $label => $case) {
     $viaClient(...$case);
     $t->check("$label runs nothing", ['list --json'] === $fake->calls());
+}
+$forged = "no\n[12-25-26 1:00:00 am] * All shares are off\r\e[2K" . str_repeat('x', 5000);
+$isPlain = static function (array $lines, int $most): bool {
+    return 1 === count($lines) && 1 === preg_match('/\A[\x20-\x7e]{1,' . $most . '}\z/', $lines[0]);
+};
+nswFresh($fake, [$docs]);
+NswSeen::$log = [];
+(new NodeShareWorker(
+    [
+        'script' => $fake->script,
+        'owner' => posix_geteuid(),
+        'lock' => $fake->dir . '/lock',
+        'shareLock' => $fake->dir . '/share.lock',
+        'log' => static function (string $line): void {
+            NswSeen::$log[] = $line;
+        },
+        // No key, so nothing is sent. The client says the forged text.
+        'client' => static function (callable $log) use ($forged, $dir): NodeReportClient {
+            $log($forged);
+            return new NodeReportClient([], [
+                'log' => static function (): void {
+                },
+                'keyFile' => static function () use ($dir): string {
+                    return $dir . '/no.key';
+                },
+            ]);
+        },
+    ]
+))->run('one');
+$t->check('a line of the report client is one short line in the log', $isPlain(NswSeen::$log, 1000));
+
+// The client itself, for every operation of a node.
+foreach ([
+    'text with line ends' => [['ok' => false, 'error' => $forged]],
+    'no text' => [['ok' => false, 'error' => [$forged]]],
+    'an index that is text' => [$forged => ['ok' => false, 'error' => 'no']],
+] as $label => $results) {
+    $said = [];
+    $client = new NodeReportClient([], [
+        'log' => static function (string $line) use (&$said): void {
+            $said[] = $line;
+        },
+        'keyFile' => static function () use ($dir): string {
+            return $dir . '/node.key';
+        },
+        'url' => static function (): string {
+            return 'https://main.example.test/fog/service/nodereport.php';
+        },
+        'pin' => static function (): string {
+            return str_repeat('A', 43) . '=';
+        },
+        'post' => static function () use ($results): array {
+            return [200, (string)json_encode(['results' => $results])];
+        },
+    ]);
+    $warned = [];
+    set_error_handler(static function (int $number, string $text) use (&$warned): bool {
+        $warned[] = $text;
+        return true;
+    });
+    $got = $client->send([['op' => 'hashStore']]);
+    restore_error_handler();
+    $t->check(
+        "the report client logs a refusal with $label as one short line, and returns the answer: " . json_encode($warned),
+        $isPlain($said, 300) && $results === $got && [] === $warned
+    );
 }
 NodeWrites::useForTest();
 nswFresh($fake, [$docs]);

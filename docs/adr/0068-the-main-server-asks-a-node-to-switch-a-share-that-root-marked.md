@@ -37,7 +37,8 @@ acts on it, only for a share that root marked on that node.**
   answer holds a name, on or off, and a `rev`. The node looks the name up in
   its own list and drops a wish that does not fit a marked share there. The
   name and the `rev` of the command come from its own list. No path, no option
-  and no other value crosses from the main server.
+  and no other value crosses from the main server. An answer with more wishes
+  than the node has shares in its list is ignored whole.
 - **D4. A wish ends.** It ends when the reported `rev` is not the one that the
   page showed, when the share has the state, or when the node could not do it.
   A wish for "on" also ends after 24 hours, so that a node that was away does
@@ -48,11 +49,24 @@ acts on it, only for a share that root marked on that node.**
   key, no answer, a refused report, a list with a wrong form, or a script that
   another user than root can write. An "on" that takes too long is turned off
   again. When that fails too, the page shows the share as on, with the error.
+  Before each `list`, the node looks at the lock of `fog-share`. While another
+  process holds it, the node runs nothing and reports nothing, and the next
+  pass tries again. An "on" can outlive a worker that was killed, and `list`
+  says off until it ends. A report then would end a newer wish for "off".
 - **D6. The permission is `nodeshare.switch`, a node of its own.** No schema
   step grants it. A role with `storagenode.*` does not get it on upgrade. The
-  user also needs `storagenode.view`, and the storage node in the scope of the
-  user. Each wish goes to the audit log, in one transaction with the wish: when
-  the audit row cannot be stored, nothing is asked for.
+  user also needs `storagenode.view`, and **every node record of the machine**
+  in the scope of the user. Each wish goes to the audit log, in one transaction
+  with the wish: when the audit row cannot be stored, nothing is asked for.
+- **D7. Every record of the machine counts, not only the one with the shares.**
+  The shares are stored under one record, and which one follows the addresses
+  of the records. A user who can edit one record could give it the address of
+  another machine. Two records are one machine when they have the same node key
+  or the same address, and all addresses of the main server count as one.
+  Disabled records count too. A user who does not have all of them in scope
+  sees the shares without buttons, and a query that fails refuses. FOG itself
+  does not limit storage nodes to a site. A plugin can, and this rule follows
+  it.
 
 ## The trust and its limits
 
@@ -61,7 +75,7 @@ acts on it, only for a share that root marked on that node.**
   mark, one share at a time.
 - **A compromised main server can switch every marked share** of every node. It
   cannot share another folder, make a share writable, or change who can open
-  it.
+  it. Its text goes to the log of the node as one line of limited length.
 - **A stolen node key can report false shares and errors for its own records.**
   The page then shows them. The key turns nothing on: the main server sends
   nothing to a node, and only root on a node runs the script.

@@ -303,6 +303,7 @@ $seams = [
     'script' => $fake->script,
     'owner' => posix_geteuid(),
     'lock' => $dir . '/lock',
+    'shareLock' => $dir . '/share.lock',
     'log' => static function (string $line): void {
     },
 ];
@@ -449,7 +450,7 @@ $map = array_values(array_filter(require $web . 'commons/schema-constraints.php'
 }));
 $t->check(
     'the foreign key is to the node, CASCADE, and of the class work',
-    1 === count($map) && ['nshNodeID', 'nfsGroupMembers', 'work', 'CASCADE', true, 35] === [
+    1 === count($map) && ['nshNodeID', 'nfsGroupMembers', 'work', 'CASCADE', true, 37] === [
         $map[0]['column'], $map[0]['parent'], $map[0]['class'], $map[0]['action'], $map[0]['enabled'], $map[0]['group']
     ]
 );
