@@ -425,15 +425,15 @@ check(
     $checks
 );
 
-// renderStatTiles(): a tile with no id renders exactly as it always did, and
-// an id lands on the value element, escaped.
-$old = '<div class="row"><div class="col-sm-6 col-md-3"><div class="card '
+// renderStatTiles(): the whole markup of a tile with no id, with the gap for
+// tiles that wrap to a second row. An id lands on the value element, escaped.
+$plain = '<div class="row row-gap-3"><div class="col-sm-6 col-md-3"><div class="card '
     . 'card-danger card-outline"><div class="card-body text-center">'
     . '<h3 class="mb-0">3</h3><p class="mb-0 text-muted">A</p></div></div>'
     . '</div></div>';
 check(
-    'renderStatTiles without id is byte-identical to the old markup',
-    $old === GroupManagement::renderStatTiles(
+    'renderStatTiles without id: the whole markup',
+    $plain === GroupManagement::renderStatTiles(
         [['value' => 3, 'label' => 'A', 'warn' => true]],
         3
     ),

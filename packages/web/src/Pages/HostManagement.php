@@ -390,7 +390,7 @@ class HostManagement extends FOGPage
                 )
                 . '</div>';
         };
-        echo '<div class="row">';
+        echo '<div class="row row-gap-3">';
         // Offline hosts.
         echo '<div class="col-md-6">';
         echo '<div class="card card-primary card-outline">';
