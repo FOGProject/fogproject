@@ -1710,12 +1710,14 @@ final class V2OpenAPI extends FOGBase
                 'id' => ['type' => 'integer', 'minimum' => 1],
                 'generation' => ['type' => 'integer', 'minimum' => 0],
             ], ['id', 'generation']) + [
-                'nullable' => true,
-                'description' => 'An image ID in the source server namespace and its current generation. '
-                    . 'Null means the host explicitly has no image assignment.',
+                'description' => 'An image ID in the source server namespace and its current generation.',
             ];
+            // The null belongs to the property: an SDK generator makes no type
+            // of a named object that can itself be null.
             $schemas[$record]['properties']['imageAssignment'] = [
                 '$ref' => '#/components/schemas/PeerExportHostImageAssignment',
+                'nullable' => true,
+                'description' => 'null means the host explicitly has no image assignment.',
             ];
         }
         if ('inventory' === $class) {
