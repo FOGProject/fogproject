@@ -270,6 +270,33 @@ $t->check(
         && !$has($out, '#harness-task-group 1')
 );
 
+// --- the image is on a storage pool of the node (#3128) --------------------
+// The task has no pin, so the capture would go to the node's own store. The
+// primary master is the node that was checked when the task was made.
+foreach (['its pool' => 7, 'a pool that is off' => 'off'] as $what => $pool) {
+    $out = capRender(['capturePools' => [5 => $pool]] + $base + ['host' => capHost($capture)]);
+    $t->check(
+        "14: $what on the site master: the primary group's master (node 1)",
+        $has($out, 'storage=10.0.0.1:/images/dev/') && $has($out, '#harness-task-node 1')
+            && $has($out, '#harness-task-group 1') && !$has($out, '10.0.0.5')
+    );
+}
+$out = capRender(['capturePools' => [5 => false]] + $base + ['host' => capHost($capture)]);
+$t->check(
+    '14a: a failed read on the site master: refused, with no text of the database',
+    !$has($out, 'storage=') && $has($out, 'The server could not resolve the image storage.')
+        && !$has($out, 'private database fault') && !$has($out, 'Fatal')
+);
+$out = capRender(['capturePools' => [1 => 7, 5 => 7]] + $base + ['host' => capHost($capture)]);
+$t->check(
+    '14d: a pool on the primary master too: the capture is refused at boot',
+    !$has($out, 'storage=') && $has($out, 'does not go to the storage pool') && !$has($out, 'Fatal')
+);
+$out = capRender(['capturePools' => [1 => 7]] + $base + ['host' => capHost($capture)]);
+$t->check('14b: a pool of another node stops nothing', $has($out, 'storage=10.0.0.5:/images/dev/'));
+$out = capRender(['capturePools' => [5 => 7]] + $base + ['host' => capHost($deploy)]);
+$t->check('14c: a deploy is not asked', $has($out, 'storage=10.0.0.5:/images/'));
+
 // --- service/hostinfo.php -------------------------------------------------
 $hostinfo = [
     'extraStorageNodes' => $base['extraStorageNodes'],

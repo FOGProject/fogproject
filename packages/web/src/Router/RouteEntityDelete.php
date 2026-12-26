@@ -47,6 +47,7 @@ use FOG\Managers\SnapinJobManager;
 use FOG\Managers\TaskManager;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FirmwareCompliance;
+use FOG\Util\StoragePaths;
 use FOG\Util\WebLogo;
 use FOG\Util\WimEdition;
 use FOG\Webhook\EntityEvents;
@@ -1491,6 +1492,11 @@ final class RouteEntityDelete extends FOGBase
                                     409
                                 );
                             }
+                        }
+                        // The pin of a finished capture would keep its pool,
+                        // and so its node, for ever (#3128).
+                        if ('storagenode' === $classname) {
+                            StoragePaths::releaseNodePools($ids);
                         }
                         // A submenu's own items are not rows its copy locks,
                         // so this read may come first.

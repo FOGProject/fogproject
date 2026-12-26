@@ -143,6 +143,10 @@ $db->pdo = new class($fixtureFor) extends FogFakePdo {
     }
     public function prepare($sql)
     {
+        $placement = $this->legacyPlacementStatement($sql);
+        if (null !== $placement) {
+            return $placement;
+        }
         $this->log[] = $sql;
         preg_match('/FROM `(\w+)`/', $sql, $m);
         $fx = $this->fx;

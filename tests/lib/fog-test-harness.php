@@ -164,9 +164,28 @@ class FogFakePdo
         return $this->prepare($sql);
     }
 
+    /** The tasking fixtures put every image on a legacy storage node. */
+    public function legacyPlacementStatement($sql): ?FogFakeStatement
+    {
+        if (false === strpos($sql, 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ?')) {
+            return null;
+        }
+        return new FogFakeStatement([[
+            'legacyPath' => '/images',
+            'legacyFtpPath' => '/images',
+            'isExternal' => 0,
+            'imageID' => null,
+            'defaultPath' => null,
+        ]], $this->bindLog, $sql);
+    }
+
     public function prepare($sql)
     {
         $this->log[] = $sql;
+        $legacy = $this->legacyPlacementStatement($sql);
+        if (null !== $legacy) {
+            return $legacy;
+        }
         $lock = $this->lockStatement($sql);
         if (null !== $lock) {
             return $lock;
