@@ -774,6 +774,27 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * Pool bindings to validate on the nodes of the local archive worker.
+     *
+     * @param int[] $nodeIDs
+     * @return array<int, array{snpID: int|string, snpNodeID: int|string}>
+     */
+    public static function archivePoolCandidates(array $nodeIDs): array
+    {
+        if (!$nodeIDs) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($nodeIDs), '?'));
+        return self::statement(
+            'SELECT p.snpID, p.snpNodeID FROM storageNodePaths p '
+            . 'JOIN nfsGroupMembers n ON n.ngmID = p.snpNodeID '
+            . 'WHERE p.snpNodeID IN (' . $marks . ') AND n.ngmIsExternal = 0 '
+            . 'ORDER BY p.snpNodeID, p.snpID',
+            $nodeIDs
+        )->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /**
      * Resolve an archive's recorded store without consulting Current placement.
      * Only work that already started may use a disabled pool: a deletion, or
      * a pending archive that settles.

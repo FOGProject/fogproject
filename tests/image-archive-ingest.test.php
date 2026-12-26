@@ -172,12 +172,13 @@ $pdo->exec('ALTER TABLE `imageArchive` ADD COLUMN `iaPathID` int DEFAULT NULL');
 $pdo->exec(
     'CREATE TABLE `nfsGroupMembers` (`ngmID` int NOT NULL, `ngmFTPPath` varchar(255) NOT NULL,'
     . ' `ngmRootPath` varchar(255) DEFAULT NULL,'
-    . ' `ngmIsEnabled` int NOT NULL DEFAULT 1, PRIMARY KEY (`ngmID`))'
+    . ' `ngmIsEnabled` int NOT NULL DEFAULT 1, `ngmIsExternal` int NOT NULL DEFAULT 0, PRIMARY KEY (`ngmID`))'
 );
 
 $pdo->exec(
     'CREATE TABLE `storageNodePaths` (`snpID` int DEFAULT NULL, `snpNodeID` int NOT NULL,'
-    . ' `snpPath` varchar(255) NOT NULL, `snpFtpPath` varchar(255) NOT NULL, `snpEnabled` int NOT NULL DEFAULT 1)'
+    . ' `snpPath` varchar(255) NOT NULL, `snpFtpPath` varchar(255) NOT NULL, `snpEnabled` int NOT NULL DEFAULT 1,'
+    . " `snpFilesystemUUID` varchar(128) NOT NULL DEFAULT '')"
 );
 
 // Recently Deleted, as far as binnedKeep() reads it (#3158): the type and the
@@ -356,6 +357,8 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_takeOverManagedArchives') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_takeOverWaitingCopy') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveJudge') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLogKept') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveHeld') . "\n"
@@ -3157,6 +3160,80 @@ $t->check(
         && 85 === $nodeOf($rowIn) && 86 === $nodeOf($rowOut)
 );
 $pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` = 85');
+
+// Two pool records on the same store. Only the main worker may take over,
+// and neither the disabled legacy route nor an unavailable pool is a fallback.
+$managed = $work . '/managed-takeover';
+$alias = $work . '/managed-alias';
+$legacy = $work . '/managed-node-legacy';
+$pending = '.chunks/fog-aivA/pending/img86.img86.gen1';
+putFiles($managed . '/.chunks/fog-aivA', ['owner' => $ours]);
+putFiles($managed . '/' . $pending, $g1);
+mkdir($legacy);
+symlink($managed, $alias);
+$pdo->prepare('INSERT INTO nfsGroupMembers (ngmID, ngmFTPPath) VALUES (186, ?), (187, ?)')
+    ->execute([$legacy, $legacy . '-remote']);
+$pools = $pdo->prepare(
+    'INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID) '
+    . "VALUES (201, 186, ?, ?, 0, 'abcd-4101'), (202, 187, ?, ?, 1, 'abcd-4101')"
+);
+$pools->execute([$managed, $alias, $managed, $managed]);
+$managedRow = addRow($pdo, 86, 1, 187, 'pending', $pending);
+$setCreated->execute([\FOGTestArchive\Svc::niceDate()->format('Y-m-d H:i:s'), $managedRow]);
+$pdo->exec('UPDATE imageArchive SET iaPathID = 202 WHERE iaID = ' . $managedRow);
+$binding = static function () use ($pdo, $managedRow): array {
+    $result = $pdo->query('SELECT iaNodeID, iaPathID FROM imageArchive WHERE iaID = ' . $managedRow)->fetch(\PDO::FETCH_NUM);
+    return array_map('intval', $result);
+};
+$mountBin = $work . '/takeover-bin';
+mkdir($mountBin);
+file_put_contents($mountBin . '/findmnt', "#!/bin/sh\nprintf '%s\\n' \"\$FOG_TEST_ARCHIVE_UUID\"\n");
+chmod($mountBin . '/findmnt', 0700);
+$previousPath = (string)getenv('PATH');
+putenv('PATH=' . $mountBin . ':' . $previousPath);
+putenv('FOG_TEST_ARCHIVE_UUID=abcd-4101');
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 186, 'ftppath' => $legacy, 'name' => 'managed node']];
+$svc = new \FOGTestArchive\Svc();
+try {
+    aivCycle($svc);
+    $t->check('a missing pool mount marker keeps the source node and pool', [187, 202] === $binding());
+    touch($managed . '/.mntcheck');
+    putenv('FOG_TEST_ARCHIVE_UUID=abcd-0000');
+    aivCycle($svc);
+    $t->check('a wrong filesystem UUID keeps both archive bindings', [187, 202] === $binding());
+    putenv('FOG_TEST_ARCHIVE_UUID=abcd-4101');
+    file_put_contents($managed . '/.chunks/fog-aivA/owner', $theirs);
+    aivCycle($svc);
+    $t->check('a different worker owner keeps both archive bindings', [187, 202] === $binding());
+    file_put_contents($managed . '/.chunks/fog-aivA/owner', $ours);
+    \FOGTestArchive\Svc::$nodeInstall = true;
+    aivCycle($svc);
+    $t->check('a storage-node worker takes over no managed row', [187, 202] === $binding());
+    \FOGTestArchive\Svc::$nodeInstall = false;
+    $different = $work . '/managed-other';
+    putFiles($different . '/.chunks/fog-aivA', ['owner' => $ours]);
+    putFiles($different . '/' . $pending, $g1);
+    touch($different . '/.mntcheck');
+    $setPoolRoot = $pdo->prepare('UPDATE storageNodePaths SET snpPath = ?, snpFtpPath = ? WHERE snpID = 201');
+    $setPoolRoot->execute([$different, $different]);
+    aivCycle($svc);
+    $t->check('matching UUID and file name on a different directory do not transfer the binding',
+        [187, 202] === $binding());
+    $setPoolRoot->execute([$managed, $alias]);
+    aivCycle($svc);
+    $t->check('the main pass updates the owner and pool together for a started copy through an alias',
+        [186, 201] === $binding() && file_exists($managed . '/' . $pending . '/d1p1.img'));
+    aivCycle($svc);
+    $t->check('the next pass keeps the new managed pair without selecting it from the legacy store',
+        [186, 201] === $binding() && [1 => 'pending'] === aivStates($pdo, 86));
+} finally {
+    \FOGTestArchive\Svc::$nodeInstall = false;
+    putenv('PATH=' . $previousPath);
+    putenv('FOG_TEST_ARCHIVE_UUID');
+    $pdo->exec('DELETE FROM imageArchive WHERE iaID = ' . $managedRow);
+    $pdo->exec('DELETE FROM storageNodePaths WHERE snpID IN (201, 202)');
+    $pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID IN (186, 187)');
+}
 
 // ---------------------------------------------------------------------------
 // An empty owner file is what a crash leaves (#3494).

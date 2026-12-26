@@ -1271,29 +1271,47 @@ class ImageArchiveManager extends FOGManagerController
      * The `pending` rows of every other node (#3494).
      *
      * @param int[] $nodeIDs The nodes to leave out.
+     * @param bool $managed Select pinned copies instead of legacy copies.
      *
-     * @return array each ['id' => int, 'nodeID' => int, 'pendingPath' => string,
-     *               'created' => string]
+     * @return list<array{id: int, nodeID: int, poolID: ?int, pendingPath: string, created: string}>
      */
-    public function pendingElsewhere(array $nodeIDs)
+    public function pendingElsewhere(array $nodeIDs, bool $managed = false)
     {
         $nodeIDs = array_map('intval', $nodeIDs);
         $rows = [];
         $st = self::$DB->link()->query(
-            "SELECT `iaID`, `iaNodeID`, `iaPendingPath`, `iaCreated` FROM `imageArchive`"
-            . " WHERE `iaState` = 'pending' AND `iaPathID` IS NULL ORDER BY `iaID`"
+            "SELECT `iaID`, `iaNodeID`, `iaPathID`, `iaPendingPath`, `iaCreated` FROM `imageArchive`"
+            . " WHERE `iaState` = 'pending' AND `iaPathID` IS " . ($managed ? 'NOT NULL' : 'NULL')
+            . ' ORDER BY `iaID`'
         );
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             if (!in_array((int)$row['iaNodeID'], $nodeIDs, true)) {
                 $rows[] = [
                     'id' => (int)$row['iaID'],
                     'nodeID' => (int)$row['iaNodeID'],
+                    'poolID' => isset($row['iaPathID']) ? (int)$row['iaPathID'] : null,
                     'pendingPath' => (string)$row['iaPendingPath'],
                     'created' => (string)$row['iaCreated']
                 ];
             }
         }
         return $rows;
+    }
+
+    /**
+     * A takeover needs positive identity proof on both mounted paths.
+     * Sweep deliberately uses a broader test to keep uncertain references.
+     */
+    public static function sameMountedStore(string $first, string $second): bool
+    {
+        [$left, $leftMounted] = static::directoryIdentity($first, static::STAT_SECONDS);
+        if (null === $left || '' === $left || !$leftMounted) {
+            return false;
+        }
+        [$right, $rightMounted] = $first === $second
+            ? [$left, $leftMounted]
+            : static::directoryIdentity($second, static::STAT_SECONDS);
+        return $rightMounted && $left === $right;
     }
     /**
      * Gives a waiting copy to another node, only while it still waits and

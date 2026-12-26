@@ -203,6 +203,8 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_takeOverManagedArchives') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_takeOverWaitingCopy') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveJudge') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLogKept') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveHeld') . "\n"

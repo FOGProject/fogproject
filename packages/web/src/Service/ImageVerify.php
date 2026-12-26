@@ -1510,8 +1510,20 @@ class ImageVerify extends FOGService
             );
             return;
         }
-        if (null === $this->chunkIndexProc && $paths) {
-            $this->_managedRestores($archives, array_merge(...array_values($paths)), $serverDir, $uuid);
+        if ($paths) {
+            $localNodeIDs = array_merge(...array_values($paths));
+            try {
+                $this->_takeOverManagedArchives($archives, $localNodeIDs, $serverDir, $machineId);
+            } catch (\RuntimeException $error) {
+                self::outall(sprintf(
+                    ' * %s: %s',
+                    _('Managed archive takeover skipped'),
+                    addcslashes($error->getMessage(), "\0..\37\177")
+                ));
+            }
+            if (null === $this->chunkIndexProc) {
+                $this->_managedRestores($archives, $localNodeIDs, $serverDir, $uuid);
+            }
         }
         // The archive is on when the global keep number is above 0 or any
         // image has its own (#2857): one cheap read per pass. With it off
@@ -2716,32 +2728,112 @@ class ImageVerify extends FOGService
             return;
         }
         foreach ($archives->pendingElsewhere($mine) as $row) {
-            $moved = ImageArchiveStore::pendingTime($ftppath, $serverDir, $row['pendingPath']);
-            if (null === $moved) {
+            $this->_takeOverWaitingCopy($archives, $ftppath, $serverDir, $row, $nodeID, null);
+        }
+    }
+
+    /**
+     * The main server can take a managed copy only when both pool bindings
+     * prove the same mounted store and this machine owns its archive folder.
+     *
+     * @param int[] $nodeIDs
+     */
+    private function _takeOverManagedArchives(
+        ImageArchiveManager $archives,
+        array $nodeIDs,
+        string $serverDir,
+        string $machineId
+    ): void {
+        if (static::isStorageNodeInstall()) {
+            return;
+        }
+        $rows = $archives->pendingElsewhere($nodeIDs, true);
+        if (!$rows) {
+            return;
+        }
+        $stores = [];
+        foreach (StoragePaths::archivePoolCandidates($nodeIDs) as $pool) {
+            $owner = (int)$pool['snpNodeID'];
+            $poolID = (int)$pool['snpID'];
+            try {
+                $store = StoragePaths::archiveStore($owner, $poolID, true, true);
+            } catch (\RuntimeException $error) {
                 continue;
             }
-            if (abs($moved - self::niceDate($row['created'])->getTimestamp()) > ImageArchiveStore::TAKE_OVER_SLACK) {
-                $this->_archiveLogKept(
-                    $ftppath,
-                    $row['pendingPath'],
-                    _('Waiting copy of another node left alone, its time is not that of its history entry: %s')
-                );
-                continue;
+            $root = $store['ftppath'];
+            if ($poolID === $store['poolID'] && $this->_archiveMounted($root)
+                && ImageArchiveStore::ownerExists($root, $serverDir)
+                && null === ImageArchiveStore::claimedBy($root, $serverDir, $machineId)
+            ) {
+                $stores[] = [$owner, $poolID, $root];
             }
-            // This pass and pendingElsewhere() both select only legacy stores.
-            if ($archives->takeOver($row['id'], $row['nodeID'], $nodeID, null, null)) {
-                self::outall(
+        }
+        if (!$stores) {
+            return;
+        }
+        $destinations = [];
+        foreach ($rows as $row) {
+            $key = $row['nodeID'] . '/' . $row['poolID'];
+            if (!array_key_exists($key, $destinations)) {
+                $destinations[$key] = null;
+                try {
+                    $source = StoragePaths::archiveStore($row['nodeID'], $row['poolID'], true, true);
+                } catch (\RuntimeException $error) {
+                    continue;
+                }
+                if ($source['poolID'] === $row['poolID']) {
+                    foreach ($stores as $target) {
+                        if ($archives::sameMountedStore($source['ftppath'], $target[2])) {
+                            $destinations[$key] = $target;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (null !== $destinations[$key]) {
+                [$owner, $poolID, $root] = $destinations[$key];
+                $this->_takeOverWaitingCopy($archives, $root, $serverDir, $row, $owner, $poolID);
+            }
+        }
+    }
+
+    /**
+     * Transfer a waiting copy only when its folder and recorded time agree.
+     *
+     * @param array{id: int, nodeID: int, poolID: ?int, pendingPath: string, created: string} $row
+     */
+    private function _takeOverWaitingCopy(
+        ImageArchiveManager $archives,
+        string $ftppath,
+        string $serverDir,
+        array $row,
+        int $nodeID,
+        ?int $poolID
+    ): void {
+        $moved = ImageArchiveStore::pendingTime($ftppath, $serverDir, $row['pendingPath']);
+        if (null === $moved) {
+            return;
+        }
+        if (abs($moved - self::niceDate($row['created'])->getTimestamp()) > ImageArchiveStore::TAKE_OVER_SLACK) {
+            $this->_archiveLogKept(
+                $ftppath,
+                $row['pendingPath'],
+                _('Waiting copy of another node left alone, its time is not that of its history entry: %s')
+            );
+            return;
+        }
+        if ($archives->takeOver($row['id'], $row['nodeID'], $nodeID, $row['poolID'], $poolID)) {
+            self::outall(
+                sprintf(
+                    ' * %s',
                     sprintf(
-                        ' * %s',
-                        sprintf(
-                            _('Waiting copy of node ID %1$d is in this archive folder, node ID %2$d takes it: %3$s'),
-                            $row['nodeID'],
-                            $nodeID,
-                            addcslashes($ftppath . '/' . $row['pendingPath'], "\0..\37\177")
-                        )
+                        _('Waiting copy of node ID %1$d is in this archive folder, node ID %2$d takes it: %3$s'),
+                        $row['nodeID'],
+                        $nodeID,
+                        addcslashes($ftppath . '/' . $row['pendingPath'], "\0..\37\177")
                     )
-                );
-            }
+                )
+            );
         }
     }
     /**
