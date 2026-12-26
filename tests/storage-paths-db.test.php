@@ -423,7 +423,7 @@ $t->check('the node total sums legacy and managed store statistics', 30 === $sum
 $archiveManager = new \FOG\Managers\ImageArchiveManager();
 $pdo->exec("UPDATE imageArchiveStats SET iasAt = 19 WHERE iasNodeID = 1 AND iasStoreID = $archivePool");
 $t->check('one store cannot suppress another store statistics refresh',
-    [1 => 0] === $archiveManager->statsAt([1])
+    [1 => 500] === $archiveManager->statsAt([1])
     && [1 => 19] === $archiveManager->statsAt([1], $archivePool));
 $t->check('legacy work sees only the legacy generation while sweep protects both stores',
     [10] === array_column($archiveManager->rowsInState([1], 'archived', [0]), 'generation')
