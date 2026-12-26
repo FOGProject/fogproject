@@ -9,6 +9,7 @@ use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinFileProtected;
+use FOG\Items\RecycleBin;
 use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
 use FOG\Items\User;
@@ -497,15 +498,31 @@ final class RemoteSnapinPick extends FOGBase
                 if (RemotePull::rows('SELECT rspID FROM remoteSnapins WHERE rspID=?', [(int)$left['id']])) {
                     continue;
                 }
-                // A file that any snapin names stays, wherever that snapin is.
+                // A file that any snapin names stays, wherever that snapin is,
+                // and so does one that a snapin in Recently Deleted needs.
                 self::drop($root, (int)$left['id'], array_values(array_filter(
                     $left['files'],
                     static fn (string $file): bool => !RemotePull::rows(
                         "SELECT sID FROM snapins WHERE sFilePath=? OR sFilePath LIKE CONCAT('%/',?) LIMIT 1",
                         [$file, $file]
-                    )
+                    ) && !self::binNeeds($file)
                 )));
             }
+        }
+    }
+
+    /**
+     * Whether a snapin in Recently Deleted needs the file (#3910). Yes when
+     * nobody can tell: a file too many is better than a restore without one.
+     */
+    private static function binNeeds(string $file): bool
+    {
+        $needs = [];
+        try {
+            return RecycleBin::itemNeedsPath('snapin', $file, $needs, false);
+        } catch (\Throwable $e) {
+            self::logFault(sprintf('Check of Recently Deleted for the snapin file %s: %s', $file, $e->getMessage()));
+            return true;
         }
     }
 

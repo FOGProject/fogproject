@@ -597,4 +597,32 @@ $forget('Binned');
 $pick('Binned');
 RemoteSnapinPick::runOne();
 $test->check('an entry that is gone refuses nothing', 'complete' === $row()[0] && $bytes === @file_get_contents($file('Binned')));
+// 13. The files that a stopped worker published stay for a snapin in Recently
+// Deleted (#3910): a restore needs them.
+$leave = static function () use ($stage, $root): void {
+    // The worker removes the folder when it is empty.
+    @mkdir($stage, 0700);
+    foreach ([90011 => 'binned.bin', 90012 => 'unneeded.bin'] as $id => $name) {
+        @unlink($root . '/snapins/' . $name);
+        file_put_contents($stage . "/$id.part", "bytes $id");
+        link($stage . "/$id.part", $root . '/snapins/' . $name);
+    }
+};
+$left = static function () use ($root): array {
+    clearstatcache();
+    return array_map('file_exists', [$root . '/snapins/binned.bin', $root . '/snapins/unneeded.bin']);
+};
+// Only the deleted snapin names the file from here on.
+$forget('Binned');
+$leave();
+$bin();
+RemoteSnapinPick::runOne();
+$test->check('a left file that a deleted snapin needs stays, and another one goes', [true, false] === $left());
+$pdo->exec('DELETE FROM deletedObjects');
+$leave();
+$pdo->exec('RENAME TABLE deletedObjects TO deletedObjectsGone');
+RemoteSnapinPick::runOne();
+$pdo->exec('RENAME TABLE deletedObjectsGone TO deletedObjects');
+$test->check('a failed read of Recently Deleted removes no left file', [true, true] === $left());
+$test->check('the staged files are gone each time', [] === glob($stage . '/9001*.part'));
 $test->finish();
