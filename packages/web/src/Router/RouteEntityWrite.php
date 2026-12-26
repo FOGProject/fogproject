@@ -4271,6 +4271,8 @@ final class RouteEntityWrite extends FOGBase
      * Collision: a file that a snapin row names at the same place is
      * refused with 409 resource.duplicate, field snapinfiles, and nothing is
      * written (scorecard row 62), by the rule createwithfile uses (row 22).
+     * A name that a snapin takes during the upload gets the same 409, and the
+     * files before it stay.
      * A file at that name that no snapin row names is overwritten.
      *
      * @param int $id Storage Group ID

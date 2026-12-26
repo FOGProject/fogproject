@@ -226,6 +226,8 @@ return [
     // A stored answer to an Idempotency-Key request. It is kept 24 hours and
     // pruned by age, so it must not hold a deleted user's id hostage.
     ['child' => 'apiIdempotencyKeys', 'column' => 'ikUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'audit', 'action' => 'none'],
+    ['child' => 'remoteSnapins', 'column' => 'rspUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'audit', 'action' => 'none'],
+    ['child' => 'remoteSnapins', 'column' => 'rspGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'audit', 'action' => 'none'],
 
     // ---- polymorphic: target table chosen by a sibling column -----------
     ['child' => 'scheduledTasks', 'column' => 'stGroupHostID', 'parent' => '(hosts|groups)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
@@ -242,6 +244,7 @@ return [
     // database, and a missing local row must leave its binding available for review.
     ['child' => 'remoteApplyObjects', 'column' => 'raoSourceID', 'parent' => '(raoServerID,raoType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'remoteApplyObjects', 'column' => 'raoLocalID', 'parent' => '(raoType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    ['child' => 'remoteSnapins', 'column' => 'rspSourceID', 'parent' => '(rspServerID)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
 
     // ---- plugin tables (fog-plugins repo) -------------------------------
     //
@@ -611,6 +614,9 @@ return [
     ['child' => 'snapinTransfers', 'column' => 'sptSnapinID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
     ['child' => 'snapinTransfers', 'column' => 'sptNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
     ['child' => 'snapinTransfers', 'column' => 'sptAPITokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
+    // A pick belongs to the confirmed pairing and, on completion, its local Snapin.
+    ['child' => 'remoteSnapins', 'column' => 'rspServerID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 35],
+    ['child' => 'remoteSnapins', 'column' => 'rspLocalID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 35],
     // The puller's tables (schema 563, ADR 0055, slice 3b). A remoteImages row
     // means nothing once its server or its local image is gone, so each goes
     // with its parent (`satellite`, CASCADE). The storage group of a server is

@@ -309,7 +309,8 @@ final class SnapinTransfer extends FOGBase
         $size = $grant['size'] ?? null;
         $hash = $grant['sha512'] ?? '';
         $directory = trim($directory);
-        if (!is_string($name) || basename($name) !== $name || in_array($name, ['', '.', '..'], true)
+        if (!is_string($name) || basename($name) !== $name
+            || in_array($name, ['', '.', '..', \FOG\Util\SyncPathRules::SNAPIN_PICK_STAGE], true)
             || !is_int($size) || $size < 0 || PHP_INT_MAX === $size
             || !is_string($hash) || 1 !== preg_match('/\A[0-9a-f]{128}\z/', $hash)
         ) {

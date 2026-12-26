@@ -10776,7 +10776,9 @@ class OpenAPI extends FOGBase
                 . 'leaves the earlier files in place. A file that a snapin '
                 . 'names in the same place is refused before any transfer '
                 . '(409 `resource.duplicate`, field `snapinfiles`), and then '
-                . 'no file is written; a file that no snapin names is replaced.'),
+                . 'no file is written; a file that no snapin names is replaced. '
+                . 'A name that a snapin takes during the upload gets the same '
+                . '409, and the earlier files stay in place.'),
             [
                 '204' => ['description' => _('Every file was uploaded.')],
                 '409' => [
@@ -10784,7 +10786,7 @@ class OpenAPI extends FOGBase
                         . 'one of the files in the same place (the same '
                         . 'storage group, or a group with a node at the same '
                         . 'address and snapin path). The field in `errors` is '
-                        . '`snapinfiles`. No file was written. Upload under '
+                        . '`snapinfiles`. That file was not written. Upload under '
                         . 'another name, or change that snapin first.'),
                     'content' => self::_problemContent()
                 ],

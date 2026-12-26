@@ -9301,9 +9301,12 @@ configureSnapins() {
         # and chown follow a link to its target. Without it, a link planted
         # here (x -> /etc/shadow) would get mode 775 and the storage owner
         # from root on the next install.
-        find "$snapindir" \( -path "${PKI_client_cert_dir}" -o -path "$(_snapinSslDir)" \) -prune \
+        #
+        # .fog-snapin-pick is the private staging folder of a remote snapin
+        # pick (#3089; SyncPathRules::SNAPIN_PICK_STAGE). A pick can run now.
+        find "$snapindir" \( -path "${PKI_client_cert_dir}" -o -path "$(_snapinSslDir)" -o -path "${snapindir%/}/.fog-snapin-pick" \) -prune \
             -o ! -type l -exec chmod 775 {} + >>$error_log 2>&1
-        find "$snapindir" \( -path "${PKI_client_cert_dir}" -o -path "$(_snapinSslDir)" \) -prune \
+        find "$snapindir" \( -path "${PKI_client_cert_dir}" -o -path "$(_snapinSslDir)" -o -path "${snapindir%/}/.fog-snapin-pick" \) -prune \
             -o ! -type l -exec chown ${SVC_user}:$apacheuser {} + >>$error_log 2>&1
     fi
     errorStat $?

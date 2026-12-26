@@ -438,6 +438,7 @@ class Snapin extends FOGController
      *                     isEnabled, toReplicate, isHidden,
      *                     beforeSoftware, os, timeout, action, args
      * @param array $files $_FILES (looks for 'snapinfile' key)
+     * @param array|null $verifiedFile File metadata from an authorized local pick.
      *
      * @return Snapin The newly saved Snapin
      *
@@ -447,7 +448,7 @@ class Snapin extends FOGController
      * @throws DuplicateKey another snapin row names this uploaded file on
      *                      the group, or a unique key refused the insert
      */
-    public static function uploadAndCreate(array $post, array $files)
+    public static function uploadAndCreate(array $post, array $files, ?array $verifiedFile = null)
     {
         $snapin = trim((string)($post['snapin'] ?? ''));
         $description = trim((string)($post['description'] ?? ''));
@@ -505,8 +506,7 @@ class Snapin extends FOGController
         // both. Was an open-coded copy of the 'ssl' check plus the
         // normalization regex, which let '.' through (035 / 2.3.1).
         $snapinfile = self::sanitizeSnapinFileName($snapinfile);
-        $StorageGroup = new StorageGroup($storagegroup);
-        $StorageNode = $StorageGroup->getMasterStorageNode();
+        $StorageNode = $verifiedFile === null ? (new StorageGroup($storagegroup))->getMasterStorageNode() : null;
         if ($uploadfile) {
             // Scorecard row 22: another snapin row that names this file on
             // this group owns the bytes at $dest. Refuse before any node
@@ -524,14 +524,16 @@ class Snapin extends FOGController
             dirname($files['snapinfile']['tmp_name'] ?? ''),
             basename($files['snapinfile']['tmp_name'] ?? '')
         );
-        $dest = sprintf(
+        $dest = $StorageNode === null ? '' : sprintf(
             '/%s/%s',
             trim($StorageNode->get('snapinpath'), '/'),
             $snapinfile
         );
         set_time_limit(0);
-        $hash = '';
-        $size = 0;
+        // A remote pick supplies metadata only after checking and placing the
+        // file locally. Its transaction owns publication and rollback.
+        $hash = $verifiedFile['sha512'] ?? '';
+        $size = $verifiedFile['size'] ?? 0;
         $tmp = '';
         if ($uploadfile) {
             $hash = hash_file('sha512', $src);
@@ -610,6 +612,12 @@ class Snapin extends FOGController
         }
         if ($uploadfile) {
             try {
+                // The same check again: a remote pick or another create can
+                // take the name while this file uploads, and the move would
+                // replace its file (#3089).
+                if (self::fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode, (int)$Snapin->get('id'))) {
+                    throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
+                }
                 self::_moveIntoPlace($StorageNode, $tmp, $dest);
             } catch (\Throwable $e) {
                 // A row with no file at its name and no primary group is
@@ -1003,6 +1011,7 @@ class Snapin extends FOGController
         if ('' === $basename
             || '.' === $basename
             || '..' === $basename
+            || SyncPathRules::SNAPIN_PICK_STAGE === $basename
         ) {
             throw new \InvalidArgumentException(
                 _('Invalid snapin filename')
@@ -1025,8 +1034,9 @@ class Snapin extends FOGController
      * at this place is refused with DuplicateKey, by the same rule as
      * uploadAndCreate() (row 22, fileNamedAtLocation()). Every name is
      * checked before the node is called, so one refused file means nothing
-     * is written. A file at that name that no snapin row names is
-     * overwritten.
+     * is written. Each name is checked again just before its transfer. A
+     * refusal there is as any failed transfer: the files before it stay. A
+     * file at that name that no snapin row names is overwritten.
      *
      * @param StorageNode $StorageNode The destination node
      * @param array       $filesArray  $_FILES['snapinfiles']
@@ -1122,7 +1132,13 @@ class Snapin extends FOGController
                     trim($rdir, '/'),
                     $t['basename']
                 );
-                if (self::$FOGSSH->exists($dest)) {
+                $there = self::$FOGSSH->exists($dest);
+                // The same check again: a remote pick or a create can take
+                // the name while the files before this one upload (#3089).
+                if (self::fileNamedAtLocation($t['basename'], $storagegroup, $StorageNode)) {
+                    throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['snapinfiles']);
+                }
+                if ($there) {
                     // See uploadAndCreate above -- non-recursive
                     // removal only (035 / 2.3.1).
                     if (!self::$FOGSSH->unlinkFile($dest)) {
