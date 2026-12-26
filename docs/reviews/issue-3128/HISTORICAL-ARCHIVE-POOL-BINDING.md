@@ -28,7 +28,7 @@ Use separate draft PRs with English checklists and full applicable CI. LAB runs 
 - [x] Publish [schema and resolver draft #3969](https://github.com/FOGProject/fogproject/pull/3969).
 - [x] Record the [passing full schema PR CI on `c25e66e90`](https://github.com/FOGProject/fogproject/actions/runs/51946593415).
 - [x] Check compatibility with the current `working-1.9`, move the schema PR to Ready for review and post the [English qualification handoff](https://github.com/FOGProject/fogproject/pull/3969#issuecomment-8093086628).
-- [ ] Confirm the schema merge and publish the historical deployment draft on the resulting upstream base.
+- [x] Confirm that the schema and resolver, including the maintainer's `a06380c7f`, merged as `b8e468d07` and publish [historical deployment draft #3979](https://github.com/FOGProject/fogproject/pull/3979).
 
 On `085867f7d`, the storage-path regression suite passed 76 checks on each of MariaDB 11.8.10 and MySQL 8.0.13. It exercised the application Node deletion route and confirmed that another node's archive survived.
 
