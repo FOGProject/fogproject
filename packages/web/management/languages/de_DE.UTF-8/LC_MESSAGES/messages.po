@@ -13527,6 +13527,10 @@ msgid "No file was uploaded over HTTPS; the previous image is kept"
 msgstr "Es wurde keine Datei per HTTPS hochgeladen. Das bisherige Image bleibt erhalten"
 
 #, fuzzy
+msgid "No file was uploaded."
+msgstr "Keine Datei wurde hochgeladen"
+
+#, fuzzy
 msgid "No files in the boot directory."
 msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 
