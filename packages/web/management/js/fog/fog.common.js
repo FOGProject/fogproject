@@ -545,25 +545,43 @@ function fogShowKeptDescriptionState(indexes, state) {
   return state;
 }
 
+var fogPrefInFlight = {},
+  fogPrefPending = {},
+  // What runs once no write is in flight. See fogPrefSettled().
+  fogPrefWaiting = [],
+  // True from the first reset in the Preferences dialog until the page loads
+  // again: the tables that are open must not store their old layout (#3975).
+  fogLayoutsReset = false;
+
 /**
- * Stores one preference for the signed-in user.
+ * Where the API reads, stores and deletes one preference.
  *
- * Deliberately not $.apiCall: that raises a toast on every response, and
- * these fire on every column drag and every sort. A failure is not worth
- * interrupting anybody over either -- the state is also written to
- * localStorage, so the worst case is that the layout stops following the
- * user between machines, which is where it already was.
+ * A slash stays a slash: Apache refuses %2F in a path, and the route matches
+ * a slash.
  *
+ * @param {string} key the preference key
+ *
+ * @return {string} the URL
+ */
+function fogPrefUrl(key) {
+  return fogApiBase() + 'system/userpref/' + encodeURIComponent(key).replace(/%2F/g, '/');
+}
+
+/**
+ * Sends one write of a preference, or holds it while another is in flight.
+ *
+ * @param {string}   type  POST to store, DELETE to delete
  * @param {string}   key   the preference key
  * @param {string}   value the value to store
  * @param {function} cb    optional callback, receives an error or null
  *
  * @return {void}
  */
-var fogPrefInFlight = {},
-  fogPrefPending = {};
-
-function fogPrefStore(key, value, cb) {
+function fogPrefSend(type, key, value, cb) {
+  if (fogLayoutsReset && type === 'POST' && key.indexOf('dt.') === 0) {
+    if (cb) { cb(null); }
+    return;
+  }
   // AT MOST ONE WRITE PER KEY IN FLIGHT, and the newest value wins.
   //
   // One user gesture routinely produces SEVERAL saves of the same key: a grid
@@ -588,12 +606,16 @@ function fogPrefStore(key, value, cb) {
   // superseded in between is dropped -- it was never going to be the final
   // answer. Per KEY, not globally: two different preferences have no ordering
   // relationship and must not wait on each other.
+  //
+  // A delete goes through the same queue (#3975): it waits for the write in
+  // flight, or that write would answer last and bring the row back.
   if (fogPrefInFlight[key]) {
     // Callbacks accumulate rather than replace. A caller that passed one is
     // waiting to hear what happened, and dropping its callback with its value
     // would leave it waiting forever; they are all told the outcome of the
     // write that actually lands, which is the one whose value stuck.
     fogPrefPending[key] = {
+      type: type,
       value: value,
       cbs: (fogPrefPending[key] ? fogPrefPending[key].cbs : []).concat(cb ? [cb] : [])
     };
@@ -601,10 +623,10 @@ function fogPrefStore(key, value, cb) {
   }
   fogPrefInFlight[key] = true;
   $.ajax({
-    url: fogApiBase() + 'system/userpref/' + encodeURIComponent(key),
-    type: 'POST',
+    url: fogPrefUrl(key),
+    type: type,
     contentType: 'application/json',
-    data: JSON.stringify({ value: value }),
+    data: type === 'POST' ? JSON.stringify({ value: value }) : undefined,
     global: false,
     // Its own beforeSend keeps the write out of $.xhrPool, so a click on a
     // link right after the choice does not abort it.
@@ -616,16 +638,70 @@ function fogPrefStore(key, value, cb) {
     complete: function() {
       delete fogPrefInFlight[key];
       var next = fogPrefPending[key];
-      if (!next) {
-        return;
+      if (next) {
+        delete fogPrefPending[key];
+        fogPrefSend(next.type, key, next.value, function(err) {
+          for (var i = 0; i < next.cbs.length; i++) {
+            next.cbs[i](err);
+          }
+        });
       }
-      delete fogPrefPending[key];
-      fogPrefStore(key, next.value, function(err) {
-        for (var i = 0; i < next.cbs.length; i++) {
-          next.cbs[i](err);
-        }
-      });
+      if (!Object.keys(fogPrefInFlight).length) {
+        fogPrefWaiting.splice(0).forEach(function(run) { run(); });
+      }
     }
+  });
+}
+
+/**
+ * Runs a function when no write of a preference is in flight.
+ *
+ * @param {function} cb the function
+ *
+ * @return {void}
+ */
+function fogPrefSettled(cb) {
+  if (Object.keys(fogPrefInFlight).length) {
+    fogPrefWaiting.push(cb);
+    return;
+  }
+  cb();
+}
+
+/**
+ * Stores one preference for the signed-in user.
+ *
+ * Deliberately not $.apiCall: that raises a toast on every response, and
+ * these fire on every column drag and every sort. A failure is not worth
+ * interrupting anybody over either: the worst case is that one change of a
+ * layout is lost at the next load.
+ *
+ * @param {string}   key   the preference key
+ * @param {string}   value the value to store
+ * @param {function} cb    optional callback, receives an error or null
+ *
+ * @return {void}
+ */
+function fogPrefStore(key, value, cb) {
+  fogPrefSend('POST', key, value, cb);
+}
+
+/**
+ * Deletes one preference of the signed-in user, and its copy in this browser.
+ *
+ * @param {string}   key the preference key
+ * @param {function} cb  receives an error or null
+ *
+ * @return {void}
+ */
+function fogPrefDelete(key, cb) {
+  fogPrefSend('DELETE', key, '', function(err) {
+    if (!err) {
+      try {
+        window.localStorage.removeItem(key);
+      } catch (e) {}
+    }
+    cb(err);
   });
 }
 
@@ -639,7 +715,7 @@ function fogPrefStore(key, value, cb) {
  */
 function fogPrefFetch(key, cb) {
   $.ajax({
-    url: fogApiBase() + 'system/userpref/' + encodeURIComponent(key),
+    url: fogPrefUrl(key),
     type: 'GET',
     global: false,
     success: function(data) { cb(null, (data && data.value) || ''); },
@@ -7388,13 +7464,12 @@ $.fn.registerTable = function(onSelect, opts) {
       // which can come from the length menu or Scroller's viewport size.
       data.fogPaging = {mode: pagingMode, pageLength: opts.pageLength};
       value = JSON.stringify(fogStripVolatileState(data));
-      if (!key) {
+      if (!key || window.fogLayoutsReset) {
         return;
       }
-      // Written to both. localStorage is what makes the layout survive the
-      // reload you are about to do even if the server call is still in
-      // flight or the session has expired; the preference is what makes it
-      // follow you to another machine. The server wins on load.
+      // Written to both. The preference is what makes the layout follow you
+      // to another machine. localStorage is what a table uses when it cannot
+      // read the preference. The server wins on load.
       try {
         window.localStorage.setItem(key, value);
       } catch (e) {}
@@ -7417,7 +7492,15 @@ $.fn.registerTable = function(onSelect, opts) {
         local = window.localStorage.getItem(key);
       } catch (e) {}
       fogPrefFetch(key, function(err, value) {
-        var raw = (!err && value) ? value : local;
+        // The copy in this browser counts only when the request fails. An
+        // empty answer means "no layout": it was reset, perhaps in another
+        // browser, so the copy goes too (#3975).
+        var raw = err ? local : value;
+        if (!err && !value) {
+          try {
+            window.localStorage.removeItem(key);
+          } catch (e) {}
+        }
         if (!raw) {
           callback(null);
           return;

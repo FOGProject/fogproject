@@ -330,7 +330,16 @@ final class RoutePreferences extends FOGBase
      */
     public static function userpref($key)
     {
-        $key = trim((string)$key);
+        // The router matches the path as it was sent, so the key arrives
+        // percent-encoded. A slash arrives as it is: Apache refuses %2F.
+        $key = trim(rawurldecode((string)$key));
+        if (!preg_match('//u', $key)) {
+            // No stored key holds such a byte, and JSON cannot send it back.
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Preference key or value is not storable')])
+            );
+        }
         $userID = (int)self::$FOGUser->get('id');
         if ($userID < 1) {
             // Belt and braces: the router authenticates before dispatching,

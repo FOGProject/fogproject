@@ -140,6 +140,31 @@ class Notices extends FOGBase
         );
     }
     /**
+     * The names of notices, for the list of the hidden ones (#3975): the core
+     * notices, and those that plugins raise now.
+     *
+     * @return array notice key => name
+     */
+    public static function names(): array
+    {
+        return self::_coreNames() + array_column(self::_fromPlugins(), 'title', 'key');
+    }
+    /**
+     * The fixed names of the core notices. A title can hold a number that is
+     * known only while the notice is raised.
+     *
+     * @return array notice key => name
+     */
+    private static function _coreNames(): array
+    {
+        return [
+            'plugin-update' => _('Plugins need a database update'),
+            'login-retention' => _('Host login records are kept forever'),
+            'stored-key' => _('Stored secret key missing or wrong'),
+            'https-certificate' => _('HTTPS certificate')
+        ];
+    }
+    /**
      * Whether the user may see a notice.
      *
      * The stored key and the certificate show to every signed-in user, as
@@ -328,7 +353,7 @@ class Notices extends FOGBase
                 $link = ['url' => '?node=plugin', 'text' => _('Open Plugins')];
                 break;
             case 'login-retention':
-                $title = _('Host login records are kept forever');
+                $title = self::_coreNames()[$key];
                 $text = _('This server records which person signed in to which '
                     . 'machine, and when, and no retention window is set.');
                 $link = [
@@ -337,7 +362,7 @@ class Notices extends FOGBase
                 ];
                 break;
             case 'stored-key':
-                $title = _('Stored secret key missing or wrong');
+                $title = self::_coreNames()[$key];
                 $text = _('AD joins, LDAP binds, storage-node logins fail. Restore /etc/fog/pki/secrets/stored.key.');
                 break;
             case 'https-certificate':
@@ -561,14 +586,28 @@ class Notices extends FOGBase
      */
     private static function _hidden(string $value, string $stamp, int $now): bool
     {
+        $choice = self::choice($value);
+        return null !== $choice
+            && $choice['stamp'] === $stamp
+            && (null === $choice['until'] || $choice['until'] > $now);
+    }
+    /**
+     * Reads a stored choice to hide a notice.
+     *
+     * @param string $value the stored preference, '' for none
+     *
+     * @return array|null stamp and until (Unix seconds, null for permanently);
+     *                    null for a value that hides nothing
+     */
+    public static function choice(string $value): ?array
+    {
         $choice = json_decode($value, true);
         if (!is_array($choice)
-            || ($choice['stamp'] ?? null) !== $stamp
             || !array_key_exists('until', $choice)
+            || (null !== $choice['until'] && !is_int($choice['until']))
         ) {
-            return false;
+            return null;
         }
-        return null === $choice['until']
-            || (is_int($choice['until']) && $choice['until'] > $now);
+        return ['stamp' => $choice['stamp'] ?? null, 'until' => $choice['until']];
     }
 }

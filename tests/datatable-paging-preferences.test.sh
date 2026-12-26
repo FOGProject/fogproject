@@ -22,10 +22,10 @@ function extract(signature, end) {
   return source.slice(start, finish + end.length);
 }
 
-function init(mode, length, {server, local, tableOptions} = {}) {
+function init(mode, length, {server, local, failed, reset, tableOptions} = {}) {
   const initialized = Symbol('DataTables initialized');
   const settings = {sTableId: 'dataTable'};
-  let saved, restored, initializedOptions;
+  let saved, restored, initializedOptions, copied = false, dropped = false;
   const values = {'#scrollMode': mode, '#pageLength': length};
   const $ = target => ({
     find: () => ({map: () => ({get: () => []})}),
@@ -50,9 +50,18 @@ function init(mode, length, {server, local, tableOptions} = {}) {
     fogOrderKeys: () => [['name', 'desc']], fogColWidthStore: {},
     fogShowKeptDescriptionState: (_, value) => value,
     fogHideDescriptionState: (_, value) => value,
-    fogPrefFetch: (_, callback) => callback(null, server ? JSON.stringify(server) : null),
+    fogPrefFetch: (_, callback) => (failed
+      ? callback({status: 500}, '')
+      : callback(null, server ? JSON.stringify(server) : '')),
     fogPrefStore: (_, value) => { saved = JSON.parse(value); },
-    window: {localStorage: {getItem: () => local ? JSON.stringify(local) : null, setItem() {}}}
+    window: {
+      fogLayoutsReset: reset,
+      localStorage: {
+        getItem: () => local ? JSON.stringify(local) : null,
+        setItem() { copied = true; },
+        removeItem() { dropped = true; }
+      }
+    }
   });
   vm.runInContext(extract('function fogStripVolatileState(state) {', '\n}') + '\n' +
     extract('function fogHostAssetColumns(table, opts) {', '\n}') + '\n' +
@@ -61,6 +70,8 @@ function init(mode, length, {server, local, tableOptions} = {}) {
   return {
     options: initializedOptions,
     restored,
+    dropped,
+    copied: () => copied,
     save(state) {
       initializedOptions.stateSaveCallback(settings, {...state});
       return saved;
@@ -83,7 +94,7 @@ function checkReset(table, expectedLength) {
 }
 
 checkReset(init('paged', '50', {server: saved}), 50);
-checkReset(init('paged', '50', {local: saved}), 50);
+checkReset(init('paged', '50', {local: saved, failed: true}), 50);
 checkReset(init('paged', '50', {server: state}), 50);
 checkReset(init('infinite', '25', {server: saved}), 25);
 
@@ -95,7 +106,17 @@ assert.ok(!paged.options.scroller);
 assert.equal(paged.options.lengthChange, true);
 checkReset(paged, 25);
 assert.equal(init('paged', '25', {server: saved}).restored.length, 10);
-assert.equal(init('paged', '25', {local: saved}).restored.start, 20);
+assert.equal(init('paged', '25', {local: saved, failed: true}).restored.start, 20);
+// #3975: the copy in the browser counts only when the request fails. An empty
+// answer is a reset, and the copy goes too.
+const wasReset = init('paged', '25', {local: saved});
+assert.equal(wasReset.restored, null, 'an empty answer restores nothing');
+assert.equal(wasReset.dropped, true, 'an empty answer removes the copy in the browser');
+assert.equal(init('paged', '25', {local: saved, failed: true}).dropped, false, 'a failed request keeps the copy');
+// After a reset no table stores its layout, in neither place.
+const frozen = init('paged', '25', {reset: true});
+assert.equal(frozen.save(state), undefined);
+assert.equal(frozen.copied(), false);
 assert.equal(init('paged', '-1').options.pageLength, -1);
 assert.equal(init('infinite', '-1').options.pageLength, 50);
 assert.equal(init('infinite', '25', {tableOptions: {scroller: false}}).options.scroller, false);

@@ -22,6 +22,7 @@ use FOG\Items\StorageNode;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\Notices;
+use FOG\Util\SavedPrefs;
 use FOG\Util\VersionLabel;
 
 /**
@@ -587,6 +588,30 @@ class DashboardPage extends FOGPage
                 JSON_INVALID_UTF8_SUBSTITUTE
             )
         );
+    }
+    /**
+     * What FOG remembers for the signed-in user (#3975), as JSON, for the
+     * Preferences dialog.
+     *
+     * @return void
+     */
+    public function savedprefs()
+    {
+        header('Content-type: application/json');
+        try {
+            $code = HTTPResponseCodes::HTTP_SUCCESS;
+            $saved = SavedPrefs::listed(
+                (int)self::$FOGUser->get('id'),
+                self::menuTitles(),
+                time()
+            );
+        } catch (\Throwable $e) {
+            self::logFault('Saved preferences: ' . $e->getMessage());
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $saved = ['error' => _('The saved preferences cannot be read.')];
+        }
+        // One bad byte in a key must not hide the rest.
+        $this->jsonSend($code, json_encode($saved, JSON_INVALID_UTF8_SUBSTITUTE));
     }
     /**
      * Gets the client count active/used/queued

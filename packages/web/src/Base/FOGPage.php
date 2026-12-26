@@ -663,25 +663,14 @@ abstract class FOGPage extends FOGBase
         $this->formAction = $formstr;
     }
     /**
-     * Creates the main menu items.
+     * The entries of the main menu, before the ones that this user may not
+     * open are dropped.
      *
-     * @param array $main      Items to set.
-     * @param array $hookMain  Hook items to set.
-     * @param string $resources Set to the core entries for the Resources
-     *                          section.
-     *
-     * @return string
+     * @return array [the core entries, the plugin entries], each as
+     *               node => [title, icon]
      */
-    public static function buildMainMenuItems(
-        &$main = '',
-        &$hookMain = '',
-        &$resources = ''
-    ) {
-        global $node;
-        global $sub;
-        if (!self::$FOGUser->isValid() || strtolower($node) == 'schema') {
-            return '';
-        }
+    private static function _mainMenuEntries(): array
+    {
         $menu = [
             'home' => [
                 _('Dashboard'),
@@ -919,8 +908,7 @@ abstract class FOGPage extends FOGBase
                 'fas fa-trash-restore'
             ]
         ];
-        $pluginSysOn = (bool)self::getSetting('FOG_PLUGINSYS_ENABLED');
-        if ($pluginSysOn) {
+        if (self::getSetting('FOG_PLUGINSYS_ENABLED')) {
             self::arrayInsertAfter(
                 'client',
                 $menu,
@@ -955,6 +943,47 @@ abstract class FOGPage extends FOGBase
                 'hook_main' => &$hookMenu
             ]
         );
+
+        return [(array)$menu, (array)$hookMenu];
+    }
+    /**
+     * The title the menu gives each page, also a page this user may not open.
+     *
+     * @return array node => title
+     */
+    public static function menuTitles(): array
+    {
+        list($menu, $hookMenu) = self::_mainMenuEntries();
+        $titles = [];
+        foreach ($menu + $hookMenu as $node => $entry) {
+            $title = (string)(((array)$entry)[0] ?? '');
+            if ('' !== $title) {
+                $titles[$node] = $title;
+            }
+        }
+        return $titles;
+    }
+    /**
+     * Creates the main menu items.
+     *
+     * @param array $main      Items to set.
+     * @param array $hookMain  Hook items to set.
+     * @param string $resources Set to the core entries for the Resources
+     *                          section.
+     *
+     * @return string
+     */
+    public static function buildMainMenuItems(
+        &$main = '',
+        &$hookMain = '',
+        &$resources = ''
+    ) {
+        global $node;
+        global $sub;
+        if (!self::$FOGUser->isValid() || strtolower($node) == 'schema') {
+            return '';
+        }
+        list($menu, $hookMenu) = self::_mainMenuEntries();
 
         // Drop main-menu nodes the user lacks view permission for. This is
         // presentation only -- the dispatch gate in FOGPageManager::render()
@@ -994,7 +1023,8 @@ abstract class FOGPage extends FOGBase
         // permission-filtered, so this only ever reveals entries the user may
         // view; the dispatch gate in FOGPageManager::render() remains the
         // enforcement point either way.
-        self::$pluginIsAvailable = $pluginSysOn && count($hookMenu ?: []) > 0;
+        self::$pluginIsAvailable = self::getSetting('FOG_PLUGINSYS_ENABLED')
+            && count($hookMenu ?: []) > 0;
 
         /*
          * NO KNOWN-NODE GUARD HERE. Dispatch owns the unknown-node case --

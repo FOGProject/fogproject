@@ -283,6 +283,9 @@ const TABLE = [
     // settings, the hooks and the user, so no RULES ancestry rule places it.
     // Util: it holds no entity and no page.
     'Notices' => 'Util',
+    // What the Preferences dialog lists (#3975). Placed as Notices is: it
+    // extends FOGBase only for the dates of the viewer.
+    'SavedPrefs' => 'Util',
     // An entity in everything but its parent -- it has a table, an id and a
     // manager, it just does not extend FOGController.
     'MACAddress' => 'Items',
