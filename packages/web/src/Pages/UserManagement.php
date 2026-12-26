@@ -1243,7 +1243,7 @@ class UserManagement extends FOGPage
             );
         }
 
-        echo '<div class="card mt-3">';
+        echo '<div class="card">';
         echo '<div class="card-header">' . _('Bearer API Tokens') . '</div>';
         echo '<div class="card-body">';
         echo $body;
@@ -1513,7 +1513,7 @@ class UserManagement extends FOGPage
             );
         }
 
-        echo '<div class="card mt-3">';
+        echo '<div class="card">';
         echo '<div class="card-header">' . _('OAuth Clients') . '</div>';
         echo '<div class="card-body">';
         echo $body;
