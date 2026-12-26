@@ -155,7 +155,7 @@ rm "$WORK/sshd-fails"
 sshdOK; printf '%s\n' "$good" >"$auth"
 cp "$WORK/sshbin/sshd" "$WORK/sshd-stub"
 sshdRunDir="$WORK/run-sshd"
-printf '#!/bin/bash\n[[ -d "%s" ]] || { echo "Missing privilege separation directory: %s" >&2; exit 255; }\ncat "%s"\n' \
+printf '#!/bin/bash\n[[ -d "%s" ]] || { echo "Missing privilege separation directory: %s"$'"'\\r'"' >&2; exit 255; }\ncat "%s"\n' \
     "$sshdRunDir" "$sshdRunDir" "$WORK/sshd-T" >"$WORK/sshbin/sshd"
 quiet "the folder of ssh is missing: no warning"
 is "$(cat "$auth") $(stat -c %a "$sshdRunDir")" "$good 755" "the line stays, and the folder is made"

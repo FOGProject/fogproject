@@ -10393,7 +10393,7 @@ _authorizePoolReadKey() {
         # On Debian and Ubuntu this folder is made when ssh starts, and sshd
         # does not tell its settings without it. With ssh.socket, ssh starts
         # at the first sign-in after a boot.
-        if "$sshd" -T 2>&1 | grep -xF "Missing privilege separation directory: $run" >/dev/null; then
+        if [[ $("$sshd" -T 2>&1) == *"Missing privilege separation directory: $run"* ]]; then
             mkdir -m 0755 "$run" >>$error_log 2>&1
         fi
         cfg=$("$sshd" -T -C "user=${SVC_user},host=localhost,addr=${ipaddress:-127.0.0.1}" 2>>$error_log) || cfg=""

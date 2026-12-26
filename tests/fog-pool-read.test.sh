@@ -130,7 +130,7 @@ is "$(fact 1 mount)" 'UUID="u-1" TARGET="/x" FSTYPE="ext4"' "the mount"
 is "$(fact 1 owned) $(fact 1 writable) $(fact 1 dev) $(fact 1 marks)" "yes yes yes yes" "owner, write access, dev and marks"
 is "$(fact 1 etab)" "$enc *(ro,fsid=2)"$'\n'"$enc/dev *(rw,fsid=3)" "the exports of the folder and of its dev only"
 is "$(fact 2 owned) $(fact 2 dev) $(fact 2 marks) [$(fact 2 etab)]" "yes no no []" "a dev that is a link does not count"
-is "[$(fact 3 realpath)] [$(fact 3 size)] $(fact 3 owned) $(fact 3 writable)" "[] [] no no" "a missing folder"
+is "[$(fact 3 realpath)] [$(fact 3 mount)] [$(fact 3 size)] $(fact 3 owned) $(fact 3 writable)" "[] [] [] no no" "a missing folder"
 missing=$(awk -F'\t' '$1 == 3 { $1 = ""; print }' <<<"$out")
 touch "$WORK/file"
 facts <<<"$WORK/file"

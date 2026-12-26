@@ -73,6 +73,8 @@ list of allowed folders, because it does not know a pool that is about to be add
   depends on the shell: bash 5 on Fedora ignored `BASH_ENV` in a test.
 - **A `ForceCommand` that an administrator adds later** wins until the installer
   runs again.
+- **A `ForceCommand` under a `Match` for other addresses** is not found: the
+  installer asks `sshd -T` with the address of the node itself.
 - **The storage account can edit its own `authorized_keys`.** Who can do that has a
   shell as the account already.
 - **Many requests for different folders of one dead disk** leave one blocked process
