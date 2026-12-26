@@ -462,7 +462,8 @@ $world = static function () use ($rows) {
     ];
 };
 foreach ([
-    'an active deploy' => [1, 1, 'DO 0','Host is already a member of an active task'],
+    // The start of it: the rest names the task, which capture-one-per-image pins.
+    'an active deploy' => [1, 1, 'DO 0', 'This host already has an active task'],
     'a disabled image' => [1, 0, "UPDATE images SET imageEnabled = '0'", 'Image is not enabled'],
     'a task the database refuses' => [2, 1, $refusal('tasks'), 'Failed to create task'],
 ] as $name => list($hostID, $active, $break, $message)) {
@@ -475,7 +476,10 @@ foreach ([
     $pdo->exec($break);
     $before = $world();
     $error = mcEndsTask(1);
-    $t->check("$name: the request fails" . $say($error), $message === $error);
+    $t->check(
+        "$name: the request fails" . $say($error),
+        'an active deploy' === $name ? 0 === strpos($error, $message) : $message === $error
+    );
     $t->check("$name: nothing is canceled", $before === $world());
 }
 

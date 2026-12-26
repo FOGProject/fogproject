@@ -2614,6 +2614,38 @@ class Host extends FOGController
             && (int)$StorageNode->get('maxClients') >= 1;
     }
     /**
+     * The refusal of a new task for a host that has one, naming the task in
+     * the way (#4015).
+     *
+     * Plain text: it reaches the web page, iPXE, the API and the logs.
+     *
+     * @param Task $Task the active task
+     *
+     * @return string
+     */
+    public static function activeTaskMessage($Task): string
+    {
+        try {
+            $type = trim((string)$Task->getTaskType()->get('name'));
+            $state = trim((string)$Task->getTaskState()->get('name'));
+            $created = (string)$Task->get('createdTime');
+            if ('' !== $type && '' !== $state && self::validDate($created)) {
+                return sprintf(
+                    /* translators: 1: task type, 2: task state, 3: date and time */
+                    _('This host already has an active task: %1$s (%2$s), created %3$s. Wait for it to end, or cancel it under Tasks, Active Tasks.'),
+                    $type,
+                    $state,
+                    // A TIMESTAMP column, shown as the task list shows it.
+                    self::toDisplayStored($created, false)
+                        ->format(self::displayFormat('datetime'))
+                );
+            }
+        } catch (\Throwable $e) {
+            // An error about the text must not replace the refusal.
+        }
+        return _('This host already has an active task. Wait for it to end, or cancel it under Tasks, Active Tasks.');
+    }
+    /**
      * Creates tasking for the host based on the type
      *
      * @param object $TaskType        the task type, as
@@ -2826,7 +2858,7 @@ class Host extends FOGController
             }
             // Block only if the host is already in an imaging task.
             if ($Task->isValid() && $TaskType->isImagingTask) {
-                throw new DeployRefused(_('Host is already a member of an active task'));
+                throw new DeployRefused(self::activeTaskMessage($Task));
             }
 
             // Snapin Tasking
@@ -2990,7 +3022,7 @@ class Host extends FOGController
                 // Two captures of one image write one folder. Refuse before
                 // anything is written, so the refusal changes nothing. The
                 // host's own capture task is not a conflict: re-tasking the
-                // same host stays "already a member of an active task".
+                // same host stays "already has an active task".
                 if ($isCapture) {
                     $Image->assertCapturable();
                     ImageSource::assertNoOtherCapture(
