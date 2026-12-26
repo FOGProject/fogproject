@@ -10030,3 +10030,29 @@ $.groupMemberCount = function(element, count, groupId, suffix, filter) {
   new MutationObserver(queue).observe(document.documentElement, {childList: true, subtree: true});
   queue();
 })();
+
+// A phone lays its keyboard over the page: the window, and with it the bottom
+// edge that a sticky row pins to, keeps its height behind the keyboard. Only
+// visualViewport shrinks, and it moves down inside the window as the page
+// scrolls. --fog-keyboard is the height still covered below it; the "Sticky
+// card actions" CSS raises the rows by it (#3940).
+(function() {
+  var vv = window.visualViewport;
+  if (!vv) {
+    return;
+  }
+  var last = 0;
+  function update() {
+    var covered = window.innerHeight - vv.height;
+    // Not a pinch zoom, and not the few pixels of a horizontal scroll bar.
+    var gap = Math.abs(vv.scale - 1) < 0.01 && covered > 40
+      ? Math.max(0, Math.round(covered - vv.offsetTop))
+      : 0;
+    if (gap !== last) {
+      last = gap;
+      document.documentElement.style.setProperty('--fog-keyboard', gap + 'px');
+    }
+  }
+  vv.addEventListener('resize', update);
+  vv.addEventListener('scroll', update);
+})();
