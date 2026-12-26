@@ -9312,10 +9312,24 @@ _skipStoragePoolLine() {
         folder) why='its folder or its dev folder is missing, is a symbolic link, is on another disk or is closed to the web server. Correct the folder' ;;
         uuid) why='no filesystem UUID is on record for its disk. Remove the pool, add it again' ;;
         mount) why='its disk is not mounted. Mount it' ;;
+        name) why='the name of its storage node does not resolve, so FOG cannot tell if it is this machine. Correct the name or DNS' ;;
         *) return 1 ;;
     esac
     _storagePoolPlanLineValid "$id" "$path" || return 1
+    # Any node whose name does not resolve. Only a pool that this machine has
+    # exported is worth a warning, and keeps its IDs.
+    [[ $code != name ]] || _storagePoolHasExportID "$path" || return 0
     _skipStoragePool "$id" "$path" "$why"
+}
+# True when the previous pool exports file of the installer has the root $1, as
+# an export or as a reservation.
+_storagePoolHasExportID() {
+    local file exports="${nfsfogexports%.exports}-pools.exports"
+    for file in "$exports" "$exports.inactive"; do
+        _installerOwnsPoolExports "$file" || continue
+        root="${1// /\\040}" awk '{ sub(/^# Reserved: /, "") } $1 == ENVIRON["root"] { found = 1 } END { exit !found }' "$file" && return 0
+    done
+    return 1
 }
 # Render extra pools separately from the legacy export pair. Keep the IDs in
 # the previous managed file and reserve IDs named by the administrator. A pool

@@ -511,12 +511,13 @@ readFogPaths() {
             backup) DENIED+=("${path%/}/fogDBbackups"); BACKUP_DIR="$path" ;;
         esac
     done <<< "$roots"
-    # The additional image pools, from the file that the installer writes.
+    # The additional image pools, from the file that the installer writes. A
+    # pool that was skipped, for example with a dead disk, is a comment there.
     local pools="${NFS_SHARES%/*}/fog-pools.exports"
     while IFS= read -r path; do
         STORE_ROOTS+=("$path")
     done < <(cat "$pools" "$pools.inactive" 2>/dev/null |
-        awk '/^\// { p = $1; gsub(/\\040/, " ", p); if (p !~ /\/dev$/) print p }')
+        awk '{ sub(/^# Reserved: /, "") } /^\// { p = $1; gsub(/\\040/, " ", p); if (p !~ /\/dev$/) print p }')
 }
 
 # The files of a captured image, as FOS writes them.

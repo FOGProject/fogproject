@@ -553,6 +553,21 @@ onlyGood 'no UUID' "Storage pool ${B// /\\ } is not exported: no filesystem UUID
 poolStep "skip"$'\t'"6"$'\t'"path"$'\t'$'\n'"7"$'\t'"$G"
 onlyGood 'a path that the installer does not accept' "Storage pool with ID 6 is not exported: its path has characters that the installer does not accept. Correct the path and $rest"
 
+# The name of the storage node does not resolve in this run.
+noName="skip"$'\t'"6"$'\t'"name"$'\t'"$B"$'\n'"7"$'\t'"$G"
+why="Storage pool ${B// /\\ } is not exported: the name of its storage node does not resolve, so FOG cannot tell if it is this machine. Correct the name or DNS and $rest"
+poolStep "$noName"
+onlyGood 'a name that does not resolve' "$why"
+poolStep "$noName"
+is "$(cat "$T/screen")" "Warning: $why" 'the name still does not resolve: the warning comes again'
+mkdir -p "$T/other/dev"
+poolStep "$noName"$'\n'"8"$'\t'"$T/other"
+is "$(grep "^$T/other" "$POOLS" | grep -o 'fsid=[0-9]*' | tr '\n' ' ')" 'fsid=6 fsid=7 ' 'a new pool does not get the IDs of the pool with the name'
+poolStep "6"$'\t'"$B"$'\n'"7"$'\t'"$G"
+is "$(grep "^${B// /\\\\040}" "$POOLS" | grep -o 'fsid=[0-9]*' | tr '\n' ' ')" 'fsid=2 fsid=3 ' 'the name resolves again: the pool has its old IDs'
+poolStep "skip"$'\t'"9"$'\t'"name"$'\t'"/pool of another node"$'\n'"6"$'\t'"$B"$'\n'"7"$'\t'"$G"
+is "$(cat "$T/screen")$(grep Reserved "$POOLS")" '' 'a pool that this machine never exported: no warning and no reservation'
+
 # A disk that went read-only after the earlier run made the markers. Only root
 # can mount one, so the touch of the shell child answers as on such a disk.
 poolServer read-only

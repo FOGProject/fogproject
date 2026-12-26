@@ -54,8 +54,8 @@ use FOG\Util\StoragePaths;
 // each line again:
 //   <id><TAB><path>                      a pool that is ready
 //   skip<TAB><id><TAB><code><TAB><path>  one that is not. The code is path,
-//                                        folder, uuid or mount. The path is
-//                                        empty for the code path.
+//                                        folder, uuid, mount or name. The path
+//                                        is empty for the code path.
 //
 // --pass=- takes the password from stdin (all of it, trimmed) instead of the
 // argument list.
@@ -451,12 +451,13 @@ if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
             $paths = [];
             $skips = [];
             $manual = ($stripped['mode'] ?? '') === 'manual';
-            foreach (StoragePaths::installerPools($ip) as $pool) {
+            foreach (StoragePaths::installerPools($ip, true) as $pool) {
                 $id = (int)$pool['snpID'];
                 $path = rtrim($pool['snpPath'], '/');
                 if ($path === rtrim($pool['ngmRootPath'], '/')) {
                     continue;
                 }
+                $isUnknown = !empty($pool['unknown']);
                 // The same rule as _storagePoolPlanLineValid() in the
                 // installer. A path that fails it is never printed: a line
                 // break in it would make a second line, and root would
@@ -464,7 +465,17 @@ if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
                 if (!preg_match('~^/(?:[A-Za-z0-9._ -]+/)*[A-Za-z0-9._ -]+$~D', $path)
                     || array_intersect(['.', '..'], explode('/', $path))
                 ) {
-                    printf("skip\t%d\tpath\t\n", $id);
+                    if (!$isUnknown) {
+                        printf("skip\t%d\tpath\t\n", $id);
+                    }
+                    continue;
+                }
+                // Mostly the pool of another node. The installer drops the
+                // line unless it exported this folder before.
+                if ($isUnknown) {
+                    if (!$manual) {
+                        $skips[$path] = $skips[$path] ?? [$id, 'name'];
+                    }
                     continue;
                 }
                 if (!$manual) {

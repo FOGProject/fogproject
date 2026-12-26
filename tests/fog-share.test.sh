@@ -84,6 +84,13 @@ mkdir "$S/backups/fog_web_1.8.BACKUP"
 refused "holds the backups" add smb media "$S/backups/fog_web_1.8.BACKUP" --guest
 refused "image store" add smb media "$S/images" --guest
 refused "image store" add smb media "$S/pool" --guest
+# Its disk is dead: the installer wrote a comment for it, and its marker is gone.
+pools="$S/etc/exports.d/fog-pools.exports"
+mv "$S/pool" "$S/pool.disk" && mkdir "$S/pool"
+cp "$pools" "$S/pools.old"
+printf '# pools\n# Reserved: %s fsid=2\n# Reserved: %s/dev fsid=3\n' "$S/pool" "$S/pool" > "$pools"
+refused "image store" add smb media "$S/pool" --guest
+rmdir "$S/pool" && mv "$S/pool.disk" "$S/pool" && mv "$S/pools.old" "$pools"
 for p in dev dev/x dev-https postdownloadscripts Dev; do
     refused "FOG works with in the image store" add smb media "$S/images/$p" --guest
 done

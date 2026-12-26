@@ -120,6 +120,9 @@ $pdo->exec(
 );
 $t->check('a record by name with the address of the machine is listed, one that nobody can tell is not',
     ['/legacy/images/', '/p90'] === array_column(StoragePaths::installerPools('192.0.2.10'), 'snpPath'));
+$t->check('the one that nobody can tell is marked as unknown when the caller asks for it',
+    ['/legacy/images/' => false, '/p90' => false, '/p91' => true]
+        === array_column(StoragePaths::installerPools('192.0.2.10', true), 'unknown', 'snpPath'));
 $t->check('a record with the host name of the machine is listed',
     ['/p94'] === array_column(StoragePaths::installerPools('127.0.0.1'), 'snpPath'));
 $pdo->exec('RENAME TABLE nodeAddresses TO nodeAddressesGone');

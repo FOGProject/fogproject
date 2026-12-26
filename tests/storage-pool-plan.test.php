@@ -248,6 +248,17 @@ check('auto: a trailing slash is dropped from the listed root', null === $err &&
 [$out, $err] = runPlan([poolRow(7, $good)], 'auto', '192.0.2.9');
 check('auto: an address this machine does not hold is refused', null !== $err && '' === $out && false !== strpos($err, 'not local'));
 
+// A record whose name does not resolve: the installer decides if it matters.
+$unknown = ['unknown' => true];
+[$out, $err] = runPlan([poolRow(8, $real) + $unknown, poolRow(7, $good)], 'auto');
+check('auto: a pool of a node with an unknown name is a skip line', null === $err && "skip\t8\tname\t$real\n7\t$good\n" === $out);
+[$out, $err] = runPlan([poolRow(8, $good) + $unknown, poolRow(7, $good)], 'auto');
+check('auto: not when another record of this machine exports the folder', null === $err && "7\t$good\n" === $out);
+[$out, $err] = runPlan([poolRow(8, "/a\n5\t/etc") + $unknown, poolRow(7, $good)], 'auto');
+check('auto: a bad path of such a record is never printed', null === $err && "7\t$good\n" === $out);
+[$out, $err] = runPlan([poolRow(8, $real) + $unknown, poolRow(7, $good)], 'manual');
+check('manual: such a pool is left out', null === $err && "7\t$good\n" === $out);
+
 // One pool that is not ready, before and after one that is. Each reason has
 // its code, and the good pool keeps its line.
 $notReady = [
