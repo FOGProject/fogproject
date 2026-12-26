@@ -164,6 +164,9 @@ if ($sqlite) {
     $manifest = require $repo . '/packages/web/commons/schema-expected.php';
     $pdo->exec(portableCreate($pdo, $manifest['tables']['imageDeploySources']['create']));
 }
+// Archive placement comes from the named historical-pool migration.
+$pdo->exec('ALTER TABLE `imageArchive` ADD COLUMN `iaPathID` int DEFAULT NULL');
+
 // The node rows, as far as nodeIDsWithPath() reads them: the id and the
 // ftppath. Portable SQL, on both drivers.
 $pdo->exec(
@@ -173,8 +176,8 @@ $pdo->exec(
 );
 
 $pdo->exec(
-    'CREATE TABLE `storageNodePaths` (`snpNodeID` int NOT NULL, `snpPath` varchar(255) NOT NULL,'
-    . ' `snpFtpPath` varchar(255) NOT NULL)'
+    'CREATE TABLE `storageNodePaths` (`snpID` int DEFAULT NULL, `snpNodeID` int NOT NULL,'
+    . ' `snpPath` varchar(255) NOT NULL, `snpFtpPath` varchar(255) NOT NULL, `snpEnabled` int NOT NULL DEFAULT 1)'
 );
 
 // Recently Deleted, as far as binnedKeep() reads it (#3158): the type and the

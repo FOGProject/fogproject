@@ -1164,8 +1164,8 @@ class ImageArchiveManager extends FOGManagerController
         self::$DB->link()->prepare(
             "UPDATE `imageArchive` SET `iaState` = 'broken'"
             . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaState` = 'archived'"
-            . ' AND (? IS NULL OR `iaNodeID` = ?) AND `iaPathID` <=> ?'
-        )->execute([(int)$imageID, (int)$generation, $nodeID, $nodeID, $poolID]);
+            . ' AND (? IS NULL OR `iaNodeID` = ?) AND (`iaPathID` = ? OR (`iaPathID` IS NULL AND ? IS NULL))'
+        )->execute([(int)$imageID, (int)$generation, $nodeID, $nodeID, $poolID, $poolID]);
     }
     /**
      * Marks the unprotected archived generations of an image beyond the
@@ -1311,10 +1311,11 @@ class ImageArchiveManager extends FOGManagerController
     {
         $st = self::$DB->link()->prepare(
             "UPDATE `imageArchive` SET `iaNodeID` = ?, `iaPathID` = ?"
-            . " WHERE `iaID` = ? AND `iaNodeID` = ? AND `iaState` = 'pending' AND `iaPathID` <=> ?"
+            . " WHERE `iaID` = ? AND `iaNodeID` = ? AND `iaState` = 'pending'"
+            . ' AND (`iaPathID` = ? OR (`iaPathID` IS NULL AND ? IS NULL))'
             . ' AND (? IS NULL OR EXISTS (SELECT 1 FROM `storageNodePaths` WHERE `snpID` = ? AND `snpNodeID` = ?))'
         );
-        $st->execute([(int)$to, $toPool, (int)$id, (int)$from, $fromPool, $toPool, $toPool, (int)$to]);
+        $st->execute([(int)$to, $toPool, (int)$id, (int)$from, $fromPool, $fromPool, $toPool, $toPool, (int)$to]);
         return $st->rowCount() > 0;
     }
     /**

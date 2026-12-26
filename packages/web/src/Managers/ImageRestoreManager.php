@@ -116,7 +116,9 @@ class ImageRestoreManager extends FOGManagerController
             . ' WHERE `irID` = ? AND `irState` = ?'
             . self::restoreStoreWhere()
         );
-        $st->execute([(string)$to, mb_substr((string)$message, 0, 255), (int)$id, (string)$from, $nodeID, $nodeID, $poolID]);
+        $st->execute([
+            (string)$to, mb_substr((string)$message, 0, 255), (int)$id, (string)$from, $nodeID, $nodeID, $poolID, $poolID
+        ]);
         return $st->rowCount() > 0;
     }
     /**
@@ -133,7 +135,7 @@ class ImageRestoreManager extends FOGManagerController
             "UPDATE `imageRestore` SET `irState` = 'failed', `irMessage` = ?"
             . ' WHERE `irID` = ? AND `irState` IN (' . self::openStatesSql() . ')'
             . self::restoreStoreWhere()
-        )->execute([mb_substr((string)$message, 0, 255), (int)$id, $nodeID, $nodeID, $poolID]);
+        )->execute([mb_substr((string)$message, 0, 255), (int)$id, $nodeID, $nodeID, $poolID, $poolID]);
     }
 
     /**
@@ -145,7 +147,8 @@ class ImageRestoreManager extends FOGManagerController
     {
         return ' AND EXISTS (SELECT 1 FROM `imageArchive` a WHERE a.`iaImageID` = `irSourceImageID`'
             . ' AND a.`iaGeneration` = `irGeneration` AND (? IS NULL OR a.`iaNodeID` = ?)'
-            . ' AND a.`iaPathID` <=> ? AND (a.`iaPathID` IS NULL OR EXISTS (SELECT 1 FROM `storageNodePaths` p'
+            . ' AND (a.`iaPathID` = ? OR (a.`iaPathID` IS NULL AND ? IS NULL))'
+            . ' AND (a.`iaPathID` IS NULL OR EXISTS (SELECT 1 FROM `storageNodePaths` p'
             . ' WHERE p.`snpID` = a.`iaPathID` AND p.`snpNodeID` = a.`iaNodeID` AND p.`snpEnabled` = 1)))';
     }
     /**
