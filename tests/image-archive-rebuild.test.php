@@ -61,6 +61,7 @@ if (0 === strpos($dsn, 'sqlite:') || !extension_loaded('pdo_mysql')) {
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/directory-db-connect.php';
+require_once __DIR__ . '/lib/findmnt-stub.php';
 
 $repo = dirname(__DIR__);
 $classFile = $repo . '/packages/web/src/Util/ImageChunker.php';
@@ -136,6 +137,9 @@ eval(
     . "use FOG\\Managers\\ImageRestoreManager;\n"
     . "use FOG\\Util\\ImageArchiveStore;\n"
     . "use FOG\\Util\\ImageChunker;\n"
+    . "use FOG\\Util\\StoragePaths;\n"
+    . "use FOG\\Service\\ApiArchiveWrites;\n"
+    . "use FOG\\Db\\PDODB;\n"
     . "class Svc {\n"
     . "    public \$chunkIndexProc = null;\n"
     . "    public \$chunkIndexFailed = [];\n"
@@ -149,6 +153,7 @@ eval(
     . "    public static function auditBaseline(...\$row) {}\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$placeStarts = [];\n"
+    . "    public \$poolWaits = [];\n"
     . "    public function waitDbReady() {}\n"
     . "    protected function releaseDbWhileIdle() {}\n"
     . "    public \$_archiveLast = '';\n"
@@ -202,6 +207,8 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_takeOverManagedArchives') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_takeOverWaitingCopy') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveJudge') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLogKept') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveHeld') . "\n"
@@ -211,8 +218,11 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreFollow') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_managedRestores') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreFail') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_restoreRefused') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_poolWaits') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreExpected') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreLog') . "\n"
@@ -893,6 +903,27 @@ $t->check(
     'free space: exactly size + margin is enough: the rebuild completes, got ' . json_encode($res),
     true === $ok && null !== $res && true === $res['ok'] && $g[61] === arbReadTree($restoreDir . '/9202')
 );
+$poolStore = new ImageArchiveStore($root, $serverDir);
+$t->check(
+    'a legacy rebuild result cannot place a managed restore',
+    !$poolStore->place(9202, 'pool_restore_61', 201)
+        && !file_exists($root . '/pool_restore_61')
+);
+$t->check(
+    'a managed rebuild result can only be read on its recorded pool',
+    $poolStore->restore(7, 61, 9205, $expected61, 201)
+        && null === ImageArchiveStore::readRestoreResult($root, $serverDir, 9205)
+        && null === ImageArchiveStore::readRestoreResult($root, $serverDir, 9205, 202)
+        && true === (ImageArchiveStore::readRestoreResult($root, $serverDir, 9205, 201)['ok'] ?? false)
+);
+$t->check(
+    'placement preserves the pool identity alongside the placed file list',
+    $poolStore->place(9205, 'pool_restore_61', 201)
+        && null === ImageArchiveStore::readRestoreResult($root, $serverDir, 9205, 202)
+        && $expected61 === (ImageArchiveStore::readRestoreResult($root, $serverDir, 9205, 201)['placed'] ?? null)
+);
+arbRmTree($root . '/pool_restore_61');
+@unlink($restoreDir . '/9205.result.json');
 list($ok, $res) = $tryRoom(9203, false);
 $t->check(
     'free space: a free space that cannot be read refuses the restore, got ' . json_encode($res),
@@ -1630,6 +1661,225 @@ $t->check('orphan index: sweep() with the parent gone deletes no index', 0 === $
 $t->check('orphan index: the same sweep with a live parent deletes the stale index', 1 === (new ImageChunker($root, function ($line) {
 }))->sweep());
 @rmdir($root . '/imgidx');
+
+// ---------------------------------------------------------------------------
+// 6f. Restores of generations that are in a storage pool (#3128).
+// ---------------------------------------------------------------------------
+$poolUuid = findmntStub($stubs);
+$addPool = static function (int $id, string $dir) use ($pdo, $poolUuid): void {
+    $pdo->prepare(
+        'INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`, `snpEnabled`, `snpFilesystemUUID`)'
+        . ' VALUES (?, 3, ?, ?, 1, ?)'
+    )->execute([$id, $dir, $dir, $poolUuid]);
+};
+$pools = [201 => $work . '/pool-a', 202 => $work . '/pool-b'];
+foreach ($pools as $id => $dir) {
+    mkdir($dir);
+    touch($dir . '/.mntcheck');
+    $addPool($id, $dir);
+}
+// The ingest pass has no pool work yet, so the real child archives here.
+$poolGen = function (int $poolID, int $gen) use (&$g, $mk, $pools, $pdo, $script, $classFile, $serverDir): void {
+    $g[$gen] = $mk('g' . $gen);
+    $pending = '.chunks/fog-arbA/pending/img7.gen' . $gen;
+    arbPutFiles($pools[$poolID] . '/' . $pending, $g[$gen]);
+    arbRun($script, [$classFile, $pools[$poolID], 'archive-ingest', $serverDir, 'arbA', $pending, '7', (string)$gen]);
+    $id = arbAddRow($pdo, 7, $gen, 3, 'archived', '');
+    $pdo->exec("UPDATE `imageArchive` SET `iaPathID` = $poolID WHERE `iaID` = $id");
+    $ins = $pdo->prepare(
+        'INSERT INTO `imageManifestFiles` (`imfImageID`, `imfGeneration`, `imfPath`, `imfSize`, `imfSha256`, `imfCreatedAt`)'
+        . " VALUES (7, ?, ?, ?, ?, '2030-01-01 10:00:00')"
+    );
+    foreach ($g[$gen] as $rel => $data) {
+        $ins->execute([$gen, (string)$rel, strlen($data), hash('sha256', $data)]);
+    }
+};
+$placement = static function (int $imageID) use ($pdo): ?int {
+    $id = $pdo->query("SELECT `ionPathID` FROM `imageOnNode` WHERE `ionImageID` = $imageID AND `ionNodeID` = 3")->fetchColumn();
+    return false === $id ? null : (int)$id;
+};
+/**
+ * Drives a restore; returns the placement of the new image while the restore
+ * is `placing`: a pool ID, null for no row, false when it was never seen.
+ */
+$drivePlacing = function (array $r) use ($drive, $placement, $pdo) {
+    $seen = false;
+    $drive($r['restoreID'], 8, static function () use (&$seen, $r, $placement, $pdo) {
+        if (false === $seen && 'placing' === (arbRestoreRow($pdo, $r['restoreID'])[0] ?? '')) {
+            $seen = $placement($r['imageID']);
+        }
+    });
+    return $seen;
+};
+$waits = static function (string $dir): array {
+    return array_values(array_filter(\FOGTestRebuild\Svc::$log, static function ($l) use ($dir) {
+        return false !== strpos((string)$l, 'Restores from the pool ' . $dir);
+    }));
+};
+
+$poolGen(201, 40);
+list($rc) = arbRun($script, [$classFile, $pools[201], 'archive-sweep', $serverDir, 'arbA', '--keep', '7/40', '--delete-pending']);
+$t->check('pool: the real child archives and sweeps in the pool', 0 === $rc && is_file($pools[201] . '/.chunks/fog-arbA/stats.json'));
+$r = $request(40);
+$seen = $drivePlacing($r);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check('pool: a restore runs from queued to done, got ' . json_encode($row),
+    ['done', 'manifest', ''] === array_slice($row, 0, 3) && 1 === arbImageEnabled($pdo, $r['imageID']));
+$t->check('pool: the files are in the recorded pool only',
+    $g[40] === arbReadTree($pools[201] . '/img7_gen40') && !file_exists($root . '/img7_gen40'));
+$t->check('pool: the new image has its pool before the restore is done, got ' . json_encode($seen), 201 === $seen);
+$t->check('pool: the statistics of the pool are its own row',
+    1 === (int)$pdo->query('SELECT COUNT(*) FROM `imageArchiveStats` WHERE `iasNodeID` = 3 AND `iasStoreID` = 201')->fetchColumn());
+
+// A pool that is off or not there: the restore waits, and says so once.
+$poolGen(201, 51);
+$pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0 WHERE `snpID` = 201');
+$r = $request(51);
+$drive($r['restoreID'], 3);
+$t->check('pool: with a disabled pool the restore waits and the log says why once, got ' . json_encode($waits($pools[201])),
+    'queued' === arbRestoreRow($pdo, $r['restoreID'])[0] && 1 === count($waits($pools[201])));
+$pdo->exec("UPDATE `storageNodePaths` SET `snpEnabled` = 1, `snpFilesystemUUID` = 'abcd-9999' WHERE `snpID` = 201");
+$drive($r['restoreID'], 3);
+$t->check('pool: another reason (another filesystem) is logged once too, got ' . json_encode($waits($pools[201])),
+    'queued' === arbRestoreRow($pdo, $r['restoreID'])[0] && 2 === count($waits($pools[201])));
+$pdo->exec("UPDATE `storageNodePaths` SET `snpFilesystemUUID` = '$poolUuid' WHERE `snpID` = 201");
+$drive($r['restoreID']);
+$t->check('pool: the restore that waited runs to its end when the pool is back',
+    'done' === arbRestoreRow($pdo, $r['restoreID'])[0] && $g[51] === arbReadTree($pools[201] . '/img7_gen51'));
+
+// The pool goes away between the look of the pass and the last write.
+$poolGen(201, 48);
+$r = $request(48);
+$drive($r['restoreID'], 2);
+$states = [arbRestoreRow($pdo, $r['restoreID'])[0]];
+$settle = new \ReflectionMethod($svc, '_restoreSettle');
+if (PHP_VERSION_ID < 80100) {
+    $settle->setAccessible(true);
+}
+$pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0 WHERE `snpID` = 201');
+$settle->invoke($svc, $pools[201], $serverDir, [3], 201);
+$states[] = arbRestoreRow($pdo, $r['restoreID'])[0];
+$t->check('pool: a pool that is disabled at the last write leaves the restore as it is',
+    ['placing', 'placing'] === $states && 0 === arbImageEnabled($pdo, $r['imageID']));
+$pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 1 WHERE `snpID` = 201');
+$drive($r['restoreID']);
+$t->check('pool: and it ends when the pool is back', 'done' === arbRestoreRow($pdo, $r['restoreID'])[0]);
+
+// The database ends the last write to break a deadlock (1213).
+$poolGen(201, 57);
+$r = $request(57);
+$drive($r['restoreID'], 2);
+$pdo->exec(
+    "CREATE TRIGGER `arb_deadlock` BEFORE UPDATE ON `images` FOR EACH ROW BEGIN IF NEW.`imageID` = {$r['imageID']}"
+    . " THEN SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'arb deadlock'; END IF; END"
+);
+$states = [arbRestoreRow($pdo, $r['restoreID'])[0]];
+$drive($r['restoreID'], 1);
+$states[] = arbRestoreRow($pdo, $r['restoreID'])[0];
+$states[] = arbImageEnabled($pdo, $r['imageID']);
+$pdo->exec('DROP TRIGGER `arb_deadlock`');
+$drive($r['restoreID'], 1);
+$states[] = arbRestoreRow($pdo, $r['restoreID'])[0];
+$states[] = arbImageEnabled($pdo, $r['imageID']);
+$t->check('pool: a deadlock at the last write leaves the restore as it is, and the next pass ends it, got ' . json_encode($states),
+    ['placing', 'placing', 0, 'done', 1] === $states
+        && 1 === preg_match('/wait: (.*arb deadlock|refused)$/', (string)(array_slice($waits($pools[201]), -1)[0] ?? '')));
+// The same fault still ends a restore from the node's own folder.
+$g[58] = $mk('g58');
+$archiveGen(58, $g[58], true);
+$r = $request(58);
+$drive($r['restoreID'], 2);
+$pdo->exec(
+    "CREATE TRIGGER `arb_deadlock` BEFORE UPDATE ON `images` FOR EACH ROW BEGIN IF NEW.`imageID` = {$r['imageID']}"
+    . " THEN SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'arb deadlock'; END IF; END"
+);
+$drive($r['restoreID'], 1);
+$pdo->exec('DROP TRIGGER `arb_deadlock`');
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check("own folder: a deadlock at the last write ends the restore, as before, got " . json_encode($row),
+    ['failed', 'The database refused the result'] === [$row[0], $row[2]]);
+
+// A reason that does not go away ends the restore, with the reason.
+$other = 'The restored image has a different storage placement';
+$poolGen(201, 52);
+$r = $request(52);
+$pdo->exec("INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES ({$r['imageID']}, 3, 202)");
+$drive($r['restoreID']);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check('pool: another placement of the new image ends the restore before a file is placed, got ' . json_encode($row),
+    ['failed', $other] === [$row[0], $row[2]] && 202 === $placement($r['imageID'])
+        && !file_exists($pools[201] . '/img7_gen52') && 0 === arbImageEnabled($pdo, $r['imageID']));
+$poolGen(201, 53);
+$r = $request(53);
+$drive($r['restoreID'], 2);
+$pdo->exec("REPLACE INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES ({$r['imageID']}, 3, 202)");
+$drive($r['restoreID'], 3);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check('pool: a final refusal of the last write ends the restore with its reason, got ' . json_encode($row),
+    ['failed', $other] === [$row[0], $row[2]] && 0 === arbImageEnabled($pdo, $r['imageID']));
+
+// A database fault in one pool: the other pool and the own folder go on.
+$poolGen(201, 54);
+$poolGen(202, 55);
+$bad = $request(54);
+$r = $request(55);
+$pdo->exec(
+    "CREATE TRIGGER `arb_fault` BEFORE UPDATE ON `imageRestore` FOR EACH ROW BEGIN IF NEW.`irID` = {$bad['restoreID']}"
+    . " THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'arb fault'; END IF; END"
+);
+$g[56] = $mk('g56');
+$escaped = '';
+try {
+    $drive($r['restoreID']);
+    $archiveGen(56, $g[56], true);
+} catch (\Throwable $e) {
+    $escaped = $e->getMessage();
+}
+$pdo->exec('DROP TRIGGER `arb_fault`');
+$t->check("pool: a pool that fails stops neither another pool nor the node's own folder, got " . json_encode($escaped),
+    '' === $escaped && 'done' === arbRestoreRow($pdo, $r['restoreID'])[0] && 'archived' === arbGenState($pdo, 7, 56)
+        && 'queued' === arbRestoreRow($pdo, $bad['restoreID'])[0]);
+if ('1' !== getenv('FOG_ARCHIVE_VIA_API')) {
+    $t->check('pool: the log names the node, the pool path and the reason of the fault', 1 === count(array_filter(
+        $waits($pools[201]),
+        static function ($l) {
+            return false !== strpos((string)$l, 'node ID 3') && false !== strpos((string)$l, 'arb fault');
+        }
+    )));
+}
+$drive($bad['restoreID']);
+
+// A generation in the node's own folder, while the default pool is another.
+$pdo->exec('UPDATE `storageNodePaths` SET `snpDefault` = 1 WHERE `snpID` = 202');
+$r = $request(56);
+$seen = $drivePlacing($r);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check('own folder: with no pool record of it the restore ends before a file is placed, got ' . json_encode($row),
+    false === $seen && 'failed' === $row[0] && 0 === strpos($row[2], 'No storage pool has the path')
+        && null === $placement($r['imageID']) && !file_exists($root . '/img7_gen56')
+        && 0 === arbImageEnabled($pdo, $r['imageID']));
+$addPool(203, $root);
+$g[47] = $mk('g47');
+$archiveGen(47, $g[47], true);
+$r = $request(47);
+$seen = $drivePlacing($r);
+$t->check('own folder: the image gets the pool record of that folder before a file is placed, got ' . json_encode($seen),
+    203 === $seen && 'done' === arbRestoreRow($pdo, $r['restoreID'])[0] && $g[47] === arbReadTree($root . '/img7_gen47'));
+$pdo->exec('UPDATE `storageNodePaths` SET `snpDefault` = NULL WHERE `snpID` = 202');
+
+// The recorded pool is the node's own folder.
+$g[49] = $mk('g49');
+$archiveGen(49, $g[49], true);
+$pdo->exec('UPDATE `imageArchive` SET `iaPathID` = 203 WHERE `iaImageID` = 7 AND `iaGeneration` = 49');
+$r = $request(49);
+$seen = $drivePlacing($r);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check("pool of the node's own folder: its restore runs to its end, got " . json_encode($row),
+    203 === $seen && 'done' === $row[0] && $g[49] === arbReadTree($root . '/img7_gen49'));
+$t->check("pool of the node's own folder: the folder has one statistics row", ['0'] === array_map('strval', $pdo->query(
+    'SELECT `iasStoreID` FROM `imageArchiveStats` WHERE `iasNodeID` = 3 AND `iasStoreID` IN (0, 203)'
+)->fetchAll(\PDO::FETCH_COLUMN)));
+$sweepUp();
 
 // ---------------------------------------------------------------------------
 // 7. A folder another machine owns gets no restore work.

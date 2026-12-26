@@ -15,16 +15,19 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Db\PDODB;
 use FOG\Items\Image;
 use FOG\Items\ImageRestore;
 use FOG\Items\StorageNode;
 use FOG\Managers\FileHashManager;
 use FOG\Managers\ImageManifestFileManager;
+use FOG\Managers\ImageRestoreManager;
 use FOG\Service\ArchiveWrites;
 use FOG\Service\DbArchiveWrites;
 use FOG\Service\ImageVerify;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\StoragePaths;
 
 /**
  * Checks a signed report from a storage node, then runs each operation in it
@@ -237,7 +240,7 @@ class NodeReportEndpoint extends FOGBase
     private static function _archiveRow($id)
     {
         $st = self::$DB->link()->prepare(
-            'SELECT `iaID`, `iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`'
+            'SELECT `iaID`, `iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`, `iaPathID`'
             . ' FROM `imageArchive` WHERE `iaID` = ?'
         );
         $st->execute([(int)$id]);
@@ -257,7 +260,7 @@ class NodeReportEndpoint extends FOGBase
     {
         $st = self::$DB->link()->prepare(
             'SELECT r.`irID`, r.`irSourceImageID`, r.`irGeneration`, r.`irNewImageID`,'
-            . ' r.`irState`, a.`iaNodeID` FROM `imageRestore` r'
+            . ' r.`irState`, a.`iaNodeID`, a.`iaPathID` FROM `imageRestore` r'
             . ' LEFT JOIN `imageArchive` a ON a.`iaImageID` = r.`irSourceImageID`'
             . ' AND a.`iaGeneration` = r.`irGeneration` WHERE r.`irID` = ?'
         );
@@ -281,6 +284,19 @@ class NodeReportEndpoint extends FOGBase
     }
 
     /**
+     * A legacy report may omit its store. Managed archives require the exact
+     * pool used by the worker, even when both pools belong to its own node.
+     */
+    private static function _matchesArchiveStore(array $op, array $row): bool
+    {
+        $poolID = $op['poolID'] ?? null;
+        if (null === $poolID) {
+            return null === $row['iaPathID'];
+        }
+        return null !== $row['iaPathID'] && NodeReportOps::int($poolID, 1) === (int)$row['iaPathID'];
+    }
+
+    /**
      * Operation archived.
      *
      * @param array         $op     The operation.
@@ -294,7 +310,7 @@ class NodeReportEndpoint extends FOGBase
         $id = NodeReportOps::int($op['id'] ?? null, 1);
         $bytes = NodeReportOps::int($op['bytes'] ?? null);
         $row = null === $id ? null : self::_archiveRow($id);
-        if (null === $bytes || null === $row || !self::_owns($row['iaNodeID'], $nodes)) {
+        if (null === $bytes || null === $row || !self::_owns($row['iaNodeID'], $nodes) || !self::_matchesArchiveStore($op, $row)) {
             return NodeReportOps::no('refused');
         }
         if ('archived' === $row['iaState']) {
@@ -320,7 +336,7 @@ class NodeReportEndpoint extends FOGBase
     {
         $id = NodeReportOps::int($op['id'] ?? null, 1);
         $row = null === $id ? null : self::_archiveRow($id);
-        if (null === $row || !self::_owns($row['iaNodeID'], $nodes)) {
+        if (null === $row || !self::_owns($row['iaNodeID'], $nodes) || !self::_matchesArchiveStore($op, $row)) {
             return NodeReportOps::no('refused');
         }
         if ('broken' === $row['iaState']) {
@@ -350,13 +366,13 @@ class NodeReportEndpoint extends FOGBase
             return NodeReportOps::no('refused');
         }
         $st = self::$DB->link()->prepare(
-            'SELECT `iaNodeID`, `iaState` FROM `imageArchive`'
+            'SELECT `iaNodeID`, `iaState`, `iaPathID` FROM `imageArchive`'
             . ' WHERE `iaImageID` = ? AND `iaGeneration` = ?'
         );
         $st->execute([$image, $gen]);
         $row = $st->fetch(\PDO::FETCH_ASSOC);
         $st->closeCursor();
-        if (false === $row || !self::_owns($row['iaNodeID'], $nodes)) {
+        if (false === $row || !self::_owns($row['iaNodeID'], $nodes) || !self::_matchesArchiveStore($op, $row)) {
             return NodeReportOps::no('refused');
         }
         if ('broken' === $row['iaState']) {
@@ -372,7 +388,12 @@ class NodeReportEndpoint extends FOGBase
         if ('archived' !== $row['iaState'] || false === $running) {
             return NodeReportOps::no('no restore of the generation is running');
         }
-        $writes->brokenArchived($image, $gen);
+        $writes->brokenArchived(
+            $image,
+            $gen,
+            (int)$row['iaNodeID'],
+            null === $row['iaPathID'] ? null : (int)$row['iaPathID']
+        );
         return NodeReportOps::yes(true);
     }
 
@@ -397,7 +418,7 @@ class NodeReportEndpoint extends FOGBase
         if (null === $row) {
             return NodeReportOps::yes(false);
         }
-        if (!self::_owns($row['iaNodeID'], $nodes)) {
+        if (!self::_owns($row['iaNodeID'], $nodes) || !self::_matchesArchiveStore($op, $row)) {
             return NodeReportOps::no('refused');
         }
         if ('deleting' !== $row['iaState']) {
@@ -438,7 +459,17 @@ class NodeReportEndpoint extends FOGBase
         ) {
             return NodeReportOps::no('refused');
         }
-        $writes->stats($ints, $stats);
+        $poolID = null;
+        if (isset($op['poolID'])) {
+            $poolID = NodeReportOps::int($op['poolID'], 1);
+            if (null === $poolID || 1 !== count($ints)) {
+                return NodeReportOps::no('refused');
+            }
+            if (StoragePaths::archiveStore((int)$ints[0], $poolID)['poolID'] !== $poolID) {
+                return NodeReportOps::no('refused');
+            }
+        }
+        $writes->stats($ints, $stats, $poolID);
         return NodeReportOps::yes(true);
     }
 
@@ -457,15 +488,43 @@ class NodeReportEndpoint extends FOGBase
         $from = (string)($op['from'] ?? '');
         $to = (string)($op['to'] ?? '');
         $row = null === $id ? null : self::_restoreRow($id);
-        if (null === $row || !self::_owns($row['iaNodeID'], $nodes)) {
+        if (null === $row || !self::_owns($row['iaNodeID'], $nodes) || !self::_matchesArchiveStore($op, $row)) {
             return NodeReportOps::no('refused');
         }
         if (!in_array($from . '>' . $to, self::MOVES, true)) {
             return NodeReportOps::no('that move is not allowed');
         }
-        $moved = $writes->restoreMove($id, $from, $to, (string)($op['message'] ?? ''));
+        try {
+            $moved = $writes->restoreMove(
+                $id,
+                $from,
+                $to,
+                (string)($op['message'] ?? ''),
+                (int)$row['iaNodeID'],
+                null === $row['iaPathID'] ? null : (int)$row['iaPathID']
+            );
+        } catch (\RuntimeException $e) {
+            return self::_restoreRefusal($e);
+        }
         // A repeat finds the row in the new state already.
         return NodeReportOps::yes($moved);
+    }
+
+    /**
+     * The answer for a restore step that the main server refused: the reason,
+     * and whether the restore waits. The text of a database fault is not told
+     * to the node, only that the step can run again when the database asks so.
+     *
+     * @param \RuntimeException $e The refusal.
+     *
+     * @return array
+     */
+    private static function _restoreRefusal(\RuntimeException $e): array
+    {
+        if ($e instanceof \PDOException) {
+            return NodeReportOps::no('refused') + (PDODB::askedToRestart($e) ? ['wait' => true] : []);
+        }
+        return NodeReportOps::no($e->getMessage()) + ['wait' => ImageRestoreManager::E_POOL_WAITS === $e->getCode()];
     }
 
     /**
@@ -507,7 +566,7 @@ class NodeReportEndpoint extends FOGBase
     {
         $id = NodeReportOps::int($op['id'] ?? null, 1);
         $row = null === $id ? null : self::_restoreRow($id);
-        if (null === $row || !self::_owns($row['iaNodeID'], $nodes)) {
+        if (null === $row || !self::_owns($row['iaNodeID'], $nodes) || !self::_matchesArchiveStore($op, $row)) {
             return NodeReportOps::no('refused');
         }
         if ('failed' === $row['irState']) {
@@ -516,7 +575,12 @@ class NodeReportEndpoint extends FOGBase
         if (!in_array($row['irState'], ['queued', 'running', 'placing'], true)) {
             return NodeReportOps::no('the restore is not open');
         }
-        $writes->restoreFail($id, (string)($op['message'] ?? ''));
+        $writes->restoreFail(
+            $id,
+            (string)($op['message'] ?? ''),
+            (int)$row['iaNodeID'],
+            null === $row['iaPathID'] ? null : (int)$row['iaPathID']
+        );
         return NodeReportOps::yes(true);
     }
 
@@ -563,7 +627,7 @@ class NodeReportEndpoint extends FOGBase
         $checked = (string)($op['checked'] ?? '');
         $files = self::_files($op['files'] ?? null);
         $row = null === $id ? null : self::_restoreRow($id);
-        if (null === $row || !self::_owns($row['iaNodeID'], $nodes) || null === $files
+        if (null === $row || !self::_owns($row['iaNodeID'], $nodes) || !self::_matchesArchiveStore($op, $row) || null === $files
             || count($files) < 1 || !in_array($checked, ImageRestore::CHECKED, true)
         ) {
             return NodeReportOps::no('refused');
@@ -598,7 +662,19 @@ class NodeReportEndpoint extends FOGBase
         if (false === $gen) {
             return NodeReportOps::no('the new image is gone');
         }
-        $writes->finishPlace($id, (int)$row['irNewImageID'], (int)$gen, $files, $checked);
+        try {
+            $writes->finishPlace(
+                $id,
+                (int)$row['irNewImageID'],
+                (int)$gen,
+                $files,
+                $checked,
+                (int)$row['iaNodeID'],
+                null === $row['iaPathID'] ? null : (int)$row['iaPathID']
+            );
+        } catch (\RuntimeException $e) {
+            return self::_restoreRefusal($e);
+        }
         return NodeReportOps::yes(true);
     }
 
