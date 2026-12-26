@@ -679,4 +679,43 @@ $checks->check('Current remains the default and does not create an archive sourc
     $current->save() && null === (new MulticastSession($current->get('id')))->archiveGeneration()
     && 1 === (int)$db->query('SELECT COUNT(*) FROM imageDeploySources')->fetchColumn());
 
+// The Current image on its own pool: the sender reads the pool that the
+// clients mount, not the folder of the node.
+require_once __DIR__ . '/lib/findmnt-stub.php';
+$bin = $testRoot . '/bin';
+mkdir($bin);
+$uuid = findmntStub($bin);
+putenv('PATH=' . $bin . ':' . getenv('PATH'));
+$poolRoot = $testRoot . '/pool';
+$db->prepare('UPDATE storageNodePaths SET snpPath = ?, snpFtpPath = ?, snpEnabled = 1, snpFilesystemUUID = ? WHERE snpID = 91')
+    ->execute([$poolRoot, $poolRoot, $uuid]);
+$assigned = $newSession('assigned', 2, 4020);
+$assigned->save();
+$assignedID = (int)$assigned->get('id');
+$imagePath = $db->query('SELECT imagePath FROM images WHERE imageID = 10')->fetchColumn();
+$db->prepare("UPDATE multicastSessions SET msState = 1, msLogPath = ?, msStartDateTime = ? WHERE msID = $assignedID")
+    ->execute([$imagePath, FOGBase::niceDate()->format('Y-m-d H:i:s')]);
+mkdir($poolRoot . '/' . $imagePath, 0700, true);
+$sentFrom = static function () use ($testRoot, $assignedID): string {
+    foreach (MulticastTask::getAllMulticastTasks($testRoot, 2, [1]) as $task) {
+        if ($assignedID === (int)$task->getID()) {
+            return $task->getImagePath();
+        }
+    }
+    return 'not listed';
+};
+$got = $sentFrom();
+$checks->check("the sender reads the Current image from its pool; got '$got'", $poolRoot . '/' . $imagePath === $got);
+$db->exec('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = 91');
+$assignedState = static function () use ($db, $assignedID): int {
+    return (int)$db->query("SELECT msState FROM multicastSessions WHERE msID = $assignedID")->fetchColumn();
+};
+$checks->check('a disabled pool makes the session wait', 'not listed' === $sentFrom() && 1 === $assignedState());
+$db->prepare("UPDATE multicastSessions SET msStartDateTime = ?, msSenderPID = 4242 WHERE msID = $assignedID")
+    ->execute([FOGBase::niceDate()->format('Y-m-d H:i:s')]);
+$checks->check('...a session that is sending stays listed, so the manager sees its end', '' === $sentFrom() && 1 === $assignedState());
+$db->prepare("UPDATE multicastSessions SET msStartDateTime = ?, msSenderPID = 0 WHERE msID = $assignedID")
+    ->execute([FOGBase::niceDate('-1 hour')->format('Y-m-d H:i:s')]);
+$checks->check('...and after the max wait the manager gets it with no path, and ends it', '' === $sentFrom());
+
 $checks->finish();

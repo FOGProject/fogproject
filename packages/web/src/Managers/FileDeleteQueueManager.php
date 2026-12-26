@@ -48,22 +48,55 @@ class FileDeleteQueueManager extends FOGManagerController
     public function cancel($filedeletequeueids)
     {
         $canceled = self::getCancelledState();
+        $this->finish($filedeletequeueids, (int)$canceled);
+    }
+
+    private function finish($ids, int $state): void
+    {
+        $ids = array_values(array_map('intval', (array)$ids));
+        if (!$ids) {
+            return;
+        }
         $notComplete = self::fastmerge(
             (array)self::getQueuedStates(),
             (array)self::getProgressState()
         );
-        $findWhere = [
-            'id' => (array)$filedeletequeueids,
-            'stateID' => $notComplete
-        ];
-        $this->update(
-            $findWhere,
-            '',
-            [
-                'completedTime' => self::storageNow(),
-                'stateID' => $canceled
-            ]
+        self::$DB->transaction(function () use ($ids, $state, $notComplete): void {
+            $this->update(
+                ['id' => $ids, 'stateID' => $notComplete],
+                '',
+                ['completedTime' => self::storageNow(), 'stateID' => $state]
+            );
+            $query = self::$DB->link()->prepare(
+                'DELETE t FROM fileDeleteTargets t JOIN fileDeleteQueue q ON q.fdqID = t.fdtQueueID'
+                . ' WHERE q.fdqState = ? AND q.fdqID IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+            );
+            $query->execute(array_merge([$state], $ids));
+        });
+    }
+
+    /** Null denotes legacy work, while an empty array completes a bound row. */
+    public function pendingTargets(int $id): ?array
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT q.fdqTargetsBound, t.fdtNodeID, t.fdtPoolID, t.fdtUUID, t.fdtRoot'
+            . ' FROM fileDeleteQueue q LEFT JOIN fileDeleteTargets t ON t.fdtQueueID = q.fdqID AND t.fdtDone IS NULL'
+            . ' WHERE q.fdqID = ? AND q.fdqState = ? ORDER BY t.fdtNodeID'
         );
+        $query->execute([$id, self::getProgressState()]);
+        $rows = $query->fetchAll(\PDO::FETCH_ASSOC);
+        if (!$rows) {
+            return [];
+        }
+        return !(int)$rows[0]['fdqTargetsBound'] ? null : (null === $rows[0]['fdtNodeID'] ? [] : $rows);
+    }
+
+    public function finishTarget(int $id, int $nodeID): void
+    {
+        $query = self::$DB->link()->prepare(
+            'UPDATE fileDeleteTargets SET fdtDone = ? WHERE fdtQueueID = ? AND fdtNodeID = ? AND fdtDone IS NULL'
+        );
+        $query->execute([self::storageNow(), $id, $nodeID]);
     }
     /**
      * The rows of these ids that Recently Deleted holds (#3158): a hold that
@@ -124,22 +157,6 @@ class FileDeleteQueueManager extends FOGManagerController
      */
     public function complete($filedeletequeueids)
     {
-        $completed = self::getCompleteState();
-        $notComplete = self::fastmerge(
-            (array)self::getQueuedStates(),
-            (array)self::getProgressState()
-        );
-        $findWhere = [
-            'id' => (array)$filedeletequeueids,
-            'stateID' => $notComplete,
-        ];
-        $this->update(
-            $findWhere,
-            '',
-            [
-                'completedTime' => self::storageNow(),
-                'stateID' => $completed
-            ]
-        );
+        $this->finish($filedeletequeueids, (int)self::getCompleteState());
     }
 }

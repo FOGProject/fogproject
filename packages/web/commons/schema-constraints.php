@@ -739,4 +739,8 @@ return [
     ['child' => 'imageArchive', 'column' => 'iaPathID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'satellite', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 39],
     // Derived statistics use 0 for the legacy store and never keep a pool alive.
     ['child' => 'imageArchiveStats', 'column' => 'iasStoreID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'audit', 'action' => 'none'],
+    // Targets exist only while this queued deletion still owns work.
+    ['child' => 'fileDeleteTargets', 'column' => 'fdtQueueID', 'parent' => 'fileDeleteQueue', 'pcolumn' => 'fdqID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 40],
+    ['child' => 'fileDeleteTargets', 'column' => 'fdtNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 40],
+    ['child' => 'fileDeleteTargets', 'column' => 'fdtPoolID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 40],
 ];
