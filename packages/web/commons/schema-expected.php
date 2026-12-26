@@ -1973,12 +1973,14 @@ return [
             ],
         ],
         'snapinAssoc' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `snapinAssoc` ( `saID` int(11) NOT NULL AUTO_INCREMENT, `saHostID` int(11) NOT NULL, `saSnapinID` int(11) NOT NULL, `saSequence` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`saID`), UNIQUE KEY `saHostID` (`saHostID`,`saSnapinID`), UNIQUE KEY `saSnapinID` (`saSnapinID`,`saHostID`), KEY `new_index` (`saHostID`), KEY `new_index1` (`saSnapinID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `snapinAssoc` ( `saID` int(11) NOT NULL AUTO_INCREMENT, `saHostID` int(11) NOT NULL, `saSnapinID` int(11) NOT NULL, `saSequence` int(11) NOT NULL DEFAULT 0, `saRemoteOrigin` char(32) NOT NULL DEFAULT \'\', `saRemoteSnapin` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`saID`), UNIQUE KEY `saHostID` (`saHostID`,`saSnapinID`), UNIQUE KEY `saSnapinID` (`saSnapinID`,`saHostID`), KEY `new_index` (`saHostID`), KEY `new_index1` (`saSnapinID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'saID' => 'int(11) NOT NULL',
                 'saHostID' => 'int(11) NOT NULL',
                 'saSnapinID' => 'int(11) NOT NULL',
                 'saSequence' => 'int(11) NOT NULL DEFAULT 0',
+                'saRemoteOrigin' => 'char(32) NOT NULL DEFAULT \'\'',
+                'saRemoteSnapin' => 'int(11) NOT NULL DEFAULT 0',
             ],
         ],
         'snapinGroupAssoc' => [

@@ -1730,6 +1730,13 @@ final class V2OpenAPI extends FOGBase
                 'description' => 'Source Snapin IDs in run order. An empty list means no assignments. '
                     . 'The list is omitted when it is unavailable or incomplete.',
             ];
+            $schemas['PeerExportHostSnapinHostType'] = ['type' => 'string', 'enum' => ['host']];
+            $schemas['PeerExportHostSnapinHost'] = self::_object([
+                'serverId' => $page['serverId'],
+                'type' => ['$ref' => '#/components/schemas/PeerExportHostSnapinHostType'],
+                'id' => ['type' => 'integer', 'minimum' => 1],
+            ], ['serverId', 'type', 'id']);
+            $schemas[$record]['properties']['snapinHost'] = ['$ref' => '#/components/schemas/PeerExportHostSnapinHost'];
         }
         if ('inventory' === $class) {
             $hardware = array_intersect_key($fields, V2PeerExport::hardwareFields());

@@ -157,6 +157,10 @@ final class V2PeerExport extends FOGBase
             }
             $supported = self::hasObservations();
             $where = $membership ? self::membershipWhere() : self::OWNERSHIP[$class];
+            if ('host' === $class && $snapins) {
+                $where = "hostPending=0 AND (hostExportOrigin='local' OR (hostExportOrigin='imported'"
+                    . " AND EXISTS (SELECT 1 FROM remoteApplyObjects WHERE raoType='host' AND raoLocalID=hostID)))";
+            }
             $fields = self::fields($class);
             if ($observations) {
                 if (!$supported) {
@@ -230,8 +234,12 @@ final class V2PeerExport extends FOGBase
             }
             if ('host' === $class && $snapins) {
                 $refs = self::snapinAssignments($data);
+                $hostRefs = $data ? self::originRefs('host', array_map(static function (array $record): array {
+                    return ['hostId' => $record['id']];
+                }, $data), $serverId) : [];
                 foreach ($data as &$record) {
                     if (isset($refs[$record['id']])) {
+                        $record['snapinHost'] = $hostRefs[$record['id']];
                         $record['snapinAssignmentIds'] = $refs[$record['id']];
                     }
                 }
@@ -313,15 +321,24 @@ final class V2PeerExport extends FOGBase
         }
         $ids = array_column($hosts, 'id');
         $scope = Authorization::scopedObjectWhere('snapin', '`snapins`.`sID`') ?? '1=1';
+        $columns = DatabaseManager::tableColumns('snapinAssoc');
+        if (!in_array('saremoteorigin', $columns, true)) {
+            return [];
+        }
         $query = self::$DB->link()->prepare(
             'SELECT saHostID, sID FROM snapinAssoc LEFT JOIN snapins ON sID=saSnapinID'
             . ' AND sAllowRemotePull=1 AND sHash REGEXP ? AND sSize >= 0 AND (' . $scope . ')'
-            . ' WHERE saHostID IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
-            . ' ORDER BY saHostID, saSequence, saID'
+            . " WHERE saRemoteOrigin='' AND saHostID IN (" . implode(',', array_fill(0, count($ids), '?')) . ')'
+            . ' ORDER BY saHostID, saSequence, saID LIMIT 100001'
         );
         $query->execute(array_merge(['^[0-9a-fA-F]{128}$'], $ids));
+        // A scope hook can query the database. Drain the unbuffered result first.
+        $rows = $query->fetchAll(\PDO::FETCH_ASSOC);
+        if (count($rows) > 100000) {
+            return [];
+        }
         $refs = array_fill_keys($ids, []);
-        while ($row = $query->fetch(\PDO::FETCH_ASSOC)) {
+        foreach ($rows as $row) {
             $host = (int)$row['saHostID'];
             if (!isset($refs[$host])) {
                 continue;

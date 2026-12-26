@@ -251,7 +251,7 @@ $names = array_merge($names, ['PeerExportGroupMembershipGroup', 'PeerExportGroup
 $names = array_merge($names, ['PeerExportHostImageAssignment', 'PeerExportInventoryResponse', 'PeerInventoryObservation',
     'PeerInventoryObservationHardware', 'PeerInventoryObservationHost', 'PeerInventoryObservationHostType',
     'PeerInventoryObservationPage', 'PeerInventoryObservationVersion', 'PeerImageAssignmentVersion',
-    'PeerSnapinAssignmentVersion']);
+    'PeerSnapinAssignmentVersion', 'PeerExportHostSnapinHost', 'PeerExportHostSnapinHostType']);
 foreach (V2Routes::all() as $route) {
     if ('peerExport' === $route['op']) {
         $name = 'PeerExport' . ('groupassociation' === $route['class'] ? 'GroupMembership' : V2Routes::noun($route['class']));

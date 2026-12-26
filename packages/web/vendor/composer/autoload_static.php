@@ -634,6 +634,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Service\\PluginRunner' => __DIR__ . '/../..' . '/src/Service/PluginRunner.php',
         'FOG\\Service\\RemoteApply' => __DIR__ . '/../..' . '/src/Service/RemoteApply.php',
         'FOG\\Service\\RemoteApplySchedule' => __DIR__ . '/../..' . '/src/Service/RemoteApplySchedule.php',
+        'FOG\\Service\\RemoteHostSnapinApply' => __DIR__ . '/../..' . '/src/Service/RemoteHostSnapinApply.php',
         'FOG\\Service\\RemotePull' => __DIR__ . '/../..' . '/src/Service/RemotePull.php',
         'FOG\\Service\\RemoteSnapinPick' => __DIR__ . '/../..' . '/src/Service/RemoteSnapinPick.php',
         'FOG\\Service\\RemoteSnapinSource' => __DIR__ . '/../..' . '/src/Service/RemoteSnapinSource.php',
