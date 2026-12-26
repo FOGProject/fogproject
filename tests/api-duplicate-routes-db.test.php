@@ -361,6 +361,27 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
         false === strpos((string)file_get_contents($sshLog), 'unlink /opt/fog/snapin/' . $file . "\n")
     );
 
+    // The same race with another snapin name (a remote pick, #3089): the
+    // insert goes through, so only the check before the move can refuse.
+    $pdo->exec('DELETE FROM `snapins`');
+    $rival = $random('pick-');
+    $file = $random('picked-') . '.bin';
+    $setFiles(['/opt/fog/snapin/' . $file => 'PICKED-BYTES']);
+    $r = $upload($prefix, $random('upload-'), $file, ['name' => $rival, 'file' => $file]);
+    $body = json_decode($r['body'], true) ?: [];
+    $t->check(
+        "$label createwithfile: a file named during the upload answers 409 for the field file",
+        409 === $r['status'] && ['file'] === $fieldsOf($body)
+    );
+    $t->check(
+        "$label createwithfile: that file keeps its bytes and the upload is gone",
+        ['/opt/fog/snapin/' . $file => 'PICKED-BYTES'] === $getFiles()
+    );
+    $t->check(
+        "$label createwithfile: only the snapin that names it stays",
+        [$rival] === $pdo->query('SELECT `sName` FROM `snapins`')->fetchAll(\PDO::FETCH_COLUMN)
+    );
+
     // Row 22: another snapin row names the same file on this group. The
     // create is refused 409 before any node call, and that snapin's file
     // keeps its bytes.

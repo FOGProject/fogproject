@@ -39,6 +39,8 @@ define('DS', '/');
 class World
 {
     public static array $disabledPicks = [];
+    /** @var bool Whether a remote snapin pick is due. */
+    public static bool $pickDue = false;
     /** @var int The storage group of the node this daemon masters. */
     public static $myGroup = 1;
     /** @var array Router class => ids returned for enabled, replicable items. */
@@ -323,6 +325,15 @@ abstract class FOGService
         return false;
     }
     /**
+     * This is the main server.
+     *
+     * @return bool
+     */
+    public static function isMainServer()
+    {
+        return true;
+    }
+    /**
      * Builds the stub.
      */
     public function __construct()
@@ -496,6 +507,11 @@ class RemoteSnapinPickFixture
     public static function disabledCopiesInGroup(int $group): array
     {
         return World::$disabledPicks[$group] ?? [];
+    }
+
+    public static function hasDue(): bool
+    {
+        return World::$pickDue;
     }
 }
 class_alias(RemoteSnapinPickFixture::class, 'FOG\\Service\\RemoteSnapinPick');
@@ -887,6 +903,50 @@ check(
     && !isset(phase(pass('SyncReplicator', 3), false, 'Snapin')[77])
 );
 World::$disabledPicks = [];
+
+// The worker of a remote snapin pick also removes what a stopped worker left
+// (#3089). It runs once when the service starts and once after a worker for a
+// due pick ended badly, and never in a loop.
+$home = tempnam(sys_get_temp_dir(), 'fog-pick-worker-') . '.d';
+mkdir($home);
+file_put_contents($home . '/FOGSyncReplicator', '');
+file_put_contents($home . '/snapinpick.php', '<?php file_put_contents(__DIR__ . "/ran", getmypid() . "\n", FILE_APPEND); exit((int)file_get_contents(__DIR__ . "/exit"));');
+file_put_contents($home . '/ran', '');
+$scriptWas = $_SERVER['SCRIPT_FILENAME'];
+$_SERVER['SCRIPT_FILENAME'] = $home . '/FOGSyncReplicator';
+$service = new \FOG\Service\SyncReplicator();
+$handle = new \ReflectionProperty(\FOG\Service\SyncReplicator::class, 'remoteSnapinWorker');
+$handle->setAccessible(true);
+$look = new \ReflectionMethod(\FOG\Service\SyncReplicator::class, '_remoteSnapinPick');
+$look->setAccessible(true);
+$looks = static function (bool $due, int $exit) use ($home, $service, $handle, $look): int {
+    World::$pickDue = $due;
+    file_put_contents($home . '/exit', (string)$exit);
+    file_put_contents($home . '/ran', '');
+    $look->invoke($service);
+    $started = is_resource($handle->getValue($service));
+    // Wait until it is a zombie: the next look collects the exit status.
+    for ($i = 0; $started && $i < 3000; $i++) {
+        $pid = (int)file_get_contents($home . '/ran');
+        if ($pid > 0 && 1 === preg_match('/\) Z /', (string)@file_get_contents("/proc/$pid/stat"))) {
+            break;
+        }
+        usleep(10000);
+    }
+    return substr_count((string)file_get_contents($home . '/ran'), "\n");
+};
+$runs = [];
+foreach ([[false, 0], [false, 0], [true, 1], [false, 1], [false, 0], [true, 0], [false, 0]] as list($due, $exit)) {
+    $runs[] = $looks($due, $exit);
+}
+check(
+    'the snapin pick worker runs at the start, for a due pick, and once after a bad end',
+    [1, 0, 1, 1, 0, 1, 0] === $runs
+);
+$_SERVER['SCRIPT_FILENAME'] = $scriptWas;
+array_map('unlink', (array)glob($home . '/*'));
+rmdir($home);
+unlink(substr($home, 0, -2));
 
 if (count(Tally::$failures)) {
     fwrite(STDERR, sprintf("FAIL (%d of %d)\n", count(Tally::$failures), Tally::$checks));

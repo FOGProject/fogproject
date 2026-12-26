@@ -95,4 +95,22 @@ else
     [ "$dmode" = 775 ] && echo "  ok    the snapin walk still sets 775 on real entries" \
         || { echo "  FAIL  the snapin walk no longer sets 775 (got $dmode)"; fail=1; }
 fi
+
+# --- behavior: neither snapin walk enters the staging folder of a remote pick
+# (#3089). The chown walk needs root, so it prints what it would change.
+stage=$(sed -n "s/.*const SNAPIN_PICK_STAGE = '\(.*\)';/\1/p" "$repo/packages/web/src/Util/SyncPathRules.php")
+mkdir -m 700 "$snapindir/${stage:?}"
+echo part > "$snapindir/$stage/1.part"
+chmod 600 "$snapindir/$stage/1.part"
+eval "$cmd"
+modes=$(stat -c %a "$snapindir/$stage" "$snapindir/$stage/1.part" | tr '\n' ' ')
+[ "$modes" = "700 600 " ] && echo "  ok    the snapin chmod walk leaves the pick staging folder alone" \
+    || { echo "  FAIL  the snapin chmod walk changed the pick staging folder ($modes)"; fail=1; }
+walk=$(printf '%s\n' "$joined" | grep -E 'find "\$snapindir".*-exec chown ' | sed 's/-exec chown .*/-print/')
+seen=$(eval "$walk")
+case "$seen" in
+    *"$stage"*) echo "  FAIL  the snapin chown walk enters the pick staging folder"; fail=1 ;;
+    *"$snapindir/a"*) echo "  ok    the snapin chown walk leaves the pick staging folder alone" ;;
+    *) echo "  FAIL  the snapin chown walk was not found in $src"; fail=1 ;;
+esac
 exit $fail
