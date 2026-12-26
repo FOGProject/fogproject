@@ -305,7 +305,7 @@ eval(
     . "    public \$restoreFollow = null;\n"
     . "    public \$_archiveLast = '';\n"
     . "    public \$_chunkSweepDue = [];\n"
-    . "    public \$_chunkSweepLast = 0;\n"
+    . "    public \$_chunkSweepLast = [0, 0];\n"
     . "    public static \$clockShift = 0;\n"
     . "    public static \$log = [];\n"
     . "    public static \$runAs = null;\n"
@@ -334,7 +334,7 @@ eval(
     // a chunk-index sweep at the end of the pass.
     . "    private function _verifyNode(\$n) {\n"
     . "        if ((int)self::getSetting('IMAGECHUNKINDEX') > 0) {\n"
-    . "            \$this->_chunkSweepDue[(int)\$n->id] = ['ftppath' => \$n->ftppath, 'label' => 'n'];\n"
+    . "            \$this->_chunkSweepDue[(int)\$n->id][0] = ['ftppath' => \$n->ftppath, 'label' => 'n'];\n"
     . "        }\n"
     . "    }\n"
     . "    public function pass() { \$this->_commonOutput(); }\n"
@@ -1239,7 +1239,7 @@ $t->check(
     null !== $archiveProc && ['kind' => 'ingest', 'id' => $rowE, 'imageID' => 11, 'generation' => 1, 'ftppath' => $root, 'serverDir' => 'fog-aivA'] === $archiveProc['job']
 );
 $before = aivLaunchesAbove($stubs, $before);
-$svc->_chunkSweepDue = [3 => ['ftppath' => $root, 'label' => 'n']];
+$svc->_chunkSweepDue = [3 => [0 => ['ftppath' => $root, 'label' => 'n']]];
 $svc->indexSweep();
 usleep(500000);
 $t->check(
@@ -1919,6 +1919,7 @@ eval(
     . "    public static function keptCopyInside(\$ssh, \$f, \$g, \$ip, \$root, \$id = 0) { return null; }\n"
     . "}\n"
     . "class StoragePaths {\n"
+    . "    public static function archivePools(array \$n) { return ['own' => [], 'extra' => []]; }\n"
     . "    public static function folderNeededBy(\$n, \$root, \$f, \$x, array &\$b, \$kept = true) { return null; }\n"
     . "}\n"
     . "class ImageManifestFileManager { public function purgeOlder(\$i, \$g) { } }\n"
@@ -2006,6 +2007,7 @@ eval(
     . \FogTestHarness::liftMethod($queueSrc, '_leftText') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_settleCopies') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_archiveCopy') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_captureStoreIDs') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_trimCopies') . "\n"
     . "    public function run() { \$this->_moveUpload(); }\n"
     . "}\n"

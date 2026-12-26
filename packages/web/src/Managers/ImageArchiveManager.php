@@ -965,6 +965,41 @@ class ImageArchiveManager extends FOGManagerController
         return $ids;
     }
     /**
+     * Every node record with a storage pool on the disk of this store (#4000).
+     * Another machine can mount the disk under another path, and
+     * nodeIDsWithPath() looks at the paths on this machine only.
+     *
+     * The disk is the one with the given UUID, and each one that a pool record
+     * at this path names: the own folder of a node gives no UUID, but the pool
+     * record of that folder can have one. A disabled pool counts too.
+     *
+     * @param string      $ftppath The root the worker is about to sweep.
+     * @param string|null $uuid    The recorded UUID of the store, if it has one.
+     *
+     * @return int[] The node IDs.
+     */
+    public function nodeIDsWithDisk(string $ftppath, ?string $uuid): array
+    {
+        $want = rtrim($ftppath, '/');
+        $rows = self::$DB->link()->query(
+            'SELECT snpNodeID, snpFilesystemUUID, snpPath, snpFtpPath FROM storageNodePaths'
+        )->fetchAll(\PDO::FETCH_NUM);
+        $disks = [strtolower((string)$uuid) => true];
+        foreach ($rows as [, $disk, $path, $ftp]) {
+            if (in_array($want, [rtrim((string)$path, '/'), rtrim((string)$ftp, '/')], true)) {
+                $disks[strtolower((string)$disk)] = true;
+            }
+        }
+        unset($disks['']);
+        $ids = [];
+        foreach ($rows as [$nodeID, $disk]) {
+            if (isset($disks[strtolower((string)$disk)])) {
+                $ids[(int)$nodeID] = (int)$nodeID;
+            }
+        }
+        return array_values($ids);
+    }
+    /**
      * Which directory a path is, links followed, and whether .mntcheck, the
      * installer's mount marker, is in it. A child process asks, because a
      * stat() on a dead hard NFS mount never returns.
@@ -1255,25 +1290,33 @@ class ImageArchiveManager extends FOGManagerController
         );
     }
     /**
-     * The unprotected waiting copies of an image on one node, the newest
-     * first (#3494): the `pending` rows, and the `broken` ones that still name
-     * a pending folder. The capture counts them against the keep number.
+     * The unprotected waiting copies of an image in one store of a node, the
+     * newest first (#3494): the `pending` rows, and the `broken` ones that
+     * still name a pending folder. The capture counts them against the keep
+     * number.
      *
-     * @param int $imageID The image.
-     * @param int $nodeID  The node.
+     * @param int   $imageID  The image.
+     * @param int   $nodeID   The node.
+     * @param int[] $storeIDs The store keys of the capture (0 is legacy). Not
+     *                        as in rowsInState(): an empty list gives nothing,
+     *                        because the caller deletes what this gives (#4000).
      *
      * @return array each ['id' => int, 'generation' => int, 'broken' => bool,
      *               'pendingPath' => string]
      */
-    public function waitingCopies($imageID, $nodeID)
+    public function waitingCopies($imageID, $nodeID, array $storeIDs)
     {
+        if (!$storeIDs) {
+            return [];
+        }
         $st = self::$DB->link()->prepare(
             "SELECT `iaID`, `iaGeneration`, `iaState`, `iaPendingPath` FROM `imageArchive`"
             . " WHERE `iaImageID` = ? AND `iaNodeID` = ?"
+            . ' AND COALESCE(`iaPathID`, 0) IN (' . implode(',', array_fill(0, count($storeIDs), '?')) . ')'
             . " AND `iaState` IN ('pending', 'broken') AND `iaPendingPath` <> ''"
             . " AND `iaProtected` = 0 ORDER BY `iaGeneration` DESC"
         );
-        $st->execute([(int)$imageID, (int)$nodeID]);
+        $st->execute(array_merge([(int)$imageID, (int)$nodeID], array_values($storeIDs)));
         $rows = [];
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $rows[] = [
@@ -1548,11 +1591,14 @@ class ImageArchiveManager extends FOGManagerController
     /**
      * Writes the store statistics row of each node, whole (S6). The nodes
      * share one ftppath, so they share one store and get the same numbers.
-     * REPLACE works on MySQL, MariaDB and SQLite alike.
+     * REPLACE works on MySQL, MariaDB and SQLite alike. A disabled pool gets
+     * its numbers too: the sweep still deletes there (#4000).
      *
      * @param int[] $nodeIDs The nodes.
      * @param array $stats   ['chunks', 'bytes', 'logical', 'at'], ints, from
      *                       ImageArchiveStore::readStats().
+     * @param int|null $poolID The storage pool of the store; null for the
+     *                         node's own folder.
      *
      * @return void
      */
@@ -1564,7 +1610,7 @@ class ImageArchiveManager extends FOGManagerController
             . (null === $poolID
                 ? ' VALUES (?, ?, ?, ?, ?, ?)'
                 : ' SELECT `snpNodeID`, ?, ?, ?, ?, `snpID` FROM `storageNodePaths`'
-                    . ' WHERE `snpID` = ? AND `snpNodeID` = ? AND `snpEnabled` = 1')
+                    . ' WHERE `snpID` = ? AND `snpNodeID` = ?')
         );
         $numbers = [(int)$stats['chunks'], (int)$stats['bytes'], (int)$stats['logical'], (int)$stats['at']];
         foreach (array_unique(array_map('intval', $nodeIDs)) as $nodeID) {

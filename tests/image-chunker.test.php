@@ -874,6 +874,8 @@ eval(
     . "class StorageNode { public static function lockImageFiles(...\$args) { return static function () {}; } }\n"
     . "class PDODB { public static function isConnected() { return true; } }\n"
     . "class ImageVerificationManager { public function dbNow() { return ''; } }\n"
+    // The sweep of a pool: tests/image-archive-pool-sweep-db.test.php.
+    . "class StoragePaths { public static function archivePools(array \$ids) { return ['own' => [], 'extra' => []]; } }\n"
     . "class Svc {\n"
     . "    const IDLE_TICK_CAP = 5;\n"
     . "    public function waitDbReady() {}\n"
@@ -883,7 +885,7 @@ eval(
     . "    public \$chunkIndexFailed = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$_chunkSweepDue = [];\n"
-    . "    public \$_chunkSweepLast = 0;\n"
+    . "    public \$_chunkSweepLast = [0, 0];\n"
     . "    public \$_chunk32Logged = false;\n"
     . "    public static \$log = [];\n"
     . "    public static \$runAs = null;\n"

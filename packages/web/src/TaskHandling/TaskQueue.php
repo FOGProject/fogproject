@@ -1968,7 +1968,31 @@ class TaskQueue extends TaskingElement
         return [$archived ? $pendingAbs : $from, $error];
     }
     /**
+     * The pool IDs of the store that this capture writes to, as the archive
+     * rows name it: an extra storage pool, or 0 and the pool records of the
+     * node's own folder. The disk is not looked at: this runs on the main
+     * server, often for another node.
+     *
+     * @return int[] empty when the pool of the task is not at the root of this
+     *               capture any more
+     */
+    private function _captureStoreIDs(): array
+    {
+        $nodeID = (int)$this->StorageNode->get('id');
+        $poolID = (int)$this->Task->get('capturePathID');
+        $pools = StoragePaths::archivePools([$nodeID]);
+        $own = $pools['own'][$nodeID] ?? [];
+        if ($poolID < 1 || in_array($poolID, $own, true)) {
+            return array_merge([0], $own);
+        }
+        $root = rtrim((string)$this->StorageNode->get('ftppath'), '/');
+        return isset($pools['extra'][$root][$poolID]) ? [$poolID] : [];
+    }
+    /**
      * Deletes the oldest copies of the image beyond its keep number (#3494).
+     *
+     * Only in the store of this capture: a waiting copy in another store of
+     * the node is not below this root (#4000).
      *
      * The copies that wait for the service and those kept beside the image
      * count together, so a copy the archive could not take never lowers the
@@ -2000,7 +2024,8 @@ class TaskQueue extends TaskingElement
         foreach (
             $archives->waitingCopies(
                 (int)$this->Image->get('id'),
-                (int)$this->StorageNode->get('id')
+                (int)$this->StorageNode->get('id'),
+                $this->_captureStoreIDs()
             ) as $row
         ) {
             // Only a path in this server's pending folder, and not the copy

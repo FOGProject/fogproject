@@ -466,7 +466,10 @@ class NodeReportEndpoint extends FOGBase
             if (null === $poolID || 1 !== count($ints)) {
                 return NodeReportOps::no('refused');
             }
-            if (StoragePaths::archiveStore((int)$ints[0], $poolID)['poolID'] !== $poolID) {
+            // An extra pool of the node, also a disabled one: the sweep still
+            // deletes there, and its numbers change (#4000).
+            $extra = array_replace([], ...array_values(StoragePaths::archivePools($ints)['extra']));
+            if (!isset($extra[$poolID])) {
                 return NodeReportOps::no('refused');
             }
         }

@@ -159,7 +159,7 @@ eval(
     . "    protected function releaseDbWhileIdle() {}\n"
     . "    public \$_archiveLast = '';\n"
     . "    public \$_chunkSweepDue = [];\n"
-    . "    public \$_chunkSweepLast = 0;\n"
+    . "    public \$_chunkSweepLast = [0, 0];\n"
     . "    public static \$log = [];\n"
     . "    public static \$runAs = null;\n"
     . "    public static \$setpriv = null;\n"
