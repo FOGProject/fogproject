@@ -1454,6 +1454,7 @@ class ImageArchiveManager extends FOGManagerController
     }
     /**
      * The sweep time of the store statistics row of some nodes (S6).
+     * The key matches the store that writeStats() writes. Legacy FTP uses 0.
      *
      * @param int[] $nodeIDs The nodes.
      * @param int   $storeID The pool ID or 0 for the legacy FTP store.

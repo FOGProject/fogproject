@@ -14,6 +14,14 @@ use FOG\Router\V2PeerExport;
 /** Manual preview and transactional apply of direct host Snapin assignments. */
 final class RemoteHostSnapinApply extends FOGBase
 {
+    /**
+     * The raoType of the row that remembers which Snapins Apply assigned to a
+     * host. It is no object of the source, so RemoteApply never reports it.
+     *
+     * @var string
+     */
+    const MEMORY = 'hostsnapin';
+
     public static function supported(): bool
     {
         $columns = DatabaseManager::tableColumns('snapinAssoc');
@@ -35,14 +43,22 @@ final class RemoteHostSnapinApply extends FOGBase
         }
     }
 
-    /** Read a complete host export before accepting absence of an assignment. */
-    public static function fetch(callable $read, string $server): array
+    /**
+     * Read a complete host export before accepting absence of an assignment.
+     *
+     * @return ($optional is true ? array|null : array)
+     */
+    public static function fetch(callable $read, string $server, bool $optional = false): ?array
     {
         $path = '/api/v2' . V2PeerExport::pathOf('host') . '?limit=' . RemoteApply::PAGE_SIZE;
         $capability = json_decode($read($path), true);
-        if (($capability['serverId'] ?? null) !== $server || ($capability['version'] ?? null) !== V2PeerExport::VERSION
-            || ($capability['snapinAssignments'] ?? null) !== 1
-        ) {
+        if (($capability['serverId'] ?? null) !== $server || ($capability['version'] ?? null) !== V2PeerExport::VERSION) {
+            throw new \RuntimeException(_('The verified source does not offer host Snapin assignments.'), 409);
+        }
+        if (($capability['snapinAssignments'] ?? null) !== 1) {
+            if ($optional) {
+                return null;
+            }
             throw new \RuntimeException(_('The verified source does not offer host Snapin assignments.'), 409);
         }
         $path .= '&snapinAssignments=1';
@@ -124,7 +140,7 @@ final class RemoteHostSnapinApply extends FOGBase
 
     private static function invalid(): \RuntimeException
     {
-        return new \RuntimeException(_('The host Snapin assignment export was incomplete or invalid.'), 409);
+        return new \RuntimeException(_('The host Snapin assignment export was incomplete or invalid.'), 502);
     }
 
     /** Resolve canonical hosts through existing confirmed bindings. */
@@ -182,17 +198,22 @@ final class RemoteHostSnapinApply extends FOGBase
     }
 
     /** Only entries still visible in the verified catalog can be added. */
-    public static function catalog(RemoteSnapinSource $source, array $assignments): array
+    public static function catalog(callable $readPage, array $assignments): array
     {
         $wanted = array_fill_keys($assignments, true);
         $items = [];
         $after = 0;
+        $seen = 0;
         $deadline = microtime(true) + RemoteApply::FETCH_SECONDS;
         while ($wanted) {
-            if (microtime(true) >= $deadline || count($items) > RemoteApply::MAX_ROWS) {
+            $page = $readPage($after);
+            $seen += count($page['data']);
+            if (microtime(true) >= $deadline) {
+                throw new \RuntimeException(_('The source took too long to send its export.'), 504);
+            }
+            if ($seen > RemoteApply::MAX_ROWS) {
                 throw self::invalid();
             }
-            $page = $source->catalog($after);
             foreach ($page['data'] as $item) {
                 if (isset($wanted[$item['id']]) && $item['transferable']) {
                     $items[$item['id']] = ['name' => $item['name'], 'sha512' => $item['sha512']];
@@ -217,10 +238,11 @@ final class RemoteHostSnapinApply extends FOGBase
         array $catalog,
         callable $pairLock,
         string $review = '',
-        array $confirmed = []
+        array $confirmed = [],
+        bool $scheduled = false
     ): array {
         self::authorize();
-        $key = ETag::lastingKey();
+        $key = $scheduled ? '' : ETag::lastingKey();
         return self::$DB->retryTransaction(static function () use (
             $peer,
             $server,
@@ -231,6 +253,7 @@ final class RemoteHostSnapinApply extends FOGBase
             $pairLock,
             $review,
             $confirmed,
+            $scheduled,
             $key
         ): array {
             $pin = $pairLock();
@@ -248,10 +271,16 @@ final class RemoteHostSnapinApply extends FOGBase
                 AND ((hostExportOrigin='local' AND peiServerID=? AND hostID=?)
                 OR (raoServerID=? AND raoSourceID=?))";
             $owner = [$origin['serverId'], $origin['id'], $origin['serverId'], $origin['id']];
-            // The search reads every host. So it takes no lock, and only the
-            // host that it finds is locked and checked again.
-            $host = (int)(RemotePull::rows($find, $owner)[0]['hostID'] ?? 0);
-            $row = $host < 1 ? [] : (RemotePull::rows("$find AND hostID=? FOR UPDATE", array_merge($owner, [$host]))[0] ?? []);
+            // A schedule asks this for each host. So the host is found by key,
+            // and then only that one is locked and checked.
+            $bound = RemotePull::rows(
+                "SELECT raoLocalID FROM remoteApplyObjects WHERE raoType='host' AND raoServerID=? AND raoSourceID=?",
+                [$origin['serverId'], $origin['id']]
+            );
+            $row = [];
+            foreach ([(int)($bound[0]['raoLocalID'] ?? 0), (int)$origin['id']] as $id) {
+                $row = $row ?: (RemotePull::rows("$find AND hostID=? FOR UPDATE", array_merge($owner, [$id]))[0] ?? []);
+            }
             $host = (int)($row['hostID'] ?? 0);
             if ($host < 1 || !Authorization::objectInScope('host', $host)) {
                 throw new \RuntimeException(_('The bound host is not available in your sites.'), 404);
@@ -336,6 +365,19 @@ final class RemoteHostSnapinApply extends FOGBase
             if ($reorder) {
                 $plan['changes']['order'] = ['type' => 'order', 'name' => _('Update the remote Snapin order'), 'confirm' => false];
             }
+            $known = self::known($server, $sourceHost, $host);
+            if ($scheduled) {
+                // Apply assigned it before, and somebody took it off this host.
+                // Only a person puts it back.
+                foreach (array_keys(array_diff_key($known, $local)) as $target) {
+                    if (isset($plan['changes']['add-' . $target])) {
+                        $plan['changes']['add-' . $target]['confirm'] = true;
+                    }
+                }
+                $result = self::applyScheduled((string)$row['hostName'], $host, $server, $assignments, $local, $plan, $keep, $managed, $existingOrder);
+                self::remember($server, $sourceHost, $host, $known);
+                return $result;
+            }
             $plan['review'] = hash_hmac('sha256', json_encode(
                 [(int)self::$FOGUser->get('id'), $peer, $pin, $server, $sourceHost, $origin, $host, $current, $assignments, $catalog, $links, $plan],
                 JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE
@@ -360,6 +402,14 @@ final class RemoteHostSnapinApply extends FOGBase
                 }
                 self::write($host, (string)$row['hostName'], $server, $plan['changes'], $managed, $lastLocal, $local);
             }
+            // A removal at the source ends here, so a later assignment there
+            // counts as a new one.
+            foreach (array_keys($known) as $target) {
+                if (isset($plan['changes']['remove-' . $target])) {
+                    unset($known[$target]);
+                }
+            }
+            self::remember($server, $sourceHost, $host, $known);
             return ['applied' => count($plan['changes'])];
         });
     }
@@ -369,6 +419,104 @@ final class RemoteHostSnapinApply extends FOGBase
         return ['type' => $type, 'name' => (string)$link['sName'], 'confirm' => $confirm];
     }
 
+    /**
+     * The Snapins that Apply assigned to a host, as keys.
+     *
+     * @return array<int, true>
+     */
+    private static function known(string $server, int $sourceHost, int $host): array
+    {
+        $row = RemotePull::rows(
+            'SELECT raoApplied FROM remoteApplyObjects WHERE raoServerID=? AND raoType=? AND raoSourceID=? FOR UPDATE',
+            [$server, self::MEMORY, $sourceHost]
+        )[0] ?? [];
+        $memory = (array)json_decode((string)($row['raoApplied'] ?? ''), true);
+        // The source host can be bound to another host now.
+        return $host === ($memory['host'] ?? 0) ? array_fill_keys((array)($memory['snapins'] ?? []), true) : [];
+    }
+
+    /** Store what Apply assigned: $known and what is on the host now. */
+    private static function remember(string $server, int $sourceHost, int $host, array $known): void
+    {
+        $rows = RemotePull::rows(
+            'SELECT saSnapinID FROM snapinAssoc WHERE saHostID=? AND saRemoteOrigin=? FOR UPDATE',
+            [$host, $server]
+        );
+        foreach ($rows as $row) {
+            $known[(int)$row['saSnapinID']] = true;
+        }
+        if ($known === self::known($server, $sourceHost, $host)) {
+            return;
+        }
+        $applied = json_encode(['host' => $host, 'snapins' => array_keys($known)], JSON_THROW_ON_ERROR);
+        RemotePull::write(
+            'INSERT INTO remoteApplyObjects (raoServerID,raoType,raoSourceID,raoSeen,raoApplied) VALUES (?,?,?,?,?)'
+            . ' ON DUPLICATE KEY UPDATE raoApplied=?',
+            [$server, self::MEMORY, $sourceHost, '{}', $applied, $applied]
+        );
+    }
+
+    /** Apply only actions that need no human confirmation. */
+    private static function applyScheduled(
+        string $name,
+        int $host,
+        string $server,
+        array $assignments,
+        array $local,
+        array $plan,
+        array $keep,
+        array $managed,
+        array $existingOrder
+    ): array {
+        $pending = count($plan['pending']);
+        $changes = $plan['changes'];
+        foreach ($changes as $action => $change) {
+            if (!$change['confirm']) {
+                continue;
+            }
+            ++$pending;
+            unset($changes[$action]);
+            if ($change['type'] === 'remove') {
+                $target = (int)substr($action, 7);
+                $keep[$target] = (int)$local[$target]['saSequence'];
+            } else {
+                unset($managed[(int)substr($action, 4)]);
+            }
+        }
+        if (array_intersect_key($keep, array_fill_keys($existingOrder, true))) {
+            // A retained source row stays where it is. Only append new rows
+            // that follow all its source assignments already on this host.
+            if (isset($changes['order'])) {
+                ++$pending;
+                unset($changes['order']);
+            }
+            $positions = array_flip($assignments);
+            $lastExisting = -1;
+            foreach ($existingOrder as $target) {
+                $lastExisting = max($lastExisting, $positions[(int)$local[$target]['saRemoteSnapin']] ?? -1);
+            }
+            $keep = array_column($local, 'saSequence', 'saSnapinID');
+            foreach ($managed as $target => $source) {
+                if (!isset($changes['add-' . $target])) {
+                    unset($managed[$target]);
+                } elseif ($positions[$source] < $lastExisting) {
+                    unset($managed[$target], $changes['add-' . $target]);
+                    ++$pending;
+                }
+            }
+        }
+        $sequence = $keep ? max($keep) : 0;
+        $added = count($managed) - count(array_intersect_key($managed, $local));
+        $limit = $added > 0 ? (int)self::getSetting('FOG_SNAPIN_LIMIT') : 0;
+        if (($limit > 0 && count($keep) + count($managed) > $limit) || $sequence + count($managed) > 2147483647) {
+            return ['applied' => 0, 'pending' => $pending + count($changes)];
+        }
+        if ($changes) {
+            self::write($host, $name, $server, $changes, $managed, $sequence, $local, true);
+        }
+        return ['applied' => count($changes), 'pending' => $pending];
+    }
+
     private static function write(
         int $host,
         string $name,
@@ -376,7 +524,8 @@ final class RemoteHostSnapinApply extends FOGBase
         array $changes,
         array $managed,
         int $sequence,
-        array $local
+        array $local,
+        bool $scheduled = false
     ): void {
         $before = array_keys($local);
         foreach ($changes as $action => $change) {
@@ -410,7 +559,7 @@ final class RemoteHostSnapinApply extends FOGBase
             'type' => 'remote.snapin.assignment', 'subjectType' => 'host', 'subjectID' => $host,
             'subjectLabel' => $name, 'permission' => 'host.edit', 'outcome' => Audit::ALLOWED, 'renderable' => 1,
             'text' => sprintf('Applied Snapin assignments from server %s', $server),
-        ]);
+        ] + ($scheduled ? ['authSource' => 'schedule'] : []));
         // The Snapins of the host in run order, before and after.
         if (1 !== Audit::changes($audit, 'host', $host, ['snapins' => [implode(',', $before), implode(',', $after)]], $name)) {
             throw new \RuntimeException(_('The Snapin assignment apply could not be audited.'), 500);

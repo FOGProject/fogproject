@@ -775,7 +775,8 @@ class StoragePaths extends FOGBase
 
     /**
      * Resolve an archive's recorded store without consulting Current placement.
-     * Only a deletion that was already authorized may use a disabled pool.
+     * Only work that already started may use a disabled pool: a deletion, or
+     * a pending archive that settles.
      *
      * @return array{ftppath: string, poolID: ?int}
      */
@@ -783,7 +784,7 @@ class StoragePaths extends FOGBase
         int $nodeID,
         ?int $poolID,
         bool $checkLocalMount = false,
-        bool $deleting = false
+        bool $started = false
     ): array {
         $row = self::statement(
             'SELECT n.ngmFTPPath AS legacy, n.ngmIsExternal AS external, '
@@ -806,9 +807,14 @@ class StoragePaths extends FOGBase
         $path = rtrim((string)$row['path'], '/');
         $ftp = rtrim((string)$row['ftp'], '/');
         $uuid = (string)$row['uuid'];
+        // The pool of the FTP path itself is the legacy route, so it needs no
+        // UUID: a remote node reports one only after its installer ran.
+        if ('' !== $ftp && $ftp === $legacy) {
+            return ['ftppath' => $legacy, 'poolID' => null];
+        }
         $name = '' === $path ? (string)$poolID : $path;
         if ((int)$row['external'] || '' === $path || '' === $ftp || '' === $uuid
-            || (!(int)$row['enabled'] && !($deleting && $checkLocalMount))
+            || (!(int)$row['enabled'] && !($started && $checkLocalMount))
             || ($checkLocalMount && realpath($path) !== $path)
         ) {
             throw new \RuntimeException(sprintf(_('Archive storage pool %s is unavailable.'), $name));
@@ -821,7 +827,7 @@ class StoragePaths extends FOGBase
                 throw new \RuntimeException(sprintf(_('Archive storage pool %s is unavailable.'), $name));
             }
         }
-        return ['ftppath' => $ftp, 'poolID' => $ftp === $legacy ? null : $poolID];
+        return ['ftppath' => $ftp, 'poolID' => $poolID];
     }
 
     /**

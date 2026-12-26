@@ -53,15 +53,26 @@ $run = static function () use ($pdo, $step) {
 $run();
 $run();
 $archiveStep = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh3128-historical-archive-path.php';
+$statsKey = static function () use ($pdo): string {
+    return (string)$pdo->query(
+        "SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS "
+        . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'imageArchiveStats' AND INDEX_NAME = 'PRIMARY'"
+    )->fetchColumn();
+};
+// The reconciler added the column and no key, as after a failed earlier step.
+$pdo->exec('ALTER TABLE imageArchiveStats ADD COLUMN iasStoreID int(11) NOT NULL DEFAULT 0');
+$t->check('the statistics key is the node alone before the step', 'iasNodeID' === $statsKey());
 for ($pass = 0; $pass < 2; ++$pass) {
     foreach ($archiveStep['run']() as $statement) {
         if (is_callable($statement)) {
-            $statement();
+            // The updater gives a step the scope of FOGBase.
+            \Closure::bind($statement, null, \FOG\Base\FOGBase::class)();
         } else {
             $pdo->exec($statement);
         }
     }
 }
+$t->check('the store joins the statistics key, also when the column was there first', 'iasNodeID,iasStoreID' === $statsKey());
 $t->check('the archive schema rerun preserves legacy rows and statistics',
     1 === (int)$pdo->query('SELECT COUNT(*) FROM imageArchive WHERE iaImageID = 5 AND iaGeneration = 10 AND iaPathID IS NULL')->fetchColumn()
     && 23 === (int)$pdo->query('SELECT iasChunks FROM imageArchiveStats WHERE iasNodeID = 1 AND iasStoreID = 0')->fetchColumn());
@@ -404,6 +415,9 @@ foreach ([[1, false], [1, true], [3, false]] as [$owner, $local]) {
 }
 $pdo->exec("UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = $archivePool");
 $pdo->exec("INSERT INTO imageArchiveStats (iasNodeID, iasStoreID, iasChunks) VALUES (1, $archivePool, 7)");
+$pdo->exec('UPDATE imageArchiveStats SET iasAt = 500 WHERE iasNodeID = 1 AND iasStoreID = 0');
+$pdo->exec("UPDATE imageArchiveStats SET iasAt = 900 WHERE iasNodeID = 1 AND iasStoreID = $archivePool");
+$t->check('the sweep time is the one of the FTP store', [1 => 500] === (new \FOG\Managers\ImageArchiveManager())->statsAt([1]));
 $summary = (new \FOG\Managers\ImageArchiveManager())->nodeSummaries([1]);
 $t->check('the node total sums legacy and managed store statistics', 30 === $summary[1]['store']['chunks']);
 $archiveManager = new \FOG\Managers\ImageArchiveManager();
