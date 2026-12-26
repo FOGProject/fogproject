@@ -110,6 +110,48 @@ $settings(false);
 $t->check('A disabled indexing configuration is explicit', 'disabled' === $getRows()['Local node']['actual']['status']);
 $settings(true);
 
+// An image on a storage pool (#3996). The main folder has a folder of the same
+// name with an index that is outdated, and the FTP path of the pool has nothing.
+$selects = static function () use ($db): int {
+    $count = static function () use ($db): int {
+        return (int)$db->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch(\PDO::FETCH_NUM)[1];
+    };
+    $before = $count();
+    ChunkIndexOverview::snapshot();
+    return $count() - $before;
+};
+$t->check('The list needs two queries', 2 === $selects());
+$withoutPools = $getRows();
+$pool = "$root/data pool";
+$db->prepare(
+    'INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpDefault, snpFilesystemUUID) VALUES'
+    . " (1, 1, ?, ?, 1, NULL), (2, 1, ?, '/not-there', NULL, 'aaaa-0002'), (3, 1, '/off', '/off', NULL, 'aaaa-0003')"
+)->execute([$root, $root, $pool]);
+$t->check('Pools that no image uses do not change the list', $withoutPools === $getRows());
+$db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (1, 1, 2), (2, 1, 2)');
+mkdir("$pool/actual", 0700, true);
+file_put_contents("$pool/actual/payload.img", 'x');
+$status = static function (string $image, string $node = 'Local node') use ($getRows): string {
+    return $getRows()[$node][$image]['status'];
+};
+$t->check('An image on a pool has no index there yet', 'awaiting' === $status('actual'));
+(new ImageChunker($pool))->indexFile('actual', 'payload.img');
+$t->check('The index in the pool is found, not the one in the main folder', 'indexed' === $status('actual'));
+$t->check('An image that is not in its pool is unknown', 'unknown' === $status('unverified'));
+$t->check('The other node keeps its own folder', 'unknown' === $status('actual', 'Other node'));
+$t->check('The placements need no query of their own', 2 === $selects());
+$db->exec('UPDATE imageOnNode SET ionMoving = 1 WHERE ionImageID = 1');
+$t->check('An image that moves is unknown', 'unknown' === $status('actual'));
+$db->exec('UPDATE imageOnNode SET ionMoving = 0, ionPathID = 3 WHERE ionImageID = 1');
+$db->exec('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = 3');
+$t->check('An image whose pool is off is disabled, and no other one is',
+    'disabled' === $status('actual') && 'unknown' === $status('unverified'));
+$db->exec('RENAME TABLE imageOnNode TO gone_imageOnNode');
+$t->check('A failed query is an error of the list', null === ChunkIndexOverview::snapshot());
+$db->exec('RENAME TABLE gone_imageOnNode TO imageOnNode');
+$db->exec('DELETE FROM imageOnNode');
+$db->exec('DELETE FROM storageNodePaths');
+
 $permissions = ['syncpath.view', 'image.view', 'storagegroup.view', 'storagenode.view'];
 foreach ($permissions as $missing) {
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => array_diff($permissions, [$missing])]);
