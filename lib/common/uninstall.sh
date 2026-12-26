@@ -281,6 +281,10 @@ _removeAllBut() {
 
 uninstallFOG() {
     local reply st plan_db plan_images plan_snapins plan_ssl plan_user treeWhere
+    # A storage node uses the database of the main server. It has no right to
+    # dump that database, and it must never drop it (#3971).
+    local onNode=0 dbWhere=""
+    [[ ${FOG_install_type} == [Ss] ]] && onNode=1 && dbWhere=" (on the main server)"
 
     # Without .fogsettings we cannot know where anything was put -- which
     # docroot, which storage location, which database. Guessing here would mean
@@ -365,7 +369,8 @@ uninstallFOG() {
 
     plan_db="KEPT"; plan_images="KEPT"; plan_snapins="KEPT"
     plan_ssl="KEPT"; plan_user="KEPT"
-    [[ $purgedb == 1 ]] && plan_db="DROPPED"
+    # Never on a storage node: --purge-db is refused there, below.
+    [[ $purgedb == 1 && $onNode -eq 0 ]] && plan_db="DROPPED"
     [[ $purgeimages == 1 ]] && plan_images="DELETED"
     [[ $purgesnapins == 1 ]] && plan_snapins="DELETED"
     [[ $purgessl == 1 ]] && plan_ssl="DELETED"
@@ -373,7 +378,7 @@ uninstallFOG() {
 
     echo "   Your data:"
     echo
-    printf '     %-42s %s\n' "database '${DB_name}'" "$plan_db"
+    printf '     %-42s %s\n' "database '${DB_name}'" "${plan_db}${dbWhere}"
     printf '     %-42s %s\n' "images in ${STORAGE_image_share_path}" "$plan_images"
     printf '     %-42s %s\n' "snapins in $snapindir" "$plan_snapins"
     printf '     %-42s %s\n' "PKI tree in $(_pkiRootPath)" "$plan_ssl"
@@ -397,6 +402,13 @@ uninstallFOG() {
     # must not remove stops the uninstall here, not halfway through.
     if [[ $purgessl == 1 ]] && ! _purgeSslCheck; then
         echo "   --purge-ssl cannot remove that path, so nothing was changed."
+        echo
+        exit 1
+    fi
+    # The same for --purge-db on a storage node. --purge-all sets it too.
+    if [[ $purgedb == 1 && $onNode -eq 1 ]]; then
+        echo " * Refusing --purge-db: a storage node cannot remove the database of the main server."
+        echo "   Use the other --purge-* options. Nothing was changed."
         echo
         exit 1
     fi
@@ -437,9 +449,12 @@ uninstallFOG() {
 
     # Always dump the database first, whatever the purge flags say. It is cheap
     # next to the cost of being wrong, and it is the only part of this that
-    # cannot be reconstructed from the FOG sources.
+    # cannot be reconstructed from the FOG sources. A storage node has no
+    # database of its own to dump.
     dots "Backing up database"
-    if [[ -d ${DB_backup_path} ]]; then
+    if [[ $onNode -eq 1 ]]; then
+        echo "Skipped (this is a storage node, the database is on the main server)"
+    elif [[ -d ${DB_backup_path} ]]; then
         $sqldump ${DB_host:+-h ${DB_host}} -u "${DB_user}" \
             -p"${DB_password}" "${DB_name}" \
             > "${DB_backup_path%/}/fog_uninstall_${DB_name}_${timestamp}.sql" 2>>$error_log
@@ -580,7 +595,11 @@ uninstallFOG() {
     echo
     echo " * FOG has been uninstalled."
     echo
-    [[ $plan_db == KEPT ]] && echo "   Database '${DB_name}' was kept."
+    if [[ $onNode -eq 1 ]]; then
+        echo "   Database '${DB_name}' is on the main server and was kept."
+    elif [[ $plan_db == KEPT ]]; then
+        echo "   Database '${DB_name}' was kept."
+    fi
     [[ $plan_images == KEPT ]] && echo "   Images in ${STORAGE_image_share_path} were kept."
     [[ $plan_ssl == KEPT ]] && echo "   The PKI tree in $(_pkiRootPath), every CA certificate and key, was kept."
     echo "   Reinstalling over what remains will pick it all back up."
