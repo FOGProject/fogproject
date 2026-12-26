@@ -1265,8 +1265,9 @@ abstract class FOGBase
         if (!$enabled) {
             return [];
         }
+        $found = [];
         try {
-            (new Plugin())->getPlugins();
+            $found = (new Plugin())->getPlugins();
         } catch (\Exception $e) {
             // This looks for new plugins on disk. The read below says which
             // ones are installed, and whether the database answers.
@@ -1284,7 +1285,26 @@ abstract class FOGBase
         if (!empty(self::$DB->error)) {
             return self::_tableIsMissing() ? [] : null;
         }
-        return array_map('strtolower', $plugins);
+        $plugins = array_map('strtolower', $plugins);
+        if (!\Initiator::isRootProcess()) {
+            return $plugins;
+        }
+        // Not active for root (#3928): a plugin that root did not approve,
+        // because another plugin can ask for it here and then use a class of
+        // it; and one that does not fit this FOG. getPlugins() turned that one
+        // off, but as root it writes no row, so the row still says active.
+        $off = [];
+        foreach ($found as $plugin) {
+            if ('0' === (string)$plugin->get('state')) {
+                $off[] = $plugin->get('name');
+            }
+        }
+        foreach ($plugins as $name) {
+            if ('' !== Plugin::rootFault($name)) {
+                $off[] = $name;
+            }
+        }
+        return array_values(array_diff($plugins, $off));
     }
     /**
      * Whether the last statement failed because its table does not exist.

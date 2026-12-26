@@ -58,6 +58,9 @@ function slfMaster($dir, $name, $target = '')
         . ' public static function formatTime($t, $f = false) { return "now"; }'
         . ' public static function getSetting($key) { return ["SERVICE_LOG_PATH" => ' . var_export($dir . '/log', true) . ','
         . ' "SERVICEMASTERLOGFILENAME" => $GLOBALS["argv"][1]][$key] ?? ""; } }'
+        // What the service says about its plugins (#3928): SLF_NOTICE, if set.
+        . ' namespace FOG\Items; class Plugin { public static function approvalNotices() {'
+        . ' return array_filter([(string)getenv("SLF_NOTICE")]); } }'
         . ' require ' . var_export($root . '/packages/web/src/Util/SyncPathRules.php', true) . ';'
         . ' require ' . var_export($root . '/packages/web/src/Util/ServiceLog.php', true) . ';'
     );
