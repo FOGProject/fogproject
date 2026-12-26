@@ -306,7 +306,8 @@ class SyncNow extends FOGBase
      * @param string     $path    The path of the item that the user saw.
      * @param array      $seen    The plan that the user saw: [nodeID => the
      *                            'source' of that node], for each node of
-     *                            $nodeIDs.
+     *                            $nodeIDs. Every hidden source is 0, so a
+     *                            change from one to another is not noticed.
      * @param string     $user    Who asks.
      * @param int[]|null $visible The $visible of the plan that the user saw.
      *

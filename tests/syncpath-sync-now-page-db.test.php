@@ -481,6 +481,8 @@ $log = $audits();
 $t->check('... and it is recorded: ' . json_encode(array_column($log, 'alText')), ['denied'] === array_column($log, 'alOutcome') && false !== strpos($log[0]['alText'], 'nodes: 2, 4'));
 $got = $answer($ask(2, [2 => 1], ['hiddenItem' => 2]));
 $t->check('a POST with an item out of scope: 403 and no row: ' . $show($got), 403 === $got[0] && [] === $rows() && ['denied'] === array_column($audits(), 'alOutcome'));
+$t->check('... and its pane gives no plan, so the button stays off', !isset($get('getOverview', ['hiddenItem' => 2])[1]['plan']));
+$t->check('... but the pane of another item does', isset($get('getOverview', ['hiddenItem' => 3])[1]['plan']));
 $got = $answer($ask(2, [4 => 1], $limited + ['scope' => 'list']));
 $t->check('a hidden node, for a plugin that answers for the lists only: 403 and no row: ' . $show($got), 403 === $got[0] && [] === $rows());
 foreach (

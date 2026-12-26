@@ -2739,7 +2739,12 @@ class SyncPathManagement extends FOGPage
         ];
         if ($syncNow) {
             $data['active'] = $active;
-            if (self::mayPost('syncpath', 'syncnow') && '' === SyncNow::offReason()) {
+            // The scope too, as syncnowPost(): the plan names the folder and the
+            // sources, and a Start of an item out of scope is refused.
+            if (self::mayPost('syncpath', 'syncnow')
+                && '' === SyncNow::offReason()
+                && Authorization::objectInScope('syncpath', $itemID)
+            ) {
                 $data['plan'] = self::_syncNowPlan($item, $plan, $states);
             }
         }
