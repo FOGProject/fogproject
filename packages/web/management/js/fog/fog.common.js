@@ -5207,20 +5207,38 @@ $.itemSwitch = function(btn, ids, done) {
   });
 };
 // $.registerItemSwitch(table, buttons) - the item switch buttons of a list. They
-// are off while no row is selected. A page with several lists passes the buttons
-// of each one.
+// are off while no row is selected. So is the arrow that opens a menu: the items
+// in it are links, and a link has no off state. A page with several lists passes
+// the buttons of each one.
 $.registerItemSwitch = function(table, buttons) {
   buttons = buttons || $('.btn-actionbox .item-switch');
   if (!buttons.length) {
     return;
   }
+  var toggles = buttons.siblings('.dropdown-toggle');
   function refresh() {
-    buttons.prop('disabled', !$.getSelectedIds(table).length);
+    var off = !$.getSelectedIds(table).length;
+    buttons.prop('disabled', off);
+    // Close an open menu first: Bootstrap closes no menu whose arrow is off.
+    if (off) {
+      toggles.each(function() {
+        var menu = window.bootstrap && bootstrap.Dropdown.getInstance(this);
+        if (menu) {
+          menu.hide();
+        }
+      });
+    }
+    toggles.prop('disabled', off);
   }
   table.on('select.dt deselect.dt draw.dt', refresh);
   buttons.on('click', function(e) {
     e.preventDefault();
-    $.itemSwitch($(this), $.getSelectedIds(table), function() {
+    var ids = $.getSelectedIds(table);
+    // A redraw can clear the selection while the menu is open.
+    if (!ids.length) {
+      return;
+    }
+    $.itemSwitch($(this), ids, function() {
       table.draw(false);
       refresh();
     });

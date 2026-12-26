@@ -3320,7 +3320,9 @@ trait FOGPageRender
      * $.itemSwitch() of fog.common.js reads the field, the value and the
      * question from each button, so the text is translated here.
      *
-     * A list draws all of them, off until a row is selected. An Overview gives
+     * A list draws one split button for each field, off until a row is
+     * selected: Enable with Disable in its menu, and Replicate on with Replicate
+     * off in its menu. An Overview gives
      * the current values and gets one visible button for each field: the one
      * that changes it. $.itemSwitchState() swaps the two after a refresh.
      *
@@ -3337,6 +3339,7 @@ trait FOGPageRender
     {
         $question = _('No new copy starts. A copy that runs now can continue to its end. The files on the storage nodes stay.');
         $html = '';
+        $main = [];
         foreach (
             [
                 ['isEnabled', 1, _('Enable'), ''],
@@ -3348,15 +3351,34 @@ trait FOGPageRender
             if (null !== $current && !isset($current[$field])) {
                 continue;
             }
-            $hidden = null !== $current && $value === (int)$current[$field];
-            $html .= self::makeButton(
-                ('' === $node ? '' : $node . '-') . 'itemswitch-' . $field . '-' . $value,
-                $label,
-                'btn btn-secondary float-start item-switch' . ($hidden ? ' d-none' : ''),
-                'type="button" data-field="' . $field . '" data-value="' . $value . '"'
+            $id = ('' === $node ? '' : $node . '-') . 'itemswitch-' . $field . '-' . $value;
+            $props = 'data-field="' . $field . '" data-value="' . $value . '"'
                 . ('' === $node ? '' : ' data-node="' . $node . '"')
-                . ('' === $confirm ? '' : ' data-confirm="' . \Initiator::e($confirm) . '"')
-                . (null === $current ? ' disabled' : '')
+                . ('' === $confirm ? '' : ' data-confirm="' . \Initiator::e($confirm) . '"');
+            if (null !== $current) {
+                $hidden = $value === (int)$current[$field];
+                $html .= self::makeButton(
+                    $id,
+                    $label,
+                    'btn btn-secondary float-start item-switch' . ($hidden ? ' d-none' : ''),
+                    'type="button" ' . $props
+                );
+                continue;
+            }
+            // The first value of a field is the button, the second its menu.
+            if (1 === $value) {
+                $main = [$id, $label, $props];
+                continue;
+            }
+            $html .= self::makeSplitButton(
+                $main[0],
+                $main[1],
+                [['id' => $id, 'text' => $label, 'props' => $props, 'class' => 'item-switch']],
+                'left',
+                'secondary',
+                $main[2] . ' disabled',
+                'disabled',
+                'item-switch'
             );
         }
         return $html;

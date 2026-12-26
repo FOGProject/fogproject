@@ -112,17 +112,28 @@ if ('' !== switches) {
         button('toReplicate', '1'), button('toReplicate', '0', 'sure?')];
     const seen = {posts: [], asked: [], text: {}, draws: 0};
     let selected = [], clicked = null, changed = null, present = all;
+    // The arrow that opens the menu of a split button.
+    const arrow = {
+        prop: (name, on) => { arrow[name] = on; return arrow; },
+        each: (fn) => fn.call(arrow),
+    };
+    // Bootstrap: hide() does nothing on an arrow that is off.
+    const menu = {open: false, hide: () => { if (!arrow.disabled) { menu.open = false; } }};
+    const bootstrap = {Dropdown: {getInstance: (el) => el === arrow ? menu : null}};
     const set = {
         get length() { return present.length; },
         prop: (name, on) => { present.forEach((b) => b.prop(name, on)); return set; },
         on: (name, fn) => { clicked = fn; return set; },
         each: (fn) => present.forEach((b) => fn.call(b)),
+        siblings: (sel) => '.dropdown-toggle' === sel ? arrow : null,
     };
     const $ = (sel) => 'string' !== typeof sel ? sel : / ?\.item-switch$/.test(sel) ? set
         : {text: (value) => { seen.text[sel] = value; }};
     $.getSelectedIds = () => selected;
     $.apiCall = (method, url, data, cb) => seen.posts.push([method, url, data, cb]);
-    new Function('$', 'Common', 'bootbox', switches)($, {node: 'image'}, {confirm: (text, cb) => seen.asked.push([text, cb])});
+    new Function('$', 'Common', 'bootbox', 'window', 'bootstrap', switches)(
+        $, {node: 'image'}, {confirm: (text, cb) => seen.asked.push([text, cb])}, {bootstrap}, bootstrap
+    );
     const table = {on: (names, fn) => { changed = [names, fn]; }, draw: (how) => { seen.draws++; seen.how = how; changed[1](); }};
     const off = () => all.map((b) => b.disabled ? 1 : 0).join('');
     const click = (n) => clicked.call(all[n], {preventDefault: () => {}});
@@ -132,11 +143,14 @@ if ('' !== switches) {
     check('Item switch: a list with no buttons binds nothing', null === clicked && null === changed);
     present = all;
     $.registerItemSwitch(table);
-    check('... off while nothing is selected', '1111' === off());
+    check('... off while nothing is selected, and so is the arrow of the menu', '1111' === off() && true === arrow.disabled);
+    click(0);
+    click(1);
+    check('... a click on a menu that stayed open sends and asks nothing', 0 === seen.posts.length && 0 === seen.asked.length);
     check('... the table says when that changes', /select/.test(changed[0]) && /deselect/.test(changed[0]) && /draw/.test(changed[0]));
     selected = ['7', '9'];
     changed[1]();
-    check('... on with a row selected', '0000' === off());
+    check('... on with a row selected', '0000' === off() && false === arrow.disabled);
 
     click(0);
     check('Enable asks nothing and posts once', 0 === seen.asked.length && 1 === seen.posts.length);
@@ -151,6 +165,12 @@ if ('' !== switches) {
     check('Disable asks first', 1 === seen.asked.length && 'sure?' === seen.asked[0][0] && 1 === seen.posts.length);
     seen.asked[0][1](false);
     check('... Cancel posts nothing', 1 === seen.posts.length);
+    menu.open = true;
+    selected = [];
+    changed[1]();
+    check('... a menu that is open closes when the last row is deselected', false === menu.open && true === arrow.disabled);
+    selected = ['7', '9'];
+    changed[1]();
     click(3);
     seen.asked[1][1](true);
     check('Replicate off posts after OK', 2 === seen.posts.length && 'toReplicate' === seen.posts[1][2].field && '0' === seen.posts[1][2].value);

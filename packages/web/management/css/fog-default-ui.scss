@@ -411,10 +411,27 @@ $fog-run-end: '#{$fog-run-member}.float-end:not(#{$fog-hidden})';
     :not(.modal-footer):has(> #{$same}.#{$side} ~ #{$same}.#{$side}) > .btn-#{$name}.#{$side} {
       @include fog-outline-colors($name, $text);
     }
+    // The same for a split button in the run: its two buttons sit one level
+    // deeper, in a group. The neighbor is a button or another split button.
+    $group: '.btn-group.#{$side}:not(#{$fog-hidden})';
+    $later: ':has(~ #{$same}.#{$side}, ~ #{$group} > #{$same})';
+    $earlier: ':is(#{$same}.#{$side}, #{$group}:has(> #{$same}))';
+
+    :not(.modal-footer) > #{$group}#{$later} > .btn-#{$name},
+    :not(.modal-footer) > #{$earlier} ~ #{$group} > .btn-#{$name},
+    :not(.modal-footer) > .btn-#{$name}.#{$side}:has(~ #{$group} > #{$same}),
+    :not(.modal-footer) > #{$group}:has(> #{$same}) ~ .btn-#{$name}.#{$side} {
+      @include fog-outline-colors($name, $text);
+    }
   }
   .btn-group:is(.float-start, .float-end):has(> #{$same} ~ #{$same}) > .btn-#{$name} {
     @include fog-outline-colors($name, $text);
   }
+}
+// The menu of a split button is as wide as the button, or as its longest item.
+// Bootstrap's 10rem reached under the next button.
+.dropdown-toggle-split + .dropdown-menu {
+  min-width: 100%;
 }
 @mixin fog-outline-colors($name, $text) {
   --bs-btn-color: #{$text};
