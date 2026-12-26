@@ -89,6 +89,13 @@ $service_name_tag = basename(isset($argv[0]) ? $argv[0] : 'FOGService');
 // Now that the configured path is resolved, send PHP's own error output to
 // the same file the service writes to, so there is one place to look.
 ini_set('error_log', $service_logpath);
+// The plugins are loaded once, at the start. A daemon that starts without
+// them runs without their hooks until somebody restarts it (#3909). So it
+// ends, and systemd or OpenRC starts it again, as when there is no database.
+if (FOGCore::$pluginsUnread) {
+    error_log($service_name_tag . ': the list of plugins could not be read. Exiting to start again.');
+    exit(1);
+}
 // PHP's own log line carries no pid and no service name, and all eight
 // daemons share servicemaster.log -- so a fatal additionally gets an
 // attributed line naming the daemon and the process that died. The overlap is
