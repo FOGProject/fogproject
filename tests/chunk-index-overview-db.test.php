@@ -152,7 +152,7 @@ $db->exec('RENAME TABLE gone_imageOnNode TO imageOnNode');
 $db->exec('DELETE FROM imageOnNode');
 $db->exec('DELETE FROM storageNodePaths');
 
-$permissions =['syncpath.view', 'image.view', 'storagegroup.view', 'storagenode.view'];
+$permissions = ['syncpath.view', 'image.view', 'storagegroup.view', 'storagenode.view'];
 foreach ($permissions as $missing) {
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => array_diff($permissions, [$missing])]);
     $t->check("Chunk index rejects viewers lacking $missing",

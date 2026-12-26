@@ -56,6 +56,15 @@ class SprSsh extends WidSsh
     /** @var int the mount checks that find the pool, then it is gone */
     public static $mounts = PHP_INT_MAX;
 
+    /**
+     * @phpstan-impure
+     *
+     * @return string[]
+     */
+    public static function calls(): array
+    {
+        return self::$calls;
+    }
     public function connect($host = '', $port = 0, $autologin = true, $connectmethod = 'ssh2_connect')
     {
         self::$calls[] = 'connect';
@@ -123,7 +132,7 @@ $pdo->exec(
 // Node 1 has the main folder, the pool 2 and the pool 3. Each has the folder
 // Win11-wim with an image.wim of its own. Image 1 is on pool 2, image 2 with
 // the same path is in the main folder.
-$seed = static function () use ($pdo, $base, $main, $pool, $alias, $third) {
+$seed = static function () use ($pdo, $main, $pool, $alias, $third) {
     foreach ([$main, $pool, $alias, $third] as $store) {
         widRemove($store);
     }
@@ -198,7 +207,7 @@ $world = static function () use ($pdo, $base) {
 };
 // The paths that the session used outside a store.
 $outside = static function (string $store): array {
-    return array_values(array_filter(SprSsh::$calls, static function (string $call) use ($store): bool {
+    return array_values(array_filter(SprSsh::calls(), static function (string $call) use ($store): bool {
         return '/' === $call[0] && 0 !== strpos($call . '/', $store . '/');
     }));
 };
@@ -219,7 +228,7 @@ $t->check(
     "$alias/Win11-wim" === ($got['folder'] ?? null) && 'In pool 2' === ($got['editions'][0]['name'] ?? null)
 );
 $t->check('and nothing outside of it: ' . json_encode($outside($alias)), [] === $outside($alias));
-$t->check('the mount is checked right after the connect', ['connect', 'mount'] === array_slice(SprSsh::$calls, 0, 2));
+$t->check('the mount is checked right after the connect', ['connect', 'mount'] === array_slice(SprSsh::calls(), 0, 2));
 SprSsh::$calls = [];
 $got = $ask('import');
 $t->check('WIM: import() takes the file in the pool: ' . json_encode($got), 'In pool 2' === ($got['name'] ?? null));
@@ -227,7 +236,7 @@ $t->check(
     'and writes in that pool only: ' . json_encode($outside($alias)),
     [] === $outside($alias) && 0604 === $modeOf($pool) && 0600 === $modeOf($main) && 0600 === $modeOf($third)
 );
-$t->check('and checks the mount right after its connect', ['connect', 'mount'] === array_slice(SprSsh::$calls, 0, 2));
+$t->check('and checks the mount right after its connect', ['connect', 'mount'] === array_slice(SprSsh::calls(), 0, 2));
 $t->check('the session is closed', 0 === WidSsh::$open);
 
 foreach (['read', 'import'] as $call) {
@@ -253,7 +262,7 @@ $pdo->exec('UPDATE `images` SET `imagePath` = \'elsewhere\' WHERE `imageID` = 2'
 $got = $ask('import');
 $t->check(
     'an image with no pool of its own uses the default one: ' . json_encode($got),
-    'In pool 3' === ($got['name'] ?? null) && 'mount' === SprSsh::$calls[1]
+    'In pool 3' === ($got['name'] ?? null) && 'mount' === SprSsh::calls()[1]
 );
 
 // ------------------------------------------------------ 2. Another image
@@ -297,8 +306,8 @@ foreach ([
         $before = $world();
         $got = $ask($call);
         $t->check(
-            "$call(), $what: " . json_encode([$got, SprSsh::$calls]),
-            $notMounted === $got && ['connect', 'mount'] === SprSsh::$calls && 0 === WidSsh::$open
+            "$call(), $what: " . json_encode([$got, SprSsh::calls()]),
+            $notMounted === $got && ['connect', 'mount'] === SprSsh::calls() && 0 === WidSsh::$open
         );
         $t->check("$call(), $what: nothing is made or changed", $before === $world());
     }
@@ -324,7 +333,7 @@ foreach ([
         $got = $ask($call);
         $t->check(
             "$call(), $what: refused before a session: " . json_encode($got),
-            $want === $got && [] === SprSsh::$calls && $before === $world()
+            $want === $got && [] === SprSsh::calls() && $before === $world()
         );
     }
 }
@@ -335,7 +344,7 @@ foreach (['place', 'read', 'import'] as $call) {
     $got = $ask($call);
     $t->check(
         "$call(), a failed query: refused with no detail: " . json_encode($got),
-        is_string($got) && 0 === strpos($got, '500 ') && false === strpos($got, 'imageOnNode') && [] === SprSsh::$calls
+        is_string($got) && 0 === strpos($got, '500 ') && false === strpos($got, 'imageOnNode') && [] === SprSsh::calls()
     );
 }
 $pdo->exec('RENAME TABLE `gone_imageOnNode` TO `imageOnNode`');
@@ -349,8 +358,8 @@ WidSsh::$fail = 'drops after chmod';
 SprSsh::$mounts = 1;
 $ask('import');
 $t->check(
-    'a pool that is gone gets no mode back: ' . json_encode(SprSsh::$calls),
-    ['connect', 'mount'] === array_slice(SprSsh::$calls, -2) && 0 === WidSsh::$open
+    'a pool that is gone gets no mode back: ' . json_encode(SprSsh::calls()),
+    ['connect', 'mount'] === array_slice(SprSsh::calls(), -2) && 0 === WidSsh::$open
         && false !== strpos((string)file_get_contents("$base.log"), "the mode of $alias/Win11-wim was not put back to 700")
 );
 
@@ -373,7 +382,7 @@ foreach ([
     $t->check(
         "$what: the main folder, and no check of a mount: " . json_encode($got),
         ["$main/Win11-wim", "$main/Win11-wim", 'In the main folder'] === $got
-            && !in_array('mount', SprSsh::$calls, true) && [] === $outside($main)
+            && !in_array('mount', SprSsh::calls(), true) && [] === $outside($main)
     );
 }
 

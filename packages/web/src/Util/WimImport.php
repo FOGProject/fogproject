@@ -122,8 +122,7 @@ class WimImport extends FOGBase
                 ['index' => self::importedIndex($Image)]
             );
         }
-        $Node = self::_node($imageID);
-        $pool = self::_useStore($Image, $Node);
+        list($Node, $pool) = self::_node($Image);
         $folder = self::_folder($Image, $Node);
         try {
             self::_connect($Node, $pool);
@@ -179,8 +178,7 @@ class WimImport extends FOGBase
         if ([] === $file) {
             return false;
         }
-        $Node = self::_node($imageID);
-        self::_useStore($Image, $Node);
+        list($Node) = self::_node($Image);
         return $fileId === self::_fileId($Node, self::_folder($Image, $Node), $file);
     }
     /**
@@ -235,8 +233,7 @@ class WimImport extends FOGBase
     private static function _lockAndImport(int $imageID, int $index, ?string $fileId): array
     {
         $Image = self::image($imageID);
-        $Node = self::_node($imageID);
-        self::_useStore($Image, $Node);
+        list($Node) = self::_node($Image);
         $folder = self::_folder($Image, $Node);
         // The locks of a capture and a pull: a pull of this image into another
         // storage group holds the image, not this folder (#3577).
@@ -249,8 +246,7 @@ class WimImport extends FOGBase
             // path or its newest copy. The storage pool can be another one too.
             $nodeID = (int)$Node->get('id');
             $Image = self::image($imageID);
-            $Node = self::_node($imageID);
-            $pool = self::_useStore($Image, $Node);
+            list($Node, $pool) = self::_node($Image);
             if ($nodeID !== (int)$Node->get('id') || $folder !== self::_folder($Image, $Node)) {
                 throw self::_changed($Image);
             }
@@ -276,8 +272,7 @@ class WimImport extends FOGBase
             if (WimEdition::isEdition($Image)) {
                 return self::place(WimEdition::requireOwnerID($Image));
             }
-            $Node = self::_node($imageID);
-            self::_useStore($Image, $Node);
+            list($Node) = self::_node($Image);
             return [
                 'folder' => self::_folder($Image, $Node),
                 'nodeName' => (string)$Node->get('name')
@@ -459,14 +454,16 @@ class WimImport extends FOGBase
     /**
      * The master node of the group that holds the newest copy.
      *
-     * @param int $imageID The image.
+     * @param Image $Image The image.
      *
      * @throws \Exception
      *
-     * @return StorageNode
+     * @return array [the node, with the FTP path of the store of the image,
+     *               and the pool, both from _useStore()]
      */
-    private static function _node(int $imageID): StorageNode
+    private static function _node(Image $Image): array
     {
+        $imageID = (int)$Image->get('id');
         $Node = null;
         $Group = new StorageGroup(ImageSource::sourceGroupID($imageID));
         if ($Group->isValid()) {
@@ -490,7 +487,7 @@ class WimImport extends FOGBase
         if (ImageSource::isLanding($imageID)) {
             throw self::_refuse(_('A capture of this image is still landing. Try again when it is done.'));
         }
-        return $Node;
+        return [$Node, self::_useStore($Image, $Node)];
     }
     /**
      * Points the node at the store that holds the image (#3996), as
@@ -529,7 +526,7 @@ class WimImport extends FOGBase
      * The folder of the image on the node.
      *
      * @param Image       $Image The image.
-     * @param StorageNode $Node  The node, from _useStore().
+     * @param StorageNode $Node  The node, from _node().
      *
      * @throws \Exception
      *
@@ -728,7 +725,7 @@ class WimImport extends FOGBase
      * Opens the SSH session to the node, and checks the pool before a read.
      *
      * @param StorageNode $Node The node.
-     * @param array|null  $pool The pool of the image, from _useStore().
+     * @param array|null  $pool The pool of the image, from _node().
      *
      * @throws \Exception
      *
