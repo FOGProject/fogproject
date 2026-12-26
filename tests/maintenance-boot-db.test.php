@@ -819,10 +819,10 @@ $setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '1']);
 $t->check('neither proof can download or grant firmware in verification',
     $cache($identity + $file)['status'] === 404 && $cache($latest + $file)['status'] === 404
     && $cache($latest + $file + ['action' => 'grant', 'device' => str_repeat('a', 40)])['status'] === 404);
-$deviceReport = static function (string $version): string {
-    return base64_encode((string)json_encode(['Devices' => [[
+$deviceReport = static function (string $version, array $otherDevices = [], array $systemFields = []): string {
+    return base64_encode((string)json_encode(['Devices' => array_merge([[
         'DeviceId' => str_repeat('a', 40), 'Name' => 'Fixture BIOS', 'Version' => $version
-    ]]]));
+    ] + $systemFields], $otherDevices)]));
 };
 $readback = static function (array $who, string $report) use ($send, $tls): array {
     return $send('service/firmware.php', $who + ['firmware' => $report, 'maintenance_status' => 'readback'], $tls);
@@ -832,8 +832,17 @@ $t->check('the old write proof and replaced verification proof cannot report',
     && $readback($verifier, $deviceReport('2.0'))['status'] === 403);
 $t->check('missing readback evidence leaves the attempt recoverable',
     $readback($latest, base64_encode('{"Devices":[]}'))['status'] === 422);
+$t->check('an empty or pending granted firmware version leaves the attempt recoverable',
+    $readback($latest, $deviceReport(''))['status'] === 422
+    && $readback($latest, $deviceReport('2.0', [], ['UpdateState' => 4]))['status'] === 422);
+$t->check('a duplicate granted device leaves the attempt recoverable', $readback($latest, $deviceReport('2.0', [[
+    'DeviceId' => str_repeat('a', 40), 'Name' => 'Duplicate BIOS', 'Version' => '2.0',
+]]))['status'] === 422);
 $setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '0']);
-$r = $readback($latest, $deviceReport('2.0'));
+$r = $readback($latest, $deviceReport('2.0', [
+    ['DeviceId' => str_repeat('b', 40), 'Name' => 'Processor'],
+    ['DeviceId' => str_repeat('c', 40), 'Name' => 'UEFI Platform Key', 'Version' => ''],
+]));
 $t->check('readback completes once and rejects contradictory evidence' . $show($r),
     $r['status'] === 200 && $readback($latest, $deviceReport('2.0'))['status'] === 200
     && $readback($latest, $deviceReport('2.1'))['status'] === 409

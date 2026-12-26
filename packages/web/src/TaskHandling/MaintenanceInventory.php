@@ -348,7 +348,7 @@ final class MaintenanceInventory extends FOGBase
             $versions = [];
             foreach ($rows ?? [] as $device) {
                 $key = $device['deviceID'];
-                if (isset($versions[$key]) || $device['version'] === '') {
+                if (isset($versions[$key])) {
                     return 422;
                 }
                 $versions[$key] = $device['version'];
@@ -360,7 +360,10 @@ final class MaintenanceInventory extends FOGBase
             $success = true;
             $evidence = [];
             foreach ($grants as $sha => $grant) {
-                if (!isset($grant[2], $versions[$grant[2]]) || isset($pending[$grant[2]])) {
+                if (!isset($grant[2], $versions[$grant[2]])
+                    || $versions[$grant[2]] === ''
+                    || isset($pending[$grant[2]])
+                ) {
                     return 422;
                 }
                 [$file, $target, $device] = $grant;
