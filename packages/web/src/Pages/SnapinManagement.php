@@ -1661,6 +1661,15 @@ class SnapinManagement extends FOGPage
                 self::$FOGSSH->disconnect();
                 throw $e;
             }
+            // The same check again: a remote pick or another create can take
+            // the name while this file uploads (#3089). The file at $dest is
+            // then not this snapin's, so it must not move aside.
+            $group = (int)$this->obj->getStorageGroup()->get('id');
+            if (Snapin::fileNamedAtLocation($snapinfile, $group, $StorageNode, (int)$this->obj->get('id'))) {
+                self::$FOGSSH->unlinkFile($tmp);
+                self::$FOGSSH->disconnect();
+                throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
+            }
             if (self::$FOGSSH->exists($dest)) {
                 $aside = $dest . '.fogold-' . $rand;
                 if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
@@ -1676,6 +1685,9 @@ class SnapinManagement extends FOGPage
                 'tmp' => $tmp,
                 'dest' => $dest,
                 'old' => $aside,
+                'file' => $snapinfile,
+                'group' => $group,
+                'node' => $StorageNode,
                 'oldfile' => $this->obj->get('file'),
                 'nameChanged' => $snapinfile != $this->obj->get('file'),
                 'storagegroups' => $this->obj->get('storagegroups')
@@ -1962,7 +1974,16 @@ class SnapinManagement extends FOGPage
         $tmp = $pending['tmp'];
         $dest = $pending['dest'];
         try {
-            if (!self::$FOGSSH->sftp_rename($tmp, $dest)) {
+            // Another row can name the file since the last check. The file
+            // moved aside is then that row's, so it goes back and is not
+            // deleted (#3089).
+            $taken = Snapin::fileNamedAtLocation(
+                $pending['file'],
+                $pending['group'],
+                $pending['node'],
+                (int)$this->obj->get('id')
+            );
+            if ($taken || !self::$FOGSSH->sftp_rename($tmp, $dest)) {
                 // Put the original back; the row is saved, so the failure
                 // is still reported, naming the uploaded file -- and the
                 // original too, if putting it back failed as well.

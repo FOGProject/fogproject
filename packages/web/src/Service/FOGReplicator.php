@@ -622,7 +622,9 @@ abstract class FOGReplicator extends FOGService
         // pass below is opt-in.
         $everyGroup = (bool)$this->_d('nodesInEveryGroup');
         $nodeItemIDs = $everyGroup ? $this->_enabledItemIDs() : [];
-        if (!$itemIDs && !$nodeItemIDs) {
+        $disabledCopies = $this->_d('model') === 'Snapin'
+            ? RemoteSnapinPick::disabledCopiesInGroup((int)$myStorageGroupID) : [];
+        if (!$itemIDs && !$nodeItemIDs && !$disabledCopies) {
             return;
         }
         $Items = $itemIDs ? Route::getList(
@@ -703,7 +705,7 @@ abstract class FOGReplicator extends FOGService
                 $Items
             );
         }
-        foreach ($nodeItemIDs as $itemID) {
+        foreach (array_merge($nodeItemIDs, $disabledCopies) as $itemID) {
             $Obj = $this->_newItem($itemID);
             $this->replicateItems(
                 $myStorageGroupID,

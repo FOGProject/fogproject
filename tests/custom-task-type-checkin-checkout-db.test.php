@@ -307,9 +307,9 @@ foreach ([1 => 'Deploy', 102 => 'a custom type=down', 104 => 'a custom multicast
     $got = $ask('checkout', $id, 'down', $asked);
     $t->check("a second checkout of $what with no host record is acknowledged ($got)", '##' === $got);
     $got = $ask('checkout', $id, 'down', ['mac' => '02:00:00:00:03:01'] + $asked);
-    $t->check("not from another address ($got)", 'Invalid Host' === $got);
+    $t->check("not from another address ($got)", 'No Active Task found for Host:  (02:00:00:00:03:01)' === $got);
     $got = $ask('checkout', $id, 'down', ['fogtoken' => hash('sha256', 'another')] + $asked);
-    $t->check("not with another token ($got)", 'Invalid Host' === $got);
+    $t->check("not with another token ($got)", "No Active Task found for Host:  ({$asked['mac']})" === $got);
     $pdo->prepare('UPDATE `tasks` SET `taskCheckIn` = ? WHERE `taskID` = ?')
         ->execute([FOGBase::niceDate('-2 days')->format('Y-m-d H:i:s'), $id]);
     $got = $ask('checkout', $id, 'down', $asked);

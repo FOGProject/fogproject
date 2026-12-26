@@ -14,6 +14,7 @@
 use FOG\Base\FOGCore;
 use FOG\Router\Route;
 use FOG\Util\FOGLogPaths;
+use FOG\Util\SyncPathRules;
 
 /**
  * Get's files stored as requested
@@ -104,6 +105,10 @@ foreach ((array)$paths as $decodedPath) {
 $realpaths = array_unique((array)$realpaths);
 $files = [];
 foreach ($realpaths as $path) {
+    $resolved = realpath($path);
+    if ($resolved !== false && in_array(SyncPathRules::SNAPIN_PICK_STAGE, explode('/', $resolved), true)) {
+        continue;
+    }
     if (!(is_dir($path)
         && file_exists($path)
         && is_readable($path))
@@ -135,7 +140,7 @@ $files = array_values(
     array_filter(
         $files,
         function ($file) {
-            return 1 === preg_match('//u', $file);
+            return basename($file) !== SyncPathRules::SNAPIN_PICK_STAGE && 1 === preg_match('//u', $file);
         }
     )
 );

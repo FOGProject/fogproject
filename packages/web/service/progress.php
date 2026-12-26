@@ -40,7 +40,7 @@ require '../commons/base.inc.php';
 try {
     // Token first, then host. A token that finds an active hostless task
     // leaves the host empty; the host flow is unchanged when none was posted.
-    // A token of a deploy that ended throws.
+    // A token that finds no active task throws.
     $Task = BootToken::resolve();
     if (null === $Task) {
         FOGCore::getHostItem(false);

@@ -54,6 +54,7 @@ const MASTER_ONLY = [
     'web/src/Service/RemotePull.php' => 'remoteServers, remoteImages: the main server pulls',
     'web/src/Service/RemoteApply.php' => 'manual export apply: apply() refuses a storage node before opening its write transaction',
     'web/src/Service/RemoteApplySchedule.php' => 'scheduled export apply runs only on the main server',
+    'web/src/Service/RemoteSnapinPick.php' => 'a manual pick and its worker publish only on the main server and local storage master',
     'web/src/Service/WebhookSender.php' => 'webhook tables: the main server sends',
 ];
 /**
@@ -95,6 +96,7 @@ const WIDENED = [
     'web/src/Net/NodeRegisterEndpoint.php' => [4, false, 'noderegister.php, main server'],
     'web/src/Net/NodeReportEndpoint.php' => [1, false, 'nodereport.php, main server'],
     'web/src/Net/NodeReportOps.php' => [8, false, 'nodereport.php, main server: the writes a node asks for'],
+    'web/src/Net/NodeShares.php' => [4, false, 'main server: nodereport.php, the storage node page, and the share worker, which sends a report on a node (#3818)'],
     'web/src/Net/NodeCreds.php' => [1, false, 'nodereport.php, main server: nodeCreds mints the ngmKey of the asking node (ADR 0063)'],
     'web/src/Boot/FosTlsPin.php' => [1, false, 'nodecert.php, main server: saves the pin of a node'],
     'web/src/Agent/Snapins.php' => [9, false, 'the agent API, main server; markInProgress() runs through ContentEndpoint snapinStart on a node'],

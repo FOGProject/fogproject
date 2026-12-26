@@ -11,15 +11,16 @@ ensure responsible handling of critical issues.
 
 | Version | Supported | Notes |
 |---|---|---|
-| 1.6.x | yes | Current release. Security fixes land here. |
+| The current release line, on `stable` | yes | Security fixes land here first through `dev-branch`. |
+| An older release from 1.6.0 on | update | Update to the current release to get the fixes. |
 | 1.5.x | no | **End of life.** No further fixes of any kind, security included. |
-| Earlier | no | Unsupported and long superseded. |
+| Before 1.5 | no | Unsupported and long superseded. |
 
 **1.5.x reached end of life with the 1.6.0 release.** A report that affects
 1.5 only will be acknowledged, and recorded so that anyone reading later can
 find it — but it will not be fixed, and there will be no further 1.5 release.
-If the same issue affects 1.6, it is fixed in 1.6. Every 1.5 tag remains in
-this repository. The `stable` and `dev-branch` branches now carry 1.6. See the
+If the same issue affects the current release line, it is fixed there. Every 1.5 tag remains in
+this repository. The `stable` and `dev-branch` branches carry the current release line. See the
 [1.5 support statement](docs/release/1.5-support-statement.md) for the
 full wording.
 

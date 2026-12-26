@@ -161,7 +161,8 @@ final class RemoteApply extends FOGBase
         }
         return ['serverId' => $server, 'collections' => $collections, 'refused' => $refused]
             + ($observations ? ['inventoryObservations' => true] : [])
-            + ($images ? ['imageAssignments' => true] : []);
+            + ($images ? ['imageAssignments' => true] : [])
+            + ($requestImages && !$images ? ['imageAssignmentsUnsupported' => true] : []);
     }
 
     private static function serverId(string $id): bool
@@ -580,7 +581,9 @@ final class RemoteApply extends FOGBase
                 . ' ON DUPLICATE KEY UPDATE rapRemoteID = VALUES(rapRemoteID), rapPin = VALUES(rapPin)',
                 [$server, $remote, $pin]
             );
-            $summary = ['confirmed' => $changed, 'created' => 0, 'updated' => 0, 'conflicts' => [], 'pending' => [], 'missing' => [], 'unshared' => 0];
+            $summary = ['confirmed' => $changed, 'created' => 0, 'updated' => 0, 'conflicts' => [], 'pending' => [], 'missing' => [], 'unshared' => 0]
+                // Present only when the option was on and the source cannot share assignments.
+                + (empty($snapshot['imageAssignmentsUnsupported']) ? [] : ['imageAssignmentsUnsupported' => true]);
             $data = $snapshot['collections'];
             $refused = $snapshot['refused'] ?? [];
             $export = [];
@@ -1105,7 +1108,9 @@ final class RemoteApply extends FOGBase
         self::authorize('image', 'view');
         $current = (int)$hostRow['hostImage'];
         if (null === $reference) {
-            return $current ? _('The source cleared its image assignment. Review the local image.') : '';
+            // Only an image that Apply set here follows the source.
+            return $current && $current === (int)($applied['imageAssignment']['local'] ?? 0)
+                ? _('The source cleared its image assignment. Review the local image.') : '';
         }
         $pick = self::query(
             'SELECT l.*, r.rsStorageGroupID FROM remoteImages l JOIN remoteServers r ON r.rsID=l.riRemoteServerID'

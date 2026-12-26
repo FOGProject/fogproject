@@ -61,19 +61,29 @@ check-in, progress, completion, error, and blame. When a request carries a
   request.
 - It uses that Task if it finds one. The host in the request is a new, invalid
   `Host`.
-- It refuses the request, with the answer for "no active task", if the token and
-  the MAC match a hostless Task that has ended, or if that lookup fails. The
-  computer can be registered by then, and a late report must not act on the Task
-  of its host (#3877).
-- It runs the normal host flow, unchanged, if the token matches no Task.
+- Else it looks for the firmware Task of a temporary host, with the same token
+  and MAC, and that host stays the host of the request.
+- It refuses the request, with the answer for "no active task", if the
+  `fogtoken` is a token (64 hex characters) and that lookup finds no Task or
+  fails. The deploy of the token can have ended (#3877). Its Task can also be
+  deleted, by an administrator for example, and then no row is left to match
+  (#3898). The computer can be registered by then, and a late report must not
+  act on the Task of its host.
+- It runs the normal host flow, unchanged, if the `fogtoken` is not a token.
+
+A registered host sends no token. Only a deploy of an unregistered or a pending
+host (`falseTasking()`, `_printHostlessArchive()`) and the firmware Task of a
+temporary host write `fogtoken=` on a kernel line. A computer that is registered or approved while
+its hostless deploy runs still reports to that deploy: the lookup of an active
+Task comes first.
 
 All three conditions must hold. A correct token with a wrong MAC fails. A
 correct MAC with no token takes the host path.
 
 **The token dies when the Task leaves the active states.** There is no other
 expiry and no revoke call. A Complete, Canceled, or Failed Task no longer
-matches the lookup of an active Task. The refusal above finds it, and does
-nothing else with it. One check answers for it: the duplicate-completion check
+matches the lookup of an active Task, so the server refuses its token. One check
+answers for it: the duplicate-completion check
 (`TaskQueue::ackIfAlreadyComplete`). It acknowledges a repeat completion
 for the newest hostless Complete Task with that hash and MAC within 86400
 seconds. That keeps a FOS retry from reading as an error.

@@ -110,6 +110,11 @@ use FOG\Util\ImageIntegrity;
  *    value the menu puts on the kernel line; the main server keeps sha256.
  *    The product key change of the menu is not an operation: it needs an
  *    account that only the main server can check.
+ *  - shares(shares): the full list of the shares that root marked on the
+ *    machine of the key (#3818, ADR 0068). It names no node: the rows are
+ *    those of the records that the key is bound to. NodeShares::parse()
+ *    checks the list, of at most 100 shares. The answer carries `wishes`,
+ *    what an administrator asked for: name, on or off, and the rev.
  *
  * Each operation checks its fields. A field it does not know is refused.
  *
@@ -200,8 +205,28 @@ class NodeReportOps extends FOGBase
                 return self::_hostIdentity($op);
             case 'bootToken':
                 return self::_bootToken($op, $nodes);
+            case 'shares':
+                return self::_shares($op, $nodes);
         }
         return null;
+    }
+
+    /**
+     * Operation shares: NodeShares::store() for the machine of the key. A
+     * request can name fewer records than the key is bound to, but the home
+     * record is the lowest of them all.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _shares(array $op, array $nodes): array
+    {
+        $wishes = self::_only($op, ['op', 'shares'])
+            ? NodeShares::store(NodeIdentity::sameKey($nodes), $op['shares'] ?? null)
+            : null;
+        return null === $wishes ? self::no() : self::yes(true, ['wishes' => $wishes]);
     }
 
     /**

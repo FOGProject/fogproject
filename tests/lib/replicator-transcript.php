@@ -241,6 +241,16 @@ class FileHashCache
     }
 }
 
+/** Disabled remote picks are exercised by the Snapin replication test. */
+class RemoteSnapinPickTranscript
+{
+    public static function disabledCopiesInGroup(int $group): array
+    {
+        return [];
+    }
+}
+class_alias(RemoteSnapinPickTranscript::class, 'FOG\\Service\\RemoteSnapinPick');
+
 /**
  * Stands in for the database the cycle times are written to (schema 533).
  * It takes the UPDATE and says nothing, so the transcript is unchanged.
