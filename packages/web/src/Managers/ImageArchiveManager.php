@@ -513,19 +513,19 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return bool Whether the source was changed.
      */
-    public function deploymentPrepared(int $sourceID, int $nodeID, string $state): bool
+    public function deploymentPrepared(int $sourceID, int $nodeID, string $state, ?int $poolID = null): bool
     {
         if ($sourceID < 1 || $nodeID < 1 || !in_array($state, ['ready', 'failed'], true)) {
             return false;
         }
-        return self::$DB->transaction(static function () use ($sourceID, $nodeID, $state) {
+        return self::$DB->transaction(static function () use ($sourceID, $nodeID, $state, $poolID) {
             $db = self::$DB->link();
             $archive = $db->prepare(
-                'SELECT a.`iaID` FROM `imageArchive` a WHERE a.`iaNodeID` = ?'
+                'SELECT a.`iaID` FROM `imageArchive` a WHERE a.`iaNodeID` = ? AND a.`iaPathID` <=> ?'
                 . ' AND a.`iaID` = (SELECT `idsArchiveID` FROM `imageDeploySources` WHERE `idsID` = ?)'
                 . ('ready' === $state ? " AND a.`iaState` = 'archived'" : '') . ' FOR UPDATE'
             );
-            $archive->execute([$nodeID, $sourceID]);
+            $archive->execute([$nodeID, $poolID, $sourceID]);
             $archiveID = $archive->fetchColumn();
             $archive->closeCursor();
             if (false === $archiveID) {
