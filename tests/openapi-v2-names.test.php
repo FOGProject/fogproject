@@ -8,6 +8,7 @@
  *    core ones are pinned, so a rename is a visible change.
  *  - No two classes share a schema name, and every $ref resolves.
  *  - Every body and every enum is a named component.
+ *  - A null belongs to the property, not to the named schema.
  *  - ProblemCode holds the codes of the registry.
  *  - No vendor extension but x-fog-*.
  *  - info.x-fog-version and each tag description are there.
@@ -238,6 +239,10 @@ foreach ($secret as $path) {
     }
     $t->check("no other schema has $member: " . implode(',', $holders), [$noun] === $holders);
 }
+$nullable = array_keys(array_filter($schemas, static function ($schema) {
+    return in_array('null', (array)($schema['type'] ?? []), true);
+}));
+$t->check('no named schema can itself be null, the property says it: ' . implode(', ', $nullable), [] === $nullable);
 $t->check('x-fog-version is the release', FOG_VERSION === ($doc['info']['x-fog-version'] ?? null));
 foreach ($doc['tags'] as $tag) {
     $t->check("the tag $tag[name] has a description", '' !== (string)($tag['description'] ?? ''));
