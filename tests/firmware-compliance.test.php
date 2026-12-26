@@ -90,6 +90,9 @@ $t->check('an offer list is a preliminary report even if the offered releases ar
 ]));
 $unreadable = array_replace($reported, ['DeviceId' => 'missing']);
 $t->check('a final scan cannot discard a device that shares a required GUID', null === $finalScan([$reported, $unreadable]));
+foreach (['missing' => array_diff_key($reported, ['Name' => true]), 'empty' => array_replace($reported, ['Name' => ' '])] as $what => $nameless) {
+    $check("a final scan keeps a device whose name is $what", FirmwareCompliance::COMPLIANT, [$required], $finalScan([$nameless]));
+}
 $t->check('the display snapshot still accepts the readable device', 1 === count($scan([$reported, $unreadable]) ?? []));
 $t->check('the final scan cannot truncate a device list', null === $finalScan(array_fill(0, HostFirmware::MAX_DEVICES + 1, $reported)));
 $t->check('the final scan cannot truncate a GUID list', null === $finalScan([

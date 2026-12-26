@@ -196,6 +196,11 @@ class HostFirmware extends FOGController
             // fwupd can list devices with no model or firmware identity.
             // A device without a GUID cannot match a configured minimum.
             if ($guids) {
+                // The name decides nothing here, so a device without one
+                // must not void the scan. Its ID stands in.
+                if ('' === HostDiskHealth::cleanText($device['Name'] ?? null, self::MAX_NAME)) {
+                    $device['Name'] = $device['DeviceId'] ?? null;
+                }
                 $devicesWithGuids[] = $device;
             }
         }

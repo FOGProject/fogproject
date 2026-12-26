@@ -69,8 +69,9 @@ use FOG\Util\FirmwareObservation;
 define('FOG_MACHINE_REQUEST', true);
 
 // Everything the request prints is held back, and the answer is sent from
-// the shutdown function, as in diskhealth.php. The status is 200 except for
-// a post with no valid report token, which is 403.
+// the shutdown function, as in diskhealth.php. The status is 200. A post with
+// no valid report token is 403, a final report that is refused is 409, and a
+// fault is 500.
 $status = 200;
 $observed = false;
 ob_start();

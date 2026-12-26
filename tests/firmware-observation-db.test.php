@@ -149,6 +149,16 @@ $t->check('a canceled task cannot be prepared, recorded or read as evidence',
     && !FirmwareObservation::record(11, 1, $renewed, $scan($reported))
     && $unknown === FirmwareObservation::forAttempt(11, 1, $renewed)
 );
+$dock = array_replace($reported, ['DeviceId' => str_repeat('b', 40), 'Name' => 'Dock', 'Guid' => [
+    '12345678-1111-2222-bbbb-123456789abc', '12345678-1111-2222-cccc-123456789abc'
+]]);
+$dockTurned = array_replace($dock, ['Guid' => array_reverse($dock['Guid'])]);
+$list = static function (array $devices): string {
+    return (string)json_encode(['Devices' => $devices]);
+};
+$t->check('the same devices in another order are the same final scan', FirmwareObservation::record(14, 1, $multicast, $list([$reported, $dock]))
+    && FirmwareObservation::record(14, 1, $multicast, $list([$dockTurned, $reported]))
+    && !FirmwareObservation::record(14, 1, $multicast, $list([$reported])));
 ReportToken::forTask(new Task(12), false);
 $t->check('a tokenless boot invalidates the earlier preparation', $unknown === FirmwareObservation::forAttempt(12, 2, $debug)
     && !FirmwareObservation::record(12, 2, $debug, $scan($reported)));

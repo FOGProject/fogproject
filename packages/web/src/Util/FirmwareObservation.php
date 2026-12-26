@@ -70,8 +70,15 @@ class FirmwareObservation extends FOGBase
         }
         $fields = array_fill_keys(['name', 'guids', 'version', 'versionFormat'], true);
         $devices = array_map(static function (array $device) use ($fields): array {
+            $guids = explode("\n", $device['guids']);
+            sort($guids, SORT_STRING);
+            $device['guids'] = implode("\n", $guids);
             return array_intersect_key($device, $fields);
         }, $devices);
+        // A repeated scan can list the same devices in another order.
+        usort($devices, static function (array $a, array $b): int {
+            return strcmp(serialize($a), serialize($b));
+        });
         return self::$DB->retryTransaction(static function () use ($taskID, $hostID, $token, $devices): bool {
             $attempt = self::_lockAttempt($taskID, $hostID, $token);
             if (null === $attempt || null === $attempt['observation']) {
