@@ -18,11 +18,38 @@ Track statistics by node and store. Use a legacy store key that preserves one ro
 
 Use separate draft PRs with English checklists and full applicable CI. LAB runs reuse both existing nodes and preserve PXE entries. Repeat physical hardware cases only where the #3129 evidence leaves a changed path unverified.
 
+### Schema and resolver
+
+- [ ] Add the nullable archive pool key, named migration and repeatable upgrade coverage.
+- [ ] Resolve the recorded node and pool, normalize the legacy FTP alias and validate pool ownership and local UUID.
+- [ ] Protect live and Recently Deleted archive references during pool removal.
+- [ ] Qualify application Node deletion and standalone pool restriction on MariaDB and MySQL.
+- [ ] Migrate statistics to a node and store key and aggregate node totals.
+- [ ] Publish the schema draft and record CI.
+
+### Historical deployments
+
+- [ ] Bind unicast and task-backed PXE to the recorded archive store.
+- [ ] Bind multicast sessions and joins to the same historical source.
+- [ ] Bind hostless and Boot PIN deployments to the historical source.
+- [ ] Rebuild and serve deployment data on the correct root while preserving holds.
+- [ ] Qualify legacy history with Current on another pool and publish the deployment draft with CI.
+
+### Capture and archive workers
+
+- [ ] Pin the preceding generation during capture checkout.
+- [ ] Scope ingest, settle and rebuild to one store per pass.
+- [ ] Refuse old worker results for managed archives and check reported store identity.
+- [ ] Restore and follow on the archive store and update Current placement.
+- [ ] Update takeover and Move references atomically with the owning node or store.
+- [ ] Record store-specific statistics, retain sweep protection and allow authorized deletion of mounted disabled archives.
+- [ ] Remove the temporary archive-enabled capture guard after integration, then publish the worker draft with CI and LAB evidence.
+
 ## Pool states and sweep
 
 A disabled pool receives no new archives and refuses deployment and restore with the pool named in the message. Keep its rows and files. If the pool is mounted with the expected UUID, the worker can still settle an already-deleting row so an engine-change job can finish. A missing mount or a wrong UUID leaves placement and archive state untouched until recovery. Pool removal is refused for references in live rows or Recently Deleted.
 
-Sweep is a separate draft. Keep recipes by every node record with a legacy path or pool resolving to the real store, including disabled node records and aliases. The keep list has no `iaPathID` predicate. Include shared chunks, active restores, deployment holds, Recently Deleted and pending directories. Preserve existing deletion ordering and fail closed on incomplete ownership or an active engine-change race. A deleting archive in an engine job must still be able to finish the explicitly authorized deletion on its mounted store.
+The sweep foundation merged in #3915. Keep recipes by every node record with a legacy path or pool resolving to the real store, including disabled node records and aliases. The keep list has no `iaPathID` predicate. Include shared chunks, active restores, deployment holds, Recently Deleted and pending directories. Preserve existing deletion ordering and fail closed on incomplete ownership or an active engine-change race. A deleting archive in an engine job must still be able to finish the explicitly authorized deletion on its mounted store.
 
 ## Regression matrix
 

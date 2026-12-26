@@ -112,7 +112,26 @@ S2-R10 passed on LAB-MASTER and LAB-NODE on the runtime from `5f24a5cfa` in #390
 
 ### Historical archive integration
 
-The [historical archive design and regression matrix](HISTORICAL-ARCHIVE-POOL-BINDING.md) separates schema and reference protection, historical deploy reads, and archive worker writes. [Capture pool binding #3918](https://github.com/FOGProject/fogproject/pull/3918) is the implementation prerequisite. Start the archive code and schema on `working-1.9` after that PR merges. Reuse its [capture qualification](CAPTURE-POOL-PREREQUISITE.md#capture-qualification) and [full CI](https://github.com/FOGProject/fogproject/actions/runs/51871357341). The [#3908 verification handoff](https://github.com/FOGProject/fogproject/pull/3908#issuecomment-8080624024) and [#3915 sweep](https://github.com/FOGProject/fogproject/pull/3915) retain their own review and qualification.
+The [historical archive design and regression matrix](HISTORICAL-ARCHIVE-POOL-BINDING.md) tracks the three independent draft PRs. The following merges were verified on `working-1.9`.
+
+- [x] Verification and chunk indexing merged as `368a206d5`. [#3908 qualification](https://github.com/FOGProject/fogproject/pull/3908#issuecomment-8080624024)
+- [x] Pool-aware sweep merged as `65b660051`. [#3915](https://github.com/FOGProject/fogproject/pull/3915) · [CI](https://github.com/FOGProject/fogproject/actions/runs/51871847338)
+- [x] Capture pool binding merged as `9e284f41e`. [#3918](https://github.com/FOGProject/fogproject/pull/3918) · [Capture qualification](CAPTURE-POOL-PREREQUISITE.md#capture-qualification) · [Final CI](https://github.com/FOGProject/fogproject/actions/runs/51885872681)
+- [ ] Confirm Beta.5627's installed Core and FOS builds and the dedicated writable NFS test pool on LAB-MASTER.
+- [ ] Prepare the dedicated test image and optional PXE entry without changing existing defaults, the queued hardware task, or existing exports.
+- [ ] Record the physical NFS capture task pin, transfer, checkout and image integrity.
+
+### Phase 4.4
+
+- [ ] Inventory `FileDeleter` image consumers and resolve their owning node and store through the shared resolver. Preserve separate snapin, script and log roots.
+- [ ] Bind scheduled image deletion to the original store and preserve active task, archive hold and Recently Deleted checks.
+- [ ] Test same-named folders in different pools, reassignment after enqueue, and a disabled, unmounted or wrong-UUID pool. Preserve the queued operation until safe.
+- [ ] Align node status and pool listing with native pool availability, legacy external nodes and existing access checks.
+- [ ] Keep replication status on the existing source used by #3912 and reuse its waiting reason for a disabled pool. [#3912](https://github.com/FOGProject/fogproject/issues/3912)
+- [ ] Keep NFSv4 pseudo-root exports and installer changes in #3322. Use native NFSv3 for the physical capture qualification. [#3322](https://github.com/FOGProject/fogproject/issues/3322)
+- [ ] Complete the source gate for new direct node-root reads and document allowed signed task, historical archive and non-image consumers.
+- [ ] Qualify the integrated phase against the final merged heads using existing LAB and #3129 evidence where paths are unchanged.
+- [ ] Publish the English overall result and make this plan ready for review after qualification.
 
 ## Phase 5 follow-up
 
