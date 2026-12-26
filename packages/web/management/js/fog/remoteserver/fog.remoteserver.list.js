@@ -252,7 +252,9 @@
       + '<button class="btn btn-secondary float-end remoteserver-show-groups">'
       + e(t('show-groups')) + '</button>'
       + (t('may-pick-snapin') ? '<button class="btn btn-secondary float-end remoteserver-show-snapins">'
-        + e(t('show-snapins')) + '</button>' : '');
+        + e(t('show-snapins')) + '</button>' : '')
+      + (t('may-apply-host-snapins') ? '<button type="button" class="btn btn-secondary float-end remoteserver-host-snapins">'
+        + e(t('apply-host-snapins')) + '</button>' : '');
   }
 
   function status(s) {
@@ -472,6 +474,104 @@
       card.find('.remoteserver-show-images').text(t('hide-images'));
     });
   }
+
+  function hostSnapinDialog(card) {
+    var title = 'remote-host-snapin-title';
+    var dialog = $('<div class="modal fade" tabindex="-1" aria-labelledby="' + title
+      + '"><div class="modal-dialog"><div class="modal-content">'
+      + '<div class="modal-header"><h5 class="modal-title" id="' + title + '">' + e(t('apply-host-snapins'))
+      + '</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="'
+      + e(t('snapin-close')) + '"></button></div><div class="modal-body"></div><div class="modal-footer"></div>'
+      + '</div></div></div>').appendTo(document.body);
+    var body = dialog.find('.modal-body'), footer = dialog.find('.modal-footer');
+    var hosts = $('<select class="form-select" id="remote-host-snapin-host" disabled></select>').appendTo(
+      $('<div class="mb-3"></div>').append($('<label for="remote-host-snapin-host">').text(t('host-snapins-choose'))).appendTo(body));
+    $('<option>').val('').text(t('host-snapins-choose')).appendTo(hosts);
+    var report = $('<div aria-live="polite"></div>').appendTo(body);
+    var preview = $('<button type="button" class="btn btn-secondary" disabled>').text(t('host-snapins-preview')).appendTo(footer);
+    var apply = $('<button type="button" class="btn btn-primary" disabled>').text(t('apply-host-snapins')).appendTo(footer);
+    var plan = null;
+    function request(data, callback) {
+      preview.add(apply).add(hosts).prop('disabled', true);
+      $.ajax({
+        type: 'POST',
+        url: base + 'applyhostsnapins',
+        data: $.extend({id: card.data('id')}, data),
+        dataType: 'json'
+      }).done(callback).fail(function(xhr) {
+        plan = null;
+        report.empty().append($('<p class="text-danger">').text(xhr.responseJSON && xhr.responseJSON.error || t('host-snapins-preview')));
+      }).always(function() {
+        hosts.prop('disabled', false);
+        preview.prop('disabled', !hosts.val());
+        updateApply();
+      });
+    }
+    function updateApply() {
+      apply.prop('disabled', !plan || report.find('input:checkbox:not(:checked)').length > 0);
+    }
+    hosts.on('change', function() {
+      plan = null;
+      report.empty();
+      preview.prop('disabled', !hosts.val());
+      updateApply();
+    });
+    preview.on('click', function() {
+      plan = null;
+      report.empty();
+      request({source: hosts.val()}, function(data) {
+        report.append($('<h6>').text(data.host));
+        if (data.pending.length) {
+          report.append($('<p>').text(t('host-snapins-pending')));
+        }
+        var changes = Object.keys(data.changes);
+        if (!changes.length) {
+          report.append($('<p>').text(t('host-snapins-empty')));
+          return;
+        }
+        var list = $('<ul class="list-group"></ul>').appendTo(report);
+        $.each(data.changes, function(id, change) {
+          var row = $('<li class="list-group-item"></li>').appendTo(list);
+          var action = change.type === 'order' ? '' : t('host-snapins-' + change.type) + ' ';
+          if (change.confirm) {
+            var label = $('<label class="form-check"></label>').appendTo(row);
+            $('<input type="checkbox" class="form-check-input">').val(id).on('change', updateApply).appendTo(label);
+            $('<span>').text(action + change.name).appendTo(label);
+            if (change.type === 'add') {
+              $('<small class="d-block">').text(t('host-snapins-enabled')).appendTo(label);
+            }
+          } else {
+            row.text(action + change.name);
+          }
+        });
+        plan = data;
+      });
+    });
+    apply.on('click', function() {
+      var checked = report.find('input:checked').map(function() { return this.value; }).get();
+      request({source: hosts.val(), review: plan.review, confirmed: JSON.stringify(checked)}, function(data, _text, xhr) {
+        $.notifyFromAPI(data, xhr);
+        dialog.modal('hide');
+      });
+    });
+    dialog.one('hidden.bs.modal', function() { dialog.remove(); });
+    dialog.modal('show');
+    request({}, function(data) {
+      $.each(data.hosts, function(_, host) {
+        $('<option>').val(host.id).text(host.name).appendTo(hosts);
+      });
+      if (!data.hosts.length) {
+        report.append($('<p>').text(t('host-snapins-none')));
+      }
+      if (data.withheld) {
+        report.append($('<p>').text(data.withheld));
+      }
+    });
+  }
+
+  root.on('click', '.remoteserver-host-snapins', function() {
+    hostSnapinDialog($(this).closest('.remoteserver-card'));
+  });
 
   function snapinDialog(card, entry, groups) {
     var title = 'remote-snapin-pick-title';

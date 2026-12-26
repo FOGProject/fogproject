@@ -166,6 +166,7 @@ const TABLE = [
     'ImagePullRateLimit' => 'Service',
     'RemoteApply' => 'Service',
     'RemoteApplySchedule' => 'Service',
+    'RemoteHostSnapinApply' => 'Service',
     'RemotePull' => 'Service',
     'RemoteSnapinPick' => 'Service',
     'RemoteSnapinSource' => 'Service',
