@@ -79,11 +79,14 @@ class UserManagement extends FOGPage
             // API-only with API? off -- a service account reachable only
             // through an issued Bearer token -- and collapsing the two into
             // one cell would make that state unreadable.
-            _('API Only?')
+            _('API Only?'),
+            // Whether the account may be used at all (#3158 U5a).
+            _('Enabled?')
         ];
         $this->attributes = [
             [],
             [],
+            ['width' => 22],
             ['width' => 22],
             ['width' => 22]
         ];
@@ -105,6 +108,9 @@ class UserManagement extends FOGPage
         $display = filter_input(INPUT_POST, 'display');
 
         $labelClass = 'col-sm-3 col-form-label';
+        // An API-only account takes no password, so nothing of one posts.
+        $takesPassword = ['apionly' => 'unchecked'];
+        $passwordWhen = self::fieldWhen($takesPassword, [], $takesPassword);
 
         $fields = [
             self::makeLabel(
@@ -169,6 +175,7 @@ class UserManagement extends FOGPage
                 . '" requirements="'
                 . _(self::getSetting(PasswordPolicy::HELP))
                 . '"'
+                . $passwordWhen
             )
             . '</div>',
             self::makeLabel(
@@ -190,7 +197,7 @@ class UserManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                'beEqualTo="password"'
+                'beEqualTo="password"' . $passwordWhen
             )
             . '</div>',
             self::makeLabel(
@@ -222,8 +229,8 @@ class UserManagement extends FOGPage
              * the same end state reached through a window in which the
              * password chosen here is a working login nobody is watching.
              *
-             * Ticking this hides the password fields above (fog.user.add.js)
-             * and addPost() generates an unusable random one instead. It is
+             * Ticking this hides and disables the password fields above (their
+             * fieldWhen() rule) and addPost() generates an unusable random one instead. It is
              * NOT left blank: uPass is NOT NULL, and User::set() bcrypts
              * whatever it is handed -- so an empty string becomes a VALID
              * hash OF the empty string, which password_verify('', ...)
@@ -252,12 +259,13 @@ class UserManagement extends FOGPage
                 -1,
                 (isset($_POST['apionly']) ? 'checked' : '')
             )
-            // Revealed by fog.user.add.js when the box is ticked, in place
-            // of the password rows it hides. Says where the credential
+            // Shown when the box is ticked, in place of the password rows
+            // that then hide. Says where the credential
             // actually comes from, because the answer is not on this form:
             // tokens are issued from the user's API tab or FOG
             // Configuration -> API Tokens, after the account exists.
-            . '<div class="form-text d-none" id="apionly-password-note">'
+            . '<div class="form-text d-none" id="apionly-password-note"'
+            . self::fieldWhen(['apionly' => 'checked']) . '>'
             . _('No password is needed. Issue this account a token from its '
                 . 'API tab, or from FOG Configuration &rarr; API Tokens, '
                 . 'once it has been created.')
@@ -362,6 +370,13 @@ class UserManagement extends FOGPage
             $policyError = $generated ? null : PasswordPolicy::error($password);
             if (null !== $policyError) {
                 throw new \Exception($policyError);
+            }
+            // The confirm field is required while the account takes a
+            // password. It is not a column, so no model rule can name it.
+            if (!$apionly
+                && '' === trim((string)filter_input(INPUT_POST, 'password_name'))
+            ) {
+                throw new \Exception(_('Confirm the password.'));
             }
             $exists = (new UserManager())
                 ->exists($user);
@@ -483,6 +498,43 @@ class UserManagement extends FOGPage
                 self::fogField('display')
             )
         ];
+
+        /*
+         * Whether the account may be used at all (#3158 U5a).
+         *
+         * Shown as Enabled, the state somebody looks for, and stored as
+         * users.uDisabled, so the value is inverted before it is written and
+         * the input opts out of the field match (fogNoField()). Your own
+         * account shows the box ticked and locked: User::save() refuses to
+         * disable it, and userGeneralPost() does not write it for you.
+         */
+        $isSelf = $this->_isSelf();
+        $fields[self::makeLabel(
+            $labelClass,
+            'enabled',
+            _('Enabled')
+            . '<br/>('
+            . (
+                $isSelf
+                ? _('you cannot disable your own account')
+                : _('a disabled account cannot sign in or use the API')
+            )
+            . ')'
+        )] = self::makeInput(
+            'enabled-input',
+            'enabled',
+            '',
+            'checkbox',
+            'enabled',
+            '',
+            false,
+            false,
+            -1,
+            -1,
+            ($this->obj->isDisabled() ? '' : ' checked')
+                . ($isSelf ? ' disabled' : '')
+                . self::fogNoField()
+        );
 
         /*
          * Whether this account may sign in at all.
@@ -680,6 +732,16 @@ class UserManagement extends FOGPage
              * paths identically rather than only to this one.
              */
             ->set('apionly', (int)isset($_POST['apionly']));
+        /*
+         * The Enabled box, inverted into users.uDisabled (#3158 U5a). Not
+         * for your own account: its box is locked and posts nothing, so
+         * reading that as "untick" would disable you. User::save() refuses
+         * that anyway, and the last enabled administrator, whatever the
+         * path.
+         */
+        if (!$this->_isSelf()) {
+            $this->obj->set('disabled', isset($_POST['enabled']) ? 0 : 1);
+        }
 
         /*
          * Return the account to FOG's own password, if asked.
@@ -956,12 +1018,24 @@ class UserManagement extends FOGPage
         $this->_userOAuthClients();
     }
     /**
+     * Whether the account on this page is the one signed in (#3158 U5a).
+     *
+     * The Enabled box's render and its post must agree on this, so both ask
+     * here.
+     *
+     * @return bool
+     */
+    private function _isSelf()
+    {
+        return (int)$this->obj->get('id') === (int)self::$FOGUser->get('id');
+    }
+    /**
      * The Bearer token card: issue, list, disable and delete APITokens.
      *
      * A SEPARATE card from the one above, deliberately. The field above is
-     * users.uAPIToken -- plaintext, permanently re-readable, sent as
-     * fog-user-token beside fog-api-token. These are ADR 0027 tokens: hashed
-     * at rest, shown once, and the only thing Authorization: Bearer accepts.
+     * users.uAPIToken -- write-only, stored as a hash (#3169), sent as
+     * fog-user-token beside fog-api-token. These are ADR 0027 tokens, and
+     * the only thing Authorization: Bearer accepts.
      * Two credentials with different properties should not share a card and
      * read as one setting.
      *
@@ -1169,7 +1243,7 @@ class UserManagement extends FOGPage
             );
         }
 
-        echo '<div class="card mt-3">';
+        echo '<div class="card">';
         echo '<div class="card-header">' . _('Bearer API Tokens') . '</div>';
         echo '<div class="card-body">';
         echo $body;
@@ -1315,7 +1389,8 @@ class UserManagement extends FOGPage
                     . 'an agent credential. host.* does not include them.')
                 . '</small></div></div>';
             $createBody .= '<div class="row mb-3 d-none" '
-                . 'id="newclientscopes-row">';
+                . 'id="newclientscopes-row"'
+                . self::fieldWhen(['newclientmode-custom' => 'checked']) . '>';
             // The grid is wide, so it takes a row of its own.
             $createBody .= '<div class="col-12">'
                 . '<div class="form-label fw-bold">'
@@ -1438,7 +1513,7 @@ class UserManagement extends FOGPage
             );
         }
 
-        echo '<div class="card mt-3">';
+        echo '<div class="card">';
         echo '<div class="card-header">' . _('OAuth Clients') . '</div>';
         echo '<div class="card-body">';
         echo $body;
@@ -2108,7 +2183,7 @@ class UserManagement extends FOGPage
         $callerID = (int)self::$FOGUser->get('id');
         $targetID = (int)$this->obj->get('id');
         if ('' !== $apitoken
-            && $apitoken !== (string)$this->obj->get('token')
+            && self::apiTokenHash($apitoken) !== (string)$this->obj->get('token')
             && $callerID !== $targetID
         ) {
             $this->_assertMayHandToken();

@@ -31,7 +31,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/file-hash-fakes.php';
 
 FileHashFakes::install();
-require_once dirname(__DIR__) . '/packages/web/src/Service/FileHashCache.php';
+FogTestHarness::boot('file-hash-cache');
 
 use FOG\Service\FileHashCache;
 
@@ -178,6 +178,39 @@ $t->check(
     'a directory gives null',
     null === FileHashCache::hashFor(7, $work . '/dir')
 );
+
+// ---------------------------------------------------------------------------
+// The server ended the connection during a long read (#3128): the row is
+// stored on a new connection. Any other fault goes to the caller.
+// ---------------------------------------------------------------------------
+$db = new class {
+    public $links = 0;
+    public function link()
+    {
+        $this->links++;
+    }
+};
+FogTestHarness::setStatic('FOGBase', 'DB', $db);
+$fault = static function (int $code): \PDOException {
+    $e = new \PDOException('fault');
+    $e->errorInfo = ['HY000', $code, 'fault'];
+    return $e;
+};
+$stores = FileHashFakes::$stores;
+FileHashFakes::$fault = $fault(2006);
+$r = FileHashCache::hashFor(7, $file, true);
+$t->check(
+    'a lost connection: a new one is made and the row is stored',
+    1 === $db->links && $stores + 1 === FileHashFakes::$stores && FileHashCache::lookup(7, $file) === $r
+);
+FileHashFakes::$fault = $fault(1213);
+try {
+    FileHashCache::hashFor(7, $file, true);
+    $got = 'nothing thrown';
+} catch (\PDOException $e) {
+    $got = $e->errorInfo[1];
+}
+$t->check('another fault is thrown, with no new connection', 1213 === $got && 1 === $db->links);
 
 // ---------------------------------------------------------------------------
 // lookup() does no I/O on the file.

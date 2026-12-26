@@ -52,6 +52,9 @@ const MASTER_ONLY = [
     'web/src/Service/SnapinHash.php' => 'snapins: the main server hashes snapins',
     'web/src/Service/PingHosts.php' => 'hosts: the main server pings hosts',
     'web/src/Service/RemotePull.php' => 'remoteServers, remoteImages: the main server pulls',
+    'web/src/Service/RemoteApply.php' => 'manual export apply: apply() refuses a storage node before opening its write transaction',
+    'web/src/Service/RemoteApplySchedule.php' => 'scheduled export apply runs only on the main server',
+    'web/src/Service/RemoteSnapinPick.php' => 'a manual pick and its worker publish only on the main server and local storage master',
     'web/src/Service/WebhookSender.php' => 'webhook tables: the main server sends',
 ];
 /**
@@ -67,9 +70,10 @@ const WIDENED = [
     'web/src/Boot/BootMenuBase.php' => [1, true, 'routed: taskBind (the task save)'],
     'web/src/Boot/SecureBootState.php' => [1, true, 'routed: hostBoot (FOS Secure Boot state)'],
     'web/src/Net/TaskBootArm.php' => [4, true, 'arm() routed as bootArm; release() runs in fossecrets.php on the main server'],
-    'web/src/Boot/IpxeBootMenu.php' => [12, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The five createImagePackage() calls and the product key change need an account that only the main server can check: main server only, login-gated, redirected (every chain that leads to them goes to the main server on a node; the check below)'],
+    'web/src/Boot/IpxeBootMenu.php' => [13, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The six createImagePackage() calls and the product key change need an account that only the main server can check: main server only, login-gated, redirected (every chain that leads to them goes to the main server on a node; the check below)'],
     'web/src/TaskHandling/TaskingElement.php' => [1, false, 'FOS check-in and error endpoints, main server (web=)'],
-    'web/src/TaskHandling/BootToken.php' => [4, true, 'routed: bootToken (issue(): the task, its session association and the main server mints the token)'],
+    'web/src/TaskHandling/BootToken.php' => [6, true, 'issue() routes as bootToken; issueArchive() creates and logs the hostless archive task on the main server after the authenticated PXE hop'],
+    'web/src/TaskHandling/MaintenanceInventory.php' => [4, false, 'admission, proof rotation, grants and terminal readback or expiry are main server only'],
     // Not routed, and the node's web server does not run them: the agent, FOS
     // and the web UI name the main server (web= and the agent address; the
     // node's kernel line points FOS at the main server, FosTlsPin).
@@ -78,15 +82,21 @@ const WIDENED = [
     'web/service/inventory.php' => [1, false, 'FOS report endpoint, main server (web=)'],
     'web/service/perftest.php' => [1, false, 'FOS report endpoint, main server (web=)'],
     'web/service/progress.php' => [2, false, 'FOS report endpoint, main server (web=)'],
+    'web/src/TaskHandling/FosProgress.php' => [2, false, 'FOS progress route (/fos/v1/task/progress), main server (web=)'],
     'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
     'web/src/TaskHandling/TaskQueue.php' => [14, false, 'FOS check-in and check-out, main server (web=)'],
+    'web/src/Util/FirmwareAfterDeploy.php' => [3, false, 'the firmware task or schedule after a deploy, and its mark, from TaskQueue, TaskError and TaskScheduler, main server'],
+    'web/src/Util/FirmwareCompliance.php' => [3, false, 'the hardware model minimum writer refuses storage nodes before opening the audit transaction'],
+    'web/src/Util/FirmwareObservation.php' => [1, false, 'the task observation requires a main-server task lock before it writes'],
     'web/src/Net/ContentToken.php' => [1, false, 'stores read, report and upload token hashes in hostinfo.php, main server'],
+    'web/src/Net/SnapinTransfer.php' => [1, false, 'mint(): the API route that grants a snapin transfer, main server'],
     'web/src/Net/NetworkProfileDbWriter.php' => [1, false, 'the web UI import of a network profile, main server'],
     'web/src/Net/NodeIdentity.php' => [5, false, 'the key rows of nodereport.php and noderegister.php, main server'],
     'web/src/Net/NodeRegisterEndpoint.php' => [4, false, 'noderegister.php, main server'],
     'web/src/Net/NodeReportEndpoint.php' => [1, false, 'nodereport.php, main server'],
     'web/src/Net/NodeReportOps.php' => [8, false, 'nodereport.php, main server: the writes a node asks for'],
+    'web/src/Net/NodeShares.php' => [4, false, 'main server: nodereport.php, the storage node page, and the share worker, which sends a report on a node (#3818)'],
     'web/src/Net/NodeCreds.php' => [1, false, 'nodereport.php, main server: nodeCreds mints the ngmKey of the asking node (ADR 0063)'],
     'web/src/Boot/FosTlsPin.php' => [1, false, 'nodecert.php, main server: saves the pin of a node'],
     'web/src/Agent/Snapins.php' => [9, false, 'the agent API, main server; markInProgress() runs through ContentEndpoint snapinStart on a node'],
@@ -95,7 +105,14 @@ const WIDENED = [
     'web/src/Util/DeployPolicy.php' => [1, false, 'warnIfUnverified(): the task log line of a FOS check-in, main server; the multicast daemon passes no task'],
     'web/src/Util/ImageIntegrity.php' => [2, false, 'request(): the web UI and the REST API, main server'],
     'web/src/Util/ImageGenerations.php' => [4, false, 'restore(): the web UI and the REST API, main server'],
+    'web/src/Util/StoragePaths.php' => [4, false, 'schema, node registration and maintenance, and pool removal on the main server'],
+    'web/src/Util/StoredSecret.php' => [2, false, 'the sweep: the schema updater, plugin installs and the REST API, main server'],
     'web/src/Util/HardwareModelAssignment.php' => [1, false, 'the inventory reports of FOS and the agent API, main server'],
+    'web/src/Util/WimImport.php' => [1, false, 'the image page and the API, main server'],
+    'web/src/Util/WimEdition.php' => [2, false, 'the image page and the API, main server'],
+    'web/src/Util/ImageEngineChange.php' => [4, false, 'the image page and the API, main server'],
+    'web/src/Util/ImageEngineJob.php' => [10, false, 'the image page, the API and the FOGFileDeleter service, main server'],
+    'web/src/Util/PeerExportOrigin.php' => [1, true, 'admin ownership confirmation, refused when NodeWrites is active'],
     // The fog-client agent API: its server address is the main server.
     'web/src/Agent/DirectoryFacts.php' => [1, false, 'the agent API, main server'],
     'web/src/Agent/DirectoryJoin.php' => [2, false, 'the agent API, main server'],
@@ -120,6 +137,8 @@ const WIDENED = [
     // Registration runs only in service/auto.register.php and service/man.hostexists.php:
     // FOS endpoints, and FOS names the main server (web=). No boot.php path builds it.
     'web/src/Boot/Registration.php' => [15, false, 'FOS endpoints auto.register.php and man.hostexists.php, main server (web=); boot.php never builds it'],
+    // HostReplace runs only in service/replacehost.php, a FOS endpoint (#3049).
+    'web/src/Boot/HostReplace.php' => [4, false, 'FOS endpoint replacehost.php, main server (web=); boot.php never builds it'],
 ];
 
 $files = [];
@@ -145,7 +164,7 @@ foreach ([
 }
 sort($files);
 $fail = [];
-$write = '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE\s+`|DELETE\s+FROM|REPLACE\s+INTO)|->\s*(?:save|destroy)\s*\(\)|Manager\(\)\)?\s*->\s*(?:update|add|delete)\s*\(|deletemass\s*\(|(?:->|::)\s*(?:createImagePackage|addMAC|addPendMAC|addSnapin|setAD|taskCheckIn|expireTaskCheckin|leaveMulticastSession|recordState|recordStates)\s*\(/i';
+$write = '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE\s+`|DELETE\s+FROM|REPLACE\s+INTO)|->\s*(?:save|destroy)\s*\(\)|Manager\(\)\)?\s*->\s*(?:update|add|delete)\s*\(|deletemass\s*\(|(?:->|::)\s*(?:createImagePackage|addMAC|addPendMAC|addUnreservedMacs|addSnapin|setAD|taskCheckIn|expireTaskCheckin|leaveMulticastSession|recordState|recordStates)\s*\(/i';
 // The methods of src/Items that save, as a write: the call is a write at its
 // call site, not only inside the model (which the scan does not read).
 $counts = [];
@@ -318,15 +337,19 @@ $methodAt = static function (string $code, int $offset): string {
 };
 // main server only: login-gated, redirected.
 $mainOnly = [
-    'sesscreate' => ['sesscheck'],
-    'multijoin' => ['sesscheck', 'bootPin'],
+    '_sessFind' => ['sesscheck'],
+    'sesscreate' => ['_sessFind'],
+    'multijoin' => ['_sessFind', 'bootPin'],
     'deployImagePin' => ['bootPinImage'],
     '_firmwareTasking' => ['verifyCreds'],
-    'setTasking' => ['verifyCreds'],
+    'setTasking' => ['verifyCreds', '_selectPxeDeploy'],
+    '_startPxeArchive' => ['bootPinImage', '_selectPxeDeploy'],
+    '_selectPxeDeploy' => ['verifyCreds'],
+    '_queueHostlessArchive' => ['_startPxeArchive'],
 ];
 preg_match_all('/->\s*createImagePackage\s*\(/', $menuCode, $calls, PREG_OFFSET_CAPTURE);
-if (5 !== count($calls[0])) {
-    $fail[] = 'IpxeBootMenu holds ' . count($calls[0]) . ' createImagePackage() calls, not the 5 this test knows';
+if (6 !== count($calls[0])) {
+    $fail[] = 'IpxeBootMenu has an unexpected number of createImagePackage() calls';
 }
 foreach ($calls[0] as $call) {
     $in = $methodAt($menuCode, $call[1]);
@@ -357,6 +380,10 @@ if (1 !== preg_match('/function _bootChain\(.*?_loginToMain\(\).*?\$\{boot-url\}
 }
 if (false !== strpos($menuCode, 'set it from the main server')) {
     $fail[] = 'IpxeBootMenu::keyset() still refuses on a node: the key hop goes to the main server instead';
+}
+$bootToken = (string)file_get_contents($root . '/web/src/TaskHandling/BootToken.php');
+if (1 !== preg_match('/function issueArchive\([^{}]+\{\s*\$mac = [^;]+;\s*if \(NodeWrites::active\(\) \|\|/', $bootToken)) {
+    $fail[] = 'BootToken::issueArchive() does not refuse on a storage node before writing';
 }
 // The multicast daemon reaches the session only through MulticastSessionWrites.
 foreach (['web/src/Service/MulticastTask.php', 'web/src/Service/MulticastManager.php'] as $short) {

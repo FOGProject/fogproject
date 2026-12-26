@@ -28,6 +28,7 @@ use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NodeIdentity;
+use FOG\Net\NodeShares;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\RemotePull;
@@ -300,6 +301,25 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 'checked'
+            ),
+            // A NAS or other storage that runs no FOG software. The FOG
+            // server measures image sizes and lists files on it over SFTP.
+            self::makeLabel(
+                $labelClass,
+                'isExternal',
+                _('External storage')
+            ) => self::makeInput(
+                'storagenodeisexternal-input',
+                'isExternal',
+                '',
+                'checkbox',
+                'isExternal',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                ''
             ),
             self::makeLabel(
                 $labelClass,
@@ -679,6 +699,7 @@ class StorageNodeManagement extends FOGPage
         );
         $isen = (int)isset($_POST['isEnabled']);
         $isgren = (int)isset($_POST['isGraphEnabled']);
+        $isExternal = (int)(null !== filter_input(INPUT_POST, 'isExternal'));
         $isMaster = (int)isset($_POST['isMaster']);
         $storagegroupID = (int)trim(
             (string)filter_input(INPUT_POST, 'storagegroupID')
@@ -752,6 +773,7 @@ class StorageNodeManagement extends FOGPage
                 ->set('helloInterval', $helloInterval)
                 ->set('interface', $interface)
                 ->set('isGraphEnabled', $isgren)
+                ->set('isExternal', $isExternal)
                 ->set('isEnabled', $isen)
                 ->set('user', $user)
                 ->set('pass', $pass)
@@ -965,6 +987,13 @@ class StorageNodeManagement extends FOGPage
             $isgren = ' checked';
         } else {
             $isgren = '';
+        }
+        $isExternal = null !== filter_input(INPUT_POST, 'isExternal') ?:
+            $this->obj->get('isExternal');
+        if ($isExternal) {
+            $isExternal = ' checked';
+        } else {
+            $isExternal = '';
         }
         if ($isen) {
             $isen = ' checked';
@@ -1182,6 +1211,25 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 $isgren . self::fogField('isGraphEnabled')
             ),
+            // A NAS or other storage that runs no FOG software. The FOG
+            // server measures image sizes and lists files on it over SFTP.
+            self::makeLabel(
+                $labelClass,
+                'isExternal',
+                _('External storage')
+            ) => self::makeInput(
+                'storagenodeisexternal-input',
+                'isExternal',
+                '',
+                'checkbox',
+                'isExternal',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $isExternal . self::fogField('isExternal')
+            ),
             self::makeLabel(
                 $labelClass,
                 'serveHttps',
@@ -1217,6 +1265,12 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 $acceptUpload . self::fogField('acceptUpload')
+                // Also while it is on: "Turn on for WIM imaging" can set it on
+                // this server's own node, which can have no stored pin.
+                . self::fieldWhen([
+                    ['serveHttps' => 'checked', 'tlsPin' => ['not' => ['']]],
+                    ['acceptUpload' => 'checked']
+                ])
             ),
             self::makeLabel(
                 $labelClass,
@@ -1234,6 +1288,7 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 $pullHttps . self::fogField('pullHttps')
+                . self::fieldWhen(['isMaster' => 'unchecked'])
             ),
             // Shown so an admin can see whether the node can be offered
             // HTTPS at all. Disabled, so the browser never posts it: only
@@ -1737,6 +1792,7 @@ class StorageNodeManagement extends FOGPage
         );
         $isen = (int)isset($_POST['isEnabled']);
         $isgren = (int)isset($_POST['isGraphEnabled']);
+        $isExternal = (int)(null !== filter_input(INPUT_POST, 'isExternal'));
         $isMaster = (int)isset($_POST['isMaster']);
         $serveHttps = (int)(null !== filter_input(INPUT_POST, 'serveHttps'));
         $pullHttps = (int)(null !== filter_input(INPUT_POST, 'pullHttps'));
@@ -1841,6 +1897,7 @@ class StorageNodeManagement extends FOGPage
             ->set('helloInterval', $helloInterval)
             ->set('interface', $interface)
             ->set('isGraphEnabled', $isgren)
+            ->set('isExternal', $isExternal)
             ->set('serveHttps', $serveHttps)
             ->set('pullHttps', $pullHttps)
             ->set('acceptUpload', $acceptUpload)
@@ -2190,7 +2247,270 @@ class StorageNodeManagement extends FOGPage
                 $this->storagenodeVersion();
             }
         ];
+
+        // Shares (#3818), only when the machine of this node reported one.
+        // They are stored once for each machine, under its home record. A
+        // user who may not see that record gets no tab.
+        $home = NodeShares::homeOf((int)$this->obj->get('id'));
+        if ($home > 0 && Authorization::objectInScope('storagenode', $home)) {
+            $tabData[] = [
+                'name' => _('Shares'),
+                'id' => 'storagenode-shares',
+                'generator' => function () use ($home) {
+                    $this->_sharesTab($home);
+                }
+            ];
+        }
         $this->renderEditTabs($tabData, $this->obj);
+    }
+    /**
+     * The shares that root marked for the web page on this node (#3818).
+     *
+     * The rows come from the node, so every value of them is escaped.
+     *
+     * @param int $home The record that holds the shares of this machine.
+     *
+     * @return void
+     */
+    private function _sharesTab(int $home): void
+    {
+        echo '<div class="card"><div class="card-body">';
+        if ($home !== (int)$this->obj->get('id')) {
+            echo '<p>'
+                . _('This storage node is on the same machine as another one. The shares of the machine are on the page of that one.')
+                . '</p><a href="../management/index.php?node=storagenode&sub=edit&id=' . $home
+                . '#storagenode-shares">' . \Initiator::e((new StorageNode($home))->get('name')) . '</a>'
+                . '</div></div>';
+            return;
+        }
+        $rows = NodeShares::rows($home);
+        if (!Authorization::can('nodeshare.switch')) {
+            $refusal = _('You do not have permission to turn these shares on or off.');
+        } else {
+            $refusal = [
+                '' => '',
+                NodeShares::OUT_OF_SCOPE => _('You cannot turn these shares on or off, because you do not have access to every storage node of this machine.'),
+                NodeShares::CHANGED => _('This node changed since its last report. Wait for the next report.')
+            ][NodeShares::refusal($home)[0]];
+        }
+        $maySwitch = '' === $refusal;
+        echo '<p class="form-text">'
+            . _('The shares that were marked for this page on the node, with fog-share and --web. The node does what you ask here at its next report, in about a minute.')
+            . '</p>';
+        if (count($rows) > 0 && max(array_column($rows, 'age')) >= NodeShares::STALE_SECONDS) {
+            echo '<div class="alert alert-warning" role="alert">'
+                . _('This node has sent no report for 10 minutes or more. This list can be out of date. Look at FOGScheduler and its log on the node.')
+                . '</div>';
+        }
+        echo '<div class="table-responsive"><table class="table table-striped"><thead><tr>'
+            . '<th>' . _('Name') . '</th>'
+            . '<th>' . _('Kind') . '</th>'
+            . '<th>' . _('Access') . '</th>'
+            . '<th>' . _('Folder') . '</th>'
+            . '<th>' . _('Who') . '</th>'
+            . '<th>' . _('State') . '</th>'
+            . '<th>' . _('Last report') . '</th>'
+            . ($maySwitch ? '<th></th>' : '')
+            . '</tr></thead><tbody>';
+        foreach ($rows as $row) {
+            echo '<tr>'
+                . '<td>' . \Initiator::e($row['name']) . '</td>'
+                . '<td>' . \Initiator::e(strtoupper($row['kind'])) . '</td>'
+                . '<td>' . ('writable' === $row['access'] ? _('Writable') : _('Read-only')) . '</td>'
+                . '<td>' . \Initiator::e($row['path']) . '</td>'
+                . '<td>' . self::_shareWho($row['who']) . '</td>'
+                . '<td>' . self::_shareState($row) . '</td>'
+                . '<td>' . \Initiator::e(
+                    self::formatTime('@' . $row['reportedAt'], self::displayFormat('datetime'))
+                ) . '</td>'
+                . ($maySwitch ? '<td>' . self::_shareButtons($row) . '</td>' : '')
+                . '</tr>';
+        }
+        echo '</tbody></table></div>';
+        if (!$maySwitch) {
+            echo '<p class="text-muted">' . $refusal . '</p>';
+        }
+        echo '</div></div>';
+    }
+    /**
+     * Who can open a share, as HTML.
+     *
+     * @param array $who users, guest and networks, as the node sent them.
+     *
+     * @return string
+     */
+    private static function _shareWho(array $who): string
+    {
+        $lines = [];
+        if ($who['guest']) {
+            $lines[] = _('Everybody, without a password');
+        }
+        if (count($who['users']) > 0) {
+            $lines[] = sprintf(_('Users: %s'), implode(', ', $who['users']));
+        }
+        if (count($who['networks']) > 0) {
+            $lines[] = sprintf(_('Networks: %s'), implode(', ', $who['networks']));
+        }
+        return implode('<br>', array_map(['Initiator', 'e'], $lines));
+    }
+    /**
+     * The state of a share, as HTML: a wish that waits, or what the node
+     * reported, and the last error.
+     *
+     * @param array $row A row of NodeShares::rows().
+     *
+     * @return string
+     */
+    private static function _shareState(array $row): string
+    {
+        if (null !== $row['wanted']) {
+            return '<span class="badge text-bg-warning">' . _('Waiting for the node') . '</span><br>'
+                . '<small>' . \Initiator::e(
+                    sprintf(
+                        'on' === $row['wanted']
+                            ? _('Turn on, asked for by %1$s at %2$s')
+                            : _('Turn off, asked for by %1$s at %2$s'),
+                        $row['wantedBy'],
+                        self::formatTime('@' . $row['wantedAt'], self::displayFormat('datetime'))
+                    )
+                ) . '</small>';
+        }
+        $states = [
+            'on' => ['success', _('On')],
+            'off' => ['secondary', _('Off')],
+            'not active' => ['warning', _('Not active')],
+            'still shared' => ['danger', _('Still shared')]
+        ];
+        list($color, $text) = $states[$row['state']] ?? ['secondary', \Initiator::e($row['state'])];
+        return '<span class="badge text-bg-' . $color . '">' . $text . '</span>'
+            . ('' === $row['message']
+                ? ''
+                : '<br><small class="text-danger">' . \Initiator::e($row['message']) . '</small>');
+    }
+    /**
+     * The buttons of a share. There is none for the state that it has, or
+     * that the node is asked for already.
+     *
+     * @param array $row A row of NodeShares::rows().
+     *
+     * @return string
+     */
+    private static function _shareButtons(array $row): string
+    {
+        $now = $row['wanted'] ?? $row['state'];
+        $props = 'type="button" data-share="' . \Initiator::e($row['name'])
+            . '" data-rev="' . \Initiator::e($row['rev']) . '" data-want="%s"';
+        return ('on' === $now ? '' : self::makeButton(
+            '',
+            _('Turn on'),
+            'btn btn-success btn-sm node-share-switch',
+            sprintf($props, 'on')
+        ))
+            . ('off' === $now ? '' : ' ' . self::makeButton(
+                '',
+                _('Turn off'),
+                'btn btn-warning btn-sm node-share-switch',
+                sprintf($props, 'off')
+            ));
+    }
+    /**
+     * Dispatch anchor for sub=switchshare. A GET never does the work.
+     *
+     * @return void
+     */
+    public function switchshare()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Records that the user wants a marked share on or off (#3818).
+     *
+     * This server runs nothing. The root service of the node asks for the
+     * wish, and acts on it only for a share that root marked there (ADR 0068).
+     * The posted rev is the one that the page showed: a share that was changed
+     * on the node since then answers 409.
+     *
+     * The sub takes nodeshare.switch (Authorization::SUB_OVERRIDES). Every
+     * node record of the machine must be in the scope of the user, and they must
+     * be the records of the last report, see NodeShares::refusal().
+     *
+     * @return void
+     */
+    public function switchsharePost()
+    {
+        // See readpinPost(): a GET must not reach the handler.
+        self::requirePostMethod();
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('Share Change Fail');
+        try {
+            $id = (int)$this->obj->get('id');
+            Authorization::assertPermission('nodeshare.switch');
+            Authorization::assertPermission('storagenode.view');
+            list($refusal, $machine) = NodeShares::refusal($id);
+            if (!Authorization::objectInScope('storagenode', $id) || NodeShares::OUT_OF_SCOPE === $refusal) {
+                Authorization::recordInlineDenied('nodeshare.switch', 'storagenode', $id);
+                throw new \Exception(
+                    _('You do not have permission to perform this action.'),
+                    HTTPResponseCodes::HTTP_FORBIDDEN
+                );
+            }
+            if (NodeShares::CHANGED === $refusal) {
+                throw new \Exception(
+                    _('This node changed since its last report. Wait for the next report.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            $want = (string)self::rawRequestParam('want', '');
+            if (!in_array($want, NodeShares::WANTS, true)) {
+                throw new \Exception(_('A share can be turned on or off.'), HTTPResponseCodes::HTTP_BAD_REQUEST);
+            }
+            // One transaction: no wish without its audit row.
+            self::$DB->transaction(function () use ($id, $want, $machine): void {
+                $name = NodeShares::wish(
+                    $id,
+                    (string)self::rawRequestParam('share', ''),
+                    (string)self::rawRequestParam('rev', ''),
+                    $want,
+                    (string)self::$FOGUser->get('name'),
+                    $machine
+                );
+                if (null === $name) {
+                    throw new \Exception(
+                        _('This share was changed or removed on the node. Nothing was asked for. Load the page again.'),
+                        HTTPResponseCodes::HTTP_CONFLICT
+                    );
+                }
+                $audit = Audit::recordAside(
+                    [
+                        'type' => Audit::NODESHARE_SWITCH,
+                        'subjectType' => 'storagenode',
+                        'subjectID' => $id,
+                        'subjectLabel' => (string)$this->obj->get('name'),
+                        'permission' => 'nodeshare.switch',
+                        'outcome' => Audit::ALLOWED,
+                        'renderable' => 1,
+                        'text' => sprintf('share %s: %s', $name, $want)
+                    ]
+                );
+                if (!$audit) {
+                    throw new \Exception(_('The audit log could not be written. Nothing was asked for.'));
+                }
+            });
+        } catch (\Exception $e) {
+            self::sendFail($e, $title);
+        }
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            (string)json_encode(
+                [
+                    'msg' => 'on' === $want
+                        ? _('The node is asked to turn the share on.')
+                        : _('The node is asked to turn the share off.'),
+                    'title' => _('Share Change Success')
+                ]
+            )
+        );
     }
     /**
      * Actually store the edits.

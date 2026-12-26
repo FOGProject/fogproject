@@ -13,11 +13,11 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
-use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\Route;
 use FOG\Util\SyncPathRules;
@@ -52,6 +52,19 @@ class Snapin extends FOGController
     const REBOOT_RERUNS_DEFAULT = 5;
     const REBOOT_RERUNS_MIN = 1;
     const REBOOT_RERUNS_MAX = 20;
+    /**
+     * Whether an allowRemotePull value of an API create or an import asks to
+     * share the snapin. Any value but an off one does.
+     *
+     * @param mixed $value the value, or null when none was sent
+     *
+     * @return bool
+     */
+    public static function asksToShare($value)
+    {
+        return null !== $value
+            && (!is_scalar($value) || false !== filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE));
+    }
     /**
      * A posted "Run on" value, or '' (any OS) when it is not in OSES.
      *
@@ -103,7 +116,13 @@ class Snapin extends FOGController
         'anon3' => 'sAnon3',
         // How many reboot_rerun answers the snapin may get (schema 493).
         // Last, so a headerless CSV keeps the positions it had.
-        'rerunLimit' => 'sRerunLimit'
+        'rerunLimit' => 'sRerunLimit',
+        // What the stored hash of a remote-master snapin was read from
+        // (#3259), so an unchanged file is not read again. After rerunLimit,
+        // so a headerless CSV keeps the positions it had.
+        'fileMtime' => 'sFileMtime',
+        'fileSource' => 'sFileSource',
+        'allowRemotePull' => 'sAllowRemotePull'
     ];
     /**
      * The required fields.
@@ -125,73 +144,19 @@ class Snapin extends FOGController
         'path'
     ];
     /**
-     * Removes the item from the database.
-     *
-     * @param string $key the key to remove
-     *
-     * @throws Exception
-     *
-     * @return object
-     */
-    public function destroy($key = 'id')
-    {
-        $find = ['snapinID' => $this->get('id')];
-        $snapinJobIDs = Route::getIds(
-            'snapintask',
-            $find,
-            'jobID'
-        );
-        Route::deletemass(
-            'snapintask',
-            $find
-        );
-        $snapinJobIDs = Route::getIds(
-            'snapinjob',
-            [
-                'id' => $snapinJobIDs,
-                'stateID' => self::fastmerge(
-                    self::getQueuedStates(),
-                    (array)self::getProgressState()
-                )
-            ]
-        );
-        $sjIDs = [];
-        foreach ((array)$snapinJobIDs as &$sjID) {
-            $jobCount = Route::getCount(
-                'snapintask',
-                ['jobID' => $sjID]
-            );
-            if ($jobCount > 0) {
-                continue;
-            }
-            $sjIDs[] = $sjID;
-        }
-        if (count($sjIDs ?: [])) {
-            (new SnapinJobManager())->cancel($sjIDs);
-        }
-        Route::deletemass(
-            'snapingroupassociation',
-            $find
-        );
-        Route::deletemass(
-            'snapinassociation',
-            $find
-        );
-        // Its items in bundles (#2707), by type: biItemID has no FK.
-        Route::deletemass(
-            'bundleitem',
-            ['itemID' => $this->get('id'), 'type' => BundleItem::TYPE_SNAPIN]
-        );
-
-        return parent::destroy($key);
-    }
-    /**
      * Stores data into the database.
      *
      * @return bool|object
      */
     public function save()
     {
+        if ((int)$this->get('id') < 1) {
+            // Creating a snapin never shares it. The API refuses the field
+            // (RouteEntityWrite), and an import warns (FOGPage::importText()).
+            $this->set('allowRemotePull', 0);
+        } elseif ((int)$this->get('allowRemotePull') !== (int)($this->original['allowRemotePull'] ?? 0)) {
+            Authorization::assertPermission('snapin.edit', _('Only an editor may share this snapin.'));
+        }
         // The file is one plain name inside the node's snapin folder. The
         // replicator copies it as root, so a name like ../../tftpboot/x is
         // refused here (#2336). Checked only for a new row or a changed
@@ -254,19 +219,6 @@ class Snapin extends FOGController
             }
         }
         return $this->load();
-    }
-    /**
-     * Queues the delete of the snapin file. Call it before destroy().
-     *
-     * @return bool
-     */
-    public function deleteFile()
-    {
-        if ($this->get('protected')) {
-            throw new \Exception(_('Snapin is protected and cannot be deleted'));
-        }
-        FileDeleteQueue::queueRows(FileDeleteQueue::rowsFor('Snapin', [$this->get('id')]));
-        return true;
     }
     /**
      * Loads hosts.
@@ -432,11 +384,11 @@ class Snapin extends FOGController
      * @param int $groupID  the id to set as primary
      * @param int $snapinID the id to use with primary group
      *
-     * @return array
+     * @return bool whether every row was written
      */
     public static function setPrimaryGroup($groupID, $snapinID)
     {
-        self::_setPrimaryGroup(
+        return self::_setPrimaryGroup(
             $groupID,
             $snapinID,
             'snapinID',
@@ -486,6 +438,7 @@ class Snapin extends FOGController
      *                     isEnabled, toReplicate, isHidden,
      *                     beforeSoftware, os, timeout, action, args
      * @param array $files $_FILES (looks for 'snapinfile' key)
+     * @param array|null $verifiedFile File metadata from an authorized local pick.
      *
      * @return Snapin The newly saved Snapin
      *
@@ -495,7 +448,7 @@ class Snapin extends FOGController
      * @throws DuplicateKey another snapin row names this uploaded file on
      *                      the group, or a unique key refused the insert
      */
-    public static function uploadAndCreate(array $post, array $files)
+    public static function uploadAndCreate(array $post, array $files, ?array $verifiedFile = null)
     {
         $snapin = trim((string)($post['snapin'] ?? ''));
         $description = trim((string)($post['description'] ?? ''));
@@ -553,8 +506,7 @@ class Snapin extends FOGController
         // both. Was an open-coded copy of the 'ssl' check plus the
         // normalization regex, which let '.' through (035 / 2.3.1).
         $snapinfile = self::sanitizeSnapinFileName($snapinfile);
-        $StorageGroup = new StorageGroup($storagegroup);
-        $StorageNode = $StorageGroup->getMasterStorageNode();
+        $StorageNode = $verifiedFile === null ? (new StorageGroup($storagegroup))->getMasterStorageNode() : null;
         if ($uploadfile) {
             // Scorecard row 22: another snapin row that names this file on
             // this group owns the bytes at $dest. Refuse before any node
@@ -572,14 +524,16 @@ class Snapin extends FOGController
             dirname($files['snapinfile']['tmp_name'] ?? ''),
             basename($files['snapinfile']['tmp_name'] ?? '')
         );
-        $dest = sprintf(
+        $dest = $StorageNode === null ? '' : sprintf(
             '/%s/%s',
             trim($StorageNode->get('snapinpath'), '/'),
             $snapinfile
         );
         set_time_limit(0);
-        $hash = '';
-        $size = 0;
+        // A remote pick supplies metadata only after checking and placing the
+        // file locally. Its transaction owns publication and rollback.
+        $hash = $verifiedFile['sha512'] ?? '';
+        $size = $verifiedFile['size'] ?? 0;
         $tmp = '';
         if ($uploadfile) {
             $hash = hash_file('sha512', $src);
@@ -658,6 +612,12 @@ class Snapin extends FOGController
         }
         if ($uploadfile) {
             try {
+                // The same check again: a remote pick or another create can
+                // take the name while this file uploads, and the move would
+                // replace its file (#3089).
+                if (self::fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode, (int)$Snapin->get('id'))) {
+                    throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
+                }
                 self::_moveIntoPlace($StorageNode, $tmp, $dest);
             } catch (\Throwable $e) {
                 // A row with no file at its name and no primary group is
@@ -1051,6 +1011,7 @@ class Snapin extends FOGController
         if ('' === $basename
             || '.' === $basename
             || '..' === $basename
+            || SyncPathRules::SNAPIN_PICK_STAGE === $basename
         ) {
             throw new \InvalidArgumentException(
                 _('Invalid snapin filename')
@@ -1073,8 +1034,9 @@ class Snapin extends FOGController
      * at this place is refused with DuplicateKey, by the same rule as
      * uploadAndCreate() (row 22, fileNamedAtLocation()). Every name is
      * checked before the node is called, so one refused file means nothing
-     * is written. A file at that name that no snapin row names is
-     * overwritten.
+     * is written. Each name is checked again just before its transfer. A
+     * refusal there is as any failed transfer: the files before it stay. A
+     * file at that name that no snapin row names is overwritten.
      *
      * @param StorageNode $StorageNode The destination node
      * @param array       $filesArray  $_FILES['snapinfiles']
@@ -1170,7 +1132,13 @@ class Snapin extends FOGController
                     trim($rdir, '/'),
                     $t['basename']
                 );
-                if (self::$FOGSSH->exists($dest)) {
+                $there = self::$FOGSSH->exists($dest);
+                // The same check again: a remote pick or a create can take
+                // the name while the files before this one upload (#3089).
+                if (self::fileNamedAtLocation($t['basename'], $storagegroup, $StorageNode)) {
+                    throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['snapinfiles']);
+                }
+                if ($there) {
                     // See uploadAndCreate above -- non-recursive
                     // removal only (035 / 2.3.1).
                     if (!self::$FOGSSH->unlinkFile($dest)) {

@@ -74,26 +74,29 @@ namespace {
             'uAllowAPI' => '0',
             'uAPIToken' => '',
             'uAuthSource' => '',
-            'uAPIOnly' => '0'
+            'uAPIOnly' => '0',
+            'uDisabled' => '0'
         ];
     };
     $users = [
         'local' => $row(10, 'local'),
-        // FOG has no "disabled" switch. An account whose type may not sign
-        // in is the account that is turned off.
-        'disabled' => $row(11, 'disabled', ['uType' => '2']),
+        'badtype' => $row(11, 'badtype', ['uType' => '2']),
+        'disabled' => $row(18, 'disabled', ['uDisabled' => '1']),
         'service' => $row(12, 'service', ['uAPIOnly' => '1']),
         'directory' => $row(13, 'directory', ['uAuthSource' => 'ldap']),
         'legacy' => $row(14, 'legacy', ['uPass' => md5('right')]),
         'nopass' => $row(15, 'nopass', ['uPass' => '']),
         'dirservice' => $row(16, 'dirservice', ['uAuthSource' => 'ldap', 'uAPIOnly' => '1']),
-        'dirdisabled' => $row(17, 'dirdisabled', ['uAuthSource' => 'ldap', 'uType' => '2'])
+        'dirbadtype' => $row(17, 'dirbadtype', ['uAuthSource' => 'ldap', 'uType' => '2']),
+        'dirdisabled' => $row(19, 'dirdisabled', ['uAuthSource' => 'ldap', 'uDisabled' => '1'])
     ];
     $db->responder = static function ($sql, $params) use ($users) {
         if (!preg_match('/^\s*SELECT\b.*\bFROM\s+`users`/s', $sql)) {
             return null;
         }
-        return $users[(string)reset($params)] ?? [];
+        // By name at first, and by id when storedDisabled() reads it again.
+        $asked = (string)reset($params);
+        return $users[$asked] ?? array_column($users, null, 'uId')[$asked] ?? [];
     };
 
     // The plugin confirms whoever types this password.
@@ -129,6 +132,8 @@ namespace {
         ['a right local password', 'local', 'right', true, 1, 0],
         ['an unknown name', 'nobody', 'wrong', false, 1, 1],
         ['an unknown name that the pattern refuses', 'no--body', 'wrong', false, 1, 1],
+        ['an account type that may not sign in, wrong password', 'badtype', 'wrong', false, 1, 1],
+        ['an account type that may not sign in, right password', 'badtype', 'right', false, 1, 1],
         ['a disabled account, wrong password', 'disabled', 'wrong', false, 1, 1],
         ['a disabled account, right password', 'disabled', 'right', false, 1, 1],
         ['an API-only account, wrong password', 'service', 'wrong', false, 1, 1],
@@ -142,6 +147,7 @@ namespace {
         ['an API request with no credentials', '', '', false, 0, 0],
         ['an external account that a plugin confirmed', 'directory', 'confirmed', true, 0, 0],
         ['a confirmed API-only account', 'dirservice', 'confirmed', false, 0, 1],
+        ['a confirmed account type that may not sign in', 'dirbadtype', 'confirmed', false, 0, 1],
         ['a confirmed disabled account', 'dirdisabled', 'confirmed', false, 0, 1],
         ['a confirmed name with no account', 'nobody', 'confirmed', false, 0, 1]
     ];

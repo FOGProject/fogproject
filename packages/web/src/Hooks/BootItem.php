@@ -71,7 +71,7 @@ class BootItem extends Hook
     public function tweaktask($arguments)
     {
         if ($arguments['ipxe']['task']) {
-            $arguments['ipxe']['task'][1] .= " capone=1";
+            $arguments['ipxe']['task'][1] .= " hostless=1";
         }
     }
     /**

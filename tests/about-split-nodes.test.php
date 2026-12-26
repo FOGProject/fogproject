@@ -30,6 +30,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('about-split-nodes');
 FogTestHarness::fakeDb();
@@ -430,8 +431,8 @@ $t->check(
 );
 $t->check(
     'the REST download value points at node=kernels',
-    false !== strpos($read('src/Router/Route.php'), 'index.php?node=kernels&sub=$type')
-    && false === strpos($read('src/Router/Route.php'), 'index.php?node=about&sub=$type')
+    false !== strpos(fogRouteSource(), 'index.php?node=kernels&sub=$type')
+    && false === strpos(fogRouteSource(), 'index.php?node=about&sub=$type')
 );
 
 $t->finish();

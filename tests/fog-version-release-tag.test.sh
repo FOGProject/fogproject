@@ -173,4 +173,28 @@ GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' GIT_AUTHOR_DATE='2020-01-01T00:00:00Z'
 (cd "$bare" && sh .githooks/lib/fog-version.sh working-1.6 head >/dev/null 2>&1) \
     || bad "working-1.6 arm failed in a checkout with no tags."
 
+# The Beta number must never drop (GH-3648). A release moves master forward, and
+# a count from master then got smaller for the same Beta commit. The fixture
+# has no 1.6.0 release, so beta_base is pointed at a commit it has.
+beta="$tmp/beta"
+git clone -q "$fx" "$beta" 2>/dev/null && git -C "$beta" remote remove origin ||
+    bad "could not build the Beta fixture."
+bcommit() {
+    git -C "$beta" -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false \
+        commit -q --allow-empty -m "$1"
+}
+git -C "$beta" checkout -q -B master 1.6.0
+base=$(git -C "$beta" rev-parse HEAD)
+bscript="$tmp/fog-version-beta.sh"
+sed "s/^beta_base=.*/beta_base=$base/" "$script" > "$bscript"
+bnum() { (cd "$beta" && sh "$bscript" working-1.9 head 2>/dev/null | sed -n '1p'); }
+bcommit 'patch release'
+release=$(git -C "$beta" rev-parse HEAD)
+git -C "$beta" checkout -q -b working-1.9
+bcommit 'beta work'
+[ "$(bnum)" = "1.9.0-beta.2" ] || bad "working arm computed '$(bnum)', expected '1.9.0-beta.2'."
+git -C "$beta" branch -q -f master "$release"
+[ "$(bnum)" = "1.9.0-beta.2" ] ||
+    bad "the Beta number changed to '$(bnum)' when a release moved master. It must stay 1.9.0-beta.2."
+
 exit $rc

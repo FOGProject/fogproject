@@ -129,8 +129,14 @@ $run = function (array $o = []) use ($pin, $livePin) {
         'livePin' => function ($url) use ($o, $livePin) {
             return $o['live'] ?? $livePin;
         },
-        'prepare' => function ($n, $mac) use (&$prepared, $o) {
-            $prepared[] = [$n->get('id'), $mac];
+        'capturePool' => static function (int $node, int $pool) use ($o): array {
+            if (7 !== $node || 23 !== $pool) {
+                throw new \RuntimeException('unexpected capture pool');
+            }
+            return $o['pool'];
+        },
+        'prepare' => function ($n, $mac, $pool) use (&$prepared, $o) {
+            $prepared[] = null === $pool ? [$n->get('id'), $mac] : [$n->get('id'), $mac, $pool];
             return $o['prepare'] ?? true;
         },
     ];
@@ -168,6 +174,18 @@ $t->check(
     'the SFTP step gets the node and the lowercase MAC without colons',
     [[7, '001122334455']] === $prep
 );
+
+$pinnedPool = ['path' => '/pool', 'ftppath' => '/pool-alias', 'uuid' => 'pool-id'];
+$pinnedTask = ['capturePathID' => 23];
+list($v, , , $prep) = $run([
+    'node' => ['path' => '/pool', 'ftppath' => '/pool-alias'],
+    'task' => $pinnedTask,
+    'pool' => $pinnedPool,
+]);
+$t->check('HTTPS preparation uses the admitted store and its expected UUID',
+    '' !== $v['fogcontentuptoken'] && [[7, '001122334455', $pinnedPool]] === $prep);
+list($v, , , $prep) = $run(['task' => $pinnedTask, 'pool' => $pinnedPool]);
+$t->check('a pinned task cannot prepare the legacy store', $empty === $v && [] === $prep);
 
 // A second mint replaces the hash.
 $task2 = new UploadTokenFakeModel(['id' => 99, 'hostID' => 4, 'storagenodeID' => 7, 'uploadTokenHash' => '']);
