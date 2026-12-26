@@ -36,9 +36,18 @@ $suffixed = function ($name) use ($helper) {
     return $helper->invoke(null, $name);
 };
 
-foreach (['pendingAgentsAjax', 'pendingagentsajax', 'REMOVEAGENTSEATAJAX', 'editPost', 'EDITPOST', 'removeAgentSeatAjax'] as $name) {
+foreach (['pendingAgentsAjax', 'pendingagentsajax', 'REMOVEAGENTSEATAJAX', 'editPost', 'EDITPOST', 'removeAgentSeatAjax', 'REMOVEINSTALLEDSOFTWAREPOST'] as $name) {
     $t->check("$name is CSRF-checked", true === $suffixed($name));
 }
+$postOnly = new \ReflectionMethod(\FOG\Base\FOGPageManager::class, '_isPostHandler');
+$postOnly->setAccessible(true);
+$t->check('installed software mutation is POST-only', true === $postOnly->invoke(null, 'removeInstalledSoftwarePost'));
+$action = new \ReflectionMethod(\FOG\Auth\Authorization::class, '_subToAction');
+$action->setAccessible(true);
+$t->check(
+    'installed software mutation uses the existing host edit permission',
+    'edit' === $action->invoke(null, 'removeinstalledsoftware', true)
+);
 foreach (['edit', 'index', 'list', 'membership'] as $name) {
     $t->check("$name is not a suffixed handler", false === $suffixed($name));
 }

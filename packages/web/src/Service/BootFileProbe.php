@@ -368,17 +368,14 @@ class BootFileProbe extends FOGBase
     }
 
     /**
-     * The files in use (D11), each with this server's SHA-256 and size.
+     * The names of the files in use (D11): the six per-architecture settings
+     * plus the distinct kernel and init names the hosts carry.
      *
-     * The six per-architecture settings plus the distinct kernel and init
-     * names the hosts carry. Each must be a plain name for a file in this
-     * server's boot directory that bootFileInfo() classifies as a kernel or an
-     * init. bootFileInfo() also refreshes the bootFile row the nodes compare
-     * against, so the node mirror and the boot-time check read current hashes.
+     * @throws \RuntimeException when the read failed
      *
-     * @return array name => ['sha' => string, 'size' => int]
+     * @return string[] names, not checked against the boot directory
      */
-    private static function _wanted(): array
+    public static function namesInUse(): array
     {
         $names = [];
         foreach (self::ARCH_SETTINGS as $key) {
@@ -393,12 +390,27 @@ class BootFileProbe extends FOGBase
                 $names[] = basename(trim((string)$row['n']));
             }
         }
+        return array_unique($names);
+    }
+
+    /**
+     * The files in use, each with this server's SHA-256 and size.
+     *
+     * Each must be a plain name for a file in this server's boot directory
+     * that bootFileInfo() classifies as a kernel or an init. bootFileInfo()
+     * also refreshes the bootFile row the nodes compare against, so the node
+     * mirror and the boot-time check read current hashes.
+     *
+     * @return array name => ['sha' => string, 'size' => int]
+     */
+    private static function _wanted(): array
+    {
         $dir = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
         if ('' === $dir) {
             $dir = FOG_WEB_DIR . '/service/ipxe';
         }
         $out = [];
-        foreach (array_unique($names) as $name) {
+        foreach (self::namesInUse() as $name) {
             if (!SiteBootFiles::validName($name)) {
                 continue;
             }

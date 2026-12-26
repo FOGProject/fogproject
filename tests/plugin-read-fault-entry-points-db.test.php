@@ -212,6 +212,7 @@ $run = static function () use ($request, $session, $sid, $base, $remember, $lock
         'counted' => [] !== glob($lockout),
         'machine' => $request('service/getversion.php'),
         'token' => $request('api/index.php', '', ['REQUEST_URI' => '/fog/api/v1/os/1'] + $bearer),
+        'tokenv2' => $request('api/index.php', '', ['REQUEST_URI' => '/fog/api/v2/hosts'] + $bearer),
         'apisession' => $request('api/index.php', '', ['REQUEST_URI' => '/fog/api/v1/os/1'] + $cookie),
         'public' => $request('api/index.php', '', ['REQUEST_URI' => '/fog/system/status']),
         'oauth' => $request(
@@ -229,6 +230,7 @@ $t->check('good read: a session gets its page', 200 === $good['session']['status
     && false === strpos($good['session']['body'], 'loginForm'));
 $t->check('good read: a wrong password is a 403', 403 === $good['login']['status']);
 $t->check('good read: a token gets its answer', 200 === $good['token']['status']);
+$t->check('good read: a token gets its v2 answer', 200 === $good['tokenv2']['status']);
 $t->check('good read: a session reads the API', 200 === $good['apisession']['status']);
 $t->check('good read: a wrong client is a 400', 400 === $good['oauth']['status']);
 $t->check('good read: a remember-me cookie signs in', 200 === $good['cookie']['status']
@@ -253,7 +255,7 @@ $t->check('with an error text', '' !== (string)(json_decode($bad['session']['bod
 $t->check('and the session stays signed in', $bad['kept']);
 $t->check('failed read: a password sign-in gets a 503', 503 === $bad['login']['status']);
 // The API answers in its own form, for every way to sign in.
-foreach (['token' => 'a token', 'apisession' => 'a session at the API', 'oauth' => 'the token endpoint'] as $case => $who) {
+foreach (['token' => 'a token', 'tokenv2' => 'a token at v2', 'apisession' => 'a session at the API', 'oauth' => 'the token endpoint'] as $case => $who) {
     $t->check(
         "failed read: $who gets a 500 problem document",
         500 === $bad[$case]['status']

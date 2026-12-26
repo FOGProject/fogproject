@@ -5,6 +5,39 @@
 proposed, 2026-12-10. Implemented on `feat/api-error-envelope`. The
 decisions marked **provisional** wait for review.
 
+Amended 2026-12-22: on `/api/v2` the body has no legacy `error` key, and the
+status rules of the versioned prefix apply (ADR 0050).
+
+## Amended 2026-12-21 — a caller's trace id is echoed beside the request id (#3216)
+
+The maintainer asked for this on 2026-12-21, as "accept a valid `traceparent`
+or `X-Request-Id`, use it as the request id". The maintainer then asked for
+the practice that keeps the id unforgeable. So rule 6 stands and gains a
+second, labeled id:
+
+- The router still makes the 128-bit request id. `FOG-Request-Id`,
+  `instance` and the first id of every `FOG API` log line are always that
+  id. A caller cannot choose it.
+- A caller may send a W3C Trace Context `traceparent` (its trace-id is used)
+  or an `X-Request-Id` of 1 to 128 characters from `[A-Za-z0-9._:-]`. When
+  both are sent, a valid `traceparent` wins. The response echoes a valid
+  value in `FOG-Trace-Id`. A problem document also carries it in a new
+  member, `traceId`. A valid `X-Request-Id` also comes back in
+  `X-Request-Id`. Log lines write it as `<request id> trace=<id>`.
+- A malformed value is ignored. The request runs and answers as it would
+  without the header. It is never refused for it.
+
+**Why not adopt the caller's id.** A caller can copy any id, including
+another request's. If the log were keyed on the caller's value, that copy
+would make its lines look like part of someone else's request. With both
+ids on each line, a copied trace id still sits beside the server id of the
+request that wrote the line. This is how AWS (`x-amzn-RequestId` beside the
+caller's `X-Amzn-Trace-Id`) and Stripe (`Request-Id`, server-only) split the
+two. Envoy adopts an inbound `x-request-id` only from its own trusted edge.
+
+The charset keeps a log line and a header value from being split or
+spoofed: no space, no quote, no control character.
+
 ## Amended 2026-12-14 — `resource.duplicate` also answers an update
 
 The code `resource.duplicate` (409) is no longer only for a create. An update

@@ -272,6 +272,12 @@ $t->check(
     ['0.1.40', '0.1.39', ''] === array_map('strval', array_keys($v))
 );
 
+// The hide rule for temporary firmware hosts (#3146) takes hosts off the page
+// and no task: a hostless task and the task of a hidden host still count.
+$d = HostManagement::overviewData(null, true, $active, $inScope);
+$t->check('a hidden host is not counted', 33 === $d['hosts'] && 3 === $d['agents']['total'] && 1 === $d['diskIssues']);
+$t->check('every active task still counts', 3 === $d['tasks']);
+
 $d = HostManagement::overviewData('1=0', true, $active);
 $t->check(
     "'1=0' reaches nothing",

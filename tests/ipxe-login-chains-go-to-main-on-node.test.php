@@ -256,8 +256,8 @@ $ret = $mo->invoke(newNodeMenu(), $row11, '', []);
 ob_end_clean();
 $c11 = implode("\n", (array)$ret);
 $t->check('node: menu item 11 without a password stays on the node', false !== strpos($c11, LOCAL_ADV));
-// A boot PIN is posted to the main server: every chain with `param bootpin`.
-$t->check('every `param bootpin` chain ends in _bootChain(true)', 2 === substr_count($src0 = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php'), "'param bootpin \${bootpin}',"));
+// The archive generation form is also checked with the real menu in boot-pin-menu.test.php.
+$t->check('the join, deploy and archive confirmation forms carry the boot PIN', 3 === substr_count((string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php'), "'param bootpin \${bootpin}',"));
 
 // ---- the main server --------------------------------------------------------
 NodeWrites::useForTest(null, false);
@@ -317,7 +317,7 @@ $cr->setValue($moved, []);
 // ---- the other chains, by source: each carries the main flag ----------------
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');
 $t->check('those three hold every label their blocks jump to', 3 === substr_count($src, '...$this->_bootmeLabels(),'));
-$t->check('the pin join, the pin deploy and the image list chain through _bootChain(true)', 3 === substr_count($src, '$this->_bootChain(true),'));
+$t->check('the pin join, the pin deploy, the image list and the model image list chain through _bootChain(true)', 4 === substr_count($src, '$this->_bootChain(true),'));
 
 // An empty log path is a no-op: PHP 8 throws ValueError from fopen('').
 $wl = new \ReflectionMethod(\FOG\Service\FOGService::class, 'wlog');

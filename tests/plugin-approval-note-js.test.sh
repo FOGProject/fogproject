@@ -24,11 +24,12 @@ if (from < 0 || end < 0) {
 const source = text.slice(from + 'render: '.length, text.lastIndexOf('}', end) + 1);
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const $ = () => { let kept = ''; const o = { text: t => { kept = esc(t); return o; }, html: () => kept }; return o; };
+$.escapeHtml = esc;
 const render = new Function('esc', '$', 'updateBtn', 'return ' + source)(esc, $, [1]);
 const fails = [];
 const check = (what, ok) => { if (!ok) { fails.push(what); } };
 const row = extra => Object.assign({ id: 1, needsupdate: 0, missing: 0, incompatible: '', unapproved: 'run <b>approve</b>' }, extra);
-for (const [what, extra] of [['a plain row', {}], ['a pending update', { needsupdate: 1 }], ['an incompatible one', { incompatible: 'old' }]]) {
+for (const [what, extra] of [['a plain row', {}], ['a pending update', { needsupdate: 1 }], ['an incompatible one', { incompatible: 'old' }], ['a retired one', { retired: 'is gone' }]]) {
     const html = render('demo', 'display', row(extra));
     check(what + ' starts with the name', html.startsWith('demo'));
     check(what + ' has the note, escaped', html.includes('run &lt;b&gt;approve&lt;/b&gt;'));
@@ -39,5 +40,5 @@ if (fails.length) {
     console.error('FAIL\n  - ' + fails.join('\n  - '));
     process.exit(1);
 }
-console.log('ok  8 checks passed');
+console.log('ok  10 checks passed');
 JS

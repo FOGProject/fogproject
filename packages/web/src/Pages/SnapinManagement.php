@@ -17,6 +17,7 @@ use FOG\Audit\SnapinStats;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\SnapinFileProtected;
 use FOG\Exception\SnapinSaveException;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
@@ -149,8 +150,11 @@ class SnapinManagement extends FOGPage
     private static function _argTypesSelect($extra = '')
     {
         ob_start();
+        // The two template selects share one row, so each rule sits on a
+        // wrapper and not on the select: a rule on a select hides its row.
         printf(
-            '<select class="form-control packnotemplate d-none" '
+            '<div class="d-none"' . self::_packWhen('0') . '>'
+            . '<select class="form-control" '
             . 'name="argTypes" id="argTypes"'
             . $extra
             . '>'
@@ -167,8 +171,19 @@ class SnapinManagement extends FOGPage
             );
             unset($cmd);
         }
-        echo '</select>';
+        echo '</select></div>';
         return ob_get_clean();
+    }
+    /**
+     * The attributes of a part that applies to one Snapin Type.
+     *
+     * @param string $type '0' for a normal snapin, '1' for a Snapin Pack
+     *
+     * @return string
+     */
+    private static function _packWhen($type)
+    {
+        return self::fieldWhen(['snapinpack' => $type]);
     }
     /**
      * Generates the selector for Snapin Packs.
@@ -228,7 +243,8 @@ class SnapinManagement extends FOGPage
         ];
         ob_start();
         printf(
-            '<select class="form-control packtemplate d-none" '
+            '<div class="d-none"' . self::_packWhen('1') . '>'
+            . '<select class="form-control" '
             . 'id="packTypes">'
             . '<option value="">- %s -</option>',
             _('Please select an option')
@@ -246,16 +262,15 @@ class SnapinManagement extends FOGPage
             );
             unset($cmd);
         }
-        echo '</select>';
+        echo '</select></div>';
         return ob_get_clean();
     }
     /**
      * Short inline-help snippets for the Snapin Pack fields.
      *
      * Keyed so _addFields() (create) and snapinGeneral() (edit) render
-     * identical help. The 'packargs' note carries the packtemplate class
-     * so the shared initSnapinCommandUI() toggle reveals it only when
-     * "Snapin Pack" is selected.
+     * identical help. The 'packargs' note carries a rule that shows it only
+     * when "Snapin Pack" is selected.
      *
      * @return array
      */
@@ -278,7 +293,8 @@ class SnapinManagement extends FOGPage
                     . 'install.'
                 )
                 . '</p>',
-            'packargs' => '<p class="form-text packtemplate d-none">'
+            'packargs' => '<p class="form-text d-none"'
+                . self::_packWhen('1') . '>'
                 . _(
                     'Use [FOG_SNAPIN_PATH] in the arguments to point at the '
                     . 'folder where the pack is unzipped on the client.'
@@ -379,7 +395,11 @@ class SnapinManagement extends FOGPage
         array_map(self::$buildSelectBox, $filelist);
         $selectFiles = '<select class='
             . '"snapinfileexist-input cmdlet3 form-control fog-select2" '
-            . 'name="snapinfileexist" id="snapinfileexist">'
+            . 'name="snapinfileexist" id="snapinfileexist"'
+            // An upload wins over the selector, so the selector applies only
+            // while no file is chosen.
+            . self::fieldWhen(['snapinfile' => ''], ['snapinfile' => ''])
+            . '>'
             . '<option value="">- '
             . _('Please select an option')
             . ' -</option>'
@@ -446,24 +466,28 @@ class SnapinManagement extends FOGPage
                 _('Snapin Type')
             ) => $packtypes . $help['type'],
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'argTypes',
-                _('Snapin Template')
+                _('Snapin Template'),
+                self::_packWhen('0')
             )
             . self::makeLabel(
-                $labelClass . ' packtemplate d-none',
+                $labelClass . ' d-none',
                 'packTypes',
-                _('Snapin Pack Template')
+                _('Snapin Pack Template'),
+                self::_packWhen('1')
             ) => self::$_template1 . self::$_template2 . $help['template'],
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'snaprw',
-                _('Snapin Run With')
+                _('Snapin Run With'),
+                self::_packWhen('0')
             )
             . self::makeLabel(
-                $labelClass . ' packtemplate d-none',
+                $labelClass . ' d-none',
                 'snaprw',
-                _('Snapin Pack Run With')
+                _('Snapin Pack Run With'),
+                self::_packWhen('1')
             ) => self::makeInput(
                 'form-control snapinrw-input cmdlet1',
                 'rw',
@@ -473,14 +497,16 @@ class SnapinManagement extends FOGPage
                 $rw
             ),
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'snaprwa',
-                _('Snapin Run With Argument')
+                _('Snapin Run With Argument'),
+                self::_packWhen('0')
             )
             . self::makeLabel(
-                $labelClass . ' packtemplate d-none',
+                $labelClass . ' d-none',
                 'snaprwa',
-                _('Snapin Pack Arguments')
+                _('Snapin Pack Arguments'),
+                self::_packWhen('1')
             ) => self::makeInput(
                 'form-control snapinrwa-input cmdlet2',
                 'rwa',
@@ -535,16 +561,22 @@ class SnapinManagement extends FOGPage
                 ''
             ),
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'args',
-                _('Snapin Arguments')
+                _('Snapin Arguments'),
+                self::_packWhen('0')
             ) => self::makeInput(
-                'form-control snapinargs-input packnotemplate cmdlet4',
+                'form-control snapinargs-input cmdlet4',
                 'args',
                 '',
                 'text',
                 'args',
-                $args
+                $args,
+                false,
+                false,
+                -1,
+                -1,
+                self::_packWhen('0')
             ),
             self::makeLabel(
                 $labelClass,
@@ -817,6 +849,16 @@ class SnapinManagement extends FOGPage
                     'title' => _('Snapin Create Fail')
                 ]
             );
+        } catch (SnapinFileProtected $e) {
+            // #3910: a snapin in Recently Deleted needs the file.
+            $code = HTTPResponseCodes::HTTP_CONFLICT;
+            $hook = 'SNAPIN_ADD_FAIL';
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Snapin Create Fail')
+                ]
+            );
         } catch (\Exception $e) {
             // Legacy UI behavior: SSH/SFTP RuntimeExceptions and
             // InvalidArgumentException both map to HTTP 400 here.
@@ -952,13 +994,23 @@ class SnapinManagement extends FOGPage
             Snapin::REBOOT_RERUNS_DEFAULT
         );
 
+        list($fileOptions, $fileCount) = $this->_snapinFileOptions(
+            $snapinfileexists
+        );
+        // The selector applies while no upload is chosen and the storage node
+        // holds a file. The span states how many it holds.
+        $fileWhen = ['snapinfile' => '', 'snapinfilecount' => ['min' => 1]];
         $selectFiles = '<select class='
             . '"snapinfileexist-input cmdlet3 form-control fog-select2" '
             . 'name="snapinfileexist" id="snapinfileexist"'
             . self::fogField('file')
+            . self::fieldWhen($fileWhen, $fileWhen)
             . '>'
-            . $this->_snapinFileOptions($snapinfileexists)[0]
-            . '</select>';
+            . $fileOptions
+            . '</select>'
+            . '<span id="snapinfilecount" class="d-none" data-value="'
+            . (int)$fileCount
+            . '"></span>';
 
         $packtypes = '<select class="form-control" '
             . 'name="packtype" id="snapinpack"'
@@ -1027,25 +1079,29 @@ class SnapinManagement extends FOGPage
             // The template picker only pre-fills the command fields in the
             // browser; it writes no column, so it opts out.
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'argTypes',
-                _('Snapin Template')
+                _('Snapin Template'),
+                self::_packWhen('0')
             )
             . self::makeLabel(
-                $labelClass . ' packtemplate d-none',
+                $labelClass . ' d-none',
                 'packTypes',
-                _('Snapin Pack Template')
+                _('Snapin Pack Template'),
+                self::_packWhen('1')
             ) => self::_argTypesSelect(self::fogNoField())
             . self::$_template2 . $help['template'],
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'snaprw',
-                _('Snapin Run With')
+                _('Snapin Run With'),
+                self::_packWhen('0')
             )
             . self::makeLabel(
-                $labelClass . ' packtemplate d-none',
+                $labelClass . ' d-none',
                 'snaprw',
-                _('Snapin Pack Run With')
+                _('Snapin Pack Run With'),
+                self::_packWhen('1')
             ) => self::makeInput(
                 'form-control snapinrw-input cmdlet1',
                 'rw',
@@ -1060,14 +1116,16 @@ class SnapinManagement extends FOGPage
                 self::fogField('runWith')
             ),
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'snaprwa',
-                _('Snapin Run With Argument')
+                _('Snapin Run With Argument'),
+                self::_packWhen('0')
             )
             . self::makeLabel(
-                $labelClass . ' packtemplate d-none',
+                $labelClass . ' d-none',
                 'snaprwa',
-                _('Snapin Pack Arguments')
+                _('Snapin Pack Arguments'),
+                self::_packWhen('1')
             ) => self::makeInput(
                 'form-control snapinrwa-input cmdlet2',
                 'rwa',
@@ -1122,18 +1180,19 @@ class SnapinManagement extends FOGPage
             )
             . '</div>',
             // Always rendered, so a refresh after an upload has a selector to
-            // fill. fog.snapin.edit.js hides the row while it holds no files.
+            // fill. Its rule hides the row while it holds no files.
             self::makeLabel(
                 $labelClass,
                 'snapinfileexist',
                 _('Snapin File (exists)')
             ) => $selectFiles,
             self::makeLabel(
-                $labelClass . ' packnotemplate d-none',
+                $labelClass . ' d-none',
                 'args',
-                _('Snapin Arguments')
+                _('Snapin Arguments'),
+                self::_packWhen('0')
             ) => self::makeInput(
-                'form-control snapinargs-input packnotemplate cmdlet4',
+                'form-control snapinargs-input cmdlet4',
                 'args',
                 '',
                 'text',
@@ -1143,7 +1202,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::fogField('args')
+                self::fogField('args') . self::_packWhen('0')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1178,6 +1237,29 @@ class SnapinManagement extends FOGPage
                 -1,
                 -1,
                 $isen . self::fogField('isEnabled')
+            ),
+            self::makeLabel(
+                $labelClass,
+                'allowRemotePull',
+                _('Allow remote snapin pull')
+                . '&nbsp;&nbsp;'
+                . self::makeInfoTooltip(
+                    'icon fas fa-circle-info fa-lg hand',
+                    'snapin-allow-remote-pull-info',
+                    _('Another FOG server whose token has the snapin transfer permission can download this file.')
+                )
+            ) => self::makeInput(
+                '',
+                'allowRemotePull',
+                '',
+                'checkbox',
+                'allowRemotePull',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                ($this->obj->get('allowRemotePull') ? 'checked' : '') . self::fogField('allowRemotePull')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1525,15 +1607,19 @@ class SnapinManagement extends FOGPage
             // Scorecard row 62, edit page (row 22's rule): another snapin that names this
             // file in this group owns the bytes at $dest, and the rename
             // below would destroy them. Refuse before any node call, as the
-            // 409 a unique key gives. This snapin may re-upload its own name.
-            if (Snapin::fileNamedAtLocation(
-                $snapinfile,
-                (int)$this->obj->getStorageGroup()->get('id'),
-                $StorageNode,
-                (int)$this->obj->get('id')
-            )) {
-                throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
-            }
+            // 409 a unique key gives. This snapin may re-upload its own name,
+            // unless a snapin in Recently Deleted needs that file (#3910).
+            $group = (int)$this->obj->getStorageGroup()->get('id');
+            $assertFileFree = function () use ($snapinfile, $group, $StorageNode): void {
+                Snapin::assertFileFree(
+                    $snapinfile,
+                    $group,
+                    $StorageNode,
+                    'file',
+                    (int)$this->obj->get('id')
+                );
+            };
+            $assertFileFree();
             // * We must remove the prexisting file to overwrite
             // * So the only way is to phsyically delete it
             // * unforutnately.
@@ -1581,7 +1667,13 @@ class SnapinManagement extends FOGPage
             $tmp = $dest . '.fogupload-' . $rand;
             $aside = null;
             try {
+                Snapin::assertNotFolder($dest);
                 self::$FOGSSH->put($src, $tmp);
+                // The transfer can take minutes, so ask again: a remote pick
+                // or another create can take the name in that time (#3089).
+                // The file at $dest is then not this snapin's, so it must not
+                // move aside.
+                $assertFileFree();
             } catch (\Throwable $e) {
                 try {
                     self::$FOGSSH->unlinkFile($tmp);
@@ -1605,6 +1697,9 @@ class SnapinManagement extends FOGPage
                 'tmp' => $tmp,
                 'dest' => $dest,
                 'old' => $aside,
+                'file' => $snapinfile,
+                'group' => $group,
+                'node' => $StorageNode,
                 'oldfile' => $this->obj->get('file'),
                 'nameChanged' => $snapinfile != $this->obj->get('file'),
                 'storagegroups' => $this->obj->get('storagegroups')
@@ -1624,6 +1719,7 @@ class SnapinManagement extends FOGPage
             ->set('runWithArgs', $runWithArgs)
             ->set('protected', $protected)
             ->set('isEnabled', $isEnabled)
+            ->set('allowRemotePull', (int)isset($_POST['allowRemotePull']))
             ->set('toReplicate', $toReplicate)
             ->set('hide', $hide)
             ->set('beforeSoftware', $beforeSoftware)
@@ -1890,7 +1986,16 @@ class SnapinManagement extends FOGPage
         $tmp = $pending['tmp'];
         $dest = $pending['dest'];
         try {
-            if (!self::$FOGSSH->sftp_rename($tmp, $dest)) {
+            // Another row can name the file since the last check. The file
+            // moved aside is then that row's, so it goes back and is not
+            // deleted (#3089).
+            $taken = Snapin::fileNamedAtLocation(
+                $pending['file'],
+                $pending['group'],
+                $pending['node'],
+                (int)$this->obj->get('id')
+            );
+            if ($taken || !self::$FOGSSH->sftp_rename($tmp, $dest)) {
                 // Put the original back; the row is saved, so the failure
                 // is still reported, naming the uploaded file -- and the
                 // original too, if putting it back failed as well.
@@ -2290,9 +2395,7 @@ class SnapinManagement extends FOGPage
             'noRun' => _('None in the last year'),
             'noRate' => _('No runs'),
             'noRecent' => _('No run has completed on a host you can see.'),
-            'primary' => _('Primary'),
-            'success' => _('Success'),
-            'failed' => _('Failed')
+            'primary' => _('Primary')
         ];
         echo '<h3 class="h5 mb-3">';
         echo '<a href="?node=snapin&sub=edit&id=' . $snapinID . '">'
@@ -2377,11 +2480,43 @@ class SnapinManagement extends FOGPage
         ) {
             echo '<th>' . \Initiator::e($heading) . '</th>';
         }
+        self::renderOverviewAssetHeaders();
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
         echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
         echo '</div>';
+    }
+
+    /**
+     * Paged recent runs for the selected snapin.
+     *
+     * @return void
+     */
+    public function getOverviewRunsGrid()
+    {
+        $id = (int)$this->obj->get('id');
+        $scope = Authorization::scopedObjectWhere('host', '`snapinJobs`.`sjHostID`');
+        $now = self::toDisplay('now');
+        [$fields, $from, $where] = SnapinStats::recentRunGridSource(
+            $id,
+            (clone $now)->setTime(0, 0)->modify('-' . (SnapinStats::MAX_DAYS - 1) . ' days'),
+            $now->setTime(23, 59, 59),
+            $scope
+        );
+        $ok = self::overviewSqlText(_('Success'));
+        $failed = self::overviewSqlText(_('Failed'));
+        $fields['result'] = "IF(COALESCE({$fields['code']}, 0) = 0, $ok, $failed)";
+        $this->sendOverviewAssetGrid(
+            $fields,
+            $from,
+            $where,
+            ['completed' => static function ($value) {
+                return self::formatTime($value, self::displayFormat('datetime-short'));
+            }],
+            ['completed' => 'completedOrder'],
+            '`st`.`stCompleteDate` DESC, `st`.`stID` DESC LIMIT ' . self::OVERVIEW_RECENT_RUNS
+        );
     }
 
     /**
@@ -2608,7 +2743,7 @@ class SnapinManagement extends FOGPage
      *               'failureRate' => float|null, 'runs' => [hostID, host,
      *               completed, code, ok]]. data is [[date, count], ...].
      */
-    public static function overviewActivity($snapinID, $hostWhere = null)
+    public static function overviewActivity($snapinID, $hostWhere = null, bool $withRuns = true)
     {
         // The viewer's days, as DashboardPage::get30day() takes them.
         $end = self::toDisplay('now')->setTime(23, 59, 59);
@@ -2655,13 +2790,13 @@ class SnapinManagement extends FOGPage
         );
         $recent = [];
         foreach (
-            SnapinStats::recentRunsOfSnapin(
+            $withRuns ? SnapinStats::recentRunsOfSnapin(
                 $snapinID,
                 $yearStart,
                 $end,
                 self::OVERVIEW_RECENT_RUNS,
                 $hostWhere
-            ) as $row
+            ) : [] as $row
         ) {
             $recent[] = [
                 // NULL when the run's job is gone: no host, not host 0.
@@ -2698,7 +2833,8 @@ class SnapinManagement extends FOGPage
         // Only the hosts the user's sites reach: the host count and the runs.
         $activity = self::overviewActivity(
             $snapinID,
-            Authorization::scopedObjectWhere('host', '`snapinJobs`.`sjHostID`')
+            Authorization::scopedObjectWhere('host', '`snapinJobs`.`sjHostID`'),
+            !self::requestParam('overviewGrid')
         );
         $this->jsonSend(
             HTTPResponseCodes::HTTP_SUCCESS,

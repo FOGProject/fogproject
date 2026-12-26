@@ -48,7 +48,7 @@ $base = [
         8 => ['ngmID' => 8, 'ngmIsEnabled' => '0', 'ngmIsMasterNode' => '0', 'ngmPullHttps' => 1, 'ngmGroupID' => 1, 'ngmHostname' => '10.0.0.8', 'ngmWebroot' => 'fog', 'ngmServeHttps' => 0, 'ngmTlsPin' => ''],
     ],
     'images' => [
-        10 => ['imageEnabled' => 1, 'imageReplicate' => 1, 'imageGeneration' => 4],
+        10 => ['imageEnabled' => 1, 'imageReplicate' => 1, 'imageGeneration' => 4, 'imageDataState' => 0],
     ],
     'assoc' => [[10, 1]],
     'verify' => [[10, 5, 4, 'verified']],
@@ -159,12 +159,33 @@ $flips = [
     'the image was recaptured since' => function (&$d) {
         $d['images'][10]['imageGeneration'] = 5;
     },
+    // The imaging engine of the image was changed (#3690).
+    'the image waits for data (state 1)' => function (&$d) {
+        $d['images'][10]['imageDataState'] = 1;
+    },
+    'the image cannot be used now (state 2)' => function (&$d) {
+        $d['images'][10]['imageDataState'] = 2;
+    },
 ];
 foreach ($flips as $label => $flip) {
     $db = $base;
     $flip($db);
     $t->check("not eligible: $label", false === $eligible());
 }
+// A database gives the column as a string.
+$db = $base;
+$db['images'][10]['imageDataState'] = '0';
+$t->check('eligible: the image is in state 0', true === $eligible());
+// The stand-in answers any column, so the statement itself must ask for this
+// one.
+$asked = '';
+$call('pullEligible', null, [7, 10, function (string $sql, array $binds) use ($rows, &$asked) {
+    if (false !== strpos($sql, 'FROM `images`')) {
+        $asked = $sql;
+    }
+    return $rows($sql, $binds);
+}]);
+$t->check('pullEligible() selects imageDataState', false !== strpos($asked, '`imageDataState`'));
 $db = $base;
 $db['nodes'][5]['ngmIsEnabled'] = '0';
 $db['nodes'][6]['ngmServeHttps'] = 1;

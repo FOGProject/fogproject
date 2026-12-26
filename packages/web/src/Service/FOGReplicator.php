@@ -15,6 +15,7 @@ namespace FOG\Service;
 use FOG\Base\FOGController;
 use FOG\Router\Route;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * Shared group-to-group and group-to-node replication.
@@ -234,6 +235,9 @@ abstract class FOGReplicator extends FOGService
     private function _commonOutput()
     {
         $this->_purgeExpiredTransfers();
+        // Before the two ways out below: a push of an earlier cycle can still
+        // run when the service is turned off, or masters no node any more.
+        $this->_stopChangedImages();
         try {
             // Re-read every pass: a daemon must notice the setting being
             // turned off without needing a restart.
@@ -293,13 +297,12 @@ abstract class FOGReplicator extends FOGService
             return;
         }
         try {
-            $done = self::$DB->query(
-                'DELETE FROM `contentTransfers` WHERE `ctExpires` < :now',
-                [],
-                [':now' => self::storageNow()]
-            );
-            if (false === $done) {
-                throw new \RuntimeException(_('the query failed'));
+            $now = self::storageNow();
+            foreach (['contentTransfers' => 'ctExpires', 'snapinTransfers' => 'sptExpires'] as $table => $column) {
+                $done = self::$DB->query("DELETE FROM `$table` WHERE `$column` < :now", [], [':now' => $now]);
+                if (false === $done || false !== $done->error) {
+                    throw new \RuntimeException(_('the query failed'));
+                }
             }
         } catch (\Throwable $e) {
             self::outall(
@@ -309,6 +312,65 @@ abstract class FOGReplicator extends FOGService
                     $e->getMessage()
                 )
             );
+        }
+    }
+    /**
+     * Stops each running push of an image that is not ready any more (#3643).
+     *
+     * A push can run longer than a cycle. An image that was deleted or
+     * renamed, or whose engine was changed, is not in the list of the push
+     * any more, so _replicateGroup() never reaches its running transfer.
+     *
+     * It reads only, so a storage node runs it too. A failure is logged and
+     * stops nothing: a failed query must not read as "no image is ready".
+     *
+     * @return void
+     */
+    private function _stopChangedImages(): void
+    {
+        $running = [];
+        foreach (['group', 'node'] as $type) {
+            foreach ((array)($this->procRef[$type] ?? []) as $key => $transfers) {
+                // stopTransfers() leaves an empty entry until the next
+                // housekeeping. Nothing runs for it.
+                if (0 === strpos((string)$key, 'Image:') && !empty($transfers)) {
+                    $running[] = [$type, (string)$key, substr((string)$key, strlen('Image:'))];
+                }
+            }
+        }
+        if (!$running) {
+            return;
+        }
+        try {
+            $names = array_values(array_unique(array_column($running, 2)));
+            $query = self::$DB->link()->prepare(
+                'SELECT `imageName` FROM `images` WHERE `imageDataState` = ' . ImagingEngine::DATA_READY
+                . ' AND `imageName` IN (' . implode(',', array_fill(0, count($names), '?')) . ')'
+            );
+            $query->execute($names);
+            $ready = $query->fetchAll(\PDO::FETCH_COLUMN);
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(
+                    ' * %s: %s',
+                    _('Could not check the running image copies'),
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+            return;
+        }
+        foreach ($running as [$type, $key, $name]) {
+            // The exact text: the database ignores the letter case.
+            if (in_array($name, $ready, true)) {
+                continue;
+            }
+            self::outall(
+                ' * ' . sprintf(
+                    _('Stopping the copy of image %s: it is not there any more, or its imaging engine was changed'),
+                    addcslashes($name, "\0..\37\177")
+                )
+            );
+            $this->stopTransfers($type, $key);
         }
     }
     /**
@@ -353,6 +415,7 @@ abstract class FOGReplicator extends FOGService
      */
     private function _pushCycle(array $StorageNodes)
     {
+        $this->binNeeds = $this->freedCopies = [];
         // A node checks this master's certificate against the master
         // record's tlsPin when it pulls over HTTPS (ADR 0046, step 2).
         $this->pinOwnMasters($StorageNodes);
@@ -366,22 +429,14 @@ abstract class FOGReplicator extends FOGService
             // The first pass's exception is logged here so it does not
             // end the cycle for the pass after it.
             foreach ($this->descriptors() as $desc) {
-                // A kind switch turns one pass off and leaves the item
-                // flags alone. A missing row (null) is on, so an install
-                // that has no row yet keeps copying. getSetting()
-                // re-reads on the daemon's settings TTL, like the service
-                // switch above.
-                if (!empty($desc['enabledSetting'])) {
-                    $kindOn = self::getSetting($desc['enabledSetting']);
-                    if (null !== $kindOn && (int) $kindOn < 1) {
-                        self::outall(
-                            sprintf(
-                                ' * %s',
-                                $desc['msg']['kindOff']
-                            )
-                        );
-                        continue;
-                    }
+                if (!$this->kindOn($desc)) {
+                    self::outall(
+                        sprintf(
+                            ' * %s',
+                            $desc['msg']['kindOff']
+                        )
+                    );
+                    continue;
                 }
                 $this->_current = $desc;
                 $this->transferLogPath = empty($desc['transferLog']) ?
@@ -416,6 +471,26 @@ abstract class FOGReplicator extends FOGService
             }
             $this->_stampCycle($StorageNodes, 'ngmSyncCycleEnd');
         }
+    }
+    /**
+     * Is a pass turned on?
+     *
+     * A kind switch (enabledSetting) turns one pass off and leaves the item
+     * flags alone. A missing row (null) is on, so an install that has no row
+     * yet keeps copying. getSetting() re-reads on the daemon's settings TTL,
+     * like the service switch.
+     *
+     * @param array $desc The descriptor of the pass.
+     *
+     * @return bool
+     */
+    protected function kindOn(array $desc): bool
+    {
+        if (empty($desc['enabledSetting'])) {
+            return true;
+        }
+        $on = self::getSetting($desc['enabledSetting']);
+        return null === $on || (int)$on > 0;
     }
     /**
      * Writes the start or the end of a cycle on the nodes this daemon masters.
@@ -546,7 +621,9 @@ abstract class FOGReplicator extends FOGService
         // pass below is opt-in.
         $everyGroup = (bool)$this->_d('nodesInEveryGroup');
         $nodeItemIDs = $everyGroup ? $this->_enabledItemIDs() : [];
-        if (!$itemIDs && !$nodeItemIDs) {
+        $disabledCopies = $this->_d('model') === 'Snapin'
+            ? RemoteSnapinPick::disabledCopiesInGroup((int)$myStorageGroupID) : [];
+        if (!$itemIDs && !$nodeItemIDs && !$disabledCopies) {
             return;
         }
         $Items = $itemIDs ? Route::getList(
@@ -559,6 +636,7 @@ abstract class FOGReplicator extends FOGService
         // #2961). Everything else keeps the primary group.
         $sourceMethod = ($this->_current ?: $this->descriptor())['isSource'] ?? 'getPrimaryGroup';
         foreach ($Items as $Item) {
+            $this->beforeItem();
             $model = $this->_modelClass();
             if (!$model::{$sourceMethod}($myStorageGroupID, $Item->id)) {
                 self::outall(
@@ -627,7 +705,8 @@ abstract class FOGReplicator extends FOGService
                 $Items
             );
         }
-        foreach ($nodeItemIDs as $itemID) {
+        foreach (array_merge($nodeItemIDs, $disabledCopies) as $itemID) {
+            $this->beforeItem();
             $Obj = $this->_newItem($itemID);
             $this->replicateItems(
                 $myStorageGroupID,
@@ -642,21 +721,67 @@ abstract class FOGReplicator extends FOGService
         }
     }
     /**
+     * Runs between two items of a pass, before the next one is loaded. What
+     * runs here can take hours, and the copy must use the settings of now.
+     *
+     * @return void
+     */
+    protected function beforeItem()
+    {
+    }
+    /**
+     * Replicates one item of the service's own kind (descriptor()) to chosen
+     * nodes, outside its turn (#3848). It can run between two items of a pass
+     * of another kind, so it puts the state of that pass back.
+     *
+     * @param int   $itemID  The item.
+     * @param int   $groupID The group of the source node.
+     * @param int   $nodeID  The source node, a master of this machine.
+     * @param bool  $master  True to copy to the masters of other groups.
+     * @param array $only    The last argument of replicateItems().
+     *
+     * @return void
+     */
+    protected function replicateChosen(int $itemID, int $groupID, int $nodeID, bool $master, array $only)
+    {
+        $pass = [$this->_current, $this->transferLogPath];
+        $this->_current = null;
+        $this->transferLogPath = '';
+        try {
+            $Obj = $this->_newItem($itemID);
+            $this->replicateItems(
+                $groupID,
+                $nodeID,
+                $Obj,
+                $master,
+                $this->_deleteTargetOnlyFiles($Obj),
+                [],
+                $only
+            );
+        } finally {
+            list($this->_current, $this->transferLogPath) = $pass;
+        }
+    }
+    /**
      * The ids of every enabled item that is set to replicate.
      *
      * Not narrowed to a group: see nodesInEveryGroup.
+     *
+     * An image that waits for data after a change of its imaging engine is
+     * left out (#3690): a file in its folder is not of its engine.
      *
      * @return array
      */
     private function _enabledItemIDs()
     {
-        $ids = (array)Route::getIds(
-            $this->_d('route'),
-            [
-                'isEnabled' => [1],
-                'toReplicate' => [1]
-            ]
-        );
+        $filter = [
+            'isEnabled' => [1],
+            'toReplicate' => [1]
+        ];
+        if ('Image' === $this->_d('model')) {
+            $filter['dataState'] = [ImagingEngine::DATA_READY];
+        }
+        $ids = (array)Route::getIds($this->_d('route'), $filter);
         // An item the pass never copies (skipItem), such as a built-in sync
         // item: its row stays for the group association it holds.
         $skip = ($this->_current ?: $this->descriptor())['skipItem'] ?? null;

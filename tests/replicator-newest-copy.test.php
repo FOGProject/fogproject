@@ -43,12 +43,23 @@
 
 require_once __DIR__ . '/lib/replicate-items-harness.php';
 
+// The key of this node, which signs the question about a managed copy.
+$pki = sys_get_temp_dir() . '/fog-rnew-pki-' . bin2hex(random_bytes(6));
+define('FOG_PKI_DIR', $pki);
+
 FogTestHarness::boot('replicator-newest-copy');
+register_shutdown_function(static function () use ($pki) {
+    exec('rm -rf ' . escapeshellarg($pki));
+});
+\FOG\Net\NodeIdentity::ensureKey();
 
 ReplicateItemsHarness::load(
     <<<'PHP'
     public $deleted = [];
     public $_link;
+    private $cwd;
+    public function chdirStub($path) { $this->cwd = realpath($path); return false !== $this->cwd; }
+    public function pwdStub() { return $this->cwd; }
     public function connect() { $this->_link = $this; return true; }
     public function lastFailure() { return ''; }
     public function size($p) { return is_file($p) ? filesize($p) : 0; }
@@ -61,6 +72,7 @@ ReplicateItemsHarness::load(
     public static $unlink = false;
     public function delete($p) { $this->deleted[] = $p; if (self::$unlink && is_file($p)) { unlink($p); } }
     public function rawlist($arg) {
+        $arg = 0 === strpos($arg, '-a ') ? substr($arg, 3) : $arg;
         $lines = [];
         foreach ((array)scandir($arg) as $name) {
             if ('.' === $name || '..' === $name) { continue; }
@@ -101,9 +113,11 @@ eval(
     . '  const IMAGE_TRANSFER_LOG = "fogreplicator.log";'
     . '  public $_current = null;'
     . '  public static $gen = 3;'
+    . '  public static $path = "img1";'
+    . '  public static $nodeFields = [];'
     . '  public static function wlog($s, $p) { }'
     . '  protected function _modelClass() { return "FOGTest\\\\ImageModel"; }'
-    . '  public function _newItem($id) { return new Item("Image", ["id" => 7, "generation" => self::$gen, "name" => "img1", "path" => "img1", "storagegroups" => [1, 2, 3]]); }'
+    . '  public function _newItem($id) { return new Item("Image", ["id" => 7, "generation" => self::$gen, "name" => "img1", "path" => self::$path, "storagegroups" => [1, 2, 3]]); }'
     . '  public function _itemsToReplicate($g) { return [7]; }'
     . '  public function _enabledItemIDs() { return [7]; }'
     . '  public function pullingNodeIDs($g, $o) { return []; }'
@@ -111,6 +125,7 @@ eval(
     . FogTestHarness::liftMethod($sync, 'descriptors')
     . FogTestHarness::liftMethod($replicator, '_d')
     . FogTestHarness::liftMethod($replicator, '_replicateGroup')
+    . FogTestHarness::liftMethod($replicator, 'beforeItem')
     . FogTestHarness::liftMethod($replicator, '_banner')
     . FogTestHarness::liftMethod($replicator, '_deleteTargetOnlyFiles')
     . '}'
@@ -173,8 +188,12 @@ function runPass($daemon, $flag = 0, array $pending = [], array $queue = [], arr
             'online' => true, 'isMaster' => in_array($id, $masters, true),
             'storagegroupID' => $group, 'ftpport' => 0, 'bandwidth' => 0,
             'user' => 'u', 'pass' => 'p', 'ftppath' => "$work/n$id",
-            'snapinpath' => "$work/n$id",
+            'snapinpath' => "$work/n$id", 'webroot' => 'fog',
+            'tlsPin' => ReplicateItemsHarness::PIN,
         ];
+        foreach (\FOGTest\Rep::$nodeFields[$id] ?? [] as $field => $value) {
+            \FOGTest\Route::$nodes[$id]->$field = $value;
+        }
     }
     \FOGTest\Route::$filter = true;
     \FOGTest\Route::$items = [(object)['id' => 7, 'name' => 'img1']];
@@ -545,16 +564,21 @@ $t->check(
 );
 
 if (0 !== posix_geteuid()) {
-    mkdir("$work/n51/img1/locked");
-    chmod("$work/n51/img1/locked", 0000);
-    list($rep, $ftp) = runPass(51, 2);
-    chmod("$work/n51/img1/locked", 0755);
-    rmdir("$work/n51/img1/locked");
-    $t->check(
-        '8b2: a subfolder of the source cannot be read: not in sync, no hand-back',
-        [] === \FOGTest\ImageSource::$handBacks && !logHas('/All files synced/')
-            && logHas('/img1: a part of the folder on this node could not be read; no file that exists only on node11 is deleted in this pass/')
-    );
+    $lockedFolder = "$work/n51/img1/locked";
+    mkdir($lockedFolder);
+    chmod($lockedFolder, 0000);
+    clearstatcache(true, $lockedFolder);
+    // A Windows-mounted checkout may not enforce POSIX modes.
+    if (!is_readable($lockedFolder)) {
+        list($rep, $ftp) = runPass(51, 2);
+        $t->check(
+            '8b2: a subfolder of the source cannot be read: not in sync, no hand-back',
+            [] === \FOGTest\ImageSource::$handBacks && !logHas('/All files synced/')
+                && logHas('/img1: a part of the folder on this node could not be read; no file that exists only on node11 is deleted in this pass/')
+        );
+    }
+    chmod($lockedFolder, 0755);
+    rmdir($lockedFolder);
 }
 
 \FOGTest\ImageSource::$handBackResult = false;
@@ -692,5 +716,236 @@ $t->check(
     '8k: control: the same equal copy hands back again',
     [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks
 );
+
+// Both copies have the same size, but they differ beyond the partial window.
+$managedMaster = "$work/n11";
+file_put_contents("$managedMaster/.mntcheck", '');
+$large = str_repeat('a', 24 * 1024 * 1024);
+$changed = substr_replace($large, 'b', 12 * 1024 * 1024, 1);
+file_put_contents("$work/n51/img1/disk.img", $large);
+file_put_contents("$managedMaster/img1/disk.img", $changed);
+@unlink("$managedMaster/img1/only-old.bin");
+\FOGTest\Svc::$replicaPools = [
+    11 => ['path' => $managedMaster, 'ftppath' => $managedMaster, 'managed' => true]
+];
+\FOGTest\Svc::$replicaManifest = ['disk.img' => ['size' => strlen($large), 'sha256' => hash('sha256', $large)]];
+touch("$work/n51/img1/disk.img", $old);
+// What the target answers: about the file that is there, unless a case says so.
+$pathOf = static function (string $path) use ($managedMaster): string {
+    return $managedMaster . ('.' === $path ? '/single.img' : "/img1/$path");
+};
+/** @var array<string, array{int, string}> $answers */
+$answers = [];
+ReplicateItemsHarness::serveReplicas(static function (int $node, string $path) use (&$answers, $pathOf) {
+    return $answers[$path] ?? $answers['*'] ?? $pathOf($path);
+});
+$pendingWith = static function (int $size): array {
+    return [202, (string)json_encode(['state' => 'pending', 'size' => $size])];
+};
+// One managed pass, and the files that it asked about.
+$pass = static function (array $queue = []): array {
+    clearstatcache();
+    ReplicateItemsHarness::$asked = [];
+    FileHashFakes::resetCounters();
+    return runPass(51, 2, [], $queue);
+};
+$askedFiles = static function (): array {
+    return array_column(ReplicateItemsHarness::$asked, 'path');
+};
+$untouched = static function ($rep, $ftp): bool {
+    return [] === $ftp->deleted && [] === groupPass($rep) && [] === \FOGTest\ImageSource::$handBacks;
+};
+[$rep, $ftp] = $pass();
+$t->check(
+    'the managed full hash notices different middle bytes and starts a replacement with no hand-back',
+    in_array("$managedMaster/img1/disk.img", $ftp->deleted, true) && [11] === groupPass($rep)
+        && [] === \FOGTest\ImageSource::$handBacks
+);
+file_put_contents("$managedMaster/img1/disk.img", $large);
+[$rep, $ftp] = $pass();
+$t->check(
+    'a confirmed identical managed copy permits hand-back: ' . json_encode(\FOGTest\Svc::$out),
+    [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks && [] === groupPass($rep) && [] === $ftp->deleted
+);
+$curl = ReplicateItemsHarness::$asked[0]['curl'];
+$t->check(
+    'the request goes to the pinned key of the target only, from the registered address',
+    'sha256//' . ReplicateItemsHarness::PIN === ($curl[CURLOPT_PINNEDPUBLICKEY] ?? '')
+        && false === $curl[CURLOPT_FOLLOWLOCATION] && '10.0.0.51' === $curl[CURLOPT_INTERFACE]
+);
+[$rep, $ftp] = $pass([false]);
+$t->check(
+    'a placement or a capture that changed since the compare: no hand-back, though every file is equal',
+    $untouched($rep, $ftp) && !logHas('/All files synced/')
+);
+
+// A file that only the target has.
+file_put_contents("$managedMaster/img1/aaa-only.bin", 'old');
+$answers = ['disk.img' => $pendingWith(strlen($large))];
+[$rep, $ftp] = $pass();
+$unconfirmed = '/^ \| img1: the copy on node11 is not confirmed: /';
+$t->check(
+    'a still-pending hash preserves target-only files and blocks hand-back for this image',
+    $untouched($rep, $ftp) && 1 === count(preg_grep($unconfirmed, \FOGTest\Svc::$out))
+        && logHas('/is not confirmed: the target is still reading/')
+);
+$answers = [];
+[$rep, $ftp] = $pass();
+$t->check(
+    'a file that only the target has is deleted with no hash of it (' . json_encode($askedFiles()) . ')',
+    ['disk.img'] === $askedFiles() && ["$managedMaster/img1/aaa-only.bin"] === array_values(preg_grep('#/n11/#', $ftp->deleted))
+        && [] === \FOGTest\ImageSource::$handBacks
+);
+unlink("$managedMaster/img1/aaa-only.bin");
+file_put_contents("$managedMaster/img1/aaa.srvprivate", 'kept');
+[$rep, $ftp] = $pass();
+$t->check(
+    'a target-only file that FOG keeps on purpose does not hold the image back',
+    [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks && [] === preg_grep('#/n11/#', $ftp->deleted)
+);
+unlink("$managedMaster/img1/aaa.srvprivate");
+
+// The size alone decides that a file differs. The source is not read for it.
+$small = "$work/n51/img1/small.bin";
+file_put_contents($small, 'four');
+touch($small, $old);
+file_put_contents("$managedMaster/img1/small.bin", 'fives');
+file_put_contents("$managedMaster/img1/aaa-only.bin", 'old');
+$answers = ['disk.img' => $pendingWith(strlen($large)), 'small.bin' => $pendingWith(5)];
+[$rep, $ftp] = $pass();
+$t->check(
+    'another size is sent again at once; the file that waits and the target-only file stay (' . json_encode($ftp->deleted) . ')',
+    ["$managedMaster/img1/small.bin"] === array_values(preg_grep('#/n11/#', $ftp->deleted))
+        && [11] === groupPass($rep) && [] === \FOGTest\ImageSource::$handBacks
+        && !logHas('/No need to sync disk.img file to node11/') && 0 === FileHashFakes::$stores
+);
+$answers = ['disk.img' => [500, ''], 'small.bin' => $pendingWith(5)];
+[$rep, $ftp] = $pass();
+$t->check(
+    'with one file of unknown size nothing is sent: lftp would write into that file',
+    $untouched($rep, $ftp)
+);
+unlink("$managedMaster/img1/aaa-only.bin");
+
+// A file that no manifest covers.
+file_put_contents("$managedMaster/img1/small.bin", 'four');
+$answers = ['disk.img' => $pendingWith(strlen($large))];
+[$rep, $ftp] = $pass();
+$t->check(
+    'the source is not read while an answer is pending',
+    $untouched($rep, $ftp) && 0 === FileHashFakes::$stores
+);
+$answers = [];
+[$rep, $ftp] = $pass();
+$stores = FileHashFakes::$stores;
+$first = \FOGTest\ImageSource::$handBacks;
+[$rep, $ftp] = $pass();
+$t->check(
+    "then the source is read once and the hash is kept ($stores, " . FileHashFakes::$stores . ')',
+    [[7, 2, 3]] === $first && 1 === $stores && 0 === FileHashFakes::$stores
+        && [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks
+);
+touch($small);
+file_put_contents("$managedMaster/img1/small.bin", 'FOUR');
+[$rep, $ftp] = $pass();
+$t->check(
+    'a source file with no hash of its own decides nothing',
+    $untouched($rep, $ftp) && logHas('/is not confirmed: a file on this node/')
+);
+unlink($small);
+unlink("$managedMaster/img1/small.bin");
+
+// The source file is not the one its manifest names.
+$manifest = \FOGTest\Svc::$replicaManifest;
+$line = '/img1: disk\.img on this node does not match the manifest of the image/';
+\FOGTest\Svc::$replicaManifest['disk.img']['size']--;
+$answers = ['disk.img' => [200, (string)json_encode(['size' => strlen($large) - 1, 'sha256' => $manifest['disk.img']['sha256']])]];
+[$rep, $ftp] = $pass();
+$t->check('a source of another size than its manifest leaves the good copy alone', $untouched($rep, $ftp) && logHas($line));
+file_put_contents("$managedMaster/img1/aaa-only.bin", 'old');
+\FOGTest\Svc::$replicaManifest = ['disk.img' => ['size' => strlen($large), 'sha256' => hash('sha256', $changed)]];
+$answers = ['disk.img' => [200, (string)json_encode(['size' => strlen($large), 'sha256' => str_repeat('0', 64)])]];
+[$rep, $ftp] = $pass();
+$t->check('a source with other bytes than its manifest leaves the target alone', $untouched($rep, $ftp) && logHas($line));
+unlink("$managedMaster/img1/aaa-only.bin");
+\FOGTest\Svc::$replicaManifest = $manifest;
+
+// Why a file is not confirmed: one line, and no second request where the
+// reason holds for every file.
+file_put_contents($small, 'four');
+touch($small, $old);
+file_put_contents("$managedMaster/img1/small.bin", 'four');
+$body = (string)json_encode(['size' => strlen($large), 'sha256' => hash('sha256', $large)]);
+$because = static function (string $label, string $reason, int $requests) use ($t, $pass, $untouched, $unconfirmed, $askedFiles): void {
+    [$rep, $ftp] = $pass();
+    $t->check(
+        "$label: the log says so once, and nothing changes: " . json_encode(array_values(preg_grep($unconfirmed, \FOGTest\Svc::$out))),
+        $untouched($rep, $ftp) && 1 === count(preg_grep($unconfirmed, \FOGTest\Svc::$out)) && logHas("/$reason/")
+            && $requests === count($askedFiles())
+    );
+};
+$keyFile = \FOG\Net\NodeIdentity::keyFile();
+rename($keyFile, $keyFile . '.away');
+$because('no key', 'this server has no node key', 0);
+rename($keyFile . '.away', $keyFile);
+\FOGTest\Rep::$nodeFields = [51 => ['ip' => 'fog.example.org']];
+$because('no address', 'this node is not registered by an IP address', 0);
+\FOGTest\Rep::$nodeFields = [11 => ['tlsPin' => '']];
+$because('no pin', 'the target has no TLS pin', 0);
+\FOGTest\Rep::$nodeFields = [];
+foreach ([
+    404 => 'the target runs an older FOG version \(HTTP 404\)', 400 => 'the target runs an older FOG version \(HTTP 400\)',
+    401 => 'the target refused the request, or runs an older FOG version \(HTTP 401\)',
+    403 => 'the target refused the request, or runs an older FOG version \(HTTP 403\)',
+    0 => 'the target did not answer'
+] as $status => $reason) {
+    $answers = ['*' => [$status, $body]];
+    $because("status $status", $reason, 1);
+}
+foreach ([500, 206, 503] as $status) {
+    $answers = ['*' => [$status, $body]];
+    $because("status $status with a good body", "the target could not answer \\(HTTP $status\\)", 2);
+}
+foreach ([
+    'a size that is text' => ['size' => (string)strlen($large), 'sha256' => hash('sha256', $large)],
+    'no hash' => ['size' => strlen($large)],
+    'no size' => ['sha256' => hash('sha256', $large)]
+] as $label => $row) {
+    $answers = ['disk.img' => [200, (string)json_encode($row)]];
+    $because($label, 'the target could not answer \(HTTP 200\)', 2);
+}
+$answers = [];
+foreach (["$work/n51", $managedMaster] as $top) {
+    file_put_contents("$top/img1/a\x01b.bin", 'four');
+    touch("$top/img1/a\x01b.bin", $old);
+}
+$because('a name that the request cannot carry', 'the name of a file has a character that cannot be sent', 2);
+foreach (["$work/n51", $managedMaster] as $top) {
+    unlink("$top/img1/a\x01b.bin");
+}
+$answers = ['disk.img' => [202, '{"state":"pending","size":"5"}']];
+$because('pending with a size that is text', 'the target is still reading', 2);
+$answers = [];
+unlink($small);
+unlink("$managedMaster/img1/small.bin");
+
+// An image whose path is one file.
+file_put_contents("$work/n51/single.img", 'single');
+touch("$work/n51/single.img", $old);
+file_put_contents("$managedMaster/single.img", 'SINGLE');
+\FOGTest\Svc::$replicaManifest = [];
+\FOGTest\Rep::$path = 'single.img';
+[$rep, $ftp] = $pass();
+$t->check(
+    'an image that is one file: other bytes are found and sent again (' . json_encode($askedFiles()) . ')',
+    ['.'] === $askedFiles() && in_array("$managedMaster/single.img", $ftp->deleted, true) && [11] === groupPass($rep)
+        && [] === \FOGTest\ImageSource::$handBacks
+);
+file_put_contents("$managedMaster/single.img", 'single');
+[$rep, $ftp] = $pass();
+$t->check('and an equal copy is confirmed', [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks && [] === $ftp->deleted);
+\FOGTest\Rep::$path = 'img1';
+\FOGTest\Svc::$replicaPools = [];
+\FOG\Service\ImagePull::$fetcher = null;
 
 $t->finish();
