@@ -5,12 +5,12 @@
  * The web server serves any file under the web tree, with no session, and
  * FOG's logs can carry bound values, credentials among them. So every log
  * FOG writes goes to FOGBase::webLogDir() (FOG_LOG_DIR/web, which the
- * installer creates as $servicelogs/web), never under BASEPATH.
+ * installer creates as $servicelogs/web), never under FOG_WEB_DIR.
  *
  * Static checks:
  *
  *   1. no PHP statement under packages/web or packages/service builds a log
- *      path from BASEPATH or WEBROOT, or names management/logs;
+ *      path from FOG_WEB_DIR, BASEPATH or WEBROOT, or names management/logs;
  *   2. no installer line names a .log file or management/logs under
  *      $webdirdest, except the rm that deletes the old copies;
  *   3. the installer deletes those old copies on upgrade: management/logs,
@@ -29,7 +29,7 @@ $root = $argv[1] ?? dirname(__DIR__);
 $failures = [];
 
 // A statement that names the web tree's root and a log target.
-$webRoot = '#\b(BASEPATH|WEBROOT)\b#';
+$webRoot = '#\b(FOG_WEB_DIR|BASEPATH|WEBROOT)\b#';
 $logTarget = '#\.log\b|management/logs#i';
 
 $scanned = 0;

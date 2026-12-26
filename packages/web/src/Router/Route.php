@@ -6943,7 +6943,7 @@ class Route extends FOGBase
     {
         $verified = \FOG\Agent\Principal::verify(
             $_SERVER,
-            BASEPATH . 'management/other/agent-ca-bundle.pem'
+            FOG_WEB_DIR . '/management/other/agent-ca-bundle.pem'
         );
         if (null === $verified) {
             // No client certificate reached PHP at all, or it does not

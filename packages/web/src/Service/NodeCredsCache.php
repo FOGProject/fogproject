@@ -161,8 +161,8 @@ class NodeCredsCache
         ];
         $uid = -1;
         $gid = -1;
-        if (defined('BASEPATH') && is_dir((string)BASEPATH)) {
-            $stat = @stat((string)BASEPATH);
+        if (defined('FOG_WEB_DIR') && is_dir((string)FOG_WEB_DIR)) {
+            $stat = @stat((string)FOG_WEB_DIR);
             if (is_array($stat)) {
                 $uid = (int)$stat['uid'];
                 $gid = (int)$stat['gid'];
