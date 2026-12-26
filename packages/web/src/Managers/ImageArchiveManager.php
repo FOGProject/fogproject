@@ -1452,20 +1452,21 @@ class ImageArchiveManager extends FOGManagerController
      * The sweep time of the store statistics row of some nodes (S6).
      *
      * @param int[] $nodeIDs The nodes.
+     * @param int   $storeID The pool ID or 0 for the legacy FTP store.
      *
      * @return array nodeID => iasAt; a node with no row is left out
      */
-    public function statsAt(array $nodeIDs)
+    public function statsAt(array $nodeIDs, int $storeID = 0)
     {
         $nodeIDs = array_values(array_unique(array_map('intval', $nodeIDs)));
         if (count($nodeIDs) < 1) {
             return [];
         }
         $st = self::$DB->link()->prepare(
-            'SELECT `iasNodeID`, `iasAt` FROM `imageArchiveStats` WHERE `iasNodeID` IN ('
+            'SELECT `iasNodeID`, `iasAt` FROM `imageArchiveStats` WHERE `iasStoreID` = ? AND `iasNodeID` IN ('
             . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
         );
-        $st->execute($nodeIDs);
+        $st->execute(array_merge([$storeID], $nodeIDs));
         $at = [];
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $at[(int)$row['iasNodeID']] = (int)$row['iasAt'];
