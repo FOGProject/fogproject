@@ -9,6 +9,7 @@ use FOG\Items\Image;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Items\TaskLog;
 use FOG\TaskHandling\TaskQueue;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -90,6 +91,11 @@ foreach ([30, 31, 32, 33, 35] as $taskID) {
     $reply = $request($taskID, 'checkIn');
     $t->check("task $taskID checks in using the native path", '##@GO' === $reply);
 }
+$t->check('the native handoff reports that there is no configured firmware minimum',
+    'Firmware verification: No minimum configured' === (TaskLog::deploymentSource(30)['message'] ?? ''));
+$db->exec("INSERT INTO hardwareModels (hwmID, hwmName) VALUES (9, 'New minimum')");
+$db->exec('UPDATE hosts SET hostHardwareModelID = 9 WHERE hostID = 20');
+$db->exec("INSERT INTO hardwareModelFirmwareMinimums VALUES (9, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')");
 $db->exec('UPDATE images SET imageGeneration = 9 WHERE imageID = 10');
 $db->exec('UPDATE multicastSessions SET msState = 4 WHERE msID = 40');
 $db->exec("CREATE TRIGGER reject_test_history BEFORE INSERT ON taskLog FOR EACH ROW
@@ -127,6 +133,10 @@ foreach ([30 => ['current', 4], 31 => ['archive', 0], 32 => ['archive', 0], 33 =
 }
 $t->check('checkout records one completed transition per task',
     6 === (int)$db->query('SELECT COUNT(*) FROM taskLog WHERE taskStateID = 4')->fetchColumn());
+$t->check('completed history keeps the decision even after policy changes and task removal',
+    'Current generation 4. Firmware verification: No minimum configured' === $db->query(
+        'SELECT logText FROM taskLog WHERE taskID = 30 AND taskStateID = 4'
+    )->fetchColumn());
 $audit = $db->query(
     "SELECT alSubjectID, alText FROM auditLog WHERE alType = 'task.deploy.source' AND alOutcome = 'allowed' ORDER BY alSubjectID"
 )->fetchAll(\PDO::FETCH_ASSOC);

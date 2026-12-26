@@ -243,6 +243,23 @@ class FirmwareCompliance extends FOGBase
     }
 
     /**
+     * The task log message for an attempt. Keep the decisive reason with the
+     * status so later changes to the model cannot change the recorded result.
+     */
+    public static function reportMessage(string $status, string $reason = ''): string
+    {
+        $labels = [
+            self::COMPLIANT => _('Compliant'),
+            self::BELOW => _('Below required minimum'),
+            self::UNKNOWN => _('Unknown or outdated inventory'),
+            self::PENDING => _('Verification pending'),
+            self::NO_REQUIREMENT => _('No minimum configured'),
+        ];
+        $message = sprintf(_('Firmware verification: %s'), $labels[$status]);
+        return '' === $reason ? $message : $message . '. ' . $reason;
+    }
+
+    /**
      * Evaluate all configured GUIDs against one verified scan. Two devices can
      * report one GUID, such as two equal disks. Each of them must then meet
      * the minimum. Pending verification takes precedence over any supplied rows.

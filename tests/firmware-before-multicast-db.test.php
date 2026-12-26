@@ -39,6 +39,7 @@ use FOG\Items\MulticastSession;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
@@ -382,6 +383,9 @@ $out = $checkIn($a, true);
 $t->check('a canceled task does not start the step' . $say($out), 0 !== strpos($out, '##@GO') && 5 === $task($a)[0]);
 
 $set('off');
+$t->check('deployment history distinguishes a deployment without a minimum', 0 < (int)$other->query(
+    "SELECT COUNT(*) FROM taskLog WHERE logText = 'Firmware verification: No minimum configured'"
+)->fetchColumn());
 $guid = '12345678-1111-2222-aaaa-123456789abc';
 $other->prepare('INSERT INTO hardwareModelFirmwareMinimums (hfmModelID, hfmGuid, hfmVersion, hfmVersionFormat) VALUES (1, ?, ?, ?)')
     ->execute([$guid, '1.2.3', 'triplet']);
@@ -403,6 +407,10 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
     $t->check('required firmware prepares even when automatic updates are off' . $say($prepared),
         '##@VERIFY nofirmware' === $prepared && $notJoined === $mc($ms)[0]
         && [] === MulticastSession::arrivedTaskIDs([$id]));
+    $pending = $other->prepare("SELECT COUNT(*) FROM taskLog WHERE taskID = ? AND logText = 'Firmware verification: Verification pending'");
+    $checkIn($id, false, $request + ['firmware_verification' => 'prepare']);
+    $pending->execute([$id]);
+    $t->check('retrying preparation records the pending status only once', 1 === (int)$pending->fetchColumn());
     $t->check('preparation alone does not grant content access', null === FirmwareObservation::withAdmission($id, $hostID, $token, static function (): bool {
         return true;
     }));
@@ -413,6 +421,10 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
             0 === strpos($admission, '##@FAIL Firmware for System firmware is 1.2.2') && $notJoined === $mc($ms)[0]);
         $t->check('refusal releases just the low-version host from the session',
             [$second] === array_map('intval', (new MulticastSession($ms))->getAssociatedTaskIDs()));
+        $failedState = (int)TaskState::getFailedState();
+        $text = (string)$other->query("SELECT logText FROM taskLog WHERE taskID = $id AND taskStateID = $failedState ORDER BY id DESC LIMIT 1")->fetchColumn();
+        $t->check('the refusal keeps the decisive result and both versions', false !== strpos($text, 'Below required minimum')
+            && false !== strpos($text, '1.2.2') && false !== strpos($text, '1.2.3'));
     } else {
         $t->check('the other participant joins and can obtain its image offer' . $say($admission),
             '##@GO' === $admission && 1 === $mc($ms)[0]
@@ -421,6 +433,8 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
             }));
         $t->check('retrying the answer in the same boot does not join twice',
             '##@GO' === $checkIn($id, false, $request + ['firmware_verification' => 'admit']) && 1 === $mc($ms)[0]);
+        $t->check('the committed handoff stores the compliant status', 'Firmware verification: Compliant' ===
+            $other->query("SELECT logText FROM taskLog WHERE taskID = $id ORDER BY id DESC LIMIT 1")->fetchColumn());
         $renewed = FirmwareObservation::newBoot(new Task($id), true);
         $t->check('a new boot stops the previous image offer', $renewed !== $token
             && null === FirmwareObservation::withAdmission($id, $hostID, $token, static function (): bool {
@@ -428,6 +442,19 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
             }));
     }
 }
+
+[$ms, $unknown] = $session(1);
+$unknownTask = new Task($unknown);
+$unknownHost = (int)$unknownTask->get('hostID');
+$other->exec("UPDATE hosts SET hostHardwareModelID = 1 WHERE hostID = $unknownHost");
+$unknownToken = FirmwareObservation::newBoot($unknownTask, true);
+$unknownRequest = [ReportToken::FIELD => $unknownToken];
+$checkIn($unknown, false, $unknownRequest + ['firmware_verification' => 'prepare']);
+FirmwareObservation::record($unknown, $unknownHost, $unknownToken, str_replace($guid, '87654321-1111-2222-aaaa-123456789abc', $scan('1.2.3')));
+$refused = $checkIn($unknown, false, $unknownRequest + ['firmware_verification' => 'admit']);
+$logText = (string)$other->query("SELECT logText FROM taskLog WHERE taskID = $unknown ORDER BY id DESC LIMIT 1")->fetchColumn();
+$t->check('a missing required device reports unknown inventory with its GUID', 0 === strpos($refused, '##@FAIL ')
+    && false !== strpos($logText, 'Unknown or outdated inventory') && false !== strpos($logText, $guid));
 
 // The optional cross-repository test uses the real FOS report transport and
 // check-in loop, the real Core handlers, and a loopback-only test server.

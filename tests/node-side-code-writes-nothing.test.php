@@ -54,6 +54,7 @@ const MASTER_ONLY = [
     'web/src/Service/RemotePull.php' => 'remoteServers, remoteImages: the main server pulls',
     'web/src/Service/RemoteApply.php' => 'manual export apply: apply() refuses a storage node before opening its write transaction',
     'web/src/Service/RemoteApplySchedule.php' => 'scheduled export apply runs only on the main server',
+    'web/src/Service/RemoteHostSnapinApply.php' => 'manual host Snapin apply refuses storage nodes before opening the assignment transaction',
     'web/src/Service/RemoteSnapinPick.php' => 'a manual pick and its worker publish only on the main server and local storage master',
     'web/src/Service/WebhookSender.php' => 'webhook tables: the main server sends',
 ];
@@ -85,7 +86,7 @@ const WIDENED = [
     'web/src/TaskHandling/FosProgress.php' => [2, false, 'FOS progress route (/fos/v1/task/progress), main server (web=)'],
     'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
-    'web/src/TaskHandling/TaskQueue.php' => [16, false, 'FOS check-in and check-out on the main server (web=), including task preparation and refusal for firmware verification'],
+    'web/src/TaskHandling/TaskQueue.php' => [18, false, 'FOS check-in and check-out on the main server (web=), including pending and decided firmware verification in the task log'],
     'web/src/Util/FirmwareAfterDeploy.php' => [3, false, 'the firmware task or schedule after a deploy, and its mark, from TaskQueue, TaskError and TaskScheduler, main server'],
     'web/src/Util/FirmwareCompliance.php' => [3, false, 'the hardware model minimum writer refuses storage nodes before opening the audit transaction'],
     'web/src/Util/FirmwareObservation.php' => [1, false, 'the task observation requires a main-server task lock before it writes'],

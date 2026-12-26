@@ -418,6 +418,7 @@ class TaskQueue extends TaskingElement
     {
         $phase = '';
         $report = '';
+        $firmwareRefusal = '';
         try {
             // FOS or the FOG WinPE script (#3029): a WIM task checks in only
             // for the WinPE runner, a Partclone task only for FOS.
@@ -471,8 +472,13 @@ class TaskQueue extends TaskingElement
                     return;
                 }
                 if ('prepare' === $phase) {
-                    $prepare = static function () use ($taskID, $hostID, $report): void {
-                        if (!FirmwareObservation::prepare($taskID, $hostID, $report)) {
+                    $prepare = function () use ($taskID, $hostID, $report): void {
+                        $log = function (): void {
+                            if (!TaskLog::recordState($this->Task, FirmwareCompliance::reportMessage(FirmwareCompliance::PENDING))) {
+                                throw new \RuntimeException('##@FAIL ' . _('Could not record pending firmware verification.'));
+                            }
+                        };
+                        if (!FirmwareObservation::prepare($taskID, $hostID, $report, $log)) {
                             throw new \RuntimeException('##@FAIL ' . _('This boot cannot prepare firmware verification.'));
                         }
                     };
@@ -855,20 +861,26 @@ class TaskQueue extends TaskingElement
                 }
             }
             // Only a committed admission can supply the generation to checkout.
-            $recordDeployment = !$this->imagingTask || $this->Task->isCapture() ? null : function () use ($deployment, $report): void {
+            $firmwareMessage = '';
+            $recordDeployment = !$this->imagingTask || $this->Task->isCapture() ? null : function () use ($deployment, $report, &$firmwareRefusal, &$firmwareMessage): void {
                 $minimums = FirmwareCompliance::deploymentMinimums($this->Task);
+                $status = FirmwareCompliance::NO_REQUIREMENT;
                 if ($minimums) {
-                    $reason = FirmwareObservation::admit(
+                    $verdict = FirmwareObservation::admit(
                         (int)$this->Task->get('id'),
                         (int)$this->Task->get('hostID'),
                         $report,
                         $minimums
                     );
+                    $status = $verdict['status'];
+                    $reason = FirmwareCompliance::refusal($verdict);
                     if ('' !== $reason) {
+                        $firmwareRefusal = FirmwareCompliance::reportMessage($status, $reason);
                         throw new \RuntimeException('##@FAIL ' . $reason);
                     }
                 }
-                if (null !== $deployment && !TaskLog::recordState($this->Task, '', $deployment)) {
+                $firmwareMessage = FirmwareCompliance::reportMessage($status);
+                if (null !== $deployment && !TaskLog::recordState($this->Task, $firmwareMessage, $deployment)) {
                     throw new \PDOException('the deployment handoff was not logged');
                 }
             };
@@ -903,8 +915,13 @@ class TaskQueue extends TaskingElement
                 );
                 throw $this->_taskEnded();
             }
-            if (null === $deployment && !$this->taskLog()) {
-                throw new \Exception(_('Failed to update/create task log'));
+            if (null === $deployment) {
+                $logged = '' === $firmwareMessage
+                    ? $this->taskLog()
+                    : TaskLog::recordState($this->Task, $firmwareMessage);
+                if (!$logged) {
+                    throw new \Exception(_('Failed to update/create task log'));
+                }
             }
             // HOST_CHECKIN listeners are about a host. A hostless task has
             // none, and the empty Host would hand them nothing to read.
@@ -947,7 +964,7 @@ class TaskQueue extends TaskingElement
             if ('admit' === $phase && 0 === strpos($e->getMessage(), '##@FAIL ')) {
                 $reason = substr($e->getMessage(), 8);
                 Audit::markOutcome(Audit::FAILED, $reason);
-                $this->_endFirmwareRefusal($report, $reason);
+                $this->_endFirmwareRefusal($report, '' === $firmwareRefusal ? $reason : $firmwareRefusal);
             }
             echo \Initiator::e($e->getMessage());
         }
@@ -3256,9 +3273,13 @@ class TaskQueue extends TaskingElement
         // The history text is translated. The audit text is not (ADR 0021).
         $archived = 'archive' === $deployment['source'];
         $generation = $deployment['generation'];
+        $text = sprintf($archived ? _('Archived generation %d') : _('Current generation %d'), $generation);
+        if ('' !== $deployment['message']) {
+            $text .= '. ' . $deployment['message'];
+        }
         $history = TaskLog::recordState(
             $this->Task,
-            sprintf($archived ? _('Archived generation %d') : _('Current generation %d'), $generation),
+            $text,
             $deployment
         );
         if (!$history instanceof TaskLog) {

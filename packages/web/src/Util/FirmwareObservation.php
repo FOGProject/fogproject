@@ -52,18 +52,22 @@ class FirmwareObservation extends FOGBase
      * @param int    $taskID the active deployment task
      * @param int    $hostID the registered host resolved by the server
      * @param string $token  the current report credential
+     * @param callable|null $onPrepared record a newly prepared attempt
      *
      * @return bool whether this attempt can submit an observation
      */
-    public static function prepare(int $taskID, int $hostID, string $token): bool
+    public static function prepare(int $taskID, int $hostID, string $token, ?callable $onPrepared = null): bool
     {
-        return self::$DB->retryTransaction(static function () use ($taskID, $hostID, $token): bool {
+        return self::$DB->retryTransaction(static function () use ($taskID, $hostID, $token, $onPrepared): bool {
             $attempt = self::_lockAttempt($taskID, $hostID, $token);
             if (null === $attempt) {
                 return false;
             }
             if (null === $attempt['observation']) {
                 self::_save($taskID, $attempt['hash'], null);
+                if (null !== $onPrepared) {
+                    $onPrepared();
+                }
             }
             return true;
         });
@@ -134,19 +138,20 @@ class FirmwareObservation extends FOGBase
     /**
      * Record admission for the current attempt under the caller's task lock.
      * The same transaction must commit the imaging handoff.
+     *
+     * @return array status and per-GUID results from the admission decision
      */
-    public static function admit(int $taskID, int $hostID, string $token, array $minimums): string
+    public static function admit(int $taskID, int $hostID, string $token, array $minimums): array
     {
         $attempt = self::_lockAttempt($taskID, $hostID, $token);
         $observation = $attempt['observation'] ?? null;
         $devices = $observation['devices'] ?? null;
         $verdict = FirmwareCompliance::evaluate($minimums, $devices, null !== $observation && null === $devices);
-        $reason = FirmwareCompliance::refusal($verdict);
-        if ('' === $reason && null !== $observation) {
+        if (FirmwareCompliance::COMPLIANT === $verdict['status'] && null !== $observation) {
             $observation['admitted'] = true;
             self::_store($taskID, $observation);
         }
-        return $reason;
+        return $verdict;
     }
 
     /**

@@ -35,6 +35,8 @@ use FOG\Net\FirmwareCache;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Service\RemoteHostSnapinApply;
+use FOG\Service\RemoteSnapinSource;
 use FOG\Service\RemoteApply;
 use FOG\Service\RemoteApplySchedule;
 use FOG\Service\RemotePull;
@@ -219,6 +221,17 @@ class RemoteServerManagement extends FOGPage
                     'schedule-interval' => _('Interval in minutes'),
                     'schedule-hosts' => _('Hosts, MAC addresses, and inventory'),
                     'apply-image-assignments' => _('Apply host image assignments'),
+                    'may-apply-host-snapins' => self::mayPost('remoteserver', 'applyhostsnapins')
+                        && Authorization::can('host.edit') && Authorization::can('snapin.view') ? '1' : '',
+                    'apply-host-snapins' => _('Apply host Snapin assignments'),
+                    'host-snapins-choose' => _('Choose a bound host'),
+                    'host-snapins-preview' => _('Preview assignments'),
+                    'host-snapins-add' => _('Add'),
+                    'host-snapins-remove' => _('Remove'),
+                    'host-snapins-enabled' => _('This enabled Snapin can run on this host with the next deployment. Confirm this assignment.'),
+                    'host-snapins-pending' => _('Some Snapins need a confirmed, unchanged local Pick before they can be assigned.'),
+                    'host-snapins-empty' => _('There are no changes to apply.'),
+                    'host-snapins-none' => _('The source shared no Snapin list of a host that is bound here.'),
                     'schedule-groups' => _('Groups'),
                     'schedule-group-ids' => _('Source group IDs'),
                     'schedule-group-help' => _('Leave empty for all visible records. When hosts are selected, the chosen groups include their visible hosts.'),
@@ -2785,6 +2798,82 @@ class RemoteServerManagement extends FOGPage
             }
             return (string)$current['rsPin'];
         };
+    }
+
+    public function applyhostsnapins()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** Read a preview or apply only the reviewed assignments of one host. */
+    public function applyhostsnapinsPost()
+    {
+        self::checkAuthAndCSRF();
+        set_time_limit(0);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        header('Content-Type: application/json');
+        $title = _('Apply host Snapin assignments');
+        try {
+            RemoteHostSnapinApply::authorize();
+            $peer = (int)self::requestParam('id', 0);
+            $host = (int)self::requestParam('source', 0);
+            $review = (string)self::requestParam('review', '');
+            $confirmed = json_decode((string)self::requestParam('confirmed', '[]'), true);
+            if ($peer < 1 || $host < 0 || !is_array($confirmed) || ($review !== '' && !preg_match('/^[0-9a-f]{64}$/D', $review))) {
+                throw new \RuntimeException(_('The Snapin assignment request is invalid.'), 400);
+            }
+            $result = RemoteApplySchedule::withPeer($peer, static function (callable $held) use ($peer, $host, $review, $confirmed): array {
+                $row = self::_serverRow($peer);
+                $server = RemoteApply::expected($peer);
+                if ($server === '' || (int)$row['rsEnabled'] !== 1 || self::_stateOf($row) !== RemoteServer::STATE_READY) {
+                    throw new \RuntimeException(_('Apply a verified export from this pairing first.'), 409);
+                }
+                $token = self::_readyToken($row);
+                $records = RemoteHostSnapinApply::fetch(self::_applyReader($row, $token), $server);
+                if ($host === 0) {
+                    $withheld = RemoteHostSnapinApply::withheld($records, $server);
+                    return [
+                        'hosts' => RemoteHostSnapinApply::hosts($records),
+                        'withheld' => $withheld < 1 ? '' : sprintf(
+                            ngettext(
+                                'The source did not share the Snapin list of %d host. Check there that each Snapin of the host allows remote pull and has a hash, and check the token permissions.',
+                                'The source did not share the Snapin lists of %d hosts. Check there that each Snapin of these hosts allows remote pull and has a hash, and check the token permissions.',
+                                $withheld
+                            ),
+                            $withheld
+                        ),
+                    ];
+                }
+                if (!array_key_exists($host, $records) || $records[$host] === null) {
+                    throw new \RuntimeException(_('The source did not share the complete Snapin assignment list for this host.'), 409);
+                }
+                $record = $records[$host];
+                $catalog = RemoteHostSnapinApply::catalog(new RemoteSnapinSource($row), $record['assignments']);
+                $pair = self::_applyPairLock($peer, $row);
+                return RemoteHostSnapinApply::take(
+                    $peer,
+                    $server,
+                    $host,
+                    $record['origin'],
+                    $record['assignments'],
+                    $catalog,
+                    static function () use ($held, $pair): string {
+                        $held();
+                        return $pair();
+                    },
+                    $review,
+                    $confirmed
+                );
+            });
+            if (isset($result['applied'])) {
+                self::_sendDone(_('Host Snapin assignments applied.'), $title, $result);
+            }
+            static::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
+        } catch (\Exception $error) {
+            self::sendFail($error, $title);
+        }
     }
 
     /** @return void Read the paired source, then apply its complete export. */
