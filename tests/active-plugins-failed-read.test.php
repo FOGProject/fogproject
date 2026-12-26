@@ -31,6 +31,7 @@ use FOG\Db\PDODB;
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/service-log-fixture.php';
 
 FogTestHarness::boot('active-plugins-failed-read');
 
@@ -239,7 +240,7 @@ file_put_contents(
     $dir . '/daemon.php',
     '<?php define("WEBROOT", ' . var_export($dir, true) . '); define("DS", "/");'
     . ' define("FOG_LOG_DIR", ' . var_export($dir, true) . ');'
-    . ' require ' . var_export(dirname(__DIR__) . '/packages/service/lib/service_lib.php', true) . ';'
+    . ' require ' . var_export(slfLibrary($dir), true) . ';'
     . ' echo "STARTED";'
 );
 $out = [];

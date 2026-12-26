@@ -4354,6 +4354,255 @@ restoreReports() {
     [[ $warn -ne 0 ]] && webrestorefailed=1
     errorStat 0
 }
+# The folder with the web code that the services of root load (#3929, ADR 0069).
+# The web server user owns the web folder, so a service of root that loaded its
+# code from there would let that user run code as root.
+_rootCodeDir() {
+    echo "${fogprogramdir%/}/lib/web"
+}
+# Makes the parent of _rootCodeDir ready, and prints why root cannot trust it,
+# or nothing.
+#
+# The services make the same check up to / (Service_root_code_fault() in
+# service_lib.php). Without it here, the install would end well and leave nine
+# services that refuse to start.
+_prepareRootCodeParent() {
+    local lib="${fogprogramdir%/}/lib" path
+    # Before the chown, which follows a link.
+    if ! mkdir -p "$fogprogramdir" >>$error_log 2>&1 || ! _rootSafePath "$fogprogramdir"; then
+        echo "$fogprogramdir is not a folder, or is reached through a link that an account other than root can change"
+        return
+    fi
+    # The program folder first: nobody else can put a link in it after that.
+    # installUtilities always replaced a link at lib/ with a folder.
+    if ! chown root "$fogprogramdir" >>$error_log 2>&1 \
+        || ! chmod a+x,go-w "$fogprogramdir" >>$error_log 2>&1 \
+        || { [[ -L $lib ]] && ! rm -f "$lib" >>$error_log 2>&1; } \
+        || ! mkdir -p "$lib" >>$error_log 2>&1 \
+        || ! chown root "$lib" >>$error_log 2>&1 \
+        || ! chmod a+rx,go-w "$lib" >>$error_log 2>&1; then
+        echo "$lib could not be made a folder that only root can change"
+        return
+    fi
+    _notRootOnlyUpward "$(readlink -f "$lib")"
+}
+# Prints why root cannot trust folder $1 or a folder above it, or nothing.
+_notRootOnlyUpward() {
+    local path="$1"
+    while [[ $path == /* ]]; do
+        if ! _rootOnlyDir "$path"; then
+            echo "$path can be changed by an account other than root. Give it to root (chown root) and close it for others (chmod go-w)"
+            return
+        fi
+        [[ $path == / ]] && return
+        path=$(dirname "$path")
+    done
+    echo "The path '$1' cannot be resolved"
+}
+# Stops the install before anything changes, when a folder above $fogprogramdir
+# can be changed by an account other than root. buildRootCode refuses it too, but
+# a full server has its services stopped by then. This changes nothing, so it
+# does not judge $fogprogramdir itself: _prepareRootCodeParent repairs that one.
+checkRootCodeParent() {
+    local path="${fogprogramdir%/}" fault=""
+    dots "Checking the folders above the FOG folder"
+    while [[ ! -e $path && ! -L $path ]]; do
+        path=$(dirname "$path")
+    done
+    if ! _rootSafePath "$path"; then
+        fault="$path is not a folder, or is reached through a link that an account other than root can change"
+    else
+        [[ $path == "${fogprogramdir%/}" ]] && path=$(dirname "$(readlink -f "$path")") || path=$(readlink -f "$path")
+        fault=$(_notRootOnlyUpward "$path")
+    fi
+    if [[ -z $fault ]]; then
+        echo "OK"
+        return 0
+    fi
+    echo "Failed!"
+    echo " * $fault." | tee -a "$error_log"
+    echo " * The FOG services that run as root load their code from $(_rootCodeDir)."
+    echo " * No database or FOG file changes have been made yet."
+    [[ -z $exitFail ]] && exit 1
+    return 1
+}
+# Builds the code folder of the root services beside the one in use (#3929).
+# installRootCode puts it in place.
+#
+# $1 is the packages/web folder to copy, by default the installer's own. Never
+# the web folder: the web server user can write there, and --oldcopy leaves the
+# files of an older release in it.
+#
+# It runs before the web folder is laid down. So when it fails, the web folder,
+# the services and the copy in use are all still the old ones.
+buildRootCode() {
+    dots "Building the code folder of the root services"
+    rootCodeStage=""
+    rootCodeFault=""
+    if _stageRootCode "${1:-$webdirsrc}"; then
+        errorStat 0
+        return 0
+    fi
+    [[ -n $rootCodeStage ]] && rm -rf "$rootCodeStage" >>$error_log 2>&1
+    rootCodeStage=""
+    # Guidance first: errorStat exits before returning unless $exitFail is set.
+    echo "Failed!"
+    echo " * $rootCodeFault." | tee -a "$error_log"
+    echo " * The FOG services that run as root load their code from"
+    echo "   $(_rootCodeDir). What was there is not changed."
+    echo " * Full error in $error_log"
+    [[ -z $exitFail ]] && exit 1
+    return 1
+}
+# The steps of buildRootCode. Sets rootCodeStage, and rootCodeFault on a failure.
+_stageRootCode() {
+    local src="$1" lib="${fogprogramdir%/}/lib" item bad count
+    rootCodeFault=$(_prepareRootCodeParent)
+    [[ -z $rootCodeFault ]] || return 1
+    # What a killed run left. A newer one can belong to an installer that runs
+    # at the same time.
+    find "$lib" -maxdepth 1 -name '.web.new.*' -mmin +1440 -exec rm -rf {} + >>$error_log 2>&1
+    rootCodeFault="A folder could not be made in $lib"
+    # Beside the copy in use, so that installRootCode only renames. mktemp makes
+    # it 0700: nobody else sees it before it is complete.
+    rootCodeStage=$(mktemp -d "$lib/.web.new.XXXXXX" 2>>$error_log) || return 1
+    # The services read no page and no asset. bindtextdomain() needs the folder
+    # of the catalogs, and a service always speaks English, so it stays empty.
+    mkdir -p "$rootCodeStage/maintenance" "$rootCodeStage/management/languages" >>$error_log 2>&1 || return 1
+    for item in commons src vendor lib maintenance/node_creds.php; do
+        rootCodeFault="$src/$item could not be copied to $rootCodeStage"
+        cp -RP "$src/$item" "$rootCodeStage/$item" >>$error_log 2>&1 || return 1
+    done
+    # A checkout can hold those of another server.
+    rm -f "$rootCodeStage/commons/config.class.php" "$rootCodeStage/commons/fogpaths.php" >>$error_log 2>&1
+    # A link to a plugin elsewhere. Root loads none (Initiator::mayLoadPlugin()).
+    [[ -d $rootCodeStage/lib/plugins ]] \
+        && find "$rootCodeStage/lib/plugins" -mindepth 1 -maxdepth 1 -type l -exec rm -f {} + >>$error_log 2>&1
+    bad=$(find "$rootCodeStage" ! -type d ! -type f -print | awk 'NR == 1')
+    rootCodeFault="$src${bad#"$rootCodeStage"} is a link or a special file"
+    [[ -z $bad ]] || return 1
+    rootCodeFault="The owner or the mode of $rootCodeStage could not be set"
+    # Five digits: with four, chmod keeps a setgid bit on a folder.
+    chown -R root:root "$rootCodeStage" >>$error_log 2>&1 \
+        && find "$rootCodeStage" -type d -exec chmod 00755 {} + >>$error_log 2>&1 \
+        && find "$rootCodeStage" -type f -exec chmod 00644 {} + >>$error_log 2>&1 \
+        || return 1
+    # Closed before the password goes in. No program that a service starts as
+    # another user reads it. An empty token is refused by the schema page, which
+    # these services do not serve.
+    rootCodeFault="The configuration could not be written to $rootCodeStage"
+    : > "$rootCodeStage/commons/config.class.php" 2>>$error_log \
+        && chmod 0600 "$rootCodeStage/commons/config.class.php" >>$error_log 2>&1 \
+        && writeFogConfig "$rootCodeStage/commons/config.class.php" "" 2>>$error_log \
+        && writeFogPaths "$rootCodeStage/commons/fogpaths.php" 2>>$error_log \
+        && chmod 0644 "$rootCodeStage/commons/fogpaths.php" >>$error_log 2>&1 \
+        || return 1
+    for item in commons/base.inc.php commons/init.php commons/config.class.php commons/fogpaths.php \
+        src/Base/System.php vendor/autoload.php maintenance/node_creds.php; do
+        rootCodeFault="The copy of $src has no $item"
+        [[ -s $rootCodeStage/$item ]] || return 1
+    done
+    # Last: the number of files and folders. A service counts them, so it sees
+    # that a part of the copy is gone.
+    count=$(find "$rootCodeStage" -print0 | tr -cd '\0' | wc -c)
+    rootCodeFault="$rootCodeStage could not be completed"
+    echo "$((count))" 2>>$error_log > "$rootCodeStage/.fog-root-code" \
+        && chmod 0644 "$rootCodeStage/.fog-root-code" >>$error_log 2>&1 \
+        || return 1
+    rootCodeFault=""
+}
+# Puts the folder of buildRootCode in place (#3929). A service that runs during
+# the change would load classes of both releases, so all of them are stopped
+# first, also one that somebody started since the installer stopped them.
+installRootCode() {
+    local st=0
+    dots "Installing the code folder of the root services"
+    # Only with -X: without it, buildRootCode ended the installer.
+    if [[ -z $rootCodeStage ]]; then
+        echo "Skipped (it was not built)"
+        return 1
+    fi
+    stopInitScript >/dev/null 2>&1
+    _swapRootCode "$rootCodeStage" "$(_rootCodeDir)" || st=1
+    [[ $st -ne 0 ]] && rm -rf "$rootCodeStage" >>$error_log 2>&1
+    rootCodeStage=""
+    errorStat $st
+}
+# Moves folder $1 to $2, and what was at $2 away. When that fails, $2 is as
+# before. One installer at a time, and no signal ends it between two renames.
+_swapRootCode() (
+    lib=$(dirname "$2")
+    trap '' HUP INT TERM
+    umask 077
+    exec 9>"$lib/.web.lock" || exit 1
+    flock 9 || exit 1
+    old=$(mktemp -d "$lib/.web.old.XXXXXX") || exit 1
+    if [[ -e $2 || -L $2 ]] && ! mv -T "$2" "$old/web"; then
+        rm -rf "$old"
+        exit 1
+    fi
+    if ! mv -T "$1" "$2"; then
+        # Not put back: then $old holds the only copy, so it stays.
+        [[ ! -e $old/web && ! -L $old/web ]] || mv -T "$old/web" "$2" || exit 1
+        rm -rf "$old"
+        exit 1
+    fi
+    # Also those of a run that was killed here. With the lock, none is in use.
+    rm -rf "$lib"/.web.old.*
+    exit 0
+) >>$error_log 2>&1
+# Writes $servicedst/etc/config.php, which tells a service where FOG's code is
+# (#3929). The user decides: root gets the copy that only root can change, and
+# the services of the web server user get the web folder.
+#
+# The path of the copy has no link in it, because a service of root accepts none.
+writeServiceConfig() {
+    local etc="${servicedst%/}/etc" lib tmp
+    lib=$(readlink -f "${fogprogramdir%/}/lib")
+    [[ -n $lib ]] || lib="${fogprogramdir%/}/lib"
+    mkdir -p "$etc" >>$error_log 2>&1 || return 1
+    chown root "$etc" >>$error_log 2>&1 || return 1
+    # Forum 18335: the daemons of $apacheuser require this file. etc/ gets
+    # traverse only, not list: it can hold a 1.5-era pki/ with private keys.
+    chmod a+x,go-w "$etc" >>$error_log 2>&1 || return 1
+    # A new file and a rename: `>` would keep the owner of an old one, and would
+    # write through a link.
+    tmp=$(mktemp "$etc/.config.XXXXXX" 2>>$error_log) || return 1
+    echo "<?php
+/**
+ * The folder that a FOG service loads FOG's code from.
+ *
+ * GENERATED BY THE FOG INSTALLER -- DO NOT EDIT.
+ *
+ * The web server user can change the web folder. So a service that runs as root,
+ * or as a user that cannot be read, gets the copy that only root can change.
+ */
+define(
+    'WEBROOT',
+    function_exists('posix_geteuid') && 0 !== posix_geteuid()
+        ? '${webdirdest}'
+        : '${lib}/web'
+);" 2>>$error_log > "$tmp" \
+        && chmod 0644 "$tmp" >>$error_log 2>&1 \
+        && mv -f "$tmp" "$etc/config.php" >>$error_log 2>&1 \
+        && return 0
+    rm -f "$tmp"
+    return 1
+}
+# For revertfog.sh: takes the copy away, and writes the etc/config.php of a
+# release before #3929. The copy is code of this release, and must not run on
+# the database of an older one. What an installer that stopped halfway left beside
+# it goes too, because it has the database password.
+removeRootCode() {
+    local st=0 etc="${servicedst%/}/etc" lib="${fogprogramdir%/}/lib"
+    rm -rf "$(_rootCodeDir)" "$lib"/.web.new.* "$lib"/.web.old.* >>$error_log 2>&1 || st=1
+    if [[ -d $etc ]]; then
+        rm -f "$etc/config.php" >>$error_log 2>&1
+        { echo "<?php define('WEBROOT','${webdirdest}');" > "$etc/config.php"; } 2>>$error_log || st=1
+        chmod 0644 "$etc/config.php" >>$error_log 2>&1 || st=1
+    fi
+    return $st
+}
 installFOGServices() {
     dots "Setting up FOG Services"
     mkdir -p $servicedst
@@ -4371,10 +4620,15 @@ installFOGServices() {
     # umask, so under 027 it never reached "other". It covers only the trees
     # copied from $servicesrc. The old "chmod +x -R $servicedst/" also walked
     # $servicedst/etc, which can hold a 1.5-era pki/ with private keys.
+    #
+    # cp also keeps the owner and the group write of a file that was there.
+    # Root runs these files, so only root may change them (#3929).
     local svcitem svcfile permrc=0
-    chmod a+rx "$servicedst" >>$error_log 2>&1 || permrc=1
+    chown root "$servicedst" >>$error_log 2>&1 || permrc=1
+    chmod a+rx,go-w "$servicedst" >>$error_log 2>&1 || permrc=1
     for svcitem in "$servicesrc"/*; do
-        chmod -R a+rx "$servicedst/$(basename "$svcitem")" >>$error_log 2>&1 || permrc=1
+        chown -hR root "$servicedst/$(basename "$svcitem")" >>$error_log 2>&1 || permrc=1
+        chmod -R a+rx,go-w "$servicedst/$(basename "$svcitem")" >>$error_log 2>&1 || permrc=1
         while IFS= read -r -d '' svcfile; do
             _unixLineEndings "$svcfile" || permrc=1
         done < <(find "$servicedst/$(basename "$svcitem")" -type f -print0 2>>$error_log)
@@ -4399,6 +4653,12 @@ installFOGServices() {
     # the root daemons writing no log.
     [[ $permrc -ne 0 ]] && echo -n "(some modes, owners or line endings could not be set, see $error_log) "
     errorStat 0
+    # With the services and not in configureFOGService, which runs after updateDB
+    # on a full server: the new service_lib.php refuses the etc/config.php of a
+    # release before #3929 in every service of root.
+    dots "Writing the FOG service configuration"
+    writeServiceConfig
+    errorStat $?
     # ADR 0010: FOGPluginRunner runs as the web user, so it cannot write into
     # $servicelogs, which is root's. It gets its own subdirectory instead of
     # group-write on the shared one -- log rotation renames and unlinks, so
@@ -8247,14 +8507,29 @@ errorStat() {
     # being a trap for the first caller that does.
     return 0
 }
+# True when service $1 runs, or when systemd is about to start it again. A service
+# that ended with an error is "activating" until then, and is-active is false for
+# it. All services of root are in that state when their code folder is refused
+# (#3929), and they would start in the middle of the install.
+#
+# One question, not two: the service can start between them.
+_serviceRuns() {
+    local state
+    if [[ $systemctl == yes ]]; then
+        state=$(systemctl is-active "$1" 2>/dev/null) || [[ $state == activating ]]
+    else
+        [[ -x $initdpath/$1 ]] && "$initdpath/$1" status >/dev/null 2>&1
+    fi
+}
 stopInitScript() {
     for serviceItem in $serviceList; do
         dots "Stopping $serviceItem Service"
-        if [ "$systemctl" == "yes" ]; then
-            systemctl is-active --quiet $serviceItem && systemctl stop $serviceItem >>$error_log 2>&1 || true
-        else
-            [[ ! -x $initdpath/$serviceItem ]] && echo "OK" && continue
-            $initdpath/$serviceItem status >/dev/null 2>&1 && $initdpath/$serviceItem stop >>$error_log 2>&1
+        if _serviceRuns "$serviceItem"; then
+            if [[ $systemctl == yes ]]; then
+                systemctl stop $serviceItem >>$error_log 2>&1
+            else
+                $initdpath/$serviceItem stop >>$error_log 2>&1
+            fi
         fi
         echo "OK"
     done
@@ -8873,15 +9148,6 @@ EOF
     errorStat $?
 }
 configureFOGService() {
-    [[ ! -d $servicedst ]] && mkdir -p $servicedst >>$error_log 2>&1
-    [[ ! -d $servicedst/etc ]] && mkdir -p $servicedst/etc >>$error_log 2>&1
-    echo "<?php define('WEBROOT','${webdirdest}');" > $servicedst/etc/config.php
-    # Forum 18335: the three $apacheuser daemons require this file. An install
-    # made under a hardened umask, before installfog.sh set its own, left it
-    # (and etc/) root-only, and `>` keeps an existing file's mode. It holds
-    # only the web root path, no credential. etc/ gets traverse only, not list.
-    chmod a+x "$servicedst/etc" >>$error_log 2>&1
-    chmod 0644 "$servicedst/etc/config.php" >>$error_log 2>&1
     startInitScript
 }
 # True when the image staging export (<share>/dev) carries no_root_squash.
@@ -11414,24 +11680,36 @@ installUtilities() {
     #
     # Removed first rather than copied over: these are installer-owned trees, so
     # a file dropped from a later release should not survive as a stale copy.
-    local st=0
-    rm -rf "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1
+    #
+    # All but lib/web and .web.*, the code folder of the root services (#3929).
+    # They run from it by now, and the chmod below would open its password file.
+    local st=0 item
+    local -a trees=("$fogprogramdir/utils")
+    rm -rf "$fogprogramdir/utils" >>$error_log 2>&1
+    [[ -L $fogprogramdir/lib ]] && rm -f "$fogprogramdir/lib" >>$error_log 2>&1
     mkdir -p "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
+    find "$fogprogramdir/lib" -mindepth 1 -maxdepth 1 ! -name web ! -name '.web.*' \
+        -exec rm -rf {} + >>$error_log 2>&1 || st=1
     cp -a "$workingdir/../utils/." "$fogprogramdir/utils/" >>$error_log 2>&1 || st=1
-    cp -a "$workingdir/../lib/." "$fogprogramdir/lib/" >>$error_log 2>&1 || st=1
+    # Not "lib/.": that would give lib/ itself the owner of the checkout, and a
+    # service of root that starts then would refuse its code folder.
+    for item in "$workingdir"/../lib/*; do
+        cp -a "$item" "$fogprogramdir/lib/" >>$error_log 2>&1 || st=1
+        trees+=("$fogprogramdir/lib/$(basename "$item")")
+    done
     # Forum 18336: cp -a keeps the checkout's modes. A checkout cloned under
     # umask 027 is 0750/0640, where a default install has 0755/0644. The
     # rm -rf above removed both trees, and root made them again. So no link in
     # them can steer this chmod.
-    chmod -R go+rX "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
+    chmod -R go+rX "${trees[@]}" >>$error_log 2>&1 || st=1
     # cp -a also keeps the checkout's OWNER, so a sudo install from a
     # user-owned clone left these trees writable by that user. Root runs
     # them: FOGNetworkServices runs lib/common/apply-network.sh as root, and
     # an admin runs the utils with sudo. A user who can write them can run
     # code as root. Root owns them, and only root may write them. GH-2267.
-    chown -R root:root "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
-    chmod -R go-w "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
-    find "$fogprogramdir/utils" "$fogprogramdir/lib" -type f -name '*.sh' \
+    chown -R root:root "${trees[@]}" >>$error_log 2>&1 || st=1
+    chmod -R go-w "${trees[@]}" >>$error_log 2>&1 || st=1
+    find "${trees[@]}" -type f -name '*.sh' \
         -exec chmod 755 {} \; >>$error_log 2>&1 || st=1
     # The command for the SMB and NFS shares (#3817), on a master and on a node.
     # A path that does not move with the checkout, and that only root can
@@ -19726,6 +20004,32 @@ _replaceWebBackup() {
     [[ -n $aside ]] && mv "$aside" "$backup"
     return 1
 }
+# writeFogPaths <dest>
+#
+# Writes the generated fogpaths.php to <dest>. It is the one template for the
+# web folder (configureHttpd) and for the code folder of the root services
+# (_stageRootCode). Reads fogprogramdir, webdirdest and PKI_root_dir. Returns
+# the status of the write.
+writeFogPaths() {
+    echo "<?php
+/**
+ * Filesystem paths chosen at install time.
+ *
+ * GENERATED BY THE FOG INSTALLER -- DO NOT EDIT.
+ * Rewritten on every install/upgrade from \$fogprogramdir. To change the base
+ * path, re-run the installer; editing this file alone will not move anything.
+ *
+ * Loaded by commons/init.php before the autoloader, so it must contain
+ * defines and nothing else.
+ */
+define('FOG_BASE_DIR', '${fogprogramdir%/}');
+// The folder the web server serves, also for code that runs from another one.
+define('FOG_WEB_DIR', rtrim('${webdirdest}', '/'));
+// The PKI root, read by PHP for secrets/bootpin.key and secrets/webhook.key
+// only. PKI_root_dir and not _pkiRootDir: that accessor also runs the PKI
+// migration.
+define('FOG_PKI_DIR', '${PKI_root_dir:-/etc/fog/pki}');" > "$1"
+}
 # Keep the 3 most recent web copies and the 3 most recent database dumps, and
 # remove the older ones (#3796). Every upgrade makes a new one and nothing
 # removed them, so they filled the disk.
@@ -19809,8 +20113,9 @@ _pruneBackupSet() {
 # writeFogConfig <dest> <token>
 #
 # Writes the generated config.class.php to <dest>. It is the one template for
-# the installer (configureHttpd) and for copybacktrunk.sh, so a deploy cannot
-# lag the installer. It writes the file only: no chown, no chmod, no output.
+# the web folder (configureHttpd), for the code folder of the root services
+# (_stageRootCode) and for copybacktrunk.sh, so a deploy cannot lag the
+# installer. It writes the file only: no chown, no chmod, no output.
 # The caller sets owner and mode, and the file holds credentials.
 #
 # <token> is the value of FOG_SCHEMA_INSTALL_TOKEN. The caller generates it.
@@ -20597,24 +20902,7 @@ configureHttpd() {
     # Regenerated on every install/upgrade. If it is missing (pre-850 install,
     # or a hand-copied web tree) the PHP side falls back to /opt/fog, which is
     # exactly the behavior before this change.
-    echo "<?php
-/**
- * Filesystem paths chosen at install time.
- *
- * GENERATED BY THE FOG INSTALLER -- DO NOT EDIT.
- * Rewritten on every install/upgrade from \$fogprogramdir. To change the base
- * path, re-run the installer; editing this file alone will not move anything.
- *
- * Loaded by commons/init.php before the autoloader, so it must contain
- * defines and nothing else.
- */
-define('FOG_BASE_DIR', '${fogprogramdir%/}');
-// The folder the web server serves, also for code that runs from another one.
-define('FOG_WEB_DIR', rtrim('${webdirdest}', '/'));
-// The PKI root, read by PHP for secrets/bootpin.key and secrets/webhook.key
-// only. PKI_root_dir and not _pkiRootDir: that accessor also runs the PKI
-// migration.
-define('FOG_PKI_DIR', '${PKI_root_dir:-/etc/fog/pki}');" > "${webdirdest}/commons/fogpaths.php"
+    writeFogPaths "${webdirdest}/commons/fogpaths.php"
     errorStat $?
     dots "Creating redirection index file"
     if [[ ! -f ${WEB_docroot}/index.php ]]; then

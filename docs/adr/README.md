@@ -85,3 +85,4 @@ Status is summarized here and stated in full in each file.
 | 0066 | [The API router is split into classes by concern](0066-the-api-router-is-split-into-classes-by-concern.md) | accepted |
 | 0067 | [Metrics are counted at scrape time and carry no unbounded label](0067-metrics-are-counted-at-scrape-time-and-carry-no-unbounded-label.md) | accepted |
 | 0068 | [The main server asks a node to switch a share that root marked](0068-the-main-server-asks-a-node-to-switch-a-share-that-root-marked.md) | accepted |
+| 0069 | [The services that run as root run a copy of the code that only root can change](0069-the-services-of-root-run-a-copy-of-the-code.md) | accepted |

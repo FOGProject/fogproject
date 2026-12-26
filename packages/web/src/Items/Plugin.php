@@ -214,9 +214,10 @@ class Plugin extends FOGController
      * Why a process of root does not load a plugin that the web pages load, or
      * '' (#3928).
      *
-     * An external plugin with no good approved copy, or a link that an admin
-     * made in lib/plugins to a folder of their own. isBundled() is true for
-     * such a link, and root follows no link there.
+     * An external plugin with no good approved copy, or what an admin put in
+     * lib/plugins of the web folder: a link to a folder of their own, or a
+     * plugin that did not come with FOG. The services of root run from a copy
+     * that has neither (#3929), so for the plugin they look in the web folder.
      *
      * @param string $name the plugin's directory name
      *
@@ -228,12 +229,15 @@ class Plugin extends FOGController
         if (self::isExternal($name)) {
             return \Initiator::approvedPluginFault($name);
         }
-        $path = self::bundledRoot() . $name;
-        return 1 === preg_match(\Initiator::PLUGIN_NAME, $name)
-            && self::isBundled($name)
-            && is_link($path)
-            ? $path . ' is a symbolic link'
-            : '';
+        $code = self::bundledRoot() . $name;
+        $path = FOG_WEB_DIR . DS . 'lib' . DS . 'plugins' . DS . $name;
+        if (1 !== preg_match(\Initiator::PLUGIN_NAME, $name)
+            || (is_dir($code) && !is_link($code))
+            || !is_dir($path)
+        ) {
+            return '';
+        }
+        return $path . (is_link($path) ? ' is a symbolic link' : ' did not come with FOG');
     }
     /**
      * The command with which root approves a plugin (#3928).

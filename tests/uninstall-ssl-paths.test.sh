@@ -148,7 +148,15 @@ echo "uninstall ssl paths:"
 
 # --- 1. a plain uninstall keeps the PKI tree ---------------------------------
 newserver plain
+# The code folder of the root services holds the database password (#3929).
+mkdir -p "$fogprogramdir/lib/web/commons" "$servicedst/etc"
+echo "a password" > "$fogprogramdir/lib/web/commons/config"
+echo "<?php" > "$servicedst/etc/config.php"
 ( uninstallFOG ) > "$WORK/plain.out" 2>&1
+gone "$fogprogramdir/lib/web" "plain: the code folder of the root services is removed"
+gone "$servicedst/etc/config.php" "plain: ...and the config.php that names it"
+grep -qF "$fogprogramdir/lib/web" "$WORK/plain.out" \
+    && ok "plain: ...and the plan names it" || bad "plain: the plan does not name the code folder"
 _removeEtcFog "$ETC"
 there "$ROOT/.fogCA.pem" "plain: the root certificate is kept"
 is "$(sum "$ROOT/.fogCA.pem")" "$rootsum" "plain: ...with the same bytes"
