@@ -1150,9 +1150,6 @@ class StoragePaths extends FOGBase
     /** Check the native capture transport before creating a task on its extra pool. */
     public static function assertCaptureAdmission(Image $image, StorageNode $node, int $poolID): void
     {
-        if (ImageGenerations::keepFor($image) > 0) {
-            throw new \RuntimeException(_('Capturing to an additional pool is unavailable while this image keeps archived generations'));
-        }
         $nodeID = (int)$node->get('id');
         $local = FosTlsPin::ownsHost((string)$node->get('ip'));
         $pool = self::capturePool($nodeID, $poolID, $local);
@@ -1176,11 +1173,31 @@ class StoragePaths extends FOGBase
             if (!$local && !$ssh->supportsPinnedCapture((string)$node->get('webroot'))) {
                 throw new \RuntimeException(_('The storage node does not confirm support for captures on additional pools. Update the node and try again.'));
             }
+            if (!$local && ImageGenerations::keepFor($image) > 0) {
+                self::assertPoolArchive($node, $ssh);
+            }
             if (!$ssh->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
                 throw new \RuntimeException(_('FOG cannot confirm the capture pool over SSH. Check that the pool is mounted, that its SFTP alias names the same folder, and that the storage account of the node can run commands.'));
             }
         } finally {
             $ssh->disconnect();
+        }
+    }
+
+    /**
+     * Refuse a node that does not say that it keeps older generations on an
+     * additional pool (#4001). No answer is a refusal too. Ask it only for an
+     * image that keeps generations, and never for this server itself.
+     *
+     * @param \FOG\Net\FOGSSH $ssh An open session to the node.
+     */
+    public static function assertPoolArchive(StorageNode $node, $ssh): void
+    {
+        if (!$ssh->supportsPoolArchive((string)$node->get('webroot'))) {
+            throw new \RuntimeException(sprintf(
+                _('The storage node %s cannot keep older generations on an additional pool yet. Update the node and try again.'),
+                $node->get('name')
+            ));
         }
     }
 

@@ -86,6 +86,8 @@ class CkoSsh extends LocalDiskSsh
     /** @var bool the connect fails, so the landing throws */
     public static $refuse = false;
     public static $pinnedCapture = true;
+    /** @var bool the node can keep older generations in a pool */
+    public static $poolArchive = true;
     /** @var bool stop after the old image is moved aside, until a line comes in */
     public static $stop = false;
     /** @var string a folder whose list cannot be read, '' for none */
@@ -98,6 +100,10 @@ class CkoSsh extends LocalDiskSsh
     public function supportsPinnedCapture(string $webroot): bool
     {
         return self::$pinnedCapture;
+    }
+    public function supportsPoolArchive(string $webroot): bool
+    {
+        return self::$poolArchive;
     }
     public function matchesCapturePool(string $root, string $alias, string $uuid): bool
     {
@@ -1273,7 +1279,7 @@ mkdir($poolRoot);
 $pdo->prepare(
     'INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpFilesystemUUID) VALUES (10, 1, ?, ?, ?)'
 )->execute([$poolRoot, $poolRoot, 'pool-uuid']);
-foreach (['valid', 'winpe', 'moved', 'wrong-uuid', 'keeps-archives'] as $scenario) {
+foreach (['valid', 'winpe', 'keeps-archives', 'moved', 'wrong-uuid', 'keeps-archives-old-node'] as $scenario) {
     $id = ++$next;
     $name = 'pinned-' . $id;
     $addImage($id, $name, $name);
@@ -1283,9 +1289,10 @@ foreach (['valid', 'winpe', 'moved', 'wrong-uuid', 'keeps-archives'] as $scenari
     if ('moved' !== $scenario) {
         $pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES ($id, 1, 10)");
     }
-    if ('keeps-archives' === $scenario) {
+    if (0 === strpos($scenario, 'keeps-archives')) {
         $pdo->exec("UPDATE images SET imageArchiveKeep = 5 WHERE imageID = $id");
     }
+    CkoSsh::$poolArchive = 'keeps-archives-old-node' !== $scenario;
     $uuid = 'wrong-uuid' === $scenario ? 'different-uuid' : 'pool-uuid';
     $pdo->prepare('UPDATE storageNodePaths SET snpFilesystemUUID = ? WHERE snpID = 10')->execute([$uuid]);
     $winpe = 'winpe' === $scenario;
@@ -1304,9 +1311,16 @@ foreach (['valid', 'winpe', 'moved', 'wrong-uuid', 'keeps-archives'] as $scenari
     $put('capture-pool/' . $name, 'pool current');
     $put($name, 'legacy current');
     $answer = ckoCheckout($task, 1, $winpe);
+    CkoSsh::$poolArchive = true;
     $files = $tree();
     $t->check("$scenario keeps the legacy decoy", 'legacy current' === $files[$name . '/d1p1.img']);
-    if ('valid' === $scenario || $winpe) {
+    if ('keeps-archives' === $scenario) {
+        $row = $pdo->query("SELECT CONCAT_WS('/', iaNodeID, iaPathID, iaPendingPath) FROM imageArchive WHERE iaImageID = $id")->fetchColumn();
+        $old = array_search('pool current', $files, true);
+        $t->check("$scenario: the old files wait in the pool, and the row has the node and the pool ($old $row)",
+            0 === strpos((string)$old, 'capture-pool/.chunks/') && '1/10/' . substr(dirname((string)$old), strlen('capture-pool/')) === $row);
+    }
+    if ('valid' === $scenario || 'keeps-archives' === $scenario || $winpe) {
         $t->check("the pinned capture lands on its pool ($answer)", '##' === $answer
             && 'pool upload' === $files['capture-pool/' . $name . '/' . $artifact]);
     } else {
@@ -1314,6 +1328,11 @@ foreach (['valid', 'winpe', 'moved', 'wrong-uuid', 'keeps-archives'] as $scenari
             && 'pool current' === $files['capture-pool/' . $name . '/d1p1.img']
             && 'pool upload' === $files['capture-pool/' . $staging . '/d1p1.img']
             && 3 === $stored($task)[0]);
+    }
+    if ('keeps-archives-old-node' === $scenario) {
+        $t->check("$scenario: the text names the node and the folder of the upload ($answer)",
+            'The storage node node1 cannot keep older generations on an additional pool yet. Update the node and try again.'
+            . " The upload is kept in $poolRoot/dev. Nothing was moved or deleted." === $answer);
     }
 }
 
@@ -1329,11 +1348,18 @@ try {
     CkoSsh::$pinnedCapture = true;
 }
 $pdo->exec("UPDATE images SET imageArchiveKeep = 3 WHERE imageID = $id");
-try {
-    \FOG\Util\StoragePaths::assertCaptureAdmission(new Image($id), $nodeForAdmission, 10);
-    $t->check('archive retention blocks admission', false);
-} catch (\RuntimeException $e) {
-    $t->check('archive retention blocks admission', false !== strpos($e->getMessage(), 'keeps archived generations'));
+foreach ([true, false] as $can) {
+    $said = '';
+    CkoSsh::$poolArchive = $can;
+    try {
+        \FOG\Util\StoragePaths::assertCaptureAdmission(new Image($id), $nodeForAdmission, 10);
+    } catch (\RuntimeException $e) {
+        $said = $e->getMessage();
+    }
+    CkoSsh::$poolArchive = true;
+    $t->check('an image that keeps generations: a node that ' . ($can ? 'can' : 'cannot') . " archive in a pool ($said)", $can
+        ? '' === $said
+        : 'The storage node node1 cannot keep older generations on an additional pool yet. Update the node and try again.' === $said);
 }
 
 $t->finish();

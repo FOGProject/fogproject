@@ -11,7 +11,8 @@
  *  2. A REST edit makes no such capture, and moves none to such a node.
  *  3. A boot that sends a capture to such a node is refused.
  *  4. The check before a task: the storage account of a local node must run
- *     commands over SSH too.
+ *     commands over SSH too. For an image that keeps older generations, the
+ *     node must be able to keep them in a pool (#4001).
  *  5. The check for another image store (#3890) looks at the store where the
  *     capture goes.
  *  6. The pin of a finished capture does not keep a storage node. That of a
@@ -58,6 +59,8 @@ class CpwSsh extends LocalDiskSsh
     public static $login = true;
     /** @var bool the account runs the pool check */
     public static $shell = true;
+    /** @var bool the node can keep older generations in a pool */
+    public static $archive = true;
 
     public function put(...$args)
     {
@@ -70,6 +73,10 @@ class CpwSsh extends LocalDiskSsh
     public function supportsPinnedCapture(string $webroot): bool
     {
         return true;
+    }
+    public function supportsPoolArchive(string $webroot): bool
+    {
+        return self::$archive;
     }
     public function matchesCapturePool(string $root, string $alias, string $uuid): bool
     {
@@ -270,6 +277,21 @@ foreach ([
         CpwSsh::${$name} = true;
         $t->check("$label: $what makes no task ($class $text)", '' === $tasks() && false !== strpos($text, $why));
     }
+    foreach ([[2, true], [2, false], [0, false]] as list($keep, $can)) {
+        $seed();
+        $pdo->exec("UPDATE `images` SET `imageArchiveKeep` = $keep");
+        CpwSsh::$archive = $can;
+        list(, $text) = $thrown(static function () use ($make, $capture) {
+            $make(1)->createImagePackage($capture, 'Task');
+        });
+        CpwSsh::$archive = true;
+        $t->check(
+            "$label: an image that keeps $keep generations, a node that " . ($can ? 'can' : 'cannot') . " archive in a pool ($text) " . $tasks(),
+            $keep > 0 && !$can
+                ? '' === $tasks() && 0 === strpos($text, 'The storage node n1 cannot keep older generations on an additional pool yet.')
+                : '1:2:1:1:10' === $tasks()
+        );
+    }
 }
 
 // ------------------------------------------------------------- 3. A boot
@@ -337,6 +359,10 @@ if (null === $uuid) {
         });
     };
     $t->check('a local node: a capture to its pool can start: ' . json_encode($admit()), ['', ''] === $admit());
+    $pdo->exec('UPDATE `images` SET `imageArchiveKeep` = 2');
+    CpwSsh::$archive = false;
+    $t->check('a local node: it is this server, so it is not asked whether it can archive: ' . json_encode($admit()), ['', ''] === $admit());
+    CpwSsh::$archive = true;
     foreach (['shell' => 'can run commands', 'login' => 'cannot sign in'] as $name => $why) {
         CpwSsh::${$name} = false;
         list($class, $text) = $admit();
