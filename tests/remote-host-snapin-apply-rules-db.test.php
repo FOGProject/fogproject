@@ -42,13 +42,18 @@ $c->check('two peers converge', implode('', $seen) === '');
 // limit blocks removal
 $db->exec("INSERT INTO snapinAssoc (saHostID,saSnapinID,saSequence) VALUES (10,24,1),(10,25,2)");
 $go(1, 10, [31, 32]);
-$db->exec("DELETE FROM globalSettings WHERE settingKey='FOG_SNAPIN_LIMIT'");
-$db->exec("INSERT INTO globalSettings (settingKey,settingDesc,settingValue,settingCategory) VALUES ('FOG_SNAPIN_LIMIT','','2','x')");
+// getSetting() keeps a value in memory, so a write by SQL alone can go unseen.
+$limit = static function (string $value) use ($db): void {
+    $db->exec("DELETE FROM globalSettings WHERE settingKey='FOG_SNAPIN_LIMIT'");
+    $db->exec("INSERT INTO globalSettings (settingKey,settingDesc,settingValue,settingCategory) VALUES ('FOG_SNAPIN_LIMIT','','$value','x')");
+    FogTestHarness::setStatic('FOGBase', '_settingsCache', ['FOG_SNAPIN_LIMIT' => ['value' => $value, 'ts' => time()]]);
+};
+$limit('2');
 try { $go(1, 10, [31]); $r = 'ok'; } catch (\Throwable $e) { $r = get_class($e) . ':' . $e->getMessage(); }
 $c->check('a removal is allowed when the host is over the limit', $r === 'ok');
 try { $go(1, 10, [31, 32]); $r = 0; } catch (\RuntimeException $e) { $r = $e->getCode(); }
 $c->check('an addition over the limit is refused', $r === 409);
-$db->exec("UPDATE globalSettings SET settingValue='0' WHERE settingKey='FOG_SNAPIN_LIMIT'");
+$limit('0');
 // mark carried by an API style edit of the row
 $go(1, 11, [31]);
 $id = (int)$db->query('SELECT saID FROM snapinAssoc WHERE saHostID=11')->fetchColumn();
@@ -116,10 +121,10 @@ $held = [515 => null, 516 => null, 517 => null, 500 => $records[500]];
 $c->check('the withheld count has the bound hosts only', 2 === RemoteHostSnapinApply::withheld($held, $A) && 0 === RemoteHostSnapinApply::withheld($held, $B));
 $state['refused'] = 'host16';
 $c->check('and leaves out a host outside the scope', 1 === RemoteHostSnapinApply::withheld($held, $A));
-$state['asked'] = [];
+$before = count($state['asked']);
 $state['refused'] = 'host12';
 $c->check('the list has only hosts in scope', [['id' => 500, 'name' => 'h13']] === RemoteHostSnapinApply::hosts($records));
-$c->check('and asks only about the hosts of the export', ['host12', 'host13'] === $state['asked']);
+$c->check('and asks only about the hosts of the export', 'host12 host13' === implode(' ', array_slice($state['asked'], $before)));
 $state['refused'] = 'snapin22';
 $c->check('a Snapin outside the scope is not offered for removal', !isset($take(1, 13, [])['changes']['remove-22']));
 $state['refused'] = '';
