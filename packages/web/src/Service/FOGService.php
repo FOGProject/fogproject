@@ -2789,7 +2789,7 @@ abstract class FOGService extends FOGBase
             try {
                 array_map(
                     [self::class, '_lftpQuote'],
-                    [$logname, $includeFile, $myAddItem ?? '', $remItem, "{$username},{$password}", $ip]
+                    [$logname, $includeFile, $myAddItem, $remItem, "{$username},{$password}", $ip]
                 );
             } catch (\InvalidArgumentException $e) {
                 $refuseValue($StorageNode->id, $nodename, $e->getMessage());
@@ -3619,7 +3619,9 @@ abstract class FOGService extends FOGBase
             ) {
                 continue;
             }
-            unset($includeFile, $remItem, $myAddItem);
+            unset($includeFile, $remItem);
+            // Not unset: the pass for the next node reads it.
+            $myAddItem = false;
             $started = $this->startTasking(
                 $cmd,
                 $logname,

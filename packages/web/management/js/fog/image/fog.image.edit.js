@@ -44,7 +44,7 @@
     // it never follows the name. An image that uses the WIM file of another
     // image has no path field.
     if ($('.imagepath-input').val() === '') {
-        $('.imagename-input').mirror('.imagepath-input', /[^\w+\/\.-]/g);
+        $('.imagename-input').mirror('.imagepath-input', /[^\w+\.-]/g);
     }
 
     $('.slider').slider();

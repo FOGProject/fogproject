@@ -4369,12 +4369,6 @@ parameters:
 			path: packages/web/src/Service/FOGService.php
 
 		-
-			message: '#^Variable \$myAddItem might not be defined\.$#'
-			identifier: variable.undefined
-			count: 5
-			path: packages/web/src/Service/FOGService.php
-
-		-
 			message: '#^Variable \$opts might not be defined\.$#'
 			identifier: variable.undefined
 			count: 1

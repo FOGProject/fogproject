@@ -343,6 +343,13 @@ foreach ([
         "Image $label: each field declares its engine, got " . json_encode($declared),
         $expected === $declared
     );
+    // A hidden field posts. A disabled one does not, so a WIM image saves Off.
+    $cleanup = $form['cleanBootEntries'] ?? null;
+    $enable = null === $cleanup ? '' : $cleanup->getAttribute('data-enable-when');
+    $t->check(
+        "Image $label: only Partclone posts the boot entry cleanup, got '$enable'",
+        ['engine' => ['partclone']] === json_decode($enable, true)
+    );
     $controller = $form['engine'] ?? null;
     if (null === $engine) {
         $t->check(
