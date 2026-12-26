@@ -70,6 +70,7 @@ if (!is_file($classFile)) {
 StubTask::$saveResult = empty($scenario['taskSaveFails']);
 \FOG\BootToken::$fails = !empty($scenario['bootTokenFails']);
 \FOG\StoragePaths::$roots = $scenario['storagePoolRoots'] ?? [];
+\FOG\StoragePaths::$unmounted = $scenario['storagePoolsUnmountedLocally'] ?? [];
 \FOG\StoragePaths::$pools = $scenario['capturePools'] ?? [];
 // #2959: the stub host is a FOG\Items\Host, so the `?Host` type hints of the
 // site node code take it and a host's site scope pin (`siteScopeID` in the

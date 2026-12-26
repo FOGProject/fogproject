@@ -55,7 +55,9 @@ $scenarios = [
         ],
     ]),
     'assigned-deploy' => parityScenario(PARITY_DEPLOY, ['kernelArgs' => 'storage=192.0.2.9:/images/'], [], [
+        'storageNodeIp' => '192.0.2.14',
         'storagePoolRoots' => [1 => '/pools/assigned'],
+        'storagePoolsUnmountedLocally' => [1],
     ]),
     'capture' => parityScenario(PARITY_CAPTURE, [], [], [
         'settings' => ['FOG_CAPTURERESIZEPCT' => '20', 'FOG_CAPTUREIGNOREPAGEHIBER' => '1'],
@@ -271,7 +273,7 @@ $t->check(
 );
 $f = $results['ipv6-node'][1];
 $t->check('ipv6 node: storageip is the raw address', 'fd00::2' === ($f['storageip'] ?? ''));
-foreach (['deploy' => '10.0.0.1:/images/', 'assigned-deploy' => '10.0.0.1:/pools/assigned/'] as $name => $storage) {
+foreach (['deploy' => '10.0.0.1:/images/', 'assigned-deploy' => '192.0.2.14:/pools/assigned/'] as $name => $storage) {
     list($v, $f) = $results[$name];
     $t->check("$name sends the selected storage root in both replies",
         $storage === ($v['storage'] ?? '') && $storage === ($f['storage'] ?? ''));
@@ -285,6 +287,14 @@ $t->check('an unavailable assigned pool leaves the deploy boot line out',
     && false !== strpos($out, 'Assigned storage path is unavailable'));
 $t->check('hostinfo refuses the same unavailable assigned pool',
     null === $fields && false !== strpos($out, '#hostinfo-refused "Assigned storage path is unavailable"'));
+list($kernel, $fields, $out) = renderParity(parityScenario(PARITY_DEPLOY, [], [], [
+    'storageNodeIp' => 'localhost',
+    'storagePoolRoots' => [1 => '/pools/assigned'],
+    'storagePoolsUnmountedLocally' => [1],
+]));
+$t->check('a node named by a local hostname requires the pool to be mounted for boot and hostinfo',
+    !array_key_exists('storage', kernelVars($kernel)) && null === $fields
+    && false !== strpos($out, '#hostinfo-refused "The local storage mount is unavailable"'));
 $t->check(
     'extraargs: the kernel line has shutdown=1 and the reply has no shutdown key',
     '1' === ($v['shutdown'] ?? '') && !array_key_exists('shutdown', $f)

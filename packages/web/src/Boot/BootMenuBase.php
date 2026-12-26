@@ -1387,7 +1387,7 @@ abstract class BootMenuBase extends FOGBase
                 $managedSource = false;
                 if (null === $root && $TaskType->isDeploy()) {
                     try {
-                        $placement = StoragePaths::placement($Image, $StorageNode, FosTlsPin::ownsAddress($ip));
+                        $placement = StoragePaths::placement($Image, $StorageNode, FosTlsPin::ownsHost($ip));
                     } catch (\PDOException $e) {
                         throw $e;
                     } catch (\RuntimeException $e) {

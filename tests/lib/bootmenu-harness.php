@@ -2662,6 +2662,9 @@ class StoragePaths
     /** @var array<int, string|false|null> Root, a database fault, or a refusal by node ID. */
     public static $roots = [];
 
+    /** @var int[] Nodes whose managed root is unavailable on the local machine. */
+    public static $unmounted = [];
+
     public static function resolve(BootMenuImageStub $image, StorageNode $node, bool $checkLocalMount = false): array
     {
         $id = (int)$node->get('id');
@@ -2677,6 +2680,9 @@ class StoragePaths
 
     public static function placement(BootMenuImageStub $image, StorageNode $node, bool $checkLocalMount = false): array
     {
+        if ($checkLocalMount && in_array((int)$node->get('id'), self::$unmounted, true)) {
+            throw new \RuntimeException('The local storage mount is unavailable');
+        }
         return self::resolve($image, $node, $checkLocalMount)
             + ['managed' => array_key_exists((int)$node->get('id'), self::$roots)];
     }
