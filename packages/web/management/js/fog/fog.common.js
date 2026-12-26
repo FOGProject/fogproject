@@ -5391,13 +5391,6 @@ $.notify = function(title, body, type, stay, link) {
   el.appendChild(bodyEl);
   fogToastContainer().appendChild(el);
 
-  // Disposed and removed once it has gone, so neither the DOM nor the de-dupe
-  // map grows without bound on a long-lived AJAX-navigated page. This replaces
-  // PNotify's leftover-reference sweep: the element tells us when it is done
-  // rather than being polled for it.
-  // hide.bs.toast drops the entry as soon as the hide starts, so a duplicate
-  // during the hide fade makes a fresh toast instead of merging into this one.
-  // The .el check keeps a fresh toast's entry safe from this toast's events.
   // What $.reloadKeepingToasts() carries over a reload. A closing toast drops
   // it, so only the toasts still on the screen are carried.
   el.fogNote = {
@@ -5407,6 +5400,14 @@ $.notify = function(title, body, type, stay, link) {
     stay: !!stay,
     link: link ? {url: link.url, text: link.text} : null
   };
+
+  // Disposed and removed once it has gone, so neither the DOM nor the de-dupe
+  // map grows without bound on a long-lived AJAX-navigated page. This replaces
+  // PNotify's leftover-reference sweep: the element tells us when it is done
+  // rather than being polled for it.
+  // hide.bs.toast drops the entry as soon as the hide starts, so a duplicate
+  // during the hide fade makes a fresh toast instead of merging into this one.
+  // The .el check keeps a fresh toast's entry safe from this toast's events.
   el.addEventListener('hide.bs.toast', function() {
     if (active[key] && active[key].el === el) {
       delete active[key];

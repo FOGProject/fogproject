@@ -65,7 +65,8 @@ const pause = function(ms) {
 };
 
 // One page load in the tab. opts.entry is what sessionStorage already holds,
-// opts.before runs before the scripts, opts.body is the page.
+// opts.age is how old the entry is on this page, opts.before runs before the
+// scripts, opts.body is the page.
 async function load(opts) {
   opts = opts || {};
   const page = {reloads: 0, errors: []};
@@ -89,6 +90,15 @@ async function load(opts) {
   if (undefined !== opts.entry && null !== opts.entry) {
     await page.run('sessionStorage.setItem(' + JSON.stringify(KEY) + ','
       + JSON.stringify(opts.entry) + ')');
+    // The clock of this page is set from the entry, so the time this test
+    // takes on a loaded box does not count as age.
+    let at;
+    try {
+      at = JSON.parse(opts.entry).at;
+    } catch (e) { /* a bad entry has no time */ }
+    if (at) {
+      await page.run('Date.now = function() { return ' + (at + (opts.age || 0)) + '; };');
+    }
   }
   if (opts.before) {
     await page.run(opts.before);
@@ -119,8 +129,8 @@ async function load(opts) {
   return page;
 }
 
-const entryOf = function(notes, ageMs) {
-  return JSON.stringify({at: Date.now() - (ageMs || 0), notes: notes});
+const entryOf = function(notes) {
+  return JSON.stringify({at: 1000000, notes: notes});
 };
 const one = {type: 'success', title: 'Saved', text: 'It is saved.', stay: false, link: null};
 
@@ -167,9 +177,9 @@ const one = {type: 'success', title: 'Saved', text: 'It is saved.', stay: false,
     JSON.stringify(seen));
 
   // ------------------------------------------------------------- who asks
-  next = await load({entry: entryOf([one], 9000)});
-  check('an entry 9 seconds old is shown', 1 === (await next.toasts()).length);
-  next = await load({entry: entryOf([one], 11000)});
+  next = await load({entry: entryOf([one]), age: 10000});
+  check('an entry 10 seconds old is shown', 1 === (await next.toasts()).length);
+  next = await load({entry: entryOf([one]), age: 10001});
   check('an entry older than 10 seconds is thrown away',
     0 === (await next.toasts()).length && null === await next.entry());
   next = await load({entry: entryOf([one]), cls: 'login-page'});
