@@ -1445,7 +1445,8 @@ class ImageArchiveManager extends FOGManagerController
         return $rows;
     }
     /**
-     * The sweep time of the store statistics row of some nodes (S6).
+     * The sweep time of the store statistics row of some nodes (S6). Only the
+     * store of the FTP path, 0: writeStats() writes that row.
      *
      * @param int[] $nodeIDs The nodes.
      *
@@ -1458,7 +1459,7 @@ class ImageArchiveManager extends FOGManagerController
             return [];
         }
         $st = self::$DB->link()->prepare(
-            'SELECT `iasNodeID`, `iasAt` FROM `imageArchiveStats` WHERE `iasNodeID` IN ('
+            'SELECT `iasNodeID`, `iasAt` FROM `imageArchiveStats` WHERE `iasStoreID` = 0 AND `iasNodeID` IN ('
             . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
         );
         $st->execute($nodeIDs);
@@ -1507,8 +1508,8 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @param int[] $nodeIDs The nodes.
      *
-     * Each node also gets `store` (S6): what the chunk store on its ftppath
-     * costs, from its imageArchiveStats row, or null when it has none.
+     * Each node also gets `store` (S6): the sum of its store statistics,
+     * or null when it has none.
      *
      * @return array nodeID => ['kept' => archived rows, 'size' => their
      *               iaBytes summed and formatted, 'pending' => pending rows,
@@ -1532,7 +1533,10 @@ class ImageArchiveManager extends FOGManagerController
             . "SUM(`iaState` = 'pending') AS `pending` "
             . 'FROM `imageArchive` WHERE `iaNodeID` IN ('
             . implode(',', $nodeIDs) . ') GROUP BY `iaNodeID`) AS `a` '
-            . 'LEFT JOIN `imageArchiveStats` AS `s` ON `s`.`iasNodeID` = `a`.`node`'
+            . 'LEFT JOIN (SELECT `iasNodeID`, SUM(`iasChunks`) AS `iasChunks`, '
+            . 'SUM(`iasBytes`) AS `iasBytes`, SUM(`iasLogical`) AS `iasLogical` '
+            . 'FROM `imageArchiveStats` WHERE `iasNodeID` IN (' . implode(',', $nodeIDs)
+            . ') GROUP BY `iasNodeID`) AS `s` ON `s`.`iasNodeID` = `a`.`node`'
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         // PDODB answers no rows with false.
         $rows = is_array($rows) ? $rows : [];

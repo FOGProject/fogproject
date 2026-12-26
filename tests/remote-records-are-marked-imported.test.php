@@ -50,6 +50,10 @@ $fetchers = [
         ['/api/v2'],
         'reads host assignment references and writes only assignments of existing local hosts',
     ],
+    'web/src/Service/RemoteApplySchedule.php' => [
+        ['/api/v1/snapintransfer'],
+        'reads Snapin catalog references for assignments of existing hosts',
+    ],
     'web/src/Service/RemotePull.php' => [
         ['/api/v1/imagetransfer', '/api/v1/imagetransfer/', '/api/v1/imagetransfer/firmware'],
         'pulls images and firmware, no host and no group',

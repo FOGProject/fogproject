@@ -465,6 +465,7 @@ $expected = [
     // to its image and to the node that holds the archive.
     'imageArchive.iaImageID',
     'imageArchive.iaNodeID',
+    'imageArchive.iaPathID',
     'imageDeploySources.idsArchiveID',
     // The job that changes the engine of an image with data (named step
     // gh3643-image-engine-jobs, #3643). satellite, CASCADE: a job belongs to

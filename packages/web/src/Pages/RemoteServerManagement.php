@@ -220,6 +220,11 @@ class RemoteServerManagement extends FOGPage
                     'schedule-enabled' => _('Enable scheduled Apply'),
                     'schedule-interval' => _('Interval in minutes'),
                     'schedule-hosts' => _('Hosts, MAC addresses, and inventory'),
+                    'schedule-snapins' => _('Host Snapin assignments'),
+                    'schedule-snapinChanges' => _('Snapin assignment changes'),
+                    'schedule-snapinPending' => _('Snapin assignments to review'),
+                    'schedule-snapinWithheld' => _('Hosts with Snapin assignments not shared'),
+                    'schedule-snapins-unsupported' => _('The source does not offer host Snapin assignments.'),
                     'apply-image-assignments' => _('Apply host image assignments'),
                     'may-apply-host-snapins' => self::mayPost('remoteserver', 'applyhostsnapins')
                         && Authorization::can('host.edit') && Authorization::can('snapin.view') ? '1' : '',
@@ -2850,7 +2855,8 @@ class RemoteServerManagement extends FOGPage
                     throw new \RuntimeException(_('The source did not share the complete Snapin assignment list for this host.'), 409);
                 }
                 $record = $records[$host];
-                $catalog = RemoteHostSnapinApply::catalog(new RemoteSnapinSource($row), $record['assignments']);
+                $source = new RemoteSnapinSource($row);
+                $catalog = RemoteHostSnapinApply::catalog([$source, 'catalog'], $record['assignments']);
                 $pair = self::_applyPairLock($peer, $row);
                 return RemoteHostSnapinApply::take(
                     $peer,
@@ -3018,6 +3024,7 @@ class RemoteServerManagement extends FOGPage
                     'interval' => $interval, 'site' => $site,
                     'hosts' => '1' === (string)self::requestParam('hosts', ''),
                     'imageAssignments' => '1' === (string)self::requestParam('imageAssignments', ''),
+                    'snapinAssignments' => '1' === (string)self::requestParam('snapinAssignments', ''),
                     'groups' => '1' === (string)self::requestParam('groups', ''),
                     'groupIds' => array_map(static fn (string $id) => filter_var($id, FILTER_VALIDATE_INT), $groups),
                 ]
