@@ -606,6 +606,9 @@ function fogPrefStore(key, value, cb) {
     contentType: 'application/json',
     data: JSON.stringify({ value: value }),
     global: false,
+    // Its own beforeSend keeps the write out of $.xhrPool, so a click on a
+    // link right after the choice does not abort it.
+    beforeSend: function() {},
     success: function() { if (cb) { cb(null); } },
     error: function(xhr) { if (cb) { cb(xhr); } },
     // complete, not success: a failed write must release the key too, or one

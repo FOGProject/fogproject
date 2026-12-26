@@ -28005,11 +28005,10 @@ msgstr "ホストごと"
 msgid "please see the hosts service settings section."
 msgstr "ホストのサービス設定セクションを参照してください。"
 
-msgid "plugin needs a database update"
-msgstr "プラグインのデータベース更新が必要です"
-
-msgid "plugins need a database update"
-msgstr "プラグインのデータベース更新が必要です"
+#, php-format
+msgid "%d plugin needs a database update"
+msgid_plural "%d plugins need a database update"
+msgstr[0] "%d プラグインのデータベース更新が必要です"
 
 msgid "present"
 msgstr "あり"

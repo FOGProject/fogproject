@@ -28020,11 +28020,11 @@ msgstr "par hôte"
 msgid "please see the hosts service settings section."
 msgstr "Veuillez consulter la section relative aux paramètres du service hôte."
 
-msgid "plugin needs a database update"
-msgstr "Le plugin nécessite une mise à jour de la base de données"
-
-msgid "plugins need a database update"
-msgstr "Les plugins nécessitent une mise à jour de la base de données."
+#, php-format
+msgid "%d plugin needs a database update"
+msgid_plural "%d plugins need a database update"
+msgstr[0] "%d plugin nécessite une mise à jour de la base de données"
+msgstr[1] "%d plugins nécessitent une mise à jour de la base de données"
 
 msgid "present"
 msgstr "présent"

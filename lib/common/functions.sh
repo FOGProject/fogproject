@@ -2193,7 +2193,8 @@ _dhcpFollowSubnet() {
 # 365 days is a judgment, not a derived figure: long enough to answer "who was
 # on this machine last year", short enough that the table does not grow without
 # bound, and a round number to reason about. Upgrades stay at 0 and get a
-# dashboard notice instead -- see DashboardPage::_userTrackingRetentionNotice().
+# notice above every page instead -- see _checkLoginRetention() in
+# packages/web/src/Util/Notices.php.
 applyNewInstallDefaults() {
     [[ $priorInstall -eq 1 ]] && return 0
     local trackedRows

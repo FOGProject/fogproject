@@ -196,7 +196,7 @@ What the columns mean:
 | fogproject | FOG Settings | `FOG_AUDIT_RETENTION_DAYS` | RETENTIONGLOBALENABLED on | no | no | yes |
 | fogproject | FOG Settings | `FOG_HISTORY_RETENTION_DAYS` | RETENTIONGLOBALENABLED on | no | no | yes |
 | fogproject | FOG Settings | `FOG_TASKLOG_RETENTION_DAYS` | RETENTIONGLOBALENABLED on | no | no | yes |
-| fogproject | FOG Settings | `FOG_USERTRACKING_RETENTION_DAYS` | RETENTIONGLOBALENABLED on | no | no | no: the dashboard notice reads it while retention is off (`DashboardPage.php:1029`) |
+| fogproject | FOG Settings | `FOG_USERTRACKING_RETENTION_DAYS` | RETENTIONGLOBALENABLED on | no | no | no: the notice above every page reads it while retention is off (`_checkLoginRetention()` in `Notices.php`) |
 | fogproject | FOG Settings | `FOG_HOSTUSERSESSION_RETENTION_DAYS` | RETENTIONGLOBALENABLED on | no | no | yes |
 | fogproject | FOG Settings | `FOG_STORAGESCRIPT_HISTORY_RETENTION_DAYS` | RETENTIONGLOBALENABLED on | no | no | yes |
 | fogproject | FOG Settings | `FOG_DISKHEALTH_RETENTION_DAYS` | RETENTIONGLOBALENABLED on | no | no | yes |
