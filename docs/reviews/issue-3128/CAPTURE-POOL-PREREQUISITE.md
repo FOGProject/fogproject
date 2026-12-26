@@ -9,7 +9,7 @@ A capture on an additional pool is a prerequisite for pool-backed archives. On c
 
 ## Approved capture slice
 
-[Maintainer approval](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8078767379) places this work in [capture draft #3918](https://github.com/FOGProject/fogproject/pull/3918) before the archive changes.
+[Maintainer approval](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8078767379) places this work in [capture PR #3918](https://github.com/FOGProject/fogproject/pull/3918) before the archive changes. Its merge into `working-1.9` is the gate for starting the archive implementation.
 
 - Store the capture pool on the task when admitting it, in the same write as the selected node. The server resolves the placement. Requests do not accept a pool ID or path. The nullable task column references storageNodePaths.snpID with ON DELETE RESTRICT. NULL keeps existing tasks on the legacy route.
 - Pool removal refuses while an active task references the pool. The removal transaction clears references from finished tasks before deleting the pool. A placement retained in Recently Deleted still blocks removal. A competing admission must not be able to publish a task on the removed pool.
@@ -30,6 +30,8 @@ A capture on an additional pool is a prerequisite for pool-backed archives. On c
 | C07 | A WIM capture uses the admitted store through upload and checkout. |
 | C08 | A managed capture with archives enabled is refused before an upload is issued. An otherwise equivalent capture with archives off proceeds. |
 | C09 | Delete an image placed on an additional pool through the application. While Recently Deleted retains its placement, pool removal refuses and the retained image stays restorable. |
+
+Reuse the [#3918 LAB results](https://github.com/FOGProject/fogproject/pull/3918) and the [full CI on `43fc4670f`](https://github.com/FOGProject/fogproject/actions/runs/51871357341). The follow-up passed 158 checkout and 118 endpoint checks on LAB-NODE and 214 archive-ingest checks on LAB-MASTER with the normal unprivileged worker. Checkout used disposable MariaDB state, real files and an SFTP double. The WinPE case exercised protocol handling and staged WIM promotion without a physical boot. A native LAB-NODE probe verified UUID and alias predicates. These results qualify the capture prerequisite and unchanged ingest behavior. Archive creation on an additional pool and historical routing remain in the archive matrix.
 
 ## Archive foreign-key probe
 

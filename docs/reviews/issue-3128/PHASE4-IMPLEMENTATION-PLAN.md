@@ -110,6 +110,10 @@ Extend the existing ImageVerify, StoragePaths, imaging-engine, chunker and archi
 
 S2-R10 passed on LAB-MASTER and LAB-NODE on the runtime from `5f24a5cfa` in #3908. Both workers hashed the same image and generation on their assigned pools while the shared file lock was free. The observed publication lock windows were 40 ms on LAB-MASTER and 111 ms on LAB-NODE. The paired test checked the current-pass index launch, the disabled-pool request, and contention between the main database and the node view schema. The per-node placement and native index guard suites passed separately, with 20 and 42 checks per machine. Existing native chunker results for unaffected paths are retained.
 
+### Historical archive integration
+
+The [historical archive design and regression matrix](HISTORICAL-ARCHIVE-POOL-BINDING.md) separates schema and reference protection, historical deploy reads, and archive worker writes. [Capture pool binding #3918](https://github.com/FOGProject/fogproject/pull/3918) is the implementation prerequisite. Start the archive code and schema on `working-1.9` after that PR merges. Reuse its [capture qualification](CAPTURE-POOL-PREREQUISITE.md#capture-qualification) and [full CI](https://github.com/FOGProject/fogproject/actions/runs/51871357341). The [#3908 verification handoff](https://github.com/FOGProject/fogproject/pull/3908#issuecomment-8080624024) and [#3915 sweep](https://github.com/FOGProject/fogproject/pull/3915) retain their own review and qualification.
+
 ## Phase 5 follow-up
 
 Show when a node replica waits for its assigned storage pool to be enabled. Derive the message from the waiting state, retain the last verified generation, and clear the message after successful resumption. An unavailable pool for one image must not make unrelated images appear stopped.
