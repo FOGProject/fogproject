@@ -999,7 +999,7 @@ return [
             ],
         ],
         'imageArchive' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `imageArchive` ( `iaID` int(11) NOT NULL AUTO_INCREMENT, `iaImageID` int(11) NOT NULL, `iaGeneration` int(11) NOT NULL, `iaNodeID` int(11) NOT NULL, `iaState` varchar(16) NOT NULL DEFAULT \'pending\', `iaPendingPath` varchar(255) NOT NULL DEFAULT \'\', `iaBytes` bigint(20) NOT NULL DEFAULT 0, `iaCreated` datetime NOT NULL DEFAULT current_timestamp(), `iaProtected` tinyint(1) NOT NULL DEFAULT 0, `iaLabel` varchar(255) NOT NULL DEFAULT \'\', `iaCaptureSettings` text DEFAULT NULL, PRIMARY KEY (`iaID`), UNIQUE KEY `iaImageGeneration` (`iaImageID`,`iaGeneration`), KEY `iaNodeID` (`iaNodeID`), KEY `iaState` (`iaState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageArchive` ( `iaID` int(11) NOT NULL AUTO_INCREMENT, `iaImageID` int(11) NOT NULL, `iaGeneration` int(11) NOT NULL, `iaNodeID` int(11) NOT NULL, `iaState` varchar(16) NOT NULL DEFAULT \'pending\', `iaPendingPath` varchar(255) NOT NULL DEFAULT \'\', `iaBytes` bigint(20) NOT NULL DEFAULT 0, `iaCreated` datetime NOT NULL DEFAULT current_timestamp(), `iaProtected` tinyint(1) NOT NULL DEFAULT 0, `iaLabel` varchar(255) NOT NULL DEFAULT \'\', `iaCaptureSettings` text DEFAULT NULL, `iaPathID` int(11) DEFAULT NULL, PRIMARY KEY (`iaID`), UNIQUE KEY `iaImageGeneration` (`iaImageID`,`iaGeneration`), KEY `iaNodeID` (`iaNodeID`), KEY `iaState` (`iaState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'iaID' => 'int(11) NOT NULL',
                 'iaImageID' => 'int(11) NOT NULL',
@@ -1012,16 +1012,18 @@ return [
                 'iaProtected' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'iaLabel' => 'varchar(255) NOT NULL DEFAULT \'\'',
                 'iaCaptureSettings' => 'text DEFAULT NULL',
+                'iaPathID' => 'int(11) DEFAULT NULL',
             ],
         ],
         'imageArchiveStats' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `imageArchiveStats` ( `iasNodeID` int(11) NOT NULL, `iasChunks` bigint(20) NOT NULL DEFAULT 0, `iasBytes` bigint(20) NOT NULL DEFAULT 0, `iasLogical` bigint(20) NOT NULL DEFAULT 0, `iasAt` bigint(20) NOT NULL DEFAULT 0, PRIMARY KEY (`iasNodeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageArchiveStats` ( `iasNodeID` int(11) NOT NULL, `iasChunks` bigint(20) NOT NULL DEFAULT 0, `iasBytes` bigint(20) NOT NULL DEFAULT 0, `iasLogical` bigint(20) NOT NULL DEFAULT 0, `iasAt` bigint(20) NOT NULL DEFAULT 0, `iasStoreID` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`iasNodeID`,`iasStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'iasNodeID' => 'int(11) NOT NULL',
                 'iasChunks' => 'bigint(20) NOT NULL DEFAULT 0',
                 'iasBytes' => 'bigint(20) NOT NULL DEFAULT 0',
                 'iasLogical' => 'bigint(20) NOT NULL DEFAULT 0',
                 'iasAt' => 'bigint(20) NOT NULL DEFAULT 0',
+                'iasStoreID' => 'int(11) NOT NULL DEFAULT 0',
             ],
         ],
         'imageDeploySources' => [
