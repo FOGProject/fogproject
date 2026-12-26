@@ -204,7 +204,7 @@ class NodeReportEndpoint extends FOGBase
                 return self::_pin($op, $nodes);
         }
         // The writes that replace a storage node's own (#2988, ADR 0062).
-        return NodeReportOps::run($op, $nodes, $fp) ??NodeReportOps::no('unknown operation');
+        return NodeReportOps::run($op, $nodes, $fp) ?? NodeReportOps::no('unknown operation');
     }
 
     /**
