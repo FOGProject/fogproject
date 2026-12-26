@@ -5493,9 +5493,69 @@ msgstr ""
 msgid "Confirm you would like to delete this %s"
 msgstr "Potwierdź usunięcie elementu %s"
 
+msgid "Confirm you would like to delete this WinPE boot media"
+msgstr "Potwierdź usunięcie tego nośnika rozruchowego WinPE"
+
+msgid "Confirm you would like to delete this bundle"
+msgstr "Potwierdź usunięcie tego zestawu"
+
+msgid "Confirm you would like to delete this group"
+msgstr "Potwierdź usunięcie tej grupy"
+
+msgid "Confirm you would like to delete this hardware manufacturer"
+msgstr "Potwierdź usunięcie tego producenta sprzętu"
+
+msgid "Confirm you would like to delete this hardware model"
+msgstr "Potwierdź usunięcie tego modelu sprzętu"
+
+msgid "Confirm you would like to delete this host"
+msgstr "Potwierdź usunięcie tego komputera"
+
+msgid "Confirm you would like to delete this iPXE menu item"
+msgstr "Potwierdź usunięcie tej pozycji menu iPXE"
+
 #, fuzzy
 msgid "Confirm you would like to delete this identity provider."
 msgstr "Potwierdź usunięcie elementu %s"
+
+msgid "Confirm you would like to delete this image"
+msgstr "Potwierdź usunięcie tego obrazu"
+
+msgid "Confirm you would like to delete this module"
+msgstr "Potwierdź usunięcie tego modułu"
+
+msgid "Confirm you would like to delete this printer"
+msgstr "Potwierdź usunięcie tej drukarki"
+
+msgid "Confirm you would like to delete this registration profile"
+msgstr "Potwierdź usunięcie tego profilu rejestracji"
+
+msgid "Confirm you would like to delete this role"
+msgstr "Potwierdź usunięcie tej roli"
+
+msgid "Confirm you would like to delete this site"
+msgstr "Potwierdź usunięcie tej lokalizacji"
+
+msgid "Confirm you would like to delete this snapin"
+msgstr "Potwierdź usunięcie tego pakietu"
+
+msgid "Confirm you would like to delete this software"
+msgstr "Potwierdź usunięcie tego oprogramowania"
+
+msgid "Confirm you would like to delete this storage group"
+msgstr "Potwierdź usunięcie tej grupy magazynowania"
+
+msgid "Confirm you would like to delete this storage node"
+msgstr "Potwierdź usunięcie tego węzła magazynowania"
+
+msgid "Confirm you would like to delete this storage sync item"
+msgstr "Potwierdź usunięcie tego elementu synchronizacji magazynu"
+
+msgid "Confirm you would like to delete this user"
+msgstr "Potwierdź usunięcie tego użytkownika"
+
+msgid "Confirm you would like to delete this user group"
+msgstr "Potwierdź usunięcie tej grupy użytkowników"
 
 msgid "Confirm you would like to download a new initrd"
 msgstr "Potwierdź pobranie nowego initrd"

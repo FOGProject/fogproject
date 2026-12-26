@@ -5439,9 +5439,69 @@ msgstr ""
 msgid "Confirm you would like to delete this %s"
 msgstr "この %s を削除してもよろしいですか？"
 
+msgid "Confirm you would like to delete this WinPE boot media"
+msgstr "このWinPE 起動メディアを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this bundle"
+msgstr "このバンドルを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this group"
+msgstr "このグループを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this hardware manufacturer"
+msgstr "このハードウェアメーカーを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this hardware model"
+msgstr "このハードウェアモデルを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this host"
+msgstr "このホストを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this iPXE menu item"
+msgstr "このiPXE メニュー項目を削除してもよろしいですか？"
+
 #, fuzzy
 msgid "Confirm you would like to delete this identity provider."
 msgstr "この %s を削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this image"
+msgstr "このイメージを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this module"
+msgstr "このモジュールを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this printer"
+msgstr "このプリンターを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this registration profile"
+msgstr "この登録プロファイルを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this role"
+msgstr "このロールを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this site"
+msgstr "このサイトを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this snapin"
+msgstr "このスナップインを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this software"
+msgstr "このソフトウェアを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this storage group"
+msgstr "このストレージグループを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this storage node"
+msgstr "このストレージノードを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this storage sync item"
+msgstr "このストレージ同期項目を削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this user"
+msgstr "このユーザーを削除してもよろしいですか？"
+
+msgid "Confirm you would like to delete this user group"
+msgstr "このユーザーグループを削除してもよろしいですか？"
 
 msgid "Confirm you would like to download a new initrd"
 msgstr "新しい initrd をダウンロードしてもよろしいですか？"

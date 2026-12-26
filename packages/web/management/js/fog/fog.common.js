@@ -1266,7 +1266,8 @@ $.capitalizeFirstLetter = function(string) {
 // Regex version shared by the task and report pages. (host.edit.js keeps its
 // own DOM-textNode variant, which has different quote/null semantics.)
 $.escapeHtml = function(str) {
-  if (!str) return '';
+  // The number 0 is a value (#3901). null, undefined and '' are empty.
+  if (!str && str !== 0) return '';
   return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -8765,6 +8766,23 @@ function setupIntegrations() {
         cardinality: 1
       }
     });
+    // A click past the typed text moves the cursor back to its end, and to
+    // the start of an empty field. inputmask does that in a timeout, and a
+    // key that comes first lands in the middle of the mask: a typed MAC then
+    // lost a part (#3901). So do it in the click itself. A numeric mask puts
+    // the cursor at its decimal point, so it is left alone.
+    $(document)
+      .off('click.fogMask')
+      .on('click.fogMask', 'input', function() {
+        var mask = $(this).data('_inputmask');
+        if (!mask || mask.opts.isNumeric) {
+          return;
+        }
+        var end = mask.masksets[mask.activeMasksetIndex].lastValidPosition + 1;
+        if (this.selectionStart === this.selectionEnd && this.selectionStart > end) {
+          this.setSelectionRange(end, end);
+        }
+      });
   }
 }
 
