@@ -406,6 +406,11 @@ $pdo->exec("UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = $archivePoo
 $pdo->exec("INSERT INTO imageArchiveStats (iasNodeID, iasStoreID, iasChunks) VALUES (1, $archivePool, 7)");
 $summary = (new \FOG\Managers\ImageArchiveManager())->nodeSummaries([1]);
 $t->check('the node total sums legacy and managed store statistics', 30 === $summary[1]['store']['chunks']);
+$archiveManager = new \FOG\Managers\ImageArchiveManager();
+$t->check('legacy work sees only the legacy generation while sweep protects both stores',
+    [10] === array_column($archiveManager->rowsInState([1], 'archived', [0]), 'generation')
+    && [1] === array_column($archiveManager->rowsInState([1], 'archived', [$archivePool]), 'generation')
+    && [1, 10] === array_column($archiveManager->rowsInState([1], 'archived'), 'generation'));
 try {
     $pdo->exec("DELETE FROM storageNodePaths WHERE snpID = $archivePool");
     $t->check('the database restricts removal of a referenced archive pool', false);

@@ -811,11 +811,13 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @param int[]  $nodeIDs The nodes.
      * @param string $state   The state.
+     * @param int[]  $storeIDs The store keys for a work pass (0 is legacy).
+     *                         An empty list keeps all stores for sweep protection.
      *
      * @return array each ['id', 'imageID', 'generation', 'pendingPath'], ints
      *               but the path; by generation, then id
      */
-    public function rowsInState(array $nodeIDs, $state)
+    public function rowsInState(array $nodeIDs, $state, array $storeIDs = [])
     {
         $nodeIDs = array_values(array_map('intval', $nodeIDs));
         if (count($nodeIDs) < 1) {
@@ -825,9 +827,11 @@ class ImageArchiveManager extends FOGManagerController
             'SELECT `iaID`, `iaImageID`, `iaGeneration`, `iaPendingPath`'
             . ' FROM `imageArchive` WHERE `iaState` = ? AND `iaNodeID` IN ('
             . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
+            . ($storeIDs ? ' AND COALESCE(`iaPathID`, 0) IN ('
+                . implode(',', array_fill(0, count($storeIDs), '?')) . ')' : '')
             . ' ORDER BY `iaGeneration`, `iaID`'
         );
-        $st->execute(array_merge([(string)$state], $nodeIDs));
+        $st->execute(array_merge([(string)$state], $nodeIDs, array_values($storeIDs)));
         $rows = [];
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $rows[] = [

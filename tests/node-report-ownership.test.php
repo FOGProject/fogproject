@@ -540,4 +540,16 @@ $res = ownSend('A', [['op' => 'nonsense'], 'text', ['op' => 'archived']]);
 $t->check('an unknown operation, a non-object and missing fields are each refused', 3 === count($res)
     && false === $res[0]['ok'] && false === $res[1]['ok'] && false === $res[2]['ok']);
 
+$pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)"
+    . " VALUES (101, 1, '/archive-a', '/archive-a', 1, 'aaaa-1001'), (102, 1, '/archive-b', '/archive-b', 1, 'bbbb-1002')");
+$ar->execute([92, 10, 92, 1, 'pending']);
+$pdo->exec('UPDATE imageArchive SET iaPathID = 101 WHERE iaID = 92');
+$report = ['op' => 'broken', 'id' => 92];
+$t->check('an old worker and a worker from another pool cannot mark a managed archive broken',
+    false === ownOne('A', $report)['ok']
+    && false === ownOne('A', $report + ['poolID' => 102])['ok']
+    && 'pending' === ownVal($pdo, 'SELECT iaState FROM imageArchive WHERE iaID = 92'));
+$t->check('a current report with the recorded pool can mark a managed archive broken',
+    true === ownOne('A', $report + ['poolID' => 101])['changed']
+    && 'broken' === ownVal($pdo, 'SELECT iaState FROM imageArchive WHERE iaID = 92'));
 $t->finish();

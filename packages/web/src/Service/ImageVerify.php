@@ -1933,7 +1933,7 @@ class ImageVerify extends FOGService
     {
         $label = addcslashes($ftppath, "\0..\37\177");
         $writes = static::archiveWrites($nodeIDs);
-        foreach ($archives->rowsInState($nodeIDs, 'broken') as $row) {
+        foreach ($archives->rowsInState($nodeIDs, 'broken', [0]) as $row) {
             if ('' === $row['pendingPath']) {
                 // A restore marked it broken: it was archived long ago.
                 continue;
@@ -1968,7 +1968,7 @@ class ImageVerify extends FOGService
                 );
             }
         }
-        foreach ($archives->rowsInState($nodeIDs, 'pending') as $row) {
+        foreach ($archives->rowsInState($nodeIDs, 'pending', [0]) as $row) {
             $done = ImageArchiveStore::readDone(
                 $ftppath,
                 $serverDir,
@@ -2033,7 +2033,7 @@ class ImageVerify extends FOGService
         // With the storage not mounted nothing is there, which says nothing:
         // the deleting rows wait. Asked before and after the looks at a row,
         // so a mount that comes or goes during them is seen too.
-        $deleting = $archives->rowsInState($nodeIDs, 'deleting');
+        $deleting = $archives->rowsInState($nodeIDs, 'deleting', [0]);
         if ($deleting && !$this->_archiveMounted($ftppath)) {
             $deleting = [];
         }
@@ -2093,7 +2093,7 @@ class ImageVerify extends FOGService
     {
         $manifests = new ImageManifestFileManager();
         $left = ImageArchiveStore::MANIFESTS_PER_PASS;
-        foreach (array_reverse($archives->rowsInState($nodeIDs, 'archived')) as $row) {
+        foreach (array_reverse($archives->rowsInState($nodeIDs, 'archived', [0])) as $row) {
             $key = $row['imageID'] . '/' . $row['generation'];
             if (isset($this->archiveNoManifest[$key])
                 || $manifests->hasGeneration($row['imageID'], $row['generation'])
@@ -2225,7 +2225,7 @@ class ImageVerify extends FOGService
     private function _archiveStart($archives, $ftppath, $serverDir, $uuid, array $nodeIDs)
     {
         $nodeID = (int)min($nodeIDs);
-        $pending = $archives->rowsInState($nodeIDs, 'pending');
+        $pending = $archives->rowsInState($nodeIDs, 'pending', [0]);
         // Only a row whose folder is there: with the storage not mounted,
         // _archiveSettle() leaves the row pending, and no child can ingest it.
         $ready = array_values(
