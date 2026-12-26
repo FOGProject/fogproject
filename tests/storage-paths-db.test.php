@@ -464,12 +464,24 @@ $waiting->pinArchiveStore($archivePool);
 $t->check('capture handoff persists its archive store without exposing another public field',
     $waiting->save() && !array_key_exists('archivePathID', $waiting->get()));
 $waitingID = (int)$waiting->get('id');
-$t->check('a legacy or wrong-node takeover cannot redirect the pending managed archive',
-    !$archiveManager->takeOver($waitingID, 1, 6)
-    && !$archiveManager->takeOver($waitingID, 1, 6, $archivePool, $archivePool));
+$binding = static function () use ($pdo, $waitingID): array {
+    $row = $pdo->query("SELECT iaNodeID, iaPathID FROM imageArchive WHERE iaID = $waitingID")->fetch(\PDO::FETCH_NUM);
+    return array_map('intval', $row);
+};
+$t->check('the legacy worker cannot select or redirect a waiting managed archive',
+    !in_array($waitingID, array_column($archiveManager->pendingElsewhere([6]), 'id'), true)
+    && !$archiveManager->takeOver($waitingID, 1, 6, null, null)
+    && [1, $archivePool] === $binding());
+$t->check('a stale source pool or a foreign destination pool leaves both bindings unchanged',
+    !$archiveManager->takeOver($waitingID, 1, 6, $nodePool, $nodePool)
+    && !$archiveManager->takeOver($waitingID, 1, 6, $archivePool, $archivePool)
+    && [1, $archivePool] === $binding());
 $t->check('takeover changes owner and store together',
     $archiveManager->takeOver($waitingID, 1, 6, $archivePool, $nodePool)
-    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM imageArchive WHERE iaID = $waitingID AND iaNodeID = 6 AND iaPathID = $nodePool")->fetchColumn());
+    && [6, $nodePool] === $binding());
+$t->check('replaying the previous ownership leaves the new binding unchanged',
+    !$archiveManager->takeOver($waitingID, 1, 6, $archivePool, $nodePool)
+    && [6, $nodePool] === $binding());
 $pdo->exec("INSERT INTO imageRestore (irID, irSourceImageID, irGeneration, irNewImageID) VALUES (19, 5, 12, 4)");
 $restoreManager = new \FOG\Managers\ImageRestoreManager();
 $t->check('a legacy restore pass cannot settle work belonging to a managed store',

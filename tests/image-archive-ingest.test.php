@@ -3147,7 +3147,8 @@ $t->check(
 $archives = new ImageArchiveManager();
 $t->check(
     'takeOver() changes a row only while it is pending and still of the node it was read with',
-    false === $archives->takeOver($rowIn, 85, 86) && false === $archives->takeOver($rowOut, 84, 85)
+    false === $archives->takeOver($rowIn, 85, 86, null, null)
+    && false === $archives->takeOver($rowOut, 84, 85, null, null)
         && 85 === $nodeOf($rowIn) && 86 === $nodeOf($rowOut)
 );
 $pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` = 85');
