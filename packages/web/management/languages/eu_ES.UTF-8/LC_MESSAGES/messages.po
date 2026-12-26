@@ -21721,6 +21721,10 @@ msgstr "der ja leer ist,"
 msgid "The alias is longer than 250 characters."
 msgstr "konnte nicht gespeichert werden"
 
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr ""

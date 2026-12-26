@@ -18839,6 +18839,9 @@ msgstr ""
 msgid "The alias is longer than 250 characters."
 msgstr ""
 
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr ""
+
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr ""

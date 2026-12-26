@@ -21700,6 +21700,10 @@ msgstr "任务类型无效"
 msgid "The alias is longer than 250 characters."
 msgstr "未能保存"
 
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "无法读取临时文件"
+
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr ""

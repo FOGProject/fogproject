@@ -20398,6 +20398,10 @@ msgstr "który jest pusty"
 msgid "The alias is longer than 250 characters."
 msgstr "Lista dozwolonych sieci przekracza %d znaków."
 
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr "Lista dozwolonych sieci przekracza %d znaków."

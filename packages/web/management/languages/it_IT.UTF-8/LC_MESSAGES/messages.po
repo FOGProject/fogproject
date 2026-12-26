@@ -21464,6 +21464,10 @@ msgstr "che è vuoto"
 msgid "The alias is longer than 250 characters."
 msgstr "fallito il salvataggio"
 
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "Impossibile leggere il file temporaneo"
+
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr ""

@@ -21712,6 +21712,10 @@ msgstr "Task type is not valid"
 msgid "The alias is longer than 250 characters."
 msgstr "has failed to save"
 
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "Could not read temp file"
+
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr ""
