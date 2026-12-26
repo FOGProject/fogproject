@@ -1,4 +1,8 @@
-text=auto
+# FOG runs on Linux. A script with Windows line endings cannot start there, so
+# every text file is checked out with LF, also with core.autocrlf=true (#3905).
+* text=auto eol=lf
 *.sh text eol=lf
 *.php text eol=lf
 packages/web/commons/archive-commit.php export-subst
+# Stored as Microsoft publishes them: a manifest is hashed byte for byte.
+tests/fixtures/winget/* -text

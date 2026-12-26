@@ -351,7 +351,7 @@ if (200 !== $issued['code']) {
             trim((string) $output)
         )
     );
-    nodecertRespond(500, ['error' => trim((string) $output) ?: 'signing failed']);
+    nodecertRespond(500, ['error' => NodeCertIssuer::reason($output) ?: 'signing failed']);
 }
 $leaf = $issued['leaf'];
 $chain = $issued['chain'];
