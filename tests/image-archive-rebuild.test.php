@@ -194,6 +194,7 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveMounted') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveManifests') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveManifest') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, 'shownName') . "\n"

@@ -339,6 +339,7 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveMounted') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveManifests') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveManifest') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, 'shownName') . "\n"
@@ -2726,10 +2727,12 @@ foreach ([0 => 'off', 2 => 'on'] as $keepNumber => $what) {
     $svc = new \FOGTestArchive\Svc();
     rename($del, $del . '-disk');
     mkdir($del);
+    \FOGTestArchive\Svc::$log = [];
     aivCycle($svc);
     $t->check(
-        "the archive is $what and the mount is gone: the deleting rows stay",
+        "the archive is $what and the mount is gone: the deleting rows stay, and the log says why once",
         'deleting' === (rowOf($pdo, $rowCopy)[0] ?? '') && 'deleting' === (rowOf($pdo, $rowRecipe)[0] ?? '')
+            && 1 === count(preg_grep('/no \.mntcheck file \(is the storage mounted\?\)/', \FOGTestArchive\Svc::$log))
     );
     rmdir($del);
     rename($del . '-disk', $del);
@@ -2796,6 +2799,7 @@ file_put_contents(
     . "*/dead*) exec sleep 60 ;;\n"
     . "*/pipe*) sleep 60 & exit 0 ;;\n"
     . "*/stale*) echo \"stat: cannot statx '\$last': Stale file handle\" >&2; exit 1 ;;\n"
+    . "*/half*) echo 5:7:81fd; echo \"stat: cannot statx '\$last': Stale file handle\" >&2; exit 1 ;;\n"
     . "*/other*) echo \"env: 'stat': No such file or directory\" >&2; exit 127 ;;\n"
     . "esac\n"
     . "PATH='$path'; export PATH\n"
@@ -2831,7 +2835,7 @@ $t->check('a missing stat command is not a missing path', in_array(156, $nodes->
 // The root itself: not there, not checkable, or a check that hangs.
 putenv('PATH=' . $path);
 $refused = [];
-foreach (['not there' => '/nothing-here-root', 'stale' => '/stale-mount', 'dead' => '/dead-root'] as $what => $at) {
+foreach (['not there' => '/nothing-here-root', 'stale' => '/stale-mount', 'marker only' => '/half-root', 'dead' => '/dead-root'] as $what => $at) {
     putenv('PATH=' . ('not there' === $what ? '' : $fakeBin . ':') . $path);
     try {
         $nodes->nodeIDsWithPath($at);
@@ -2839,7 +2843,7 @@ foreach (['not there' => '/nothing-here-root', 'stale' => '/stale-mount', 'dead'
         $refused[] = $what;
     }
 }
-$t->check('a root that gives no identity is refused, got ' . json_encode($refused), ['not there', 'stale', 'dead'] === $refused);
+$t->check('a root that gives no identity is refused, got ' . json_encode($refused), ['not there', 'stale', 'marker only', 'dead'] === $refused);
 // And in the pass: the row of the archive is gone, so a sweep would delete it.
 $pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` = 150');
 $stale = $work . '/stale-pool';

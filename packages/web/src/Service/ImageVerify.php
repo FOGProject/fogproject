@@ -1534,19 +1534,7 @@ class ImageVerify extends FOGService
                     // needs) must be there, or the claim would make the
                     // folder on the disk under an empty mountpoint. Nothing
                     // starts; one line per ftppath per hour says why.
-                    if (!is_file(rtrim($ftppath, '/') . '/.mntcheck')) {
-                        if (time() - ($this->archiveMntLogged[$ftppath] ?? 0) >= ImageArchiveStore::CLAIM_RETRY) {
-                            $this->archiveMntLogged[$ftppath] = time();
-                            self::outall(
-                                sprintf(
-                                    ' * %s',
-                                    sprintf(
-                                        _('Archive step skipped on %s: no .mntcheck file (is the storage mounted?)'),
-                                        addcslashes($ftppath, "\0..\37\177")
-                                    )
-                                )
-                            );
-                        }
+                    if (!$this->_archiveMounted($ftppath)) {
                         continue;
                     }
                     if ($this->_archiveClaim($ftppath, $serverDir, $uuid, $paths[$ftppath][0])) {
@@ -2005,7 +1993,14 @@ class ImageVerify extends FOGService
                 );
             }
         }
-        foreach ($archives->rowsInState($nodeIDs, 'deleting') as $row) {
+        // With the storage not mounted nothing is there, which says nothing:
+        // the deleting rows wait. Asked before and after the looks at a row,
+        // so a mount that comes or goes during them is seen too.
+        $deleting = $archives->rowsInState($nodeIDs, 'deleting');
+        if ($deleting && !$this->_archiveMounted($ftppath)) {
+            $deleting = [];
+        }
+        foreach ($deleting as $row) {
             if (ImageArchiveStore::recipeExists($ftppath, $serverDir, $row['imageID'], $row['generation'])) {
                 continue;
             }
@@ -2019,12 +2014,7 @@ class ImageVerify extends FOGService
                 $this->archiveDeletePending[$ftppath][$row['pendingPath']] = true;
                 continue;
             }
-            // With the storage not mounted nothing is there, which says
-            // nothing: the rows wait. Asked last, so a mount that goes away
-            // during the looks above is seen too.
-            $marker = rtrim($ftppath, '/') . '/.mntcheck';
-            clearstatcache(true, $marker);
-            if (!is_file($marker)) {
+            if (!$this->_archiveMounted($ftppath)) {
                 break;
             }
             $gen = $row['generation'];
@@ -2355,6 +2345,35 @@ class ImageVerify extends FOGService
             $this->archiveSwept[$ftppath] = $inputs;
         }
         return $started;
+    }
+    /**
+     * Whether the installer's mount marker (.mntcheck) is in the storage. One
+     * line per ftppath per hour says when it is not.
+     *
+     * @param string $ftppath The storage folder.
+     *
+     * @return bool
+     */
+    private function _archiveMounted(string $ftppath): bool
+    {
+        $marker = rtrim($ftppath, '/') . '/.mntcheck';
+        clearstatcache(true, $marker);
+        if (is_file($marker)) {
+            return true;
+        }
+        if (time() - ($this->archiveMntLogged[$ftppath] ?? 0) >= ImageArchiveStore::CLAIM_RETRY) {
+            $this->archiveMntLogged[$ftppath] = time();
+            self::outall(
+                sprintf(
+                    ' * %s',
+                    sprintf(
+                        _('Archive step skipped on %s: no .mntcheck file (is the storage mounted?)'),
+                        addcslashes($ftppath, "\0..\37\177")
+                    )
+                )
+            );
+        }
+        return false;
     }
     /**
      * Whether a pending folder is a copy of an image whose engine changes, so

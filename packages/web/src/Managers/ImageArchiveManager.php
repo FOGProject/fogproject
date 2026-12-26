@@ -979,8 +979,10 @@ class ImageArchiveManager extends FOGManagerController
         }
         // The text decides, not the exit status: the service can reap the
         // child first, and then the status is lost. One line for the path,
-        // then one for the marker, which is a regular file (mode 8xxx).
-        if (1 === preg_match('/^(\d+:\d+):[0-9a-f]+(\n\d+:\d+:8[0-9a-f]{3})?$/D', trim($text[1]), $found)) {
+        // which is a directory (mode 4xxx), then one for the marker, which is
+        // a regular file (mode 8xxx). The marker alone is no identity: the
+        // path itself gave an error.
+        if (1 === preg_match('/^(\d+:\d+):4[0-9a-f]{3}(\n\d+:\d+:8[0-9a-f]{3})?$/D', trim($text[1]), $found)) {
             return [$found[1], isset($found[2])];
         }
         // Only stat's own words, for both: a missing stat command says the
