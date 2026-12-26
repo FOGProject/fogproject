@@ -10385,10 +10385,17 @@ EOF
 # goes. It also goes when sshd does not tell its settings.
 _authorizePoolReadKey() {
     local home sshd cfg="" cmd="${fogprogramdir%/}/bin/fog-pool-read" why=""
+    local run="${sshdRunDir:-/run/sshd}"
     home=$(getent passwd "${SVC_user}" | cut -d: -f6)
     home="${home%/}"
     sshd=$(PATH="$PATH:${sshdSearchDirs:-/usr/sbin:/usr/local/sbin:/sbin}" command -v sshd 2>/dev/null)
     if [[ -n $sshd ]]; then
+        # On Debian and Ubuntu this folder is made when ssh starts, and sshd
+        # does not tell its settings without it. With ssh.socket, ssh starts
+        # at the first sign-in after a boot.
+        if "$sshd" -T 2>&1 | grep -xF "Missing privilege separation directory: $run" >/dev/null; then
+            mkdir -m 0755 "$run" >>$error_log 2>&1
+        fi
         cfg=$("$sshd" -T -C "user=${SVC_user},host=localhost,addr=${ipaddress:-127.0.0.1}" 2>>$error_log) || cfg=""
     fi
     if [[ -z $cfg ]]; then

@@ -151,6 +151,16 @@ for how in "rm $WORK/sshd-T" ": >$WORK/sshd-T" "touch $WORK/sshd-fails"; do
     is "$(cat "$auth")" "$without" "and the line goes"
 done
 rm "$WORK/sshd-fails"
+# Ubuntu with ssh.socket, before the first sign-in after a boot: no /run/sshd.
+sshdOK; printf '%s\n' "$good" >"$auth"
+cp "$WORK/sshbin/sshd" "$WORK/sshd-stub"
+sshdRunDir="$WORK/run-sshd"
+printf '#!/bin/bash\n[[ -d "%s" ]] || { echo "Missing privilege separation directory: %s" >&2; exit 255; }\ncat "%s"\n' \
+    "$sshdRunDir" "$sshdRunDir" "$WORK/sshd-T" >"$WORK/sshbin/sshd"
+quiet "the folder of ssh is missing: no warning"
+is "$(cat "$auth") $(stat -c %a "$sshdRunDir")" "$good 755" "the line stays, and the folder is made"
+unset sshdRunDir
+mv "$WORK/sshd-stub" "$WORK/sshbin/sshd"
 sshdOK
 mv "$WORK/keys" "$WORK/keys.away"
 ssh-keygen() { return 127; }
