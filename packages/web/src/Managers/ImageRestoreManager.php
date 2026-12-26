@@ -14,6 +14,8 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Items\Image;
+use FOG\Util\StoragePaths;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -72,7 +74,7 @@ class ImageRestoreManager extends FOGManagerController
         }
         $st = self::$DB->link()->prepare(
             'SELECT r.`irID`, r.`irSourceImageID`, r.`irGeneration`,'
-            . ' r.`irNewImageID`, r.`irState` FROM `imageRestore` r'
+            . ' r.`irNewImageID`, r.`irState`, a.`iaNodeID`, a.`iaPathID` FROM `imageRestore` r'
             . ' JOIN `imageArchive` a ON a.`iaImageID` = r.`irSourceImageID`'
             . ' AND a.`iaGeneration` = r.`irGeneration`'
             . ' WHERE a.`iaNodeID` IN (' . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
@@ -89,7 +91,9 @@ class ImageRestoreManager extends FOGManagerController
                 'sourceImageID' => (int)$row['irSourceImageID'],
                 'generation' => (int)$row['irGeneration'],
                 'newImageID' => (int)$row['irNewImageID'],
-                'state' => (string)$row['irState']
+                'state' => (string)$row['irState'],
+                'nodeID' => (int)$row['iaNodeID'],
+                'poolID' => null === $row['iaPathID'] ? null : (int)$row['iaPathID'],
             ];
         }
         return $rows;
@@ -105,13 +109,14 @@ class ImageRestoreManager extends FOGManagerController
      *
      * @return bool true when the row moved
      */
-    public function move($id, $from, $to, $message = '')
+    public function move($id, $from, $to, $message = '', ?int $nodeID = null, ?int $poolID = null)
     {
         $st = self::$DB->link()->prepare(
             'UPDATE `imageRestore` SET `irState` = ?, `irMessage` = ?'
             . ' WHERE `irID` = ? AND `irState` = ?'
+            . self::restoreStoreWhere()
         );
-        $st->execute([(string)$to, mb_substr((string)$message, 0, 255), (int)$id, (string)$from]);
+        $st->execute([(string)$to, mb_substr((string)$message, 0, 255), (int)$id, (string)$from, $nodeID, $nodeID, $poolID]);
         return $st->rowCount() > 0;
     }
     /**
@@ -122,12 +127,25 @@ class ImageRestoreManager extends FOGManagerController
      *
      * @return void
      */
-    public function fail($id, $message)
+    public function fail($id, $message, ?int $nodeID = null, ?int $poolID = null)
     {
         self::$DB->link()->prepare(
             "UPDATE `imageRestore` SET `irState` = 'failed', `irMessage` = ?"
             . ' WHERE `irID` = ? AND `irState` IN (' . self::openStatesSql() . ')'
-        )->execute([mb_substr((string)$message, 0, 255), (int)$id]);
+            . self::restoreStoreWhere()
+        )->execute([mb_substr((string)$message, 0, 255), (int)$id, $nodeID, $nodeID, $poolID]);
+    }
+
+    /**
+     * Compare the recorded archive store as part of the restore update.
+     *
+     * @return string
+     */
+    private static function restoreStoreWhere(): string
+    {
+        return ' AND EXISTS (SELECT 1 FROM `imageArchive` a WHERE a.`iaImageID` = `irSourceImageID`'
+            . ' AND a.`iaGeneration` = `irGeneration` AND (? IS NULL OR a.`iaNodeID` = ?)'
+            . ' AND a.`iaPathID` <=> ?)';
     }
     /**
      * Fails every open restore whose generation has no archive row any more:
@@ -174,22 +192,90 @@ class ImageRestoreManager extends FOGManagerController
      * @param int    $generation The new image's own generation.
      * @param array  $files      path => ['size', 'sha256'], as read.
      * @param string $checked    `manifest` or `ingest`.
+     * @param int|null $nodeID  The node that placed the files.
+     * @param int|null $poolID  The pool that received the files, or legacy.
      *
      * @return void
      *
      * @throws \Throwable
      */
-    public function finishPlace($id, $newImageID, $generation, array $files, $checked)
+    public function finishPlace(
+        $id,
+        $newImageID,
+        $generation,
+        array $files,
+        $checked,
+        ?int $nodeID = null,
+        ?int $poolID = null
+    )
     {
         $db = self::$DB->link();
         $db->beginTransaction();
         try {
-            $source = $db->prepare('SELECT `irSourceImageID`, `irGeneration` FROM `imageRestore` WHERE `irID` = ?');
-            $source->execute([(int)$id]);
-            $from = $source->fetch(\PDO::FETCH_NUM);
+            $sourceID = null;
+            if (null !== $poolID) {
+                $identity = $db->prepare('SELECT `irSourceImageID` FROM `imageRestore` WHERE `irID` = ?');
+                $identity->execute([(int)$id]);
+                $sourceID = (int)$identity->fetchColumn();
+                $identity->closeCursor();
+                $imageIDs = [$sourceID, (int)$newImageID];
+                sort($imageIDs, SORT_NUMERIC);
+                foreach ($imageIDs as $imageID) {
+                    $refusal = Image::changingRefusal($imageID, ' FOR UPDATE');
+                    if ('' !== $refusal) {
+                        throw new \RuntimeException($refusal);
+                    }
+                }
+            }
+            $source = $db->prepare(
+                'SELECT r.`irSourceImageID`, r.`irGeneration`, a.`iaNodeID`, a.`iaPathID`'
+                . ' FROM `imageRestore` r JOIN `imageArchive` a ON a.`iaImageID` = r.`irSourceImageID`'
+                . ' AND a.`iaGeneration` = r.`irGeneration`'
+                . " WHERE r.`irID` = ? AND r.`irNewImageID` = ? AND r.`irState` = 'placing' FOR UPDATE"
+            );
+            $source->execute([(int)$id, (int)$newImageID]);
+            $from = $source->fetch(\PDO::FETCH_ASSOC);
             $source->closeCursor();
-            $why = false === $from ? '' : (new ImageArchiveManager())
-                ->whyNotDeployable((int)$from[0], (int)$from[1], $files, 'manifest' === $checked);
+            if (false === $from || (null !== $sourceID && $sourceID !== (int)$from['irSourceImageID'])
+                || (null !== $nodeID && $nodeID !== (int)$from['iaNodeID'])
+                || $poolID !== (null === $from['iaPathID'] ? null : (int)$from['iaPathID'])
+            ) {
+                throw new \RuntimeException('The restore placement changed');
+            }
+            if (null !== $poolID) {
+                $pool = $db->prepare(
+                    'SELECT `snpID` FROM `storageNodePaths` WHERE `snpNodeID` = ? AND `snpID` = ?'
+                    . ' AND `snpEnabled` = 1 FOR UPDATE'
+                );
+                $pool->execute([$nodeID, $poolID]);
+                $available = false !== $pool->fetchColumn();
+                $pool->closeCursor();
+                if (!$available || null === $nodeID
+                    || StoragePaths::archiveStore($nodeID, $poolID)['poolID'] !== $poolID
+                ) {
+                    throw new \RuntimeException('The restore storage pool is unavailable');
+                }
+                $copy = $db->prepare(
+                    'INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (?, ?, ?)'
+                    . ' ON DUPLICATE KEY UPDATE `ionPathID` = COALESCE(`ionPathID`, VALUES(`ionPathID`))'
+                );
+                $copy->execute([(int)$newImageID, $nodeID, $poolID]);
+                $placement = $db->prepare(
+                    'SELECT `ionPathID`, `ionMoving` FROM `imageOnNode` WHERE `ionImageID` = ? AND `ionNodeID` = ?'
+                );
+                $placement->execute([(int)$newImageID, $nodeID]);
+                [$assigned, $moving] = $placement->fetch(\PDO::FETCH_NUM);
+                $placement->closeCursor();
+                if ($poolID !== (int)$assigned || (int)$moving) {
+                    throw new \RuntimeException('The restored image has a different storage placement');
+                }
+            }
+            $why = (new ImageArchiveManager())->whyNotDeployable(
+                (int)$from['irSourceImageID'],
+                (int)$from['irGeneration'],
+                $files,
+                'manifest' === $checked
+            );
             // Inside this transaction: the rows commit with the enable and
             // the `done`, or roll back with them.
             if ('' === $why) {

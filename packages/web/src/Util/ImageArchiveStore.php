@@ -1341,7 +1341,7 @@ class ImageArchiveStore
      *                    place failed, null when there is none or the list
      *                    is malformed (a bad path, size or sha256)
      */
-    public static function readRestoreResult(string $root, string $serverDir, int $irID): ?array
+    public static function readRestoreResult(string $root, string $serverDir, int $irID, ?int $poolID = null): ?array
     {
         $dir = (new self($root, $serverDir))->_dir([self::RESTORE_DIR], false);
         if (!is_string($dir)) {
@@ -1354,7 +1354,7 @@ class ImageArchiveStore
         $text = fread($fh, self::DONE_MAX + 1);
         fclose($fh);
         $result = is_string($text) && strlen($text) <= self::DONE_MAX ? json_decode($text, true) : null;
-        if (!is_array($result) || !is_bool($result['ok'] ?? null)) {
+        if (!is_array($result) || !is_bool($result['ok'] ?? null) || ($result['poolID'] ?? null) !== $poolID) {
             return null;
         }
         $placed = $result['placed'] ?? null;
@@ -1491,7 +1491,7 @@ class ImageArchiveStore
      *
      * @return bool True when the result file says ok
      */
-    public function restore(int $imageID, int $generation, int $irID, array $expected): bool
+    public function restore(int $imageID, int $generation, int $irID, array $expected, ?int $poolID = null): bool
     {
         if (null === $this->_realRoot || $imageID < 1 || $generation < 0 || $irID < 1) {
             $this->_fail(_('Archive path refused'), (string)$irID);
@@ -1528,6 +1528,9 @@ class ImageArchiveStore
                 $this->_errors++;
                 return false;
             }
+        }
+        if (null !== $poolID) {
+            $payload['poolID'] = $poolID;
         }
         try {
             $this->_writeFile(
@@ -1901,13 +1904,13 @@ class ImageArchiveStore
      * @return bool True when the folder is in place and its files are in the
      *              result
      */
-    public function place(int $irID, string $newPath): bool
+    public function place(int $irID, string $newPath, ?int $poolID = null): bool
     {
         if (null === $this->_realRoot || $irID < 1 || !self::validNewPath($newPath)) {
             $this->_fail(_('Archive path refused'), $newPath);
             return false;
         }
-        $result = self::readRestoreResult($this->_realRoot, $this->_serverDir, $irID);
+        $result = self::readRestoreResult($this->_realRoot, $this->_serverDir, $irID, $poolID);
         $restoreDir = $this->_dir([self::RESTORE_DIR], false);
         if (null === $result || true !== $result['ok'] || !is_string($restoreDir)) {
             $this->_fail(_('Archive restore folder is missing or not rebuilt'), (string)$irID);
@@ -1915,6 +1918,9 @@ class ImageArchiveStore
         }
         $resultFile = $restoreDir . '/' . $irID . '.result.json';
         $payload = ['ok' => true, 'cause' => $result['cause'], 'message' => $result['message']];
+        if (null !== $poolID) {
+            $payload['poolID'] = $poolID;
+        }
         // Each start counts. A place the service cut off three times is
         // failed, so a place that always dies cannot start for ever.
         if ($result['placeTries'] >= self::PLACE_TRIES) {

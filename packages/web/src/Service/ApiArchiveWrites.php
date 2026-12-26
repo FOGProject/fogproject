@@ -135,9 +135,9 @@ class ApiArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function brokenArchived($imageID, $generation)
+    public function brokenArchived($imageID, $generation, ?int $nodeID = null, ?int $poolID = null)
     {
-        $this->_hold(['op' => 'brokenArchived', 'image' => (int)$imageID, 'gen' => (int)$generation]);
+        $this->_hold(['op' => 'brokenArchived', 'image' => (int)$imageID, 'gen' => (int)$generation, 'poolID' => $poolID]);
     }
 
     /**
@@ -168,13 +168,14 @@ class ApiArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function restoreMove($id, $from, $to, $message = '')
+    public function restoreMove($id, $from, $to, $message = '', ?int $nodeID = null, ?int $poolID = null)
     {
         try {
             $result = $this->_now(
                 [
                     'op' => 'restoreMove',
                     'id' => (int)$id,
+                    'poolID' => $poolID,
                     'from' => (string)$from,
                     'to' => (string)$to,
                     'message' => (string)$message,
@@ -190,9 +191,9 @@ class ApiArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function restoreFail($id, $message)
+    public function restoreFail($id, $message, ?int $nodeID = null, ?int $poolID = null)
     {
-        $this->_hold(['op' => 'restoreFail', 'id' => (int)$id, 'message' => (string)$message]);
+        $this->_hold(['op' => 'restoreFail', 'id' => (int)$id, 'message' => (string)$message, 'poolID' => $poolID]);
     }
 
     /**
@@ -212,7 +213,15 @@ class ApiArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function finishPlace($id, $newImageID, $generation, array $files, $checked)
+    public function finishPlace(
+        $id,
+        $newImageID,
+        $generation,
+        array $files,
+        $checked,
+        ?int $nodeID = null,
+        ?int $poolID = null
+    )
     {
         $list = [];
         foreach ($files as $path => $info) {
@@ -220,7 +229,10 @@ class ApiArchiveWrites implements ArchiveWrites
         }
         // The new image and its generation are the main server's own rows.
         $result = $this->_now(
-            ['op' => 'finishPlace', 'id' => (int)$id, 'files' => $list, 'checked' => (string)$checked]
+            [
+                'op' => 'finishPlace', 'id' => (int)$id, 'files' => $list, 'checked' => (string)$checked,
+                'poolID' => $poolID
+            ]
         );
         if (empty($result['ok'])) {
             throw new \RuntimeException((string)($result['error'] ?? 'refused'));

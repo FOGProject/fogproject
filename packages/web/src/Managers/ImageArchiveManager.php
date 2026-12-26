@@ -1159,12 +1159,13 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return void
      */
-    public function markBrokenArchived($imageID, $generation)
+    public function markBrokenArchived($imageID, $generation, ?int $nodeID = null, ?int $poolID = null)
     {
         self::$DB->link()->prepare(
             "UPDATE `imageArchive` SET `iaState` = 'broken'"
             . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaState` = 'archived'"
-        )->execute([(int)$imageID, (int)$generation]);
+            . ' AND (? IS NULL OR `iaNodeID` = ?) AND `iaPathID` <=> ?'
+        )->execute([(int)$imageID, (int)$generation, $nodeID, $nodeID, $poolID]);
     }
     /**
      * Marks the unprotected archived generations of an image beyond the

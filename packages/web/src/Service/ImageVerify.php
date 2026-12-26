@@ -1510,6 +1510,9 @@ class ImageVerify extends FOGService
             );
             return;
         }
+        if (null === $this->chunkIndexProc && $paths) {
+            $this->_managedRestores($archives, array_merge(...array_values($paths)), $serverDir, $uuid);
+        }
         // The archive is on when the global keep number is above 0 or any
         // image has its own (#2857): one cheap read per pass. With it off
         // nothing below makes a folder.
@@ -2761,24 +2764,30 @@ class ImageVerify extends FOGService
      *
      * @return void
      */
-    private function _restoreSettle($ftppath, $serverDir, array $nodeIDs)
+    private function _restoreSettle($ftppath, $serverDir, array $nodeIDs, ?int $poolID = null)
     {
         $restores = new ImageRestoreManager();
         $writes = static::archiveWrites($nodeIDs);
         // Only the main server runs this; a node's writer does nothing.
         $writes->failOrphans(_('The archived generation is gone'));
-        foreach ($restores->rowsForNodes($nodeIDs, ['running'], [0]) as $row) {
-            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
+        foreach ($restores->rowsForNodes($nodeIDs, ['running'], [$poolID ?? 0]) as $row) {
+            if ('' !== Image::changingRefusal($row['sourceImageID']) || '' !== Image::changingRefusal($row['newImageID'])) {
+                continue;
+            }
+            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id'], $poolID);
             if (null === $result) {
                 $this->_restoreFail($writes, $row, _('The restore was interrupted'));
             } elseif (!$result['ok']) {
                 if ('chunk' === $result['cause']) {
-                    $writes->brokenArchived($row['sourceImageID'], $row['generation']);
+                    $writes->brokenArchived($row['sourceImageID'], $row['generation'], $row['nodeID'], $poolID);
                 }
                 $this->_restoreFail($writes, $row, $result['message']);
             }
         }
-        foreach ($restores->rowsForNodes($nodeIDs, ['placing'], [0]) as $row) {
+        foreach ($restores->rowsForNodes($nodeIDs, ['placing'], [$poolID ?? 0]) as $row) {
+            if ('' !== Image::changingRefusal($row['sourceImageID']) || '' !== Image::changingRefusal($row['newImageID'])) {
+                continue;
+            }
             $New = new Image($row['newImageID']);
             $want = $New->isValid() ? $this->_restoreExpected($row, $ftppath, $serverDir) : null;
             if (null === $want) {
@@ -2789,7 +2798,7 @@ class ImageVerify extends FOGService
             // the result; this only compares it. No placed list yet: the
             // child stopped before it wrote one, and _restoreStart() starts
             // the place again.
-            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
+            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id'], $poolID);
             if (null === $result || null === $result['placed']) {
                 continue;
             }
@@ -2812,7 +2821,9 @@ class ImageVerify extends FOGService
                     $row['newImageID'],
                     (int)$New->get('generation'),
                     $seen,
-                    $want['checked']
+                    $want['checked'],
+                    $row['nodeID'],
+                    $poolID
                 );
                 self::outall(
                     sprintf(
@@ -2828,7 +2839,9 @@ class ImageVerify extends FOGService
             } catch (\Throwable $e) {
                 // The main server did not answer: nothing changed, the
                 // restore stays `placing`, and the next pass reports again.
-                if (ApiArchiveWrites::E_UNAVAILABLE === $e->getCode()) {
+                if (ApiArchiveWrites::E_UNAVAILABLE === $e->getCode() || null !== $poolID) {
+                    // A managed placement must stay resumable when its store
+                    // changes between the local check and publication.
                     continue;
                 }
                 // The image stays disabled; the folder stays as its files.
@@ -2849,7 +2862,7 @@ class ImageVerify extends FOGService
     private function _restoreFail($writes, array $row, $message)
     {
         unset($this->placeStarts[$row['id']]);
-        $writes->restoreFail($row['id'], $message);
+        $writes->restoreFail($row['id'], $message, $row['nodeID'], $row['poolID']);
         self::outall(
             sprintf(
                 ' * %s',
@@ -2908,16 +2921,20 @@ class ImageVerify extends FOGService
      *
      * @return bool True when a child started
      */
-    private function _restoreStart($archives, $ftppath, $serverDir, $uuid, array $nodeIDs)
+    private function _restoreStart($archives, $ftppath, $serverDir, $uuid, array $nodeIDs, ?int $poolID = null)
     {
         $restores = new ImageRestoreManager();
         $writes = static::archiveWrites($nodeIDs);
         $nodeID = (int)min($nodeIDs);
+        $poolArg = null === $poolID ? [] : [(string)$poolID];
         // A `placing` restore with no placed list: the place child stopped
         // before it wrote one (the service stopped). Start it again; it
         // resumes without a move. No result at all leaves nothing to resume.
-        foreach ($restores->rowsForNodes($nodeIDs, ['placing'], [0]) as $row) {
-            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
+        foreach ($restores->rowsForNodes($nodeIDs, ['placing'], [$poolID ?? 0]) as $row) {
+            if ('' !== Image::changingRefusal($row['sourceImageID']) || '' !== Image::changingRefusal($row['newImageID'])) {
+                continue;
+            }
+            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id'], $poolID);
             if (null === $result) {
                 $this->_restoreFail($writes, $row, _('The restore was interrupted'));
                 continue;
@@ -2943,11 +2960,11 @@ class ImageVerify extends FOGService
             }
             $started = $this->startChunkIndex(
                 $ftppath,
-                ['archive-place', $serverDir, $uuid, (string)$row['id'], $path],
+                array_merge(['archive-place', $serverDir, $uuid, (string)$row['id'], $path], $poolArg),
                 self::_restoreLog($ftppath, $row),
                 $nodeID,
                 0,
-                ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir]
+                ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir, 'poolID' => $poolID]
             );
             // Only a child that started counts: no run-as account for a few
             // passes is not an interrupted place.
@@ -2957,8 +2974,11 @@ class ImageVerify extends FOGService
             $writes->flush();
             return $started;
         }
-        foreach ($restores->rowsForNodes($nodeIDs, ['running'], [0]) as $row) {
-            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
+        foreach ($restores->rowsForNodes($nodeIDs, ['running'], [$poolID ?? 0]) as $row) {
+            if ('' !== Image::changingRefusal($row['sourceImageID']) || '' !== Image::changingRefusal($row['newImageID'])) {
+                continue;
+            }
+            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id'], $poolID);
             if (null === $result || !$result['ok']) {
                 continue;
             }
@@ -2970,19 +2990,19 @@ class ImageVerify extends FOGService
                 $this->_restoreFail($writes, $row, _('The new image or the source image is gone'));
                 continue;
             }
-            if (!$writes->restoreMove($row['id'], 'running', 'placing')) {
+            if (!$writes->restoreMove($row['id'], 'running', 'placing', '', $row['nodeID'], $poolID)) {
                 continue;
             }
             $started = $this->startChunkIndex(
                 $ftppath,
-                ['archive-place', $serverDir, $uuid, (string)$row['id'], $path],
+                array_merge(['archive-place', $serverDir, $uuid, (string)$row['id'], $path], $poolArg),
                 self::_restoreLog($ftppath, $row),
                 $nodeID,
                 0,
-                ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir]
+                ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir, 'poolID' => $poolID]
             );
             if (!$started) {
-                $writes->restoreMove($row['id'], 'placing', 'running');
+                $writes->restoreMove($row['id'], 'placing', 'running', '', $row['nodeID'], $poolID);
             } else {
                 // The first start of the place counts too.
                 $this->placeStarts[$row['id']] = 1;
@@ -2990,7 +3010,10 @@ class ImageVerify extends FOGService
             $writes->flush();
             return $started;
         }
-        foreach ($restores->rowsForNodes($nodeIDs, ['queued'], [0]) as $row) {
+        foreach ($restores->rowsForNodes($nodeIDs, ['queued'], [$poolID ?? 0]) as $row) {
+            if ('' !== Image::changingRefusal($row['sourceImageID']) || '' !== Image::changingRefusal($row['newImageID'])) {
+                continue;
+            }
             $state = null;
             foreach ($archives->forImage($row['sourceImageID']) as $archive) {
                 if ($archive['generation'] === $row['generation']) {
@@ -3014,27 +3037,27 @@ class ImageVerify extends FOGService
             foreach ($want['files'] as $path => $info) {
                 $list[] = ['path' => (string)$path, 'size' => $info['size'], 'sha256' => $info['sha256']];
             }
-            if (!$writes->restoreMove($row['id'], 'queued', 'running')) {
+            if (!$writes->restoreMove($row['id'], 'queued', 'running', '', $row['nodeID'], $poolID)) {
                 continue;
             }
             $started = $this->startChunkIndex(
                 $ftppath,
-                [
+                array_merge([
                     'archive-restore',
                     $serverDir,
                     $uuid,
                     (string)$row['sourceImageID'],
                     (string)$row['generation'],
                     (string)$row['id']
-                ],
+                ], $poolArg),
                 self::_restoreLog($ftppath, $row),
                 $nodeID,
                 0,
-                ['kind' => 'restore', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir],
+                ['kind' => 'restore', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir, 'poolID' => $poolID],
                 (string)json_encode($list, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)
             );
             if (!$started) {
-                $writes->restoreMove($row['id'], 'running', 'queued');
+                $writes->restoreMove($row['id'], 'running', 'queued', '', $row['nodeID'], $poolID);
             }
             $writes->flush();
             return $started;
@@ -3064,20 +3087,22 @@ class ImageVerify extends FOGService
             $serverDir = ImageArchiveStore::serverDir($uuid);
             $nodeIDs = [];
             foreach ($this->_myNodes() as $StorageNode) {
-                if ((string)$StorageNode->ftppath === $ftppath) {
+                if (isset($job['poolID']) || (string)$StorageNode->ftppath === $ftppath) {
                     $nodeIDs[] = (int)$StorageNode->id;
                 }
             }
             // The same claim check as the pass: a folder another machine
             // claimed since the pass gets no restore work from here either,
             // or each queued restore would start, be refused and fail.
-            if (count($nodeIDs) > 0 && '' !== $serverDir && $serverDir === $job['serverDir']
-                && null === ImageArchiveStore::claimedBy($ftppath, $serverDir, static::_archiveMachineId())
-            ) {
+            if ($nodeIDs && '' !== $serverDir && $serverDir === $job['serverDir']) {
                 $archives = new ImageArchiveManager();
-                $this->_restoreSettle($ftppath, $serverDir, $nodeIDs);
-                if (null === $this->chunkIndexProc) {
-                    $this->_restoreStart($archives, $ftppath, $serverDir, $uuid, $nodeIDs);
+                if (isset($job['poolID'])) {
+                    $this->_managedRestores($archives, $nodeIDs, $serverDir, $uuid, (int)$job['poolID'], $ftppath);
+                } elseif (null === ImageArchiveStore::claimedBy($ftppath, $serverDir, static::_archiveMachineId())) {
+                    $this->_restoreSettle($ftppath, $serverDir, $nodeIDs);
+                    if (null === $this->chunkIndexProc) {
+                        $this->_restoreStart($archives, $ftppath, $serverDir, $uuid, $nodeIDs);
+                    }
                 }
             }
         } catch (\Throwable $e) {
@@ -3089,6 +3114,53 @@ class ImageVerify extends FOGService
             );
         }
         $this->releaseDbWhileIdle();
+    }
+
+    /**
+     * Work only on mounted archive stores that hold an open restore. A
+     * follow-up is restricted to the same pool and root as its child.
+     */
+    private function _managedRestores(
+        ImageArchiveManager $archives,
+        array $nodeIDs,
+        string $serverDir,
+        string $uuid,
+        ?int $onlyPool = null,
+        ?string $onlyRoot = null
+    ): void {
+        $restores = new ImageRestoreManager();
+        $rows = $restores->rowsForNodes(
+            $nodeIDs,
+            ImageRestoreManager::OPEN_STATES,
+            null === $onlyPool ? [] : [$onlyPool]
+        );
+        $seen = [];
+        foreach ($rows as $row) {
+            $poolID = $row['poolID'];
+            $nodeID = $row['nodeID'];
+            if (null === $poolID || isset($seen[$poolID])
+                || '' !== Image::changingRefusal($row['sourceImageID']) || '' !== Image::changingRefusal($row['newImageID'])
+            ) {
+                continue;
+            }
+            $seen[$poolID] = true;
+            try {
+                $store = StoragePaths::archiveStore($nodeID, $poolID, true);
+            } catch (\RuntimeException $error) {
+                continue;
+            }
+            $root = $store['ftppath'];
+            if ($poolID !== $store['poolID'] || (null !== $onlyRoot && $root !== $onlyRoot)
+                || !$this->_archiveMounted($root) || !ImageArchiveStore::ownerExists($root, $serverDir)
+                || null !== ImageArchiveStore::claimedBy($root, $serverDir, static::_archiveMachineId())
+            ) {
+                continue;
+            }
+            $this->_restoreSettle($root, $serverDir, [$nodeID], $poolID);
+            if ($this->_restoreStart($archives, $root, $serverDir, $uuid, [$nodeID], $poolID)) {
+                return;
+            }
+        }
     }
     /**
      * The log lines of one restore child (S3): each a whole message.

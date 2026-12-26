@@ -61,7 +61,7 @@ interface ArchiveWrites
      *
      * @return void
      */
-    public function brokenArchived($imageID, $generation);
+    public function brokenArchived($imageID, $generation, ?int $nodeID = null, ?int $poolID = null);
 
     /**
      * A deleted generation loses its manifest rows and its archive row.
@@ -93,7 +93,7 @@ interface ArchiveWrites
      *
      * @return bool true when the row moved
      */
-    public function restoreMove($id, $from, $to, $message = '');
+    public function restoreMove($id, $from, $to, $message = '', ?int $nodeID = null, ?int $poolID = null);
 
     /**
      * Accept an allowed preparation result for a source on its serving node.
@@ -114,7 +114,7 @@ interface ArchiveWrites
      *
      * @return void
      */
-    public function restoreFail($id, $message);
+    public function restoreFail($id, $message, ?int $nodeID = null, ?int $poolID = null);
 
     /**
      * The end of the Place: the new image's manifest rows, the image enabled
@@ -130,7 +130,15 @@ interface ArchiveWrites
      *
      * @throws \Throwable when the result is not recorded
      */
-    public function finishPlace($id, $newImageID, $generation, array $files, $checked);
+    public function finishPlace(
+        $id,
+        $newImageID,
+        $generation,
+        array $files,
+        $checked,
+        ?int $nodeID = null,
+        ?int $poolID = null
+    );
 
     /**
      * Fails every open restore whose generation has no archive row. Only the

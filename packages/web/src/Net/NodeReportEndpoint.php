@@ -385,7 +385,12 @@ class NodeReportEndpoint extends FOGBase
         if ('archived' !== $row['iaState'] || false === $running) {
             return NodeReportOps::no('no restore of the generation is running');
         }
-        $writes->brokenArchived($image, $gen);
+        $writes->brokenArchived(
+            $image,
+            $gen,
+            (int)$row['iaNodeID'],
+            null === $row['iaPathID'] ? null : (int)$row['iaPathID']
+        );
         return NodeReportOps::yes(true);
     }
 
@@ -476,7 +481,14 @@ class NodeReportEndpoint extends FOGBase
         if (!in_array($from . '>' . $to, self::MOVES, true)) {
             return NodeReportOps::no('that move is not allowed');
         }
-        $moved = $writes->restoreMove($id, $from, $to, (string)($op['message'] ?? ''));
+        $moved = $writes->restoreMove(
+            $id,
+            $from,
+            $to,
+            (string)($op['message'] ?? ''),
+            (int)$row['iaNodeID'],
+            null === $row['iaPathID'] ? null : (int)$row['iaPathID']
+        );
         // A repeat finds the row in the new state already.
         return NodeReportOps::yes($moved);
     }
@@ -527,7 +539,12 @@ class NodeReportEndpoint extends FOGBase
         if (!in_array($row['irState'], ['queued', 'running', 'placing'], true)) {
             return NodeReportOps::no('the restore is not open');
         }
-        $writes->restoreFail($id, (string)($op['message'] ?? ''));
+        $writes->restoreFail(
+            $id,
+            (string)($op['message'] ?? ''),
+            (int)$row['iaNodeID'],
+            null === $row['iaPathID'] ? null : (int)$row['iaPathID']
+        );
         return NodeReportOps::yes(true);
     }
 
@@ -609,7 +626,15 @@ class NodeReportEndpoint extends FOGBase
         if (false === $gen) {
             return NodeReportOps::no('the new image is gone');
         }
-        $writes->finishPlace($id, (int)$row['irNewImageID'], (int)$gen, $files, $checked);
+        $writes->finishPlace(
+            $id,
+            (int)$row['irNewImageID'],
+            (int)$gen,
+            $files,
+            $checked,
+            (int)$row['iaNodeID'],
+            null === $row['iaPathID'] ? null : (int)$row['iaPathID']
+        );
         return NodeReportOps::yes(true);
     }
 

@@ -552,4 +552,35 @@ $t->check('an old worker and a worker from another pool cannot mark a managed ar
 $t->check('a current report with the recorded pool can mark a managed archive broken',
     true === ownOne('A', $report + ['poolID' => 201])['changed']
     && 'broken' === ownVal($pdo, 'SELECT iaState FROM imageArchive WHERE iaID = 292'));
+
+$ar->execute([293, 10, 293, 1, 'archived']);
+$pdo->exec('UPDATE imageArchive SET iaPathID = 201 WHERE iaID = 293');
+$rs->execute([12, 10, 293, 30, 'placing']);
+$t->check(
+    'legacy and wrong-pool reports cannot publish a managed restore',
+    false === $fin('A', 12, $ing, 'ingest')['ok']
+    && false === $fin('A', 12, $ing, 'ingest', ['poolID' => 202])['ok']
+    && 'placing' === $state(12) && 0 === $enabled(30)
+);
+$pdo->exec('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = 201');
+$t->check(
+    'a disabled archive pool cannot publish a restore',
+    false === $fin('A', 12, $ing, 'ingest', ['poolID' => 201])['ok']
+    && 'placing' === $state(12) && 0 === $enabled(30)
+);
+$pdo->exec('UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = 201');
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (30, 1, 202)');
+$t->check(
+    'restore publication preserves a conflicting explicit placement',
+    false === $fin('A', 12, $ing, 'ingest', ['poolID' => 201])['ok']
+    && 202 === (int)ownVal($pdo, 'SELECT ionPathID FROM imageOnNode WHERE ionImageID = 30 AND ionNodeID = 1')
+    && 'placing' === $state(12) && 0 === $enabled(30)
+);
+$pdo->exec('DELETE FROM imageOnNode WHERE ionImageID = 30 AND ionNodeID = 1');
+$t->check(
+    'restore publication commits the historical pool with the enabled image',
+    true === $fin('A', 12, $ing, 'ingest', ['poolID' => 201])['changed']
+    && 201 === (int)ownVal($pdo, 'SELECT ionPathID FROM imageOnNode WHERE ionImageID = 30 AND ionNodeID = 1')
+    && 'done' === $state(12) && 1 === $enabled(30)
+);
 $t->finish();

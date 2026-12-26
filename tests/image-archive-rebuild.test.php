@@ -893,6 +893,27 @@ $t->check(
     'free space: exactly size + margin is enough: the rebuild completes, got ' . json_encode($res),
     true === $ok && null !== $res && true === $res['ok'] && $g[61] === arbReadTree($restoreDir . '/9202')
 );
+$poolStore = new ImageArchiveStore($root, $serverDir);
+$t->check(
+    'a legacy rebuild result cannot place a managed restore',
+    !$poolStore->place(9202, 'pool_restore_61', 201)
+        && !file_exists($root . '/pool_restore_61')
+);
+$t->check(
+    'a managed rebuild result can only be read on its recorded pool',
+    $poolStore->restore(7, 61, 9205, $expected61, 201)
+        && null === ImageArchiveStore::readRestoreResult($root, $serverDir, 9205)
+        && null === ImageArchiveStore::readRestoreResult($root, $serverDir, 9205, 202)
+        && true === (ImageArchiveStore::readRestoreResult($root, $serverDir, 9205, 201)['ok'] ?? false)
+);
+$t->check(
+    'placement preserves the pool identity alongside the placed file list',
+    $poolStore->place(9205, 'pool_restore_61', 201)
+        && null === ImageArchiveStore::readRestoreResult($root, $serverDir, 9205, 202)
+        && $expected61 === (ImageArchiveStore::readRestoreResult($root, $serverDir, 9205, 201)['placed'] ?? null)
+);
+arbRmTree($root . '/pool_restore_61');
+@unlink($restoreDir . '/9205.result.json');
 list($ok, $res) = $tryRoom(9203, false);
 $t->check(
     'free space: a free space that cannot be read refuses the restore, got ' . json_encode($res),

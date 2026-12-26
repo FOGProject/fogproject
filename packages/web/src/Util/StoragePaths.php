@@ -815,6 +815,11 @@ class StoragePaths extends FOGBase
         }
         if ($checkLocalMount) {
             self::assertFilesystem($path, $uuid);
+            $root = @stat($path);
+            $alias = @stat($ftp);
+            if (!$root || !$alias || $root['dev'] !== $alias['dev'] || $root['ino'] !== $alias['ino']) {
+                throw new \RuntimeException(sprintf(_('Archive storage pool %s is unavailable.'), $name));
+            }
         }
         return ['ftppath' => $ftp, 'poolID' => $ftp === $legacy ? null : $poolID];
     }
