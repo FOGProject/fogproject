@@ -131,6 +131,9 @@ class StoragePaths extends FOGBase
     /** Save the original group members and their selected stores before the image is removed. */
     public static function bindDeleteTargets(int $queueID, int $imageID, int $groupID): void
     {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('File delete targets must be recorded on the main server'));
+        }
         $nodes = self::statement(
             'SELECT ngmID FROM nfsGroupMembers WHERE ngmGroupID = ? ORDER BY ngmID FOR UPDATE',
             [$groupID]
@@ -1307,6 +1310,9 @@ class StoragePaths extends FOGBase
     {
         if (!$nodeIDs) {
             return;
+        }
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Storage node pools must be released on the main server'));
         }
         if (!self::$DB->hasActiveTransaction()) {
             throw new \LogicException('The release of storage pools requires a transaction');
