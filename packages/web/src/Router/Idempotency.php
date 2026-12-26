@@ -29,7 +29,8 @@ use FOG\Webhook\SecretBox;
  *  1. No header: nothing happens. A header that is empty, longer than 255
  *     characters or not printable ASCII answers 400 `idempotency.key_invalid`.
  *  2. The request hash is sha256(METHOD "\n" logical path "\n" raw body), with
- *     "v1\n" or "v2\n" in front on a versioned request.
+ *     "v1\n" or "v2\n" in front on a versioned request. On v2 it also covers
+ *     the token's scope list: see TOKEN SCOPES.
  *  3. INSERT IGNORE one row for (user, key) with a NULL status. If it was
  *     inserted this request owns the key and runs. finish() is called from
  *     Route::sendResponse(), the one place every answer leaves through, and
@@ -52,6 +53,12 @@ use FOG\Webhook\SecretBox;
  * scopes, gets 422. With no key file the request answers 503 before it runs.
  * An answer that cannot be sealed is never stored in clear. v1 is frozen: its
  * routes that answer a secret ignore the header.
+ *
+ * TOKEN SCOPES. On v2 the request hash of every POST covers the token's scope
+ * list. The preview of an engine change names folders and nodes only to a token
+ * with image.delete (#3858), so a narrower token of the same user must not get
+ * the stored answer of a wider one. It gets 422. v1 is frozen, and there the
+ * preview is a GET, which stores nothing.
  *
  * RETENTION. 24 hours. Every insert first deletes up to 500 older rows, so
  * there is no daemon. begin() also treats a row older than 24 hours that the
@@ -209,6 +216,9 @@ class Idempotency extends FOGBase
                 'sha256',
                 $hash . "\n" . RouteAuth::bearerPrincipal() . "\n" . json_encode(TokenScope::boundScopes())
             );
+        } elseif (ApiVersion::isV2()) {
+            // Some answers show more to a wider token: see TOKEN SCOPES above.
+            $hash = hash('sha256', $hash . "\n" . json_encode(TokenScope::boundScopes()));
         }
         self::$_sealed = (bool)$sealed;
         $existing = null;

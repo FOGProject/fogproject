@@ -123,8 +123,8 @@ foreach ($doc['paths'] as $path => $item) {
         if ('PeerExportGroupMembershipPage' === substr((string)($operation['responses']['200']['content']['application/json']['schema']['$ref'] ?? ''), 21)) {
             $needed[] = 'host.view';
         }
-        // Its handler asks for a second permission (#3571).
-        if ('/images/{id}/actions/create-wim-edition' === $path) {
+        // Its handler asks for a second permission (#3571, #3643).
+        if (in_array($path, ['/images/{id}/actions/create-wim-edition', '/images/{id}/actions/retry-engine-change'], true)) {
             $needed[] = 'image.edit';
         }
         $open = [] === array_diff($needed, array_keys($scopes));
@@ -274,7 +274,8 @@ $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'Im
     'AgentEnrollmentConflictHost', 'AgentEnrollmentDecision', 'AgentSeatRemoval', 'AgentTokenIssued', 'BootPinCreate', 'BootPinIssued', 'WebhookIssued',
     'HardwareModelRuleCondition',
     'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported', 'ImageWimEditionCreate', 'ImageWimEditionCreated',
-    'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged']);
+    'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged',
+    'ImageEngineDelete', 'ImageEngineJob', 'ImageEngineJobAnswer', 'ImageEngineCanceled']);
 $wires = array_merge(\FOG\Webhook\Endpoints::WIRE_NAMES, [\FOG\Webhook\Endpoints::TEST_WIRE]);
 foreach ($wires as $wire) {
     $event = 'Event' . V2Name::pascal(str_replace('.', '-', $wire));
@@ -298,7 +299,7 @@ foreach ($schemas as $name => $schema) {
         $ref = (string)substr((string)($property['$ref'] ?? $property['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
         if ('' !== $ref && !isset($schemas[$ref]['enum']) && $ref !== $name . 'Data'
             && $ref !== $name . V2Name::pascal($field)
-            && !in_array($ref, ['ImageVerificationFailures', 'Page', 'PageLinks'], true)
+            && !in_array($ref, ['ImageEngineJob', 'ImageVerificationFailures', 'Page', 'PageLinks'], true)
         ) {
             $wrong[] = "$name.$field is $ref";
         }

@@ -193,6 +193,8 @@ class Route extends FOGBase
         'imagewimimport' => true,
         'imagewimedition' => true,
         'imageenginechange' => true,
+        'imageengineretry' => true,
+        'imageenginecancel' => true,
         'networkleaseimport' => true,
         'webhooktest' => true,
         'webhookredeliver' => true,
@@ -2074,10 +2076,13 @@ class Route extends FOGBase
         self::_registerRoute($r, 'GET', '/image/[i:id]/wim', [__CLASS__, 'imageWim'], 'imagewim');
         self::_registerRoute($r, 'POST', '/image/[i:id]/wim', [__CLASS__, 'imageWimImport'], 'imagewimimport');
         self::_registerRoute($r, 'POST', '/image/[i:id]/wim/editions', [__CLASS__, 'imageWimEdition'], 'imagewimedition');
-        // Change the imaging engine of an image that has no data (#3691): ask
-        // what stops it, or do it.
+        // Change the imaging engine of an image (#3691): ask what stops it,
+        // or do it. For an image with data it is a job (#3643) that a user
+        // can retry or cancel.
         self::_registerRoute($r, 'GET', '/image/[i:id]/engine', [__CLASS__, 'imageEngine'], 'imageengine');
         self::_registerRoute($r, 'POST', '/image/[i:id]/engine', [__CLASS__, 'imageEngineChange'], 'imageenginechange');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/engine/retry', [__CLASS__, 'imageEngineRetry'], 'imageengineretry');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/engine/cancel', [__CLASS__, 'imageEngineCancel'], 'imageenginecancel');
         // The archive tier (#2331, S3). The archived generations of an
         // image: list them, ask for one to be deleted, or ask for one to be
         // restored as a new image. The service does the work. ImageArchive
@@ -3254,6 +3259,36 @@ class Route extends FOGBase
     {
         $body = self::_handle(static function () use ($id) {
             return RouteImages::imageEngineChange($id);
+        });
+        // A job: the change is not done yet.
+        self::printer(
+            $body,
+            isset($body['job']) ? HTTPResponseCodes::HTTP_ACCEPTED : HTTPResponseCodes::HTTP_SUCCESS
+        );
+    }
+    /**
+     * The handler of RouteImages::imageEngineRetry() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imageEngineRetry($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageEngineRetry($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
+    }
+    /**
+     * The handler of RouteImages::imageEngineCancel() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imageEngineCancel($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageEngineCancel($id);
         });
         self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }
