@@ -73,9 +73,15 @@
                     if (type !== 'display') {
                         return data;
                     }
+                    // The plugin works on the web pages, so this is a note
+                    // under the name and never replaces a badge beside it.
+                    // Text, not a tooltip: it holds a command to copy.
+                    var note = row.unapproved
+                        ? '<div class="small text-wrap"><i class="fas fa-user-shield text-warning"></i> ' + esc(row.unapproved) + '</div>'
+                        : '';
                     // Drawn only beside Update selected, whose post it shares.
                     if (row.needsupdate > 0 && updateBtn.length) {
-                        return data + ' <button type="button" class="btn btn-warning btn-sm plugin-update-btn" data-id="'+row.id+'" title="Apply pending database update"><i class="fas fa-triangle-exclamation"></i> Update available</button>';
+                        return data + ' <button type="button" class="btn btn-warning btn-sm plugin-update-btn" data-id="'+row.id+'" title="Apply pending database update"><i class="fas fa-triangle-exclamation"></i> Update available</button>' + note;
                     }
                     // Not a button: there is nothing the admin can do to this
                     // plugin from here. It states why activating it will be
@@ -87,9 +93,9 @@
                         return data + ' <span class="badge text-bg-danger" title="The plugin directory is gone. It cannot be activated. Use Forget to remove the row."><i class="fas fa-link-slash"></i> Missing</span>';
                     }
                     if (row.incompatible) {
-                        return data + ' <span class="badge text-bg-danger" title="'+$('<div/>').text(row.incompatible).html()+'"><i class="fas fa-ban"></i> Incompatible</span>';
+                        return data + ' <span class="badge text-bg-danger" title="'+$('<div/>').text(row.incompatible).html()+'"><i class="fas fa-ban"></i> Incompatible</span>' + note;
                     }
-                    return data;
+                    return data + note;
                 },
                 responsivePriority: -1,
                 targets: 0

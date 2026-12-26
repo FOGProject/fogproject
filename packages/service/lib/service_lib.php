@@ -14,6 +14,7 @@
 use FOG\Base\FOGCore;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
+use FOG\Items\Plugin;
 use FOG\Util\ServiceLog;
 
 /**
@@ -117,6 +118,12 @@ if ('' !== $service_log_refused) {
         $service_name_tag . ': ' . $service_log_refused . ' is not used. It is a link, or its folder'
         . ' does not belong to root. The log is ' . $service_log_shown . '.'
     );
+}
+// A service of root loads an external plugin only from the copy that root
+// approved (#3928). Which ones it does not load is said here, once for each
+// start, and in the log that was chosen above.
+foreach (Plugin::approvalNotices() as $service_notice) {
+    error_log($service_name_tag . ': ' . $service_notice);
 }
 // PHP's own log line carries no pid and no service name, and all eight
 // daemons share servicemaster.log -- so a fatal additionally gets an

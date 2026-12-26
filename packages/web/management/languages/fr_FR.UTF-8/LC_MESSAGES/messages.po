@@ -9285,6 +9285,14 @@ msgstr "Il fonctionnera en fonction des champs dont la zone a généralement bes
 msgid "Item %s: %s"
 msgstr ""
 
+#, php-format
+msgid "Its hooks do not run in the FOG services that run as root, because its folder is a symbolic link. Move the plugin to %1$s, run this as root on the server, then restart the FOG services: %2$s"
+msgstr ""
+
+#, php-format
+msgid "Its hooks do not run in the FOG services that run as root. To approve this version, run this as root on the server, then restart the FOG services: %s"
+msgstr ""
+
 msgid "Its links to FOG accounts are deleted too. The people whose account it created cannot sign in any more. The same provider, added again, does not get the accounts back."
 msgstr ""
 
@@ -11908,6 +11916,10 @@ msgstr ""
 #, fuzzy
 msgid "Not listening"
 msgstr "Synchronisation inactive"
+
+#, fuzzy
+msgid "Not loading an incompatible plugin"
+msgstr "Désactivation d'un plugin incompatible"
 
 msgid "Not managed by FOG"
 msgstr ""

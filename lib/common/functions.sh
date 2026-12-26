@@ -4473,6 +4473,80 @@ installFOGServices() {
     # web tier only reads here unless uploads have been enabled. See the GH-964
     # note above for why /opt/fog's inherited usr_t is not left alone.
     setSELinuxContext "$fogprogramdir/plugins" "$plugincontext"
+    _installPluginApproval
+}
+# The folder of the external plugins that root approved, and the command that
+# fills it (#3928). The services that run as root load an external plugin only
+# from there, because $fogprogramdir/plugins can belong to the web server user.
+#
+# The installer approves nothing: it cannot tell a plugin that an admin copied
+# from one that somebody planted. _reportUnapprovedPlugins names them.
+#
+# A folder that is already there stays as it is. With a wrong owner or mode the
+# services refuse it, and the command says why. A chown here would make the
+# copies that another user put in it look approved.
+_installPluginApproval() {
+    dots "Creating FOG approved plugin directory"
+    if [[ ! -e $fogprogramdir/plugins-approved && ! -L $fogprogramdir/plugins-approved ]]; then
+        install -d -o root -g root -m 0755 "$fogprogramdir/plugins-approved" >>$error_log 2>&1
+    fi
+    [[ -d $fogprogramdir/plugins-approved ]]
+    errorStat $?
+    dots "Installing plugin approval command"
+    mkdir -p "$fogprogramdir/bin" >>$error_log 2>&1
+    _installScript 0755 fog-plugin-approve.sh "$fogprogramdir/bin/fog-plugin-approve.sh"
+    errorStat $?
+    # A storage node has no last report (_reportNetbootProto), so it says this
+    # as soon as the command is there.
+    [[ ${FOG_install_type} == [Ss] ]] && _reportUnapprovedPlugins
+    return 0
+}
+# Names each installed external plugin that the services of root do not load,
+# with the command that approves it (#3928). It says nothing on a server with
+# none, and it never stops the install.
+#
+# The command reads a folder that the web server user may own, so it gets a
+# time limit. With no full list, the report says how to get one.
+_reportUnapprovedPlugins() {
+    local command="$fogprogramdir/bin/fog-plugin-approve.sh"
+    local name state installed db list partial="" found=""
+    local -a pluginsdbs=("${DB_name}")
+    [[ -x $command ]] || return 0
+    # A storage node reads the views in ${DB_name}_node, and ${DB_name} only
+    # while the main server has not built them (ADR 0063).
+    [[ ${FOG_install_type} == [Ss] ]] && pluginsdbs=("${DB_name}_node" "${DB_name}")
+    for db in "${pluginsdbs[@]}"; do
+        # With no client, bash would take --password for the command, and log it.
+        installed=$([[ -n $sqlclient ]] \
+            && $sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
+                --execute="SELECT LOWER(pName) FROM plugins WHERE pInstalled='1'" \
+                "$db" 2>>$error_log) && break
+        # No answer: name every plugin that is not approved, not none of them.
+        installed="*"
+    done
+    list=$(FOG_program_dir="$fogprogramdir" timeout 300 "$command" list 2>>$error_log) || partial=1
+    while read -r name _ state; do
+        [[ $state == "not approved"* ]] || continue
+        # A plugin that ships with FOG wins over one of the same name.
+        [[ -d $webdirdest/lib/plugins/$name && ! -L $webdirdest/lib/plugins/$name ]] && continue
+        [[ $installed == "*" ]] || grep -qxF -- "$name" <<< "$installed" || continue
+        if [[ -z $found ]]; then
+            echo
+            echo " * The FOG services that run as root do not load these plugins, because"
+            echo "   root has not approved them. The web pages use them as before."
+            echo "   Approve a plugin only if you trust its code. Run as root:"
+            found=1
+        fi
+        echo "     $command approve $name"
+    done <<< "$list"
+    if [[ -n $partial ]]; then
+        echo
+        echo " * Not every external plugin could be checked. To see which ones root has"
+        echo "   approved, run as root: $command list"
+        found=1
+    fi
+    [[ -n $found ]] && echo
+    return 0
 }
 configureUDPCast() {
     dots "Setting up UDPCast"
@@ -15093,6 +15167,9 @@ _resolveNetbootProto() {
 # that runs from configureDefaultiPXEfile() in the middle of writing a file and
 # has no business owning several lines of output.
 _reportNetbootProto() {
+    # The install of a main server ends with this report, so the reminder is
+    # said here (#3928). _installPluginApproval says it on a storage node.
+    _reportUnapprovedPlugins
     local leaf
     if [[ ${BOOT_url_proto} == https ]]; then
         # The leaf the vhost serves, else FOG's canonical path -- the same
