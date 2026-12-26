@@ -3039,6 +3039,15 @@ abstract class FOGPage extends FOGBase
                         $actionbox .= $mass['button'];
                         $modals .= $mass['modal'];
                     }
+                    // Enable, Disable, Replicate on and Replicate off
+                    // (#3843): the same seam and the same side.
+                    if (method_exists($this, 'itemSwitchActions')
+                        && $may('itemswitch')
+                    ) {
+                        $switch = $this->itemSwitchActions();
+                        $actionbox .= $switch['button'];
+                        $modals .= $switch['modal'];
+                    }
                     // Set hardware model (#3205): the same seam. It acts on
                     // the ticked rows, so it sits left beside Mass edit.
                     if (method_exists($this, 'hardwareModelActions')) {

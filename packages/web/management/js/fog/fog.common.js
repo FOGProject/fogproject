@@ -5087,6 +5087,68 @@ $.registerPeerOriginConfirmation = function(table) {
   });
   refresh();
 };
+// $.itemSwitch(btn, ids, done) - one click on a button of
+// FOGPageRender::itemSwitchButtons(): set Enabled or Replicate of the items.
+//
+// A button with a question (data-confirm) asks it first. The post goes to the
+// page that shows the items. done() runs after each answer, also after a
+// refusal: some of the items can have changed.
+$.itemSwitch = function(btn, ids, done) {
+  function send() {
+    btn.prop('disabled', true);
+    // The items first. PHP drops the fields over max_input_vars, and a request
+    // that lost its last fields is refused, so no item is left out in silence.
+    $.apiCall('post', '../management/index.php?node=' + Common.node + '&sub=itemswitch', {
+      items: ids,
+      field: btn.attr('data-field'),
+      value: btn.attr('data-value')
+    }, function() {
+      btn.prop('disabled', false);
+      done();
+    });
+  }
+  if (!btn.attr('data-confirm')) {
+    send();
+    return;
+  }
+  bootbox.confirm(btn.attr('data-confirm'), function(ok) {
+    if (ok) {
+      send();
+    }
+  });
+};
+// $.registerItemSwitch(table) - the item switch buttons of a list. They are
+// off while no row is selected.
+$.registerItemSwitch = function(table) {
+  var buttons = $('.btn-actionbox .item-switch');
+  if (!buttons.length) {
+    return;
+  }
+  function refresh() {
+    buttons.prop('disabled', !$.getSelectedIds(table).length);
+  }
+  table.on('select.dt deselect.dt draw.dt', refresh);
+  buttons.on('click', function(e) {
+    e.preventDefault();
+    $.itemSwitch($(this), $.getSelectedIds(table), function() {
+      table.draw(false);
+      refresh();
+    });
+  });
+  refresh();
+};
+// $.itemSwitchState(prefix, d, i18n) - the two settings of an Overview pane,
+// from its getOverview(): the text of each one, and the one button that
+// changes it.
+$.itemSwitchState = function(prefix, d, i18n) {
+  var current = {isEnabled: d.enabled ? '1' : '0', toReplicate: d.replicate ? '1' : '0'};
+  $(prefix + '-enabled').text(d.enabled ? i18n.enabledOn : i18n.enabledOff);
+  $(prefix + '-replicate').text(d.replicate ? i18n.replicateOn : i18n.replicateOff);
+  $(prefix + '-card .item-switch').each(function() {
+    var btn = $(this);
+    btn.toggleClass('d-none', btn.attr('data-value') === current[btn.attr('data-field')]);
+  });
+};
 // $.registerMassEdit(opts) - wire a button to the host mass edit modal.
 //
 // Shared by the host list (the ticked rows) and the group page (the group's

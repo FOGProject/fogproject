@@ -1432,6 +1432,25 @@ class SyncPathManagement extends FOGPage
     }
 
     /**
+     * Dispatch anchor for sub=itemswitch. A GET never does the work.
+     *
+     * @return void
+     */
+    public function itemswitch()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Sets Enabled or Replicate of the posted sync items. See
+     * FOGPagePost::postItemSwitch().
+     *
+     * @return void
+     */
+    public function itemswitchPost()
+    {
+        $this->postItemSwitch();
+    }
+    /**
      * Sends one item's per-node state as JSON, for the 10 minute poll.
      *
      * The get prefix maps to the view permission in Authorization.
