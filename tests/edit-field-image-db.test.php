@@ -61,6 +61,7 @@ const EFI_KEY = [
     'toReplicate' => 'toReplicate',
     'allowRemotePull' => 'allowRemotePull',
     'cleanBootEntries' => 'cleanBootEntries',
+    'wimFastStartupOff' => 'wimFastStartupOff',
     'archiveKeep' => 'archiveKeep',
 ];
 // The opt-outs: input name => the columns a change may write. The delete
@@ -342,9 +343,11 @@ $t->check(
 );
 
 // The recovery partition box (#3578) and the Fast Startup box (#3790), on and
-// off. A clear box posts nothing, and a post for a Partclone image, whose form
-// has no box, never stores it.
+// off. A clear box posts nothing. Both engines have the Fast Startup box
+// (#4014). The form of a Partclone image has no recovery partition box, and a
+// post for it never stores one.
 $wimBox = static function (string $field, string $column, string $engine, int $from, bool $on, string $stored) use ($pdo, $t): void {
+    $shown = 'wim' === $engine || 'wimFastStartupOff' === $field;
     efiSeed($pdo, true);
     $pdo->exec("UPDATE `images` SET `imageEngine` = '$engine', `$column` = $from WHERE `imageID` = 1");
     $before = efdRow($pdo, 'images', 'imageID');
@@ -361,9 +364,9 @@ $wimBox = static function (string $field, string $column, string $engine, int $f
         }
     }
     $t->check(
-        "a $engine image with $column $from: the box " . ('wim' === $engine ? 'shows it' : 'is not on the form')
+        "a $engine image with $column $from: the box " . ($shown ? 'shows it' : 'is not on the form')
         . ', got ' . json_encode($boxes),
-        ('wim' === $engine ? [[$field, 1 === $from]] : []) === $boxes
+        ($shown ? [[$field, 1 === $from]] : []) === $boxes
     );
     $post = efdDefaults($rows);
     unset($post[$field]);
@@ -382,9 +385,11 @@ $wimBox = static function (string $field, string $column, string $engine, int $f
 foreach (['wimRecovery' => 'imageWimRecovery', 'wimFastStartupOff' => 'imageWimFastStartupOff'] as $field => $column) {
     $wimBox($field, $column, 'wim', 0, true, '1');
     $wimBox($field, $column, 'wim', 1, false, '0');
-    $wimBox($field, $column, 'partclone', 0, true, '0');
-    $wimBox($field, $column, 'partclone', 1, false, '1');
 }
+$wimBox('wimRecovery', 'imageWimRecovery', 'partclone', 0, true, '0');
+$wimBox('wimRecovery', 'imageWimRecovery', 'partclone', 1, false, '1');
+$wimBox('wimFastStartupOff', 'imageWimFastStartupOff', 'partclone', 0, true, '1');
+$wimBox('wimFastStartupOff', 'imageWimFastStartupOff', 'partclone', 1, false, '0');
 
 // A missing required field is a 400 that names the field, and nothing is
 // written (#3495). The general tab first, then the create page. A name or a

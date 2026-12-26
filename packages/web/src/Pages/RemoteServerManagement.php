@@ -1677,9 +1677,13 @@ class RemoteServerManagement extends FOGPage
                     // The recovery partition option (#3578) and the Fast
                     // Startup option (#3790) are copied here only. What a
                     // deploy does is a choice of the server that deploys, so
-                    // no later pull changes them.
-                    foreach (['wimRecovery', 'wimFastStartupOff'] as $key) {
-                        if (ImagingEngine::WIM === $Image->get('engine') && 1 === (int)($definition[$key] ?? 0)) {
+                    // no later pull changes them. Only a WIM image has a
+                    // recovery partition; both engines have the other (#4014).
+                    $options = ImagingEngine::WIM === $Image->get('engine')
+                        ? ['wimRecovery', 'wimFastStartupOff']
+                        : ['wimFastStartupOff'];
+                    foreach ($options as $key) {
+                        if (1 === (int)($definition[$key] ?? 0)) {
                             $Image->set($key, 1);
                         }
                     }

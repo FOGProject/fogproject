@@ -824,7 +824,8 @@ foreach ([
     $want = [
         'imageEngine' => $to, 'imageDataState' => '1', 'imageGeneration' => '5', 'imageFormat' => $format, 'imageCompress' => $compress,
         'imageCleanBootEntries' => '0', 'imageWimCompress' => 'max', 'imageWimRecovery' => '0', 'imageWimIndex' => '1',
-        'imageWimFastStartupOff' => '0', 'imageWimAppliedBytes' => '0', 'imageSize' => '', 'imageServerSize' => '0', 'imageArchID' => null, 'imageSectorSize' => null,
+        // Both engines use the Fast Startup option, so it keeps its 1 (#4014).
+        'imageWimFastStartupOff' => '1', 'imageWimAppliedBytes' => '0', 'imageSize' => '', 'imageServerSize' => '0', 'imageArchID' => null, 'imageSectorSize' => null,
         'imageCaptureSettings' => null,
     ];
     $strings = static function (array $row): array {

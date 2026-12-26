@@ -150,9 +150,8 @@ class ImageManagement extends FOGPage
      *
      * A WIM image (#3029) has no image type, partition, Image Manager or
      * compression. FOS never deploys it, so it has no boot entry cleanup
-     * (#3567). WIM Compression (#3384), the recovery partition option (#3578)
-     * and the Fast Startup option (#3790) are only for a WIM image. A hidden
-     * field still posts its value.
+     * (#3567). WIM Compression (#3384) and the recovery partition option
+     * (#3578) are only for a WIM image. A hidden field still posts its value.
      *
      * @param string $engine ImagingEngine::PARTCLONE or ImagingEngine::WIM
      *
@@ -290,7 +289,8 @@ class ImageManagement extends FOGPage
     }
     /**
      * The label and tooltip of the wimFastStartupOff checkbox, the same on the
-     * add and edit forms (#3790).
+     * add and edit forms (#3790). Both engines have it (#4014). The field name
+     * keeps "wim" because the API has it.
      *
      * @param string $labelClass the label class of the form
      *
@@ -308,8 +308,10 @@ class ImageManagement extends FOGPage
                 'image-wim-fast-startup-off-info',
                 _(
                     'The deploy turns off Fast Startup in the deployed Windows,'
-                    . ' so a shutdown there is a full shutdown. A capture does'
-                    . ' not change the source computer.'
+                    . ' so a shutdown there is a full shutdown. This affects'
+                    . ' Windows images only. It changes the deployed computer,'
+                    . ' not the image and not the source computer. A Partclone'
+                    . ' deploy needs a FOS that knows this option.'
                 )
             )
         );
@@ -582,13 +584,7 @@ class ImageManagement extends FOGPage
                 'wimFastStartupOff',
                 '',
                 'checkbox',
-                'wimFastStartupOff',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                self::_forEngine(ImagingEngine::WIM)
+                'wimFastStartupOff'
             ),
             self::makeLabel(
                 $labelClass,
@@ -1003,8 +999,8 @@ class ImageManagement extends FOGPage
         $labelClass = 'col-sm-3 col-form-label';
 
         // A save cannot change the engine, and a change of it (changeengine())
-        // loads the page again. So only a WIM image gets these rows (#3384,
-        // #3578, #3790).
+        // loads the page again. So only a WIM image gets the WIM Compression
+        // and recovery partition rows (#3384, #3578).
         $engine = $this->obj->get('engine') ?: ImagingEngine::PARTCLONE;
         // The card of a change that runs has its own buttons (#3643).
         $engineJob = $this->_engineJob();
@@ -1037,26 +1033,11 @@ class ImageManagement extends FOGPage
                 . self::fogField('wimRecovery')
                 . self::_forEngine(ImagingEngine::WIM)
             );
-            $wimfaststartupoff = (
-                isset($_POST['wimFastStartupOff']) ? 'checked' :
-                ($this->obj->get('wimFastStartupOff') ? 'checked' : '')
-            );
-            $wimFields[self::_wimFastStartupOffLabel($labelClass)] = self::makeInput(
-                'imagewimfaststartupoff-input',
-                'wimFastStartupOff',
-                '',
-                'checkbox',
-                'wimFastStartupOff',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                $wimfaststartupoff
-                . self::fogField('wimFastStartupOff')
-                . self::_forEngine(ImagingEngine::WIM)
-            );
         }
+        $wimfaststartupoff = (
+            isset($_POST['wimFastStartupOff']) ? 'checked' :
+            ($this->obj->get('wimFastStartupOff') ? 'checked' : '')
+        );
 
         $fields = [
             // Input/Textarea elements
@@ -1198,6 +1179,20 @@ class ImageManagement extends FOGPage
                     : ''
                 )
         ] + $wimFields + [
+            self::_wimFastStartupOffLabel($labelClass) => self::makeInput(
+                'imagewimfaststartupoff-input',
+                'wimFastStartupOff',
+                '',
+                'checkbox',
+                'wimFastStartupOff',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $wimfaststartupoff
+                . self::fogField('wimFastStartupOff')
+            ),
             self::makeLabel(
                 $labelClass,
                 'imagemanage',
@@ -1602,7 +1597,7 @@ class ImageManagement extends FOGPage
                 _('Do not copy files into the folder of this image while the change runs. FOG can delete them.'),
                 _('FOG deletes archived generations on a disabled storage node when that node is enabled again.')
             ],
-            'reset' => _('FOG resets the image manager, the compression, the WIM options, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now.'),
+            'reset' => _('FOG resets the image manager, the compression, the WIM compression, the recovery partition option, the boot entry cleanup, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now.'),
             'unsaved' => _('Unsaved changes on this page are lost.'),
             'schedules' => _('These schedules cannot run with the new engine. They stay, and FOG refuses them:'),
             'notChecked' => _('Not checked, because they are disabled: %s. Old files can still be there. Delete them before you enable the node again.'),
@@ -1784,10 +1779,9 @@ class ImageManagement extends FOGPage
             $this->obj->set('wimCompress', filter_input(INPUT_POST, 'wimCompress'));
         }
         // A clear box posts nothing, so the engine says whether the form had
-        // it (#3578, #3790).
+        // it (#3578).
         if (ImagingEngine::WIM === $this->obj->get('engine')) {
             $this->obj->set('wimRecovery', (int)isset($_POST['wimRecovery']));
-            $this->obj->set('wimFastStartupOff', (int)isset($_POST['wimFastStartupOff']));
         }
         $this->obj
             ->set('name', $image)
@@ -1804,7 +1798,8 @@ class ImageManagement extends FOGPage
             ->set('isEnabled', $isEnabled)
             ->set('toReplicate', $toReplicate)
             ->set('allowRemotePull', $allowRemotePull)
-            ->set('cleanBootEntries', $cleanBootEntries);
+            ->set('cleanBootEntries', $cleanBootEntries)
+            ->set('wimFastStartupOff', (int)isset($_POST['wimFastStartupOff']));
     }
     /**
      * Display image storage groups.

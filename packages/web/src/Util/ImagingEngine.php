@@ -164,7 +164,8 @@ final class ImagingEngine
 
     /**
      * Validate an explicitly supplied Fast Startup option (#3790), as
-     * assertWimRecovery() does.
+     * assertWimRecovery() does. Both engines use it (#4014). The name keeps
+     * "wim" because the API field has it.
      *
      * @param mixed $value The supplied value
      *
