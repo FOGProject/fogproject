@@ -1843,6 +1843,8 @@ while [[ -z $blGo ]]; do
             # changed. Both the normal and the storage-node branch below run
             # configureTFTPandPXE, so this one call covers both.
             checkIpxeBuildTools
+            # #3929: the same, for the folder of the code that root runs.
+            checkRootCodeParent
             echo
             echo " * Configuring services"
             echo
@@ -1887,6 +1889,10 @@ while [[ -z $blGo ]]; do
                     # never loads there and the task is pointed back at the
                     # image's primary group (forum 18301).
                     downloadplugins
+                    # #3929: after the plugins, which are part of the copy, and
+                    # before anything changes: a failure here stops the run
+                    # with the old code still in place and running.
+                    buildRootCode
                     # A running service keeps the code it started with, and
                     # startInitScript leaves a running service alone. A full
                     # server stops them in configureMySql; a node has no such
@@ -1924,6 +1930,8 @@ while [[ -z $blGo ]]; do
                     _hardenPkiPermissions
                     configureUDPCast
                     installInitScript
+                    # Beside the services that load it (#3929).
+                    installRootCode
                     installFOGServices
                     configureFOGService
                     configureNFS
@@ -2038,6 +2046,9 @@ while [[ -z $blGo ]]; do
                     # packages/web into the web root. The plugins are fetched
                     # into that package, so they have to be there first.
                     downloadplugins
+                    # #3929: the same two steps as on a node, for the same
+                    # reasons. Here configureMySql stopped the services.
+                    buildRootCode
                     configureHttpd
                     # Straight after configureHttpd, not beside
                     # configureFOGService. The daemons require the web root's
@@ -2047,6 +2058,9 @@ while [[ -z $blGo ]]; do
                     # new web root under old daemon code, and every daemon then
                     # died at startup on a class the new tree no longer
                     # provides (a bare FOGCore after ADR 0013's aliases went).
+                    # The daemons of root have that code in a folder of their
+                    # own, so it goes in at the same point.
+                    installRootCode
                     installFOGServices
                     # GH-1580: straight after the rm -rf/rebuild that removed
                     # them. Unlike restorePreservedCustomizations, this has no

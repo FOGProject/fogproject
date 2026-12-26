@@ -478,6 +478,7 @@ the keys.
 | `bin/restorekernel.sh` | root | Same order — `.fogsettings` records `WEB_docroot`/`WEB_root` but **not** `webdirdest`, which `config.sh` derives as `"${WEB_docroot}fog/"`. Sourcing only `.fogsettings` leaves `$webdirdest` empty |
 | `bin/fog-plugin-uploads.sh` | root | Guards on `[[ -r ]]` |
 | `bin/fog-plugin-approve.sh` | root | Guards on `[[ -r ]]`. Reads only the program folder |
+| `bin/fog-service-code.sh` | root | Same order as `bin/restorekernel.sh`. Writes `DB_*` and `SVC_*` into the `config.class.php` of `/opt/fog/lib/web` ([ADR 0069](adr/0069-the-services-of-root-run-a-copy-of-the-code.md)) |
 | `utils/FOGBackup/FOGBackup.sh` | root | Reads `DB_*` and `STORAGE_image_share_path` |
 | `utils/reporting/report.sh` | root | Reads `DB_*`, `WEB_docroot`, `WEB_root` |
 | `Route::whoami()` | web user | Reads `.fogsettings.pub`. **The only non-root reader of `.fogsettings` data** |

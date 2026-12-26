@@ -1472,9 +1472,24 @@ then, a service has the old code in memory and can load a new file beside it.
 - **If you delete the folder of a plugin by hand**, the services keep the
   approved copy and say so in their log. Run `remove <name>` too.
 - `fog-plugin-uploads.sh disable` approves nothing.
-- **This protects the plugin folder, not the web folder.** The web server user
-  owns the web folder, and the services load the plugins that ship with FOG
-  from there.
+- **The services that run as root do not run code from the web folder.** They
+  load FOG, and the plugins that ship with it, from the copy in
+  `/opt/fog/lib/web`, which the installer builds
+  ([ADR 0069](adr/0069-the-services-of-root-run-a-copy-of-the-code.md)). So a
+  plugin of your own in `lib/plugins` of the web folder works on the web pages
+  only, like a link there. Those services name it in their log when they start.
+  The Plugins page does not.
+
+When you develop FOG itself or a plugin that ships with it, those services see a
+change in `packages/web` only after you build their copy again:
+
+```
+sudo bin/fog-service-code.sh            # from this checkout
+sudo bin/fog-service-code.sh <source>   # from another checkout
+```
+
+It takes the passwords from `.fogsettings`, and restarts the FOG services that
+run.
 
 A plugin that is installed and not approved says so on the Plugins page, in the
 log of each service that runs as root when it starts, and in the output of the

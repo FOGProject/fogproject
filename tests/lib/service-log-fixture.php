@@ -35,6 +35,30 @@ function slfSettings($db, array &$settings)
 }
 
 /**
+ * Makes a copy of service_lib.php that also starts for root on fake code in a
+ * scratch folder. Root refuses such a folder (#3929), and that check has a test
+ * of its own: tests/root-service-code.test.sh.
+ *
+ * @param string $dir where the copy goes
+ *
+ * @return string the path of the copy
+ */
+function slfLibrary($dir)
+{
+    $code = str_replace(
+        '= Service_root_code_fault(WEBROOT);',
+        "= '';",
+        (string)file_get_contents(dirname(__DIR__, 2) . '/packages/service/lib/service_lib.php'),
+        $checks
+    );
+    if (1 !== $checks) {
+        throw new \RuntimeException('service_lib.php does not check its code folder once');
+    }
+    file_put_contents($dir . '/service_lib.php', $code);
+    return $dir . '/service_lib.php';
+}
+
+/**
  * Runs a daemon that loads service_lib.php and writes one line by each of its
  * two ways: Service_Log_message() and error_log().
  *
@@ -68,7 +92,7 @@ function slfMaster($dir, $name, $target = '')
         $dir . '/daemon.php',
         '<?php define("WEBROOT", ' . var_export($dir, true) . '); define("DS", "/");'
         . ' define("FOG_LOG_DIR", ' . var_export($dir . '/log', true) . ');'
-        . ' require ' . var_export($root . '/packages/service/lib/service_lib.php', true) . ';'
+        . ' require ' . var_export(slfLibrary($dir), true) . ';'
         . ' if ("" !== $argv[2]) { @unlink($service_logpath); symlink($argv[2], $service_logpath); }'
         . ' Service_Log_message($service_logpath, "Test", "the message"); error_log("the error");'
     );

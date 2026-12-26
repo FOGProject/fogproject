@@ -153,14 +153,14 @@ namespace {
     }
     copy($root . '/packages/web/commons/init.php', $tmp . '/code/commons/init.php');
 
-    // fogpaths.php, from the lines of the installer that write it.
+    // fogpaths.php, from the function of the installer that writes it.
     $written = preg_match(
-        '#^    echo "<\?php\n(?:(?!    echo ).*\n)*?.*> "\$\{webdirdest\}/commons/fogpaths\.php"$#m',
+        '#^writeFogPaths\(\) \{\n.*?\n\}$#ms',
         (string)file_get_contents($root . '/lib/common/functions.sh'),
         $block
     );
     if (1 !== $written) {
-        fwrite(STDERR, "FAIL: the installer block that writes fogpaths.php was not found\n");
+        fwrite(STDERR, "FAIL: the installer function that writes fogpaths.php was not found\n");
         exit(1);
     }
     file_put_contents(
@@ -171,6 +171,7 @@ namespace {
         // document root itself holds "fog".
         . 'webdirdest=' . escapeshellarg($tmp . '/web//') . "\n"
         . $block[0] . "\n"
+        . 'writeFogPaths "${webdirdest}/commons/fogpaths.php"' . "\n"
     );
     exec('bash ' . escapeshellarg($tmp . '/write.sh') . ' 2>&1', $said, $status);
     $eq('the installer block runs', [0, []], [$status, $said]);
