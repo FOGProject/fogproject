@@ -412,9 +412,8 @@ $fog-run-end: '#{$fog-run-member}.float-end:not(#{$fog-hidden})';
 
 // Two solid buttons of one color that touch read as one wide button. When a
 // run holds two or more grays (or two or more reds), each is drawn as an
-// outline: the colored edge separates them, as it does for the host list's
-// Deploy, Capture and Multi-Cast. A split button's toggle is the same button,
-// so it does not count. The text is the body color, because gray text on the
+// outline: the colored edge separates them. A split button's toggle is the same
+// button, so it does not count. The text is the body color, because gray text on the
 // dark card is too faint.
 @mixin fog-run-outline($name, $text) {
   $same: '.btn-#{$name}:not(.dropdown-toggle-split, #{$fog-hidden})';

@@ -821,6 +821,13 @@ and it skips hidden buttons. So put no `ms-*` or `me-*` on such a button
 are drawn as outlines by the same rule: keep `btn-secondary` and `btn-danger`
 in the markup.
 
+**A list groups related actions under one button.** `FOGPage::makeActionGroup()`
+takes the actions that the user may use: the first is the button, the rest are its
+menu. On the left: Delete selected alone, then Edit (what changes the ticked rows).
+On the right: Deploy (the tasks) beside Add. Do not add one more button beside them.
+Draw the row with `FOGPage::actionBox()`, which adds the "Select one or more rows
+first" hint; an action that needs another selection carries its own `data-hint`.
+
 Watch the emission order, and check what the *container* is first — **floats do
 nothing inside a flex container**, and most of the containers here are flex:
 - Bare `float-end` siblings in a **block** container — **first emitted lands
