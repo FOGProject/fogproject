@@ -174,6 +174,7 @@ $mainFiles += [
     $web . 'src/Base/FOGPage.php' => 'the web UI',
     $web . 'src/Base/FOGPageRender.php' => 'the web UI',
     $web . 'src/Base/Page.php' => 'the web UI',
+    $web . 'src/Util/Notices.php' => 'the web UI',
     $web . 'src/Items/User.php' => 'the web UI',
     $web . 'src/Items/APIToken.php' => 'the REST API',
     $web . 'src/Items/OAuthClient.php' => 'the REST API',
