@@ -49,7 +49,6 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareCompliance;
 use FOG\Util\FirmwareHold;
 use FOG\Util\FirmwareObservation;
-use FOG\Util\ImageGenerations;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
 use FOG\Util\StoragePaths;
@@ -2364,15 +2363,23 @@ class TaskQueue extends TaskingElement
                 ? _('The upload is kept in the capture folder. Nothing was moved or deleted.')
                 /* translators: %s is a folder */
                 : sprintf(_('The upload is kept in %s. Nothing was moved or deleted.'), $this->_uploadFolder($root));
-            throw new \Exception($why . ' ' . $kept, 0, $e);
+            // Not every reason ends with a period. U+3002 is the one of a
+            // Japanese or Chinese text.
+            $stop = preg_match('/[.\x{3002}]$/Du', $why) ? ' ' : '. ';
+            throw new \Exception($why . $stop . $kept, 0, $e);
         }
     }
 
     /**
      * Recheck the store of a capture while the landing lock is held. The
      * caller read the image after it got the lock, for a capture with no pin.
+     *
+     * The keep number of the image can change while the capture runs, so the
+     * node is asked again whether it can archive on a pool (#4001).
+     *
+     * @param bool $isConnected Is the SSH session to the node open?
      */
-    private function _checkCapturePool(): ?array
+    private function _checkCapturePool(bool $isConnected = false): ?array
     {
         $pin = (int)$this->Task->get('capturePathID');
         if (!$pin) {
@@ -2396,12 +2403,25 @@ class TaskQueue extends TaskingElement
             || $pool['path'] !== $this->StorageNode->get('path')
             || $pool['ftppath'] !== $this->StorageNode->get('ftppath')
             || $pin !== $placed
-            || ImageGenerations::keepFor($this->Image) > 0
         ) {
             throw new \RuntimeException(sprintf(
-                _('The capture placement or archive policy changed. The upload remains in %s and Current was not moved.'),
+                _('The capture placement changed. The upload remains in %s and Current was not moved.'),
                 $this->_uploadFolder($pool['ftppath'])
             ));
+        }
+        if (StoragePaths::needsPoolArchive($this->Image, $this->StorageNode)) {
+            $this->_askStore(function () use ($isConnected): void {
+                try {
+                    if (!$isConnected) {
+                        $this->_connectNode();
+                    }
+                    StoragePaths::assertPoolArchive($this->StorageNode, self::$FOGSSH);
+                } finally {
+                    if (!$isConnected) {
+                        self::$FOGSSH->disconnect();
+                    }
+                }
+            });
         }
         return $pool;
     }
@@ -2528,7 +2548,7 @@ class TaskQueue extends TaskingElement
         // Check before touching either the destination or its recovery copy.
         try {
             if ((int)$this->Task->get('capturePathID') > 0) {
-                $pool = $this->_checkCapturePool();
+                $pool = $this->_checkCapturePool(true);
                 if (!$pool || !self::$FOGSSH->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
                     throw new \RuntimeException(sprintf(
                         _('The capture pool mount or its SFTP alias is unavailable. The upload remains in %s.'),
