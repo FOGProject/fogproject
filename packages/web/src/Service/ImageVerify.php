@@ -1771,7 +1771,11 @@ class ImageVerify extends FOGService
         if ((int)$image->get('id') < 1 || 'archived' !== $source['iaState']) {
             throw new \RuntimeException(_('The archived deployment storage is unavailable'));
         }
-        $root = StoragePaths::resolve($image, new StorageNode((int)$source['iaNodeID']));
+        $root = StoragePaths::archiveStore(
+            (int)$source['iaNodeID'],
+            isset($source['iaPathID']) ? (int)$source['iaPathID'] : null,
+            true
+        );
         $local = realpath($root['path']);
         if ($root['path'] !== $source['idsRoot'] || false === $local || $local !== realpath($root['ftppath'])) {
             throw new \RuntimeException(_('The archived deployment storage is unavailable'));

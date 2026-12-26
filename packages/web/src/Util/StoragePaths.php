@@ -778,7 +778,7 @@ class StoragePaths extends FOGBase
      * Only work that already started may use a disabled pool: a deletion, or
      * a pending archive that settles.
      *
-     * @return array{ftppath: string, poolID: ?int}
+     * @return array{path: string, ftppath: string, poolID: ?int}
      */
     public static function archiveStore(
         int $nodeID,
@@ -787,7 +787,7 @@ class StoragePaths extends FOGBase
         bool $started = false
     ): array {
         $row = self::statement(
-            'SELECT n.ngmFTPPath AS legacy, n.ngmIsExternal AS external, '
+            'SELECT n.ngmRootPath AS legacyPath, n.ngmFTPPath AS legacy, n.ngmIsExternal AS external, '
             . 'p.snpPath AS path, p.snpFtpPath AS ftp, p.snpFilesystemUUID AS uuid, p.snpEnabled AS enabled '
             . 'FROM nfsGroupMembers n LEFT JOIN storageNodePaths p ON p.snpNodeID = n.ngmID AND p.snpID = ? '
             . 'WHERE n.ngmID = ?',
@@ -801,7 +801,7 @@ class StoragePaths extends FOGBase
             if ('' === $legacy) {
                 throw new \RuntimeException(_('The archive storage path is unavailable.'));
             }
-            return ['ftppath' => $legacy, 'poolID' => null];
+            return ['path' => (string)$row['legacyPath'], 'ftppath' => $legacy, 'poolID' => null];
         }
 
         $path = rtrim((string)$row['path'], '/');
@@ -810,7 +810,7 @@ class StoragePaths extends FOGBase
         // The pool of the FTP path itself is the legacy route, so it needs no
         // UUID: a remote node reports one only after its installer ran.
         if ('' !== $ftp && $ftp === $legacy) {
-            return ['ftppath' => $legacy, 'poolID' => null];
+            return ['path' => (string)$row['legacyPath'], 'ftppath' => $legacy, 'poolID' => null];
         }
         $name = '' === $path ? (string)$poolID : $path;
         if ((int)$row['external'] || '' === $path || '' === $ftp || '' === $uuid
@@ -822,7 +822,7 @@ class StoragePaths extends FOGBase
         if ($checkLocalMount) {
             self::assertFilesystem($path, $uuid);
         }
-        return ['ftppath' => $ftp, 'poolID' => $poolID];
+        return ['path' => $path, 'ftppath' => $ftp, 'poolID' => $poolID];
     }
 
     /**

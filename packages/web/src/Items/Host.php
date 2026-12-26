@@ -3425,22 +3425,12 @@ class Host extends FOGController
                     $archives = new ImageArchiveManager();
                     $sourceImageID = (int)$Task->get('imageID');
                     $sourceNodeID = (int)$StorageNode->get('id');
-                    try {
-                        $root = StoragePaths::resolve($Image, $StorageNode)['path'];
-                    } catch (\PDOException $e) {
-                        // A database fault, not a refusal: it stays a 500.
-                        throw $e;
-                    } catch (\RuntimeException $e) {
-                        // A pool that is disabled, missing or moving (#3402).
-                        throw new DeployRefused($e->getMessage(), 0, $e);
-                    }
                     self::$DB->transaction(function () use (
                         $archives,
                         $sourceImageID,
                         $archiveGeneration,
                         $sourceNodeID,
                         $StorageNode,
-                        $root,
                         $Task,
                         $Image,
                         $cancelPrior,
@@ -3495,7 +3485,7 @@ class Host extends FOGController
                             $sourceNodeID,
                             'task',
                             (int)$Task->get('id'),
-                            $root,
+                            null,
                             $legacy
                         );
                     });

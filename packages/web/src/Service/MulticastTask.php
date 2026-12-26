@@ -259,7 +259,7 @@ class MulticastTask extends FOGService
             $archive = null;
             if (null !== $session->archiveGeneration()) {
                 try {
-                    $archive = $session->archivedSource((int)$myStorageNodeID);
+                    $archive = $session->archivedSource((int)$myStorageNodeID, 0, true);
                     // The path only. A missing copy waits below, as a missing
                     // image does; startTask() checks where the path leads.
                     $fullPath = rtrim($archive['root'], '/') . '/' . $archive['path'];
@@ -1689,7 +1689,7 @@ class MulticastTask extends FOGService
         $this->_MultiSess = new MulticastSession($this->getID());
         if (null !== $this->_MultiSess->archiveGeneration()) {
             try {
-                $archive = $this->_MultiSess->archivedSource($this->_intNodeID);
+                $archive = $this->_MultiSess->archivedSource($this->_intNodeID, 0, true);
                 $this->_strImage = self::_archiveDirectory($archive);
             } catch (DeployRefused $error) {
                 return false;

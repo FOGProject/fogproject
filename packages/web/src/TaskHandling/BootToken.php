@@ -29,7 +29,6 @@ use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Net\TaskBootArm;
 use FOG\Service\NodeWrites;
-use FOG\Util\StoragePaths;
 use FOG\Util\WimEdition;
 
 /**
@@ -244,13 +243,6 @@ class BootToken extends FOGBase
         ) {
             throw new DeployRefused(_('Archived deployment source is unavailable'));
         }
-        try {
-            $root = StoragePaths::resolve($image, $node)['path'];
-        } catch (\PDOException $error) {
-            throw $error;
-        } catch (\RuntimeException $error) {
-            throw new DeployRefused($error->getMessage(), 0, $error);
-        }
         $type = new TaskType(TaskType::DEPLOY);
         $raw = bin2hex(random_bytes(32));
         $task = self::_hostlessTask($type, $image, $node, $mac, $createdBy, $raw)
@@ -267,7 +259,6 @@ class BootToken extends FOGBase
             $imageID,
             $generation,
             $nodeID,
-            $root,
             $clientArch,
             $task
         ): void {
@@ -286,7 +277,7 @@ class BootToken extends FOGBase
             if (!$task->save()) {
                 throw new \RuntimeException(_('Failed to save the task'));
             }
-            $archives->holdForDeployment($imageID, $generation, $nodeID, 'task', (int)$task->get('id'), $root, $legacy);
+            $archives->holdForDeployment($imageID, $generation, $nodeID, 'task', (int)$task->get('id'), null, $legacy);
             TaskLog::recordState($task);
         });
         self::_cancelEarlierArchives($mac, (int)$task->get('id'));

@@ -41,6 +41,9 @@ $db->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, ia
     . "\"imageTypeID\":1,\"imagePartitionTypeID\":1}'), (13, 10, 1, 2, 'archived', NULL)");
 $db->prepare('INSERT INTO imageManifestFiles (imfImageID, imfGeneration, imfPath, imfSize, imfSha256, imfCreatedAt)'
     . ' VALUES (10, 0, ?, ?, ?, NOW())')->execute(['d1.partitions', 7, hash('sha256', 'fixture')]);
+$db->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)"
+    . " VALUES (91, 2, '/current-multicast', '/current-multicast', 0, 'ffff-0000')");
+$db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (10, 2, 91)');
 
 $newSession = static function (string $name, int $nodeID, int $port): MulticastSession {
     return (new MulticastSession())
@@ -77,7 +80,8 @@ $first = new MulticastSession($first->get('id'));
 $second = new MulticastSession($second->get('id'));
 $checks->check('generation zero persists with one source per session on the site node',
     0 === $first->archiveGeneration() && 2 === (int)$first->siteNode()->get('id')
-    && 2 === count($archives->deploymentSources([2])) && [] === $archives->deploymentSources([1]));
+    && 2 === count($archives->deploymentSources([2])) && [] === $archives->deploymentSources([1])
+    && '/images' === $db->query('SELECT idsRoot FROM imageDeploySources LIMIT 1')->fetchColumn());
 $refuses('clients wait while the worker is preparing', static function () use ($first): void {
     $first->archivedSource();
 }, ArchivePreparing::class);
