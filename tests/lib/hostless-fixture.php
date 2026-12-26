@@ -14,6 +14,35 @@
 use FOG\Items\TaskState;
 
 /**
+ * Give checkout tests a PDO connection for the image-files lock while
+ * retaining the fixture's SQL responses and statement log.
+ */
+function hostlessUsePdoImageLock(FogFakeDb $db): void
+{
+    $db->rawConnection = new class($db->pdo) extends \PDO {
+        /** @var FogFakePdo */
+        private $fixture;
+
+        public function __construct(FogFakePdo $fixture)
+        {
+            $this->fixture = $fixture;
+        }
+
+        #[\ReturnTypeWillChange]
+        public function query($query, ?int $fetchMode = null, ...$args)
+        {
+            return $this->fixture->query($query);
+        }
+
+        #[\ReturnTypeWillChange]
+        public function prepare($query, $options = [])
+        {
+            return $this->fixture->prepare($query);
+        }
+    };
+}
+
+/**
  * One full `tasks` row as the joined load query returns it.
  *
  * @param array $over columns to override
