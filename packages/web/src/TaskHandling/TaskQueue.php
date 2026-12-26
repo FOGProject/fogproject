@@ -15,7 +15,6 @@ namespace FOG\TaskHandling;
 
 use FOG\Agent\DirectoryJoin;
 use FOG\Audit\Audit;
-use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
@@ -50,7 +49,6 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareCompliance;
 use FOG\Util\FirmwareHold;
 use FOG\Util\FirmwareObservation;
-use FOG\Util\ImageGenerations;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
 use FOG\Util\StoragePaths;
@@ -2365,7 +2363,8 @@ class TaskQueue extends TaskingElement
                 ? _('The upload is kept in the capture folder. Nothing was moved or deleted.')
                 /* translators: %s is a folder */
                 : sprintf(_('The upload is kept in %s. Nothing was moved or deleted.'), $this->_uploadFolder($root));
-            throw new \Exception($why . ' ' . $kept, 0, $e);
+            // Not every reason ends with a period.
+            throw new \Exception(rtrim($why, '.') . '. ' . $kept, 0, $e);
         }
     }
 
@@ -2408,15 +2407,17 @@ class TaskQueue extends TaskingElement
                 $this->_uploadFolder($pool['ftppath'])
             ));
         }
-        if (ImageGenerations::keepFor($this->Image) > 0
-            && !FosTlsPin::ownsHost((string)$this->StorageNode->get('ip'))
-        ) {
+        if (StoragePaths::needsPoolArchive($this->Image, $this->StorageNode)) {
             $this->_askStore(function () use ($isConnected): void {
-                $isConnected || $this->_connectNode();
                 try {
+                    if (!$isConnected) {
+                        $this->_connectNode();
+                    }
                     StoragePaths::assertPoolArchive($this->StorageNode, self::$FOGSSH);
                 } finally {
-                    $isConnected || self::$FOGSSH->disconnect();
+                    if (!$isConnected) {
+                        self::$FOGSSH->disconnect();
+                    }
                 }
             });
         }

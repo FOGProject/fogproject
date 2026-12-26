@@ -1173,7 +1173,7 @@ class StoragePaths extends FOGBase
             if (!$local && !$ssh->supportsPinnedCapture((string)$node->get('webroot'))) {
                 throw new \RuntimeException(_('The storage node does not confirm support for captures on additional pools. Update the node and try again.'));
             }
-            if (!$local && ImageGenerations::keepFor($image) > 0) {
+            if (self::needsPoolArchive($image, $node)) {
                 self::assertPoolArchive($node, $ssh);
             }
             if (!$ssh->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
@@ -1185,9 +1185,19 @@ class StoragePaths extends FOGBase
     }
 
     /**
-     * Refuse a node that does not say that it keeps older generations on an
-     * additional pool (#4001). No answer is a refusal too. Ask it only for an
-     * image that keeps generations, and never for this server itself.
+     * Must the node say that it can keep older generations on an additional
+     * pool, before a capture of this image goes there (#4001)? This server
+     * itself can.
+     */
+    public static function needsPoolArchive(Image $image, StorageNode $node): bool
+    {
+        return ImageGenerations::keepFor($image) > 0 && !FosTlsPin::ownsHost((string)$node->get('ip'));
+    }
+
+    /**
+     * Refuse a node that does not say that it can keep older generations on an
+     * additional pool. No answer is a refusal too. Ask needsPoolArchive()
+     * first.
      *
      * @param \FOG\Net\FOGSSH $ssh An open session to the node.
      */

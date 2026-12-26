@@ -47,9 +47,16 @@ use FOG\Util\StoragePaths;
 require_once __DIR__ . '/lib/no-rand-wait.php';
 require_once __DIR__ . '/lib/local-disk-ssh.php';
 
-/** The SSH session to the storage node, and what the node can do. */
+/**
+ * The SSH session to the storage node, and what the node can do. As the real
+ * one, it does nothing when it is closed, and a refused login leaves it open.
+ */
 class PoolCaptureSsh extends LocalDiskSsh
 {
+    /** @var int the sessions that nobody closed */
+    private static $open = 0;
+    /** @var bool */
+    private $isOpen = false;
     /** @var bool[] the answers about the archive capability; the last one stays */
     public static $archive = [true];
     /** @var bool the account signs in */
@@ -71,26 +78,63 @@ class PoolCaptureSsh extends LocalDiskSsh
     {
         return true;
     }
+    public function __clone()
+    {
+        $this->isOpen = false;
+    }
+    /** The sessions that are still open. */
+    public static function stillOpen(): int
+    {
+        return self::$open;
+    }
+    private function needsSession(): void
+    {
+        if (!$this->isOpen) {
+            throw new \LogicException('The SSH session is closed');
+        }
+    }
     public function connect($a = '', $port = 22)
     {
+        self::$open += $this->isOpen ? 0 : 1;
+        $this->isOpen = true;
         return self::$login;
+    }
+    public function disconnect()
+    {
+        self::$open -= $this->isOpen ? 1 : 0;
+        $this->isOpen = false;
+        return true;
+    }
+    public function captureDestinationExists($root, $path)
+    {
+        $this->needsSession();
+        return parent::captureDestinationExists($root, $path);
+    }
+    public function sftp_lstat($path)
+    {
+        $this->needsSession();
+        return parent::sftp_lstat($path);
     }
     public function supportsPinnedCapture(string $webroot): bool
     {
+        $this->needsSession();
         self::$asked[] = 'capture';
         return true;
     }
     public function supportsPoolArchive(string $webroot): bool
     {
+        $this->needsSession();
         self::$asked[] = 'archive';
         return count(self::$archive) > 1 ? array_shift(self::$archive) : self::$archive[0];
     }
     public function matchesCapturePool(string $root, string $alias, string $uuid): bool
     {
+        $this->needsSession();
         return realpath($root) === realpath($alias) && POOLS_DISK === $uuid;
     }
     public function sftp_rename($from, $to)
     {
+        $this->needsSession();
         return ('' === self::$noRename || false === strpos($to, self::$noRename)) && parent::sftp_rename($from, $to);
     }
 }
@@ -203,7 +247,7 @@ $holds = static function (string $folder, string $text): bool {
         && str_repeat(hash('sha256', $text, true), 3000) === @file_get_contents($folder . '/d1p1.img');
 };
 /** What the client gets for the checkout of a task. $post is what it adds. */
-$checkout = static function (int $id, array $post = []): string {
+$checkout = static function (int $id, array $post = []) use ($t): string {
     FogTestHarness::setStatic('FOGBase', 'Host', new Host(1));
     $_POST = ['mac' => CPA_MAC] + $post;
     $task = new Task($id);
@@ -226,6 +270,7 @@ $checkout = static function (int $id, array $post = []): string {
     } finally {
         $said = (string)ob_get_clean();
     }
+    $t->check("the checkout of task $id leaves no SSH session open; got $said", 0 === PoolCaptureSsh::stillOpen());
     return $said;
 };
 /** One capture from the task to the landing: what the client gets. */
@@ -368,7 +413,7 @@ $t->check('no file has moved, and the task was never saved as done; got ' . json
 PoolCaptureSsh::$archive = [true];
 PoolCaptureSsh::$login = false;
 $answer = $checkout($id);
-$t->check("a node that does not answer refuses it too; got $answer", false !== strpos($answer, trim($kept()))
+$t->check("a node that refuses the login refuses it too; got $answer", 'Unable to connect to ssh during move upload.' . $kept() === $answer
     && $was === PoolWorld::tree($w->dir) && [3, false] === $state($id));
 PoolCaptureSsh::$login = true;
 PoolCaptureSsh::$archive = [true, false];
