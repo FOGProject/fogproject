@@ -882,8 +882,8 @@ $t->check(
 $pdo->exec('DELETE FROM remoteImages');
 $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
 // The recovery partition option (#3578) and the Fast Startup option (#3790)
-// are copied for a WIM image only, each on its own. A source without an option
-// sends no key.
+// are copied each on its own: the first for a WIM image only, the second for
+// both engines (#4014). A source without an option sends no key.
 $deployOptions = ['wimRecovery' => 'imageWimRecovery', 'wimFastStartupOff' => 'imageWimFastStartupOff'];
 foreach ($deployOptions as $field => $column) {
     foreach ([
@@ -891,7 +891,9 @@ foreach ($deployOptions as $field => $column) {
         'a WIM image with the option on, sent as true' => [[$field => true] + $wimDef, 1],
         'a WIM image with the option off' => [[$field => '0'] + $wimDef, 0],
         'a WIM image from a source without the option' => [$wimDef, 0],
-        'a Partclone image with the option on' => [[$field => '1'] + $partcloneDef, 0],
+        'a Partclone image with the option on' => [[$field => '1'] + $partcloneDef, (int)('wimFastStartupOff' === $field)],
+        'a Partclone image with the option off' => [[$field => '0'] + $partcloneDef, 0],
+        'a Partclone image from a source without the option' => [$partcloneDef, 0],
     ] as $label => list($def, $stored)) {
         $imageDef = $def;
         list($status, $body) = $call('pickPost', $wimPick);

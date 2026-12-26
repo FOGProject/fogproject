@@ -275,7 +275,6 @@ const CF_ENGINES = [
     'cleanBootEntries' => 'partclone',
     'wimCompress' => 'wim',
     'wimRecovery' => 'wim',
-    'wimFastStartupOff' => 'wim',
 ];
 /**
  * The elements of an Image form, by id.
@@ -322,7 +321,7 @@ foreach ([
     'add' => ['add', null, array_keys(CF_ENGINES)],
     'create modal' => ['addModal', null, array_keys(CF_ENGINES)],
     'edit, WIM' => ['imageGeneral', 'wim', array_keys(CF_ENGINES)],
-    // Only a WIM image has the WIM rows on edit (#3384, #3578, #3790).
+    // Only a WIM image has the WIM rows on edit (#3384, #3578).
     'edit, Partclone' => ['imageGeneral', 'partclone', array_keys(CF_ENGINES, 'partclone', true)],
 ] as $label => list($method, $engine, $fields)) {
     $form = cfImageForm($method, $engine);
@@ -342,6 +341,13 @@ foreach ([
     $t->check(
         "Image $label: each field declares its engine, got " . json_encode($declared),
         $expected === $declared
+    );
+    // Both engines have the Fast Startup box (#4014), so it has no rule.
+    $box = $form['wimFastStartupOff'] ?? null;
+    $t->check(
+        "Image $label: the Fast Startup box shows for both engines and is off",
+        null !== $box && 'checkbox' === $box->getAttribute('type')
+        && !$box->hasAttribute('data-show-when') && !$box->hasAttribute('checked')
     );
     // A hidden field posts. A disabled one does not, so a WIM image saves Off.
     $cleanup = $form['cleanBootEntries'] ?? null;

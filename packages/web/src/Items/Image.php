@@ -144,9 +144,9 @@ class Image extends FOGController
         // set this field, and a capture, a WIM import or a remote pull clears
         // it.
         'dataState' => 'imageDataState',
-        // Whether a WIM deploy turns Fast Startup off in the deployed Windows
-        // (#3790): 0 or 1. A Partclone image ignores it. Last, so no grid
-        // column position moves.
+        // Whether a deploy turns Fast Startup off in the deployed Windows: 0
+        // or 1. For both engines (#3790, #4014). The name keeps "wim" because
+        // the API has it. Last, so no grid column position moves.
         'wimFastStartupOff' => 'imageWimFastStartupOff'
     ];
     /**
