@@ -159,8 +159,9 @@ $assignments[11] = [31,35];
 $sourceState['incomplete'] = true;
 $run();
 $t->check('an incomplete Snapin export performs no write', $order($chosen) === [26,21] && $audit() === 3);
+$t->check('an export that changed during the read is tried again and pauses nothing',
+    $status()['enabled'] && $status()['status'] === 'fault');
 $sourceState['incomplete'] = false;
-RemoteApplySchedule::configure(3, true, $config);
 $due();
 RemoteApplySchedule::runDue(static function (array $peer, string $path) use ($db, $reader): string {
     if (strpos($path, '/api/v1/snapintransfer') === 0) {
@@ -186,5 +187,17 @@ RemoteApplySchedule::configure(3, true, $config);
 $run();
 $t->check('regaining access allows a subsequent run to add the verified assignment',
     $order($chosen) === [26,21,24] && $audit() === 4 && $status()['status'] === 'success');
+$db->exec("DELETE FROM snapinAssoc WHERE saHostID=$chosen AND saSnapinID=24");
+$run();
+$t->check('a Snapin that somebody took off the host waits for a person', $order($chosen) === [26,21]
+    && $status()['summary']['snapinPending'] === 1 && $status()['summary']['missing'] === 0 && $audit() === 4);
+$both = RemoteHostSnapinApply::catalog(
+    static fn (int $after): array => RemoteSnapinSource::catalogPage(['data'=>$entries,'next'=>null], $after), [31,35]
+);
+$preview = RemoteHostSnapinApply::take(3, $source, 11, $origin, [31,35], $both, $pin);
+RemoteHostSnapinApply::take(3, $source, 11, $origin, [31,35], $both, $pin, $preview['review'], []);
+$run();
+$t->check('manual Apply puts it back, and the schedule keeps it', $order($chosen) === [26,21,24]
+    && $status()['status'] === 'success' && $audit() === 5);
 $t->check('joint Apply never creates Snapin execution tasks', (int)$db->query('SELECT COUNT(*) FROM snapinTasks')->fetchColumn() === 0);
 $t->finish();

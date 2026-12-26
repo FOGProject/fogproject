@@ -1449,8 +1449,8 @@ final class RemoteApply extends FOGBase
     private static function markMissing(string $server, array $export, array &$summary, bool $observations = false): int
     {
         $bindings = self::query(
-            'SELECT raoType,raoSourceID,raoLocalID,raoMissing FROM remoteApplyObjects WHERE raoServerID = ?',
-            [$server]
+            'SELECT raoType,raoSourceID,raoLocalID,raoMissing FROM remoteApplyObjects WHERE raoServerID = ? AND raoType <> ?',
+            [$server, RemoteHostSnapinApply::MEMORY]
         )->fetchAll(\PDO::FETCH_ASSOC);
         $changed = 0;
         foreach ($bindings as $old) {
