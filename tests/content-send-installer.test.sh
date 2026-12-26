@@ -264,18 +264,29 @@ is "$(grep -cF '/second\040pool/dev *(rw,' "$WORK/pools.exports")" 1 'dev is a w
 is "$(grep -cF 'fsid=3)' "$WORK/pools.exports")" 1 'new ID leaves the admin export ID alone'
 renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" > "$WORK/pools.exports.new"
 cmp -s "$WORK/pools.exports" "$WORK/pools.exports.new" && ok 'repeat provisioning preserves IDs' || bad 'repeat provisioning changed IDs'
+# A file that is cut short must not replace the old one, which has the IDs.
+for full in "$plan" ''; do
+    renderStoragePoolExports "$full" "$WORK/pools.exports" 2>/dev/null > /dev/full &&
+        bad "a failed write is not an error, plan '${full:0:3}'" || ok "a failed write is an error, plan '${full:0:3}'"
+done
 printf '"/second pool/dev" *(rw,fsid=12)\n' >> "$WORK/admin.exports"
-if renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" > "$WORK/conflict" 2>/dev/null; then
-    bad 'the installer accepted a duplicate admin export'
-else
-    ok 'the existing admin export prevents duplicate provisioning'
-fi
 printf '%s\n' '/second\040pool/dev *(rw,fsid=12)' > "$WORK/escaped-admin.exports"
-if renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/escaped-admin.exports" > "$WORK/conflict" 2>/dev/null; then
-    bad 'the installer accepted a duplicate escaped admin export'
-else
-    ok 'an escaped admin export prevents duplicate provisioning'
-fi
+for admin in admin escaped-admin; do
+    # Only the pool that the administrator exports is left out (#3997).
+    storagePoolSkips=()
+    renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/$admin.exports" > "$WORK/conflict"
+    is "$?" 0 "$admin: a pool that an admin export names does not stop the others"
+    is "$(grep -v '^#' "$WORK/conflict")" "$(grep '^/third' "$WORK/pools.exports")" \
+        "$admin: that pool gets no second export, and the other one keeps its lines and IDs"
+    [[ ${#storagePoolSkips[@]} -eq 1 && ${storagePoolSkips[42]} == *'/second\ pool is not exported: another NFS export already names it'* ]] &&
+        ok "$admin: the skip names the pool and the reason" || bad "$admin: the skip is '${storagePoolSkips[*]}'"
+    renderStoragePoolSend "$plan" "$WORK/skip-loc" "$WORK/skip-php" "$WORK/skip-apache"
+    is "$(cat "$WORK/skip-loc" "$WORK/skip-php" "$WORK/skip-apache" | grep -c 'second pool\|-42/\|42:')" 0 \
+        "$admin: that pool gets no web server entry"
+    is "$(cat "$WORK/skip-loc" "$WORK/skip-apache" | grep -c '"/third/*"')" 2 "$admin: the other pool gets its web server entries"
+    rm -f "$WORK"/skip-*
+done
+storagePoolSkips=()
 # A plan line that is not "<id><TAB><absolute path>" must never render. An
 # empty path would otherwise export "/dev" read-write.
 for badplan in $'7' $'7\t' $'x\t/pool' $'0\t/pool' $'7\trelative' $'7\t/' $'7\t/a/../etc' $'7\t/a/./b' $'7\t/a"b' 'FOG: a stray line'; do
@@ -335,28 +346,32 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
     WEB_server_engine=nginx
     novhost=no
     _asSvc() { "$@"; }
-    exportfs() { touch "$WORK/no-marker/exported"; }
+    exportfs() { return 0; }
+    nginx() { return 0; }
+    _reloadStoragePoolWeb() { return 0; }
     localPlan=$(printf '42\t%s' "$WORK/no-marker/pool")
-    ! configureStoragePools "$localPlan" "$WORK/no-marker/web" &&
-        [[ $(cat "$WORK/no-marker/original") == 'unchanged' && ! -e $WORK/no-marker/exported &&
-            ! -e $WORK/no-marker/fog-pools.exports ]] &&
+    configureStoragePools "$localPlan" "$WORK/no-marker/web" &&
+        [[ $(cat "$WORK/no-marker/original") == 'unchanged' && -n ${storagePoolSkips[42]} ]] &&
+        ! grep -rqF "$WORK/no-marker/pool" "$WORK/no-marker/fog-pools.exports" "$WORK/no-marker/web" &&
         grep -qF "$WORK/no-marker/pool/.mntcheck: it is a symbolic link" "$error_log"
 ) && ok 'a symlink cannot stand in for the FOS marker or activate the pool, and the log says why' || bad 'a symlink marker changed or activated the pool, or the log does not say why'
 (
     mkdir -p "$WORK/dir-marker/pool/dev" "$WORK/dir-marker/pool/.mntcheck"
     error_log="$WORK/dir-marker/error.log"
     _asSvc() { "$@"; }
-    ! _prepareStoragePoolMountChecks "$(printf '42\t%s' "$WORK/dir-marker/pool")" >> "$error_log" 2>&1 &&
+    _prepareStoragePoolMountChecks "$(printf '42\t%s' "$WORK/dir-marker/pool")" >> "$error_log" 2>&1 &&
+        [[ -n ${storagePoolSkips[42]} ]] &&
         grep -qF "$WORK/dir-marker/pool/.mntcheck: it is not a regular file" "$error_log"
-) && ok 'a marker that is not a regular file is refused, and the log says why' || bad 'the log does not say why a non-file marker was refused'
+) && ok 'a pool with a marker that is not a regular file is skipped, and the log says why' || bad 'the log does not say why a non-file marker was refused'
 (
     # No dev directory, so the second marker cannot be created (even by root).
     mkdir -p "$WORK/no-dev/pool"
     error_log="$WORK/no-dev/error.log"
     _asSvc() { "$@"; }
-    ! _prepareStoragePoolMountChecks "$(printf '42\t%s' "$WORK/no-dev/pool")" >> "$error_log" 2>&1 &&
+    _prepareStoragePoolMountChecks "$(printf '42\t%s' "$WORK/no-dev/pool")" >> "$error_log" 2>&1 &&
+        [[ -n ${storagePoolSkips[42]} ]] &&
         grep -qF "Could not create storage pool mount marker $WORK/no-dev/pool/dev/.mntcheck" "$error_log"
-) && ok 'a marker that cannot be created is refused, and the log names it' || bad 'the log does not name a marker that could not be created'
+) && ok 'a pool whose marker cannot be created is skipped, and the log names the marker' || bad 'the log does not name a marker that could not be created'
 (
     _runMaintenanceScript() { echo 'simulated UUID mismatch'; return 1; }
     configureNFS() { touch "$WORK/legacy-export"; }
@@ -464,6 +479,180 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
     suspendManagedStoragePoolExports && [[ ! -e $WORK/ordered-pools.exports ]] &&
         cmp -s "$WORK/pools.exports" "$WORK/ordered-pools.exports.inactive"
 ) && ok 'the legacy restart cannot activate an unverified managed pool' || bad 'the previous pool file was exposed to the legacy restart'
+
+echo "== one storage pool that is not ready (#3997) =="
+# The real pool step on folders of its own. Only the plan script, the switch to
+# the storage account, the NFS server and the web server are stand-ins. An
+# earlier run exported pool 6 (bad) and pool 7 (good), in that order, so the
+# good one has the IDs 4 and 5 and a new count would give it 2 and 3.
+eval "_real$(declare -f configureStoragePools)"
+_asSvc() { "$@"; }
+exportfs() { return 0; }
+_reloadStoragePoolWeb() { return 0; }
+configureStoragePools() { _realconfigureStoragePools "$1" "$T/web"; }
+_runMaintenanceScript() { printf '%s\n' "$poolPlan"; }
+setAside=suspendManagedStoragePoolExports
+STORAGE_rebuild_nfs_exports=yes
+WEB_server_engine=nginx
+novhost=no
+poolServer() {
+    T="$WORK/server-$1"
+    error_log="$T/error.log"
+    nfsconfig="$T/etc/exports"
+    nfsfogexports="$T/etc/exports.d/fog.exports"
+    POOLS="$T/etc/exports.d/fog-pools.exports"
+    B="$T/bad pool"
+    G="$T/good"
+    mkdir -p "$T/etc/exports.d" "$T/web" "$B/dev" "$G/dev"
+    echo '/images *(ro,fsid=0)' > "$nfsfogexports"
+    echo '/admin *(ro,fsid=1)' > "$nfsconfig"
+    : > "$error_log"
+    storagePoolSkips=()
+    poolStep "6"$'\t'"$B"$'\n'"7"$'\t'"$G"
+    goodLines=$(grep "^$G" "$POOLS")
+}
+# poolStep <plan>: one installer run. The step always lets the install go on.
+poolStep() {
+    poolPlan="$1"
+    $setAside
+    configureAdditionalStoragePools > "$T/screen" 2>&1
+    is "$?" 0 "${T##*/}: the install goes on"
+}
+# onlyGood <case> <reason>: pool 7 has all it had, pool 6 has nothing.
+onlyGood() {
+    is "$(grep -v '^#' "$POOLS")" "$goodLines" "$1: the exports file has the two lines of the good pool, with the same IDs"
+    is "$(grep -c '^location' "$T/web/fog-pools-nginx-location.conf")" 1 "$1: nginx has one pool location"
+    has "$(cat "$T/web/fog-pools-nginx-location.conf")" '/fog-internal-images-7/' "$1: it is the one of the good pool"
+    is "$(cat "$T/web/fog-pools-nginx-php.conf")" "fastcgi_param FOG_SEND_POOLS 7:$(printf %s "$G" | base64 | tr -d '\n');" \
+        "$1: PHP may send from the good pool only"
+    is "$(grep -c XSendFilePath "$T/web/fog-pools-apache.conf")" 1 "$1: Apache has one pool"
+    is "$(cat "$nfsfogexports" "$nfsconfig")" $'/images *(ro,fsid=0)\n/admin *(ro,fsid=1)' "$1: the /images export and the admin exports are not changed"
+    warns "$1" "$2"
+}
+# warns <case> <sentence>: one warning, on the screen and in the log.
+warns() {
+    is "$(cat "$T/screen")" "Warning: $2" "$1: one warning on the screen"
+    is "$(grep -cxF -- "$2" "$error_log")" 1 "$1: the same warning in the log"
+}
+rest='run the installer again. The other pools are unaffected.'
+
+poolServer mount
+is "$goodLines" "$(printf '%s *(ro,sync,no_wdelay,subtree_check,insecure_locks,all_squash,anonuid=%s,anongid=%s,fsid=4)\n%s/dev *(rw,async,no_wdelay,subtree_check,all_squash,anonuid=%s,anongid=%s,fsid=5)' \
+    "$G" "$(id -u)" "$(id -g)" "$G" "$(id -u)" "$(id -g)")" 'the earlier run gave the good pool the IDs 4 and 5'
+is "$(cat "$T/screen")" '' 'two pools that are ready give no warning'
+poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"$'\n'"7"$'\t'"$G"
+onlyGood 'a dead disk' "Storage pool ${B// /\\ } is not exported: its disk is not mounted. Mount it and $rest"
+poolStep "6"$'\t'"$B"$'\n'"7"$'\t'"$G"
+is "$(grep -c "^${B// /\\\\040}" "$POOLS") $(grep "^$G" "$POOLS")" "2 $goodLines" \
+    'the pool is exported again after its disk is back, and the good one keeps its IDs'
+poolStep "skip"$'\t'"6"$'\t'"folder"$'\t'"$B"$'\n'"7"$'\t'"$G"
+onlyGood 'a missing folder' "Storage pool ${B// /\\ } is not exported: its folder or its dev folder is missing, is a symbolic link, is on another disk or is closed to the web server. Correct the folder and $rest"
+poolStep "7"$'\t'"$G"$'\n'"skip"$'\t'"6"$'\t'"uuid"$'\t'"$B"
+onlyGood 'no UUID' "Storage pool ${B// /\\ } is not exported: no filesystem UUID is on record for its disk. Remove the pool, add it again and $rest"
+# What the plan prints for a stored path with a line break and "5<TAB>/etc".
+poolStep "skip"$'\t'"6"$'\t'"path"$'\t'$'\n'"7"$'\t'"$G"
+onlyGood 'a path that the installer does not accept' "Storage pool with ID 6 is not exported: its path has characters that the installer does not accept. Correct the path and $rest"
+
+# The name of the storage node does not resolve in this run.
+noName="skip"$'\t'"6"$'\t'"name"$'\t'"$B"$'\n'"7"$'\t'"$G"
+why="Storage pool ${B// /\\ } is not exported: the name of its storage node does not resolve, so FOG cannot tell if it is this machine. Correct the name or DNS and $rest"
+poolStep "$noName"
+onlyGood 'a name that does not resolve' "$why"
+poolStep "$noName"
+is "$(cat "$T/screen")" "Warning: $why" 'the name still does not resolve: the warning comes again'
+mkdir -p "$T/other/dev"
+poolStep "$noName"$'\n'"8"$'\t'"$T/other"
+is "$(grep "^$T/other" "$POOLS" | grep -o 'fsid=[0-9]*' | tr '\n' ' ')" 'fsid=6 fsid=7 ' 'a new pool does not get the IDs of the pool with the name'
+poolStep "6"$'\t'"$B"$'\n'"7"$'\t'"$G"
+is "$(grep "^${B// /\\\\040}" "$POOLS" | grep -o 'fsid=[0-9]*' | tr '\n' ' ')" 'fsid=2 fsid=3 ' 'the name resolves again: the pool has its old IDs'
+poolStep "skip"$'\t'"9"$'\t'"name"$'\t'"/pool of another node"$'\n'"6"$'\t'"$B"$'\n'"7"$'\t'"$G"
+is "$(cat "$T/screen")$(grep Reserved "$POOLS")" '' 'a pool that this machine never exported: no warning and no reservation'
+
+# A disk that went read-only after the earlier run made the markers. Only root
+# can mount one, so the touch of the shell child answers as on such a disk.
+poolServer read-only
+mkdir "$T/bin"
+printf '#!/bin/sh\ncase $1 in "%s"/*) echo "touch: Read-only file system" >&2; exit 1 ;; esac\n' "$B" > "$T/bin/touch"
+chmod +x "$T/bin/touch"
+[[ -f $B/.mntcheck && -f $B/dev/.mntcheck ]] && ok 'read-only: the earlier run made both markers' || bad 'read-only: a marker is missing'
+_asSvc() { PATH="$T/bin:$PATH" "$@"; }
+poolStep "6"$'\t'"$B"$'\n'"7"$'\t'"$G"
+_asSvc() { "$@"; }
+onlyGood 'a read-only disk' "Storage pool ${B// /\\ } is not exported: the storage account cannot write its .mntcheck marker or its dev folder (see $error_log). Correct that and $rest"
+is "$(grep -cF "Storage pool folder $B/dev is not writable" "$error_log")" 1 'a read-only disk: the log names the folder'
+
+poolServer admin-export
+echo "\"$B\" *(ro,fsid=1)" > "$nfsconfig"
+poolStep "6"$'\t'"$B"$'\n'"7"$'\t'"$G"
+is "$(cat "$nfsconfig")" "\"$B\" *(ro,fsid=1)" 'an admin export of a pool: that export stays'
+echo '/admin *(ro,fsid=1)' > "$nfsconfig"
+onlyGood 'an admin export of a pool' "Storage pool ${B// /\\ } is not exported: another NFS export already names it, and that export stays. Remove the export or the pool and $rest"
+
+poolServer none-ready
+poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"$'\n'"skip"$'\t'"7"$'\t'"mount"$'\t'"$G"
+is "$(grep -v '^#' "$POOLS")" '' 'no pool ready: no pool export'
+is "$(cat "$T"/web/fog-pools-*)" '' 'no pool ready: no web server entry'
+is "$(cat "$nfsfogexports")" '/images *(ro,fsid=0)' 'no pool ready: the /images export is not changed'
+is "$(grep -c 'its disk is not mounted' "$T/screen")" 2 'no pool ready: one warning for each'
+# A pool that sat out a run gets its IDs again, and no other pool gets them.
+# A client that still has it mounted would reach the files of the other one.
+poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"$'\n'"7"$'\t'"$G"
+is "$(grep -v '^#' "$POOLS")" "$goodLines" 'one pool is back: it has the same IDs as before'
+mkdir -p "$T/new/dev"
+poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"$'\n'"7"$'\t'"$G"$'\n'"8"$'\t'"$T/new"
+is "$(grep "^$G" "$POOLS")" "$goodLines" 'a pool is added while another is dead: the good one keeps its IDs'
+is "$(grep "^$T/new" "$POOLS" | grep -o 'fsid=[0-9]*' | tr '\n' ' ')" 'fsid=6 fsid=7 ' 'the added pool does not get the IDs of the dead one'
+poolStep "6"$'\t'"$B"$'\n'"7"$'\t'"$G"$'\n'"8"$'\t'"$T/new"
+is "$(grep -o 'fsid=[0-9]*' "$POOLS" | tr '\n' ' ')" 'fsid=2 fsid=3 fsid=4 fsid=5 fsid=6 fsid=7 ' 'the dead pool is back: each pool has its own IDs'
+poolStep "7"$'\t'"$G"
+is "$(cat "$POOLS")" '# Written by the FOG installer for additional storage pools.'$'\n'"$goodLines" \
+    'two pools are removed and none is skipped: no ID stays reserved'
+poolStep ''
+is "$(cat "$POOLS")" '# Written by the FOG installer for additional storage pools.' 'the last pool is removed: the file as before'
+rm -f "$POOLS" "$T"/web/*
+poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"
+is "$(ls "$T/web" "$T/etc/exports.d" | grep pools)" '' 'no pool ready, and none before: no file is written'
+poolStep ''
+is "$(ls "$T/web" "$T/etc/exports.d" | grep pools) $(cat "$T/screen")" ' ' 'no pool: no file is written, and there is no warning'
+
+# A live pools file that could not be set aside is not an admin export.
+poolServer live
+cp "$POOLS" "$POOLS.inactive"
+setAside=:
+poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"$'\n'"7"$'\t'"$G"
+setAside=suspendManagedStoragePoolExports
+onlyGood 'a pools file that was not set aside' "Storage pool ${B// /\\ } is not exported: its disk is not mounted. Mount it and $rest"
+
+# A line that does not parse refuses the whole plan, also a skip line. The
+# writers do not run, so not even a marker is made.
+for badline in $'5\t/a/../etc' 'FOG: a stray line' $'5' 'skip' $'skip\t6' $'skip\t6\tmount' $'skip\tx\tmount\t/x' \
+    $'skip\t6\tother\t/x' $'skip\t6\tmount\t/a/../etc' $'skip\t6\tmount\t/x\t/etc' $'skip\t6\tpath\t/x' $'skip\t0\tpath\t' \
+    $'skip\t\tmount\t/x' $'skip\t6\tmarker\t/x' $'skip 6 mount /x'; do
+    poolServer malformed
+    rm -f "$G/.mntcheck"
+    poolStep "7"$'\t'"$G"$'\n'"$badline"
+    [[ ! -e $POOLS && ! -e $G/.mntcheck ]] && grep -q 'exports were withdrawn' "$T/screen" &&
+        grep -qF 'Refused storage pool plan line' "$error_log" &&
+        ok "a plan line that does not parse refuses the whole plan: $(printf '%q' "$badline")" ||
+        bad "a plan line that does not parse did not refuse the plan: $(printf '%q' "$badline")"
+    rm -rf "$T"
+done
+
+# The web server refuses the new files, so all pools are withdrawn. The skip
+# must not say that the other pools are unaffected.
+poolServer rejected
+nginx() { return 1; }
+poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"$'\n'"7"$'\t'"$G"
+nginx() { return 0; }
+is "$(grep -c 'exports were withdrawn' "$T/screen") $(grep -c 'its disk is not mounted' "$T/screen") $(grep -c 'are unaffected' "$T/screen")" '1 1 0' \
+    'a failed apply with a skipped pool says both, and not that the others are unaffected'
+
+poolServer manual
+STORAGE_rebuild_nfs_exports=no
+poolStep "skip"$'\t'"6"$'\t'"path"$'\t'$'\n'"7"$'\t'"$G"$'\n'"8"$'\t'"$B"
+is "$(cat "$T/screen")" "Manually export the root and dev directory for these additional pools: $G ${B// /\\ }
+Warning: Storage pool with ID 6 is not exported: its path has characters that the installer does not accept. Correct the path and $rest" \
+    'manual mode lists the pools in one line and names the one with a bad path'
 
 installSource=$(cat "$REPO/bin/installfog.sh")
 originalOrder=$(grep -E '^[[:space:]]+(configureNFS|configureFirewall|configureAdditionalStoragePools)[[:space:]]*$' <<< "$installSource" | awk '{$1=$1; print}')

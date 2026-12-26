@@ -50,6 +50,13 @@ use FOG\Util\StoragePaths;
 //   poolPlan   ip mode (local installer export and send configuration)
 //   replacePoolUuid nodeID poolID expectedUUID filesystemUUID (root on main server)
 //
+// poolPlan prints one line for each additional pool, and the installer checks
+// each line again:
+//   <id><TAB><path>                      a pool that is ready
+//   skip<TAB><id><TAB><code><TAB><path>  one that is not. The code is path,
+//                                        folder, uuid, mount or name. The path
+//                                        is empty for the code path.
+//
 // --pass=- takes the password from stdin (all of it, trimmed) instead of the
 // argument list.
 //
@@ -430,31 +437,79 @@ $ip = $stripped['ip'] ?? '';
 $user = $stripped['user'] ?? '';
 $pass = $stripped['pass'] ?? '';
 if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
+    // base.inc.php buffers the output through Initiator::sanitizeOutput(),
+    // which makes one space of two. Root would then export another folder than
+    // the one checked here, so every buffer is closed before the answer.
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
     try {
         if ('poolPlan' === $command) {
             if (!holdsAddress($ip)) {
                 throw new \RuntimeException(_('The storage address is not local to this machine'));
             }
             $paths = [];
+            $skips = [];
             $manual = ($stripped['mode'] ?? '') === 'manual';
-            foreach (StoragePaths::installerPools($ip) as $pool) {
+            foreach (StoragePaths::installerPools($ip, true) as $pool) {
+                $id = (int)$pool['snpID'];
                 $path = rtrim($pool['snpPath'], '/');
                 if ($path === rtrim($pool['ngmRootPath'], '/')) {
                     continue;
                 }
-                if (!preg_match('~^/(?:[A-Za-z0-9._ -]+/)*[A-Za-z0-9._ -]+$~D', $path)) {
-                    throw new \RuntimeException(sprintf(_('Storage pool %s is not ready to provision'), $path));
+                $isUnknown = !empty($pool['unknown']);
+                // The same rule as _storagePoolPlanLineValid() in the
+                // installer. A path that fails it is never printed: a line
+                // break in it would make a second line, and root would
+                // export the folder that line names.
+                if (!preg_match('~^/(?:[A-Za-z0-9._ -]+/)*[A-Za-z0-9._ -]+$~D', $path)
+                    || array_intersect(['.', '..'], explode('/', $path))
+                ) {
+                    if (!$isUnknown) {
+                        printf("skip\t%d\tpath\t\n", $id);
+                    }
+                    continue;
+                }
+                // Mostly the pool of another node. The installer drops the
+                // line unless it exported this folder before.
+                if ($isUnknown) {
+                    if (!$manual) {
+                        $skips[$path] = $skips[$path] ?? [$id, 'name'];
+                    }
+                    continue;
                 }
                 if (!$manual) {
-                    if (realpath($path) !== $path || realpath($path . '/dev') !== $path . '/dev'
-                        || !is_dir($path . '/dev') || null === $pool['snpFilesystemUUID']
-                    ) {
-                        throw new \RuntimeException(sprintf(_('Storage pool %s is not ready to provision'), $path));
+                    $uuid = (string)$pool['snpFilesystemUUID'];
+                    // The disk comes before the folder: a dead disk takes its
+                    // folder with it, and the disk is what needs the repair.
+                    // So ask the nearest folder that is still there. Through a
+                    // symbolic link that is another disk, and then the link is
+                    // what needs the repair.
+                    $there = $path;
+                    while ('/' !== $there && !is_dir($there)) {
+                        $there = dirname($there);
                     }
-                    StoragePaths::assertFilesystem($path, $pool['snpFilesystemUUID']);
-                    StoragePaths::assertFilesystem($path . '/dev', $pool['snpFilesystemUUID']);
+                    $code = '';
+                    if ('' === $uuid) {
+                        $code = 'uuid';
+                    } elseif (realpath($there) === $there && StoragePaths::filesystemUuid($there) !== $uuid) {
+                        $code = 'mount';
+                    } elseif (realpath($path) !== $path || realpath($path . '/dev') !== $path . '/dev'
+                        || !is_dir($path . '/dev') || StoragePaths::filesystemUuid($path . '/dev') !== $uuid
+                    ) {
+                        $code = 'folder';
+                    }
+                    if ('' !== $code) {
+                        $skips[$path] = [$id, $code];
+                        continue;
+                    }
                 }
-                $paths[$path] = $paths[$path] ?? (int)$pool['snpID'];
+                $paths[$path] = $paths[$path] ?? $id;
+            }
+            // Two records of one machine can name one folder. It is not
+            // skipped when one of them exports it.
+            foreach (array_diff_key($skips, $paths) as $path => [$id, $code]) {
+                printf("skip\t%d\t%s\t%s\n", $id, $code, $path);
             }
             foreach ($paths as $path => $id) {
                 printf("%d\t%s\n", $id, $path);
