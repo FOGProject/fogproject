@@ -306,7 +306,8 @@ has "$out" "3. drop every table"                "C7. plan step 3: drop and resto
 has "$out" "and restore the 1.5 tree from"      "C8. plan step 4: web tree"
 has "$out" "5. add the pre-1.6 key spellings"   "C9. plan step 5: .fogsettings"
 has "$out" "6. restore FOS kernel generation"   "C10. plan step 6: kernels via restorekernel.sh"
-has "$out" "7. start the FOG daemons again"     "C11. plan step 7: start services"
+has "$out" "7. remove the code folder of the root daemons, $PROG/lib/web" "C11. plan step 7: the copy of the 1.6 code goes (#3929)"
+has "$out" "leave the FOG daemons stopped"      "C11b. ...and the daemons wait for the 1.5 installer"
 has "$out" "It will NOT down-migrate any schema step" "C12. says down-migration is not offered"
 # And nothing happened.
 exists "$WEBTREE/SENTINEL" "C13. the live web tree is untouched"

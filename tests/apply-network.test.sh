@@ -204,9 +204,11 @@ c6line=$(lineof '^configureDHCP6 ||')
 # installUtilities copies lib/ with cp -a, which keeps the checkout's owner;
 # it must hand both trees to root and drop group/world write afterward.
 iu=$(awk '/^installUtilities\(\) \{/,/^\}/' "$FUNCS")
-cpLine=$(grep -n 'cp -a "\$workingdir/../lib/."' <<<"$iu" | cut -d: -f1)
-chownLine=$(grep -n 'chown -R root:root "\$fogprogramdir/utils" "\$fogprogramdir/lib"' <<<"$iu" | cut -d: -f1)
-gowLine=$(grep -n 'chmod -R go-w "\$fogprogramdir/utils" "\$fogprogramdir/lib"' <<<"$iu" | cut -d: -f1)
+# "trees" holds each folder it copied, without the code folder of the root
+# services (#3929). tests/root-service-code.test.sh runs the function.
+cpLine=$(grep -n 'trees+=("\$fogprogramdir/lib/' <<<"$iu" | cut -d: -f1)
+chownLine=$(grep -n 'chown -R root:root "\${trees\[@\]}"' <<<"$iu" | cut -d: -f1)
+gowLine=$(grep -n 'chmod -R go-w "\${trees\[@\]}"' <<<"$iu" | cut -d: -f1)
 [[ -n $cpLine && -n $chownLine && $chownLine -gt $cpLine ]] && ok "installUtilities gives the copied lib/ and utils/ to root" || bad "installUtilities leaves the copied trees with the checkout's owner"
 [[ -n $cpLine && -n $gowLine && $gowLine -gt $cpLine ]] && ok "installUtilities drops group and world write on them" || bad "installUtilities leaves them group- or world-writable"
 

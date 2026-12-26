@@ -197,6 +197,25 @@ is "$tail_sslpath" "sslpath='$WORK/srv/fog-ssl'" "C. sslpath keeps the admin's d
 [[ ! -e $LEG ]] && ok "C. nothing is created in \$snapindir/ssl" \
     || bad "C. \$snapindir/ssl was created"
 
+# --- D. the code folder of the root services (#3929) ------------------------
+# Here because this is the test that runs a whole revert. A dry run keeps it.
+mkdir -p "$PROG/lib/web/commons" "$PROG/service/etc"
+echo "a password" > "$PROG/lib/web/commons/config"
+echo "<?php // 1.6" > "$PROG/service/etc/config.php"
+runrevert --dry-run
+[[ -f $PROG/lib/web/commons/config ]] && ok "D. a dry run keeps the copy of the 1.6 code" \
+    || bad "D. a dry run removed the copy of the 1.6 code"
+runrevert --yes
+is "$rc" "0" "D. the revert exits zero"
+[[ ! -e $PROG/lib/web ]] && ok "D. the copy of the 1.6 code is gone, with its password file" \
+    || bad "D. the copy of the 1.6 code is still there"
+is "$(cat "$PROG/service/etc/config.php")" "<?php define('WEBROOT','$WORK/www/fog/');" \
+    "D. etc/config.php names the web tree, as 1.5 writes it"
+grep -q "systemctl start" "$LOG" && bad "D. a daemon of 1.6 was started on the 1.5 tree" \
+    || ok "D. no daemon of 1.6 is started on the 1.5 tree"
+[[ $out == *"left the FOG daemons stopped; the 1.5 installer starts them"* ]] \
+    && ok "D. the summary says so" || bad "D. the summary does not say that the daemons are stopped"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || exit 1
 exit 0
