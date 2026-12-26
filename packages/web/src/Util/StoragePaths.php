@@ -188,15 +188,28 @@ class StoragePaths extends FOGBase
     }
 
     /**
-     * Can an image have its files in a store of a node? Yes also when nobody
-     * knows its store there.
+     * Where an image has its files, for a queued delete in a pool of a node.
+     * A deleted folder cannot come back, so "elsewhere" needs proof: a pool
+     * that is set for the image itself, on another filesystem. The default
+     * pool of the node proves nothing, for it can change after a capture. Two
+     * names on one filesystem can be one folder.
      *
-     * @param string[] $names The names of the store: its path and FTP path.
+     * @param string[] $names The names of the pool: its path and FTP path.
+     * @param string   $uuid  The filesystem UUID of the pool.
+     *
+     * @return bool|null true for this pool, false for elsewhere, null when
+     *                   nobody knows
      */
-    public static function canBeAt(int $imageID, int $nodeID, array $names): bool
+    public static function isInPool(int $imageID, int $nodeID, array $names, string $uuid): ?bool
     {
         $roots = self::configuredRoots($imageID, $nodeID);
-        return !$roots || self::shareRoot($roots, $names);
+        if ($roots && self::shareRoot($roots, $names)) {
+            return true;
+        }
+        $row = self::selection($imageID, $nodeID);
+        $isElsewhere = $roots && $row && 'pool' === self::selectedPool($row) && !(int)$row['moving']
+            && '' !== $uuid && '' !== (string)$row['poolUuid'] && $uuid !== (string)$row['poolUuid'];
+        return $isElsewhere ? false : null;
     }
 
     /** Does this node have a pool chosen for this image, usable or not? */

@@ -325,17 +325,22 @@ class FileDeleter extends FOGService
             'id' => (int)$StorageNode->id, 'name' => $StorageNode->name, 'ip' => $ip,
             'storagegroupID' => $storagegroupID, 'ftppath' => $store
         ];
-        // A queued delete that names a pool: an image with the same path in
-        // another pool of the node does not use this folder (#3128).
+        // A queued delete that names a pool: an image with the same path does
+        // not use this folder when it is in another pool of the node (#3128).
         $poolRoot = (string)($StorageNode->poolRoot ?? '');
-        $isHere = '' === $poolRoot ? null : static function (int $imageID) use ($node, $store, $poolRoot): bool {
-            return StoragePaths::canBeAt($imageID, $node->id, [$store, $poolRoot]);
+        $poolUuid = (string)($StorageNode->poolUuid ?? '');
+        $inPool = static function (int $imageID) use ($node, $store, $poolRoot, $poolUuid): ?bool {
+            return StoragePaths::isInPool($imageID, $node->id, [$store, $poolRoot], $poolUuid);
         };
-        $look = static function () use ($path, $storagegroupID, $node, $exceptImageID, $ip, $store, $isHere, &$binNeeds): ?array {
+        $isHere = '' === $poolRoot ? null : static function (int $imageID) use ($inPool): bool {
+            return false !== $inPool($imageID);
+        };
+        $look = static function () use ($path, $storagegroupID, $node, $exceptImageID, $ip, $store, $isHere, $inPool, &$binNeeds): ?array {
             $used = Image::folderUsedAt($path, $storagegroupID, $ip, $store, true, $exceptImageID, $isHere);
             return null === $used
                 ? StoragePaths::folderNeededBy($node, $store, $path, $exceptImageID, $binNeeds)
-                : $used + ['retry' => StoragePaths::isPlaceUnknown($node, $used['id'])];
+                : $used + ['retry' => StoragePaths::isPlaceUnknown($node, $used['id'])
+                    || (null !== $isHere && null === $inPool($used['id']))];
         };
         $other = $look();
         if (null !== $other) {
@@ -795,6 +800,7 @@ class FileDeleter extends FOGService
             $StorageNode->ftppath = (string)$target['fdtRoot'];
             // For _folderUser(). Empty for a target in the node's own folder.
             $StorageNode->poolRoot = $poolRoot;
+            $StorageNode->poolUuid = (string)$target['fdtUUID'];
         }
         switch ($pathtype) {
             case 'Image':

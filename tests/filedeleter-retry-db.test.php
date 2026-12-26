@@ -844,6 +844,29 @@ $text = fdrRun($ssh, $log);
 $t->check("a second image whose pool is not known keeps the folder, and the row waits ($text)",
     [] === $ssh->deleted && '1' === fdrState($pdo)
     && false !== strpos($text, 'Not deleting image folder img1 on n1: image behind (id 14) still uses it.'));
+// Not proven to be elsewhere: an image with no pool of its own, for the
+// default can change after its capture, and a pool on the same filesystem,
+// which can be the same folder by another name.
+$bound();
+$image(13, 'again', 1);
+$pdo->exec('UPDATE storageNodePaths SET snpDefault = NULL WHERE snpID = 1001');
+$pdo->exec('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = 1003');
+$text = fdrRun($ssh, $log);
+$t->check("an image on a default that changed keeps the folder, and the row waits ($text)",
+    [] === $ssh->deleted && '1' === fdrState($pdo)
+    && false !== strpos($text, 'Not deleting image folder img1 on n1: image again (id 13) still uses it.'));
+$pdo->exec('UPDATE storageNodePaths SET snpDefault = NULL WHERE snpID = 1003');
+$pdo->exec('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = 1001');
+foreach (["'test-a'" => 'on the same filesystem', 'NULL' => 'with no recorded filesystem'] as $uuid => $what) {
+    $bound();
+    $image(13, 'again', 1, 1003);
+    $pdo->exec("UPDATE storageNodePaths SET snpFilesystemUUID = $uuid WHERE snpID = 1003");
+    $text = fdrRun($ssh, $log);
+    $t->check("an image in a pool $what keeps the folder, and the row waits ($text)",
+        [] === $ssh->deleted && '1' === fdrState($pdo)
+        && false !== strpos($text, 'Not deleting image folder img1 on n1: image again (id 13) still uses it.'));
+}
+$pdo->exec("UPDATE storageNodePaths SET snpFilesystemUUID = 'test-c' WHERE snpID = 1003");
 // A target in the node's own folder names no pool: as before.
 $id = $bound(false);
 $pdo->exec("INSERT INTO fileDeleteTargets (fdtQueueID, fdtNodeID, fdtRoot) VALUES ($id, 1, '/images')");
