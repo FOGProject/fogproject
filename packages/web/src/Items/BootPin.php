@@ -758,8 +758,9 @@ class BootPin extends FOGController
         // #3576), so a PIN that could deploy nothing is refused now. For an
         // edition the image that holds its file is judged. The PIN names the
         // image that the person picked.
+        $taskImage = WimEdition::forTask($image)['image'];
         ImagingEngine::assertTaskAllowed(
-            WimEdition::forTask($image)['image'],
+            $taskImage,
             TaskType::DEPLOY,
             false,
             false,
@@ -767,6 +768,7 @@ class BootPin extends FOGController
             null,
             true
         );
+        ImagingEngine::assertWimMedia($taskImage);
         $issued = self::issue(
             self::SCOPE_IMAGE,
             (int)$imageID,

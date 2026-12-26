@@ -385,6 +385,14 @@ $denied('bulk: an arm64 generation while the current image is x86_64',
 $reset();
 $accepted('a snapshot without an architecture follows a compatible current image',
     $single(['archiveGeneration' => 'archive:2']));
+// The image is WIM now, and there is no WinPE media. FOS deploys the archived
+// Partclone generation, so no media is needed (#3973).
+$db->exec("UPDATE images SET imageEngine = 'wim' WHERE imageID = 10");
+$accepted('single host: a Partclone generation of an image that is WIM now',
+    $single(['archiveGeneration' => 'archive:2']));
+$accepted('bulk: a Partclone generation of an image that is WIM now',
+    $post(['archiveGeneration' => 'archive:2'] + $archiveForm));
+$db->exec("UPDATE images SET imageEngine = 'partclone' WHERE imageID = 10");
 $currentArch(2);
 $accepted('single host: an x86_64 generation while the current image is arm64',
     $single(['archiveGeneration' => 'archive:4']));

@@ -2352,6 +2352,11 @@ class Group extends FOGController
                         $rowImages[$rowImageID] = ['imageID' => (int)$edition['image']->get('id')] + $edition;
                     }
                 }
+                // insertBatch() skips Task::save(), so each image of the rows
+                // is checked here, before the cancels below (#3973).
+                foreach (array_filter(array_unique(array_column($rowImages, 'imageID'))) as $rowImageID) {
+                    ImagingEngine::assertWimMedia(new Image($rowImageID));
+                }
                 // Past the one-host check: cancel the leftover snapins of the
                 // hosts being tasked, just before their task rows are written
                 // (forum 18325). The tasks to replace go first, in the same

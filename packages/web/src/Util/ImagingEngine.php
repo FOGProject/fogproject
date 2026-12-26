@@ -416,6 +416,30 @@ final class ImagingEngine
     }
 
     /**
+     * Refuse to create a WIM task when no WinPE media can boot it (#3973).
+     *
+     * Not a part of taskRefusal(): a schedule can be saved before the media
+     * exists, and the boot menu makes its own test of the media.
+     *
+     * @param mixed $image The image that the task row names
+     *
+     * @throws \InvalidArgumentException code 400 when there is no media
+     * @throws \PDOException when the media cannot be read
+     *
+     * @return void
+     */
+    public static function assertWimMedia($image): void
+    {
+        if (!is_object($image) || self::WIM !== $image->get('engine')) {
+            return;
+        }
+        $reason = WimReadiness::mediaRefusal();
+        if ('' !== $reason) {
+            throw new \InvalidArgumentException($reason, 400);
+        }
+    }
+
+    /**
      * Refuse a task before creating or executing it.
      *
      * @param mixed  $image     The effective image

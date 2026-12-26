@@ -1109,6 +1109,11 @@ class Task extends TaskType
                         (bool)$type->isCapture(),
                         $this->_isNewBootTokenTask()
                     );
+                    // Only a new task: a stored one is still saved, so it can
+                    // be canceled after its media is gone (#3973).
+                    if ((int)$this->get('id') < 1) {
+                        ImagingEngine::assertWimMedia(new Image($imageID));
+                    }
                 }
             }
         }
