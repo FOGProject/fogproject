@@ -130,7 +130,7 @@
   }
 
   function closed() {
-    if (fogLayoutsReset && !busy) {
+    if (window.fogLayoutsReset && !busy) {
       $.reloadKeepingToasts();
     }
   }
@@ -200,7 +200,7 @@
    * @return {void}
    */
   function reset(picks, layouts) {
-    fogLayoutsReset = true;
+    window.fogLayoutsReset = true;
     setBusy(true);
     fogPrefSettled(function() {
       read(function(saved) {
