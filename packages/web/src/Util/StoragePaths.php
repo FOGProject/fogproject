@@ -156,15 +156,20 @@ class StoragePaths extends FOGBase
         }
     }
 
-    /** Check whether the recorded target still has the same configured identity. */
-    public static function deleteTargetPath(int $nodeID, ?int $poolID, string $ftp, ?string $uuid): string
+    /**
+     * Check whether the recorded target still has the same configured identity.
+     *
+     * @param object $node  The storage node: id and name.
+     * @param string $image The image path, for the text of a refusal.
+     */
+    public static function deleteTargetPath(object $node, string $image, ?int $poolID, string $ftp, ?string $uuid): string
     {
         $row = self::statement(
             'SELECT n.ngmFTPPath AS legacy, n.ngmIsExternal AS external,'
             . ' p.snpPath AS path, p.snpFtpPath AS ftp, p.snpFilesystemUUID AS uuid'
             . ' FROM nfsGroupMembers n LEFT JOIN storageNodePaths p ON p.snpNodeID = n.ngmID AND p.snpID = ?'
             . ' WHERE n.ngmID = ?',
-            [$poolID, $nodeID]
+            [$poolID, (int)$node->id]
         )->fetch(\PDO::FETCH_ASSOC);
         if ($row && null === $poolID && rtrim((string)$row['legacy'], '/') === rtrim($ftp, '/')) {
             return '';
@@ -174,7 +179,24 @@ class StoragePaths extends FOGBase
         ) {
             return rtrim((string)$row['path'], '/');
         }
-        throw new \RuntimeException(sprintf(_('The queued storage pool %s has a different root or filesystem identity.'), $poolID ?? $ftp));
+        throw new \RuntimeException(sprintf(
+            _('Not deleting image folder %1$s on %2$s: the storage folder %3$s of the queued delete now has another path or filesystem UUID in the settings of the node. Will retry on the next cycle. You can cancel the queued delete in Task Management.'),
+            $image,
+            $node->name,
+            $ftp
+        ));
+    }
+
+    /**
+     * Can an image have its files in a store of a node? Yes also when nobody
+     * knows its store there.
+     *
+     * @param string[] $names The names of the store: its path and FTP path.
+     */
+    public static function canBeAt(int $imageID, int $nodeID, array $names): bool
+    {
+        $roots = self::configuredRoots($imageID, $nodeID);
+        return !$roots || self::shareRoot($roots, $names);
     }
 
     /** Does this node have a pool chosen for this image, usable or not? */
@@ -574,8 +596,9 @@ class StoragePaths extends FOGBase
                 continue;
             }
             // The other two questions read these. With one store on the
-            // machine nothing is read twice.
-            $isKnown = $isOwn($nodeID, $ftpPath);
+            // machine nothing is read twice. They ask for the group of $node:
+            // that of a queued delete, which the node can have left (#3128).
+            $isKnown = $isOwn($nodeID, $ftpPath) && (int)$record['group'] === (int)$node->storagegroupID;
             $images = $isKnown ? [] : StorageNode::itemsAt('image', (int)$record['group'], (string)$record['host'], $ftpPath, false);
             $placed[$nodeID] = $placed[$nodeID] ?? self::placedImages($nodeID);
             // A copy with no ID in its name goes by the path, as in
@@ -1243,14 +1266,17 @@ class StoragePaths extends FOGBase
                 throw new \RuntimeException(_('Only an additional pool on this storage node can be removed'));
             }
             $queued = self::statement(
-                'SELECT q.fdqPathName FROM fileDeleteTargets t JOIN fileDeleteQueue q ON q.fdqID = t.fdtQueueID'
+                'SELECT q.fdqPathName, q.fdqHoldDoID FROM fileDeleteTargets t JOIN fileDeleteQueue q ON q.fdqID = t.fdtQueueID'
                 . ' WHERE t.fdtPoolID = ? LIMIT 1 FOR UPDATE',
                 [$pathID]
-            )->fetchColumn();
-            if (false !== $queued) {
+            )->fetch(\PDO::FETCH_ASSOC);
+            if ($queued) {
                 throw new \RuntimeException(sprintf(
-                    _('Finish or cancel the queued image delete for %s before removing this storage pool.'),
-                    $queued
+                    // A held row waits for its entry, so it cannot finish.
+                    null !== $queued['fdqHoldDoID']
+                        ? _('The files of the image %s in Recently Deleted are in this storage pool. Restore the image or delete it permanently in Recently Deleted before removing this storage pool.')
+                        : _('Finish or cancel the queued image delete for %s before removing this storage pool.'),
+                    $queued['fdqPathName']
                 ));
             }
             self::unpinFinished([$pathID], _('An active capture is using this storage pool'));
