@@ -178,6 +178,8 @@ $mainFiles += [
     $web . 'src/Items/OAuthClient.php' => 'the REST API',
     $web . 'src/Items/Schema.php' => 'the schema steps',
     $web . 'src/Items/Setting.php' => 'the save of a setting',
+    // Each service names its own setting in its own file, which is scanned.
+    $web . 'src/Util/ServiceLog.php' => 'the list of default log names; it reads no setting',
     $web . 'src/Items/BootPin.php' => 'a PIN is made in the web UI and checked on the main server',
 ];
 // Settings of a file that a node does run, read on a path of the main server.
