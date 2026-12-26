@@ -17609,6 +17609,10 @@ msgstr "空です"
 msgid "The alias is longer than 250 characters."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
 
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "ID プロバイダーに接続できませんでした"
+
 #, fuzzy, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"

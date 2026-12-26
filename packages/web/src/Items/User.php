@@ -333,6 +333,13 @@ class User extends FOGController
      */
     private static $_networkCache = [];
     /**
+     * Whether the last networkAllows() refused because it could not read the
+     * lists. It changes the text of a refusal only, never the answer.
+     *
+     * @var bool
+     */
+    private $_networksUnread = false;
+    /**
      * Forget the cached allowed networks (after a role write).
      *
      * @return void
@@ -486,6 +493,7 @@ class User extends FOGController
     public function networkAllows($ip, array $overrides = [])
     {
         $list = $this->allowedNetworks($overrides);
+        $this->_networksUnread = null === $list;
         if (null === $list) {
             return false;
         }
@@ -497,6 +505,20 @@ class User extends FOGController
             return false;
         }
         return Role::networkListAllows($ip, $list);
+    }
+    /**
+     * The text for a refusal of networkAllows(): the database when that is
+     * the cause, else the text of the caller.
+     *
+     * @param string $denied The text when the address is not on the list.
+     *
+     * @return string
+     */
+    public function networkRefusalText($denied)
+    {
+        return $this->_networksUnread
+            ? _('The allowed networks could not be read from the database. Try again.')
+            : $denied;
     }
     public function passwordValidate(
         $username,
@@ -864,7 +886,9 @@ class User extends FOGController
         if (!$this->networkAllows(self::requestAddress())) {
             self::_auditLoginFailure((string)$this->get('name'), $this);
             throw new \Exception(
-                _('Your role does not allow sign-in from this network.')
+                $this->networkRefusalText(
+                    _('Your role does not allow sign-in from this network.')
+                )
             );
         }
         $this->_startSignIn();

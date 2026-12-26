@@ -46,6 +46,10 @@ if (!preg_match('#^_fetchNodeCreds\(\) \{.*?\n\}#ms', $lib, $m)) {
     $fails[] = 'cannot find _fetchNodeCreds in node-cert-request.sh';
     $m = [''];
 }
+if (!preg_match('#^_nodeCertPhp\(\) \{.*?\n\}#ms', $lib, $php)) {
+    $fails[] = 'cannot find _nodeCertPhp in node-cert-request.sh';
+    $php = [''];
+}
 $dir = tempnam(sys_get_temp_dir(), 'fog-ncinst-');
 unlink($dir);
 mkdir($dir . '/bin', 0700, true);
@@ -64,10 +68,10 @@ register_shutdown_function(static function () use ($dir) {
 });
 file_put_contents($dir . '/bin/php', "#!/bin/sh\necho \"php \$*\" >>" . escapeshellarg($dir . '/calls') . "\nexit 0\n");
 chmod($dir . '/bin/php', 0700);
-$run = static function () use ($dir, $m): array {
+$run = static function () use ($dir, $m, $php): array {
     @unlink($dir . '/calls');
     $script = "webdirdest=" . escapeshellarg($dir . '/web/') . "\nfogprogramdir=" . escapeshellarg($dir . '/fog')
-        . "\nerror_log=/dev/null\n" . $m[0] . "\n_fetchNodeCreds\necho rc=\$?\n";
+        . "\nerror_log=/dev/null\n" . $php[0] . "\n" . $m[0] . "\n_fetchNodeCreds\necho rc=\$?\n";
     $out = (string)shell_exec('PATH=' . escapeshellarg($dir . '/bin:' . (getenv('PATH') ?: '/usr/bin:/bin')) . ' bash -c ' . escapeshellarg($script) . ' 2>&1');
     return [$out, (string)@file_get_contents($dir . '/calls')];
 };

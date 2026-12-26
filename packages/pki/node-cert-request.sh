@@ -29,6 +29,17 @@
 # and may set error_log. The password is read from the caller's environment at
 # the moment of the request. This file stores and copies nothing.
 
+# Prints the PHP CLI of this node, or fails when there is none. Alpine names it
+# php84 and the like, with no plain php. The installer knows the name
+# ($php_apk). renewal-helper does not, so the newest one is the last resort.
+_nodeCertPhp() {
+    local name
+    for name in ${php_apk:+"php${php_apk}"} php php8{9..0}; do
+        command -v "$name" 2>/dev/null && return 0
+    done
+    return 1
+}
+
 # The request's HMAC-SHA256 as lowercase hex, over "<type>\n<base64 CSR>", keyed
 # on DB_password. $1 type, $2 the base64 CSR. The password never appears in a
 # command line (openssl dgst -hmac would put it in argv, readable by every local
@@ -38,7 +49,7 @@
 # two sides would disagree by one byte.
 _nodeCertHmac() {
     printf '%s\n%s' "$1" "$2" \
-        | K="${DB_password}" php -r 'echo hash_hmac("sha256", stream_get_contents(STDIN), getenv("K"));'
+        | K="${DB_password}" "$(_nodeCertPhp)" -r 'echo hash_hmac("sha256", stream_get_contents(STDIN), getenv("K"));'
 }
 
 # Check the master's answer before anything is written (#2916). The request is
@@ -53,7 +64,7 @@ _nodeCertHmac() {
 # that predates this check), 1 otherwise. The secret goes in the environment of
 # this one php child, never in argv.
 _nodeCertResponseOk() {
-    printf '%s' "$3" | K="${DB_password}" T="$1" C="$2" php -r '
+    printf '%s' "$3" | K="${DB_password}" T="$1" C="$2" "$(_nodeCertPhp)" -r '
         $r = json_decode(stream_get_contents(STDIN), true);
         if (!is_array($r)) { exit(1); }
         if (!isset($r["mac"])) { exit(2); }
@@ -76,7 +87,7 @@ _nodeCertResponseOk() {
 # 0 when the mac verifies and the fingerprint is the one of the key just sent.
 # The secret goes in the environment of this one php child, never in argv.
 _nodeIdentityResponseOk() {
-    printf '%s' "$2" | K="${DB_password}" C="$1" F="$3" php -r '
+    printf '%s' "$2" | K="${DB_password}" C="$1" F="$3" "$(_nodeCertPhp)" -r '
         $r = json_decode(stream_get_contents(STDIN), true);
         if (!is_array($r) || !is_string($r["mac"] ?? null) || !is_string($r["identity"] ?? null)
             || !is_string($r["fingerprint"] ?? null) || $r["fingerprint"] !== getenv("F")) { exit(1); }
@@ -134,7 +145,7 @@ _enrollNodeIdentity() {
     [[ ${DB_host} == localhost || ${DB_host} == 127.0.0.1 ]] && return 1
     command -v curl >/dev/null 2>&1 || return 1
     command -v jq >/dev/null 2>&1 || return 1
-    command -v php >/dev/null 2>&1 || return 1
+    _nodeCertPhp >/dev/null || return 1
     command -v openssl >/dev/null 2>&1 || return 1
 
     if [[ ! -s $keyfile ]]; then
@@ -218,9 +229,9 @@ _enrollNodeIdentity() {
 _fetchNodeCreds() {
     local errlog="${error_log:-/dev/null}"
     local script="${fogprogramdir%/}/lib/web/maintenance/node_creds.php"
-    command -v php >/dev/null 2>&1 || return 1
+    _nodeCertPhp >/dev/null || return 1
     [[ -f $script ]] || return 1
-    php "$script" >>"$errlog" 2>&1
+    "$(_nodeCertPhp)" "$script" >>"$errlog" 2>&1
 }
 
 # Ask the master for a certificate, as a storage node.
@@ -252,7 +263,7 @@ _requestNodeCert() {
     [[ ${DB_host} == localhost || ${DB_host} == 127.0.0.1 ]] && return 1
     command -v curl >/dev/null 2>&1 || return 1
     command -v jq >/dev/null 2>&1 || return 1
-    command -v php >/dev/null 2>&1 || return 1
+    _nodeCertPhp >/dev/null || return 1
 
     tmpdir=$(mktemp -d) || return 1
     csr="${tmpdir}/node.csr"

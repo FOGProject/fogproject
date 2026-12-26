@@ -2075,7 +2075,9 @@ class Route extends FOGBase
                     HTTPResponseCodes::HTTP_FORBIDDEN,
                     json_encode(
                         [
-                            'error' => _('Your role does not allow API access from this network.'),
+                            'error' => self::$FOGUser->networkRefusalText(
+                                _('Your role does not allow API access from this network.')
+                            ),
                             'code' => 'auth.network_denied'
                         ]
                     )
