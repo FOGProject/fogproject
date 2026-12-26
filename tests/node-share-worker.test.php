@@ -518,6 +518,21 @@ $t->check(
 fclose($holder);
 nswRun($fake);
 $t->check('the next pass tries again', ['list --json'] === $fake->calls() && 1 === count(NswSeen::$sent));
+// The log lines of a pass that finds the lock held, this many seconds later.
+$later = static function (int $seconds) use ($fake): int {
+    NswSeen::$now += $seconds;
+    nswRun($fake);
+    return count(preg_grep('/a fog-share has held its lock for more than an hour/', NswSeen::$log));
+};
+$holder = fopen($shareLock, 'r+');
+flock($holder, LOCK_EX | LOCK_NB);
+$t->check('a lock that is held for an hour is not logged', [0, 0, 0] === [$later(0), $later(1800), $later(1800)]);
+$t->check('after that it is, once an hour', [1, 0, 0, 1] === [$later(60), $later(60), $later(3539), $later(1)]);
+flock($holder, LOCK_UN);
+$later(60);
+flock($holder, LOCK_EX | LOCK_NB);
+$t->check('a lock that was free in between starts a new hour', [0, 0, 1] === [$later(60), $later(3600), $later(1)]);
+fclose($holder);
 $target = $fake->dir . '/target';
 foreach ([
     'a link' => static function () use ($shareLock, $target): void {

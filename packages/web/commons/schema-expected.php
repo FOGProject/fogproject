@@ -1524,7 +1524,7 @@ return [
             ],
         ],
         'nodeShares' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `nodeShares` ( `nshID` int(11) NOT NULL AUTO_INCREMENT, `nshNodeID` int(11) NOT NULL, `nshName` varchar(64) NOT NULL, `nshKind` varchar(8) NOT NULL, `nshAccess` varchar(16) NOT NULL, `nshPath` text NOT NULL, `nshWho` text NOT NULL, `nshState` varchar(16) NOT NULL, `nshRev` varchar(36) NOT NULL, `nshWanted` varchar(3) DEFAULT NULL, `nshWantedRev` varchar(36) DEFAULT NULL, `nshWantedBy` varchar(255) DEFAULT NULL, `nshWantedTime` datetime DEFAULT NULL, `nshMessage` varchar(255) DEFAULT NULL, `nshReported` datetime NOT NULL, PRIMARY KEY (`nshID`), UNIQUE KEY `nshNodeName` (`nshNodeID`,`nshName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `nodeShares` ( `nshID` int(11) NOT NULL AUTO_INCREMENT, `nshNodeID` int(11) NOT NULL, `nshName` varchar(64) NOT NULL, `nshKind` varchar(8) NOT NULL, `nshAccess` varchar(16) NOT NULL, `nshPath` text NOT NULL, `nshWho` text NOT NULL, `nshState` varchar(16) NOT NULL, `nshRev` varchar(36) NOT NULL, `nshWanted` varchar(3) DEFAULT NULL, `nshWantedRev` varchar(36) DEFAULT NULL, `nshWantedBy` varchar(255) DEFAULT NULL, `nshWantedTime` datetime DEFAULT NULL, `nshMessage` varchar(255) DEFAULT NULL, `nshReported` datetime NOT NULL, `nshMachine` text NOT NULL, PRIMARY KEY (`nshID`), UNIQUE KEY `nshNodeName` (`nshNodeID`,`nshName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'nshID' => 'int(11) NOT NULL',
                 'nshNodeID' => 'int(11) NOT NULL',
@@ -1541,6 +1541,7 @@ return [
                 'nshWantedTime' => 'datetime DEFAULT NULL',
                 'nshMessage' => 'varchar(255) DEFAULT NULL',
                 'nshReported' => 'datetime NOT NULL',
+                'nshMachine' => 'text NOT NULL',
             ],
         ],
         'notifyEvents' => [

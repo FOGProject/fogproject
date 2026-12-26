@@ -138,11 +138,12 @@ final class NodeShareWorker
      * empty list was sent. until: when it can be sent again. held: the main
      * server has shares of this machine. done: the commands whose result the
      * main server does not have yet (see _withFailures()). notes: when each
-     * line was logged.
+     * line was logged. locked: since when each pass found the lock of
+     * fog-share held, 0 when the last one did not.
      *
      * @var array
      */
-    private $_memory = ['empty' => '', 'until' => 0, 'held' => false, 'done' => [], 'notes' => []];
+    private $_memory = ['empty' => '', 'until' => 0, 'held' => false, 'done' => [], 'notes' => [], 'locked' => 0];
 
     /**
      * Makes the worker of one pass.
@@ -326,7 +327,7 @@ final class NodeShareWorker
         $memory = json_decode((string)stream_get_contents($file), true);
         if (is_array($memory) && is_string($memory['empty'] ?? null) && is_int($memory['until'] ?? null)
             && is_bool($memory['held'] ?? null) && is_array($memory['done'] ?? null)
-            && is_array($memory['notes'] ?? null)
+            && is_array($memory['notes'] ?? null) && is_int($memory['locked'] ?? null)
         ) {
             $this->_memory = $memory;
         }
@@ -341,6 +342,10 @@ final class NodeShareWorker
      * read, so none is made: without the file no fog-share holds it. Only a
      * plain file is opened, and never through a link.
      *
+     * A change takes minutes at most. A lock that is held for more than
+     * LOG_EVERY is logged, because the page then sends the administrator to
+     * the log.
+     *
      * @return bool true when the pass must not go on
      */
     private function _isShareLocked(): bool
@@ -349,6 +354,7 @@ final class NodeShareWorker
         clearstatcache(true, $path);
         $stat = @lstat($path);
         if (false === $stat) {
+            $this->_lockedSince(0);
             return false;
         }
         // n: no wait for the other end, if a pipe took the place of the file.
@@ -361,10 +367,36 @@ final class NodeShareWorker
         if (false !== $file) {
             fclose($file);
         }
-        if (!$free && 1 !== $held) {
+        if ($free) {
+            $this->_lockedSince(0);
+        } elseif (1 !== $held) {
             $this->_note(_('The shares of this machine are not reported: the lock file of fog-share cannot be checked.'));
+        } else {
+            $now = (int)$this->_io['now']();
+            $since = $this->_memory['locked'];
+            // A clock that was set back starts the hour again.
+            if ($since < 1 || $since > $now) {
+                $this->_lockedSince($now);
+            } elseif ($now - $since > self::LOG_EVERY) {
+                $this->_note(_('The shares of this machine are not reported: a fog-share has held its lock for more than an hour.'));
+            }
         }
         return !$free;
+    }
+
+    /**
+     * Remembers since when the lock of fog-share is held.
+     *
+     * @param int $time The time, 0 when it is not held.
+     *
+     * @return void
+     */
+    private function _lockedSince(int $time): void
+    {
+        if ($this->_memory['locked'] !== $time) {
+            $this->_memory['locked'] = $time;
+            $this->_remember();
+        }
     }
 
     /**
@@ -429,7 +461,7 @@ final class NodeShareWorker
             // The shares of a record that was disabled move to an enabled one.
             $homes = NodeShares::homes();
             $others = count($homes) > 0 ? FOGService::ownNodeIDs(['id' => $homes, 'isEnabled' => 0]) : [];
-            return NodeShares::store($own, $list, $others);
+            return NodeShares::store($own, $list, $others, true);
         }
         $client = $this->_io['client'](
             function (string $line): void {

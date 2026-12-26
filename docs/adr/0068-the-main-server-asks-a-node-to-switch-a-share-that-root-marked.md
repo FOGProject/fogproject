@@ -42,9 +42,10 @@ acts on it, only for a share that root marked on that node.**
 - **D4. A wish ends.** It ends when the reported `rev` is not the one that the
   page showed, when the share has the state, or when the node could not do it.
   A wish for "on" also ends after 24 hours, so that a node that was away does
-  not open a folder that nobody waits for. A wish for "off" stays. "Off" wins
-  over an "on" that has not started: the node does every "off" first, and it
-  asks the main server again before each "on".
+  not open a folder that nobody waits for. A wish for "off" stays, unless the
+  records of the machine change (D7). "Off" wins over an "on" that has not
+  started: the node does every "off" first, and it asks the main server again
+  before each "on".
 - **D5. Doubt never turns a share on.** The node does nothing when there is no
   key, no answer, a refused report, a list with a wrong form, or a script that
   another user than root can write. An "on" that takes too long is turned off
@@ -52,7 +53,8 @@ acts on it, only for a share that root marked on that node.**
   Before each `list`, the node looks at the lock of `fog-share`. While another
   process holds it, the node runs nothing and reports nothing, and the next
   pass tries again. An "on" can outlive a worker that was killed, and `list`
-  says off until it ends. A report then would end a newer wish for "off".
+  says off until it ends. A report then would end a newer wish for "off". A
+  lock that is held for more than an hour gives one log line an hour.
 - **D6. The permission is `nodeshare.switch`, a node of its own.** No schema
   step grants it. A role with `storagenode.*` does not get it on upgrade. The
   user also needs `storagenode.view`, and **every node record of the machine**
@@ -64,9 +66,12 @@ acts on it, only for a share that root marked on that node.**
   another machine. Two records are one machine when they have the same node key
   or the same address, and all addresses of the main server count as one.
   Disabled records count too. A user who does not have all of them in scope
-  sees the shares without buttons, and a query that fails refuses. FOG itself
-  does not limit storage nodes to a site. A plugin can, and this rule follows
-  it.
+  sees the shares without buttons, and a query that fails refuses.
+  Each report stores which records were the machine. When they are others now,
+  nobody can switch a share until the next report, and a report from other
+  records ends every wish. So a user cannot move the address of a record away,
+  ask, and move it back. This holds for every way to change an address or a
+  key, because it compares the records and does not watch who writes them.
 
 ## The trust and its limits
 
@@ -89,12 +94,28 @@ acts on it, only for a share that root marked on that node.**
   `FOG_WEB_HOST` and `FOG_WEB_ROOT`, as every report of a node does, and the
   connection checks the pinned key of the main server (ADR 0059). Somebody who
   can change these settings has the main server already.
+- **FOG itself does not limit storage nodes to a site.** Its site scope covers
+  hosts, users, groups and user groups. So D7 limits a user only when a plugin
+  narrows the storage nodes. Without one, a user with `nodeshare.switch` and
+  `storagenode.view` can switch the marked shares of every node.
+- **A compromised main server can still write to the log of a node.** Each
+  answer can log one line for each wrong wish, at most one for each marked
+  share, so 100 lines of 1000 characters. This is accepted.
+- **An "on" of a killed worker can wait for the lock of `fog-share`, for 30
+  seconds at most.** It does not hold the lock yet. When a new worker starts in
+  that time and looks between two holders, it can report off, and the "on" runs
+  after that. This is accepted, because the next worker starts about a minute
+  later.
 
 ## Consequences
 
 - The wish takes effect at the next pass of FOGScheduler, in about a minute.
   The page says that it waits for the node.
 - When the main server does not take the report, nothing changes on the node.
+- The main server looks up the names of all node records for each report with a
+  share, for the Shares tab and for each switch. An IP address costs nothing. A
+  name that does not resolve makes these slow, and a name that resolves only at
+  times ends wishes.
 - `nodeShares` has the class `work`. The rows go with the node, and Recently
   Deleted does not bring them back, so a restored node has no old wish.
 - The database user of the nodes (`fogstorage`) has no right on the table, and

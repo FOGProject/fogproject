@@ -2284,11 +2284,14 @@ class StorageNodeManagement extends FOGPage
             return;
         }
         $rows = NodeShares::rows($home);
-        $refusal = '';
         if (!Authorization::can('nodeshare.switch')) {
             $refusal = _('You do not have permission to turn these shares on or off.');
-        } elseif (!NodeShares::machineInScope($home)) {
-            $refusal = _('You cannot turn these shares on or off, because you do not have access to every storage node of this machine.');
+        } else {
+            $refusal = [
+                '' => '',
+                NodeShares::OUT_OF_SCOPE => _('You cannot turn these shares on or off, because you do not have access to every storage node of this machine.'),
+                NodeShares::CHANGED => _('This node changed since its last report. Wait for the next report.')
+            ][NodeShares::refusal($home)[0]];
         }
         $maySwitch = '' === $refusal;
         echo '<p class="form-text">'
@@ -2428,8 +2431,8 @@ class StorageNodeManagement extends FOGPage
      * on the node since then answers 409.
      *
      * The sub takes nodeshare.switch (Authorization::SUB_OVERRIDES). Every
-     * node record of the machine must be in the scope of the user, see
-     * NodeShares::machineInScope().
+     * node record of the machine must be in the scope of the user, and they must
+     * be the records of the last report, see NodeShares::refusal().
      *
      * @return void
      */
@@ -2444,11 +2447,18 @@ class StorageNodeManagement extends FOGPage
             $id = (int)$this->obj->get('id');
             Authorization::assertPermission('nodeshare.switch');
             Authorization::assertPermission('storagenode.view');
-            if (!Authorization::objectInScope('storagenode', $id) || !NodeShares::machineInScope($id)) {
+            list($refusal, $machine) = NodeShares::refusal($id);
+            if (!Authorization::objectInScope('storagenode', $id) || NodeShares::OUT_OF_SCOPE === $refusal) {
                 Authorization::recordInlineDenied('nodeshare.switch', 'storagenode', $id);
                 throw new \Exception(
                     _('You do not have permission to perform this action.'),
                     HTTPResponseCodes::HTTP_FORBIDDEN
+                );
+            }
+            if (NodeShares::CHANGED === $refusal) {
+                throw new \Exception(
+                    _('This node changed since its last report. Wait for the next report.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
                 );
             }
             $want = (string)self::rawRequestParam('want', '');
@@ -2456,13 +2466,14 @@ class StorageNodeManagement extends FOGPage
                 throw new \Exception(_('A share can be turned on or off.'), HTTPResponseCodes::HTTP_BAD_REQUEST);
             }
             // One transaction: no wish without its audit row.
-            self::$DB->transaction(function () use ($id, $want): void {
+            self::$DB->transaction(function () use ($id, $want, $machine): void {
                 $name = NodeShares::wish(
                     $id,
                     (string)self::rawRequestParam('share', ''),
                     (string)self::rawRequestParam('rev', ''),
                     $want,
-                    (string)self::$FOGUser->get('name')
+                    (string)self::$FOGUser->get('name'),
+                    $machine
                 );
                 if (null === $name) {
                     throw new \Exception(

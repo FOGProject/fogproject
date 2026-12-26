@@ -11,6 +11,7 @@
  *    refused report changes nothing;
  *  - a wish waits until the state is reached, the rev differs or the node
  *    reports its failure; "on" ends after 24 hours and "off" does not;
+ *  - each row has the records of its machine, and a wish needs the same ones;
  *  - a pending key gets no wish, and a statement that fails gives no wish and
  *    keeps the old rows;
  *  - the worker and the store work together, on a node and on the main server;
@@ -102,7 +103,7 @@ $report = static function (string $who, array $shares) use ($keys): array {
     return nssSend($keys[$who], ['op' => 'shares', 'shares' => $shares]);
 };
 $wish = static function (string $want, int $node = 1, string $name = 'docs', string $digit = 'a'): ?string {
-    return NodeShares::wish($node, $name, FakeFogShare::rev($digit), $want, 'jane');
+    return NodeShares::wish($node, $name, FakeFogShare::rev($digit), $want, 'jane', NodeShares::machineOf([$node]));
 };
 $age = static function (int $hours) use ($pdo): void {
     $pdo->exec("UPDATE `nodeShares` SET `nshWantedTime` = NOW() - INTERVAL $hours HOUR");
@@ -356,11 +357,23 @@ $t->check('and the pass after that runs nothing', ['list --json'] === $pass($nod
 // The main server: its own records, found by address, and no HTTP.
 $clear();
 @unlink($dir . '/lock');
-FogTestHarness::setStatic('FOGBase', 'ips', ['10.254.0.6', '10.254.0.5']);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = CONCAT('127.0.0.', `ngmID`) WHERE `ngmID` IN (5, 6)");
+FogTestHarness::setStatic('FOGBase', 'ips', ['127.0.0.6', '127.0.0.5']);
 $fake->shares([FakeFogShare::share('docs')]);
 NodeWrites::useForTest(null, false);
 $calls = $pass($seams);
 $t->check('the main server stores its own list under its lowest record', ['list --json'] === $calls && ['5 docs off - -'] === nssRows($pdo));
+$t->check(
+    'the row has both records of the machine, and a wish for one of them alone is not recorded',
+    '5,6' === $pdo->query('SELECT `nshMachine` FROM `nodeShares`')->fetchColumn()
+    && null === NodeShares::wish(5, 'docs', $rev, 'on', 'jane', [5]) && ['5 docs off - -'] === nssRows($pdo)
+);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.254.0.5' WHERE `ngmID` = 5");
+$t->check(
+    'a record that reported as this server counts as one, whatever its name says now',
+    [5, 6] === NodeShares::machineOf([5], true) && [5] === NodeShares::machineOf([5])
+);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '127.0.0.5' WHERE `ngmID` = 5");
 $wish('on', 5);
 $calls = $pass($seams);
 $t->check('and acts on a wish for it', in_array("on docs --if-rev $rev", $calls, true) && ['5 docs on - -'] === nssRows($pdo));
@@ -387,7 +400,7 @@ NodeWrites::useForTest();
 $put = static function (int $node, string $digit, string $wanted, int $minutes) use ($pdo): void {
     $pdo->prepare(
         'INSERT INTO `nodeShares` (`nshNodeID`, `nshName`, `nshRev`, `nshState`, `nshWanted`, `nshWantedRev`, `nshWantedTime`,'
-        . " `nshReported`) VALUES (?, 'docs', ?, 'off', NULLIF(?, ''), ?, NOW(), NOW() - INTERVAL ? MINUTE)"
+        . " `nshReported`, `nshMachine`) VALUES (?, 'docs', ?, 'off', NULLIF(?, ''), ?, NOW(), NOW() - INTERVAL ? MINUTE, '3,7')"
     )->execute([$node, FakeFogShare::rev($digit), $wanted, FakeFogShare::rev($digit), $minutes]);
 };
 $clear();

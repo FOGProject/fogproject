@@ -33,6 +33,11 @@ use FOG\Boot\FosTlsPin;
  * the share has the state that was asked for, or when the node reports that
  * it could not do it. A wish for "on" also ends after WISH_HOURS.
  *
+ * Each row has the records that were the machine at its last report. Nobody
+ * can switch a share, and no wish is handed out, when they are others now.
+ * Without that, a user could move the address of a record away, ask, and move
+ * it back.
+ *
  * @category NodeShares
  * @package  FOGProject
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
@@ -71,6 +76,12 @@ final class NodeShares extends FOGBase
      * @var int
      */
     const STALE_SECONDS = 600;
+    /**
+     * Why a user cannot switch the shares of a machine, see refusal(): a
+     * record of it is outside the scope, or its records changed.
+     */
+    const OUT_OF_SCOPE = 'scope';
+    const CHANGED = 'changed';
     /**
      * What an administrator can ask for. Each is also the state that ends
      * the wish.
@@ -232,18 +243,22 @@ final class NodeShares extends FOGBase
      * @param mixed $list   The list as sent (see parse()).
      * @param int[] $others Records of the machine that cannot be the home
      *                      record: the disabled ones of the main server.
+     * @param bool  $here   Does this server report its own shares?
      *
      * @return array[]|null The wishes, each with name, want and rev; null
      *                      when the list is refused or no record exists
      */
-    public static function store(array $nodes, $list, array $others = []): ?array
+    public static function store(array $nodes, $list, array $others = [], bool $here = false): ?array
     {
         $shares = self::parse($list);
         if (null === $shares || count($nodes) < 1) {
             return null;
         }
+        // Before the transaction, because it can wait for a name. An empty
+        // list stores no row, so it needs no machine.
+        $machine = count($shares) < 1 ? [] : self::machineOf(array_merge($nodes, $others), $here);
         return self::$DB->transaction(
-            static function () use ($nodes, $shares, $others): ?array {
+            static function () use ($nodes, $shares, $others, $machine): ?array {
                 // The lock on the records makes two reports of one machine
                 // run one after the other.
                 $marks = implode(',', array_fill(0, count($nodes), '?'));
@@ -256,7 +271,12 @@ final class NodeShares extends FOGBase
                     return null;
                 }
                 $nodes = array_map('intval', array_column($found, 'ngmID'));
-                return self::_replace($nodes[0], array_merge($nodes, array_values($others)), $shares);
+                return self::_replace(
+                    $nodes[0],
+                    array_merge($nodes, array_values($others)),
+                    $shares,
+                    implode(',', $machine)
+                );
             }
         );
     }
@@ -269,13 +289,14 @@ final class NodeShares extends FOGBase
      * that was reported last counts, so an old wish under a record that comes
      * back does not win over what was asked since.
      *
-     * @param int     $home   The home record.
-     * @param int[]   $nodes  All records of the machine.
-     * @param array[] $shares The checked shares, by the lower case name.
+     * @param int     $home    The home record.
+     * @param int[]   $nodes   The records that can have rows of the machine.
+     * @param array[] $shares  The checked shares, by the lower case name.
+     * @param string  $machine All records of the machine now, as stored.
      *
      * @return array[] The wishes
      */
-    private static function _replace(int $home, array $nodes, array $shares): array
+    private static function _replace(int $home, array $nodes, array $shares, string $machine): array
     {
         $old = [];
         $marks = implode(',', array_fill(0, count($nodes), '?'));
@@ -305,23 +326,24 @@ final class NodeShares extends FOGBase
         $wishes = [];
         foreach ($shares as $key => $share) {
             $row = $old[$key] ?? null;
-            list($wanted, $message) = null === $row ? [null, null] : self::_wishAfter($row, $share);
+            list($wanted, $message) = null === $row ? [null, null] : self::_wishAfter($row, $share, $machine);
             $values = [
                 $share['name'], $share['kind'], $share['access'], $share['path'],
-                self::_whoText($share['who']), $share['state'], $share['rev'], $message, $home,
+                self::_whoText($share['who']), $share['state'], $share['rev'], $message, $home, $machine,
             ];
             if (null === $row) {
                 self::_run(
                     'INSERT INTO `nodeShares` (`nshName`, `nshKind`, `nshAccess`, `nshPath`, `nshWho`,'
-                    . ' `nshState`, `nshRev`, `nshMessage`, `nshNodeID`, `nshReported`)'
-                    . ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())',
+                    . ' `nshState`, `nshRev`, `nshMessage`, `nshNodeID`, `nshMachine`, `nshReported`)'
+                    . ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())',
                     $values
                 );
                 continue;
             }
             self::_run(
                 'UPDATE `nodeShares` SET `nshName` = ?, `nshKind` = ?, `nshAccess` = ?, `nshPath` = ?,'
-                . ' `nshWho` = ?, `nshState` = ?, `nshRev` = ?, `nshMessage` = ?, `nshNodeID` = ?, `nshReported` = NOW()'
+                . ' `nshWho` = ?, `nshState` = ?, `nshRev` = ?, `nshMessage` = ?, `nshNodeID` = ?, `nshMachine` = ?,'
+                . ' `nshReported` = NOW()'
                 . (null === $wanted
                     ? ', `nshWanted` = NULL, `nshWantedRev` = NULL, `nshWantedBy` = NULL, `nshWantedTime` = NULL'
                     : '')
@@ -341,12 +363,16 @@ final class NodeShares extends FOGBase
      * A failure ends only the wish that it names. An administrator can ask
      * for "off" while the node still works on "on".
      *
-     * @param array $row   The stored row, with `late`.
-     * @param array $share The reported share.
+     * A wish is recorded only while the machine is as in the row, so the
+     * machine of the row is the one at the time of the wish.
+     *
+     * @param array  $row     The stored row, with `late`.
+     * @param array  $share   The reported share.
+     * @param string $machine All records of the machine now, as stored.
      *
      * @return array [the wish or null, the message or null]
      */
-    private static function _wishAfter(array $row, array $share): array
+    private static function _wishAfter(array $row, array $share, string $machine): array
     {
         $message = $row['nshRev'] === $share['rev'] && $row['nshState'] === $share['state']
             ? $row['nshMessage']
@@ -355,7 +381,7 @@ final class NodeShares extends FOGBase
         if (null === $wanted) {
             return [null, $message];
         }
-        if ($row['nshWantedRev'] !== $share['rev'] || (int)$row['late'] > 0) {
+        if ($row['nshWantedRev'] !== $share['rev'] || (int)$row['late'] > 0 || $row['nshMachine'] !== $machine) {
             return [null, $message];
         }
         // Before the state: "on" can fail and leave the share on.
@@ -369,28 +395,32 @@ final class NodeShares extends FOGBase
      * Records what an administrator asked for. It replaces the wish that
      * waits, so "off" wins over an "on" that the node has not started.
      *
-     * @param int    $node The home record.
-     * @param string $name The share.
-     * @param string $rev  The rev that the page showed.
-     * @param string $want on or off.
-     * @param string $user The name of the user.
+     * @param int    $node    The home record.
+     * @param string $name    The share.
+     * @param string $rev     The rev that the page showed.
+     * @param string $want    on or off.
+     * @param string $user    The name of the user.
+     * @param int[]  $machine The records that refusal() checked.
      *
      * @return string|null The name of the share as the node reported it; null
-     *                     when that share does not have that rev now
+     *                     when that share does not have that rev or that
+     *                     machine now
      */
-    public static function wish(int $node, string $name, string $rev, string $want, string $user): ?string
+    public static function wish(int $node, string $name, string $rev, string $want, string $user, array $machine): ?string
     {
         if (!in_array($want, self::WANTS, true)) {
             return null;
         }
         return self::$DB->transaction(
-            static function () use ($node, $name, $rev, $want, $user): ?string {
+            static function () use ($node, $name, $rev, $want, $user, $machine): ?string {
                 $rows = self::_rows(
-                    'SELECT `nshID`, `nshName`, `nshRev` FROM `nodeShares`'
+                    'SELECT `nshID`, `nshName`, `nshRev`, `nshMachine` FROM `nodeShares`'
                     . ' WHERE `nshNodeID` = ? AND `nshName` = ? FOR UPDATE',
                     [$node, $name]
                 );
-                if (count($rows) < 1 || $rows[0]['nshRev'] !== $rev) {
+                if (count($rows) < 1 || $rows[0]['nshRev'] !== $rev
+                    || $rows[0]['nshMachine'] !== implode(',', $machine)
+                ) {
                     return null;
                 }
                 self::_run(
@@ -501,37 +531,36 @@ final class NodeShares extends FOGBase
     }
 
     /**
-     * Is every node record of the machine of this one in the scope of the
-     * user?
+     * Why the user cannot switch the shares under this record, and the
+     * records of its machine.
      *
-     * The home record follows the address of a record. So a user who can edit
-     * one record could give it the address of another machine, and get the
-     * shares of that machine under it.
+     * Every record of the machine must be in the scope of the user. The home
+     * record follows the address of a record. So a user who can edit one
+     * record could give it the address of another machine, and get the shares
+     * of that machine under it. The records must also be the ones of the last
+     * report, so that a record that was moved away for a moment does not hide
+     * the others.
      *
-     * A failed query answers no.
+     * A failed query refuses.
      *
      * @param int $node The node record.
      *
-     * @return bool
+     * @return array [OUT_OF_SCOPE, CHANGED or '', the records for wish()]
      */
-    public static function machineInScope(int $node): bool
+    public static function refusal(int $node): array
     {
         try {
-            $addresses = [];
-            foreach (self::_rows('SELECT `ngmID`, `ngmHostname` FROM `nfsGroupMembers`', []) as $row) {
-                $addresses[(int)$row['ngmID']] = (string)$row['ngmHostname'];
-            }
-            $outside = array_filter(
-                array_keys($addresses),
-                static function (int $id): bool {
-                    return !Authorization::objectInScope('storagenode', $id);
+            $machine = self::machineOf([$node]);
+            foreach ($machine as $id) {
+                if (!Authorization::objectInScope('storagenode', $id)) {
+                    return [self::OUT_OF_SCOPE, $machine];
                 }
-            );
-            // Most users have no limit, and then no name is looked up.
-            return count($outside) < 1
-                || (isset($addresses[$node]) && count(array_intersect(self::_machineOf($node, $addresses), $outside)) < 1);
+            }
+            $rows = self::_rows('SELECT DISTINCT `nshMachine` FROM `nodeShares` WHERE `nshNodeID` = ?', [$node]);
+            $changed = count(array_diff(array_column($rows, 'nshMachine'), [implode(',', $machine)])) > 0;
+            return [$changed ? self::CHANGED : '', $machine];
         } catch (\Throwable $error) {
-            return false;
+            return [self::OUT_OF_SCOPE, []];
         }
     }
 
@@ -539,27 +568,34 @@ final class NodeShares extends FOGBase
      * All node records of one machine, the disabled ones too: those with the
      * same key or the same address as one that is found already.
      *
-     * @param int      $node      The node record.
-     * @param string[] $addresses The address of every record, by its ID.
+     * @param int[] $nodes Records of the machine.
+     * @param bool  $here  Are these known to be records of this server? Then
+     *                     their names are not looked up again: another answer
+     *                     would leave the other records out.
      *
-     * @return int[]
+     * @return int[] The lowest first
      */
-    private static function _machineOf(int $node, array $addresses): array
+    public static function machineOf(array $nodes, bool $here = false): array
     {
+        $machine = array_map('intval', array_values($nodes));
         // Every address of this server is one place, as in homeOf().
-        $places = array_map(
-            static function (string $address): string {
-                return self::_isHere($address) ? 'here' : strtolower((string)self::resolveHostname($address, 60));
-            },
-            $addresses
-        );
-        $machine = [$node];
+        $places = [];
+        foreach (self::_rows('SELECT `ngmID`, `ngmHostname` FROM `nfsGroupMembers`', []) as $row) {
+            $id = (int)$row['ngmID'];
+            if ($here && in_array($id, $machine, true)) {
+                $places[$id] = 'here';
+                continue;
+            }
+            $address = (string)self::resolveHostname((string)$row['ngmHostname'], 60);
+            $places[$id] = FosTlsPin::ownsAddress($address) ? 'here' : strtolower($address);
+        }
         do {
             $known = count($machine);
             $machine = array_unique(array_merge($machine, NodeIdentity::sameKey($machine)));
             $here = array_intersect_key($places, array_flip($machine));
             $machine = array_unique(array_merge($machine, array_keys(array_intersect($places, $here))));
         } while (count($machine) > $known);
+        sort($machine);
         return $machine;
     }
 

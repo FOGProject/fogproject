@@ -10,6 +10,8 @@
  *    lacks the node, gets no button and is refused by the handler;
  *  - the same for a user whose scope lacks another record of the machine, by
  *    key or by address;
+ *  - a machine whose records changed since its last report cannot be switched,
+ *    and no wish outlives such a change;
  *  - an API token does not reach the page, and no API route has the shares;
  *  - a button for a rev that is not current answers 409 and records nothing;
  *  - a wish is recorded, and written to the audit log with the user, the node,
@@ -298,9 +300,44 @@ $address(1, '127.0.0.1');
 $address(3, '127.0.0.2');
 $t->check('also when both have an address of this server', $refused());
 $denied->exchangeArray([]);
+$store();
 $t->check('with all of them in scope it works again', $works());
+
+// Record 1 is in the scope and record 3 of the same machine is not. The user
+// moves the address of record 1 away, asks, and moves it back.
+$changed = static function () use ($on, $wanted, $button): bool {
+    $html = sspRender(1);
+    return 409 === sspPost($on) && null === $wanted() && !$button($html, 'on')
+        && false !== strpos($html, 'This node changed since its last report. Wait for the next report.');
+};
+$docs = array_diff_key(FakeFogShare::share('docs'), ['marked' => 1]);
+$denied->exchangeArray([3]);
 $address(1, '10.254.254.1');
+$t->check('a record that was moved away: refused, no button, and the reason', $changed());
+$address(1, '127.0.0.1');
+$t->check('and when it is back, the node is asked for nothing', [] === NodeShares::store([1], [$docs]) && null === $wanted());
+$forget();
+$address(1, '10.254.254.1');
+NodeShares::store([3], [$docs]);
+$t->check('also with a report while it was away', $changed());
+$address(1, '127.0.0.1');
+$t->check('and nothing is asked for after that', [] === NodeShares::store([1, 3], [$docs]) && null === $wanted());
+$forget();
+$denied->exchangeArray([]);
+$store();
+$status = sspPost($on);
 $address(3, '10.254.254.3');
+$t->check(
+    "a wish ends when the next report comes from other records: $status",
+    202 === $status && [] === NodeShares::store([1], [$docs]) && null === $wanted()
+);
+$forget();
+$pdo->exec("UPDATE `nodeIdentities` SET `niFingerprint` = '" . str_repeat('c', 64) . "' WHERE `niNodeID` = 2");
+$t->check('another key of one record is a change too, also for a user without a limit', $changed());
+$forget();
+$pdo->exec("UPDATE `nodeIdentities` SET `niFingerprint` = '" . str_repeat('a', 64) . "' WHERE `niNodeID` = 2");
+$address(1, '10.254.254.1');
+$store();
 $denied->exchangeArray([3]);
 $pdo->exec('RENAME TABLE `nodeIdentities` TO `nodeIdentitiesGone`');
 $status = sspPost($on);
