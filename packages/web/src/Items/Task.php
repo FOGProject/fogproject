@@ -1158,7 +1158,7 @@ class Task extends TaskType
         $pool = StoragePaths::capturePool(
             (int)$node->get('id'),
             (int)$this->get('capturePathID'),
-            FosTlsPin::isLocalHost((string)$node->get('ip'))
+            FosTlsPin::ownsHost((string)$node->get('ip'))
         );
         $node->set('path', $pool['path']);
         $node->set('ftppath', $pool['ftppath']);

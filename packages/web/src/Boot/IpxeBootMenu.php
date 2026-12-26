@@ -3573,7 +3573,7 @@ class IpxeBootMenu extends BootMenuBase
             $storageRoot = $archive['root'] ?? StoragePaths::resolve(
                 $Image,
                 $StorageNode,
-                FosTlsPin::isLocalHost((string)$StorageNode->get('ip'))
+                FosTlsPin::ownsHost((string)$StorageNode->get('ip'))
             )['path'];
         } catch (\PDOException $error) {
             self::logFault($error->getMessage());
