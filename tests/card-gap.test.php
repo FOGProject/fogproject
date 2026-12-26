@@ -2,8 +2,8 @@
 /**
  * Two cards, one under the other, always have the same gap (#3840).
  *
- * The gap is one sibling rule. A card inside a form, inside a row of tiles,
- * or behind a modal is not a sibling of the card before it, so each of those
+ * The gap is one sibling rule. A card inside a form, a row or a wrapper div,
+ * or behind a modal, is not a sibling of the card next to it, so each of those
  * shapes needs its own selector.
  *
  * As in card-header-description.test.php, this pins the pair: the SCSS is the
@@ -30,6 +30,9 @@ $selectors = [
     'form:has(> .card) + .card',
     'form:has(> .card) + form:has(> .card)',
     '.row:has(> [class*="col"] > .card) + .card',
+    '.row:has(> [class*="col"] > .card) + form:has(> .card)',
+    '.row:has(> [class*="col"] > .card) ~ .row:has(> [class*="col"] > .card)',
+    '.card + div:has(> .card)',
     '.row:has(> [class*="col"] > .card) + p + .card',
     '.card ~ .modal + .card'
 ];

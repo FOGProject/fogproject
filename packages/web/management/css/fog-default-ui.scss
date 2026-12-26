@@ -1040,13 +1040,18 @@ dd {
   //
   // A card is not always the sibling of the card before it. A tab form holds
   // its card inside a <form>, and a row of stat tiles holds each card in a
-  // .col-*, so the form and the row stand in for their card here. A form with
-  // no card child (an upload form in a card body) matches nothing.
+  // .col-*, so the form and the row stand in for their card here, as does a
+  // wrapper div with an id that a script or a helper draws cards into. A form
+  // with no card child (an upload form in a card body) matches nothing.
   .card + .card,
   .card + form:has(> .card),
   form:has(> .card) + .card,
   form:has(> .card) + form:has(> .card),
   .row:has(> [class*="col"] > .card) + .card,
+  .row:has(> [class*="col"] > .card) + form:has(> .card),
+  // General sibling: the hosts Overview puts hidden elements between its rows.
+  .row:has(> [class*="col"] > .card) ~ .row:has(> [class*="col"] > .card),
+  .card + div:has(> .card),
   // The group Overview puts a note, hidden until needed, under its tiles.
   .row:has(> [class*="col"] > .card) + p + .card,
   // A card's dialogs are echoed after it, ahead of the next card.
