@@ -857,11 +857,13 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @param int[]  $nodeIDs The nodes.
      * @param string $state   The state.
+     * @param int[]  $storeIDs The store keys for a work pass (0 is legacy).
+     *                         An empty list keeps all stores for sweep protection.
      *
      * @return array each ['id', 'imageID', 'generation', 'pendingPath'], ints
      *               but the path; by generation, then id
      */
-    public function rowsInState(array $nodeIDs, $state)
+    public function rowsInState(array $nodeIDs, $state, array $storeIDs = [])
     {
         $nodeIDs = array_values(array_map('intval', $nodeIDs));
         if (count($nodeIDs) < 1) {
@@ -871,9 +873,11 @@ class ImageArchiveManager extends FOGManagerController
             'SELECT `iaID`, `iaImageID`, `iaGeneration`, `iaPendingPath`'
             . ' FROM `imageArchive` WHERE `iaState` = ? AND `iaNodeID` IN ('
             . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
+            . ($storeIDs ? ' AND COALESCE(`iaPathID`, 0) IN ('
+                . implode(',', array_fill(0, count($storeIDs), '?')) . ')' : '')
             . ' ORDER BY `iaGeneration`, `iaID`'
         );
-        $st->execute(array_merge([(string)$state], $nodeIDs));
+        $st->execute(array_merge([(string)$state], $nodeIDs, array_values($storeIDs)));
         $rows = [];
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $rows[] = [
@@ -1201,12 +1205,13 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return void
      */
-    public function markBrokenArchived($imageID, $generation)
+    public function markBrokenArchived($imageID, $generation, ?int $nodeID = null, ?int $poolID = null)
     {
         self::$DB->link()->prepare(
             "UPDATE `imageArchive` SET `iaState` = 'broken'"
             . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaState` = 'archived'"
-        )->execute([(int)$imageID, (int)$generation]);
+            . ' AND (? IS NULL OR `iaNodeID` = ?) AND (`iaPathID` = ? OR (`iaPathID` IS NULL AND ? IS NULL))'
+        )->execute([(int)$imageID, (int)$generation, $nodeID, $nodeID, $poolID, $poolID]);
     }
     /**
      * Marks the unprotected archived generations of an image beyond the
@@ -1312,29 +1317,47 @@ class ImageArchiveManager extends FOGManagerController
      * The `pending` rows of every other node (#3494).
      *
      * @param int[] $nodeIDs The nodes to leave out.
+     * @param bool $managed Select pinned copies instead of legacy copies.
      *
-     * @return array each ['id' => int, 'nodeID' => int, 'pendingPath' => string,
-     *               'created' => string]
+     * @return list<array{id: int, nodeID: int, poolID: ?int, pendingPath: string, created: string}>
      */
-    public function pendingElsewhere(array $nodeIDs)
+    public function pendingElsewhere(array $nodeIDs, bool $managed = false)
     {
         $nodeIDs = array_map('intval', $nodeIDs);
         $rows = [];
         $st = self::$DB->link()->query(
-            "SELECT `iaID`, `iaNodeID`, `iaPendingPath`, `iaCreated` FROM `imageArchive`"
-            . " WHERE `iaState` = 'pending' ORDER BY `iaID`"
+            "SELECT `iaID`, `iaNodeID`, `iaPathID`, `iaPendingPath`, `iaCreated` FROM `imageArchive`"
+            . " WHERE `iaState` = 'pending' AND `iaPathID` IS " . ($managed ? 'NOT NULL' : 'NULL')
+            . ' ORDER BY `iaID`'
         );
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             if (!in_array((int)$row['iaNodeID'], $nodeIDs, true)) {
                 $rows[] = [
                     'id' => (int)$row['iaID'],
                     'nodeID' => (int)$row['iaNodeID'],
+                    'poolID' => isset($row['iaPathID']) ? (int)$row['iaPathID'] : null,
                     'pendingPath' => (string)$row['iaPendingPath'],
                     'created' => (string)$row['iaCreated']
                 ];
             }
         }
         return $rows;
+    }
+
+    /**
+     * A takeover needs positive identity proof on both mounted paths.
+     * Sweep deliberately uses a broader test to keep uncertain references.
+     */
+    public static function sameMountedStore(string $first, string $second): bool
+    {
+        [$left, $leftMounted] = static::directoryIdentity($first, static::STAT_SECONDS);
+        if (null === $left || '' === $left || !$leftMounted) {
+            return false;
+        }
+        [$right, $rightMounted] = $first === $second
+            ? [$left, $leftMounted]
+            : static::directoryIdentity($second, static::STAT_SECONDS);
+        return $rightMounted && $left === $right;
     }
     /**
      * Gives a waiting copy to another node, only while it still waits and
@@ -1343,16 +1366,20 @@ class ImageArchiveManager extends FOGManagerController
      * @param int $id   The row.
      * @param int $from The node it must belong to.
      * @param int $to   The node that gets it.
+     * @param int|null $fromPool The expected store of the current owner.
+     * @param int|null $toPool The checked store on the receiving node.
      *
      * @return bool true when the row changed
      */
-    public function takeOver($id, $from, $to)
+    public function takeOver($id, $from, $to, ?int $fromPool, ?int $toPool)
     {
         $st = self::$DB->link()->prepare(
-            "UPDATE `imageArchive` SET `iaNodeID` = ?"
+            "UPDATE `imageArchive` SET `iaNodeID` = ?, `iaPathID` = ?"
             . " WHERE `iaID` = ? AND `iaNodeID` = ? AND `iaState` = 'pending'"
+            . ' AND (`iaPathID` = ? OR (`iaPathID` IS NULL AND ? IS NULL))'
+            . ' AND (? IS NULL OR EXISTS (SELECT 1 FROM `storageNodePaths` WHERE `snpID` = ? AND `snpNodeID` = ?))'
         );
-        $st->execute([(int)$to, (int)$id, (int)$from]);
+        $st->execute([(int)$to, $toPool, (int)$id, (int)$from, $fromPool, $fromPool, $toPool, $toPool, (int)$to]);
         return $st->rowCount() > 0;
     }
     /**
@@ -1491,24 +1518,25 @@ class ImageArchiveManager extends FOGManagerController
         return $rows;
     }
     /**
-     * The sweep time of the store statistics row of some nodes (S6). Only the
-     * store of the FTP path, 0: writeStats() writes that row.
+     * The sweep time of the store statistics row of some nodes (S6).
+     * The key matches the store that writeStats() writes. Legacy FTP uses 0.
      *
      * @param int[] $nodeIDs The nodes.
+     * @param int   $storeID The pool ID or 0 for the legacy FTP store.
      *
      * @return array nodeID => iasAt; a node with no row is left out
      */
-    public function statsAt(array $nodeIDs)
+    public function statsAt(array $nodeIDs, int $storeID = 0)
     {
         $nodeIDs = array_values(array_unique(array_map('intval', $nodeIDs)));
         if (count($nodeIDs) < 1) {
             return [];
         }
         $st = self::$DB->link()->prepare(
-            'SELECT `iasNodeID`, `iasAt` FROM `imageArchiveStats` WHERE `iasStoreID` = 0 AND `iasNodeID` IN ('
+            'SELECT `iasNodeID`, `iasAt` FROM `imageArchiveStats` WHERE `iasStoreID` = ? AND `iasNodeID` IN ('
             . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
         );
-        $st->execute($nodeIDs);
+        $st->execute(array_merge([$storeID], $nodeIDs));
         $at = [];
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $at[(int)$row['iasNodeID']] = (int)$row['iasAt'];
@@ -1526,22 +1554,20 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return void
      */
-    public function writeStats(array $nodeIDs, array $stats)
+    public function writeStats(array $nodeIDs, array $stats, ?int $poolID = null)
     {
         $st = self::$DB->link()->prepare(
             'REPLACE INTO `imageArchiveStats`'
-            . ' (`iasNodeID`, `iasChunks`, `iasBytes`, `iasLogical`, `iasAt`)'
-            . ' VALUES (?, ?, ?, ?, ?)'
+            . ' (`iasNodeID`, `iasChunks`, `iasBytes`, `iasLogical`, `iasAt`, `iasStoreID`)'
+            . (null === $poolID
+                ? ' VALUES (?, ?, ?, ?, ?, ?)'
+                : ' SELECT `snpNodeID`, ?, ?, ?, ?, `snpID` FROM `storageNodePaths`'
+                    . ' WHERE `snpID` = ? AND `snpNodeID` = ? AND `snpEnabled` = 1')
         );
+        $numbers = [(int)$stats['chunks'], (int)$stats['bytes'], (int)$stats['logical'], (int)$stats['at']];
         foreach (array_unique(array_map('intval', $nodeIDs)) as $nodeID) {
             $st->execute(
-                [
-                    $nodeID,
-                    (int)$stats['chunks'],
-                    (int)$stats['bytes'],
-                    (int)$stats['logical'],
-                    (int)$stats['at']
-                ]
+                null === $poolID ? array_merge([$nodeID], $numbers, [0]) : array_merge($numbers, [$poolID, $nodeID])
             );
         }
     }
@@ -1582,6 +1608,11 @@ class ImageArchiveManager extends FOGManagerController
             . 'LEFT JOIN (SELECT `iasNodeID`, SUM(`iasChunks`) AS `iasChunks`, '
             . 'SUM(`iasBytes`) AS `iasBytes`, SUM(`iasLogical`) AS `iasLogical` '
             . 'FROM `imageArchiveStats` WHERE `iasNodeID` IN (' . implode(',', $nodeIDs)
+            // A pool on the node's own folder is the store of the row 0.
+            . ') AND NOT EXISTS (SELECT 1 FROM `storageNodePaths` '
+            . 'JOIN `nfsGroupMembers` ON `ngmID` = `snpNodeID` '
+            . 'WHERE `snpID` = `iasStoreID` AND `snpNodeID` = `iasNodeID` '
+            . "AND BINARY TRIM(TRAILING '/' FROM `snpFtpPath`) = BINARY TRIM(TRAILING '/' FROM `ngmFTPPath`)"
             . ') GROUP BY `iasNodeID`) AS `s` ON `s`.`iasNodeID` = `a`.`node`'
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         // PDODB answers no rows with false.

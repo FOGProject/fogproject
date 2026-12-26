@@ -180,7 +180,8 @@ if ('sweep' === $command && 4 === count($args)) {
     }
 } elseif (null !== $archive
     && in_array($command, ['archive-restore', 'archive-deploy-prepare'], true)
-    && 9 === count($args)
+    && (9 === count($args) || ('archive-restore' === $command && 10 === count($args)
+        && ctype_digit((string)$args[9]) && (int)$args[9] > 0))
     && ctype_digit((string)$args[6])
     && ctype_digit((string)$args[7])
     && ctype_digit((string)$args[8])
@@ -215,7 +216,13 @@ if ('sweep' === $command && 4 === count($args)) {
             exit(1);
         }
         if ('archive-restore' === $command) {
-            $archive->restore((int)$args[6], (int)$args[7], (int)$args[8], $expected);
+            $archive->restore(
+                (int)$args[6],
+                (int)$args[7],
+                (int)$args[8],
+                $expected,
+                isset($args[9]) ? (int)$args[9] : null
+            );
         } else {
             if (!function_exists('pcntl_signal') || !function_exists('pcntl_async_signals')
                 || !pcntl_signal(SIGTERM, [$archive, 'stopDeployment'])
@@ -240,11 +247,11 @@ if ('sweep' === $command && 4 === count($args)) {
     }
 } elseif (null !== $archive
     && 'archive-place' === $command
-    && 8 === count($args)
+    && (8 === count($args) || (9 === count($args) && ctype_digit((string)$args[8]) && (int)$args[8] > 0))
     && ctype_digit((string)$args[6])
 ) {
     if ($archive->claim((string)$args[5], \FOG\Util\ImageArchiveStore::localMachineId(), (string)gethostname())) {
-        $archive->place((int)$args[6], (string)$args[7]);
+        $archive->place((int)$args[6], (string)$args[7], isset($args[8]) ? (int)$args[8] : null);
     }
 } elseif (null !== $archive
     && 'archive-claim' === $command
