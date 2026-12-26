@@ -175,14 +175,10 @@ class PluginRunner extends FOGService
         if (!is_dir($logdir)) {
             @mkdir($logdir, 0755, true);
         }
-        static::$log = sprintf(
-            '%s%s',
-            $logdir,
-            (
-                $log ?
-                $log :
-                'fogpluginrunner.log'
-            )
+        static::$log = self::serviceLogFile(
+            'PLUGINRUNNERLOGFILENAME',
+            $log,
+            $logdir
         );
         static::$dev = (
             $dev ?

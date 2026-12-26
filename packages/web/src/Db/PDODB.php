@@ -1471,15 +1471,39 @@ class PDODB extends DatabaseManager
                 }
             }
         } catch (\PDOException $e) {
-            $msg = sprintf(
-                '%s %s: %s: %s %s: %s',
-                _('Failed to'),
-                __FUNCTION__,
-                _('Error'),
-                $e->getMessage(),
-                _('Error Message'),
-                $this->sqlerror()
-            );
+            // query() ran just before this, so an error that is set now is
+            // the refused statement. It stays the cause, with its code: "No
+            // query result" is only the symptom. No error means that the
+            // read of the rows failed, after a statement that worked.
+            $queryError = $this->error;
+            $failedInfo = $this->lastErrorInfo;
+            $failedCode = $this->errorCode;
+            $failedSql = $this->lastSql;
+            if (!$queryError) {
+                $failedInfo = (array)$e->errorInfo;
+                $failedCode = $failedInfo[1] ?? false;
+            }
+            // As in query(): sqlerror() logs, and the log can run queries of
+            // its own on this object. They must not throw in place of this
+            // error, end the transaction, or leave their code behind.
+            $throwing = self::$throwOnQueryError;
+            $txOpen = self::$_txOpen;
+            self::$throwOnQueryError = false;
+            self::$_txOpen = false;
+            try {
+                $msg = sprintf(
+                    '%s %s: %s: %s %s: %s',
+                    _('Failed to'),
+                    __FUNCTION__,
+                    _('Error'),
+                    $e->getMessage(),
+                    _('Error Message'),
+                    $this->sqlerror()
+                );
+            } finally {
+                self::$throwOnQueryError = $throwing;
+                self::$_txOpen = $txOpen;
+            }
             self::$_result = false;
             /*
              * $msg used to be built here and dropped on the floor: a failed
@@ -1490,20 +1514,14 @@ class PDODB extends DatabaseManager
              * layer down, and it is why those checks alone were not enough:
              * they sat between query() and fetch(), covering a rejected
              * STATEMENT and missing a rejected READ of its rows.
-             *
-             * Only ever ADDS a failure, never overwrites one. query() owns
-             * clearing ->error -- it runs immediately before every fetch()
-             * and always sets it to false or to a message -- so when a fetch
-             * fails BECAUSE the query did ("No query result, use query()
-             * first"), the guard keeps the original cause rather than
-             * replacing it with the symptom.
-             *
-             * Not logged from here. The callers know which class and table
-             * they were reading, and this does not; a line naming neither is
-             * worse than the caller's, and two lines per failure is noise.
              */
-            if (!$this->error) {
-                $this->error = $msg;
+            $this->error = $queryError ?: $msg;
+            $this->errorCode = $failedCode;
+            $this->lastErrorInfo = $failedInfo;
+            $this->lastSql = $failedSql;
+            // query() has written the line for a refused statement.
+            if (!$queryError && $failedCode) {
+                self::_faultLine($failedInfo, $e->getMessage(), $failedSql);
             }
             // A locking read can meet its deadlock here, not in query().
             self::_probeTransaction($e);
@@ -1889,13 +1907,30 @@ class PDODB extends DatabaseManager
     /**
      * Fetch all items
      *
+     * PDO throws when the server reports an error at the first row. After
+     * the first row fetchAll() returns the rows so far, and only the
+     * statement says that the rest is missing (#3909). _single() needs no
+     * such test: it reads one row, and PDOStatement::fetch() throws.
+     *
      * @param int $type the type to fetch
      *
      * @return void
+     * @throws \PDOException
      */
     private static function _all($type = \PDO::FETCH_ASSOC)
     {
         self::$_result = self::$_queryResult->fetchAll($type);
+        $info = self::$_queryResult->errorInfo();
+        // 00000 is success. A driver can still give the number of an older
+        // error with it: SQLite does on PHP 7.4.
+        if ('00000' === $info[0] || !isset($info[1])) {
+            return;
+        }
+        $e = new \PDOException(
+            sprintf('SQLSTATE[%s]: %s %s', $info[0], $info[1], $info[2] ?? '')
+        );
+        $e->errorInfo = $info;
+        throw $e;
     }
 
     /**

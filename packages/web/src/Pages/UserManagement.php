@@ -2333,7 +2333,7 @@ class UserManagement extends FOGPage
             : false;
         $refusal = TokenIssueForm::refusal($token);
         if (null !== $refusal) {
-            // The backstop of generate() is a 403, the other refusals a 400.
+            // Not one status for all: see refusalCode().
             $this->_jsonExit(
                 TokenIssueForm::refusalCode($token),
                 [

@@ -359,6 +359,19 @@ abstract class FOGService
         return is_array($keys) ? ['', '', ''] : 1;
     }
     /**
+     * The log path, with the name from the real helper.
+     *
+     * @param string $setting The setting.
+     * @param string $value   Its value.
+     *
+     * @return string
+     */
+    protected static function serviceLogFile($setting, $value)
+    {
+        return self::$logpath
+            . \FOG\Util\ServiceLog::fileName($setting, $value);
+    }
+    /**
      * Instantiates a class by name.
      *
      * @param string $class The class.
@@ -519,6 +532,8 @@ require_once __DIR__ . '/lib/no-sync-now.php';
 FOGService::$DB = new StampDb();
 
 $svc = dirname(__DIR__) . '/packages/web/src/Service';
+require_once dirname($svc) . '/Util/SyncPathRules.php';
+require_once dirname($svc) . '/Util/ServiceLog.php';
 require_once $svc . '/NodeReportClient.php';
 require_once $svc . '/NodeWrites.php';
 // The data state that the image list asks for (#3690).

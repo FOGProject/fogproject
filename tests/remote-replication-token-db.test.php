@@ -418,4 +418,20 @@ $t->check(
     201 === $status && [5, 6] === array_map('intval', $pdo->query("SELECT sumSiteID FROM siteUserMembers WHERE sumUserID = $siteUser ORDER BY sumSiteID")->fetchAll(\PDO::FETCH_COLUMN))
 );
 
+// #3909: the card opens when FOG_API_TOKEN_MAX_DAYS cannot be read. The POST
+// then issues no token (APIToken::LIMIT_UNREAD).
+$pdo->exec('RENAME TABLE `globalSettings` TO `globalSettingsGone`');
+ob_start();
+try {
+    (new RspPage())->index();
+} finally {
+    $html = (string)ob_get_clean();
+    $pdo->exec('RENAME TABLE `globalSettingsGone` TO `globalSettings`');
+}
+$t->check(
+    'a maximum lifetime that cannot be read leaves the default expiry of a year',
+    1 === preg_match('/id="remoteserver-token-expires" value="([^"]*)"/', $html, $found)
+    && abs(strtotime($found[1]) - strtotime('+365 days')) < 2 * 86400
+);
+
 $t->finish();

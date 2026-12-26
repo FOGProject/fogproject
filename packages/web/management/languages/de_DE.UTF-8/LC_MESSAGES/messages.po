@@ -264,6 +264,10 @@ msgstr ""
 msgid "%1$s is longer than %2$d characters"
 msgstr ""
 
+#, php-format
+msgid "%1$s is not a plain file name, so this service logs to %2$s."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s is not a valid %2$s"
 msgstr "Host ist nicht gültig"
@@ -957,6 +961,10 @@ msgstr ""
 
 #, php-format
 msgid "%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z"
+msgstr ""
+
+#, php-format
+msgid "%s must be a plain file name: not empty, not . or .., and with no slash, backslash or control character"
 msgstr ""
 
 #, fuzzy, php-format
@@ -2187,6 +2195,9 @@ msgid "A valid database connection could not be made"
 msgstr "Eine gültige Datenbankverbindung konnte nicht hergestellt werden"
 
 msgid "A value in the lftp command has a control character, so it is not sent."
+msgstr ""
+
+msgid "A value of a setting whose name ends in LOGFILENAME must be a plain file name, with no slash, backslash or control character. Any other value is refused."
 msgstr ""
 
 msgid "A wildcard name is not allowed. Add each name."
@@ -8108,6 +8119,9 @@ msgid "FOG uses certificates for three unrelated jobs: the web server, the encry
 msgstr ""
 
 msgid "FOG will refuse these deploy tasks. Assign an image built for the same architecture, or capture one."
+msgstr ""
+
+msgid "FOG_API_TOKEN_MAX_DAYS could not be read from the database, so no token was issued. Try again."
 msgstr ""
 
 msgid "FOG_USER_VALIDPASSCHARS is not a valid regular expression."
@@ -22495,6 +22509,10 @@ msgstr ""
 #, fuzzy
 msgid "The list of LDAP server addresses must be 255 characters or fewer"
 msgstr "konnte nicht gespeichert werden"
+
+#, fuzzy
+msgid "The list of plugins could not be read from the database. Try again."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr ""

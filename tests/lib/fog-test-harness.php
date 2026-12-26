@@ -81,6 +81,16 @@ class FogFakeStatement
         return $this->_rows;
     }
 
+    /**
+     * The next row, or false, as PDOStatement::fetch().
+     *
+     * @return mixed
+     */
+    public function fetch($mode = null)
+    {
+        return array_shift($this->_rows) ?? false;
+    }
+
     public function closeCursor()
     {
         return true;

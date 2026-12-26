@@ -3877,6 +3877,7 @@ class FOGConfigurationPage extends FOGPage
                     }
                 }
                 Setting::assertRoleSetting($name, $set ?? '', $val);
+                Setting::assertLogFileName($name, (string)($set ?? ''), $val);
                 switch ($name) {
                     case 'FOG_API_TOKEN':
                         // Stored as its hash (#3169). The field renders

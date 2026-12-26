@@ -172,14 +172,10 @@ class RetentionRunner extends FOGService
         if (!is_dir($logdir)) {
             @mkdir($logdir, 0755, true);
         }
-        static::$log = sprintf(
-            '%s%s',
-            $logdir,
-            (
-                $log ?
-                $log :
-                'fogretentionrunner.log'
-            )
+        static::$log = self::serviceLogFile(
+            'RETENTIONRUNNERLOGFILENAME',
+            $log,
+            $logdir
         );
         static::$dev = (
             $dev ?
