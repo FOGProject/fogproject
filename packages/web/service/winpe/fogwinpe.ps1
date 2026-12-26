@@ -9,6 +9,12 @@
 #     pin=<base64 SHA-256 SPKI>      the server's TLS pin, as FOS gets fogpin=
 #     protocol=1                     the script protocol of the server
 #     ip=<address>                   the address iPXE fetched fog.ini from
+#     fogtoken=<64 hex>              the boot token of the task, only for a
+#                                    computer with no host record (#3576)
+#
+# With fogtoken=, the script has no host to ask for. It posts the token with
+# its MACs to service/winpe/taskinfo.php in place of hostgetkey.php and
+# hostinfo.php, and sends the token with each later request about the task.
 #
 # The second way it starts: the FOG agent stages the same media and files on
 # the local disk and boots WinPE with no PXE (#3388). Its fog.ini holds the
@@ -56,6 +62,8 @@ $script:FogProtocol = '1'
 $script:FogNamePattern = '\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z'
 # FosTlsPin::PIN_PATTERN: the base64 of a SHA-256.
 $script:FogPinPattern = '\A[A-Za-z0-9+/]{43}=\z'
+# WinpeConfig::postedToken(): the boot token in fog.ini.
+$script:FogTokenPattern = '\A[0-9a-f]{64}\z'
 # ContentEndpoint::MAX_PIECE: the most bytes one upload put carries.
 $script:FogPiece = 33554432
 $script:MiB = [long]1048576
@@ -1135,17 +1143,12 @@ function Get-FogCommitVerdict {
 
 <#
 .SYNOPSIS
-The JSON body of POST /fos/v1/task/progress (FosProgress::parse()).
+The numbers of a progress report, held inside the limits of the server:
+@{ Done; Total; Elapsed; Rate; Remaining; Percent }. Rate is bytes for each
+second.
 #>
-function New-FogProgressBody {
-    param(
-        [string]$Mac,
-        [string]$Token,
-        [long]$Done,
-        [long]$Total,
-        [long]$ElapsedSeconds,
-        [long]$PartitionBytes = 0
-    )
+function Get-FogProgressNumbers {
+    param([long]$Done, [long]$Total, [long]$ElapsedSeconds)
     if ($Total -lt 0) { $Total = 0 }
     if ($Done -lt 0) { $Done = 0 }
     if ($Done -gt $Total) { $Done = $Total }
@@ -1163,20 +1166,75 @@ function New-FogProgressBody {
     if ($Total -gt 0) {
         $percent = [math]::Round(100.0 * $Done / $Total, 2)
     }
+    return @{ Done = $Done; Total = $Total; Elapsed = $ElapsedSeconds; Rate = $rate; Remaining = $remaining; Percent = $percent }
+}
+
+<#
+.SYNOPSIS
+The JSON body of POST /fos/v1/task/progress (FosProgress::parse()).
+#>
+function New-FogProgressBody {
+    param(
+        [string]$Mac,
+        [string]$Token,
+        [long]$Done,
+        [long]$Total,
+        [long]$ElapsedSeconds,
+        [long]$PartitionBytes = 0
+    )
+    $n = Get-FogProgressNumbers $Done $Total $ElapsedSeconds
     $o = [ordered]@{
         mac = $Mac
         fogreporttoken = $Token
-        bytes_done = $Done
-        bytes_total = $Total
-        rate_bps = $rate
-        elapsed_s = $ElapsedSeconds
-        remaining_s = $remaining
-        percent = $percent
+        bytes_done = $n.Done
+        bytes_total = $n.Total
+        rate_bps = $n.Rate
+        elapsed_s = $n.Elapsed
+        remaining_s = $n.Remaining
+        percent = $n.Percent
     }
     if ($PartitionBytes -gt 0) {
         $o.partition_bytes = $PartitionBytes
     }
     return ($o | ConvertTo-Json -Compress)
+}
+
+<#
+.SYNOPSIS
+A size as FOGBase::formatByteSize() writes it.
+#>
+function Format-FogSize {
+    param([long]$Bytes)
+    $units = 'iB', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'
+    $power = 0
+    if ($Bytes -gt 0) {
+        $power = [int][math]::Min([math]::Floor([math]::Log($Bytes, 1024)), $units.Count - 1)
+    }
+    # Round() takes half to even, as PHP does. The format alone rounds half up.
+    $size = [math]::Round($Bytes / [math]::Pow(1024, $power), 2)
+    return [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.00} {1}', $size, $units[$power])
+}
+
+<#
+.SYNOPSIS
+The status text of service/progress.php: rate@elapsed@remaining@copied@
+total@percent. The rate is MiB for each minute. This endpoint takes the boot
+token of a computer with no host record; /fos/v1/task/progress does not.
+#>
+function New-FogProgressStatus {
+    param([long]$Done, [long]$Total, [long]$ElapsedSeconds)
+    $n = Get-FogProgressNumbers $Done $Total $ElapsedSeconds
+    $times = foreach ($s in $n.Elapsed, $n.Remaining) {
+        '{0:00}:{1:00}:{2:00}' -f [math]::Floor($s / 3600), ([math]::Floor($s / 60) % 60), ($s % 60)
+    }
+    $invariant = [Globalization.CultureInfo]::InvariantCulture
+    return @(
+        ($n.Rate * 60 / $script:MiB).ToString('0.00', $invariant) + 'MiB'
+        $times
+        Format-FogSize $n.Done
+        Format-FogSize $n.Total
+        $n.Percent.ToString('0.00', $invariant)
+    ) -join '@'
 }
 
 <#
@@ -1276,6 +1334,8 @@ $script:FogLog = 'X:\fogwinpe.log'
 $script:FogWeb = $null
 $script:FogPin = ''
 $script:FogBoot = ''
+# fog.ini's fogtoken, '' for a registered host. Never log it.
+$script:FogBootToken = ''
 $script:FogCheckedIn = $false
 $script:FogInfo = @{}
 $script:FogExpectedPin = ''
@@ -1428,12 +1488,26 @@ function Invoke-FogForm {
 
 <#
 .SYNOPSIS
+Adds the boot token to the fields of a request about the task, when there is
+one. The server then finds the task by it, and never a task of a host that
+has this MAC.
+#>
+function Add-FogBootToken {
+    param([System.Collections.IDictionary]$Fields)
+    if ('' -ne $script:FogBootToken) {
+        $Fields['fogtoken'] = $script:FogBootToken
+    }
+}
+
+<#
+.SYNOPSIS
 Reports a failure to the server (taskerror.php), shows it, and opens
 cmd.exe for the technician. A locally staged WinPE that has not checked in
 reboots after 30 seconds instead (Get-FogFailAction). Never returns.
+-NoReport sends nothing, so a refused task stays as it is.
 #>
 function Stop-FogTask {
-    param([string]$Message)
+    param([string]$Message, [switch]$NoReport)
     $text = $Message
     if ($script:FogDiskChanged) {
         $text += ' The disk was changed; its old content is gone.'
@@ -1441,13 +1515,14 @@ function Stop-FogTask {
     Write-FogLog ''
     Write-FogLog "FAILED: $text"
     $action = Get-FogFailAction $script:FogBoot $script:FogCheckedIn
-    if ('' -ne $script:FogMacs -and $null -ne $script:FogWeb) {
+    if (-not $NoReport -and '' -ne $script:FogMacs -and $null -ne $script:FogWeb) {
         try {
             # An error ends the host's active task. Before a reboot the task
             # must stay, for the PXE attempt, so it is only a warning.
             $type = 'error'
             if ('reboot' -eq $action) { $type = 'warning' }
             $f = [ordered]@{ mac = $script:FogMacs; type = $type; script = 'fogwinpe'; text = $text }
+            Add-FogBootToken $f
             [void](Invoke-FogForm 'service/taskerror.php' $f 30 2)
         } catch {
             Write-FogLog "  Could not report the failure to the server: $($_.Exception.Message)"
@@ -1477,6 +1552,7 @@ function Send-FogWarning {
     Write-FogLog "Warning: $Text"
     try {
         $f = [ordered]@{ mac = $script:FogMacs; type = 'warning'; script = 'fogwinpe'; text = $Text }
+        Add-FogBootToken $f
         $a = Invoke-FogForm 'service/taskerror.php' $f 30 2
         if (200 -ne $a.Status) {
             Write-FogLog "  The server refused the warning: HTTP $($a.Status)"
@@ -1488,8 +1564,9 @@ function Send-FogWarning {
 
 <#
 .SYNOPSIS
-Posts progress as JSON, at most every 3 seconds unless forced. A refused
-or failed post is logged, never fatal.
+Posts progress, at most every 3 seconds unless forced: as JSON, or with a boot
+token as the status text of service/progress.php. A refused or failed post is
+logged, never fatal.
 #>
 function Send-FogProgress {
     param([long]$Done, [long]$Total, [long]$PartitionBytes = 0, [switch]$Force)
@@ -1498,11 +1575,28 @@ function Send-FogProgress {
         return
     }
     $script:FogLastProgress = $now
+    $elapsed = [long]($now - $script:FogStarted).TotalSeconds
+    if ('' -ne $script:FogBootToken) {
+        try {
+            $status = [Text.Encoding]::ASCII.GetBytes((New-FogProgressStatus $Done $Total $elapsed))
+            # Every MAC: the task has only one of them.
+            $f = [ordered]@{ mac = $script:FogMacs; status = [Convert]::ToBase64String($status) }
+            Add-FogBootToken $f
+            $a = Invoke-FogForm 'service/progress.php' $f 20 1
+            # It answers a refusal with HTTP 200 and a text.
+            $why = Get-FogRefusalText $a.Body
+            if (200 -ne $a.Status -or '' -ne $why) {
+                Write-FogLog "  progress refused: HTTP $($a.Status) $why"
+            }
+        } catch {
+            Write-FogLog "  progress not sent: $($_.Exception.Message)"
+        }
+        return
+    }
     $token = [string]$script:FogInfo['fogreporttoken']
     if ('' -eq $token) {
         return
     }
-    $elapsed = [long]($now - $script:FogStarted).TotalSeconds
     $mac = ($script:FogMacs -split '\|')[0]
     $json = New-FogProgressBody $mac $token $Done $Total $elapsed $PartitionBytes
     try {
@@ -1538,9 +1632,33 @@ function Wait-FogNetwork {
 
 <#
 .SYNOPSIS
-hostgetkey.php, then hostinfo.php: the task's values and its tokens.
+The body of a refusal for a message or the log: trimmed, at most 300 characters.
+#>
+function Get-FogRefusalText {
+    param([string]$Body)
+    $why = $Body.Trim()
+    if ($why.Length -gt 300) { $why = $why.Substring(0, 300) }
+    return $why
+}
+
+<#
+.SYNOPSIS
+hostgetkey.php, then hostinfo.php: the task's values and its tokens. With a
+boot token, winpe/taskinfo.php alone.
 #>
 function Get-FogTaskInfo {
+    if ('' -ne $script:FogBootToken) {
+        # A lost answer is asked for again: until the check-in, the server
+        # replaces the read token that it gave before.
+        $f = [ordered]@{ mac = $script:FogMacs }
+        Add-FogBootToken $f
+        $a = Invoke-FogForm 'service/winpe/taskinfo.php' $f 120
+        $info = ConvertFrom-FogHostInfo $a.Body
+        if (200 -eq $a.Status -and '' -ne [string]$info['type']) {
+            return $info
+        }
+        Stop-FogTask "The server refused this task: $(Get-FogRefusalText $a.Body)" -NoReport
+    }
     for ($try = 1; $try -le 3; $try++) {
         $key = Invoke-FogForm 'status/hostgetkey.php' ([ordered]@{ mac = $script:FogMacs })
         $hostKey = ([string]$key.Body).Trim()
@@ -1558,17 +1676,18 @@ function Get-FogTaskInfo {
         if ($info.Count -gt 0 -and $info.ContainsKey('type')) {
             return $info
         }
-        $why = ([string]$a.Body).Trim()
-        if ($why.Length -gt 300) { $why = $why.Substring(0, 300) }
-        Stop-FogTask "The server refused this task: $why"
+        Stop-FogTask "The server refused this task: $(Get-FogRefusalText $a.Body)"
     }
 }
 
 function Invoke-FogCheckIn {
     param([string]$Type)
     $f = [ordered]@{ mac = $script:FogMacs; type = $Type; engine = 'wim'; winpever = $script:FogProtocol }
+    Add-FogBootToken $f
     # The task this script has the tokens for. The server refuses another one.
-    if ('local' -ceq $script:FogBoot) { $f['taskid'] = [string]$script:FogInfo['fogtaskid'] }
+    if ('local' -ceq $script:FogBoot -or '' -ne $script:FogBootToken) {
+        $f['taskid'] = [string]$script:FogInfo['fogtaskid']
+    }
     $last = ''
     $gone = 0
     while ($true) {
@@ -1586,8 +1705,13 @@ function Invoke-FogCheckIn {
             }
             # A locally staged WinPE whose task is gone restarts to
             # Windows. Two answers in a row, because one failed query on the
-            # server also looks like no task. A PXE boot keeps waiting.
+            # server also looks like no task. With a boot token the script
+            # stops, and the person starts again at the boot menu. Another
+            # PXE boot keeps waiting.
             if ('none' -ceq $a.Task) { $gone++ } else { $gone = 0 }
+            if ('' -ne $script:FogBootToken -and $gone -ge 2) {
+                Stop-FogTask 'This task is no longer active; nothing was written to a disk.' -NoReport
+            }
             if ('local' -ceq $script:FogBoot -and $gone -ge 2) {
                 Stop-FogTask 'The task this WinPE started with is no longer active; nothing was written to a disk.'
             }
@@ -1603,6 +1727,7 @@ function Invoke-FogCheckOut {
     $path = 'service/Post_Stage3.php'
     if ('up' -eq $Type) { $path = 'service/Post_Stage2.php' }
     $f = [ordered]@{ mac = $script:FogMacs; type = $Type; engine = 'wim'; winpever = $script:FogProtocol }
+    Add-FogBootToken $f
     $last = ''
     while ($true) {
         try {
@@ -2820,6 +2945,11 @@ function Invoke-FogMain {
     if ('' -ne $why) {
         Stop-FogTask $why
     }
+    $token = [string]$ini['fogtoken']
+    if ('' -ne $token -and $token -cnotmatch $script:FogTokenPattern) {
+        Stop-FogTask 'fog.ini has a task token that the script cannot read; the disk was not changed.'
+    }
+    $script:FogBootToken = $token
     $script:FogPin = [string]$ini['pin']
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Disable-FogRootUpdate
@@ -2850,7 +2980,14 @@ function Invoke-FogMain {
     if (@('down', 'up') -notcontains $type) {
         Stop-FogTask "This script runs WIM deploy and capture tasks only (type '$type')."
     }
-    Write-FogLog "Task: $(@{down = 'deploy'; up = 'capture'}[$type]) of image $($script:FogInfo['imagename']) for host $($script:FogInfo['hostname'])"
+    $who = "host $($script:FogInfo['hostname'])"
+    if ('' -ne $script:FogBootToken) {
+        if ('up' -eq $type) {
+            Stop-FogTask 'This computer can only deploy.'
+        }
+        $who = 'an unregistered computer'
+    }
+    Write-FogLog "Task: $(@{down = 'deploy'; up = 'capture'}[$type]) of image $($script:FogInfo['imagename']) for $who"
     $why = Get-FogOfferRefusal $type $script:FogInfo
     if ('' -ne $why) {
         Stop-FogTask $why
