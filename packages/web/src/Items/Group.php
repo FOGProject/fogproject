@@ -2037,13 +2037,21 @@ class Group extends FOGController
             if (!$Image->get('isEnabled')) {
                 throw new \Exception(_('Image is not enabled'));
             }
-            $StorageGroup = $Image->getStorageGroup();
-            if (!$StorageGroup->isValid()) {
-                throw new \Exception(_('The image storage group assigned is not valid'));
-            }
-            $StorageNode = $StorageGroup->getMasterStorageNode();
-            if (!$StorageNode->isValid()) {
-                throw new \Exception(_('Unable to find master Storage Node'));
+            if ($TaskType->isCapture && 1 === count($hostids)) {
+                // A location decides here as it does for one host, so the
+                // pool that is checked is on the node of the boot (#3128).
+                $type = $TaskType;
+                $StorageNode = (new Host((int)reset($hostids)))
+                    ->resolveStorageTarget($Image, $type, true)['node'];
+            } else {
+                $StorageGroup = $Image->getStorageGroup();
+                if (!$StorageGroup->isValid()) {
+                    throw new \Exception(_('The image storage group assigned is not valid'));
+                }
+                $StorageNode = $StorageGroup->getMasterStorageNode();
+                if (!$StorageNode->isValid()) {
+                    throw new \Exception(_('Unable to find master Storage Node'));
+                }
             }
             if ($TaskType->isMulticast) {
                 // Each host goes to the storage group the single-host path

@@ -2454,7 +2454,8 @@ class Host extends FOGController
      *                           one sender, which runs on the group's master,
      *                           so the node is the master of the chosen
      *                           group. A node the hook set then fixes the
-     *                           group only.
+     *                           group only. True for a capture too: it lands
+     *                           on a master (ImageSource::assertLandable()).
      * @param int|null $archiveGeneration The archived generation of a unicast
      *                           deploy (#3332): only a node that holds it is
      *                           returned. Null for Current and for a multicast.
@@ -3036,11 +3037,12 @@ class Host extends FOGController
                 // multicast deploy (#2313): see resolveStorageTarget().
                 // A single-host multicast is a group multicast of one: its
                 // sender runs on the group's master, so the master is the
-                // node (the third argument), not the optimal node.
+                // node (the third argument), not the optimal node. A capture
+                // lands on a master only, whichever node a location names.
                 $target = $this->resolveStorageTarget(
                     $Image,
                     $TaskType,
-                    (bool)$TaskType->isMulticast,
+                    $TaskType->isMulticast || $isCapture,
                     $archiveGeneration,
                     $archivedJoin || null !== $multicastGeneration
                 );

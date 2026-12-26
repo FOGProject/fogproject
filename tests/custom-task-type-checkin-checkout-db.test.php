@@ -252,8 +252,11 @@ $t->check(
     "a capture past the pool of its image does not check in ($got)",
     0 === strpos($got, 'This capture does not go to the storage pool that its image uses')
 );
-$stored = $one("SELECT `taskStateID` FROM `tasks` WHERE `taskID` = $id");
-$t->check('and it does not start: ' . json_encode($stored), '3' !== $stored[0]);
+$stored = $one("SELECT `taskStateID`, `imageSize` FROM `tasks` JOIN `images` ON `imageID` = `taskImageID` WHERE `taskID` = $id");
+$t->check(
+    'and it does not start, and the image keeps its size: ' . json_encode($stored),
+    '3' !== $stored[0] && 'old size' === $stored[1]
+);
 $pdo->exec('DELETE FROM `imageOnNode`');
 $pdo->exec('DELETE FROM `storageNodePaths`');
 

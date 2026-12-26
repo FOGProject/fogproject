@@ -16,6 +16,8 @@
  *     capture goes.
  *  6. The pin of a finished capture does not keep a storage node. That of a
  *     live one does, and says what to do.
+ *  7. A location of the host decides the group. The check, the pin and the
+ *     boot use the master of that group.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  *
@@ -304,7 +306,7 @@ foreach (['no pin' => [1, 1, 0], 'another pin' => [1, 1, 20], 'a pin with no poo
     $t->check("$what refuses ($class)", DeployRefused::class === $class && 0 === strpos($text, $notThere));
 }
 $pdo->exec('UPDATE `imageOnNode` SET `ionMoving` = 1');
-$t->check('an image that moves refuses', [DeployRefused::class, 'The image is being moved on this storage node'] === $ask(1, 1, 0));
+$t->check('an image that moves refuses', [DeployRefused::class, 'The image is being moved on this storage node.'] === $ask(1, 1, 0));
 $pdo->exec('RENAME TABLE `imageOnNode` TO `gone_imageOnNode`');
 $fault = [DeployRefused::class, 'The server could not resolve the image storage.'];
 $t->check('a failed query refuses, and keeps its text out of the answer', $fault === $ask(1, 1, 0) && $fault === $ask(2, 1, 0));
@@ -361,18 +363,90 @@ list(list($class, $text)) = $other('/images/img1');
 $t->check("a store at that place in the default store: the pool is clear, so it can start ($class $text)", '' === $class);
 list(, list($class, $text)) = $other('/images/img2');
 $t->check("the image on no pool is refused as before ($class $text)", ImageProtected::class === $class);
-$seed();
-$pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0 WHERE `snpID` = 10');
-list($class, $text) = $thrown(static function () {
-    (new Image(1))->assertCapturable();
+// The pool of image 2 on node 2 is off, or image 2 moves there. A capture to
+// node 1 can start. A folder in that pool still counts.
+foreach (['`snpEnabled` = 0' => 'storageNodePaths', '`ionMoving` = 1' => 'imageOnNode'] as $set => $table) {
+    $away = static function () use ($pdo, $seed, $set, $table) {
+        $seed();
+        $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`) VALUES (2, 2)');
+        $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (2, 2, 20)');
+        $pdo->exec("UPDATE `$table` SET $set");
+        $pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 1 WHERE `snpID` = 10');
+    };
+    $away();
+    list($class, $text) = $thrown(static function () use ($capture) {
+        (new Host(2))->createImagePackage($capture, 'Task');
+    });
+    $t->check("$set on another master stops no capture ($class $text) " . $tasks(), '2:2:2:1:-' === $tasks());
+    $away();
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '192.0.2.52', `ngmRootPath` = '/pool2/img2', `ngmFTPPath` = '/pool2/img2' WHERE `ngmID` = 1");
+    list($class, $text) = $thrown(static function () {
+        (new Image(2))->assertCapturable();
+    });
+    $t->check("$set: a store in the folder there is refused ($class $text)", ImageProtected::class === $class && false !== strpos($text, 'image store of storage node n1'));
+    // Node 2 is the target of this one.
+    $away();
+    $pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` = 2 AND `igaStorageGroupID` = 1');
+    list($class, $text) = $thrown(static function () use ($capture) {
+        (new Host(2))->createImagePackage($capture, 'Task');
+    });
+    $why = 'storageNodePaths' === $table ? 'Assigned storage path /pool2 is unavailable on this node.' : 'The image is being moved on this storage node.';
+    $t->check("$set on the target: refused ($class $text)", $why === $text && '' === $tasks());
+}
+$pdo->exec('RENAME TABLE `imageOnNode` TO `gone_imageOnNode`');
+list($class) = $thrown(static function () {
+    (new Image(2))->assertCapturable();
 });
-$t->check("a pool that is off: refused, with its node ($class $text)", ImageProtected::class === $class && 0 === strpos($text, 'n1: '));
-FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['host.*']]);
-list($class, $text) = $thrown(static function () {
-    (new Image(1))->assertCapturable();
+$pdo->exec('RENAME TABLE `gone_imageOnNode` TO `imageOnNode`');
+$t->check("a failed read refuses ($class)", '' !== $class);
+
+// ------------------------------------------------------- 7. A location
+
+// The Location plugin is not in this repository. This stand-in answers as its
+// LocationChangeItems does for a host whose location names node 3 in group 2,
+// no master: that node when a task is made, the master of the group at a boot.
+// No check below starts a task for another host.
+$hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
+$hooks->register('HOST_NEW_SETTINGS', static function ($arguments) {
+    $arguments['StorageNode'] = new StorageNode(3);
+    $arguments['StorageGroup'] = new \FOG\Items\StorageGroup(2);
 });
-FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
-$t->check("and with no node name for a user who may not see it ($class $text)", ImageProtected::class === $class && false === strpos($text, 'n1'));
+$hooks->register('BOOT_TASK_NEW_SETTINGS', static function ($arguments) {
+    $arguments['StorageGroup'] = new \FOG\Items\StorageGroup(2);
+    $arguments['StorageNode'] = $arguments['StorageGroup']->getMasterStorageNode();
+});
+foreach ([
+    'host' => static function () {
+        return new Host(1);
+    },
+    'group' => static function () {
+        return (new Group())->set('name', 'x')->set('hosts', [1]);
+    }
+] as $label => $make) {
+    foreach ([true, false] as $pooled) {
+        $seed();
+        $pdo->exec(
+            'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmIsEnabled`, `ngmHostname`,'
+            . " `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`, `ngmMaxClients`) VALUES (3, 'n3', 2, '0', '1', '192.0.2.53',"
+            . " '/images', '/images', 'u', 'p', 10)"
+        );
+        $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`) VALUES (1, 2)');
+        $pooled && $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (1, 2, 20)');
+        list(, $text) = $thrown(static function () use ($make, $capture) {
+            $make()->createImagePackage($capture, 'Task');
+        });
+        $want = '1:2:1:2:' . ($pooled ? '20' : '-');
+        $t->check("$label: a location gives the master of its group, and its pool ($text) " . $tasks(), $want === $tasks());
+        $id = (int)$pdo->query('SELECT MAX(`taskID`) FROM `tasks`')->fetchColumn();
+        $got = $thrown(static function () use ($id) {
+            $host = new Host(1);
+            $task = new Task($id);
+            $type = new TaskType($task->get('typeID'));
+            BootMenuBase::chooseTaskNode($host, $task, $type, $task->getImage(), null, '192.0.2.9', false, true);
+        });
+        $t->check("$label: and the boot goes to it: " . json_encode($got) . ' ' . $tasks(), ['', ''] === $got && $want === $tasks());
+    }
+}
 
 // ------------------------------------------ 6. The other ways to delete
 

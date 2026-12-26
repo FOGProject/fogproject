@@ -73,21 +73,21 @@ class StoragePaths extends FOGBase
     {
         $row = self::selection((int)$image->get('id'), (int)$node->get('id'));
         if (!$row) {
-            throw new \RuntimeException(_('Storage node does not exist'));
+            throw new \RuntimeException(_('Storage node does not exist.'));
         }
         $pool = self::selectedPool($row);
         if ('pool' === $pool) {
             if ((int)$row['moving']) {
-                throw new \RuntimeException(_('The image is being moved on this storage node'));
+                throw new \RuntimeException(_('The image is being moved on this storage node.'));
             }
             if ((int)$row['isExternal'] || !(int)$row['poolEnabled'] || '' === (string)$row['poolPath']) {
                 throw new \RuntimeException(sprintf(
-                    _('Assigned storage path %s is unavailable on this node'),
+                    _('Assigned storage path %s is unavailable on this node.'),
                     (string)($row['poolPath'] ?? $row['poolID'])
                 ));
             }
         } elseif ('' === (string)$row[$pool . 'Path'] || ('default' === $pool && !(int)$row['defaultEnabled'])) {
-            throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable'), (string)$row[$pool . 'Path']));
+            throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable.'), (string)$row[$pool . 'Path']));
         }
 
         $path = (string)$row[$pool . 'Path'];
@@ -112,6 +112,20 @@ class StoragePaths extends FOGBase
             'managed' => $managed,
             'capturePool' => $legacy ? null : (int)$row[$pool . 'ID'],
         ];
+    }
+
+    /**
+     * The SFTP root that is set for an image on a node, also when the image
+     * moves or its pool is off. A caller that writes there asks resolve().
+     *
+     * @return string empty when the data gives none
+     *
+     * @throws \PDOException when the read fails
+     */
+    public static function configuredFtpRoot(int $imageID, int $nodeID): string
+    {
+        $row = self::selection($imageID, $nodeID);
+        return $row ? (string)$row[self::selectedPool($row) . 'FtpPath'] : '';
     }
 
     /** Does this node have a pool chosen for this image, usable or not? */
@@ -704,7 +718,7 @@ class StoragePaths extends FOGBase
     public static function assertFilesystem(string $path, ?string $expectedUuid): void
     {
         if (null !== $expectedUuid && self::filesystemUuid($path) !== $expectedUuid) {
-            throw new \RuntimeException(sprintf(_('Filesystem UUID does not match storage path %s'), $path));
+            throw new \RuntimeException(sprintf(_('Filesystem UUID does not match storage path %s.'), $path));
         }
     }
 
@@ -740,13 +754,13 @@ class StoragePaths extends FOGBase
         if (!$row || '' === (string)$row['snpFilesystemUUID']
             || '' === (string)$row['snpPath'] || '' === (string)$row['snpFtpPath']
         ) {
-            throw new \RuntimeException(_('The capture storage pool is unavailable'));
+            throw new \RuntimeException(_('The capture storage pool is unavailable.'));
         }
         $path = rtrim((string)$row['snpPath'], '/');
         $uuid = (string)$row['snpFilesystemUUID'];
         if ($checkLocalMount) {
             if (realpath($path) !== $path) {
-                throw new \RuntimeException(_('The capture storage pool is unavailable'));
+                throw new \RuntimeException(_('The capture storage pool is unavailable.'));
             }
             self::assertFilesystem($path, $uuid);
         }
@@ -871,7 +885,7 @@ class StoragePaths extends FOGBase
         foreach ($pools as $pool) {
             if (null !== $pool['snpPath'] && $path === rtrim($pool['snpPath'], '/')) {
                 if (!(int)$pool['snpEnabled']) {
-                    throw new \RuntimeException(_('The capture storage pool is unavailable'));
+                    throw new \RuntimeException(_('The capture storage pool is unavailable.'));
                 }
                 self::assertFilesystem($path, $pool['snpFilesystemUUID']);
                 if (!$legacy) {
@@ -889,7 +903,7 @@ class StoragePaths extends FOGBase
     private static function assertManagedExport(string $path, ?string $uuid): void
     {
         if (null === $uuid || realpath($path) !== $path || realpath($path . '/dev') !== $path . '/dev') {
-            throw new \RuntimeException(_('The capture storage pool is unavailable'));
+            throw new \RuntimeException(_('The capture storage pool is unavailable.'));
         }
         self::assertFilesystem($path . '/dev', $uuid);
         $table = @file_get_contents('/var/lib/nfs/etab');

@@ -2640,8 +2640,20 @@ class StoragePaths
         return ['path' => $path, 'ftppath' => $path];
     }
 
-    /** @var array<int, int> The pool of the image, by node ID. */
+    /** @var array<int, int|string|false> The pool of the image, 'off', or false for a database fault, by node ID. */
     public static $pools = [];
+
+    public static function capturePlacement(BootMenuImageStub $image, StorageNode $node): ?int
+    {
+        $pool = self::$pools[(int)$node->get('id')] ?? null;
+        if (false === $pool) {
+            throw new \PDOException('private database fault');
+        }
+        if ('off' === $pool) {
+            throw new \RuntimeException('Assigned storage path is unavailable');
+        }
+        return null === $pool ? null : (int)$pool;
+    }
 
     public static function assertCaptureStore(BootMenuImageStub $image, StorageNode $node, int $pin): void
     {

@@ -561,15 +561,6 @@ class TaskQueue extends TaskingElement
             }
             $fields = [];
             if ($this->imagingTask) {
-                if ($this->Task->isCapture()) {
-                    // Read again, so the save writes only this column: the
-                    // image that came with the task would write its whole old
-                    // row (#3806).
-                    $Image = new Image((int)$this->Image->get('id'));
-                    if ($Image->wasFound()) {
-                        $Image->set('size', '')->save();
-                    }
-                }
                 $method = ($this->Task->isCapture() || $this->Task->isMulticast())
                     ? 'getMasterStorageNode'
                     : 'getOptimalStorageNode';
@@ -695,6 +686,13 @@ class TaskQueue extends TaskingElement
                 // Before FOS uploads: the checkout would refuse it at the end.
                 if ($this->Task->isCapture()) {
                     StoragePaths::assertCaptureStore($this->Image, $this->StorageNode, (int)$this->Task->get('capturePathID'));
+                    // Read again, so the save writes only this column: the
+                    // image that came with the task would write its whole old
+                    // row (#3806).
+                    $Image = new Image((int)$this->Image->get('id'));
+                    if ($Image->wasFound()) {
+                        $Image->set('size', '')->save();
+                    }
                 }
                 $fields['storagenodeID'] = $this->StorageNode->get('id');
                 $this->Task->set('storagenodeID', $fields['storagenodeID']);
@@ -2069,8 +2067,8 @@ class TaskQueue extends TaskingElement
     }
 
     /**
-     * Ask a question about the store of this capture. A refusal, also of a
-     * failed query, says where the upload is.
+     * Ask a question about the store of this capture. A refusal says where the
+     * upload is. The text of a failed query goes to the log, not to the client.
      *
      * @param callable $ask
      *
@@ -2083,18 +2081,23 @@ class TaskQueue extends TaskingElement
         try {
             return $ask();
         } catch (\Exception $e) {
+            $why = $e->getMessage();
+            if ($e instanceof \PDOException) {
+                self::logFault($why);
+                $why = _('The server could not resolve the image storage.');
+            }
             $pin = (int)$this->Task->get('capturePathID');
-            $root = $pin ? StoragePaths::poolFtpPath($pin) : rtrim((string)$this->StorageNode->get('ftppath'), '/');
-            throw new \Exception(
-                sprintf(
-                    /* translators: %1$s is the sentence that gives the reason, %2$s is a folder */
-                    _('%1$s. The upload is kept in %2$s. Nothing was moved or deleted.'),
-                    rtrim($e->getMessage(), '.'),
-                    $this->_uploadFolder($root)
-                ),
-                0,
-                $e
-            );
+            try {
+                $root = $pin ? StoragePaths::poolFtpPath($pin) : rtrim((string)$this->StorageNode->get('ftppath'), '/');
+            } catch (\PDOException $fault) {
+                self::logFault($fault->getMessage());
+                $root = '';
+            }
+            $kept = '' === $root
+                ? _('The upload is kept in the capture folder. Nothing was moved or deleted.')
+                /* translators: %s is a folder */
+                : sprintf(_('The upload is kept in %s. Nothing was moved or deleted.'), $this->_uploadFolder($root));
+            throw new \Exception($why . ' ' . $kept, 0, $e);
         }
     }
 

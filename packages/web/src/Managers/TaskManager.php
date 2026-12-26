@@ -20,6 +20,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Items\MulticastSession;
+use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
@@ -50,7 +51,7 @@ class TaskManager extends FOGManagerController
      */
     public function insertBatch($fields, $values, $table = null)
     {
-        $this->databaseFields['capturePathID'] = 'taskCapturePathID';
+        $this->databaseFields['capturePathID'] = Task::CAPTURE_POOL_COLUMN;
         return parent::insertBatch($fields, $values, $table);
     }
     /**

@@ -701,8 +701,8 @@ abstract class BootMenuBase extends FOGBase
         }
         // The node is final. A capture with a pin came back at the start, so
         // this one goes to the node's own store. Refused here when its image
-        // is on a pool of this node, such as the master of the host's site,
-        // or the checkout would refuse the whole upload (#3128).
+        // is on a pool of this node, such as one assigned after the task was
+        // made, or the checkout would refuse the whole upload (#3128).
         if ('getMasterStorageNode' === $getter && !$TaskType->isMulticast()) {
             StoragePaths::assertCaptureStore($Image, $StorageNode, 0);
         }
@@ -1016,14 +1016,18 @@ abstract class BootMenuBase extends FOGBase
      * has a set of site nodes. The first of them, lowest id first, that is
      * enabled, a master and online, and whose group is one of the image's
      * groups, takes the capture. A site node that is not a master, a master
-     * that is down, or a master of a group the image lacks is skipped. The
-     * caller falls back to the master of the image's primary group when none
-     * qualifies.
+     * that is down, or a master of a group the image lacks is skipped. So is
+     * a master where the image is on a storage pool, or has no store that can
+     * be used: only the node that was checked when the task was made can have
+     * the pool pinned (#3128). The caller falls back to the master of the
+     * image's primary group when none qualifies.
      *
      * @param Image     $Image the image to capture
      * @param string    $ip    the booting client's address
      * @param Host|null $Host  the booting host when known: the scope it is
      *                         pinned to wins (#2959)
+     *
+     * @throws DeployRefused when the store of the image cannot be read
      *
      * @return array|null [StorageGroup, StorageNode], null when there is no
      *                    site master to use
@@ -1049,6 +1053,17 @@ abstract class BootMenuBase extends FOGBase
             }
             $groupID = (int)$node->get('storagegroupID');
             if (!in_array($groupID, $imageGroups, true)) {
+                continue;
+            }
+            try {
+                if (null !== StoragePaths::capturePlacement($Image, $node)) {
+                    continue;
+                }
+            } catch (\PDOException $e) {
+                self::logFault($e->getMessage());
+                throw new DeployRefused(_('The server could not resolve the image storage.'), 0, $e);
+            } catch (\RuntimeException $e) {
+                // The image moves there, or its store is off.
                 continue;
             }
             return [new StorageGroup($groupID), $node];

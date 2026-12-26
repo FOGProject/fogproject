@@ -868,13 +868,27 @@ $t->check(
 $pdo->exec('RENAME TABLE `imageOnNode` TO `gone_imageOnNode`');
 $got = ckoCheckout($id, 1);
 $pdo->exec('RENAME TABLE `gone_imageOnNode` TO `imageOnNode`');
-$t->check("the same when the pool cannot be read ($got)", '##' !== $got && $before === $tree() && [3, 0] === $stored($id));
+$t->check(
+    "the same when the pool cannot be read, with no text of the database ($got)",
+    "The server could not resolve the image storage. The upload is kept in $root/m/dev. Nothing was moved or deleted." === $got
+        && $before === $tree() && [3, 0] === $stored($id)
+);
 $pdo->exec("UPDATE `tasks` SET `taskCapturePathID` = 1 WHERE `taskID` = $id");
 $pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0');
 $got = ckoCheckout($id, 1);
 $t->check(
     "a pool that is off: the refusal says where the upload is ($got)",
-    false !== strpos($got, "The upload is kept in $root/p/dev.") && $before === $tree() && [3, 0] === $stored($id)
+    "The capture storage pool is unavailable. The upload is kept in $root/p/dev. Nothing was moved or deleted." === $got
+        && $before === $tree() && [3, 0] === $stored($id)
+);
+// The place of the upload is in the table that cannot be read.
+$pdo->exec('RENAME TABLE `storageNodePaths` TO `gone_storageNodePaths`');
+$got = ckoCheckout($id, 1);
+$pdo->exec('RENAME TABLE `gone_storageNodePaths` TO `storageNodePaths`');
+$t->check(
+    "a pool that cannot be read: no text of the database, and no wrong place ($got)",
+    'The server could not resolve the image storage. The upload is kept in the capture folder. Nothing was moved or deleted.' === $got
+        && $before === $tree() && [3, 0] === $stored($id)
 );
 $pdo->exec("DELETE FROM `tasks` WHERE `taskID` = $id");
 LocalDiskSsh::remove($root . '/p');

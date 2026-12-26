@@ -1024,31 +1024,20 @@ class Image extends FOGController
     /**
      * masterPlaces() for a capture of this image, each with the store that it
      * uses there: a storage pool can have another root than the node (#3128).
+     * A pool that is off counts too. It stops no capture to another node:
+     * StoragePaths::admitCapture() refuses the node that gets this one.
      *
      * @param int[] $groups the storage group IDs
      *
-     * @throws ImageProtected code 400, when a store cannot be used
-     * @throws \PDOException  when a read fails, so the caller refuses
+     * @throws \PDOException when a read fails, so the caller refuses
      *
      * @return array as masterPlaces()
      */
     private function _capturePlaces(array $groups): array
     {
         $places = self::masterPlaces($groups);
-        foreach ($places as $at => list(, , , $nodeID, $node)) {
-            try {
-                $places[$at][2] = StoragePaths::resolve($this, new StorageNode($nodeID))['ftppath'];
-            } catch (\PDOException $e) {
-                throw $e;
-            } catch (\RuntimeException $e) {
-                throw new ImageProtected(
-                    self::_mayName($nodeID, false, 'storagenode')
-                        ? sprintf('%s: %s', $node, $e->getMessage())
-                        : $e->getMessage(),
-                    HTTPResponseCodes::HTTP_BAD_REQUEST,
-                    $e
-                );
-            }
+        foreach ($places as $at => list(, , $root, $nodeID)) {
+            $places[$at][2] = StoragePaths::configuredFtpRoot((int)$this->get('id'), $nodeID) ?: $root;
         }
         return $places;
     }

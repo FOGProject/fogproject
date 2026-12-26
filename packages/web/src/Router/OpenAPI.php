@@ -4131,6 +4131,9 @@ class OpenAPI extends FOGBase
                         . 'or removed.')
                     . (in_array($class, ['image', 'snapin'], true) ? ' ' . _('Also the answer when protected is set on the object. '
                         . 'Nothing is deleted.') : '')
+                    // StoragePaths::releaseNodePools() refuses it (#3128).
+                    . ('storagenode' === $class ? ' ' . _('Also the answer while an active capture writes to a storage pool of the node. '
+                        . 'Nothing is deleted.') : '')
                 ) + self::_preconditionResponses(),
                 [['$ref' => '#/components/parameters/IfMatch']]
             );
@@ -6058,7 +6061,11 @@ class OpenAPI extends FOGBase
         if ('task' === $class) {
             return ' ' . _('Also answered when the write makes the task a '
                 . 'capture of a protected image, or makes a finished or '
-                . 'canceled one active again. Nothing is written.');
+                . 'canceled one active again. Nothing is written.')
+                . ' ' . _('Also answered when the write makes the task a '
+                . 'capture on a storage node where its image is on a storage '
+                . 'pool, or moves an active capture to one. Start a new '
+                . 'capture instead. Nothing is written.');
         }
         if ('scheduledtask' === $class) {
             return ' ' . _('Also answered when the write makes it a capture '

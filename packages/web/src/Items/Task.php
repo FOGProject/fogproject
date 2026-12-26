@@ -39,10 +39,12 @@ use FOG\Webhook\Outbox;
 class Task extends TaskType
 {
     private const CAPTURE_POOL_FIELD = 'capturePathID';
+    /** The column of the pool of a capture. No field list has it. */
+    public const CAPTURE_POOL_COLUMN = 'taskCapturePathID';
     /** Keep the capture binding in persistence without adding an API field. */
     public function __construct($data = '')
     {
-        $this->databaseFields[self::CAPTURE_POOL_FIELD] = 'taskCapturePathID';
+        $this->databaseFields[self::CAPTURE_POOL_FIELD] = self::CAPTURE_POOL_COLUMN;
         parent::__construct($data);
     }
 
@@ -1103,7 +1105,7 @@ class Task extends TaskType
             || 1 !== (int)$node->get('isEnabled')
             || (int)$node->get('storagegroupID') !== (int)$this->get('storagegroupID')
         ) {
-            throw new \RuntimeException(_('The node of the pinned capture is unavailable'));
+            throw new \RuntimeException(_('The node of the pinned capture is unavailable.'));
         }
         $pool = StoragePaths::capturePool(
             (int)$node->get('id'),
