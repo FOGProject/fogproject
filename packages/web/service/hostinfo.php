@@ -678,6 +678,11 @@ try {
             escapeshellarg($val)
         );
     }
+} catch (\PDOException $e) {
+    // Its text holds the statement and the database's own words.
+    FOGCore::logFault('hostinfo: ' . $e->getMessage());
+    echo Initiator::e(_('The server could not read its database. Try again.'));
+    exit(1);
 } catch (\Exception $e) {
     echo Initiator::e($e->getMessage());
     exit(1);

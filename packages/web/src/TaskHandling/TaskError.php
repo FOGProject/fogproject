@@ -213,88 +213,10 @@ class TaskError extends FOGBase
                 // gets told that something did.
                 return;
             }
-            // Only an error gets a header: a warning means FOS carried on
-            // and returned above, and the task's state is unchanged, so
-            // there is nothing here an audit trail is for. The outcome is
-            // the default ALLOWED -- it describes whether THIS action was
-            // permitted and carried out, and recording a failure is an
-            // action that succeeded. That the task failed is in the type.
-            Audit::record([
-                'type' => 'task.failed',
-                'authSource' => Audit::SOURCE_ANONYMOUS,
-                'subjectType' => 'task',
-                'subjectID' => (int)$Task->get('id'),
-                'subjectLabel' => $label,
-                'renderable' => 1
-            ]);
-            // A failed member that keeps its session association counts as
-            // "not arrived", so the session would hold its start until
-            // --max-wait for a host that will never connect (#2354).
-            $Task->leaveMulticastSession();
-            // Same rule as TaskQueue::_notifyImagingOutcome(): HOST_IMAGE_FAIL
-            // is an imaging event, and this endpoint is reachable from a wipe
-            // or an inventory task too. Firing it for one of those would be
-            // the defect #1202 just removed, in the other direction. The row
-            // and the log line above are written either way, so the report is
-            // not lost by falling through here.
-            //
-            // A failed task that is not imaging fires TASK_FAILED instead
-            // (ADR 0051 section 6), so HOST_IMAGE_FAIL keeps meaning an
-            // imaging failure. It carries no Image, and a listener of it must
-            // not assume a host (a task can be hostless).
-            if (!$Task->isImagingTask()) {
-                self::$EventManager->notify(
-                    'TASK_FAILED',
-                    [
-                        'HostName' => $label,
-                        'Host' => self::$Host,
-                        'Task' => $Task,
-                        'TaskType' => $Task->getTaskTypeText(),
-                        'Reason' => mb_substr(
-                            self::_flatten($text),
-                            0,
-                            self::MAX_REASON
-                        )
-                    ]
-                );
-                return;
-            }
-            $Image = WimEdition::shownImage($Task);
-            // A notification, unlike a host hook, fires for a hostless task
-            // too (forum 18086): HostName carries "<MAC> (unregistered)",
-            // the same as TaskQueue::_notifyImagingOutcome() sends on a
-            // checkout, so both failure paths tell a listener the same thing.
-            self::$EventManager->notify(
-                'HOST_IMAGE_FAIL',
-                [
-                    'HostName' => $label,
-                    'Host' => self::$Host,
-                    'Task' => $Task,
-                    'Image' => $Image,
-                    'ImageName' => (
-                        $Image->isValid() ?
-                        $Image->get('name') :
-                        ''
-                    ),
-                    'TaskType' => $Task->getTaskTypeText(),
-                    // The short, single-line half. The stored row keeps
-                    // the whole report and its line breaks; a phone
-                    // notification gets the opening of it, flattened so a
-                    // caller cannot forge a second message inside one.
-                    // Cut here rather than at the top so that widening
-                    // what is stored never widens what is pushed.
-                    // Flattened BEFORE the cut, so the 500 is spent on
-                    // text rather than on whitespace.
-                    'Reason' => mb_substr(
-                        self::_flatten($text),
-                        0,
-                        self::MAX_REASON
-                    )
-                ]
-            );
+            self::afterFailure($Task, $label, $text);
             // A failed deploy gets its firmware update too (#3147). Last,
             // because it can end the request (see follow()).
-            if (!$Task->isHostless()) {
+            if ($Task->isImagingTask() && !$Task->isHostless()) {
                 try {
                     FirmwareAfterDeploy::follow($Task, self::$Host);
                 } catch (\Throwable $e) {
@@ -329,6 +251,105 @@ class TaskError extends FOGBase
         }
     }
 
+    /**
+     * What follows a task that has just failed: the audit row, the session
+     * place and the notification.
+     *
+     * TaskQueue calls it too, for a deploy that a firmware minimum refused.
+     * Call it once for a task, after the save that failed it.
+     *
+     * FirmwareAfterDeploy::follow() is not here. FOS reports its error after
+     * TaskQueue refused the deploy, and that report would fail the firmware
+     * task that follow() had just queued for the host.
+     *
+     * @param Task   $Task  the task that failed
+     * @param string $label the name of its computer (BootToken::label())
+     * @param string $text  the reason
+     *
+     * @return void
+     */
+    public static function afterFailure($Task, $label, $text)
+    {
+        // Only an error gets a header: a warning means FOS carried on
+        // and never gets here, and the task's state is unchanged, so
+        // there is nothing here an audit trail is for. The outcome is
+        // the default ALLOWED -- it describes whether THIS action was
+        // permitted and carried out, and recording a failure is an
+        // action that succeeded. That the task failed is in the type.
+        Audit::record([
+            'type' => 'task.failed',
+            'authSource' => Audit::SOURCE_ANONYMOUS,
+            'subjectType' => 'task',
+            'subjectID' => (int)$Task->get('id'),
+            'subjectLabel' => $label,
+            'renderable' => 1
+        ]);
+        // A failed member that keeps its session association counts as
+        // "not arrived", so the session would hold its start until
+        // --max-wait for a host that will never connect (#2354).
+        $Task->leaveMulticastSession();
+        // Same rule as TaskQueue::_notifyImagingOutcome(): HOST_IMAGE_FAIL
+        // is an imaging event, and this endpoint is reachable from a wipe
+        // or an inventory task too. Firing it for one of those would be
+        // the defect #1202 just removed, in the other direction. The row
+        // and the log line above are written either way, so the report is
+        // not lost by falling through here.
+        //
+        // A failed task that is not imaging fires TASK_FAILED instead
+        // (ADR 0051 section 6), so HOST_IMAGE_FAIL keeps meaning an
+        // imaging failure. It carries no Image, and a listener of it must
+        // not assume a host (a task can be hostless).
+        if (!$Task->isImagingTask()) {
+            self::$EventManager->notify(
+                'TASK_FAILED',
+                [
+                    'HostName' => $label,
+                    'Host' => self::$Host,
+                    'Task' => $Task,
+                    'TaskType' => $Task->getTaskTypeText(),
+                    'Reason' => mb_substr(
+                        self::_flatten($text),
+                        0,
+                        self::MAX_REASON
+                    )
+                ]
+            );
+            return;
+        }
+        $Image = WimEdition::shownImage($Task);
+        // A notification, unlike a host hook, fires for a hostless task
+        // too (forum 18086): HostName carries "<MAC> (unregistered)",
+        // the same as TaskQueue::_notifyImagingOutcome() sends on a
+        // checkout, so both failure paths tell a listener the same thing.
+        self::$EventManager->notify(
+            'HOST_IMAGE_FAIL',
+            [
+                'HostName' => $label,
+                'Host' => self::$Host,
+                'Task' => $Task,
+                'Image' => $Image,
+                'ImageName' => (
+                    $Image->isValid() ?
+                    $Image->get('name') :
+                    ''
+                ),
+                'TaskType' => $Task->getTaskTypeText(),
+                // The short, single-line half. The stored row keeps
+                // the whole report and its line breaks; a phone
+                // notification gets the opening of it, flattened so a
+                // caller cannot forge a second message inside one.
+                // Cut here rather than at the top so that widening
+                // what is stored never widens what is pushed.
+                // Flattened BEFORE the cut, so the 500 is spent on
+                // text rather than on whitespace.
+                'Reason' => mb_substr(
+                    self::_flatten($text),
+                    0,
+                    self::MAX_REASON
+                )
+            ]
+        );
+    }
     /**
      * Always the same ack, always 200, whatever happened.
      *

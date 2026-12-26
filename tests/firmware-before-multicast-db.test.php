@@ -383,9 +383,42 @@ $out = $checkIn($a, true);
 $t->check('a canceled task does not start the step' . $say($out), 0 !== strpos($out, '##@GO') && 5 === $task($a)[0]);
 
 $set('off');
-$t->check('deployment history distinguishes a deployment without a minimum', 0 < (int)$other->query(
-    "SELECT COUNT(*) FROM taskLog WHERE logText = 'Firmware verification: No minimum configured'"
+$t->check('a deploy without a minimum logs no firmware text', 0 < (int)$other->query(
+    "SELECT COUNT(*) FROM taskLog WHERE logType = 'state' AND taskStateID = 3 AND COALESCE(logText, '') = ''"
+)->fetchColumn() && 0 === (int)$other->query(
+    "SELECT COUNT(*) FROM taskLog WHERE logText LIKE '%Firmware verification%'"
 )->fetchColumn());
+// What a failed task tells everybody else.
+$events = new class {
+    public $sent = [];
+
+    public function notify($event, $data = [])
+    {
+        $this->sent[] = [$event, $data['HostName'] ?? '', $data['Reason'] ?? ''];
+    }
+};
+FogTestHarness::setStatic('FOGBase', 'EventManager', $events);
+// Held removals of the U-Boot TFTP files: the test has no TFTP server.
+$tftp = static function ($value = null) {
+    $held = new \ReflectionProperty('FOG\Boot\UbootTftpSync', '_held');
+    if (PHP_VERSION_ID < 80100) {
+        $held->setAccessible(true);
+    }
+    $got = $held->getValue();
+    $held->setValue(null, $value);
+    return $got;
+};
+// The steps after a failure, for one task: notices, audit rows, error rows.
+$after = static function ($id) use ($events, $rows) {
+    $host = $rows("SELECT hostName FROM hosts JOIN tasks ON taskHostID = hostID WHERE taskID = $id")[0][0];
+    return [
+        array_values(array_filter($events->sent, static function ($sent) use ($host) {
+            return 'HOST_IMAGE_FAIL' === $sent[0] && $host === $sent[1];
+        })),
+        (int)$rows("SELECT COUNT(*) FROM auditLog WHERE alType = 'task.failed' AND alSubjectID = $id")[0][0],
+        array_column($rows("SELECT logText FROM taskLog WHERE taskID = $id AND logType = 'error'"), 0),
+    ];
+};
 $guid = '12345678-1111-2222-aaaa-123456789abc';
 $other->prepare('INSERT INTO hardwareModelFirmwareMinimums (hfmModelID, hfmGuid, hfmVersion, hfmVersionFormat) VALUES (1, ?, ?, ?)')
     ->execute([$guid, '1.2.3', 'triplet']);
@@ -415,8 +448,14 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
         return true;
     }));
     $t->check('the current boot can submit its final firmware observation', FirmwareObservation::record($id, $hostID, $token, $scan($version)));
+    $tftp([]);
     $admission = $checkIn($id, false, $request + ['firmware_verification' => 'admit']);
+    $removed = $tftp();
     if ($id === $first) {
+        $notices = $after($id);
+        $t->check('the refusal does what follows every failed deploy, once' . $say([$notices, $removed]),
+            1 === count($notices[0]) && false !== strpos($notices[0][0][2], '1.2.2')
+            && 1 === $notices[1] && 1 === count($notices[2]) && [$hostID] === array_map('intval', $removed));
         $t->check('the low-version host is refused without joining' . $say($admission),
             0 === strpos($admission, '##@FAIL Firmware for System firmware is 1.2.2') && $notJoined === $mc($ms)[0]);
         $t->check('refusal releases just the low-version host from the session',
@@ -455,6 +494,114 @@ $refused = $checkIn($unknown, false, $unknownRequest + ['firmware_verification' 
 $logText = (string)$other->query("SELECT logText FROM taskLog WHERE taskID = $unknown ORDER BY id DESC LIMIT 1")->fetchColumn();
 $t->check('a missing required device reports unknown inventory with its GUID', 0 === strpos($refused, '##@FAIL ')
     && false !== strpos($logText, 'Unknown or outdated inventory') && false !== strpos($logText, $guid));
+
+// ------------------------------------- a host of a stream that has ended
+
+[$ms, $back] = $session(1);
+$backHost = (int)(new Task($back))->get('hostID');
+$other->exec("UPDATE hosts SET hostHardwareModelID = 1 WHERE hostID = $backHost");
+$joined = "UPDATE tasks SET taskStateID = 3, taskFirmwareStage = 2, taskCheckIn = '2026-01-01 10:00:00' WHERE taskID = $back";
+$other->exec($joined);
+$boot = static function ($id, $phase, $token = null) use ($checkIn) {
+    $token = $token ?? FirmwareObservation::newBoot(new Task($id), true);
+    return [$checkIn($id, false, [ReportToken::FIELD => $token, 'firmware_verification' => $phase]), $token];
+};
+$other->exec("UPDATE multicastSessions SET msState = 1, msClients = 1, msCompleteDateTime = '2026-01-01 09:00:00' WHERE msID = $ms");
+[$out] = $boot($back, 'prepare');
+$t->check('a host that joined this stream cannot prepare again' . $say($out), 0 === strpos($out, '##@FAIL ') && [3, 0, 0, 2] === $task($back));
+$other->exec("UPDATE multicastSessions SET msCompleteDateTime = '2026-01-01 11:00:00' WHERE msID = $ms");
+$other->exec("UPDATE multicastSessions SET msSenderPID = 7, msTransferStart = '2026-01-01 12:00:00' WHERE msID = $ms");
+[$out] = $boot($back, 'prepare');
+$t->check('nor can a host of an ended stream while the next one transfers' . $say($out), 0 === strpos($out, '##@FAIL ') && [3, 0, 0, 2] === $task($back));
+$other->exec("UPDATE multicastSessions SET msSenderPID = 0 WHERE msID = $ms");
+[$out, $token] = $boot($back, 'prepare');
+$t->check('a host of an ended stream prepares for the next one' . $say($out), '##@VERIFY nofirmware' === $out && 1 === $mc($ms)[0]);
+FirmwareObservation::record($back, $backHost, $token, $scan('1.2.3'));
+[$out] = $boot($back, 'admit', $token);
+$t->check('and joins it' . $say($out), '##@GO' === $out && 2 === $mc($ms)[0] && 2 === $task($back)[3]);
+$other->exec('ALTER TABLE tasks RENAME COLUMN taskFirmwareVerification TO away');
+[$out] = $boot($back, 'admit', $token);
+$other->exec('ALTER TABLE tasks RENAME COLUMN away TO taskFirmwareVerification');
+$t->check('a database error reaches FOS as a plain text that it retries' . $say($out),
+    'The server could not read its database. Try again.' === $out && 3 === $task($back)[0]);
+
+// ------------------------------------------------- unicast, one slot (#3148)
+
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class {
+    public function isAvailable($ip, $timeout = 1, $port = -1): array
+    {
+        return [true];
+    }
+});
+$other->exec('UPDATE tasks SET taskStateID = 4');
+$other->exec('UPDATE nfsGroupMembers SET ngmMaxClients = 1');
+$other->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES (1, 1, 1)');
+$unicast = static function () use ($session, $other): array {
+    [, $id] = $session(1);
+    $hostID = (int)(new Task($id))->get('hostID');
+    $other->exec("UPDATE hosts SET hostHardwareModelID = 1 WHERE hostID = $hostID");
+    $other->exec("DELETE FROM multicastSessionsAssoc WHERE tID = $id");
+    $other->exec("UPDATE tasks SET taskTypeID = 1, taskNFSGroupID = 1, taskNFSMemberID = 1 WHERE taskID = $id");
+    return [$id, $hostID];
+};
+[$a, $aHost] = $unicast();
+[$b] = $unicast();
+[$out, $aToken] = $boot($a, 'prepare');
+$t->check('host A prepares and takes the slot' . $say($out), '##@VERIFY nofirmware' === $out && 3 === $task($a)[0]);
+[$out, $bToken] = $boot($b, 'prepare');
+$t->check('host B waits for it' . $say($out), 0 === strpos($out, 'No open slots') && 2 === $task($b)[0]);
+// The scan takes longer than one second, so B got in line before the admit.
+$other->exec("UPDATE tasks SET taskScheduledStartTime = taskScheduledStartTime - INTERVAL 20 SECOND WHERE taskID = $b");
+FirmwareObservation::record($a, $aHost, $aToken, $scan('1.2.3'));
+[$out] = $boot($a, 'admit', $aToken);
+$t->check('host A keeps its slot when it is admitted' . $say($out), '##@GO' === $out && 3 === $task($a)[0]);
+[$out] = $boot($b, 'prepare', $bToken);
+$t->check('and host B still waits' . $say($out), 0 === strpos($out, 'No open slots') && 2 === $task($b)[0]);
+
+// ------------------------------------------- a refusal of a unicast deploy
+
+$other->exec("UPDATE tasks SET taskStateID = 4 WHERE taskID IN ($a, $b)");
+$set('after');
+[$c, $cHost] = $unicast();
+[, $token] = $boot($c, 'prepare');
+FirmwareObservation::record($c, $cHost, $token, $scan('1.2.2'));
+$tftp([]);
+[$out] = $boot($c, 'admit', $token);
+$removed = $tftp([]);
+$notices = $after($c);
+$t->check('a refused unicast deploy fails and tells everybody once' . $say([$out, $notices, $removed]),
+    0 === strpos($out, '##@FAIL ') && 6 === $task($c)[0] && 1 === count($notices[0]) && 1 === $notices[1]
+    && 1 === count($notices[2]) && [$cHost] === array_map('intval', $removed));
+// FOS reports the refusal as an error next. A firmware task made here would be
+// the active task of the host then, and that report would fail it.
+$t->check('it queues no task that the error report of FOS would fail', 0 === (int)$rows(
+    "SELECT COUNT(*) FROM tasks WHERE taskHostID = $cHost AND taskID <> $c"
+)[0][0]);
+$reason = substr($out, 8);
+$t->check('the reason stays with the ended task', $reason === FirmwareObservation::refusedReason($cHost, $token));
+$t->check('for the token of that boot only', '' === FirmwareObservation::refusedReason($cHost, '')
+    && '' === FirmwareObservation::refusedReason($cHost, str_repeat('a', 64))
+    && '' === FirmwareObservation::refusedReason($aHost, $token));
+$boot($c, 'admit', $token);
+$t->check('a second admit of the ended task repeats nothing', $notices === $after($c) && [] === $tftp());
+$other->exec("INSERT INTO tasks (taskHostID, taskStateID, taskTypeID) VALUES ($cHost, 1, 1)");
+$t->check('and a newer task of the host ends it', '' === FirmwareObservation::refusedReason($cHost, $token));
+
+// ------------------------------------- the minimums cannot be read (#3148)
+
+[$d] = $unicast();
+$other->exec('RENAME TABLE hardwareModelFirmwareMinimums TO minimumsAway');
+$other->exec('CREATE TABLE hardwareModelFirmwareMinimums (hfmModelID int)');
+[$out] = $boot($d, 'prepare');
+$t->check('a failed read stops the check-in with a plain text that FOS retries' . $say($out),
+    'The firmware minimums could not be read. Try again.' === $out && 1 === $task($d)[0]);
+$other->exec('DROP TABLE hardwareModelFirmwareMinimums');
+[$out] = $boot($d, '');
+$t->check('without the table the deploy starts as it did before it' . $say($out), '##@GO' === $out);
+$other->exec('RENAME TABLE minimumsAway TO hardwareModelFirmwareMinimums');
+$set('off');
+$other->exec('UPDATE tasks SET taskStateID = 4');
+$other->exec('UPDATE nfsGroupMembers SET ngmMaxClients = 10');
 
 // The optional cross-repository test uses the real FOS report transport and
 // check-in loop, the real Core handlers, and a loopback-only test server.

@@ -189,6 +189,37 @@ class TaskQueue extends TaskingElement
         exit;
     }
     /**
+     * Give a lost firmware refusal again (#3148).
+     *
+     * The refusal ends the task, so a FOS that lost the answer finds no active
+     * task and waits forever. Only the token of the refused boot gets the
+     * reason. Every other caller falls through and is answered as before.
+     *
+     * Static for the reason ackIfAlreadyComplete() is.
+     *
+     * @return void
+     */
+    public static function repeatFirmwareRefusal()
+    {
+        $token = ReportToken::posted();
+        if ('admit' !== (string)self::requestParam('firmware_verification')
+            || '' === $token
+            || BootToken::isToken(BootToken::posted())
+        ) {
+            return;
+        }
+        try {
+            self::getHostItem(false);
+            $reason = FirmwareObservation::refusedReason((int)self::$Host->get('id'), $token);
+        } catch (\Exception $e) {
+            return;
+        }
+        if ('' !== $reason) {
+            echo \Initiator::e('##@FAIL ' . $reason);
+            exit;
+        }
+    }
+    /**
      * Send the X-FOG-Shutdown header for a completed task (#2286).
      *
      * FOS reads the header from the completion reply and uses it at the end
@@ -321,10 +352,19 @@ class TaskQueue extends TaskingElement
             throw new \RuntimeException('##@FAIL ' . _('The multicast session is no longer accepting participants.'));
         }
         if (FirmwareApproval::STAGE_JOINED === $stage) {
-            if (null !== $prepare) {
+            if (null === $prepare) {
+                return '##@GO nofirmware';
+            }
+            // The exception of checkIn(): a host of a stream that has ended
+            // gets in until the next one transfers.
+            $Session = $this->_multicastSession();
+            if (!$Session->isFromEarlierStream($this->Task) || $Session->isTransferring()) {
                 throw new \RuntimeException('##@FAIL ' . _('This computer has already joined the multicast session.'));
             }
-            return '##@GO nofirmware';
+            if (!$this->Task->saveLive($start, $prepare)) {
+                throw $this->_taskEnded();
+            }
+            return '##@VERIFY nofirmware';
         }
         if (!FirmwareApproval::isFirmwareFirst($this->Task)) {
             if (null === $prepare) {
@@ -596,9 +636,14 @@ class TaskQueue extends TaskingElement
                     );
                 }
             }
+            // The prepare step put this unicast task in progress, so it holds its
+            // slot. Checked in again, it would go behind the next host.
+            $holdsSlot = 'admit' === $phase
+                && null === $MulticastSession
+                && $priorState === (int)self::getProgressState();
             // A verifying multicast participant remains in its firmware stage
             // until the admission transaction commits its join.
-            if (!($minimums && $MulticastSession) && false === $this->Task->taskCheckIn()) {
+            if (!($minimums && $MulticastSession) && !$holdsSlot && false === $this->Task->taskCheckIn()) {
                 throw $this->_taskEnded();
             }
             // The firmware hold (#2457). After taskCheckIn(), so a held task
@@ -714,49 +759,9 @@ class TaskQueue extends TaskingElement
                     // unverified node is refused here and the host retries;
                     // before the slot count, so a full node does not hide it.
                     $this->_requireVerified();
-                    $totalSlots = $this->StorageNode->get('maxClients');
-                    $usedSlots = $this->StorageNode->getUsedSlotCount();
-                    $inFront = $this->Task->getInFrontOfHostCount();
-                    $groupOpenSlots = $totalSlots - $usedSlots;
-
-                    $MyLineTime = self::niceDate($this->Task->get('scheduledStartTime'));
-                    // Fallback to now if placeholder hasn't been established yet.
-                    if (!self::validDate($MyLineTime)) {
-                        $MyLineTime = self::niceDate();
+                    if (!$holdsSlot) {
+                        $this->_waitForSlot();
                     }
-                    $msgFormat = '%s, %s %d %s. %s %s.';
-                    // No node change here. The client mounts the node from
-                    // its PXE kernel argument `storage=`, so a host on a
-                    // full node waits for it; the overflow to a free node
-                    // happens at PXE boot (StorageGroup::getOverflowNode).
-                    if ($groupOpenSlots < 1) {
-                        $msg = sprintf(
-                            $msgFormat,
-                            _('No open slots'),
-                            _('There are'),
-                            $inFront,
-                            _('before me on this node'),
-                            _('Got in line at'),
-                            $MyLineTime->format('Y-m-d H:i:s')
-                        );
-                        throw new \Exception($msg);
-                    }
-
-                    if ($groupOpenSlots <= $inFront) {
-                        $msg = sprintf(
-                            $msgFormat,
-                            _('There are open slots'),
-                            _('but there are'),
-                            $inFront,
-                            _('before me on this node'),
-                            _('Got in line at'),
-                            $MyLineTime->format('Y-m-d H:i:s')
-                        );
-                        throw new \Exception($msg);
-                    }
-                    // A slot is free. The node's bandwidth budget may still
-                    // hold the deploy (#2506).
-                    $this->_holdForBudget($MyLineTime);
                 }
                 // Before FOS uploads: the checkout would refuse it at the end.
                 if ($this->Task->isCapture()) {
@@ -964,29 +969,56 @@ class TaskQueue extends TaskingElement
             if ('admit' === $phase && 0 === strpos($e->getMessage(), '##@FAIL ')) {
                 $reason = substr($e->getMessage(), 8);
                 Audit::markOutcome(Audit::FAILED, $reason);
-                $this->_endFirmwareRefusal($report, '' === $firmwareRefusal ? $reason : $firmwareRefusal);
+                $this->_endFirmwareRefusal($report, $reason, '' === $firmwareRefusal ? $reason : $firmwareRefusal);
+            }
+            if ($e instanceof \PDOException) {
+                // Its text holds the statement and the database's own words.
+                self::logFault('check-in: ' . $e->getMessage());
+                $e = new \Exception(_('The server could not read its database. Try again.'));
             }
             echo \Initiator::e($e->getMessage());
         }
     }
 
-    /** End a refused attempt once and release its multicast place. */
-    private function _endFirmwareRefusal(string $report, string $reason): void
+    /**
+     * End a refused attempt once, and do what follows a failed task.
+     *
+     * @param string $report the report token of the refused boot
+     * @param string $answer the reason FOS gets, kept for a lost answer
+     * @param string $reason the text for the task log
+     *
+     * @return void
+     */
+    private function _endFirmwareRefusal(string $report, string $answer, string $reason): void
     {
+        $ended = false;
         try {
-            $this->Task->endOnce(TaskState::getFailedState(), Outbox::TASK_FAILED, [], function () use ($report, $reason): void {
-                if ('' !== ReportToken::refusalForHash((string)$this->Task->get('reportTokenHash'), $report)) {
+            $ended = $this->Task->endOnce(TaskState::getFailedState(), Outbox::TASK_FAILED, [], function () use ($report, $answer, $reason): void {
+                $hash = (string)$this->Task->get('reportTokenHash');
+                if ('' !== ReportToken::refusalForHash($hash, $report)) {
                     throw new \RuntimeException('The report token changed before the firmware refusal.');
                 }
                 if (!TaskLog::recordState($this->Task, $reason)) {
                     throw new \RuntimeException('Could not record the firmware refusal.');
                 }
-                $this->Task->leaveMulticastSession();
+                FirmwareObservation::refuse((int)$this->Task->get('id'), $hash, $answer);
             });
         } catch (\PDOException $e) {
             Outbox::notSaved($e, _('The firmware refusal could not be recorded.'));
         } catch (\RuntimeException $e) {
             Audit::markOutcome(Audit::FAILED, $e->getMessage());
+        }
+        if (true !== $ended) {
+            return;
+        }
+        // FOS reports the error after this answer, when the task has ended, so
+        // TaskError takes none of these steps.
+        try {
+            UbootTftpSync::remove($this->Task->getHost());
+            TaskError::_logRow($this->Task, TaskLog::TYPE_ERROR, $reason);
+            TaskError::afterFailure($this->Task, BootToken::label($this->Task, self::$Host), $reason);
+        } catch (\Throwable $e) {
+            self::logFault('The steps after a firmware refusal did not finish: ' . $e->getMessage());
         }
     }
     /**
@@ -1035,6 +1067,60 @@ class TaskQueue extends TaskingElement
             return;
         }
         DeployPolicy::assertNodeVerified($this->Image, $this->StorageNode);
+    }
+    /**
+     * Holds a unicast task until its node has a slot and room for it.
+     *
+     * @throws \Exception The waiting message, which FOS shows before it polls
+     *                    again.
+     *
+     * @return void
+     */
+    private function _waitForSlot(): void
+    {
+        $totalSlots = $this->StorageNode->get('maxClients');
+        $usedSlots = $this->StorageNode->getUsedSlotCount();
+        $inFront = $this->Task->getInFrontOfHostCount();
+        $groupOpenSlots = $totalSlots - $usedSlots;
+
+        $MyLineTime = self::niceDate($this->Task->get('scheduledStartTime'));
+        // Fallback to now if placeholder hasn't been established yet.
+        if (!self::validDate($MyLineTime)) {
+            $MyLineTime = self::niceDate();
+        }
+        $msgFormat = '%s, %s %d %s. %s %s.';
+        // No node change here. The client mounts the node from
+        // its PXE kernel argument `storage=`, so a host on a
+        // full node waits for it; the overflow to a free node
+        // happens at PXE boot (StorageGroup::getOverflowNode).
+        if ($groupOpenSlots < 1) {
+            $msg = sprintf(
+                $msgFormat,
+                _('No open slots'),
+                _('There are'),
+                $inFront,
+                _('before me on this node'),
+                _('Got in line at'),
+                $MyLineTime->format('Y-m-d H:i:s')
+            );
+            throw new \Exception($msg);
+        }
+
+        if ($groupOpenSlots <= $inFront) {
+            $msg = sprintf(
+                $msgFormat,
+                _('There are open slots'),
+                _('but there are'),
+                $inFront,
+                _('before me on this node'),
+                _('Got in line at'),
+                $MyLineTime->format('Y-m-d H:i:s')
+            );
+            throw new \Exception($msg);
+        }
+        // A slot is free. The node's bandwidth budget may still
+        // hold the deploy (#2506).
+        $this->_holdForBudget($MyLineTime);
     }
     /**
      * Holds a unicast deploy until its node's bandwidth budget has room

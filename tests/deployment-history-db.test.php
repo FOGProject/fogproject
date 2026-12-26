@@ -11,6 +11,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\TaskHandling\TaskQueue;
+use FOG\Util\FirmwareCompliance;
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP deployment history: FOG_TEST_DSN not set\n";
@@ -91,8 +92,26 @@ foreach ([30, 31, 32, 33, 35] as $taskID) {
     $reply = $request($taskID, 'checkIn');
     $t->check("task $taskID checks in using the native path", '##@GO' === $reply);
 }
-$t->check('the native handoff reports that there is no configured firmware minimum',
-    'Firmware verification: No minimum configured' === (TaskLog::deploymentSource(30)['message'] ?? ''));
+$t->check('the native handoff of a deploy without a firmware minimum has no text',
+    '' === (TaskLog::deploymentSource(30)['message'] ?? 'no source'));
+// The line the activity viewer shows for a state row.
+$db->exec("INSERT INTO taskStates (tsID, tsName) VALUES (3, 'In-Progress')");
+$summary = static function (string $text) use ($db): string {
+    $db->exec("INSERT INTO taskLog (taskID, taskStateID, logType, logHostID, logHostName, logTaskTypeName, logImageName, logText)
+        VALUES (30, 3, 'state', 20, 'current', 'Deploy', 'image10', " . $db->quote($text) . ')');
+    $id = (int)$db->lastInsertId();
+    $row = \FOG\Router\Route::getList('tasklog', ['id' => $id])[0] ?? null;
+    $db->exec("DELETE FROM taskLog WHERE id = $id");
+    return (string)($row->summary ?? '');
+};
+$line = $summary('');
+$t->check("a state row without a text names host, image and state (got $line)",
+    'Deploy of image10 on current: In-Progress' === $line);
+foreach ([FirmwareCompliance::COMPLIANT, FirmwareCompliance::PENDING, FirmwareCompliance::BELOW, FirmwareCompliance::UNKNOWN] as $status) {
+    $text = FirmwareCompliance::reportMessage($status, 'the reason');
+    $t->check("$status: the same line, then the firmware text", "$line. $text" === $summary($text));
+}
+$t->check('another text of a state row stands alone', 'Image x on node y is not verified' === $summary('Image x on node y is not verified'));
 $db->exec("INSERT INTO hardwareModels (hwmID, hwmName) VALUES (9, 'New minimum')");
 $db->exec('UPDATE hosts SET hostHardwareModelID = 9 WHERE hostID = 20');
 $db->exec("INSERT INTO hardwareModelFirmwareMinimums VALUES (9, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')");
@@ -133,8 +152,8 @@ foreach ([30 => ['current', 4], 31 => ['archive', 0], 32 => ['archive', 0], 33 =
 }
 $t->check('checkout records one completed transition per task',
     6 === (int)$db->query('SELECT COUNT(*) FROM taskLog WHERE taskStateID = 4')->fetchColumn());
-$t->check('completed history keeps the decision even after policy changes and task removal',
-    'Current generation 4. Firmware verification: No minimum configured' === $db->query(
+$t->check('completed history of a deploy without a minimum has only its source, also after a policy change',
+    'Current generation 4' === $db->query(
         'SELECT logText FROM taskLog WHERE taskID = 30 AND taskStateID = 4'
     )->fetchColumn());
 $audit = $db->query(

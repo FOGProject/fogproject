@@ -514,4 +514,25 @@ $pdo->exec('UPDATE tasks SET taskWimIndex = 0, taskWimAppliedBytes = 0, taskWimE
 $reply = $hostinfo($winpe);
 $t->check('a task of the image itself takes the changed file: ' . $reply['text'], '1' === ($reply['fields']['wimindex'] ?? null));
 
+// --- a database error in a FOS deploy with a firmware minimum (#3148) ----------
+$pdo->exec("INSERT INTO hardwareModels (hwmID, hwmName) VALUES (5, 'model')");
+$pdo->exec("INSERT INTO hardwareModelFirmwareMinimums VALUES (5, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')");
+$pdo->exec('UPDATE hosts SET hostImage = 2, hostHardwareModelID = 5');
+foreach ([
+    'the minimums' => [
+        ['hardwareModelFirmwareMinimums', 'hfmGuid'],
+        'The firmware minimums could not be read. Try again.'
+    ],
+    'the task' => [
+        ['tasks', 'taskReportTokenHash'],
+        'The server could not read its database. Try again.'
+    ],
+] as $label => [[$table, $column], $want]) {
+    $reset(TaskType::DEPLOY, 2);
+    $pdo->exec("ALTER TABLE `$table` RENAME COLUMN `$column` TO `away`");
+    $body = $request(['mac' => MAC, 'hosttoken' => HOSTTOKEN, 'taskinfo' => '1', 'report' => '1'])['body'];
+    $pdo->exec("ALTER TABLE `$table` RENAME COLUMN `away` TO `$column`");
+    $t->check("$label cannot be read: a plain text, no database error: " . substr($body, 0, 300), $want === $body);
+}
+
 $t->finish();

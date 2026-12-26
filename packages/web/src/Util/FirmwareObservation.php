@@ -155,6 +155,51 @@ class FirmwareObservation extends FOGBase
     }
 
     /**
+     * Keep the reason of a refusal, so a lost answer can be given again. Call
+     * it in the transaction that ends the task: the task is locked there, and
+     * no longer live for _lockAttempt().
+     */
+    public static function refuse(int $taskID, string $hash, string $reason): void
+    {
+        self::_store($taskID, ['hash' => $hash, 'observedAt' => null, 'devices' => null, 'refused' => $reason]);
+    }
+
+    /**
+     * The reason that ended the newest task of a host, when a firmware refusal
+     * did and the token is the one of that attempt.
+     *
+     * @param int    $hostID the resolved host
+     * @param string $token  the report credential
+     *
+     * @return string the reason, or '' for everything else
+     */
+    public static function refusedReason(int $hostID, string $token): string
+    {
+        if ($hostID < 1) {
+            return '';
+        }
+        $query = self::$DB->link()->prepare(
+            'SELECT `taskStateID`, `taskTypeID`, `taskReportTokenHash`, `taskFirmwareVerification` FROM `tasks` '
+            . 'WHERE `taskHostID` = ? ORDER BY `taskID` DESC LIMIT 1'
+        );
+        if (false === $query || !$query->execute([$hostID])) {
+            throw new \RuntimeException('Could not read the task firmware refusal.');
+        }
+        $row = $query->fetch(\PDO::FETCH_ASSOC);
+        $query->closeCursor();
+        if (!$row || (int)self::getFailedState() !== (int)$row['taskStateID']
+            || !in_array((int)$row['taskTypeID'], TaskType::deployIDs(), true)
+            || '' !== ReportToken::refusalForHash((string)$row['taskReportTokenHash'], $token)
+        ) {
+            return '';
+        }
+        $stored = json_decode((string)$row['taskFirmwareVerification'], true);
+        return is_array($stored) && ($stored['hash'] ?? '') === $row['taskReportTokenHash']
+            ? (string)($stored['refused'] ?? '')
+            : '';
+    }
+
+    /**
      * Run a read-token offer while the admitted report attempt is still current.
      * An initial boot or a replaced token cannot use this path.
      */

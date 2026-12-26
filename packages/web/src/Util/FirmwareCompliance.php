@@ -34,6 +34,11 @@ class FirmwareCompliance extends FOGBase
     const UNKNOWN = 'unknown';
     const BELOW = 'below-minimum';
     const COMPLIANT = 'compliant';
+    /**
+     * Starts every firmware text of a state row. Not translated: the row and
+     * its reader can have different languages, and isReport() reads it.
+     */
+    const REPORT_PREFIX = 'Firmware verification: ';
 
     private const DECIMAL_SECTIONS = [
         'number' => 1,
@@ -197,15 +202,26 @@ class FirmwareCompliance extends FOGBase
         if ($modelID < 1) {
             return [];
         }
-        $query = self::$DB->link()->prepare(
-            'SELECT `hfmGuid` AS guid, `hfmVersion` AS version, '
-            . '`hfmVersionFormat` AS versionFormat FROM `hardwareModelFirmwareMinimums` '
-            . 'WHERE `hfmModelID` = ? ORDER BY `hfmGuid`'
-        );
-        if (false === $query || !$query->execute([$modelID])) {
-            throw new \RuntimeException('Could not read the firmware minimums.');
+        try {
+            $query = self::$DB->link()->prepare(
+                'SELECT `hfmGuid` AS guid, `hfmVersion` AS version, '
+                . '`hfmVersionFormat` AS versionFormat FROM `hardwareModelFirmwareMinimums` '
+                . 'WHERE `hfmModelID` = ? ORDER BY `hfmGuid`'
+            );
+            if (false === $query || !$query->execute([$modelID])) {
+                throw new \PDOException('the query failed');
+            }
+            return $query->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\PDOException $e) {
+            // The code runs before the schema step: nobody could set a minimum.
+            if (1146 === (int)($e->errorInfo[1] ?? 0) || '42S02' === (string)$e->getCode()) {
+                return [];
+            }
+            // Any other error can hide a minimum, so the caller must stop. The
+            // detail stays on the server: this text can reach a client.
+            self::logFault('The firmware minimums could not be read: ' . $e->getMessage());
+            throw new \RuntimeException(_('The firmware minimums could not be read. Try again.'), 0, $e);
         }
-        return $query->fetchAll(\PDO::FETCH_ASSOC);
     }
 
     /** @return array Minimums for this registered deployment. */
@@ -245,18 +261,27 @@ class FirmwareCompliance extends FOGBase
     /**
      * The task log message for an attempt. Keep the decisive reason with the
      * status so later changes to the model cannot change the recorded result.
+     * A deploy with no minimum has none, so its log reads as it always did.
      */
     public static function reportMessage(string $status, string $reason = ''): string
     {
+        if (self::NO_REQUIREMENT === $status) {
+            return '';
+        }
         $labels = [
             self::COMPLIANT => _('Compliant'),
             self::BELOW => _('Below required minimum'),
             self::UNKNOWN => _('Unknown or outdated inventory'),
             self::PENDING => _('Verification pending'),
-            self::NO_REQUIREMENT => _('No minimum configured'),
         ];
-        $message = sprintf(_('Firmware verification: %s'), $labels[$status]);
+        $message = self::REPORT_PREFIX . $labels[$status];
         return '' === $reason ? $message : $message . '. ' . $reason;
+    }
+
+    /** @return bool Whether a task log text is one that reportMessage() made. */
+    public static function isReport(string $text): bool
+    {
+        return 0 === strpos($text, self::REPORT_PREFIX);
     }
 
     /**

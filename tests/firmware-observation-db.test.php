@@ -28,7 +28,8 @@ if ('cli' !== PHP_SAPI) {
     FogTestHarness::boot('firmware-observation-endpoint');
     $database = (string)getenv('FOG_OBSERVATION_TEST_DB');
     efdBind(efdConnect($database), $database);
-    $source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/firmware.php');
+    $endpoint = getenv('FOG_OBSERVATION_TEST_ENDPOINT') ?: 'firmware.php';
+    $source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/' . $endpoint);
     eval('?>' . str_replace("require '../commons/base.inc.php';", '', $source));
     exit;
 }
@@ -183,4 +184,28 @@ $t->check('the same devices in another order are the same final scan', FirmwareO
 ReportToken::forTask(new Task(12), false);
 $t->check('a tokenless boot invalidates the earlier preparation', $unknown === FirmwareObservation::forAttempt(12, 2, $debug)
     && !FirmwareObservation::record(12, 2, $debug, $scan($reported)));
+
+// A lost answer to a refusal: the task has ended when FOS asks again.
+$pdo->exec('UPDATE `tasks` SET `taskStateID` = ' . (int)TaskState::getFailedState());
+$post->execute([20, 2, $progress, TaskType::DEPLOY]);
+$refusedToken = ReportToken::forTask(new Task(20), true);
+FirmwareObservation::prepare(20, 2, $refusedToken);
+FirmwareObservation::refuse(20, hash('sha256', $refusedToken), 'Firmware for BIOS is 1.');
+$t->check('a task that has not failed has no refusal to repeat', '' === FirmwareObservation::refusedReason(2, $refusedToken));
+$pdo->exec('UPDATE `tasks` SET `taskStateID` = ' . (int)TaskState::getFailedState() . ' WHERE `taskID` = 20');
+if (isset($env)) {
+    foreach (['Pre_Stage1.php', 'mc_checkin.php'] as $endpoint) {
+        $ask = static function (array $fields) use ($env, $endpoint): string {
+            return problemCgi(__FILE__, 'refusal', ['FOG_OBSERVATION_TEST_ENDPOINT' => $endpoint] + $env, http_build_query(
+                $fields + ['mac' => 'aa:bb:cc:dd:ee:12', 'type' => 'down', 'firmware_verification' => 'admit']
+            ))['body'];
+        };
+        $none = $ask([]);
+        $t->check("$endpoint: the token of the refused boot gets the reason again",
+            '##@FAIL Firmware for BIOS is 1.' === $ask(['fogreporttoken' => $refusedToken]));
+        $t->check("$endpoint: a missing or wrong token, or another phase, gets the answer it always got",
+            false !== stripos($none, 'No active task') && $none === $ask(['fogreporttoken' => str_repeat('a', 64)])
+            && $none === $ask(['fogreporttoken' => $refusedToken, 'firmware_verification' => 'prepare']));
+    }
+}
 $t->finish();

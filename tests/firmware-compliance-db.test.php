@@ -80,4 +80,18 @@ try {
     $blocked = 1451 === ($e->errorInfo[1] ?? null);
 }
 $t->check('deleting a model cannot silently remove its minimums', $blocked);
+$read = static function () {
+    try {
+        return FirmwareCompliance::minimums(2);
+    } catch (\Exception $e) {
+        return [get_class($e), $e->getMessage()];
+    }
+};
+$pdo->exec('RENAME TABLE `hardwareModelFirmwareMinimums` TO `minimumsAway`');
+$t->check('code that runs before the schema step reads no minimum', [] === $read());
+$pdo->exec('CREATE TABLE `hardwareModelFirmwareMinimums` (`hfmModelID` int)');
+$t->check(
+    'another read error is no missing minimum, and its text names no database error',
+    ['RuntimeException', 'The firmware minimums could not be read. Try again.'] === $read()
+);
 $t->finish();
