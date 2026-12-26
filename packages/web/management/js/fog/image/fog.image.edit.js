@@ -1146,7 +1146,11 @@
     engineJobCancel.on('click', function(e) {
         e.preventDefault();
         if (window.confirm(engineJobStarted ? engineJobI18n.cancelStarted : engineJobI18n.cancel)) {
-            engineJobPost('cancelengine', engineJobReload);
+            engineJobPost('cancelengine', function() {
+                // Not engineJobReload(): a cancel answers with a message (#3922).
+                clearInterval(engineJobTimer);
+                $.reloadKeepingToasts();
+            });
         }
     });
     if (engineJobCard) {

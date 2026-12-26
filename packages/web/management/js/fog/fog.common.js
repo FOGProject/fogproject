@@ -5408,10 +5408,10 @@ $.notify = function(title, body, type, stay, link) {
     link: link ? {url: link.url, text: link.text} : null
   };
   el.addEventListener('hide.bs.toast', function() {
-    el.fogNote = null;
     if (active[key] && active[key].el === el) {
       delete active[key];
     }
+    el.fogNote = null;
   });
   el.addEventListener('hidden.bs.toast', function() {
     if (active[key] && active[key].el === el) {
