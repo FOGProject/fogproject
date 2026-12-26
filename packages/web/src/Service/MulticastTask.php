@@ -325,24 +325,28 @@ class MulticastTask extends FOGService
                     self::logFault($error->getMessage());
                     continue;
                 } catch (\RuntimeException $error) {
-                    // As a refused archive above: a running sender goes on,
-                    // and a pool can come back until the maximum wait is over.
+                    // No path: the session waits and ends as one whose image
+                    // is missing. A running sender stays listed, so the
+                    // manager sees when it stops.
                     self::_noteSession(_('Session %1$d (%2$s) cannot start: %3$s'), $Task, $error->getMessage());
                     if ((int)$session->get('senderpid') < 1
-                        && $session->mayEndWithoutImage((int)$myStorageNodeID)
-                        && !MulticastSessionWrites::cancel($session)
+                        && !$session->mayEndWithoutImage((int)$myStorageNodeID)
                     ) {
-                        self::_noteSession(_('Session %1$d (%2$s) could not be canceled'), $Task);
+                        continue;
                     }
-                    continue;
+                    $placement = null;
                 }
-                $fullPath = sprintf('%s/%s', $placement['managed'] ? rtrim($placement['path'], '/') : $root, $Task->logpath);
+                $fullPath = null === $placement ? '' : sprintf(
+                    '%s/%s',
+                    $placement['managed'] ? rtrim($placement['path'], '/') : $root,
+                    $Task->logpath
+                );
             }
             // A missing path can be a mount that comes back, so the session
             // waits as long as its sender would. After that it goes on to the
             // manager, which ends it. See mayEndWithoutImage() for which
             // node may do that.
-            if (!file_exists($fullPath)
+            if ('' !== $fullPath && !file_exists($fullPath)
                 && !$session->mayEndWithoutImage((int)$myStorageNodeID)
             ) {
                 self::outall(

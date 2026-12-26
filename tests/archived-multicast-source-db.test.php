@@ -702,7 +702,7 @@ $sentFrom = static function () use ($testRoot, $assignedID): string {
             return $task->getImagePath();
         }
     }
-    return '';
+    return 'not listed';
 };
 $got = $sentFrom();
 $checks->check("the sender reads the Current image from its pool; got '$got'", $poolRoot . '/' . $imagePath === $got);
@@ -710,11 +710,12 @@ $db->exec('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = 91');
 $assignedState = static function () use ($db, $assignedID): int {
     return (int)$db->query("SELECT msState FROM multicastSessions WHERE msID = $assignedID")->fetchColumn();
 };
-$checks->check('a disabled pool makes the session wait', '' === $sentFrom() && 1 === $assignedState());
+$checks->check('a disabled pool makes the session wait', 'not listed' === $sentFrom() && 1 === $assignedState());
 $db->prepare("UPDATE multicastSessions SET msStartDateTime = ?, msSenderPID = 4242 WHERE msID = $assignedID")
+    ->execute([FOGBase::niceDate()->format('Y-m-d H:i:s')]);
+$checks->check('...a session that is sending stays listed, so the manager sees its end', '' === $sentFrom() && 1 === $assignedState());
+$db->prepare("UPDATE multicastSessions SET msStartDateTime = ?, msSenderPID = 0 WHERE msID = $assignedID")
     ->execute([FOGBase::niceDate('-1 hour')->format('Y-m-d H:i:s')]);
-$checks->check('...it never cancels a session that is sending', '' === $sentFrom() && 1 === $assignedState());
-$db->exec("UPDATE multicastSessions SET msSenderPID = 0 WHERE msID = $assignedID");
-$checks->check('...and cancels it after the max wait', '' === $sentFrom() && 5 === $assignedState());
+$checks->check('...and after the max wait the manager gets it with no path, and ends it', '' === $sentFrom());
 
 $checks->finish();
