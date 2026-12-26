@@ -2012,6 +2012,18 @@ table.dataTable {
   vertical-align: middle;
 }
 
+// The Progress column holds the bar and all of
+// "00:12:34 / 00:05:10 12.34 GiB of 45.67 GiB (7.89 GiB/min)" (#3973).
+// !important: fogFastResizeAuto() sets min-width 0 on the cells it measures.
+// The width stops the column from taking more than that when there is room.
+// A saved width still wins. A phone has no room for it.
+@media (min-width: 768px) {
+  .fog-task-progress-col {
+    width: 32rem;
+    min-width: 32rem !important;
+  }
+}
+
 // The drag strip $.fn.makeColumnsResizable() puts on each header. Sits on the
 // column's trailing edge, and stays invisible until pointed at so it does not
 // add furniture to a table nobody is resizing.
