@@ -326,7 +326,7 @@ class RecycleBin extends FOGBase
             $groups = $groups ?: RowSnapshot::rows('SELECT MIN(`ngID`) AS `g` FROM `nfsGroups` HAVING `g` > 0');
             foreach ($groups as $g) {
                 try {
-                    FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID);
+                    FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID, 'image' === $type ? $id : 0);
                 } catch (\PDOException $e) {
                     throw $e;
                 } catch (\Exception $e) {
@@ -670,6 +670,13 @@ class RecycleBin extends FOGBase
                 [],
                 $bind
             );
+            $ended = self::$DB->affectedRows();
+            $query = self::$DB->link()->prepare(
+                'DELETE t FROM fileDeleteTargets t JOIN fileDeleteQueue q ON q.fdqID = t.fdtQueueID'
+                . ' WHERE q.fdqHoldDoID = ? AND q.fdqState = ?'
+            );
+            $query->execute([(int)$doID, (int)self::getCancelledState()]);
+            return $ended;
         } else {
             self::$DB->query(
                 'UPDATE `fileDeleteQueue` SET `fdqHoldDoID` = NULL WHERE `fdqHoldDoID` = :id',

@@ -626,23 +626,39 @@ class FileDeleter extends FOGService
                         $filedelete->createdTime
                     )
                 );
-                $StorageNodes = Route::getList(
+                $targets = $queue->pendingTargets((int)$filedelete->id);
+                $StorageNodes = [] === $targets ? [] : Route::getList(
                     'storagenode',
-                    [
+                    null === $targets ? [
                         'storagegroupID' => $filedelete->storagegroupID,
                         'isEnabled' => 1
-                    ]
+                    ] : ['id' => array_column($targets, 'fdtNodeID')]
                 );
+                $byNode = null === $targets ? [] : array_column($targets, null, 'fdtNodeID');
                 // A node that still holds the file keeps the row queued (#3007).
-                $unfinished = false;
+                $unfinished = null !== $targets && count($targets) !== count($StorageNodes);
                 foreach ($StorageNodes as $StorageNode) {
+                    $target = $byNode[(int)$StorageNode->id] ?? null;
+                    if (null !== $targets && null === $target) {
+                        $unfinished = true;
+                        continue;
+                    }
+                    if (null !== $target && !(int)$StorageNode->isEnabled) {
+                        $queue->finishTarget((int)$filedelete->id, (int)$StorageNode->id);
+                        continue;
+                    }
                     $outcome = self::deleteOnNode(
                         (string)$filedelete->pathtype,
                         (string)$filedelete->path,
                         (int)$filedelete->storagegroupID,
                         $StorageNode,
-                        $binNeeds
+                        $binNeeds,
+                        0,
+                        $target
                     );
+                    if (null !== $target && !$outcome['retry']) {
+                        $queue->finishTarget((int)$filedelete->id, (int)$StorageNode->id);
+                    }
                     $unfinished = $unfinished || $outcome['retry'];
                 }
                 if ($unfinished) {
@@ -752,8 +768,25 @@ class FileDeleter extends FOGService
         int $storagegroupID,
         $StorageNode,
         array &$binNeeds,
-        int $exceptImageID = 0
+        int $exceptImageID = 0,
+        ?array $target = null
     ): array {
+        $poolRoot = '';
+        if (null !== $target) {
+            $poolID = null === $target['fdtPoolID'] ? null : (int)$target['fdtPoolID'];
+            try {
+                $poolRoot = StoragePaths::deleteTargetPath(
+                    (int)$StorageNode->id,
+                    $poolID,
+                    (string)$target['fdtRoot'],
+                    $target['fdtUUID']
+                );
+            } catch (\RuntimeException $e) {
+                return self::_outcome(self::FAILED, $e->getMessage(), true);
+            }
+            $StorageNode = clone $StorageNode;
+            $StorageNode->ftppath = (string)$target['fdtRoot'];
+        }
         switch ($pathtype) {
             case 'Image':
             case 'image':
@@ -926,7 +959,17 @@ class FileDeleter extends FOGService
                     ),
                     true
                 );
-            } elseif (!$isSnapin
+            }
+            if ('' !== $poolRoot && !self::$FOGSSH->matchesCapturePool($poolRoot, rtrim($folder, '/'), (string)$target['fdtUUID'])) {
+                throw new \RuntimeException(sprintf(_('Queued storage pool %s is unavailable or its UUID does not match.'), $poolRoot));
+            }
+            if (null !== $target
+                && null !== ($other = self::_folderUser($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds))
+            ) {
+                self::$FOGSSH->disconnect();
+                return self::_folderUsed($queued, $StorageNode, $other);
+            }
+            if (!$isSnapin
                 && null !== ($marker = self::_missingMarker($StorageNode))
                 && self::$FOGSSH->isGone($deleteFile)
             ) {
@@ -968,6 +1011,11 @@ class FileDeleter extends FOGService
                 && null !== ($inside = self::_copyInside($storagegroupID, $StorageNode, $queued, $deleteFile, $binNeeds, $exceptImageID))
             ) {
                 $outcome = $inside;
+            } elseif (null !== $target
+                && null !== ($other = self::_folderUser($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds))
+            ) {
+                self::$FOGSSH->disconnect();
+                return self::_folderUsed($queued, $StorageNode, $other);
             } elseif (!self::_delete($deleteFile, $touched)) {
                 // This branch was unreachable until FOGSSH::delete()
                 // started answering with a bool: it returned $this,

@@ -68,6 +68,11 @@ class FdrSsh
     public $failConnect = [];
     public $failDelete = [];
     public $deleted = [];
+    public $verifiedPools = [];
+    public function matchesCapturePool(string $root, string $ftp, string $uuid): bool
+    {
+        return ($this->verifiedPools[$root] ?? null) === [$ftp, $uuid];
+    }
     /** @var callable|null run at each delete, for a change during the pass */
     public $during;
     public function connect($a = '', $port = 22)
@@ -729,5 +734,33 @@ $t->check(
     false !== strpos($text, 'we will wait on completing moments from now.')
         && [] === preg_grep('/img2/', $ssh->deleted)
 );
+
+fdrSeed($pdo);
+FogTestHarness::setStatic('FOGService', 'zzz', 0);
+$pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpDefault, snpEnabled, snpFilesystemUUID)
+    VALUES (1001, 1, '/pool/a', '/sftp/a', 1, 0, 'test-a'), (1002, 2, '/pool/b', '/sftp/b', 1, 1, 'test-b')");
+$queueID = (int)$pdo->query('SELECT fdqID FROM fileDeleteQueue')->fetchColumn();
+$pdo->exec("UPDATE fileDeleteQueue SET fdqTargetsBound = 1 WHERE fdqID = $queueID");
+\FOG\Util\StoragePaths::bindDeleteTargets($queueID, 0, 1);
+$t->check('each bound target records its original pool and root', [
+    '1:1001:test-a:/sftp/a',
+    '2:1002:test-b:/sftp/b',
+] === $pdo->query("SELECT CONCAT_WS(':', fdtNodeID, fdtPoolID, fdtUUID, fdtRoot)
+    FROM fileDeleteTargets ORDER BY fdtNodeID")->fetchAll(PDO::FETCH_COLUMN));
+$ssh->verifiedPools = ['/pool/a' => ['/sftp/a', 'test-a'], '/pool/b' => ['/sftp/b', 'wrong-uuid']];
+$text = fdrRun($ssh, $log);
+$t->check('a mounted disabled pool finishes while the wrong UUID keeps its target queued',
+    ['10.9.0.1 /sftp/a/img1'] === $ssh->deleted && '1' === fdrState($pdo)
+    && false !== strpos($text, '/pool/b'));
+$pdo->exec("UPDATE storageNodePaths SET snpFtpPath = '/replacement' WHERE snpID = 1002");
+$ssh->verifiedPools['/pool/b'] = ['/sftp/b', 'test-b'];
+fdrRun($ssh, $log);
+$t->check('a changed alias prevents the retry and the completed target is left alone',
+    [] === $ssh->deleted && '1' === fdrState($pdo));
+$pdo->exec("UPDATE storageNodePaths SET snpFtpPath = '/sftp/b' WHERE snpID = 1002");
+fdrRun($ssh, $log);
+$t->check('the retry uses only the restored original target and completion drops both bindings',
+    ['10.9.0.2 /sftp/b/img1'] === $ssh->deleted && '4' === fdrState($pdo)
+    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM fileDeleteTargets')->fetchColumn());
 
 $t->finish();

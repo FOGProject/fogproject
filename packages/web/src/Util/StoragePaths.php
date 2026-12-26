@@ -128,6 +128,52 @@ class StoragePaths extends FOGBase
         return $row ? (string)$row[self::selectedPool($row) . 'FtpPath'] : '';
     }
 
+    /** Save the original group members and their selected stores before the image is removed. */
+    public static function bindDeleteTargets(int $queueID, int $imageID, int $groupID): void
+    {
+        $nodes = self::statement(
+            'SELECT ngmID FROM nfsGroupMembers WHERE ngmGroupID = ? ORDER BY ngmID FOR UPDATE',
+            [$groupID]
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        foreach ($nodes as $nodeID) {
+            $row = self::selection($imageID, (int)$nodeID);
+            if (!$row) {
+                throw new \RuntimeException(_('Storage node does not exist.'));
+            }
+            $pool = self::selectedPool($row);
+            $root = (string)$row[$pool . 'FtpPath'];
+            $legacy = rtrim($root, '/') === rtrim((string)$row['legacyFtpPath'], '/');
+            if (!$legacy && ('' === $root || '' === (string)$row[$pool . 'Uuid'])) {
+                throw new \RuntimeException(_('The image storage pool has no recorded filesystem identity.'));
+            }
+            self::statement(
+                'INSERT INTO fileDeleteTargets (fdtQueueID, fdtNodeID, fdtPoolID, fdtUUID, fdtRoot) VALUES (?, ?, ?, ?, ?)',
+                [$queueID, $nodeID, $legacy ? null : $row[$pool . 'ID'], $legacy ? null : $row[$pool . 'Uuid'], $root]
+            );
+        }
+    }
+
+    /** Check whether the recorded target still has the same configured identity. */
+    public static function deleteTargetPath(int $nodeID, ?int $poolID, string $ftp, ?string $uuid): string
+    {
+        $row = self::statement(
+            'SELECT n.ngmFTPPath AS legacy, n.ngmIsExternal AS external,'
+            . ' p.snpPath AS path, p.snpFtpPath AS ftp, p.snpFilesystemUUID AS uuid'
+            . ' FROM nfsGroupMembers n LEFT JOIN storageNodePaths p ON p.snpNodeID = n.ngmID AND p.snpID = ?'
+            . ' WHERE n.ngmID = ?',
+            [$poolID, $nodeID]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if ($row && null === $poolID && rtrim((string)$row['legacy'], '/') === rtrim($ftp, '/')) {
+            return '';
+        }
+        if ($row && null !== $poolID && !(int)$row['external'] && '' !== (string)$row['path']
+            && rtrim((string)$row['ftp'], '/') === rtrim($ftp, '/') && null !== $uuid && (string)$row['uuid'] === $uuid
+        ) {
+            return rtrim((string)$row['path'], '/');
+        }
+        throw new \RuntimeException(sprintf(_('The queued storage pool %s has a different root or filesystem identity.'), $poolID ?? $ftp));
+    }
+
     /** Does this node have a pool chosen for this image, usable or not? */
     public static function isAssigned(int $imageID, int $nodeID): bool
     {
@@ -1193,6 +1239,17 @@ class StoragePaths extends FOGBase
             if (!$pool || null !== $pool['snpDefault']) {
                 throw new \RuntimeException(_('Only an additional pool on this storage node can be removed'));
             }
+            $queued = self::statement(
+                'SELECT q.fdqPathName FROM fileDeleteTargets t JOIN fileDeleteQueue q ON q.fdqID = t.fdtQueueID'
+                . ' WHERE t.fdtPoolID = ? LIMIT 1 FOR UPDATE',
+                [$pathID]
+            )->fetchColumn();
+            if (false !== $queued) {
+                throw new \RuntimeException(sprintf(
+                    _('Finish or cancel the queued image delete for %s before removing this storage pool.'),
+                    $queued
+                ));
+            }
             self::unpinFinished([$pathID], _('An active capture is using this storage pool'));
             // Image deletion removes a live placement and stores it in
             // Recently Deleted in one transaction. Read the live placement
@@ -1261,6 +1318,10 @@ class StoragePaths extends FOGBase
         self::unpinFinished(
             $pools,
             _('An active capture writes to a storage pool of this storage node. Wait until it ends or cancel the task, then delete the storage node. If you do not see the task, ask an administrator.')
+        );
+        self::statement(
+            'DELETE FROM fileDeleteTargets WHERE fdtNodeID IN (' . implode(',', array_fill(0, count($nodeIDs), '?')) . ')',
+            array_values($nodeIDs)
         );
     }
 
