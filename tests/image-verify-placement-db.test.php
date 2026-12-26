@@ -90,7 +90,12 @@ $t->check('S2-R11 acknowledges the request without checking the changing image',
 $index->invoke($worker, $master, [1, 2]);
 $t->check('S2-R11 indexes the other image while the job owns the first',
     [[$master->ftppath, 2, ['index-checked', 'office', 'd1p1.img']]] === $worker->launches);
-$t->check("the index child of the node's own folder gets no pool UUID", [null] === $worker->uuids);
+// The record of that folder can have an old UUID, which must refuse nothing.
+$rig->sql('INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpDefault, snpEnabled, snpFilesystemUUID)'
+    . " SELECT ngmID, ngmRootPath, ngmFTPPath, 1, 1, 'ffff-0000' FROM nfsGroupMembers WHERE ngmID = 1");
+$index->invoke($worker, $master, [1, 2]);
+$t->check("the index child of the node's own folder gets no pool UUID, also when its pool record has one",
+    2 === count($worker->launches) && $worker->launches[0] === $worker->launches[1] && [null, null] === $worker->uuids);
 
 // A node with no FTP path gets a result that says so, not silence. The image
 // path is there below the current directory, which is / for the service.

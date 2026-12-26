@@ -24,10 +24,10 @@ use FOG\Service\NodeWrites;
 class StoragePaths extends FOGBase
 {
     /**
-     * The configured pool aliases on the local nodes, including disabled pools.
+     * The configured pool aliases on some nodes, including disabled pools.
      *
-     * @param int[] $nodeIDs The local storage node IDs.
-     * @return string[] FTP paths that the archive worker can check for owned trees.
+     * @param int[] $nodeIDs The storage node IDs.
+     * @return string[] The FTP paths.
      */
     public static function ftpPathsForNodes(array $nodeIDs): array
     {

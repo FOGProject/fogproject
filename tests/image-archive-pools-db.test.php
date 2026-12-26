@@ -499,7 +499,7 @@ foreach ([
     $t->check("$label: no child, no file change and no row change; got " . json_encode($modes($children)),
         [] === $children && $was === [PoolWorld::tree($w->dir), $w->database()]);
     $t->check("$label: the log says once that the pool waits; got " . json_encode(PoolWorld::lines()),
-        1 === PoolWorld::logged("Archive work in the storage pool $pool (ID 5) waits: " . $reason) && 1 === count(PoolWorld::lines()));
+        1 === PoolWorld::logged("The archive step of the storage pool $pool (ID 5) waits: " . $reason) && 1 === count(PoolWorld::lines()));
     $w->worker->anHourLater();
     $w->passes(2);
     $t->check("$label: and once again an hour later", 2 === PoolWorld::logged('waits: '));
@@ -588,7 +588,7 @@ $chunks = static function () use ($pool): int {
     return count((array)glob($pool . '/.chunks/' . POOLS_SERVER . '/store/*/*/*'));
 };
 $stored = $chunks();
-$before('ulimit -f 20');
+$before('ulimit -c 0; ulimit -f 20');
 $w->passes(2);
 $t->check('a child that dies half way leaves the row and the copy; got ' . ($chunks() - $stored) . ' new chunks',
     $chunks() > $stored && null === ImageArchiveStore::readDone($pool, POOLS_SERVER, 10, 5)
@@ -728,6 +728,9 @@ $w->node(1, 'own');
 $pool = $w->pool(5, 1, 'pool', false, false);
 $tree = PoolWorld::tree($pool);
 $t->check('a disabled pool with no work is not claimed', [] === $w->passes(2) && $tree === PoolWorld::tree($pool));
+unlink($pool . '/.mntcheck');
+$t->check('and nothing is logged about it, also with no mount marker', [] === $w->passes(2) && [] === PoolWorld::lines());
+touch($pool . '/.mntcheck');
 $w->row(1, 1, 5, 'pending', $pool);
 $t->check('a copy that waits in it is stored', [[POOLS_DISK, 'pool', 'archive-claim'], [POOLS_DISK, 'pool', 'archive-ingest']]
     === $modes($w->passes(4)) && [1 => 'archived'] === $w->states());

@@ -107,7 +107,7 @@ if (false !== $poolUuid) {
         proc_close($find);
     }
     if ('' === $mounted || strtolower($mounted) !== strtolower($poolUuid)) {
-        fwrite(STDERR, 'The filesystem of the storage pool is not the recorded one: ' . $root . "\n");
+        fwrite(STDERR, _('The filesystem of the storage pool is not the recorded one') . ': ' . $root . "\n");
         exit(1);
     }
 }

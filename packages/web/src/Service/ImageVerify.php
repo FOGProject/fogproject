@@ -1628,13 +1628,12 @@ class ImageVerify extends FOGService
                     // installer's mount marker (.mntcheck, which FOS also
                     // needs) must be there, or the claim would make the
                     // folder on the disk under an empty mountpoint. Nothing
-                    // starts; one line per ftppath per hour says why.
-                    if (!$this->_archiveMounted($ftppath)) {
+                    // starts; one line per ftppath per hour says why. A
+                    // claim that is not due is asked first and logs nothing.
+                    if (!$this->_isArchiveClaimDue($archives, $store) || !$this->_archiveMounted($ftppath)) {
                         continue;
                     }
-                    if ($this->_isArchiveClaimDue($archives, $store)
-                        && $this->_archiveClaim($store, $serverDir, $uuid)
-                    ) {
+                    if ($this->_archiveClaim($store, $serverDir, $uuid)) {
                         $this->_archiveLast = $name;
                     }
                     continue;
@@ -1815,7 +1814,7 @@ class ImageVerify extends FOGService
             sprintf(
                 ' * %s',
                 sprintf(
-                    _('Archive work in the storage pool %1$s (ID %2$d) waits: %3$s'),
+                    _('The archive step of the storage pool %1$s (ID %2$d) waits: %3$s'),
                     addcslashes($root, "\0..\37\177"),
                     $poolID,
                     addcslashes($reason, "\0..\37\177")
