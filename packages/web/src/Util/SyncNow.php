@@ -151,10 +151,6 @@ class SyncNow extends FOGBase
         }
         $nodes = self::_nodes();
         $hidden = null === $visible ? [] : array_diff_key($nodes, array_flip($visible));
-        // Before the reasons are written: some of them name the source.
-        foreach (array_keys($hidden) as $id) {
-            $nodes[$id]['name'] = self::_hiddenName();
-        }
         $sources = self::_sources($item, $nodes);
         $taken = array_flip(array_column($hidden, 'place'));
         $lowest = [];
@@ -188,7 +184,7 @@ class SyncNow extends FOGBase
                     'group' => $kept['group'],
                     'groupName' => $kept['groupName'],
                     'source' => isset($hidden[$from]) ? 0 : $from,
-                    'sourceName' => $nodes[$from]['name'] ?? '',
+                    'sourceName' => isset($hidden[$from]) ? self::_hiddenName() : ($nodes[$from]['name'] ?? ''),
                     'reason' => $source['reason'],
                 ];
             }
@@ -229,6 +225,9 @@ class SyncNow extends FOGBase
     /**
      * The source of each storage node for one item, one by one.
      *
+     * A reason names no other node. take() stores it as the message of a row,
+     * and a user who reads that row may not be allowed to see the source.
+     *
      * @param array $item  _item().
      * @param array $nodes _nodes().
      *
@@ -262,15 +261,9 @@ class SyncNow extends FOGBase
             } else {
                 $source = $nodes[$masters[$groups[$id]][0]];
                 if ($source['external']) {
-                    $out[$id]['reason'] = sprintf(
-                        _('The source node %s is external, so no FOG service runs there.'),
-                        $source['name']
-                    );
+                    $out[$id]['reason'] = _('The source node is external, so no FOG service runs there.');
                 } elseif ($source['place'] === $node['place']) {
-                    $out[$id]['reason'] = sprintf(
-                        _('The node has the same address and FTP path as its source %s.'),
-                        $source['name']
-                    );
+                    $out[$id]['reason'] = _('The node has the same address and FTP path as its source.');
                 } else {
                     $out[$id]['source'] = $source['id'];
                 }
@@ -361,18 +354,18 @@ class SyncNow extends FOGBase
                 throw $changed;
             }
             $plan = self::plan($itemID);
-            $shown = null === $visible ? $plan : self::plan($itemID, $visible);
+            $userPlan = null === $visible ? $plan : self::plan($itemID, $visible);
             foreach ($nodeIDs as $id) {
-                if (!isset($shown[$id], $seen[$id])) {
+                if (!isset($userPlan[$id], $seen[$id])) {
                     throw $changed;
                 }
-                if ('' !== $shown[$id]['reason']) {
+                if ('' !== $userPlan[$id]['reason']) {
                     throw new \InvalidArgumentException(
-                        sprintf('%s: %s', $shown[$id]['name'], $shown[$id]['reason']),
+                        sprintf('%s: %s', $userPlan[$id]['name'], $userPlan[$id]['reason']),
                         HTTPResponseCodes::HTTP_CONFLICT
                     );
                 }
-                if ((int)$seen[$id] !== $shown[$id]['source']) {
+                if ((int)$seen[$id] !== $userPlan[$id]['source']) {
                     throw $changed;
                 }
             }
@@ -409,9 +402,8 @@ class SyncNow extends FOGBase
     /**
      * The last Sync now of an item on each storage node.
      *
-     * With $visible, a hidden node has no row. A hidden source has the ID 0
-     * and a phrase for its name, and the same phrase takes the place of the
-     * name of each hidden node in a message.
+     * With $visible, a hidden node has no row, and a hidden source has the ID
+     * 0 and a phrase for its name.
      *
      * @param int        $itemID  The sync item.
      * @param int[]|null $visible The nodes that the user may see, null for all.
@@ -420,28 +412,8 @@ class SyncNow extends FOGBase
      */
     public static function states(int $itemID, ?array $visible = null): array
     {
-        $rows = array_column(self::_rows('`snItemID` = ?', [$itemID]), null, 'node');
-        $hidden = null === $visible || !$rows ? [] : array_diff_key(self::_nodes(), array_flip($visible));
-        if (!$hidden) {
-            return $rows;
-        }
-        $names = array_diff(array_column($hidden, 'name'), ['']);
-        // The longest first, and whole names only: "store" is not "store-2".
-        usort($names, static function (string $a, string $b): int {
-            return strlen($b) - strlen($a);
-        });
-        $names = '/(?<![\w-])(?<!\w\.)(?:' . implode('|', array_map(static function (string $name): string {
-            return preg_quote($name, '/');
-        }, $names)) . ')(?![\w-]|\.\w)/u';
-        return array_map(static function (array $row) use ($hidden, $names): array {
-            // null, for a text that is not UTF-8, must not show the name.
-            $row['message'] = (string)preg_replace($names, self::_hiddenName(), $row['message']);
-            if (isset($hidden[$row['source']])) {
-                $row['sourceName'] = self::_hiddenName();
-                $row['source'] = 0;
-            }
-            return $row;
-        }, array_diff_key($rows, $hidden));
+        $rows = array_column(self::_rows('`snItemID` = ?', [$itemID], $visible), null, 'node');
+        return null === $visible ? $rows : array_intersect_key($rows, array_flip($visible));
     }
 
     /**
@@ -567,7 +539,7 @@ class SyncNow extends FOGBase
             return $now['reason'];
         }
         if ($now['source'] !== $row['source']) {
-            return sprintf(_('The node does not get the files from %s any more.'), $row['sourceName']);
+            return _('The node gets the files from another storage node now.');
         }
         if (!$item['enabled'] && self::WAITING === $row['state']) {
             return _('The sync item is disabled.');
@@ -787,15 +759,17 @@ class SyncNow extends FOGBase
     /**
      * Rows of the table, as they count now.
      *
-     * @param string $where The condition.
-     * @param array  $binds Its values.
+     * @param string     $where   The condition.
+     * @param array      $binds   Its values.
+     * @param int[]|null $visible The nodes whose name may be shown as a
+     *                            source, null for all.
      *
      * @return array List of ['id', 'item', 'node', 'name', 'source' (0 for
      *               none), 'sourceName', 'path', 'state', 'message', 'by',
      *               'time', 'age' (seconds since 'time'), 'seen', 'silence'
      *               (seconds since 'seen'), 'ended', 'active'], by ID
      */
-    private static function _rows(string $where, array $binds): array
+    private static function _rows(string $where, array $binds, ?array $visible = null): array
     {
         $st = self::$DB->link()->prepare(
             'SELECT `syncNow`.*, ' . self::ACTIVE . ' AS `active`, `n`.`ngmMemberName` AS `name`,'
@@ -812,6 +786,12 @@ class SyncNow extends FOGBase
             $active = 1 === (int)$row['active'];
             $state = (string)$row['snState'];
             $message = (string)$row['snMessage'];
+            $source = (int)$row['snSourceID'];
+            if (null !== $visible && $source > 0 && !in_array($source, $visible, true)) {
+                // Before the message below, which names the source.
+                $source = 0;
+                $row['sourceName'] = self::_hiddenName();
+            }
             if (!$active && in_array($state, self::ACTIVE_STATES, true)) {
                 $state = self::FAILED;
                 $message = null === $row['snSourceID']
@@ -826,7 +806,7 @@ class SyncNow extends FOGBase
                 'item' => (int)$row['snItemID'],
                 'node' => (int)$row['snNodeID'],
                 'name' => (string)$row['name'],
-                'source' => (int)$row['snSourceID'],
+                'source' => $source,
                 'sourceName' => (string)$row['sourceName'],
                 'path' => (string)$row['snPath'],
                 'state' => $state,

@@ -13,7 +13,8 @@
 # wants to. The dialog and the form post are stand-ins.
 #
 #  - the poll: every 5 seconds while a row of the item runs, else every 10
-#    minutes, never while a request runs, and never without the pane;
+#    minutes, never while a request runs, and never without the pane. A network
+#    or server error does not end it, and a refusal ends the fast one;
 #  - the selection changes, or a filter, while a request runs: the old answer
 #    changes nothing;
 #  - the dialog: no node is selected at the start, the checkbox in the header,
@@ -21,7 +22,8 @@
 #    not selected;
 #  - Start sends item, path and nodes, once. A newer answer of the poll does not
 #    change what an open dialog sends;
-#  - a 409 loads the list, the pane and the dialog again, with no node selected;
+#  - a 409 loads the list, the pane and the dialog again, with no node selected,
+#    and not from a request that was sent before it;
 #  - Try again opens the dialog with only that node selected;
 #  - a name and a message with < and with $& are text;
 #  - a user who may only view has the results, and nothing to click.
@@ -128,24 +130,26 @@ function page(dialog) {
         url: 'https://fog.example/fog/management/index.php?node=syncpath&sub=overview'
     });
     const win = dom.window;
-    const p = {win: win, gets: [], posts: [], modals: [], intervals: []};
+    const p = {win: win, gets: [], posts: [], modals: [], intervals: [], pool: []};
     win.setInterval = (fn, ms) => p.intervals.push({fn: fn, ms: ms});
     win.eval(read('jquery.min.js'));
     const $ = win.$;
-    // As jQuery: complete after success and after error, and abort() ends it.
+    // As jQuery: abort() ends a request, and an own complete option takes the
+    // place of the one of fog.common.js, which takes the request out of its pool.
     $.ajax = o => {
-        const xhr = {o: o, over: false, abort: () => { xhr.end(() => o.error && o.error({status: 0})); }};
+        const xhr = {o: o, over: false, status: 0, abort: () => { xhr.fail(0); }};
+        xhr.fail = status => { xhr.status = status; xhr.end(() => o.error && o.error(xhr)); };
+        xhr.ok = d => { xhr.status = 200; xhr.end(() => o.success(d, 'success', xhr)); };
         xhr.end = call => {
             if (xhr.over) {
                 return;
             }
             xhr.over = true;
             call();
-            if (o.complete) {
-                o.complete(xhr);
-            }
+            (o.complete || (() => { p.pool.splice(p.pool.indexOf(xhr), 1); }))(xhr);
         };
         p.gets.push(xhr);
+        p.pool.push(xhr);
         return xhr;
     };
     $.apiCall = (method, url, sent, cb) => { p.posts.push({method: method, url: url.replace('../management/index.php?', ''), data: sent, cb: cb}); };
@@ -163,7 +167,7 @@ function page(dialog) {
     p.waiting = sub => p.gets.filter(x => !x.over && new RegExp('sub=' + sub + '(&|$)').test(x.o.url));
     p.answer = (sub, what) => {
         const x = p.waiting(sub)[0];
-        x.end(() => typeof what === 'number' ? x.o.error && x.o.error({status: what}) : x.o.success(what));
+        typeof what === 'number' ? x.fail(what) : x.ok(what);
     };
     // Runs each interval of that time once.
     p.tick = ms => { p.intervals.filter(i => i.ms === ms).forEach(i => i.fn()); };
@@ -213,6 +217,7 @@ check('after an error the poll goes on', p.polls(), 1);
 p.answer('getOverview', idle());
 p.tick(5000);
 check('no row runs any more: the fast poll ends', p.polls(), 0);
+check('a request that ended is not in the pool of the page any more', p.pool.length, 0);
 p.tick(600000);
 p.answer('getOverview', busy());
 p.$('#syncpath-overview-pane').empty();
@@ -228,6 +233,14 @@ p = opened(busy());
 p.tick(5000);
 p.answer('getOverview', 404);
 check('the item is gone: the list and the pane load again', [p.waiting('getOverviewSyncItems').length, p.waiting('overviewPane').length], [1, 1]);
+
+p = opened(busy());
+p.tick(5000);
+p.answer('getOverview', 403);
+p.tick(5000);
+check('refused: the fast poll ends', p.polls(), 0);
+p.tick(600000);
+check('... and the poll of 10 minutes goes on', p.polls(), 1);
 
 // ----- the same answer again
 
@@ -246,7 +259,7 @@ p = opened(busy());
 p.tick(5000);
 const old = p.waiting('getOverview')[0];
 p.pick(3);
-old.end(() => old.o.success(busy({message: 'old'})));
+old.ok(busy({message: 'old'}));
 check('an answer for the item that the user left is dropped', p.cells(), ['Copying 10:00 · ann']);
 p.answer('overviewPane', pane(3, 'syncpath'));
 check('the new item is asked for', p.waiting('getOverview').map(x => x.o.data.item), [3]);
@@ -287,7 +300,10 @@ check('no row: the text goes over all 7 columns', p.win.document.querySelector('
 
 p = opened(data([row(2, 'B', {state: 'failed', message: 'x'})], {plan: undefined}), false);
 check('view only: the result, and no Try again', p.cells(), ['Failed 10:00 · annx']);
-check('... and no dialog', [p.$('#syncpath-overview-syncnow').prop('disabled'), p.modals], [true, []]);
+check('... and the button is off', p.$('#syncpath-overview-syncnow').prop('disabled'), true);
+p.$('#syncpath-overview-syncnow').prop('disabled', false);
+p.click('#syncpath-overview-syncnow');
+check('... and with no plan it opens nothing', p.modals, []);
 
 // ----- the dialog
 
@@ -345,7 +361,51 @@ check('no target at all: a text, and Start and the checkbox in the header are of
     [p.$('#syncpath-syncnow-nodes tbody').text(), p.off(), p.$('#syncpath-syncnow-all').prop('disabled'), p.$('#syncpath-syncnow-refused').prop('hidden')], ['No node.', true, true, true]);
 check('Replicate off: no text about the schedule', p.$('#syncpath-syncnow-replicate').prop('hidden'), true);
 
+p = opened(idle());
+p.click('#syncpath-overview-syncnow');
+p.box(2);
+p.click('#syncpath-syncnow-start');
+p.posts[0].cb(null, {msg: 'ok'});
+p.answer('getOverview', 500);
+p.tick(5000);
+check('taken, and the request for the results fails: the fast poll starts all the same', p.polls(), 1);
+
+// Cancel while the request runs, and another item.
+p = opened(idle());
+p.click('#syncpath-overview-syncnow');
+p.box(2);
+p.click('#syncpath-syncnow-start');
+p.open(3, idle());
+p.posts[0].cb(null, {msg: 'ok'});
+check('the user left the item while the request ran: the pane stays on the new item', p.waiting('getOverview').map(x => x.o.data.item), [3]);
+p.answer('getOverview', idle());
+p.tick(5000);
+check('... which has no fast poll', p.polls(), 0);
+
 // ----- a refusal
+
+p = opened(idle());
+p.click('#syncpath-overview-syncnow');
+p.box(2);
+p.click('#syncpath-syncnow-start');
+p.tick(600000);
+const stale = p.waiting('getOverview')[0];
+p.posts[0].cb({status: 409}, {error: 'It changed.'});
+const ended = stale.over;
+stale.ok(idle());
+check('409: the answer of a request from before it does not fill the dialog', [ended, p.boxes()], [true, []]);
+
+p = opened(idle());
+p.click('#syncpath-overview-syncnow');
+p.box(2);
+p.click('#syncpath-syncnow-start');
+p.open(3, idle());
+p.posts[0].cb({status: 409}, {error: 'It changed.'});
+p.answer('overviewPane', pane(3, 'syncpath'));
+p.answer('getOverview', data([row(2, 'B')], {plan: plan({path: 'three'})}));
+check('409 after the user left the item: the dialog does not get the plan of the new item', p.boxes(), []);
+p.click('#syncpath-overview-syncnow');
+check('... until it opens for that item, without the old reason', [p.$('#syncpath-syncnow-path').text(), p.boxes().length, p.error()], ['three', 4, '']);
 
 p = opened(idle());
 p.click('#syncpath-overview-syncnow');

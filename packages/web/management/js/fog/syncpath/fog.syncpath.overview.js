@@ -44,7 +44,9 @@
         // The request of the pane that runs now.
         paneRequest = null,
         // The data that the pane shows.
-        shown = null;
+        shown = null,
+        // A Sync now of the shown item runs, as far as this page knows.
+        syncNowRuns = false;
 
     // ---------------------------------------------------------------
     // FILTERS: a node belongs to one group.
@@ -230,11 +232,15 @@
             dataType: 'json',
             // Without it, one request that hangs would stop the poll.
             timeout: 30000,
-            success: function(d) {
+            // No complete option: it would take the place of the one in
+            // $.ajaxSetup, which takes the request out of $.xhrPool.
+            success: function(d, status, xhr) {
+                endPaneRequest(xhr);
                 // Dropped when the user has moved to another item.
                 if (id === overview.selectedId()
                     && kind === (overview.selectedKind() || card.getAttribute('data-kind'))
                     && document.contains(card)) {
+                    syncNowRuns = !!d.active;
                     // The same answer is not drawn again, so a poll does not
                     // take the focus from a button in the table.
                     if (JSON.stringify(d) !== JSON.stringify(shown)) {
@@ -245,28 +251,38 @@
                 }
             },
             error: function(xhr) {
+                endPaneRequest(xhr);
+                // A refusal (no permission, no session) comes again each time.
+                // A network or server error can pass, so the fast poll goes on.
+                if (xhr.status > 0 && xhr.status < 500) {
+                    syncNowRuns = false;
+                }
                 // The item is gone, so the list is old and the poll must end.
                 if (xhr.status === 404 && document.contains(card)) {
                     overview.reload();
-                }
-            },
-            complete: function(xhr) {
-                // Not when a newer request took the place of this one.
-                if (xhr === paneRequest) {
-                    paneRequest = null;
                 }
             }
         });
     }
 
-    // For a new pane, and after a Sync now was asked for: the answer of a
-    // request that runs is for the time before.
-    function reloadSyncOverview() {
+    // Not when a newer request took the place of this one.
+    function endPaneRequest(xhr) {
+        if (xhr === paneRequest) {
+            paneRequest = null;
+        }
+    }
+
+    // For a request whose answer can be older than what the user knows now.
+    function dropPaneRequest() {
         var old = paneRequest;
         paneRequest = null;
         if (old) {
             old.abort();
         }
+    }
+
+    function reloadSyncOverview() {
+        dropPaneRequest();
         loadSyncOverview();
     }
 
@@ -276,6 +292,7 @@
         root: ROOT,
         onPane: function() {
             shown = null;
+            syncNowRuns = false;
             reloadSyncOverview();
         }
     });
@@ -283,7 +300,7 @@
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(loadSyncOverview, PANE_POLL_MS);
     setInterval(function() {
-        if (shown && shown.active) {
+        if (syncNowRuns) {
             loadSyncOverview();
         }
     }, SYNC_NOW_POLL_MS);
@@ -609,11 +626,15 @@
                     fitSyncNow();
                 }
                 if (changed) {
+                    // Its answer can have the old plan.
+                    dropPaneRequest();
                     overview.reload();
                 } else if (!err) {
                     if (current) {
                         $.hideModal(syncModal);
                     }
+                    // Not only from the answer: the reload can fail.
+                    syncNowRuns = true;
                     reloadSyncOverview();
                 }
             }

@@ -259,6 +259,22 @@ $t->check(
     1 === preg_match('/<button id="syncpath-syncnow-start" class="btn btn-primary float-end"[^>]* disabled/', $html)
 );
 
+// The script finds its parts by these IDs, and its texts by these keys.
+foreach (['name', 'path', 'nodes', 'refused', 'replicate', 'follows', 'error'] as $part) {
+    $t->check("the dialog has the part $part of the script", 1 === substr_count($html, "id=\"syncpath-syncnow-$part\""));
+}
+/** The keys of the texts in the first data-i18n after $from. */
+$texts = static function ($html, $from) {
+    preg_match('/data-i18n="([^"]*)"/', (string)strstr($html, $from), $m);
+    return array_keys((array)json_decode(html_entity_decode($m[1] ?? '', ENT_QUOTES), true));
+};
+$t->check('the texts of the dialog', ['follows', 'noNodes', 'selectOne'] === $texts($html, 'id="syncpath-syncnow"'));
+$wanted = ['syncNow', 'waitsFor', 'lastSign', 'tryAgain'];
+foreach (['syncpath' => $wanted, 'snapin' => []] as $kind => $keys) {
+    $got = $texts($run('overviewPane', SNP_EDIT, ['item' => '2', 'kind' => $kind]), 'id="syncpath-overview-card"');
+    $t->check("the texts of the results in the pane of a $kind", $keys === array_values(array_intersect($wanted, $got)) && in_array('states', $got, true));
+}
+
 // ---------------------------------------------------------------------- the plan
 
 $plan = $data(SNP_EDIT, 2)['plan'];
@@ -319,7 +335,7 @@ foreach (['view only' => SNP_VIEW, 'syncpath.edit' => SNP_EDIT] as $who => $perm
     );
     $t->check("$who: the second record of a place shows the same result", $results['C'] === ($results['C2'] ?? null));
 }
-$t->check('the group filter: the rows of the other group do not count', false === $data(SNP_VIEW, 2, ['storagenode' => '2'])['active']);
+$t->check('the node filter: a row of another node does not count', false === $data(SNP_VIEW, 2, ['storagenode' => '2'])['active']);
 $t->check(
     'the item with Replicate off has its own results',
     ['B' => 'done'] === array_map(static function (array $result) {

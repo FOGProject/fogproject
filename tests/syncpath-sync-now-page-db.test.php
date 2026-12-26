@@ -150,10 +150,8 @@ $rows = static function () use ($pdo) {
     )->fetchAll(\PDO::FETCH_COLUMN);
 };
 /** The audit rows of the requests, and empties the log. */
-$audits = static function ($type = 'syncpath.syncnow.requested') use ($pdo) {
-    $st = $pdo->prepare('SELECT * FROM `auditLog` WHERE `alType` = ? ORDER BY `alID`');
-    $st->execute([$type]);
-    $out = $st->fetchAll(\PDO::FETCH_ASSOC);
+$audits = static function () use ($pdo) {
+    $out = $pdo->query("SELECT * FROM `auditLog` WHERE `alType` = 'syncpath.syncnow.requested' ORDER BY `alID`")->fetchAll(\PDO::FETCH_ASSOC);
     $pdo->exec('DELETE FROM `auditLog`');
     return $out;
 };
@@ -237,7 +235,7 @@ $t->check(
     1 === count($log) && 'second' === $log[0]['alCreatedBy'] && 'allowed' === $log[0]['alOutcome']
     && ['syncpath', 2, 'Tools', 'syncpath.edit', 2] === [
         $log[0]['alSubjectType'], (int)$log[0]['alSubjectID'], $log[0]['alSubjectLabel'], $log[0]['alPermission'], (int)$log[0]['alAffectedCount']
-    ] && 'Sync now of the folder tools. Nodes: E, B. Already active: none.' ===$log[0]['alText']
+    ] && 'Sync now of the folder tools. Nodes: E, B. Already active: none.' === $log[0]['alText']
 );
 $got = $answer($ask(2, [2 => 1, 3 => 1]));
 $t->check(
@@ -426,7 +424,8 @@ $t->check('the name is text in the pane', false !== strpos($html, 'Tools &lt;b&g
 // ------------------------------------------------------- the scope of the nodes
 
 $limited = ['hidden' => SNP_SECRET];
-$pdo->exec("UPDATE `syncNow` SET `snState` = 'failed', `snMessage` = 'The node does not get the files from secret-D any more.' WHERE `snNodeID` = 5");
+// No sign for more than 24 hours: the message is made at the read, and names the source.
+$pdo->exec("UPDATE `syncNow` SET `snState` = 'copying', `snSeen` = NOW() - INTERVAL 25 HOUR WHERE `snNodeID` = 5");
 $pdo->exec(
     'INSERT INTO `syncStates` (`ssKind`, `ssItemID`, `ssNodeID`, `ssState`, `ssLastCheck`, `ssLastChange`, `ssMessage`) VALUES'
     . " ('syncpath', 2, 2, 'insync', NOW(), NOW(), ''), ('syncpath', 2, 4, 'failed', NOW(), NOW(), 'Cannot connect to secret-D')"
@@ -464,7 +463,12 @@ $t->check(
 $result = array_column($cut['rows'], 'syncNow', 'name')['E'];
 $t->check(
     'a result does not name the hidden source: ' . json_encode($result),
-    [SNP_HIDDEN, 'The node does not get the files from ' . SNP_HIDDEN . ' any more.'] === [$result['source'], $result['message']]
+    [SNP_HIDDEN, 'The sync service of ' . SNP_HIDDEN . ' did not answer for 24 hours.'] === [$result['source'], $result['message']]
+);
+$result = array_column($all['rows'], 'syncNow', 'name')['E'];
+$t->check(
+    '... and names it to everyone else: ' . json_encode($result),
+    ['secret-D', 'The sync service of secret-D did not answer for 24 hours.'] === [$result['source'], $result['message']]
 );
 $t->check('a boundary that cannot be read hides every node', [] === $get('getOverview', ['hidden' => SNP_SECRET, 'scope' => 'broken'])[1]['rows']);
 

@@ -1258,7 +1258,7 @@ class SyncPathManagement extends FOGPage
         // Answers 404 or 403 for a kind that the user cannot open.
         $this->_overviewKind();
         $this->title = _('Storage Sync Overview');
-        $nodes = self::_onlyVisible(self::overviewNodes(), self::_visibleNodeIDs());
+        $nodes = self::_onlyVisible(self::overviewNodes(), Authorization::scopedObjectIDs('storagenode'));
         $nodeOptions = [];
         foreach ($nodes as $n) {
             $nodeOptions[] = [$n['id'], $n['name'], ['group' => $n['group']]];
@@ -1713,8 +1713,8 @@ class SyncPathManagement extends FOGPage
                 'pending' => _('Waiting for a hash check')
             ]
         ];
-        // The row passed the test above, so it is a sync item that a Sync now
-        // can copy: a custom one, with Enabled on.
+        // A sync item that Sync now cannot copy, a built-in or a disabled one,
+        // returned above.
         $syncNow = 'syncpath' === $kind;
         if ($syncNow) {
             $i18n['syncNow'] = [
@@ -1906,24 +1906,9 @@ class SyncPathManagement extends FOGPage
         $path = (string)self::rawRequestParam('path', '');
         $seen = self::_postedSyncNowNodes();
         $nodeIDs = array_keys($seen ?? []);
-        $name = self::_overviewItem('syncpath', $itemID)['name'] ?? '';
-        $record = static function ($outcome, $text, $count = 0) use ($itemID, $name) {
-            return Audit::recordAside(
-                [
-                    'type' => Audit::SYNCPATH_SYNCNOW_REQUESTED,
-                    'subjectType' => 'syncpath',
-                    'subjectID' => $itemID,
-                    'subjectLabel' => $name,
-                    'permission' => 'syncpath.edit',
-                    'outcome' => $outcome,
-                    'affectedCount' => $count,
-                    'renderable' => 1,
-                    'text' => $text
-                ]
-            );
-        };
-        $refused = static function ($outcome, $reason) use ($record, $path, $nodeIDs) {
-            $record(
+        $refused = static function ($outcome, $reason) use ($itemID, $path, $nodeIDs) {
+            self::_recordSyncNow(
+                $itemID,
                 $outcome,
                 sprintf(
                     'Sync now refused: %s Folder %s, nodes: %s',
@@ -1957,37 +1942,7 @@ class SyncPathManagement extends FOGPage
             if ('' !== $off) {
                 throw new \Exception($off, HTTPResponseCodes::HTTP_CONFLICT);
             }
-            $visible = self::_visibleNodeIDs();
-            list($new, $running) = self::$DB->retryTransaction(
-                static function () use ($itemID, $nodeIDs, $path, $seen, $visible, $record) {
-                    $asked = SyncNow::request($itemID, $nodeIDs, $path, $seen, Audit::actor(), $visible);
-                    // From the plan, not from states(): this transaction can
-                    // be older than the active row of another user.
-                    $names = array_map(
-                        static function (array $entry): string {
-                            return implode(', ', $entry['names']);
-                        },
-                        array_intersect_key(SyncNow::plan($itemID, $visible), $seen)
-                    );
-                    $new = array_intersect_key($names, array_flip($asked));
-                    $running = array_diff_key($names, $new);
-                    $audit = $record(
-                        Audit::ALLOWED,
-                        sprintf(
-                            'Sync now of the folder %s. Nodes: %s. Already active: %s.',
-                            $path,
-                            implode(', ', $new) ?: 'none',
-                            implode(', ', $running) ?: 'none'
-                        ),
-                        count($new)
-                    );
-                    if (!$audit) {
-                        throw new \Exception(_('The audit log could not be written. Nothing was asked for.'));
-                    }
-
-                    return [$new, $running];
-                }
-            );
+            list($new, $running) = self::_startSyncNow($itemID, $path, $seen);
         } catch (\Exception $e) {
             $refused(Audit::FAILED, $e->getMessage());
             self::sendFail($e, $title);
@@ -2002,6 +1957,82 @@ class SyncPathManagement extends FOGPage
         $this->jsonSend(
             HTTPResponseCodes::HTTP_ACCEPTED,
             (string)json_encode(['msg' => implode(' ', $lines), 'title' => _('Sync now')])
+        );
+    }
+
+    /**
+     * Writes the requests of a Sync now and their audit row, or neither.
+     *
+     * @param int    $itemID The sync item.
+     * @param string $path   Its folder, as the dialog showed it.
+     * @param array  $seen   _postedSyncNowNodes().
+     *
+     * @throws \Exception when the request is refused or not recorded.
+     *
+     * @return array [names of the nodes that wait now, names of the nodes
+     *               whose copy already runs], each by node ID
+     */
+    private static function _startSyncNow($itemID, $path, array $seen)
+    {
+        $visible = Authorization::scopedObjectIDs('storagenode');
+
+        return self::$DB->retryTransaction(
+            static function () use ($itemID, $path, $seen, $visible) {
+                $asked = SyncNow::request($itemID, array_keys($seen), $path, $seen, Audit::actor(), $visible);
+                // From the plan, not from states(): this transaction can be
+                // older than the active row of another user.
+                $names = array_map(
+                    static function (array $entry): string {
+                        return implode(', ', $entry['names']);
+                    },
+                    array_intersect_key(SyncNow::plan($itemID, $visible), $seen)
+                );
+                $new = array_intersect_key($names, array_flip($asked));
+                $running = array_diff_key($names, $new);
+                $audit = self::_recordSyncNow(
+                    $itemID,
+                    Audit::ALLOWED,
+                    sprintf(
+                        'Sync now of the folder %s. Nodes: %s. Already active: %s.',
+                        $path,
+                        implode(', ', $new) ?: 'none',
+                        implode(', ', $running) ?: 'none'
+                    ),
+                    count($new)
+                );
+                if (!$audit) {
+                    throw new \Exception(_('The audit log could not be written. Nothing was asked for.'));
+                }
+
+                return [$new, $running];
+            }
+        );
+    }
+
+    /**
+     * Writes the audit row of one Sync now.
+     *
+     * @param int    $itemID  The sync item.
+     * @param string $outcome An outcome of Audit.
+     * @param string $text    What happened.
+     * @param int    $count   The number of nodes that wait now.
+     *
+     * @return object|false Audit::recordAside().
+     */
+    private static function _recordSyncNow($itemID, $outcome, $text, $count = 0)
+    {
+        return Audit::recordAside(
+            [
+                'type' => Audit::SYNCPATH_SYNCNOW_REQUESTED,
+                'subjectType' => 'syncpath',
+                'subjectID' => $itemID,
+                'subjectLabel' => self::_overviewItem('syncpath', $itemID)['name'] ?? '',
+                'permission' => 'syncpath.edit',
+                'outcome' => $outcome,
+                'affectedCount' => $count,
+                'renderable' => 1,
+                'text' => $text
+            ]
         );
     }
 
@@ -2275,37 +2306,13 @@ class SyncPathManagement extends FOGPage
     }
 
     /**
-     * The storage nodes that the user may see.
-     *
-     * FOG has no boundary for storage nodes. A plugin can set one.
-     *
-     * @return int[]|null null when there is no boundary. A read that fails
-     *                    answers no node, never all of them.
-     */
-    private static function _visibleNodeIDs()
-    {
-        $scope = Authorization::scopedObjectWhere('storagenode', '`nfsGroupMembers`.`ngmID`');
-        if (null === $scope) {
-            return null;
-        }
-
-        return array_map(
-            'intval',
-            array_column(
-                self::_overviewQuery('SELECT `ngmID` AS `id` FROM `nfsGroupMembers` WHERE (' . $scope . ')'),
-                'id'
-            )
-        );
-    }
-
-    /**
      * Leaves out the nodes that the user may not see.
      *
      * Call it after the targets are known. The rule for the targets needs
      * every node: a hidden master is still the source of its group.
      *
      * @param array      $nodes   overviewNodes(), or a part of it.
-     * @param int[]|null $visible _visibleNodeIDs().
+     * @param int[]|null $visible Authorization::scopedObjectIDs().
      *
      * @return array
      */
@@ -2467,7 +2474,7 @@ class SyncPathManagement extends FOGPage
      * @param array      $nodes   overviewNodes().
      * @param array      $assoc   The item's associated storage groups.
      * @param array      $states  The item's stored states, by node.
-     * @param int[]|null $visible _visibleNodeIDs().
+     * @param int[]|null $visible Authorization::scopedObjectIDs().
      * @param int        $group   Keep one storage group; 0 for all.
      * @param int        $node    Keep one storage node; 0 for all.
      *
@@ -2507,7 +2514,7 @@ class SyncPathManagement extends FOGPage
     public static function overviewItems($search, array $kinds, $group, $node)
     {
         $nodes = self::overviewNodes();
-        $visible = self::_visibleNodeIDs();
+        $visible = Authorization::scopedObjectIDs('storagenode');
         $filtered = $group > 0 || $node > 0;
         $out = [];
         foreach ($kinds as $kind) {
@@ -2657,7 +2664,7 @@ class SyncPathManagement extends FOGPage
     {
         $assoc = self::_overviewAssoc($kind);
         $states = self::overviewStates($kind, $itemID)[$itemID] ?? [];
-        $visible = self::_visibleNodeIDs();
+        $visible = Authorization::scopedObjectIDs('storagenode');
         $rows = self::_overviewItemTargetRows(
             $kind,
             $item,

@@ -220,9 +220,9 @@ foreach ([
     6 => 'The storage group of this master node is not associated with the sync item.',
     8 => 'The storage group of this node has no enabled master node.',
     11 => 'The storage group of the source has more than one enabled master node, so the source is not clear.',
-    13 => 'The source node node12 is external, so no FOG service runs there.',
+    13 => 'The source node is external, so no FOG service runs there.',
     14 => 'The node is disabled.',
-    17 => 'The node has the same address and FTP path as its source node1.',
+    17 => 'The node has the same address and FTP path as its source.',
 ] as $id => $reason) {
     $t->check("node $id is not a target: $reason", $reason === ($plan[$id]['reason'] ?? null) && 0 === $plan[$id]['source']);
 }
@@ -358,12 +358,12 @@ foreach (['waiting', 'checking', 'copying'] as $state) {
     );
     $t->check(
         "the target moved to another group, $state: failed",
-        ['failed', 'The node does not get the files from node1 any more.', 0]
+        ['failed', 'The node gets the files from another storage node now.', 0]
             === $after(sprintf($node2, '`ngmGroupID` = 2'), sprintf($node2, '`ngmGroupID` = 1'), $state)
     );
     $t->check(
         "the master changed, $state: failed",
-        ['failed', 'The node does not get the files from node1 any more.', 0] === $after(
+        ['failed', 'The node gets the files from another storage node now.', 0] === $after(
             "UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = IF(`ngmID` = 3, '1', '0') WHERE `ngmID` IN (1, 3)",
             "UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = IF(`ngmID` = 1, '1', '0') WHERE `ngmID` IN (1, 3)",
             $state
@@ -504,6 +504,11 @@ $t->check('no sign for 23 hours: still active', ['copying', true] === [$states[2
 $t->check(
     'no sign for 25 hours: it counts as failed',
     ['failed', 'The sync service of node1 did not answer for 24 hours.', false] === [$states[3]['state'], $states[3]['message'], $states[3]['active']]
+);
+$limited = SyncNow::states(5, [3]);
+$t->check(
+    'for a user who sees only node 3: no row of node 2, and no name of the source',
+    [3] === array_keys($limited) && 0 === $limited[3]['source'] && false === strpos((string)json_encode($limited), 'node1')
 );
 $t->check('the read changed nothing', 'copying' === $raw(5, 3)['snState']);
 $t->check('no service takes such a row', [2] === array_column(SyncNow::take([1]), 'node'));
