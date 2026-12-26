@@ -13,6 +13,8 @@
 
 namespace FOG\Auth;
 
+use FOG\Base\FOGBase;
+
 /**
  * The lockout of service/checkcredentials.php, as a class.
  *
@@ -236,6 +238,9 @@ class LoginRateLimit
     /**
      * Count one bad login. An old window restarts at one.
      *
+     * Not one that was refused for a database fault: the password was not
+     * tested (#3909).
+     *
      * @param string $ip   the address
      * @param string $name the name that was tested, '' for none
      *
@@ -243,6 +248,9 @@ class LoginRateLimit
      */
     public static function recordBad(string $ip, string $name): void
     {
+        if (FOGBase::$pluginsUnread) {
+            return;
+        }
         self::_update(self::_file($ip), static function (array $data) use ($name) {
             $age = time() - ($data['timestamp'] ?? time());
             if ($age >= self::LOCKOUT_SECONDS) {

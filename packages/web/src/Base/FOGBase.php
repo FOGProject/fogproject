@@ -87,6 +87,14 @@ abstract class FOGBase
      */
     public static $pluginsinstalled = [];
     /**
+     * Whether the read of the installed plugins failed in this process.
+     * $pluginsinstalled is empty then, but plugins can be installed, so the
+     * limits they add are missing. See requirePlugins().
+     *
+     * @var bool
+     */
+    public static $pluginsUnread = false;
+    /**
      * Plugin system available
      *
      * @var bool
@@ -1239,14 +1247,30 @@ abstract class FOGBase
     /**
      * Returns array of plugins installed.
      *
-     * @return array
+     * A failed read is not "no plugins" (#3909). A setting with no row, and
+     * a table that does not exist (a server before its first schema step),
+     * still are: the installer and the schema page must load there.
+     *
+     * @return array|null null when the read failed
      */
     protected static function getActivePlugins()
     {
-        if (!self::getSetting('FOG_PLUGINSYS_ENABLED')) {
+        $enabled = self::getSetting('FOG_PLUGINSYS_ENABLED');
+        if (null === $enabled
+            && !self::settingHasNoRow('FOG_PLUGINSYS_ENABLED')
+        ) {
+            return self::_tableIsMissing() ? [] : null;
+        }
+        if (!$enabled) {
             return [];
         }
-        (new Plugin())->getPlugins();
+        try {
+            (new Plugin())->getPlugins();
+        } catch (\Exception $e) {
+            // This looks for new plugins on disk. The read below says which
+            // ones are installed, and whether the database answers.
+            self::logFault('Plugin discovery failed: ' . $e->getMessage());
+        }
         $find = [
             'installed' => 1,
             'state' => 1,
@@ -1256,7 +1280,44 @@ abstract class FOGBase
             $find,
             'name'
         );
+        if (!empty(self::$DB->error)) {
+            return self::_tableIsMissing() ? [] : null;
+        }
         return array_map('strtolower', $plugins);
+    }
+    /**
+     * Whether the last statement failed because its table does not exist.
+     *
+     * @return bool
+     */
+    private static function _tableIsMissing(): bool
+    {
+        return !empty(self::$DB->error)
+            && 1146 === (int)self::$DB->errorCode;
+    }
+    /**
+     * Ends the request with a 503 when the installed plugins are not known.
+     *
+     * A plugin can limit what a person may see and do, so a request that
+     * needs a sign-in must not go on without the plugins (#3909). A request
+     * that needs none goes on. Route answers for the API.
+     *
+     * @return void
+     */
+    protected static function requirePlugins()
+    {
+        if (!self::$pluginsUnread) {
+            return;
+        }
+        HTTPResponseCodes::breakHead(
+            HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+            json_encode(
+                [
+                    'error' => _('The list of plugins could not be read from the database. Try again.'),
+                    'title' => _('Service unavailable')
+                ]
+            )
+        );
     }
     /**
      * Converts our string if needed.
@@ -3225,6 +3286,26 @@ abstract class FOGBase
         return $sbin;
     }
     /**
+     * Whether the database says that a setting has no row.
+     *
+     * getSetting() answers null for a row that is missing and for a read
+     * that failed. Ask this after a null, before taking it for "not set".
+     * It asks for the row: only a read that worked and found none is true. A
+     * row that is there holds a value the caller did not get, so it is false.
+     *
+     * @param string $key The setting's name, never a value from a request.
+     *
+     * @return bool
+     */
+    protected static function settingHasNoRow($key): bool
+    {
+        $rows = self::$DB->query(
+            "SELECT `settingKey` FROM `globalSettings` "
+            . "WHERE `settingKey` = '" . $key . "'"
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return [] === $rows && empty(self::$DB->error);
+    }
+    /**
      * Tells whether a caller may be issued a host token.
      *
      * Aisle 016. status/hostgetkey.php is unauthenticated by necessity -- FOS
@@ -3261,15 +3342,8 @@ abstract class FOGBase
     {
         $allowed = self::getSetting('FOG_HOSTKEY_ALLOWED_SOURCES');
         if (null === $allowed) {
-            // getSetting() answers null for a row that is missing and for a
-            // read that failed. Ask for the row: only a read that worked and
-            // found none is "unconfigured". A row that is there holds a value
-            // this request did not get, so it refuses.
-            $rows = self::$DB->query(
-                "SELECT `settingKey` FROM `globalSettings` "
-                . "WHERE `settingKey` = 'FOG_HOSTKEY_ALLOWED_SOURCES'"
-            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-            return [] === $rows && empty(self::$DB->error);
+            // Only a missing row is "unconfigured".
+            return self::settingHasNoRow('FOG_HOSTKEY_ALLOWED_SOURCES');
         }
         $allowed = trim((string)$allowed);
         if ($allowed === '') {

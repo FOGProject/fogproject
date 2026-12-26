@@ -3285,7 +3285,8 @@ class Authorization extends FOGBase
         if (self::_isUnrestricted($userID) || self::_hasNoPrincipal($userID)) {
             return false;
         }
-        return null !== self::scopedObjectIDs($node, $userID)
+        return self::$pluginsUnread
+            || null !== self::scopedObjectIDs($node, $userID)
             || self::$HookManager->hasListeners('OBJECT_SCOPE_CHECK');
     }
     /**
@@ -3339,6 +3340,13 @@ class Authorization extends FOGBase
         // statements of who may see what.
         if (self::_hasNoPrincipal($userID)) {
             return true;
+        }
+        // A listener that would deny may be missing, so nothing is allowed.
+        // Requests that need a sign-in ended before this. A boot PIN and a
+        // content transfer name a user without one, and ask about one object.
+        // The list methods do not test this: no such request lists.
+        if (self::$pluginsUnread) {
+            return false;
         }
         if (null === $userID) {
             $userID = (

@@ -175,6 +175,10 @@ $t->check('an old window of 5 is not locked', false === LoginRateLimit::locked($
 LoginRateLimit::recordBad($ip, 'alice');
 $data = json_decode((string)file_get_contents($file), true);
 $t->check('a bad login after an old window restarts at 1', 1 === $data['attempts']);
+FOG\Base\FOGBase::$pluginsUnread = true;
+LoginRateLimit::recordBad($ip, 'alice');
+FOG\Base\FOGBase::$pluginsUnread = false;
+$t->check('a login refused for a database fault does not count (#3909)', $data === $stored());
 file_put_contents($file, json_encode(['attempts' => 5, 'timestamp' => time() - 290]));
 $t->check('a window of 5 before expiry is still locked', true === LoginRateLimit::locked($ip));
 @unlink($file);

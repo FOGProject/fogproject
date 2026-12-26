@@ -7918,6 +7918,9 @@ msgstr "FOG używa certyfikatów do trzech niezależnych zadań: serwera WWW, sz
 msgid "FOG will refuse these deploy tasks. Assign an image built for the same architecture, or capture one."
 msgstr "FOG odrzuci takie zadania wdrażania. Przypisz obraz przygotowany dla tej samej architektury lub utwórz nowy."
 
+msgid "FOG_API_TOKEN_MAX_DAYS could not be read from the database, so no token was issued. Try again."
+msgstr ""
+
 msgid "FOG_USER_VALIDPASSCHARS is not a valid regular expression."
 msgstr ""
 
@@ -21745,6 +21748,10 @@ msgstr ""
 #, fuzzy
 msgid "The list of LDAP server addresses must be 255 characters or fewer"
 msgstr "Lista dozwolonych sieci przekracza %d znaków."
+
+#, fuzzy
+msgid "The list of plugins could not be read from the database. Try again."
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
 
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr "Aktywna tożsamość SMBIOS i MAC zgłoszona przez fog-agent."
