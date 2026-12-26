@@ -426,9 +426,38 @@ _installCertRenewalJob "$WORK/noderoot"; rc=$?
 check "$rc" "0" "(e) node: _installCertRenewalJob returns 0"
 grep -qx "ExecStart=$PKI/renewal-helper --zone web --if-due" "$WORK/noderoot/etc/systemd/system/fog-cert-renew.service" 2>/dev/null \
     && ok "(e) node: the daily job is installed" || bad "(e) node: no daily job"
-grep -q 'install .*-m 0644 \.\./packages/pki/node-cert-request\.sh' "$FUNCS" \
+grep -q '_installScript 0644 \.\./packages/pki/node-cert-request\.sh' "$FUNCS" \
     && ok "(e) the installer copies node-cert-request.sh next to renewal-helper" \
     || bad "(e) the installer does not copy node-cert-request.sh"
+
+# --- (i) Alpine: php84 and no plain php -----------------------------------------
+mkdir "$WORK/alpine"
+ln -s "$REALPHP" "$WORK/alpine/php84"
+ln -s "$REALPHP" "$WORK/alpine/php82"
+(
+    . "$LIB"
+    unset php_apk; PATH="$WORK/alpine"; hash -r
+    [[ $(_nodeCertPhp) == */php84 ]]
+) && ok "(i) with no plain php, the newest php8x is used" || bad "(i) php84 was not found"
+(
+    . "$LIB"
+    php_apk=82; PATH="$WORK/alpine"; hash -r
+    [[ $(_nodeCertPhp) == */php82 ]]
+) && ok "(i) the name that the installer chose comes first" || bad "(i) php_apk was not used"
+(
+    . "$LIB"
+    unset php_apk; DB_password="$TESTPW"
+    want="$(_nodeCertHmac web 'Zm9vL2Jhcis9')"
+    PATH="$WORK/alpine"; hash -r
+    [[ ${#want} -eq 64 && $(_nodeCertHmac web 'Zm9vL2Jhcis9') == "$want" ]]
+) && ok "(i) the HMAC is the same with php84" || bad "(i) no HMAC with php84"
+(
+    . "$LIB"
+    unset php_apk; PATH="$WORK/none"; hash -r
+    ! _nodeCertPhp
+) && ok "(i) no php at all is a failure" || bad "(i) no php at all gave a name"
+grep -nE '(^|[^_"[:alnum:]])php +(-r|"\$script")|command -v php ' "$LIB" >/dev/null \
+    && bad "(i) the library still calls plain php" || ok "(i) the library never calls plain php"
 
 echo
 echo "passed: $PASS, failed: $FAIL"
