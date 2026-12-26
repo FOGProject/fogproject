@@ -20,12 +20,15 @@ Use separate draft PRs with English checklists and full applicable CI. LAB runs 
 
 ### Schema and resolver
 
-- [ ] Add the nullable archive pool key, named migration and repeatable upgrade coverage.
-- [ ] Resolve the recorded node and pool, normalize the legacy FTP alias and validate pool ownership and local UUID.
-- [ ] Protect live and Recently Deleted archive references during pool removal.
-- [ ] Qualify application Node deletion and standalone pool restriction on MariaDB and MySQL.
-- [ ] Migrate statistics to a node and store key and aggregate node totals.
-- [ ] Publish the schema draft and record CI.
+- [x] Add the nullable archive pool key, named migration and repeatable upgrade coverage.
+- [x] Resolve the recorded node and pool, normalize the legacy FTP alias and validate pool ownership and local UUID.
+- [x] Protect live and Recently Deleted archive references during pool removal.
+- [x] Qualify application Node deletion and standalone pool restriction on MariaDB and MySQL.
+- [x] Migrate statistics to a node and store key and aggregate node totals.
+- [x] Publish [schema and resolver draft #3969](https://github.com/FOGProject/fogproject/pull/3969).
+- [ ] Record the outcome of the [full schema PR CI](https://github.com/FOGProject/fogproject/actions/runs/51945270055).
+
+On `085867f7d`, the storage-path regression suite passed 76 checks on each of MariaDB 11.8.10 and MySQL 8.0.13. It exercised the application Node deletion route and confirmed that another node's archive survived.
 
 ### Historical deployments
 

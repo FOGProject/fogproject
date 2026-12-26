@@ -17,7 +17,7 @@ Run the relevant tests per unit plus the full PR CI. Use isolated LAB services a
 
 ## Phase 4.1 handoff
 
-The implementation and qualification are complete in [PR #3821](https://github.com/FOGProject/fogproject/pull/3821), which is ready for review with auto-merge off. The candidate passed the full applicable CI and isolated checks on both LAB nodes. Image-size tests used real disposable databases and an SFTP test double. The physical Current and Archive restore evidence remains the earlier #3129 result. [Maintainer handoff](https://github.com/FOGProject/fogproject/pull/3821#issuecomment-8070342522) · [CI](https://github.com/FOGProject/fogproject/actions/runs/51806742158/attempts/2)
+The implementation and qualification merged as `c2e049ba4` in [PR #3821](https://github.com/FOGProject/fogproject/pull/3821). The candidate passed the full applicable CI and isolated checks on both LAB nodes. Image-size tests used real disposable databases and an SFTP test double. The physical Current and Archive restore evidence remains the earlier #3129 result. [Maintainer handoff](https://github.com/FOGProject/fogproject/pull/3821#issuecomment-8070342522) · [CI](https://github.com/FOGProject/fogproject/actions/runs/51806742158/attempts/2)
 
 ## Phase 4.2 implementation plan
 
@@ -84,7 +84,7 @@ The [background hash review](https://github.com/FOGProject/fogproject/pull/3814#
 Tom approved verification and indexing on current working-1.9 after #3876 merged. Build on #3879 and recheck the final diffs of #3883, #3896 and #3899 before review. [Maintainer decision](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8077499257). Reuse the resulting shared-folder ownership and node-identity rules, including Recently Deleted entries and work deferred by the imaging engine. Keep #3089, NFSv4 pools, and Phase 4.4 on their separate tracks.
 
 1. **Verification.** Route scheduled and requested verification through the same placement check for the receiving node. Replace the image root derived from `ftppath` in `ImageVerify::_verifyImage()` and `serveImage()` and bind the local hash cache to the resolved root. Preserve the legacy root for unmanaged images and the existing node eligibility rules. Keep capture, imaging-engine, source/landing, path and ownership checks. Revalidate placement and generation after acquiring the existing work slot and before reporting verification, manifest or repair results. A disabled or missing assigned pool defers that image and leaves other images eligible.
-2. **Chunk indexing.** Resolve image placement in `_chunkIndexNode()`, `chunkIndexImages()` and `chunkIndexTarget()`. Pass the checked root and target to the existing unprivileged worker and keep the launch and reap paths bound to the same placement and generation. Preserve the shared worker slot and parent guard. Verification and indexing are in #3908. Pool-aware sweep is the next independent PR now that #3883 and #3896 have merged.
+2. **Chunk indexing.** Resolve image placement in `_chunkIndexNode()`, `chunkIndexImages()` and `chunkIndexTarget()`. Pass the checked root and target to the existing unprivileged worker and keep the launch and reap paths bound to the same placement and generation. Preserve the shared worker slot and parent guard. Verification and indexing merged in #3908. The separate pool-aware sweep merged in #3915.
 3. **Sweep follow-up.** Sweep only proven pool roots after a full pass. Retain live, archive and deferred references, and process aliases of the same physical root once. A missing root or an incomplete inventory prevents cleanup on that root. Keep an image undergoing an engine-change job out of sweep work. Recheck #3899 before implementation.
 4. **Archive inventory and follow-up.** `TaskQueue::_archiveCopy()` and the archive/restore worker paths in `ImageVerify` still use legacy roots for capture, ingest, rebuild or restore. `ImageArchiveManager` also matches statistics and node summaries by legacy path. `ImageArchive` records a node and relative pending path, while `ImageArchiveStore` keeps root-local chunks and references. Review these as a follow-up slice requiring an explicit historical-source binding. A current image placement, the root holding its archived generation, and the restore destination can each differ. Preserve the pinned source for ready archive deployments, existing deployment holds and cleanup checks. Tom approved the simplified [historical archive store design](HISTORICAL-ARCHIVE-POOL-BINDING.md). Prove capture on an additional pool and qualify Node deletion on MariaDB and MySQL first.
 
@@ -114,14 +114,19 @@ S2-R10 passed on LAB-MASTER and LAB-NODE on the runtime from `5f24a5cfa` in #390
 
 The [historical archive design and regression matrix](HISTORICAL-ARCHIVE-POOL-BINDING.md) tracks the three independent draft PRs. The following merges were verified on `working-1.9`.
 
+- [x] HTTPS transfers, Node pulls and replication merged as `c0a49b9724`. [#3855](https://github.com/FOGProject/fogproject/pull/3855)
+- [x] Signed pool-aware size and hash confirmation merged as `d39ea63d1`. [#3876](https://github.com/FOGProject/fogproject/pull/3876)
 - [x] Verification and chunk indexing merged as `368a206d5`. [#3908 qualification](https://github.com/FOGProject/fogproject/pull/3908#issuecomment-8080624024)
 - [x] Pool-aware sweep merged as `65b660051`. [#3915](https://github.com/FOGProject/fogproject/pull/3915) · [CI](https://github.com/FOGProject/fogproject/actions/runs/51871847338)
 - [x] Capture pool binding merged as `9e284f41e`. [#3918](https://github.com/FOGProject/fogproject/pull/3918) · [Capture qualification](CAPTURE-POOL-PREREQUISITE.md#capture-qualification) · [Final CI](https://github.com/FOGProject/fogproject/actions/runs/51885872681)
-- [ ] Confirm Beta.5627's installed Core and FOS builds and the dedicated writable NFS test pool on LAB-MASTER.
+- [x] Confirm Beta.5627 on both LAB hosts and that its [installed Core contains #3918](https://github.com/FOGProject/fogproject/commit/7e6e70143b929d2e2855bb41ebb6d4389564e438).
+- [ ] Confirm the dedicated writable NFSv3 test pool on LAB-MASTER and capture the FOS build from the physical boot.
 - [ ] Prepare the dedicated test image and optional PXE entry without changing existing defaults, the queued hardware task, or existing exports.
 - [ ] Record the physical NFS capture task pin, transfer, checkout and image integrity.
 
 ### Phase 4.4
+
+The deletion inventory starts at `FileDeleter::deleteOnNode()` and the queue's `FileDeleteQueue::queueHeld()` and `FileDeleteQueueManager` paths. `FileDeleter::_folderUser()` already applies alias-aware ownership checks for the selected root. Carry the original node and store to that check before opening or removing a folder. The node status inventory starts at `StorageNode::_getData()` and the endpoint callers. Preserve their authorization and the status projection already merged for #3912.
 
 - [ ] Inventory `FileDeleter` image consumers and resolve their owning node and store through the shared resolver. Preserve separate snapin, script and log roots.
 - [ ] Bind scheduled image deletion to the original store and preserve active task, archive hold and Recently Deleted checks.
