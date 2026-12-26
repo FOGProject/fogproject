@@ -58,11 +58,12 @@ class ImageRestoreManager extends FOGManagerController
      *
      * @param int[]    $nodeIDs The nodes that hold the archive.
      * @param string[] $states  The states.
+     * @param int[]    $storeIDs The store keys for this pass (0 is legacy).
      *
      * @return array each ['id', 'sourceImageID', 'generation', 'newImageID',
      *               'state'], ints but the state
      */
-    public function rowsForNodes(array $nodeIDs, array $states)
+    public function rowsForNodes(array $nodeIDs, array $states, array $storeIDs = [])
     {
         $nodeIDs = array_values(array_map('intval', $nodeIDs));
         $states = array_values(array_map('strval', $states));
@@ -76,9 +77,11 @@ class ImageRestoreManager extends FOGManagerController
             . ' AND a.`iaGeneration` = r.`irGeneration`'
             . ' WHERE a.`iaNodeID` IN (' . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
             . ' AND r.`irState` IN (' . implode(',', array_fill(0, count($states), '?')) . ')'
+            . ($storeIDs ? ' AND COALESCE(a.`iaPathID`, 0) IN ('
+                . implode(',', array_fill(0, count($storeIDs), '?')) . ')' : '')
             . ' ORDER BY r.`irID`'
         );
-        $st->execute(array_merge($nodeIDs, $states));
+        $st->execute(array_merge($nodeIDs, $states, array_values($storeIDs)));
         $rows = [];
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $rows[] = [

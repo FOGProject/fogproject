@@ -1280,7 +1280,7 @@ class ImageArchiveManager extends FOGManagerController
         $rows = [];
         $st = self::$DB->link()->query(
             "SELECT `iaID`, `iaNodeID`, `iaPendingPath`, `iaCreated` FROM `imageArchive`"
-            . " WHERE `iaState` = 'pending' ORDER BY `iaID`"
+            . " WHERE `iaState` = 'pending' AND `iaPathID` IS NULL ORDER BY `iaID`"
         );
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             if (!in_array((int)$row['iaNodeID'], $nodeIDs, true)) {
@@ -1301,16 +1301,19 @@ class ImageArchiveManager extends FOGManagerController
      * @param int $id   The row.
      * @param int $from The node it must belong to.
      * @param int $to   The node that gets it.
+     * @param int|null $fromPool The expected store of the current owner.
+     * @param int|null $toPool The checked store on the receiving node.
      *
      * @return bool true when the row changed
      */
-    public function takeOver($id, $from, $to)
+    public function takeOver($id, $from, $to, ?int $fromPool = null, ?int $toPool = null)
     {
         $st = self::$DB->link()->prepare(
-            "UPDATE `imageArchive` SET `iaNodeID` = ?"
-            . " WHERE `iaID` = ? AND `iaNodeID` = ? AND `iaState` = 'pending'"
+            "UPDATE `imageArchive` SET `iaNodeID` = ?, `iaPathID` = ?"
+            . " WHERE `iaID` = ? AND `iaNodeID` = ? AND `iaState` = 'pending' AND `iaPathID` <=> ?"
+            . ' AND (? IS NULL OR EXISTS (SELECT 1 FROM `storageNodePaths` WHERE `snpID` = ? AND `snpNodeID` = ?))'
         );
-        $st->execute([(int)$to, (int)$id, (int)$from]);
+        $st->execute([(int)$to, $toPool, (int)$id, (int)$from, $fromPool, $toPool, $toPool, (int)$to]);
         return $st->rowCount() > 0;
     }
     /**

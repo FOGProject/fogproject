@@ -2767,7 +2767,7 @@ class ImageVerify extends FOGService
         $writes = static::archiveWrites($nodeIDs);
         // Only the main server runs this; a node's writer does nothing.
         $writes->failOrphans(_('The archived generation is gone'));
-        foreach ($restores->rowsForNodes($nodeIDs, ['running']) as $row) {
+        foreach ($restores->rowsForNodes($nodeIDs, ['running'], [0]) as $row) {
             $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
             if (null === $result) {
                 $this->_restoreFail($writes, $row, _('The restore was interrupted'));
@@ -2778,7 +2778,7 @@ class ImageVerify extends FOGService
                 $this->_restoreFail($writes, $row, $result['message']);
             }
         }
-        foreach ($restores->rowsForNodes($nodeIDs, ['placing']) as $row) {
+        foreach ($restores->rowsForNodes($nodeIDs, ['placing'], [0]) as $row) {
             $New = new Image($row['newImageID']);
             $want = $New->isValid() ? $this->_restoreExpected($row, $ftppath, $serverDir) : null;
             if (null === $want) {
@@ -2916,7 +2916,7 @@ class ImageVerify extends FOGService
         // A `placing` restore with no placed list: the place child stopped
         // before it wrote one (the service stopped). Start it again; it
         // resumes without a move. No result at all leaves nothing to resume.
-        foreach ($restores->rowsForNodes($nodeIDs, ['placing']) as $row) {
+        foreach ($restores->rowsForNodes($nodeIDs, ['placing'], [0]) as $row) {
             $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
             if (null === $result) {
                 $this->_restoreFail($writes, $row, _('The restore was interrupted'));
@@ -2957,7 +2957,7 @@ class ImageVerify extends FOGService
             $writes->flush();
             return $started;
         }
-        foreach ($restores->rowsForNodes($nodeIDs, ['running']) as $row) {
+        foreach ($restores->rowsForNodes($nodeIDs, ['running'], [0]) as $row) {
             $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
             if (null === $result || !$result['ok']) {
                 continue;
@@ -2990,7 +2990,7 @@ class ImageVerify extends FOGService
             $writes->flush();
             return $started;
         }
-        foreach ($restores->rowsForNodes($nodeIDs, ['queued']) as $row) {
+        foreach ($restores->rowsForNodes($nodeIDs, ['queued'], [0]) as $row) {
             $state = null;
             foreach ($archives->forImage($row['sourceImageID']) as $archive) {
                 if ($archive['generation'] === $row['generation']) {

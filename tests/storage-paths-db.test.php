@@ -443,6 +443,25 @@ $pdo->exec(
 );
 $pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpDefault) VALUES (6, '/archive-legacy', '/archive-legacy', 1)");
 $nodePool = StoragePaths::addPool(6, '/node-archive', 'abcd-7554');
+$waiting = (new \FOG\Items\ImageArchive())->plainInsert()
+    ->set('imageID', 5)->set('generation', 12)->set('nodeID', 1)
+    ->set('created', '2026-01-01 01:00:00')->set('state', 'pending');
+$waiting->pinArchiveStore($archivePool);
+$t->check('capture handoff persists its archive store without exposing another public field',
+    $waiting->save() && !array_key_exists('archivePathID', $waiting->get()));
+$waitingID = (int)$waiting->get('id');
+$t->check('a legacy or wrong-node takeover cannot redirect the pending managed archive',
+    !$archiveManager->takeOver($waitingID, 1, 6)
+    && !$archiveManager->takeOver($waitingID, 1, 6, $archivePool, $archivePool));
+$t->check('takeover changes owner and store together',
+    $archiveManager->takeOver($waitingID, 1, 6, $archivePool, $nodePool)
+    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM imageArchive WHERE iaID = $waitingID AND iaNodeID = 6 AND iaPathID = $nodePool")->fetchColumn());
+$pdo->exec("INSERT INTO imageRestore (irID, irSourceImageID, irGeneration, irNewImageID) VALUES (19, 5, 12, 4)");
+$restoreManager = new \FOG\Managers\ImageRestoreManager();
+$t->check('a legacy restore pass cannot settle work belonging to a managed store',
+    [] === $restoreManager->rowsForNodes([6], ['queued'], [0])
+    && [19] === array_column($restoreManager->rowsForNodes([6], ['queued'], [$nodePool]), 'id'));
+$pdo->exec('DELETE FROM imageRestore WHERE irID = 19');
 $pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaPathID) VALUES (5, 11, 6, 'archived', $nodePool)");
 $pdo->exec("INSERT INTO imageArchiveStats (iasNodeID, iasStoreID, iasChunks) VALUES (6, $nodePool, 3)");
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['storagenode.delete']]);
