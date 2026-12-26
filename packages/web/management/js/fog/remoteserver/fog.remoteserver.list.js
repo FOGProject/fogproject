@@ -138,7 +138,8 @@
         status.push(e(t('schedule-' + key)) + ' ' + e(new Date(config[key] * 1000).toLocaleString()));
       }
     });
-    ['created', 'updated', 'conflicts', 'pending', 'missing', 'unshared'].forEach(function(key) {
+    ['created', 'updated', 'conflicts', 'pending', 'missing', 'unshared',
+      'snapinChanges', 'snapinPending', 'snapinWithheld'].forEach(function(key) {
       if (config.summary && Object.prototype.hasOwnProperty.call(config.summary, key)) {
         status.push(e(t('schedule-' + key)) + ' ' + e(config.summary[key]));
       }
@@ -158,6 +159,8 @@
       + '<p class="text-muted">' + status.join(' &middot; ') + '</p>'
       + (config.summary && config.summary.imageAssignmentsUnsupported
         ? '<p>' + e(t('schedule-images-unsupported')) + '</p>' : '')
+      + (config.summary && config.summary.snapinAssignmentsUnsupported
+        ? '<p>' + e(t('schedule-snapins-unsupported')) + '</p>' : '')
       + (!config.ready ? '<p>' + e(t('schedule-first')) + '</p>' : '')
       + '<form class="remoteserver-schedule clearfix">'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="enabled" value="1"'
@@ -169,6 +172,8 @@
       + (config.hosts ? ' checked' : '') + '> ' + e(t('schedule-hosts')) + '</label>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="imageAssignments" value="1"'
       + (config.imageAssignments ? ' checked' : '') + '> ' + e(t('apply-image-assignments')) + '</label>'
+      + '<label class="form-check"><input class="form-check-input" type="checkbox" name="snapinAssignments" value="1"'
+      + (config.snapinAssignments ? ' checked' : '') + '> ' + e(t('schedule-snapins')) + '</label>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="groups" value="1"'
       + (config.groups ? ' checked' : '') + '> ' + e(t('schedule-groups')) + '</label>'
       + '<label class="d-block">' + e(t('schedule-group-ids'))
