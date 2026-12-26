@@ -189,8 +189,8 @@ class StoragePaths extends FOGBase
 
     /**
      * The image that keeps a folder in a pool from a queued delete: one with
-     * the path, in the group of the queued row, in the group that the node has
-     * now, or placed on the node. It counts wherever its pool is, for a
+     * the path, in the group of the queued row, or in the group of or placed on
+     * any storage node record of the machine. It counts wherever its pool is, for a
      * deleted folder cannot come back and the settings cannot prove that its
      * files are elsewhere: a default can change after a capture, and two names
      * can be one folder.
@@ -206,21 +206,26 @@ class StoragePaths extends FOGBase
     public static function poolFolderUser(object $node, string $path, array $names, int $exceptImageID): ?array
     {
         $folder = StorageNode::plainPath($path);
-        $images = self::placedImages((int)$node->id);
-        $now = (int)self::records($node)[(int)$node->id]['group'];
-        foreach (array_unique([(int)$node->storagegroupID, $now]) as $groupID) {
-            $images = array_merge($images, StorageNode::itemsAt('image', $groupID, (string)$node->ip, (string)$node->ftppath, false));
-        }
         $unsure = null;
-        foreach ($images as $image) {
-            if ($image['id'] === $exceptImageID || 0 !== strpos($image['path'] . '/', $folder . '/')) {
-                continue;
+        foreach (self::nodesAt($node) as $nodeID => $record) {
+            $images = self::placedImages((int)$nodeID);
+            $groups = [(int)$record['group']];
+            if ($nodeID === (int)$node->id) {
+                $groups[] = (int)$node->storagegroupID;
             }
-            $user = ['id' => $image['id'], 'name' => $image['name'], 'retry' => false];
-            if (self::shareRoot(self::configuredRoots($image['id'], (int)$node->id), $names)) {
-                return $user;
+            foreach (array_unique($groups) as $groupID) {
+                $images = array_merge($images, StorageNode::itemsAt('image', $groupID, (string)$node->ip, (string)$node->ftppath, false));
             }
-            $unsure = $unsure ?? ['retry' => true] + $user;
+            foreach ($images as $image) {
+                if ($image['id'] === $exceptImageID || 0 !== strpos($image['path'] . '/', $folder . '/')) {
+                    continue;
+                }
+                $user = ['id' => $image['id'], 'name' => $image['name'], 'retry' => false];
+                if (self::shareRoot(self::configuredRoots($image['id'], (int)$nodeID), $names)) {
+                    return $user;
+                }
+                $unsure = $unsure ?? ['retry' => true] + $user;
+            }
         }
         return $unsure;
     }

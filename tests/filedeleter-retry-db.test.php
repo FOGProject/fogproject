@@ -836,6 +836,22 @@ foreach ([1003, null] as $pool) {
     $pdo->exec('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = 1001');
 }
 
+// Another storage node record of the machine of node 1, with a pool of its own
+// that is not this folder: an image of its group keeps the folder too.
+$bound();
+$pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (2, 'g2')");
+$pdo->exec("INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmHostname, ngmRootPath, ngmFTPPath, ngmIsEnabled)
+    VALUES (9, 'n1again', 2, '10.9.0.1', '/other', '/other', '0')");
+$pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpDefault, snpEnabled, snpFilesystemUUID)
+    VALUES (1009, 9, '/pool/d', '/sftp/d', 1, 1, 'test-d')");
+$image(12, 'twin', 2);
+$text = fdrRun($ssh, $log);
+$t->check("a second record of the machine: an image of its group keeps the folder, and the row waits ($text)",
+    ['10.9.0.2 /sftp/b/img1'] === $ssh->deleted && '1' === fdrState($pdo)
+    && false !== strpos($text, 'Not deleting image folder img1 on n1: image twin (id 12) still uses it.'));
+$pdo->exec('DELETE FROM storageNodePaths WHERE snpID = 1009');
+$pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID = 9');
+
 // A new image has the same path in another pool of node 1. On node 2 it has
 // the same pool as the deleted one.
 $bound();
